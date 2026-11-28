@@ -21,9 +21,9 @@ func TestJSONDocumentExhaustedRefusesPlan(t *testing.T) {
 			}
 			// Decode into the schema type rather than duplicating its CHECK type.
 			fixture, err := json.Marshal(map[string]any{
-				"Name": "documents",
+				"Name":    "documents",
 				"Columns": []schemadef.Column{col},
-				"Checks": []map[string]any{{"Name": "payload_exclusions", "Columns": []string{"payload"}, "Def": "CHECK (" + strings.Join(terms, " AND ") + ")"}},
+				"Checks":  []map[string]any{{"Name": "payload_exclusions", "Columns": []string{"payload"}, "Def": "CHECK (" + strings.Join(terms, " AND ") + ")"}},
 			})
 			if err != nil {
 				t.Fatal(err)

@@ -31,6 +31,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestExecRunner_RunInDir(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns test binary subprocesses; runs in task test")
+	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Skip("no test binary path")

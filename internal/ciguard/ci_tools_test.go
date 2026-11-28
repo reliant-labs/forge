@@ -6,6 +6,8 @@
 package ciguard
 
 import (
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,14 +18,15 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// `task ci` (scripts/ci-premerge.sh) used to take kcl and pre-commit from
-// whatever the host had on PATH, so on a host with neither its validate-kcl
-// and pre-commit steps SKIPped and failed the gate. scripts/ci-tools.sh links
-// the pinned releases into a checkout-local bin from the machine's shared tool
-// cache, installing them there on a miss. These tests run it under bash
-// against a fake cache, a fake curl, python3 and uname: no network, and the
-// cache hit, the reuse of control-plane's pre-commit bundle, a pre-commit
-// install and a refused kcl download are each exercised.
+// `task ci` (scripts/ci-premerge.sh) used to take kcl, pre-commit and
+// golangci-lint from whatever the host had on PATH, so on a host without them
+// its validate-kcl, pre-commit and golangci steps SKIPped and failed the gate.
+// scripts/ci-tools.sh links the pinned releases into a checkout-local bin from
+// the machine's tool caches, installing them on a miss. These tests run it
+// under bash against fake caches, a fake curl, python3 and uname: no network,
+// and the cache hit, the reuse of control-plane's pre-commit bundle and of
+// another root's golangci-lint, a pre-commit install, the checkout-local
+// fallback and a refused kcl or golangci-lint download are each exercised.
 //
 // The child reads only copies of files this process opened, so the short
 // tier's cache sees an edit to the script or to either pin.
@@ -31,8 +34,9 @@ import (
 var ciToolsScript = filepath.Join("..", "..", "scripts", "ci-tools.sh")
 
 // fakeToolsBin stands in for the host: uname reports linux/amd64 (the platform
-// the kcl pin names), curl serves garbage and logs each call, and python3
-// prints 3.12 and makes a "venv" whose pip writes venv/bin/pre-commit.
+// the kcl and golangci-lint pins name), curl serves garbage and logs each
+// call, and python3 prints 3.12 and makes a "venv" whose pip writes
+// venv/bin/pre-commit.
 var fakeToolsBin = map[string]string{
 	"uname": `#!/usr/bin/env bash
 case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac
@@ -66,6 +70,22 @@ esac
 type ciToolsFixture struct {
 	repo, cache, bin, curlLog, pyLog, path string
 	kclKey, preCommitVersion               string
+	// golangciKey is the pinned golangci-lint's entry; ws is the root the
+	// script reads as /var/cache/workspace (TOOL_CACHE_WORKSPACE_DEFAULT).
+	golangciKey, ws string
+	// env is added to every run's environment.
+	env []string
+}
+
+// fakeGolangci is a golangci-lint at version: `version` says so, and `run`
+// logs its working directory and arguments to $LINT_LOG.
+func fakeGolangci(version string) string {
+	return `#!/bin/sh
+case "$1" in
+  version) echo "golangci-lint has version ` + strings.TrimPrefix(version, "v") + ` built with go1.27.0" ;;
+  run) echo "$(pwd -P) $*" >> "$LINT_LOG"; exit "${LINT_RC:-0}" ;;
+esac
+`
 }
 
 func newCIToolsFixture(t *testing.T) ciToolsFixture {
@@ -82,7 +102,8 @@ func newCIToolsFixture(t *testing.T) ciToolsFixture {
 		pyLog:   filepath.Join(tmp, "py.log"),
 	}
 	for src, dst := range map[string]string{
-		ciToolsScript: "scripts/ci-tools.sh",
+		ciToolsScript:         "scripts/ci-tools.sh",
+		golangciChangedScript: "scripts/ci-golangci-changed.sh",
 		filepath.Join(installReleaseToolDir, "action.yml"):             ".github/actions/install-release-tool/action.yml",
 		filepath.Join(installReleaseToolDir, "fetch-release-asset.sh"): ".github/actions/install-release-tool/fetch-release-asset.sh",
 		filepath.Join("..", "..", ".pre-commit-config.yaml"):           ".pre-commit-config.yaml",
@@ -99,6 +120,8 @@ func newCIToolsFixture(t *testing.T) ciToolsFixture {
 	}
 	f.path = fake + ":/usr/bin:/bin"
 	f.kclKey = "kcl@" + strings.TrimPrefix(templates.KCLVersion, "v") + "-linux-amd64"
+	f.golangciKey = "golangci-lint@" + templates.GolangciLintVersion + "-linux-amd64"
+	f.ws = filepath.Join(tmp, "workspace")
 	f.preCommitVersion = preCommitPin(t)
 	return f
 }
@@ -116,24 +139,49 @@ func writeExec(t *testing.T, path, body string) {
 // entry makes a ready cache entry holding an executable at rel.
 func (f ciToolsFixture) entry(t *testing.T, key, rel string) string {
 	t.Helper()
-	writeExec(t, filepath.Join(f.cache, key, rel), "#!/bin/sh\necho fake\n")
-	writeExec(t, filepath.Join(f.cache, key, ".complete"), "")
-	return filepath.Join(f.cache, key, rel)
+	return entryIn(t, f.cache, key, rel, "#!/bin/sh\necho fake\n")
 }
 
-func (f ciToolsFixture) run(t *testing.T) (string, error) {
+// golangciEntry makes a ready entry of the pinned golangci-lint in root.
+func (f ciToolsFixture) golangciEntry(t *testing.T, root string) string {
 	t.Helper()
-	cmd := exec.Command("bash", filepath.Join(f.repo, "scripts", "ci-tools.sh"))
-	cmd.Env = []string{
+	return entryIn(t, root, f.golangciKey, "golangci-lint", fakeGolangci(templates.GolangciLintVersion))
+}
+
+func entryIn(t *testing.T, root, key, rel, body string) string {
+	t.Helper()
+	writeExec(t, filepath.Join(root, key, rel), body)
+	writeExec(t, filepath.Join(root, key, ".complete"), "")
+	return filepath.Join(root, key, rel)
+}
+
+func (f ciToolsFixture) run(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	out, _, err := f.exec(t, filepath.Join(f.repo, "scripts", "ci-tools.sh"), args...)
+	return out, err
+}
+
+// exec runs script under bash in the fixture's environment, returning its
+// combined output and its stderr alone.
+func (f ciToolsFixture) exec(t *testing.T, script string, args ...string) (string, string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", append([]string{script}, args...)...)
+	cmd.Dir = f.repo
+	cmd.Env = append([]string{
 		"HOME=" + filepath.Dir(f.repo),
 		"PATH=" + f.path,
 		"FORGE_CI_TOOLS_CACHE=" + f.cache,
+		"TOOL_CACHE_WORKSPACE_DEFAULT=" + f.ws,
 		"CURL_LOG=" + f.curlLog,
 		"PY_LOG=" + f.pyLog,
 		"TMPDIR=" + filepath.Dir(f.repo),
-	}
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+		"GIT_CONFIG_NOSYSTEM=1",
+	}, f.env...)
+	var all, stderr strings.Builder
+	cmd.Stdout = &all
+	cmd.Stderr = io.MultiWriter(&all, &stderr)
+	err := cmd.Run()
+	return all.String(), stderr.String(), err
 }
 
 func (f ciToolsFixture) linkOf(t *testing.T, tool string) string {
@@ -171,6 +219,7 @@ func TestCIToolsLinksCachedPinsWithoutFetching(t *testing.T) {
 	f := newCIToolsFixture(t)
 	kcl := f.entry(t, f.kclKey, "kcl")
 	pc := f.entry(t, "python-tools@"+f.preCommitVersion+"+shellcheck-py-0.10.0.1+py3.12-linux-amd64", "venv/bin/pre-commit")
+	gl := f.golangciEntry(t, f.cache)
 
 	for range 2 { // the second run is the cached gate's: the same, idempotently
 		if out, err := f.run(t); err != nil {
@@ -181,6 +230,9 @@ func TestCIToolsLinksCachedPinsWithoutFetching(t *testing.T) {
 		}
 		if got := f.linkOf(t, "pre-commit"); got != pc {
 			t.Errorf("pre-commit links to %q, want control-plane's cached bundle %q", got, pc)
+		}
+		if got := f.linkOf(t, "golangci-lint"); got != gl {
+			t.Errorf("golangci-lint links to %q, want the cached %q", got, gl)
 		}
 	}
 	if l := logOf(f.curlLog); l != "" {
@@ -196,6 +248,7 @@ func TestCIToolsLinksCachedPinsWithoutFetching(t *testing.T) {
 func TestCIToolsInstallsPreCommitOnAMiss(t *testing.T) {
 	f := newCIToolsFixture(t)
 	f.entry(t, f.kclKey, "kcl")
+	f.golangciEntry(t, f.cache)
 
 	if out, err := f.run(t); err != nil {
 		t.Fatalf("ci-tools.sh: %v\n%s", err, out)
@@ -220,12 +273,13 @@ func TestCIToolsInstallsPreCommitOnAMiss(t *testing.T) {
 func TestCIToolsRefusesAnUnverifiedKCL(t *testing.T) {
 	f := newCIToolsFixture(t)
 	f.entry(t, "pre-commit@"+f.preCommitVersion+"+py3.12-linux-amd64", "venv/bin/pre-commit")
+	f.golangciEntry(t, f.cache)
 
 	out, err := f.run(t)
 	if err == nil {
 		t.Fatalf("ci-tools.sh passed over a kcl download that fails its checksum:\n%s", out)
 	}
-	if !strings.Contains(out, "NOT installed: kcl") {
+	if !strings.Contains(out, "NOT installed: kcl\n") {
 		t.Errorf("the failure does not name kcl:\n%s", out)
 	}
 	if !strings.Contains(logOf(f.curlLog), "/releases/download/"+templates.KCLVersion+"/") {
@@ -254,5 +308,212 @@ func TestPremergeRunsCIToolsFirstOnPath(t *testing.T) {
 	}
 	if !strings.Contains(script, `tools_bin="$PWD/.forge/tools/bin"`) {
 		t.Errorf("%s: the tools bin must be the checkout's gitignored .forge/tools/bin", premergeScript)
+	}
+}
+
+// TestCIToolsRefusesAnUnverifiedGolangciLint: as for kcl, a golangci-lint
+// download that misses the pinned sha256 installs and links nothing, and
+// --only golangci-lint touches no other tool.
+func TestCIToolsRefusesAnUnverifiedGolangciLint(t *testing.T) {
+	f := newCIToolsFixture(t)
+
+	out, err := f.run(t, "--only", "golangci-lint")
+	if err == nil {
+		t.Fatalf("ci-tools.sh passed over a golangci-lint download that fails its checksum:\n%s", out)
+	}
+	if !strings.Contains(out, "NOT installed: golangci-lint\n") {
+		t.Errorf("the failure does not name golangci-lint alone:\n%s", out)
+	}
+	if l := logOf(f.curlLog); !strings.Contains(l, "/golangci/golangci-lint/releases/download/"+templates.GolangciLintVersion+"/") || strings.Contains(l, "kcl") {
+		t.Errorf("want one download, of the pinned golangci-lint %s:\n%s", templates.GolangciLintVersion, l)
+	}
+	if l := logOf(f.pyLog); l != "" {
+		t.Errorf("--only golangci-lint ran python3:\n%s", l)
+	}
+	if _, err := os.Stat(filepath.Join(f.cache, f.golangciKey)); !os.IsNotExist(err) {
+		t.Errorf("a failed install left %s in the cache (%v)", f.golangciKey, err)
+	}
+	if got := f.linkOf(t, "golangci-lint"); got != "" {
+		t.Errorf("a failed install linked golangci-lint to %q", got)
+	}
+}
+
+// TestCIToolsReusesAnotherRootsGolangciLint: a ready golangci-lint in one of
+// the machine's other tool roots (/var/cache/workspace/tools, where
+// control-plane and pr-fix keep theirs) is linked, not fetched — unless it is
+// not the pin, or the command holds credentials and that root is one a
+// sandboxed command could write.
+func TestCIToolsReusesAnotherRootsGolangciLint(t *testing.T) {
+	f := newCIToolsFixture(t)
+	ws := f.golangciEntry(t, filepath.Join(f.ws, "tools"))
+
+	if out, err := f.run(t, "--only", "golangci-lint"); err != nil {
+		t.Fatalf("ci-tools.sh: %v\n%s", err, out)
+	}
+	if got := f.linkOf(t, "golangci-lint"); got != ws {
+		t.Errorf("golangci-lint links to %q, want the other root's %q", got, ws)
+	}
+	if l := logOf(f.curlLog); l != "" {
+		t.Errorf("a cache hit in another root downloaded:\n%s", l)
+	}
+
+	cred := f
+	cred.env = []string{"RELIANT_CREDSANDBOX_VERSION=2"}
+	cred.bin = filepath.Join(filepath.Dir(f.repo), "credbin")
+	if out, err := cred.run(t, "--only", "golangci-lint", cred.bin); err == nil || cred.linkOf(t, "golangci-lint") != "" {
+		t.Errorf("a credentialed command linked %q from a root outside the user cache:\n%s", cred.linkOf(t, "golangci-lint"), out)
+	}
+
+	writeExec(t, ws, fakeGolangci("v1.0.0"))
+	out, err := f.run(t, "--only", "golangci-lint")
+	if err == nil || !strings.Contains(out, "ignoring "+ws+": it is not the pinned release") {
+		t.Errorf("a golangci-lint that is not the pin was reused (err=%v):\n%s", err, out)
+	}
+}
+
+// TestCIToolsInstallsLocallyWhenTheSharedRootIsReadOnly: where the shared
+// root takes no writes (an older credentials:none sandbox), a miss installs
+// into the checkout's own .forge/tools/cache instead of failing.
+func TestCIToolsInstallsLocallyWhenTheSharedRootIsReadOnly(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through a read-only directory's mode bits")
+	}
+	f := newCIToolsFixture(t)
+	if err := os.MkdirAll(f.cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(f.cache, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(f.cache, 0o755) })
+
+	out, err := f.run(t, "--only", "pre-commit")
+	if err != nil {
+		t.Fatalf("ci-tools.sh: %v\n%s", err, out)
+	}
+	key := "pre-commit@" + f.preCommitVersion + "+py3.12-linux-amd64"
+	want := filepath.Join(f.repo, ".forge", "tools", "cache", key, "venv", "bin", "pre-commit")
+	if got := f.linkOf(t, "pre-commit"); got != want {
+		t.Errorf("pre-commit links to %q, want the checkout-local %q:\n%s", got, want, out)
+	}
+}
+
+// TestCIToolsUsage: an unknown tool or a second BIN is bad usage (2), and the
+// no-flag form is the one ci-premerge.sh runs.
+func TestCIToolsUsage(t *testing.T) {
+	f := newCIToolsFixture(t)
+	for _, args := range [][]string{{"--only", "trivy"}, {"--only"}, {"a", "b"}, {"--bogus"}} {
+		out, err := f.run(t, args...)
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 2 {
+			t.Errorf("ci-tools.sh %v: %v, want exit 2:\n%s", args, err, out)
+		}
+	}
+}
+
+// golangciFixture is a ciToolsFixture whose repo is a git repository with one
+// commit changing a Go package, and a fake go whose `list` names each
+// directory it is given: what scripts/ci-golangci-changed.sh needs to plan a
+// lint without a Go toolchain.
+func golangciFixture(t *testing.T) (ciToolsFixture, string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	f := newCIToolsFixture(t)
+	fake := strings.Split(f.path, ":")[0]
+	writeExec(t, filepath.Join(fake, "go"), `#!/usr/bin/env bash
+[ "$1" = list ] || exit 1
+shift 3 # list, -e, -f
+shift   # the template
+for d; do echo "$(pwd -P)/${d#./}"; done
+`)
+	f.env = append(f.env, "LINT_LOG="+filepath.Join(filepath.Dir(f.repo), "lint.log"),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = f.repo
+		cmd.Env = append(os.Environ(), f.env...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	writeExec(t, filepath.Join(f.repo, "a", "a.go"), "package a\n")
+	writeExec(t, filepath.Join(f.repo, ".gitignore"), ".forge/\n")
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-qm", "base")
+	writeExec(t, filepath.Join(f.repo, "a", "a.go"), "package a\n\nfunc F() {}\n")
+	git("commit", "-qam", "change")
+	return f, filepath.Join(f.repo, "scripts", "ci-golangci-changed.sh")
+}
+
+// TestGolangciChangedInstallsThePinnedLinter: with no golangci-lint at the pin
+// on PATH (here one at another release), the script links the pinned one
+// through scripts/ci-tools.sh into .forge/tools/bin, puts that first on PATH
+// and lints with it, never with PATH's. A pr-fix or `pr` workflow
+// implementer that runs it directly once stopped at "golangci-lint is not on
+// PATH" (forge#3030).
+func TestGolangciChangedInstallsThePinnedLinter(t *testing.T) {
+	f, script := golangciFixture(t)
+	writeExec(t, filepath.Join(strings.Split(f.path, ":")[0], "golangci-lint"), fakeGolangci("v1.0.0"))
+	pinned := f.golangciEntry(t, f.cache)
+
+	out, _, err := f.exec(t, script, "HEAD^1")
+	if err != nil {
+		t.Fatalf("ci-golangci-changed.sh: %v\n%s", err, out)
+	}
+	if got := f.linkOf(t, "golangci-lint"); got != pinned {
+		t.Errorf("golangci-lint links to %q, want the pinned %q:\n%s", got, pinned, out)
+	}
+	lint := logOf(filepath.Join(filepath.Dir(f.repo), "lint.log"))
+	if !strings.Contains(lint, " run --new-from-rev=HEAD^1 --whole-files ./a") {
+		t.Errorf("the pinned golangci-lint did not lint ./a:\n%s\n%s", lint, out)
+	}
+	if !strings.Contains(out, "has version "+strings.TrimPrefix(templates.GolangciLintVersion, "v")) || strings.Contains(out, "has version 1.0.0") {
+		t.Errorf("the lint did not run the pinned release:\n%s", out)
+	}
+}
+
+// TestGolangciChangedExits127WhenItCannotInstall holds the exit-status
+// contract control-plane's scripts/pr/check.sh relies on: when the pinned
+// golangci-lint cannot be had (here a download that fails its checksum), the
+// script exits 127 with ONE stderr line saying why, so the check reads
+// "unjudged", never a finding (1) or bad usage (2). check.sh detects the
+// self-install by grepping the script for scripts/ci-tools.sh.
+func TestGolangciChangedExits127WhenItCannotInstall(t *testing.T) {
+	f, script := golangciFixture(t)
+
+	_, stderr, err := f.exec(t, script, "HEAD^1")
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 127 {
+		t.Fatalf("ci-golangci-changed.sh: %v, want exit 127; stderr:\n%s", err, stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "could not install") || !strings.Contains(lines[0], "FAILED") {
+		t.Errorf("want one stderr line naming the failed checksum, got:\n%s", stderr)
+	}
+	if l := logOf(filepath.Join(filepath.Dir(f.repo), "lint.log")); l != "" {
+		t.Errorf("something linted:\n%s", l)
+	}
+	if !strings.Contains(readText(t, golangciChangedScript), "scripts/ci-tools.sh") {
+		t.Errorf("%s no longer names scripts/ci-tools.sh, which control-plane's check.sh greps for", golangciChangedScript)
+	}
+}
+
+// TestGolangciChangedPlanInstallsNothing: --plan only plans.
+func TestGolangciChangedPlanInstallsNothing(t *testing.T) {
+	f, script := golangciFixture(t)
+
+	out, _, err := f.exec(t, script, "--plan", "HEAD^1")
+	if err != nil || !strings.Contains(out, "1 package(s) under .golangci.yml, 0 under pkg/.golangci.yml\n  ./a\n") {
+		t.Fatalf("ci-golangci-changed.sh --plan: %v\n%s", err, out)
+	}
+	if l := logOf(f.curlLog); l != "" {
+		t.Errorf("--plan downloaded:\n%s", l)
+	}
+	if _, err := os.Stat(f.bin); !os.IsNotExist(err) {
+		t.Errorf("--plan made %s (%v)", f.bin, err)
 	}
 }

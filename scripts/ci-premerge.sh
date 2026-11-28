@@ -37,11 +37,11 @@
 #   golangci         golangci-lint on the changed packages (scripts/ci-golangci-changed.sh),
 #                    with the golangci-lint release CI pins (SKIP under any other)
 #
-# THE TOOLS. Before any step, ci-tools (scripts/ci-tools.sh) links the kcl and
-# pre-commit releases forge pins into .forge/tools/bin, from the machine's shared
-# tool cache (installing them there on a miss), and that directory goes first
-# on PATH: a host needs neither installed, and one on PATH at another version
-# never stands in for the pin.
+# THE TOOLS. Before any step, ci-tools (scripts/ci-tools.sh) links the kcl,
+# pre-commit and golangci-lint releases forge pins into .forge/tools/bin, from
+# the machine's shared tool cache (installing them on a miss), and that
+# directory goes first on PATH: a host needs none of them installed, and one on
+# PATH at another version never stands in for the pin.
 #
 # What it leaves to main, as ci.yml does: -race, full mode, tierguard's renders
 # and the remaining guards, golangci-lint over unchanged packages and go vet,
@@ -176,7 +176,7 @@ licenses_npm() {
   (cd web-runtime && npm install --no-audit --no-fund) && scripts/check-npm-licenses.sh web-runtime
 }
 golangci() {
-  need golangci-lint
+  command -v golangci-lint >/dev/null 2>&1 || skip "golangci-lint is not on PATH (ci-tools could not install it: see ci-tools.log)"
   # The release ci.yml's golangci job installs (install-release-tool's pin):
   # another release's findings are not the queue's.
   local pin
@@ -202,7 +202,8 @@ else
   echo "CPU budget: none (${gate_cpus_src:-scripts/ci-cpu-share.sh printed nothing}); the steps run as wide as the machine"
 fi
 
-# The pinned kcl and pre-commit, first on PATH for every step (THE TOOLS above).
+# The pinned kcl, pre-commit and golangci-lint, first on PATH for every step
+# (THE TOOLS above).
 # A failed install fails this row; the steps that need the tool then SKIP.
 tools_bin="$PWD/.forge/tools/bin"
 step ci-tools scripts/ci-tools.sh "$tools_bin"

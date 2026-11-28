@@ -301,8 +301,14 @@ func TestMainServesAndStopsOnSIGTERM(t *testing.T) {
 		t.Fatal(err)
 	}
 	exited := make(chan error, 1)
-	lines := make(chan string, 16)
 	go func() {
+		exited <- cmd.Wait()
+		close(exited)
+	}()
+	lines := make(chan string, 16)
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
 			select {
@@ -311,13 +317,9 @@ func TestMainServesAndStopsOnSIGTERM(t *testing.T) {
 			}
 		}
 		close(lines)
-		exited <- cmd.Wait()
-		close(exited)
 	}()
 	t.Cleanup(func() {
 		cancel()
-		// Unblock the scanner even if a descendant still holds stderr open.
-		_ = stderr.Close()
 		select {
 		case <-exited:
 		case <-time.After(5 * time.Second):
@@ -328,6 +330,9 @@ func TestMainServesAndStopsOnSIGTERM(t *testing.T) {
 				t.Error("overlay child was not reaped after cancellation and kill")
 			}
 		}
+		// Unblock the scanner even if a descendant still holds stderr open.
+		_ = stderr.Close()
+		<-scanned
 	})
 
 	var url string

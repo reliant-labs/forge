@@ -42,6 +42,8 @@ type scriptDlv struct {
 	stateCalls  int
 	onCommand   func(name string)
 
+	commandChanged chan struct{} // closed under mu when a command is recorded
+
 	commands  []string
 	creates   []FakeCreateIn
 	scopes    []api.EvalScope
@@ -125,6 +127,10 @@ func (f *scriptDlv) State(_ FakeStateIn, out *FakeStateOut) error {
 func (f *scriptDlv) Command(cmd api.DebuggerCommand, out *FakeCmdOut) error {
 	f.mu.Lock()
 	f.commands = append(f.commands, cmd.Name)
+	if f.commandChanged != nil {
+		close(f.commandChanged)
+		f.commandChanged = nil
+	}
 	hook := f.onCommand
 	f.mu.Unlock()
 	if hook != nil {
@@ -271,20 +277,30 @@ func (f *scriptDlv) sentCommands() []string {
 	return slices.Clone(f.commands)
 }
 
-// waitForCommands polls until the server has recorded at least n commands: a
-// resume is written without waiting for its reply, so the server sees it a
-// moment after the client call returns.
+// waitForCommands waits for command receipt until the server has recorded at
+// least n commands: a resume is written without waiting for its reply, so the
+// server sees it a moment after the client call returns.
 func (f *scriptDlv) waitForCommands(t *testing.T, n int) []string {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
 	for {
-		if got := f.sentCommands(); len(got) >= n {
+		f.mu.Lock()
+		if len(f.commands) >= n {
+			got := slices.Clone(f.commands)
+			f.mu.Unlock()
 			return got
 		}
-		if time.Now().After(deadline) {
+		if f.commandChanged == nil {
+			f.commandChanged = make(chan struct{})
+		}
+		changed := f.commandChanged
+		f.mu.Unlock()
+		select {
+		case <-changed:
+		case <-timer.C:
 			t.Fatalf("server saw only %v, want %d commands", f.sentCommands(), n)
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 

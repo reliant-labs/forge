@@ -16,7 +16,7 @@ forge agent skill search	cmd	allow-version-skew:bool json:bool project-dir/C:str
 forge api	group	allow-version-skew:bool project-dir/C:string
 forge api curl	cmd	allow-version-skew:bool auth-token:string body:string host:string port:int project-dir/C:string
 forge app	group	allow-version-skew:bool project-dir/C:string
-forge app delete	cmd	allow-version-skew:bool cancel:bool endpoint:string project-dir/C:string status:bool token:string yes:bool
+forge app delete	cmd	allow-version-skew:bool cancel:bool code:string endpoint:string project-dir/C:string status:bool token:string yes:bool
 forge app stop	cmd	allow-version-skew:bool endpoint:string project-dir/C:string token:string yes:bool
 forge app teardown	cmd	allow-version-skew:bool endpoint:string keep-data:bool project-dir/C:string token:string yes:bool
 forge build	group	allow-version-skew:bool debug:bool docker:bool gate-json:string no-generate:bool option/D:stringArray output/o:string parallel:bool plan:bool project-dir/C:string push:bool rebuild:bool release:string tag:string target-arch:string target/t:string

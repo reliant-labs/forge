@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,12 +17,16 @@ import (
 var updateAppLifecycleGoldens = flag.Bool("update-app-lifecycle", false, "rewrite the forge app / forge env retained golden files")
 
 // fakeAppCaller answers control-plane rpcs by short procedure name. envErrs
-// fails one env's call: key "<Rpc>/<environmentId>".
+// fails one env's call: key "<Rpc>/<environmentId>". seq answers an rpc's
+// successive calls in turn (a nil entry succeeds), ahead of errs. scopes is
+// what the command asked a credential helper for.
 type fakeAppCaller struct {
 	calls   []lifecycleCall
 	replies map[string]string
 	errs    map[string]error
 	envErrs map[string]error
+	seq     map[string][]error
+	scopes  []string
 }
 
 func (f *fakeAppCaller) Call(_ context.Context, proc string, req, out any) error {
@@ -33,7 +38,12 @@ func (f *fakeAppCaller) Call(_ context.Context, proc string, req, out any) error
 			return err
 		}
 	}
-	if err := f.errs[short]; err != nil {
+	if q := f.seq[short]; len(q) > 0 {
+		f.seq[short] = q[1:]
+		if q[0] != nil {
+			return q[0]
+		}
+	} else if err := f.errs[short]; err != nil {
 		return err
 	}
 	reply := f.replies[short]
@@ -74,7 +84,8 @@ func runAppCLISetup(t *testing.T, f *fakeAppCaller, interactive bool, stdin stri
 		resolveAppTarget, lifecycleInteractive, lifecycleStdin, hostedProjectName, appTeardownPreflight = prevResolve, prevInteractive, prevStdin, prevName, prevPreflight
 	})
 	hostedProjectName = func() string { return "shop" }
-	resolveAppTarget = func(_, _, _ string) (appTarget, error) {
+	resolveAppTarget = func(_, _, _ string, scopes []string) (appTarget, error) {
+		f.scopes = scopes
 		return appTarget{Client: f, Endpoint: "https://cp.example", Project: "shop"}, nil
 	}
 	lifecycleInteractive = func() bool { return interactive }
@@ -369,25 +380,300 @@ func TestAppDelete_UnimplementedIsReportedBeforeThePrompt(t *testing.T) {
 	}
 }
 
-func TestAppDelete_StepUpRefusalSaysHowToStepUp(t *testing.T) {
+// The control plane's refusals of an app deletion that lacks the app's own
+// step-up, and of one that lacks a protected environment's.
+var (
+	errAppStepUpRequired = &cloud.Error{Code: cloud.CodeFailedPrecondition, Reason: reasonStepUpRequired,
+		Message: "deleting app shop needs a step-up: confirm with a code (BeginAppStepUp/CompleteAppStepUp) first"}
+	errEnvStepUpRequired = &cloud.Error{Code: cloud.CodeFailedPrecondition, Reason: reasonStepUpRequired,
+		Message: "this environment is protected: confirm with a step-up code (BeginStepUp/CompleteStepUp) first"}
+)
+
+const (
+	scheduledReply   = `{"deletion":{"project":"shop","scheduledAt":"2026-11-18T10:00:00Z","purgeAfter":"2026-11-25T10:00:00Z","scheduledBy":"usr_ada"},"stoppedDeploymentIds":["dep_api"]}`
+	stepUpChallenge  = `{"sentTo":"a***@example.com","expiresAt":"2026-11-18T10:10:00Z"}`
+	stepUpGrantReply = `{"validUntil":"2026-11-18T10:15:00Z"}`
+)
+
+// procs is the short names of f's calls, in order.
+func (f *fakeAppCaller) procs() []string {
+	var out []string
+	for _, c := range f.calls {
+		out = append(out, c.proc[strings.LastIndex(c.proc, "/")+1:])
+	}
+	return out
+}
+
+func stepUpFake() *fakeAppCaller {
+	return &fakeAppCaller{
+		replies: map[string]string{"ListEnvironments": shopEnvs, "ScheduleAppDeletion": scheduledReply,
+			"BeginAppStepUp": stepUpChallenge, "CompleteAppStepUp": stepUpGrantReply},
+		seq: map[string][]error{"ScheduleAppDeletion": {errAppStepUpRequired, nil}},
+	}
+}
+
+// The feature: the control plane asks for the app's step-up, forge has it
+// email a code, asks for the code on the terminal, redeems it and schedules.
+func TestAppDelete_StepUpAsksForTheEmailedCodeThenSchedules(t *testing.T) {
+	f := stepUpFake()
+	out, err := runAppCLI(t, f, true, "shop\n123456\n", "app", "delete")
+	appGolden(t, "delete_step_up_interactive.golden", out, err)
+	want := "GetAppDeletion,ListEnvironments,ScheduleAppDeletion,BeginAppStepUp,CompleteAppStepUp,ScheduleAppDeletion"
+	if got := strings.Join(f.procs(), ","); got != want {
+		t.Fatalf("calls = %s, want %s", got, want)
+	}
+	if c := f.called("CompleteAppStepUp"); c[0].req["code"] != "123456" || c[0].req["project"] != "shop" {
+		t.Errorf("CompleteAppStepUp = %v, want the typed code for app shop", c[0].req)
+	}
+	if !slices.Equal(f.scopes, []string{"deploy:read", "deploy:write"}) {
+		t.Errorf("credential helper asked for %v, want deploy:read and deploy:write alone", f.scopes)
+	}
+}
+
+// --code redeems the code without asking for a new one or prompting: the
+// re-run of a run that had no terminal.
+func TestAppDelete_CodeFlagCompletesWithoutATerminal(t *testing.T) {
+	f := stepUpFake()
+	out, err := runAppCLI(t, f, false, "", "app", "delete", "--yes", "--code", "654321")
+	appGolden(t, "delete_step_up_code.golden", out, err)
+	want := "GetAppDeletion,ListEnvironments,ScheduleAppDeletion,CompleteAppStepUp,ScheduleAppDeletion"
+	if got := strings.Join(f.procs(), ","); got != want {
+		t.Fatalf("calls = %s, want %s", got, want)
+	}
+	if c := f.called("CompleteAppStepUp"); c[0].req["code"] != "654321" {
+		t.Errorf("CompleteAppStepUp = %v, want --code's", c[0].req)
+	}
+}
+
+// A live step-up from an earlier run needs no code: the first schedule
+// succeeds, and --code goes unused.
+func TestAppDelete_LiveStepUpSendsNoCode(t *testing.T) {
+	f := stepUpFake()
+	f.seq = nil
+	if _, err := runAppCLI(t, f, false, "", "app", "delete", "--yes", "--code", "654321"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.called("BeginAppStepUp")) + len(f.called("CompleteAppStepUp")); n != 0 {
+		t.Errorf("step-up rpcs called %d times with a step-up live", n)
+	}
+}
+
+// With no terminal and no --code, forge has the code sent, says where, and
+// stops with exit 9: a person must read the email.
+func TestAppDelete_NoTerminalSendsTheCodeAndNeedsAPerson(t *testing.T) {
+	f := stepUpFake()
+	out, err := runAppCLI(t, f, false, "", "app", "delete", "--yes")
+	appGolden(t, "delete_step_up_no_tty.golden", out, err)
+	if got := exitCodeForError(err); got != exitNeedsHuman {
+		t.Errorf("exit = %d, want %d (%v)", got, exitNeedsHuman, err)
+	}
+	if n := len(f.called("CompleteAppStepUp")); n != 0 {
+		t.Error("redeemed a code nobody entered")
+	}
+	if n := len(f.called("ScheduleAppDeletion")); n != 1 {
+		t.Errorf("ScheduleAppDeletion calls = %d, want the one refused", n)
+	}
+}
+
+// A code an earlier run sent a moment ago is still the one: the too-soon
+// refusal is not an error, and forge asks for that code.
+func TestAppDelete_CodeSentAMomentAgoIsAskedFor(t *testing.T) {
+	f := stepUpFake()
+	f.errs = map[string]error{"BeginAppStepUp": &cloud.Error{Code: cloud.CodeResourceExhausted,
+		Message: "a step-up code was sent a moment ago; wait a minute before asking for another"}}
+	out, err := runAppCLI(t, f, true, "shop\n111222\n", "app", "delete")
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "less than a minute ago") {
+		t.Errorf("out = %s", out)
+	}
+	if c := f.called("CompleteAppStepUp"); len(c) != 1 || c[0].req["code"] != "111222" {
+		t.Errorf("CompleteAppStepUp = %+v", c)
+	}
+}
+
+func TestAppDelete_StepUpRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		stdin string
+		errs  map[string]error
+		want  []string
+	}{
+		{"invalid code", []string{"app", "delete", "--yes", "--code", "000000"}, "",
+			map[string]error{"CompleteAppStepUp": &cloud.Error{Code: cloud.CodePermissionDenied, Message: "the step-up code is not valid; request a new one"}},
+			[]string{"did not accept the step-up code", "not valid", "re-run `forge app delete --yes` without --code"}},
+		{"no step-up rpc", []string{"app", "delete"}, "shop\n",
+			map[string]error{"BeginAppStepUp": &cloud.Error{Code: cloud.CodeUnimplemented, HTTPStatus: 501}},
+			[]string{"does not serve DeployService/BeginAppStepUp", "forge app teardown"}},
+		{"bare 404 step-up rpc", []string{"app", "delete", "--yes", "--code", "1"}, "",
+			map[string]error{"CompleteAppStepUp": &cloud.Error{HTTPStatus: 404}},
+			[]string{"does not serve DeployService/CompleteAppStepUp"}},
+		{"no mailer", []string{"app", "delete"}, "shop\n",
+			map[string]error{"BeginAppStepUp": &cloud.Error{Code: cloud.CodeUnavailable, Message: "a step-up code cannot be sent to this account right now"}},
+			[]string{"cannot send a step-up code", "verified email address"}},
+		{"bound token refused at the step-up", []string{"app", "delete"}, "shop\n",
+			map[string]error{"BeginAppStepUp": personLoginRequired("is bound to a daemon session")},
+			[]string{"refused to step up for the deletion of app \"shop\"", "bound to a daemon session", "Run `reliant auth login` in your own terminal"}},
+		{"too soon without a terminal", []string{"app", "delete", "--yes"}, "",
+			map[string]error{"BeginAppStepUp": &cloud.Error{Code: cloud.CodeResourceExhausted, Message: "a step-up code was sent a moment ago"}},
+			[]string{"less than a minute ago", "`forge app delete --yes --code <code>`"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := stepUpFake()
+			f.errs = tc.errs
+			_, err := runAppCLI(t, f, tc.stdin != "", tc.stdin, tc.args...)
+			if err == nil {
+				t.Fatal("want a refusal")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("err lacks %q:\n%v", w, err)
+				}
+			}
+			if n := len(f.called("ScheduleAppDeletion")); n != 1 {
+				t.Errorf("ScheduleAppDeletion calls = %d, want only the refused one", n)
+			}
+		})
+	}
+}
+
+// A protected environment's step-up is not the app's: forge sends no app
+// code and says each protected env needs its own.
+func TestAppDelete_ProtectedEnvStepUpIsNotTheAppStepUp(t *testing.T) {
 	f := &fakeAppCaller{
 		replies: map[string]string{"ListEnvironments": shopEnvs},
-		errs: map[string]error{"ScheduleAppDeletion": &cloud.Error{Code: cloud.CodeFailedPrecondition, Reason: reasonStepUpRequired,
-			Message: "this environment is protected: confirm with a step-up code (BeginStepUp/CompleteStepUp) first"}},
+		errs:    map[string]error{"ScheduleAppDeletion": errEnvStepUpRequired},
 	}
 	out, err := runAppCLI(t, f, false, "", "app", "delete", "--yes")
 	appGolden(t, "delete_step_up.golden", out, err)
+	if n := len(f.called("BeginAppStepUp")); n != 0 {
+		t.Error("asked for an app code for a protected environment's step-up")
+	}
 }
 
-func TestAppDelete_PermissionDeniedNamesWhoMay(t *testing.T) {
-	f := &fakeAppCaller{
-		replies: map[string]string{"ListEnvironments": shopEnvs},
-		errs: map[string]error{"ScheduleAppDeletion": &cloud.Error{Code: cloud.CodePermissionDenied,
-			Message: "deleting an app needs a signed-in org owner or admin; machine credentials cannot schedule or cancel it"}},
-	}
-	_, err := runAppCLI(t, f, false, "", "app", "delete", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "machine credentials cannot") || !strings.Contains(err.Error(), "org owner or admin") {
+// The app step-up redeemed, the retry still refused for one: reported, and
+// tried once only.
+func TestAppDelete_StepUpStillRequiredAfterTheCodeIsReported(t *testing.T) {
+	f := stepUpFake()
+	f.seq = map[string][]error{"ScheduleAppDeletion": {errAppStepUpRequired, errAppStepUpRequired}}
+	_, err := runAppCLI(t, f, false, "", "app", "delete", "--yes", "--code", "1")
+	if err == nil || !strings.Contains(err.Error(), "--code <code>") || !strings.Contains(err.Error(), "protected environment") {
 		t.Fatalf("err = %v", err)
+	}
+	if n := len(f.called("ScheduleAppDeletion")); n != 2 {
+		t.Errorf("ScheduleAppDeletion calls = %d, want 2", n)
+	}
+}
+
+func TestAppDeleteCancel_RunsTheStepUp(t *testing.T) {
+	f := &fakeAppCaller{
+		replies: map[string]string{"GetAppDeletion": scheduledDeletion, "CompleteAppStepUp": stepUpGrantReply,
+			"CancelAppDeletion": `{"resumedDeploymentIds":["dep_api"]}`},
+		seq: map[string][]error{"CancelAppDeletion": {errAppStepUpRequired, nil}},
+	}
+	out, err := runAppCLI(t, f, false, "", "app", "delete", "--cancel", "--code", "424242")
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	want := "GetAppDeletion,CancelAppDeletion,CompleteAppStepUp,CancelAppDeletion"
+	if got := strings.Join(f.procs(), ","); got != want {
+		t.Fatalf("calls = %s, want %s", got, want)
+	}
+	if !strings.Contains(out, "Cancelled the deletion") {
+		t.Errorf("out = %s", out)
+	}
+
+	// No terminal, no --code: the code is sent and the re-run is named.
+	f = &fakeAppCaller{
+		replies: map[string]string{"GetAppDeletion": scheduledDeletion, "BeginAppStepUp": stepUpChallenge},
+		errs:    map[string]error{"CancelAppDeletion": errAppStepUpRequired},
+	}
+	_, err = runAppCLI(t, f, false, "", "app", "delete", "--cancel")
+	if exitCodeForError(err) != exitNeedsHuman || !strings.Contains(err.Error(), "`forge app delete --cancel --code <code>`") {
+		t.Fatalf("exit %d, err = %v", exitCodeForError(err), err)
+	}
+}
+
+func TestAppDelete_CodeWithStatusIsRefused(t *testing.T) {
+	f := &fakeAppCaller{}
+	_, err := runAppCLI(t, f, false, "", "app", "delete", "--status", "--code", "1")
+	if err == nil || !strings.Contains(err.Error(), "--status changes nothing") || len(f.calls) != 0 {
+		t.Fatalf("err = %v, calls = %v", err, f.calls)
+	}
+}
+
+// personLoginRequired and adminRequired are control-plane#4025's refusals of
+// who is asking, as it sends them.
+func personLoginRequired(what string) *cloud.Error {
+	return &cloud.Error{Code: cloud.CodePermissionDenied, Reason: reasonAppDeletionPersonLoginRequired,
+		Message: "deleting an app needs your own sign-in as an org owner or admin; this token " + what +
+			". Run `reliant auth login` in your own terminal, or `forge login`, and retry"}
+}
+
+func adminRequired(why string) *cloud.Error {
+	return &cloud.Error{Code: cloud.CodePermissionDenied, Reason: reasonAppDeletionAdminRequired,
+		Message: "deleting an app needs an org owner or admin, and " + why}
+}
+
+// Every refusal of who is asking names the fix that applies, and never sends
+// a person who is already signed in round to sign in again for nothing.
+func TestAppDelete_PermissionDeniedNamesTheFix(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     *cloud.Error
+		want    []string
+		notWant []string
+	}{
+		// control-plane#4025's refusals, verbatim.
+		{"bound token", personLoginRequired("is bound to a daemon session"),
+			[]string{"this token is bound to a daemon session", "Run `reliant auth login` in your own terminal", "`forge login` for standalone forge"},
+			[]string{"predates", "below admin"}},
+		{"automation token", personLoginRequired("is an org automation token, which acts as no one"),
+			[]string{"which acts as no one", "Run `reliant auth login` in your own terminal"}, []string{"predates"}},
+		{"mcp token", personLoginRequired("was issued to an MCP client"),
+			[]string{"issued to an MCP client", "Run `reliant auth login` in your own terminal"}, []string{"predates"}},
+		{"below admin", adminRequired("you are not one in this organization"),
+			[]string{"you are not one in this organization", "member below admin", "an owner or admin runs it"}, []string{"reliant auth login"}},
+		{"personal token below admin", adminRequired("the person this token acts as is not one in its organization"),
+			[]string{"acts as is not one", "member below admin"}, []string{"reliant auth login"}},
+		{"no deploy:write scope", &cloud.Error{Code: cloud.CodePermissionDenied,
+			Message: "this machine credential does not carry the deploy:write scope"},
+			[]string{"does not carry the deploy:write scope", "org automation token", "below admin"}, []string{"predates"}},
+		{"no deploy:write grant", &cloud.Error{Code: cloud.CodePermissionDenied,
+			Message: "the person this token acts as does not hold deploy:write in its organization"},
+			[]string{"does not hold deploy:write", "below admin"}, []string{"predates"}},
+		// A control plane that predates the reasons.
+		{"bound token, older control plane", &cloud.Error{Code: cloud.CodePermissionDenied,
+			Message: "a token bound to a daemon cannot delete an app"},
+			[]string{"Run `reliant auth login` in your own terminal", "predates"}, nil},
+		{"machine credential, older control plane", &cloud.Error{Code: cloud.CodePermissionDenied,
+			Message: "deleting an app needs a signed-in org owner or admin; machine credentials cannot schedule or cancel it"},
+			[]string{"machine credentials cannot", "Run `reliant auth login` in your own terminal", "predates"}, []string{"ask one"}},
+		{"no reason, unrecognized", &cloud.Error{Code: cloud.CodePermissionDenied, Message: "insufficient role"},
+			[]string{"insufficient role", "org automation token", "below admin"}, []string{"ask one"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeAppCaller{
+				replies: map[string]string{"ListEnvironments": shopEnvs},
+				errs:    map[string]error{"ScheduleAppDeletion": tc.err},
+			}
+			_, err := runAppCLI(t, f, false, "", "app", "delete", "--yes")
+			if err == nil {
+				t.Fatal("want the refusal")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("err lacks %q:\n%v", w, err)
+				}
+			}
+			for _, w := range tc.notWant {
+				if strings.Contains(err.Error(), w) {
+					t.Errorf("err has %q:\n%v", w, err)
+				}
+			}
+		})
 	}
 }
 

@@ -74,7 +74,7 @@ plane the project is bound to (`.forge/hosted-projects.json`, or
 ```
 forge app stop [--yes]                   # suspend every env; storage keeps billing
 forge app teardown [--yes] [--keep-data] # delete every env, keep the app; nothing bills
-forge app delete [--yes]                 # schedule the app's deletion (7-day grace window)
+forge app delete [--yes] [--code <c>]    # schedule the app's deletion (7-day grace window)
 forge app delete --status | --cancel     # show it / cancel it until the purge starts
 ```
 
@@ -100,11 +100,17 @@ forge app delete --status | --cancel     # show it / cancel it until the purge s
   images, domains and certificates, and secrets, and frees the name; activity,
   audit and spend history stay. `--cancel` starts again what the deletion
   stopped. `--status` also says when the purge waits on a paused secret
-  destroy. It needs an org owner or admin signed in as a person (tokens are
-  refused) with a live step-up on every protected env: on a `step_up_required`
-  refusal, step up in the Reliant web app and re-run. A control plane that
-  predates app deletion answers Unimplemented; forge says so and changes
-  nothing (`teardown` still works there).
+  destroy. It needs an org owner or admin acting as themselves — their own
+  sign-in (`reliant auth login`, or `forge login` standalone), not an org
+  automation token or a token bound to an agent's session — and a step-up for
+  the app: forge has the control plane email the caller a one-time code and
+  asks for it. With no TTY (or `CI=1`) that run prints where the code went and
+  exits 9; the person re-runs with `--code <code>` (`--yes` never skips the
+  code). A live step-up lasts a few minutes, so a re-run inside it sends no new
+  code. Each protected env needs its own step-up too, in the Reliant web app.
+  A control plane that predates app deletion, or the app step-up, answers
+  Unimplemented; forge says so and changes nothing (`teardown` still works
+  there).
 
 ## Preview environments
 

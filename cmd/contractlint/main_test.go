@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/linter/contract"
 )
 
@@ -90,7 +91,7 @@ func runContractlint(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], append([]string{"-test.run=^TestMain_AsChild$", "--"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CONTRACTLINT_AS_MAIN=1", "GOFLAGS=-mod=mod", "GOPROXY=off")
+	cmd.Env = goexec.WithTrimpath(append(os.Environ(), "CONTRACTLINT_AS_MAIN=1", "GOFLAGS=-mod=mod", "GOPROXY=off"))
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {

@@ -62,6 +62,9 @@ func runFakeDlvServer(args []string) int {
 
 func launchTestDlv(t *testing.T) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("spawns a fake dlv subprocess with loopback TCP listeners; runs in task test")
+	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Skipf("cannot locate the test binary: %v", err)

@@ -3,12 +3,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -107,16 +107,14 @@ func TestRunReportsAFailedPack(t *testing.T) {
 	}
 }
 
-// The whole command in process: it packs, writes the routing environment,
-// serves, and returns nil on SIGINT. SIGINT is also caught by the test's own
-// channel so a signal that lands before run is listening cannot kill the test
-// process; it is resent until run returns.
+// Exercise SIGINT in a child: readiness is announced after signal registration,
+// and cancellation always kills and reaps the child, including on test failure.
 func TestRunServesUntilInterrupted(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs npm pack; runs in task test")
+		t.Skip("runs npm pack in a child process; runs in task test")
 	}
 	if runtime.GOOS == "windows" {
-		t.Skip("cannot deliver SIGINT to the test's own process on Windows")
+		t.Skip("cannot deliver SIGINT to a child on Windows")
 	}
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm not on PATH")
@@ -125,42 +123,67 @@ func TestRunServesUntilInterrupted(t *testing.T) {
 	dir := writePkg(t, "@acme/lib", "1.2.0")
 	envFile := filepath.Join(t.TempDir(), "env")
 
-	self, err := os.FindProcess(os.Getpid())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMain_AsChild$", "--",
+		"-pack", dir, "-env-file", envFile, "-upstream", up.URL)
+	cmd.Env = append(os.Environ(), "NPM_OVERLAY_AS_MAIN=1")
+	cmd.WaitDelay = 5 * time.Second
+	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard := make(chan os.Signal, 64)
-	signal.Notify(guard, os.Interrupt)
-	t.Cleanup(func() { signal.Stop(guard) })
-
-	done := make(chan error, 1)
-	go func() { done <- run([]string{dir}, envFile, up.URL) }()
-
-	deadline := time.After(2 * time.Minute)
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
-	sawEnv := ""
-	for {
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Fatalf("run returned %v, want nil after SIGINT", err)
-			}
-			goto finished
-		case <-deadline:
-			t.Fatal("run did not return after SIGINT")
-		case <-tick.C:
-			if sawEnv == "" {
-				if b, err := os.ReadFile(envFile); err == nil && len(b) > 0 {
-					sawEnv = string(b)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{}, 1)
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		sc := bufio.NewScanner(stderr)
+		for sc.Scan() {
+			if servingLine.MatchString(sc.Text()) {
+				select {
+				case ready <- struct{}{}:
+				default:
 				}
 			}
-			if sawEnv != "" {
-				_ = self.Signal(os.Interrupt)
-			}
 		}
+	}()
+	finished := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(finished)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-finished
+		<-scanned
+	})
+	select {
+	case <-ready:
+	case <-finished:
+		t.Fatalf("overlay exited before readiness: %v", waitErr)
+	case <-ctx.Done():
+		t.Fatal("overlay did not announce readiness:", ctx.Err())
 	}
-finished:
+	b, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawEnv := string(b)
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+		if waitErr != nil {
+			t.Fatalf("overlay returned %v, want nil after SIGINT", waitErr)
+		}
+	case <-ctx.Done():
+		t.Fatal("overlay did not return after SIGINT:", ctx.Err())
+	}
 	for _, want := range []string{"npm_config_globalconfig=", "pnpm_config_userconfig=", `pnpm_config_minimum_release_age_exclude=["@acme/lib"]`} {
 		if !strings.Contains(sawEnv, want) {
 			t.Errorf("env file lacks %q:\n%s", want, sawEnv)

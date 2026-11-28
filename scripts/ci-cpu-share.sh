@@ -38,15 +38,22 @@ case "${FORGE_HEAVY_SHARE:-}" in
   *) echo "${FORGE_HEAVY_SHARE} FORGE_HEAVY_SHARE"; exit 0 ;;
 esac
 
-cpus=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+# Every count falls back to a number when its source is unreadable or prints
+# something else (no nproc, no /proc/meminfo, an empty slot status), so no
+# arithmetic below sees an empty or non-numeric operand.
+int_or() { [[ "$1" =~ ^[0-9]+$ ]] && echo "$1" || echo "$2"; }
+cpus=$(int_or "$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)" 4)
+((cpus > 0)) || cpus=4
 cpu_src=nproc
-mem_kib=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null)
-[[ -n "$mem_kib" ]] || mem_kib=$(($(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1024))
+mem_kib=$(int_or "$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null)" "")
+[[ -n "$mem_kib" ]] || mem_kib=$(($(int_or "$(sysctl -n hw.memsize 2>/dev/null)" 0) / 1024))
 root=${CI_CPU_SHARE_CGROUP_ROOT:-/sys/fs/cgroup}
 cg=${CI_CPU_SHARE_CGROUP:-$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)}
 while [[ -n "$cg" ]]; do
   # cpu.max is "<quota> <period>", or "max <period>" for none.
+  q="" p=""
   read -r q p 2>/dev/null <"$root$cg/cpu.max" || q=max
+  p=$(int_or "$p" 0)
   case "$q" in
     '' | max | *[!0-9]*) ;;
     *) if ((${p:-0} > 0 && q / p < cpus)); then cpus=$((q / p > 0 ? q / p : 1)) cpu_src="cgroup cpu.max"; fi ;;
@@ -62,7 +69,7 @@ case "${GOMAXPROCS:-}" in
   *) echo "$((GOMAXPROCS < cpus ? GOMAXPROCS : cpus)) GOMAXPROCS from the environment"; exit 0 ;;
 esac
 
-mem_gib=${CI_CPU_SHARE_MEM_GIB:-$((mem_kib / 1048576))}
+mem_gib=$(int_or "${CI_CPU_SHARE_MEM_GIB:-$((mem_kib / 1048576))}" 0)
 slotforge=()
 if command -v forge >/dev/null 2>&1; then
   slotforge=(forge)
@@ -71,7 +78,7 @@ elif command -v reliant >/dev/null 2>&1; then
 fi
 holders=
 if ((${#slotforge[@]})); then
-  holders=$({ "${slotforge[@]}" machine slot status --class heavy --json | jq -e '.holders | length'; } 2>/dev/null) || holders=
+  holders=$({ "${slotforge[@]}" machine slot status --class heavy --json | jq -e '.holders | arrays | length'; } 2>/dev/null) || holders=
 fi
 case "$holders" in
   '' | *[!0-9]*) busy=3 busy_src="heavy-slot holders unreadable, assumed 3" ;;

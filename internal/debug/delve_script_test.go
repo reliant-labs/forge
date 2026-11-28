@@ -308,6 +308,9 @@ func listenScript(f *scriptDlv, l net.Listener) {
 // connected to it, plus f for assertions.
 func serveScript(t *testing.T, f *scriptDlv) *DelveDebugger {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("loopback TCP/RPC server with asynchronous commands; runs in task test")
+	}
 	f.hang = make(chan struct{})
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -23,7 +23,7 @@ package cli
 // the caller may not write is reported and left running); teardown is an org
 // owner's or admin's; delete and its cancel also need a live step-up for the
 // app — a one-time code the control plane emails the caller, which forge asks
-// for (or takes as --code) and redeems — and one on every protected env, which
+// for (or reads with --code-stdin) and redeems — and one on every protected env, which
 // forge reports as the control plane sends it.
 
 import (
@@ -448,7 +448,7 @@ func appDeletionError(err error, t appTarget, verb, rpc string) error {
 	case errors.As(err, &cerr) && cerr.HasReason(reasonStepUpRequired):
 		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
 			"fix: re-run `forge app delete` (or `forge app delete --cancel`): forge has the control plane email you a one-time code and asks for it. "+
-			"With no terminal, that run exits %d after the code is sent, and the re-run takes it as `--code <code>`. "+
+			"With no terminal, that run exits %d after the code is sent, and the re-run takes it as `--code-stdin`. "+
 			"Each protected environment of the app needs its own step-up too.\nNothing was changed",
 			verb, t.Project, appCallMessage(err), exitNeedsHuman)
 	case hostedErrorHasCode(err, cloud.CodePermissionDenied) && personLoginRefusal(err):
@@ -592,12 +592,13 @@ func runAppStepUp(ctx context.Context, t appTarget, opts appStepUpOptions, out i
 		_, _ = fmt.Fscanln(opts.In, &code)
 		if code = strings.TrimSpace(code); code == "" {
 			return fmt.Errorf("no step-up code was entered for app %q; nothing was changed\n"+
-				"fix: re-run `%s` and enter the code, or pass it as `--code <code>` while it is valid", t.Project, opts.Retry)
+				"fix: re-run `%s` and enter the code, or pass it as `--code-stdin` while it is valid", t.Project, opts.Retry)
 		}
 	}
 	var g appStepUpGrantWire
 	if err := t.Client.Call(ctx, procCompleteAppStepUp, map[string]any{"project": t.Project, "code": code}, &g); err != nil {
-		return appStepUpError(err, t, opts, "CompleteAppStepUp")
+		// A server refusal must not echo the submitted secret into diagnostics.
+		return errors.New(strings.ReplaceAll(appStepUpError(err, t, opts, "CompleteAppStepUp").Error(), code, "[redacted]"))
 	}
 	if g.ValidUntil != "" {
 		fmt.Fprintf(out, "Step-up confirmed for app %q until %s.\n", t.Project, wireTime(g.ValidUntil))
@@ -649,7 +650,7 @@ func (e *appStepUpPending) Error() string {
 	}
 	return fmt.Sprintf("app %q needs a step-up before this can go ahead: %s, and this run cannot ask for it "+
 		"(no interactive terminal, or CI is set); nothing was changed\n"+
-		"fix: read the code from that email and re-run with it while it is valid: `%s --code <code>`", e.project, sent, e.retry)
+		"fix: read the code from that email and re-run with it while it is valid: `%s --code-stdin`", e.project, sent, e.retry)
 }
 
 func getAppDeletion(ctx context.Context, t appTarget) (*appDeletionWire, error) {
@@ -923,7 +924,7 @@ func appDeleteRetry(cancel, yes bool, endpoint string) string {
 }
 
 func newAppDeleteCmd() *cobra.Command {
-	var yes, cancel, status bool
+	var yes, cancel, status, codeStdin bool
 	var token, endpoint, code string
 	cmd := &cobra.Command{
 		Use:   "delete [--cancel | --status]",
@@ -954,8 +955,13 @@ email you a one-time code and asks for the code here. With no terminal (or
 CI=1) that run says where the code went and exits 9; re-run with it:
 
   forge app delete --yes                 emails a code, exits 9
-  forge app delete --yes --code 123456   redeems it and schedules the deletion
-  forge app delete --cancel --code <c>   the same for a cancel
+  forge app delete --yes --code-stdin < /secure/code   redeems it and schedules deletion
+  forge app delete --cancel --code-stdin < /secure/code   the same for a cancel
+
+Supply the emailed code as one line through a pipe or an owner-readable file
+(shown as /secure/code above), then remove that file. Never put the code in a
+shell command: --code remains compatible but exposes it in history and process
+arguments. --code-stdin reserves stdin for the code; deletion also needs --yes.
 
 --yes skips only the typed-name prompt, never the code. A step-up stays live
 for a few minutes (the control plane says until when), so a re-run inside it
@@ -968,8 +974,19 @@ reported as such, and nothing is changed.`,
 			if cancel && status {
 				return errors.New("--cancel and --status are different requests\nfix: pass one of them")
 			}
-			if status && code != "" {
-				return errors.New("--code confirms a deletion or its cancel; --status changes nothing and needs none\nfix: drop --code")
+			if codeStdin && cmd.Flags().Changed("code") {
+				return errors.New("--code and --code-stdin are different inputs\nfix: use --code-stdin alone")
+			}
+			if status && (code != "" || codeStdin) {
+				return errors.New("a code confirms a deletion or its cancel; --status changes nothing and needs none\nfix: drop --code or --code-stdin")
+			}
+			if codeStdin {
+				if !cancel && !yes {
+					return errors.New("--code-stdin requires --yes for deletion so stdin is reserved for the code")
+				}
+				if _, err := fmt.Fscanln(lifecycleStdin, &code); err != nil || strings.TrimSpace(code) == "" {
+					return errors.New("could not read a step-up code from stdin\nfix: supply one code on a line with --code-stdin")
+				}
 			}
 			if !cancel && !status {
 				if err := requireConfirmable(yes, "delete", hostedProjectName()); err != nil {
@@ -994,7 +1011,8 @@ reported as such, and nothing is changed.`,
 	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm without the typed-name prompt (required when non-interactive); never skips the step-up code")
 	cmd.Flags().BoolVar(&cancel, "cancel", false, "Cancel the app's scheduled deletion (until its purge starts)")
 	cmd.Flags().BoolVar(&status, "status", false, "Show the app's scheduled deletion, if any, and change nothing")
-	cmd.Flags().StringVar(&code, "code", "", "The one-time step-up code the control plane emailed you, for a run with no terminal to ask on")
+	cmd.Flags().StringVar(&code, "code", "", "The emailed one-time step-up code (prefer --code-stdin to keep it out of history and process arguments)")
+	cmd.Flags().BoolVar(&codeStdin, "code-stdin", false, "Read the emailed one-time step-up code from stdin (requires --yes unless cancelling)")
 	addAppTargetFlags(cmd, &token, &endpoint)
 	return cmd
 }

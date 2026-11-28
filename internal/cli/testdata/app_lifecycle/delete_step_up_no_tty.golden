@@ -14,4 +14,4 @@ To keep the app's name and releases but stop every charge, use `forge app teardo
 App "shop" needs a step-up: a one-time code was sent to a***@example.com, valid until 2026-11-18 10:10 UTC.
 --- error
 app "shop" needs a step-up before this can go ahead: a one-time code was emailed to a***@example.com (valid until 2026-11-18 10:10 UTC), and this run cannot ask for it (no interactive terminal, or CI is set); nothing was changed
-fix: read the code from that email and re-run with it while it is valid: `forge app delete --yes --code <code>`
+fix: read the code from that email and re-run with it while it is valid: `forge app delete --yes --code-stdin`

@@ -518,7 +518,7 @@ func TestAppDelete_StepUpRefusals(t *testing.T) {
 			[]string{"refused to step up for the deletion of app \"shop\"", "bound to a daemon session", "Run `reliant auth login` in your own terminal"}},
 		{"too soon without a terminal", []string{"app", "delete", "--yes"}, "",
 			map[string]error{"BeginAppStepUp": &cloud.Error{Code: cloud.CodeResourceExhausted, Message: "a step-up code was sent a moment ago"}},
-			[]string{"less than a minute ago", "`forge app delete --yes --code <code>`"}},
+			[]string{"less than a minute ago", "`forge app delete --yes --code-stdin`"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := stepUpFake()
@@ -559,7 +559,7 @@ func TestAppDelete_StepUpStillRequiredAfterTheCodeIsReported(t *testing.T) {
 	f := stepUpFake()
 	f.seq = map[string][]error{"ScheduleAppDeletion": {errAppStepUpRequired, errAppStepUpRequired}}
 	_, err := runAppCLI(t, f, false, "", "app", "delete", "--yes", "--code", "1")
-	if err == nil || !strings.Contains(err.Error(), "--code <code>") || !strings.Contains(err.Error(), "protected environment") {
+	if err == nil || !strings.Contains(err.Error(), "--code-stdin") || !strings.Contains(err.Error(), "protected environment") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.called("ScheduleAppDeletion")); n != 2 {
@@ -591,8 +591,39 @@ func TestAppDeleteCancel_RunsTheStepUp(t *testing.T) {
 		errs:    map[string]error{"CancelAppDeletion": errAppStepUpRequired},
 	}
 	_, err = runAppCLI(t, f, false, "", "app", "delete", "--cancel")
-	if exitCodeForError(err) != exitNeedsHuman || !strings.Contains(err.Error(), "`forge app delete --cancel --code <code>`") {
+	if exitCodeForError(err) != exitNeedsHuman || !strings.Contains(err.Error(), "`forge app delete --cancel --code-stdin`") {
 		t.Fatalf("exit %d, err = %v", exitCodeForError(err), err)
+	}
+}
+
+func TestAppDelete_CodeStdin(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		name := "accepted"
+		if refused {
+			name = "refused"
+		}
+		t.Run(name, func(t *testing.T) {
+			const code = "738291"
+			f := stepUpFake()
+			if refused {
+				f.errs = map[string]error{"CompleteAppStepUp": &cloud.Error{
+					Code: cloud.CodePermissionDenied, Message: "invalid code " + code}}
+			}
+			out, err := runAppCLI(t, f, false, code+"\n", "app", "delete", "--yes", "--code-stdin")
+			if refused != (err != nil) {
+				t.Fatalf("unexpected result: %v", err)
+			}
+			calls := f.called("CompleteAppStepUp")
+			if len(calls) != 1 || calls[0].req["code"] != code {
+				t.Fatal("stdin code was not redeemed")
+			}
+			if len(f.called("BeginAppStepUp")) != 0 {
+				t.Fatal("sent a new code instead of redeeming stdin")
+			}
+			if strings.Contains(out, code) || (err != nil && strings.Contains(err.Error(), code)) {
+				t.Fatal("code leaked into output or retry diagnostics")
+			}
+		})
 	}
 }
 

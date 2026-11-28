@@ -287,7 +287,12 @@ func TestMainServesAndStopsOnSIGTERM(t *testing.T) {
 	dir := writePkg(t, "@acme/lib", "1.2.0")
 	envFile := filepath.Join(t.TempDir(), "env")
 
-	cmd := child(t, "-pack", dir, "-env-file", envFile, "-upstream", up.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMain_AsChild$", "--",
+		"-pack", dir, "-env-file", envFile, "-upstream", up.URL)
+	cmd.Env = append(os.Environ(), "NPM_OVERLAY_AS_MAIN=1")
+	cmd.WaitDelay = 5 * time.Second
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -300,12 +305,30 @@ func TestMainServesAndStopsOnSIGTERM(t *testing.T) {
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
-			lines <- sc.Text()
+			select {
+			case lines <- sc.Text():
+			case <-ctx.Done():
+			}
 		}
 		close(lines)
 		exited <- cmd.Wait()
+		close(exited)
 	}()
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	t.Cleanup(func() {
+		cancel()
+		// Unblock the scanner even if a descendant still holds stderr open.
+		_ = stderr.Close()
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			_ = cmd.Process.Kill()
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+				t.Error("overlay child was not reaped after cancellation and kill")
+			}
+		}
+	})
 
 	var url string
 	timeout := time.After(2 * time.Minute)

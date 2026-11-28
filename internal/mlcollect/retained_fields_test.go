@@ -25,7 +25,7 @@ func TestCollectSerializedRetainedFields(t *testing.T) {
 	if err := f.kube.Tracker().Add(&corev1.Node{ObjectMeta: meta("", "retention"),
 		Spec: corev1.NodeSpec{ProviderID: sas}, Status: corev1.NodeStatus{
 			Conditions: []corev1.NodeCondition{{Message: "node-message-secret"}},
-			Images: []corev1.ContainerImage{{Names: []string{sas}}},
+			Images:     []corev1.ContainerImage{{Names: []string{sas}}},
 		}}); err != nil {
 		t.Fatal(err)
 	}

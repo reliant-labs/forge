@@ -95,7 +95,7 @@ func TestCollectSerializedCoreCredentials(t *testing.T) {
 	})
 	f.kube.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, &corev1.NodeList{Items: []corev1.Node{{ObjectMeta: meta("", "gpu-0"),
-			Spec: corev1.NodeSpec{ProviderID: "https://user:provider-password@host"},
+			Spec:   corev1.NodeSpec{ProviderID: "https://user:provider-password@host"},
 			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue, Message: "node-condition-secret"}}, Images: []corev1.ContainerImage{{Names: []string{"https://user:image-password@host/image"}}}},
 		}}}, nil
 	})

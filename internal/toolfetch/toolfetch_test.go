@@ -507,6 +507,12 @@ func TestToolsArePkgToolpins(t *testing.T) {
 	if Syft.Version != templates.SyftVersion || Grype.Version != templates.GrypeVersion {
 		t.Errorf("tool versions %s/%s are not templates' pins", Syft.Version, Grype.Version)
 	}
+	// The KCL CLI is the release of the KCL runtime forge embeds and renders
+	// with; TestKCLVersionIsPinnedEverywhere holds that one to go.mod and to
+	// install-release-tool's kcl line.
+	if KCL.Version != templates.KCLVersion {
+		t.Errorf("kcl %s is not templates.KCLVersion %s, the KCL forge embeds", KCL.Version, templates.KCLVersion)
+	}
 }
 
 // canonical is dir with every link and short name resolved: the form the
@@ -531,5 +537,100 @@ func assertNoStaging(t *testing.T, dir string) {
 		if strings.HasPrefix(e.Name(), ".") {
 			t.Errorf("staging left behind: %s", e.Name())
 		}
+	}
+}
+
+// kcl's release names its archives kcl-<tag>-<os>-<arch>.<ext>, not as
+// goreleaser does, and nothing builds it with go install. A Tool with an
+// AssetPattern downloads the archive under that name, verifies both pins and
+// installs the binary; on a platform with no archive it is unavailable even
+// with Go on PATH, and says so without naming a `go install` it cannot run.
+func TestEnsureKCLShapedRelease(t *testing.T) {
+	t.Parallel()
+	archive := tarGz(t, "kcl", fakeBinary)
+	tool := Tool{Name: "kcl", Version: "v1.2.3", Repo: "acme/cli", AssetPattern: "kcl-{version}-{goos}-{goarch}.{format}",
+		Checksums: map[string]string{}, BinaryChecksums: map[string]string{}}
+	asset := tool.Asset("linux", "amd64")
+	if asset != "kcl-v1.2.3-linux-amd64.tar.gz" || tool.Asset("windows", "arm64") != "kcl-v1.2.3-windows-arm64.zip" {
+		t.Fatalf("Asset = %s / %s, want kcl's own layout", asset, tool.Asset("windows", "arm64"))
+	}
+	tool.Checksums[asset] = sum(archive)
+	tool.BinaryChecksums[asset] = sum([]byte(fakeBinary))
+	rel := newRelease(t)
+	rel.serve(tool, "linux", "amd64", archive)
+
+	t.Run("installs", func(t *testing.T) {
+		t.Parallel()
+		f := rel.fetcher(t, "linux")
+		in, err := f.Ensure(context.Background(), tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.Source != SourceRelease || !strings.HasSuffix(in.URL, "/acme/cli/releases/download/v1.2.3/kcl-v1.2.3-linux-amd64.tar.gz") || filepath.Base(in.Path) != "kcl" {
+			t.Errorf("installed %+v", in)
+		}
+		if got, err := os.ReadFile(in.Path); err != nil || string(got) != fakeBinary {
+			t.Errorf("binary = %q, %v", got, err)
+		}
+	})
+	t.Run("refuses a substituted archive", func(t *testing.T) {
+		t.Parallel()
+		bad := tool
+		bad.Checksums = map[string]string{asset: sum([]byte("another archive"))}
+		f := rel.fetcher(t, "linux")
+		if _, err := f.Ensure(context.Background(), bad); !errors.Is(err, ErrChecksum) {
+			t.Fatalf("err = %v, want ErrChecksum", err)
+		}
+		if _, ok := f.Find(bad); ok {
+			t.Error("an archive that missed its pin was installed")
+		}
+	})
+	t.Run("unpublished platform", func(t *testing.T) {
+		t.Parallel()
+		f := rel.fetcher(t, "plan9")
+		f.LookPath = func(string) (string, error) { return "/usr/bin/go", nil }
+		if m := f.Method(tool); m != MethodUnavailable {
+			t.Fatalf("Method = %s, want unavailable: kcl has no GoPackage", m)
+		}
+		_, err := f.Ensure(context.Background(), tool)
+		if !errors.Is(err, ErrUnavailable) || strings.Contains(err.Error(), "@v1.2.3") || !strings.Contains(err.Error(), asset) {
+			t.Fatalf("err = %v, want ErrUnavailable naming the published %s and no go install", err, asset)
+		}
+	})
+}
+
+// The real kcl pin resolves to kcl-lang/cli's archive names and URLs, for
+// every platform it publishes.
+func TestKCLPinResolves(t *testing.T) {
+	t.Parallel()
+	if KCL.Repo != "kcl-lang/cli" || KCL.GoPackage != "" {
+		t.Fatalf("KCL = %+v", KCL)
+	}
+	for _, p := range [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}, {"windows", "amd64"}, {"windows", "arm64"}} {
+		f := testFetcher(t.TempDir(), "https://github.com", p[0])
+		f.GOARCH = p[1]
+		if m := f.Method(KCL); m != MethodRelease {
+			t.Errorf("%s/%s: Method = %s, want release", p[0], p[1], m)
+		}
+		ext := ".tar.gz"
+		if p[0] == "windows" {
+			ext = ".zip"
+		}
+		want := "https://github.com/kcl-lang/cli/releases/download/" + templates.KCLVersion + "/kcl-" + templates.KCLVersion + "-" + p[0] + "-" + p[1] + ext
+		if got := f.URL(KCL); got != want {
+			t.Errorf("%s/%s: URL = %s, want %s", p[0], p[1], got, want)
+		}
+	}
+	found := false
+	for _, tool := range Tools() {
+		found = found || tool.Name == "kcl"
+	}
+	for _, tool := range FirstUseTools() {
+		if tool.Name == "kcl" {
+			t.Error("kcl is a first-use tool, but forge never runs it")
+		}
+	}
+	if !found {
+		t.Error("Tools() has no kcl: `forge tools install kcl` cannot install it")
 	}
 }

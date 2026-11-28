@@ -7,7 +7,6 @@ package ciguard
 
 import (
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -177,11 +176,11 @@ func (f ciToolsFixture) exec(t *testing.T, script string, args ...string) (strin
 		"TMPDIR=" + filepath.Dir(f.repo),
 		"GIT_CONFIG_NOSYSTEM=1",
 	}, f.env...)
-	var all, stderr strings.Builder
-	cmd.Stdout = &all
-	cmd.Stderr = io.MultiWriter(&all, &stderr)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 	err := cmd.Run()
-	return all.String(), stderr.String(), err
+	return stdout.String() + stderr.String(), stderr.String(), err
 }
 
 func (f ciToolsFixture) linkOf(t *testing.T, tool string) string {
@@ -358,6 +357,7 @@ func TestCIToolsReusesAnotherRootsGolangciLint(t *testing.T) {
 	}
 
 	cred := f
+	cred.cache = filepath.Join(filepath.Dir(f.repo), ".cache", "reliant-tools-v2")
 	cred.env = []string{"RELIANT_CREDSANDBOX_VERSION=2"}
 	cred.bin = filepath.Join(filepath.Dir(f.repo), "credbin")
 	if out, err := cred.run(t, "--only", "golangci-lint", cred.bin); err == nil || cred.linkOf(t, "golangci-lint") != "" {
@@ -368,6 +368,78 @@ func TestCIToolsReusesAnotherRootsGolangciLint(t *testing.T) {
 	out, err := f.run(t, "--only", "golangci-lint")
 	if err == nil || !strings.Contains(out, "ignoring "+ws+": it is not the pinned release") {
 		t.Errorf("a golangci-lint that is not the pin was reused (err=%v):\n%s", err, out)
+	}
+}
+
+func TestCIToolsCredentialedRefusesUnsafePrimaryCache(t *testing.T) {
+	for _, mode := range []string{"override", "symlink"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newCIToolsFixture(t)
+			outside := f.cache
+			marker := filepath.Join(filepath.Dir(f.repo), "executed")
+			entryIn(t, outside, f.golangciKey, "golangci-lint",
+				"#!/bin/sh\necho executed > '"+marker+"'\n"+strings.TrimPrefix(fakeGolangci(templates.GolangciLintVersion), "#!/bin/sh\n"))
+			if mode == "symlink" {
+				f.cache = filepath.Join(filepath.Dir(f.repo), ".cache", "tools")
+				if err := os.MkdirAll(filepath.Dir(f.cache), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(outside, f.cache); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.env = []string{"RELIANT_CREDSANDBOX_VERSION=2"}
+			out, err := f.run(t, "--only", "golangci-lint")
+			if err == nil || !strings.Contains(out, "refusing primary cache") {
+				t.Fatalf("unsafe primary cache was not refused: %v\n%s", err, out)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Errorf("unsafe entry executed (%v)", err)
+			}
+			if got := f.linkOf(t, "golangci-lint"); got != "" {
+				t.Errorf("unsafe entry linked to %q", got)
+			}
+		})
+	}
+}
+
+func TestCIToolsCredentialedInstallsIntoNewProtectedCache(t *testing.T) {
+	f := newCIToolsFixture(t)
+	f.cache = filepath.Join(filepath.Dir(f.repo), ".cache", "reliant-tools-v2")
+	f.env = []string{"RELIANT_CREDSANDBOX_VERSION=2"}
+	out, err := f.run(t, "--only", "pre-commit")
+	if err != nil {
+		t.Fatalf("protected cache install: %v\n%s", err, out)
+	}
+	if got := f.linkOf(t, "pre-commit"); !strings.HasPrefix(got, f.cache+string(filepath.Separator)) {
+		t.Errorf("protected cache install linked %q:\n%s", got, out)
+	}
+}
+
+func TestCIToolsCredentialedRefusesNoFlockFallback(t *testing.T) {
+	f := newCIToolsFixture(t)
+	f.cache = filepath.Join(filepath.Dir(f.repo), ".cache", "reliant-tools-v2")
+	f.env = []string{"RELIANT_CREDSANDBOX_VERSION=2"}
+	// Only the commands needed before the flock check; no host PATH fallback.
+	f.path = filepath.Join(filepath.Dir(f.repo), "no-flock")
+	if err := os.MkdirAll(f.path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bash", "dirname", "basename", "mkdir"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(f.path, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := f.run(t, "--only", "pre-commit")
+	if err == nil || !strings.Contains(out, "refusing checkout-local install") {
+		t.Fatalf("credentialed no-flock fallback was not refused: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(f.repo, ".forge", "tools", "cache")); !os.IsNotExist(err) {
+		t.Errorf("no-flock fallback created a local cache (%v)", err)
 	}
 }
 

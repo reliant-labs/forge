@@ -60,7 +60,8 @@
 # gates install it once; a release tool builds in <root>/.staging and is renamed
 # into place, and the pre-commit venv (whose scripts embed their absolute path)
 # is built at its final path with .complete written last. Without flock the
-# install root is .forge/tools/cache, this checkout's own. A release asset is
+# install root is .forge/tools/cache, this checkout's own (credentialed commands
+# refuse that fallback). A release asset is
 # fetched by the action's fetch-release-asset.sh and refused unless it matches
 # the pinned sha256: a mismatch installs and links nothing.
 #
@@ -119,14 +120,28 @@ fi
 
 credentialed() { [[ -n ${RELIANT_CREDSANDBOX_VERSION:-} ]]; }
 
+# Resolve existing ancestors physically, including for a not-yet-created cache.
+resolved_dir() {
+  local p=$1 suffix=""
+  [[ $p == /* ]] || p=$PWD/$p
+  while [[ ! -d $p ]]; do
+    [[ ! -e $p && ! -L $p ]] || return 1
+    case $(basename "$p") in . | ..) return 1 ;; esac
+    suffix=/$(basename "$p")$suffix
+    p=$(dirname "$p")
+  done
+  p=$(cd -P "$p" 2>/dev/null && pwd) || return 1
+  (cd -P "$p" && printf '%s\n' "$PWD$suffix")
+}
+
 # in_user_cache DIR: DIR, resolved, is inside $XDG_CACHE_HOME or ~/.cache,
 # resolved — the directories a sandboxed command cannot write for others.
 in_user_cache() {
   local p c
-  p=$(cd -P "$1" 2>/dev/null && pwd) || return 1
+  p=$(resolved_dir "$1") || return 1
   for c in "${XDG_CACHE_HOME:-}" "${HOME:+$HOME/.cache}"; do
     [[ -n $c ]] || continue
-    c=$(cd -P "$c" 2>/dev/null && pwd) || continue
+    c=$(resolved_dir "$c") || continue
     [[ $p == "$c"/?* ]] && return 0
   done
   return 1
@@ -162,6 +177,13 @@ lasting_root() {
 
 # The roots read, in order, and the one a miss installs into (WHERE IT LOOKS,
 # WHERE IT INSTALLS, WHO IT TRUSTS above).
+if credentialed; then
+  if ! in_user_cache "$cache"; then
+    echo "ci-tools: refusing primary cache $cache outside the protected user cache in credentialed mode" >&2
+    exit 1
+  fi
+  cache=$(resolved_dir "$cache") || exit 1
+fi
 roots=("$cache")
 for r in "${RELIANT_TOOLS_CACHE:-}" "${WORKSPACE_CACHE_DIR:+$WORKSPACE_CACHE_DIR/tools}" "${TOOL_CACHE_WORKSPACE_DEFAULT:-/var/cache/workspace}/tools"; do
   [[ -n $r && -d $r && $r != "$cache" ]] || continue
@@ -178,6 +200,10 @@ fi
 wroot=$cache wroot_why=""
 locking=1
 if ! command -v flock >/dev/null 2>&1; then
+  if credentialed; then
+    echo "ci-tools: no flock(1): refusing checkout-local install in credentialed mode" >&2
+    exit 1
+  fi
   echo "ci-tools: no flock(1): installing into this checkout's own $local_cache, not the shared $cache" >&2
   wroot=$local_cache
   locking=""

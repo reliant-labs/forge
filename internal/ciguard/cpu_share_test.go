@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,14 @@ func TestGateCPUShare(t *testing.T) {
 		{"FORGE_HEAVY_SHARE wins", "3", "", "", "64", []string{"GOMAXPROCS=10", "FORGE_HEAVY_SHARE=20"}, "20 FORGE_HEAVY_SHARE"},
 		{"FORGE_HEAVY_SHARE off", "3", "", "", "64", []string{"FORGE_HEAVY_SHARE=off"}, "0 FORGE_HEAVY_SHARE=off"},
 		{"FORGE_HEAVY_SHARE auto", "3", "", "", "64", []string{"FORGE_HEAVY_SHARE=auto"}, "6 share of 32 CPUs (nproc), 64 GiB, 4 busy"},
+		// Unreadable or garbage inputs still give a number: forge#3121 printed
+		// an empty share when nproc printed nothing (reliant#3959 reverted the
+		// same shape of bug in reliant's merge gate).
+		{"status prints nothing", "none", "", "", "128", nil, "16 share of 32 CPUs (nproc), 128 GiB, heavy-slot holders unreadable, assumed 3"},
+		{"status holders null", "null", "", "", "128", nil, "16 share of 32 CPUs (nproc), 128 GiB, heavy-slot holders unreadable, assumed 3"},
+		{"memory not a count", "3", "", "", "1x", nil, "12 share of 32 CPUs (nproc), 0 GiB, 4 busy"},
+		{"garbage cpu.max", "0", "abc 100000", "400000 0", "128", nil, "32 share of 32 CPUs (nproc), 128 GiB, 1 busy"},
+		{"nproc prints nothing", "0", "", "", "128", []string{"NPROC_EMPTY=1"}, "4 share of 4 CPUs (nproc), 128 GiB, 1 busy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -65,14 +74,26 @@ func TestGateCPUShare(t *testing.T) {
 				}
 			}
 			forge := "#!/bin/sh\nexit 1\n"
-			if tc.holders != "" {
+			switch tc.holders {
+			case "":
+			case "none":
+				forge = "#!/bin/sh\n:\n"
+			case "null":
+				forge = "#!/bin/sh\necho '{\"holders\": null}'\n"
+			default:
 				forge = "#!/bin/sh\njq -n --argjson n " + tc.holders + " '{class: \"heavy\", slots: 16, holders: [range($n) | {slot: .}]}'\n"
 			}
+			nproc := "#!/bin/sh\necho 32\n"
 			files := map[string]string{
-				filepath.Join(bin, "nproc"):    "#!/bin/sh\necho 32\n",
 				filepath.Join(bin, "forge"):    forge,
 				filepath.Join(dir, "share.sh"): src,
 			}
+			if slices.Contains(tc.env, "NPROC_EMPTY=1") {
+				// No CPU count from nproc or sysctl at all.
+				nproc = "#!/bin/sh\n:\n"
+				files[filepath.Join(bin, "sysctl")] = "#!/bin/sh\nexit 1\n"
+			}
+			files[filepath.Join(bin, "nproc")] = nproc
 			if tc.child != "" {
 				files[filepath.Join(cg, "parent", "child", "cpu.max")] = tc.child + "\n"
 			}

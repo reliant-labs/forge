@@ -138,7 +138,7 @@ func checkMergeDriver(root string) mergeDriverReport {
 	case !driverCommandUsable(r.command):
 		r.problems = append(r.problems, fmt.Sprintf("the driver command names a forge that is gone, or one too old to merge state files: %s", r.command))
 	}
-	if pin, binary, skewed := mergeDriverSkew(root); skewed {
+	if pin, binary, skewed := mergeDriverPinCheck(root); skewed {
 		if _, ok := pinnedDriverCommand(root, pin); !ok {
 			r.notes = append(r.notes, fmt.Sprintf("this checkout's forge is %s and forge.yaml pins %s; a merge installs the pinned forge on first use", binary, pin))
 		}

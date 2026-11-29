@@ -222,7 +222,8 @@ func scanReleaseAtCut(ctx context.Context, in cutVulnInput) *cutVulnVerdict {
 		return nil
 	}
 	pol := in.Entities.DeliveryPolicy.Resolved()
-	if pol.ProvenanceSBOM.Mode == release.DeliveryOff || pol.VulnGate.Mode == release.DeliveryOff {
+	// SBOM policy controls required coverage, not scanning evidence that exists.
+	if pol.VulnGate.Mode == release.DeliveryOff {
 		return nil
 	}
 	deps := cutVulnDeps()

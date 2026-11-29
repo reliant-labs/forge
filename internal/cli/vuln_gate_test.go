@@ -499,21 +499,44 @@ func TestCutDBPullDisabled(t *testing.T) {
 
 func TestCutJudgesNothingWhenThePolicySaysOff(t *testing.T) {
 	h, projectDir := cutHarness(t, warningPin, true)
-	for _, mut := range []func(*release.ShapeDeliveryPolicy){
-		func(p *release.ShapeDeliveryPolicy) { p.VulnGate.Mode = release.DeliveryOff },
-		func(p *release.ShapeDeliveryPolicy) {
-			p.ProvenanceSBOM.Mode = release.DeliveryOff
-			p.VulnGate.Mode = release.DeliveryAudit
-		},
-	} {
-		pol := release.DefaultDeliveryPolicy()
-		mut(&pol)
-		if v := scanReleaseAtCut(context.Background(), cutVulnInput{ProjectDir: projectDir, Env: "prod", Entities: &KCLEntities{DeliveryPolicy: &pol}, Release: sbomRelease(true)}); v != nil {
-			t.Errorf("judged %+v", v)
-		}
+	pol := release.DefaultDeliveryPolicy()
+	pol.VulnGate.Mode = release.DeliveryOff
+	if v := scanReleaseAtCut(context.Background(), cutVulnInput{ProjectDir: projectDir, Env: "prod", Entities: &KCLEntities{DeliveryPolicy: &pol}, Release: sbomRelease(true)}); v != nil {
+		t.Errorf("judged %+v", v)
 	}
 	if h.scans != 0 {
 		t.Errorf("scanned %d times", h.scans)
+	}
+}
+
+func TestCutScansAvailableSBOMWhenProvenanceSBOMIsOff(t *testing.T) {
+	for _, mode := range []release.DeliveryMode{release.DeliveryEnforce, release.DeliveryAudit} {
+		t.Run(string(mode), func(t *testing.T) {
+			h, projectDir := cutHarness(t, gatingPin, true)
+			pol := release.DefaultDeliveryPolicy()
+			pol.ProvenanceSBOM.Mode = release.DeliveryOff
+			pol.VulnGate.Mode = mode
+			v := scanReleaseAtCut(context.Background(), cutVulnInput{ProjectDir: projectDir, Env: "prod", Entities: &KCLEntities{DeliveryPolicy: &pol}, Release: cutRelease(t, h)})
+			if h.scans == 0 || v == nil || v.Doc == nil {
+				t.Fatalf("scanned %d times, verdict %+v", h.scans, v)
+			}
+			if v.Declared != mode || v.Doc.Gate.GradedAs != string(mode) || v.Doc.Gate.Verdict != vulnscan.VerdictBlock {
+				t.Fatalf("did not judge the scan under %s: %+v", mode, v.Doc.Gate)
+			}
+		})
+	}
+}
+
+func TestCutWithProvenanceSBOMOffReportsMissingSBOM(t *testing.T) {
+	h, projectDir := cutHarness(t, gatingPin, true)
+	pol := enforcePolicy()
+	pol.ProvenanceSBOM.Mode = release.DeliveryOff
+	v := scanReleaseAtCut(context.Background(), cutVulnInput{ProjectDir: projectDir, Env: "prod", Entities: &KCLEntities{DeliveryPolicy: &pol}, Release: sbomRelease(false)})
+	if v == nil || v.Doc != nil || v.NotScanned != "no artifact has an SBOM" {
+		t.Fatalf("missing SBOM not reported: %+v", v)
+	}
+	if h.scans != 0 || h.listingHit != 0 {
+		t.Errorf("scanned %d / read the listing %d times without an SBOM", h.scans, h.listingHit)
 	}
 }
 

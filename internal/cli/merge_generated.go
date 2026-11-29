@@ -100,11 +100,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/internal/forgecompat"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 )
@@ -1027,16 +1025,6 @@ var (
 // ephemeral binary, which must never become a repository's merge driver —
 // except a `go run` build of the pinned forge (pinned), which names a
 // durable copy of itself instead (durableDriverCopy).
-//
-// A build of a local tree is treated the same way: it sits wherever its
-// builder put it — a chat's scratch directory, a worktree's bin/, a
-// verification build removed when the task ends — and the driver is shared
-// by every worktree of the clone, so its path is never recorded (forge
-// reports dd6cf383, e2d09484). The pinned one names a durable copy, like
-// `go run`; one that is not the pin names nothing. And a build of a modified
-// working tree (+dirty) is never recorded at all, durable copy included: its
-// identity is the commit it was built on, whose bytes it does not hold, so a
-// copy filed under that identity would merge by rules no commit has.
 func mergeDriverCommand(pinned bool) (string, bool) {
 	exe, err := mergeDriverExecutable()
 	if err != nil {
@@ -1045,15 +1033,8 @@ func mergeDriverCommand(pinned bool) (string, bool) {
 	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
 		exe = resolved
 	}
-	if forgecompat.DirtyVersion(mergeDriverVersion()) {
-		return "", false
-	}
-	switch {
-	case ephemeralExecutable(exe) && !goRunExecutable(exe):
-		// A test binary, or anything under the temp directory.
-		return "", false
-	case ephemeralExecutable(exe) || mergeDriverLocalBuild():
-		if !pinned {
+	if ephemeralExecutable(exe) {
+		if !pinned || !goRunExecutable(exe) {
 			return "", false
 		}
 		durable, derr := durableDriverCopy(exe)
@@ -1064,11 +1045,6 @@ func mergeDriverCommand(pinned bool) (string, bool) {
 	}
 	return driverCommandLine(exe, cmdutil.Name()), true
 }
-
-// mergeDriverLocalBuild reports whether this forge is a build of a local
-// source tree (buildinfo.LocalBuild), whose path is never recorded as a
-// driver (mergeDriverCommand). A seam for tests: the test binary is one.
-var mergeDriverLocalBuild = buildinfo.LocalBuild
 
 // mergeDriverCacheDir is where durable copies of `go run` forges live, one
 // directory per forge identity. A seam for tests.

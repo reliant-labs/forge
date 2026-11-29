@@ -60,24 +60,12 @@ const delegatedDriverEnv = "FORGE_MERGE_DRIVER_DELEGATED"
 
 // mergeDriverPinCheck reports, for the project at root, the pin and this
 // binary's version, and whether they are different forges. A seam for tests.
-//
-// It ignores --allow-version-skew / FORGE_ALLOW_VERSION_SKEW: the override
-// says "run THIS forge for this command", not "make it the project's forge".
-// Read through the override, a local build run with it registered itself in
-// the shared .git/config as the driver of its identity, naming a binary in a
-// chat's scratch directory (forge report dd6cf383). The wiring therefore
-// reads the real skew; only a merge itself honours the override
-// (mergeDriverSkew).
 var mergeDriverPinCheck = func(root string) (pin, binary string, skewed bool) {
 	pin, binary, skewed, _ = pinSkewFor(root)
+	if forgecompat.SkewOverridden() {
+		skewed = false
+	}
 	return pin, binary, skewed
-}
-
-// mergeDriverSkew is mergeDriverPinCheck for one merge: under the override,
-// this binary merges.
-func mergeDriverSkew(root string) (pin, binary string, skewed bool) {
-	pin, binary, skewed = mergeDriverPinCheck(root)
-	return pin, binary, skewed && !forgecompat.SkewOverridden()
 }
 
 // mergeDriverIdentity is the identity this binary registers under.
@@ -155,7 +143,7 @@ func pinnedMerge(ctx context.Context, stderr io.Writer, args []string, relPath s
 	if root == "" {
 		return false, false, nil
 	}
-	pin, binary, skewed := mergeDriverSkew(root)
+	pin, binary, skewed := mergeDriverPinCheck(root)
 	if !skewed {
 		return false, false, nil
 	}

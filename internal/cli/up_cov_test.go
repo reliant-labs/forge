@@ -403,7 +403,7 @@ func TestCovC_ResolvedEnvStateRoundTrip(t *testing.T) {
 		Frontends: []FrontendEntity{{Name: "web", Port: 3000}},
 	}
 	var out string
-	out = captureStdout(t, func() { persistResolvedEnv("projC", "dev", e, nil, nil, true) })
+	out = captureStdout(t, func() { persistResolvedEnv("projC", "dev", e, nil, nil, true, nil) })
 	if out != "" {
 		t.Fatalf("a successful persist is silent: %q", out)
 	}
@@ -436,7 +436,7 @@ func TestCovC_ResolvedEnvStateRoundTrip(t *testing.T) {
 	if loadResolvedEnv("projC", "dev") != nil {
 		t.Error("a corrupt cache must degrade to nil, never fail a read-only status command")
 	}
-	out = captureStdout(t, func() { persistResolvedEnv("", "dev", e, nil, nil, true) })
+	out = captureStdout(t, func() { persistResolvedEnv("", "dev", e, nil, nil, true, nil) })
 	if !strings.Contains(out, "warning: resolve env state path") {
 		t.Errorf("a persist with no project id warns instead of failing: %q", out)
 	}

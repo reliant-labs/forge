@@ -101,6 +101,9 @@ type AIWindow struct {
 	Tool  AICalls `json:"tool"`
 	// ModelP95Ms is the p95 duration of its model calls, 0 with none.
 	ModelP95Ms float64 `json:"model_p95_ms"`
+	// ModelLatencyUnavailable names why latency could not be read. Counts
+	// remain valid; only ai_latency is not evaluated for this window.
+	ModelLatencyUnavailable string `json:"model_latency_unavailable,omitempty"`
 }
 
 // All is the window's model and tool calls together: what ai_error_rate
@@ -146,6 +149,7 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 	rel := s.Release
 	floor := int64(l.minCalls)
 	var out []Finding
+	var entries []string
 	var noAfter, thin, thinTools []string
 	for _, h := range hs {
 		if rel != "" && h.AfterVersion != rel {
@@ -155,6 +159,17 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 			continue
 		}
 		label := h.Service
+		latencyAvailable := true
+		for _, window := range []struct {
+			name string
+			data AIWindow
+		}{{"before", h.Before}, {"after", h.After}} {
+			if window.data.ModelLatencyUnavailable != "" {
+				latencyAvailable = false
+				entries = append(entries, fmt.Sprintf("%s %s: ai_latency not evaluated; %s-window model latency unavailable: %s",
+					NotEvaluatedAI, label, window.name, window.data.ModelLatencyUnavailable))
+			}
+		}
 		before, after := h.Before.All(), h.After.All()
 		if before.Calls < floor || after.Calls < floor {
 			thin = append(thin, label)
@@ -164,7 +179,7 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 					Message: fmt.Sprintf("%s: AI call error rate %s -> %s (+%s, limit +%s; %d of %d model and tool calls failed)",
 						label, pct(before.ErrorRate()), pct(after.ErrorRate()), pct(inc), pct(l.maxIncrease), after.Errors, after.Calls)})
 			}
-			if h.Before.Model.Calls >= floor && h.After.Model.Calls >= floor && h.Before.ModelP95Ms > 0 {
+			if latencyAvailable && h.Before.Model.Calls >= floor && h.After.Model.Calls >= floor && h.Before.ModelP95Ms > 0 {
 				if ratio := h.After.ModelP95Ms / h.Before.ModelP95Ms; ratio > l.maxRatio {
 					out = append(out, Finding{Code: release.HealthAILatency, Service: h.Service, Ref: h.Service, Value: ratio, Threshold: l.maxRatio,
 						Message: fmt.Sprintf("%s: model call p95 %s -> %s (%.2fx, limit %.2gx)", label, ms(h.Before.ModelP95Ms), ms(h.After.ModelP95Ms), ratio, l.maxRatio)})
@@ -183,7 +198,6 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 			}
 		}
 	}
-	var entries []string
 	if len(noAfter) > 0 {
 		names, list := fewNames(noAfter)
 		entries = append(entries, fmt.Sprintf("%s %d service(s) have no after-window AI calls of %s (including their tools; after figures are not scoped to the judged release): %s",

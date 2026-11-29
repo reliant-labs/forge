@@ -2,11 +2,15 @@ package obsbackend
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/observe/genai"
 	"github.com/reliant-labs/forge/pkg/obsquery"
+	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
 func TestAICallsPanelOnlyCounts(t *testing.T) {
@@ -26,6 +30,49 @@ func TestAICallsPanelOnlyCounts(t *testing.T) {
 	}
 	if len(res.Services) != 1 || res.Services[0].Window.Model.Calls != 100 || res.Services[0].Window.Model.Errors != 5 || res.Services[0].Window.ModelP95Ms != 250 {
 		t.Fatalf("want counts and separately aggregated latency, got %+v", res.Services)
+	}
+}
+
+func TestAILatencyFailurePreservesErrorRateEvidence(t *testing.T) {
+	for _, failedWindow := range []string{"before", "after"} {
+		t.Run(failedWindow, func(t *testing.T) {
+			read := func(window string, errs, p95 float64) AIResult {
+				t.Helper()
+				run := func(_ context.Context, _ string, p obsquery.Panel) ([]panelRow, []Statement, error) {
+					if p.ID == AIPanelID {
+						return []panelRow{
+							{group: []string{"svc", genai.OpChat, ""}, values: []float64{100, errs}},
+							{group: []string{"svc", genai.OpExecuteTool, "search"}, values: []float64{100, errs}},
+						}, nil, nil
+					}
+					if window == failedWindow {
+						return nil, nil, errors.New("latency query failed")
+					}
+					return []panelRow{{group: []string{"svc"}, values: []float64{p95}}}, nil, nil
+				}
+				res, err := aiCalls(context.Background(), AIRequest{}, run)
+				if err != nil || len(res.Services) != 1 || res.Services[0].Window.All().Calls != 200 {
+					t.Fatalf("counts lost: %+v, %v", res, err)
+				}
+				if window == failedWindow && res.Services[0].Window.ModelLatencyUnavailable != "latency query failed" {
+					t.Fatalf("missing latency uncertainty: %+v", res.Services)
+				}
+				return res
+			}
+			before, after := read("before", 0, 100), read("after", 30, 500)
+			r := releasehealth.WithAI(releasehealth.Report{}, JoinAIHealth(before.Services, after.Services, ""), nil)
+			for _, code := range []string{release.HealthAIErrorRate, release.HealthAIToolErrors} {
+				if !slices.ContainsFunc(r.Findings, func(f releasehealth.Finding) bool { return f.Code == code }) {
+					t.Fatalf("missing %s: %+v", code, r)
+				}
+			}
+			if slices.ContainsFunc(r.Findings, func(f releasehealth.Finding) bool { return f.Code == release.HealthAILatency }) {
+				t.Fatalf("evaluated unavailable latency: %+v", r)
+			}
+			if !strings.Contains(strings.Join(r.NotEvaluated, "\n"), failedWindow+"-window model latency unavailable: latency query failed") {
+				t.Fatalf("missing uncertainty note: %+v", r.NotEvaluated)
+			}
+		})
 	}
 }
 

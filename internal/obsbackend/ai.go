@@ -87,10 +87,15 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 	if err != nil {
 		return res, err
 	}
-	latencies, st, err := run(ctx, "ai model latency", aiModelLatencyPanel(req.Version))
+	latencies, st, latencyErr := run(ctx, "ai model latency", aiModelLatencyPanel(req.Version))
 	res.Statements = append(res.Statements, st...)
-	if err != nil || req.Explain {
-		return res, err
+	if req.Explain {
+		return res, latencyErr
+	}
+	// Latency is independent evidence: a failed query must not discard
+	// the counts used to judge model and tool error rates.
+	if latencyErr != nil {
+		latencies = nil
 	}
 	// A full table may have been truncated by either backend. Without a
 	// completeness signal, even exactly the cap cannot be safely judged.
@@ -133,6 +138,9 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(by)) {
+		if latencyErr != nil {
+			by[name].Window.ModelLatencyUnavailable = latencyErr.Error()
+		}
 		res.Services = append(res.Services, *by[name])
 	}
 	return res, nil

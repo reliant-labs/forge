@@ -1,6 +1,6 @@
 ---
 name: vuln
-description: SBOMs and vulnerabilities in forge — what every release cut records by default (a CycloneDX SBOM per artifact, stored in the release, the machine ledger and beside the image as an OCI referrer, then scanned with grype), every `forge vuln` verb (scan, list, show, sbom, db status|pull|import, exempt, patch) with exit codes and the `forge.dev/vuln-list/v1` JSON, the shared 3.3 GiB grype database (location, CI cache key, mirror, offline import, the 5-day freshness rule, the cut's own download and its opt-out), pinned syft/grype installs, mirrors, `pkg/toolpins` and the tool cache's trust check, SBOM sources per artifact kind (static sites are "from lockfile"), `--no-sbom`, `provenance_sbom = off`, `vuln.attach_sbom`, registry referrer support and the GAR cleanup-policy caveat, `vuln_gate` enforce (the default) and audit (the opt-out) and its warn-first rollout, `forge vuln exempt`, `--override-vuln-gate`, `forge vuln patch` and `vuln.patch.verify`, recording an SBOM for a deploy your own CI did, the `vuln-sbom` gate step, and control-plane envs. Use when a cut says "not scanned", when a finding needs a dependency bump, before `vuln_gate` starts gating (v1.13.0) or when opting out of it, or when a promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` or `sbom_missing`.
+description: SBOMs and vulnerabilities in forge — what every release cut records by default (a CycloneDX SBOM per artifact, stored in the release, the machine ledger and beside the image as an OCI referrer, then scanned with grype), every `forge vuln` verb (scan, gate, list, show, sbom, db status|pull|import, exempt, patch) with exit codes and the `forge.dev/vuln-list/v1` JSON, the shared 3.3 GiB grype database (location, CI cache key, mirror, offline import, the 5-day freshness rule, the cut's own download and its opt-out), pinned syft/grype installs, mirrors, `pkg/toolpins` and the tool cache's trust check, SBOM sources per artifact kind (static sites are "from lockfile"), `--no-sbom`, `provenance_sbom = off`, `vuln.attach_sbom`, registry referrer support and the GAR cleanup-policy caveat, `vuln_gate` enforce (the default) and audit (the opt-out) and its warn-first rollout, `forge vuln exempt`, `--override-vuln-gate`, `forge vuln patch` and `vuln.patch.verify`, recording an SBOM for a deploy your own CI did, the `vuln-sbom` gate step, judging local build output offline with `forge vuln gate --db` (a merge gate's SBOM + scan stage, or a repo forge does not deploy), and control-plane envs. Use when a cut says "not scanned", when a finding needs a dependency bump, before `vuln_gate` starts gating (v1.13.0) or when opting out of it, or when a promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` or `sbom_missing`.
 ---
 
 # SBOMs and vulnerabilities
@@ -132,6 +132,7 @@ forge vuln scan --image ghcr.io/acme/api@sha256:…   # an image, by digest only
 forge vuln scan sbom.json                    # an SBOM another tool made (CycloneDX or SPDX JSON)
 forge vuln scan --release v1.7.0             # every SBOM the release recorded; stores each scan
 forge vuln scan --deployed prod --json       # the release prod's ledger says it runs, judged by prod's gate
+forge vuln gate dist/ api.tar --db /mnt/vulndb --out sbom/ --env prod --json   # local build output, offline (below)
 forge vuln patch prod --verify               # bump what prod's findings name to their fix, then run the gate (vuln/patch)
 ```
 
@@ -158,6 +159,14 @@ forge vuln patch prod --verify               # bump what prod's findings name to
   `fix.state == fixed`) toward blocking; `not-fixed` and `wont-fix` are listed,
   never gating. A CPE-based match is lower confidence and says so. A finding with
   no severity counts as critical.
+
+## Local build output, offline: `forge vuln gate`
+
+`forge vuln gate <dir|image.tar|file>... [--sbom <file>] --db <dir> --out <dir> --json`
+SBOMs local build output and judges it by a `vuln_gate` with no release and no
+ledger, read-only and offline against a mounted database: a merge gate's SBOM +
+scan stage, or a repo forge does not deploy. Exit 0 nothing blocks, 1 a blocking
+finding, 2 could not determine. Inputs, policy, output and exits: `vuln/gate`.
 
 ## The vulnerability database, syft and grype
 
@@ -216,61 +225,7 @@ older pin: it warns again until v1.13.0. `lint.rules: {vuln-gate: error}` (or
 out for good, set the mode to `audit` (above). A release an older forge cut (before
 v1.10.0, which first recorded SBOMs) is never refused for lacking one.
 
-**Accepting an advisory.** `forge vuln exempt` writes a time-boxed
-`forge.VulnExemption` into the env's `deploy/kcl/<env>/main.k` (or its env document),
-renders the env, and keeps the edit only if the rendered policy carries it:
-
-```bash
-forge vuln exempt prod CVE-2026-1234 --reason "unreachable: we never call the parser" --expires 2026-12-31
-```
-
-The reason is one line a reviewer can check; `--expires` is the last day it applies
-(not in the past); a CVE id covers the GHSA of the same advisory. Rerunning it with
-the same values changes nothing. Review and commit it.
-
-**Scoping an exemption.** Unscoped, an exemption covers the advisory in every package
-of every artifact of the env. `--package`, `--artifact` and `--location` (each
-repeatable; the `packages`, `artifacts` and `locations` fields of
-`forge.VulnExemption`) narrow it: a finding is exempt only where every one given names
-it (AND across fields, OR within one).
-
-| Flag | Matches | Example |
-|------|---------|---------|
-| `--package` | the package name, or its purl exactly or by a prefix ending at `@`, `/`, `?` or `#` | `stdlib`, `pkg:golang/stdlib` |
-| `--artifact` | the release artifact's name, exactly | `api` |
-| `--location` | an absolute path inside the artifact, exactly, or everything under one ending in `/` | `/usr/local/bin/grype` |
-
-A Go standard-library advisory is the case `--location` exists for: every Go binary's
-package is `stdlib` (`pkg:golang/stdlib@go1.x`), so only the path tells an unreachable
-copy in a vendored tool from a reachable one in your own binary:
-
-```bash
-forge vuln exempt prod GO-2026-6859 --reason "grype never parses untrusted archives" \
-  --expires 2026-12-31 --artifact api --location /usr/local/bin/grype
-```
-
-`forge vuln list <env> --json` lists each finding's `occurrences` (artifact and path),
-which is where the values come from. One finding found in several places (two
-artifacts, two binaries of one image) is exempt only when **every** place is covered,
-by one exemption or several; anywhere else it still counts. A scope the scan cannot
-answer (a finding with no path, against a `--location` exemption) covers nothing.
-OS packages list their database and doc files as locations, so scope those by
-`--package` and `--artifact` instead.
-
-An exemption's identity is its id **and** its scope: another scope adds a second
-entry; the same scope with a new reason or expiry replaces it. The render records scoped exemptions in the shape's
-`vuln_gate.scoped_exemptions`, apart from `exemptions`, so a reader that predates
-scopes never reads one as an exemption of the advisory everywhere. Hosted declaration
-and bundle recording refuse a scoped policy unless the control plane advertises both
-`shape-vuln-scoped-exemptions` (decoding) and `evaluates-scoped-vuln-exemptions`
-(occurrence-aware promotion and reads); decoding alone is not support. Local
-evaluation supports scopes. `ci.vuln_scan.exemptions` (forge.yaml) stays unscoped.
-
-The edit goes through KCL's own parser: it splices one line into the `VulnExemption`,
-`VulnPolicy`, `DeliveryPolicy` or `Bundle` the env declares, leaving the rest byte for
-byte. It **fails closed**: unsure which declaration is effective (two policies, a
-computed `vuln_gate` or exemptions list, the id somewhere it cannot read, a file that
-does not parse), it writes nothing and prints the lines to add by hand.
+**Accepting an advisory.** Time-boxed `forge vuln exempt`, package/artifact/location scopes, occurrence coverage and fail-closed KCL edits: `vuln/exemptions`.
 
 **Past a refusal, once.** `forge env deploy prod v1.2.0 --override-vuln-gate "<why>"`
 promotes past a `vuln_gate` or `provenance_sbom` refusal and records who, why and

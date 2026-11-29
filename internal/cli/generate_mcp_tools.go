@@ -13,10 +13,13 @@ import (
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
-// stepMCPTools emits pkg/middleware/mcp_tools_gen.go: the rpcs the project
-// serves as MCP tools (codegen.MCPTools decides which), each with the JSON
-// Schemas of its request and response projected by the pinned
-// protoc-gen-connect-openapi in jsonschema format. It is written whenever
+// stepMCPTools emits the MCP tool table: pkg/middleware/mcp_tools_gen.go,
+// which declares MCPTools, and one mcp_tools_<service>_gen.go per serving
+// service holding the rpcs it serves as MCP tools (codegen.MCPTools decides
+// which), each with the JSON Schemas of its request and response projected
+// by the pinned protoc-gen-connect-openapi in jsonschema format. One file
+// per service keeps the merge invariant (TestMergeProperty_MCPTools).
+// mcp_tools_gen.go is written whenever
 // procedures_gen.go is (the scaffolded providers.go references MCPTools); a
 // project that serves no tool gets an empty table and runs no plugin.
 //
@@ -34,15 +37,24 @@ func stepMCPTools(ctx *pipelineContext) error {
 			return err
 		}
 	}
-	content, err := codegen.RenderMCPTools(tools, doc, ctx.ModulePath)
+	files, err := codegen.RenderMCPTools(tools, doc, ctx.ModulePath)
 	if err != nil {
 		return err
 	}
-	relPath := filepath.FromSlash(codegen.MCPToolsGenPath)
-	if _, err := generator.WriteGeneratedFileTier1(ctx.ProjectDir, relPath, content, ctx.Checksums, true); err != nil {
-		return fmt.Errorf("write %s: %w", relPath, err)
+	rels := make([]string, 0, len(files))
+	for rel := range files {
+		rels = append(rels, rel)
 	}
-	fmt.Printf("  ✅ Generated %s (%d MCP tools)\n", relPath, len(tools))
+	sort.Strings(rels)
+	for _, rel := range rels {
+		relPath := filepath.FromSlash(rel)
+		if _, err := generator.WriteGeneratedFileTier1(ctx.ProjectDir, relPath, files[rel], ctx.Checksums, true); err != nil {
+			return fmt.Errorf("write %s: %w", relPath, err)
+		}
+	}
+	// A service that no longer serves tools leaves its file unwritten; the
+	// stale-codegen sweep removes it at the end of the run.
+	fmt.Printf("  ✅ Generated %s (%d MCP tools in %d service file(s))\n", filepath.FromSlash(codegen.MCPToolsGenPath), len(tools), len(files)-1)
 	return nil
 }
 

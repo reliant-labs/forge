@@ -3,13 +3,21 @@ package codegen
 import (
 	"encoding/json"
 	"flag"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/mergeproperty"
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
-var updateMCPToolsGolden = flag.Bool("update-mcp-tools-golden", false, "rewrite testdata/mcp_tools/mcp_tools_gen.go.golden")
+var updateMCPToolsGolden = flag.Bool("update-mcp-tools-golden", false, "rewrite testdata/mcp_tools/mcp_tools_orders_gen.go.golden")
 
 // mcpFixtureServices is testdata/mcp_tools/proto's OrdersService as the
 // descriptor records it: ListOrders read-only, CancelOrder a served
@@ -57,11 +65,15 @@ func TestRenderMCPToolsGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
+	files, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden := filepath.Join("testdata", "mcp_tools", "mcp_tools_gen.go.golden")
+	if len(files) != 2 || files[MCPToolsGenPath] == nil {
+		t.Fatalf("want the table and one service file, got %v", mcpFileNames(files))
+	}
+	got := files["pkg/middleware/mcp_tools_orders_gen.go"]
+	golden := filepath.Join("testdata", "mcp_tools", "mcp_tools_orders_gen.go.golden")
 	if *updateMCPToolsGolden {
 		if err := os.WriteFile(golden, got, 0o644); err != nil {
 			t.Fatal(err)
@@ -80,13 +92,173 @@ func TestRenderMCPToolsGolden(t *testing.T) {
 }
 
 func TestRenderMCPToolsNoTools(t *testing.T) {
-	got, err := RenderMCPTools(nil, MCPSchemaDoc{}, "example.com/x")
+	files, err := RenderMCPTools(nil, MCPSchemaDoc{}, "example.com/x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(got), "var MCPTools = []mcpkit.Tool{}") || strings.Contains(string(got), "connect\"") || strings.Contains(string(got), "encoding/json") {
+	if len(files) != 1 {
+		t.Fatalf("RenderMCPTools(no tools) wrote %v, want only %s", mcpFileNames(files), MCPToolsGenPath)
+	}
+	got := string(files[MCPToolsGenPath])
+	if !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") || strings.Contains(got, "connect\"") || strings.Contains(got, "encoding/json") {
 		t.Fatalf("RenderMCPTools(no tools) is not an empty table:\n%s", got)
 	}
+}
+
+// The table declaration names no service: it renders the same bytes whatever
+// the project serves, which is what lets services opted in on two branches
+// merge (TestMergeProperty_MCPTools).
+func TestRenderMCPToolsTableNamesNoService(t *testing.T) {
+	tools, err := MCPTools(mcpFixtureServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	served, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := RenderMCPTools(nil, MCPSchemaDoc{}, "example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(served[MCPToolsGenPath]) != string(empty[MCPToolsGenPath]) {
+		t.Errorf("%s depends on the served tools:\n%s", MCPToolsGenPath, served[MCPToolsGenPath])
+	}
+}
+
+// Two services in different proto packages whose Go packages share a name
+// (both `v1`) resolve to the same connect alias, v1connect. Each service's
+// tools are in a file of their own, behind exactly the one import they name,
+// so the aliases never meet in one file.
+func TestRenderMCPToolsSharedPackageNameDoesNotCollide(t *testing.T) {
+	svc := func(name, goPkg string) ServiceDef {
+		return ServiceDef{
+			Name: name, Package: "shop.v1", PkgName: "v1", GoPackage: goPkg,
+			Methods: []Method{{Name: "ListOrders", InputTypeFQ: "shop.v1.ListOrdersRequest", OutputTypeFQ: "shop.v1.ListOrdersResponse",
+				AuthRequired: true, NoSideEffects: true, MCP: &MethodMCP{OptIn: true}}},
+		}
+	}
+	svcs := []ServiceDef{svc("OrdersService", "example.com/x/gen/orders/v1"), svc("BillingService", "example.com/x/gen/billing/v1")}
+	tools, err := MCPTools(svcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"pkg/middleware/mcp_tools_orders_gen.go":  "example.com/x/gen/orders/v1/v1connect",
+		"pkg/middleware/mcp_tools_billing_gen.go": "example.com/x/gen/billing/v1/v1connect",
+	}
+	if len(files) != len(want)+1 {
+		t.Fatalf("got files %v, want the table plus %d service files", mcpFileNames(files), len(want))
+	}
+	for rel, path := range want {
+		f, err := parser.ParseFile(token.NewFileSet(), rel, files[rel], parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", rel, err, files[rel])
+		}
+		var connect []string
+		for _, imp := range f.Imports {
+			if p, _ := strconv.Unquote(imp.Path.Value); strings.HasSuffix(p, "connect") {
+				connect = append(connect, p)
+			}
+		}
+		if len(connect) != 1 || connect[0] != path {
+			t.Errorf("%s imports connect packages %v, want only %s", rel, connect, path)
+		}
+		if !strings.Contains(string(files[rel]), "v1connect.") {
+			t.Errorf("%s does not name its procedure through its import:\n%s", rel, files[rel])
+		}
+	}
+}
+
+// The merge invariant for the tool table: services opted in, changed and
+// dropped on two branches merge with plain git into exactly what generate
+// writes for both, including the shapes one aggregate file cannot merge (two
+// services born between the same neighbours, each adding an import).
+func TestMergeProperty_MCPTools(t *testing.T) {
+	testkit.Slow(t, "execs git")
+	doc := loadMCPFixtureDoc(t)
+	svc := func(name string, rpcs ...string) ServiceDef {
+		pkg := strings.ToLower(strings.TrimSuffix(name, "Service"))
+		s := ServiceDef{Name: name, Package: pkg + ".v1", PkgName: pkg + "v1", GoPackage: "example.com/x/gen/services/" + pkg + "/v1",
+			ProtoFile: "services/" + pkg + "/v1/" + pkg + ".proto"}
+		for _, r := range rpcs {
+			s.Methods = append(s.Methods, Method{Name: r, InputTypeFQ: "shop.v1.ListOrdersRequest", OutputTypeFQ: "shop.v1.ListOrdersResponse",
+				AuthRequired: true, NoSideEffects: true, Description: r + " reads.", MCP: &MethodMCP{OptIn: true}})
+		}
+		return s
+	}
+	cases := map[string]map[string][]ServiceDef{
+		"a tool added beside a service born": {
+			"base":   {svc("AccountsService", "ListAccounts"), svc("OrdersService", "ListOrders")},
+			"ours":   {svc("AccountsService", "ListAccounts", "GetAccount"), svc("OrdersService", "ListOrders")},
+			"theirs": {svc("AccountsService", "ListAccounts"), svc("OrdersService", "ListOrders"), svc("WidgetsService", "ListWidgets")},
+			"merged": {svc("AccountsService", "ListAccounts", "GetAccount"), svc("OrdersService", "ListOrders"), svc("WidgetsService", "ListWidgets")},
+		},
+		"two services born between the same neighbours": {
+			"base":   {svc("AccountsService", "ListAccounts"), svc("WidgetsService", "ListWidgets")},
+			"ours":   {svc("AccountsService", "ListAccounts"), svc("ProfilesService", "ListProfiles"), svc("WidgetsService", "ListWidgets")},
+			"theirs": {svc("AccountsService", "ListAccounts"), svc("OrdersService", "ListOrders"), svc("WidgetsService", "ListWidgets")},
+			"merged": {svc("AccountsService", "ListAccounts"), svc("OrdersService", "ListOrders"), svc("ProfilesService", "ListProfiles"), svc("WidgetsService", "ListWidgets")},
+		},
+		"the first service born on both branches": {
+			"base":   nil,
+			"ours":   {svc("AccountsService", "ListAccounts")},
+			"theirs": {svc("OrdersService", "ListOrders")},
+			"merged": {svc("AccountsService", "ListAccounts"), svc("OrdersService", "ListOrders")},
+		},
+		"a service dropped beside one born": {
+			"base":   {svc("AccountsService", "ListAccounts"), svc("OrdersService", "ListOrders")},
+			"ours":   {svc("OrdersService", "ListOrders")},
+			"theirs": {svc("AccountsService", "ListAccounts"), svc("EventsService", "ListEvents"), svc("OrdersService", "ListOrders")},
+			"merged": {svc("EventsService", "ListEvents"), svc("OrdersService", "ListOrders")},
+		},
+	}
+	for name, variants := range cases {
+		t.Run(name, func(t *testing.T) {
+			mergeproperty.AssertPlainMergeIsRenderTree(t, "pkg/middleware", func(dir, v string) {
+				// As generate runs it: every file written and stamped, and a
+				// file no longer written swept (the stale-codegen step), here
+				// by writing the whole set afresh.
+				if err := os.RemoveAll(filepath.Join(dir, "pkg", "middleware")); err != nil {
+					t.Fatal(err)
+				}
+				tools, err := MCPTools(variants[v])
+				if err != nil {
+					t.Fatal(err)
+				}
+				files, err := RenderMCPTools(tools, doc, "example.com/x")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for rel, b := range files {
+					stamped, ok := checksums.Stamp(rel, b)
+					if !ok {
+						t.Fatalf("%s is not stampable", rel)
+					}
+					p := filepath.Join(dir, filepath.FromSlash(rel))
+					if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(p, stamped, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		})
+	}
+}
+
+func mcpFileNames(files map[string][]byte) []string {
+	out := make([]string, 0, len(files))
+	for rel := range files {
+		out = append(out, rel)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Each bundled schema stands alone: every $ref resolves inside its own

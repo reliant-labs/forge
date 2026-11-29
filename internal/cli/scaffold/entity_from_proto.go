@@ -107,8 +107,11 @@ func runEntityFromProto(args []string, fromProto string, opts entityOpts) error 
 	}
 
 	migDir := config.MigrationsPathIn(root)
-	applied, existing, _ := appliedSchema(migDir)
+	applied, existing, appliedTables := appliedSchema(migDir)
 	fkReg := newFKRegistry(existing)
+	if existing == nil {
+		appliedTables = nil // regex fallback has no indexes to check for drift
+	}
 
 	// ── batch form: --from-proto <svc>, no message, no name ─────────
 	if msgArg == "" && len(args) == 0 {
@@ -117,7 +120,7 @@ func runEntityFromProto(args []string, fromProto string, opts entityOpts) error 
 				"--table doesn't apply to the batch form (it sweeps several entities)", "",
 				"name one entity (`forge scaffold entity <name> --from-proto <svc>`) to override its table")
 		}
-		return runEntityFromProtoBatch(ctxLabel, root, migDir, sd, applied, fkReg, opts)
+		return runEntityFromProtoBatch(ctxLabel, root, migDir, sd, applied, appliedTables, fkReg, opts)
 	}
 
 	// ── explicit form: one <svc>.<Message> (+ optional entity name),
@@ -344,13 +347,18 @@ func reportManagedFields(msgName string, added []string, err error) {
 // (raw-proto-driven — a marked message may be brand new and thus
 // invisible to the descriptor). Quintet-selected entities already have
 // their wire surface; marked ones get quintet completion + migration.
-func runEntityFromProtoBatch(ctxLabel, root, migDir string, sd codegen.ServiceDef, applied map[string]bool, fkReg *fkRegistry, opts entityOpts) error {
+func runEntityFromProtoBatch(ctxLabel, root, migDir string, sd codegen.ServiceDef, applied map[string]bool, appliedTables []schemadef.Table, fkReg *fkRegistry, opts entityOpts) error {
 	selected, skipped := selectFromProtoBatch(sd, applied)
 
 	scan := rawScanForService(root, sd)
 	marked, markedSkips := selectMarkedFromRawScan(scan, applied, selected)
 	skipped = append(skipped, markerSkipNotes(markedSkips)...)
 
+	// Already-born messages are not selected for birth, but keys added
+	// since birth still need a drift note, even when nothing is selected.
+	for _, n := range uniqueDriftNotes(scan, appliedTables) {
+		fmt.Printf("  ⚠️  %s\n", n)
+	}
 	for _, s := range skipped {
 		fmt.Printf("  ⏭️  %s\n", s)
 	}

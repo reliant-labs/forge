@@ -128,6 +128,51 @@ message Job {
 	}
 }
 
+// Even an empty birth batch reports keys added to already-born messages.
+func TestEntityFromProtoBatch_UniqueDriftWithoutBirths(t *testing.T) {
+	for _, marked := range []bool{false, true} {
+		proto := jobsProto("// forge:unique namespace,name")
+		if !marked {
+			proto = strings.ReplaceAll(proto, "// forge:entity\n", "")
+		}
+		root, migDir, _, m := scanJobs(t, proto)
+		for _, tc := range []struct {
+			name   string
+			tables []schemadef.Table
+			want   bool
+		}{
+			{name: "missing key", tables: []schemadef.Table{{Name: "jobs"}}, want: true},
+			{name: "existing key", tables: []schemadef.Table{{Name: "jobs", Indexes: []schemadef.Index{{Columns: []string{"namespace", "name"}, Unique: true}}}}},
+			{name: "introspection unavailable"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				for _, dryRun := range []bool{false, true} {
+					out, err := captureStdout(t, func() error {
+						return runEntityFromProtoBatch("test", root, migDir,
+							codegen.ServiceDef{Name: "JobsService", Package: m.Package},
+							map[string]bool{"jobs": true}, tc.tables, newFKRegistry(nil), entityOpts{DryRun: dryRun})
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := strings.Contains(out, "CREATE UNIQUE INDEX jobs_namespace_name_key ON jobs (namespace, name);"); got != tc.want {
+						t.Errorf("marked=%t dryRun=%t: drift note=%t, want %t:\n%s", marked, dryRun, got, tc.want, out)
+					}
+					if !strings.Contains(out, "Nothing to birth") {
+						t.Errorf("expected no births:\n%s", out)
+					}
+				}
+			})
+		}
+		if entries, _ := os.ReadDir(migDir); len(entries) != 0 {
+			t.Errorf("drift check wrote %d migration files", len(entries))
+		}
+		if after, err := os.ReadFile(m.File); err != nil || string(after) != proto {
+			t.Errorf("drift check changed proto: %v", err)
+		}
+	}
+}
+
 // After birth the marker is inert: a key added to a born message is reported
 // with the statement to put in a new migration. A key the applied table
 // already holds — in any column order, under any name or predicate — is not.

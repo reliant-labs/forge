@@ -103,7 +103,7 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 	}
 	for _, r := range rows {
 		if len(r.group) < 3 || len(r.values) < 3 {
-			continue
+			return res, Undetermined("ai calls returned an invalid row shape (%d grouping labels, %d values); incomplete AI counts cannot be evaluated", len(r.group), len(r.values))
 		}
 		name, op, tool := r.group[0], r.group[1], strings.TrimSpace(r.group[2])
 		s := by[name]

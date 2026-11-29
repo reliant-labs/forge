@@ -1,0 +1,41 @@
+package obsbackend
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/reliant-labs/forge/pkg/observe/genai"
+	"github.com/reliant-labs/forge/pkg/obsquery"
+)
+
+func TestAICallsRejectsMalformedRowsAlongsideValidRows(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		row  panelRow
+	}{
+		{"missing grouping label", panelRow{group: []string{"svc", genai.OpChat}, values: []float64{1, 0, 10}}},
+		{"missing value", panelRow{group: []string{"svc", genai.OpChat, ""}, values: []float64{1, 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(_ context.Context, _ string, p obsquery.Panel) ([]panelRow, []Statement, error) {
+				if p.ID == AIPanelID {
+					return []panelRow{
+						{group: []string{"svc", genai.OpExecuteTool, "search"}, values: []float64{1, 0, 10}},
+						tc.row,
+					}, nil, nil
+				}
+				return []panelRow{{group: []string{"svc"}, values: []float64{10}}}, nil, nil
+			}
+			res, err := aiCalls(context.Background(), AIRequest{}, run)
+			var backendErr *Error
+			if !errors.As(err, &backendErr) || backendErr.ExitCode() != ExitUndetermined || !strings.Contains(err.Error(), "invalid row shape") {
+				t.Fatalf("want undetermined invalid-row error, got %v", err)
+			}
+			if len(res.Services) != 0 {
+				t.Fatalf("returned partial services: %v", res.Services)
+			}
+		})
+	}
+}

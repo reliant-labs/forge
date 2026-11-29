@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"os"
@@ -34,9 +35,12 @@ import (
 // gate on new and edited tests, not a substitute for the full suite.
 //
 // Files built only under the e2e or integration tag are skipped (they need the
-// tag and their provisioned tools), and so is a test file outside the module's
-// own packages (testdata/, a nested module): `go test ./<dir>` cannot build it
-// from here.
+// tag and their provisioned tools): a build line that names one of those tags
+// and leaves the file out of a plain `go test` (onlyUnderTestTags). A file
+// that names them only to stay out of those lanes (`//go:build !e2e &&
+// !integration`) is a unit test file like any other. A test file outside the
+// module's own packages is skipped too (testdata/, a nested module): `go test
+// ./<dir>` cannot build it from here.
 
 var (
 	addedTestRe = regexp.MustCompile(`^\+func ((?:Test|Fuzz)[A-Za-z0-9_]*)\(`)
@@ -248,7 +252,7 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 			out.Skipped = append(out.Skipped, fmt.Sprintf("skip (not a package of this module): %s", f))
 			continue
 		}
-		if taggedRe.Match(data) {
+		if onlyUnderTestTags(abs, data) {
 			out.Skipped = append(out.Skipped, fmt.Sprintf("skip (tagged): %s", f))
 			continue
 		}
@@ -310,6 +314,22 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 	return out, nil
 }
 
+// onlyUnderTestTags says the test file at path (content src) is one of the
+// e2e or integration lanes': its build line names one of those tags, and a
+// plain `go test` here (no -tags) leaves it out. `//go:build !e2e` names the
+// tag too, but such a file builds without it, so it is not skipped: taggedRe
+// alone once skipped it, and edits to internal/cli/hermetic_host_test.go were
+// never flake-gated. A file go/build cannot read stays skipped, as before.
+func onlyUnderTestTags(path string, src []byte) bool {
+	if !taggedRe.Match(src) {
+		return false
+	}
+	ctx := build.Default
+	ctx.BuildTags = nil
+	ok, err := ctx.MatchFile(filepath.Dir(path), filepath.Base(path))
+	return err != nil || !ok
+}
+
 // canonicalDir is d with symlinks resolved and cleaned, so a package
 // directory from `go list` and a changed file's directory compare equal
 // however each was spelled: a symlinked temp dir on macOS, or a Windows
@@ -367,7 +387,7 @@ func packageTests(dir string) []string {
 	var out []string
 	for _, f := range files {
 		data, err := os.ReadFile(f)
-		if err != nil || taggedRe.Match(data) {
+		if err != nil || onlyUnderTestTags(f, data) {
 			continue
 		}
 		names, _ := testDecls(f, data)

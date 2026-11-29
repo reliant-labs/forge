@@ -127,7 +127,7 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 	}
 	for _, r := range latencies {
 		if len(r.group) < 1 || len(r.values) < 1 {
-			continue
+			return res, Undetermined("ai model latency returned an invalid row shape (%d grouping labels, %d values); incomplete AI latency cannot be evaluated", len(r.group), len(r.values))
 		}
 		if s := by[r.group[0]]; s != nil {
 			s.Window.ModelP95Ms = finite(r.values[0])

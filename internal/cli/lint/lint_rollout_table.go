@@ -332,10 +332,13 @@ var newRules = []rolloutGroup{
 	// forge lint --seo (Site insights F3): site insights' raw-HTML rules
 	// over a static site's pages. Only the error findings (a missing title,
 	// a canonical to another host, noindex where indexing is expected) would
-	// gate, and every existing site meets them for the first time here.
+	// gate, and every existing site meets them for the first time here. The
+	// row was first declared v1.12.0, but the lane (#3005) missed both the
+	// v1.12.0 and v1.13.0 tags and first ships in v1.14.0, so it is keyed
+	// there and gates from v1.15.0 (forge#3135).
 	{
-		IntroducedIn: "v1.12.0",
-		Grace:        &rolloutGrace{Until: "v1.13.0", Reason: "Every existing static site meets the SEO rules for the first time; its missing titles, foreign canonicals and stray noindex warn for a release before they gate"},
+		IntroducedIn: "v1.14.0",
+		Grace:        &rolloutGrace{Until: "v1.15.0", Reason: "Every existing static site meets the SEO rules for the first time; its missing titles, foreign canonicals and stray noindex warn for a release before they gate"},
 		Rules:        seo.RuleIDs(),
 	},
 	{

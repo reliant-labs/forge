@@ -13,8 +13,76 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cloud"
 )
+
+// A host import must resolve the same allocated port as env up. A linked
+// worktree falling back to the base port could reach a different dev IdP.
+func TestCloudIdentityImportTargetsRunningWorktree(t *testing.T) {
+	if testing.Short() {
+		t.Skip("git worktree and native KCL evaluation; runs in task test")
+	}
+	resetDevStackGlobals(t)
+	_, linked := portblockRepo(t)
+	writePortblockProject(t, linked, "dev", `import forge
+import kcl_plugin.forge as fp
+
+output = forge.render(forge.Bundle {
+    project = "portblock"
+    lifecycle = "local"
+    identity = forge.ManagedIdentity {runtime = forge.IdentityOnHost {infra = "idp"}}
+    infra = [forge.HostInfra {
+        name = "idp", engine = "zitadel"
+        port = fp.allocate_port(21070, option("worktree") or "")
+        idp_database_port = 21040
+        idp_pat_path = "pat.txt"
+    }]
+    secret_provider = forge.FileSecrets {path = "secrets/dev.yaml"}
+})
+`)
+	if err := os.WriteFile(filepath.Join(linked, "pat.txt"), []byte("synthetic-test-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdutil.SetProjectDir(linked); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmdutil.SetProjectDir("") })
+	_, restore := activateDevStack(t.Context(), linked, "dev", renderToLaunch, claimNewBlocks)
+	launch, err := RenderKCL(t.Context(), linked, "dev")
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(launch.Infra) != 1 || launch.Infra[0].Port == 21070 {
+		t.Fatalf("launch must have a linked-worktree port: %+v", launch.Infra)
+	}
+	resetDevStackGlobals(t)
+	// Import starts in a new CLI process; it must not inherit env up's
+	// remembered render options from the fixture's launch render.
+	rememberKCLContext(linked, "dev", kclRenderContext{})
+
+	target, err := resolveIdentityImportTarget(t.Context(), "dev", &cloudIdentityFlags{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("http://localhost:%d", launch.Infra[0].Port)
+	if host, ok := target.(*hostIdentityImporter); !ok || host.in.BaseURL != want {
+		t.Fatalf("import target = %s, want worktree IdP at %s", target.where(), want)
+	}
+	if _, err := resolveIdentityImportTargetForHost(t.Context(), "dev", &cloudIdentityFlags{}, want); err != nil {
+		t.Fatalf("matching host issuer refused: %v", err)
+	}
+	if _, err := resolveIdentityImportTargetForHost(t.Context(), "dev", &cloudIdentityFlags{}, "http://localhost:21070"); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("expected a refusal for the primary checkout's issuer, got %v", err)
+	}
+	writePortblockProject(t, linked, "no-identity", `import forge
+output = forge.render(forge.Bundle {project = "portblock", lifecycle = "local"})
+`)
+	if _, err := resolveIdentityImportTargetForHost(t.Context(), "no-identity", &cloudIdentityFlags{}, want); err == nil || !strings.Contains(err.Error(), "requires a host-run identity") {
+		t.Fatalf("expected a refusal rather than a hosted fallback, got %v", err)
+	}
+}
 
 const importTestHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 

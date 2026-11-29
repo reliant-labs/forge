@@ -51,10 +51,16 @@ type identityImporter interface {
 var identityImportTarget = resolveIdentityImportTarget
 
 func resolveIdentityImportTarget(ctx context.Context, env string, f *cloudIdentityFlags) (identityImporter, error) {
+	return resolveIdentityImportTargetForHost(ctx, env, f, "")
+}
+
+func resolveIdentityImportTargetForHost(ctx context.Context, env string, f *cloudIdentityFlags, expectIssuer string) (identityImporter, error) {
 	projectDir := projectDirForKCL()
-	e, err := RenderKCL(ctx, projectDir, env)
+	// Render with the running stack's worktree ports, without claiming a block.
+	// A plain render falls back to base ports and can reach another checkout.
+	e, err := readEnvConfigEntities(ctx, projectDir, env)
 	if err != nil {
-		return nil, fmt.Errorf("render KCL for env %q: %w", env, err)
+		return nil, fmt.Errorf("resolve identity import target for env %q: %w", env, err)
 	}
 	if id := hostIdentity(e); id != nil {
 		prov, err := secretProviderFromEntities(e, projectDir)
@@ -65,6 +71,9 @@ func resolveIdentityImportTarget(ctx context.Context, env string, f *cloudIdenti
 		if err != nil {
 			return nil, err
 		}
+		if expectIssuer != "" && in.BaseURL != expectIssuer {
+			return nil, errors.New("resolved host issuer does not match --expect-host-issuer; nothing was imported")
+		}
 		zitadel, _ := hostZitadel(e, id) // devIdentityInput just found it
 		loc := idpPATLocations(zitadel, projectDir)
 		if in.PATPath = loc.Find(); in.PATPath == "" {
@@ -72,6 +81,9 @@ func resolveIdentityImportTarget(ctx context.Context, env string, f *cloudIdenti
 				id.Name, strings.Join(loc.Searched(), ", "), Name(), env)
 		}
 		return &hostIdentityImporter{in: in, env: env}, nil
+	}
+	if expectIssuer != "" {
+		return nil, errors.New("--expect-host-issuer requires a host-run identity; nothing was imported")
 	}
 	client, req, err := f.target(ctx, env)
 	if err != nil {
@@ -196,11 +208,12 @@ type identityImportDocument struct {
 }
 
 type identityImportOptions struct {
-	file   string
-	report string
-	batch  int
-	json   bool
-	opts   identity.ImportOptions
+	file             string
+	report           string
+	expectHostIssuer string
+	batch            int
+	json             bool
+	opts             identity.ImportOptions
 }
 
 func newCloudIdentityImportCmd() *cobra.Command {
@@ -267,12 +280,16 @@ conflict or invalid; 1 when the instance failed a row (re-run the file).`,
 			}
 			o.json = f.json
 			return runIdentityImport(cmd.Context(), cmd.OutOrStdout(), o, func(ctx context.Context) (identityImporter, error) {
+				if o.expectHostIssuer != "" {
+					return resolveIdentityImportTargetForHost(ctx, args[0], &f, o.expectHostIssuer)
+				}
 				return identityImportTarget(ctx, args[0], &f)
 			})
 		},
 	}
 	f.register(cmd)
 	cmd.Flags().StringVar(&o.file, "file", "", "The users to import: JSONL (version 1) or CSV with a header row")
+	cmd.Flags().StringVar(&o.expectHostIssuer, "expect-host-issuer", "", "Refuse unless the import targets this exact host-run issuer URL; never fall back to hosted import")
 	cmd.Flags().BoolVar(&o.opts.DryRun, "dry-run", false, "Validate and resolve every row; write nothing")
 	cmd.Flags().BoolVar(&o.opts.UpdateExisting, "update-existing", false, "Converge accounts that already exist (profile, verified flag, links, metadata, roles)")
 	cmd.Flags().BoolVar(&o.opts.UpdatePasswords, "update-passwords", false, "Also overwrite the password hash of accounts that already exist")

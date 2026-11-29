@@ -63,6 +63,8 @@ _api = tiers.Workload {
         tiers.EnvVar { name = "PW", secretRef = tiers.SecretKeyRef { name = "s", key = "k" } }
         tiers.EnvVar { name = "CFG", configMapRef = tiers.ConfigMapKeyRef { name = "c", key = "k" } }
         tiers.EnvVar { name = "POD", fieldRef = tiers.FieldRef { fieldPath = "metadata.name" } }
+        tiers.EnvVar { name = "REDIS_URL", keyValueStoreRef = tiers.KeyValueStoreRef { name = "queue" } }
+        tiers.EnvVar { name = "REDIS_PASSWORD", keyValueStoreRef = tiers.KeyValueStoreRef { name = "queue", key = "password" } }
     ]
     namespacedRBAC = [tiers.PolicyRule { apiGroups = [""], resources = ["configmaps"], verbs = ["get"] }]
     serviceAccountAnnotations = {"iam.gke.io/gcp-service-account" = "api@p.iam.gserviceaccount.com"}
@@ -207,6 +209,14 @@ db = tiers.managed_database_json(_db)
 	}
 	if doc.API.Env[1].DatabaseRef == nil || doc.API.Env[1].DatabaseRef.EffectiveKey() != v1alpha1.DatabaseKeyURI {
 		t.Errorf("databaseRef = %+v", doc.API.Env[1].DatabaseRef)
+	}
+	// The serialized reference must carry the default, without relying on
+	// consumers calling EffectiveKey; explicit keys must still win.
+	if ref := doc.API.Env[7].KeyValueStoreRef; ref == nil || ref.Key != v1alpha1.KeyValueStoreKeyURL {
+		t.Errorf("omitted keyValueStoreRef.key projected as %+v, want url", ref)
+	}
+	if ref := doc.API.Env[8].KeyValueStoreRef; ref == nil || ref.Key != v1alpha1.KeyValueStoreKeyPassword {
+		t.Errorf("explicit keyValueStoreRef.key projected as %+v, want password", ref)
 	}
 	// Unset optionals are ABSENT, not null. A null would clear a CR field.
 	if strings.Contains(out, "null") {

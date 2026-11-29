@@ -524,11 +524,11 @@ key_to_path_json = lambda v: KeyToPath -> {str:} {
 
 schema KeyValueStoreRef:
     """KeyValueStoreRef names a ManagedKeyValueStore, in the workload's own namespace, and one connection fact of it to project. Like DatabaseRef it NAMES A STORE, NEVER A SECRET, so what it can resolve to is closed by construction."""
-    key?: str
+    key: str = "url"
     name: str
 
     check:
-        key == Undefined or key in ["url", "host", "port", "username", "password"], "KeyValueStoreRef.key must be one of \"url\", \"host\", \"port\", \"username\", \"password\""
+        key in ["url", "host", "port", "username", "password"], "KeyValueStoreRef.key must be one of \"url\", \"host\", \"port\", \"username\", \"password\""
         regex.match(name, "^[a-z]([-a-z0-9]*[a-z0-9])?$"), "KeyValueStoreRef.name must match ^[a-z]([-a-z0-9]*[a-z0-9])?$"
         len(name) >= 1, "KeyValueStoreRef.name must be at least 1 characters"
         len(name) <= 40, "KeyValueStoreRef.name must be at most 40 characters"

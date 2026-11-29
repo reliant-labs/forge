@@ -340,6 +340,7 @@ type KeyValueStoreRef struct {
 	Name string `json:"name"`
 	// Key is the connection fact. Empty means url: unlike a bucket, one
 	// fact of a key-value store is the obvious default.
+	// +kubebuilder:default=url
 	// +optional
 	Key KeyValueStoreCredentialKey `json:"key,omitempty"`
 }

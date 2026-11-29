@@ -283,6 +283,46 @@ func TestCaptureNoRecordExportsWritableLane(t *testing.T) {
 	}
 }
 
+func TestCaptureNoRecordRejectsExternalRunsRoot(t *testing.T) {
+	t.Parallel()
+	for _, candidate := range []string{"lexical", "resolved"} {
+		t.Run(candidate, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			runs := testreport.RunsRoot(h.root)
+			external := filepath.Join(t.TempDir(), "runs")
+			if err := os.Rename(runs, external); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(external, runs); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			externalRun := filepath.Join(external, filepath.Base(h.run))
+			if candidate == "resolved" {
+				h.run = externalRun
+			}
+			o := h.opts("unit", "coverage-env", map[string]string{EnvRun: h.run})
+			o.RunDir, o.NoRecord = "", true
+			o.Environ = append(o.Environ, EnvRun+"="+h.run, EnvLaneDir+"="+filepath.Join(h.run, "unit"))
+			res := Capture(context.Background(), o)
+			if res.ExitCode != 0 || res.StartErr != nil || res.LaneDir != "" {
+				t.Fatalf("Capture = %+v, stderr %s", res, h.stderr.String())
+			}
+			parts := strings.Split(strings.TrimSpace(h.stdout.String()), "|")
+			if len(parts) != 3 || parts[0] == h.run || parts[0] == externalRun || parts[2] != filepath.Join(parts[0], "unit") {
+				t.Fatalf("child environment = %q", h.stdout.String())
+			}
+			if _, err := os.Stat(parts[0]); !os.IsNotExist(err) {
+				t.Fatalf("scratch run not removed: %v", err)
+			}
+			entries, err := os.ReadDir(externalRun)
+			if err != nil || len(entries) != 1 || entries[0].Name() != testreport.RunManifestFile {
+				t.Fatalf("artifacts written outside project: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestCaptureNoRecordIgnoresInvalidInheritedRun(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"missing", "unrelated", "malformed", "wrong-schema", "schema-only", "missing-created-at", "invalid-id", "forged-valid"} {

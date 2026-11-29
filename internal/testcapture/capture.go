@@ -304,12 +304,17 @@ func (c *capture) inheritedArtifactRun(run string) string {
 		return ""
 	}
 	runs := testreport.RunsRoot(root)
+	// The runs root itself (or an ancestor) must not redirect artifacts.
+	resolvedRuns, err := filepath.EvalSymlinks(runs)
+	if err != nil || resolvedRuns != runs {
+		return ""
+	}
 	abs, err := filepath.Abs(run)
 	if err != nil || filepath.Dir(abs) != runs {
 		return ""
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil || resolved != abs {
+	if err != nil || resolved != abs || filepath.Dir(resolved) != resolvedRuns {
 		return ""
 	}
 	m, err := testreport.ReadRunManifest(abs)

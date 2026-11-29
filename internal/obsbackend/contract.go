@@ -66,6 +66,18 @@ type UserActivityReader interface {
 	UserActivity(ctx context.Context, req UserActivityRequest) (UserActivityResult, error)
 }
 
+// TrafficReader reads a hosted static site's edge traffic from the CDN's
+// request logs: totals, top pages, and tables by page, status, agent,
+// referrer or country (`forge obs traffic`). Both backends implement it. The
+// edge logs exist only on Reliant hosting, so the local one answers "could not
+// look"; the cloud one runs pkg/obsquery's traffic statements through the
+// control plane's QueryPanel.
+//
+//forge:contract
+type TrafficReader interface {
+	Traffic(ctx context.Context, req TrafficRequest) (TrafficResult, error)
+}
+
 // TelemetryArrivalReader reads whether the systems an env declares
 // forge.Telemetry for are reaching the store: per signal the newest row, per
 // scraped endpoint the newest result (`forge obs telemetry`). Only the local
@@ -110,6 +122,16 @@ type OverviewReader interface {
 //forge:contract
 type OpsReader interface {
 	Ops(ctx context.Context, req OpsRequest) (OpsResult, error)
+}
+
+// AIReader reads one window's GenAI model and tool calls per service:
+// release health's AI findings (`forge obs check`). Both backends implement
+// it with the same pkg/obsquery panels; the cloud one runs them through
+// QueryPanel.
+//
+//forge:contract
+type AIReader interface {
+	AI(ctx context.Context, req AIRequest) (AIResult, error)
 }
 
 // AlertReader lists the env's active alerts, firing or pending. Only the

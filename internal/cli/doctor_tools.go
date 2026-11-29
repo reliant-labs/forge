@@ -635,13 +635,15 @@ func runToolDoctorChecks(ctx context.Context, cfg *config.ProjectConfig, project
 		return nil
 	}
 	results := runToolChecks(ctx, defaultToolChecks(runtime.GOOS), cfg, projectDir, realBinaryLookup, realVersionRunner)
-	results = append(results, fetchedToolChecks(toolfetch.New(), toolfetch.Tools())...)
+	results = append(results, fetchedToolChecks(toolfetch.New(), toolfetch.FirstUseTools())...)
 	sort.Slice(results, func(i, j int) bool { return results[i].Name < results[j].Name })
 	return results
 }
 
 // fetchedToolChecks reports the tools forge installs for itself from
-// sha256-verified release archives (internal/toolfetch): syft and grype.
+// sha256-verified release archives (internal/toolfetch) and runs on first
+// use: syft and grype (toolfetch.FirstUseTools). kcl, which forge installs
+// only on request and never runs, keeps its PATH row.
 // They are not looked up on PATH — forge never runs a PATH copy — but in
 // forge's tool cache, and nothing here installs or touches the network.
 //

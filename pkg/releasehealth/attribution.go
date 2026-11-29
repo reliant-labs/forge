@@ -216,6 +216,11 @@ func (r *Report) attribute(i int) bool {
 // is not the live release's is evidence about f's own version: the release's
 // aggregate share never moves a finding on its own.
 func (r Report) unattributed(f Finding) (why string, otherVersion bool) {
+	if slices.Contains(release.SiteAuditFindings, f.Code) {
+		// Judged from an audit of the release itself (site_audit.go), not
+		// from a traffic window: no window or share moves it.
+		return "", false
+	}
 	if r.WindowNotLive != "" {
 		return "the after window is not the live release's", false
 	}
@@ -244,9 +249,11 @@ func (r Report) unattributed(f Finding) (why string, otherVersion bool) {
 			return fmt.Sprintf("first seen in %s, not %s", is.FirstVersion, rel), true
 		}
 		// No version-specific evidence: the issue stays the release's.
-	case release.HealthChangedOpErrors, release.HealthChangedOpLatency:
-		// Judged on the release's own version's calls (changed_ops.go): its
-		// service's share of other versions is not evidence against them.
+	case release.HealthChangedOpErrors, release.HealthChangedOpLatency,
+		release.HealthAIErrorRate, release.HealthAILatency, release.HealthAIToolErrors:
+		// Judged on the release's own version's calls (changed_ops.go,
+		// ai.go): its service's share of other versions is not evidence
+		// against them.
 	case release.HealthAlertFiring, release.HealthWorkloadRestarts:
 		// An alert carries no version, and a restart is not tied to the
 		// version its workload ran, so neither is ever taken off the

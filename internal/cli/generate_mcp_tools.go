@@ -85,7 +85,7 @@ func projectMCPSchemas(projectDir string, tools []codegen.MCPToolDef) (codegen.M
 	if err != nil {
 		return doc, fmt.Errorf("MCP tool schemas: %w", err)
 	}
-	outDir, err := os.MkdirTemp("", "forge-mcp-schemas-")
+	outDir, err := os.MkdirTemp("", "forge-tool-schemas-")
 	if err != nil {
 		return doc, err
 	}

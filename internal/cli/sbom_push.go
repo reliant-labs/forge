@@ -616,17 +616,15 @@ func resolveSBOMTarget(ctx context.Context, client cloudCaller, endpoint, projec
 // recordTargetSBOMIndex binds only the accepted cut's refs, never mappings
 // inherited from a different tenant or an unbound legacy index.
 func recordTargetSBOMIndex(store sbomLedger, r release.Release, target string) error {
-	if err := store.UpdateReleaseSBOMIndex(r.Version, func(x *ledgerfile.ReleaseSBOMIndex) error {
+	return store.UpdateReleaseSBOMIndex(r.Version, func(x *ledgerfile.ReleaseSBOMIndex) error {
 		if x.Target != target {
 			x.Artifacts, x.Uploads = nil, nil
 			x.Target = target
 			x.Project, x.CutAt = r.Project, r.CreatedAt
 		}
+		mergeReleaseSBOMRefs(x, r)
 		return nil
-	}); err != nil {
-		return err
-	}
-	return recordSBOMIndex(store, r)
+	})
 }
 
 // recordSBOMIndex writes r's SBOM refs to the machine ledger's index of r:
@@ -634,33 +632,38 @@ func recordTargetSBOMIndex(store sbomLedger, r release.Release, target string) e
 // Artifacts without a ref (no SBOM step, or one that describes no code) are
 // left out.
 func recordSBOMIndex(store sbomLedger, r release.Release) error {
-	refs := map[string]release.SBOMRef{}
-	for name, a := range r.Artifacts {
+	for _, a := range r.Artifacts {
 		if a.SBOM != nil {
-			refs[name] = *a.SBOM
+			return store.UpdateReleaseSBOMIndex(r.Version, func(x *ledgerfile.ReleaseSBOMIndex) error {
+				mergeReleaseSBOMRefs(x, r)
+				return nil
+			})
 		}
 	}
-	if len(refs) == 0 {
-		return nil
+	return nil
+}
+
+// mergeReleaseSBOMRefs runs under the index update's lock so refs and their
+// target binding are committed together.
+func mergeReleaseSBOMRefs(x *ledgerfile.ReleaseSBOMIndex, r release.Release) {
+	if x.Project == "" {
+		x.Project = r.Project
 	}
-	return store.UpdateReleaseSBOMIndex(r.Version, func(x *ledgerfile.ReleaseSBOMIndex) error {
-		if x.Project == "" {
-			x.Project = r.Project
+	if x.CutAt.IsZero() {
+		x.CutAt = r.CreatedAt
+	}
+	if x.Artifacts == nil {
+		x.Artifacts = map[string]release.SBOMRef{}
+	}
+	for name, a := range r.Artifacts {
+		if a.SBOM == nil {
+			continue
 		}
-		if x.CutAt.IsZero() {
-			x.CutAt = r.CreatedAt
+		// A re-cut may fill a gap, never rewrite an established binding.
+		if _, exists := x.Artifacts[name]; !exists {
+			x.Artifacts[name] = *a.SBOM
 		}
-		if x.Artifacts == nil {
-			x.Artifacts = map[string]release.SBOMRef{}
-		}
-		for name, ref := range refs {
-			// A re-cut may fill a gap, never rewrite an established binding.
-			if _, exists := x.Artifacts[name]; !exists {
-				x.Artifacts[name] = ref
-			}
-		}
-		return nil
-	})
+	}
 }
 
 // writeReleaseSBOMIndex is recordSBOMIndex into the checkout's machine

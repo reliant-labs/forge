@@ -9,6 +9,56 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
+// interleavedSBOMLedger schedules another cut immediately after the first
+// update releases its lock, before the original caller can update again.
+type interleavedSBOMLedger struct {
+	sbomLedger
+	afterUpdate func() error
+}
+
+func (s *interleavedSBOMLedger) UpdateReleaseSBOMIndex(version string, fn func(*ledgerfile.ReleaseSBOMIndex) error) error {
+	if err := s.sbomLedger.UpdateReleaseSBOMIndex(version, fn); err != nil {
+		return err
+	}
+	if after := s.afterUpdate; after != nil {
+		s.afterUpdate = nil
+		return after()
+	}
+	return nil
+}
+
+func TestSBOMTargetAndRefsAreRecordedAtomically(t *testing.T) {
+	t.Parallel()
+	fake := &fakeVulnService{features: []string{}}
+	hs, a, _ := hostedSBOMCut(t, fake, "api")
+	store, err := hs.sboms()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := a
+	b.Project = "project-b"
+	b.Artifacts = map[string]release.Artifact{
+		"worker": {SBOM: &release.SBOMRef{Digest: sha("f"), Status: release.SBOMStatusOK}},
+	}
+	interleaved := &interleavedSBOMLedger{sbomLedger: store}
+	interleaved.afterUpdate = func() error {
+		return recordTargetSBOMIndex(interleaved, b, "target-b")
+	}
+	if err := recordTargetSBOMIndex(interleaved, a, "target-a"); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := store.ReleaseSBOMIndex(a.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idx == nil || idx.Target != "target-b" || idx.Project != b.Project {
+		t.Fatalf("wrong target after interleaved cuts: %+v", idx)
+	}
+	if len(idx.Artifacts) != 1 || idx.Artifacts["worker"].Digest != b.Artifacts["worker"].SBOM.Digest {
+		t.Fatalf("target B acquired target A's refs: %+v", idx.Artifacts)
+	}
+}
+
 // An unavailable identity lookup still permits fresh cut refs, but never
 // borrows an existing index's mappings, whether bound or legacy.
 func TestSBOMUnresolvedTargetDoesNotReplayIndex(t *testing.T) {

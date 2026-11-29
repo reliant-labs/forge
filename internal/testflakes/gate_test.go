@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -136,9 +137,9 @@ func TestFindChangedTestsMapsLinesOntoDeclarations(t *testing.T) {
 	}
 	var pkgs []string
 	for _, p := range got.Packages {
-		pkgs = append(pkgs, p.Rel+"="+strings.Join(p.Names, ","))
+		pkgs = append(pkgs, fmt.Sprintf("%s=%s(whole=%t)", p.Rel, strings.Join(p.Names, ","), p.Whole))
 	}
-	if want := "internal/a=TestOther,TestOuter internal/b=FuzzB2,TestB1"; strings.Join(pkgs, " ") != want {
+	if want := "internal/a=TestOther,TestOuter(whole=false) internal/b=FuzzB2,TestB1(whole=true)"; strings.Join(pkgs, " ") != want {
 		t.Errorf("packages = %v, want %s", pkgs, want)
 	}
 }

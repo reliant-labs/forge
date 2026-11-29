@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -257,6 +258,11 @@ func TestTierKCLRejects(t *testing.T) {
 		"toleration effect enum":          {`x = tiers.Toleration { key = "k", effect = "Evict" }`, "Toleration.effect must be one of"},
 		"domains ceiling":                 {`x = tiers.Port { name = "http", port = 80, domains = ["a.x.io", "b.x.io", "c.x.io", "d.x.io", "e.x.io", "f.x.io", "g.x.io", "h.x.io", "i.x.io"] }`, "Port.domains allows at most 8 entries"},
 		"policy rule needs verbs":         {`x = tiers.PolicyRule { apiGroups = [""], resources = ["pods"] }`, "verbs"},
+		// The rules of ManagedKeyValueStoreSpec.Validate that span fields.
+		"kv storage below the durable floor": {`x = tiers.ManagedKeyValueStore { memoryMiB = 8192, storageGiB = 14 }`, "ManagedKeyValueStore.storageGiB 14 is too small for memoryMiB 8192: a durable store needs at least 15 GiB"},
+		"kv storage on a cache":              {`x = tiers.ManagedKeyValueStore { mode = "cache", storageGiB = 1 }`, "ManagedKeyValueStore.storageGiB is set on a cache"},
+		"kv memory tier":                     {`x = tiers.ManagedKeyValueStore { memoryMiB = 300 }`, "ManagedKeyValueStore.memoryMiB must be one of"},
+		"kv storage ceiling":                 {`x = tiers.ManagedKeyValueStore { storageGiB = 101 }`, "ManagedKeyValueStore.storageGiB must be at most 100"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -268,5 +274,62 @@ func TestTierKCLRejects(t *testing.T) {
 				t.Fatalf("error does not mention %q:\n%s", c.want, out)
 			}
 		})
+	}
+}
+
+// TestKeyValueStoreKCLAgreesWithGo: for every memory tier and both modes, the
+// KCL projection of a declaration is exactly Go's WithDefaults of the same
+// declaration (so a durable store's derived volume is IN the projection, not
+// left for a consumer to remember), and it passes Go's Validate. Declared
+// volumes at and above the floor survive unchanged.
+func TestKeyValueStoreKCLAgreesWithGo(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs kcl; full mode only")
+	}
+	type tc struct {
+		key  string
+		decl string
+		spec v1alpha1.ManagedKeyValueStoreSpec
+	}
+	var cases []tc
+	for _, m := range v1alpha1.KeyValueStoreMemoryTiers {
+		cases = append(cases,
+			tc{fmt.Sprintf("durable%d", m), fmt.Sprintf("memoryMiB = %d", m), v1alpha1.ManagedKeyValueStoreSpec{MemoryMiB: m}},
+			tc{fmt.Sprintf("cache%d", m), fmt.Sprintf(`memoryMiB = %d, mode = "cache"`, m), v1alpha1.ManagedKeyValueStoreSpec{MemoryMiB: m, Mode: v1alpha1.KeyValueStoreModeCache}},
+		)
+	}
+	cases = append(cases,
+		tc{"empty", "", v1alpha1.ManagedKeyValueStoreSpec{}},
+		tc{"atFloor", "memoryMiB = 8192, storageGiB = 15", v1alpha1.ManagedKeyValueStoreSpec{MemoryMiB: 8192, StorageGiB: 15}},
+		tc{"declared", `memoryMiB = 256, storageGiB = 20, deletionPolicy = "delete"`, v1alpha1.ManagedKeyValueStoreSpec{MemoryMiB: 256, StorageGiB: 20, DeletionPolicy: v1alpha1.DeletionPolicyDelete}},
+	)
+	var main strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&main, "%s = tiers.managed_key_value_store_json(tiers.ManagedKeyValueStore { %s })\n", c.key, c.decl)
+	}
+	out, err := runTierKCL(t, main.String())
+	if err != nil {
+		t.Fatalf("kcl: %v\n%s", err, out)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("decode: %v\n%s", err, out)
+	}
+	for _, c := range cases {
+		dec := json.NewDecoder(strings.NewReader(string(doc[c.key])))
+		dec.DisallowUnknownFields()
+		var got v1alpha1.ManagedKeyValueStoreSpec
+		if err := dec.Decode(&got); err != nil {
+			t.Fatalf("%s: decode %s: %v", c.key, doc[c.key], err)
+		}
+		if want := c.spec.WithDefaults(); got != want {
+			t.Errorf("%s: KCL projected %+v, Go defaults to %+v", c.key, got, want)
+		}
+		if err := got.Validate(); err != nil {
+			t.Errorf("%s: KCL-authored spec fails Go Validate: %v", c.key, err)
+		}
+	}
+	if strings.Contains(out, "null") {
+		t.Errorf("projection emitted a null:\n%s", out)
 	}
 }

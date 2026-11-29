@@ -234,21 +234,37 @@ managed_database_json = lambda v: ManagedDatabase -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+# v1alpha1.ManagedKeyValueStoreSpec.Sizing for every memory tier, keyed by
+# memoryMiB: what a store of that size requests and runs with, and the
+# volume a durable one defaults to and may not go below.
+KEY_VALUE_STORE_SIZING: {str:{str:int}} = {
+    "128" = {cpuRequestMillicores = 125, cpuLimitMillicores = 250, cacheMaxMemoryMiB = 102, durableMaxMemoryMiB = 76, defaultStorageGiB = 1, minStorageGiB = 1}
+    "256" = {cpuRequestMillicores = 125, cpuLimitMillicores = 250, cacheMaxMemoryMiB = 204, durableMaxMemoryMiB = 153, defaultStorageGiB = 1, minStorageGiB = 1}
+    "512" = {cpuRequestMillicores = 125, cpuLimitMillicores = 250, cacheMaxMemoryMiB = 409, durableMaxMemoryMiB = 307, defaultStorageGiB = 1, minStorageGiB = 1}
+    "1024" = {cpuRequestMillicores = 250, cpuLimitMillicores = 500, cacheMaxMemoryMiB = 819, durableMaxMemoryMiB = 614, defaultStorageGiB = 2, minStorageGiB = 2}
+    "2048" = {cpuRequestMillicores = 500, cpuLimitMillicores = 1000, cacheMaxMemoryMiB = 1638, durableMaxMemoryMiB = 1228, defaultStorageGiB = 4, minStorageGiB = 4}
+    "4096" = {cpuRequestMillicores = 1000, cpuLimitMillicores = 2000, cacheMaxMemoryMiB = 3276, durableMaxMemoryMiB = 2457, defaultStorageGiB = 8, minStorageGiB = 8}
+    "8192" = {cpuRequestMillicores = 2000, cpuLimitMillicores = 2000, cacheMaxMemoryMiB = 6553, durableMaxMemoryMiB = 4915, defaultStorageGiB = 16, minStorageGiB = 15}
+}
+
 schema ManagedKeyValueStore:
     """ManagedKeyValueStoreSpec is a dedicated key-value store (Valkey, speaking the Redis protocol): a queue backend, a cache, sessions, rate limits. It is a forge.KeyValueStore bound to a runtime forge renders (forge.OnCluster) or the hosted platform runs (forge.OnHosted): one single-node server with its own volume, in the environment's namespace."""
     deletionPolicy: str = "retain"
     engine: str = "valkey"
     memoryMiB: int = 256
     mode: str = "durable"
-    storageGiB?: int
+    storageGiB?: int = KEY_VALUE_STORE_SIZING[str(memoryMiB)].defaultStorageGiB if mode == "durable" and str(memoryMiB) in KEY_VALUE_STORE_SIZING else None
+    _sizing = KEY_VALUE_STORE_SIZING[str(memoryMiB)] if str(memoryMiB) in KEY_VALUE_STORE_SIZING else {minStorageGiB = 0, durableMaxMemoryMiB = 0}
 
     check:
         deletionPolicy in ["retain", "delete"], "ManagedKeyValueStore.deletionPolicy must be one of \"retain\", \"delete\""
         engine in ["valkey"], "ManagedKeyValueStore.engine must be one of \"valkey\""
         memoryMiB in [128, 256, 512, 1024, 2048, 4096, 8192], "ManagedKeyValueStore.memoryMiB must be one of 128, 256, 512, 1024, 2048, 4096, 8192"
         mode in ["cache", "durable"], "ManagedKeyValueStore.mode must be one of \"cache\", \"durable\""
-        storageGiB == Undefined or storageGiB >= 1, "ManagedKeyValueStore.storageGiB must be at least 1"
-        storageGiB == Undefined or storageGiB <= 100, "ManagedKeyValueStore.storageGiB must be at most 100"
+        storageGiB in [Undefined, None] or storageGiB >= 1, "ManagedKeyValueStore.storageGiB must be at least 1"
+        storageGiB in [Undefined, None] or storageGiB <= 100, "ManagedKeyValueStore.storageGiB must be at most 100"
+        mode != "cache" or storageGiB in [Undefined, None], "ManagedKeyValueStore.storageGiB is set on a cache: cache mode persists nothing, so it has no volume; remove storageGiB or set mode \"durable\""
+        mode != "durable" or storageGiB in [Undefined, None] or storageGiB >= _sizing.minStorageGiB, "ManagedKeyValueStore.storageGiB ${storageGiB} is too small for memoryMiB ${memoryMiB}: a durable store needs at least ${_sizing.minStorageGiB} GiB (three times its ${_sizing.durableMaxMemoryMiB} MiB maxmemory, room for an AOF rewrite beside the current file)"
 
 managed_key_value_store_json = lambda v: ManagedKeyValueStore -> {str:} {
     _d = {

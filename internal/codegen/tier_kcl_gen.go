@@ -347,8 +347,85 @@ func writeRestrictedMask(b *strings.Builder) {
 	b.WriteString("}\n")
 }
 
+// tierDerivedRules is the KCL a tier schema needs beyond its per-field
+// JSONSchema: a default or a check that spans fields and reads a Go table.
+// JSONSchema cannot say "storageGiB defaults to twice memoryMiB", so without
+// this the author-time schema would be looser than Go's Validate, and its
+// projection would omit a value Go's WithDefaults fills in.
+//
+// Every number is COMPUTED FROM GO when the file is generated (the same way
+// writeRestrictedMask reads FieldProfiles), never restated by hand, so the
+// KCL and Go rules cannot drift: TestTierKCLIsCurrent fails when the Go table
+// moves and the file does not.
+type tierDerived struct {
+	// Table writes the module-level KCL declarations the schema reads,
+	// emitted just before it.
+	Table func(b *strings.Builder)
+	// Defaults replaces a field's default with a KCL expression over its
+	// siblings. The field stays optional, and the expression may be None
+	// (no default), which the _json lambda drops.
+	Defaults map[string]string
+	// Private are private schema attributes (name, expression) the checks
+	// read, in order.
+	Private [][2]string
+	// Checks are extra `cond, message` check lines.
+	Checks []string
+}
+
+// tierDerivedRules is keyed by Go type name.
+var tierDerivedRules = map[string]tierDerived{
+	"ManagedKeyValueStoreSpec": keyValueStoreDerived(),
+}
+
+// KeyValueStoreSizingKCL is the name of the generated table of
+// v1alpha1.ManagedKeyValueStoreSpec.Sizing, one row per memory tier.
+const KeyValueStoreSizingKCL = "KEY_VALUE_STORE_SIZING"
+
+// keyValueStoreDerived mirrors the two rules of
+// ManagedKeyValueStoreSpec.WithDefaults/Validate that span fields: a durable
+// store's volume defaults from its memory and may not be below the floor, and
+// a cache has no volume at all.
+func keyValueStoreDerived() tierDerived {
+	const s = "ManagedKeyValueStore.storageGiB"
+	return tierDerived{
+		Table: func(b *strings.Builder) {
+			b.WriteString("# v1alpha1.ManagedKeyValueStoreSpec.Sizing for every memory tier, keyed by\n")
+			b.WriteString("# memoryMiB: what a store of that size requests and runs with, and the\n")
+			b.WriteString("# volume a durable one defaults to and may not go below.\n")
+			fmt.Fprintf(b, "%s: {str:{str:int}} = {\n", KeyValueStoreSizingKCL)
+			for _, m := range v1alpha1.KeyValueStoreMemoryTiers {
+				cache := v1alpha1.ManagedKeyValueStoreSpec{Mode: v1alpha1.KeyValueStoreModeCache, MemoryMiB: m}.Sizing()
+				durable := v1alpha1.ManagedKeyValueStoreSpec{Mode: v1alpha1.KeyValueStoreModeDurable, MemoryMiB: m}.Sizing()
+				fmt.Fprintf(b, "    %q = {cpuRequestMillicores = %d, cpuLimitMillicores = %d, cacheMaxMemoryMiB = %d, durableMaxMemoryMiB = %d, defaultStorageGiB = %d, minStorageGiB = %d}\n",
+					strconv.Itoa(int(m)), durable.CPURequestMillicores, durable.CPULimitMillicores, cache.MaxMemoryMiB, durable.MaxMemoryMiB, durable.StorageGiB, durable.MinStorageGiB)
+			}
+			b.WriteString("}\n\n")
+		},
+		Defaults: map[string]string{
+			"storageGiB": fmt.Sprintf(`%s[str(memoryMiB)].defaultStorageGiB if mode == "durable" and str(memoryMiB) in %s else None`, KeyValueStoreSizingKCL, KeyValueStoreSizingKCL),
+		},
+		Private: [][2]string{
+			{"_sizing", fmt.Sprintf(`%s[str(memoryMiB)] if str(memoryMiB) in %s else {minStorageGiB = 0, durableMaxMemoryMiB = 0}`, KeyValueStoreSizingKCL, KeyValueStoreSizingKCL)},
+		},
+		Checks: []string{
+			`mode != "cache" or storageGiB in [Undefined, None], ` + quoteKCLString(s+` is set on a cache: cache mode persists nothing, so it has no volume; remove storageGiB or set mode "durable"`),
+			`mode != "durable" or storageGiB in [Undefined, None] or storageGiB >= _sizing.minStorageGiB, ` +
+				`"` + s + ` ${storageGiB} is too small for memoryMiB ${memoryMiB}: a durable store needs at least ${_sizing.minStorageGiB} GiB (three times its ${_sizing.durableMaxMemoryMiB} MiB maxmemory, room for an AOF rewrite beside the current file)"`,
+		},
+	}
+}
+
 func writeTierSchema(b *strings.Builder, goName string, s apiext.JSONSchemaProps, doc, pkgPath string, all map[string]apiext.JSONSchemaProps, pointers map[string]bool) error {
 	name := kclSchemaName(goName)
+	derived := tierDerivedRules[goName]
+	for f := range derived.Defaults {
+		if _, ok := s.Properties[f]; !ok {
+			return fmt.Errorf("tierDerivedRules defaults field %q, which %s does not have", f, goName)
+		}
+	}
+	if derived.Table != nil {
+		derived.Table(b)
+	}
 	required := map[string]bool{}
 	for _, r := range s.Required {
 		required[r] = true
@@ -375,6 +452,18 @@ func writeTierSchema(b *strings.Builder, goName string, s apiext.JSONSchemaProps
 			opt = ""
 		}
 		line := fmt.Sprintf("    %s%s: %s", p, opt, typ)
+		if expr, ok := derived.Defaults[p]; ok {
+			if required[p] || ps.Default != nil {
+				return fmt.Errorf("field %s: a derived default needs an optional field with no static default", p)
+			}
+			// Optional, defaulted from its siblings: it may be None, so
+			// its per-field checks pass None as they pass Undefined.
+			b.WriteString(fmt.Sprintf("    %s?: %s = %s\n", p, typ, expr))
+			for _, c := range fieldCheckPairs(name, p, p, ps) {
+				checks = append(checks, fmt.Sprintf("%s in [Undefined, None] or %s, %s", p, c.cond, c.msg))
+			}
+			continue
+		}
 		if ref, ok := structRef(ps, pkgPath); ok && !required[p] && ps.Default == nil && !pointers[p] && defaultsWhenEmpty(all[ref]) {
 			// An optional struct that an empty instance completes, and that
 			// carries at least one default (Resources), defaults to that
@@ -402,6 +491,10 @@ func writeTierSchema(b *strings.Builder, goName string, s apiext.JSONSchemaProps
 		return err
 	}
 	checks = append(checks, typeChecks...)
+	checks = append(checks, derived.Checks...)
+	for _, pv := range derived.Private {
+		fmt.Fprintf(b, "    %s = %s\n", pv[0], pv[1])
+	}
 	if len(checks) > 0 {
 		b.WriteString("\n    check:\n")
 		for _, c := range checks {

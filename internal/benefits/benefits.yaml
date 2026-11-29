@@ -630,6 +630,12 @@ benefits:
           A plain `CREATE INDEX` on a table that may hold rows blocks every
           write to it for the whole build (a warning: lint cannot see the
           table's size; `forge db analyze` measures it)
+      - id: blocking-primary-key-build
+        lane: --migration-safety
+        bug_class: >-
+          `ADD PRIMARY KEY` on a table that may hold rows builds its index under
+          an `ACCESS EXCLUSIVE` lock, blocking reads and writes for the whole
+          build (a warning: lint cannot see the table's size)
       - id: enum-value-used-before-commit
         lane: --migration-safety
         bug_class: >-

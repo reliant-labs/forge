@@ -1,6 +1,6 @@
 ---
 name: vuln
-description: SBOMs and vulnerabilities in forge — what every release cut records by default (a CycloneDX SBOM per artifact, stored in the release, the machine ledger and beside the image as an OCI referrer, then scanned with grype), every `forge vuln` verb (scan, gate, list, show, sbom, db status|pull|import, exempt, patch) with exit codes and the `forge.dev/vuln-list/v1` JSON, the shared 3.3 GiB grype database (location, CI cache key, mirror, offline import, the 5-day freshness rule, the cut's own download and its opt-out), pinned syft/grype installs, mirrors, `pkg/toolpins` and the tool cache's trust check, SBOM sources per artifact kind (static sites are "from lockfile"), `--no-sbom`, `provenance_sbom = off`, `vuln.attach_sbom`, registry referrer support and the GAR cleanup-policy caveat, `vuln_gate` enforce (the default) and audit (the opt-out) and its warn-first rollout, `forge vuln exempt`, `--override-vuln-gate`, `forge vuln patch` and `vuln.patch.verify`, recording an SBOM for a deploy your own CI did, the `vuln-sbom` gate step, judging local build output offline with `forge vuln gate --db` (a merge gate's SBOM + scan stage, or a repo forge does not deploy), and control-plane envs. Use when a cut says "not scanned", when a finding needs a dependency bump, before `vuln_gate` starts gating (v1.13.0) or when opting out of it, or when a promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` or `sbom_missing`.
+description: SBOMs and vulnerabilities in forge — what every release cut records by default (a CycloneDX SBOM per artifact, stored in the release, the machine ledger and beside the image as an OCI referrer, then scanned with grype), every `forge vuln` verb (scan, gate, list, show, sbom, db status|pull|import, exempt, patch) with exit codes and the `forge.dev/vuln-list/v1` JSON, the shared 3.3 GiB grype database (location, CI cache key, mirror, offline import, the 5-day freshness rule, the cut's own download and its opt-out), pinned syft/grype installs, mirrors, `pkg/toolpins` and the tool cache's trust check, SBOM sources per artifact kind (static sites are "from lockfile"), `--no-sbom`, `provenance_sbom = off`, `vuln.attach_sbom`, registry referrer support and the GAR cleanup-policy caveat, `vuln_gate` enforce (the default) and audit (the opt-out) and its warn-first rollout, `forge vuln exempt`, `--override-vuln-gate`, `forge vuln patch` and `vuln.patch.verify`, recording an SBOM for a deploy your own CI did, the `vuln-sbom` gate step, judging local build output offline with `forge vuln gate --db` (a merge gate's SBOM + scan stage, or a repo forge does not deploy), and control-plane envs. Use when a cut says "not scanned", when a finding needs a dependency bump, before `vuln_gate` starts gating (v1.15.0) or when opting out of it, or when a promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` or `sbom_missing`.
 ---
 
 # SBOMs and vulnerabilities
@@ -39,7 +39,7 @@ At every cut (`forge env build <env> --release v1.2.0`, or the cut inside
 A finding can stop a promotion by default: `vuln_gate` and `provenance_sbom` are
 `enforce` (`deploy/delivery-policy`), so a self-hosted promotion of a release with
 a KEV-listed or fixable critical advisory, or one nobody scanned, is refused. A
-project pinned below forge v1.13.0 is warned `would block` instead, and nothing is
+project pinned below forge v1.15.0 is warned `would block` instead, and nothing is
 refused until it moves its pin ("Warn first", below).
 
 ```bash
@@ -214,13 +214,13 @@ it is `audit` (no SBOM to scan). A mode the env declares always wins.
   artifact the release ships has no SBOM.
 
 **Warn first.** Both are graded through the lint rollout rows `vuln-gate` and
-`sbom-required`: new in v1.12.0, the release that made `enforce` the default, and
-gating from **v1.13.0** (`ci/lint-rollout`). While the project's `forge_version` is
-below v1.13.0, an `enforce`, declared or default, is judged as `audit` and says
-`would block (new in v1.12.0; gates from v1.13.0; gate now with lint.rules:
+`sbom-required`: new in v1.14.0, the release that made `enforce` the default, and
+gating from **v1.15.0** (`ci/lint-rollout`). While the project's `forge_version` is
+below v1.15.0, an `enforce`, declared or default, is judged as `audit` and says
+`would block (new in v1.14.0; gates from v1.15.0; gate now with lint.rules:
 {vuln-gate: error})`; a pin that jumps the window warns at that pin and gates from
 the next. This also reopens the window for an env that declared `enforce` under an
-older pin: it warns again until v1.13.0. `lint.rules: {vuln-gate: error}` (or
+older pin: it warns again until v1.15.0. `lint.rules: {vuln-gate: error}` (or
 `{sbom-required: error}`) gates now; `{vuln-gate: warn}` extends the warning. To opt
 out for good, set the mode to `audit` (above). A release an older forge cut (before
 v1.10.0, which first recorded SBOMs) is never refused for lacking one.
@@ -306,4 +306,4 @@ holds). `forge vuln scan --image <ref@sha256:…>` scans an image of that env yo
 - A project scaffolded before v1.10.0, whose build-images.yml still runs the
   anchore SBOM action and Trivy: `migrations/v1.11.0/sbom-vulnerabilities`.
 - `enforce` becoming the default, and what to do before it gates:
-  `migrations/v1.12.0/vuln-gate-default`.
+  `migrations/v1.14.0/vuln-gate-default`.

@@ -32,9 +32,9 @@ At every cut (`forge env build <env> --release <v>`, or the cut inside
   an image or hosted static site also gets the SBOM beside it in its registry as
   an OCI referrer. An env on a control plane uploads it there too.
 - **Scanned.** With forge's grype database (about 200 MB, once per machine), the
-  cut prints the findings and the env's `vuln_gate` verdict. Through v1.11.x the
-  cut never downloaded the first database (`forge vuln db pull` did); from v1.12.0
-  it does (`migrations/v1.12.0/vuln-gate-default`). A cut never fails over an SBOM
+  cut prints the findings and the env's `vuln_gate` verdict. Through v1.13.x the
+  cut never downloaded the first database (`forge vuln db pull` did); from v1.14.0
+  it does (`migrations/v1.14.0/vuln-gate-default`). A cut never fails over an SBOM
   or a scan: an artifact forge could not describe is recorded `unavailable` and
   reads as "not scanned", never clean.
 
@@ -103,13 +103,13 @@ or edit yours:
 A repository that runs its own scanner can keep it: nothing in forge depends on
 these steps. The SBOMs and the gate come from the release cut, not from CI.
 
-## `vuln_gate`: findings are recorded; from v1.12.0 they can refuse
+## `vuln_gate`: findings are recorded; from v1.14.0 they can refuse
 
-Through v1.11.x, each env's `delivery_policy` declared `vuln_gate` with a schema
+Through v1.13.x, each env's `delivery_policy` declared `vuln_gate` with a schema
 default of `audit`: findings were recorded and printed as "would block", and a
-promotion went ahead. **From v1.12.0 the default is `enforce`** (warn first, gating
-from v1.13.0): `migrations/v1.12.0/vuln-gate-default` has what changes and how to
-opt out. At a v1.11.x pin an env opted in to refusing promotions with one line:
+promotion went ahead. **From v1.14.0 the default is `enforce`** (warn first, gating
+from v1.15.0): `migrations/v1.14.0/vuln-gate-default` has what changes and how to
+opt out. At a v1.11.x to v1.13.x pin an env opted in to refusing promotions with one line:
 
 ```kcl
 delivery_policy = forge.DeliveryPolicy {
@@ -118,10 +118,10 @@ delivery_policy = forge.DeliveryPolicy {
 ```
 
 `enforce` is warn-first, graded through the `vuln-gate` lint rollout row (and
-`provenance_sbom = enforce` through `sbom-required`). A v1.11.x forge gated a
-declared `enforce` from v1.11.0; the v1.12.0 forge moved both rows to v1.12.0 and
-gates from **v1.13.0**, so a pin below v1.13.0 sees `would block (new in v1.12.0;
-gates from v1.13.0)` instead of a refusal. `lint.rules: {vuln-gate: error}` in
+`provenance_sbom = enforce` through `sbom-required`). A v1.11.x to v1.13.x forge gated a
+declared `enforce` from v1.11.0; the v1.14.0 forge moved both rows to v1.14.0 and
+gates from **v1.15.0**, so a pin below v1.15.0 sees `would block (new in v1.14.0;
+gates from v1.15.0)` instead of a refusal. `lint.rules: {vuln-gate: error}` in
 forge.yaml gates now; `{vuln-gate: warn}` extends the warning. A release an older
 forge cut, with no SBOMs, is never refused for lacking one.
 

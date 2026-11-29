@@ -464,7 +464,7 @@ Whether any of that can stop a deploy is the env's `vuln_gate` (and
 `provenance_sbom`). They default to `enforce`, as lint and tests do: a
 self-hosted env refuses a promotion that carries a KEV-listed or fixable critical
 advisory, or a release nobody scanned; a control-plane env is judged by its
-control plane instead. A project that pins a forge older than v1.13.0 is warned
+control plane instead. A project that pins a forge older than v1.15.0 is warned
 "would block" first (the `vuln-gate` and `sbom-required` lint rollout rows), so a
 bump never turns a pipeline red by surprise. To record findings and refuse
 nothing, set the mode to `audit` in the env's `delivery_policy`

@@ -1,14 +1,14 @@
 ---
-name: migrations/v1.12.0/vuln-gate-default
-description: Vulnerability scanning gates every release by default (forge v1.12.0). `vuln_gate` and `provenance_sbom` default to `enforce`, so a self-hosted promotion of a release with a KEV-listed or fixable critical advisory, or one nobody scanned, is refused from v1.13.0; at a v1.12.x pin it only warns `would block`. `vuln_gate` is `audit` when `provenance_sbom` is `off` and it declares no mode. A release cut now downloads the grype database when the machine has none (--no-vuln-db-pull or FORGE_VULN_DB_PULL=never opts out). Nothing is changed in your files. Before v1.13.0, read `forge vuln list <env>`, fix with `forge vuln patch`, accept with `forge vuln exempt`, or set `mode = "audit"` per env to opt out; cache or import the database on CI runners. Use when moving the pin to v1.12.0 or later, when a deploy prints `would block (new in v1.12.0; gates from v1.13.0)`, or when a promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` or `sbom_missing` after the pin reaches v1.13.0.
-version: v1.12.0
+name: migrations/v1.14.0/vuln-gate-default
+description: Vulnerability scanning gates every release by default (forge v1.14.0). `vuln_gate` and `provenance_sbom` default to `enforce`, so a self-hosted promotion of a release with a KEV-listed or fixable critical advisory, or one nobody scanned, is refused from v1.15.0; at a v1.14.x pin it only warns `would block`. `vuln_gate` is `audit` when `provenance_sbom` is `off` and it declares no mode. A release cut now downloads the grype database when the machine has none (--no-vuln-db-pull or FORGE_VULN_DB_PULL=never opts out). Nothing is changed in your files. Before v1.15.0, read `forge vuln list <env>`, fix with `forge vuln patch`, accept with `forge vuln exempt`, or set `mode = "audit"` per env to opt out; cache or import the database on CI runners. Use when moving the pin to v1.14.0 or later, when a deploy prints `would block (new in v1.14.0; gates from v1.15.0)`, or when a promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` or `sbom_missing` after the pin reaches v1.15.0.
+version: v1.14.0
 detection: ls deploy/kcl/*/main.k > /dev/null 2>&1 && ! grep -qs -E 'vuln_gate *= *forge\.VulnPolicy *\{ *mode *= *"(audit|off)"' deploy/kcl/*/main.k
 ---
 
-# Vulnerability scanning gates by default (v1.12.0)
+# Vulnerability scanning gates by default (v1.14.0)
 
 From v1.10.0 forge records an SBOM per artifact at every cut and scans it, but a
-finding could only stop a deploy if an env opted in. From v1.12.0 it can stop one
+finding could only stop a deploy if an env opted in. From v1.14.0 it can stop one
 unless an env opts out: `vuln_gate` and `provenance_sbom` default to `enforce`,
 the way lint and tests gate a change. A self-hosted promotion of a release
 carrying a KEV-listed advisory, or a critical one that has a fix, is refused
@@ -17,24 +17,24 @@ older than 5 days, is refused `vuln_gate_unscanned`; an artifact with no SBOM is
 refused `sbom_missing`. High findings warn and do not block, and the rule that
 decides is unchanged (`vuln`).
 
-Nothing in your files changes, and moving the pin to v1.12.0 refuses nothing.
+Nothing in your files changes, and moving the pin to v1.14.0 refuses nothing.
 
 ## What happens when the pin moves
 
 Both controls are graded through the lint rollout rows `vuln-gate` and
-`sbom-required`, new in v1.12.0 and gating from **v1.13.0** (`ci/lint-rollout`).
-While `forge_version` is below v1.13.0 an `enforce`, declared or default, is
+`sbom-required`, new in v1.14.0 and gating from **v1.15.0** (`ci/lint-rollout`).
+While `forge_version` is below v1.15.0 an `enforce`, declared or default, is
 judged as `audit` at the cut, at a self-hosted promote and in the `vuln-sbom` gate
 step, and prints:
 
 ```text
-would block (new in v1.12.0; gates from v1.13.0; gate now with lint.rules: {vuln-gate: error})
+would block (new in v1.14.0; gates from v1.15.0; gate now with lint.rules: {vuln-gate: error})
 ```
 
 That includes an env that declared `vuln_gate = forge.VulnPolicy {mode =
 "enforce"}` under an older pin: its window reopens, because the rule was tightened
 and a tightened rule moves to the tightening release. A pin that jumps from before
-v1.12.0 straight to v1.13.0 warns at that pin and gates from the next one.
+v1.14.0 straight to v1.15.0 warns at that pin and gates from the next one.
 
 Two things differ from the opt-in era:
 
@@ -50,7 +50,7 @@ Two things differ from the opt-in era:
   a failed cut. A control-plane env is unchanged: the control plane judges it,
   graded by the forge that cut the release.
 
-## Before v1.13.0
+## Before v1.15.0
 
 1. **See what would block.** The first cut fetches the database; `forge vuln db
    pull` does it ahead of time. Then:
@@ -105,8 +105,8 @@ stop paying for that:
 
 | Setting | Effect |
 |---|---|
-| `{vuln-gate: error}`, `{sbom-required: error}` | gate now, before v1.13.0 |
-| `{vuln-gate: warn}`, `{sbom-required: warn}` | keep warning past v1.13.0 |
+| `{vuln-gate: error}`, `{sbom-required: error}` | gate now, before v1.15.0 |
+| `{vuln-gate: warn}`, `{sbom-required: warn}` | keep warning past v1.15.0 |
 
 `warn` is a way to extend the window, not to opt out: the opt-out is `mode =
 "audit"` above.

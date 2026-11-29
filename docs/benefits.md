@@ -3289,7 +3289,7 @@ _Enforced · Forge, on any infrastructure_
 
 **Use:** Nothing to set up; accept one advisory with `forge vuln exempt <env> <id> --reason "..." --expires YYYY-MM-DD`, or opt an env out with `delivery_policy = forge.DeliveryPolicy { vuln_gate = forge.VulnPolicy { mode = "audit" } }`
 
-**Why:** Graded through the lint rollout rows `vuln-gate` and `sbom-required` (new in v1.12.0, gating from v1.13.0): below `gates_from`, an enforce, declared or default, is judged as audit and says "would block". From it, a self-hosted promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` (no SBOM or scan, or a stale database: could not determine is never a pass) or `sbom_missing`, each exit 4; `--override-vuln-gate "<why>"` records who overrode it, why, and which findings. `lint.rules: {vuln-gate: error}` gates now. With `provenance_sbom = off` and no `vuln_gate` mode declared, the gate is `audit`: there is no SBOM to scan.
+**Why:** Graded through the lint rollout rows `vuln-gate` and `sbom-required` (new in v1.14.0, gating from v1.15.0): below `gates_from`, an enforce, declared or default, is judged as audit and says "would block". From it, a self-hosted promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` (no SBOM or scan, or a stale database: could not determine is never a pass) or `sbom_missing`, each exit 4; `--override-vuln-gate "<why>"` records who overrode it, why, and which findings. `lint.rules: {vuln-gate: error}` gates now. With `provenance_sbom = off` and no `vuln_gate` mode declared, the gate is `audit`: there is no SBOM to scan.
 
 **Evidence:**
 

@@ -224,11 +224,11 @@ not be stricter than `block_severity`, and a gate that blocks nothing is refused
 - A release cut by a forge older than v1.10.0 is never refused for lacking an SBOM.
 
 **Warn first.** Both are graded through the lint rollout rows `vuln-gate` and
-`sbom-required` (new in v1.12.0, gating from v1.13.0, `ci/lint-rollout`): below
-v1.13.0, `enforce`, declared or default, is judged as `audit` and says `would block
-(new in v1.12.0; gates from v1.13.0)`. `lint.rules: {vuln-gate: error}` gates now.
+`sbom-required` (new in v1.14.0, gating from v1.15.0, `ci/lint-rollout`): below
+v1.15.0, `enforce`, declared or default, is judged as `audit` and says `would block
+(new in v1.14.0; gates from v1.15.0)`. `lint.rules: {vuln-gate: error}` gates now.
 **To opt out**, set both to `mode = "audit"`. Upgrading, and the database the cut
-fetches: `migrations/v1.12.0/vuln-gate-default`, `vuln`.
+fetches: `migrations/v1.14.0/vuln-gate-default`, `vuln`.
 
 **Getting past it.** Fix the advisory (`forge vuln patch`), accept it with `forge vuln
 exempt prod CVE-2026-0001 --reason "..." --expires 2026-12-31`, or for one promotion

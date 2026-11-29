@@ -309,14 +309,14 @@ var newRules = []rolloutGroup{
 	// self-hosted promote and in the vuln-sbom gate step — and
 	// `provenance_sbom = enforce` refuses a promotion whose artifacts have no
 	// SBOM. First shipped in v1.10.0 as an opt-in (forge#2468 §1.8, gating
-	// from v1.11.0); v1.12.0 makes enforce the DEFAULT for both (owner,
+	// from v1.11.0); v1.14.0 makes enforce the DEFAULT for both (owner,
 	// 2026-11-26: vulnerability scanning gates every release by default, as
 	// lint and tests do). A tightened rule moves to the tightening release,
 	// so the window reopens: every pinned project, declared or not, is warned
-	// "would block" through v1.12.0 and refused from v1.13.0.
+	// "would block" through v1.14.0 and refused from v1.15.0.
 	{
-		IntroducedIn: "v1.12.0",
-		Grace:        &rolloutGrace{Until: "v1.13.0", Reason: "enforce becomes the default vuln_gate and provenance_sbom of every env; a project that declared neither blocked nothing, so it warns \"would block\" for one release before it refuses a promotion"},
+		IntroducedIn: "v1.14.0",
+		Grace:        &rolloutGrace{Until: "v1.15.0", Reason: "enforce becomes the default vuln_gate and provenance_sbom of every env; a project that declared neither blocked nothing, so it warns \"would block\" for one release before it refuses a promotion"},
 		Rules:        []string{RuleVulnGate, RuleSBOMRequired},
 	},
 	// The license-check gate step made real: the pinned go-licenses ran with

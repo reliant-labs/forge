@@ -22,7 +22,7 @@ package cli
 // force, declared or default, through the lint rollout rows vuln-gate and
 // sbom-required (internal/cli/lint/rollout_grade.go): while the project's
 // forge pin is below the rule's GatesFrom release, enforce is judged as audit
-// and says "would block (new in v1.12.0; gates from v1.13.0)". lint.rules
+// and says "would block (new in v1.14.0; gates from v1.15.0)". lint.rules
 // dials it the way it dials every rule ({vuln-gate: error} gates now,
 // {vuln-gate: warn} keeps it a warning), and `mode = "audit"` in the env's
 // delivery_policy opts out for good.

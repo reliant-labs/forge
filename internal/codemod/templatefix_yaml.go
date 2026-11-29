@@ -149,7 +149,7 @@ const (
 		"      CAPTURE:\n" +
 		`        sh: 'case "{{.FORGE}}" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || echo "{{.FORGE}}";; *) echo "{{.FORGE}}";; esac'` + "\n" +
 		"    cmds:\n" +
-		`      - '{{.CAPTURE}} test capture --no-record{{if contains "-json" .CLI_ARGS}} --render raw{{end}} -- go test -short -json -timeout 60s {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}'` + "\n"
+		`      - '{{.CAPTURE}} test capture --no-record{{if contains "-json" .CLI_ARGS}} --render raw{{end}} -- go test -short {{if not (regexMatch "(^|[[:space:]])--?json(=true)?([[:space:]]|$)" .CLI_ARGS)}}-json {{end}}-timeout 60s {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}'` + "\n"
 )
 
 var taskfileForgeVar = regexp.MustCompile(`(?m)^  FORGE:`)

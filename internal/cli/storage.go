@@ -344,14 +344,20 @@ func (l buildLane) floor(p storage.Policy) storage.Policy {
 // Otherwise the lane's floor refuses, and a lighter lane that starts between
 // its floor and the policy's reserve proceeds with one warning line, so the
 // machine's shortfall is never silent.
+//
+// A disk whose free space could not be read is not judged (storage.CheckSpace)
+// and gets one warning line naming the path and why, so the gap is visible.
 func admitBuild(p storage.Policy, lane buildLane, override uint64, warn io.Writer, paths ...string) error {
 	if override > 0 {
 		p.HostReserveGiB = override
-		_, err := buildSpaceFn(p, paths...)
+		disks, err := buildSpaceFn(p, paths...)
+		warnUnreadableDisks(warn, disks)
 		return err
 	}
 	floor := lane.floor(p)
-	if _, err := buildSpaceFn(floor, paths...); err != nil {
+	disks, err := buildSpaceFn(floor, paths...)
+	warnUnreadableDisks(warn, disks)
+	if err != nil {
 		return err
 	}
 	if floor.HostReserveGiB >= p.HostReserveGiB {
@@ -363,6 +369,16 @@ func admitBuild(p storage.Policy, lane buildLane, override uint64, warn io.Write
 			short.Path, float64(short.Available)/float64(storage.GiB), short.ReserveGiB, lane, floor.HostReserveGiB)
 	}
 	return nil
+}
+
+// warnUnreadableDisks prints one line per disk storage.CheckSpace could not
+// read, so a build that proceeds without judging it says so.
+func warnUnreadableDisks(warn io.Writer, disks []storage.Disk) {
+	for _, d := range disks {
+		if d.Unreadable != "" {
+			fmt.Fprintf(warn, "warning: could not obtain a free-space reading for host disk %s (%s); not checking it against the storage reserve\n", d.Path, d.Unreadable)
+		}
+	}
 }
 
 // buildSpaceFn measures the disks a build writes against a policy; a seam so

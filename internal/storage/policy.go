@@ -442,21 +442,64 @@ type Disk struct {
 	Path      string `json:"path"`
 	Available uint64 `json:"available_bytes"`
 	Capacity  uint64 `json:"capacity_bytes"`
+	// Measured is the directory statfs read: Path itself, or its nearest
+	// existing parent when Path is a directory a build has yet to create.
+	Measured string `json:"measured_path,omitempty"`
+	// FSType names the measured filesystem (tmpfs, ext4, apfs, ...) where the
+	// platform reports one.
+	FSType string `json:"fs_type,omitempty"`
+	// Unreadable is why no reading of Path could be taken. Available and
+	// Capacity are then zero and mean nothing, and CheckSpace does not judge
+	// Path against the reserve.
+	Unreadable string `json:"unreadable,omitempty"`
 }
 
 // ReserveError is a MEASURED shortfall: the filesystem under Path was read and
 // holds less than the policy's host reserve. It is a distinct type because
 // it is the one CheckSpace outcome a caller may knowingly accept — an
-// ephemeral CI runner, whose disk is discarded with the job — while an
-// unreadable disk or path is an unknown that no caller should wave through.
+// ephemeral CI runner, whose disk is discarded with the job.
 type ReserveError struct {
 	Path       string
 	Available  uint64
 	ReserveGiB uint64
+	// Capacity, Measured and FSType describe the filesystem that was read,
+	// so a refusal shows WHICH filesystem is short: a 32 MiB tmpfs masking a
+	// sandboxed home directory is not a full disk, and the message must let a
+	// user tell the two apart. Zero values are omitted from the message.
+	Capacity uint64
+	Measured string
+	FSType   string
 }
 
 func (e *ReserveError) Error() string {
-	return fmt.Sprintf("host disk %s has %.1f GiB free, below the %d GiB reserve; run 'forge storage status' and 'forge storage gc --apply' before building (persistent volumes are never automatically deleted), or set %s=<GiB> to build under a smaller reserve for this run only", e.Path, float64(e.Available)/float64(GiB), e.ReserveGiB, ReserveOverrideEnv)
+	return fmt.Sprintf("host disk %s has %s free%s, below the %d GiB reserve; run 'forge storage status' and 'forge storage gc --apply' before building (persistent volumes are never automatically deleted), or set %s=<GiB> to build under a smaller reserve for this run only", e.Path, reserveSize(e.Available), e.filesystem(), e.ReserveGiB, ReserveOverrideEnv)
+}
+
+// filesystem describes the measured filesystem for the message:
+// " of a 32 MiB tmpfs filesystem (measured at /home/u)".
+func (e *ReserveError) filesystem() string {
+	var s string
+	switch {
+	case e.Capacity > 0 && e.FSType != "":
+		s = fmt.Sprintf(" of a %s %s filesystem", reserveSize(e.Capacity), e.FSType)
+	case e.Capacity > 0:
+		s = fmt.Sprintf(" of a %s filesystem", reserveSize(e.Capacity))
+	case e.FSType != "":
+		s = fmt.Sprintf(" on a %s filesystem", e.FSType)
+	}
+	if e.Measured != "" && e.Measured != e.Path {
+		s += fmt.Sprintf(" (measured at %s, its nearest existing parent)", e.Measured)
+	}
+	return s
+}
+
+// reserveSize renders a size in GiB, or in MiB below one GiB, where "0.0 GiB"
+// would hide whether the filesystem is a full disk or a tiny mount.
+func reserveSize(n uint64) string {
+	if n < GiB {
+		return fmt.Sprintf("%.0f MiB", float64(n)/float64(1<<20))
+	}
+	return fmt.Sprintf("%.1f GiB", float64(n)/float64(GiB))
 }
 
 // ReserveOverrideEnv overrides the host reserve for ONE run: every admission
@@ -522,15 +565,18 @@ func (p Policy) LightBuild() Policy {
 }
 
 // CheckSpace refuses builds that would start below the physical host reserve.
-// A shortfall is returned as a *ReserveError; any other error means a disk
-// could not be measured at all.
+// It measures paths, the policy's HostPaths and the user-level caches a build
+// fills (userWritePaths), and returns a *ReserveError for the first measured
+// shortfall.
+//
+// A path whose free space cannot be read — statfs fails, or the filesystem
+// reports zero size — is returned as a Disk with Unreadable set and is not
+// judged: "could not measure" is not "full", and refusing on it failed runs
+// with no remedy (a sandboxed shell answered statfs with nothing usable). The
+// caller reports it (Disk.Unreadable) so the gap is never silent.
 func CheckSpace(p Policy, paths ...string) ([]Disk, error) {
 	paths = append(paths, p.HostPaths...)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	paths = append(paths, home)
+	paths = append(paths, userWritePaths()...)
 	var disks []Disk
 	seen := map[string]bool{}
 	for _, path := range paths {
@@ -538,21 +584,76 @@ func CheckSpace(p Policy, paths ...string) ([]Disk, error) {
 			continue
 		}
 		seen[path] = true
-		existing, err := existingStoragePath(path)
-		if err != nil {
-			return disks, fmt.Errorf("host disk %s: %w", path, err)
-		}
-		d, err := DiskSpace(existing)
-		if err != nil {
-			return disks, fmt.Errorf("host disk %s: %w", path, err)
-		}
-		d.Path = path
+		d := measureDisk(path)
 		disks = append(disks, d)
+		if d.Unreadable != "" {
+			continue
+		}
 		if d.Available < p.HostReserveGiB*GiB {
-			return disks, &ReserveError{Path: path, Available: d.Available, ReserveGiB: p.HostReserveGiB}
+			return disks, &ReserveError{Path: path, Available: d.Available, ReserveGiB: p.HostReserveGiB, Capacity: d.Capacity, Measured: d.Measured, FSType: d.FSType}
 		}
 	}
 	return disks, nil
+}
+
+// diskSpaceFn is DiskSpace; tests replace it to present a zero-size, an
+// unreadable, a nearly full or a healthy filesystem.
+var diskSpaceFn = DiskSpace
+
+// measureDisk reads the filesystem path will be written to: path itself, or
+// its nearest existing parent.
+func measureDisk(path string) Disk {
+	existing, err := existingStoragePath(path)
+	if err != nil {
+		return Disk{Path: path, Unreadable: err.Error()}
+	}
+	d, err := diskSpaceFn(existing)
+	d.Path, d.Measured = path, existing
+	if err != nil {
+		d.Available, d.Capacity = 0, 0
+		d.Unreadable = fmt.Sprintf("statfs %s: %v", existing, err)
+		return d
+	}
+	if d.Capacity == 0 {
+		// A real filesystem has blocks. Zero is a pseudo filesystem or a
+		// platform that answered without a reading: its "0 bytes free" is
+		// not a measurement of anything a build writes.
+		d.Available = 0
+		d.Unreadable = fmt.Sprintf("statfs %s reports a zero-size filesystem, so it gave no reading", existing)
+	}
+	return d
+}
+
+// userWritePaths are the per-user directories a build fills: the user cache
+// directory (Go's default GOCACHE, golangci-lint's cache, forge's source
+// cache) and, unless GOMODCACHE names it (CheckBuildSpace measures that),
+// Go's default module cache. They are measured INSTEAD of the home directory
+// itself: no build writes into the home directory's own top level, and on a
+// machine where it shares a filesystem with these the answer is the same. Where
+// it does not — a sandbox that masks the home directory with a small tmpfs and
+// binds the real directories back in beneath it, as a Reliant credentials:none
+// shell does — measuring the home directory refused `forge env up` with
+// "0.0 GiB free" beside hundreds of GiB on the disk it writes (obs 68c8a14e).
+func userWritePaths() []string {
+	var paths []string
+	if dir, err := os.UserCacheDir(); err == nil {
+		paths = append(paths, dir)
+	}
+	if os.Getenv("GOMODCACHE") == "" {
+		gopath := ""
+		if list := filepath.SplitList(os.Getenv("GOPATH")); len(list) > 0 {
+			gopath = list[0]
+		}
+		if gopath == "" {
+			if home, err := os.UserHomeDir(); err == nil {
+				gopath = filepath.Join(home, "go")
+			}
+		}
+		if gopath != "" {
+			paths = append(paths, filepath.Join(gopath, "pkg", "mod"))
+		}
+	}
+	return paths
 }
 
 // KubeletConfig relies on kubelet's own usage tracking and GC, never on deleting

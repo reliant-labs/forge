@@ -310,21 +310,59 @@ func (c Cloud) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 	if req.Explain {
 		return GetIssueResult{}, Undetermined("--explain compiles the local backend's SQL; hosted issues have no statement to show")
 	}
-	res, err := c.getIssue(ctx, req.ID, req.Narrow)
-	if err != nil && issueIDPrefix(req.ID) && isCloudNotFound(err) {
-		// A SHORT ID, like the 8 characters a table or a log line shows:
-		// the control plane answers only full ids, so resolve the prefix
-		// against the env's issues (obs d42c4b4c).
-		full, rerr := c.resolveIssuePrefix(ctx, req.ID, req.Narrow)
-		if rerr != nil {
-			return GetIssueResult{}, rerr
-		}
-		res, err = c.getIssue(ctx, full, req.Narrow)
-	}
-	if err != nil {
-		return res, err
+	var res GetIssueResult
+	if _, err := c.withIssueID(ctx, req.ID, req.Narrow, func(id string) (err error) {
+		res, err = c.getIssue(ctx, id, req.Narrow)
+		return err
+	}); err != nil {
+		return GetIssueResult{}, err
 	}
 	return res, c.checkEnv(res.Issue)
+}
+
+// withIssueID runs call, a request about the issue id names, and returns the
+// id it succeeded with. When the control plane does not know id and id can
+// only be a SHORT ID (issueIDPrefix), the prefix is resolved (ResolveIssueID)
+// and call runs again with the full id: a call refused NotFound changed
+// nothing. Every Cloud method that takes an issue id goes through here, so
+// `obs issue` and each of its triage and discussion verbs accept the same ids
+// and refuse the same unknown or ambiguous ones. An id the control plane
+// knows costs no lookup.
+func (c Cloud) withIssueID(ctx context.Context, id string, n Narrow, call func(id string) error) (string, error) {
+	err := call(id)
+	if err == nil || !issueIDPrefix(id) || !isCloudNotFound(err) {
+		return id, err
+	}
+	full, err := c.ResolveIssueID(ctx, id, n)
+	if err != nil {
+		return id, err
+	}
+	return full, call(full)
+}
+
+// issueIDLookback is the time range a short id is resolved in when the verb
+// names none: the triage and discussion verbs take no --since.
+const issueIDLookback = 30 * 24 * time.Hour
+
+// ResolveIssueID is the full id of the issue id names. A SHORT ID, like the 8
+// characters a table, a log line or a bug report shows, is resolved to the one
+// issue of this env it prefixes (obs d42c4b4c): the control plane answers only
+// full ids. Any other id is returned as it is, without a lookup. n's range
+// bounds the issues searched; a zero range is the issueIDLookback before n.Now.
+func (c Cloud) ResolveIssueID(ctx context.Context, id string, n Narrow) (string, error) {
+	if !issueIDPrefix(id) {
+		return id, nil
+	}
+	within, widen := "in this time range", " (or widen --since)"
+	if n.Range.From.IsZero() && n.Range.To.IsZero() {
+		to := n.Now
+		if to.IsZero() {
+			to = time.Now()
+		}
+		n.Range = Range{From: to.Add(-issueIDLookback), To: to}
+		within, widen = "in the last 30 days", ""
+	}
+	return c.resolveIssuePrefix(ctx, id, n, within, widen)
 }
 
 // issueIDPrefix reports an id that can only be a prefix of a control-plane
@@ -358,8 +396,9 @@ var prefixIssueSources = []string{"", "llm_bug_report", "forge_cli_report"}
 
 // resolveIssuePrefix is the one issue of this env (any status, in the
 // narrow's time range, of any prefixIssueSources source) whose id starts with
-// prefix. None, or more than one, is refused naming the fix.
-func (c Cloud) resolveIssuePrefix(ctx context.Context, prefix string, n Narrow) (string, error) {
+// prefix. None, or more than one, is refused naming the fix; within names the
+// range searched and widen how to search more of it.
+func (c Cloud) resolveIssuePrefix(ctx context.Context, prefix string, n Narrow, within, widen string) (string, error) {
 	want := strings.ToLower(prefix)
 	var matches []string
 	seen := map[string]bool{}
@@ -394,14 +433,18 @@ func (c Cloud) resolveIssuePrefix(ctx context.Context, prefix string, n Narrow) 
 	// The scan stopped at its cap with issues left unread: one match so far
 	// is not proof of a unique one, so nothing is resolved.
 	if capped && len(matches) <= 1 {
-		return "", Wrong("%s has more than %d issues in this time range, so %q could not be resolved to exactly one: use the full id from `forge obs issues %s` (or narrow --since)",
-			c.Env, issuePrefixPages*issuePrefixPageSize, prefix, c.Env)
+		narrow := ""
+		if widen != "" {
+			narrow = " (or narrow --since)"
+		}
+		return "", Wrong("%s has more than %d issues %s, so %q could not be resolved to exactly one: use the full id from `forge obs issues %s`%s",
+			c.Env, issuePrefixPages*issuePrefixPageSize, within, prefix, c.Env, narrow)
 	}
 	switch len(matches) {
 	case 1:
 		return matches[0], nil
 	case 0:
-		return "", Wrong("no issue of %s seen in this time range has an id starting with %q: use the full id from `forge obs issues %s` (or widen --since)", c.Env, prefix, c.Env)
+		return "", Wrong("no issue of %s seen %s has an id starting with %q: use the full id from `forge obs issues %s`%s", c.Env, within, prefix, c.Env, widen)
 	default:
 		return "", Wrong("%d issues of %s have an id starting with %q (%s): give more of the id", len(matches), c.Env, prefix, strings.Join(matches, ", "))
 	}
@@ -423,16 +466,18 @@ func (c Cloud) ListIssueEvents(ctx context.Context, req ListIssueEventsRequest) 
 	if req.Explain {
 		return ListIssueEventsResult{}, Undetermined("--explain compiles the local backend's SQL; hosted issues have no statement to show")
 	}
-	in := struct {
-		IssueID  string `json:"issueId"`
-		PageSize int    `json:"pageSize,omitempty"`
-		wireInstanceNarrowing
-	}{req.ID, req.Limit, c.instanceNarrowing()}
 	var out struct {
 		Events        []wireIssueEvent `json:"events"`
 		NextPageToken string           `json:"nextPageToken"`
 	}
-	if err := c.callIssues(ctx, procListIssueEvents, in, &out); err != nil {
+	if _, err := c.withIssueID(ctx, req.ID, req.Narrow, func(id string) error {
+		in := struct {
+			IssueID  string `json:"issueId"`
+			PageSize int    `json:"pageSize,omitempty"`
+			wireInstanceNarrowing
+		}{id, req.Limit, c.instanceNarrowing()}
+		return c.callIssues(ctx, procListIssueEvents, in, &out)
+	}); err != nil {
 		return ListIssueEventsResult{}, err
 	}
 	res := ListIssueEventsResult{NextPageToken: out.NextPageToken, Truncated: out.NextPageToken != ""}
@@ -501,7 +546,11 @@ func (c Cloud) UpdateIssueStatus(ctx context.Context, req UpdateIssueStatusReque
 	}
 	// The current status is the issue's, not an instance's: issueState sends
 	// no instance narrowing.
-	cur, err := c.issueState(ctx, req.ID)
+	var cur Issue
+	id, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) (err error) {
+		cur, err = c.issueState(ctx, id)
+		return err
+	})
 	if err != nil {
 		return UpdateIssueStatusResult{}, err
 	}
@@ -516,7 +565,7 @@ func (c Cloud) UpdateIssueStatus(ctx context.Context, req UpdateIssueStatusReque
 		ResolveIn       *resolveIn `json:"resolveIn,omitempty"`
 		IgnoredUntil    *time.Time `json:"ignoredUntil,omitempty"`
 		ExpectedVersion int32      `json:"expectedVersion,omitempty"`
-	}{IssueID: req.ID, EnvID: envID, ResolveIn: rin, ExpectedVersion: cur.Version,
+	}{IssueID: id, EnvID: envID, ResolveIn: rin, ExpectedVersion: cur.Version,
 		Status: "ISSUE_STATUS_CHANGE_" + upper(req.Status)}
 	if req.Status == IssueIgnored && !req.IgnoredUntil.IsZero() {
 		t := req.IgnoredUntil.UTC()
@@ -528,7 +577,7 @@ func (c Cloud) UpdateIssueStatus(ctx context.Context, req UpdateIssueStatusReque
 	if err := c.callIssuesEnvWide(ctx, procUpdateIssueStatus, in, &out); err != nil {
 		var ce *cloud.Error
 		if errors.As(err, &ce) && ce.HasCode("aborted") {
-			return UpdateIssueStatusResult{}, Wrong("issue %s changed since it was read; re-read and retry", req.ID).Cause(err)
+			return UpdateIssueStatusResult{}, Wrong("issue %s changed since it was read; re-read and retry", id).Cause(err)
 		}
 		return UpdateIssueStatusResult{}, err
 	}

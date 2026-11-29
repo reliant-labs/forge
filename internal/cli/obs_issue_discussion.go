@@ -292,7 +292,7 @@ func runObsIssueComment(ctx context.Context, d obsDeps, id, text, env string, o 
 		return obsFail(d, o.out.JSON, schemaObsIssue, err)
 	}
 	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsIssue, err) }
-	r, b, err := openIssueWriter(ctx, d, env, "comment", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "comment", id, o)
 	if err != nil {
 		return fail(err)
 	}
@@ -360,7 +360,7 @@ func runObsIssueEditComment(ctx context.Context, d obsDeps, id, commentID, text,
 		return obsFail(d, o.out.JSON, schemaObsIssue, err)
 	}
 	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsIssue, err) }
-	r, b, err := openIssueWriter(ctx, d, env, "edit-comment", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "edit-comment", id, o)
 	if err != nil {
 		return fail(err)
 	}
@@ -412,7 +412,7 @@ func runObsIssueDeleteComment(ctx context.Context, d obsDeps, id, commentID, env
 		return obsFail(d, o.out.JSON, schemaObsIssue, err)
 	}
 	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsIssue, err) }
-	r, b, err := openIssueWriter(ctx, d, env, "delete-comment", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "delete-comment", id, o)
 	if err != nil {
 		return fail(err)
 	}
@@ -496,7 +496,7 @@ func runObsIssueAssign(ctx context.Context, d obsDeps, id, who, env string, o ob
 	if err != nil {
 		return fail(err)
 	}
-	r, b, err := openIssueWriter(ctx, d, env, "assign", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "assign", id, o)
 	if err != nil {
 		return fail(err)
 	}
@@ -520,14 +520,34 @@ func runObsIssueAssign(ctx context.Context, d obsDeps, id, who, env string, o ob
 	return nil
 }
 
-func openIssueWriter(ctx context.Context, d obsDeps, env, verb string, o obsIssueWriteOpts) (obsbackend.IssueReader, obsbackend.Backend, error) {
+// issueIDResolver is a backend whose issue ids a short prefix can stand for:
+// the cloud's (obsbackend.Cloud.ResolveIssueID). A local issue id is never
+// abbreviated.
+type issueIDResolver interface {
+	ResolveIssueID(ctx context.Context, id string, n obsbackend.Narrow) (string, error)
+}
+
+// openIssueWriter opens the env's issue backend for a write verb and resolves
+// the issue id it was given: a short id (the 8 characters `obs issues` and a
+// bug report show) becomes the one issue it prefixes, refused like `obs issue`
+// refuses it when that is none or more than one. The document and the line
+// the verb prints then name the issue in full.
+func openIssueWriter(ctx context.Context, d obsDeps, env, verb, id string, o obsIssueWriteOpts) (obsbackend.IssueReader, obsbackend.Backend, string, error) {
 	c := obsCommon{backend: o.backend, out: o.out}
 	b, _, err := c.open(ctx, d, env, verb)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	r, err := issueReader(b)
-	return r, b, err
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if ir, ok := b.(issueIDResolver); ok {
+		if id, err = ir.ResolveIssueID(ctx, id, obsbackend.Narrow{Now: d.Now()}); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	return r, b, id, nil
 }
 
 func writeScope(d obsDeps, b obsbackend.Backend) obsout.Scope {

@@ -302,6 +302,9 @@ type fakeCloudCaller struct {
 	replies map[string]string
 	errs    map[string]error
 	calls   []fakeCloudCall
+	// refuse, when set, may refuse a call by its procedure and request body
+	// before errs and replies are consulted.
+	refuse func(procedure, body string) error
 }
 
 type fakeCloudCall struct{ procedure, body string }
@@ -311,6 +314,11 @@ func (f *fakeCloudCaller) Call(_ context.Context, procedure string, req, out any
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, fakeCloudCall{procedure, string(b)})
+	if f.refuse != nil {
+		if err := f.refuse(procedure, string(b)); err != nil {
+			return err
+		}
+	}
 	if err := f.errs[procedure]; err != nil {
 		return err
 	}

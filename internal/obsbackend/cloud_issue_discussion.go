@@ -118,17 +118,27 @@ func (c Cloud) ListIssueTimeline(ctx context.Context, req ListIssueTimelineReque
 	if req.Limit < 1 {
 		return ListIssueTimelineResult{}, Wrong("the timeline limit must be at least 1")
 	}
-	res := ListIssueTimelineResult{IssueID: req.ID}
+	var res ListIssueTimelineResult
+	_, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) (err error) {
+		res, err = c.listIssueTimeline(ctx, id, req.Limit)
+		return err
+	})
+	return res, err
+}
+
+// listIssueTimeline is ListIssueTimeline of one full issue id.
+func (c Cloud) listIssueTimeline(ctx context.Context, id string, limit int) (ListIssueTimelineResult, error) {
+	res := ListIssueTimelineResult{IssueID: id}
 	token := ""
 	for page := 0; ; page++ {
 		if page == maxTimelinePages {
-			return ListIssueTimelineResult{}, Undetermined("the timeline of %s is longer than %d entries; read it in the console", req.ID, maxTimelinePages*timelinePageSize)
+			return ListIssueTimelineResult{}, Undetermined("the timeline of %s is longer than %d entries; read it in the console", id, maxTimelinePages*timelinePageSize)
 		}
 		in := struct {
 			IssueID   string `json:"issueId"`
 			PageSize  int    `json:"pageSize"`
 			PageToken string `json:"pageToken,omitempty"`
-		}{req.ID, timelinePageSize, token}
+		}{id, timelinePageSize, token}
 		var out struct {
 			Entries       []wireIssueTimelineEntry `json:"entries"`
 			NextPageToken string                   `json:"nextPageToken"`
@@ -146,7 +156,7 @@ func (c Cloud) ListIssueTimeline(ctx context.Context, req ListIssueTimelineReque
 				continue
 			}
 			res.Entries = append(res.Entries, e)
-			if len(res.Entries) > req.Limit {
+			if len(res.Entries) > limit {
 				res.Entries = res.Entries[1:]
 				res.Omitted++
 			}
@@ -163,14 +173,16 @@ func (c Cloud) AddIssueComment(ctx context.Context, req AddIssueCommentRequest) 
 	if strings.TrimSpace(req.Body) == "" {
 		return AddIssueCommentResult{}, Wrong("a comment needs text")
 	}
-	in := struct {
-		IssueID string `json:"issueId"`
-		Body    string `json:"body"`
-	}{req.ID, req.Body}
 	var out struct {
 		Comment wireComment `json:"comment"`
 	}
-	if err := c.callIssuesEnvWide(ctx, procAddIssueComment, in, &out); err != nil {
+	if _, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+		in := struct {
+			IssueID string `json:"issueId"`
+			Body    string `json:"body"`
+		}{id, req.Body}
+		return c.callIssuesEnvWide(ctx, procAddIssueComment, in, &out)
+	}); err != nil {
 		return AddIssueCommentResult{}, err
 	}
 	return AddIssueCommentResult{Comment: out.Comment.comment()}, nil
@@ -185,15 +197,17 @@ func (c Cloud) UpdateIssueComment(ctx context.Context, req UpdateIssueCommentReq
 	if strings.TrimSpace(req.Body) == "" {
 		return UpdateIssueCommentResult{}, Wrong("a comment needs text; to remove one, use forge obs issue delete-comment")
 	}
-	in := struct {
-		IssueID   string `json:"issueId"`
-		CommentID string `json:"commentId"`
-		Body      string `json:"body"`
-	}{req.ID, req.CommentID, req.Body}
 	var out struct {
 		Comment wireComment `json:"comment"`
 	}
-	if err := c.callIssuesEnvWide(ctx, procUpdateIssueComment, in, &out); err != nil {
+	if _, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+		in := struct {
+			IssueID   string `json:"issueId"`
+			CommentID string `json:"commentId"`
+			Body      string `json:"body"`
+		}{id, req.CommentID, req.Body}
+		return c.callIssuesEnvWide(ctx, procUpdateIssueComment, in, &out)
+	}); err != nil {
 		return UpdateIssueCommentResult{}, err
 	}
 	return UpdateIssueCommentResult{Comment: out.Comment.comment()}, nil
@@ -206,12 +220,15 @@ func (c Cloud) DeleteIssueComment(ctx context.Context, req DeleteIssueCommentReq
 	if strings.TrimSpace(req.CommentID) == "" {
 		return Wrong("name the comment to delete by its id (comment.id in forge obs issue <id> --timeline-limit N --json)")
 	}
-	in := struct {
-		IssueID   string `json:"issueId"`
-		CommentID string `json:"commentId"`
-	}{req.ID, req.CommentID}
-	var out struct{}
-	return c.callIssuesEnvWide(ctx, procDeleteIssueComment, in, &out)
+	_, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+		in := struct {
+			IssueID   string `json:"issueId"`
+			CommentID string `json:"commentId"`
+		}{id, req.CommentID}
+		var out struct{}
+		return c.callIssuesEnvWide(ctx, procDeleteIssueComment, in, &out)
+	})
+	return err
 }
 
 // AssignIssue implements IssueReader over IssuesService.AssignIssue. Like
@@ -220,7 +237,11 @@ func (c Cloud) DeleteIssueComment(ctx context.Context, req DeleteIssueCommentReq
 // as expected_version: a write over a state the caller never saw is Aborted,
 // reported as "changed since you read it", and never retried.
 func (c Cloud) AssignIssue(ctx context.Context, req AssignIssueRequest) (AssignIssueResult, error) {
-	cur, err := c.issueState(ctx, req.ID)
+	var cur Issue
+	id, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) (err error) {
+		cur, err = c.issueState(ctx, id)
+		return err
+	})
 	if err != nil {
 		return AssignIssueResult{}, err
 	}
@@ -228,14 +249,14 @@ func (c Cloud) AssignIssue(ctx context.Context, req AssignIssueRequest) (AssignI
 		IssueID         string `json:"issueId"`
 		AssigneeUserID  string `json:"assigneeUserId,omitempty"`
 		ExpectedVersion int32  `json:"expectedVersion,omitempty"`
-	}{req.ID, req.Assignee, cur.Version}
+	}{id, req.Assignee, cur.Version}
 	var out struct {
 		Issue wireIssue `json:"issue"`
 	}
 	if err := c.callIssuesEnvWide(ctx, procAssignIssue, in, &out); err != nil {
 		var ce *cloud.Error
 		if errors.As(err, &ce) && ce.HasCode("aborted") {
-			return AssignIssueResult{}, Wrong("issue %s changed since you read it (version %d); read it again before assigning", req.ID, cur.Version).Cause(err)
+			return AssignIssueResult{}, Wrong("issue %s changed since you read it (version %d); read it again before assigning", id, cur.Version).Cause(err)
 		}
 		return AssignIssueResult{}, err
 	}

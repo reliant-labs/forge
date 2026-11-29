@@ -102,7 +102,7 @@ func TestDCGMPartsAcrossRenames(t *testing.T) {
 	if UsesModernDCGMNames(classic) || !UsesModernDCGMNames(modern) {
 		t.Error("UsesModernDCGMNames")
 	}
-	for sig := range DCGMSignalParts {
+	for sig := range dcgmSignalParts {
 		if SignalCategory(sig) != CoverageCategoryAccelerator {
 			t.Errorf("%s is not an accelerator signal", sig)
 		}

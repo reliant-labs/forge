@@ -244,10 +244,10 @@ func (p DCGMPart) matches(field string) bool {
 	return false
 }
 
-// DCGMSignalParts maps each DCGM-backed signal to its expected parts.
+// dcgmSignalParts maps each DCGM-backed signal to its expected parts.
 // SignalAccelPodAttribution is not a field: it is the exporter's
 // Kubernetes enrichment (see ComponentConfig.Settings).
-var DCGMSignalParts = map[string][]DCGMPart{
+var dcgmSignalParts = map[string][]DCGMPart{
 	SignalAccelUtilisation: {
 		{Name: "GPU_UTIL", Names: []string{"DCGM_FI_DEV_GPU_UTIL", "DCGM_FI_DEV_GPU_UTIL_RATIO"}},
 	},
@@ -302,7 +302,7 @@ var DCGMSignalParts = map[string][]DCGMPart{
 // provides, in the parts' order.
 func DCGMPartsPresent(signal string, fields []string) []string {
 	var out []string
-	for _, p := range DCGMSignalParts[signal] {
+	for _, p := range dcgmSignalParts[signal] {
 		for _, f := range fields {
 			if p.matches(f) {
 				out = append(out, p.Name)
@@ -316,7 +316,7 @@ func DCGMPartsPresent(signal string, fields []string) []string {
 // DCGMPartNames returns a signal's part names in order.
 func DCGMPartNames(signal string) []string {
 	var out []string
-	for _, p := range DCGMSignalParts[signal] {
+	for _, p := range dcgmSignalParts[signal] {
 		out = append(out, p.Name)
 	}
 	return out
@@ -325,7 +325,7 @@ func DCGMPartNames(signal string) []string {
 // DCGMPartFields returns the field names that provide part of signal, in
 // the given naming generation: the 4.9 names when modern is set.
 func DCGMPartFields(signal, part string, modern bool) []string {
-	for _, p := range DCGMSignalParts[signal] {
+	for _, p := range dcgmSignalParts[signal] {
 		if p.Name != part {
 			continue
 		}

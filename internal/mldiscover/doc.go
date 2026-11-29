@@ -59,4 +59,6 @@
 // [NodeCoverage], [IsSpot], …) are the facts the recommendation rules in
 // internal/mlrecs read, so the two packages never disagree about what an
 // accelerator pod or a spot node is.
+//
+//forge:exclude-contract: pure functions over a Snapshot plus the inventory value types they return; the exported methods are accessors on those values, and there is no I/O or collaborator for a contract to substitute
 package mldiscover

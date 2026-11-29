@@ -104,6 +104,12 @@ func TestNormalizeGenerateScope(t *testing.T) {
 		t.Fatalf("no --scope = %v, %v; want nil (the full run)", got, err)
 	}
 
+	for _, args := range [][]string{{""}, {" \t\n"}, {"internal/alpha", ""}, {" ", "internal/beta"}} {
+		if got, err := normalizeGenerateScope(root, args); err == nil || !strings.Contains(err.Error(), "scope must not be empty or whitespace") || got != nil {
+			t.Errorf("--scope %q: got %v, err = %v; want nil scope and an empty-scope error", args, got, err)
+		}
+	}
+
 	for arg, wantMsg := range map[string]string{
 		"proto/services":                  "only packages under internal/",
 		"internal/missing":                "no such directory",

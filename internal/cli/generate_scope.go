@@ -135,7 +135,7 @@ func normalizeGenerateScope(projectDir string, raw []string) (contractScope, err
 	for _, arg := range raw {
 		p := strings.TrimSpace(arg)
 		if p == "" {
-			continue
+			return nil, fmt.Errorf("--scope %q: scope must not be empty or whitespace", arg)
 		}
 		p = strings.TrimSuffix(filepath.ToSlash(p), "/...")
 		if filepath.IsAbs(p) {

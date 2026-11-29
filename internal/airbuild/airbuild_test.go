@@ -45,6 +45,15 @@ func fakeBuild(spec string) int {
 			return 1
 		}
 		return 0
+	case "touch-existing":
+		// Change metadata without producing output. If Run removed stale
+		// output before starting us, there is nothing to touch.
+		future := time.Now().Add(time.Hour)
+		if err := os.Chtimes(arg, future, future); err != nil && !os.IsNotExist(err) {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
 	case "runner":
 		id, alive, ok := CurrentRunner()
 		fmt.Printf("%s %t %t\n", id, ok, ok && alive())
@@ -301,7 +310,7 @@ func TestSuccessfulBuildInstallsItsOutput(t *testing.T) {
 			t.Fatalf("recorded runner %q, want %q", got, f.runner)
 		}
 	})
-	t.Run("build writes out itself; a stale .tmp stays", func(t *testing.T) {
+	t.Run("build writes out itself; a stale .tmp is discarded", func(t *testing.T) {
 		f := newFixture(t)
 		if err := os.WriteFile(f.out+".tmp", []byte("stale"), 0o755); err != nil {
 			t.Fatal(err)
@@ -351,6 +360,27 @@ func TestSuccessfulBuildWithoutStagedOutputDoesNotCertifyBinary(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Touching old staged output is not a build, even though its metadata changes.
+func TestSuccessfulBuildTouchingStaleOutputDoesNotInstallIt(t *testing.T) {
+	f := newFixture(t).running()
+	staged := f.out + ".tmp"
+	if err := os.WriteFile(staged, []byte("stale staged build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := Run(context.Background(), f.opts("touch-existing:"+staged)); r.ExitCode != 0 || r.Err != nil {
+		t.Fatalf("successful metadata-only command = %+v", r)
+	}
+	if got := readFile(t, f.out); got != "last good build" {
+		t.Fatalf("metadata-only command replaced output: %q", got)
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("stale staged output was not discarded: %v", err)
+	}
+	if _, err := os.Stat(Options{Out: f.out}.okPath()); !os.IsNotExist(err) {
+		t.Fatalf("metadata-only command left a success marker: %v", err)
 	}
 }
 

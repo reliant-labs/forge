@@ -136,12 +136,18 @@ func Run(ctx context.Context, o Options) Result {
 	var err error
 	var installed bool
 	if code == 0 {
-		staged := statOrNil(o.stagedPath())
-		code, err = execute(ctx, o.Argv, o.Env, o.Stdout, o.Stderr, sigs)
-		if code == 0 {
-			installed, err = install(o.stagedPath(), o.Out, staged)
-			if err != nil {
-				code = 1
+		// Discard earlier output before the build: metadata changes alone do
+		// not prove that this invocation produced a new binary.
+		if err = os.Remove(o.stagedPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			err = fmt.Errorf("remove stale build output: %w", err)
+			code = 1
+		} else {
+			code, err = execute(ctx, o.Argv, o.Env, o.Stdout, o.Stderr, sigs)
+			if code == 0 {
+				installed, err = install(o.stagedPath(), o.Out)
+				if err != nil {
+					code = 1
+				}
 			}
 		}
 	}
@@ -235,14 +241,11 @@ func (o Options) hold(ctx context.Context, alive func() bool, sigs <-chan os.Sig
 	}
 }
 
-// install moves the build's staged output onto out. A build that wrote no
-// staged file (or left one it did not touch) wrote out itself, or nothing.
-func install(staged, out string, before fs.FileInfo) (bool, error) {
-	after := statOrNil(staged)
-	if after == nil {
-		return false, nil
-	}
-	if before != nil && os.SameFile(before, after) && before.ModTime().Equal(after.ModTime()) && before.Size() == after.Size() {
+// install moves the build's staged output onto out. The staged path was
+// removed before building, so an absent file means the build wrote out itself,
+// or nothing.
+func install(staged, out string) (bool, error) {
+	if statOrNil(staged) == nil {
 		return false, nil
 	}
 	if err := atomicfile.Replace(staged, out); err != nil {

@@ -200,6 +200,10 @@ type golangciMemo struct {
 	mu       sync.Mutex
 	resolved bool
 	res      golangciResolution
+	// retryMu serializes the export-data-skew retry of passes running at
+	// once (golangci_passes.go): the first replaces the binary, and the
+	// rest rerun with its replacement instead of each building one.
+	retryMu sync.Mutex
 	// tc is the outside world, injected by newGolangciMemo: production
 	// passes productionGolangciToolchain(), tests pass a fake.
 	tc golangciToolchain
@@ -273,6 +277,18 @@ func (rc *lintRunCtx) execGolangci(args []string) (golangciOutput, error) {
 	skew, found := detectExportDataSkew(out.combined())
 	if !found {
 		return out, nil
+	}
+	m.retryMu.Lock()
+	defer m.retryMu.Unlock()
+	m.mu.Lock()
+	current := m.res
+	m.mu.Unlock()
+	if current.path != res.path || current.err != nil {
+		// A concurrent pass already retried: lint with what it settled on.
+		if current.err != nil {
+			return golangciOutput{}, current.err
+		}
+		return tc.run(ctx, current.path, args), nil
 	}
 	next, out := retryAfterExportDataSkew(ctx, rc.moduleDir(), tc, res.path, skew, args)
 	m.mu.Lock()
@@ -690,7 +706,7 @@ func runGolangciBinary(ctx context.Context, bin string, args []string) golangciO
 	// golangci-lint compiles the export data it type-checks against through
 	// `go list -export`: -trimpath lets that reuse the cache other worktrees
 	// of the module filled (goexec.WithTrimpath).
-	cmd.Env = goexec.WithTrimpath(os.Environ())
+	cmd.Env = golangciProcsEnv(ctx, goexec.WithTrimpath(os.Environ()))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -335,14 +336,16 @@ func runLintCommand(cmd *cobra.Command, flags lintFlags, args []string) error {
 	// A full lint (golangci-lint, every frontend's eslint and tsc) is heavy:
 	// take a host heavy slot (pkg/hostslot) so it queues behind the other
 	// heavy jobs on this machine instead of slowing all of them down.
+	waitStart := time.Now()
 	release, err := cmdutil.HoldHeavySlotInLane(cmd.Context(), cmd.ErrOrStderr(), lintSlotLane(flags.scope, paths))
 	if err != nil {
 		return err
 	}
 	defer release()
+	ctx := withSlotWait(cmd.Context(), time.Since(waitStart))
 	switch {
 	case flags.jsonOut:
-		return runLintJSON(cmd.Context(), flags, paths)
+		return runLintJSON(ctx, flags, paths)
 	case flags.suggestExcludes:
 		_, cfg, err := loadLintConfig()
 		if err != nil {
@@ -356,7 +359,7 @@ func runLintCommand(cmd *cobra.Command, flags lintFlags, args []string) error {
 	// --quiet, --scope and --gate-json — renders the one outcome engine, so
 	// lint.rules, --scope and the gap policy mean the same thing in each
 	// (lint_structured.go, lint_rules.go).
-	return runLintStructured(cmd.Context(), flags, paths)
+	return runLintStructured(ctx, flags, paths)
 }
 
 // lintSlotLane is the heavy-slot lane a run waits in. A run narrowed to named

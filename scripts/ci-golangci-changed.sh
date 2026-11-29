@@ -10,7 +10,25 @@
 #
 #   scripts/ci-golangci-changed.sh [--plan] [BASE]
 #       BASE defaults to $CI_BASE, else the merge base of HEAD and origin/main.
-#       --plan prints the packages and exits; nothing is loaded.
+#       --plan prints the packages and exits; nothing is loaded or installed.
+#
+# THE LINTER is the golangci-lint release CI pins
+# (.github/actions/install-release-tool/action.yml's golangci-lint line). When
+# PATH has no golangci-lint at that version, the script runs
+# `scripts/ci-tools.sh --only golangci-lint .forge/tools/bin` (the machine's
+# shared tool cache when an entry is ready there, else a sha256-checked
+# download, into the checkout-local .forge/tools/cache where the shared root's
+# writes do not last) and puts .forge/tools/bin first on PATH. So a fixer or
+# check runner that calls it directly needs no golangci-lint installed.
+#
+# EXIT STATUS, a contract control-plane's scripts/pr/check.sh relies on (it
+# detects this self-install by grepping this file for scripts/ci-tools.sh):
+#   0    nothing to lint, or no finding
+#   1    golangci-lint reported findings (or could not lint a package)
+#   2    bad usage: an unresolvable BASE, go list failing, no pin to read
+#   127  the pinned golangci-lint is not on PATH and could not be installed
+#        (a failed download or checksum, a platform the action does not pin),
+#        with one stderr line saying why: the lint was not judged
 #
 # Two configs, as the Lint job on main runs them. A changed package outside
 # pkg/ is linted from the repo root under .golangci.yml; one under pkg/ (which
@@ -85,7 +103,32 @@ echo "ci-golangci-changed: since $base, ${#root[@]} package(s) under .golangci.y
 ((${#lib[@]} == 0)) || printf '  pkg/%s\n' "${lib[@]#./}"
 ((plan == 0)) || exit 0
 
-command -v golangci-lint >/dev/null || { echo "ci-golangci-changed: golangci-lint is not on PATH (CI: install-release-tool golangci-lint)" >&2; exit 2; }
+# The pinned golangci-lint (THE LINTER above): PATH's when it is the pin, else
+# scripts/ci-tools.sh links it into .forge/tools/bin, which goes first on PATH.
+pin=$(sed -n 's|^ *golangci-lint) set -- golangci/golangci-lint v\([^ ]*\) .*|\1|p' .github/actions/install-release-tool/action.yml)
+[[ -n $pin ]] || { echo "ci-golangci-changed: no golangci-lint pin in .github/actions/install-release-tool/action.yml" >&2; exit 2; }
+pin_re="version v?${pin//./\\.}( |$)"
+at_pin() {
+  local v
+  v=$(golangci-lint version 2>/dev/null) || return 1
+  [[ $v =~ $pin_re ]]
+}
+if ! at_pin; then
+  tools_bin=$PWD/.forge/tools/bin
+  tools_log=$(mktemp "${TMPDIR:-/tmp}/ci-golangci-tools.XXXXXX") || exit 2
+  # Its log goes to stdout; stderr gets the one line saying why, if any.
+  scripts/ci-tools.sh --only golangci-lint "$tools_bin" >"$tools_log" 2>&1 || true
+  sed 's/^/  /' "$tools_log"
+  export PATH="$tools_bin:$PATH"
+  if ! at_pin; then
+    why=$(grep -E 'did NOT match|FAILED|::error::' "$tools_log" | head -1 || true)
+    why+=${why:+; }$(grep '^ci-tools:' "$tools_log" | grep -v '^ci-tools: NOT installed' | tail -1 || true)
+    rm -f "$tools_log"
+    echo "ci-golangci-changed: golangci-lint v$pin is not on PATH and scripts/ci-tools.sh could not install it: ${why:-no reason given} (forge tools install golangci-lint builds it)" >&2
+    exit 127
+  fi
+  rm -f "$tools_log"
+fi
 golangci-lint version
 rc=0
 if ((${#root[@]})); then

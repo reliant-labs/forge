@@ -681,15 +681,6 @@ func sameDir(a, b string) (bool, error) {
 	return filepath.Clean(aa) == filepath.Clean(bb), nil
 }
 
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
-
 // cachedPassNote is the lane's line for a frontend it did not lint because
 // its inputs are unchanged since its last pass. It is a ran note (the lane's
 // ✓ block prints it) marked Cached, and the verdict names it.

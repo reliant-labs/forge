@@ -21,8 +21,10 @@ package cli
 //
 // The server decides authority (D19): stop needs deploy:write per env (an env
 // the caller may not write is reported and left running); teardown is an org
-// owner's or admin's; delete and its cancel also need a live step-up on every
-// protected env, which forge reports as the control plane sends it.
+// owner's or admin's; delete and its cancel also need a live step-up for the
+// app — a one-time code the control plane emails the caller, which forge asks
+// for (or reads with --code-stdin) and redeems — and one on every protected env, which
+// forge reports as the control plane sends it.
 
 import (
 	"context"
@@ -45,11 +47,24 @@ const (
 	procScheduleAppDeletion = "controlplane.v1.DeployService/ScheduleAppDeletion"
 	procCancelAppDeletion   = "controlplane.v1.DeployService/CancelAppDeletion"
 	procGetAppDeletion      = "controlplane.v1.DeployService/GetAppDeletion"
+	procBeginAppStepUp      = "controlplane.v1.DeployService/BeginAppStepUp"
+	procCompleteAppStepUp   = "controlplane.v1.DeployService/CompleteAppStepUp"
 )
 
 // reasonStepUpRequired is the control plane's stable reason for a change that
-// needs a live step-up on a protected environment.
+// needs a live step-up: the app's own (BeginAppStepUp / CompleteAppStepUp),
+// or one on a protected environment (SecretStoreService.BeginStepUp).
 const reasonStepUpRequired = "step_up_required"
+
+// The control plane's stable reasons on a PermissionDenied app deletion,
+// cancel or app step-up: the credential acts for no person present (an org
+// automation token, or one bound to a daemon's session), or the person is
+// below owner or admin. A control plane that predates them sends neither, and
+// forge falls back to the message.
+const (
+	reasonAppDeletionPersonLoginRequired = "app_deletion_person_login_required"
+	reasonAppDeletionAdminRequired       = "app_deletion_admin_required"
+)
 
 // appTarget is the hosted app these verbs act on: the control plane holding
 // it and the app's name there (forge.yaml `name`).
@@ -60,15 +75,26 @@ type appTarget struct {
 }
 
 // resolveAppTarget is a seam so tests drive the verbs against a fake control
-// plane. retry is the command a fix re-runs with --endpoint.
+// plane. retry is the command a fix re-runs with --endpoint; scopes is what a
+// credential helper is asked for (nil: forge's login scopes,
+// cloud.ResolveCredentialScoped).
 var resolveAppTarget = resolveBoundAppTarget
+
+// appDeletionScopes is every scope `forge app delete` and its --cancel and
+// --status call with: deploy:read for GetAppDeletion and ListEnvironments,
+// deploy:write for the schedule, the cancel and the app step-up. Asking a
+// credential helper for these alone lets a host's helper answer from the
+// person's own sign-in, which grants them, instead of passing it over for a
+// session bound to one resource that the control plane refuses for deleting
+// an app.
+var appDeletionScopes = []string{"deploy:read", "deploy:write"}
 
 // resolveBoundAppTarget picks the control plane the way `forge env delete`
 // does for an env with no declaration: the one this project is bound to
 // (.forge/hosted-projects.json), or the one --endpoint names, which must be
 // one of those bindings or Reliant cloud. An app is every env on one control
 // plane, so no single env's KCL names it. Project is "" outside a project.
-func resolveBoundAppTarget(retry, flagToken, endpoint string) (appTarget, error) {
+func resolveBoundAppTarget(retry, flagToken, endpoint string, scopes []string) (appTarget, error) {
 	project := hostedProjectName()
 	lead := "the app's control plane is the one this project is bound to"
 	if project != "" {
@@ -82,7 +108,7 @@ func resolveBoundAppTarget(retry, flagToken, endpoint string) (appTarget, error)
 	if err != nil {
 		return appTarget{}, err
 	}
-	cred, err := cloud.ResolveCredential(flagToken, ep)
+	cred, err := cloud.ResolveCredentialScoped(flagToken, ep, scopes)
 	if err != nil {
 		return appTarget{}, err
 	}
@@ -414,17 +440,217 @@ func appDeletionError(err error, t appTarget, verb, rpc string) error {
 			"deleting the app itself needs a control plane with app deletion", t.Endpoint, rpc)
 	case hostedErrorHasCode(err, cloud.CodeNotFound):
 		return fmt.Errorf("app %q does not exist on %s (your organization has no hosted app of that name); nothing was changed", t.Project, t.Endpoint)
+	case errors.As(err, &cerr) && cerr.HasReason(reasonStepUpRequired) && protectedEnvStepUp(cerr):
+		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
+			"fix: app %q has a protected environment, and each protected environment needs its own live step-up as well as the app's. "+
+			"Step up on each in the Reliant web app (each emails its own one-time code), then re-run `forge app delete` (or `--cancel`) while they are live.\nNothing was changed",
+			verb, t.Project, appCallMessage(err), t.Project)
 	case errors.As(err, &cerr) && cerr.HasReason(reasonStepUpRequired):
 		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
-			"fix: app %q has a protected environment, and deleting it (or cancelling that) needs a live step-up on each protected env. "+
-			"Step up in the Reliant web app (a one-time code is emailed to you), then re-run while it is live.\nNothing was changed",
-			verb, t.Project, appCallMessage(err), t.Project)
+			"fix: re-run `forge app delete` (or `forge app delete --cancel`): forge has the control plane email you a one-time code and asks for it. "+
+			"With no terminal, that run exits %d after the code is sent, and the re-run takes it as `--code-stdin`. "+
+			"Each protected environment of the app needs its own step-up too.\nNothing was changed",
+			verb, t.Project, appCallMessage(err), exitNeedsHuman)
+	case hostedErrorHasCode(err, cloud.CodePermissionDenied) && personLoginRefusal(err):
+		older := ""
+		if !hostedErrorHasReason(err, reasonAppDeletionPersonLoginRequired) {
+			older = "\nA control plane that predates app deletion from a CLI sign-in refuses your own login too: there, an owner or admin deletes the app in the Reliant web app."
+		}
+		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
+			"fix: deleting an app, and cancelling that, takes an org owner's or admin's own sign-in, and this run's credential is not one: "+
+			"an org automation token (a CI or agent credential, which acts for no person), or a token bound to one agent's or machine's session. "+
+			"Run `reliant auth login` in your own terminal (or `forge login` for standalone forge), then re-run this.%s\nNothing was changed",
+			verb, t.Project, appCallMessage(err), older)
+	case hostedErrorHasCode(err, cloud.CodePermissionDenied) && hostedErrorHasReason(err, reasonAppDeletionAdminRequired):
+		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
+			"fix: deleting an app, and cancelling that, is an org owner's or admin's, and you are a member below admin: "+
+			"an owner or admin runs it, or makes you an admin.\nNothing was changed",
+			verb, t.Project, appCallMessage(err))
 	case hostedErrorHasCode(err, cloud.CodePermissionDenied):
 		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
-			"fix: deleting an app, and cancelling that, needs an org owner or admin signed in as a person (a token cannot); ask one.\nNothing was changed",
+			"fix: deleting an app, and cancelling that, needs an org owner or admin acting as themselves:\n"+
+			"  - signed in with an org automation token (a CI or agent credential, which acts for no person)? A person signs in instead "+
+			"(`reliant auth login` in your own terminal, or `forge login` for standalone forge) and re-runs this.\n"+
+			"  - signed in as yourself, as a member below admin? An org owner or admin runs it, or makes you an admin.\nNothing was changed",
 			verb, t.Project, appCallMessage(err))
 	}
 	return fmt.Errorf("%s app %q: %w", verb, t.Project, err)
+}
+
+// protectedEnvStepUp reports a step_up_required refusal for a protected
+// environment's step-up rather than the app's. Both carry the same reason;
+// only the message tells them apart, so an unrecognized one is taken for the
+// app's — the step-up forge can run — and a protected env's still refuses the
+// retry, which then reports it.
+func protectedEnvStepUp(cerr *cloud.Error) bool {
+	return strings.Contains(strings.ToLower(cerr.Message), "environment is protected")
+}
+
+// personLoginRefusal reports a refusal of a credential that acts for no
+// person present: an org automation token, or a token bound to one resource
+// (a daemon's session, which a host's credential helper may mint from when
+// the person's own sign-in does not cover the request). The reason decides;
+// a control plane that predates it is recognized by its message.
+func personLoginRefusal(err error) bool {
+	if hostedErrorHasReason(err, reasonAppDeletionPersonLoginRequired) {
+		return true
+	}
+	if hostedErrorHasReason(err, reasonAppDeletionAdminRequired) {
+		return false
+	}
+	msg := strings.ToLower(appCallMessage(err))
+	// Not every "machine credential" refusal: one that lacks deploy:write
+	// is a scope to grant, not a sign-in to make.
+	return strings.Contains(msg, "bound to") || strings.Contains(msg, "machine credentials cannot")
+}
+
+// hostedErrorHasReason reports a control-plane refusal carrying reason.
+func hostedErrorHasReason(err error, reason string) bool {
+	var cerr *cloud.Error
+	return errors.As(err, &cerr) && cerr.HasReason(reason)
+}
+
+// appStepUpWanted reports a refusal forge answers by running the app step-up.
+func appStepUpWanted(err error) bool {
+	var cerr *cloud.Error
+	return errors.As(err, &cerr) && cerr.HasReason(reasonStepUpRequired) && !protectedEnvStepUp(cerr)
+}
+
+// appStepUpChallengeWire is controlplane.v1.BeginAppStepUpResponse, and
+// appStepUpGrantWire CompleteAppStepUpResponse. Declared locally: forge does
+// not vendor the control plane's protos.
+type appStepUpChallengeWire struct {
+	SentTo    string `json:"sentTo"`
+	ExpiresAt string `json:"expiresAt,omitempty"`
+}
+
+type appStepUpGrantWire struct {
+	ValidUntil string `json:"validUntil,omitempty"`
+}
+
+// appStepUpOptions is how `forge app delete` and its --cancel prove a person
+// is present when the control plane asks for the app's step-up.
+type appStepUpOptions struct {
+	// Code is --code: the one-time code from the email, redeemed without
+	// asking for a new one.
+	Code string
+	// Interactive: forge may prompt for the code on In.
+	Interactive bool
+	In          io.Reader
+	// Retry is the command a person re-runs with --code, e.g.
+	// "forge app delete --yes".
+	Retry string
+}
+
+// withAppStepUp runs call, and when the control plane answers that the app
+// needs a step-up, runs one (runAppStepUp) and calls again, once. A live
+// step-up from an earlier run is used as it is: the first call succeeds and
+// no code is sent. verb and rpc are appDeletionError's.
+func withAppStepUp(ctx context.Context, t appTarget, opts appStepUpOptions, out io.Writer, verb, rpc string, call func() error) error {
+	err := call()
+	if err == nil {
+		return nil
+	}
+	if !appStepUpWanted(err) {
+		return appDeletionError(err, t, verb, rpc)
+	}
+	if err := runAppStepUp(ctx, t, opts, out); err != nil {
+		return err
+	}
+	if err := call(); err != nil {
+		return appDeletionError(err, t, verb, rpc)
+	}
+	return nil
+}
+
+// runAppStepUp redeems a one-time code for a step-up on t's app: --code when
+// given; otherwise the control plane emails a new one, and forge asks for it,
+// or, with no terminal, says where it went and stops (appStepUpPending).
+func runAppStepUp(ctx context.Context, t appTarget, opts appStepUpOptions, out io.Writer) error {
+	code := strings.TrimSpace(opts.Code)
+	if code != "" {
+		fmt.Fprintln(out)
+	} else {
+		var ch appStepUpChallengeWire
+		err := t.Client.Call(ctx, procBeginAppStepUp, map[string]any{"project": t.Project}, &ch)
+		pending := &appStepUpPending{project: t.Project, retry: opts.Retry}
+		switch {
+		case err == nil:
+			pending.sentTo, pending.expiresAt = ch.SentTo, wireTime(ch.ExpiresAt)
+			fmt.Fprintf(out, "\nApp %q needs a step-up: a one-time code was sent to %s, valid until %s.\n", t.Project, pending.sentTo, pending.expiresAt)
+		case hostedErrorHasCode(err, cloud.CodeResourceExhausted):
+			// An earlier run sent one a moment ago: that code is the one.
+			pending.tooSoon = true
+			fmt.Fprintf(out, "\nApp %q needs a step-up: a one-time code was emailed to you less than a minute ago; use that one.\n", t.Project)
+		default:
+			return appStepUpError(err, t, opts, "BeginAppStepUp")
+		}
+		if !opts.Interactive {
+			return pending
+		}
+		fmt.Fprint(out, "Enter the code from the email: ")
+		_, _ = fmt.Fscanln(opts.In, &code)
+		if code = strings.TrimSpace(code); code == "" {
+			return fmt.Errorf("no step-up code was entered for app %q; nothing was changed\n"+
+				"fix: re-run `%s` and enter the code, or pass it as `--code-stdin` while it is valid", t.Project, opts.Retry)
+		}
+	}
+	var g appStepUpGrantWire
+	if err := t.Client.Call(ctx, procCompleteAppStepUp, map[string]any{"project": t.Project, "code": code}, &g); err != nil {
+		// A server refusal must not echo the submitted secret into diagnostics.
+		return errors.New(strings.ReplaceAll(appStepUpError(err, t, opts, "CompleteAppStepUp").Error(), code, "[redacted]"))
+	}
+	if g.ValidUntil != "" {
+		fmt.Fprintf(out, "Step-up confirmed for app %q until %s.\n", t.Project, wireTime(g.ValidUntil))
+	} else {
+		fmt.Fprintf(out, "Step-up confirmed for app %q.\n", t.Project)
+	}
+	return nil
+}
+
+// appStepUpError renders a refused BeginAppStepUp or CompleteAppStepUp.
+func appStepUpError(err error, t appTarget, opts appStepUpOptions, rpc string) error {
+	switch {
+	case rpcUnserved(err):
+		return fmt.Errorf("%s does not serve DeployService/%s (an older control plane, or one with app step-ups not configured), "+
+			"so forge cannot confirm the deletion of app %q with an emailed code; nothing was changed\n"+
+			"fix: `forge app teardown` deletes every env and stops all billing while keeping the app's name and releases; "+
+			"deleting the app itself needs a control plane that serves the app step-up", t.Endpoint, rpc, t.Project)
+	case rpc == "CompleteAppStepUp" && hostedErrorHasCode(err, cloud.CodePermissionDenied) &&
+		strings.Contains(strings.ToLower(appCallMessage(err)), "code"):
+		return fmt.Errorf("the control plane did not accept the step-up code for app %q: %s\nNothing was changed\n"+
+			"fix: a code is used once and expires; re-run `%s` without --code for a new one", t.Project, appCallMessage(err), opts.Retry)
+	case hostedErrorHasCode(err, cloud.CodeResourceExhausted):
+		return fmt.Errorf("the control plane refused the step-up for app %q: %s\nNothing was changed\n"+
+			"fix: wait a minute, then re-run `%s`", t.Project, appCallMessage(err), opts.Retry)
+	case hostedErrorHasCode(err, cloud.CodeUnavailable):
+		return fmt.Errorf("the control plane cannot send a step-up code for app %q right now: %s\nNothing was changed\n"+
+			"fix: try again later; the code goes to your account's verified email address, so the account needs one", t.Project, appCallMessage(err))
+	}
+	return appDeletionError(err, t, "step up for the deletion of", rpc)
+}
+
+// appStepUpPending is a step-up this run could not finish: the code went to
+// a person's inbox and there is no terminal to ask for it on. Exit 9
+// (exitNeedsHuman): nothing changes until that person reads the email and
+// re-runs with --code.
+type appStepUpPending struct {
+	project, sentTo, expiresAt, retry string
+	// tooSoon: no code was sent by this run, because an earlier one sent
+	// one a moment ago.
+	tooSoon bool
+}
+
+func (e *appStepUpPending) ExitCode() int { return exitNeedsHuman }
+
+func (e *appStepUpPending) Error() string {
+	sent := fmt.Sprintf("a one-time code was emailed to %s (valid until %s)", e.sentTo, e.expiresAt)
+	if e.tooSoon {
+		sent = "a one-time code was emailed to you less than a minute ago"
+	}
+	return fmt.Sprintf("app %q needs a step-up before this can go ahead: %s, and this run cannot ask for it "+
+		"(no interactive terminal, or CI is set); nothing was changed\n"+
+		"fix: read the code from that email and re-run with it while it is valid: `%s --code-stdin`", e.project, sent, e.retry)
 }
 
 func getAppDeletion(ctx context.Context, t appTarget) (*appDeletionWire, error) {
@@ -470,7 +696,7 @@ func runAppDeletionStatus(ctx context.Context, t appTarget, out io.Writer) error
 	return nil
 }
 
-func runAppDelete(ctx context.Context, t appTarget, yes bool, in io.Reader, out io.Writer) error {
+func runAppDelete(ctx context.Context, t appTarget, yes bool, su appStepUpOptions, in io.Reader, out io.Writer) error {
 	// The read first: it shows an existing schedule instead of asking again,
 	// and it finds a control plane with no app deletion before the prompt.
 	d, err := getAppDeletion(ctx, t)
@@ -510,8 +736,11 @@ func runAppDelete(ctx context.Context, t appTarget, yes bool, in io.Reader, out 
 		Deletion             *appDeletionWire `json:"deletion"`
 		StoppedDeploymentIDs []string         `json:"stoppedDeploymentIds"`
 	}
-	if err := t.Client.Call(ctx, procScheduleAppDeletion, map[string]any{"project": t.Project}, &resp); err != nil {
-		return appDeletionError(err, t, "schedule the deletion of", "ScheduleAppDeletion")
+	schedule := func() error {
+		return t.Client.Call(ctx, procScheduleAppDeletion, map[string]any{"project": t.Project}, &resp)
+	}
+	if err := withAppStepUp(ctx, t, su, out, "schedule the deletion of", "ScheduleAppDeletion", schedule); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "\nScheduled app %q for deletion; stopped %d deployment(s).\n", t.Project, len(resp.StoppedDeploymentIDs))
 	if resp.Deletion != nil {
@@ -521,7 +750,7 @@ func runAppDelete(ctx context.Context, t appTarget, yes bool, in io.Reader, out 
 	return nil
 }
 
-func runAppDeleteCancel(ctx context.Context, t appTarget, out io.Writer) error {
+func runAppDeleteCancel(ctx context.Context, t appTarget, su appStepUpOptions, out io.Writer) error {
 	d, err := getAppDeletion(ctx, t)
 	if err != nil {
 		return err
@@ -534,8 +763,11 @@ func runAppDeleteCancel(ctx context.Context, t appTarget, out io.Writer) error {
 		ResumedDeploymentIDs []string `json:"resumedDeploymentIds"`
 		ResumeRefusedReason  string   `json:"resumeRefusedReason"`
 	}
-	if err := t.Client.Call(ctx, procCancelAppDeletion, map[string]any{"project": t.Project}, &resp); err != nil {
-		return appDeletionError(err, t, "cancel the deletion of", "CancelAppDeletion")
+	cancel := func() error {
+		return t.Client.Call(ctx, procCancelAppDeletion, map[string]any{"project": t.Project}, &resp)
+	}
+	if err := withAppStepUp(ctx, t, su, out, "cancel the deletion of", "CancelAppDeletion", cancel); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "Cancelled the deletion of app %q; it is kept.\n", t.Project)
 	if resp.ResumeRefusedReason != "" {
@@ -580,8 +812,8 @@ func addAppTargetFlags(cmd *cobra.Command, token, endpoint *string) {
 }
 
 // resolveNamedApp resolves the app and refuses a directory with no app name.
-func resolveNamedApp(retry, token, endpoint string) (appTarget, error) {
-	t, err := resolveAppTarget(retry, token, endpoint)
+func resolveNamedApp(retry, token, endpoint string, scopes []string) (appTarget, error) {
+	t, err := resolveAppTarget(retry, token, endpoint, scopes)
 	if err != nil {
 		return appTarget{}, err
 	}
@@ -614,7 +846,7 @@ non-zero.`,
 			if err := requireConfirmable(yes, "stop", hostedProjectName()); err != nil {
 				return err
 			}
-			t, err := resolveNamedApp("forge app stop", token, endpoint)
+			t, err := resolveNamedApp("forge app stop", token, endpoint, nil)
 			if err != nil {
 				return err
 			}
@@ -662,7 +894,7 @@ needs an org owner or admin.`,
 			if err := requireConfirmable(opts.Yes, "tear down", hostedProjectName()); err != nil {
 				return err
 			}
-			t, err := resolveNamedApp("forge app teardown", token, endpoint)
+			t, err := resolveNamedApp("forge app teardown", token, endpoint, nil)
 			if err != nil {
 				return err
 			}
@@ -675,9 +907,25 @@ needs an org owner or admin.`,
 	return cmd
 }
 
+// appDeleteRetry is the command a person re-runs, with --code appended, to
+// finish a step-up this run could not.
+func appDeleteRetry(cancel, yes bool, endpoint string) string {
+	retry := "forge app delete"
+	switch {
+	case cancel:
+		retry += " --cancel"
+	case yes:
+		retry += " --yes"
+	}
+	if endpoint != "" {
+		retry += " --endpoint " + endpoint
+	}
+	return retry
+}
+
 func newAppDeleteCmd() *cobra.Command {
-	var yes, cancel, status bool
-	var token, endpoint string
+	var yes, cancel, status, codeStdin bool
+	var token, endpoint, code string
 	cmd := &cobra.Command{
 		Use:   "delete [--cancel | --status]",
 		Short: "Schedule this hosted app's deletion, cancel it, or show it (destructive)",
@@ -699,36 +947,72 @@ deletion stopped; one stopped before it stays stopped.
 To keep the app's name and releases and still stop every charge, use
 ` + "`forge app teardown`" + `.
 
-Deleting an app, and cancelling that, needs an org owner or admin signed in as
-a person, with a live step-up on every protected environment of the app; the
-control plane's refusal is printed as it is sent. A control plane that predates
-app deletion is reported as such, and nothing is changed.`,
+Deleting an app, and cancelling that, needs an org owner or admin acting as
+themselves — your own sign-in (` + "`reliant auth login`" + `, or ` + "`forge login`" + ` for
+standalone forge), not an org automation token — and a step-up: proof that a
+person is at the keyboard. When the control plane asks for one, forge has it
+email you a one-time code and asks for the code here. With no terminal (or
+CI=1) that run says where the code went and exits 9; re-run with it:
+
+  forge app delete --yes                 emails a code, exits 9
+  forge app delete --yes --code-stdin < /secure/code   redeems it and schedules deletion
+  forge app delete --cancel --code-stdin < /secure/code   the same for a cancel
+
+Supply the emailed code as one line through a pipe or an owner-readable file
+(shown as /secure/code above), then remove that file. Never put the code in a
+shell command: --code remains compatible but exposes it in history and process
+arguments. --code-stdin reserves stdin for the code; deletion also needs --yes.
+
+--yes skips only the typed-name prompt, never the code. A step-up stays live
+for a few minutes (the control plane says until when), so a re-run inside it
+sends no new code. Each protected environment of the app needs its own step-up
+as well, in the Reliant web app. The control plane's refusal is printed as it is
+sent. A control plane that predates app deletion, or the app step-up, is
+reported as such, and nothing is changed.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cancel && status {
 				return errors.New("--cancel and --status are different requests\nfix: pass one of them")
+			}
+			if codeStdin && cmd.Flags().Changed("code") {
+				return errors.New("--code and --code-stdin are different inputs\nfix: use --code-stdin alone")
+			}
+			if status && (code != "" || codeStdin) {
+				return errors.New("a code confirms a deletion or its cancel; --status changes nothing and needs none\nfix: drop --code or --code-stdin")
+			}
+			if codeStdin {
+				if !cancel && !yes {
+					return errors.New("--code-stdin requires --yes for deletion so stdin is reserved for the code")
+				}
+				if _, err := fmt.Fscanln(lifecycleStdin, &code); err != nil || strings.TrimSpace(code) == "" {
+					return errors.New("could not read a step-up code from stdin\nfix: supply one code on a line with --code-stdin")
+				}
 			}
 			if !cancel && !status {
 				if err := requireConfirmable(yes, "delete", hostedProjectName()); err != nil {
 					return err
 				}
 			}
-			t, err := resolveNamedApp("forge app delete", token, endpoint)
+			t, err := resolveNamedApp("forge app delete", token, endpoint, appDeletionScopes)
 			if err != nil {
 				return err
 			}
+			su := appStepUpOptions{Code: code, Interactive: lifecycleInteractive(), In: lifecycleStdin,
+				Retry: appDeleteRetry(cancel, yes, endpoint)}
 			switch {
 			case status:
 				return runAppDeletionStatus(cmd.Context(), t, cmd.OutOrStdout())
 			case cancel:
-				return runAppDeleteCancel(cmd.Context(), t, cmd.OutOrStdout())
+				return runAppDeleteCancel(cmd.Context(), t, su, cmd.OutOrStdout())
 			}
-			return runAppDelete(cmd.Context(), t, yes, lifecycleStdin, cmd.OutOrStdout())
+			return runAppDelete(cmd.Context(), t, yes, su, lifecycleStdin, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm without the typed-name prompt (required when non-interactive)")
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm without the typed-name prompt (required when non-interactive); never skips the step-up code")
 	cmd.Flags().BoolVar(&cancel, "cancel", false, "Cancel the app's scheduled deletion (until its purge starts)")
 	cmd.Flags().BoolVar(&status, "status", false, "Show the app's scheduled deletion, if any, and change nothing")
+	cmd.Flags().StringVar(&code, "code", "", "The emailed one-time step-up code (prefer --code-stdin to keep it out of history and process arguments)")
+	cmd.Flags().BoolVar(&codeStdin, "code-stdin", false, "Read the emailed one-time step-up code from stdin (requires --yes unless cancelling)")
 	addAppTargetFlags(cmd, &token, &endpoint)
 	return cmd
 }

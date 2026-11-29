@@ -9,10 +9,10 @@ import (
 
 func TestFrontendLintCacheUnprovenConfigsRunAfterExternalEdit(t *testing.T) {
 	for name, config := range map[string]string{
-		"computed require": "const p = '../../shared.cjs'; module.exports = require(p);\n",
+		"computed require":   "const p = '../../shared.cjs'; module.exports = require(p);\n",
 		"environment import": "export default (await import(process.env.CONFIG_PATH)).default;\n",
-		"transitive helper": "export { default } from './helper.mjs';\n",
-		"legacy extends": "{\"extends\": \"../../shared.cjs\"}",
+		"transitive helper":  "export { default } from './helper.mjs';\n",
+		"legacy extends":     "{\"extends\": \"../../shared.cjs\"}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			stubCacheSys(t)

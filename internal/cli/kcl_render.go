@@ -1067,6 +1067,33 @@ type HostInfraEntity struct {
 	// TemporalMetricsPort is the Prometheus port the server is started with
 	// (--metrics-port); 0 = a free port the server picks.
 	TemporalMetricsPort int `json:"temporal_metrics_port,omitempty"`
+
+	// engine = "minio" only.
+
+	// MinIOConsolePort is the web console's port; 0 = no console.
+	MinIOConsolePort int `json:"minio_console_port,omitempty"`
+	// MinIORegion is the region the server answers as.
+	MinIORegion string `json:"minio_region,omitempty"`
+	// MinIOBuckets are the env's buckets on this MinIO (forge.BucketOnMinIO
+	// {infra = <name>}), created at start, their anonymous access reconciled.
+	MinIOBuckets []HostInfraMinIOBucket `json:"minio_buckets,omitempty"`
+	// MinIOCORSAllowOrigin is the browser origins the S3 API allows: "*" or
+	// a comma-separated list.
+	MinIOCORSAllowOrigin string `json:"minio_cors_allow_origin,omitempty"`
+	// MinIORootUserSecret is the secret-store key holding the root user. A
+	// name, never a value: forge generates the value into the env's store.
+	MinIORootUserSecret string `json:"minio_root_user_secret,omitempty"`
+	// MinIORootPasswordSecret is the secret-store key holding the root
+	// password. A name, never a value.
+	MinIORootPasswordSecret string `json:"minio_root_password_secret,omitempty"`
+}
+
+// HostInfraMinIOBucket is one bucket a host MinIO creates.
+type HostInfraMinIOBucket struct {
+	// Name is the bucket's name.
+	Name string `json:"name"`
+	// PublicRead opens the bucket to anonymous downloads.
+	PublicRead bool `json:"public_read,omitempty"`
 }
 
 // BuildConfigEntity is the dispatched-by-type view of a workload's build
@@ -1470,6 +1497,14 @@ type FrontendEntity struct {
 	// publishes them as the StaticSite spec's apis; `forge env up`'s dev
 	// server proxies the same paths. Empty when the frontend declares none.
 	APIs map[string]string `json:"apis,omitempty"`
+	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
+	// when true, and only on forge.OnHosted).
+	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
+	// EdgeLogs is false when the env EXPLICITLY opted out of hosted edge
+	// request logs (ObservabilitySignals.edge = False); nil, the rendered
+	// absence, means on unless observability is disabled (the implicit
+	// opt-out, edgeLogsOffIfHonoured).
+	EdgeLogs *bool `json:"edge_logs,omitempty"`
 	// APIURLs are the same APIs resolved to each workload's own URL, for the
 	// config.js forge writes itself (an own bucket, Firebase). Empty on a
 	// hosted env, where the control plane publishes `/_api/@<name>`. For a
@@ -1734,6 +1769,9 @@ type ObservabilityEntity struct {
 		ReplayDays        int `json:"replay_days"`
 		ErrorsDays        int `json:"errors_days"`
 		ProductEventsDays int `json:"product_events_days"`
+		// EdgeDays is ObservabilityRetention.edge_days; 0 when unset (the
+		// env's info-log retention).
+		EdgeDays int `json:"edge_days,omitempty"`
 	} `json:"retention"`
 	Agent struct {
 		Namespace      string `json:"namespace"`

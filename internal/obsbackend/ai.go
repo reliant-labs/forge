@@ -110,6 +110,9 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 			return res, Undetermined("ai calls returned an invalid row shape (%d grouping labels, %d values); incomplete AI counts cannot be evaluated", len(r.group), len(r.values))
 		}
 		name, op, tool := r.group[0], r.group[1], strings.TrimSpace(r.group[2])
+		if op != genai.OpExecuteTool && !slices.Contains(aiModelOps, op) {
+			return res, Undetermined("ai calls returned an unexpected operation %q; invalid AI counts cannot be evaluated", op)
+		}
 		s := by[name]
 		if s == nil {
 			s = &AIServiceCalls{Service: name, Tools: map[string]releasehealth.AICalls{}}

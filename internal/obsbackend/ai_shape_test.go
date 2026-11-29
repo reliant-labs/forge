@@ -42,6 +42,30 @@ func TestAIModelLatencyRejectsMalformedRowsAlongsideValidRows(t *testing.T) {
 	}
 }
 
+func TestAICallsRejectsUnexpectedOperations(t *testing.T) {
+	for _, op := range []string{"", "invoke_agent", "unexpected"} {
+		t.Run(op, func(t *testing.T) {
+			run := func(_ context.Context, _ string, p obsquery.Panel) ([]panelRow, []Statement, error) {
+				if p.ID == AIPanelID {
+					return []panelRow{
+						{group: []string{"svc", genai.OpChat, ""}, values: []float64{100, 0}},
+						{group: []string{"svc", op, ""}, values: []float64{100, 100}},
+					}, nil, nil
+				}
+				return nil, nil, nil
+			}
+			res, err := aiCalls(context.Background(), AIRequest{}, run)
+			var backendErr *Error
+			if !errors.As(err, &backendErr) || backendErr.ExitCode() != ExitUndetermined || !strings.Contains(err.Error(), "unexpected operation") {
+				t.Fatalf("want undetermined unexpected-operation error, got %v", err)
+			}
+			if len(res.Services) != 0 {
+				t.Fatalf("returned partial services: %v", res.Services)
+			}
+		})
+	}
+}
+
 func TestAICallsRejectsMalformedRowsAlongsideValidRows(t *testing.T) {
 	for _, tc := range []struct {
 		name string

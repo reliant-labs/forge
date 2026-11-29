@@ -5,13 +5,7 @@
 package middleware
 
 import (
-{{- if .Tools}}
-	"encoding/json"
-{{end}}
 	"github.com/reliant-labs/forge/pkg/mcpkit"
-{{range .Imports}}
-	{{.Alias}} "{{.Path}}"
-{{- end}}
 )
 
 // MCPTools is the set of RPCs this app serves as MCP tools on /mcp, each
@@ -29,28 +23,9 @@ import (
 // are the protojson form of their messages, buf.validate rules included,
 // projected by protoc-gen-connect-openapi at forge generate.
 //
-// Procedures are connect's own generated constants, so an RPC that is
-// renamed or deleted breaks the build here instead of leaving a dead tool.
-var MCPTools = []mcpkit.Tool{
-{{- range .Tools}}
-	{
-		Name:         {{printf "%q" .Name}},
-		Procedure:    {{.Const}},
-		Description:  {{.Description}},
-		InputSchema:  json.RawMessage({{.InputSchema}}),
-		OutputSchema: json.RawMessage({{.OutputSchema}}),
-{{- if .ReadOnly}}
-		ReadOnly:     true,
-{{- end}}
-{{- if .Destructive}}
-		Destructive:  true,
-{{- end}}
-{{- if .Idempotent}}
-		Idempotent:   true,
-{{- end}}
-{{- if .Public}}
-		Public:       true,
-{{- end}}
-	},
-{{- end}}
-}
+// Each service's tools are in its own mcp_tools_<service>_gen.go, which
+// appends them here at package init, so the table is complete once this
+// package is initialized (read it from a function, not from another
+// package-level var of this package). One file per service is what lets two
+// branches that opt different services in merge without a conflict.
+var MCPTools = []mcpkit.Tool{}

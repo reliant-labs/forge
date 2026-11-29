@@ -41,6 +41,9 @@ func TestStepMCPTools_NoToolsWritesEmptyTable(t *testing.T) {
 	if !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") {
 		t.Fatalf("want an empty table:\n%s", got)
 	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePath(ctx.DeclaredServices[0])))); !os.IsNotExist(err) {
+		t.Errorf("a service serving no tool got a tool file (stat: %v)", err)
+	}
 }
 
 // mcp on a streaming rpc is refused before any plugin runs.
@@ -95,7 +98,10 @@ func TestStepMCPTools_EndToEnd(t *testing.T) {
 	if err := stepMCPTools(ctx); err != nil {
 		t.Fatalf("stepMCPTools: %v", err)
 	}
-	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath))))
+	if got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath)))); !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") {
+		t.Errorf("mcp_tools_gen.go does not declare the table:\n%s", got)
+	}
+	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePath(svcs[0])))))
 	for _, frag := range []string{`"orders_list_orders"`, "shopv1connect.OrdersServiceListOrdersProcedure", "ReadOnly:", `\"pageSize\"`} {
 		if !strings.Contains(got, frag) {
 			t.Errorf("tool table lacks %s:\n%s", frag, got)

@@ -13,7 +13,8 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// MCPToolsGenPath is the generated tool table, relative to the project root.
+// MCPToolsGenPath declares the generated tool table, relative to the project
+// root; each service's tools are in its MCPToolsServicePath file.
 const MCPToolsGenPath = "pkg/middleware/mcp_tools_gen.go"
 
 // MCPSchemaDoc is protoc-gen-connect-openapi's `format=jsonschema` document:
@@ -122,28 +123,61 @@ type mcpToolEntry struct {
 	ReadOnly, Destructive, Idempotent, Public           bool
 }
 
-type mcpToolsTemplateData struct {
-	Imports []OpenProcedureImport
-	Tools   []mcpToolEntry
+// mcpServiceTemplateData drives middleware-mcp-tools-service.go.tmpl: one
+// service's tools, behind the one connect import they all name.
+type mcpServiceTemplateData struct {
+	Service   string
+	ProtoFile string
+	Import    OpenProcedureImport
+	Tools     []mcpToolEntry
 }
 
-// RenderMCPTools renders pkg/middleware/mcp_tools_gen.go from the tools
-// MCPTools decided and the plugin's schema document. No tools renders an
-// empty table: the scaffolded providers.go references MCPTools whether or
-// not the project serves any, so a project that opts in later gets /mcp.
-func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) ([]byte, error) {
-	var data mcpToolsTemplateData
-	seen := map[string]string{} // path -> alias
+// MCPToolsServicePath is the generated file holding one service's MCP tools,
+// relative to the project root: pkg/middleware/mcp_tools_<service>_gen.go,
+// named as its tools are (the service name in snake case, `Service` dropped),
+// so two services MCPTools accepts never share a file.
+func MCPToolsServicePath(svc ServiceDef) string {
+	return "pkg/middleware/mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"
+}
+
+// RenderMCPTools renders the MCP tool table from the tools MCPTools decided
+// and the plugin's schema document, as files keyed by slash-separated path
+// relative to the project root.
+//
+// The table is a tree, not one file, so it keeps forge's merge invariant:
+// MCPToolsGenPath declares MCPTools empty and names no service, and each
+// service's tools are their own MCPToolsServicePath file, appended to
+// MCPTools at package init. Services that opt in, change or leave on two
+// branches touch different files, and a file holds exactly one connect
+// import, so two services whose Go packages share a name never collide on
+// an alias. No tools renders the empty table alone: the scaffolded
+// providers.go references MCPTools whether or not the project serves any,
+// so a project that opts in later gets /mcp.
+func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	anchor, err := renderMCPGoFile("middleware-mcp-tools.go.tmpl", MCPToolsGenPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	files[MCPToolsGenPath] = anchor
+
+	var order []string
+	byFile := map[string]*mcpServiceTemplateData{}
 	for _, tl := range tools {
-		alias, path := connectPackageFor(tl.Service, modulePath)
-		if path == "" {
-			return nil, fmt.Errorf("MCP tool %s: cannot resolve the connect package of %s", tl.Name, tl.Service.Name)
-		}
-		if a, ok := seen[path]; ok {
-			alias = a
-		} else {
-			seen[path] = alias
-			data.Imports = append(data.Imports, OpenProcedureImport{Alias: alias, Path: path})
+		rel := MCPToolsServicePath(tl.Service)
+		data, ok := byFile[rel]
+		if !ok {
+			alias, path := connectPackageFor(tl.Service, modulePath)
+			if path == "" {
+				return nil, fmt.Errorf("MCP tool %s: cannot resolve the connect package of %s", tl.Name, tl.Service.Name)
+			}
+			data = &mcpServiceTemplateData{
+				Service:   tl.Service.Name,
+				ProtoFile: tl.Service.ProtoFile,
+				Import:    OpenProcedureImport{Alias: alias, Path: path},
+			}
+			byFile[rel] = data
+			order = append(order, rel)
 		}
 		in, err := doc.Bundle(mcpTypeFQ(tl.Service, tl.Method.InputTypeFQ, tl.Method.InputType))
 		if err != nil {
@@ -155,7 +189,7 @@ func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) ([]
 		}
 		data.Tools = append(data.Tools, mcpToolEntry{
 			Name:         tl.Name,
-			Const:        alias + "." + naming.ConnectProcedureConst(tl.Service.Name, tl.Method.Name),
+			Const:        data.Import.Alias + "." + naming.ConnectProcedureConst(tl.Service.Name, tl.Method.Name),
 			Description:  strconv.Quote(tl.Description),
 			InputSchema:  goStringLiteral(string(in)),
 			OutputSchema: goStringLiteral(string(out)),
@@ -165,14 +199,25 @@ func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) ([]
 			Public:       tl.Public,
 		})
 	}
-	sort.Slice(data.Imports, func(i, j int) bool { return data.Imports[i].Path < data.Imports[j].Path })
-	content, err := templates.ProjectTemplates().Render("middleware-mcp-tools.go.tmpl", data)
+	sort.Strings(order)
+	for _, rel := range order {
+		b, err := renderMCPGoFile("middleware-mcp-tools-service.go.tmpl", rel, byFile[rel])
+		if err != nil {
+			return nil, err
+		}
+		files[rel] = b
+	}
+	return files, nil
+}
+
+func renderMCPGoFile(tmpl, rel string, data any) ([]byte, error) {
+	content, err := templates.ProjectTemplates().Render(tmpl, data)
 	if err != nil {
-		return nil, fmt.Errorf("render middleware-mcp-tools.go.tmpl: %w", err)
+		return nil, fmt.Errorf("render %s: %w", tmpl, err)
 	}
 	formatted, err := format.Source(content)
 	if err != nil {
-		return nil, fmt.Errorf("format %s: %w", MCPToolsGenPath, err)
+		return nil, fmt.Errorf("format %s: %w", rel, err)
 	}
 	return formatted, nil
 }

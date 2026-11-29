@@ -213,8 +213,9 @@ _targeted_contexts = lambda workloads: [any], databases: [any], cluster_target: 
     _from_manifests = [m.cluster for m in manifests if m.cluster]
     _from_generated = [g.cluster for g in generated if g.cluster]
     _from_secrets = [s.cluster for s in rendered_secrets if s.cluster]
-    # Installs apply charts; scraped ML-only clusters also receive an agent
-    # when forge owns collection and has a destination. Use the same placement
+    # Installs apply charts; clusters with no forge workload also receive an
+    # agent (a deprecated ML component scrape, or a forge.NodeAgent in
+    # Observability.node_agents) when observability has a destination. Use the same placement
     # helper as agent rendering so lifecycle and Flux validate actual targets.
     _from_agents = [t.cluster for t in _cluster_targets(_obs_workloads([], ml_stacks, observability))] \
         if observability and observability.enabled and observability.destination else []
@@ -654,6 +655,17 @@ _obs_category_off = lambda s: any, c: str -> bool {
 _obs_disabled = lambda b: Bundle -> [str] {
     _s = b.observability.signals if b.observability else Undefined
     ([] if not b.observability else (OBS_CATEGORIES if not b.observability.enabled else [c for c in OBS_CATEGORIES if _obs_category_off(_s, c)]))
+}
+
+# The author EXPLICITLY switched hosted sites' edge request logs off
+# (ObservabilitySignals.edge = False). Rendered as `edge_logs: false` on each
+# hosted frontend only then, so an env that keeps them renders as before.
+# `Observability {enabled = False}` alone is the IMPLICIT opt-out: it renders
+# nothing here, and the Go side sends it only to a control plane that honours
+# it (deploytarget.HostedWorkload.EdgeLogsOffIfHonoured), so an env that
+# deployed before the field never starts being refused.
+_obs_edge_off = lambda b: Bundle -> bool {
+    bool(b.observability) and not b.observability.signals.edge
 }
 
 # Browser telemetry is off: the author disabled it, or everything.
@@ -2322,17 +2334,72 @@ _stamp_cluster = lambda manifest: any, context: str -> any {
     manifest | {metadata = _meta | {labels = {k: v for k, v in _labels if k != "forge.dev/cluster"} | {"forge.dev/cluster" = context}}}
 }
 
-# Include scraped ML clusters in the agent's placement and credential planning,
-# even when they run no forge workloads. An external collector owns those
-# scrapes instead when telemetry_collector is declared.
+# The agent's placement and credential planning: every cluster a forge
+# workload runs on; an ML stack's cluster with a component scraped through
+# its (deprecated) own fields, as in v1.13.0, when forge owns collection (no
+# telemetry_collector); and each cluster a forge.NodeAgent targets
+# (Observability.node_agents). A telemetry target alone never places the
+# agent: the agent makes the cluster a target of the env, and a v1.13.0 env
+# that scrapes a cluster it does not deploy to (a local or Flux env, or one
+# whose credential delivery has no connected cluster there) must still
+# render; _uncollected_telemetry reports it instead.
+#
+# A NodeAgent's placement comes last, so on a cluster a workload also runs
+# on, the {cluster: target} maps built from this list (the agent records,
+# the derived credential) take the NodeAgent's target: one agent per
+# cluster, and the NodeAgent is the declaration about it.
 _obs_workloads = lambda agent_workloads: [any], agent_stacks: [any], agent_obs: any -> [any] {
-    _scraped = [x.cluster for x in _ml_scrapes(agent_stacks)] if agent_obs and agent_obs.enabled and not agent_obs.telemetry_collector else []
+    _placed = _obs_implicit(agent_workloads, agent_stacks, agent_obs)
+    _placed + [{kind = "service", runtime = {type = "cluster", target = a.target}} for a in agent_obs.node_agents] \
+        if agent_obs and agent_obs.enabled else _placed
+}
+
+# The placements of the implicit agent alone (_obs_workloads without the
+# forge.NodeAgents): the forge workloads and the deprecated ML component
+# scrapes.
+_obs_implicit = lambda agent_workloads: [any], agent_stacks: [any], agent_obs: any -> [any] {
+    _scraped = [x.cluster for x in _ml_scrapes(agent_stacks)] \
+        if agent_obs and agent_obs.enabled and not agent_obs.telemetry_collector else []
     agent_workloads + [{kind = "service", runtime = {type = "cluster", target = s.cluster}} for s in agent_stacks if s.cluster.cluster in _scraped]
 }
 
-# One ObservabilityAgent record per workload or scraped ML cluster, when the
-# env declares a destination. Go (pkg/deploy.RenderObservabilityAgent)
-# expands it into the DaemonSet and the node-local Service.
+# The clusters of the forge.NodeAgents that do nothing: forge already runs
+# its implicit agent there, and the NodeAgent overrides nothing (image,
+# memory_limit_mib and kubernetes_inventory all unset). Only when an agent
+# renders at all (observability on with a destination); in declaration
+# order. forge env render warns for each (output.noop_node_agents).
+_noop_node_agents = lambda b: Bundle -> [str] {
+    _implicit = [t.cluster for t in _cluster_targets(_obs_implicit(b.workloads, b.ml_stacks, b.observability))] \
+        if _obs_on(b) and b.observability.destination else []
+    [a.target.cluster for a in b.observability.node_agents if a.target.cluster in _implicit \
+        and not a.image and not a.memory_limit_mib and not a.kubernetes_inventory] if _implicit else []
+}
+
+# The forge.NodeAgent that targets a cluster, or None: the per-cluster
+# overrides of its agent record.
+_node_agent = lambda o: any, cluster: str -> any {
+    _m = [a for a in o.node_agents if a.target.cluster == cluster] if o else []
+    _m[0] if _m else None
+}
+
+# Each cluster telemetry target the project declared that nothing collects:
+# forge owns collection with a destination, and forge's node agent runs on no
+# cluster of the target's (no forge workload there, and no forge.NodeAgent
+# targets it). {service_name, cluster},
+# in render order; empty otherwise. A target forge renders on its own (origin
+# "default") is not reported: nobody asked for it. forge env render warns for
+# each cluster (output.uncollected_telemetry).
+_uncollected_telemetry = lambda b: Bundle -> [any] {
+    _owned = bool(_obs_on(b) and b.observability.destination and not b.observability.telemetry_collector)
+    _agents = [t.cluster for t in _cluster_targets(_obs_workloads(b.workloads, b.ml_stacks, b.observability))] if _owned else []
+    [{"service_name": x["service_name"], "cluster": x["cluster"]} for x in _render_telemetry(b) \
+        if x["runtime"] == "cluster" and "origin" not in x and x["cluster"] and x["cluster"] not in _agents] if _owned else []
+}
+
+# One ObservabilityAgent record per agent cluster (_obs_workloads), when the
+# env declares a destination, with the cluster's forge.NodeAgent overrides.
+# Go (pkg/deploy.RenderObservabilityAgent) expands it into the DaemonSet and
+# the node-local Service.
 _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
     _o = b.observability
     _targets = {t.cluster: t for t in _cluster_targets(_obs_workloads(b.workloads, b.ml_stacks, b.observability))} if _obs_on(b) and b.observability.destination else {}
@@ -2361,23 +2428,31 @@ _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
                 "logs": _o.signals.logs
                 "profiles": _obs_profiles_on(b)
             }
-            "image": _o.agent.image
-            "memoryLimitMiB": _o.agent.memory_limit_mib
-        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_o.agent, t.cluster)
+            "image": _node_agent(_o, t.cluster).image if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).image else _o.agent.image
+            "memoryLimitMiB": _node_agent(_o, t.cluster).memory_limit_mib if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).memory_limit_mib else _o.agent.memory_limit_mib
+        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster)
     } for _, t in _targets]
 }
 
+# The KubernetesInventory that applies on a cluster: its forge.NodeAgent's,
+# else the env-wide Observability.agent one. Undefined when neither declares
+# one.
+_agent_inventory = lambda o: any, cluster: str -> any {
+    _na = _node_agent(o, cluster)
+    _na.kubernetes_inventory if _na and _na.kubernetes_inventory else o.agent.kubernetes_inventory
+}
+
 # The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
-# KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the env
-# opts in.
-_k8s_inventory_spec = lambda agent: ObservabilityAgent, cluster: str -> {str:} {
-    _k = agent.kubernetes_inventory
+# KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
+# inventory that applies there is declared and enabled.
+_k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
+    _k = inventory
     {"kubernetesInventory": {
         "cluster": cluster
         "nodeInterval": _k.node_interval
         "workloadInterval": _k.workload_interval
         "events": _k.events
-    }} if _k else {}
+    }} if _k and _k.enabled else {}
 }
 
 # ---------------------------------------------------------------------------
@@ -2712,7 +2787,7 @@ _render_observability = lambda b: Bundle -> any {
             "replay_days": _o.retention.replay_days
             "errors_days": _o.retention.errors_days
             "product_events_days": _o.retention.product_events_days
-        }
+        } | ({"edge_days": _o.retention.edge_days} if _o.retention.edge_days else {})
         "agent": {
             "namespace": _o.agent.namespace
             "image": _o.agent.image
@@ -3421,6 +3496,24 @@ render = lambda bundle: Bundle -> any {
         # before.
         if _render_telemetry(bundle):
             "telemetry": _render_telemetry(bundle)
+        # Each cluster telemetry target no node agent collects
+        # (_uncollected_telemetry), which forge env render warns for. Absent
+        # when there is none, so an env without renders as before.
+        if _uncollected_telemetry(bundle):
+            "uncollected_telemetry": _uncollected_telemetry(bundle)
+        # The declared forge.NodeAgents' placements, {cluster,
+        # connected_cluster}: forge env render binds each cluster to its
+        # connected cluster for the deploy, as it does a workload's target.
+        # Absent when none is declared, so an env without renders as before.
+        if bundle.observability and bundle.observability.node_agents:
+            "node_agents": [{
+                "cluster": a.target.cluster
+                "connected_cluster": a.target.connected_cluster or None
+            } for a in bundle.observability.node_agents]
+        # The NodeAgents that change nothing (_noop_node_agents), which
+        # forge env render warns for. Absent when there is none.
+        if _noop_node_agents(bundle):
+            "noop_node_agents": _noop_node_agents(bundle)
         # The declared ML stacks (kcl/ml.k MLStack documents the shape), for
         # tools that read the stack and its decisions without parsing KCL.
         # Absent when none is declared, so an env without renders as before.
@@ -3769,6 +3862,8 @@ _frontend_violations = lambda f: Frontend -> [str] {
             if f.image and _t != "hosted" else []) \
         + (["image is REQUIRED on forge.OnHosted: the site release is pushed to a registry, and the registry is part of the reference (e.g. image = \"ghcr.io/<owner>/${f.name}\"). forge appends the platform's own static.v1 layout to it. There is no env-level registry"] \
             if _t == "hosted" and not f.image else []) \
+        + (["markdown_negotiation: only the Reliant hosting origin (forge.OnHosted) varies a page on the Accept header; ${'a bucket serves one object per URL' if _t == 'bucket' else ('Firebase serves one file per URL' if _t == 'firebase' else ('the dev server serves the HTML page' if _host else 'the build is not served here'))}. Bind '${f.name}' to forge.OnHosted in this env, or drop markdown_negotiation (the .md twins are still files at their own URLs)"] \
+            if f.markdown_negotiation and _t != "hosted" else []) \
         + _not_static_export(f) \
         # A BARE image is accepted on forge.OnHosted, exactly as it is on a
         # hosted workload (ADR-0003 F1, _check_image_names_registry): forge
@@ -4039,7 +4134,9 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"changes_from_source": False} if f.changes_from_source == False else {}) \
       | ({"release_urls": False} if f.release_urls == False else {}) \
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
-      | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {})
+      | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
+      | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
 
 # Render an EnvVar to its stable dict form. Unset / empty-string

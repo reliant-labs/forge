@@ -158,6 +158,11 @@ func TestLintHelpSurface(t *testing.T) {
 		"install",
 		"json",
 		"migration-safety",
+		// Visible: the frontend lint lane replays its last pass when its
+		// inputs are unchanged, and every cached line names this flag as
+		// the way to run it anyway — a hint pointing at a hidden flag is no
+		// hint.
+		"no-cache",
 		"no-fix",
 		"optional-deps-guard",
 		// The pre-commit buf-format hook's own check; visible so the lane a
@@ -193,6 +198,9 @@ func TestLintHelpSurface(t *testing.T) {
 		// ESO drops, and an ExternalSecret that deletes its Secret on a prune
 		// all surface only at deploy or later.
 		"secrets",
+		// Visible: a static site's head decides its search results and link
+		// previews, and no build fails on a missing title or a stray noindex.
+		"seo",
 		// Visible: the audit every suppression mechanism's docs promise
 		// (contracts/package-markers names it). Each suppression is
 		// visible at its own site and nowhere together, which is how a

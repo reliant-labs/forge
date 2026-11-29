@@ -2,8 +2,9 @@
 //
 // An rpc opts in with `(forge.v1.method).mcp` (or `(forge.v1.service).mcp`);
 // a mutating rpc also needs `mcp_mutating: true`. `forge generate` projects
-// the opted-in rpcs into a table of Tool values (pkg/middleware/mcp_tools_gen.go
-// in the app), and the app's API listener serves that table on /mcp: MCP
+// the opted-in rpcs into a table of Tool values (middleware.MCPTools, declared
+// in pkg/middleware/mcp_tools_gen.go and filled by one
+// mcp_tools_<service>_gen.go per serving service), and the app's API listener serves that table on /mcp: MCP
 // streamable HTTP, stateless, each tools/call an in-process Connect call
 // through the listener's own interceptor chain. Design:
 // docs/proposals/mcp-from-rpcs.md.

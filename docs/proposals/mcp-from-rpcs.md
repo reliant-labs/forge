@@ -211,6 +211,11 @@ its bridge can be shared.
    Entries use connect's generated procedure constants for the same reason
    `UnauthenticatedProcedures` does: a renamed rpc breaks the build instead of
    leaving a dead string (`internal/templates/project/middleware-procedures.go.tmpl:35-37`).
+   The table is one file per serving service: `mcp_tools_gen.go` declares
+   `MCPTools` and names no service, and each `mcp_tools_<service>_gen.go`
+   appends its service's tools at package init. Services opted in on two
+   branches then merge with plain git, as forge's merge invariant requires
+   (`TestMergeProperty_MCPTools`), and each file carries one connect import.
 2. **`pkg/mcpkit`** (new, compiled into the app): an `http.Handler` over the
    official go-sdk (`github.com/modelcontextprotocol/go-sdk v1.8.0`, already in
    `go.mod:39`) that answers `initialize`, `tools/list` and `tools/call`. A call

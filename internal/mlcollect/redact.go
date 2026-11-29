@@ -157,6 +157,12 @@ func redactValue(v any, sensitive bool) any {
 		out := make(map[string]any, len(t))
 		for k, x := range t {
 			out[k] = redactValue(x, sensitive || SensitiveKey.MatchString(k))
+			// Kubernetes HTTP headers are name/value records, not a map
+			// keyed by header name. Keep the names, never the values, as
+			// stripHandler does for typed probes and lifecycle hooks.
+			if k == "httpHeaders" && !sensitive {
+				out[k] = redactHTTPHeaders(x)
+			}
 		}
 		// A container in a custom object: its command and args are one
 		// argv, as a pod's are, so `command: [..., --token]` with the value
@@ -201,6 +207,24 @@ func redactValue(v any, sensitive bool) any {
 		}
 		return t
 	}
+}
+
+// redactHTTPHeaders keeps header names while redacting every value, even
+// when the name (for example X-Tenant) is not itself sensitive.
+func redactHTTPHeaders(v any) any {
+	out := redactValue(v, true)
+	headers, ok := v.([]any)
+	if !ok {
+		return out
+	}
+	for i, header := range headers {
+		if item, ok := header.(map[string]any); ok {
+			if name, ok := item["name"].(string); ok {
+				out.([]any)[i].(map[string]any)["name"] = RedactArgText(name)
+			}
+		}
+	}
+	return out
 }
 
 // redactArgList is a custom object's list of strings redacted as an argv:

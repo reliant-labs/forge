@@ -16,6 +16,51 @@ import (
 	"github.com/reliant-labs/forge/internal/mldiscover"
 )
 
+func TestCollectSerializedCustomProbeHeaders(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	gvr := schema.GroupVersionResource{Group: "opentelemetry.io", Version: "v1beta1", Resource: "opentelemetrycollectors"}
+	u, err := f.dyn.Resource(gvr).Namespace("monitoring").Get(ctx, "otel", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Object["spec"].(map[string]any)["livenessProbe"] = map[string]any{
+		"httpGet": map[string]any{
+			"path": "/healthz", "port": int64(13133),
+			"httpHeaders": []any{
+				map[string]any{"name": "Authorization", "value": "Bearer opaque-probe-value"},
+				map[string]any{"name": "X-Tenant", "value": "opaque-tenant-value"},
+			},
+		},
+	}
+	if _, err := f.dyn.Resource(gvr).Namespace("monitoring").Update(ctx, u, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Collect(ctx, f.clients(), Options{Now: fixedNow, ConfigRefs: noRefs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := s.CustomObjects["opentelemetrycollectors.opentelemetry.io"]
+	if len(objects) != 1 {
+		t.Fatalf("collector was not read: %v %v", objects, s.ReadErrors)
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"opaque-probe-value", "opaque-tenant-value"} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("serialized snapshot retained %q", secret)
+		}
+	}
+	for _, keep := range []string{`"name":"Authorization","value":"REDACTED"`, `"name":"X-Tenant","value":"REDACTED"`, `"path":"/healthz"`, `"port":13133`} {
+		if !strings.Contains(string(raw), keep) {
+			t.Errorf("serialized snapshot lost %s", keep)
+		}
+	}
+}
+
 // Exercise the saved representation, not just the individual sanitizers.
 func TestCollectSerializedRetainedFields(t *testing.T) {
 	t.Parallel()

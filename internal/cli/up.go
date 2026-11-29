@@ -1306,7 +1306,7 @@ func runUp(ctx context.Context, opts upOptions) (err error) { //nolint:funlen //
 	// re-renders the KCL from scratch (and reverts resolve_port drift), so it
 	// can't recover the live port. A failed readiness gate is exactly when
 	// someone needs to know which port the thing that didn't come up was on.
-	persistResolvedEnv(projectID, opts.env, entities, cfg, opts.targets, frontendsOn)
+	persistResolvedEnv(projectID, opts.env, entities, cfg, opts.targets, frontendsOn, opts.renderOptions)
 
 	// Post-launch readiness gate. The host phase only confirmed the runners
 	// FORKED — not that their children actually bound their ports. Before we
@@ -4257,7 +4257,7 @@ func hostStopGrace(entities *KCLEntities) time.Duration {
 // the same collectUpServices rows the summary printed) and the DATABASE_URL
 // (via resolveSeedDSN, the same source auto-seed uses). Best-effort — a write
 // failure only costs `forge env status` its live-port overlay, never the run.
-func persistResolvedEnv(projectID, env string, entities *KCLEntities, cfg *config.ProjectConfig, targets []string, frontendsOn bool) {
+func persistResolvedEnv(projectID, env string, entities *KCLEntities, cfg *config.ProjectConfig, targets []string, frontendsOn bool, renderOptions []string) {
 	path, err := upEnvStatePath(projectID, env)
 	if err != nil {
 		fmt.Printf("[up] warning: resolve env state path: %v\n", err)

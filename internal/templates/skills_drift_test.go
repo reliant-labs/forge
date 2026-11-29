@@ -33,6 +33,10 @@ func TestSkillsDoNotReferenceRemovedGenFiles(t *testing.T) {
 		// The MCP tool table (docs/proposals/mcp-from-rpcs.md), emitted into
 		// pkg/middleware by `forge generate`.
 		"mcp_tools_gen.go": {},
+		// Each service's rows of that table, appended at package init
+		// (one file per service, so two branches opting different services
+		// in never conflict).
+		"mcp_tools_<service>_gen.go": {},
 		// Per-package Service interface derived from a `//forge:contract`
 		// struct (generator/contract/derive.go).
 		"contract_gen.go": {},

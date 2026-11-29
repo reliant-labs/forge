@@ -67,10 +67,11 @@ func run(packs []string, envFile, upstream string) error {
 	if err := atomicfile.WriteFile(envFile, []byte(strings.Join(o.Env(), "\n")+"\n"), 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "npm-overlay: serving %s at %s; routing environment in %s\n", strings.Join(packs, ", "), o.URL, envFile)
-
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	// Announce readiness only after shutdown signals can be received.
+	fmt.Fprintf(os.Stderr, "npm-overlay: serving %s at %s; routing environment in %s\n", strings.Join(packs, ", "), o.URL, envFile)
 	<-sig
 	return nil
 }

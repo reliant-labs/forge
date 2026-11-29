@@ -28,6 +28,12 @@ func TestToolPinsNameForgesGolangciLint(t *testing.T) {
 	if got := pins["grype"]; got != templates.GrypeVersion {
 		t.Errorf("pins[grype] = %q, want %q", got, templates.GrypeVersion)
 	}
+	// kcl prints the KCL CLI `forge tools install kcl` fetches, which
+	// internal/toolfetch's TestToolsArePkgToolpins holds to the KCL forge
+	// embeds (templates.KCLVersion).
+	if got := pins["kcl"]; got != toolpins.KCLVersion {
+		t.Errorf("pins[kcl] = %q, want toolpins.KCLVersion %q", got, toolpins.KCLVersion)
+	}
 
 	cmd := newToolsPinsCmd()
 	cmd.SetArgs([]string{"no-such-tool"})
@@ -47,7 +53,7 @@ func TestToolsInstallKnowsTheLintTools(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown tool name installed nothing and passed")
 	}
-	for _, want := range []string{"golangci-lint", "buf", "protoc-gen-go", "syft", "grype"} {
+	for _, want := range []string{"golangci-lint", "buf", "protoc-gen-go", "syft", "grype", "kcl"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error must list %q among the installable tools: %v", want, err)
 		}
@@ -92,7 +98,7 @@ func TestToolPinsArchives(t *testing.T) {
 	cmd := newToolsPinsCmd()
 	cmd.SetArgs([]string{"buf", "--archives"})
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "grype, syft") {
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "grype, kcl, syft") {
 		t.Errorf("a tool with no archives must fail naming the ones with archives, got %v", err)
 	}
 }

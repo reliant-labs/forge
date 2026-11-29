@@ -81,6 +81,7 @@ func TestGenerateStepsPlanStable(t *testing.T) {
 		"service mocks",
 		"internal package contracts",
 		"open-procedure set (pkg/middleware)",
+		"MCP tool table (pkg/middleware)",
 		"webhook routes",
 		"go mod tidy (pre-composition)",
 		"internal/app composition (hybrid DI)",

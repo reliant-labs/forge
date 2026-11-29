@@ -111,13 +111,19 @@ tasks:
 
   build:
     desc: Build Go binaries and every frontend's bundle
+    vars:
+      # A dev build: -ldflags=-w links without DWARF debug info, about half
+      # the link time and memory of a large binary; panics, stack traces and
+      # pprof still work. FORGE_DEV_DWARF=1 keeps DWARF (to attach a
+      # debugger), and an -ldflags in GOFLAGS is left to decide. Release
+      # builds are `forge build` and the Dockerfile, with their own flags.
+      DEV_LDFLAGS:
+        sh: {{taskfileDevLdflags}}
     cmds:
       # -trimpath strips local filesystem paths so builds are reproducible
-      # across machines; -buildvcs=true embeds the commit/dirty flag for
-      # runtime correlation. Keep these flags in lockstep with the
-      # Dockerfile and CI workflow so locally-built, CI-built, and
-      # Docker-built binaries all hash identically from the same source.
-      - go build -trimpath -buildvcs=true ./...
+      # across machines (the Dockerfile and `forge build` use it too);
+      # -buildvcs=true embeds the commit/dirty flag for runtime correlation.
+      - go build -trimpath -buildvcs=true {{`{{.DEV_LDFLAGS}}`}} ./...
       - task: build:frontend
 
   build:frontend:
@@ -191,11 +197,27 @@ tasks:
     #                 keep it on.
     #   -timeout 60s  a test that needs longer under -short wants a
     #                 testing.Short() gate, not a bigger budget.
+    #   -json         read by `forge test capture --no-record`, which prints
+    #                 what `go test` prints, exits with its status, records
+    #                 nothing, and ends with a line counting the skipped tests:
+    #                 `go test -short` alone shows a package whose
+    #                 testkit.Slow tests all skipped as the same green `ok` as
+    #                 one where they ran. `-- -v` lists each skip and why;
+    #                 `-- -json` prints the raw stream.
     #
     # Go only — frontends run in `task test` / `task test:frontend`.
     desc: "Inner-loop Go tests: -short, cached, no race. Scope it: task test:short -- ./internal/foo/..."
+    vars:
+      # CAPTURE is the forge that prints this run: FORGE, unless FORGE is a
+      # `go run` of the pin (about a second per call, even cached) and the
+      # forge on PATH has `test capture --no-record` (a tenth of that). `test
+      # capture` is the same plumbing in every forge that has it and never
+      # hands off to the pin, so which one prints the run changes nothing but
+      # what the inner loop waits for.
+      CAPTURE:
+        sh: '{{`case "{{.FORGE}}" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || echo "{{.FORGE}}";; *) echo "{{.FORGE}}";; esac`}}'
     cmds:
-      - go test -short -timeout 60s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}
+      - '{{`{{.CAPTURE}}`}} test capture --no-record{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test -short {{`{{if not (regexMatch "(^|[[:space:]])--?json(=true)?([[:space:]]|$)" .CLI_ARGS)}}`}}-json {{`{{end}}`}}-timeout 60s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
 
   test:frontend:
     desc: Run every frontend's tests
@@ -401,6 +423,12 @@ tasks:
     # not as a `VAR=val cmd` prefix, so it works on Windows too.
     env:
       ENVIRONMENT: development
+      # .air.toml's `go build` expands it: -ldflags=-w, the dev-loop link
+      # without DWARF that `forge env up` gives air too (-trimpath comes from
+      # GOFLAGS above). FORGE_DEV_DWARF=1 keeps DWARF; a FORGE_GO_BUILD_FLAGS
+      # already in your environment wins (Task never overrides one).
+      FORGE_GO_BUILD_FLAGS:
+        sh: {{taskfileDevLdflags}}
 {{- if .FrontendName}}
     cmds:
       - cmd: air

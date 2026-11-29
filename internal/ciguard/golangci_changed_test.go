@@ -17,6 +17,7 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/goexec"
+	"github.com/reliant-labs/forge/internal/templates"
 )
 
 var golangciChangedScript = filepath.Join("..", "..", "scripts", "ci-golangci-changed.sh")
@@ -137,6 +138,8 @@ func TestGolangciChangedPlan(t *testing.T) {
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.22\n")
 	write("ci-golangci-changed.sh", string(script))
+	// The pin the script reads: a golangci-lint at it is used from PATH.
+	write(".github/actions/install-release-tool/action.yml", readText(t, filepath.Join(installReleaseToolDir, "action.yml")))
 	write("gone/gone.go", "package gone\n")
 	write("kept/kept.go", "package kept\n")
 	write("pkg/lib/lib.go", "package lib\n")
@@ -182,7 +185,7 @@ func TestGolangciChangedPlan(t *testing.T) {
 	bin := t.TempDir()
 	calls := filepath.Join(bin, "calls")
 	fake := "#!/bin/sh\n" +
-		"[ \"$1\" = version ] && { echo fake; exit 0; }\n" +
+		"[ \"$1\" = version ] && { echo 'golangci-lint has version " + strings.TrimPrefix(templates.GolangciLintVersion, "v") + " built with go1.27.0'; exit 0; }\n" +
 		"pass=root; case \"$(pwd -P)\" in */pkg) pass=pkg ;; esac\n" +
 		"echo \"$pass $*\" >>" + calls + "\n" +
 		"[ \"$FAKE_FAIL\" = \"$pass\" ] && exit 1\n" +

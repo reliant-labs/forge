@@ -58,7 +58,7 @@ func Sentinel(kind error, msg string) error {
 		panic(fmt.Sprintf("svcerr.Sentinel(nil, %q): kind must be an svcerr kind such as svcerr.ErrNotFound", msg))
 	}
 	if _, _, ok := codeForRecognized(kind); !ok {
-		panic(fmt.Sprintf("svcerr.Sentinel(%v, %q): kind is not an error svcerr classifies; use one of the svcerr.Err* sentinels (svcerr.ErrNotFound, svcerr.ErrFailedPrecondition, …)", kind, msg))
+		panic("svcerr.Sentinel: kind is not an error svcerr classifies; use one of the svcerr.Err* sentinels (svcerr.ErrNotFound, svcerr.ErrFailedPrecondition, …)")
 	}
 	return &detailError{detail: msg, sentinel: kind}
 }

@@ -79,6 +79,11 @@ func TestSentinelCarriesItsMessageToTheWire(t *testing.T) {
 
 func TestSentinelsAreDistinctValues(t *testing.T) {
 	t.Parallel()
+	for _, sentinel := range []error{errJobDeleted, errLeaseLost, errJobPurged} {
+		if !errors.Is(sentinel, sentinel) || !errors.Is(fmt.Errorf("context: %w", sentinel), sentinel) {
+			t.Error("a sentinel must match its own identity, bare and wrapped")
+		}
+	}
 	other := svcerr.Sentinel(svcerr.ErrNotFound, "job was deleted")
 	if errors.Is(errJobDeleted, other) || errors.Is(other, errJobDeleted) {
 		t.Error("two Sentinel calls with the same text must be different identities")
@@ -128,6 +133,30 @@ func TestSentinelRefusesWhatItCannotClassify(t *testing.T) {
 			_ = svcerr.Sentinel(tc.kind, tc.msg)
 		})
 	}
+}
+
+type diagnosticKind struct {
+	called *bool
+}
+
+func (e *diagnosticKind) Error() string {
+	*e.called = true
+	panic("sensitive diagnostic")
+}
+
+func TestSentinelValidationDoesNotFormatKind(t *testing.T) {
+	t.Parallel()
+	called := false
+	defer func() {
+		r := recover()
+		if r != "svcerr.Sentinel: kind is not an error svcerr classifies; use one of the svcerr.Err* sentinels (svcerr.ErrNotFound, svcerr.ErrFailedPrecondition, …)" {
+			t.Errorf("unexpected validation panic: %v", r)
+		}
+		if called {
+			t.Error("validation called the kind's Error method")
+		}
+	}()
+	_ = svcerr.Sentinel(&diagnosticKind{called: &called}, "copy")
 }
 
 func TestSentinelAcceptsEveryKind(t *testing.T) {

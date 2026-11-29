@@ -218,6 +218,48 @@ func TestE2EScaffoldedTaskTestRecordsRun(t *testing.T) {
 	}
 }
 
+// TestE2EScaffoldedTaskTestShortReportsSlowSkips: `task test:short` in a
+// fresh service project ends with a line counting the tests testkit.Slow
+// skipped — without it, `go test -short` shows a package whose slow tests
+// all skipped as the same green "ok" as one where they ran — and records no
+// run: the inner loop is not what a report counts.
+func TestE2EScaffoldedTaskTestShortReportsSlowSkips(t *testing.T) {
+	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
+	forgeBin := buildforgeBinary(t)
+	requireTool(t, "task", "git")
+
+	projectDir, env := newCaptureProjectE2E(t, forgeBin, "capshort", "--service", "item")
+	pkgDir := filepath.Join(projectDir, "internal", "slowmark")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "package slowmark\n\nimport (\n\t\"testing\"\n\n\t\"github.com/reliant-labs/forge/pkg/testkit\"\n)\n\n" +
+		"func TestMarkedSlow(t *testing.T) {\n\ttestkit.Slow(t, \"proves task test:short reports it\")\n}\n\n" +
+		"func TestFast(t *testing.T) {}\n"
+	if err := os.WriteFile(filepath.Join(pkgDir, "slowmark_test.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, code := runCaptureE2E(t, projectDir, env, "task", "test:short", "--", "./internal/slowmark/...")
+	if code != 0 {
+		t.Fatalf("`task test:short` exited %d:\n%s", code, out)
+	}
+	for _, want := range []string{
+		"ok  \texample.com/capshort/internal/slowmark",
+		"skipped: 1 test marked testkit.Slow. Slow tests run in the full tier (go test without -short, task test). Add -v to see which and why.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("`task test:short` output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `"Action"`) {
+		t.Errorf("`task test:short` printed the raw -json stream:\n%s", out)
+	}
+	if runs := captureRunDirsE2E(t, projectDir); len(runs) != 0 {
+		t.Errorf("`task test:short` recorded runs %v; the inner loop records nothing", runs)
+	}
+}
+
 // reportStepRunE2E returns the `run:` line of the "Report test results" step
 // of every job in the scaffolded ci.yml that has one, keyed by job id.
 func reportStepRunE2E(t *testing.T, ciYML string) map[string]string {
@@ -246,7 +288,8 @@ func reportStepRunE2E(t *testing.T, ciYML string) map[string]string {
 
 // TestE2EScaffoldedCIReportWithoutTokenStaysGreen: the scaffolded CI's report
 // step, run as a runner with no FORGE_CONTROL_PLANE_TOKEN and no sign-in
-// would run it, exits 0 and says once that the upload was skipped; and
+// would run it, exits 0 and says once that the upload was skipped (plus once
+// as a GitHub Actions warning); and
 // FORGE_TESTS=off records nothing.
 func TestE2EScaffoldedCIReportWithoutTokenStaysGreen(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
@@ -283,14 +326,23 @@ func TestE2EScaffoldedCIReportWithoutTokenStaysGreen(t *testing.T) {
 			if strings.Contains(out, "forge test report exited") {
 				t.Errorf("the step's `|| echo` fallback fired, so `forge test report --upload` itself failed without a token:\n%s", out)
 			}
-			var skipped []string
+			// The note, once, plus (GITHUB_ACTIONS is set) the same note
+			// once as a `::warning` workflow command for the run's summary
+			// (#3007): the runner turns that line into an annotation.
+			var skipped, annotations []string
 			for _, line := range strings.Split(out, "\n") {
-				if strings.Contains(line, "upload skipped") {
+				switch {
+				case strings.Contains(line, "::warning title=Test results not uploaded::"):
+					annotations = append(annotations, line)
+				case strings.Contains(line, "upload skipped"):
 					skipped = append(skipped, line)
 				}
 			}
 			if len(skipped) != 1 || !strings.Contains(skipped[0], "FORGE_CONTROL_PLANE_TOKEN") {
 				t.Errorf("want exactly one \"upload skipped\" line naming FORGE_CONTROL_PLANE_TOKEN, got %q in:\n%s", skipped, out)
+			}
+			if len(annotations) != 1 || !strings.Contains(annotations[0], "upload skipped") {
+				t.Errorf("want exactly one \"Test results not uploaded\" warning saying the upload was skipped, got %q in:\n%s", annotations, out)
 			}
 		})
 	}

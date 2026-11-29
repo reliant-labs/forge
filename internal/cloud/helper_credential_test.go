@@ -150,6 +150,47 @@ func TestResolveCredential_HelperIsAskedForTheEndpointAndForgeScopes(t *testing.
 	}
 }
 
+// TestResolveCredentialScoped_AsksTheHelperForThoseScopesAlone: a command
+// that needs two scopes asks for two, so a host's helper can answer from a
+// session that grants them (the person's own sign-in) rather than pass it
+// over for one that grants all six of LoginScopes. A refresh of that token
+// asks for the same two, never widening back to LoginScopes.
+func TestResolveCredentialScoped_AsksTheHelperForThoseScopesAlone(t *testing.T) {
+	t.Setenv("FORGE_HOME", t.TempDir())
+	t.Setenv(DefaultTokenEnv, "")
+	useFakeHelper(t, "echo")
+	ep := endpointFor(t, "prod", "https://cp.example.com", "")
+	scopes := []string{"deploy:read", "deploy:write"}
+
+	got, err := ResolveCredentialScoped("", ep, scopes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://cp.example.com|deploy:read deploy:write"; got.Token != want {
+		t.Fatalf("helper saw %q, want %q", got.Token, want)
+	}
+
+	// The token the helper answered for LoginScopes is a different memo
+	// slot: the narrow request never replays a wide one, or the reverse.
+	wide, err := ResolveCredential("", ep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://cp.example.com|" + strings.Join(LoginScopes(), " "); wide.Token != want {
+		t.Fatalf("helper saw %q, want %q", wide.Token, want)
+	}
+
+	// A refresh after the control plane refused the narrow token asks again
+	// for the narrow scopes.
+	stale := got
+	stale.Token = "rlat_refused"
+	c := NewClient(ep, stale)
+	fresh, ok := c.refreshedCredential()
+	if !ok || fresh.Token != got.Token {
+		t.Fatalf("refresh = %q (ok %v), want the helper asked for %v again", fresh.Token, ok, scopes)
+	}
+}
+
 // TestResolveCredential_FullPrecedence has all four sources present at once:
 // flag > env > `forge login` > helper. A human's deliberate login must beat a
 // host signed in as someone else, and CI's variable must beat both.

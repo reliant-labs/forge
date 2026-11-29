@@ -213,8 +213,9 @@ _targeted_contexts = lambda workloads: [any], databases: [any], cluster_target: 
     _from_manifests = [m.cluster for m in manifests if m.cluster]
     _from_generated = [g.cluster for g in generated if g.cluster]
     _from_secrets = [s.cluster for s in rendered_secrets if s.cluster]
-    # Installs apply charts; scraped ML-only clusters also receive an agent
-    # when forge owns collection and has a destination. Use the same placement
+    # Installs apply charts; clusters with no forge workload also receive an
+    # agent (a deprecated ML component scrape, or a forge.NodeAgent in
+    # Observability.node_agents) when observability has a destination. Use the same placement
     # helper as agent rendering so lifecycle and Flux validate actual targets.
     _from_agents = [t.cluster for t in _cluster_targets(_obs_workloads([], ml_stacks, observability))] \
         if observability and observability.enabled and observability.destination else []
@@ -392,11 +393,13 @@ _env_var = lambda name: str, v0: any, where: str, rt: any, bundle: Bundle -> any
 }
 
 # A BucketRef as the value its referrer reads: a literal, or (a BucketOnS3
-# credential) the SecretRef / ManagedSecret it declares, which then lowers
-# through its own channel above. A dev MinIO is reached through the
-# cluster's host gateway from a pod, on localhost from a host process and
-# by its compose service from a compose container (_bucket_minio_endpoint);
-# a hosted workload cannot reach it at all. A bucket on forge.OnHosted is the
+# credential, a host MinIO's generated root credential) the SecretRef /
+# ManagedSecret it declares, which then lowers through its own channel
+# above. A compose MinIO is reached through the cluster's host gateway from
+# a pod, on localhost from a host process and by its compose service from a
+# compose container (_bucket_minio_endpoint); a host MinIO (`infra` set)
+# binds 127.0.0.1, so only a host process reaches it; a hosted workload
+# reaches neither. A bucket on forge.OnHosted is the
 # reverse: only the control plane knows its real name and key, so a hosted
 # referrer KEEPS the BucketRef (the wire's bucketRef, read from the Secret
 # the platform writes) and any other referrer is refused.
@@ -408,7 +411,10 @@ _bucket_resolve = lambda v: any, where: str, rt: any, bundle: Bundle -> any {
         "${where}: forge.BucketRef '${v.name}' is on forge.BucketOnMinIO, the env's local MinIO, which a hosted workload cannot reach. Bind the bucket to forge.BucketOnS3 in this env"
     assert not (_b.runtime.type == "hosted" and rt.type != "hosted"), \
         "${where}: forge.BucketRef '${v.name}' is on forge.OnHosted, whose credential only exists in the control plane's namespace, so a workload on the ${rt.type} runtime cannot read it. Run the referrer on forge.OnHosted {}, or bind the bucket to forge.BucketOnS3 in this env"
-    _val = v if _b.runtime.type == "hosted" else (_bucket_minio_values(_b, _bucket_minio_endpoint(_b, v.name, where, rt, bundle)) if _b.runtime.type == "minio" else _bucket_s3_values(_b))[v.key]
+    _host_minio = _b.runtime.infra if _b.runtime.type == "minio" else ""
+    assert not _host_minio or rt.type == "host", \
+        "${where}: forge.BucketRef '${v.name}' is on the host MinIO '${_host_minio}' (forge.HostInfra), which listens on 127.0.0.1 of this machine, so a workload on the ${rt.type} runtime cannot reach it. Run the referrer on forge.OnHost {}, or bind the bucket to the compose MinIO (forge.BucketOnMinIO {port = ...} + forge.minio_workload) in this env"
+    _val = v if _b.runtime.type == "hosted" else (_bucket_host_minio_values(_b, _bucket_host_minios(_b, bundle.infra)[0]) if _host_minio else (_bucket_minio_values(_b, _bucket_minio_endpoint(_b, v.name, where, rt, bundle)) if _b.runtime.type == "minio" else _bucket_s3_values(_b)))[v.key]
     assert not (rt.type == "hosted" and typeof(_val) == "SecretRef"), \
         "${where}: forge.BucketRef '${v.name}' ${v.key} is a forge.SecretRef, a Kubernetes Secret a hosted workload cannot read. Use forge.ManagedSecret {name = ...} on the bucket's forge.BucketOnS3 (the env's secret store: `forge secret set --env <env> <NAME>`)"
     _val
@@ -649,6 +655,17 @@ _obs_category_off = lambda s: any, c: str -> bool {
 _obs_disabled = lambda b: Bundle -> [str] {
     _s = b.observability.signals if b.observability else Undefined
     ([] if not b.observability else (OBS_CATEGORIES if not b.observability.enabled else [c for c in OBS_CATEGORIES if _obs_category_off(_s, c)]))
+}
+
+# The author EXPLICITLY switched hosted sites' edge request logs off
+# (ObservabilitySignals.edge = False). Rendered as `edge_logs: false` on each
+# hosted frontend only then, so an env that keeps them renders as before.
+# `Observability {enabled = False}` alone is the IMPLICIT opt-out: it renders
+# nothing here, and the Go side sends it only to a control plane that honours
+# it (deploytarget.HostedWorkload.EdgeLogsOffIfHonoured), so an env that
+# deployed before the field never starts being refused.
+_obs_edge_off = lambda b: Bundle -> bool {
+    bool(b.observability) and not b.observability.signals.edge
 }
 
 # Browser telemetry is off: the author disabled it, or everything.
@@ -2317,17 +2334,72 @@ _stamp_cluster = lambda manifest: any, context: str -> any {
     manifest | {metadata = _meta | {labels = {k: v for k, v in _labels if k != "forge.dev/cluster"} | {"forge.dev/cluster" = context}}}
 }
 
-# Include scraped ML clusters in the agent's placement and credential planning,
-# even when they run no forge workloads. An external collector owns those
-# scrapes instead when telemetry_collector is declared.
+# The agent's placement and credential planning: every cluster a forge
+# workload runs on; an ML stack's cluster with a component scraped through
+# its (deprecated) own fields, as in v1.13.0, when forge owns collection (no
+# telemetry_collector); and each cluster a forge.NodeAgent targets
+# (Observability.node_agents). A telemetry target alone never places the
+# agent: the agent makes the cluster a target of the env, and a v1.13.0 env
+# that scrapes a cluster it does not deploy to (a local or Flux env, or one
+# whose credential delivery has no connected cluster there) must still
+# render; _uncollected_telemetry reports it instead.
+#
+# A NodeAgent's placement comes last, so on a cluster a workload also runs
+# on, the {cluster: target} maps built from this list (the agent records,
+# the derived credential) take the NodeAgent's target: one agent per
+# cluster, and the NodeAgent is the declaration about it.
 _obs_workloads = lambda agent_workloads: [any], agent_stacks: [any], agent_obs: any -> [any] {
-    _scraped = [x.cluster for x in _ml_scrapes(agent_stacks)] if agent_obs and agent_obs.enabled and not agent_obs.telemetry_collector else []
+    _placed = _obs_implicit(agent_workloads, agent_stacks, agent_obs)
+    _placed + [{kind = "service", runtime = {type = "cluster", target = a.target}} for a in agent_obs.node_agents] \
+        if agent_obs and agent_obs.enabled else _placed
+}
+
+# The placements of the implicit agent alone (_obs_workloads without the
+# forge.NodeAgents): the forge workloads and the deprecated ML component
+# scrapes.
+_obs_implicit = lambda agent_workloads: [any], agent_stacks: [any], agent_obs: any -> [any] {
+    _scraped = [x.cluster for x in _ml_scrapes(agent_stacks)] \
+        if agent_obs and agent_obs.enabled and not agent_obs.telemetry_collector else []
     agent_workloads + [{kind = "service", runtime = {type = "cluster", target = s.cluster}} for s in agent_stacks if s.cluster.cluster in _scraped]
 }
 
-# One ObservabilityAgent record per workload or scraped ML cluster, when the
-# env declares a destination. Go (pkg/deploy.RenderObservabilityAgent)
-# expands it into the DaemonSet and the node-local Service.
+# The clusters of the forge.NodeAgents that do nothing: forge already runs
+# its implicit agent there, and the NodeAgent overrides nothing (image,
+# memory_limit_mib and kubernetes_inventory all unset). Only when an agent
+# renders at all (observability on with a destination); in declaration
+# order. forge env render warns for each (output.noop_node_agents).
+_noop_node_agents = lambda b: Bundle -> [str] {
+    _implicit = [t.cluster for t in _cluster_targets(_obs_implicit(b.workloads, b.ml_stacks, b.observability))] \
+        if _obs_on(b) and b.observability.destination else []
+    [a.target.cluster for a in b.observability.node_agents if a.target.cluster in _implicit \
+        and not a.image and not a.memory_limit_mib and not a.kubernetes_inventory] if _implicit else []
+}
+
+# The forge.NodeAgent that targets a cluster, or None: the per-cluster
+# overrides of its agent record.
+_node_agent = lambda o: any, cluster: str -> any {
+    _m = [a for a in o.node_agents if a.target.cluster == cluster] if o else []
+    _m[0] if _m else None
+}
+
+# Each cluster telemetry target the project declared that nothing collects:
+# forge owns collection with a destination, and forge's node agent runs on no
+# cluster of the target's (no forge workload there, and no forge.NodeAgent
+# targets it). {service_name, cluster},
+# in render order; empty otherwise. A target forge renders on its own (origin
+# "default") is not reported: nobody asked for it. forge env render warns for
+# each cluster (output.uncollected_telemetry).
+_uncollected_telemetry = lambda b: Bundle -> [any] {
+    _owned = bool(_obs_on(b) and b.observability.destination and not b.observability.telemetry_collector)
+    _agents = [t.cluster for t in _cluster_targets(_obs_workloads(b.workloads, b.ml_stacks, b.observability))] if _owned else []
+    [{"service_name": x["service_name"], "cluster": x["cluster"]} for x in _render_telemetry(b) \
+        if x["runtime"] == "cluster" and "origin" not in x and x["cluster"] and x["cluster"] not in _agents] if _owned else []
+}
+
+# One ObservabilityAgent record per agent cluster (_obs_workloads), when the
+# env declares a destination, with the cluster's forge.NodeAgent overrides.
+# Go (pkg/deploy.RenderObservabilityAgent) expands it into the DaemonSet and
+# the node-local Service.
 _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
     _o = b.observability
     _targets = {t.cluster: t for t in _cluster_targets(_obs_workloads(b.workloads, b.ml_stacks, b.observability))} if _obs_on(b) and b.observability.destination else {}
@@ -2356,10 +2428,31 @@ _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
                 "logs": _o.signals.logs
                 "profiles": _obs_profiles_on(b)
             }
-            "image": _o.agent.image
-            "memoryLimitMiB": _o.agent.memory_limit_mib
-        } | _tel_agent_spec(b, t.cluster)
+            "image": _node_agent(_o, t.cluster).image if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).image else _o.agent.image
+            "memoryLimitMiB": _node_agent(_o, t.cluster).memory_limit_mib if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).memory_limit_mib else _o.agent.memory_limit_mib
+        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster)
     } for _, t in _targets]
+}
+
+# The KubernetesInventory that applies on a cluster: its forge.NodeAgent's,
+# else the env-wide Observability.agent one. Undefined when neither declares
+# one.
+_agent_inventory = lambda o: any, cluster: str -> any {
+    _na = _node_agent(o, cluster)
+    _na.kubernetes_inventory if _na and _na.kubernetes_inventory else o.agent.kubernetes_inventory
+}
+
+# The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
+# KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
+# inventory that applies there is declared and enabled.
+_k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
+    _k = inventory
+    {"kubernetesInventory": {
+        "cluster": cluster
+        "nodeInterval": _k.node_interval
+        "workloadInterval": _k.workload_interval
+        "events": _k.events
+    }} if _k and _k.enabled else {}
 }
 
 # ---------------------------------------------------------------------------
@@ -2478,8 +2571,9 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
 # regressed_issue_min_events only when it is set and differs from
 # new_issue_min_events (which it follows unset), and error_rate_min_errors
 # and baseline_window_seconds only when they are not the defaults (10, 24h),
-# and alert_baseline_min_firings only when it is not the default (1), so a
-# render that keeps them records the shape it always did.
+# and alert_baseline_min_firings only when it is not the default (1), and
+# seo_max_score_drop and a11y_max_score_drop only when they are not the
+# default (10), so a render that keeps them records the shape it always did.
 _render_release_health = lambda h: ReleaseHealth -> any {
     {
         "window_seconds": _release_health_seconds(h.window)
@@ -2498,6 +2592,10 @@ _render_release_health = lambda h: ReleaseHealth -> any {
             "baseline_window_seconds": _release_health_seconds(h.baseline_window)
         if h.alert_baseline_min_firings != 1:
             "alert_baseline_min_firings": h.alert_baseline_min_firings
+        if h.seo_max_score_drop != 10:
+            "seo_max_score_drop": h.seo_max_score_drop
+        if h.a11y_max_score_drop != 10:
+            "a11y_max_score_drop": h.a11y_max_score_drop
     }
 }
 
@@ -2689,7 +2787,7 @@ _render_observability = lambda b: Bundle -> any {
             "replay_days": _o.retention.replay_days
             "errors_days": _o.retention.errors_days
             "product_events_days": _o.retention.product_events_days
-        }
+        } | ({"edge_days": _o.retention.edge_days} if _o.retention.edge_days else {})
         "agent": {
             "namespace": _o.agent.namespace
             "image": _o.agent.image
@@ -3398,6 +3496,24 @@ render = lambda bundle: Bundle -> any {
         # before.
         if _render_telemetry(bundle):
             "telemetry": _render_telemetry(bundle)
+        # Each cluster telemetry target no node agent collects
+        # (_uncollected_telemetry), which forge env render warns for. Absent
+        # when there is none, so an env without renders as before.
+        if _uncollected_telemetry(bundle):
+            "uncollected_telemetry": _uncollected_telemetry(bundle)
+        # The declared forge.NodeAgents' placements, {cluster,
+        # connected_cluster}: forge env render binds each cluster to its
+        # connected cluster for the deploy, as it does a workload's target.
+        # Absent when none is declared, so an env without renders as before.
+        if bundle.observability and bundle.observability.node_agents:
+            "node_agents": [{
+                "cluster": a.target.cluster
+                "connected_cluster": a.target.connected_cluster or None
+            } for a in bundle.observability.node_agents]
+        # The NodeAgents that change nothing (_noop_node_agents), which
+        # forge env render warns for. Absent when there is none.
+        if _noop_node_agents(bundle):
+            "noop_node_agents": _noop_node_agents(bundle)
         # The declared ML stacks (kcl/ml.k MLStack documents the shape), for
         # tools that read the stack and its decisions without parsing KCL.
         # Absent when none is declared, so an env without renders as before.
@@ -3446,7 +3562,7 @@ render = lambda bundle: Bundle -> any {
             "identity": _render_identity(bundle, _idns(bundle)[0])
         if len(_idns(bundle)) > 1:
             "identities": [_render_identity(bundle, id) for id in _idns(bundle)]
-        "infra": [_render_host_infra(i) for i in bundle.infra]
+        "infra": [_render_host_infra(i, bundle) for i in bundle.infra]
         "frontends": [_render_frontend(f, bundle) for f in bundle.frontends]
         "databases": [_render_database(db, bundle) for db in bundle.databases]
         # The env's buckets forge manages, as the ManagedBucket the hosted
@@ -3519,7 +3635,7 @@ render = lambda bundle: Bundle -> any {
         # WHERE secret values come from. A declaration only: no secret VALUE
         # ever enters this output.
         if bundle.secret_provider:
-            "secret_provider": bundle.secret_provider
+            "secret_provider": _render_secret_provider(bundle)
         # Explicitly-placed Secrets, placement RESOLVED here (own
         # cluster/namespace, else the primary target's) so the CLI applies
         # each exactly where it says. A `from = "file"` key carries only the
@@ -3563,7 +3679,36 @@ render = lambda bundle: Bundle -> any {
 # returns a fully-populated dict so the Go consumer sees stable keys.
 # ---------------------------------------------------------------------------
 
-_render_host_infra = lambda d: HostInfra -> any {
+# A host MinIO's buckets: those the env declares on it (BucketOnMinIO
+# {infra = <its name>}).
+_host_minio_buckets = lambda d: HostInfra, bundle: Bundle -> [Bucket] {
+    [b for b in bundle.buckets if b.runtime.type == "minio" and b.runtime.infra == d.name]
+}
+
+# The browser origins a host MinIO allows: the union of its buckets'
+# cors_origins, any origin when none declares one — forge.minio_workload's
+# rule, so a bucket behaves the same on either MinIO.
+_host_minio_cors = lambda d: HostInfra, bundle: Bundle -> str {
+    _origins = sorted({o: 0 for b in _host_minio_buckets(d, bundle) for o in b.cors_origins})
+    "*" if not _origins or "*" in _origins else ",".join(_origins)
+}
+
+# The env's secret provider as rendered. A forge.FileSecrets beside a host
+# MinIO also `generate`s that MinIO's root credentials, under the keys
+# _minio_root_secrets names: hex, because an access key travels inside the
+# SigV4 Credential header, where a base64 '/' would split it. A spec the
+# author declared for the same key wins. Each added spec is the env
+# document's GenerateSpec shape (bytes, encoding) and nothing more. The
+# declared provider is merged into, not rebuilt: every field it carries
+# renders as declared, and only `generate` gains entries.
+_render_secret_provider = lambda bundle: Bundle -> any {
+    _sp = bundle.secret_provider
+    _keys = [k for i in bundle.infra if i.engine == "minio" for k in [_minio_root_secrets(i.name).user, _minio_root_secrets(i.name).password]] if _sp.type == "file" else []
+    _minio_gen = {k: {"bytes": 16 if k.endswith("_ROOT_USER") else 32, "encoding": "hex"} for k in _keys if k not in (_sp.generate or {})}
+    _sp if not _minio_gen else {k: v for k, v in _sp if k != "generate"} | {"generate": _minio_gen | (_sp.generate or {})}
+}
+
+_render_host_infra = lambda d: HostInfra, bundle: Bundle -> any {
     {
         "name": d.name
         "engine": d.engine
@@ -3589,6 +3734,16 @@ _render_host_infra = lambda d: HostInfra -> any {
         # Only when declared, so an env without it renders as before.
         if d.temporal_metrics_port:
             "temporal_metrics_port": d.temporal_metrics_port
+        # engine = "minio" only, and only then, so every other engine renders
+        # as before. The buckets come from Bundle.buckets; the credentials are
+        # the secret-store KEYS forge generates them under, never values.
+        if d.engine == "minio":
+            "minio_console_port": d.minio_console_port if d.minio_console_port else None
+            "minio_region": _host_minio_region(d)
+            "minio_buckets": [{"name": b.name, "public_read": b.public_read} for b in _host_minio_buckets(d, bundle)]
+            "minio_cors_allow_origin": _host_minio_cors(d, bundle)
+            "minio_root_user_secret": _minio_root_secrets(d.name).user
+            "minio_root_password_secret": _minio_root_secrets(d.name).password
     }
 }
 
@@ -3707,6 +3862,8 @@ _frontend_violations = lambda f: Frontend -> [str] {
             if f.image and _t != "hosted" else []) \
         + (["image is REQUIRED on forge.OnHosted: the site release is pushed to a registry, and the registry is part of the reference (e.g. image = \"ghcr.io/<owner>/${f.name}\"). forge appends the platform's own static.v1 layout to it. There is no env-level registry"] \
             if _t == "hosted" and not f.image else []) \
+        + (["markdown_negotiation: only the Reliant hosting origin (forge.OnHosted) varies a page on the Accept header; ${'a bucket serves one object per URL' if _t == 'bucket' else ('Firebase serves one file per URL' if _t == 'firebase' else ('the dev server serves the HTML page' if _host else 'the build is not served here'))}. Bind '${f.name}' to forge.OnHosted in this env, or drop markdown_negotiation (the .md twins are still files at their own URLs)"] \
+            if f.markdown_negotiation and _t != "hosted" else []) \
         + _not_static_export(f) \
         # A BARE image is accepted on forge.OnHosted, exactly as it is on a
         # hosted workload (ADR-0003 F1, _check_image_names_registry): forge
@@ -3951,7 +4108,7 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
         "dev_runner": f.dev_runner
         "port": f.port
         "env_file": f.env_file if f.env_file else None
-        "env_vars": [_render_env_var(e) for e in f.env_vars if not (_obs_browser_off(bundle) and e.name == _otel_endpoint_var(f))] \
+        "env_vars": [_render_frontend_env_var(e, f, bundle) for e in f.env_vars if not (_obs_browser_off(bundle) and e.name == _otel_endpoint_var(f))] \
             + ([_render_env_var(EnvVar {name = _otel_endpoint_var(f), value = "off"})] if _obs_browser_off(bundle) else [])
         "config": _render_frontend_config(f.config) if f.config else None
         "runtime": _render_frontend_runtime(f.runtime)
@@ -3977,7 +4134,9 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"changes_from_source": False} if f.changes_from_source == False else {}) \
       | ({"release_urls": False} if f.release_urls == False else {}) \
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
-      | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {})
+      | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
+      | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
 
 # Render an EnvVar to its stable dict form. Unset / empty-string
@@ -3985,6 +4144,44 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
 # `value`, which preserves an explicitly-set empty string (rendered as
 # `""`, not `null`). Empty-string `value` is a legal disable sentinel
 # downstream (e.g. RUNTIME_CLASS_NAME="" to skip runtimeClassName).
+#
+# A frontend's env var lowers a forge.FrontendURL by where its TARGET runs
+# (kcl/schema.k FrontendURL): a dev server's URL is known now, so it becomes
+# the value; a hosted frontend's hostname is the control plane's, so the
+# reference is kept for the build to resolve (`frontend_url`, value null);
+# every other runtime has no hostname forge knows, and is refused. Every
+# var that carries no FrontendURL renders exactly as _render_env_var does.
+_render_frontend_env_var = lambda ev: EnvVar, f: Frontend, bundle: Bundle -> any {
+    _r = _render_env_var(ev)
+    (_r | _frontend_url_lowered(ev.name, ev.frontend_url, f, bundle)) if ev.frontend_url else _r
+}
+
+_frontend_url_lowered = lambda name: str, ref: FrontendURL, f: Frontend, bundle: Bundle -> any {
+    _where = "frontend '${f.name}' env_vars ${name}"
+    _targets = [t for t in bundle.frontends if t.name == ref.frontend]
+    assert _targets, \
+        "${_where}: forge.FrontendURL names frontend '${ref.frontend}', which this environment does not declare. " \
+        + "Declared frontends: " + ", ".join([t.name for t in bundle.frontends]) + "."
+    _t = _targets[0]
+    _type = _t.runtime.type if _t.runtime else ""
+    assert _type in ["host", "hosted"], \
+        "${_where}: forge.FrontendURL '${ref.frontend}' runs on the ${_type} runtime, whose public hostname forge does not know " \
+        + "(it is your CDN's or your Firebase site's). Set ${name} to the site's URL as a literal: forge.EnvVar {name = \"${name}\", value = \"https://example.com\"}."
+    # A dev server's URL baked into a published build would ship localhost
+    # as the site's canonical origin.
+    assert not (_type == "host" and f.runtime and f.runtime.type != "host"), \
+        "${_where}: forge.FrontendURL '${ref.frontend}' is a dev server (forge.OnHost), and frontend '${f.name}' publishes a build on the ${f.runtime.type} runtime: " \
+        + "the build would carry http://localhost as its origin. Name a hosted frontend, or set ${name} to a literal value."
+    # A hosted target's hostname is resolved only by a build forge runs (a
+    # hosted release, a bucket/Firebase/BuildOnly deploy). A dev server is
+    # not one, so it would see the variable empty.
+    assert not (_type == "hosted" and f.runtime and f.runtime.type == "host"), \
+        "${_where}: forge.FrontendURL '${ref.frontend}' is a hosted site, and frontend '${f.name}' is a dev server (forge.OnHost), which forge does not build: " \
+        + "nothing would resolve the hosted hostname. Name a dev-served frontend of this env, or set ${name} to a literal value."
+    {"value": "http://localhost:" + str(_t.port) + (_t.base_path if _t.base_path else "")} if _type == "host" \
+        else {"frontend_url": {"frontend": ref.frontend}}
+}
+
 _render_env_var = lambda ev: EnvVar -> any {
     {
         "name": ev.name

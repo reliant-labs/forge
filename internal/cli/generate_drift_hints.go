@@ -56,6 +56,12 @@ func noSeam(missing string) string {
 		"rather than forking the file, because a fork here silently stops receiving every future fix to it"
 }
 
+// contractSeam is the verdict for a file derived from a package's contract
+// (mock_gen.go, contract_gen.go).
+const contractSeam = "derived from this package's contract — edit its source instead: the exported methods of the " +
+	"`//forge:contract` struct (or the interfaces in a hand-written contract.go, or a deps.go marked for mocks), then run " +
+	"`forge generate`. A mock's behaviour is configured per test through its <Method>Func fields, never by editing this file"
+
 // seamAt formats the SEAM-EXISTS verdict: the user-owned file that
 // survives every regenerate, and the hook inside it to reach for.
 func seamAt(file, hook string) string {
@@ -149,9 +155,18 @@ func tier1ExtensionPointHint(relPath string) string {
 	}
 
 	// ── Derived output: the source of truth is upstream ───────────────
+	//
+	// A package's mock_gen.go and contract_gen.go are projections of its
+	// contract, in whatever directory the package lives (internal/<pkg>,
+	// internal/handlers/<svc>, internal/operators/<op>/<pkg>, pkg/…): the
+	// seam is the contract, never "none".
+	switch base {
+	case "mock_gen.go", "contract_gen.go":
+		return contractSeam
+	}
 	if strings.HasPrefix(dir, "internal/handlers/") {
 		switch base {
-		case "handlers_gen.go", "mock_gen.go", "handlers_crud_gen.go":
+		case "handlers_gen.go", "handlers_crud_gen.go":
 			return "regenerate from contract.go / proto instead of editing — this file is derived output"
 		}
 	}
@@ -233,9 +248,15 @@ func formatTier1DriftReport(drift []checksums.Tier1DriftEntry) string {
 			// forge cannot prove these bytes are its own output.
 			fmt.Fprintf(&b, "      embedded: %s (provenance unknown since the legacy checksums.json migration)\n", checksums.UnverifiedMarkerValue)
 			fmt.Fprintf(&b, "      current:  %s\n", short(d.OnDiskHash))
+		} else if d.Sectioned && len(d.Mismatches) > 0 {
+			writeSectionedDrift(&b, d.Mismatches)
 		} else {
-			fmt.Fprintf(&b, "      embedded: %s (the hash stamped at the last forge write)\n", short(d.RecordedHash))
-			fmt.Fprintf(&b, "      current:  %s (recomputed from the file's bytes — the file changed after forge wrote it)\n", short(d.OnDiskHash))
+			recorded, current := d.RecordedHash, d.OnDiskHash
+			if len(d.Mismatches) == 1 {
+				recorded, current = d.Mismatches[0].Recorded, d.Mismatches[0].Computed
+			}
+			fmt.Fprintf(&b, "      embedded: %s (the hash stamped at the last forge write)\n", short(recorded))
+			fmt.Fprintf(&b, "      current:  %s (recomputed from the file's bytes — the file changed after forge wrote it)\n", short(current))
 		}
 		if hint := tier1ExtensionPointHint(d.Path); hint != "" {
 			fmt.Fprintf(&b, "      ↪ %s\n", hint)
@@ -248,4 +269,25 @@ func formatTier1DriftReport(drift []checksums.Tier1DriftEntry) string {
 	fmt.Fprintf(&b, "  4. Re-run with `--force` to discard your edits and regenerate from the current templates. `--force` is scoped to exactly the files named above and nothing else.\n")
 	fmt.Fprintf(&b, "  5. `forge project disown <path> --reason \"<why>\"` records the gap and unblocks you NOW — but it is not a solution, and it is not an end state. Forge stops updating the file forever, including every future bug fix to it. A fleet-wide audit of every disown in existence found ZERO that were deliberate, permanent choices: each one was a missing seam, a migration shield, or a gap that later closed and left the fork behind. Expect to delete the entry once the seam in option 2 lands.\n")
 	return b.String()
+}
+
+// writeSectionedDrift reports the hashes that failed in a file certified per
+// section: its head marker covers only the preamble (banner, package,
+// imports), and each section carries its own hash. Printing the head marker
+// against the whole body's hash — what the report printed before — showed two
+// values that say nothing about which part changed, and for a file whose
+// sections alone failed they were the SAME value (obs report 2e25920f).
+func writeSectionedDrift(b *strings.Builder, mismatches []checksums.PartMismatch) {
+	fmt.Fprintf(b, "      certified per section (a head hash over the preamble, one hash per section); the part(s) that fail:\n")
+	for _, m := range mismatches {
+		part := "head (preamble: banner, package, imports)"
+		if m.Section != "" {
+			part = "section " + m.Section
+		}
+		recorded := short(m.Recorded)
+		if m.Recorded == "" {
+			recorded = "(no hash line)"
+		}
+		fmt.Fprintf(b, "        %s — embedded: %s, recomputed: %s\n", part, recorded, short(m.Computed))
+	}
 }

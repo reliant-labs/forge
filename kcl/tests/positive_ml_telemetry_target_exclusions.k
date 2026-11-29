@@ -2,18 +2,19 @@
 forge.NodeAgent targets while observability is off or there is no destination
 gets none; nor does a stack's cluster that a telemetry entry scrapes with no
 NodeAgent (v1.13.0's shape), with or without the env's own collector."""
-# kcl-args: mode=external
-# kcl-args: mode=disabled
-# kcl-args: mode=no-destination
-# kcl-args: mode=no-node-agent
+# kcl-args: mode=external policy=local | mode=external policy=flux
+# kcl-args: mode=disabled policy=local | mode=disabled policy=flux
+# kcl-args: mode=no-destination policy=local | mode=no-destination policy=flux
+# kcl-args: mode=no-node-agent policy=local | mode=no-node-agent policy=flux
 import forge
 
 _mode = option("mode", default="external")
+_policy = option("policy", default="local")
 _outs = [forge.render(forge.Bundle {
     project = "acme"
     env = "dev"
-    lifecycle = "local" if policy == "local" else Undefined
-    applier = "flux" if policy == "flux" else Undefined
+    lifecycle = "local" if _policy == "local" else Undefined
+    applier = "flux" if _policy == "flux" else Undefined
     cluster_target = forge.ClusterTarget {cluster = "k3d-acme", namespace = "acme-dev"}
     observability = forge.Observability {
         enabled = _mode != "disabled"
@@ -30,5 +31,5 @@ _outs = [forge.render(forge.Bundle {
         cluster = forge.ClusterTarget {cluster = "gke_acme_us-central1_gpu", namespace = "forge-ml"}
         monitoring = [forge.Adopt {kind = "prometheus", namespace = "monitoring"}]
     }]
-}) for policy in ["local", "flux"]]
+})]
 assert_no_remote_agent = all out in _outs {len([m for m in out.manifests if m.kind == "ObservabilityAgent" and m.metadata.labels["forge.dev/cluster"] == "gke_acme_us-central1_gpu"]) == 0}

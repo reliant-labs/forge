@@ -217,10 +217,17 @@ func (c Cloud) UpdateIssueComment(ctx context.Context, req UpdateIssueCommentReq
 // The control plane admits the comment's author, or an owner or admin of the
 // issue's org.
 func (c Cloud) DeleteIssueComment(ctx context.Context, req DeleteIssueCommentRequest) error {
+	_, err := c.DeleteIssueCommentWithID(ctx, req)
+	return err
+}
+
+// DeleteIssueCommentWithID also returns the issue id used by the successful
+// operation, since the control plane's delete response has no issue document.
+func (c Cloud) DeleteIssueCommentWithID(ctx context.Context, req DeleteIssueCommentRequest) (string, error) {
 	if strings.TrimSpace(req.CommentID) == "" {
-		return Wrong("name the comment to delete by its id (comment.id in forge obs issue <id> --timeline-limit N --json)")
+		return "", Wrong("name the comment to delete by its id (comment.id in forge obs issue <id> --timeline-limit N --json)")
 	}
-	_, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+	return c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
 		in := struct {
 			IssueID   string `json:"issueId"`
 			CommentID string `json:"commentId"`
@@ -228,7 +235,6 @@ func (c Cloud) DeleteIssueComment(ctx context.Context, req DeleteIssueCommentReq
 		var out struct{}
 		return c.callIssuesEnvWide(ctx, procDeleteIssueComment, in, &out)
 	})
-	return err
 }
 
 // AssignIssue implements IssueReader over IssuesService.AssignIssue. Like

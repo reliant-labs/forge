@@ -107,6 +107,39 @@ func TestObsIssueVerbsSendAFullIDWithoutALookup(t *testing.T) {
 	}
 }
 
+// A server-known short id must work even when listing issues is unavailable.
+func TestObsIssueVerbsSendAKnownShortIDWithoutALookup(t *testing.T) {
+	noSuspects(t)
+	for verb, args := range shortIDVerbs {
+		t.Run("verb="+verb, func(t *testing.T) {
+			fc := shortIDCaller()
+			fc.refuse = func(procedure, body string) error {
+				if procedure == cloudList {
+					return &cloud.Error{Code: "resource_exhausted", Message: "query quota exhausted"}
+				}
+				return nil
+			}
+			out, _, err := obsRunCloud(t, fc, args("5cac61f9")...)
+			if err != nil {
+				t.Fatalf("obs issue %s <known short id>: %v\n%s", verb, err, out)
+			}
+			for _, c := range fc.calls {
+				if c.procedure == cloudList {
+					t.Errorf("obs issue %s listed issues for a server-known short id", verb)
+				}
+			}
+			want := shortIssueFull
+			if verb == "delete-comment" {
+				// Delete has no response document; use the successful request id.
+				want = "5cac61f9"
+			}
+			if id := decode(t, out)["issue"].(map[string]any)["id"]; id != want {
+				t.Errorf("document issue.id = %v, want %s", id, want)
+			}
+		})
+	}
+}
+
 // An unknown or ambiguous short id is refused by every verb in the words
 // `obs issue` uses, exit 1, and nothing is written.
 func TestObsIssueVerbsRefuseAnUnknownOrAmbiguousShortID(t *testing.T) {

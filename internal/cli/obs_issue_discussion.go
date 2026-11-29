@@ -300,6 +300,9 @@ func runObsIssueComment(ctx context.Context, d obsDeps, id, text, env string, o 
 	if err != nil {
 		return fail(err)
 	}
+	if res.Comment.IssueID != "" {
+		id = res.Comment.IssueID
+	}
 	doc := obsIssueCommentDoc{
 		Scope: writeScope(d, b), QueryMode: QueryModeStructured, Issue: obsIssueIDDoc{ID: id}, Comment: commentDoc(res.Comment),
 		Suggested: obsout.Suggest(obsout.Command("forge", "obs", "issue", id, env)),
@@ -368,6 +371,9 @@ func runObsIssueEditComment(ctx context.Context, d obsDeps, id, commentID, text,
 	if err != nil {
 		return fail(err)
 	}
+	if res.Comment.IssueID != "" {
+		id = res.Comment.IssueID
+	}
 	doc := obsIssueCommentDoc{
 		Scope: writeScope(d, b), QueryMode: QueryModeStructured, Issue: obsIssueIDDoc{ID: id}, Comment: commentDoc(res.Comment),
 		Suggested: obsout.Suggest(obsout.Command("forge", "obs", "issue", id, env)),
@@ -416,7 +422,13 @@ func runObsIssueDeleteComment(ctx context.Context, d obsDeps, id, commentID, env
 	if err != nil {
 		return fail(err)
 	}
-	if err := r.DeleteIssueComment(ctx, obsbackend.DeleteIssueCommentRequest{ID: id, CommentID: commentID}); err != nil {
+	req := obsbackend.DeleteIssueCommentRequest{ID: id, CommentID: commentID}
+	if deleter, ok := r.(issueCommentDeleterWithID); ok {
+		id, err = deleter.DeleteIssueCommentWithID(ctx, req)
+	} else {
+		err = r.DeleteIssueComment(ctx, req)
+	}
+	if err != nil {
 		return fail(err)
 	}
 	doc := obsIssueCommentDeletedDoc{
@@ -520,18 +532,14 @@ func runObsIssueAssign(ctx context.Context, d obsDeps, id, who, env string, o ob
 	return nil
 }
 
-// issueIDResolver is a backend whose issue ids a short prefix can stand for:
-// the cloud's (obsbackend.Cloud.ResolveIssueID). A local issue id is never
-// abbreviated.
-type issueIDResolver interface {
-	ResolveIssueID(ctx context.Context, id string, n obsbackend.Narrow) (string, error)
+// issueCommentDeleterWithID preserves the successful issue id when a backend
+// resolves a prefix during deletion, which otherwise returns only an error.
+type issueCommentDeleterWithID interface {
+	DeleteIssueCommentWithID(context.Context, obsbackend.DeleteIssueCommentRequest) (string, error)
 }
 
-// openIssueWriter opens the env's issue backend for a write verb and resolves
-// the issue id it was given: a short id (the 8 characters `obs issues` and a
-// bug report show) becomes the one issue it prefixes, refused like `obs issue`
-// refuses it when that is none or more than one. The document and the line
-// the verb prints then name the issue in full.
+// openIssueWriter opens the env's issue backend for a write verb. The backend
+// tries the supplied id first and resolves prefixes only after NotFound.
 func openIssueWriter(ctx context.Context, d obsDeps, env, verb, id string, o obsIssueWriteOpts) (obsbackend.IssueReader, obsbackend.Backend, string, error) {
 	c := obsCommon{backend: o.backend, out: o.out}
 	b, _, err := c.open(ctx, d, env, verb)
@@ -541,11 +549,6 @@ func openIssueWriter(ctx context.Context, d obsDeps, env, verb, id string, o obs
 	r, err := issueReader(b)
 	if err != nil {
 		return nil, nil, "", err
-	}
-	if ir, ok := b.(issueIDResolver); ok {
-		if id, err = ir.ResolveIssueID(ctx, id, obsbackend.Narrow{Now: d.Now()}); err != nil {
-			return nil, nil, "", err
-		}
 	}
 	return r, b, id, nil
 }

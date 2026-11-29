@@ -29,6 +29,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
@@ -140,6 +141,11 @@ type promotePlanVulns struct {
 	Findings bool `json:"findings"`
 	// EnforcesGate: the control plane judges vuln_gate at promote.
 	EnforcesGate bool `json:"enforces_gate"`
+	// SBOMsKept is what happened when THIS process uploaded the target
+	// release's SBOMs at its cut: true when the control plane kept every
+	// one, false when it refused or could not be sent one (an unclaimed
+	// deploy, a failure). Absent when this process did not upload them.
+	SBOMsKept *bool `json:"sboms_kept,omitempty"`
 	// Upload and Note say what the reader should know about the upload and
 	// about findings and the gate, one sentence each.
 	Upload string `json:"upload"`
@@ -147,9 +153,15 @@ type promotePlanVulns struct {
 }
 
 // hostedVulnPlan is the plan's vulnerability lines for an env whose ledger is
-// a control plane; nil for any other. Never an error: a control plane that
-// could not be asked is a note, and the deploy goes on.
-func hostedVulnPlan(ctx context.Context, ledger envLedger) *promotePlanVulns {
+// a control plane, promoting release version; nil for any other. Never an
+// error: a control plane that could not be asked is a note, and the deploy
+// goes on.
+//
+// The capability says what the control plane takes; it does not say it took
+// THIS release's SBOMs. When this process cut the release, the upload's
+// outcome decides the sentence, so a plan never promises retention and
+// scanning the cut was refused (an unclaimed deploy's, today).
+func hostedVulnPlan(ctx context.Context, ledger envLedger, version string) *promotePlanVulns {
 	hs, ok := ledger.Bindings.(*hostedStore)
 	if !ok {
 		return nil
@@ -162,10 +174,19 @@ func hostedVulnPlan(ctx context.Context, ledger envLedger) *promotePlanVulns {
 	if v.Features == nil {
 		v.Features = []string{}
 	}
-	if v.SBOMUpload {
-		v.Upload = "the control plane keeps and scans this release's SBOMs"
-	} else {
+	kept, known := sbomUploadOutcome(ctx, hs.endpoint, hs.project, version)
+	if known {
+		v.SBOMsKept = &kept
+	}
+	switch {
+	case !v.SBOMUpload:
 		v.Upload = "this control plane does not take SBOMs yet: they stay in this machine's ledger"
+	case known && !kept:
+		v.Upload = "the control plane did not keep this release's SBOMs (the cut said why): they stay in this machine's ledger, unscanned"
+	case !known && cloud.ClaimableActive():
+		v.Upload = "an unclaimed deploy's SBOMs are kept and scanned only if the control plane took them at the cut; they stay in this machine's ledger"
+	default:
+		v.Upload = "the control plane keeps and scans this release's SBOMs"
 	}
 	switch {
 	case f.Findings && f.EnforcesGate:
@@ -184,9 +205,11 @@ func renderPlanVulns(out io.Writer, v *promotePlanVulns) {
 	if v == nil {
 		return
 	}
-	if !v.SBOMUpload && !v.Findings && cloud.ClaimableActive() {
-		// What the control plane does not offer is not something an
-		// anonymous deploy can act on (as the floor line).
+	if cloud.ClaimableActive() && (v.SBOMsKept == nil || !*v.SBOMsKept) {
+		// An anonymous deploy is told about SBOMs only when the control
+		// plane kept them. What it does not offer is not something the
+		// deploy can act on (as the floor line), and a refused upload was
+		// already said once, by the cut (recordReleaseSBOMs).
 		return
 	}
 	if v.Upload != "" {
@@ -228,6 +251,12 @@ const (
 // artifact, and RecordReleaseSBOM files every SBOM under one: it stays in
 // this machine's ledger, and the cut says so when the control plane would
 // otherwise have taken it.
+//
+// An anonymous (--claimable) deploy prints none of the above but one thing:
+// a refused upload, as a single line for the whole cut (claimableSBOMNote).
+// Its SBOMs are evidence the deploy plan and the env's provenance_sbom gate
+// read, so their absence is something its human must know. Whatever the
+// outcome, it is remembered for the plan that follows (sbomUploadOutcome).
 func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release) {
 	var names []string
 	for name, a := range r.Artifacts {
@@ -241,9 +270,11 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 	if warn == nil {
 		warn = os.Stderr
 	}
-	if cloud.ClaimableActive() {
+	claimable, loud := cloud.ClaimableActive(), warn
+	if claimable {
 		// An anonymous deploy prints only what its human must act on
-		// (generateReleaseSBOMs keeps the same silence).
+		// (generateReleaseSBOMs keeps the same silence); a refused
+		// upload is the exception, written to loud.
 		warn = io.Discard
 	}
 	var store sbomLedger
@@ -310,6 +341,12 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 	if len(names) == 0 {
 		return
 	}
+	project := r.Project
+	if project == "" {
+		project = s.project
+	}
+	kept := false
+	defer func() { noteSBOMUploadOutcome(ctx, s.endpoint, project, r.Version, kept) }()
 	if store == nil {
 		why := "this ledger has no machine ledger to read them from"
 		if storeErr != nil {
@@ -320,6 +357,47 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 	}
 	out := pushReleaseSBOMs(ctx, up, store, run)
 	s.reportSBOMPush(warn, r.Version, out)
+	why := sbomPushNotKept(out, names)
+	kept = why == nil
+	if claimable && why != nil {
+		// One line for the whole cut: every artifact was answered the
+		// same way, or the first refusal stopped the rest.
+		fmt.Fprintln(loud, claimableSBOMNote(s.endpoint, r.Version, why))
+	}
+}
+
+// sbomPushNotKept is why the control plane did not keep every SBOM of names
+// in out (a refusal, an Unimplemented rpc, an unknown release, or the first
+// artifact it did not take), nil when it kept them all: sent now, or
+// recorded already.
+func sbomPushNotKept(out sbomPushOutcome, names []string) error {
+	switch {
+	case out.Refused != nil:
+		return out.Refused
+	case out.Unimplemented:
+		return errors.New("this control plane does not store SBOMs yet (RecordReleaseSBOM is Unimplemented)")
+	case out.NotFound:
+		return errors.New("the control plane does not know the release")
+	}
+	want := make(map[string]bool, len(names))
+	for _, n := range names {
+		want[n] = true
+	}
+	for _, a := range out.Artifacts {
+		if !want[a.Artifact] {
+			continue
+		}
+		delete(want, a.Artifact)
+		if a.Status != sbomPushSent && a.Status != sbomPushAlready {
+			return fmt.Errorf("the SBOM of %s was %s: %s", a.Artifact, a.Status, a.Reason)
+		}
+	}
+	for _, n := range names {
+		if want[n] {
+			return fmt.Errorf("the SBOM of %s was not sent", n)
+		}
+	}
+	return nil
 }
 
 // reportSBOMPush prints a cut's (or a drain's) upload outcome: nothing for
@@ -385,6 +463,95 @@ func (s *hostedStore) drainPendingSBOMs(ctx context.Context, up sbomUploader, st
 			s.reportSBOMPush(warn, p.Version, out)
 		}
 	}
+}
+
+// claimableSBOMNote is the one line an anonymous deploy prints when the
+// control plane refused its SBOMs. Today that is always the unclaimed-org
+// lock (PermissionDenied): an unclaimed org stores no SBOMs, so nothing
+// scans them. A claimed project's next cut uploads its SBOMs as any signed-in
+// cut does.
+func claimableSBOMNote(endpoint, version string, err error) string {
+	why := "an unclaimed deploy cannot store them"
+	if !hostedErrorHasCode(err, cloud.CodePermissionDenied) {
+		why = oneLine(err.Error(), 120)
+	}
+	return fmt.Sprintf("[ledger] note: %s did not keep or scan release %s's SBOMs (%s); they stay in this machine's ledger. "+
+		"Claim the deploy, then cut a new release to have them scanned", endpoint, version, why)
+}
+
+// Each deploy owns its upload outcomes, shared by its cut and plan even when
+// they open separate stores. Concurrent deploys of the same release must not
+// borrow one another's result.
+type sbomUploadOutcomesKey struct{}
+
+func withSBOMUploadOutcomes(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sbomUploadOutcomesKey{}, &sync.Map{})
+}
+
+func sbomUploadKey(endpoint, project, version string) string {
+	return endpoint + "\x00" + project + "\x00" + version
+}
+
+// noteSBOMUploadOutcome records whether this deploy's cut uploaded every SBOM.
+func noteSBOMUploadOutcome(ctx context.Context, endpoint, project, version string, kept bool) {
+	if outcomes, ok := ctx.Value(sbomUploadOutcomesKey{}).(*sync.Map); ok {
+		outcomes.Store(sbomUploadKey(endpoint, project, version), kept)
+	}
+}
+
+// sbomUploadOutcome is known only when this deploy uploaded the release.
+func sbomUploadOutcome(ctx context.Context, endpoint, project, version string) (kept, known bool) {
+	outcomes, ok := ctx.Value(sbomUploadOutcomesKey{}).(*sync.Map)
+	if !ok {
+		return false, false
+	}
+	v, ok := outcomes.Load(sbomUploadKey(endpoint, project, version))
+	if !ok {
+		return false, false
+	}
+	return v.(bool), true
+}
+
+// sbomNotKeptNote is what an sbom_missing refusal of version says beside its
+// usual next step, a re-cut with SBOMs, when that step cannot help: this
+// deploy's own cut generated the release's SBOMs and the control plane at
+// endpoint did not keep them (sbomUploadOutcome), so a re-cut sends them the
+// same way (obs bbe04a11). notKept reports that case: the re-cut advice is then
+// wrong, not only incomplete. An anonymous deploy that did not cut the release
+// in this process gets the same fact as a condition. "" when neither applies:
+// the SBOMs were never generated (--no-sbom, no syft), or were kept.
+func sbomNotKeptNote(ctx context.Context, endpoint, project, version string) (note string, notKept bool) {
+	kept, known := sbomUploadOutcome(ctx, endpoint, project, version)
+	claimable := cloud.ClaimableActive()
+	switch {
+	case known && !kept && claimable:
+		return fmt.Sprintf("release %s's cut generated its SBOMs, but %s did not keep them (the cut said why), and a re-cut by this unclaimed deploy is answered the same way. "+
+			"Claim the deploy, then cut a new release (forge env build <env> --release <new version>) to have them kept and scanned", version, endpoint), true
+	case known && !kept:
+		return fmt.Sprintf("release %s's cut generated its SBOMs, but %s did not keep them (the cut's warnings said why), and a re-cut sends them the same way. "+
+			"Fix what the cut reported, then cut a new release (forge env build <env> --release <new version>)", version, endpoint), true
+	case !known && claimable:
+		return fmt.Sprintf("if the cut said %s did not keep release %s's SBOMs, a re-cut by this unclaimed deploy is answered the same way: claim the deploy first", endpoint, version), false
+	}
+	return "", false
+}
+
+// explainSBOMMissing adds sbomNotKeptNote to a control plane's sbom_missing
+// refusal of version, whose own text always asks for a re-cut. The reason
+// and exit code are the control plane's, unchanged; only the detail grows.
+func (s *hostedStore) explainSBOMMissing(ctx context.Context, version string, refused *promoteRefusedError) {
+	if refused == nil || refused.Reason != reasonSBOMMissing {
+		return
+	}
+	note, _ := sbomNotKeptNote(ctx, s.endpoint, s.project, version)
+	if note == "" {
+		return
+	}
+	if refused.Detail == "" {
+		refused.Detail = "Note: " + note
+		return
+	}
+	refused.Detail += "\n  Note: " + note
 }
 
 // The upload's request timeout: the client's default 30s, plus a second per

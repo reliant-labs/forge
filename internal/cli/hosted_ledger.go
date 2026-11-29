@@ -1118,6 +1118,7 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	}
 	if err := s.client.Call(ctx, procPromote, req, &resp); err != nil {
 		if refused := s.refusalFromWire(p.Env, err); refused != nil {
+			s.explainSBOMMissing(ctx, p.Release, refused)
 			return release.Promotion{}, refused
 		}
 		return release.Promotion{}, err

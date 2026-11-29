@@ -1,11 +1,11 @@
 // Package toolpins is the single source of truth for the non-Go tools forge
-// installs as pinned upstream release binaries: syft (SBOM generation) and
-// grype (vulnerability scanning). For each one it records the name, the
+// installs as pinned upstream release binaries: syft (SBOM generation),
+// grype (vulnerability scanning) and kcl (the KCL CLI). For each one it records the name, the
 // release version, where releases are published, and every release archive
 // forge has a sha256 for, per GOOS/GOARCH.
 //
 // forge itself installs these through its tool cache (`forge tools install
-// syft grype`, or on first use); this package is for everything else that
+// syft grype kcl`; syft and grype also on first use); this package is for everything else that
 // must run the SAME binary forge pins — a worker image that scans SBOMs
 // forge uploaded (control-plane), a CI step, a Dockerfile generator:
 //
@@ -33,11 +33,14 @@ package toolpins
 
 import "strings"
 
-// The pinned versions, as release tags. They are also Syft().Version and
-// Grype().Version.
+// The pinned versions, as release tags. They are also Syft().Version,
+// Grype().Version and KCL().Version.
 const (
 	SyftVersion  = "v1.57.2"
 	GrypeVersion = "v0.122.1"
+	// KCLVersion is the KCL CLI release, the same tag as the kcl-lang.io
+	// runtime forge embeds (KCL releases its repositories in lockstep).
+	KCLVersion = "v0.13.3"
 )
 
 // DefaultBaseURL is where releases are published. ReleaseURL joins it with
@@ -48,6 +51,11 @@ const DefaultBaseURL = "https://github.com"
 // ReleaseURLPattern is the path of an archive under a base URL. {repo} is
 // Tool.Repo, {version} is Tool.Version and {archive} is Archive.Name.
 const ReleaseURLPattern = "{base}/{repo}/releases/download/{version}/{archive}"
+
+// GoreleaserArchivePattern is the archive name goreleaser writes, and the
+// one a Tool with no ArchivePattern of its own uses:
+// "grype_0.122.1_linux_amd64.tar.gz".
+const GoreleaserArchivePattern = "{name}_{bare_version}_{goos}_{goarch}.{format}"
 
 // Archive formats.
 const (
@@ -72,6 +80,14 @@ type Tool struct {
 	// platform, sorted by GOOS then GOARCH. A platform with none here has no
 	// verified binary.
 	Archives []Archive `json:"archives"`
+	// ArchivePattern is how the release names its archives, when that is
+	// not goreleaser's layout (GoreleaserArchivePattern, which "" means):
+	// kcl's is "kcl-{version}-{goos}-{goarch}.{format}". {name} is Name,
+	// {version} the tag as written, {bare_version} the tag without its
+	// leading "v", {goos} and {goarch} the platform and {format} FormatTarGz
+	// or FormatZip. Archive.Name is already the rendered name; ArchiveName
+	// renders it for a platform forge pins no archive for.
+	ArchivePattern string `json:"archive_pattern,omitempty"`
 }
 
 // Archive is one release archive of a Tool, for one platform.
@@ -80,7 +96,7 @@ type Archive struct {
 	GOOS   string `json:"goos"`
 	GOARCH string `json:"goarch"`
 	// Name is the release asset's file name:
-	// "grype_0.122.1_linux_amd64.tar.gz".
+	// "grype_0.122.1_linux_amd64.tar.gz", "kcl-v0.13.3-linux-amd64.tar.gz".
 	Name string `json:"name"`
 	// Format is FormatTarGz or FormatZip.
 	Format string `json:"format"`
@@ -101,7 +117,8 @@ type Archive struct {
 // pinsHowTo: how the pins below were made, and how to remake them on a bump.
 //
 //   - Archive SHA256: copied verbatim from the release's
-//     <tool>_<ver>_checksums.txt, archives only. testdata/ holds that file;
+//     <repo>_<ver>_checksums.txt (kcl's is cli_0.13.3_checksums.txt, as its
+//     repository is kcl-lang/cli), archives only. testdata/ holds that file;
 //     TestPinsMatchTheUpstreamChecksumsFiles holds every pin to it.
 //   - Archive BinarySHA256: every pinned archive was downloaded once from
 //     its ReleaseURL, checked against its SHA256 (`sha256sum`, all matched),
@@ -146,8 +163,29 @@ func Grype() Tool {
 	)
 }
 
+// KCL returns the pinned KCL CLI release (kcl-lang/cli). Its archives are
+// not goreleaser's (ArchivePattern), and it publishes darwin, linux and
+// windows on amd64 and arm64 only. It has no GoPackage: the CLI links KCL's
+// native runtime, prebuilt for exactly those platforms, so no `go install`
+// could build it where there is no archive.
+func KCL() Tool {
+	t := Tool{Name: "kcl", Version: KCLVersion, Repo: "kcl-lang/cli", ArchivePattern: "kcl-{version}-{goos}-{goarch}.{format}"}
+	return t.withArchives(
+		// Each row: GOOS, GOARCH, the archive's sha256 from
+		// cli_0.13.3_checksums.txt, then its executable's sha256 (see
+		// pinsHowTo). The release's linux-musl-amd64 archive is not in its
+		// checksums file, and musl is no GOOS: forge pins it nowhere.
+		"darwin", "amd64", "619e07eae8647c31e7d4187eeeacc8d76b8c10a6c37ddbcfa7d0d618abee9f43", "85e5cc937c5266a501e202f9b651ac8046f740107cdf2ec1cb675f9960f133bd",
+		"darwin", "arm64", "df663e05e53d09373d6cd34fe198626565804b4c9001e0da4b7c1e55a3506d77", "44ec0b232831d7b0b04a3bf2d933e763d760091cbd42c466d37ea618721e38e0",
+		"linux", "amd64", "37c8bf8e965f3f04f512a46fdb1ba471174d7d4592a831123115bcedb77d2633", "3b92dc24af189016ace046801f0558ec3dae7830f687c8eb2c87b06f19a80337",
+		"linux", "arm64", "f9275285bfe7fb8e6911a7459dd4a81305ff176fac68455431c10de50aff36ff", "ac660dccd66df550c8684d1de2bd73df30e64e6e5ff11b9441e6903a768c5ddd",
+		"windows", "amd64", "a88be63f2e18ca75423436d9ab6ad0bfe3f6f10708b646230976c2b677d55892", "eb7ad1eb5c3ee3ca512100b07f5c5668ab0960b6787955dc3bd87aa4a1db0cc3",
+		"windows", "arm64", "eb1b3884fbb4462c78c893045c65cca957973cf3d9b72e7f3e75c578403f6cb8", "084f6b917322fa0ac082ffa8e1a91b94b523dd616900b7b4aebd398676374e36",
+	)
+}
+
 // All returns every pinned tool, sorted by name.
-func All() []Tool { return []Tool{Grype(), Syft()} }
+func All() []Tool { return []Tool{Grype(), KCL(), Syft()} }
 
 // Lookup returns the pinned tool named name.
 func Lookup(name string) (Tool, bool) {
@@ -205,11 +243,22 @@ func (t Tool) ReleaseURLFrom(base, goos, goarch string) (string, bool) {
 // Binary returns the executable's file name on goos.
 func (t Tool) Binary(goos string) string { return binaryName(t.Name, goos) }
 
-// ArchiveName returns the name goreleaser gives t's archive for goos/goarch,
-// <name>_<version without v>_<goos>_<goarch>.<tar.gz|zip>, whether or not
-// forge pins one.
+// ArchiveName returns the name t's release gives its archive for
+// goos/goarch, whether or not forge pins one: t.ArchivePattern rendered, by
+// default goreleaser's <name>_<version without v>_<goos>_<goarch>.<tar.gz|zip>.
 func (t Tool) ArchiveName(goos, goarch string) string {
-	return t.Name + "_" + strings.TrimPrefix(t.Version, "v") + "_" + goos + "_" + goarch + "." + formatFor(goos)
+	pattern := t.ArchivePattern
+	if pattern == "" {
+		pattern = GoreleaserArchivePattern
+	}
+	return strings.NewReplacer(
+		"{name}", t.Name,
+		"{bare_version}", strings.TrimPrefix(t.Version, "v"),
+		"{version}", t.Version,
+		"{goos}", goos,
+		"{goarch}", goarch,
+		"{format}", formatFor(goos),
+	).Replace(pattern)
 }
 
 func formatFor(goos string) string {
@@ -230,6 +279,12 @@ func binaryName(name, goos string) string {
 // quadruples, already sorted.
 func tool(name, version, repo, goPackage string, quads ...string) Tool {
 	t := Tool{Name: name, Version: version, Repo: repo, GoPackage: goPackage}
+	return t.withArchives(quads...)
+}
+
+// withArchives is t with an Archive for each (goos, goarch, archive sha256,
+// executable sha256) quadruple, already sorted, named by t.ArchiveName.
+func (t Tool) withArchives(quads ...string) Tool {
 	for i := 0; i+3 < len(quads); i += 4 {
 		goos, goarch := quads[i], quads[i+1]
 		t.Archives = append(t.Archives, Archive{
@@ -238,7 +293,7 @@ func tool(name, version, repo, goPackage string, quads ...string) Tool {
 			Format:       formatFor(goos),
 			SHA256:       quads[i+2],
 			BinarySHA256: quads[i+3],
-			Binary:       binaryName(name, goos),
+			Binary:       binaryName(t.Name, goos),
 		})
 	}
 	return t

@@ -31,7 +31,7 @@ func TestRedactArgs(t *testing.T) {
 		{[]string{"sh", "-c", "curl -fsSL -u admin:curl-pass https://m.example/w -o /models/w"},
 			[]string{"sh", "-c", "curl -fsSL -u REDACTED https://m.example/w -o /models/w"}},
 		// Any header, split from its flag.
-		{[]string{"curl", "-H", "X-Tenant-Id: t-123", "--header", "X-Org: o"}, []string{"curl", "-H", "REDACTED", "--header", "REDACTED"}},
+		{[]string{"curl", "-H", "X-Account-Id: a-123", "--header", "X-Org: o"}, []string{"curl", "-H", "REDACTED", "--header", "REDACTED"}},
 		// Short password flags: split, attached and program-specific, but a
 		// port, a mapping or a path after -p is kept.
 		{[]string{"sshpass", "-p", "ssh-pass", "ssh", "host"}, []string{"sshpass", "-p", "REDACTED", "ssh", "host"}},

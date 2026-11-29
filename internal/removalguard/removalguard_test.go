@@ -457,6 +457,19 @@ var removals = []removal{
 				Context: kubernetesNoun,
 			},
 			{
+				Name:    "Kubernetes permissions observed by ML discovery",
+				Reason:  "ML discovery reads Kubernetes objects with the caller's existing cluster permissions; these comments and forbidden-response fixtures describe that read boundary, and the recommendation fixture preserves kube-apiserver's authorization-mode argument. None implements application authorization. Scoped to the specific phrases and files so other role machinery stays guarded.",
+				Token:   regexp.MustCompile(`\bRBAC\b`),
+				Context: regexp.MustCompile(`RBAC grant narrower|RBAC: no|RBAC cannot pin|--authorization-mode=Node,RBAC`),
+				Paths: []string{
+					"internal/mlcollect/collect.go",
+					"internal/mlcollect/collect_test.go",
+					"internal/mlcollect/readset.go",
+					"internal/mlrecs/coverage_rules_test.go",
+					"internal/templates/project/skills/forge/ml/discover/SKILL.md",
+				},
+			},
+			{
 				Name: "Kubernetes RBAC prose on the deploy surface",
 				Reason: "The KCL module, the cluster code, serverkit's manager wiring and the deploy command discuss Kubernetes RBAC across paragraphs, so the Kubernetes noun is often on a neighbouring line — and the manifest-render tests bind it to a local variable. These files render or apply Kubernetes manifests and nothing else. Application RBAC never lived in any of them; a re-introduction lands in handlers, middleware, frontend or skills, all of which stay guarded.\n" +
 					"`env_render*.go` and `clusterhealth*.go` join this list for the same reason, not a weaker one. `forge env render` prints the manifests an environment would apply — one of which IS a ClusterRoleBinding — and the Cluster Workloads check reads pod status from the API server, where `RBAC denying the list` is one of the ways it must answer UNDETERMINED rather than pass. Both talk to Kubernetes and nothing else.\n" +

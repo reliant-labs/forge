@@ -63,6 +63,10 @@ tests=(
   internal/cli.TestBufTemplatesRunEachPluginOnce
   # Every path a shipped skill names exists in a fresh scaffold.
   internal/templates.TestSkillsPathReferencesExist
+  # A lint rule this change adds is keyed to NEXT_VERSION, the release that
+  # first carries it (reads the base commit, so it needs CI_BASE below; the
+  # tag check beside it cannot run in the queue's tagless clone, forge#3135).
+  internal/cli/lint.TestRulesThisChangeAddsAreKeyedToNextVersion
 )
 
 plan=false
@@ -117,11 +121,12 @@ if $plan; then
 fi
 
 # Full mode: no -short, no -race. -v, so each listed test's verdict is in
-# the log and the check below can read it.
+# the log and the check below can read it. CI_BASE is the resolved base, for
+# the tests that judge what the change adds.
 log=$(mktemp "${TMPDIR:-/tmp}/ci-guard-tests.XXXXXX")
 trap 'rm -f "$log"' EXIT
 status=0
-scripts/ci-go-test.sh -count=1 -v -timeout 15m -run "$regex" "${pkgs[@]/#/./}" | tee "$log" || status=1
+CI_BASE=$(git rev-parse "$base^{commit}") scripts/ci-go-test.sh -count=1 -v -timeout 15m -run "$regex" "${pkgs[@]/#/./}" | tee "$log" || status=1
 
 # Every listed test ran and passed in its own package. go test prints each
 # package's output as one block that ends with its `ok`/`FAIL` line, so a

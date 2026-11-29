@@ -488,9 +488,15 @@ type healthRunner struct {
 
 func (h *healthRunner) Run(_ context.Context, st obsquery.Stmt, _ obsbackend.Limits) (obsbackend.Result, error) {
 	h.ran = append(h.ran, st)
+	// Attribute names are bound parameters, not literals in the SQL.
+	var aiCalls, aiTools bool
+	for _, value := range st.Params {
+		aiCalls = aiCalls || value == "gen_ai.operation.name"
+		aiTools = aiTools || value == "gen_ai.tool.name"
+	}
 	switch {
-	case strings.Contains(st.SQL, "gen_ai.operation.name"):
-		if strings.Contains(st.SQL, "gen_ai.tool.name") {
+	case aiCalls:
+		if aiTools {
 			var rows [][]any
 			for _, service := range h.before.Rows {
 				rows = append(rows, []any{[]any{service[0], "execute_tool", ""}, jn("100"), jn("0"), jn("0")})

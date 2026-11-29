@@ -20,12 +20,12 @@ import (
 )
 
 // `forge fix air-keep-running`: the mechanical half of the playbook
-// migrations/v1.12.0/air-keep-running.
+// migrations/v1.14.0/air-keep-running.
 //
 // air restarts the binary it runs after every build, a failed one included,
 // so with the scaffolded stop_on_error = false a compile error used to cost a
 // full server restart onto the OLD binary (forge friction log, Ranger item
-// #2). From v1.12.0 the scaffolded air configs build through `forge dev
+// #2). From v1.14.0 the scaffolded air configs build through `forge dev
 // air-build` (internal/airbuild), which never returns from a failed build
 // while air runs, so air never restarts the server for it and the server keeps
 // serving the last good build. .air.toml and .air-debug.toml are scaffold-once, so moving the
@@ -41,13 +41,13 @@ import (
 // on Windows, so there is no server to keep. Any other [build] cmd is reported as the edit to make by hand. The result must decode
 // as TOML to the old document with only that cmd changed.
 //
-// forge.yaml must pin v1.12.0 or later: a bare `air` (task dev) runs the
+// forge.yaml must pin v1.14.0 or later: a bare `air` (task dev) runs the
 // forge on PATH, which the pin decides, and an older one has no `dev
 // air-build`.
 
 // airKeepRunningRelease is the release the codemod, its playbook and the
 // template's ForgeAtLeast guard ship in.
-const airKeepRunningRelease = "v1.12.0"
+const airKeepRunningRelease = "v1.14.0"
 
 // airKeepRunningPlaybookID is the playbook's ID, as `forge project upgrade
 // list` prints it.

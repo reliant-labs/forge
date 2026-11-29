@@ -43,7 +43,7 @@ func airConfigCmds(t *testing.T, src string) (build, windows string) {
 	return doc.Build.Cmd, doc.Build.Windows.Cmd
 }
 
-// A project pinned to v1.12.0 gets air configs that build through `forge dev
+// A project pinned to v1.14.0 gets air configs that build through `forge dev
 // air-build`; an older pin keeps the form its forge can run, byte for byte
 // what it got before. Both keep the leading `forge storage check ./tmp` and
 // the same [build.windows] cmd.
@@ -56,7 +56,7 @@ func TestAirTemplatesBuildThroughAirBuildFromV1120(t *testing.T) {
 			newCmd, newWin := airConfigCmds(t, renderAirConfig(t, tc.tmpl, "acme", airKeepRunningRelease))
 			wantNew := "forge storage check ./tmp; CGO_ENABLED=0 forge dev air-build --precheck-status $? --out ./tmp/acme -- go build " + tc.flags + "-o ./tmp/acme.tmp ./cmd/acme"
 			if newCmd != wantNew {
-				t.Errorf("v1.12.0 [build] cmd =\n  %s\nwant\n  %s", newCmd, wantNew)
+				t.Errorf("v1.14.0 [build] cmd =\n  %s\nwant\n  %s", newCmd, wantNew)
 			}
 			oldSrc := renderAirConfig(t, tc.tmpl, "acme", "v1.11.0")
 			oldCmd, oldWin := airConfigCmds(t, oldSrc)
@@ -176,7 +176,7 @@ func TestAirKeepRunningCodemodHonoursThePin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !rep.Changed() || len(rep.Next) != 0 {
-		t.Fatalf("a v1.12.0 pin: %+v, want the rewrite", rep)
+		t.Fatalf("a v1.14.0 pin: %+v, want the rewrite", rep)
 	}
 	if cmd, _ := airConfigCmds(t, readProjectFile(t, dir, ".air.toml")); !strings.Contains(cmd, "forge dev air-build --precheck-status $? --out ./tmp/test-project --") {
 		t.Fatalf("not rewritten: %s", cmd)

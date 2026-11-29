@@ -197,13 +197,18 @@ type pipelineContext struct {
 	Strict bool
 
 	// KeepOnBuildFailure turns a failed compile check (the validate step),
-	// and a post generate hook that failed, into a failed step the run goes
-	// on past, keeping its writes. See
+	// a root tidy that cannot resolve an import, and a post generate hook
+	// that failed, into a failed step the run goes on past, keeping its
+	// writes. See
 	// pipelineFlags.KeepOnBuildFailure.
 	KeepOnBuildFailure bool
 	// keptBuildFailure is the compile check's error when KeepOnBuildFailure
 	// kept the run's writes despite it, for the report the run ends with.
 	keptBuildFailure error
+	// keptTidyFailure is the root tidy's unresolved-import error when
+	// KeepOnBuildFailure kept the run's writes despite it
+	// (stepGoModTidyRoot).
+	keptTidyFailure error
 	// keptHookFailures are the post generate hooks that failed while
 	// KeepOnBuildFailure kept the run going, in the order they ran.
 	keptHookFailures []error
@@ -211,6 +216,9 @@ type pipelineContext struct {
 	// project from compiling without failing the run (a user-owned
 	// _test.go that does not compile), for the closing line.
 	validateCaveats validateCaveats
+	// preRun is the work tree as it was before the first step wrote: the
+	// compile check reads what changed since (writeScopeOf).
+	preRun *workTreeSnapshot
 	// foreignChanges are the files that changed during the run that forge
 	// neither owns nor wrote (completeWriteSummary): not counted as the
 	// run's output, but the tree moved, so it is no fixed point.
@@ -1758,7 +1766,7 @@ func stepBufGenerateGo(ctx *pipelineContext) error {
 // none of that code. A generate without a descriptor must error, never
 // quietly emit nothing.
 func stepDescriptorGenerate(ctx *pipelineContext) error {
-	if err := runDescriptorGenerate(ctx.ProjectDir, os.Stdout); err != nil {
+	if err := runDescriptorGenerate(ctx.ProjectDir, os.Stdout, os.Stderr); err != nil {
 		return fmt.Errorf("descriptor generation failed — the proto descriptor drives handler/CRUD/mock codegen, so continuing would silently generate nothing: %w", err)
 	}
 	// The descriptor is derived on demand and never committed: make sure a
@@ -2850,6 +2858,7 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 		if served, services := frontendIdentities(ctx.Cfg.Name, renderedFrontendEntities(ctx.renderedFrontends())); len(served) > 0 {
 			in.Frontends, in.FrontendServices = served, services
 		}
+		in.HostedStaticFrontends = hostedStaticFrontends(ctx.renderedFrontends())
 		in.Deployed, err = deployedIdentities(ctx, ctx.renderedEnvs().workloads)
 		if err != nil {
 			return fmt.Errorf("deriving the deployed processes from deploy/kcl: %w", err)
@@ -2864,6 +2873,21 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 		fmt.Printf("  ✅ Generated %d observability file(s) under deploy/observability/\n", len(written))
 		return nil
 	}())
+}
+
+// hostedStaticFrontends are the frontends some environment binds to Reliant
+// hosting, in first-declared order: the CDN in front of each writes the edge
+// request logs the frontend dashboard's Traffic and Bots & agents groups read.
+func hostedStaticFrontends(rendered []renderedEnvFrontend) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range rendered {
+		if r.Frontend.Runtime.Type == FrontendRuntimeHosted && !seen[r.Frontend.Name] {
+			seen[r.Frontend.Name] = true
+			out = append(out, r.Frontend.Name)
+		}
+	}
+	return out
 }
 
 // renderedFrontendEntities flattens rendered per-env frontends.
@@ -3072,12 +3096,33 @@ func stepFrontendRenamedImports(ctx *pipelineContext) error {
 // stepGoModTidyGen: a failed tidy guarantees the subsequent `go build
 // ./...` validate step fails with missing-import errors that look like
 // codegen bugs but are actually go.mod skew.
+//
+// With --keep-on-build-failure, a tidy that fails because code imports a
+// package nothing resolves (tidyImportError) is kept like a failed compile
+// (stepGoBuildValidate): it is the same "not expected to compile yet" tree —
+// hand-written code importing a package that exists only on an unreleased
+// forge, say — and tidy merely trips over it first. Rolling back there undid
+// the output the flag exists to keep (forge report 1d837dcf). Any other tidy
+// failure (a malformed go.mod, a go.sum mismatch) still rolls back: the
+// module itself is broken, not merely ahead of its code.
 func stepGoModTidyRoot(ctx *pipelineContext) error {
-	if err := runGoModTidyRoot(ctx.ProjectDir); err != nil {
-		return fmt.Errorf("go mod tidy in project root failed: %w", err)
+	if err := goModTidyRoot(ctx.ProjectDir); err != nil {
+		err = fmt.Errorf("go mod tidy in project root failed: %w", err)
+		var tidyErr *tidyImportError
+		if !ctx.KeepOnBuildFailure || !errors.As(err, &tidyErr) {
+			return err
+		}
+		if ctx.keptTidyFailure == nil {
+			ctx.keptTidyFailure = err
+		}
+		return ctx.warnOrFail("go mod tidy (root)", err)
 	}
 	return nil
 }
+
+// goModTidyRoot is the root tidy the tidy steps run. A variable so a test
+// can fail the step without a toolchain.
+var goModTidyRoot = runGoModTidyRoot
 
 // stepGoimports — was Step 8f.
 // Runs goimports on every generated Go file to canonicalize import
@@ -3150,8 +3195,13 @@ func stepPostGenValidate(ctx *pipelineContext) error {
 // migration whose hand-written code is ported AFTER generating — connect-go
 // v2 is the case that asked for it — where the default rollback would undo
 // the very output the next step needs to read.
+//
+// A compile error the run did not cause — in a package it did not write,
+// failing the same way against the pre-run tree — fails nothing: the run
+// keeps its files, exits 0 and names it as a caveat
+// (generate_validate_scope.go). --strict turns that attribution off.
 func stepGoBuildValidate(ctx *pipelineContext) error {
-	caveats, err := goBuildValidate(ctx.ProjectDir)
+	caveats, err := goBuildValidate(ctx.ProjectDir, writeScopeOf(ctx))
 	ctx.validateCaveats = caveats
 	if err == nil || !ctx.KeepOnBuildFailure {
 		return err
@@ -3169,11 +3219,11 @@ const goBuildValidateStep = "go build (validate generated code)"
 //
 // A pass with caveats is not memoized: the next run checks again, so it
 // names them again instead of replaying "unchanged since it last compiled".
-var goBuildValidate = func(projectDir string) (validateCaveats, error) {
+var goBuildValidate = func(projectDir string, scope *generateWriteScope) (validateCaveats, error) {
 	var caveats validateCaveats
 	err := memoizedGoValidate(projectDir, func() (bool, error) {
 		var err error
-		caveats, err = checkGoBuild(projectDir)
+		caveats, err = checkGoBuildScoped(projectDir, scope)
 		return !caveats.any(), err
 	})
 	return caveats, err

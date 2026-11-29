@@ -24,9 +24,14 @@ import (
 //     where the receiver directly embeds this service's generated Connect
 //     type (resolved through its declaration's imports), and the method
 //     called is the handler's own name;
-//   - `return nil, svcerr.Unimplemented(…)` (or `return svcerr.Unimplemented(…)`
-//     for a streaming rpc), svcerr being forge/pkg/svcerr in that file,
-//     optionally wrapped in svcerr.ToConnect;
+//   - `return nil, svcerr.Unimplemented(…)` or `return nil, svcerr.ScaffoldStub(…)`
+//     (or the same without the nil for a streaming rpc), svcerr being
+//     forge/pkg/svcerr in that file, optionally wrapped in svcerr.ToConnect
+//     or svcerr.Wrap. `svcerr.Wrap(svcerr.ScaffoldStub("<Rpc>"))` is the
+//     body forge's own handler templates and `forge scaffold rpc` emit
+//     today, so a freshly scaffolded rpc is listed here and not judged;
+//     ScaffoldStub's error carries CodeUnimplemented on the wire, like
+//     Unimplemented's;
 //   - `return nil, connect.NewError(connect.CodeUnimplemented, …)` (or the
 //     streaming form), connect being connectrpc.com/connect in that file.
 //
@@ -155,8 +160,10 @@ func receiverName(fn *ast.FuncDecl) string {
 	return fn.Recv.List[0].Names[0].Name
 }
 
-// isUnimplementedError matches svcerr.Unimplemented(…), the same wrapped in
-// svcerr.ToConnect(…), and connect.NewError(connect.CodeUnimplemented, …).
+// isUnimplementedError matches svcerr.Unimplemented(…) and
+// svcerr.ScaffoldStub(…), either wrapped in svcerr.ToConnect(…) or
+// svcerr.Wrap(…) (both only translate an error to its Connect form, so the
+// code stays CodeUnimplemented), and connect.NewError(connect.CodeUnimplemented, …).
 func isUnimplementedError(e ast.Expr, imports map[string]string) bool {
 	call, ok := e.(*ast.CallExpr)
 	if !ok {
@@ -164,9 +171,9 @@ func isUnimplementedError(e ast.Expr, imports map[string]string) bool {
 	}
 	svcerr, connect := imports[svcerrImportPath], imports[connectImportPath]
 	switch {
-	case svcerr != "" && isQualified(call.Fun, svcerr, "Unimplemented"):
+	case svcerr != "" && (isQualified(call.Fun, svcerr, "Unimplemented") || isQualified(call.Fun, svcerr, "ScaffoldStub")):
 		return true
-	case svcerr != "" && isQualified(call.Fun, svcerr, "ToConnect") && len(call.Args) == 1:
+	case svcerr != "" && (isQualified(call.Fun, svcerr, "ToConnect") || isQualified(call.Fun, svcerr, "Wrap")) && len(call.Args) == 1:
 		return isUnimplementedError(call.Args[0], imports)
 	case connect != "" && isQualified(call.Fun, connect, "NewError") && len(call.Args) >= 1:
 		return isQualified(call.Args[0], connect, "CodeUnimplemented")

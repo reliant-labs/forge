@@ -3,6 +3,7 @@ package toolpins
 import (
 	"bufio"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -51,12 +52,13 @@ func TestPinsCoverEveryPlatform(t *testing.T) {
 
 // Every pinned sum is the release's own: each archive's name and sha256 is a
 // line of the release's checksums file (testdata, copied verbatim from the
-// release), and every archive in that file is pinned. A bump copies the new
-// checksums file in beside the new version.
+// release, and named as the release names it: <repo>_<version>_checksums.txt),
+// and every archive in that file is pinned. A bump copies the new checksums
+// file in beside the new version.
 func TestPinsMatchTheUpstreamChecksumsFiles(t *testing.T) {
 	t.Parallel()
 	for _, tool := range All() {
-		file := filepath.Join("testdata", tool.Name+"_"+strings.TrimPrefix(tool.Version, "v")+"_checksums.txt")
+		file := filepath.Join("testdata", path.Base(tool.Repo)+"_"+strings.TrimPrefix(tool.Version, "v")+"_checksums.txt")
 		upstream := readChecksums(t, file)
 		pinned := map[string]string{}
 		for _, a := range tool.Archives {
@@ -138,8 +140,12 @@ func TestAccessors(t *testing.T) {
 	if _, ok := Lookup("trivy"); ok {
 		t.Error("Lookup found an unpinned tool")
 	}
-	if names := []string{All()[0].Name, All()[1].Name}; len(All()) != 2 || names[0] != "grype" || names[1] != "syft" {
-		t.Errorf("All() = %v", names)
+	var names []string
+	for _, tool := range All() {
+		names = append(names, tool.Name)
+	}
+	if strings.Join(names, ",") != "grype,kcl,syft" {
+		t.Errorf("All() = %v, want grype, kcl, syft", names)
 	}
 }
 
@@ -151,5 +157,38 @@ func TestAccessorsReturnCopies(t *testing.T) {
 	g.Version = "v0"
 	if Grype().Archives[0].SHA256 == "tampered" || Grype().Version != GrypeVersion {
 		t.Error("mutating a returned Tool changed the pins")
+	}
+}
+
+// kcl's archives are named as kcl-lang/cli publishes them, not as goreleaser
+// would, and every other tool's naming is unchanged by the pattern seam.
+func TestKCLArchives(t *testing.T) {
+	t.Parallel()
+	k, ok := Lookup("kcl")
+	if !ok || k.Version != KCLVersion || k.Repo != "kcl-lang/cli" || k.GoPackage != "" {
+		t.Fatalf("Lookup(kcl) = %+v, %v", k, ok)
+	}
+	a, ok := k.Archive("linux", "amd64")
+	want := Archive{GOOS: "linux", GOARCH: "amd64", Name: "kcl-v0.13.3-linux-amd64.tar.gz", Format: FormatTarGz,
+		SHA256:       "37c8bf8e965f3f04f512a46fdb1ba471174d7d4592a831123115bcedb77d2633",
+		BinarySHA256: "3b92dc24af189016ace046801f0558ec3dae7830f687c8eb2c87b06f19a80337", Binary: "kcl"}
+	if !ok || a != want {
+		t.Errorf("Archive(linux, amd64) = %+v, %v; want %+v", a, ok, want)
+	}
+	if a, _ := k.Archive("windows", "arm64"); a.Name != "kcl-v0.13.3-windows-arm64.zip" || a.Format != FormatZip || a.Binary != "kcl.exe" {
+		t.Errorf("windows/arm64 archive = %+v", a)
+	}
+	if url, _ := k.ReleaseURL("darwin", "arm64"); url != "https://github.com/kcl-lang/cli/releases/download/v0.13.3/kcl-v0.13.3-darwin-arm64.tar.gz" {
+		t.Errorf("ReleaseURL = %s", url)
+	}
+	// A platform kcl does not publish still has a name, in kcl's layout.
+	if got := k.ArchiveName("linux", "riscv64"); got != "kcl-v0.13.3-linux-riscv64.tar.gz" {
+		t.Errorf("ArchiveName(linux, riscv64) = %s", got)
+	}
+	if _, ok := k.SHA256("linux", "riscv64"); ok {
+		t.Error("kcl pins linux/riscv64, which upstream does not publish")
+	}
+	if got := Syft().ArchiveName("linux", "riscv64"); got != "syft_1.57.2_linux_riscv64.tar.gz" {
+		t.Errorf("Syft().ArchiveName = %s, want goreleaser's layout", got)
 	}
 }

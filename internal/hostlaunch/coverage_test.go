@@ -118,7 +118,7 @@ func TestAirExpandsBuildFlags(t *testing.T) {
 	dir := t.TempDir()
 	// Both forms the template renders: for a pin with `forge dev air-build`
 	// and for an older one.
-	for _, pin := range []string{"v1.12.0", "v1.11.0"} {
+	for _, pin := range []string{"v1.14.0", "v1.11.0"} {
 		b, err := templates.ProjectTemplates().Render("air.toml.tmpl", scaffoldAirData{Name: "app", ForgeVersion: pin})
 		if err != nil {
 			t.Fatal(err)

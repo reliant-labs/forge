@@ -3,7 +3,7 @@ testdata_dir = "testdata"
 tmp_dir = "tmp"
 
 [build]
-{{- if .ForgeAtLeast "v1.12.0"}}
+{{- if .ForgeAtLeast "v1.14.0"}}
   # The build writes ./tmp/{{.Name}}.tmp and `forge dev air-build` moves it
   # onto ./tmp/{{.Name}} only when it succeeds (an atomic replace, unix), and
   # holds a failed build until air exits, so air leaves the running debug
@@ -18,7 +18,7 @@ tmp_dir = "tmp"
 {{- end}}
   # -trimpath=false beats a -trimpath in GOFLAGS/go env: a debugger sets
   # breakpoints by absolute source path, which a trimmed binary does not record.
-{{- if .ForgeAtLeast "v1.12.0"}}
+{{- if .ForgeAtLeast "v1.14.0"}}
   cmd = "forge storage check ./tmp; CGO_ENABLED=0 forge dev air-build --precheck-status $? --out ./tmp/{{.Name}} -- go build -gcflags='all=-N -l' -trimpath=false -buildvcs=false -o ./tmp/{{.Name}}.tmp ./cmd/{{.Name}}"
 {{- else}}
   cmd = "forge storage check ./tmp && CGO_ENABLED=0 go build -gcflags='all=-N -l' -trimpath=false -buildvcs=false -o ./tmp/{{.Name}}.tmp ./cmd/{{.Name}} && mv ./tmp/{{.Name}}.tmp ./tmp/{{.Name}}"
@@ -51,7 +51,7 @@ tmp_dir = "tmp"
   rerun = false
   rerun_delay = 500
   send_interrupt = true
-{{- if .ForgeAtLeast "v1.12.0"}}
+{{- if .ForgeAtLeast "v1.14.0"}}
   # false, deliberately: see .air.toml.
 {{- end}}
   stop_on_error = false

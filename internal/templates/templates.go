@@ -32,6 +32,9 @@ func FuncMap() template.FuncMap {
 		// taskfileTrimpathGOFLAGS is the Taskfile env's GOFLAGS entry
 		// (TaskfileTrimpathGOFLAGS), shared with `forge fix trimpath-default`.
 		"taskfileTrimpathGOFLAGS": func() string { return TaskfileTrimpathGOFLAGS },
+		// taskfileDevLdflags is the `sh:` of a Taskfile's dev-build
+		// -ldflags=-w (TaskfileDevLdflagsScript).
+		"taskfileDevLdflags": func() string { return TaskfileDevLdflagsScript },
 		// pnpmVersion is the pnpm a scaffolded frontend pins (PnpmVersion).
 		"pnpmVersion": func() string { return PnpmVersion },
 		// pgoBuildArg names a binary's PGO ARG in the Dockerfile (PGOBuildArg).
@@ -92,6 +95,16 @@ func FuncMap() template.FuncMap {
 				return "", fmt.Errorf("@reliantlabs/forge-web-runtime declares no peer %q", name)
 			}
 			return spec, nil
+		},
+		// eslintImportPin renders the exact version forge pins for a
+		// package the Next.js eslint config imports (ESLintImportPackages).
+		// An unknown name fails the render.
+		"eslintImportPin": func(name string) (string, error) {
+			v, ok := eslintImportPin(name)
+			if !ok {
+				return "", fmt.Errorf("forge pins no eslint import package %q", name)
+			}
+			return v, nil
 		},
 		"joinStrings":  strings.Join,
 		"default":      getDefault,

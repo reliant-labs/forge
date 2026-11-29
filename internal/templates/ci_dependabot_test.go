@@ -16,6 +16,7 @@ type dependabotConfig struct {
 		Ignore      []struct {
 			DependencyName string   `yaml:"dependency-name"`
 			UpdateTypes    []string `yaml:"update-types"`
+			Versions       []string `yaml:"versions"`
 		} `yaml:"ignore"`
 	} `yaml:"updates"`
 }

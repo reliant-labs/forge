@@ -262,6 +262,15 @@ func generateInternalPackageContractsIn(projectDir string, cfg *config.ProjectCo
 		}
 		rel = filepath.ToSlash(rel)
 
+		// Ancestors only lead the walk to the selected packages. Evaluate
+		// exclusions there, rather than retiring or pruning from above scope.
+		if !scope.covers(rel) {
+			if scope.leadsTo(rel) {
+				return nil
+			}
+			return filepath.SkipDir
+		}
+
 		// Honor cfg.Contracts.Exclude — skip the directory entirely so neither
 		// it nor its descendants get generated. Excludes apply to nested paths
 		// too (e.g. "internal/linter/contract").
@@ -272,19 +281,11 @@ func generateInternalPackageContractsIn(projectDir string, cfg *config.ProjectCo
 		// subtree is swept because SkipDir means the walk will not visit
 		// the descendants that the exclude also covers.
 		//
-		// Checked before the scope, so a scoped package below an excluded
-		// directory is retired exactly as the full run retires it.
+		// Match at the selected package: ancestor exclusions still cover it
+		// through IsExcluded's subtree semantics, without touching siblings.
 		if cfg != nil && cfg.Contracts.IsExcluded(rel) {
-			if scope.covers(rel) || scope.leadsTo(rel) {
-				if retErr := retireExcludedSubtree(path, contractOpts, scope); retErr != nil {
-					return retErr
-				}
-			}
-			return filepath.SkipDir
-		}
-		if !scope.covers(rel) {
-			if scope.leadsTo(rel) {
-				return nil
+			if retErr := retireExcludedSubtree(path, contractOpts, scope); retErr != nil {
+				return retErr
 			}
 			return filepath.SkipDir
 		}

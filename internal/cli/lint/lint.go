@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -63,6 +65,7 @@ type lintFlags struct {
 	secrets           bool
 	guardedFields     bool
 	staticExport      bool
+	seo               bool
 	tracing           bool
 	vendoredProtos    bool
 	configReach       bool
@@ -95,6 +98,9 @@ type lintFlags struct {
 	// showSuppressed prints the inventory of every declared suppression
 	// instead of linting (lint_show_suppressed.go).
 	showSuppressed bool
+	// noCache is --no-cache: the frontend lint lane runs even when its
+	// inputs are unchanged since its last pass (lint_frontend_cache.go).
+	noCache bool
 }
 
 // lintLongHelp is `forge lint --help`'s long description.
@@ -228,6 +234,15 @@ Examples:
                                  # when build.outDir is not the public_dir or
                                  # base misses the base_path. Any other
                                  # frontend: a "not applicable" line
+  forge lint --seo               # For each Next.js or Vite site an env
+                                 # publishes statically: judge its built
+                                 # pages (else the head its source declares)
+                                 # with site insights' raw-HTML rules. FAIL
+                                 # on a missing title, a canonical to another
+                                 # host or a stray noindex (warn-first); WARN
+                                 # on missing descriptions, Open Graph tags,
+                                 # alt text. Any other frontend: a "not
+                                 # applicable" line
   forge lint --tracing           # Report where a request's trace is cut (a
                                  # log call that drops the ctx in scope, a
                                  # raw *http.Client or sql.Open, a contract
@@ -264,7 +279,10 @@ Examples:
                                  # packages; whole-project linters (frontend
                                  # lint, graph, component-drift, config-reach) are
                                  # skipped and named in the verdict, so run an
-                                 # unscoped 'forge lint' before merging
+                                 # unscoped 'forge lint' before merging.
+                                 # A handler dir also reports its service's
+                                 # proto findings (and back), and the verdict
+                                 # counts errors left outside the scope
 
 The advisory rules above are warnings by default — they fail the build only
 when lint.rules sets them to error.
@@ -278,6 +296,14 @@ its own toolchain, migrations owned by another tool):
 An off lane does not run and is never silently missing: it is listed as
 "off (forge.yaml lint.lanes)" in the report and the verdict. Naming the lane
 on the command line (forge lint --migration-safety) still runs it.
+
+THE FRONTEND LINT LANE REMEMBERS ITS PASSES. A frontend whose lint inputs (its
+source and configs, package.json and lockfile, the installed dependencies, the
+forge, node and npm binaries) are byte-identical to the ones its last pass
+judged is not linted again: the lane prints "unchanged since its last pass,
+cached pass" and the verdict names it. Only passes are recorded
+(.forge/lint-cache.json); a failure always runs again. --no-cache,
+FORGE_LINT_NO_CACHE=1 or a CI environment (CI set) runs it every time.
 
 Additional maintainer/debug flags exist (forge-repo internals, wiring
 audits, suggest-* helpers); run 'forge lint --help-dev' to list them.`
@@ -321,14 +347,16 @@ func runLintCommand(cmd *cobra.Command, flags lintFlags, args []string) error {
 	// A full lint (golangci-lint, every frontend's eslint and tsc) is heavy:
 	// take a host heavy slot (pkg/hostslot) so it queues behind the other
 	// heavy jobs on this machine instead of slowing all of them down.
+	waitStart := time.Now()
 	release, err := cmdutil.HoldHeavySlotInLane(cmd.Context(), cmd.ErrOrStderr(), lintSlotLane(flags.scope, paths))
 	if err != nil {
 		return err
 	}
 	defer release()
+	ctx := withSlotWait(cmd.Context(), time.Since(waitStart))
 	switch {
 	case flags.jsonOut:
-		return runLintJSON(cmd.Context(), flags, paths)
+		return runLintJSON(ctx, flags, paths)
 	case flags.suggestExcludes:
 		_, cfg, err := loadLintConfig()
 		if err != nil {
@@ -342,7 +370,7 @@ func runLintCommand(cmd *cobra.Command, flags lintFlags, args []string) error {
 	// --quiet, --scope and --gate-json — renders the one outcome engine, so
 	// lint.rules, --scope and the gap policy mean the same thing in each
 	// (lint_structured.go, lint_rules.go).
-	return runLintStructured(cmd.Context(), flags, paths)
+	return runLintStructured(ctx, flags, paths)
 }
 
 // lintSlotLane is the heavy-slot lane a run waits in. A run narrowed to named
@@ -398,7 +426,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().BoolVar(&flags.columnMarkers, "column-markers", false, "Fail on a COMMENT ON TABLE/VIEW/COLUMN/CONSTRAINT carrying a forge: marker that object does not read")
 	cmd.Flags().BoolVar(&flags.closedSets, "closed-sets", false, "Fail when a CHECK declared forge:closed-set <set> does not list exactly that Go set, and print the migration that fixes it")
 	cmd.Flags().BoolVar(&flags.dbGrants, "db-grants", false, "Fail on a credential-shaped column (token, password, key, ciphertext, hash…) that carries neither forge:secret nor forge:readable <reason>: the read-only forge_ro role is refused it until someone decides")
-	cmd.Flags().BoolVar(&flags.crudOwnership, "crud-ownership", false, "Flag a table served by forge-generated CRUD on an authenticated rpc that declares no owner — no COMMENT ON TABLE forge:owner=<column>, no forge:owner column, no forge:public or forge:unscoped with a reason — so every signed-in caller can read and write every row (warns first; gates from the release after the one that ships it)")
+	cmd.Flags().BoolVar(&flags.crudOwnership, "crud-ownership", false, "Flag a table served by forge-generated CRUD on an authenticated rpc that declares no owner — no COMMENT ON TABLE forge:owner=<column>, no forge:owner column, no forge:public or forge:unscoped with a reason — so every signed-in caller can read and write every row (warns first; gates from the release after the one that ships it). A table still exactly as forge scaffolded it warns \"pending: choose an owner\" until it is edited")
 	cmd.Flags().BoolVar(&flags.idempotency, "idempotency", false, "Flag an rpc whose idempotency_level contradicts its name: a read (Get, List, Search, Find, Check, Has, Is, Count, Exists, Watch, Query, Describe, BatchGet) that does not declare option idempotency_level = NO_SIDE_EFFECTS, which read-only fixture and demo transports require, and a write (Create, Update, Delete, Set, Add, Remove, Upsert, Insert, Patch, Replace, Cancel, Send, Grant, Revoke, Archive, Restore, Purge, Move, Rename) or a forge:mutation rpc that declares it, which makes it a cacheable GET. A unary read whose response carries a secret or a per-call value (a token, password, credential, nonce, challenge, one-time code, oauth_state, api_key, a presigned, upload, download, export, checkout, authorize, reset, invite or claim URL, or a debug_redact field; not a page_token or cursor) must not declare it either: a GET can be cached and replayed to the next caller. A read that really writes, or mints a value on each call, says so with a // forge:mutation: <why> comment above it. Runs in every forge lint (warns first; gates from the release after the one that ships it)")
 	cmd.Flags().BoolVar(&flags.fixtureDrift, "fixture-drift", false, "Execute every literal fixture statement in a scaffolded handlers_crud_test.go against the current schema — migrations applied to a shadow postgres, each statement run in a rolled-back transaction — and report postgres's own error for each one it rejects: a GENERATED column, a UNIQUE collision, a dangling foreign key, a CHECK a later migration added (warnings only)")
 	// --crud-fixtures checked one failure class (a dangling foreign key) by
@@ -415,6 +443,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().BoolVar(&flags.readOnlyFields, "read-only-fields", false, "Flag a forge:read-only field whose column nothing populates — no non-generated Go file assigns it, no meaningful DEFAULT, not GENERATED — so every row ships as the type's zero with no error anywhere. FAILS the build, except while the service still holds forge-scaffolded unwired rpc stubs (then a warning naming them)")
 	cmd.Flags().BoolVar(&flags.secrets, "secrets", false, "Judge the platform secrets model per env, with file:line: no ClusterSecretStore/ClusterExternalSecret/PushSecret, ExternalSecret policy (Orphan or Merge, Retain, namespaced store, explicit keys), every Secret a workload reads is produced by exactly one declaration that lists the key, an immutable store name is pinned at 1, an out_of_band_reason that explains, no reasonless OpenBao wildcard read, and (warning) an OpenBao escrowed inside its own cluster. FAILS the build on an error; every message names its escape")
 	cmd.Flags().BoolVar(&flags.guardedFields, "guarded-fields", false, "Flag a scaffolded edit page whose update_mask still names a column declared 'forge:guards' — saving the form writes it raw and bypasses the rpc that owns it, and pages are scaffold-once so 'forge generate' cannot repair them (warnings only)")
+	cmd.Flags().BoolVar(&flags.seo, "seo", false, "For each Next.js or Vite frontend an env publishes as a static site (forge.OnHosted / OnBucket / OnFirebase), run site insights' raw-HTML SEO rules (pkg/siteaudit) over its built public_dir, or, when it is not built, over the head its source declares (index.html, or the Next.js root layout's metadata). FAILS on error findings (a missing title, a canonical to another host, noindex where the site should be indexed; warn-first until the next minor); WARNS on the rest, each with its fix. Every other frontend gets an explicit \"not applicable\" line. The full audit (robots.txt, sitemaps, broken links, rendered DOM, accessibility) is forge site audit")
 	cmd.Flags().BoolVar(&flags.staticExport, "static-export", false, "For each Next.js frontend that must build to a static export (forge.yaml output: static, or bound to forge.OnHosted / OnBucket / OnFirebase in any env), report with file:line what the export cannot serve. FAILS on what next build refuses (a dynamic route without generateStaticParams, server actions, next/headers, next/image without images.unoptimized, a build that is not an export); WARNS on what it silently drops (middleware, non-GET route handlers, ungated rewrites/redirects/headers, a bucket-bound export without trailingSlash). For each Vite frontend bound to a static runtime, FAILS when vite build's outDir is not the env's public_dir or base does not match its base_path, and WARNS on a relative base with a path-based client router. Every other frontend gets an explicit \"not applicable\" line")
 	cmd.Flags().BoolVar(&flags.protoOptions, "proto-options", false, "Flag (forge.v1.*) annotation fields this forge binary's descriptors do not define — a retired or misspelled option field compiles under buf and is read by nothing (warnings only)")
 	cmd.Flags().BoolVar(&flags.vendoredProtos, "vendored-protos", false, "Fail when a vendored proto (proto/forge/v1/forge.proto) differs from the copy embedded in this forge binary — forge's upgrade path does not track these copies, so drift is otherwise invisible")
@@ -430,6 +459,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	// span as the argument placeholder.
 	cmd.Flags().StringArrayVar(&flags.allowSkip, "allow-skip", nil, "Accept that a gating lane may NOT run here, by name and with a reason: LANE[,LANE...]=REASON (repeatable), e.g. --allow-skip 'frontend-typecheck=frontends typecheck in the web job'. A gating lane that could not run (a tool missing, a frontend with no node_modules) fails forge lint otherwise; an accepted one is listed as SKIPPED (allowed) in the verdict. forge.yaml lint.allow_skip is the project-level form. Accepts only could-not-run: a lane that ran and found problems still fails")
 	cmd.Flags().BoolVar(&flags.tracing, "tracing", false, "Report where a request's trace is cut: a log call made with a context in scope but not passed it (no trace_id), an *http.Client or database pool opened without forge's traced constructors, a contract package constructed without its generated decorator. With --fix, rewrites every log call to its ...Context form and every undecorated contract construction to NewInstrumented; forge.yaml lint.tracing.log_wrappers adds the project's own logging helpers")
+	cmd.Flags().BoolVar(&flags.noCache, "no-cache", false, "Run the frontend lint lane (npm run lint) even when the frontend's lint inputs are byte-identical to the ones its last pass judged; without it that lane reports \"unchanged since its last pass, cached pass\". Also FORGE_LINT_NO_CACHE=1; a CI environment (CI set) always runs it")
 	cmd.Flags().BoolVar(&flags.skipFrontends, "skip-frontends", false, "Skip the whole frontend lane (eslint/stylelint + TypeScript typecheck + static-export) for a backend-only gate that needs no Node toolchain")
 	cmd.Flags().BoolVar(&flags.install, "install", false, "Install a frontend's missing dependencies (and refresh a node_modules older than its lockfile) with its own package manager, frozen to the lockfile, before the frontend lanes run. Off by default: lint never mutates the checkout, and a frontend with no node_modules is a lane that could NOT run, named in the verdict with its install command. The install's output goes to stderr, and nowhere under --quiet unless it fails")
 	cmd.Flags().BoolVar(&flags.fix, "fix", false, "Apply the mechanical fixes in place (Go formatting, the tracing log rewrite, frontend prettier, eslint --fix), each Go rewrite type-checked and taken back if it breaks its package. Never golangci-lint fixes. Off by default: lint is a gate and reports")
@@ -437,7 +467,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().BoolVar(&flags.noFix, "no-fix", false, "Same as --check: write nothing, print the diff each fix would apply, and fail if any is pending")
 	cmd.Flags().BoolVar(&flags.jsonOut, "json", false, "Output findings as JSON (see lint_json.go header for the schema; exit code matches text mode)")
 	cmd.Flags().BoolVarP(&flags.quiet, "quiet", "q", false, "Print only what failed: a one-line summary per failing linter, its error findings, and the verdict as the LAST line (a clean run is one line). With --fix, fixes are applied silently; combines with the targeted flags and --scope")
-	cmd.Flags().StringSliceVar(&flags.scope, "scope", nil, "Report only findings in files under `PATH` (repeatable or comma-separated, project-relative). Go linters run on PATH's packages only; file-anchored linters report only findings under PATH; whole-project linters (frontend lint, graph, component-drift, config-reach) cannot be scoped, are skipped, and are named in the verdict. With --fix, only files under PATH are rewritten")
+	cmd.Flags().StringSliceVar(&flags.scope, "scope", nil, "Report only findings in files under `PATH` (repeatable or comma-separated, project-relative). Go linters run on PATH's packages only; file-anchored linters report only findings under PATH; whole-project linters (frontend lint, graph, component-drift, config-reach) cannot be scoped, are skipped, and are named in the verdict. A path in one half of a service (internal/handlers/<svc>, proto/services/<svc>) also reports the findings in its other half, and the verdict counts the errors left outside the scope. With --fix, only files under PATH are rewritten")
 	// No backticks: cobra would render the first quoted span as the flag's
 	// argument placeholder (see --optional-deps-guard).
 	cmd.Flags().BoolVar(&flags.showSuppressed, "show-suppressed", false, "List every suppression the project declares, with file:line, what it covers and the stated reason: forge.yaml lint.rules (off/warn) and contracts.exclude, //forge:exclude-contract markers, forge:lint-disable* and nolint directives, and the migration and optional-dep pragmas. Read-only: runs no linter and exits 0; combines with --json and --scope")
@@ -486,8 +516,10 @@ type lintRunOptions struct {
 	allowSkip skipAllowances
 	// lanesOff is the resolved lint.lanes (lint_lanes.go).
 	lanesOff map[string]bool
-	paths    []string
-	cfg      *config.ProjectConfig
+	// noCache is --no-cache (lint_frontend_cache.go).
+	noCache bool
+	paths   []string
+	cfg     *config.ProjectConfig
 	// scope restricts findings to files under the --scope paths; nil is
 	// the whole project (lint_structured.go).
 	scope *lintScope
@@ -1035,11 +1067,24 @@ type lintVerdict struct {
 	off []string
 	// scope is the --scope value, "" for a whole-project run.
 	scope string
-	// hiddenWarnings counts findings --quiet did not print.
+	// outside counts the error findings a scoped run did not report because
+	// their files lie outside the scope, and outsideLanes names the lanes
+	// that found them. A scoped pass must not read as "an unscoped run
+	// passes too" when the lanes already know it will not.
+	outside      int
+	outsideLanes []string
+	// hiddenWarnings counts findings --quiet did not print, and hiddenRules
+	// counts them by rule, so the verdict can say what they are.
 	hiddenWarnings int
+	hiddenRules    map[string]int
 	// graced are the findings that warn only because the project's pin has
 	// not been through a release with their rule (lint_rollout.go).
 	graced []gracedRule
+	// cached names the lanes (with what they cover: "frontend lint (web)")
+	// that passed from the pass cache rather than by running
+	// (lint_frontend_cache.go). Named in every mode, --quiet included: a
+	// pass the run did not re-prove must never read as one it did.
+	cached []string
 }
 
 // render prints the success line, or returns the failure — which main
@@ -1122,6 +1167,10 @@ func (v lintVerdict) render(w io.Writer) error {
 	if len(v.graced) > 0 {
 		extras = append(extras, describeGraced(v.graced))
 	}
+	if len(v.cached) > 0 {
+		extras = append(extras, fmt.Sprintf("%s unchanged since its last pass, cached pass (--no-cache re-runs it)",
+			strings.Join(v.cached, ", ")))
+	}
 
 	// An advisory lane that could not run demotes the headline: it is a
 	// hole in the coverage, even though it cannot fail the run.
@@ -1159,10 +1208,76 @@ func (v lintVerdict) suffix() string {
 				strings.Join(v.unscoped, ", "))
 		}
 	}
+	if v.outside > 0 {
+		fmt.Fprintf(&b, "; %s outside the scope not shown (%s) — an unscoped `forge lint` reports them",
+			plural(v.outside, "error"), strings.Join(v.outsideLanes, ", "))
+	}
 	if v.hiddenWarnings > 0 {
-		fmt.Fprintf(&b, "; %s not shown (--quiet)", plural(v.hiddenWarnings, "advisory finding"))
+		fmt.Fprintf(&b, "; %s not shown (--quiet", plural(v.hiddenWarnings, "advisory finding"))
+		if rules := describeHiddenRules(v.hiddenRules); rules != "" {
+			fmt.Fprintf(&b, ": %s", rules)
+		}
+		b.WriteString("; run without --quiet to see them)")
 	}
 	return b.String()
+}
+
+// hide records findings --quiet does not print: counted as issueCount
+// counts them, and by rule.
+func (v *lintVerdict) hide(fs []lintJSONFinding) {
+	n := issueCount(fs)
+	if n == 0 {
+		return
+	}
+	v.hiddenWarnings += n
+	if v.hiddenRules == nil {
+		v.hiddenRules = map[string]int{}
+	}
+	anchored := 0
+	for _, f := range fs {
+		if f.File != "" || f.Rule != "external" {
+			v.hiddenRules[f.Rule]++
+			anchored++
+		}
+	}
+	if anchored == 0 {
+		v.hiddenRules["external"] += n
+	}
+}
+
+// hiddenRulesShown is how many rules the --quiet note names.
+const hiddenRulesShown = 3
+
+// describeHiddenRules names the rules --quiet hid, most findings first:
+// "forge-idempotency-read-undeclared ×3, forge-config-deps".
+//
+// The note used to say only "3 advisory findings not shown (--quiet)", so an
+// agent gating with --quiet learned that something was hidden, but not what,
+// and not how to see it (Ranger build, friction #10).
+func describeHiddenRules(byRule map[string]int) string {
+	rules := make([]string, 0, len(byRule))
+	for r := range byRule {
+		rules = append(rules, r)
+	}
+	sort.Slice(rules, func(i, j int) bool {
+		if byRule[rules[i]] != byRule[rules[j]] {
+			return byRule[rules[i]] > byRule[rules[j]]
+		}
+		return rules[i] < rules[j]
+	})
+	parts := make([]string, 0, hiddenRulesShown+1)
+	for i, r := range rules {
+		if i == hiddenRulesShown {
+			parts = append(parts, fmt.Sprintf("and %d more", len(rules)-hiddenRulesShown))
+			break
+		}
+		if n := byRule[r]; n > 1 {
+			parts = append(parts, fmt.Sprintf("%s ×%d", r, n))
+		} else {
+			parts = append(parts, r)
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // golangciRunArgs is the ONE place a `golangci-lint run` argv is assembled,

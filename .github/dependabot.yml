@@ -40,7 +40,7 @@ updates:
         patterns:
           - "*"
         # KCL is pinned to one release everywhere (templates.KCLVersion,
-        # enforced by TestKCLVersionIsPinnedEverywhere); it moves by hand.
+        # enforced by TestKCLVersionIsPinnedEverywhere); it moves by hand (ignore, below).
         exclude-patterns:
           - "kcl-lang.io/*"
         update-types:
@@ -60,11 +60,6 @@ updates:
           - "github.com/XSAM/otelsql"
         update-types:
           - minor
-      go-kcl:
-        patterns:
-          - "kcl-lang.io/*"
-        update-types:
-          - minor
       # Every other minor, golang.org/x included.
       go-minor:
         patterns:
@@ -80,6 +75,11 @@ updates:
         update-types:
           - minor
     ignore:
+      # KCL moves by hand, every pin at once: the three kcl-lang.io modules, templates.KCLVersion,
+      # scripts/bootstrap.sh and the kcl CLI's checksum in install-release-tool
+      # (TestKCLVersionIsPinnedEverywhere). Dependabot bumps one module per PR and cannot move
+      # the rest, so each of its KCL PRs was red (#3111, #3112; done by hand in #3122).
+      - dependency-name: "kcl-lang.io/*"
       # forge_version in forge.yaml must move with this require, and a hop can
       # carry migrations that only `forge project upgrade` runs.
       - dependency-name: github.com/reliant-labs/forge

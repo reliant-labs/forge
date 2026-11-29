@@ -173,7 +173,7 @@ const (
 // Pressure trades warm-cache reuse for disk recovery. Keep a 10-minute
 // grace period for just-finished builds; BuildKit itself protects records
 // still in use by active builds, regardless of their age. The size target
-// remains bounded, and an explicit floor "off" retains the age-only policy.
+// remains bounded; pressure overrides an explicit floor "off" too.
 const pressureBuildCacheFloor = 10 * time.Minute
 
 // parseBuildCacheFloor reads a build_cache_floor value: the floor, whether the
@@ -232,11 +232,14 @@ func (r Runner) buildCachePrune() buildCachePrune {
 		// itself: pressure only ever asks for less cache than the policy does.
 		p.MaxUsed = min(max(p.MaxUsed/2, GiB), p.MaxUsed)
 	}
-	if !sizeRule {
-		return p
-	}
 	if r.Pressure {
+		if !sizeRule {
+			floor = pressureBuildCacheFloor
+		}
 		floor = min(floor, pressureBuildCacheFloor)
+		p.SizeRule = true
+	} else if !sizeRule {
+		return p
 	}
 	// The floor never protects more than the age rule it replaces did.
 	if unused, err := time.ParseDuration(r.Policy.BuildCacheUnused); err == nil && unused < floor {

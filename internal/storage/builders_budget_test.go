@@ -73,9 +73,12 @@ func TestBuilderGCEnforcesTheBudgetBySize(t *testing.T) {
 		{name: "policy opt-out restores the age-gated budget",
 			edit:     func(r *Runner) { r.Policy.BuildCacheFloor = "off" },
 			wantArgs: []string{gib(20), "--filter until=168h"}, wantOut: "build_cache_floor off"},
-		{name: "opt-out still halves under pressure",
+		{name: "pressure overrides policy opt-out",
 			edit:     func(r *Runner) { r.Policy.BuildCacheFloor = "off"; r.Pressure = true },
-			wantArgs: []string{gib(10), "--filter until=168h"}},
+			wantArgs: []string{gib(10), "--filter until=10m0s"}, wantOut: "never cache used in the last 10m0s"},
+		{name: "pressure overrides env opt-out",
+			edit: func(r *Runner) { r.Pressure = true }, env: "off",
+			wantArgs: []string{gib(10), "--filter until=10m0s"}, wantOut: "never cache used in the last 10m0s"},
 		{name: "env opt-out overrides the policy",
 			edit: func(r *Runner) { r.Policy.BuildCacheFloor = "4h" }, env: "off",
 			wantArgs: []string{gib(20), "--filter until=168h"}},
@@ -111,39 +114,50 @@ func TestBuilderGCEnforcesTheBudgetBySize(t *testing.T) {
 // All reclaimable bulk is inside the normal floor: lowering only the size
 // target cannot free it. Model BuildKit's age and in-use eligibility gates.
 func TestBuilderGCPressureReclaimsInsideNormalFloor(t *testing.T) {
-	t.Setenv(BuildCacheFloorEnv, "")
-	for _, pressure := range []bool{false, true} {
-		r := Runner{Policy: DefaultPolicy(), Pressure: pressure}
-		prune, _ := pruneArgs(t, r, true)
-		_, age, ok := strings.Cut(prune, "--filter until=")
-		if !ok {
-			t.Fatalf("missing age filter: %q", prune)
-		}
-		floor, err := time.ParseDuration(age)
-		if err != nil {
-			t.Fatal(err)
-		}
-		remaining := uint64(30) * GiB
-		for _, record := range []struct {
-			size  uint64
-			age   time.Duration
-			inUse bool
-		}{
-			{20 * GiB, time.Hour, false},
-			{5 * GiB, time.Minute, false},
-			{5 * GiB, time.Hour, true},
-		} {
-			if remaining > r.buildCachePrune().MaxUsed && record.age > floor && !record.inUse {
-				remaining -= record.size
+	for _, tc := range []struct {
+		name, policyFloor, envFloor string
+	}{
+		{name: "default"},
+		{name: "policy opt-out", policyFloor: "off"},
+		{name: "env opt-out", envFloor: "off"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(BuildCacheFloorEnv, tc.envFloor)
+			for _, pressure := range []bool{false, true} {
+				r := Runner{Policy: DefaultPolicy(), Pressure: pressure}
+				r.Policy.BuildCacheFloor = tc.policyFloor
+				prune, _ := pruneArgs(t, r, true)
+				_, age, ok := strings.Cut(prune, "--filter until=")
+				if !ok {
+					t.Fatalf("missing age filter: %q", prune)
+				}
+				floor, err := time.ParseDuration(age)
+				if err != nil {
+					t.Fatal(err)
+				}
+				remaining := uint64(30) * GiB
+				for _, record := range []struct {
+					size  uint64
+					age   time.Duration
+					inUse bool
+				}{
+					{20 * GiB, time.Hour, false},
+					{5 * GiB, time.Minute, false},
+					{5 * GiB, time.Hour, true},
+				} {
+					if remaining > r.buildCachePrune().MaxUsed && record.age > floor && !record.inUse {
+						remaining -= record.size
+					}
+				}
+				want := uint64(30) * GiB
+				if pressure {
+					want = 10 * GiB
+				}
+				if remaining != want {
+					t.Errorf("pressure=%v: remaining %d B, want %d B (prune %q)", pressure, remaining, want, prune)
+				}
 			}
-		}
-		want := uint64(30) * GiB
-		if pressure {
-			want = 10 * GiB
-		}
-		if remaining != want {
-			t.Errorf("pressure=%v: remaining %d B, want %d B (prune %q)", pressure, remaining, want, prune)
-		}
+		})
 	}
 }
 

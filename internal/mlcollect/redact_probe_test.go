@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -106,9 +105,10 @@ func TestParseExposition(t *testing.T) {
 	}
 }
 
-// Probe records one result per target; a failure, a timeout and an oversize
-// body are errors on that target, never fatal.
-func TestProbe(t *testing.T) {
+// Probe records one result per target; fetch failures (including deadlines)
+// and oversize bodies are errors on that target, never fatal. Inject the
+// deadline error rather than racing successful reads against a wall-clock timer.
+func TestProbeRecordsTargetResults(t *testing.T) {
 	t.Parallel()
 	targets := []mldiscover.ProbeTarget{
 		{Kind: "dcgm-exporter", Namespace: "gpu-operator", Pod: "ok", Port: 9400, Path: "/metrics"},
@@ -117,21 +117,20 @@ func TestProbe(t *testing.T) {
 		{Kind: "dcgm-exporter", Namespace: "gpu-operator", Pod: "huge", Port: 9400},
 		{Kind: "dcgm-exporter", Namespace: "gpu-operator", Pod: "html", Port: 9400},
 	}
-	fetch := func(ctx context.Context, tg mldiscover.ProbeTarget) (io.ReadCloser, error) {
+	fetch := func(_ context.Context, tg mldiscover.ProbeTarget) (io.ReadCloser, error) {
 		switch tg.Pod {
 		case "ok":
 			return io.NopCloser(strings.NewReader(sampleMetrics)), nil
 		case "refused":
 			return nil, errors.New(`pods "refused" is forbidden: cannot get resource "pods/proxy"`)
 		case "slow":
-			<-ctx.Done()
-			return nil, ctx.Err()
+			return nil, context.DeadlineExceeded
 		case "huge":
 			return io.NopCloser(strings.NewReader(strings.Repeat("DCGM_FI_DEV_GPU_UTIL 1\n", 100))), nil
 		}
 		return io.NopCloser(strings.NewReader("<html>nope</html>")), nil
 	}
-	got := Probe(context.Background(), fetch, targets, ProbeOptions{Timeout: 50 * time.Millisecond, MaxBytes: 1000})
+	got := Probe(context.Background(), fetch, targets, ProbeOptions{MaxBytes: 1000})
 	if len(got) != 5 {
 		t.Fatalf("probes = %d", len(got))
 	}

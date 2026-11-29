@@ -222,9 +222,6 @@ type buildOptions struct {
 	// config check before the push, and whether a failure refuses it
 	// (config_check.go). "" and "auto" follow the rollout.
 	configCheck string
-	// hostedSites is the hosted-site push runBuild started beside the image
-	// stages, joined at the cut; nil builds them there in line.
-	hostedSites *hostedSiteBuild
 	// tag, when set, overrides the git-derived image tag computed by
 	// resolveImageTag. CI pipelines that pin the image to a release
 	// number (e.g. `--tag v1.2.3`) use this. Empty (the default) means
@@ -679,7 +676,7 @@ func refuseUnbuildableRelease(entities *KCLEntities, targets buildTargetSet, opt
 	return nil
 }
 
-func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
+func runBuild(ctx context.Context, opts buildOptions) error {
 	// Under `forge env up` each step below is a span of the run's timings
 	// (up_timings.go); standalone, the spans are nil and cost nothing.
 	// "generate" is prepareBuild: the config load is noise beside the
@@ -851,13 +848,10 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// cloud-daemon pod) serializes the Go + frontend builds and caps the
 	// child compilers, so their combined peak can't trip the OOM killer.
 	// An explicit --parallel/--no-parallel wins over the auto-decision.
-	memCaps := applyBuildConcurrency(&opts)
-	// The hosted sites depend on no image: a parallel build pushes them beside
-	// the stages below and records them at the cut (hostedSiteBuild).
-	opts.hostedSites = startHostedStaticSites(ctx, projectDirForKCL(), entities, opts)
-	defer func() {
-		buildErr = opts.hostedSites.finishOnReturn(ctx, projectDirForKCL(), opts.env, buildErr)
-	}()
+	budget := detectBuildMemoryBudget()
+	parallel, memCaps := resolveBuildConcurrency(opts.parallelSet, opts.parallel, budget)
+	opts.parallel = parallel
+	printBuildMemory(budget, memCaps)
 
 	plan := buildPlan{
 		cfg:               cfg,
@@ -953,18 +947,6 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 
 	printBuildSuccess(len(results), opts.outputDir)
 	return nil
-}
-
-// applyBuildConcurrency decides whether the build runs in parallel and the
-// child compilers' caps from the machine's memory budget, writes the decision
-// into opts and reports it. Extracted to hold runBuild under its statement
-// budget.
-func applyBuildConcurrency(opts *buildOptions) buildMemoryCaps {
-	budget := detectBuildMemoryBudget()
-	parallel, memCaps := resolveBuildConcurrency(opts.parallelSet, opts.parallel, budget)
-	opts.parallel = parallel
-	printBuildMemory(budget, memCaps)
-	return memCaps
 }
 
 // printBuildMemory reports the build's memory budget, except on an anonymous
@@ -1835,7 +1817,7 @@ func persistImageBuildStates(opts buildOptions, succeeded []buildResult) {
 // pushed is every image repository the build pushed (cutPushedRepositories):
 // the cut journal is written only when it names each of them.
 func finishReleaseArtifacts(ctx context.Context, opts buildOptions, entities *KCLEntities, pushed []string) error {
-	if err := finishHostedStaticSites(ctx, opts, entities); err != nil {
+	if err := buildHostedStaticSites(ctx, projectDirForKCL(), entities, opts); err != nil {
 		return err
 	}
 	if opts.release == "" && !opts.plan {

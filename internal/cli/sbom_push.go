@@ -160,8 +160,8 @@ type sbomUploader struct {
 // job's OIDC token, then the credentials file and the helper. So outside such
 // a job, and in one that sets FORGE_CONTROL_PLANE_TOKEN, nothing changes: the
 // upload is called with base's credential as it is (a session is not
-// elevated: the control plane admits a person by role and the deploy:read
-// grant, control-plane internal/handlers/vulnerability/authz.go). The control
+// elevated: the control plane's vulnerability handler admits a person by role
+// and the deploy:read grant). The control
 // plane mints sbom:write only on a protected ref and never for a workflow_run
 // (control-plane#3837), because a recorded SBOM is never replaced; refusedWhy
 // is its refusal of this job's identity, "" for any other outcome.

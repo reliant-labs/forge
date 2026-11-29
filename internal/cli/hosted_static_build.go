@@ -172,17 +172,19 @@ type hostedSiteBuild struct {
 }
 
 // finishOnReturn accounts for a push when an earlier stage bypassed the cut.
-// Preserve the stage error alongside any push or recording error.
-func (b *hostedSiteBuild) finishOnReturn(projectDir, env string, stageErr error) error {
+// Let the push complete unless the build context was canceled, and preserve
+// its error even when the cut already joined it.
+func (b *hostedSiteBuild) finishOnReturn(ctx context.Context, projectDir, env string, stageErr error) error {
 	if b == nil {
 		return stageErr
 	}
-	b.stop()
+	defer b.stop()
 	if b.joined {
-		return stageErr
+		return errors.Join(stageErr, b.err)
 	}
+	pushes, err := b.wait(ctx)
 	b.joined = true
-	return errors.Join(stageErr, b.err, recordHostedStaticSites(projectDir, env, b.pushes))
+	return errors.Join(stageErr, err, recordHostedStaticSites(projectDir, env, pushes))
 }
 
 // startHostedStaticSites starts the push of the hosted sites in the
@@ -226,9 +228,9 @@ func (b *hostedSiteBuild) wait(ctx context.Context) ([]hostedSitePush, error) {
 	return b.pushes, b.err
 }
 
-// stop cancels a started push and waits for it to end: a build that returns
-// before its cut (a failed image) leaves nothing running behind it. Safe on
-// nil, and after wait.
+// stop cancels a started push and waits for it to end. Used on context
+// cancellation and to release resources after joining; nothing is left running.
+// Safe on nil, and after wait.
 func (b *hostedSiteBuild) stop() {
 	if b == nil {
 		return

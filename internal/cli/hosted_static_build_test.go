@@ -122,7 +122,7 @@ func TestHostedSitesEarlyReturnAccountsForPartialPush(t *testing.T) {
 	}
 	defer b.stop()
 	testkit.Receive(t, "both site pushes to finish", b.done)
-	err := b.finishOnReturn(dir, opts.env, stageErr)
+	err := b.finishOnReturn(context.Background(), dir, opts.env, stageErr)
 	if !errors.Is(err, stageErr) || !errors.Is(err, siteErr) {
 		t.Fatalf("early return = %v, want both stage and site errors", err)
 	}
@@ -135,7 +135,7 @@ func TestHostedSitesEarlyReturnAccountsForPartialPush(t *testing.T) {
 	}
 }
 
-func TestHostedSitesEarlyReturnCancelsAndSurfacesPushError(t *testing.T) {
+func TestHostedSitesCanceledReturnSurfacesPushError(t *testing.T) {
 	dir := t.TempDir()
 	entered, _ := blockingSitePusher(t)
 	opts := buildOptions{env: "prod", parallel: true, pushPlan: pushPlan{push: true}}
@@ -146,9 +146,48 @@ func TestHostedSitesEarlyReturnCancelsAndSurfacesPushError(t *testing.T) {
 	defer b.stop()
 	testkit.Receive(t, "site push to start", entered)
 	stageErr := errors.New("shell stage failed")
-	err := b.finishOnReturn(dir, opts.env, stageErr)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := b.finishOnReturn(ctx, dir, opts.env, stageErr)
 	if !errors.Is(err, stageErr) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("early return = %v, want stage and cancellation errors", err)
+	}
+}
+
+func TestHostedSitesReturnRecordsBeforeCanceling(t *testing.T) {
+	dir := t.TempDir()
+	b := &hostedSiteBuild{
+		done: make(chan struct{}),
+		pushes: []hostedSitePush{{
+			name: "web", repository: "ghcr.io/acme/web/static.v1", digest: hostedStaticDigest,
+		}},
+		cancel: func() {
+			st, err := buildtarget.ReadState(dir, "prod", "web")
+			if err != nil || st == nil || st.Digest != hostedStaticDigest {
+				t.Errorf("push canceled before accounting for its result: %+v, %v", st, err)
+			}
+		},
+	}
+	close(b.done)
+	stageErr := errors.New("image stage failed")
+	if err := b.finishOnReturn(context.Background(), dir, "prod", stageErr); !errors.Is(err, stageErr) {
+		t.Fatalf("return = %v, want stage error", err)
+	}
+}
+
+func TestHostedSitesReturnPreservesJoinedPushError(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	siteErr := errors.New("site push failed")
+	b := &hostedSiteBuild{done: make(chan struct{}), cancel: func() {}, err: siteErr}
+	close(b.done)
+	opts := buildOptions{env: "prod", hostedSites: b}
+	if err := finishHostedStaticSites(context.Background(), opts, hostedSiteEntities()); !errors.Is(err, siteErr) {
+		t.Fatalf("cut = %v, want push error", err)
+	}
+	stageErr := errors.New("later stage failed")
+	if err := b.finishOnReturn(context.Background(), dir, opts.env, stageErr); !errors.Is(err, stageErr) || !errors.Is(err, siteErr) {
+		t.Fatalf("return after cut = %v, want stage and push errors", err)
 	}
 }
 

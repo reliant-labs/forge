@@ -856,7 +856,7 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// the stages below and records them at the cut (hostedSiteBuild).
 	opts.hostedSites = startHostedStaticSites(ctx, projectDirForKCL(), entities, opts)
 	defer func() {
-		buildErr = opts.hostedSites.finishOnReturn(projectDirForKCL(), opts.env, buildErr)
+		buildErr = opts.hostedSites.finishOnReturn(ctx, projectDirForKCL(), opts.env, buildErr)
 	}()
 
 	plan := buildPlan{

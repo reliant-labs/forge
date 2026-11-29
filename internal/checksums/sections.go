@@ -82,6 +82,12 @@ var sectionLineRE = regexp.MustCompile(`^[ \t]*(?://|#|--|<!--|/\*)[ \t]*forge:s
 // opener, then the marker key — nothing else before it.
 var hashLineRE = regexp.MustCompile(`^[ \t]*(?://|#|--|<!--|/\*)[ \t]*forge:hash=`)
 
+// IsSectionLine reports whether line is a section header, of either form.
+// Prose that merely mentions forge:section is not a header.
+func IsSectionLine(line []byte) bool {
+	return isSectionLine(line)
+}
+
 // isSectionLine reports whether line is a section header, of either form.
 func isSectionLine(line []byte) bool {
 	return bytes.Contains(line, []byte(sectionKey)) && sectionLineRE.Match(line)

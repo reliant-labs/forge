@@ -177,7 +177,7 @@ func restore(merged []byte, base, ours, theirs map[string]string) []byte {
 // the head marker's value and the merged file failing its own certification
 // (obs report 2e25920f).
 func volatileKey(lines []string, i int, key string) string {
-	if i > 0 && strings.Contains(lines[i-1], "forge:section") && !strings.Contains(lines[i-1], "forge:hash=") {
+	if i > 0 && checksums.IsSectionLine([]byte(lines[i-1])) && !strings.Contains(lines[i-1], "forge:hash=") {
 		return strings.TrimRight(lines[i-1], "\r\n") + "\x00" + key
 	}
 	return key

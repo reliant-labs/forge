@@ -417,6 +417,48 @@ func sbomUploadOutcome(ctx context.Context, endpoint, project, version string) (
 	return v.(bool), true
 }
 
+// sbomNotKeptNote is what an sbom_missing refusal of version says beside its
+// usual next step, a re-cut with SBOMs, when that step cannot help: this
+// deploy's own cut generated the release's SBOMs and the control plane at
+// endpoint did not keep them (sbomUploadOutcome), so a re-cut sends them the
+// same way (obs bbe04a11). notKept reports that case: the re-cut advice is then
+// wrong, not only incomplete. An anonymous deploy that did not cut the release
+// in this process gets the same fact as a condition. "" when neither applies:
+// the SBOMs were never generated (--no-sbom, no syft), or were kept.
+func sbomNotKeptNote(ctx context.Context, endpoint, project, version string) (note string, notKept bool) {
+	kept, known := sbomUploadOutcome(ctx, endpoint, project, version)
+	claimable := cloud.ClaimableActive()
+	switch {
+	case known && !kept && claimable:
+		return fmt.Sprintf("release %s's cut generated its SBOMs, but %s did not keep them (the cut said why), and a re-cut by this unclaimed deploy is answered the same way. "+
+			"Claim the deploy, then cut a new release (forge env build <env> --release <new version>) to have them kept and scanned", version, endpoint), true
+	case known && !kept:
+		return fmt.Sprintf("release %s's cut generated its SBOMs, but %s did not keep them (the cut's warnings said why), and a re-cut sends them the same way. "+
+			"Fix what the cut reported, then cut a new release (forge env build <env> --release <new version>)", version, endpoint), true
+	case !known && claimable:
+		return fmt.Sprintf("if the cut said %s did not keep release %s's SBOMs, a re-cut by this unclaimed deploy is answered the same way: claim the deploy first", endpoint, version), false
+	}
+	return "", false
+}
+
+// explainSBOMMissing adds sbomNotKeptNote to a control plane's sbom_missing
+// refusal of version, whose own text always asks for a re-cut. The reason
+// and exit code are the control plane's, unchanged; only the detail grows.
+func (s *hostedStore) explainSBOMMissing(ctx context.Context, version string, refused *promoteRefusedError) {
+	if refused == nil || refused.Reason != reasonSBOMMissing {
+		return
+	}
+	note, _ := sbomNotKeptNote(ctx, s.endpoint, s.project, version)
+	if note == "" {
+		return
+	}
+	if refused.Detail == "" {
+		refused.Detail = "Note: " + note
+		return
+	}
+	refused.Detail += "\n  Note: " + note
+}
+
 // The upload's request timeout: the client's default 30s, plus a second per
 // 512 KiB of the request body, up to ten minutes. The body is the gzipped
 // SBOM as proto3 JSON's base64 (4/3 its size); the cap's 32 MiB (≈43 MiB on

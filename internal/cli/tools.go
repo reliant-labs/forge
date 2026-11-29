@@ -140,8 +140,8 @@ Subcommands:
             versions this project's go.mod resolves, and check that every
             frontend declares its TypeScript plugin. Name a tool to install
             just it — including the lint tools 'forge lint' gates with
-            (golangci-lint, buf), at forge's pins, and syft and grype,
-            from sha256-verified release binaries.
+            (golangci-lint, buf), at forge's pins, and syft, grype and
+            kcl, from sha256-verified release binaries.
   pins      Print the tool versions this forge pins, for CI to read.
 
 Forge scaffolds buf.gen.yaml with 'local:' plugins by default so that
@@ -163,7 +163,7 @@ func newToolsInstallCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "install [tool...]",
-		Short: "Install codegen tools (protoc-gen-go, protoc-gen-connect-go, goimports), or the named tools (golangci-lint, buf, syft, grype)",
+		Short: "Install codegen tools (protoc-gen-go, protoc-gen-connect-go, goimports), or the named tools (golangci-lint, buf, syft, grype, kcl)",
 		Long: `Install the codegen tools forge needs on PATH for the default
 local:-plugin buf.gen.yaml workflow, plus goimports, which formats every Go
 file forge generates. Name tools to install just those, including the lint
@@ -193,6 +193,14 @@ about to go offline or an image that bakes them in. FORGE_TOOLS_MIRROR
 downloads them from a mirror of github.com (the checksum is still checked).
 A platform with no published binary builds them with 'go install'.
 
+kcl, the KCL CLI, installs the same way, at the release of the KCL runtime
+forge renders with (` + "`forge tools pins kcl`" + `). forge itself never runs it
+— it renders through that embedded runtime — so it is never fetched on first
+use: install it for a CI step or script that shells out to ` + "`kcl`" + `, and
+run it from the path this prints. kcl links a prebuilt native runtime, so a
+platform its release does not publish (darwin, linux and windows on amd64
+and arm64) cannot have it.
+
 By default, tools already present on PATH are skipped — golangci-lint only
 when it is forge's pin built with a new-enough Go. Use --force to re-install
 them.
@@ -211,7 +219,8 @@ Examples:
   forge tools install --force
   forge tools install golangci-lint
   forge tools install golangci-lint buf
-  forge tools install syft grype`,
+  forge tools install syft grype
+  forge tools install kcl`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			goErr := runToolsInstall(cmd.Context(), version, force, args...)
 			if len(args) > 0 {

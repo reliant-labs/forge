@@ -131,6 +131,11 @@ const (
 	// `forge cloud token create|list|revoke`: the control plane refuses
 	// token administration to a CLI login (reason person_session_required);
 	// a person does it in the web app (cloud_token.go, tokenAdminRefusal).
+	//
+	// `forge app delete` (and --cancel) with no terminal: the control plane
+	// wants the app's step-up and has emailed its one-time code to the
+	// caller. Nothing was scheduled or cancelled; the person who reads the
+	// email re-runs with --code (app_lifecycle.go, appStepUpPending).
 	exitNeedsHuman = 9
 )
 

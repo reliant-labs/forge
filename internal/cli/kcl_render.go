@@ -239,6 +239,23 @@ type KCLEntities struct {
 	// decoded and normalized: what a collector consumes. Nil when none is
 	// declared. Validate it with telemetry.Validate (forge env render does).
 	Telemetry []telemetry.Target `json:"telemetry,omitempty"`
+	// MLStacks are the env's declared ML stacks (output.ml_stacks), read for
+	// the render's deprecation warnings (mlScrapeDeprecations). The env
+	// document schema describes the key through envDocumentWire.
+	MLStacks []MLStackOutput `json:"-"`
+	// UncollectedTelemetry is output.uncollected_telemetry: each cluster
+	// telemetry target no node agent collects, read for the render's
+	// warning (uncollectedTelemetryWarnings). Nil when there is none.
+	UncollectedTelemetry []UncollectedTelemetryOutput `json:"-"`
+	// NodeAgents is output.node_agents: the placement of each declared
+	// forge.NodeAgent, read for the cluster bindings (declaredBindings) and
+	// the contexts the env names (envKubeContexts). Nil when none is
+	// declared.
+	NodeAgents []NodeAgentOutput `json:"-"`
+	// NoopNodeAgents is output.noop_node_agents: the clusters of the
+	// forge.NodeAgents that change nothing, read for the render's warning
+	// (noopNodeAgentWarnings). Nil when there is none.
+	NoopNodeAgents []string `json:"-"`
 	// Identity is Bundle.identity, resolved by the render: the applications
 	// and consumers derived, the deliveries and reserved managed-secret names
 	// listed. Nil when the env declares none. See release.ShapeIdentity: the
@@ -751,6 +768,9 @@ type HelmChartEntity struct {
 	// Patches are merge patches for the objects the chart renders, keyed
 	// `Kind/name` (see cluster.HelmChartSpec.Patches).
 	Patches map[string]any `json:"patches,omitempty"`
+	// Labels are stamped on every object the chart renders: set on the chart
+	// an MLStack Install lowers to (kcl/ml.k), absent on a declared one.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 // PruneEnabled reports the chart's prune setting: on unless declared off.
@@ -1064,6 +1084,33 @@ type HostInfraEntity struct {
 	// TemporalMetricsPort is the Prometheus port the server is started with
 	// (--metrics-port); 0 = a free port the server picks.
 	TemporalMetricsPort int `json:"temporal_metrics_port,omitempty"`
+
+	// engine = "minio" only.
+
+	// MinIOConsolePort is the web console's port; 0 = no console.
+	MinIOConsolePort int `json:"minio_console_port,omitempty"`
+	// MinIORegion is the region the server answers as.
+	MinIORegion string `json:"minio_region,omitempty"`
+	// MinIOBuckets are the env's buckets on this MinIO (forge.BucketOnMinIO
+	// {infra = <name>}), created at start, their anonymous access reconciled.
+	MinIOBuckets []HostInfraMinIOBucket `json:"minio_buckets,omitempty"`
+	// MinIOCORSAllowOrigin is the browser origins the S3 API allows: "*" or
+	// a comma-separated list.
+	MinIOCORSAllowOrigin string `json:"minio_cors_allow_origin,omitempty"`
+	// MinIORootUserSecret is the secret-store key holding the root user. A
+	// name, never a value: forge generates the value into the env's store.
+	MinIORootUserSecret string `json:"minio_root_user_secret,omitempty"`
+	// MinIORootPasswordSecret is the secret-store key holding the root
+	// password. A name, never a value.
+	MinIORootPasswordSecret string `json:"minio_root_password_secret,omitempty"`
+}
+
+// HostInfraMinIOBucket is one bucket a host MinIO creates.
+type HostInfraMinIOBucket struct {
+	// Name is the bucket's name.
+	Name string `json:"name"`
+	// PublicRead opens the bucket to anonymous downloads.
+	PublicRead bool `json:"public_read,omitempty"`
 }
 
 // BuildConfigEntity is the dispatched-by-type view of a workload's build
@@ -1400,11 +1447,17 @@ type FrontendEntity struct {
 	// true carries the Forge Changes the source's changes.yaml declares into
 	// the env's shape; false keeps them out. The render emits the key only
 	// when it is false, so every other frontend renders byte-identically.
-	ChangesFromSource *bool       `json:"changes_from_source,omitempty"`
-	DevRunner         string      `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
-	Port              int         `json:"port,omitempty"`
-	EnvFile           string      `json:"env_file,omitempty"`
-	EnvVars           []KCLEnvVar `json:"env_vars,omitempty"`
+	ChangesFromSource *bool `json:"changes_from_source,omitempty"`
+	// ReleaseURLs is the KCL `release_urls`: nil (unset) or true leaves the
+	// platform's per-release URLs on for an OnHosted frontend; false turns
+	// them off, recorded in the env's shape (release.Shape.HostedFrontends).
+	// The render emits the key only when it is false, so every other
+	// frontend renders byte-identically.
+	ReleaseURLs *bool       `json:"release_urls,omitempty"`
+	DevRunner   string      `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
+	Port        int         `json:"port,omitempty"`
+	EnvFile     string      `json:"env_file,omitempty"`
+	EnvVars     []KCLEnvVar `json:"env_vars,omitempty"`
 	// Config is the typed, well-known knobs block (kcl/schema.k
 	// FrontendConfig). nil when the frontend declares no `config`. forge
 	// expands it into the SAME env stream as EnvVars via frontendConfigEnv,
@@ -1461,6 +1514,14 @@ type FrontendEntity struct {
 	// publishes them as the StaticSite spec's apis; `forge env up`'s dev
 	// server proxies the same paths. Empty when the frontend declares none.
 	APIs map[string]string `json:"apis,omitempty"`
+	// MarkdownNegotiation is Frontend.markdown_negotiation (rendered only
+	// when true, and only on forge.OnHosted).
+	MarkdownNegotiation bool `json:"markdown_negotiation,omitempty"`
+	// EdgeLogs is false when the env EXPLICITLY opted out of hosted edge
+	// request logs (ObservabilitySignals.edge = False); nil, the rendered
+	// absence, means on unless observability is disabled (the implicit
+	// opt-out, edgeLogsOffIfHonoured).
+	EdgeLogs *bool `json:"edge_logs,omitempty"`
 	// APIURLs are the same APIs resolved to each workload's own URL, for the
 	// config.js forge writes itself (an own bucket, Firebase). Empty on a
 	// hosted env, where the control plane publishes `/_api/@<name>`. For a
@@ -1664,6 +1725,19 @@ type KCLEnvVar struct {
 	// pre-flight. Set by config codegen from `optional: true` on a
 	// `sensitive` proto field — never hand-authored.
 	SecretOptional bool `json:"secret_optional,omitempty"`
+
+	// FrontendURL is a forge.FrontendURL the render KEPT: its target is a
+	// hosted frontend, whose hostname only the control plane knows, so a
+	// build resolves it into Value from the env's live status
+	// (resolveBuildFrontendURLs). nil for every other var, a FrontendURL to a
+	// dev server included (the render resolved that one into Value).
+	FrontendURL *KCLFrontendURL `json:"frontend_url,omitempty"`
+}
+
+// KCLFrontendURL mirrors kcl/schema.k FrontendURL as the render keeps it.
+type KCLFrontendURL struct {
+	// Frontend names the frontend whose public URL is the value.
+	Frontend string `json:"frontend"`
 }
 
 // ObservabilityEntity is the env's typed observability declaration
@@ -1712,6 +1786,9 @@ type ObservabilityEntity struct {
 		ReplayDays        int `json:"replay_days"`
 		ErrorsDays        int `json:"errors_days"`
 		ProductEventsDays int `json:"product_events_days"`
+		// EdgeDays is ObservabilityRetention.edge_days; 0 when unset (the
+		// env's info-log retention).
+		EdgeDays int `json:"edge_days,omitempty"`
 	} `json:"retention"`
 	Agent struct {
 		Namespace      string `json:"namespace"`
@@ -1829,6 +1906,20 @@ type kclRenderRaw struct {
 	// NetworkPolicy rules; it is declared here so the env document schema
 	// carries it.
 	TelemetryCollector *kclTelemetryCollectorRaw `json:"telemetry_collector,omitempty"`
+	// UncollectedTelemetry is each cluster telemetry target no collector
+	// collects (forge's node agent runs on no cluster of the target's), for
+	// forge env render's warning (uncollectedTelemetryWarnings). Absent when
+	// there is none.
+	UncollectedTelemetry []UncollectedTelemetryOutput `json:"uncollected_telemetry,omitempty"`
+	// NodeAgents is each declared forge.NodeAgent's placement
+	// (Observability.node_agents), so a NodeAgent's connected cluster binds
+	// its cluster as a workload target's does. Absent when none is declared.
+	NodeAgents []NodeAgentOutput `json:"node_agents,omitempty"`
+	// NoopNodeAgents is the cluster of each forge.NodeAgent that does
+	// nothing: forge already runs its agent there (a forge workload runs
+	// there) and the NodeAgent overrides nothing. forge env render warns for
+	// each. Absent when there is none.
+	NoopNodeAgents []string `json:"noop_node_agents,omitempty"`
 	// Manifests is the applyable stream. Parsed loosely: only kind, name
 	// and namespace are read here (see rawManifest).
 	Manifests []rawManifest `json:"manifests,omitempty"`
@@ -2276,6 +2367,18 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if len(targets) > 0 {
 		out.Telemetry = telemetry.Normalize(targets)
 	}
+	// A key of its own, decoded apart from kclRenderRaw, so the env schema
+	// (envDocumentWire, which embeds kclRenderRaw) keeps describing it once.
+	var ml struct {
+		MLStacks []MLStackOutput `json:"ml_stacks"`
+	}
+	if err := json.Unmarshal(data, &ml); err != nil {
+		return nil, fmt.Errorf("parse kcl json: ml_stacks: %w", err)
+	}
+	out.MLStacks = ml.MLStacks
+	out.UncollectedTelemetry = raw.UncollectedTelemetry
+	out.NodeAgents = raw.NodeAgents
+	out.NoopNodeAgents = raw.NoopNodeAgents
 	for _, c := range raw.BundledCharts {
 		out.ClusterWork = append(out.ClusterWork, "HelmChart/"+c.Name)
 	}

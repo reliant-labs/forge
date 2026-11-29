@@ -158,6 +158,12 @@ type vulnPromoteInput struct {
 	Ask bool
 	// Now dates exemptions and staleness; nil is time.Now.
 	Now func() time.Time
+	// SBOMNote is sbomNotKeptNote for this release on a control-plane
+	// ledger: what a provenance_sbom refusal says about SBOMs the cut
+	// generated and the control plane did not keep. SBOMNotKept replaces
+	// the refusal's re-cut advice with it; otherwise it is appended.
+	SBOMNote    string
+	SBOMNotKept bool
 }
 
 // judgeVulnGates judges the release against provenance_sbom and vuln_gate, and
@@ -242,11 +248,19 @@ func judgeSBOMRequired(out io.Writer, in vulnPromoteInput, override string, used
 	summary := fmt.Sprintf("%d of %d artifact(s) have no SBOM: %s", len(missing), len(ships), strings.Join(missing, ", "))
 	if graded == release.DeliveryEnforce {
 		if override == "" {
+			next := "Re-cut it with SBOMs (forge env build <env> --release <new version>, without --no-sbom)"
+			switch {
+			case in.SBOMNotKept && in.SBOMNote != "":
+				// The SBOMs exist; the control plane did not keep
+				// them, and a re-cut would be answered the same way.
+				next = strings.ToUpper(in.SBOMNote[:1]) + in.SBOMNote[1:]
+			case in.SBOMNote != "":
+				next += "; " + in.SBOMNote
+			}
 			return nil, &promoteRefusedError{Reason: reasonSBOMMissing, Detail: fmt.Sprintf(
 				"%s's delivery_policy.provenance_sbom is enforce, and release %s has %s.\n"+
-					"  Re-cut it with SBOMs (forge env build <env> --release <new version>, without --no-sbom), "+
-					"or override this one promotion: --override-vuln-gate \"<why>\" (recorded)",
-				in.Env, in.Version, summary)}
+					"  %s; or override this one promotion: --override-vuln-gate \"<why>\" (recorded)",
+				in.Env, in.Version, summary, next)}
 		}
 		*used = true
 		gate.Summary = "OVERRIDDEN by " + in.Promoter + ": " + override + "; would refuse: " + summary
@@ -434,15 +448,21 @@ func checkPromotionVulnGates(ctx context.Context, out io.Writer, projectDir stri
 	if m, ok := ledger.Releases.(machineReleaseLedger); ok {
 		src = machineVulnSource{deps: promoteVulnDeps(), store: m.store, log: out}
 	}
+	var sbomNote string
+	var sbomNotKept bool
 	if hs, ok := ledger.Bindings.(*hostedStore); ok {
 		var judgedThere bool
 		if rel, src, judgedThere = hostedPromoteVulnSource(ctx, hs, in.Env, rel); judgedThere {
+			// Its sbom_missing refusal is explained where it arrives
+			// (hostedStore.explainSBOMMissing).
 			return nil, nil
 		}
+		sbomNote, sbomNotKept = sbomNotKeptNote(ctx, hs.endpoint, hs.project, in.Version)
 	}
 	return judgeVulnGates(ctx, out, vulnPromoteInput{
 		Env: in.Env, Version: in.Version, Promoter: in.Promoter, Policy: resolved, Release: rel,
 		Grades: gradeVulnRules(projectDir), Override: in.OverrideVulnGate, Gates: in.Gates, Ask: in.Ask,
+		SBOMNote: sbomNote, SBOMNotKept: sbomNotKept,
 	}, src)
 }
 

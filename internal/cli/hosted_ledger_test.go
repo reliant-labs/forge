@@ -74,6 +74,11 @@ type fakeDeployService struct {
 	// carries a vulnGateOverrideReason, as a control plane whose env's
 	// vuln_gate blocks the release does (control-plane C6).
 	vulnGateBlocks bool
+	// sbomMissing refuses every promote sbom_missing unless it carries a
+	// vulnGateOverrideReason, with control-plane's own detail, as a control
+	// plane that holds no SBOM for the release does under provenance_sbom
+	// = enforce.
+	sbomMissing bool
 	// refusalWithoutDetail sends a refusal as the reason header alone, the
 	// way a control plane without the detail descriptor would.
 	refusalWithoutDetail bool
@@ -427,6 +432,12 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.vulnGateBlocks && strings.TrimSpace(str("vulnGateOverrideReason")) == "" {
 			f.refusePromote(w, reasonVulnGateBlocked, "prod's delivery_policy.vuln_gate is enforce, and release "+version+" has a finding it blocks: CVE-2026-1111", body, list, "")
+			return
+		}
+		if f.sbomMissing && strings.TrimSpace(str("vulnGateOverrideReason")) == "" {
+			f.refusePromote(w, reasonSBOMMissing, "prod's delivery_policy.provenance_sbom is enforce, and release "+version+" has 1 of 1 artifact(s) have no SBOM: api (no SBOM). "+
+				"Re-cut it with SBOMs (`forge env build <env> --release <new version>`, without --no-sbom); "+
+				"or override this one promotion, recorded with who and why: `forge env deploy prod "+version+" --override-vuln-gate \"<why>\"`", body, list, "")
 			return
 		}
 		var scope struct {

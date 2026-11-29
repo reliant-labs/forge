@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,9 @@ type Credential struct {
 	// Scopes the issuer reported granting, when known (a stored login records
 	// them). Informational — the server decides.
 	Scopes []string
+	// helperScopes is what a SourceHelper credential's helper was asked
+	// for, so a refresh asks for the same; nil means LoginScopes.
+	helperScopes []string
 }
 
 // Identity names the credential WITHOUT its secret: the issuer's display
@@ -171,6 +175,21 @@ const helperReuseMargin = time.Minute
 // its session does not belong to — the endpoint comes from a project's KCL,
 // and a repository is not a trusted party.
 func ResolveCredential(flagToken string, ep Endpoint) (Credential, error) {
+	return ResolveCredentialScoped(flagToken, ep, nil)
+}
+
+// ResolveCredentialScoped is ResolveCredential for a command that needs only
+// scopes: the credential helper is asked for exactly those instead of
+// LoginScopes (nil or empty asks for LoginScopes). Everything before the
+// helper resolves as ResolveCredential does.
+//
+// A narrow request matters to a host whose helper picks among sessions: it
+// mints from the first one that grants EVERY scope asked for. Asking for six
+// scopes when two are needed can pass over the person's own sign-in for a
+// session bound to one resource, which a control plane refuses for an action
+// only a person may take (deleting an app). The helper's token, and a refresh
+// of it, carry the same request.
+func ResolveCredentialScoped(flagToken string, ep Endpoint, scopes []string) (Credential, error) {
 	if c, ok := claimableCredentialFor(ep); ok {
 		return c, nil
 	}
@@ -184,7 +203,7 @@ func ResolveCredential(flagToken string, ep Endpoint) (Credential, error) {
 	if t := strings.TrimSpace(os.Getenv(tokenEnv)); t != "" {
 		return Credential{Token: t, Source: SourceEnv, From: tokenEnv}, nil
 	}
-	return resolveStoredCredential(ep, tokenEnv, "", "")
+	return resolveStoredCredential(ep, tokenEnv, "", "", scopes)
 }
 
 // ResolveCredentialFor is ResolveCredential for a command that needs exactly
@@ -230,7 +249,7 @@ func (ci *ciIdentity) resolveCredentialFor(flagToken string, ep Endpoint, scope 
 		return Credential{Token: t, Source: SourceEnv, From: tokenEnv}, nil
 	}
 	if accesstoken.FederationOf(scope) == accesstoken.FederationNone {
-		return resolveStoredCredential(ep, tokenEnv, "", "")
+		return resolveStoredCredential(ep, tokenEnv, "", "", nil)
 	}
 	cred, ok, hint, err := ci.credential(ep, scope)
 	if err != nil {
@@ -240,14 +259,15 @@ func (ci *ciIdentity) resolveCredentialFor(flagToken string, ep Endpoint, scope 
 		return cred, nil
 	}
 	ciHelp := fmt.Sprintf("    permissions: id-token: write   in GitHub Actions — forge exchanges the job's OIDC token for %s, no secret\n", scope)
-	return resolveStoredCredential(ep, tokenEnv, ciHelp, hint)
+	return resolveStoredCredential(ep, tokenEnv, ciHelp, hint, nil)
 }
 
 // resolveStoredCredential is resolution past the flag and the env var: the
 // credentials file, then the helper. ciHelp is a help line naming the CI
 // identity, and hint why this CI job has none; both are empty for a scope no
-// CI identity can carry.
-func resolveStoredCredential(ep Endpoint, tokenEnv, ciHelp, hint string) (Credential, error) {
+// CI identity can carry. helperScopes is what the helper is asked for (nil:
+// LoginScopes).
+func resolveStoredCredential(ep Endpoint, tokenEnv, ciHelp, hint string, helperScopes []string) (Credential, error) {
 	helperValue := os.Getenv(cloudcred.HelperEnv)
 	hasHelper := strings.TrimSpace(helperValue) != ""
 
@@ -279,7 +299,7 @@ func resolveStoredCredential(ep Endpoint, tokenEnv, ciHelp, hint string) (Creden
 		if err != nil {
 			return Credential{}, fmt.Errorf("%w for %s: %v", ErrNoCredential, ep.URL, err)
 		}
-		cred, err := helperCredential(argv, ep)
+		cred, err := helperCredentialFor(argv, ep, helperRequest(helperScopes))
 		if err != nil {
 			return Credential{}, helperFailure(ep, tokenEnv, expiredLogin, err)
 		}
@@ -344,15 +364,17 @@ var helperMemo = struct {
 	entries map[string]Credential
 }{entries: map[string]Credential{}}
 
-// helperCredential runs the helper for ep, or returns this process's memo of
-// its last answer while that is not about to expire.
-func helperCredential(argv []string, ep Endpoint) (Credential, error) {
-	return helperCredentialFor(argv, ep, LoginScopes())
+// helperRequest is the scopes a helper is asked for: scopes, or LoginScopes
+// when none are named.
+func helperRequest(scopes []string) []string {
+	if len(scopes) == 0 {
+		return LoginScopes()
+	}
+	return scopes
 }
 
 // helperMemoKey is the memo slot for one (endpoint, helper, scopes) request.
-// The default request (LoginScopes) keeps the historical key, so
-// forgetHelperCredential drops exactly the base credential.
+// The default request (LoginScopes) keeps the historical key.
 func helperMemoKey(endpointKey string, argv, scopes []string) string {
 	key := endpointKey + "\x00" + cloudcred.FormatCommand(argv)
 	if strings.Join(scopes, " ") != strings.Join(LoginScopes(), " ") {
@@ -361,7 +383,9 @@ func helperMemoKey(endpointKey string, argv, scopes []string) string {
 	return key
 }
 
-// helperCredentialFor is helperCredential asking the helper for scopes.
+// helperCredentialFor runs the helper for ep, asking for scopes, or returns
+// this process's memo of its last answer to that request while that is not
+// about to expire.
 func helperCredentialFor(argv []string, ep Endpoint, scopes []string) (Credential, error) {
 	endpointKey, err := credentials.Normalize(ep.URL)
 	if err != nil {
@@ -392,7 +416,8 @@ func helperCredentialFor(argv []string, ep Endpoint, scopes []string) (Credentia
 	if from == "" {
 		from = "$" + cloudcred.HelperEnv + " (" + argv[0] + ")"
 	}
-	cred := Credential{Token: tok.Token, Source: SourceHelper, From: from, ExpiresAt: tok.ExpiresAt, Scopes: tok.Scopes}
+	cred := Credential{Token: tok.Token, Source: SourceHelper, From: from, ExpiresAt: tok.ExpiresAt, Scopes: tok.Scopes,
+		helperScopes: slices.Clone(scopes)}
 	helperMemo.entries[memoKey] = cred
 	return cred, nil
 }
@@ -420,8 +445,11 @@ func (c *Client) refreshedCredential() (Credential, bool) {
 	if err != nil {
 		return Credential{}, false
 	}
-	forgetHelperCredential(argv, c.Endpoint)
-	fresh, err := helperCredential(argv, c.Endpoint)
+	// The same request the credential was minted for: a narrowed one
+	// (ResolveCredentialScoped) stays narrowed.
+	scopes := helperRequest(cur.helperScopes)
+	forgetHelperCredential(argv, c.Endpoint, scopes)
+	fresh, err := helperCredentialFor(argv, c.Endpoint, scopes)
 	if err != nil || fresh.Token == "" || fresh.Token == cur.Token {
 		return Credential{}, false
 	}
@@ -432,16 +460,16 @@ func (c *Client) refreshedCredential() (Credential, bool) {
 }
 
 // forgetHelperCredential drops this process's memo of the helper's token for
-// ep, so the next helperCredential asks the helper rather than replaying a
-// token the control plane has just refused.
-func forgetHelperCredential(argv []string, ep Endpoint) {
+// ep and scopes, so the next helperCredentialFor asks the helper rather than
+// replaying a token the control plane has just refused.
+func forgetHelperCredential(argv []string, ep Endpoint, scopes []string) {
 	endpointKey, err := credentials.Normalize(ep.URL)
 	if err != nil {
 		return
 	}
 	helperMemo.Lock()
 	defer helperMemo.Unlock()
-	delete(helperMemo.entries, endpointKey+"\x00"+cloudcred.FormatCommand(argv))
+	delete(helperMemo.entries, helperMemoKey(endpointKey, argv, scopes))
 }
 
 // CredentialOrder is the resolution order in one line, for help text and

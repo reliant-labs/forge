@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -208,6 +209,15 @@ func TestEveryGenerateStepDeclaresItsMergeCase(t *testing.T) {
 // somewhere in the module, so deleting or renaming one fails here.
 func TestMergeCasesCiteTestsThatExist(t *testing.T) {
 	root := findModuleRootForRegistry(t)
+	cited := append([]string{"TestE2EMergeProperty"}, stateMergeProofs...)
+	for _, c := range mergeCases {
+		cited = append(cited, c.tests...)
+	}
+	sort.Strings(cited)
+	want := map[string]bool{}
+	for _, name := range cited {
+		want[name] = true
+	}
 	have := map[string]bool{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -223,7 +233,18 @@ func TestMergeCasesCiteTestsThatExist(t *testing.T) {
 		if !strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		f, perr := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		src, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		// Parsing every test file in the module cost most of a second (and
+		// several under load) of the -short tier. Only a file whose text
+		// names a cited test can declare one, so parse just those: the
+		// verdict is still the parser's, never the text match's.
+		if !mentionsAny(src, want) {
+			return nil
+		}
+		f, perr := parser.ParseFile(token.NewFileSet(), p, src, parser.SkipObjectResolution)
 		if perr != nil {
 			return nil
 		}
@@ -237,14 +258,27 @@ func TestMergeCasesCiteTestsThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cited := append([]string{"TestE2EMergeProperty"}, stateMergeProofs...)
-	for _, c := range mergeCases {
-		cited = append(cited, c.tests...)
-	}
-	sort.Strings(cited)
 	for _, name := range cited {
 		if !have[name] {
 			t.Errorf("merge-property proof %s does not exist (renamed or deleted?)", name)
+		}
+	}
+}
+
+// mentionsAny reports whether src spells a top-level declaration of any of
+// names, as gofmt writes one ("func TestX("). A test function cannot have
+// type parameters, so that spelling is the only one.
+func mentionsAny(src []byte, names map[string]bool) bool {
+	prefix := []byte("func Test")
+	for {
+		i := bytes.Index(src, prefix)
+		if i < 0 {
+			return false
+		}
+		src = src[i+len("func "):]
+		end := bytes.IndexByte(src, '(')
+		if end > 0 && names[string(src[:end])] {
+			return true
 		}
 	}
 }

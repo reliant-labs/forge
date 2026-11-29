@@ -284,11 +284,22 @@ func (rc *lintRunCtx) execGolangci(args []string) (golangciOutput, error) {
 	current := m.res
 	m.mu.Unlock()
 	if current.path != res.path || current.err != nil {
-		// A concurrent pass already retried: lint with what it settled on.
+		// A concurrent pass already retried: lint with what it settled on,
+		// but validate this pass too before accepting the replacement.
 		if current.err != nil {
 			return golangciOutput{}, current.err
 		}
-		return tc.run(ctx, current.path, args), nil
+		out = tc.run(ctx, current.path, args)
+		if cause := golangciReplacementFailure(out, args); cause != nil {
+			toolchain, _ := tc.moduleGoVersion(ctx, rc.moduleDir())
+			build, _ := tc.readBuild(current.path)
+			current = golangciResolution{err: exportDataSkewError(current.path, build, toolchain, moduleGoDirective(rc.moduleDir()), tc.pin, skew, cause)}
+			m.mu.Lock()
+			m.res = current
+			m.mu.Unlock()
+			return golangciOutput{}, current.err
+		}
+		return out, nil
 	}
 	next, out := retryAfterExportDataSkew(ctx, rc.moduleDir(), tc, res.path, skew, args)
 	m.mu.Lock()
@@ -511,11 +522,35 @@ func retryAfterExportDataSkew(ctx context.Context, dir string, tc golangciToolch
 	}
 
 	out := tc.run(ctx, pinned, args)
-	if again, found := detectExportDataSkew(out.combined()); found {
-		pinnedBuild, _ := tc.readBuild(pinned)
-		return fail(toolchain, fmt.Errorf("%w: %s reports %s", errPinTooOld, describeAt(pinned, pinnedBuild), again))
+	if cause := golangciReplacementFailure(out, args); cause != nil {
+		return fail(toolchain, fmt.Errorf("%s: %w", pinned, cause))
 	}
 	return golangciResolution{path: pinned}, out
+}
+
+// golangciReplacementFailure validates every replacement run before its
+// resolution is shared. Exit 1 normally means lint findings, not a failed
+// execution; guardrail passes explicitly make findings exit 0 instead.
+func golangciReplacementFailure(out golangciOutput, args []string) error {
+	if again, found := detectExportDataSkew(out.combined()); found {
+		return fmt.Errorf("%w: reports %s", errPinTooOld, again)
+	}
+	if out.err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(out.err, &exitErr) && exitErr.ExitCode() == 1 {
+		issuesExitZero := false
+		for _, arg := range args {
+			if arg == "--issues-exit-code=0" {
+				issuesExitZero = true
+			}
+		}
+		if !issuesExitZero {
+			return nil
+		}
+	}
+	return fmt.Errorf("replacement execution failed: %w: %s", out.err, strings.TrimSpace(out.combined()))
 }
 
 // exportDataSkewError is the runbook for a golangci-lint that cannot read

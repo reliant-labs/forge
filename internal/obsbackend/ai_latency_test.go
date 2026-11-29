@@ -1,11 +1,33 @@
 package obsbackend
 
 import (
+	"context"
 	"slices"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/observe/genai"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 )
+
+func TestAICallsPanelOnlyCounts(t *testing.T) {
+	p := aiPanel("")
+	if len(p.Series) != 2 || p.Series[0].Agg != "count" || p.Series[1].Agg != "count" {
+		t.Fatalf("want only call and error counts, got %+v", p.Series)
+	}
+	run := func(_ context.Context, _ string, p obsquery.Panel) ([]panelRow, []Statement, error) {
+		if p.ID == AIPanelID {
+			return []panelRow{{group: []string{"svc", genai.OpChat, ""}, values: []float64{100, 5}}}, nil, nil
+		}
+		return []panelRow{{group: []string{"svc"}, values: []float64{250}}}, nil, nil
+	}
+	res, err := aiCalls(context.Background(), AIRequest{}, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Services) != 1 || res.Services[0].Window.Model.Calls != 100 || res.Services[0].Window.Model.Errors != 5 || res.Services[0].Window.ModelP95Ms != 250 {
+		t.Fatalf("want counts and separately aggregated latency, got %+v", res.Services)
+	}
+}
 
 func TestAIModelLatencyCombinesOperations(t *testing.T) {
 	p := aiModelLatencyPanel("release-1")

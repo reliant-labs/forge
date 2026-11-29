@@ -48,7 +48,7 @@ func TestAICallsRejectsMalformedRowsAlongsideValidRows(t *testing.T) {
 		row  panelRow
 	}{
 		{"missing grouping label", panelRow{group: []string{"svc", genai.OpChat}, values: []float64{1, 0, 10}}},
-		{"missing value", panelRow{group: []string{"svc", genai.OpChat, ""}, values: []float64{1, 0}}},
+		{"missing value", panelRow{group: []string{"svc", genai.OpChat, ""}, values: []float64{1}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := func(_ context.Context, _ string, p obsquery.Panel) ([]panelRow, []Statement, error) {

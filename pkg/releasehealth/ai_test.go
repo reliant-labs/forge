@@ -197,6 +197,26 @@ func TestAIIsJudgedOnTheReleasesOwnCalls(t *testing.T) {
 	}
 }
 
+func TestAIUnscopedToolsAreCoveredByServiceUncertainty(t *testing.T) {
+	for _, version := range []string{"", "v1"} {
+		t.Run("after_version="+version, func(t *testing.T) {
+			h := aiSvc(win(100, 0, 800), win(100, 50, 5000), AITool{
+				Tool: "search", Before: AICalls{Calls: 100}, After: AICalls{Calls: 100, Errors: 50},
+			})
+			h.AfterVersion = version
+			r := judged(t, nil, h)
+			if len(r.Findings) != 0 {
+				t.Fatalf("unscoped service or tool was judged: %v", r.Findings)
+			}
+			if !slices.ContainsFunc(r.NotEvaluated, func(e string) bool {
+				return strings.Contains(e, "have no after-window AI calls of v2 (including their tools; after figures are not scoped to the judged release): agent")
+			}) {
+				t.Fatalf("missing service and tool uncertainty: %v", r.NotEvaluated)
+			}
+		})
+	}
+}
+
 func TestWithAIIsIdempotentAndListsItsThresholds(t *testing.T) {
 	hs := []AIHealth{aiSvc(win(100, 0, 800), win(100, 20, 2000))}
 	got := judged(t, nil, hs...)

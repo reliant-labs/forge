@@ -44,8 +44,8 @@ const AIPanelID = "ai-calls"
 
 // aiPanel is one window's model and tool calls, by service and tool name:
 // calls, failed calls (error status, a cancellation excepted: error.type
-// canceled is no failure, as the AI hub counts it) and the p95 duration. A
-// model call carries no tool name; each tool row is one tool's calls.
+// canceled is no failure, as the AI hub counts it). A model call carries
+// no tool name; each tool row is one tool's calls.
 // A separate service-only panel reads model latency
 // across all model operations.
 func aiPanel(version string) obsquery.Panel {
@@ -61,7 +61,6 @@ func aiPanel(version string) obsquery.Panel {
 				{Field: "span.status", Op: "eq", Value: "error"},
 				{Field: "span.attr." + genai.AttrErrorType, Op: "neq", Value: genai.ErrorTypeCanceled},
 			}},
-			{Label: "p95", Agg: "quantile", Quantile: 0.95, Field: "span.duration"},
 		},
 		GroupBy: []string{"service.name", "span.attr." + genai.AttrOperationName, "span.attr." + genai.AttrToolName},
 		Limit:   obsquery.MaxTableRows}
@@ -102,7 +101,7 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 		return res, Undetermined("ai model latency reached the table row limit (%d); incomplete AI latency cannot be evaluated", obsquery.MaxTableRows)
 	}
 	for _, r := range rows {
-		if len(r.group) < 3 || len(r.values) < 3 {
+		if len(r.group) < 3 || len(r.values) < 2 {
 			return res, Undetermined("ai calls returned an invalid row shape (%d grouping labels, %d values); incomplete AI counts cannot be evaluated", len(r.group), len(r.values))
 		}
 		name, op, tool := r.group[0], r.group[1], strings.TrimSpace(r.group[2])

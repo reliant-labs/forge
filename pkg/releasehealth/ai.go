@@ -149,6 +149,8 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 	var noAfter, thin, thinTools []string
 	for _, h := range hs {
 		if rel != "" && h.AfterVersion != rel {
+			// Service-level uncertainty covers its tools too: none of
+			// their after figures are scoped to the judged release.
 			noAfter = append(noAfter, h.Service)
 			continue
 		}
@@ -184,7 +186,7 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 	var entries []string
 	if len(noAfter) > 0 {
 		names, list := fewNames(noAfter)
-		entries = append(entries, fmt.Sprintf("%s %d service(s) have no after-window AI calls of %s (their spans carry no service.version): %s",
+		entries = append(entries, fmt.Sprintf("%s %d service(s) have no after-window AI calls of %s (including their tools; after figures are not scoped to the judged release): %s",
 			NotEvaluatedAI, len(names), rel, list))
 	}
 	if len(thin) > 0 {

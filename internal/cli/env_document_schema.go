@@ -72,6 +72,10 @@ type envDocumentWire struct {
 	// Generated are the forge.Generated commands whose YAML joins the apply
 	// stream.
 	Generated []cluster.GeneratedOutput `json:"generated,omitempty"`
+	// MLStacks are the env's declared ML stacks (forge.MLStack). Read by
+	// tools (forge ml discover, the control plane); what they lower to is in
+	// bundled_charts and telemetry.
+	MLStacks []MLStackOutput `json:"ml_stacks,omitempty"`
 	// Manifests is the applyable stream: Kubernetes objects, including one
 	// forge.dev/v1alpha1 Workload record per cluster-bound workload.
 	Manifests []map[string]any `json:"manifests,omitempty"`
@@ -163,6 +167,15 @@ func envSchemaOptions(describe func(reflect.Type, string) string) schemagen.Opti
 			},
 		},
 		Describe: describe,
+		// The scrape fields of an ML component (forge.Adopt / forge.Install),
+		// deprecated in v1.14.0: kept in the document until a future major.
+		Deprecated: map[schemagen.FieldKey]bool{
+			{Type: reflect.TypeOf(MLComponentOutput{}), Name: "selector"}:              true,
+			{Type: reflect.TypeOf(MLComponentOutput{}), Name: "port"}:                  true,
+			{Type: reflect.TypeOf(MLComponentOutput{}), Name: "allow"}:                 true,
+			{Type: reflect.TypeOf(MLComponentOutput{}), Name: "service_name"}:          true,
+			{Type: reflect.TypeOf(MLComponentOutput{}), Name: "service_name_declared"}: true,
+		},
 	}
 }
 

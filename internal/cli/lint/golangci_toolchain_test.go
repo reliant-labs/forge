@@ -521,6 +521,89 @@ func TestGolangciExportDataSkew_ThePinIsNotRebuilt(t *testing.T) {
 	}
 }
 
+// Interleave two passes at the first PATH run, without scheduling or shared
+// fake state races: the inner pass settles the retry before the outer one
+// reaches retryMu, just as a faster concurrent pass would.
+func TestGolangciExportDataSkew_SerializedReplacementValidation(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		first    golangciOutput
+		second   golangciOutput
+		want     string
+		wantRuns int
+	}{
+		{
+			name:  "failed first replacement is memoized as unavailable",
+			first: golangciOutput{stderr: "cannot load config", err: errors.New("exit status 3")},
+			want:  "cannot load config", wantRuns: 3,
+		},
+		{
+			name:   "serialized rerun reports skew even at exit zero",
+			second: golangciOutput{stdout: exportSkewReport},
+			want:   "forge's pin needs a bump", wantRuns: 4,
+		},
+		{
+			name:   "serialized rerun fails to execute",
+			second: golangciOutput{stderr: "cannot load config", err: errors.New("exit status 3")},
+			want:   "cannot load config", wantRuns: 4,
+		},
+		{
+			name:     "validated replacement is reused",
+			second:   golangciOutput{stdout: "0 issues.\n"},
+			wantRuns: 4,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, dir, pinned := newExportSkewFake(t)
+			tc := f.toolchainFor()
+			var rc *lintRunCtx
+			interleaved := false
+			runs, replacements := 0, 0
+			tc.run = func(_ context.Context, bin string, _ []string) golangciOutput {
+				runs++
+				if bin == f.onPath {
+					if !interleaved {
+						interleaved = true
+						_, innerErr := rc.execGolangci(nil)
+						if (innerErr != nil) != (tt.first.err != nil) {
+							t.Fatalf("first replacement error = %v, output = %+v", innerErr, tt.first)
+						}
+					}
+					return f.outputs[f.onPath]
+				}
+				if bin != pinned {
+					t.Fatalf("unexpected binary %s", bin)
+				}
+				replacements++
+				if replacements == 1 {
+					return tt.first
+				}
+				return tt.second
+			}
+			rc = &lintRunCtx{ctx: context.Background(), cwd: dir, golangciMemo: newGolangciMemo(tc)}
+			out, err := rc.execGolangci(nil)
+			if tt.want == "" {
+				if err != nil || out != tt.second || rc.golangci().path != pinned {
+					t.Fatalf("replacement = %+v, error = %v, resolution = %+v", out, err, rc.golangci())
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), tt.want) || out != (golangciOutput{}) {
+					t.Fatalf("want empty output and runbook containing %q, got %+v, %v", tt.want, out, err)
+				}
+				if res := rc.golangci(); res.path != "" || res.err != err {
+					t.Fatalf("failed replacement must not be shared as usable: %+v", res)
+				}
+				if _, laterErr := rc.execGolangci(nil); laterErr != err {
+					t.Fatalf("later pass error = %v, want memoized %v", laterErr, err)
+				}
+			}
+			if runs != tt.wantRuns {
+				t.Fatalf("runs = %d, want %d", runs, tt.wantRuns)
+			}
+		})
+	}
+}
+
 func TestDetectExportDataSkew(t *testing.T) {
 	for _, tc := range []struct {
 		name, output string

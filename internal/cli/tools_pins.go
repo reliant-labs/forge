@@ -57,10 +57,11 @@ buf is that version, the one ` + "`forge generate`" + ` and ` + "`forge ci gate`
 syft (SBOM generation) and grype (vulnerability scanning) are installed from
 their upstream release archives, each verified against a sha256 compiled into
 this forge, into forge's tool cache ($FORGE_TOOLS_CACHE/release) on first use
-or by ` + "`forge tools install syft grype`" + `.
+or by ` + "`forge tools install syft grype`" + `; kcl, the KCL CLI, the same way
+by ` + "`forge tools install kcl`" + `.
 
 --archives prints, as JSON, the release archives of the tools forge
-installs as binaries (syft, grype): per platform, the archive's name, URL
+installs as binaries (syft, grype, kcl): per platform, the archive's name, URL
 and sha256, and the sha256 of the executable inside it — the same data the public Go package
 github.com/reliant-labs/forge/pkg/toolpins exports, for a Dockerfile or a CI
 step that installs the same binary forge pins. --json keeps its shape, a
@@ -101,7 +102,7 @@ Examples:
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a JSON object of tool → version")
-	cmd.Flags().BoolVar(&archives, "archives", false, "Print the release archives (name, URL, sha256 per platform) of the binary tools, syft and grype, as JSON")
+	cmd.Flags().BoolVar(&archives, "archives", false, "Print the release archives (name, URL, sha256 per platform) of the binary tools, syft, grype and kcl, as JSON")
 	return cmd
 }
 

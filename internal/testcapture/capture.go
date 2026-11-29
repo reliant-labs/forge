@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/oklog/ulid/v2"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/pkg/testreport"
@@ -54,6 +55,12 @@ type CaptureOptions struct {
 	// Format declares the results' format; "" detects it.
 	Format string
 	Render string
+	// NoRecord runs and prints the command as a recorded capture would and
+	// records no report metadata. It still exports the run and writable lane
+	// directory (lane defaults to "short"); without a valid existing run,
+	// these use temporary space removed after the command exits. It is the inner
+	// loop's (`task test:short`), whose results no report should count.
+	NoRecord bool
 	// Command is run as given, never through a shell.
 	Command []string
 	Stdin   io.Reader
@@ -119,7 +126,7 @@ func Capture(ctx context.Context, opts CaptureOptions) CaptureResult {
 		return CaptureResult{ExitCode: 126, StartErr: errors.New("no command to run")}
 	}
 	c := &capture{opts: opts}
-	if Off(opts.Getenv) {
+	if opts.NoRecord || Off(opts.Getenv) {
 		return c.passThrough(ctx)
 	}
 	c.prepare(ctx)
@@ -232,15 +239,120 @@ func (c *capture) ensureLaneDir(run string) {
 	_ = os.MkdirAll(testreport.LaneDir(run, c.opts.Lane), 0o755)
 }
 
-// passThrough runs the command with nothing recorded.
+// passThrough runs the command with nothing recorded. Its output is printed
+// as a recorded run's is: a `go test -json` stream on stdout (no --results) is
+// rendered, so what a lane prints does not depend on whether it was recorded.
 func (c *capture) passThrough(ctx context.Context) CaptureResult {
 	run := c.opts.RunDir
 	if run == "" {
 		run = strings.TrimSpace(c.opts.Getenv(EnvRun))
 	}
+	env := c.opts.Environ
+	if c.opts.NoRecord {
+		// Keep the runner's environment contract without beginning a report
+		// run. Standalone inner-loop commands get disposable coverage space.
+		if c.opts.Lane == "" {
+			c.opts.Lane = "short"
+		}
+		if run != "" {
+			// Only reuse a real run under this project's runs root. A valid
+			// manifest in unrelated user data is not an artifact destination.
+			run = c.inheritedArtifactRun(run)
+		}
+		if run == "" {
+			var cleanup func()
+			run, cleanup = c.scratchRun()
+			defer cleanup()
+		}
+		if run != "" && testreport.ValidateLaneName(c.opts.Lane) == nil {
+			env = append(slices.Clone(env),
+				EnvRun+"="+run,
+				EnvLane+"="+c.opts.Lane,
+				EnvLaneDir+"="+testreport.LaneDir(run, c.opts.Lane),
+			)
+		}
+	}
 	c.ensureLaneDir(run)
-	code, err := execute(ctx, c.opts.Command, c.opts.Environ, c.opts.Stdin, c.opts.Stdout, c.opts.Stderr)
+	stdout := c.opts.Stdout
+	var st *stream
+	if c.opts.Results == "" {
+		st = c.newStream()
+		stdout = st
+	}
+	code, err := execute(ctx, c.opts.Command, env, c.opts.Stdin, stdout, c.opts.Stderr)
+	if st != nil {
+		st.flush()
+	}
 	return CaptureResult{ExitCode: code, StartErr: err}
+}
+
+// inheritedArtifactRun returns a canonical, project-owned run or no destination.
+func (c *capture) inheritedArtifactRun(run string) string {
+	root := c.opts.Begin.ProjectRoot
+	if root == "" {
+		root = c.opts.Begin.Dir
+	}
+	if root == "" {
+		root, _ = os.Getwd()
+	}
+	// Check ownership in the caller's spelling before resolving it. On Windows,
+	// EvalSymlinks expands 8.3 names (RUNNER~1), even without a symlink.
+	abs, err := filepath.Abs(run)
+	if err != nil {
+		return ""
+	}
+	lexicalRoot, err := filepath.Abs(root)
+	if err != nil || filepath.Dir(abs) != testreport.RunsRoot(lexicalRoot) {
+		return ""
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return ""
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return ""
+	}
+	runs := testreport.RunsRoot(root)
+	// The runs root itself (or an ancestor) must not redirect artifacts.
+	resolvedRuns, err := filepath.EvalSymlinks(runs)
+	if err != nil || resolvedRuns != runs {
+		return ""
+	}
+	// A run must be a directory, not a symlink. Compare the resolved path
+	// to the canonical root, allowing only the platform's path spelling changes.
+	info, err := os.Lstat(abs)
+	if err != nil || !info.IsDir() {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil || resolved != filepath.Join(resolvedRuns, filepath.Base(abs)) {
+		return ""
+	}
+	m, err := testreport.ReadRunManifest(abs)
+	if err != nil || m.ID != filepath.Base(abs) || m.CreatedAt.IsZero() {
+		return ""
+	}
+	if _, err := ulid.ParseStrict(m.ID); err != nil {
+		return ""
+	}
+	// Do not follow a lane symlink out of an otherwise valid run.
+	if info, err := os.Lstat(testreport.LaneDir(abs, c.opts.Lane)); err == nil && !info.IsDir() {
+		return ""
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	return abs
+}
+
+// scratchRun provides writable runner artifacts without creating report metadata.
+func (c *capture) scratchRun() (string, func()) {
+	run, err := os.MkdirTemp("", "forge-test-short-*")
+	if err != nil {
+		c.warn("cannot create scratch run directory: %v", err)
+		return "", func() {}
+	}
+	return run, func() { _ = os.RemoveAll(run) }
 }
 
 func (c *capture) run(ctx context.Context) CaptureResult {
@@ -373,7 +485,8 @@ type stream struct {
 	failed  bool
 }
 
-func (c *capture) openStream() *stream {
+// newStream is a stream that renders the command's stdout and stores nothing.
+func (c *capture) newStream() *stream {
 	mode := c.opts.Render
 	if mode == RenderAuto {
 		mode = RenderText
@@ -385,6 +498,13 @@ func (c *capture) openStream() *stream {
 	if !s.raw {
 		s.render = NewRenderer(c.opts.Stdout, mode == RenderVerbose)
 	}
+	return s
+}
+
+// openStream is a stream that also stores the stream in the lane's
+// results.json.
+func (c *capture) openStream() *stream {
+	s := c.newStream()
 	f, err := os.Create(filepath.Join(c.laneDir, testreport.LaneResultsFile))
 	if err != nil {
 		c.warn("cannot store the stream: %v", err)
@@ -494,7 +614,8 @@ func replaceOutput(raw []byte, from, to string) []byte {
 	return out
 }
 
-func (c *capture) closeStream(s *stream) {
+// flush handles the line the command left unended and closes the renderer.
+func (s *stream) flush() {
 	if len(s.pending) > 0 {
 		s.line(s.pending, false)
 		s.pending = nil
@@ -502,6 +623,10 @@ func (c *capture) closeStream(s *stream) {
 	if s.render != nil {
 		s.render.Close()
 	}
+}
+
+func (c *capture) closeStream(s *stream) {
+	s.flush()
 	stats := s.stats
 	c.lane.Stream = &stats
 	c.lane.Format = testreport.LaneFormatGoJSON

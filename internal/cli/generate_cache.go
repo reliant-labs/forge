@@ -1229,6 +1229,11 @@ func generateCacheEnvRelevant(name string) bool {
 	if strings.HasPrefix(name, "FORGE_") && strings.HasSuffix(name, "_SLOTS") {
 		return false
 	}
+	// FORGE_<CLASS>_SHARE sizes how wide a slot holder runs (the
+	// GOMAXPROCS it exports, itself ignored above), never what it writes.
+	if strings.HasPrefix(name, "FORGE_") && strings.HasSuffix(name, "_SHARE") {
+		return false
+	}
 	switch name {
 	case "CI", "GITHUB_ACTIONS", // buildinfo.IsCI changes what a dev build writes
 		"HOME", "XDG_CONFIG_HOME", "RELIANT_USER_CONFIG_DIR", // where user config is read from
@@ -1560,6 +1565,13 @@ func (c *generateCacheRun) record(w io.Writer, pctx *pipelineContext, ran []GenS
 		// A step that failed as a warning wrote nothing, so "0 changed"
 		// says nothing about its outputs: they may be stale.
 		fmt.Fprintf(w, "ℹ️  not recorded as a verified fixed point: %s failed; the next run runs every step.\n", strings.Join(pctx.SoftFailures, ", "))
+		return false
+	}
+	if len(pctx.foreignChanges) > 0 {
+		// Not the run's output, so not in sum — but the tree the run ended
+		// on is not one generate produced (a file created mid-run is not
+		// in the pre-run fingerprint, so movedDuringRun cannot see it).
+		fmt.Fprintf(w, "ℹ️  not recorded as a verified fixed point: %d file(s) forge does not own changed while generate ran; the next run runs every step.\n", len(pctx.foreignChanges))
 		return false
 	}
 	if pctx.validateCaveats.any() {

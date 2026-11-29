@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -57,4 +58,53 @@ func TestDescriptorBuilderRegistrationLastWins(t *testing.T) {
 			t.Fatalf("load error = %v, want legacy builder error", err)
 		}
 	})
+}
+
+// TestDescriptorBuilderRegistrationIsSafeForConcurrentUse pins the fix for the
+// data race between cli.NewRootCmd's registration and descriptor loads in
+// other goroutines (control-plane#3975): under -race this fails without
+// descriptorBuilderMu.
+func TestDescriptorBuilderRegistrationIsSafeForConcurrentUse(t *testing.T) {
+	oldBuilder, oldPolicyBuilder := descriptorBuilder, descriptorContextBuilder
+	t.Cleanup(func() {
+		descriptorBuilder, descriptorContextBuilder = oldBuilder, oldPolicyBuilder
+	})
+
+	projectDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(projectDir, "proto"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projectDir, "proto", "test.proto"), []byte("syntax = \"proto3\";\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	builderErr := errors.New("builder called")
+	legacy := func(string) error { return builderErr }
+	policy := func(string, bool) error { return builderErr }
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				if j%2 == 0 {
+					RegisterDescriptorPolicyBuilder(policy)
+				} else {
+					RegisterDescriptorBuilder(legacy)
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				if DescriptorBuilderRegistered() {
+					if _, err := LoadDescriptorWithQuiet(projectDir, true); !errors.Is(err, builderErr) {
+						t.Errorf("load error = %v, want the registered builder's error", err)
+						return
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

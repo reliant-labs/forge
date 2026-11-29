@@ -184,7 +184,7 @@ budget is now enforced by size alone, under the floor.
 
 `forge storage auto-gc --pressure` is the same pass for a disk that is short of
 room. The Reliant daemon's disk guard runs it this way. It prunes each builder
-toward half of `build_cache_gib` (at least 1 GiB, and never more than `build_cache_gib` itself),
+toward half of `build_cache_gib` (halved in bytes, so a 1 GiB budget targets 512 MiB),
 with a 10-minute floor (or `build_cache_unused` if shorter), even when
 `build_cache_floor` is `off` in the policy or environment. BuildKit still protects
 records in use by active builds. Every other layer is unchanged.

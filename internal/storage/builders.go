@@ -228,9 +228,9 @@ func (r Runner) buildCachePrune() buildCachePrune {
 	}
 	p := buildCachePrune{MaxUsed: r.Policy.BuildCacheGiB * GiB, Until: r.Policy.BuildCacheUnused, SizeRule: sizeRule}
 	if r.Pressure {
-		// Half the budget, but not below 1 GiB, and never above the budget
-		// itself: pressure only ever asks for less cache than the policy does.
-		p.MaxUsed = min(max(p.MaxUsed/2, GiB), p.MaxUsed)
+		// Halve in bytes so odd GiB budgets retain their fractional target,
+		// including a 1 GiB policy pruning toward 512 MiB.
+		p.MaxUsed /= 2
 	}
 	if r.Pressure {
 		if !sizeRule {

@@ -8,13 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
-// The shell a held build becomes waits while the tmp_dir exists and the
-// group leader is still air's child, then exits with the build's status. Here
-// a `sleep` plays the leader and this test process plays air.
+// The held shell watches air's identity directly. Here a sleep plays air.
 func TestWaiterScriptWaitsWhileAirRuns(t *testing.T) {
 	if testing.Short() {
 		t.Skip("polls once a second for real; runs in task test")
@@ -35,7 +34,11 @@ func TestWaiterScriptWaitsWhileAirRuns(t *testing.T) {
 			if err := os.Mkdir(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			w := exec.Command("/bin/sh", "-c", waiterScript, "held", dir, strconv.Itoa(leader.Process.Pid), strconv.Itoa(os.Getpid()), "7")
+			start, err := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(leader.Process.Pid)).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := exec.Command("/bin/sh", "-c", waiterScript, "held", dir, strconv.Itoa(leader.Process.Pid), strings.TrimRight(string(start), "\n"), "7")
 			if err := w.Start(); err != nil {
 				t.Fatal(err)
 			}

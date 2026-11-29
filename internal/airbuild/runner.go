@@ -18,8 +18,8 @@ type procInfo struct {
 // however many processes sit between the leader and this one, and when a
 // shell execs its last command the leader is this process itself. The ID is
 // air's pid and start time, so a later air that reuses the pid is a different
-// runner; alive reports whether the leader still has that parent (it is
-// reparented when air dies).
+// runner; alive watches air directly, since air may reap the group leader
+// before a held descendant exits.
 //
 // ok is false when the platform's process table cannot be read (lookupProc).
 func CurrentRunner() (string, func() bool, bool) {
@@ -37,10 +37,6 @@ func CurrentRunner() (string, func() bool, bool) {
 		return "", nil, false
 	}
 	alive := func() bool {
-		l, ok := lookupProc(leader)
-		if !ok || l.ppid != air {
-			return false
-		}
 		now, ok := lookupProc(air)
 		return ok && now.start == a.start
 	}

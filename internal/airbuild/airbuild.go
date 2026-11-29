@@ -49,7 +49,7 @@
 //     table forge reads, or a run that is not air's child).
 //
 // It stops waiting, and exits with the build's status, when the air that ran
-// it is gone (its process group's leader was reparented), when air removed its
+// it is gone (watching air itself, not its build-group leader), when air removed its
 // tmp_dir on exit (clean_on_exit), or on SIGINT/SIGTERM/SIGHUP — so no build
 // outlives `forge env down`.
 package airbuild
@@ -177,7 +177,7 @@ func Run(ctx context.Context, o Options) Result {
 	// The wait lasts the rest of the air session, and one is left per failed
 	// build: hand it to a shell, else give back what this process can.
 	if o.ExecWaiter {
-		_ = execWaiter(o.Out, code)
+		_ = execWaiter(o.Out, code, runner)
 	}
 	debug.FreeOSMemory()
 	o.hold(ctx, alive, sigs)

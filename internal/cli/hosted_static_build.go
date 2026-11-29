@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -64,10 +65,7 @@ var hostedStaticPusher = func(ctx context.Context, projectDir, repository string
 // stages instead (startHostedStaticSites) and records at the cut.
 func buildHostedStaticSites(ctx context.Context, projectDir string, entities *KCLEntities, opts buildOptions) error {
 	pushes, err := pushHostedStaticSites(ctx, projectDir, entities, opts)
-	if err != nil {
-		return err
-	}
-	return recordHostedStaticSites(projectDir, opts.env, pushes)
+	return errors.Join(err, recordHostedStaticSites(projectDir, opts.env, pushes))
 }
 
 // finishHostedStaticSites is the cut's hosted-site step: the push runBuild
@@ -78,10 +76,8 @@ func finishHostedStaticSites(ctx context.Context, opts buildOptions, entities *K
 		return buildHostedStaticSites(ctx, projectDirForKCL(), entities, opts)
 	}
 	pushes, err := opts.hostedSites.wait(ctx)
-	if err != nil {
-		return err
-	}
-	return recordHostedStaticSites(projectDirForKCL(), opts.env, pushes)
+	opts.hostedSites.joined = true
+	return errors.Join(err, recordHostedStaticSites(projectDirForKCL(), opts.env, pushes))
 }
 
 // hostedSitePush is one hosted site built and pushed, not yet recorded as
@@ -127,7 +123,7 @@ func pushResolvedHostedSites(ctx context.Context, projectDir string, entities *K
 	for _, f := range sites {
 		repository, digest, err := pushHostedStaticSite(ctx, projectDir, entities, opts, f)
 		if err != nil {
-			return nil, err
+			return pushes, err
 		}
 		pushes = append(pushes, hostedSitePush{name: f.Name, repository: repository, digest: digest, pushedAt: nowRFC3339()})
 	}
@@ -165,14 +161,28 @@ func recordHostedStaticSites(projectDir, env string, pushes []hostedSitePush) er
 // directory) and depend on no image, so a release no longer pays for them
 // after every image is pushed: prod's three sites of one reliant checkout ran
 // 8-12 minutes behind the images on every control-plane cut, and 29 on a
-// loaded host (2026-11-27/28). Nothing is RECORDED until the join, so a build
-// whose images fail leaves the build state exactly as a sequential one would;
-// the site artifacts it pushed are content-addressed and recorded nowhere.
+// loaded host (2026-11-27/28). Every exit joins the push and records any
+// successful artifacts, even if another stage failed, so none are orphaned.
 type hostedSiteBuild struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	pushes []hostedSitePush
 	err    error
+	joined bool // owned by the build goroutine, not the background push
+}
+
+// finishOnReturn accounts for a push when an earlier stage bypassed the cut.
+// Preserve the stage error alongside any push or recording error.
+func (b *hostedSiteBuild) finishOnReturn(projectDir, env string, stageErr error) error {
+	if b == nil {
+		return stageErr
+	}
+	b.stop()
+	if b.joined {
+		return stageErr
+	}
+	b.joined = true
+	return errors.Join(stageErr, b.err, recordHostedStaticSites(projectDir, env, b.pushes))
 }
 
 // startHostedStaticSites starts the push of the hosted sites in the
@@ -211,7 +221,7 @@ func (b *hostedSiteBuild) wait(ctx context.Context) ([]hostedSitePush, error) {
 	case <-b.done:
 	case <-ctx.Done():
 		b.stop()
-		return nil, ctx.Err()
+		return b.pushes, errors.Join(ctx.Err(), b.err)
 	}
 	return b.pushes, b.err
 }

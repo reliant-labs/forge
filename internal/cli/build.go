@@ -679,7 +679,7 @@ func refuseUnbuildableRelease(entities *KCLEntities, targets buildTargetSet, opt
 	return nil
 }
 
-func runBuild(ctx context.Context, opts buildOptions) error {
+func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// Under `forge env up` each step below is a span of the run's timings
 	// (up_timings.go); standalone, the spans are nil and cost nothing.
 	// "generate" is prepareBuild: the config load is noise beside the
@@ -855,7 +855,9 @@ func runBuild(ctx context.Context, opts buildOptions) error {
 	// The hosted sites depend on no image: a parallel build pushes them beside
 	// the stages below and records them at the cut (hostedSiteBuild).
 	opts.hostedSites = startHostedStaticSites(ctx, projectDirForKCL(), entities, opts)
-	defer opts.hostedSites.stop()
+	defer func() {
+		buildErr = opts.hostedSites.finishOnReturn(projectDirForKCL(), opts.env, buildErr)
+	}()
 
 	plan := buildPlan{
 		cfg:               cfg,

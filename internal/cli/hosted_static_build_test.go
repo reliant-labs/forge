@@ -97,6 +97,61 @@ func TestHostedSitesStopWithTheBuild(t *testing.T) {
 	b.stop() // and again, as runBuild's defer does after a join
 }
 
+func TestHostedSitesEarlyReturnAccountsForPartialPush(t *testing.T) {
+	dir := t.TempDir()
+	entities := hostedSiteEntities()
+	second := entities.Frontends[0]
+	second.Name = "docs"
+	entities.Frontends = append(entities.Frontends, second)
+	siteErr := errors.New("site push failed")
+	stageErr := errors.New("shell stage failed")
+	prev := hostedStaticPusher
+	calls := 0
+	hostedStaticPusher = func(context.Context, string, string, deploytarget.StaticSiteFrontend) (string, error) {
+		calls++
+		if calls == 2 {
+			return "", siteErr
+		}
+		return hostedStaticDigest, nil
+	}
+	t.Cleanup(func() { hostedStaticPusher = prev })
+	opts := buildOptions{env: "prod", parallel: true, pushPlan: pushPlan{push: true}}
+	b := startHostedStaticSites(context.Background(), dir, entities, opts)
+	if b == nil {
+		t.Fatal("no background push started")
+	}
+	defer b.stop()
+	testkit.Receive(t, "both site pushes to finish", b.done)
+	err := b.finishOnReturn(dir, opts.env, stageErr)
+	if !errors.Is(err, stageErr) || !errors.Is(err, siteErr) {
+		t.Fatalf("early return = %v, want both stage and site errors", err)
+	}
+	st, err := buildtarget.ReadState(dir, opts.env, "web")
+	if err != nil || st == nil || st.Digest != hostedStaticDigest {
+		t.Fatalf("successful push not accounted for: %+v, %v", st, err)
+	}
+	if st, err := buildtarget.ReadState(dir, opts.env, "docs"); err != nil || st != nil {
+		t.Fatalf("failed push recorded: %+v, %v", st, err)
+	}
+}
+
+func TestHostedSitesEarlyReturnCancelsAndSurfacesPushError(t *testing.T) {
+	dir := t.TempDir()
+	entered, _ := blockingSitePusher(t)
+	opts := buildOptions{env: "prod", parallel: true, pushPlan: pushPlan{push: true}}
+	b := startHostedStaticSites(context.Background(), dir, hostedSiteEntities(), opts)
+	if b == nil {
+		t.Fatal("no background push started")
+	}
+	defer b.stop()
+	testkit.Receive(t, "site push to start", entered)
+	stageErr := errors.New("shell stage failed")
+	err := b.finishOnReturn(dir, opts.env, stageErr)
+	if !errors.Is(err, stageErr) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("early return = %v, want stage and cancellation errors", err)
+	}
+}
+
 // TestHostedSitesBuildInLineWhenNotStarted: the cases that keep the sites at
 // the cut, in line, as before: a serial build, a build that does not push
 // (whose cut then refuses, unchanged), and a build with no hosted site.

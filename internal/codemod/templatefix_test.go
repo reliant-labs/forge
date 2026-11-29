@@ -172,6 +172,42 @@ func TestTemplateFix_CmdServerConfig(t *testing.T) {
 	}
 }
 
+func TestTemplateFix_SkipsSymlinkedParents(t *testing.T) {
+	t.Parallel()
+	for _, inside := range []bool{false, true} {
+		t.Run(fmt.Sprintf("target inside project=%v", inside), func(t *testing.T) {
+			dir := t.TempDir()
+			target := t.TempDir()
+			if inside {
+				target = filepath.Join(dir, "owned")
+			}
+			tfWrite(t, target, "cmd/serve.go", "old")
+			if err := os.MkdirAll(filepath.Join(dir, "cmd"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(dir, "cmd", "fx")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			fix := templateFix{
+				candidates: globCandidates("cmd/*/cmd/serve.go"),
+				rewrite: func(_ string, _ []byte) ([]byte, string, string) {
+					t.Fatal("must not read a candidate through a symlinked parent")
+					return []byte("new"), "changed", ""
+				},
+			}
+			for _, write := range []bool{false, true} {
+				rep, err := runTemplateFix(dir, Options{Write: write}, fix)
+				if err != nil || rep.Changed() || len(rep.Next) != 0 {
+					t.Fatalf("symlinked parent must be skipped: %+v, %v", rep, err)
+				}
+				if got := tfRead(t, target, "cmd/serve.go"); got != "old" {
+					t.Fatalf("symlink target changed: %q", got)
+				}
+			}
+		})
+	}
+}
+
 func dropBlankLines(s string) string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
@@ -192,6 +228,10 @@ func TestTemplateFix_GolangciAppendAssign(t *testing.T) {
 			t.Fatal(err)
 		}
 		render := string(out)
+		// YAML's plain scalar contains one literal backslash, not two.
+		if !strings.Contains(render, `- path: _test\.go`) || !golangciTestRule.MatchString(render) {
+			t.Fatal("matcher must recognize the rendered _test\\.go exclusion")
+		}
 		old := render
 		if strings.Contains(render, `text: "appendAssign"`) {
 			old = oldify(t, render, golangciAppendAssignRule, "")

@@ -95,20 +95,19 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 	if err != nil {
 		return rep, fmt.Errorf("read forge's ownership state: %w", err)
 	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return rep, err
+	}
 	for _, rel := range files {
 		if !opts.Scope.Contains(rel) || cs.IsDisowned(rel) {
 			continue
 		}
-		abs := filepath.Join(dir, filepath.FromSlash(rel))
-		info, err := os.Lstat(abs)
-		if os.IsNotExist(err) {
-			continue
-		}
+		abs, info, err := templateFixFile(root, rel)
 		if err != nil {
 			return rep, err
 		}
-		// A symlink may resolve outside the project. Never rewrite it.
-		if !info.Mode().IsRegular() {
+		if info == nil {
 			continue
 		}
 		src, err := os.ReadFile(abs)
@@ -136,6 +135,38 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 		}
 	}
 	return rep, nil
+}
+
+// templateFixFile checks every component beneath the resolved project root.
+// A regular file reached through a symlinked directory is not project-owned.
+func templateFixFile(root, rel string) (string, os.FileInfo, error) {
+	rel = filepath.FromSlash(rel)
+	if !filepath.IsLocal(rel) {
+		return "", nil, nil
+	}
+	parts := strings.Split(filepath.Clean(rel), string(filepath.Separator))
+	path := root
+	for i, part := range parts {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return "", nil, nil
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", nil, nil
+		}
+		if i == len(parts)-1 {
+			if info.Mode().IsRegular() {
+				return path, info, nil
+			}
+		} else if !info.IsDir() {
+			return "", nil, nil
+		}
+	}
+	return "", nil, nil
 }
 
 // globCandidates returns the project-relative files matching each pattern

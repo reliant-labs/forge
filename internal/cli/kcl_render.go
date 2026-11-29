@@ -239,6 +239,23 @@ type KCLEntities struct {
 	// decoded and normalized: what a collector consumes. Nil when none is
 	// declared. Validate it with telemetry.Validate (forge env render does).
 	Telemetry []telemetry.Target `json:"telemetry,omitempty"`
+	// MLStacks are the env's declared ML stacks (output.ml_stacks), read for
+	// the render's deprecation warnings (mlScrapeDeprecations). The env
+	// document schema describes the key through envDocumentWire.
+	MLStacks []MLStackOutput `json:"-"`
+	// UncollectedTelemetry is output.uncollected_telemetry: each cluster
+	// telemetry target no node agent collects, read for the render's
+	// warning (uncollectedTelemetryWarnings). Nil when there is none.
+	UncollectedTelemetry []UncollectedTelemetryOutput `json:"-"`
+	// NodeAgents is output.node_agents: the placement of each declared
+	// forge.NodeAgent, read for the cluster bindings (declaredBindings) and
+	// the contexts the env names (envKubeContexts). Nil when none is
+	// declared.
+	NodeAgents []NodeAgentOutput `json:"-"`
+	// NoopNodeAgents is output.noop_node_agents: the clusters of the
+	// forge.NodeAgents that change nothing, read for the render's warning
+	// (noopNodeAgentWarnings). Nil when there is none.
+	NoopNodeAgents []string `json:"-"`
 	// Identity is Bundle.identity, resolved by the render: the applications
 	// and consumers derived, the deliveries and reserved managed-secret names
 	// listed. Nil when the env declares none. See release.ShapeIdentity: the
@@ -1889,6 +1906,20 @@ type kclRenderRaw struct {
 	// NetworkPolicy rules; it is declared here so the env document schema
 	// carries it.
 	TelemetryCollector *kclTelemetryCollectorRaw `json:"telemetry_collector,omitempty"`
+	// UncollectedTelemetry is each cluster telemetry target no collector
+	// collects (forge's node agent runs on no cluster of the target's), for
+	// forge env render's warning (uncollectedTelemetryWarnings). Absent when
+	// there is none.
+	UncollectedTelemetry []UncollectedTelemetryOutput `json:"uncollected_telemetry,omitempty"`
+	// NodeAgents is each declared forge.NodeAgent's placement
+	// (Observability.node_agents), so a NodeAgent's connected cluster binds
+	// its cluster as a workload target's does. Absent when none is declared.
+	NodeAgents []NodeAgentOutput `json:"node_agents,omitempty"`
+	// NoopNodeAgents is the cluster of each forge.NodeAgent that does
+	// nothing: forge already runs its agent there (a forge workload runs
+	// there) and the NodeAgent overrides nothing. forge env render warns for
+	// each. Absent when there is none.
+	NoopNodeAgents []string `json:"noop_node_agents,omitempty"`
 	// Manifests is the applyable stream. Parsed loosely: only kind, name
 	// and namespace are read here (see rawManifest).
 	Manifests []rawManifest `json:"manifests,omitempty"`
@@ -2336,6 +2367,18 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	if len(targets) > 0 {
 		out.Telemetry = telemetry.Normalize(targets)
 	}
+	// A key of its own, decoded apart from kclRenderRaw, so the env schema
+	// (envDocumentWire, which embeds kclRenderRaw) keeps describing it once.
+	var ml struct {
+		MLStacks []MLStackOutput `json:"ml_stacks"`
+	}
+	if err := json.Unmarshal(data, &ml); err != nil {
+		return nil, fmt.Errorf("parse kcl json: ml_stacks: %w", err)
+	}
+	out.MLStacks = ml.MLStacks
+	out.UncollectedTelemetry = raw.UncollectedTelemetry
+	out.NodeAgents = raw.NodeAgents
+	out.NoopNodeAgents = raw.NoopNodeAgents
 	for _, c := range raw.BundledCharts {
 		out.ClusterWork = append(out.ClusterWork, "HelmChart/"+c.Name)
 	}

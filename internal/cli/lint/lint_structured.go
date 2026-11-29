@@ -314,6 +314,9 @@ type lintStepOutcome struct {
 	// documents, graded by applyGapPolicy. Such a lane is neither "ran"
 	// nor "skipped", exactly as in the text driver.
 	gap *laneGap
+	// elapsed is the lane's wall time, for the slow-run timing line
+	// (lint_timings.go). Zero for a lane that did not run.
+	elapsed time.Duration
 }
 
 // failedBeyondGap reports whether the lane failed for a reason other than
@@ -412,7 +415,9 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 			gated bool
 			err   error
 		)
+		began := time.Now()
 		withLaneHeartbeat("lint: "+step.name, func() { fs, gated, err = step.collect(stepRC) })
+		o.elapsed = time.Since(began)
 		if ud, ok := asUndecided(err); ok && rc.scope != nil {
 			o.undecided = ud.reason()
 			outcomes.add(o)
@@ -558,11 +563,15 @@ func collectTargetedOutcomes(
 			o   lintStepOutcome
 			err error
 		)
+		began := time.Now()
 		withLaneHeartbeat("lint: --"+lane, func() {
 			o, err = collectLaneOutcome(ctx, onlyLane(flags, lane), lane, paths, cwd, store, cfg, scope)
 		})
 		if err != nil {
 			return nil, true, err
+		}
+		if o.ran {
+			o.elapsed = time.Since(began)
 		}
 		outcomes = append(outcomes, o)
 		emit(o)
@@ -698,6 +707,8 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 			progress:      progress,
 			emit:          render.add,
 			golangciMemo:  newGolangciMemo(productionGolangciToolchain()),
+
+			frontendLintCache: newFrontendLintCache(cwd, flags.noCache, os.Getenv),
 		})
 		var last lintStepOutcome
 		switch {
@@ -716,6 +727,9 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 		return err
 	}
 
+	// A slow run says where its time went (stderr, so --quiet's stdout
+	// stays the verdict alone), before the verdict line.
+	printSlowLintTimings(os.Stderr, outcomes, time.Since(startedAt), slotWaitFrom(ctx))
 	verdictErr := render.finish()
 	if flags.gateJSON != "" {
 		return resolveGateRunResult(verdictErr, emitLintGate(flags.gateJSON, tallyFromOutcomes(outcomes), startedAt))
@@ -859,6 +873,11 @@ func (r *lintRenderer) add(o lintStepOutcome) {
 	}
 	if o.failedBeyondGap() {
 		v.failed = append(v.failed, o.name)
+	}
+	for _, f := range o.findings {
+		if f.Cached {
+			v.cached = append(v.cached, fmt.Sprintf("%s (%s)", o.name, f.cachedFor))
+		}
 	}
 
 	switch {

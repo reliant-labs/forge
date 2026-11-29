@@ -43,6 +43,8 @@ var goflagsExempt = map[string]string{
 	"internal/hostlaunch/hostlaunch.go:WithPGO":            "a dev-loop build trims by its declared GoBuild.flags (command line), not GOFLAGS",
 	"internal/hostlaunch/pgo_test.go:TestWithPGO":          "inputs to WithPGO, asserting it merges -pgo=off; never handed to go",
 	"internal/cli/up_test.go:TestWithDevLinkFlags_GOFLAGS": "inputs to withDevLinkFlags, asserting which GOFLAGS -ldflags it defers to; never handed to go",
+
+	"internal/forgedelegate/coverage_test.go:TestBuildSettingsKey": "inputs to buildSettingsKey, asserting GOFLAGS affects the cache key; never handed to go",
 }
 
 // TestGOFLAGSOverridesKeepTrimpath pins that a child environment which SETS

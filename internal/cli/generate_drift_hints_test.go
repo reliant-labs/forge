@@ -16,7 +16,12 @@ func TestTier1ExtensionPointHint(t *testing.T) {
 		{"pkg/app/app_gen.go", []string{"internal/app/providers.go", "internal/app/compose.go"}},
 		{"pkg/app/wire_gen.go", []string{"internal/app/providers.go", "internal/app/compose.go"}},
 		{"internal/handlers/orders/handlers_gen.go", []string{"contract.go", "proto"}},
-		{"internal/handlers/orders/mock_gen.go", []string{"contract.go", "proto"}},
+		// A mock_gen.go / contract_gen.go is derived from its package's
+		// contract wherever the package lives; its seam is the contract,
+		// never "NO EXTENSION POINT" (obs report 2e25920f).
+		{"internal/handlers/orders/mock_gen.go", []string{"contract.go", "//forge:contract", "forge generate"}},
+		{"internal/operators/staticsite/gcs/mock_gen.go", []string{"contract.go", "//forge:contract", "forge generate"}},
+		{"internal/billing/contract_gen.go", []string{"//forge:contract", "forge generate"}},
 
 		// pkg/app/testing.go is RETIRED: as a non-test .go file importing
 		// "testing" in a package cmd/<proj> imports, it linked package
@@ -56,6 +61,9 @@ func TestTier1ExtensionPointHint(t *testing.T) {
 				if !strings.Contains(got, want) {
 					t.Errorf("hint for %s missing %q; got %q", tt.path, want, got)
 				}
+			}
+			if strings.HasSuffix(tt.path, "mock_gen.go") && strings.Contains(got, "NO EXTENSION POINT") {
+				t.Errorf("a mock_gen.go has a seam (its contract); got %q", got)
 			}
 		})
 	}
@@ -155,5 +163,39 @@ func TestFormatTier1DriftReport_UnverifiedSentinel(t *testing.T) {
 	}
 	if strings.Contains(got, "hash stamped at the last forge write") {
 		t.Errorf("unverified entry must not claim a recorded write hash:\n%s", got)
+	}
+}
+
+// A sectioned file's report prints the hashes that were compared — the
+// section that failed, with its embedded and recomputed values — never the
+// head marker against the whole body's hash, which printed one value twice
+// after a merge (obs report 2e25920f).
+func TestFormatTier1DriftReport_SectionedNamesTheFailingSection(t *testing.T) {
+	drift := []checksums.Tier1DriftEntry{{
+		Path:         "internal/operators/staticsite/gcs/mock_gen.go",
+		RecordedHash: "49125a746e70aaaa",
+		OnDiskHash:   "49125a746e70aaaa",
+		Sectioned:    true,
+		Mismatches: []checksums.PartMismatch{
+			{Section: "MockBucket", Recorded: "1111222233334444", Computed: "5555666677778888"},
+			{Section: "MockObject", Computed: "9999aaaabbbbcccc"},
+		},
+	}}
+	got := formatTier1DriftReport(drift)
+	for _, want := range []string{
+		"certified per section",
+		"section MockBucket — embedded: 111122223333, recomputed: 555566667777",
+		"section MockObject — embedded: (no hash line), recomputed: 9999aaaabbbb",
+		"//forge:contract",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report missing %q; got:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "49125a746e70") {
+		t.Errorf("the report printed the head marker against the whole body's hash, which is not what was compared:\n%s", got)
+	}
+	if strings.Contains(got, "↪ NO EXTENSION POINT") {
+		t.Errorf("a mock_gen.go was reported as having no extension point:\n%s", got)
 	}
 }

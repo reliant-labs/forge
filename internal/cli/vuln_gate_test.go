@@ -702,3 +702,42 @@ func TestVulnGateStaleOutranksBlock(t *testing.T) {
 		t.Fatalf("a 4-day-old database: %v", err)
 	}
 }
+
+// provenance_sbom judged by forge for a control-plane ledger: a release cut
+// with --no-sbom is told to re-cut; one whose SBOMs this deploy's cut
+// generated and the control plane did not keep is told why a re-cut cannot
+// help instead (obs bbe04a11). Either way the reason is sbom_missing, exit
+// refused, and the override stays on offer.
+func TestSBOMMissingRefusalSaysWhenTheControlPlaneDidNotKeepTheSBOMs(t *testing.T) {
+	t.Parallel()
+	pol := release.DefaultDeliveryPolicy()
+	pol.ProvenanceSBOM.Mode = release.DeliveryEnforce
+	in := vulnPromoteInput{Policy: pol, Release: sbomRelease(false), Grades: pinnedVulnGrades(gatingPin, nil)}
+
+	_, _, err := judge(t, in, nil)
+	if vulnRefusalReason(t, err) != reasonSBOMMissing || !strings.Contains(err.Error(), "Re-cut it with SBOMs") || !strings.Contains(err.Error(), "without --no-sbom") {
+		t.Fatalf("a --no-sbom release: %v", err)
+	}
+
+	ctx := withSBOMUploadOutcomes(context.Background())
+	noteSBOMUploadOutcome(ctx, "https://cp.test", "acme", "v1.7.0", false)
+	in.SBOMNote, in.SBOMNotKept = sbomNotKeptNote(ctx, "https://cp.test", "acme", "v1.7.0")
+	if !in.SBOMNotKept {
+		t.Fatal("a refused upload is not reported as not kept")
+	}
+	_, _, err = judge(t, in, nil)
+	msg := err.Error()
+	if vulnRefusalReason(t, err) != reasonSBOMMissing || strings.Contains(msg, "Re-cut it with SBOMs") ||
+		!strings.Contains(msg, "Release v1.7.0's cut generated its SBOMs, but https://cp.test did not keep them") ||
+		!strings.Contains(msg, "or override this one promotion: --override-vuln-gate") {
+		t.Fatalf("SBOMs the control plane did not keep:\n%s", msg)
+	}
+
+	noteSBOMUploadOutcome(ctx, "https://cp.test", "acme", "v1.7.0", true)
+	if note, notKept := sbomNotKeptNote(ctx, "https://cp.test", "acme", "v1.7.0"); note != "" || notKept {
+		t.Errorf("kept SBOMs got a note: %q %v", note, notKept)
+	}
+	if note, _ := sbomNotKeptNote(context.Background(), "https://cp.test", "acme", "v1.7.0"); note != "" {
+		t.Errorf("a signed-in release this deploy did not cut got a note: %q", note)
+	}
+}

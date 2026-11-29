@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1273,5 +1274,79 @@ func TestLedgerOnlyPromoteJudgesTheControlPlanesFindings(t *testing.T) {
 	gates, _ = ledgerOnlyVulnGates(t, fake)
 	if vg := gateNamed(gates, vulnGateGateName); vg == nil || vg.Details["verdict"] != string(vulnscan.VerdictUnscanned) || !strings.Contains(vg.Summary, "does not serve findings") {
 		t.Errorf("no findings served: %+v", vg)
+	}
+}
+
+// sbomMissingAfterCut cuts release v1.0.0 through fake (whose uploads it
+// configures), then promotes it to prod on a control plane that refuses it
+// sbom_missing, and returns the refusal.
+func sbomMissingAfterCut(ctx context.Context, t *testing.T, fake *fakeVulnService) *promoteRefusedError {
+	t.Helper()
+	hs, r, _ := hostedSBOMCut(t, fake, "api")
+	fake.next.(*fakeDeployService).sbomMissing = true
+	if _, err := hs.Cut(ctx, r); err != nil {
+		t.Fatalf("cut: %v", err)
+	}
+	_, err := hs.Append(ctx, release.Promotion{Env: "prod", Release: r.Version, Kind: release.KindPromote}, appendGuard{})
+	var refused *promoteRefusedError
+	if !errors.As(err, &refused) {
+		t.Fatalf("want a promotion refusal, got %v", err)
+	}
+	if refused.Reason != reasonSBOMMissing || refused.ExitCode() != exitRefused || refused.toJSON().Reason != reasonSBOMMissing {
+		t.Fatalf("refusal %s exits %d, want %s / %d", refused.Reason, refused.ExitCode(), reasonSBOMMissing, exitRefused)
+	}
+	if !strings.HasPrefix(refused.Detail, "prod's delivery_policy.provenance_sbom is enforce") {
+		t.Errorf("the control plane's own detail was not kept first:\n%s", refused.Detail)
+	}
+	return refused
+}
+
+// A control plane's sbom_missing refusal always asks for a re-cut. When this
+// deploy's cut generated the SBOMs and the control plane did not keep them,
+// a re-cut sends them the same way, so the refusal says that and what to do
+// instead (obs bbe04a11); the reason and exit code stay the control plane's.
+// A cut whose SBOMs were kept, or a release this process did not cut, keeps
+// the control plane's text alone.
+func TestSBOMMissingRefusalNamesTheRefusedUpload(t *testing.T) {
+	t.Parallel()
+	ctx := withSBOMUploadOutcomes(context.Background())
+	refused := sbomMissingAfterCut(ctx, t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}, refuseUpload: true})
+	msg := refused.Error()
+	for _, want := range []string{
+		"Note: release v1.0.0's cut generated its SBOMs, but ",
+		"did not keep them (the cut's warnings said why), and a re-cut sends them the same way",
+		"Fix what the cut reported, then cut a new release",
+		"--override-vuln-gate",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal is missing %q:\n%s", want, msg)
+		}
+	}
+	if !strings.Contains(refused.toJSON().Detail, "did not keep them") {
+		t.Errorf("--json detail does not carry the note: %q", refused.toJSON().Detail)
+	}
+
+	kept := sbomMissingAfterCut(withSBOMUploadOutcomes(context.Background()), t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}})
+	if strings.Contains(kept.Detail, "Note:") {
+		t.Errorf("a cut whose SBOMs were kept got the note:\n%s", kept.Detail)
+	}
+	unknown := sbomMissingAfterCut(context.Background(), t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}, refuseUpload: true})
+	if strings.Contains(unknown.Detail, "Note:") {
+		t.Errorf("a signed-in release this deploy did not upload got the note:\n%s", unknown.Detail)
+	}
+}
+
+// An anonymous deploy's refused SBOMs: claim first, then a new release. One
+// whose cut this process did not see gets the same fact as a condition. Not
+// parallel: claimable mode is process-wide.
+func TestClaimableSBOMMissingRefusalSaysClaimFirst(t *testing.T) {
+	useClaimableForOutput(t)
+	refused := sbomMissingAfterCut(withSBOMUploadOutcomes(context.Background()), t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}, refuseUpload: true})
+	if msg := refused.Error(); !strings.Contains(msg, "a re-cut by this unclaimed deploy is answered the same way. Claim the deploy, then cut a new release") {
+		t.Errorf("refusal does not say to claim first:\n%s", msg)
+	}
+	unknown := sbomMissingAfterCut(context.Background(), t, &fakeVulnService{features: []string{hostedVulnFeatureSBOMUpload}, refuseUpload: true})
+	if msg := unknown.Error(); !strings.Contains(msg, "Note: if the cut said ") || !strings.Contains(msg, "claim the deploy first") {
+		t.Errorf("an unclaimed refusal of a release cut elsewhere does not say to claim first:\n%s", msg)
 	}
 }

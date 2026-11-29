@@ -266,7 +266,7 @@ func newEnvRetainedListCmd() *cobra.Command {
 		Short: "List the retained databases of this app (--all: of your organization)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			t, err := resolveAppTarget("forge env retained list", token, endpoint)
+			t, err := resolveAppTarget("forge env retained list", token, endpoint, nil)
 			if err != nil {
 				return err
 			}
@@ -306,7 +306,7 @@ admin.`,
 				return fmt.Errorf("refusing to purge retained database %q without confirmation: no interactive terminal (or CI is set)\n"+
 					"fix: re-run with `--yes` to confirm non-interactively", ref)
 			}
-			t, err := resolveAppTarget("forge env retained purge "+ref, token, endpoint)
+			t, err := resolveAppTarget("forge env retained purge "+ref, token, endpoint, nil)
 			if err != nil {
 				return err
 			}

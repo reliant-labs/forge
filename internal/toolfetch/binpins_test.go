@@ -75,7 +75,7 @@ func TestInstallRefusesAnExecutableThatMissesItsPin(t *testing.T) {
 //
 //	FORGE_TEST_TOOLFETCH_LIVE=1 go test -run TestPinnedBinaryChecksumsMatchTheirArchives ./internal/toolfetch/
 func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
-	testkit.Slow(t, "downloads every pinned syft and grype archive")
+	testkit.Slow(t, "downloads every pinned syft, grype and kcl archive")
 	if os.Getenv("FORGE_TEST_TOOLFETCH_LIVE") != "1" {
 		t.Skip("set FORGE_TEST_TOOLFETCH_LIVE=1 to download every pinned archive and re-derive the executable pins")
 	}

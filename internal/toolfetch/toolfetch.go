@@ -1,7 +1,8 @@
-// Package toolfetch installs non-Go tools forge runs for itself — today syft
-// (SBOM generation) and grype (vulnerability scanning) — as pinned upstream
-// release binaries, each archive verified against a sha256 compiled into
-// forge before a byte of it is extracted.
+// Package toolfetch installs non-Go tools forge pins — syft (SBOM
+// generation) and grype (vulnerability scanning), which forge runs for
+// itself, and the KCL CLI, which `forge tools install kcl` installs on
+// request — as pinned upstream release binaries, each archive verified
+// against a sha256 compiled into forge before a byte of it is extracted.
 //
 // # Using it
 //
@@ -155,12 +156,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/toolcache"
+	"github.com/reliant-labs/forge/pkg/toolpins"
 )
 
 // EnvMirror replaces https://github.com as the base of every release
@@ -198,8 +201,13 @@ type Tool struct {
 	// Repo is the GitHub owner/repo the release is published under.
 	Repo string
 	// GoPackage is the main package `go install` builds when the platform
-	// has no published binary.
+	// has no published binary. "" means none can: such a platform is
+	// MethodUnavailable.
 	GoPackage string
+	// AssetPattern is how the release names its archives when that is not
+	// goreleaser's layout ("" means goreleaser's): toolpins.Tool's
+	// ArchivePattern, rendered by Asset.
+	AssetPattern string
 	// Checksums maps a release asset's file name to its sha256, copied from
 	// the release's checksums file. A platform whose asset is absent has no
 	// verified binary.
@@ -212,14 +220,12 @@ type Tool struct {
 	BinaryChecksums map[string]string
 }
 
-// Asset is the release archive name for goos/goarch, in goreleaser's
-// <name>_<version>_<os>_<arch>.<ext> layout (.zip on Windows).
+// Asset is the release archive name for goos/goarch: AssetPattern rendered,
+// by default goreleaser's <name>_<version>_<os>_<arch>.<ext> layout (.zip on
+// Windows). pkg/toolpins renders it, so the two never name an archive
+// differently.
 func (t Tool) Asset(goos, goarch string) string {
-	ext := ".tar.gz"
-	if goos == "windows" {
-		ext = ".zip"
-	}
-	return fmt.Sprintf("%s_%s_%s_%s%s", t.Name, strings.TrimPrefix(t.Version, "v"), goos, goarch, ext)
+	return toolpins.Tool{Name: t.Name, Version: t.Version, ArchivePattern: t.AssetPattern}.ArchiveName(goos, goarch)
 }
 
 // Binary is the executable's file name on goos.
@@ -235,6 +241,16 @@ func (t Tool) Binary(goos string) string {
 func (t Tool) binaryChecksum(goos, goarch string) (string, bool) {
 	sum, ok := t.BinaryChecksums[t.Asset(goos, goarch)]
 	return sum, ok
+}
+
+// assets is every release archive t pins, sorted.
+func (t Tool) assets() []string {
+	out := make([]string, 0, len(t.Checksums))
+	for a := range t.Checksums {
+		out = append(out, a)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // checksum returns the pinned sha256 of goos/goarch's asset, if any.
@@ -589,6 +605,13 @@ func (f *Fetcher) Ensure(ctx context.Context, t Tool) (Installed, error) {
 	case MethodGoInstall:
 		build = func(ctx context.Context, stage string) error { return f.installGo(ctx, t, stage) }
 	default:
+		if t.GoPackage == "" {
+			// Nothing builds it from source (kcl links a prebuilt native
+			// runtime): only a platform the release publishes has it.
+			return Installed{}, fmt.Errorf("%s %s: no published binary for %s that forge has a checksum for, and %s cannot be built with go install: %w\n"+
+				"  run it on a platform %s publishes: %s",
+				t.Name, t.Version, f.platform(), t.Name, ErrUnavailable, t.Name, strings.Join(t.assets(), ", "))
+		}
 		return Installed{}, fmt.Errorf(
 			"%s %s: no published binary for %s that forge has a checksum for, and no Go toolchain on PATH to build %s@%s with: %w\n"+
 				"  anything that needs %s reports \"not scanned\", never clean — install Go, or run forge on a platform %s publishes",

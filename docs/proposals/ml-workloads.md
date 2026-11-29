@@ -493,6 +493,12 @@ What is deliberately **not** proposed:
   KServe). A wrapper drifts from the CRD it copies. A KServe InferenceService
   goes in `forge.Manifests`, with the model digest substituted through
   `release_inputs`, which already pins external references at render.
+  Reaffirmed (owner direction "simpler is better", 2026-11-26): ml-mvp.md's
+  typed add-ons and `forge.ModelService` were dropped for this reason. A
+  `forge.Manifests` group gains a generic release-stamp option. It stamps the
+  release labels and resource attributes forge puts on every workload onto the
+  group's objects, so an InferenceService in Manifests is release-stamped like
+  a workload.
 - **A seventh workload kind.** A kind needs a row in the capability matrix
   (`kcl/lib/capabilities.k:155-270`) and a hosted-profile story, and training
   wants launch-many semantics that Workload lacks. `forge.Training` holds a
@@ -789,13 +795,13 @@ change for a team whose cloud streaming matters more.
 
 ## 4. Control plane
 
-| Piece                     | What it does                                                                                                                                                                                                                      | Built on                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Inventory store           | Latest inventory per connected cluster (components found, version, adopted or installed or missing), derived from `k8sobjects` logs by `pkg/mldiscover`                                                                           | ClickHouse `t_<org>`; a small Postgres row per cluster for the latest summary                    |
-| Machines query            | Nodes, accelerators, allocation (pod specs) against utilisation (adapter), health flags                                                                                                                                           | `pkg/obsquery` new `Machines` and `Accelerators` families, used by both CLI and console          |
-| Recommendations engine    | Evaluates `pkg/mlrecs` rules on a schedule per cluster and stores findings, with first seen, last seen and evidence. A declared `RecommendationDecision` (read from the deployed release shape) hides a finding until it expires. | The `pkg/releasehealth` precedent: a pure rule package the CLI and control plane both run        |
-| Runs                      | Records launches and their status, restarts, preemptions and artifacts, read from the orchestrator CR through the collector's watch                                                                                               | New `MLService` (`ListRuns`, `GetRun`, `LaunchRun`, `ListModels`, `GetMachines`, `ListFindings`) |
-| Release health, inference | Adds metric-based findings (TTFT p95, queue wait, KV-cache saturation) to the span-based ones, gated by `min_requests` as now                                                                                                     | `pkg/releasehealth` gains a metric finding type                                                  |
+| Piece                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                    | Built on                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Inventory store           | Latest inventory per connected cluster (components found, version, adopted or installed or missing), derived from `k8sobjects` logs by `pkg/mldiscover`                                                                                                                                                                                                                                                         | ClickHouse `t_<org>`; a small Postgres row per cluster for the latest summary                    |
+| Machines query            | Nodes, accelerators, allocation (pod specs) against utilisation (adapter), health flags                                                                                                                                                                                                                                                                                                                         | `pkg/obsquery` new `Machines` and `Accelerators` families, used by both CLI and console          |
+| Recommendations engine    | Evaluates `pkg/mlrecs` rules on a schedule per cluster and stores findings, with first seen, last seen and evidence. A declared `RecommendationDecision` (read from the deployed release shape) hides a finding until it expires.                                                                                                                                                                               | The `pkg/releasehealth` precedent: a pure rule package the CLI and control plane both run        |
+| Runs                      | Records launches and their status, restarts, preemptions and artifacts, read from Kueue Workload, JobSet and TrainJob status and Kubernetes events through the collector's watch (phase 1, no new table; amended, owner direction "simpler is better", 2026-11-26). A control-plane Postgres table comes when attempts and fencing need durable state (checkpoint publish, fencing, SDK-written data, launches) | New `MLService` (`ListRuns`, `GetRun`, `LaunchRun`, `ListModels`, `GetMachines`, `ListFindings`) |
+| Release health, inference | Adds metric-based findings (TTFT p95, queue wait, KV-cache saturation) to the span-based ones, gated by `min_requests` as now                                                                                                                                                                                                                                                                                   | `pkg/releasehealth` gains a metric finding type                                                  |
 
 **Launching a run** (`LaunchRun`, or `forge ml run <training> --set lr=3e-4`):
 
@@ -1065,6 +1071,48 @@ Every drill-down reuses what forge already has. None adds a second pipeline.
 | Release health (`pkg/releasehealth`): before/after windows gated by `min_requests` (`baseline.go`), changed ops, attribution                                                                                                                 | Judging a model release on inference SLIs (section 4's metric finding type)                                                                                                                  |
 | Runtime context ([runtime-context.md](runtime-context.md), accepted, in implementation): telemetry joined to code, diff and agent                                                                                                            | A training regression traced to the commit that changed the template                                                                                                                         |
 
+### Attribute names
+
+Amended (owner direction "simpler is better", 2026-11-26): forge uses an
+OpenTelemetry name wherever one exists, and `ml.*` only where OpenTelemetry has
+none. Verified 2026-11-26 against open-telemetry/semantic-conventions main and
+the new open-telemetry/semantic-conventions-genai repository, where the GenAI
+conventions now live. Every `gen_ai.*` and `hw.*` name is in development
+stability, so the neutral field set ([section 3.4](#34-one-accelerator-model))
+sits between them and the dashboards, and a rename is a data change.
+
+| Concept                     | Name                                                                                                                                                                                                                                                                                                                                                                                          | Stability                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Training template, workload | `service.name` (forge sets it per workload); `k8s.job.name`                                                                                                                                                                                                                                                                                                                                   | stable                       |
+| Release                     | `service.version` (forge already stamps it)                                                                                                                                                                                                                                                                                                                                                   | stable                       |
+| Cluster objects             | `k8s.cluster.name`, `k8s.node.name`, `k8s.namespace.name`, `k8s.pod.name`, `k8s.container.name`, `k8s.job.name`                                                                                                                                                                                                                                                                               | stable                       |
+| Host                        | `host.name`, `host.id`                                                                                                                                                                                                                                                                                                                                                                        | development                  |
+| GPU device                  | attributes `hw.id`, `hw.type` = `gpu`, `hw.vendor`, `hw.model`, `hw.serial_number`, `hw.driver_version`, `hw.firmware_version`, `hw.gpu.task`; metrics `hw.gpu.utilization`, `hw.gpu.memory.usage`, `hw.gpu.memory.limit`, `hw.gpu.memory.utilization`, `hw.gpu.io`, `hw.gpu.errors`, `hw.gpu.status`; power and energy through the generic `hw.power` and `hw.energy` with `hw.type` = `gpu` | development                  |
+| Model identity (serving)    | `gen_ai.request.model`, `gen_ai.response.model`. The digest is not an attribute: join `service.version` and the model name to the release ledger's `oci` artifact                                                                                                                                                                                                                             | development                  |
+| Provider                    | `gen_ai.provider.name` (`gen_ai.system` is deprecated)                                                                                                                                                                                                                                                                                                                                        | development                  |
+| Serving latency             | `gen_ai.server.request.duration`, `gen_ai.server.time_to_first_token`, `gen_ai.server.time_per_output_token`; `gen_ai.operation.name`                                                                                                                                                                                                                                                         | development                  |
+| Client tokens               | `gen_ai.client.token.usage` is deprecated. The genai repository has `gen_ai.client.inference.usage.*` token metrics; the exact names are unverified                                                                                                                                                                                                                                           | development, names to verify |
+| Run                         | `ml.run.id` (resource), the run ledger's id                                                                                                                                                                                                                                                                                                                                                   | forge                        |
+| Attempt                     | `ml.attempt` (resource, integer, unique within the run); `ml.world_size` (resource); `ml.rank` only on per-rank instruments                                                                                                                                                                                                                                                                   | forge                        |
+| Step                        | `ml.train.step`, `ml.train.steps.total`, `ml.train.step.duration` (attribute `ml.step.phase`; `ml.phase` is its deprecated alias), `ml.train.rank.step.duration`, `ml.train.tokens`, `ml.train.samples`                                                                                                                                                                                       | forge                        |
+| Checkpoint                  | `ml.checkpoint.duration` (attribute `ml.checkpoint.op`), `ml.checkpoint.bytes`, `ml.checkpoint.step`; spans `ml.checkpoint.save` and `ml.checkpoint.load`                                                                                                                                                                                                                                     | forge                        |
+| Not in OpenTelemetry        | per-GPU temperature, a Kubernetes device attribute, a `gpu.*` namespace, a model digest or version, anything for training                                                                                                                                                                                                                                                                     | —                            |
+
+DCGM series with no OpenTelemetry equivalent (profiling fields, temperature, Xid)
+keep the vendor's own name through the accelerator adapter
+([decision 3](#11-owner-decisions-decided-2026-11-26)). Names that earlier drafts
+carried and are now gone: `ml.training.name` is `service.name`; `ml.model.name`
+and `ml.model.digest` are `gen_ai.request.model` plus the release ledger through
+`service.version`; `ml.phase.key` and `ml.phase.kind` are the run ledger;
+`ml.framework*`, `ml.nccl.version`, `ml.parallel.*` and `ml.model.params` are run
+parameters in the ledger, as MLflow records them; loss, learning rate, gradient
+norm, MFU inputs, memory, MoE and `ml.rl.*` series are step-keyed scalars the
+user names; the `ml.model.load` span is the serving runtime's own startup
+signals and the readiness condition; `ml.eval.score` is an eval result in the
+ledger. Activity-stream event types (`ml.run.launched`, `ml.attempt.ended`,
+`ml.checkpoint.durable`, `ml.eval.regressed`, `ml.model.promoted`) are activity
+verbs, not OpenTelemetry attributes, and are unchanged.
+
 ### Drill-down 1: hardware dashboards
 
 **The questions it answers.** Is this GPU busy, or only allocated? Is it doing
@@ -1075,7 +1123,14 @@ bottleneck?
 **Data.** The adopted vendor exporter, through the neutral field set of
 [section 3.4](#34-one-accelerator-model). For NVIDIA, the DCGM exporter. Its
 default counter file omits several of these fields, so each row names its field
-and what happens when it is absent:
+and what happens when it is absent. The neutral field is named after
+OpenTelemetry's hardware conventions where they have one (`hw.gpu.utilization`,
+`hw.gpu.memory.usage`, `hw.gpu.memory.limit`, `hw.gpu.io`, `hw.gpu.errors`,
+`hw.gpu.status`, `hw.power`, `hw.energy`; device attributes `hw.id`, `hw.model`,
+`hw.vendor`, `hw.driver_version`), with `k8s.*` and `host.*` for where the device
+is. OpenTelemetry has no per-GPU temperature, profiling, Xid or interconnect
+name, so those keep the vendor's name through the adapter
+([Attribute names](#attribute-names)):
 
 | Neutral field               | DCGM field (verify names against the discovered exporter version)                                                                                                                 | When absent                                                                              |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -1140,15 +1195,15 @@ does the cluster lose to waiting?
 built from what the cluster already records. It extends the six cold-start
 stages of [section 3.6](#36-cold-start) with the queue in front of them:
 
-| Stage                | From → to                                                    | Source (no new privilege unless noted)                                                                                                                            | Why it waited: the reasons we classify                                                                                                                                          |
-| -------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Queued               | Kueue Workload created → `QuotaReserved`                     | Workload conditions from the collector's `k8sobjects` watch; Kueue's `kueue_admission_wait_time_seconds` and `kueue_pending_workloads`                            | The condition message: insufficient unused quota in a flavor, the cohort's borrowing limit, waiting behind higher priority. Requeues after `Evicted` or `Preempted` are counted |
-| Admission checks     | `QuotaReserved` → `Admitted`                                 | Workload conditions                                                                                                                                               | A pending admission check, e.g. a ProvisioningRequest                                                                                                                           |
-| Scheduling           | pod created → `PodScheduled`                                 | the pod condition; `FailedScheduling` events                                                                                                                      | The event message, classed: insufficient `nvidia.com/gpu` (or memory, CPU), untolerated taint, node selector or affinity, topology spread, volume binding, pending preemption   |
-| Node provisioning    | scale-up triggered → node `Ready`                            | cluster-autoscaler events (`TriggeredScaleUp`, `NotTriggerScaleUp`); Karpenter NodeClaim conditions and events; node creation time and `Ready`                    | A pool at its maximum size, no matching node group, a cloud capacity or quota error                                                                                             |
-| Sandbox and init     | `PodScheduled` → `PodReadyToStartContainers` → `Initialized` | pod conditions; `FailedMount` events                                                                                                                              | Network setup, a volume mount, an init container (KServe's storage-initializer downloading weights is the common slow case)                                                     |
-| Image pull           | `Pulling` → `Pulled`                                         | the `Pulled` message ("in Xs (Ys including waiting). Image size: N bytes"); kubelet `kubelet_image_pull_duration_seconds` through `nodes/metrics`                 | Image size, serialised pulls, a registry in another region (Appendix A)                                                                                                         |
-| Model load and ready | container started → `Ready`                                  | container state and the readiness condition; inside the container, an `ml.model.load` span from the instrumentation skill, or the serving runtime's own log lines | Weights fetched at start against weights loaded to the device (only an in-process signal can split these)                                                                       |
+| Stage                | From → to                                                    | Source (no new privilege unless noted)                                                                                                                                                     | Why it waited: the reasons we classify                                                                                                                                          |
+| -------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Queued               | Kueue Workload created → `QuotaReserved`                     | Workload conditions from the collector's `k8sobjects` watch; Kueue's `kueue_admission_wait_time_seconds` and `kueue_pending_workloads`                                                     | The condition message: insufficient unused quota in a flavor, the cohort's borrowing limit, waiting behind higher priority. Requeues after `Evicted` or `Preempted` are counted |
+| Admission checks     | `QuotaReserved` → `Admitted`                                 | Workload conditions                                                                                                                                                                        | A pending admission check, e.g. a ProvisioningRequest                                                                                                                           |
+| Scheduling           | pod created → `PodScheduled`                                 | the pod condition; `FailedScheduling` events                                                                                                                                               | The event message, classed: insufficient `nvidia.com/gpu` (or memory, CPU), untolerated taint, node selector or affinity, topology spread, volume binding, pending preemption   |
+| Node provisioning    | scale-up triggered → node `Ready`                            | cluster-autoscaler events (`TriggeredScaleUp`, `NotTriggerScaleUp`); Karpenter NodeClaim conditions and events; node creation time and `Ready`                                             | A pool at its maximum size, no matching node group, a cloud capacity or quota error                                                                                             |
+| Sandbox and init     | `PodScheduled` → `PodReadyToStartContainers` → `Initialized` | pod conditions; `FailedMount` events                                                                                                                                                       | Network setup, a volume mount, an init container (KServe's storage-initializer downloading weights is the common slow case)                                                     |
+| Image pull           | `Pulling` → `Pulled`                                         | the `Pulled` message ("in Xs (Ys including waiting). Image size: N bytes"); kubelet `kubelet_image_pull_duration_seconds` through `nodes/metrics`                                          | Image size, serialised pulls, a registry in another region (Appendix A)                                                                                                         |
+| Model load and ready | container started → `Ready`                                  | container state and the readiness condition; inside the container, the serving runtime's own startup log lines (the `ml.model.load` span was dropped, [Attribute names](#attribute-names)) | Weights fetched at start against weights loaded to the device (only an in-process signal can split these)                                                                       |
 
 Where kubelet tracing is on (self-managed nodes only; section 5,
 `kubelet-tracing-off`), the kubelet's own spans for sandbox creation, image pull
@@ -1193,7 +1248,9 @@ time to first token worse? What does a million tokens cost on this hardware?
 neutral SLIs. Where the OpenTelemetry GenAI conventions name a server metric
 (`gen_ai.server.time_to_first_token`, `gen_ai.server.time_per_output_token`,
 `gen_ai.server.request.duration`; still in development, verify), the neutral
-name is theirs, as `pkg/observe/genai` already does for spans.
+name is theirs, as `pkg/observe/genai` already does for spans. The GenAI
+conventions now live in open-telemetry/semantic-conventions-genai, and all of
+them are in development stability.
 
 | Neutral SLI              | vLLM (`:8000/metrics`; verify against the pinned version, the V1 engine renamed several) | Triton (`:8002/metrics`)                                |
 | ------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -1225,8 +1282,9 @@ pinned version). When it does, three things work with no new code:
 
 **Per model release.** Each series carries the pod's release
 (`service.version`, the attribute issues already key on,
-`pkg/obsquery/server_issues.go:192`) and the model digest from
-`Workload.model`. `forge obs check` gains section 4's metric findings: time to
+`pkg/obsquery/server_issues.go:192`) and the model name (`gen_ai.request.model`).
+The digest from `Workload.model` is not an attribute: it joins through
+`service.version` to the release ledger's `oci` artifact. `forge obs check` gains section 4's metric findings: time to
 first token p95, inter-token p95, queue wait p95, error share, and tokens per
 second per accelerator, which catches an efficiency regression that latency
 alone hides. Each finding has a relative and an absolute threshold, and is
@@ -1251,22 +1309,34 @@ and what is wrong with its GPU? What MFU are we getting?
 **The step breakdown needs a signal from inside the loop.** No exporter knows
 where a step begins. So this drill-down needs code in the training process, and
 it ships with the first design partner. It defines a small contract, the
-`ml.train.*` conventions, kept in forge until OpenTelemetry names its own:
+`ml.*` conventions, kept in forge until OpenTelemetry names its own.
+Amended (owner direction "simpler is better", 2026-11-26): they are narrowed to
+run, attempt, step and checkpoint, the only concepts OpenTelemetry has no name
+for. `ml.model.load` and `ml.training.name` are dropped (the readiness condition
+and `service.name` replace them), `ml.phase` is renamed `ml.step.phase`, and the
+checkpoint series carry `ml.checkpoint.op`, and `ml.checkpoint.step` becomes a gauge. Training
+scalars such as loss are step-keyed values the user names, as MLflow metrics are,
+not forge conventions. [Attribute names](#attribute-names) maps the rest.
 
-| Instrument                                      | Kind                           | Attributes                                                                                                          |
-| ----------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `ml.train.step.duration`                        | histogram, seconds             | `ml.phase` ∈ {`data_wait`, `forward`, `backward`, `optimizer`, `comm_exposed`, `checkpoint`, `other`}: a closed set |
-| `ml.train.rank.step.duration`                   | histogram, seconds             | `ml.rank` (bounded by world size), `ml.phase` ∈ {`total`, `comm_exposed`}                                           |
-| `ml.train.step`, `ml.train.steps.total`         | gauges                         | —                                                                                                                   |
-| `ml.train.tokens`, `ml.train.samples`           | counters                       | —                                                                                                                   |
-| `ml.checkpoint.duration`, `ml.checkpoint.bytes` | histogram, counter             | `ml.checkpoint.step`                                                                                                |
-| `ml.model.load`                                 | span                           | weights fetch against load to device                                                                                |
-| `train.step`                                    | span, with one child per phase | sampled (below)                                                                                                     |
+| Instrument                                 | Kind                           | Attributes                                                                                                                                                            |
+| ------------------------------------------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ml.train.step.duration`                   | histogram, seconds             | `ml.step.phase` ∈ {`data_wait`, `forward`, `backward`, `optimizer`, `comm_exposed`, `checkpoint`, `eval`, `other`}: a closed set. `ml.phase` is its deprecated alias. |
+| `ml.train.rank.step.duration`              | histogram, seconds             | `ml.rank` (bounded by world size), `ml.step.phase` ∈ {`total`, `comm_exposed`}                                                                                        |
+| `ml.train.step`, `ml.train.steps.total`    | gauges                         | —                                                                                                                                                                     |
+| `ml.train.tokens`, `ml.train.samples`      | counters                       | —                                                                                                                                                                     |
+| `ml.checkpoint.duration`                   | histogram, seconds             | `ml.checkpoint.op` (save, load)                                                                                                                                       |
+| `ml.checkpoint.bytes`                      | counter                        | `ml.checkpoint.op`                                                                                                                                                    |
+| `ml.checkpoint.step`                       | gauge                          | the last durable checkpoint's step                                                                                                                                    |
+| `ml.train.step`                            | span, with one child per phase | sampled (below)                                                                                                                                                       |
+| `ml.checkpoint.save`, `ml.checkpoint.load` | spans                          | sampled with the step span                                                                                                                                            |
 
-Resource attributes carry `ml.run.id`, `ml.training.name`, `ml.attempt` and
-`ml.world_size`, so every series joins to its run, and through the run to its
-release and commit. `ml.phase` is a closed set, which is exactly what lets the
-generated custom-metrics dashboard group by it safely
+Resource attributes carry `ml.run.id`, `ml.attempt` and `ml.world_size`, plus
+`service.name` (the training template, which forge sets per workload) and
+`service.version` (the release, which forge already stamps), so every series
+joins to its run, and through the run to its release and commit. The phase of
+an attempt (queued, running, preempted) is joined from the run ledger by run
+and attempt, so it is no attribute. `ml.step.phase` is a closed set, which is
+exactly what lets the generated custom-metrics dashboard group by it safely
 (`internal/obsdash/custom_metrics.go:24-31`).
 
 How it is measured matters more than what is named:
@@ -1298,7 +1368,7 @@ an input-bound job: `input-bound-training` (below) points at loader workers,
 pinned memory and `/dev/shm` (`shm-too-small`).
 
 **MFU** = (tokens per second × FLOPs per token) ÷ (devices × peak FLOPs per
-device). The instrumentation reports FLOPs per token (6 × parameters for a
+device). The run records FLOPs per token as a run parameter (6 × parameters for a
 dense transformer in training, as a default the team can override). Peak FLOPs
 per product and dtype are versioned adapter data keyed by the GPU Feature
 Discovery product label. Tensor-pipe activity from DCGM is shown beside it as a
@@ -1308,10 +1378,15 @@ hardware proxy and labelled as one: the two are not the same number.
 on 2026-11-26 for a **published Python SDK** with PyTorch support, taught by the
 `ml/instrument` skill ([reliant-for-ml.md](reliant-for-ml.md), Settled item 2;
 packaging is its decision 26: `sdk/python/` in forge, Apache-2.0, 0.x until a
-design partner confirms the API). The SDK is a thin layer over upstream
+design partner confirms the API). The SDK is a thin helper over upstream
 OpenTelemetry Python, with callbacks for the Hugging Face Trainer, Lightning,
-torchtitan, Megatron-LM and DeepSpeed, exporting OTLP to forge's collector.
-forge never ships its own tracing library where OpenTelemetry is the tool.
+torchtitan, Megatron-LM and DeepSpeed. Amended (owner direction "simpler is
+better", 2026-11-26): it sets the resource attributes and emits the step and
+checkpoint instruments above through the standard OTel SDK and OTLP exporter,
+with no transport or client of its own, so it exports to forge's collector.
+The MLflow-compatible ingest comes first, so a team that logs to MLflow changes
+no code. forge never ships its own tracing library where OpenTelemetry is the
+tool.
 
 **Profiles.**
 
@@ -1424,23 +1499,23 @@ person sees.
 They join [section 5](#5-recommendations-catalogue)'s catalogue, with the same
 rules: pure, stable `id`, adopt-first fix.
 
-| id                            | Finding                                   | Detection rule                                                                         | Fix (adopt first)                                                                         | Slice |
-| ----------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----- |
-| `accel-pod-attribution-off`   | Utilisation cannot be joined to pods      | Exporter series carry no `pod` / `namespace` labels                                    | Turn on Kubernetes attribution in their exporter (and the pod-resources mount it needs)   | 1     |
-| `accel-throttle-reasons-off`  | Throttling is invisible                   | No clock-event or throttle-reason series                                               | Add the field to their exporter's counter file                                            | 1     |
-| `accel-interconnect-off`      | NVLink health and bandwidth are invisible | Multi-GPU nodes and no NVLink series                                                   | Add the NVLink fields to the counter file                                                 | 1     |
-| `accel-throttled`             | A device runs slow from heat or power     | Thermal or hardware-slowdown reasons active for more than a threshold share of an hour | Name node and device; check cooling, power capping, or reset/RMA                          | 1     |
-| `ml-events-not-collected`     | No pod-start or queue timelines           | Accelerator pods in a cluster and no Kubernetes events from it                         | Opt into `ObservabilityAgent.kubernetes_inventory` (events on by default)                 | 2     |
-| `kueue-metrics-unscraped`     | Queue wait and quota usage unmeasured     | Kueue found and its controller metrics not adopted                                     | Scrape Kueue's metrics endpoint with an `Observability.telemetry` entry                   | 2     |
-| `kubelet-metrics-unscraped`   | No image-pull or pod-start histograms     | No kubelet pod-start or image-pull series from accelerator nodes                       | Grant `nodes/metrics` through the collector's declared role                               | 2     |
-| `scale-up-capacity-errors`    | A pool cannot grow                        | Repeated capacity or quota failures in autoscaler or Karpenter events for one pool     | A reservation, another zone, or the cloud's queued provisioning; the customer's to change | 2     |
-| `inference-metrics-unscraped` | Serving SLIs unmeasured                   | A serving pod found (Appendix B) and its metrics endpoint not adopted                  | Scrape it with an `Observability.telemetry` entry                                         | 3     |
-| `inference-tracing-off`       | No request spans, no join to callers      | vLLM without OTLP tracing                                                              | Set the server's tracing flag; the `ml/instrument` skill does it                          | 3     |
-| `model-promoted-without-eval` | A model shipped unevaluated               | A release changed a model digest that has no recorded eval                             | Record one; or declare the gate (decision 22)                                             | 4     |
-| `training-uninstrumented`     | No step breakdown, ETA or MFU             | Accelerator training pods with no `ml.train.*` series                                  | The `ml/instrument` skill                                                                 | 5     |
-| `runs-untracked`              | Runs have no progress or lineage          | Accelerator training jobs with neither `ml.train.*` series nor an MLflow or W&B link   | The skill, or the MLflow endpoint                                                         | 5     |
-| `input-bound-training`        | GPUs wait on data                         | `data_wait` above 20% of step time while SM activity is low                            | More loader workers, pinned memory, `/dev/shm`, local data cache                          | 5     |
-| `straggler-rank`              | One rank slows the whole job              | A rank's compute time above k times the median for N steps                             | Name node and device, with drill-down 1's evidence; cordon if it is a bad device          | 5     |
+| id                            | Finding                                   | Detection rule                                                                          | Fix (adopt first)                                                                         | Slice |
+| ----------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----- |
+| `accel-pod-attribution-off`   | Utilisation cannot be joined to pods      | Exporter series carry no `pod` / `namespace` labels                                     | Turn on Kubernetes attribution in their exporter (and the pod-resources mount it needs)   | 1     |
+| `accel-throttle-reasons-off`  | Throttling is invisible                   | No clock-event or throttle-reason series                                                | Add the field to their exporter's counter file                                            | 1     |
+| `accel-interconnect-off`      | NVLink health and bandwidth are invisible | Multi-GPU nodes and no NVLink series                                                    | Add the NVLink fields to the counter file                                                 | 1     |
+| `accel-throttled`             | A device runs slow from heat or power     | Thermal or hardware-slowdown reasons active for more than a threshold share of an hour  | Name node and device; check cooling, power capping, or reset/RMA                          | 1     |
+| `ml-events-not-collected`     | No pod-start or queue timelines           | Accelerator pods in a cluster and no Kubernetes events from it                          | Opt into `ObservabilityAgent.kubernetes_inventory` (events on by default)                 | 2     |
+| `kueue-metrics-unscraped`     | Queue wait and quota usage unmeasured     | Kueue found and its controller metrics not adopted                                      | Scrape Kueue's metrics endpoint with an `Observability.telemetry` entry                   | 2     |
+| `kubelet-metrics-unscraped`   | No image-pull or pod-start histograms     | No kubelet pod-start or image-pull series from accelerator nodes                        | Grant `nodes/metrics` through the collector's declared role                               | 2     |
+| `scale-up-capacity-errors`    | A pool cannot grow                        | Repeated capacity or quota failures in autoscaler or Karpenter events for one pool      | A reservation, another zone, or the cloud's queued provisioning; the customer's to change | 2     |
+| `inference-metrics-unscraped` | Serving SLIs unmeasured                   | A serving pod found (Appendix B) and its metrics endpoint not adopted                   | Scrape it with an `Observability.telemetry` entry                                         | 3     |
+| `inference-tracing-off`       | No request spans, no join to callers      | vLLM without OTLP tracing                                                               | Set the server's tracing flag; the `ml/instrument` skill does it                          | 3     |
+| `model-promoted-without-eval` | A model shipped unevaluated               | A release changed a model digest that has no recorded eval                              | Record one; or declare the gate (decision 22)                                             | 4     |
+| `training-uninstrumented`     | No step breakdown, ETA or MFU             | Accelerator training pods with no `ml.train.step` series                                | The `ml/instrument` skill                                                                 | 5     |
+| `runs-untracked`              | Runs have no progress or lineage          | Accelerator training jobs with neither `ml.train.step` series nor an MLflow or W&B link | The skill, or the MLflow endpoint                                                         | 5     |
+| `input-bound-training`        | GPUs wait on data                         | `data_wait` above 20% of step time while SM activity is low                             | More loader workers, pinned memory, `/dev/shm`, local data cache                          | 5     |
+| `straggler-rank`              | One rank slows the whole job              | A rank's compute time above k times the median for N steps                              | Name node and device, with drill-down 1's evidence; cordon if it is a bad device          | 5     |
 
 ### Cardinality and cost
 
@@ -1709,9 +1784,10 @@ before we model a single run.
      `ml.k`).
    - `forge.MLStack`, `Adopt`, `Install`, `Accelerators` and
      `RecommendationDecision`.
-   - The cluster collector's Kubernetes inventory
-     (`ObservabilityAgent.kubernetes_inventory`, `k8sobjects`; forge#2998): an
-     observability capability any app can opt into, not part of MLStack.
+   - The cluster collector's generic, opt-in Kubernetes inventory and events
+     (`ObservabilityAgent.kubernetes_inventory`, `k8sobjects`; forge#2998) in
+     `pkg/deploy/observability.go`: an observability capability any app can
+     opt into, not part of MLStack. It replaces the earlier `MLCollector` type.
    - The NVIDIA adapter (decision 3).
    - `obsquery.Machines` and `obsquery.Accelerators`.
    - `pkg/mlrecs` with the slice-1 rules.
@@ -1754,7 +1830,8 @@ before we model a single run.
    - `forge.Training` lowering to Job, JobSet, TrainJob, PyTorchJob or RayJob
      with a Kueue queue.
    - `LaunchRun` and `forge ml run`.
-   - Run records from CR status.
+   - Run records derived from CR status and events first; a Postgres table
+     once attempts and fencing need durable state.
    - MLflow-compatible ingest and W&B links (decision 4).
    - Checkpoint and NCCL rules.
    - The Runs page and comparison.

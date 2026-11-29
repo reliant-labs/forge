@@ -188,6 +188,7 @@ browser, and its dev server receives the lines. That subpath (the release after
 
 ```bash
 forge lint --static-export                 # what the export can't serve, with file:line
+forge lint --seo                           # each built page's head: title, canonical, noindex, Open Graph
 forge env render prod                      # 0 cluster objects; hosted: web (static)
 forge ci validate-kcl                      # the control plane would admit it
 forge env build prod --release v0.1.0 --plan   # what would be pushed and recorded; builds nothing
@@ -254,6 +255,25 @@ A new site starts with the head tags, social card, structured data and
 jsx-a11y lint its first audit checks. Its canonical origin is `SITE_URL`, a
 build-time `forge.FrontendURL` each env declares. Load
 `deploy/static-site/seo` for what is scaffolded and how to keep it right.
+
+`forge site audit` judges the built site the way search engines, link previews
+and assistive technology see it, with the rules Reliant's site insights run
+after every promotion of a hosted site:
+
+```bash
+npm run build && forge site audit          # the project's build (the env's public_dir)
+forge site audit dist/                     # a build directory
+forge site audit https://example.com       # a live site (public addresses only)
+forge site audit --browser                 # also render with your Chrome; axe-core when installed
+```
+
+Every finding names its fix: a missing title or description, a canonical to
+another host, noindex where the site should be indexed, missing Open Graph
+tags, robots.txt and sitemap problems, broken internal links, images without
+alt text. Scores are Lighthouse-compatible, not Lighthouse. `--json` prints the
+report document; the exit code is 1 when an error finding exists, 2 when the
+audit could not run. forge never rewrites a site's own files, so an existing
+site fixes what the audit names.
 
 ## Runtime config
 
@@ -365,3 +385,6 @@ instead of the SPA fallback), `_headers` (response headers) and
 `/docs/* https://docs.example.com/:splat 301`). Their formats and limits,
 how a path resolves to a file, and the cache policy are in
 `deploy/static-site/serving`. A bad `_redirects` line fails the deploy.
+Markdown twins (`<route>.md`) can be served to agents that ask for
+`text/markdown` with `markdown_negotiation = True` on the frontend (hosting
+only; `deploy/static-site/serving`, "Markdown negotiation").

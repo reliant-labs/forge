@@ -45,6 +45,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
@@ -282,7 +283,7 @@ func compileWithPostRunOverlay(root string, replace map[string]postRunFile) ([]*
 		}
 		saved := filepath.Join(tmp, strconv.Itoa(i))
 		i++
-		if err := os.WriteFile(saved, f.content, 0o600); err != nil {
+		if err := atomicfile.WriteFile(saved, f.content, 0o600); err != nil {
 			return nil, err
 		}
 		overlay[full] = saved
@@ -292,7 +293,7 @@ func compileWithPostRunOverlay(root string, replace map[string]postRunFile) ([]*
 		return nil, err
 	}
 	overlayFile := filepath.Join(tmp, "overlay.json")
-	if err := os.WriteFile(overlayFile, doc, 0o600); err != nil {
+	if err := atomicfile.WriteFile(overlayFile, doc, 0o600); err != nil {
 		return nil, err
 	}
 

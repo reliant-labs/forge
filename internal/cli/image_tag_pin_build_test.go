@@ -116,6 +116,9 @@ func TestPinnedImageBuildPushesTheRenderedRef(t *testing.T) {
 // digest, so declaring both is refused at render, naming the workload — not
 // built to some tag the deploy then ignores, and not silently skipped.
 func TestDigestPinnedBuiltImageIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL through the native runtime; runs in task test")
+	}
 	bundle := `import forge
 import forge.workloads as fw
 

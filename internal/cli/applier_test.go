@@ -162,6 +162,9 @@ func TestLifecycleNoticeNamesEveryWayOut(t *testing.T) {
 // env whose every cluster is connected, and the Go side must read it as an
 // env forge applies, not one the hub converges.
 func TestApplier_RealKCLToLedgerDecision(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL through the native runtime (twice); runs in task test")
+	}
 	dir := t.TempDir()
 	const kclMod = "[package]\nname = \"applier\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n"
 	main := func(applier string) string {

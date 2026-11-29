@@ -66,6 +66,7 @@ package checksums
 import (
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -195,6 +196,17 @@ func selfCertifies(content []byte, embedded string) bool {
 	if !hasSectionLines(norm) {
 		return embedded == BodyHash(norm)
 	}
+	// A head marker over the WHOLE body is how forge's merge driver certified
+	// a clean merge of two of forge's renders before it learned sections: it
+	// wrote BodyHash of the whole file into the head marker and left every
+	// section's hash line holding the head's old value. That one hash covers
+	// every line but the marker and header lines, so it still proves the bytes
+	// are the ones the driver certified — a render of some vintage, which the
+	// next generate refreshes — and refusing it as a hand edit blocked every
+	// generate after such a merge (obs report 2e25920f).
+	if embedded == BodyHash(norm) {
+		return true
+	}
 	pre, sections := splitSections(norm)
 	if embedded != BodyHash(pre) {
 		return false
@@ -205,6 +217,103 @@ func selfCertifies(content []byte, embedded string) bool {
 		}
 	}
 	return true
+}
+
+// PartMismatch is one hash of a file's self-certification that does not
+// verify: what the file carries against what its content needs.
+type PartMismatch struct {
+	// Section is the section the hash certifies; "" is the head marker
+	// (the whole body of an ordinary file, the preamble of a sectioned one).
+	// An unnamed (legacy) section is "#<n>", its 1-based position.
+	Section  string
+	Recorded string // the value the file carries; "" when the section carries no hash line
+	Computed string // the value its content needs
+}
+
+// CertificationMismatches lists, in file order, every hash that makes content
+// fail its own certification against its head marker: the hashes the stomp
+// guard actually compared. nil when content verifies or carries no marker.
+// sectioned reports whether content is certified per section, where the head
+// marker covers only the preamble.
+func CertificationMismatches(content []byte) (mismatches []PartMismatch, sectioned bool) {
+	embedded, found := ExtractMarker(content)
+	if !found {
+		return nil, false
+	}
+	norm := normalizeNewlines(content)
+	if !hasSectionLines(norm) {
+		if b := BodyHash(norm); b != embedded {
+			return []PartMismatch{{Recorded: embedded, Computed: b}}, false
+		}
+		return nil, false
+	}
+	if selfCertifies(norm, embedded) {
+		return nil, true
+	}
+	pre, sections := splitSections(norm)
+	if b := BodyHash(pre); b != embedded {
+		mismatches = append(mismatches, PartMismatch{Recorded: embedded, Computed: b})
+	}
+	for i, s := range sections {
+		if h := s.hash(); s.value != h {
+			name := s.name
+			if name == "" {
+				name = "#" + strconv.Itoa(i+1)
+			}
+			mismatches = append(mismatches, PartMismatch{Section: name, Recorded: s.value, Computed: h})
+		}
+	}
+	return mismatches, true
+}
+
+// Recertify rewrites content's certification so it verifies: the head
+// marker, and for a sectioned file every section's hash, are set to the
+// hashes of the content they certify. Only hash values change; a section
+// that carries no hash line is left without one (and so still fails), since
+// a hash line is written only by Stamp, which knows the file's comment
+// syntax. Content with no head marker is returned unchanged.
+//
+// This certifies content as forge's own, so call it only on bytes known to
+// hold no human edit — the merge driver's clean merge of two verified renders.
+func Recertify(content []byte) []byte {
+	head, found := ExtractMarker(content)
+	if !found {
+		return content
+	}
+	norm := normalizeNewlines(content)
+	if !hasSectionLines(norm) {
+		return bytes.Replace(content, []byte(markerKey+head), []byte(markerKey+BodyHash(norm)), 1)
+	}
+	pre, sections := splitSections(norm)
+	lines := splitLines(norm)
+	hashLine := sectionRoles(lines)
+	var out []byte
+	cur, headDone := -1, false
+	for i, line := range lines {
+		switch {
+		case isSectionLine(line):
+			cur++
+			if sections[cur].legacy {
+				line = replaceMarkerValue(line, sections[cur].hash())
+			}
+		case hashLine[i]:
+			line = replaceMarkerValue(line, sections[cur].hash())
+		case cur < 0 && !headDone && bytes.Contains(line, []byte(markerKey+head)):
+			line = replaceMarkerValue(line, BodyHash(pre))
+			headDone = true
+		}
+		out = append(out, line...)
+	}
+	return out
+}
+
+// replaceMarkerValue rewrites the hash value of line's marker to value.
+func replaceMarkerValue(line []byte, value string) []byte {
+	old, ok := extractMarker(line, nil)
+	if !ok {
+		return line
+	}
+	return bytes.Replace(line, []byte(markerKey+old), []byte(markerKey+value), 1)
 }
 
 // stampSections rewrites LF-normalized content so every section is in the

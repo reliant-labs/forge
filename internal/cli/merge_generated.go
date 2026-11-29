@@ -129,8 +129,9 @@ func neutralize(text []byte) ([]byte, map[string]string) {
 			continue
 		}
 		key := m[1]
-		if _, seen := originals[key]; !seen {
-			originals[key] = line
+		lookup := volatileKey(lines, i, key)
+		if _, seen := originals[lookup]; !seen {
+			originals[lookup] = line
 		}
 		nl := ""
 		if strings.HasSuffix(line, "\n") {
@@ -144,15 +145,21 @@ func neutralize(text []byte) ([]byte, map[string]string) {
 // restore puts fingerprint lines back: ours where ours has the key, else
 // theirs. A placeholder line whose key neither side has cannot happen (the
 // placeholder only exists for keys a side had), but is kept verbatim if it does.
-func restore(merged []byte, ours, theirs map[string]string) []byte {
+//
+// A section's hash is a function of that section alone, so it merges like
+// the line it is: the side that changed it from base wins. When only theirs
+// changed a section, the merged section is theirs, and so is its hash.
+func restore(merged []byte, base, ours, theirs map[string]string) []byte {
 	lines := strings.SplitAfter(string(merged), "\n")
 	for i, line := range lines {
 		j := strings.Index(line, volatilePlaceholder)
 		if j < 0 {
 			continue
 		}
-		key := line[:j]
+		key := volatileKey(lines, i, line[:j])
 		switch {
+		case strings.Contains(key, "\x00") && ours[key] != "" && ours[key] == base[key] && theirs[key] != "":
+			lines[i] = theirs[key]
 		case ours[key] != "":
 			lines[i] = ours[key]
 		case theirs[key] != "":
@@ -162,11 +169,25 @@ func restore(merged []byte, ours, theirs map[string]string) []byte {
 	return []byte(strings.Join(lines, ""))
 }
 
+// volatileKey is the identity of the fingerprint line lines[i], whose
+// matched key is key. A section's hash line (checksums' sectioned
+// certification: a `forge:section <name>` header, then its hash) carries
+// the same key as the head marker, so it is told apart by the header above
+// it: each section keeps its own side's hash, rather than every one taking
+// the head marker's value and the merged file failing its own certification
+// (obs report 2e25920f).
+func volatileKey(lines []string, i int, key string) string {
+	if i > 0 && strings.Contains(lines[i-1], "forge:section") && !strings.Contains(lines[i-1], "forge:hash=") {
+		return strings.TrimRight(lines[i-1], "\r\n") + "\x00" + key
+	}
+	return key
+}
+
 // mergeGenerated three-way merges a generated file with its fingerprint lines
 // taken out of the comparison. clean is false when the rest of the file
 // conflicts; merged then carries git's conflict markers.
 func mergeGenerated(ctx context.Context, base, ours, theirs []byte, markerSize int) (merged []byte, clean bool, err error) {
-	nBase, _ := neutralize(base)
+	nBase, baseLines := neutralize(base)
 	nOurs, ourLines := neutralize(ours)
 	nTheirs, theirLines := neutralize(theirs)
 
@@ -200,14 +221,14 @@ func mergeGenerated(ctx context.Context, base, ours, theirs []byte, markerSize i
 	default:
 		return nil, false, fmt.Errorf("git merge-file: %v: %s", runErr, strings.TrimSpace(stderr.String()))
 	}
-	merged = restore(out, ourLines, theirLines)
+	merged = restore(out, baseLines, ourLines, theirLines)
 	if clean && checksums.Verify(ours) == checksums.Pristine && checksums.Verify(theirs) == checksums.Pristine {
 		merged = recertify(merged)
 	}
 	return merged, clean, nil
 }
 
-// recertify rewrites the forge:hash marker to certify the merged body.
+// recertify rewrites the forge:hash markers to certify the merged body.
 //
 // Ours' marker certifies ours' body, not the merge, so kept as is the merged
 // file verifies Modified and the next `forge generate` refuses it as a
@@ -215,14 +236,11 @@ func mergeGenerated(ctx context.Context, base, ours, theirs []byte, markerSize i
 // is certified as a render of some vintage, which generate overwrites with
 // the current render. mergeGenerated only calls this when both sides verify:
 // a hand-edited side keeps ours' marker, so its edit stays Modified and the
-// stomp guard still asks before anything discards it.
+// stomp guard still asks before anything discards it. A sectioned file gets
+// its head marker over the preamble and each section's hash over that
+// section (checksums.Recertify), as Stamp writes them.
 func recertify(merged []byte) []byte {
-	old, ok := checksums.ExtractMarker(merged)
-	if !ok {
-		return merged
-	}
-	key := "forge:hash="
-	return bytes.Replace(merged, []byte(key+old), []byte(key+checksums.BodyHash(merged)), 1)
+	return checksums.Recertify(merged)
 }
 
 // mergeGeneratedPath merges one file git routed to the driver. relPath is

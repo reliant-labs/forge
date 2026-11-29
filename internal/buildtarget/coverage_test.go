@@ -110,7 +110,9 @@ func TestNewRunnerExecutesShellBuilds(t *testing.T) {
 	if res.Err != nil {
 		t.Fatalf("Build: %v", res.Err)
 	}
-	if res.Service != "api" || res.Tag != "v1" || res.Duration <= 0 {
+	// No Duration > 0 check: Windows' monotonic clock is coarse, so a build
+	// as quick as this one can measure 0s (forge#3159).
+	if res.Service != "api" || res.Tag != "v1" {
 		t.Errorf("result = %+v", res)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "mark.txt")); strings.TrimSpace(string(b)) != "built" {

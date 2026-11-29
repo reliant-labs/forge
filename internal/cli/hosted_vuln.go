@@ -35,6 +35,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/ledgerfile"
 	"github.com/reliant-labs/forge/internal/vulnscan"
+	"github.com/reliant-labs/forge/pkg/accesstoken"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -282,12 +283,22 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 	if s.sboms != nil {
 		store, storeErr = s.sboms()
 	}
+	// The uploads go out on their own credential when this is a GitHub
+	// Actions job that can present its identity for sbom:write, else on the
+	// cut's (sbomUploadCaller). The target is resolved on that same
+	// credential: it is the one whose org the control plane files them in.
+	upCaller := s.client
 	// Resolve through the authenticated server, never checkout names or a
 	// credential's display identity. If unavailable, do not replay anything.
 	var target string
 	if store != nil {
+		var refusedWhy string
+		upCaller, refusedWhy = sbomUploadCaller(s.client)
+		if refusedWhy != "" {
+			fmt.Fprintf(warn, "[ledger] note: %s refused this job's GitHub Actions identity for %s (%s); release %s's SBOMs are sent with the cut's own credential\n", s.endpoint, accesstoken.ScopeSBOMWrite, refusedWhy, r.Version)
+		}
 		var err error
-		target, err = resolveSBOMTarget(ctx, s.client, s.endpoint, s.project)
+		target, err = resolveSBOMTarget(ctx, upCaller, s.endpoint, s.project)
 		if err != nil {
 			fmt.Fprintf(warn, "[ledger] warning: could not resolve SBOM target identity: %v; indexed SBOMs will not be replayed\n", err)
 		}
@@ -331,7 +342,7 @@ func (s *hostedStore) recordReleaseSBOMs(ctx context.Context, r release.Release)
 		markPending("the control plane advertised no " + hostedVulnFeatureSBOMUpload + " capability")
 		return
 	}
-	up := sbomUploader{client: s.client, endpoint: s.endpoint, project: s.project}
+	up := sbomUploader{client: upCaller, endpoint: s.endpoint, project: s.project}
 	if len(pending) > 0 {
 		s.drainPendingSBOMs(ctx, up, store, pending, warn)
 	}

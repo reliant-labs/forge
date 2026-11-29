@@ -35,6 +35,16 @@ missing or failed; 4 refused (no sign-in or scope, or a control plane that does 
 take SBOMs). `--json` prints `forge.dev/vuln-sbom-push/v1`
 (`forge project schema vuln-sbom-push`).
 
+The upload's credential is the one `sbom:write` resolves to:
+`FORGE_CONTROL_PLANE_TOKEN` first, then, in a GitHub Actions job granted
+`id-token: write`, the job's own identity (the control plane mints `sbom:write`
+only on a protected ref: `ci/credentials`), then your login. A refused exchange
+exits 4 with the control plane's reason, never falling back to a login the runner
+holds. A cut's own upload resolves the same way, except that a refused exchange
+falls back to the credential that cut the release. The reads before the upload
+(the release, and which SBOMs the control plane names) take your sign-in or the
+token as they are.
+
 ```bash
 forge vuln sbom push --release v1.7.0 --env prod
 forge vuln sbom push --release v1.7.0 --sbom registry.example.com/acme/web/static.v1=sha256:… --json

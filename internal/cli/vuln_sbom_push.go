@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/pkg/accesstoken"
 )
 
 // vulnSBOMPushSchema is the --json document's schema
@@ -242,11 +243,22 @@ func vulnSBOMPush(ctx context.Context, deps vulnDeps, opts vulnSBOMPushOptions, 
 			return fmt.Errorf("--sbom %s: release %s has no such artifact", name, doc.Release)
 		}
 	}
-	target, err := resolveSBOMTarget(ctx, client, endpoint, env.Project)
+	// The upload goes out on sbom:write's credential (sbomUploadCaller): in
+	// a GitHub Actions job granted `id-token: write`, the job's own identity,
+	// as `forge test report --upload` does for tests:write; anywhere else the
+	// credential the reads above used. A refused exchange is not answered
+	// with the login a runner happens to hold. The target is resolved on the
+	// upload's credential, the one whose org the control plane files it in.
+	upCaller, refusedWhy := sbomUploadCaller(client)
+	if refusedWhy != "" {
+		return &exitCodeError{code: exitRefused, msg: fmt.Sprintf("refused: %s refused this job's GitHub Actions OIDC token for %s: %s; nothing was sent "+
+			"(or set %s to a token with %s or deploy:write)", env.Endpoint, accesstoken.ScopeSBOMWrite, refusedWhy, sbomPushTokenEnv(client), accesstoken.ScopeSBOMWrite)}
+	}
+	target, err := resolveSBOMTarget(ctx, upCaller, endpoint, env.Project)
 	if err != nil {
 		return sbomPushReadError(env, "resolve the SBOM target identity", err)
 	}
-	res := pushReleaseSBOMs(ctx, sbomUploader{client: client, endpoint: endpoint, project: env.Project}, store, sbomPushRun{
+	res := pushReleaseSBOMs(ctx, sbomUploader{client: upCaller, endpoint: endpoint, project: env.Project}, store, sbomPushRun{
 		Version: doc.Release, Project: env.Project, Target: target, CutAt: rel.CreatedAt, Artifacts: rel.Artifacts,
 		Overrides: overrides, Remote: remote, Fallback: true,
 	})

@@ -33,6 +33,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/ledgerfile"
 	"github.com/reliant-labs/forge/internal/sbom"
+	"github.com/reliant-labs/forge/pkg/accesstoken"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -147,6 +148,72 @@ type sbomUploader struct {
 	client   cloudCaller
 	endpoint string
 	project  string
+}
+
+// sbomUploadCredential is the credential RecordReleaseSBOM goes out on when
+// it is not base's own: the job's CI identity exchanged for exactly sbom:write
+// (cloud.ResolveCredentialFor, the path `forge test report --upload` takes for
+// tests:write). ok is false when base's credential is the one to use.
+//
+// The resolution is ResolveCredentialFor's: an explicit --token or the token
+// env var wins, then, in a GitHub Actions job granted `id-token: write`, the
+// job's OIDC token, then the credentials file and the helper. So outside such
+// a job, and in one that sets FORGE_CONTROL_PLANE_TOKEN, nothing changes: the
+// upload is called with base's credential as it is (a session is not
+// elevated: the control plane admits a person by role and the deploy:read
+// grant, control-plane internal/handlers/vulnerability/authz.go). The control
+// plane mints sbom:write only on a protected ref and never for a workflow_run
+// (control-plane#3837), because a recorded SBOM is never replaced; refusedWhy
+// is its refusal of this job's identity, "" for any other outcome.
+func sbomUploadCredential(base cloudCaller) (cred cloud.Credential, ok bool, refusedWhy string) {
+	c, isClient := base.(*cloud.Client)
+	if !isClient {
+		return cloud.Credential{}, false, ""
+	}
+	switch c.Credential.Source {
+	case cloud.SourceLogin, cloud.SourceHelper:
+		// A stored credential: the one ResolveCredentialFor puts the job's
+		// identity before.
+	default:
+		// Explicit (--token, the token env var), already the job's
+		// identity, or a credential nothing resolved: kept as it is.
+		return cloud.Credential{}, false, ""
+	}
+	if cloud.ClaimableActive() {
+		return cloud.Credential{}, false, ""
+	}
+	cred, err := cloud.ResolveCredentialFor("", c.Endpoint, accesstoken.ScopeSBOMWrite)
+	if why, refused := cloud.CIIdentityRefusal(err); refused {
+		return cloud.Credential{}, false, why
+	}
+	if err != nil || cred.Source != cloud.SourceCIIdentity {
+		return cloud.Credential{}, false, ""
+	}
+	return cred, true, ""
+}
+
+// sbomUploadCaller is base, or a client of the same endpoint (so the same
+// Forge-Project-ID binding) on the upload's own credential
+// (sbomUploadCredential).
+func sbomUploadCaller(base cloudCaller) (cloudCaller, string) {
+	cred, ok, refusedWhy := sbomUploadCredential(base)
+	if !ok {
+		return base, refusedWhy
+	}
+	c := base.(*cloud.Client)
+	up := cloud.NewClient(c.Endpoint, cred)
+	if c.HTTP != nil {
+		up.HTTP = c.HTTP
+	}
+	return up, ""
+}
+
+// sbomPushTokenEnv is the token env var c's endpoint reads.
+func sbomPushTokenEnv(c cloudCaller) string {
+	if client, ok := c.(*cloud.Client); ok && client.Endpoint.TokenEnv != "" {
+		return client.Endpoint.TokenEnv
+	}
+	return cloud.DefaultTokenEnv
 }
 
 // sbomSendResult is one RecordReleaseSBOM.
@@ -514,12 +581,29 @@ func (m *sbomMetadataIndex) match(name string, art release.Artifact) (*release.S
 
 // resolveSBOMTarget asks the server which tenant owns the selected project.
 // JSON encoding keeps endpoint/org/project tuple boundaries unambiguous.
+//
+// IT ASKS THE WAY THE UPLOADS ARE ADDRESSED. An upload (RecordReleaseSBOM)
+// names the project in its body and, when this checkout is bound to a server
+// project (.forge/hosted-projects.json), sends that id as Forge-Project-ID;
+// the control plane's target interceptor resolves the upload's org from that
+// id plus the name (control-plane internal/auth/project.go, through
+// ResolveProject) and refuses one that is not the caller's. So the bound id
+// is sent here too, with the name: the server then answers through the same
+// resolution (projectByIDFor: the caller's live membership, or a machine
+// credential's own org; the name must be the bound project's), and a binding
+// that does not resolve for this caller resolves no target, so nothing
+// indexed is replayed. An unbound checkout sends the name alone, the lookup
+// cloud.Client makes before each human upload.
 func resolveSBOMTarget(ctx context.Context, client cloudCaller, endpoint, project string) (string, error) {
 	var target struct {
 		OrgID     string `json:"orgId"`
 		ProjectID string `json:"projectId"`
 	}
-	if err := client.Call(ctx, "controlplane.v1.DeployService/ResolveHostedProject", map[string]any{"name": project}, &target); err != nil {
+	req := map[string]any{"name": project}
+	if c, ok := client.(*cloud.Client); ok && c.Endpoint.ProjectID != "" {
+		req["projectId"] = c.Endpoint.ProjectID
+	}
+	if err := client.Call(ctx, "controlplane.v1.DeployService/ResolveHostedProject", req, &target); err != nil {
 		return "", err
 	}
 	if target.OrgID == "" || target.ProjectID == "" {

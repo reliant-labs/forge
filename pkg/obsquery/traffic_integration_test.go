@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +41,13 @@ GROUP BY Day, EnvId, Site, Path, Status, CacheStatus, UaClass`,
 			t.Fatal(err)
 		}
 	}
-	run := rumRunner(c)
+	// SQLPanel deliberately leaves SQL unchanged; the backend selects the
+	// tenant database on its connection. Qualify this fixture's tables because
+	// startClickHouse connects to default, not our isolated database.
+	run := func(ctx context.Context, st obsquery.Stmt) (obsquery.Rows, error) {
+		st.SQL = strings.ReplaceAll(st.SQL, "FROM edge_requests", "FROM "+db+".edge_requests")
+		return rumRunner(c)(ctx, st)
+	}
 	for _, fromHour := range []int{0, 12} {
 		for _, toHour := range []int{0, 12} {
 			t.Run(fmt.Sprintf("from_%d_to_%d", fromHour, toHour), func(t *testing.T) {

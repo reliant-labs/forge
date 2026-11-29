@@ -32,4 +32,3 @@ a local env answers "could not look". They carry no visitor identity: unique
 visitors stay the browser SDK's number. An env opts out with
 `forge.Observability { signals = forge.ObservabilitySignals { edge = False } }`
 (the KCL field is arriving in a coming forge release).
-

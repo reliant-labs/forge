@@ -295,7 +295,17 @@ func (c *capture) inheritedArtifactRun(run string) string {
 	if root == "" {
 		root, _ = os.Getwd()
 	}
-	root, err := filepath.EvalSymlinks(root)
+	// Check ownership in the caller's spelling before resolving it. On Windows,
+	// EvalSymlinks expands 8.3 names (RUNNER~1), even without a symlink.
+	abs, err := filepath.Abs(run)
+	if err != nil {
+		return ""
+	}
+	lexicalRoot, err := filepath.Abs(root)
+	if err != nil || filepath.Dir(abs) != testreport.RunsRoot(lexicalRoot) {
+		return ""
+	}
+	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
 		return ""
 	}
@@ -309,12 +319,14 @@ func (c *capture) inheritedArtifactRun(run string) string {
 	if err != nil || resolvedRuns != runs {
 		return ""
 	}
-	abs, err := filepath.Abs(run)
-	if err != nil || filepath.Dir(abs) != runs {
+	// A run must be a directory, not a symlink. Compare the resolved path
+	// to the canonical root, allowing only the platform's path spelling changes.
+	info, err := os.Lstat(abs)
+	if err != nil || !info.IsDir() {
 		return ""
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil || resolved != abs || filepath.Dir(resolved) != resolvedRuns {
+	if err != nil || resolved != filepath.Join(resolvedRuns, filepath.Base(abs)) {
 		return ""
 	}
 	m, err := testreport.ReadRunManifest(abs)

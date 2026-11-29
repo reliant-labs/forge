@@ -96,7 +96,9 @@ func runDevUrls(ctx context.Context, jsonOut bool) error {
 		projectDir = filepath.Dir(cfgPath)
 	}
 
-	entities, err := RenderKCL(ctx, projectDir, env)
+	// This checkout's stack: a bare render from a linked worktree prints the
+	// primary checkout's ports.
+	entities, err := readEnvConfigEntities(ctx, projectDir, env)
 	if err != nil {
 		return fmt.Errorf("render dev KCL: %w\nhint: ensure `kcl` is on PATH and deploy/kcl/dev/ exists", err)
 	}

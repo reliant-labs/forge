@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/forgecompat"
@@ -250,6 +251,11 @@ func TestMain(m *testing.M) {
 		}
 		checkHostTools = check
 	}
+	// Nor does an in-process generate or scaffold fsync what it writes
+	// under a t.TempDir(): the writes stay atomic, but on a contended disk
+	// thousands of fsyncs outran go test's budget (forge#2957). The process
+	// exits after the run, so nothing unmarks it.
+	atomicfile.MarkScratch(os.TempDir())
 	code := m.Run()
 	if err := checkHostTools(); err != nil {
 		fmt.Fprintf(os.Stderr, "cli: %v\n", err)

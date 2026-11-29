@@ -150,11 +150,21 @@ func TestGolangciLaneLintsBuildTaggedFiles(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("want the default pass and one tagged pass, got %d runs:\n%s", len(calls), raw)
 	}
-	if strings.Contains(calls[0], "--build-tags") {
-		t.Errorf("the first pass must stay on the default tags: %s", calls[0])
+	// The passes may run at once (golangci_passes.go), so the log's order
+	// is the order they started in, not the order they were planned in.
+	defaults, tagged := 0, ""
+	for _, c := range calls {
+		if strings.Contains(c, "--build-tags") {
+			tagged = c
+		} else {
+			defaults++
+		}
 	}
-	if !strings.Contains(calls[1], "--build-tags=integration") || !strings.HasSuffix(calls[1], " ./a") {
-		t.Errorf("the tagged pass must name the tags and only the packages holding tagged files: %s", calls[1])
+	if defaults != 1 {
+		t.Errorf("want exactly one pass on the default tags:\n%s", raw)
+	}
+	if !strings.Contains(tagged, "--build-tags=integration") || !strings.HasSuffix(tagged, " ./a") {
+		t.Errorf("the tagged pass must name the tags and only the packages holding tagged files: %s", tagged)
 	}
 }
 

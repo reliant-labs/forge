@@ -1176,17 +1176,13 @@ func parseDigitsLint(s string) int {
 // finding, the runbook.
 func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
 	configTags := golangciConfigBuildTags(rc.moduleDir())
-	var (
-		fs    []lintJSONFinding
-		gated bool
-	)
+	pkgPatterns := rc.goPackages()
+	var passes [][]string
 	// The default pass skips patterns holding only tagged files, which
 	// golangci-lint refuses; their tag's pass below lints them.
-	if pkgs, run := defaultPassPackages(rc.moduleDir(), rc.goPackages(), configTags); run {
-		fs, gated = golangciPass(rc, golangciGateArgs(rc, pkgs))
-		if len(fs) > 0 && fs[0].Rule == ruleGolangciUnavailable {
-			return fs, gated
-		}
+	pkgs, runDefault := defaultPassPackages(rc.moduleDir(), pkgPatterns, configTags)
+	if runDefault {
+		passes = append(passes, golangciGateArgs(rc, pkgs))
 	}
 	// One more pass per build tag that gates files in the tree, over the
 	// packages holding them (golangci_build_tags.go).
@@ -1194,20 +1190,42 @@ func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
 	for _, t := range configTags {
 		inConfig[t] = true
 	}
-	for _, set := range scopeBuildTags(discoverBuildTags(rc.moduleDir()), rc.goPackages()) {
+	for _, set := range scopeBuildTags(discoverBuildTags(rc.moduleDir()), pkgPatterns) {
 		if inConfig[set.tag] {
 			continue
 		}
 		tags := strings.Join(append(append([]string{}, configTags...), set.tag), ",")
-		more, g := golangciPass(rc, golangciRunArgs([]string{"--build-tags=" + tags}, set.dirs))
-		fs, gated = mergeRolledOutFindings(fs, more, rolloutGolangciBuildTags), gated || g
+		passes = append(passes, golangciRunArgs([]string{"--build-tags=" + tags}, set.dirs))
+	}
+	// The passes are independent, so they run at once when the CPU share
+	// allows (golangci_passes.go); their findings merge in this order.
+	results := runGolangciPasses(rc, passes)
+	var (
+		fs    []lintJSONFinding
+		gated bool
+	)
+	for i, r := range results {
+		if i == 0 && runDefault {
+			fs, gated = r.findings, r.gated
+			if len(fs) > 0 && fs[0].Rule == ruleGolangciUnavailable {
+				return fs, gated
+			}
+			continue
+		}
+		fs, gated = mergeRolledOutFindings(fs, r.findings, rolloutGolangciBuildTags), gated || r.gated
 	}
 	return fs, gated
 }
 
 // golangciPass is one golangci-lint run: its findings, and whether it gates.
 func golangciPass(rc *lintRunCtx, args []string) ([]lintJSONFinding, bool) {
+	if err := rc.runContext().Err(); err != nil {
+		return []lintJSONFinding{golangciUnresolvedFinding(err, ruleGolangciUnavailable)}, true
+	}
 	out, err := rc.execGolangci(args)
+	if canceled := rc.runContext().Err(); canceled != nil {
+		return []lintJSONFinding{golangciUnresolvedFinding(canceled, ruleGolangciUnavailable)}, true
+	}
 	if err != nil {
 		return []lintJSONFinding{golangciUnresolvedFinding(err, ruleGolangciUnavailable)}, false
 	}

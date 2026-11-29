@@ -1,9 +1,11 @@
 package lint
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +79,10 @@ func TestGolangciPassesRunAtOnceOnASplitShare(t *testing.T) {
 		release = make(chan struct{})
 	)
 	rc := passTree(t)
+	// Passes must not render through the parent lane's unsynchronized state.
+	var output bytes.Buffer
+	rc.progress, rc.installOut = &output, &output
+	rc.emit = func(lintStepOutcome) { output.WriteString("unexpected outcome") }
 	rc.golangciMemo = newGolangciMemo(passToolchain(func(ctx context.Context, args []string) golangciOutput {
 		tag := tagOf(args)
 		mu.Lock()
@@ -104,8 +110,12 @@ func TestGolangciPassesRunAtOnceOnASplitShare(t *testing.T) {
 	for range 3 {
 		got = append(got, testkit.Receive(t, "a golangci-lint pass to start", started))
 	}
+	output.WriteString("parent lane")
 	close(release)
 	testkit.Receive(t, "the lane to finish", done)
+	if output.String() != "parent lane" {
+		t.Fatalf("passes wrote to the parent lane: %q", output.String())
+	}
 
 	slices.Sort(got)
 	if want := []string{"default", "e2e", "integration"}; !slices.Equal(got, want) {
@@ -187,6 +197,61 @@ func TestGolangciPassesDrainMorePassesThanWorkers(t *testing.T) {
 	for i, result := range results {
 		if result.gated || len(result.findings) != 0 {
 			t.Errorf("clean pass %d gated: %+v", i, result)
+		}
+	}
+}
+
+func TestGolangciPassesAlreadyCanceled(t *testing.T) {
+	for _, share := range []int{3, 12} {
+		t.Run(strconv.Itoa(share), func(t *testing.T) {
+			prev := golangciShare
+			golangciShare = func() int { return share }
+			t.Cleanup(func() { golangciShare = prev })
+			rc := passTree(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			rc.ctx = ctx
+			rc.golangciMemo = newGolangciMemo(passToolchain(func(context.Context, []string) golangciOutput {
+				t.Error("canceled pass invoked golangci-lint")
+				return golangciOutput{}
+			}))
+			fs, gated := collectGolangciLintJSON(rc)
+			if !gated || len(fs) == 0 || fs[0].Rule != ruleGolangciUnavailable {
+				t.Fatalf("canceled lane must gate as unavailable: %v %+v", gated, fs)
+			}
+		})
+	}
+}
+
+func TestGolangciPassesCancelWithQueuedWorkers(t *testing.T) {
+	prev := golangciShare
+	golangciShare = func() int { return 8 }
+	t.Cleanup(func() { golangciShare = prev })
+	rc := passTree(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rc.ctx = ctx
+	started := make(chan struct{}, 3)
+	release := make(chan struct{})
+	rc.golangciMemo = newGolangciMemo(passToolchain(func(context.Context, []string) golangciOutput {
+		started <- struct{}{}
+		<-release
+		return golangciOutput{}
+	}))
+	done := make(chan []golangciPassResult, 1)
+	go func() { done <- runGolangciPasses(rc, [][]string{{"run"}, {"run"}, {"run"}}) }()
+	for range 2 {
+		testkit.Receive(t, "an active worker", started)
+	}
+	cancel()
+	close(release)
+	results := testkit.Receive(t, "canceled workers to finish", done)
+	if len(started) != 0 {
+		t.Fatal("queued worker invoked golangci-lint after cancellation")
+	}
+	for i, result := range results {
+		if !result.gated || len(result.findings) != 1 || result.findings[0].Rule != ruleGolangciUnavailable {
+			t.Errorf("canceled pass %d must gate as unavailable: %+v", i, result)
 		}
 	}
 }

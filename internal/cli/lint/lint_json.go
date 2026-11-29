@@ -1206,7 +1206,13 @@ func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
 
 // golangciPass is one golangci-lint run: its findings, and whether it gates.
 func golangciPass(rc *lintRunCtx, args []string) ([]lintJSONFinding, bool) {
+	if err := rc.runContext().Err(); err != nil {
+		return []lintJSONFinding{golangciUnresolvedFinding(err, ruleGolangciUnavailable)}, true
+	}
 	out, err := rc.execGolangci(args)
+	if canceled := rc.runContext().Err(); canceled != nil {
+		return []lintJSONFinding{golangciUnresolvedFinding(canceled, ruleGolangciUnavailable)}, true
+	}
 	if err != nil {
 		return []lintJSONFinding{golangciUnresolvedFinding(err, ruleGolangciUnavailable)}, false
 	}

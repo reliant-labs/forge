@@ -78,9 +78,14 @@ func runGolangciPasses(rc *lintRunCtx, passes [][]string) []golangciPassResult {
 	// the run's golangci-lint memo (a pointer, created here before the copy
 	// so no pass creates its own), so every pass lints with the one binary
 	// the run resolved.
-	rc.memo()
-	passRC := *rc
-	passRC.ctx = withGolangciProcs(rc.runContext(), procs)
+	// Audited pass inputs: execGolangci uses only the context, module directory
+	// and synchronized memo. Do not share the lane's writers, emit callback,
+	// config or scope with workers; outcomes are rendered after they join.
+	passRC := lintRunCtx{
+		ctx:          withGolangciProcs(rc.runContext(), procs),
+		cwd:          rc.moduleDir(),
+		golangciMemo: rc.memo(),
+	}
 	sem := make(chan struct{}, workers)
 	var wg sync.WaitGroup
 	for i, args := range passes {
@@ -93,9 +98,12 @@ func runGolangciPasses(rc *lintRunCtx, passes [][]string) []golangciPassResult {
 			case sem <- struct{}{}:
 			case <-passRC.ctx.Done():
 				out[i].findings = []lintJSONFinding{golangciUnresolvedFinding(passRC.ctx.Err(), ruleGolangciUnavailable)}
+				out[i].gated = true
 				return
 			}
 			defer func() { <-sem }()
+			// golangciPass checks cancellation again: select can choose the
+			// token even when Done is already closed.
 			out[i].findings, out[i].gated = golangciPass(&passRC, args)
 		}()
 	}

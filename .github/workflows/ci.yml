@@ -733,14 +733,19 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # 4 shards since 2026-11-29: at 3, one name-order deal put three
+      # 4-6 minute tests on shard 1, and it hit the 30m binary timeout
+      # (forge main red, control-plane#4152).
       matrix:
         include:
-          - label: "internal/cli 1/3"
-            args: "cli 0 3"
-          - label: "internal/cli 2/3"
-            args: "cli 1 3"
-          - label: "internal/cli 3/3"
-            args: "cli 2 3"
+          - label: "internal/cli 1/4"
+            args: "cli 0 4"
+          - label: "internal/cli 2/4"
+            args: "cli 1 4"
+          - label: "internal/cli 3/4"
+            args: "cli 2 4"
+          - label: "internal/cli 4/4"
+            args: "cli 3 4"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1765,7 +1770,7 @@ jobs:
       - name: Total coverage against the floor
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
-          COVERAGE_LANES: "unit-race:2 cli-race:3 integration-storage:1 integration-clickhouse:1 integration:1"
+          COVERAGE_LANES: "unit-race:2 cli-race:4 integration-storage:1 integration-clickhouse:1 integration:1"
         run: scripts/ci-coverage-floor.sh .forge/tests/runs .github/coverage-floor
 
   gate:

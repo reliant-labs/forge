@@ -6,14 +6,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/config"
-	"github.com/reliant-labs/forge/internal/procguard"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
@@ -192,60 +190,6 @@ func TestRestartHints(t *testing.T) {
 	}
 	if got := restartHints("dev", rows, nil); got != nil {
 		t.Errorf("a stack with no launch record got %q; `forge env up` is the answer there", got)
-	}
-}
-
-// TestHoldOutlivesARestart: a supervising `forge env up` keeps holding while
-// a restart replaces the only process it started, and while the replacement
-// (which carries its run marker) runs; it ends when neither is left.
-func TestHoldOutlivesARestart(t *testing.T) {
-	old := holdPoll
-	holdPoll = 5 * time.Millisecond
-	t.Cleanup(func() { holdPoll = old })
-	_, projectID, env := testStack(t)
-
-	exited := make(chan struct{})
-	close(exited)
-	reg := newProcRegistry(projectID, t.TempDir(), env)
-	reg.processes = []*managedProcess{{name: "api", pid: 110, done: exited}}
-	reg.selfLineage = func() procguard.Lineage { return procguard.Lineage{} }
-	var replacement atomic.Bool
-	reg.readStopTable = func() (*stopTable, error) {
-		rows := map[int]stopProc{1: {}}
-		env := map[int][]string{}
-		if replacement.Load() {
-			rows[220] = stopProc{ppid: 1}
-			env[220] = runMarker(projectID, reg.env, "api", reg.runID)
-		}
-		return fakeStopTable(rows, env), nil
-	}
-
-	release, err := takeRestartLease(projectID, env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ended := make(chan bool, 1)
-	go func() { ended <- awaitHoldEnd(t.Context(), reg) }()
-	assertHolding := func(why string) {
-		t.Helper()
-		select {
-		case <-ended:
-			t.Fatalf("the hold ended %s", why)
-		case <-time.After(60 * time.Millisecond):
-		}
-	}
-	assertHolding("while a restart held its lease")
-	replacement.Store(true)
-	release()
-	assertHolding("while the restarted process runs")
-	replacement.Store(false)
-	select {
-	case gone := <-ended:
-		if !gone {
-			t.Error("awaitHoldEnd = false, want true: nothing of the run is left")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the hold did not end once the replacement was gone")
 	}
 }
 

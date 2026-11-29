@@ -15,7 +15,7 @@ func TestRedactArgs(t *testing.T) {
 			[]string{"vllm", "serve", "meta-llama/Llama-3-8B", "--api-key", "REDACTED", "--port", "8000"}},
 		{[]string{"--password", "--verbose"}, []string{"--password", "--verbose"}},
 		{[]string{"sh", "-c", `export HF_TOKEN=hf_abc; curl -H "Authorization: Bearer xyz" https://user:pw@models.example/llama -o /m`},
-			[]string{"sh", "-c", `export HF_TOKEN=REDACTED; curl -H REDACTED https://user:REDACTED@models.example/llama -o /m`}},
+			[]string{"sh", "-c", `export HF_TOKEN=REDACTED; curl -H REDACTED https://models.example/llama -o /m`}},
 		{[]string{"aws", "s3", "cp", "s3://models/llama", "/models"}, []string{"aws", "s3", "cp", "s3://models/llama", "/models"}},
 		{[]string{"--url=https://b.s3.amazonaws.com/w?X-Amz-Credential=AKIA&X-Amz-Signature=deadbeef&x=1"},
 			[]string{"--url=https://b.s3.amazonaws.com/w?X-Amz-Credential=REDACTED&X-Amz-Signature=REDACTED&x=1"}},

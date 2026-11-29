@@ -18,8 +18,8 @@ package mlcollect
 //     header (`-H "X-Key: v"`), a short password flag's value (`-p v`, unless
 //     it is a port or a path; `mysql -pv`, `redis-cli -a v`, `openssl -k v`);
 //   - `NAME=v` for a variable named like a credential, a sensitive header
-//     written into a command (`Authorization: Bearer v`), a URL's userinfo
-//     password, a presigned URL's signature, and any token of a well-known
+//     written into a command (`Authorization: Bearer v`), a URL's userinfo,
+//     a presigned URL's signature, and any token of a well-known
 //     vendor format (sk-…, hf_…, ghp_…, AKIA…, a JWT).
 //
 // A shell script in one argument (`sh -c "…"`) is split into words and
@@ -240,7 +240,7 @@ var (
 	argKnownSecret = regexp.MustCompile(`\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|nvapi-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})`)
 )
 
-// argText applies the substring rules: a URL's userinfo password, a
+// argText applies the substring rules: a URL's userinfo, a
 // sensitive header, a credential-named assignment, a vendor-format token.
 // urlText finds URL-shaped words before shell splitting can separate query
 // parameters. ParseQuery decodes names, including percent-encoded SAS sig keys.
@@ -251,6 +251,12 @@ func redactURLText(s string) string {
 		u, err := url.Parse(raw)
 		if err != nil {
 			return Redacted
+		}
+		// Usernames can themselves be access tokens (including encoded ones).
+		// Keep only the host/path, never any part of URL authentication.
+		if u.User != nil {
+			u.User = nil
+			raw = u.String()
 		}
 		q, err := url.ParseQuery(u.RawQuery)
 		if err != nil {

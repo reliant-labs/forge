@@ -124,7 +124,7 @@ func TestCollectSerializedCoreCredentials(t *testing.T) {
 	if s.Pods[0].Spec.Containers[0].Image != "example.com/model:1" || s.Pods[0].Status.Phase != corev1.PodRunning || s.Nodes[0].Status.Conditions[0].Status != corev1.ConditionTrue {
 		t.Error("redaction lost inventory or scheduling state")
 	}
-	if got := s.Pods[0].Spec.Volumes[0].GitRepo.Repository; got != "https://user:"+Redacted+"@host/repo" {
+	if got := s.Pods[0].Spec.Volumes[0].GitRepo.Repository; got != "https://host/repo" {
 		t.Errorf("repository = %q", got)
 	}
 }

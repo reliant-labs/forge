@@ -255,25 +255,9 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 			c.opts.Lane = "short"
 		}
 		if run != "" {
-			// An inherited path may be stale or unrelated to test runs. A
-			// schema alone is not enough: require the identity and creation
-			// time begin writes, even when git provenance is unavailable.
-			abs, err := filepath.Abs(run)
-			if err == nil {
-				var m testreport.RunManifest
-				m, err = testreport.ReadRunManifest(abs)
-				if err == nil {
-					_, err = ulid.ParseStrict(m.ID)
-					if m.CreatedAt.IsZero() {
-						err = errors.New("run has no creation time")
-					}
-				}
-			}
-			if err != nil {
-				run = ""
-			} else {
-				run = abs
-			}
+			// Only reuse a real run under this project's runs root. A valid
+			// manifest in unrelated user data is not an artifact destination.
+			run = c.inheritedArtifactRun(run)
 		}
 		if run == "" {
 			var cleanup func()
@@ -300,6 +284,48 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 		st.flush()
 	}
 	return CaptureResult{ExitCode: code, StartErr: err}
+}
+
+// inheritedArtifactRun returns a canonical, project-owned run or no destination.
+func (c *capture) inheritedArtifactRun(run string) string {
+	root := c.opts.Begin.ProjectRoot
+	if root == "" {
+		root = c.opts.Begin.Dir
+	}
+	if root == "" {
+		root, _ = os.Getwd()
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return ""
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return ""
+	}
+	runs := testreport.RunsRoot(root)
+	abs, err := filepath.Abs(run)
+	if err != nil || filepath.Dir(abs) != runs {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil || resolved != abs {
+		return ""
+	}
+	m, err := testreport.ReadRunManifest(abs)
+	if err != nil || m.ID != filepath.Base(abs) || m.CreatedAt.IsZero() {
+		return ""
+	}
+	if _, err := ulid.ParseStrict(m.ID); err != nil {
+		return ""
+	}
+	// Do not follow a lane symlink out of an otherwise valid run.
+	if info, err := os.Lstat(testreport.LaneDir(abs, c.opts.Lane)); err == nil && !info.IsDir() {
+		return ""
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	return abs
 }
 
 // scratchRun provides writable runner artifacts without creating report metadata.

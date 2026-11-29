@@ -285,11 +285,14 @@ func TestCaptureNoRecordExportsWritableLane(t *testing.T) {
 
 func TestCaptureNoRecordIgnoresInvalidInheritedRun(t *testing.T) {
 	t.Parallel()
-	for _, state := range []string{"missing", "unrelated", "malformed", "wrong-schema", "schema-only", "missing-created-at", "invalid-id"} {
+	for _, state := range []string{"missing", "unrelated", "malformed", "wrong-schema", "schema-only", "missing-created-at", "invalid-id", "forged-valid"} {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
 			h := &harness{t: t, root: t.TempDir()}
 			h.run = filepath.Join(h.root, "run")
+			if state == "forged-valid" {
+				h.run = filepath.Join(h.root, "01ARZ3NDEKTSV4RRFFQ69G5FAV")
+			}
 			if state != "missing" {
 				if err := os.Mkdir(h.run, 0o755); err != nil {
 					t.Fatal(err)
@@ -307,6 +310,8 @@ func TestCaptureNoRecordIgnoresInvalidInheritedRun(t *testing.T) {
 				manifest = `{"schema":"forge.test.run/v1","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}`
 			case "invalid-id":
 				manifest = `{"schema":"forge.test.run/v1","id":"unrelated","created_at":"2026-01-01T00:00:00Z"}`
+			case "forged-valid":
+				manifest = `{"schema":"forge.test.run/v1","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","created_at":"2026-01-01T00:00:00Z"}`
 			}
 			manifestPath := filepath.Join(h.run, testreport.RunManifestFile)
 			if manifest != "" {

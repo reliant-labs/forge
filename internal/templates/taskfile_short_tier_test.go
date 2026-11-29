@@ -1,13 +1,16 @@
 package templates
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"text/template"
 
+	sprig "github.com/go-task/slim-sprig/v3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -91,7 +94,30 @@ func TestTaskfileTemplatesShipShortTier(t *testing.T) {
 				t.Errorf("test:short delegates to another task; the inner loop is Go only (frontends keep their own lane)")
 			}
 			cmd := cmds[0]
-			fields := strings.Fields(cmd)
+			parsed, err := template.New("short").Funcs(sprig.FuncMap()).Parse(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var defaultCommand string
+			for _, args := range []string{"", "./internal/foo/...", "-json ./...", "./... -json", "--json ./...", "-json=true ./..."} {
+				var out bytes.Buffer
+				if err := parsed.Execute(&out, map[string]string{"CAPTURE": "forge", "CLI_ARGS": args}); err != nil {
+					t.Fatal(err)
+				}
+				if args == "" {
+					defaultCommand = out.String()
+				}
+				jsonFlags := 0
+				for _, field := range strings.Fields(out.String()) {
+					if field == "-json" || field == "--json" || field == "-json=true" {
+						jsonFlags++
+					}
+				}
+				if jsonFlags != 1 || strings.Contains(out.String(), "--render raw") != strings.Contains(args, "-json") {
+					t.Errorf("args %q: want one JSON flag and raw rendering only when requested: %s", args, out.String())
+				}
+			}
+			fields := strings.Fields(defaultCommand)
 			has := func(flag string) bool {
 				for _, f := range fields {
 					if f == flag || strings.HasPrefix(f, flag+"=") {

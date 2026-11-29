@@ -83,7 +83,7 @@ type Options struct {
 	// Argv is the build command, run as given: no shell.
 	Argv []string
 	// PrecheckStatus is the storage check's exit code. Non-zero skips the
-	// command and handles the precheck failure like a failed build.
+	// command and returns immediately, without holding, even after a good build.
 	PrecheckStatus int
 	// Env is the build's environment; nil inherits this process's.
 	Env []string
@@ -120,6 +120,11 @@ type Result struct {
 
 // Run builds once, as described in the package comment.
 func Run(ctx context.Context, o Options) Result {
+	// Storage refusals must reach air even when a prior build succeeded:
+	// only compilation failures may keep serving the last good build.
+	if o.PrecheckStatus != 0 {
+		return Result{ExitCode: o.PrecheckStatus}
+	}
 	o = o.withDefaults()
 	if len(o.Argv) == 0 {
 		return Result{ExitCode: 2, Err: errors.New("no build command given")}

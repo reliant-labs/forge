@@ -19,8 +19,8 @@ func newDevAirBuildCmd() *cobra.Command {
 		Use:   "air-build --out <binary> -- <build command> [args...]",
 		Short: "Run air's build so a failed build leaves the running server alone (plumbing)",
 		Long: `Runs <build command> exactly as given (no shell), for air's [build] cmd.
-A non-zero --precheck-status skips the build and handles the failure the
-same way as a non-zero build status.
+A non-zero --precheck-status skips the build and returns that status immediately,
+even after a successful build, so storage refusals always reach air.
 
 air restarts the binary it runs whenever a build command returns, a failed
 one included, so a compile error used to cost a full restart onto the old

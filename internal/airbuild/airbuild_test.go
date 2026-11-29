@@ -416,23 +416,25 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func TestFailedPrecheckDoesNotBuildOrRestart(t *testing.T) {
-	f := newFixture(t).running()
-	stderr := &syncBuffer{}
-	o := f.opts("write:" + f.out + ".tmp:must not run").withStderr(stderr)
-	o.PrecheckStatus = 7
-	failed := startRun(o)
-	waitHeld(t, stderr, failed)
-	if _, err := os.Stat(f.out + ".tmp"); !os.IsNotExist(err) {
-		t.Fatalf("a failed precheck ran the build: stat error %v", err)
-	}
-	f.sigs <- syscall.SIGTERM
-	select {
-	case r := <-failed:
-		if r.ExitCode != 7 || !r.Held {
-			t.Fatalf("released = %+v, want held then precheck's exit 7", r)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("held precheck outlived shutdown")
+func TestFailedPrecheckReturnsImmediatelyWithoutBuilding(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		t.Run(fmt.Sprintf("running=%t", running), func(t *testing.T) {
+			f := newFixture(t)
+			if running {
+				f.running()
+			}
+			o := f.opts("write:" + f.out + ".tmp:must not run")
+			o.PrecheckStatus = 7
+			// Bound a regression that holds; Held must remain false even
+			// when a canceled context would release that hold immediately.
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if r := Run(ctx, o); r.ExitCode != 7 || r.Held || r.Err != nil {
+				t.Fatalf("Run = %+v, want precheck's exit 7 without holding", r)
+			}
+			if _, err := os.Stat(f.out + ".tmp"); !os.IsNotExist(err) {
+				t.Fatalf("a failed precheck ran the build: stat error %v", err)
+			}
+		})
 	}
 }

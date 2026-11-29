@@ -3,10 +3,13 @@ package lint
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,6 +168,11 @@ func repoVersion(t *testing.T, name string) string {
 // forge#2638 (tag v1.9.0) and crud-table-unowned (tag v1.10.0). The rule's
 // ID, as a string literal in the tag's non-test Go source, is the proof that
 // the tag carries it.
+//
+// It needs the tags, so a tagless clone (the merge queue's) checks no row
+// here: TestRulesThisChangeAddsAreKeyedToNextVersion is the check that runs
+// there, against the base commit alone. Each row whose tag is present is
+// still checked when another's is missing.
 func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 	if testing.Short() {
 		t.Skip("execs git against the checkout's tags, which Go's test cache cannot see; runs in task test")
@@ -173,23 +181,193 @@ func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 		t.Skip("git is not on PATH")
 	}
 	last := repoVersion(t, "VERSION")
+	byTag := make(map[string][]string)
 	for _, g := range newRules {
 		if semver.Compare(g.IntroducedIn, last) > 0 {
 			continue // not cut yet: NEXT_VERSION, which TestRolloutRowsAreWellFormed checks
 		}
-		tag := "refs/tags/" + g.IntroducedIn
-		if err := exec.Command("git", "rev-parse", "-q", "--verify", tag).Run(); err != nil {
-			t.Skipf("tag %s is not in this checkout (a shallow or tagless clone); fetch tags to run this check", g.IntroducedIn)
+		byTag[g.IntroducedIn] = append(byTag[g.IntroducedIn], g.Rules...)
+	}
+	var missing []string
+	checked := 0
+	for _, tag := range slices.Sorted(maps.Keys(byTag)) {
+		if err := exec.Command("git", "rev-parse", "-q", "--verify", "refs/tags/"+tag).Run(); err != nil {
+			missing = append(missing, tag)
+			continue
 		}
-		for _, rule := range g.Rules {
-			cmd := exec.Command("git", "grep", "-q", "-F", "-e", `"`+rule+`"`, g.IntroducedIn, "--", "*.go", ":!*_test.go")
-			cmd.Dir = filepath.Join("..", "..", "..") // pathspecs are relative to the module root
-			if err := cmd.Run(); err != nil {
+		checked++
+		carried := rulesCarriedBy(t, tag, byTag[tag])
+		for _, rule := range byTag[tag] {
+			if !carried[rule] {
 				t.Errorf("%s: its row names %s, but that tag does not carry the rule (no %q in its Go source): "+
-					"a rule that missed the tag ships in NEXT_VERSION, so key its row there", rule, g.IntroducedIn, rule)
+					"a rule that missed the tag ships in NEXT_VERSION, so key its row there", rule, tag, rule)
 			}
 		}
 	}
+	if len(missing) > 0 {
+		t.Logf("tag(s) %s not in this checkout (a shallow or tagless clone): their rows are unchecked; fetch tags to check them",
+			strings.Join(missing, ", "))
+	}
+	if checked == 0 && len(missing) > 0 {
+		t.Skip("no tag a grace row names is in this checkout; fetch tags to run this check")
+	}
+}
+
+// A rule this change adds is carried by no release yet: every tag is on a
+// commit main already has, so the first release that can carry it is the
+// one NEXT_VERSION names, and its row must name NEXT_VERSION. A row keyed to
+// a release already cut ships the rule with a grace window that ended before
+// any release warned: the --seo lane (#3005) was keyed v1.12.0 a day after
+// that tag, and TestGraceRowsNameAReleaseThatCarriesTheirRule, which needs
+// the tags, could not see it in a tagless clone, so it shipped in v1.14.0
+// with its grace already spent (forge#3135).
+//
+// So this check needs no tag, only the commit the change is measured from:
+// $CI_BASE (scripts/ci-guard-tests.sh passes the merge queue's HEAD^1, which
+// its depth-2 clone has), else the merge base with origin/main. A rule whose
+// ID, as a string literal, is in none of the base's non-test Go source is one
+// this change adds. On main itself the base is HEAD and nothing is new.
+func TestRulesThisChangeAddsAreKeyedToNextVersion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs git against the base commit, which Go's test cache cannot see; runs in full mode (scripts/ci-guard-tests.sh, task test)")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	base := rolloutChangeBase(t)
+	next := repoVersion(t, "NEXT_VERSION")
+
+	var rules []string
+	for _, groups := range [][]rolloutGroup{shippedRules, newRules} {
+		for _, g := range groups {
+			rules = append(rules, g.Rules...)
+		}
+	}
+	// The proof reads rule IDs as string literals, so a rule whose ID is
+	// not one in this tree's own source could never be found in the base
+	// either, and the check would call it new forever.
+	here := rulesCarriedBy(t, "", rules)
+	for _, rule := range rules {
+		if !here[rule] {
+			t.Errorf("%s: its ID is not a string literal in this tree's non-test Go source, so this guard cannot tell which release carries it; "+
+				"declare it as a literal (a const or a map value)", rule)
+		}
+	}
+
+	carried := rulesCarriedBy(t, base, rules)
+	for _, msg := range addedRulesOffNextVersion(append(slices.Clone(shippedRules), newRules...), next, base, here, carried) {
+		t.Error(msg)
+	}
+}
+
+// addedRulesOffNextVersion names each rule a change adds (in the tree, here,
+// but not in the base, carried) whose row is keyed to anything but next.
+func addedRulesOffNextVersion(groups []rolloutGroup, next, base string, here, carried map[string]bool) []string {
+	var out []string
+	for _, g := range groups {
+		if g.IntroducedIn == next {
+			continue
+		}
+		var added []string
+		for _, rule := range g.Rules {
+			if here[rule] && !carried[rule] {
+				added = append(added, rule)
+			}
+		}
+		if len(added) > 0 {
+			out = append(out, fmt.Sprintf("%s: this change adds the rule(s) (base %.12s does not carry them), so they ship in NEXT_VERSION %s, "+
+				"but their row names %s: key the row to %s", strings.Join(added, ", "), base, next, g.IntroducedIn, next))
+		}
+	}
+	return out
+}
+
+// The --seo lane's PR (#3005), as the guard saw it: VERSION v1.12.0,
+// NEXT_VERSION v1.13.0, its rules in the tree but not in the base, its row
+// keyed v1.12.0, a release already cut. The guard names it; keyed to
+// NEXT_VERSION it passes, and so does a rule the base already carries
+// whatever release its row names.
+func TestAddedRulesOffNextVersion(t *testing.T) {
+	const next, base = "v1.13.0", "3e5290eb9"
+	here := map[string]bool{"seo-title-missing": true, "frontend-no-install": true}
+	carried := map[string]bool{"frontend-no-install": true}
+	seoRow := func(v string) rolloutGroup {
+		return rolloutGroup{IntroducedIn: v, Grace: &rolloutGrace{Until: nextMinor(v), Reason: "new"}, Rules: []string{"seo-title-missing"}}
+	}
+	old := rolloutGroup{IntroducedIn: "v1.10.0", Grace: &rolloutGrace{Until: "v1.11.0", Reason: "old"}, Rules: []string{"frontend-no-install"}}
+
+	got := addedRulesOffNextVersion([]rolloutGroup{seoRow("v1.12.0"), old}, next, base, here, carried)
+	if len(got) != 1 || !strings.Contains(got[0], "seo-title-missing") || !strings.Contains(got[0], "key the row to v1.13.0") {
+		t.Errorf("a new rule keyed to the release already cut: got %q, want one finding naming it and NEXT_VERSION", got)
+	}
+	if got := addedRulesOffNextVersion([]rolloutGroup{seoRow(next), old}, next, base, here, carried); len(got) != 0 {
+		t.Errorf("a new rule keyed to NEXT_VERSION: got %q, want none", got)
+	}
+	// A rule this tree cannot see as a literal is reported by the caller,
+	// never as an added rule.
+	if got := addedRulesOffNextVersion([]rolloutGroup{seoRow("v1.12.0")}, next, base, map[string]bool{}, carried); len(got) != 0 {
+		t.Errorf("a rule the tree does not show: got %q, want none", got)
+	}
+}
+
+// rolloutChangeBase is the commit a change is measured from: $CI_BASE, which
+// must resolve when set, else the merge base of HEAD and origin/main. A
+// checkout with neither (a shallow clone with no origin/main) skips the test.
+func rolloutChangeBase(t *testing.T) string {
+	t.Helper()
+	git := func(args ...string) (string, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = filepath.Join("..", "..", "..")
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	if base := os.Getenv("CI_BASE"); base != "" {
+		sha, err := git("rev-parse", "-q", "--verify", base+"^{commit}")
+		if err != nil {
+			t.Fatalf("CI_BASE=%s does not resolve to a commit in this checkout (fetch it): %v", base, err)
+		}
+		return sha
+	}
+	sha, err := git("merge-base", "origin/main", "HEAD")
+	if err != nil || sha == "" {
+		t.Skip("no merge base with origin/main in this checkout (a shallow clone?); set CI_BASE to the commit the change is measured from")
+	}
+	return sha
+}
+
+// rulesCarriedBy reports which of rules have their ID, as a Go string
+// literal, in the non-test Go source of rev (a commit or tag), or of the
+// working tree, untracked files included, when rev is "". One git grep for
+// every rule.
+func rulesCarriedBy(t *testing.T, rev string, rules []string) map[string]bool {
+	t.Helper()
+	args := []string{"grep", "-h", "-o", "-F"}
+	if rev == "" {
+		args = append(args, "--untracked")
+	}
+	for _, rule := range rules {
+		args = append(args, "-e", `"`+rule+`"`)
+	}
+	if rev != "" {
+		args = append(args, rev)
+	}
+	args = append(args, "--", "*.go", ":!*_test.go")
+	cmd := exec.Command("git", args...)
+	cmd.Dir = filepath.Join("..", "..", "..") // pathspecs are relative to the module root
+	out, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 { // 1: no line matched
+			t.Fatalf("git grep for rule IDs in %q: %v", rev, err)
+		}
+	}
+	carried := make(map[string]bool)
+	for _, line := range strings.Split(string(out), "\n") {
+		if rule := strings.Trim(line, `"`); rule != "" {
+			carried[rule] = true
+		}
+	}
+	return carried
 }
 
 // The link-time fixture is one grace row, "<rule>@<introduced_in>@<until>",

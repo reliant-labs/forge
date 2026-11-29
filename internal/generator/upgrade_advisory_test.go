@@ -27,7 +27,7 @@ const advisoryQueryClient = "src/lib/query-client.ts"
 func advisoryTestProject(t *testing.T) (string, *config.ProjectConfig) {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("scaffolds a real frontend and records its files; runs in task test")
+		t.Skip("scaffolds a full frontend with durable ledger writes; runs in task test")
 	}
 	dir := t.TempDir()
 	if err := GenerateFrontendFiles(dir, "github.com/example/demo", "demo", "web", 8080, ""); err != nil {

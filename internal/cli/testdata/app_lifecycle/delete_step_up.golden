@@ -12,5 +12,5 @@ Until the purge starts, `forge app delete --cancel` keeps the app and starts aga
 To keep the app's name and releases but stop every charge, use `forge app teardown` instead.
 --- error
 the control plane refused to schedule the deletion of app "shop": this environment is protected: confirm with a step-up code (BeginStepUp/CompleteStepUp) first (reason: step_up_required)
-fix: app "shop" has a protected environment, and deleting it (or cancelling that) needs a live step-up on each protected env. Step up in the Reliant web app (a one-time code is emailed to you), then re-run while it is live.
+fix: app "shop" has a protected environment, and each protected environment needs its own live step-up as well as the app's. Step up on each in the Reliant web app (each emails its own one-time code), then re-run `forge app delete` (or `--cancel`) while they are live.
 Nothing was changed

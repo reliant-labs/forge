@@ -74,6 +74,9 @@ func TestE2EProjectNewAuthModeNone(t *testing.T) {
 	}
 	proto = strings.Replace(proto, anchor,
 		"  rpc CountPosts(CountPostsRequest) returns (CountPostsResponse) {\n"+
+			// A read says so, or forge-idempotency-read-undeclared gates
+			// lint once the scaffold's forge_version reaches its GatesFrom.
+			"    option idempotency_level = NO_SIDE_EFFECTS;\n"+
 			"    option (forge.v1.method) = {\n"+
 			"      auth_required: false\n"+
 			"      activity: {none: \"fixture: a read\"}\n"+

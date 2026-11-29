@@ -1064,6 +1064,14 @@ type Tier1DriftEntry struct {
 	// .forge/checksums.json. The remedies are the same (--force /
 	// disown / restore), but the report wording differs.
 	Unverified bool
+	// Mismatches are the hashes of the file's certification that failed,
+	// as the guard compared them: for a sectioned file the head marker
+	// certifies only the preamble, so RecordedHash/OnDiskHash (the head
+	// marker against the whole body) are not the comparison that failed.
+	// nil for a comment-incapable output, whose one hash is the pair above.
+	Mismatches []PartMismatch
+	// Sectioned reports that the file certifies itself per section.
+	Sectioned bool
 }
 
 // ScanTier1Drift walks the project for self-certifying files and
@@ -1085,6 +1093,8 @@ func ScanTier1Drift(root string, cs *FileChecksums) []Tier1DriftEntry {
 			RecordedHash: info.Embedded,
 			OnDiskHash:   info.Body,
 			Unverified:   info.Embedded == UnverifiedMarkerValue,
+			Mismatches:   info.Mismatches,
+			Sectioned:    info.Sectioned,
 		})
 	}
 	if cs != nil {
@@ -1111,6 +1121,10 @@ type MarkerInfo struct {
 	Status   VerifyStatus
 	Embedded string
 	Body     string
+	// Mismatches and Sectioned are CertificationMismatches of a Modified
+	// file: the hashes that failed. Empty for any other status.
+	Mismatches []PartMismatch
+	Sectioned  bool
 }
 
 // scanSkipDirs are directory basenames the marker scan never descends
@@ -1186,11 +1200,15 @@ func ScanMarkers(root string) map[string]MarkerInfo {
 		if !found {
 			return nil
 		}
-		out[rel] = MarkerInfo{
+		mi := MarkerInfo{
 			Embedded: embedded,
 			Body:     BodyHash(content),
 			Status:   ClassifyPath(root, rel, content),
 		}
+		if mi.Status == Modified {
+			mi.Mismatches, mi.Sectioned = CertificationMismatches(content)
+		}
+		out[rel] = mi
 		return nil
 	})
 	return out

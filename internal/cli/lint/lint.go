@@ -64,6 +64,7 @@ type lintFlags struct {
 	secrets           bool
 	guardedFields     bool
 	staticExport      bool
+	seo               bool
 	tracing           bool
 	vendoredProtos    bool
 	configReach       bool
@@ -96,6 +97,9 @@ type lintFlags struct {
 	// showSuppressed prints the inventory of every declared suppression
 	// instead of linting (lint_show_suppressed.go).
 	showSuppressed bool
+	// noCache is --no-cache: the frontend lint lane runs even when its
+	// inputs are unchanged since its last pass (lint_frontend_cache.go).
+	noCache bool
 }
 
 // lintLongHelp is `forge lint --help`'s long description.
@@ -229,6 +233,15 @@ Examples:
                                  # when build.outDir is not the public_dir or
                                  # base misses the base_path. Any other
                                  # frontend: a "not applicable" line
+  forge lint --seo               # For each Next.js or Vite site an env
+                                 # publishes statically: judge its built
+                                 # pages (else the head its source declares)
+                                 # with site insights' raw-HTML rules. FAIL
+                                 # on a missing title, a canonical to another
+                                 # host or a stray noindex (warn-first); WARN
+                                 # on missing descriptions, Open Graph tags,
+                                 # alt text. Any other frontend: a "not
+                                 # applicable" line
   forge lint --tracing           # Report where a request's trace is cut (a
                                  # log call that drops the ctx in scope, a
                                  # raw *http.Client or sql.Open, a contract
@@ -282,6 +295,14 @@ its own toolchain, migrations owned by another tool):
 An off lane does not run and is never silently missing: it is listed as
 "off (forge.yaml lint.lanes)" in the report and the verdict. Naming the lane
 on the command line (forge lint --migration-safety) still runs it.
+
+THE FRONTEND LINT LANE REMEMBERS ITS PASSES. A frontend whose lint inputs (its
+source and configs, package.json and lockfile, the installed dependencies, the
+forge, node and npm binaries) are byte-identical to the ones its last pass
+judged is not linted again: the lane prints "unchanged since its last pass,
+cached pass" and the verdict names it. Only passes are recorded
+(.forge/lint-cache.json); a failure always runs again. --no-cache,
+FORGE_LINT_NO_CACHE=1 or a CI environment (CI set) runs it every time.
 
 Additional maintainer/debug flags exist (forge-repo internals, wiring
 audits, suggest-* helpers); run 'forge lint --help-dev' to list them.`
@@ -419,6 +440,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().BoolVar(&flags.readOnlyFields, "read-only-fields", false, "Flag a forge:read-only field whose column nothing populates — no non-generated Go file assigns it, no meaningful DEFAULT, not GENERATED — so every row ships as the type's zero with no error anywhere. FAILS the build, except while the service still holds forge-scaffolded unwired rpc stubs (then a warning naming them)")
 	cmd.Flags().BoolVar(&flags.secrets, "secrets", false, "Judge the platform secrets model per env, with file:line: no ClusterSecretStore/ClusterExternalSecret/PushSecret, ExternalSecret policy (Orphan or Merge, Retain, namespaced store, explicit keys), every Secret a workload reads is produced by exactly one declaration that lists the key, an immutable store name is pinned at 1, an out_of_band_reason that explains, no reasonless OpenBao wildcard read, and (warning) an OpenBao escrowed inside its own cluster. FAILS the build on an error; every message names its escape")
 	cmd.Flags().BoolVar(&flags.guardedFields, "guarded-fields", false, "Flag a scaffolded edit page whose update_mask still names a column declared 'forge:guards' — saving the form writes it raw and bypasses the rpc that owns it, and pages are scaffold-once so 'forge generate' cannot repair them (warnings only)")
+	cmd.Flags().BoolVar(&flags.seo, "seo", false, "For each Next.js or Vite frontend an env publishes as a static site (forge.OnHosted / OnBucket / OnFirebase), run site insights' raw-HTML SEO rules (pkg/siteaudit) over its built public_dir, or, when it is not built, over the head its source declares (index.html, or the Next.js root layout's metadata). FAILS on error findings (a missing title, a canonical to another host, noindex where the site should be indexed; warn-first until the next minor); WARNS on the rest, each with its fix. Every other frontend gets an explicit \"not applicable\" line. The full audit (robots.txt, sitemaps, broken links, rendered DOM, accessibility) is forge site audit")
 	cmd.Flags().BoolVar(&flags.staticExport, "static-export", false, "For each Next.js frontend that must build to a static export (forge.yaml output: static, or bound to forge.OnHosted / OnBucket / OnFirebase in any env), report with file:line what the export cannot serve. FAILS on what next build refuses (a dynamic route without generateStaticParams, server actions, next/headers, next/image without images.unoptimized, a build that is not an export); WARNS on what it silently drops (middleware, non-GET route handlers, ungated rewrites/redirects/headers, a bucket-bound export without trailingSlash). For each Vite frontend bound to a static runtime, FAILS when vite build's outDir is not the env's public_dir or base does not match its base_path, and WARNS on a relative base with a path-based client router. Every other frontend gets an explicit \"not applicable\" line")
 	cmd.Flags().BoolVar(&flags.protoOptions, "proto-options", false, "Flag (forge.v1.*) annotation fields this forge binary's descriptors do not define — a retired or misspelled option field compiles under buf and is read by nothing (warnings only)")
 	cmd.Flags().BoolVar(&flags.vendoredProtos, "vendored-protos", false, "Fail when a vendored proto (proto/forge/v1/forge.proto) differs from the copy embedded in this forge binary — forge's upgrade path does not track these copies, so drift is otherwise invisible")
@@ -434,6 +456,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	// span as the argument placeholder.
 	cmd.Flags().StringArrayVar(&flags.allowSkip, "allow-skip", nil, "Accept that a gating lane may NOT run here, by name and with a reason: LANE[,LANE...]=REASON (repeatable), e.g. --allow-skip 'frontend-typecheck=frontends typecheck in the web job'. A gating lane that could not run (a tool missing, a frontend with no node_modules) fails forge lint otherwise; an accepted one is listed as SKIPPED (allowed) in the verdict. forge.yaml lint.allow_skip is the project-level form. Accepts only could-not-run: a lane that ran and found problems still fails")
 	cmd.Flags().BoolVar(&flags.tracing, "tracing", false, "Report where a request's trace is cut: a log call made with a context in scope but not passed it (no trace_id), an *http.Client or database pool opened without forge's traced constructors, a contract package constructed without its generated decorator. With --fix, rewrites every log call to its ...Context form and every undecorated contract construction to NewInstrumented; forge.yaml lint.tracing.log_wrappers adds the project's own logging helpers")
+	cmd.Flags().BoolVar(&flags.noCache, "no-cache", false, "Run the frontend lint lane (npm run lint) even when the frontend's lint inputs are byte-identical to the ones its last pass judged; without it that lane reports \"unchanged since its last pass, cached pass\". Also FORGE_LINT_NO_CACHE=1; a CI environment (CI set) always runs it")
 	cmd.Flags().BoolVar(&flags.skipFrontends, "skip-frontends", false, "Skip the whole frontend lane (eslint/stylelint + TypeScript typecheck + static-export) for a backend-only gate that needs no Node toolchain")
 	cmd.Flags().BoolVar(&flags.install, "install", false, "Install a frontend's missing dependencies (and refresh a node_modules older than its lockfile) with its own package manager, frozen to the lockfile, before the frontend lanes run. Off by default: lint never mutates the checkout, and a frontend with no node_modules is a lane that could NOT run, named in the verdict with its install command. The install's output goes to stderr, and nowhere under --quiet unless it fails")
 	cmd.Flags().BoolVar(&flags.fix, "fix", false, "Apply the mechanical fixes in place (Go formatting, the tracing log rewrite, frontend prettier, eslint --fix), each Go rewrite type-checked and taken back if it breaks its package. Never golangci-lint fixes. Off by default: lint is a gate and reports")
@@ -490,8 +513,10 @@ type lintRunOptions struct {
 	allowSkip skipAllowances
 	// lanesOff is the resolved lint.lanes (lint_lanes.go).
 	lanesOff map[string]bool
-	paths    []string
-	cfg      *config.ProjectConfig
+	// noCache is --no-cache (lint_frontend_cache.go).
+	noCache bool
+	paths   []string
+	cfg     *config.ProjectConfig
 	// scope restricts findings to files under the --scope paths; nil is
 	// the whole project (lint_structured.go).
 	scope *lintScope
@@ -1052,6 +1077,11 @@ type lintVerdict struct {
 	// graced are the findings that warn only because the project's pin has
 	// not been through a release with their rule (lint_rollout.go).
 	graced []gracedRule
+	// cached names the lanes (with what they cover: "frontend lint (web)")
+	// that passed from the pass cache rather than by running
+	// (lint_frontend_cache.go). Named in every mode, --quiet included: a
+	// pass the run did not re-prove must never read as one it did.
+	cached []string
 }
 
 // render prints the success line, or returns the failure — which main
@@ -1133,6 +1163,10 @@ func (v lintVerdict) render(w io.Writer) error {
 	}
 	if len(v.graced) > 0 {
 		extras = append(extras, describeGraced(v.graced))
+	}
+	if len(v.cached) > 0 {
+		extras = append(extras, fmt.Sprintf("%s unchanged since its last pass, cached pass (--no-cache re-runs it)",
+			strings.Join(v.cached, ", ")))
 	}
 
 	// An advisory lane that could not run demotes the headline: it is a

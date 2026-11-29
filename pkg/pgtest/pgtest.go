@@ -362,14 +362,27 @@ func revokePublicCreate(db *sql.DB) {
 	_, _ = db.Exec("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
 }
 
+// maintenancePoolSize is how many connections a process's maintenance pool
+// opens at most (openBase).
+const maintenancePoolSize = 8
+
 func openBase(dsn string) (*sql.DB, error) {
 	db, err := open(dsn)
 	if err != nil {
 		return nil, err
 	}
-	// Pool against the maintenance DB stays tiny; it only runs
-	// CREATE/DROP DATABASE.
-	db.SetMaxOpenConns(4)
+	// The maintenance pool only runs CREATE/DROP DATABASE, but every scratch
+	// database a process makes and drops queues on it, so its size is the
+	// process's clone throughput. A FILE_COPY clone is latency-bound (a
+	// checkpoint, then a file copy), and concurrent clones share checkpoints:
+	// copying and dropping a 16MB template on an idle 48-core machine ran
+	// 7/s on 1 connection, 14/s on 4, 42/s on 8 and 60/s on 16. A package
+	// with ~650 DB-backed tests spent most of its parallel phase waiting
+	// here at 4. 8 takes most of that gain while the server's
+	// max_connections (200, shared by every test process on the machine)
+	// keeps headroom: the pool opens connections only while that many
+	// creates and drops are in flight.
+	db.SetMaxOpenConns(maintenancePoolSize)
 	if err := pingWithRetry(db); err != nil {
 		_ = db.Close()
 		return nil, err

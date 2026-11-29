@@ -1,13 +1,16 @@
 package templates
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"text/template"
 
+	sprig "github.com/go-task/slim-sprig/v3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,8 +35,9 @@ var taskfileTemplatesByKind = []string{"Taskfile.yml.tmpl", "Taskfile.cli.yml.tm
 const cliArgsScope = "{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}"
 
 type renderedTask struct {
-	Desc string `yaml:"desc"`
-	Cmds []any  `yaml:"cmds"`
+	Desc string         `yaml:"desc"`
+	Vars map[string]any `yaml:"vars"`
+	Cmds []any          `yaml:"cmds"`
 }
 
 func renderedTasks(t *testing.T, tmpl string) map[string]renderedTask {
@@ -90,7 +94,30 @@ func TestTaskfileTemplatesShipShortTier(t *testing.T) {
 				t.Errorf("test:short delegates to another task; the inner loop is Go only (frontends keep their own lane)")
 			}
 			cmd := cmds[0]
-			fields := strings.Fields(cmd)
+			parsed, err := template.New("short").Funcs(sprig.FuncMap()).Parse(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var defaultCommand string
+			for _, args := range []string{"", "./internal/foo/...", "-json ./...", "./... -json", "--json ./...", "-json=true ./..."} {
+				var out bytes.Buffer
+				if err := parsed.Execute(&out, map[string]string{"CAPTURE": "forge", "CLI_ARGS": args}); err != nil {
+					t.Fatal(err)
+				}
+				if args == "" {
+					defaultCommand = out.String()
+				}
+				jsonFlags := 0
+				for _, field := range strings.Fields(out.String()) {
+					if field == "-json" || field == "--json" || field == "-json=true" {
+						jsonFlags++
+					}
+				}
+				if jsonFlags != 1 || strings.Contains(out.String(), "--render raw") != strings.Contains(args, "-json") {
+					t.Errorf("args %q: want one JSON flag and raw rendering only when requested: %s", args, out.String())
+				}
+			}
+			fields := strings.Fields(defaultCommand)
 			has := func(flag string) bool {
 				for _, f := range fields {
 					if f == flag || strings.HasPrefix(f, flag+"=") {
@@ -115,6 +142,27 @@ func TestTaskfileTemplatesShipShortTier(t *testing.T) {
 			}
 			if !strings.Contains(cmd, cliArgsScope) {
 				t.Errorf("test:short is not scoped by `--` args like `test` is (want %q): %q", cliArgsScope, cmd)
+			}
+
+			// `go test -short` without -v prints a skipped test nowhere, so a
+			// package whose testkit.Slow tests all skipped looked as green as
+			// one where they ran. The run goes through `forge test capture
+			// --no-record`, which prints go test's text from -json, keeps its
+			// exit status and cache, records nothing, and ends with a line
+			// counting the skips.
+			const wrapper = "{{.CAPTURE}} test capture --no-record"
+			if !strings.HasPrefix(cmd, wrapper) || !has("-json") {
+				t.Errorf("test:short does not run `go test -json` under %q, so skipped slow tests go unreported: %q", wrapper, cmd)
+			}
+			if !strings.Contains(cmd, `{{if contains "-json" .CLI_ARGS}} --render raw{{end}}`) {
+				t.Errorf("test:short does not print the raw stream for `-- -json`, as `task test` does: %q", cmd)
+			}
+			capture, _ := short.Vars["CAPTURE"].(map[string]any)
+			probe, _ := capture["sh"].(string)
+			// A `go run` of the pin costs ~1s a call; the forge on PATH is
+			// used instead when it has the flag, and FORGE otherwise.
+			if !strings.Contains(probe, "forge test capture --no-record --help") || !strings.Contains(probe, `echo "{{.FORGE}}"`) {
+				t.Errorf("test:short's CAPTURE var does not pick the forge on PATH over a `go run` of FORGE: %q", probe)
 			}
 
 			// The full lane keeps the CI flags; the two tiers must not collapse.

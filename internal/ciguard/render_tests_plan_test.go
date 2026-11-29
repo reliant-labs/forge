@@ -15,8 +15,8 @@ import (
 )
 
 // TestRenderTestsPlan runs scripts/ci-render-tests.sh over a throwaway
-// repository: a change to a KCL template or a composition root runs the
-// listed tests in full mode (no -short, no -race), one anchored -run per
+// repository: a change to the forge KCL schema module, a KCL template or a
+// composition root runs the listed tests in full mode (no -short, no -race), one anchored -run per
 // package; any other change runs nothing; a listed test its package no
 // longer declares fails the script; an unresolvable base fails it.
 func TestRenderTestsPlan(t *testing.T) {
@@ -104,12 +104,16 @@ echo "$*" >>"$FAKE_GO_LOG"
 	write("internal/templates/deploy/kcl/dev/main.k.tmpl", "v1\n")
 	write("internal/codegen/composition_roots_kcl.go", "package codegen\n")
 	write("internal/codegen/other.go", "package codegen\n")
+	write("kcl/core.k", "v1\n")
+	write("kcl/workloads/service.k", "v1\n")
+	write("kcl/README.md", "v1\n")
 	write("docs/d.md", "v1\n")
 	sh("git", "init", "-q", "-b", "main")
 	commit("base")
 
 	// Not a trigger: nothing runs, and the plan says so.
 	write("docs/d.md", "v2\n")
+	write("kcl/README.md", "v2\n")
 	write("internal/codegen/other.go", "package codegen\n\nconst X = 1\n")
 	commit("docs")
 	if out := sh("bash", "scripts/ci-render-tests.sh", "HEAD^1"); !strings.Contains(out, "nothing to run") {
@@ -120,7 +124,7 @@ echo "$*" >>"$FAKE_GO_LOG"
 	}
 
 	// A project KCL template (directly under project/: `**/` matches no
-	// directory too) runs both packages' tests, full mode, anchored.
+	// directory too) runs every package's tests, full mode, anchored.
 	write("internal/templates/project/config-roots.k.tmpl", "v2\n")
 	commit("template")
 	plan := sh("bash", "scripts/ci-render-tests.sh", "--plan", "HEAD^1")
@@ -133,8 +137,12 @@ echo "$*" >>"$FAKE_GO_LOG"
 	}
 	sh("bash", "scripts/ci-render-tests.sh", "HEAD^1")
 	got := goRuns()
-	if len(got) != 2 || !strings.HasSuffix(got[0], " ./internal/templates") || !strings.HasSuffix(got[1], " ./internal/codegen") {
-		t.Fatalf("a template change ran go %q, want one run of ./internal/templates and one of ./internal/codegen", got)
+	if len(got) != 3 || !strings.HasSuffix(got[0], " ./internal/templates") || !strings.HasSuffix(got[1], " ./internal/codegen") ||
+		!strings.HasSuffix(got[2], " ./internal/cli") {
+		t.Fatalf("a template change ran go %q, want one run each of ./internal/templates, ./internal/codegen and ./internal/cli", got)
+	}
+	if !strings.Contains(got[2], "-run ^(TestApplier_RealKCLToLedgerDecision|") {
+		t.Errorf("the internal/cli run %q does not select its native-KCL render tests", got[2])
 	}
 	for _, g := range got {
 		if strings.Contains(g, "-short") || strings.Contains(g, "-race") || !strings.Contains(g, "-run ^(") {
@@ -142,13 +150,16 @@ echo "$*" >>"$FAKE_GO_LOG"
 		}
 	}
 
-	// An env template and a composition root trigger it too.
-	for _, f := range []string{"internal/templates/deploy/kcl/dev/main.k.tmpl", "internal/codegen/composition_roots_kcl.go"} {
+	// An env template, a composition root and the forge KCL schema module
+	// (top level and nested: internal/cli's render tests read it, and #3151
+	// moved them off the -short tier) trigger it too.
+	for _, f := range []string{"internal/templates/deploy/kcl/dev/main.k.tmpl", "internal/codegen/composition_roots_kcl.go",
+		"kcl/core.k", "kcl/workloads/service.k"} {
 		write(f, "package codegen\n\n// changed\n")
 		commit(f)
 		sh("bash", "scripts/ci-render-tests.sh", "HEAD^1")
-		if got := goRuns(); len(got) != 2 {
-			t.Errorf("a change to %s ran go %q, want both packages' render tests", f, got)
+		if got := goRuns(); len(got) != 3 {
+			t.Errorf("a change to %s ran go %q, want every package's render tests", f, got)
 		}
 	}
 

@@ -63,6 +63,10 @@ func TestMain(m *testing.M) {
 	// developer's PATH when its own binary is gone: the launcher clause
 	// names an entry point no machine has. A test of the clause sets its own.
 	driverLaunchers = func(string) [][]string { return [][]string{{"forge-test-no-such-launcher"}} }
+	// Nor is the binary a test wires in as the merge driver a local build
+	// (which would be filed as a durable copy, never named itself) unless
+	// the test says so: the test binary is one, the binaries it names are not.
+	mergeDriverLocalBuild = func() bool { return false }
 	// This binary serves `forge protoc-gen-forge` (below), so the root may
 	// register the self-exec descriptor extractor (descriptorSelfExecAllowed).
 	testBinaryServesForge = true

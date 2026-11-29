@@ -152,6 +152,45 @@ func TestGolangciPassesRunInTurnOnASmallShare(t *testing.T) {
 	}
 }
 
+func TestGolangciPassesDrainMorePassesThanWorkers(t *testing.T) {
+	prev := golangciShare
+	golangciShare = func() int { return 8 }
+	t.Cleanup(func() { golangciShare = prev })
+
+	started := make(chan struct{}, 3)
+	release := make(chan struct{})
+	rc := passTree(t)
+	rc.golangciMemo = newGolangciMemo(passToolchain(func(ctx context.Context, _ []string) golangciOutput {
+		if p := ctx.Value(golangciProcsKey{}); p != 4 {
+			t.Errorf("pass GOMAXPROCS = %v, want 4", p)
+		}
+		started <- struct{}{}
+		<-release
+		return golangciOutput{stdout: "0 issues.\n"}
+	}))
+
+	done := make(chan []golangciPassResult, 1)
+	go func() {
+		done <- runGolangciPasses(rc, [][]string{{"run"}, {"run"}, {"run"}})
+	}()
+	for range 2 {
+		testkit.Receive(t, "a worker to start", started)
+	}
+	// Free one worker so the queued pass can start while the other is held.
+	release <- struct{}{}
+	testkit.Receive(t, "the queued pass to start", started)
+	close(release)
+	results := testkit.Receive(t, "all passes to finish", done)
+	if len(results) != 3 {
+		t.Fatalf("got %d results, want 3", len(results))
+	}
+	for i, result := range results {
+		if result.gated || len(result.findings) != 0 {
+			t.Errorf("clean pass %d gated: %+v", i, result)
+		}
+	}
+}
+
 func TestGolangciProcsEnv(t *testing.T) {
 	env := []string{"GOMAXPROCS=16", "HOME=/h"}
 	if got := golangciProcsEnv(context.Background(), env); !slices.Equal(got, env) {

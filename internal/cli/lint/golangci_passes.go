@@ -85,9 +85,16 @@ func runGolangciPasses(rc *lintRunCtx, passes [][]string) []golangciPassResult {
 	var wg sync.WaitGroup
 	for i, args := range passes {
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
+			// Queue every pass without blocking the producer; only workers
+			// holding a token may invoke golangci-lint.
+			select {
+			case sem <- struct{}{}:
+			case <-passRC.ctx.Done():
+				out[i].findings = []lintJSONFinding{golangciUnresolvedFinding(passRC.ctx.Err(), ruleGolangciUnavailable)}
+				return
+			}
 			defer func() { <-sem }()
 			out[i].findings, out[i].gated = golangciPass(&passRC, args)
 		}()

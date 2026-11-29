@@ -59,7 +59,18 @@ func stubCacheSys(t *testing.T, env ...string) {
 	lintCacheExecutable = func() (string, error) { return exe, nil }
 	lintCacheLookPath = func(string) (string, error) { return "", errors.New("absent") }
 	lintCacheEnviron = func() []string { return env }
-	t.Cleanup(func() { lintCacheExecutable, lintCacheLookPath, lintCacheEnviron = oldExe, oldLook, oldEnv })
+	oldNpmConfig := lintCacheNpmConfig
+	configRoot := t.TempDir()
+	lintCacheNpmConfig = func(string, []string) ([]byte, error) {
+		return json.Marshal(map[string]string{
+			"userconfig":   filepath.Join(configRoot, "user.npmrc"),
+			"globalconfig": filepath.Join(configRoot, "global.npmrc"),
+		})
+	}
+	t.Cleanup(func() {
+		lintCacheExecutable, lintCacheLookPath, lintCacheEnviron = oldExe, oldLook, oldEnv
+		lintCacheNpmConfig = oldNpmConfig
+	})
 }
 
 // stubCacheEnv replaces only the environment the key reads.

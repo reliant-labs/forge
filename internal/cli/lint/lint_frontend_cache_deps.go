@@ -172,6 +172,26 @@ func lintDependencies(dir string) (deps []lintDep, absent []string) {
 	for name := range roots {
 		queue = append(queue, item{name, dir})
 	}
+	// A relative import of a sibling workspace config resolves dependencies
+	// from that member, not from the frontend. Cover every member's declared
+	// dependencies (including dev dependencies used by shared lint configs)
+	// and config imports in its own resolution context, conservatively.
+	for root := filepath.Dir(dir); ; root = filepath.Dir(root) {
+		for _, member := range workspaceMembers(root) {
+			pm := readManifestDeps(member)
+			for _, set := range []map[string]string{pm.Dependencies, pm.DevDependencies, pm.OptionalDependencies, pm.PeerDependencies} {
+				for name := range set {
+					queue = append(queue, item{name, member})
+				}
+			}
+			for _, name := range configImports(member) {
+				queue = append(queue, item{name, member})
+			}
+		}
+		if filepath.Dir(root) == root {
+			break
+		}
+	}
 
 	seenDir := map[string]bool{}
 	seenAbsent := map[string]bool{}

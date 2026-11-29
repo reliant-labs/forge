@@ -41,6 +41,8 @@
 //     size, mtime, content) and the complete inherited environment: arbitrary
 //     project scripts and their child tools may read any variable. Environment
 //     values are hashed into the key, never stored in the cache record.
+//     npm's resolved user/global config files and every ancestor .npmrc
+//     are hashed too; failure to resolve them disables caching.
 //
 // Only passes are recorded, and only through recordPass: the key is taken
 // before the run, re-checked after it, written, and re-checked after the
@@ -89,7 +91,7 @@ const (
 	// frontendLintCacheVersion is part of every key. Bump it whenever the
 	// fingerprint's meaning changes, so a record written under the old rules
 	// never answers under the new ones.
-	frontendLintCacheVersion = 7
+	frontendLintCacheVersion = 8
 
 	// lintNoCacheEnv is --no-cache for runs nobody types (a gate script).
 	lintNoCacheEnv = "FORGE_LINT_NO_CACHE"
@@ -318,6 +320,11 @@ func (c *frontendLintCache) fingerprint(dir string, run frontendLintRun) (string
 		fmt.Fprintf(h, "env:%q\n", kv)
 	}
 
+	// Ask npm for its user/global config paths under the very environment
+	// used by the lane, rather than guessing prefix, HOME or override rules.
+	if err := hashNpmConfig(h, dir, lintCacheEnviron()); err != nil {
+		return "", 0, err
+	}
 	files := 0
 	n, err := hashTree(h, "fe", dir)
 	if err != nil {
@@ -384,12 +391,62 @@ func cacheableLintScripts(dir string, scripts []string) error {
 var (
 	lintCacheExecutable = os.Executable
 	lintCacheLookPath   = exec.LookPath
-	lintCacheEnviron    = func() []string {
+	lintCacheNpmConfig  = func(dir string, env []string) ([]byte, error) {
+		cmd := exec.Command("npm", "config", "list", "--json")
+		cmd.Dir, cmd.Env = dir, env
+		return cmd.Output()
+	}
+	lintCacheEnviron = func() []string {
 		env := os.Environ()
 		sort.Strings(env)
 		return env
 	}
 )
+
+// hashNpmConfig covers config outside the frontend too, including creation of
+// an ancestor .npmrc. npm resolves userconfig/globalconfig itself; failure to
+// inspect them leaves the run uncached. Only digests reach the cache key.
+func hashNpmConfig(h io.Writer, dir string, env []string) error {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	data, err := lintCacheNpmConfig(dir, env)
+	if err != nil {
+		return fmt.Errorf("lint cache: cannot resolve npm configuration: %w", err)
+	}
+	var config struct {
+		UserConfig   string `json:"userconfig"`
+		GlobalConfig string `json:"globalconfig"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		return err
+	}
+	if config.UserConfig == "" || config.GlobalConfig == "" {
+		return fmt.Errorf("lint cache: npm configuration paths unavailable")
+	}
+	// Also cover npm's built-in configuration and resolved defaults without
+	// retaining any configuration values in the record.
+	fmt.Fprintf(h, "npm-config %x\n", sha256.Sum256(data))
+	paths := []string{config.UserConfig, config.GlobalConfig}
+	for d := dir; ; d = filepath.Dir(d) {
+		paths = append(paths, filepath.Join(d, ".npmrc"))
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		if err := hashFile(h, "npm-config:"+p, p); os.IsNotExist(err) {
+			fmt.Fprintf(h, "npm-config-absent %q\n", p)
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // executableStamp identifies the running forge by path, size and mtime: a
 // dev build keeps its version string across every rebuild, but not its

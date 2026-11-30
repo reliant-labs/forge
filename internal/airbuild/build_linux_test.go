@@ -1,0 +1,85 @@
+package airbuild
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/reliant-labs/forge/pkg/testkit"
+)
+
+// The child ignores cancellation and retains stdout after the shell exits.
+// A separate readiness pipe orders cancellation after the trap is installed.
+func TestExecuteCancelsBuildGroup(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts shell descendants and exercises cancellation grace period; runs in task test")
+	}
+	for _, cancelContext := range []bool{false, true} {
+		t.Run(fmt.Sprintf("context=%t", cancelContext), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			sigs := make(chan os.Signal, 1)
+			reader, writer := io.Pipe()
+			defer reader.Close()
+			defer writer.Close()
+			done := make(chan struct{})
+			var code int
+			var err error
+			var canceled bool
+			go func() {
+				code, canceled, err = execute(ctx, []string{"sh", "-c", `trap 'exit 0' INT TERM HUP
+sh -c 'trap "" INT TERM HUP; echo $$; while :; do sleep 30; done' &
+wait`}, nil, writer, io.Discard, sigs)
+				close(done)
+			}()
+			var pid int
+			ready := make(chan error, 1)
+			go func() {
+				_, scanErr := fmt.Fscanln(reader, &pid)
+				ready <- scanErr
+			}()
+			select {
+			case scanErr := <-ready:
+				if scanErr != nil {
+					t.Fatal(scanErr)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("child never became ready")
+			}
+			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+			if cancelContext {
+				cancel()
+			} else {
+				sigs <- syscall.SIGTERM
+			}
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("execute did not return after cancellation")
+			}
+			if err != nil || code == 0 || !canceled {
+				t.Fatalf("execute = %d, %v, canceled=%t", code, err, canceled)
+			}
+			// An orphan may remain a zombie until init reaps it; it must not
+			// still be running after execute returns.
+			testkit.Eventually(t, "killed descendant exits", func() bool {
+				stat, statErr := os.ReadFile(filepath.Join("/proc", fmt.Sprint(pid), "stat"))
+				if os.IsNotExist(statErr) || errors.Is(statErr, syscall.ESRCH) {
+					return true
+				}
+				if statErr != nil {
+					t.Fatal(statErr)
+				}
+				_, state, ok := strings.Cut(string(stat), ") ")
+				return ok && strings.HasPrefix(state, "Z ")
+			})
+		})
+	}
+}

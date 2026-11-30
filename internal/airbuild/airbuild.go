@@ -137,23 +137,27 @@ func Run(ctx context.Context, o Options) Result {
 		sigs = ch
 	}
 
-	code := o.PrecheckStatus
+	code := 0
 	var err error
 	var installed bool
+	// Discard earlier output before the build: metadata changes alone do
+	// not prove that this invocation produced a new binary.
+	if err = os.Remove(o.stagedPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err = fmt.Errorf("remove stale build output: %w", err)
+		code = 1
+	} else {
+		var canceled bool
+		code, canceled, err = execute(ctx, o.Argv, o.Env, o.Stdout, o.Stderr, sigs)
+		if canceled {
+			// The cancellation was consumed while building; do not enter a
+			// hold that would need a second signal to end.
+			return Result{ExitCode: code, Err: err}
+		}
+	}
 	if code == 0 {
-		// Discard earlier output before the build: metadata changes alone do
-		// not prove that this invocation produced a new binary.
-		if err = os.Remove(o.stagedPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			err = fmt.Errorf("remove stale build output: %w", err)
+		installed, err = install(o.stagedPath(), o.Out)
+		if err != nil {
 			code = 1
-		} else {
-			code, err = execute(ctx, o.Argv, o.Env, o.Stdout, o.Stderr, sigs)
-			if code == 0 {
-				installed, err = install(o.stagedPath(), o.Out)
-				if err != nil {
-					code = 1
-				}
-			}
 		}
 	}
 	runner, alive, haveRunner := o.Runner()
@@ -269,37 +273,51 @@ func statOrNil(path string) fs.FileInfo {
 
 // execute runs argv and returns its exit status: the command's own, 128+n
 // when signal n killed it, 127 when it was not found and 126 when it could
-// not start. A signal on sigs is forwarded to it.
-func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, sigs <-chan os.Signal) (int, error) {
+// not start. Cancellation is forwarded to the build's own process group,
+// then escalated after a grace period, even if its leader already exited.
+func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, sigs <-chan os.Signal) (int, bool, error) {
 	cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // the build command the air config names
 	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	prepareBuild(cmd)
+	// Bound pipe draining too: a descendant that escaped the group must not
+	// keep Wait blocked forever by retaining an output descriptor.
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-			return 127, err
+			return 127, false, err
 		}
-		return 126, err
+		return 126, false, err
 	}
 	done := make(chan struct{})
-	forwarded := make(chan struct{})
 	go func() {
-		defer close(forwarded)
-		for {
-			select {
-			case s := <-sigs:
-				_ = cmd.Process.Signal(s)
-			case <-ctx.Done():
-				_ = cmd.Process.Signal(os.Interrupt)
-				return
-			case <-done:
-				return
-			}
-		}
+		_ = cmd.Wait()
+		close(done)
 	}()
-	_ = cmd.Wait()
-	close(done)
-	<-forwarded
-	return exitStatus(cmd.ProcessState), nil
+	var sig os.Signal
+	select {
+	case sig = <-sigs:
+	case <-ctx.Done():
+		sig = os.Interrupt
+	case <-done:
+		return exitStatus(cmd.ProcessState), false, nil
+	}
+	if sig == nil {
+		sig = os.Interrupt
+	}
+	_ = signalBuild(cmd, sig)
+	// Do not stop escalation when Wait completes: the shell may have exited
+	// while its descendants ignored the signal (or closed their output).
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	<-timer.C
+	_ = killBuild(cmd)
+	<-done // reap the direct child and finish (bounded) output draining
+	code := exitStatus(cmd.ProcessState)
+	if code == 0 {
+		code = 1 // cancellation must not certify or install a successful build
+	}
+	return code, true, nil
 }
 
 func exitStatus(ps *os.ProcessState) int {

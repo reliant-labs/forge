@@ -29,3 +29,20 @@ func TestExecRunner_RunShell(t *testing.T) {
 		t.Fatalf("want exit status 3 error, got %v", res.Err)
 	}
 }
+
+// A Spec's Stdout and Stderr receive the command's output, so a dispatcher
+// running builds at once can attribute each line.
+func TestExecRunner_RunShellWritesToSpecStreams(t *testing.T) {
+	var stdout, stderr strings.Builder
+	res := Runner{}.Build(context.Background(), Spec{
+		Service: "s", ProjectDir: t.TempDir(),
+		BuildCmd: `echo out; echo err >&2`,
+		Stdout:   &stdout, Stderr: &stderr,
+	})
+	if res.Err != nil {
+		t.Fatalf("want success, got %v", res.Err)
+	}
+	if stdout.String() != "out\n" || stderr.String() != "err\n" {
+		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}

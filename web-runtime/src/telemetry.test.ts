@@ -5,6 +5,8 @@
 // replay is off by default and masked when on, and no real secret is ever in
 // the options. The SDK itself is mocked — its behaviour is HyperDX's to test;
 // what is ours is exactly what we hand it.
+import { existsSync } from "node:fs";
+
 import {
   afterEach,
   beforeAll,
@@ -1108,14 +1110,23 @@ describe("URLs in what the SDK exports", () => {
   let sdk: Record<string, any> = {};
   beforeAll(async () => {
     const root = "../node_modules/@hyperdx/otel-web";
-    const otel = `${root}/node_modules/@opentelemetry`;
+    // npm nests the SDK's OpenTelemetry packages under it, except one another
+    // dependency shares at the same version, which it hoists to the top
+    // (@opentelemetry/resources, beside the sdk-trace-base genai.test.ts
+    // uses): look in both, as Node's resolver would.
+    const otel = (name: string) => {
+      const nested = `${root}/node_modules/@opentelemetry/${name}`;
+      return existsSync(new URL(nested, import.meta.url))
+        ? nested
+        : `../node_modules/@opentelemetry/${name}`;
+    };
     sdk = {
       ...(await import(`${root}/dist/esm/SplunkWebTracerProvider.js`)),
       ...(await import(`${root}/dist/esm/SplunkSpanAttributesProcessor.js`)),
       ...(await import(`${root}/dist/esm/HyperDXBatchSpanProcessor.js`)),
-      ...(await import(`${otel}/resources/build/esm/index.js`)),
+      ...(await import(`${otel("resources")}/build/esm/index.js`)),
       ...(await import(
-        `${otel}/otlp-transformer/build/esm/trace/json/index.js`
+        `${otel("otlp-transformer")}/build/esm/trace/json/index.js`
       )),
     };
   }, 60_000);

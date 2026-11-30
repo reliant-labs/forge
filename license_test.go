@@ -20,9 +20,10 @@ import (
 // Cache-sound under -short: the test process opens every file it compares.
 //
 // npm/ (the @reliantlabs/forge binary shim) is published the same way and carries
-// the same two copies.
+// the same two copies, and so is sdk/python/ (the reliant-forge Python package,
+// whose pyproject.toml names both as license-files).
 func TestWebRuntimeShipsTheRepoLicense(t *testing.T) {
-	for _, dir := range []string{"web-runtime", "npm"} {
+	for _, dir := range []string{"web-runtime", "npm", "sdk/python"} {
 		for _, name := range []string{"LICENSE", "NOTICE"} {
 			root, err := os.ReadFile(name)
 			if err != nil {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -91,7 +92,121 @@ func TestMain(m *testing.M) {
 // memory-bound, not CPU-bound, and a bigger machine does not make a render
 // smaller. Two keeps most of #167's wall-clock win (the renders are ~30s
 // each, so two slots cost roughly one extra render over four).
+//
+// Two is the floor, not the only answer: a process whose effective available
+// memory holds more renders runs more at once (renderSlots), so the guard's wall
+// time there is its slowest render, not half the sum of all four. The
+// verdicts cannot change with it: every render is its own process, and the
+// results are ordered by the specs slice, never by completion.
 const maxConcurrentRenders = 2
+
+// renderSlotBytes is the available memory renderSlots requires per render
+// child beyond the first two. All four at once peaked at 6.7 GB, about 1.7
+// GB a render; 6 GiB a slot keeps a 16 GB CI runner (13-14 GiB available)
+// at the two slots it was sized for and leaves the rest of its test job
+// room, while a large host runs every render at once.
+const renderSlotBytes = 6 << 30
+
+// renderSlots uses effective available memory, not host memory alone. Unknown
+// limits (including cgroup v1) retain the fixed two-render cap.
+func renderSlots(n int) int {
+	return renderSlotsWithMemory(n, os.ReadFile)
+}
+
+func renderSlotsWithMemory(n int, readFile func(string) ([]byte, error)) int {
+	slots := maxConcurrentRenders
+	if avail, ok := memAvailable(readFile); ok {
+		if bySize := int(avail / renderSlotBytes); bySize > slots {
+			slots = bySize
+		}
+	}
+	return min(slots, n)
+}
+
+// memAvailable bounds host availability by every visible cgroup v2 ancestor's
+// remaining budget. Only the standard, root-mounted unified hierarchy is
+// supported; unreadable, v1, hybrid or unfamiliar layouts use the fixed cap.
+func memAvailable(readFile func(string) ([]byte, error)) (uint64, bool) {
+	avail, ok := hostMemAvailable(readFile)
+	if !ok {
+		return 0, false
+	}
+	membership, err := readFile("/proc/self/cgroup")
+	if err != nil {
+		return 0, false
+	}
+	line := strings.TrimSpace(string(membership))
+	if !strings.HasPrefix(line, "0::/") || strings.Contains(line, "\n") {
+		return 0, false
+	}
+	group := strings.TrimPrefix(line, "0::")
+	if filepath.Clean(group) != group {
+		return 0, false
+	}
+	mounts, err := readFile("/proc/self/mountinfo")
+	if err != nil {
+		return 0, false
+	}
+	rootMounted := false
+	for _, mount := range strings.Split(string(mounts), "\n") {
+		fields := strings.Fields(mount)
+		if len(fields) > 6 && fields[3] == "/" && fields[4] == "/sys/fs/cgroup" &&
+			strings.Contains(mount, " - cgroup2 ") {
+			rootMounted = true
+		}
+	}
+	if !rootMounted {
+		return 0, false
+	}
+	root := "/sys/fs/cgroup"
+	for dir := filepath.Join(root, group); ; dir = filepath.Dir(dir) {
+		limitText, err := readFile(filepath.Join(dir, "memory.max"))
+		if err != nil {
+			return 0, false
+		}
+		if limit := strings.TrimSpace(string(limitText)); limit != "max" {
+			maxBytes, err := strconv.ParseUint(limit, 10, 64)
+			if err != nil {
+				return 0, false
+			}
+			usageText, err := readFile(filepath.Join(dir, "memory.current"))
+			if err != nil {
+				return 0, false
+			}
+			usage, err := strconv.ParseUint(strings.TrimSpace(string(usageText)), 10, 64)
+			if err != nil {
+				return 0, false
+			}
+			remaining := uint64(0)
+			if usage < maxBytes {
+				remaining = maxBytes - usage
+			}
+			avail = min(avail, remaining)
+		}
+		if dir == root {
+			return avail, true
+		}
+	}
+}
+
+// hostMemAvailable reads MemAvailable from /proc/meminfo, in bytes.
+func hostMemAvailable(readFile func(string) ([]byte, error)) (uint64, bool) {
+	b, err := readFile("/proc/meminfo")
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 3 && f[0] == "MemAvailable:" && f[2] == "kB" {
+			kb, err := strconv.ParseUint(f[1], 10, 64)
+			if err != nil {
+				return 0, false
+			}
+			return kb << 10, true
+		}
+	}
+	return 0, false
+}
 
 // renderOnce memoizes the fixture renders. Each costs ~20s of real
 // codegen (buf, go mod tidy), and every test in this package wants
@@ -155,8 +270,8 @@ func renders(t *testing.T) (inputs []*renderResult, identity *renderResult) {
 
 		results := make([]*renderResult, len(specs))
 		errs := make([]error, len(specs))
-		// At most maxConcurrentRenders children at once: see its doc.
-		slots := make(chan struct{}, maxConcurrentRenders)
+		// At most renderSlots children at once: see maxConcurrentRenders.
+		slots := make(chan struct{}, renderSlots(len(specs)))
 		var wg sync.WaitGroup
 		for i, spec := range specs {
 			wg.Add(1)
@@ -191,6 +306,21 @@ func renders(t *testing.T) (inputs []*renderResult, identity *renderResult) {
 			"than reporting an empty inventory as success.", renderErr)
 	}
 	return renderInputs, renderC
+}
+
+// TestMCPRegistryIsScaffoldOnce exercises the real pipeline's inventory,
+// not just the renderer: constant registry glue must never become Tier 1.
+func TestMCPRegistryIsScaffoldOnce(t *testing.T) {
+	inputs, _ := renders(t)
+	for _, r := range inputs {
+		const rel = "pkg/middleware/mcp_tools.go"
+		if r.Tier1[rel] || r.Tier1["pkg/middleware/mcp_tools_gen.go"] {
+			t.Fatal("constant MCP registry entered the real Tier-1 inventory")
+		}
+		if _, err := os.Stat(filepath.Join(r.Root, rel)); err != nil {
+			t.Fatalf("pipeline did not scaffold MCP registry: %v", err)
+		}
+	}
 }
 
 // TestTier1FilesAreDerivedFromUserInput is the guard.

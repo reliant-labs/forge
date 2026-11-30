@@ -363,10 +363,16 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	if !ok {
 		return bad(obsbackend.Undetermined("the %s backend cannot judge release health", b.Info().Backend))
 	}
+	if b.Info().Backend == obsbackend.BackendLocal {
+		// A local env is judged here, by the policy it declares
+		// (release_health), as a control plane judges a promotion by the
+		// policy its release recorded. A control plane reads its own.
+		opts.Shape = common.facts.ReleaseHealth
+	}
 	req := obsbackend.HealthRequest{PromotionID: o.promotion, Release: o.release, Options: opts}
 	if b.Info().Backend == obsbackend.BackendLocal {
 		if o.explain {
-			return explainLocalCheck(ctx, d, b, env, o, &doc)
+			return explainLocalCheck(ctx, d, b, env, o, opts, &doc)
 		}
 		if req.PromotedAt, err = localPromotedAt(d.Now(), env, o); err != nil {
 			return bad(err)
@@ -481,7 +487,11 @@ func withCurrentRules(r releasehealth.Report, overrides map[string]string) relea
 	// rise of a few errors on a quiet service is no evidence (control-plane
 	// v1.20.1-rc.1: 8 errors, one daemon's websockets; pkg/releasehealth
 	// error_rate.go).
-	return releasehealth.WithErrorRateMinErrors(r, overrides)
+	r = releasehealth.WithErrorRateMinErrors(r, overrides)
+	// A finding the env's policy does not judge for its service
+	// (release_health.services) is no finding (pkg/releasehealth
+	// service_skip.go).
+	return releasehealth.WithServiceSkips(r)
 }
 
 // judgeCheckAlerts holds a judged report to the env's alert state. A release
@@ -533,16 +543,18 @@ func judgeCheckAlerts(ctx context.Context, d obsDeps, b obsbackend.Backend, r re
 	return r
 }
 
-// earlyPassVersionShare is how much of every service's after-window traffic the
+// earlyPassVersionShare is how much of each judgeable service's traffic the
 // judged version must serve before an open window may pass early: the rollout
 // is over, so the window is the new release's, not a mix with the old one.
 const earlyPassVersionShare = 0.99
 
 // earlyPassWhy says why an open after window is good enough to PASS now, or ""
-// when it is not: at least min of it observed, every service with a measured
-// version share served by the judged version and at least min_requests, no
-// finding of any policy (a warn too), no new or regressed issue, firing alert
-// or workload restart, and no critical alert standing or unread.
+// when it is not: at least min of it observed, every service the window can
+// judge with a measured version share served by the judged version and at
+// least min_requests for its request figures, the evidence
+// a finished window would pass on, no finding of any policy (a warn too), no
+// new or regressed issue, firing alert or workload restart, and no critical
+// alert standing or unread.
 func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 	observed := r.After.To.Sub(r.After.From)
 	if r.AfterComplete || observed < min {
@@ -568,19 +580,60 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 			}
 		}
 	}
-	// Every judged service must supply its own evidence: a measured version
-	// share served by the judged version and enough requests. One quiet or
-	// unmeasured service keeps the wait going to the end of the window.
-	if len(r.Services) == 0 {
-		return ""
-	}
+	// Every service the window can judge must supply its own evidence: a
+	// measured version share served by the judged version and enough
+	// requests, or enough page views for its browser figures. One that is
+	// quiet or unmeasured keeps the wait going to the end of the window.
+	//
+	// A service the window can never judge is not waited for: its before
+	// window is complete and too thin to compare against, so no amount of
+	// after window brings its figures into the verdict (Report.Judgeable).
+	// Waiting on it held every early pass of an env with one quiet
+	// workload (control-plane prod: identity-reconciler, admin-api, three
+	// frontends with a handful of page views) to the end of the window, to
+	// reach the verdict it already had. Request-bearing services still
+	// need proof, and every judgeable service needs a completed rollout.
+	var proven, browserProven, requestsSeen bool
+	var unjudged []string
 	for _, s := range r.Services {
-		if s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare || s.After.Requests < int64(minReq) || !r.Compared(s) {
+		requestsSeen = requestsSeen || s.After.Requests > 0
+		requests, browser := r.Judgeable(s)
+		// A thin baseline does not exempt observed request traffic from
+		// the open-window evidence requirement.
+		if s.After.Requests > 0 && !requests {
 			return ""
 		}
+		if (requests || browser) && (s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare) {
+			return ""
+		}
+		if requests {
+			if s.After.Requests < int64(minReq) || !r.Compared(s) {
+				return ""
+			}
+			proven = true
+		}
+		if browser {
+			if !r.BrowserCompared(s) {
+				return ""
+			}
+			browserProven = true
+		}
+		if !requests && !browser {
+			unjudged = append(unjudged, s.Service)
+		}
 	}
-	return fmt.Sprintf("%s of the after window observed (until %s), the judged version serving all traffic, nothing found",
+	// What proves the finished window good proves the open one: a compared
+	// service, or browser figures of an app nobody reached by request
+	// (releasehealth verdictOf). No such evidence, no early pass.
+	if !proven && (!browserProven || requestsSeen) {
+		return ""
+	}
+	why := fmt.Sprintf("%s of the after window observed (until %s), the judged version serving all traffic, nothing found",
 		observed.Round(time.Second), r.After.To.UTC().Format(time.RFC3339))
+	if len(unjudged) > 0 {
+		why += fmt.Sprintf("; not waited for, too quiet before the promotion to judge in any window: %s", strings.Join(unjudged, ", "))
+	}
+	return why
 }
 
 // withAlertBaseline applies the baseline-alert rule (pkg/releasehealth
@@ -745,7 +798,7 @@ func localPromotedAt(now time.Time, env string, o obsCheckOpts) (time.Time, erro
 	return t.UTC(), nil
 }
 
-func explainLocalCheck(ctx context.Context, d obsDeps, b obsbackend.Backend, env string, o obsCheckOpts, doc *obsCheckDoc) (obsCheckDoc, error) {
+func explainLocalCheck(ctx context.Context, d obsDeps, b obsbackend.Backend, env string, o obsCheckOpts, opts releasehealth.Options, doc *obsCheckDoc) (obsCheckDoc, error) {
 	l, ok := b.(obsbackend.Local)
 	if !ok {
 		return *doc, obsbackend.Wrong("--explain compiles a local env's statements; this env is read through the control plane")
@@ -754,7 +807,6 @@ func explainLocalCheck(ctx context.Context, d obsDeps, b obsbackend.Backend, env
 	if err != nil {
 		return *doc, err
 	}
-	opts, _ := checkOptions(o)
 	l.Runner = explainRunner{}
 	res, err := l.ReleaseHealth(ctx, obsbackend.HealthRequest{PromotedAt: p, Now: d.Now(), Options: opts})
 	doc.Statements = res.Statements

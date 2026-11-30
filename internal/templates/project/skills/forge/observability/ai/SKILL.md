@@ -1,6 +1,6 @@
 ---
 name: observability/ai
-description: The built-in AI hub — LLM and workflow monitoring every hosted forge app gets from its OpenTelemetry GenAI spans (pkg/obsbuiltin's AI dashboards, the console's AI group) — runs, success, duration, model calls and tokens by workflow, node, agent, model, provider, user and org, errors and retries, tools; the attribute contract (gen_ai.* plus forge.ai.*), emitting it with pkg/observe/genai, why AI spans are never sampled, and what cost it shows (only a gateway-reported one).
+description: The built-in AI hub — LLM and workflow monitoring every hosted forge app gets from its OpenTelemetry GenAI spans (pkg/obsbuiltin's AI dashboards, the console's AI group) — runs, success, duration, model calls and tokens by workflow, node, agent, model, provider, user and org, errors and retries, tools; the attribute contract (gen_ai.* plus forge.ai.*), emitting it with pkg/observe/genai or its Python (reliant_forge.genai) and TypeScript (forge-web-runtime/genai) twins, why AI spans are never sampled, and what cost it shows (only a gateway-reported one).
 ---
 
 # The AI hub
@@ -102,6 +102,31 @@ has the exact anthropic-go and openai-go usage mappings (Anthropic's
 `input_tokens` excludes cache reads; add them). `genai.End` records a
 cancellation as `error.type=canceled` with no error status.
 
+## One trace's steps
+
+`reliant forge obs trace <trace-id> <env> --transcript` prints a trace's GenAI
+steps as the console's GenAI lens shows them: workflow → node → agent → model
+call / tool call, each with model, provider, tokens, reported cost, latency, time
+to first token, retries and `error.type`, and the trace's totals; `--json` adds
+the same as `transcript{}`. Metadata only, under the rules above.
+
+## Emitting it from Python and TypeScript
+
+The same helpers, name for name and attribute for attribute, on upstream
+OpenTelemetry; all three replay one set of golden vectors
+(`pkg/observe/genai/testdata/sdk_vectors.json`), so they cannot drift.
+
+- **Python:** the `reliant-forge` package (forge's `sdk/python`, 0.x; not on
+  PyPI yet: install it from `sdk/python` in a clone of the forge repository), module
+  `reliant_forge.genai`: `start_workflow`, `start_node`, `start_agent`,
+  `start_chat`, `start_tool` as context managers and decorators, `set_response`,
+  `first_token`, `retry_wait`, `scoped`. `genai.configure()` builds a tracer
+  provider from the `OTEL_*` variables `reliant forge obs init` prints, with
+  `KeepSampler`; under `opentelemetry-instrument`, `OTEL_TRACES_SAMPLER=forge_genai_keep`.
+- **TypeScript (Node, edge):** `@reliantlabs/forge-web-runtime/genai`:
+  `startChat(...)` returns `{ ctx, span }`, `inSpan(started, fn)` runs `fn` in it
+  and ends the span; wrap the NodeSDK's sampler in `keepSampler(base)`.
+
 ## In release health
 
 `reliant forge obs check <env>` judges each service's GenAI spans across a
@@ -136,7 +161,8 @@ original attributes stay queryable. An OpenLLMetry workflow's run is its trace
 (`forge.ai.run.id` = the trace id). The rules, the names forge marks
 unverified and the golden vectors are in the package
 (`reliant forge project libraries observe/genai/conventions`). Message content
-is not mapped (see "Not yet").
+is not mapped (see "Not yet"). Moving from Langfuse, Helicone, OpenLLMetry or
+OpenInference, step by step: `observability/llm-migration`.
 
 ## Never sampled
 

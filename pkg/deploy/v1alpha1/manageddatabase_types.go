@@ -54,10 +54,17 @@ const (
 //     database's name is metadata.name. control-plane's DatabaseName field
 //     duplicated it, and the two could disagree.
 //
-// SCALARS AND CLOSED ENUMS ONLY. There is no postgresql.conf passthrough, no
-// extension list, no version selector, no backup stanza and no raw CNPG
-// object. A field the tier would have to REJECT is a field it does not
-// declare.
+// CLOSED SCALARS AND ENUMS ONLY. There is no postgresql.conf passthrough, no
+// extension list, no version selector and no raw CNPG object, and the backup
+// stanza holds only retention. A field the tier would have to REJECT is a
+// field it does not declare.
+//
+// OPTIONAL FEATURES ARE POINTERS. Backup, StorageAutogrow, Pooler and
+// Synchronous are nil unless declared, and their defaults apply only inside a
+// declared block, so a declaration written before they existed renders
+// exactly as it did. Each is a [DatabaseFeature]: a platform that runs
+// databases applies it only once it says so, and forge refuses a declaration
+// that uses one where it is not applied rather than let it be dropped.
 type ManagedDatabaseSpec struct {
 	// Engine is the database engine. Default postgres.
 	// +optional
@@ -108,6 +115,166 @@ type ManagedDatabaseSpec struct {
 	// nothing never leaves a login behind.
 	// +optional
 	Dashboards *DatabaseDashboards `json:"dashboards,omitempty"`
+
+	// Backup tunes this database's backups on a target that backs it up
+	// (Reliant hosting). Nil keeps the target's own retention. On a cluster
+	// you run forge renders no backups, so declaring it there is refused.
+	// +optional
+	Backup *DatabaseBackupSpec `json:"backup,omitempty"`
+
+	// StorageAutogrow lets the platform raise each instance's volume, in
+	// steps, before it fills, never past MaxGiB and never shrinking.
+	// StorageGiB stays the floor. Hosted only: on a cluster you run no
+	// controller could act on it, so declaring it there is refused.
+	// +optional
+	StorageAutogrow *DatabaseStorageAutogrow `json:"storageAutogrow,omitempty"`
+
+	// Pooler runs PgBouncer in front of the database (a CloudNativePG
+	// Pooler). A workload reaches it through a DatabaseRef with pooled set.
+	// +optional
+	Pooler *DatabasePooler `json:"pooler,omitempty"`
+
+	// Synchronous makes a commit wait for a standby, so an acknowledged
+	// write survives the loss of the primary. Needs instances >= 2, and
+	// dataDurability required needs instances >= 3.
+	// +optional
+	Synchronous *DatabaseSynchronous `json:"synchronous,omitempty"`
+}
+
+// DatabaseBackupSpec is a database's backup tuning: how far back a
+// point-in-time restore can reach.
+type DatabaseBackupSpec struct {
+	// RetentionDays is how far back a point-in-time restore can reach, in
+	// days. Default DefaultDatabaseRetentionDays, at most
+	// MaxDatabaseRetentionDays. Raising it grows the window only as history
+	// accumulates; lowering it prunes at the next retention run.
+	// +optional
+	// +kubebuilder:default=7
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=35
+	RetentionDays int32 `json:"retentionDays,omitempty"`
+}
+
+// DatabaseStorageAutogrow is the ceiling of a database's storage autogrow.
+// The threshold and the step are platform constants, not fields: a field is
+// forever, and there is no data yet on what to tune.
+type DatabaseStorageAutogrow struct {
+	// MaxGiB is the most each instance's volume may grow to. At least
+	// StorageGiB, at most MaxDatabaseStorageGiB. It is required: an
+	// autogrow without a stated ceiling is an unbounded bill.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=500
+	MaxGiB int32 `json:"maxGiB"`
+}
+
+// DatabasePoolerMode is PgBouncer's pool_mode.
+//
+// +kubebuilder:validation:Enum=session;transaction
+type DatabasePoolerMode string
+
+const (
+	// DatabasePoolerSession holds a server connection for the whole client
+	// session: every Postgres feature works, and pooling only bounds the
+	// number of connections.
+	DatabasePoolerSession DatabasePoolerMode = "session"
+	// DatabasePoolerTransaction holds a server connection for one
+	// transaction: many clients share few connections. Session state (SET,
+	// advisory locks, LISTEN) does not survive a transaction; protocol-level
+	// prepared statements do (PgBouncer >= 1.21). The default.
+	DatabasePoolerTransaction DatabasePoolerMode = "transaction"
+)
+
+// DatabasePooler is a PgBouncer pool in front of a database.
+type DatabasePooler struct {
+	// Mode is the pool mode. Default transaction.
+	// +optional
+	// +kubebuilder:default=transaction
+	Mode DatabasePoolerMode `json:"mode,omitempty"`
+
+	// Instances is how many PgBouncer pods run. Default 1, at most
+	// MaxDatabasePoolerInstances.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=3
+	Instances int32 `json:"instances,omitempty"`
+}
+
+// DatabaseDataDurability is what a synchronous commit does while no standby
+// is up.
+//
+// +kubebuilder:validation:Enum=preferred;required
+type DatabaseDataDurability string
+
+const (
+	// DatabaseDurabilityPreferred waits for one standby while one is up,
+	// and keeps accepting writes (with a recovery point above zero) while
+	// none is. The default.
+	DatabaseDurabilityPreferred DatabaseDataDurability = "preferred"
+	// DatabaseDurabilityRequired blocks commits while no standby is up. It
+	// needs instances >= 3, so that one failure still leaves a standby and
+	// writes continue.
+	DatabaseDurabilityRequired DatabaseDataDurability = "required"
+)
+
+// DatabaseSynchronous is synchronous replication: a commit waits for one
+// standby.
+type DatabaseSynchronous struct {
+	// DataDurability is what a commit does while no standby is up. Default
+	// preferred.
+	// +optional
+	// +kubebuilder:default=preferred
+	DataDurability DatabaseDataDurability `json:"dataDurability,omitempty"`
+}
+
+// DatabaseFeature names an optional feature a ManagedDatabase declaration
+// can use. A platform that runs databases applies each one only once it says
+// so (the hosted control plane advertises a capability per feature,
+// release.ManagedDatabaseFeatureCapability), and forge refuses a declaration
+// that uses one where it would not be applied, never strips it: an older
+// control plane's CRD prunes an unknown field without a word.
+type DatabaseFeature string
+
+const (
+	// DatabaseFeatureBackupRetention is ManagedDatabaseSpec.Backup.
+	DatabaseFeatureBackupRetention DatabaseFeature = "backup.retentionDays"
+	// DatabaseFeatureStorageAutogrow is ManagedDatabaseSpec.StorageAutogrow.
+	DatabaseFeatureStorageAutogrow DatabaseFeature = "storageAutogrow"
+	// DatabaseFeaturePooler is ManagedDatabaseSpec.Pooler.
+	DatabaseFeaturePooler DatabaseFeature = "pooler"
+	// DatabaseFeatureSynchronous is ManagedDatabaseSpec.Synchronous.
+	DatabaseFeatureSynchronous DatabaseFeature = "synchronous"
+	// DatabaseFeaturePooledRef is DatabaseRef.Pooled on a workload's env
+	// var: the workload reads the pooler's credential.
+	DatabaseFeaturePooledRef DatabaseFeature = "databaseRef.pooled"
+)
+
+// DatabaseFeatures is every DatabaseFeature, in a stable order.
+var DatabaseFeatures = []DatabaseFeature{
+	DatabaseFeatureBackupRetention,
+	DatabaseFeatureStorageAutogrow,
+	DatabaseFeaturePooler,
+	DatabaseFeatureSynchronous,
+	DatabaseFeaturePooledRef,
+}
+
+// Features is the optional features this spec declares, in DatabaseFeatures
+// order. A spec that declares none returns nil.
+func (s ManagedDatabaseSpec) Features() []DatabaseFeature {
+	var out []DatabaseFeature
+	if s.Backup != nil {
+		out = append(out, DatabaseFeatureBackupRetention)
+	}
+	if s.StorageAutogrow != nil {
+		out = append(out, DatabaseFeatureStorageAutogrow)
+	}
+	if s.Pooler != nil {
+		out = append(out, DatabaseFeaturePooler)
+	}
+	if s.Synchronous != nil {
+		out = append(out, DatabaseFeatureSynchronous)
+	}
+	return out
 }
 
 // DatabaseDashboards is the opt-in dashboard role and the limits its queries
@@ -226,7 +393,50 @@ const (
 	MaxDatabaseInstances      int32 = 3
 	DefaultDatabaseStorageGiB int32 = 10
 	MaxDatabaseStorageGiB     int32 = 500
+
+	// DefaultDatabaseRetentionDays is a declared backup block's retention,
+	// the platform's own default; MaxDatabaseRetentionDays its ceiling.
+	MinDatabaseRetentionDays     int32 = 1
+	DefaultDatabaseRetentionDays int32 = 7
+	MaxDatabaseRetentionDays     int32 = 35
+
+	DefaultDatabasePoolerInstances int32 = 1
+	MaxDatabasePoolerInstances     int32 = 3
+
+	// MinSynchronousInstances is the fewest instances synchronous
+	// replication runs on (a primary and one standby);
+	// MinRequiredDurabilityInstances the fewest for dataDurability
+	// required, so one failure still leaves a standby to commit to.
+	MinSynchronousInstances        int32 = 2
+	MinRequiredDurabilityInstances int32 = 3
 )
+
+// WithDefaults fills an unset retention.
+func (b DatabaseBackupSpec) WithDefaults() DatabaseBackupSpec {
+	if b.RetentionDays == 0 {
+		b.RetentionDays = DefaultDatabaseRetentionDays
+	}
+	return b
+}
+
+// WithDefaults fills an unset mode and instance count.
+func (p DatabasePooler) WithDefaults() DatabasePooler {
+	if p.Mode == "" {
+		p.Mode = DatabasePoolerTransaction
+	}
+	if p.Instances == 0 {
+		p.Instances = DefaultDatabasePoolerInstances
+	}
+	return p
+}
+
+// WithDefaults fills an unset data durability.
+func (s DatabaseSynchronous) WithDefaults() DatabaseSynchronous {
+	if s.DataDurability == "" {
+		s.DataDurability = DatabaseDurabilityPreferred
+	}
+	return s
+}
 
 // WithDefaults fills every unset field. Out-of-range values are left for
 // Validate to refuse rather than silently clamped. control-plane clamped
@@ -249,6 +459,20 @@ func (s ManagedDatabaseSpec) WithDefaults() ManagedDatabaseSpec {
 	if s.Dashboards != nil {
 		d := s.Dashboards.WithDefaults()
 		s.Dashboards = &d
+	}
+	// Optional features default INSIDE a declared block only: an absent
+	// block stays absent, so an older declaration is unchanged.
+	if s.Backup != nil {
+		b := s.Backup.WithDefaults()
+		s.Backup = &b
+	}
+	if s.Pooler != nil {
+		p := s.Pooler.WithDefaults()
+		s.Pooler = &p
+	}
+	if s.Synchronous != nil {
+		y := s.Synchronous.WithDefaults()
+		s.Synchronous = &y
 	}
 	return s
 }
@@ -300,6 +524,12 @@ type ManagedDatabaseStatus struct {
 	// +optional
 	Backup *DatabaseBackupStatus `json:"backup,omitempty"`
 
+	// Storage is what the executor observed about the instances' volumes,
+	// nil when it measures nothing. It is how a grown volume shows: the
+	// declared size is the floor, the live size can be larger.
+	// +optional
+	Storage *DatabaseStorageStatus `json:"storage,omitempty"`
+
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -341,6 +571,31 @@ type DatabaseBackupStatus struct {
 	// fixes it, while someone who sees only a false boolean files a ticket.
 	// +optional
 	LastError string `json:"lastError,omitempty"`
+}
+
+// DatabaseStorageStatus is the observed size and fill of a database's
+// volumes. Every field is optional: unset is not zero.
+type DatabaseStorageStatus struct {
+	// DeclaredGiB is the spec's storageGiB the executor applied.
+	// +optional
+	DeclaredGiB int32 `json:"declaredGiB,omitempty"`
+
+	// GrownGiB is the size storage autogrow raised each volume to, zero
+	// until it has grown one. A volume never shrinks, so a later, smaller
+	// declaration does not undo it.
+	// +optional
+	GrownGiB int32 `json:"grownGiB,omitempty"`
+
+	// UsedBytes and CapacityBytes are the fullest instance volume's use and
+	// size, from the last fill sample.
+	// +optional
+	UsedBytes int64 `json:"usedBytes,omitempty"`
+	// +optional
+	CapacityBytes int64 `json:"capacityBytes,omitempty"`
+
+	// LastGrownAt is when autogrow last raised the volumes. Nil means never.
+	// +optional
+	LastGrownAt *metav1.Time `json:"lastGrownAt,omitempty"`
 }
 
 // ManagedDatabase is a dedicated Postgres.

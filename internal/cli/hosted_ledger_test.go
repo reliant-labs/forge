@@ -1051,6 +1051,18 @@ func hostedRecordsFromBundleBlobs(
 // read cannot disagree.
 func stubHostedBundleRegistry(t *testing.T, fake *fakeDeployService) {
 	t.Helper()
+	// Digests remembered for a different fake control plane/registry are not
+	// records in this one. In particular, an inadmissible render records no
+	// bundle, so it must not inherit an earlier fixture's (env, release).
+	recordedBundleMu.Lock()
+	previousDigests := recordedBundleDigests
+	recordedBundleDigests = map[string]string{}
+	recordedBundleMu.Unlock()
+	t.Cleanup(func() {
+		recordedBundleMu.Lock()
+		recordedBundleDigests = previousDigests
+		recordedBundleMu.Unlock()
+	})
 	registry := memory.New()
 	prev := bundlePushTarget
 	bundlePushTarget = func(context.Context, string, string, string) (bundle.Pusher, error) {
@@ -1064,6 +1076,27 @@ func stubHostedBundleRegistry(t *testing.T, fake *fakeDeployService) {
 		}
 		return fetched.Manifests, nil
 	}
+}
+
+// TestHostedBundleRegistryIsolatesRecordedDigests models two independent
+// control planes with the same env/release names, without a KCL render.
+func TestHostedBundleRegistryIsolatesRecordedDigests(t *testing.T) {
+	t.Run("first registry", func(t *testing.T) {
+		stubHostedBundleRegistry(t, newFakeDeployService(map[string]string{}))
+		noteRecordedBundles("v1", []bundleWriteOutcome{{Env: "hosted", Digest: hostedTestDigest, Recorded: true}})
+		if got := recordedBundleDigest("hosted", "v1"); got != hostedTestDigest {
+			t.Fatalf("recorded digest = %q, want %q", got, hostedTestDigest)
+		}
+		t.Run("independent registry", func(t *testing.T) {
+			stubHostedBundleRegistry(t, newFakeDeployService(map[string]string{}))
+			if got := recordedBundleDigest("hosted", "v1"); got != "" {
+				t.Fatalf("new registry inherited another control plane's bundle %q", got)
+			}
+		})
+		if got := recordedBundleDigest("hosted", "v1"); got != hostedTestDigest {
+			t.Fatalf("cleanup did not restore the first registry's digest: %q", got)
+		}
+	})
 }
 
 // tagByDigest tags every manifest pushed to it with its own digest string, so

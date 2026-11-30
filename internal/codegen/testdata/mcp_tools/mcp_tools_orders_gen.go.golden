@@ -12,12 +12,12 @@ import (
 	shopv1connect "example.com/x/gen/services/shop/v1/shopv1connect"
 )
 
-// OrdersService's MCP tools join MCPTools (mcp_tools_gen.go).
+// OrdersService's MCP tools join the registry (mcp_tools.go).
 //
 // Procedures are connect's own generated constants, so an RPC that is
 // renamed or deleted breaks the build here instead of leaving a dead tool.
 func init() {
-	MCPTools = append(MCPTools,
+	mcpTools = append(mcpTools,
 		mcpkit.Tool{
 			Name:         "orders_list_orders",
 			Procedure:    shopv1connect.OrdersServiceListOrdersProcedure,

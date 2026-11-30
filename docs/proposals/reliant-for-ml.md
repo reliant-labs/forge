@@ -261,7 +261,8 @@ one describe the chosen option.
     activity event names are unchanged.
 26. **The Python SDK is `sdk/python/` in the forge repository**, Apache-2.0 and
     published to PyPI, at 0.x until a design partner confirms the API, then 1.0
-    under semver. The PyPI name still needs checking. _Amended (owner direction
+    under semver. The PyPI name is `reliant-forge`, imported as
+    `reliant_forge` (owner, 2026-11-30). _Amended (owner direction
     "simpler is better", 2026-11-26): the SDK is a thin helper over
     opentelemetry-python, and MLflow-compatible ingest comes before it
     (item 2 above). Packaging is unchanged._

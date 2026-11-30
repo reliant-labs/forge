@@ -128,8 +128,9 @@ chosen option.
     a release and a Change variant ([section 6.4](#64-datasets-and-offline-evals)).
 11. **One Python package shared with the ML track** (forge#2888), as a `genai`
     module, and a TypeScript subpath export
-    ([section 10](#10-python-and-typescript-helpers)). The names are still to be
-    chosen with the package.
+    ([section 10](#10-python-and-typescript-helpers)). The package is
+    `reliant-forge` on PyPI, imported as `reliant_forge.genai`, and the subpath
+    is `@reliantlabs/forge-web-runtime/genai` (owner, 2026-11-30).
 12. **Open instrumentation and data, hosted loop**, with BYOC later as an
     enterprise offer ([section 13](#13-open-source-and-self-host)).
 13. **AI data is billed on the flat GiB meter**, with no seats and no per-span
@@ -354,8 +355,10 @@ Stored in the tenant ClickHouse as an append-only `scores` table (an edit is a
 newer row with the same id), so every reader joins scores to spans in one
 database. Three ways in, one table:
 
-1. **OTLP.** The GenAI convention's evaluation event (`gen_ai.evaluation.*`,
-   Development stability; verify the field names when building) and
+1. **OTLP.** The GenAI convention's evaluation event (`gen_ai.evaluation.result`,
+   Development stability, with `gen_ai.evaluation.name`, `.score.value`,
+   `.score.label`, `.explanation`; forge adds `forge.ai.score.*` for type,
+   source, author, id and an explicit target: `pkg/observe/genai/scores.go`) and
    OpenInference's `annotations.*` attributes are normalised into score rows at
    ingest. An SDK that already emits evaluations needs nothing new.
 2. **API.** `ScoresService.CreateScore` on the control plane, under a scoped
@@ -584,7 +587,12 @@ Python ships as part of the one Python package the ML track builds first
 (forge#2888), as a `genai` module beside its training callbacks; TypeScript as a
 subpath export of `@reliantlabs/forge-web-runtime` for Node and edge runtimes,
 so the browser barrel stays free of server dependencies (the reason changes.md
-kept `changes.ts` pure). Packaging and names are [decision 11](#15-owner-decisions-decided-2026-11-26).
+kept `changes.ts` pure). Packaging and names are [decision 11](#15-owner-decisions-decided-2026-11-26):
+`reliant-forge` (`sdk/python/`, module `reliant_forge.genai`) and
+`@reliantlabs/forge-web-runtime/genai`. The span helpers and `KeepSampler`
+landed first (slice 6), held to the Go package by shared golden vectors
+(`pkg/observe/genai/testdata/sdk_vectors.json`); auto-instrumentation, the mask
+hook, scores, the Changes port and the evals runner follow with their slices.
 
 ## 11. Joins nobody else has
 

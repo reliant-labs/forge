@@ -1816,6 +1816,9 @@ func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, p
 		if err := decodeStrict(m, &w); err != nil {
 			return nil, fmt.Errorf("manifest item %d: %w", i, err)
 		}
+		if err := refusePooledDatabaseRefs(w); err != nil {
+			return nil, fmt.Errorf("manifest item %d: %w", i, err)
+		}
 		if w.Namespace == "" {
 			return nil, fmt.Errorf("manifest item %d: %s has no namespace: a Cluster workload record must carry its runtime's namespace", i, describeManifest(m))
 		}
@@ -1961,6 +1964,11 @@ func expandTierRecord(i int, m map[string]any) ([]any, error) {
 	}
 	if err := decodeStrict(m, obj); err != nil {
 		return nil, fmt.Errorf("manifest item %d: %w", i, err)
+	}
+	if db, ok := obj.(*deployv1alpha1.ManagedDatabase); ok {
+		if err := refuseSelfManagedDatabaseFeatures(db.Name, db.Spec); err != nil {
+			return nil, fmt.Errorf("manifest item %d: %w", i, err)
+		}
 	}
 	md, _ := m["metadata"].(map[string]any)
 	namespace, _ := md["namespace"].(string)

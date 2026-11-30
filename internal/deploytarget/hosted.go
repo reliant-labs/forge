@@ -73,10 +73,17 @@ const (
 	// bucketRef does not start until its Secret exists, so that workload's
 	// readiness is the bucket's too).
 	HostedTierBucket HostedTier = "bucket"
+	// HostedTierEmail is a ManagedEmail: a mail sender the control plane's
+	// managedemail operator credentials. Like a bucket it is never
+	// release-bound and not a deployment the readiness wait observes: a
+	// workload reading it through emailRef does not start until its Secret
+	// exists. Deploying one needs a control plane that delivers hosted mail
+	// (release.CapabilityManagesEmail).
+	HostedTierEmail HostedTier = "email"
 )
 
 // HostedWorkload is one declaration bound for the control plane. Exactly one
-// of Workload / Database / Bucket / Static is set, matching Tier.
+// of Workload / Database / Bucket / Email / Static is set, matching Tier.
 type HostedWorkload struct {
 	Tier HostedTier
 	// Artifact is the release-ledger artifact name this workload's digest is
@@ -91,6 +98,7 @@ type HostedWorkload struct {
 	Workload *v1alpha1.WorkloadSpec
 	Database *v1alpha1.ManagedDatabaseSpec
 	Bucket   *v1alpha1.ManagedBucketSpec
+	Email    *v1alpha1.ManagedEmailSpec
 	// Static is the deployed half of a StaticSite: everything but the
 	// digest, which planHosted pins from the bound release as liveDigest.
 	Static *v1alpha1.StaticSiteSpec
@@ -699,6 +707,68 @@ func checkAutoscaleApplied(ctx context.Context, c HostedCaller, plan []hostedPla
 	return reader.CheckAutoscaledWorkloads(scaled)
 }
 
+// checkManagedEmailsDelivered refuses the plan's hosted mail senders unless
+// the control plane delivers hosted mail (release.CapabilityManagesEmail). A
+// reader of one names it through emailRef, which the plan already requires
+// to name a published sender, so refusing the senders refuses their readers.
+// It asks the control plane only when the env declares one, so every other
+// deploy costs no call.
+func checkManagedEmailsDelivered(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var emails []string
+	for _, item := range plan {
+		if item.Tier == HostedTierEmail {
+			emails = append(emails, item.Name)
+		}
+	}
+	if len(emails) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckManagedEmails(emails)
+}
+
+// hostedDatabaseFeatureUses is every optional managed-database feature the
+// plan declares: each database's declared features, and each workload env
+// var that reads a database pooled, in plan order.
+func hostedDatabaseFeatureUses(plan []hostedPlanItem) []release.DatabaseFeatureUse {
+	var uses []release.DatabaseFeatureUse
+	for _, item := range plan {
+		switch spec := item.Spec.(type) {
+		case v1alpha1.ManagedDatabaseSpec:
+			for _, f := range spec.Features() {
+				uses = append(uses, release.DatabaseFeatureUse{Subject: fmt.Sprintf("managed database %q", item.Name), Feature: string(f)})
+			}
+		case v1alpha1.WorkloadSpec:
+			for _, e := range spec.Env {
+				if e.DatabaseRef != nil && e.DatabaseRef.Pooled {
+					uses = append(uses, release.DatabaseFeatureUse{Subject: fmt.Sprintf("workload %q env var %s", item.Name, e.Name), Feature: string(v1alpha1.DatabaseFeaturePooledRef)})
+				}
+			}
+		}
+	}
+	return uses
+}
+
+// checkDatabaseFeaturesApplied refuses the plan's optional managed-database
+// features unless the control plane applies each: refused, never stripped,
+// because an older control plane's CRD prunes the field and runs the
+// database without it. It asks the control plane only when the plan uses
+// one, so every other deploy costs no call.
+func checkDatabaseFeaturesApplied(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	uses := hostedDatabaseFeatureUses(plan)
+	if len(uses) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckManagedDatabaseFeatures(uses)
+}
+
 func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvRef) (wireEnvironment, bool, error) {
 	if ref.Kind == "" {
 		// Never defaulted: the kind is immutable server-side, so a guess
@@ -1124,6 +1194,21 @@ func planHostedWith(group ServiceGroup, digests map[string]string) ([]hostedPlan
 				continue
 			}
 			out = append(out, hostedPlanItem{Name: svc.Name, Tier: w.Tier, Spec: spec})
+		case HostedTierEmail:
+			if w.Email == nil {
+				errs = append(errs, fmt.Errorf("%s: email has no spec", svc.Name))
+				continue
+			}
+			spec := w.Email.WithDefaults()
+			if err := v1alpha1.ValidateEmailName(svc.Name); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", svc.Name, err))
+				continue
+			}
+			if err := spec.Validate(); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", svc.Name, err))
+				continue
+			}
+			out = append(out, hostedPlanItem{Name: svc.Name, Tier: w.Tier, Spec: spec})
 		default:
 			errs = append(errs, fmt.Errorf("%s: unknown hosted tier %q", svc.Name, w.Tier))
 		}
@@ -1199,7 +1284,7 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 	// that names an artifact for a database is a declaration the platform
 	// will refuse, and honouring it here would only move the failure to
 	// the far side of the wire where the message is worse.
-	if w.Tier == HostedTierDatabase || w.Tier == HostedTierBucket {
+	if w.Tier == HostedTierDatabase || w.Tier == HostedTierBucket || w.Tier == HostedTierEmail {
 		return ""
 	}
 	if w.Artifact != "" {
@@ -1221,13 +1306,18 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 //     starts (CreateContainerConfigError, no application log);
 //   - a bucketRef naming no ManagedBucket in this env reads a
 //     "forge-bucket-<name>" Secret nothing will ever write, the same way;
+//   - an emailRef naming no ManagedEmail reads a "forge-email-<name>"
+//     Secret nothing will ever write, the same way; and one naming a
+//     ManagedEmail with no domain has no From to send app mail as;
 //   - a workloadURL naming a workload the env does not publish, or a
 //     Workload that exposes no port, has no URL the control plane can
 //     allocate — its resolver refuses such a target permanently, and the
 //     referring workload waits on it forever.
 func hostedReferenceErrors(group ServiceGroup) []error {
 	databases := map[string]bool{}
+	pooled := map[string]bool{} // database → it declares a pooler
 	buckets := map[string]bool{}
+	emails := map[string]*v1alpha1.ManagedEmailSpec{}
 	urls := map[string]string{} // workload → "" (has a URL) or why it has none
 	for _, svc := range group.Services {
 		w := svc.Hosted
@@ -1237,8 +1327,11 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 		switch {
 		case w.Tier == HostedTierDatabase:
 			databases[svc.Name] = true
+			pooled[svc.Name] = w.Database != nil && w.Database.Pooler != nil
 		case w.Tier == HostedTierBucket:
 			buckets[svc.Name] = true
+		case w.Tier == HostedTierEmail && w.Email != nil:
+			emails[svc.Name] = w.Email
 		case w.Tier == HostedTierStatic:
 			urls[svc.Name] = ""
 		case w.Tier == HostedTierWorkload && w.Workload != nil:
@@ -1272,9 +1365,23 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q, but this env declares no ManagedDatabase of that name — "+
 						"its credential Secret will never exist and the pod will never start", svc.Name, e.Name, e.DatabaseRef.Name))
 				}
+				if e.DatabaseRef != nil && e.DatabaseRef.Pooled && databases[e.DatabaseRef.Name] && !pooled[e.DatabaseRef.Name] {
+					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q pooled, but that ManagedDatabase declares no pooler — "+
+						"declare `pooler = {}` in its spec, or drop pooled", svc.Name, e.Name, e.DatabaseRef.Name))
+				}
 				if e.BucketRef != nil && !buckets[e.BucketRef.Name] {
 					errs = append(errs, fmt.Errorf("%s: env var %s references a bucket the env does not declare (bucketRef %q names no ManagedBucket) — "+
 						"its credential Secret %s will never exist and the pod will never start", svc.Name, e.Name, e.BucketRef.Name, deploy.BucketCredentialSecretName(e.BucketRef.Name)))
+				}
+				if e.EmailRef != nil {
+					switch m, ok := emails[e.EmailRef.Name]; {
+					case !ok:
+						errs = append(errs, fmt.Errorf("%s: env var %s references a mail sender the env does not declare (emailRef %q names no ManagedEmail) — "+
+							"its credential Secret %s will never exist and the pod will never start", svc.Name, e.Name, e.EmailRef.Name, deploy.EmailCredentialSecretName(e.EmailRef.Name)))
+					case m.Domain == "":
+						errs = append(errs, fmt.Errorf("%s: env var %s reads emailRef %q, a ManagedEmail with no domain — app mail needs a From domain of your own "+
+							"(set domain on the forge.Email)", svc.Name, e.Name, e.EmailRef.Name))
+					}
 				}
 				if e.WorkloadURL != nil {
 					if err := urlRef(svc.Name, "env var "+e.Name, e.WorkloadURL.Name); err != nil {
@@ -1352,6 +1459,7 @@ type HostedPreflightItem struct {
 	Workload *v1alpha1.WorkloadSpec
 	Database *v1alpha1.ManagedDatabaseSpec
 	Bucket   *v1alpha1.ManagedBucketSpec
+	Email    *v1alpha1.ManagedEmailSpec
 	Static   *v1alpha1.StaticSiteSpec
 }
 
@@ -1391,6 +1499,8 @@ func PreflightHosted(group ServiceGroup) ([]HostedPreflightItem, error) {
 			p.Database = &spec
 		case v1alpha1.ManagedBucketSpec:
 			p.Bucket = &spec
+		case v1alpha1.ManagedEmailSpec:
+			p.Email = &spec
 		case v1alpha1.StaticSiteSpec:
 			p.Static = &spec
 		}
@@ -1514,6 +1624,18 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	if err := checkAutoscaleApplied(ctx, c, plan); err != nil {
 		return err
 	}
+	// Likewise for a hosted Email: a control plane that does not deliver
+	// hosted mail would refuse the kind, or start its readers with their
+	// mail settings empty.
+	if err := checkManagedEmailsDelivered(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a managed database's optional features (retention,
+	// autogrow, pooler, synchronous replication) and pooled references: an
+	// older control plane's CRD would prune them.
+	if err := checkDatabaseFeaturesApplied(ctx, c, plan); err != nil {
+		return err
+	}
 	// Likewise for a static site's markdown negotiation or edge-log opt-out:
 	// a control plane that predates either would ignore it.
 	if err := applyStaticSiteCapabilities(ctx, c, plan); err != nil {
@@ -1572,36 +1694,44 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	if group.Hosted != nil {
 		promotionID = group.Hosted.PromotionID
 	}
-	p.reportBucketsNotWaited(plan)
+	p.reportNotWaited(plan)
 	return p.wait(ctx, c, group.Env, envID, promotionID, bundleDigest, observedItems(plan))
 }
 
-// reportBucketsNotWaited records every published ManagedBucket as not
-// waited, and says so. The control plane reports no status for one, so this
-// deploy cannot prove it provisioned, credentialed or allowed CORS: a
-// workload reading it proves the Secret exists when it turns ready, and
-// nothing proves it for a bucket no workload reads. Reporting it as absent
-// would let a bucket-only env read as fully observed.
-func (p HostedProvider) reportBucketsNotWaited(plan []hostedPlanItem) {
+// reportNotWaited records every published ManagedBucket and ManagedEmail as
+// not waited, and says so. The control plane reports no status for either,
+// so this deploy cannot prove a bucket provisioned, credentialed or allowed
+// CORS, nor a sender credentialed: a workload reading one proves the Secret
+// exists when it turns ready, and nothing proves it for one no workload
+// reads. Reporting it as absent would let a bucket-only env read as fully
+// observed.
+func (p HostedProvider) reportNotWaited(plan []hostedPlanItem) {
 	for _, item := range plan {
-		if item.Tier != HostedTierBucket {
+		var kind string
+		switch item.Tier {
+		case HostedTierBucket:
+			kind = "ManagedBucket"
+			fmt.Printf("  bucket %s: published; provisioning is not observed by this deploy (verify it: the storage/blobstore skill, \"Verify a hosted bucket\")\n", item.Name)
+		case HostedTierEmail:
+			kind = "ManagedEmail"
+			fmt.Printf("  email %s: published; its credential and sending domain are not observed by this deploy (a workload reading it starts once its Secret exists)\n", item.Name)
+		default:
 			continue
 		}
-		fmt.Printf("  bucket %s: published; provisioning is not observed by this deploy (verify it: the storage/blobstore skill, \"Verify a hosted bucket\")\n", item.Name)
 		if p.OnRollout != nil {
-			p.OnRollout(cluster.RolloutObservation{Kind: "ManagedBucket", Name: item.Name, State: cluster.RolloutStateNotWaited})
+			p.OnRollout(cluster.RolloutObservation{Kind: kind, Name: item.Name, State: cluster.RolloutStateNotWaited})
 		}
 	}
 }
 
 // observedItems is the plan less what the control plane keeps no deployment
-// row for: a ManagedBucket. Waiting on one would wait for a status that is
-// never reported; a workload reading the bucket is held until its Secret
-// exists, so the bucket's readiness is observed through that workload.
+// row for: a ManagedBucket or a ManagedEmail. Waiting on one would wait for a
+// status that is never reported; a workload reading one is held until its
+// Secret exists, so its readiness is observed through that workload.
 func observedItems(plan []hostedPlanItem) []hostedPlanItem {
 	out := make([]hostedPlanItem, 0, len(plan))
 	for _, item := range plan {
-		if item.Tier != HostedTierBucket {
+		if item.Tier != HostedTierBucket && item.Tier != HostedTierEmail {
 			out = append(out, item)
 		}
 	}
@@ -1650,6 +1780,7 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 	}
 	deadline := time.Now().Add(policy.Timeout)
 	var last map[string]string
+	var shown readinessShown
 	// rollout is sticky-off: once this wait has given up on the rollout
 	// read, every later poll goes straight to GetStatus. Re-asking each
 	// time would spend a call per poll re-learning the same answer.
@@ -1780,11 +1911,7 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 		}
 		if err == nil {
 			last = reasons
-			// Printed on the way past, not only at the end: a domain
-			// waiting on a DNS record the author has not set yet is
-			// exactly what a deploy that looks stuck is waiting for,
-			// and the record is actionable right now.
-			printHostedDomains(plan, published)
+			shown.print(hostedPendingText(pending, reasons), hostedDomainsText(plan, published))
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			return p.readinessTimedOut(envName, last, err, plan, policy)
@@ -2084,19 +2211,64 @@ func FormatHostedURLs(indent string, workloads []HostedWorkloadStatus) string {
 // block on. Printing the exact record is what turns "not live" into a next
 // step.
 func printHostedDomains(plan []hostedPlanItem, published map[string]hostedPublished) {
-	var printed bool
+	fmt.Print(hostedDomainsText(plan, published))
+}
+
+// hostedDomainsText is the custom-domain block printHostedDomains prints, or
+// "" when no workload of plan has a domain.
+func hostedDomainsText(plan []hostedPlanItem, published map[string]hostedPublished) string {
+	var b strings.Builder
 	for _, item := range plan {
 		d := published[item.Name].Domains
 		if len(d) == 0 {
 			continue
 		}
-		if !printed {
-			fmt.Println("  custom domains:")
-			printed = true
+		if b.Len() == 0 {
+			b.WriteString("  custom domains:\n")
 		}
-		fmt.Printf("    %s:\n", item.Name)
-		fmt.Print(FormatCustomDomains("      ", d))
+		fmt.Fprintf(&b, "    %s:\n", item.Name)
+		b.WriteString(FormatCustomDomains("      ", d))
 	}
+	return b.String()
+}
+
+// readinessShown is what a readiness wait last printed on the way past, so
+// each part is printed again only when it changes.
+//
+// The pending line says what the wait is on: without it a slow readiness
+// wait (control-plane prod: minutes on three static sites) left no trace of
+// which workload held it, or why. The domain block is printed on the way
+// past, not only at the end: a domain waiting on a DNS record the author has
+// not set yet is exactly what a deploy that looks stuck is waiting for, and
+// the record is actionable right now. Printed on every 3s poll, an unchanged
+// block of live domains was most of a long deploy's output and pushed its
+// start out of the log tail its control plane keeps.
+type readinessShown struct{ pending, domains string }
+
+func (s *readinessShown) print(pending, domains string) {
+	if pending != s.pending {
+		s.pending = pending
+		fmt.Print(pending)
+	}
+	if domains != s.domains {
+		s.domains = domains
+		fmt.Print(domains)
+	}
+}
+
+// hostedPendingText is one readiness line naming the workloads a wait is
+// still on and why, in name order, or "" when none is pending.
+func hostedPendingText(pending []string, reasons map[string]string) string {
+	if len(pending) == 0 {
+		return ""
+	}
+	names := slices.Clone(pending)
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s (%s)", name, emptyOr(reasons[name], "no status reported")))
+	}
+	return fmt.Sprintf("  readiness: waiting on %s\n", strings.Join(parts, ", "))
 }
 
 func hostedDeploymentReady(st wireDeploymentStatus, desiredDigest string) bool {

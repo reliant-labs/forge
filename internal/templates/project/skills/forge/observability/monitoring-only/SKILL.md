@@ -48,6 +48,8 @@ forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL"
 
 Every SDK above reads the variables; nothing forge-specific goes in the code. The ingest token is a server-side secret: never ship it to a browser or a mobile app.
 
+An LLM or agent app coming from Langfuse, Helicone, OpenLLMetry or OpenInference: the same variables, plus what normalises and what does not yet, in `observability/llm-migration`.
+
 ## The contract forge's own apps follow (follow it and every view lights up)
 
 - **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`). Issues are grouped from those exception events.

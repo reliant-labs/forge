@@ -91,7 +91,7 @@ whether you are modelling the consumer's need or the implementation.
 `CHANGELOG.md` is written **only at release time, by `scripts/release-forge.sh`**,
 from the titles of the pull requests merged since the previous tag, and the same
 section becomes the GitHub release notes. Nothing reads it per PR. Every PR that
-appended under `[Unreleased]` conflicted with the next one in the merge queue, so
+appended under `[Unreleased]` conflicted with the next one at merge, so
 `ci.yml`'s `checks` job fails a pull request whose diff touches it
 (`scripts/check-changelog-untouched.sh`; `release/*` branches and the
 `chore: release vX.Y.Z` commit are exempt).
@@ -138,7 +138,7 @@ skill's "Compatibility policy"; keep the two in step.
 
 The gates hold this line. `internal/apigate` fails an incompatible `pkg/` change
 that the PR does not declare (the `api-break` label or an `API-BREAK:` line) and
-ship a codemod or migration playbook for; pr-review treats any break as a blocker;
+ship a codemod or migration playbook for; the reviewer treats any break as a blocker;
 and `scripts/semver-next.sh` refuses to cut a release over a breaking title. A new
 or stricter lint rule is not a break, because it still warns before it gates
 (below).
@@ -212,42 +212,53 @@ See the comment block at the top of `internal/cli/fixture_corpus_e2e_test.go` fo
 
 ### CI: what runs where
 
-Review first, then three moments (owner, 2026-10-30: no CI minutes on a head nobody has
-reviewed). A **pull request push** runs almost nothing; the **merge queue** runs the fast
-merge tier once, on main plus the entry, and that run decides the merge; a **push to main**
-runs the slow tier after the merge, and a red there never blocks a merge — fix it from the
-open `Nightly CI is red` issue; a release never ships a forge commit whose full tests are
-not green. Each workflow's header says why its lanes are shaped the way they are;
-read it before moving a check between lanes. `ci.yml`'s `CI gate` job prints every job's
-wall time and the critical path on each run — watch it when you add a test.
+**There is no merge queue and no pre-merge CI on GitHub** (owner, 2026-11-28: no pre-merge gate beyond the
+PR check). A forge PR is landed by control-plane's **`pr` workflow** (`.reliant/workflows/pr.yaml`, design in
+control-plane `docs/pr-pipeline.md`, "How a change lands"): `scripts/pr/check.sh` runs on the PR head **merged
+onto current main**, the exact head is reviewed, a fixer repairs a failure (3 rounds), and on a pass the Reliant
+bot squash-merges it directly. forge's `main` ruleset requires only the `Reliant review` check (plus linear history
+and no force-push). Then a **push to main** runs the slow tier after the merge; a red there
+opens a `main-red: forge` issue that stops the line (only a trusted fix or revert merges until it closes) and is
+fixed or reverted automatically, and a release never ships a forge commit whose full tests are not green. Each
+workflow's header says why its lanes are shaped the way they are; read it before moving a check between lanes.
+`ci.yml`'s `CI gate` job prints every job's wall time and the critical path on each run on main: watch it when you
+add a test.
 
-**The rule for the merge tier: a check that cannot fit the budget is not on it** (a
+**What the PR check runs for forge** (the header of control-plane's `scripts/pr/check.sh` is the list): `gofmt` and
+`goimports` over the changed files; the repo-wide guard tests (`internal/removalguard`, `writeguard`, `modguard`,
+`mockheaderguard`, `ciguard`, `vacuousguard`, `trimpathguard`, `pkgguard`, and the named tests in `goexec`, `templates`
+and `cli`); `scripts/ci-golangci-changed.sh` over the changed packages; `forge ci verify-generated` when a generator
+input changed; and `go test -short` over `scripts/ci-changed-packages.sh` (the changed packages and their importers).
+The tiers below are the shape of forge's own CI as it stands in `ci.yml`; the "merge tier" is the fast tier those
+jobs make up. It no longer runs on a merge group (none exists), and the pieces `check.sh` does not call (the Windows
+changed-packages job, the flake gate, the KCL render tests, the license allowlists) run only where `ci.yml` still
+triggers them: on `ci:run` pull requests, on push to main, and nightly.
+
+**The rule for the fast tier: a check that cannot fit the budget is not on it** (a
 five-minute median, ten at worst). A slow test skips under `-short` and runs on main; a
-slow job (a linter, a scanner, another OS) runs on main. Every job the queue adds is
-another runner to queue for (the org runs 20 jobs at once, and was saturated half of
-2026-10-21), so add a step to an existing job before adding a job.
+slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is another runner to queue for
+(the org runs 20 jobs at once, and was saturated half of 2026-10-21), so add a step to an existing job before adding a job.
 
 **Pull request push** (`ci.yml`, no path filter; ~2 runner-minutes):
 
 - **Pull request checks** (`pr-checks`) — the CHANGELOG.md guard and the pkg/ API gate
   (`internal/apigate`), the two checks that read the pull request itself (its branch name,
   labels and body). Neither can go red for anything but the pull request's own diff.
-- **Review marker** — a notice; enforced in the queue (below).
-- `CI gate` is green as soon as those pass, which is what lets GitHub enqueue the pull
-  request once `pr-review` passes it. The reviewer reads the diff, not CI results.
-- **`ci:run`** runs the whole merge tier on the pull request too, read on the next push
+- **Review marker** — a notice. The enforcement is the required `Reliant review` check.
+- `CI gate` is green as soon as those pass. It is no longer a required check (nothing queues). The reviewer reads the diff, not CI results.
+- **`ci:run`** runs the whole fast tier on the pull request too, read on the next push
   (an empty commit will do; `ci.yml` does not trigger on `labeled`, because a label run
   would replace the head's `CI gate` verdict). `ci:e2e` and `ci:canary` still start their
   own workflows on `labeled`.
 
-**Merge-queue entry** (`merge_group`; the merge tier, 5 jobs):
+**The fast tier** (`ci.yml`'s `merge_group` jobs, which no longer fire; `ci:run` runs them on a pull request; 5 jobs):
 
 - **Test** — three entries: the `-short` tier, no `-race`, as 2 package shards
   (`scripts/ci-test-shard.sh` over `scripts/ci-test-packages.sh short I N`), and the
   **flake gate**: each test the change adds or edits runs three times
   (`scripts/ci-changed-tests.sh`, `-short -count=3`; `-race` joins it on main). A test that
-  fails one run in three never merges. The guards' whole-repo work skips under `-short`;
-  the merge tier runs the affordable part of it in full mode after the tier:
+  fails one run in three is caught here (the `pr` check runs `go test -short` once, so write new tests deterministic). The guards' whole-repo work skips under `-short`;
+  the tier runs the affordable part of it in full mode after the tests (the `pr` check runs its own list of guards, above):
   `internal/removalguard` whole (~10s), and, when the change touches Go, the module files or
   `internal/`, the named checks in `scripts/ci-guard-tests.sh` (deadcodeguard, vacuousguard,
   the GOFLAGS `-trimpath` scan, the buf template emitter guard, the skills path check; about
@@ -280,45 +291,44 @@ another runner to queue for (the org runs 20 jobs at once, and was saturated hal
   the one merge-tier job over the budget, on purpose. Capped at 20 minutes. Label a pull
   request **`ci:windows`** (read on the next push) to run it before review. Main's full
   **Windows** job still runs every package.
-- **Review marker** — every pull request in the group must carry `pr-review`'s pass marker
-  for its current head (`scripts/ci-review-marker.sh`), so a head pushed after a pass cannot
-  ride an armed auto-merge in.
+- **Review marker** — the `Reliant review` check (`reliant-review.yml`, `scripts/ci-review-marker.sh`) requires the
+  review pass marker on the pull request's current head, so a head pushed after a pass is not mergeable until reviewed.
+  It is the one check the ruleset requires.
 - **The same tier, locally: `task ci`.** The merge tier plus the pull request checks in
   about five minutes (`scripts/ci-premerge.sh`): the whole `-short` tier, the flake gate,
   the checks and the changed-package golangci-lint above, concurrently, one table, non-zero on any FAIL or unwaived SKIP.
+  It runs the committed HEAD in the machine's fixed-path gate checkout
+  (`scripts/ci-gate-checkout.sh`, under `~/.cache/forge/gate`) so unchanged packages replay
+  from any worktree, and in two waves when its CPU budget is under 8 (a Reliant heavy
+  command has 4); `CI_GATE_IN_PLACE=1` runs it in your checkout instead.
   `PR=<n> task ci` also reads the pull request's labels for the pkg/ API gate. It is not a
-  pre-merge ritual for contributors (GitHub's merge queue gates every PR): verify your
+  pre-merge ritual for contributors (the `pr` workflow's check gates every PR): verify your
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.
-- `CI gate` is the main ruleset's required check, and `main` merges through a merge queue:
-  each queued pull request runs this tier (`merge_group`) over main plus the entries ahead
-  of it, and lands only if `CI gate` is green there; it also fails if a merge-tier job
-  skipped there. A failure dequeues the pull request, which the pipeline's fixer picks up.
-  So `ci.yml` has no path filter (a skipped workflow never reports the required check), and
-  a job says when it runs with one of the `if:` spellings in its header; `internal/ciguard`
-  holds them, and fails a job that would run on every pull request push before review.
-- **Merging: open the PR non-draft when it is ready, then stop.** Add no queue label
-  (`merge:queue` is the pipeline's, never an author's) and report the PR URL as done. A
-  draft means "not ready" and is never reviewed. The Reliant workflow `pr-review`
-  (control-plane `.reliant/workflows/`, design in control-plane `docs/pr-pipeline.md`)
-  reviews the exact head and posts a COMMENT review plus **`review:passed`** or
-  **`review:changes`**. A pass adds `merge:queue` and enters GitHub's native merge queue
-  at that exact head, where `CI gate` must pass on the merge group; a refused enqueue is
-  labelled **`merge:failed`**. On `review:changes` or `merge:failed`, fix and push: every
-  push is reviewed again (pr-fix takes over a PR nobody is fixing). `hold` keeps a PR out
-  of both queues. Never `gh pr merge` yourself, never `--admin`, never rerun Actions to
-  see green. **Approval is a check, never a label** (owner, 2026-11-20): what merges is
-  decided by the required checks (`CI gate`, and `Reliant review`, which reads the review
-  marker on the exact head); the `review:*` and `merge:*` labels are markers for people,
-  and no label turns a check green.
+- `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
+  `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
+  (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge
+  group, on self-hosted runners on cicd from 2026-11-26. Both are gone: no merge group fires, the runners were
+  stopped, and `CI gate` is informational.)
+- **Merging: open the PR non-draft when it is ready, then stop.** Open it with `gh pr create`
+  (`scripts/pr-open.sh` in control-plane names your chat in the body), add no label, and report the PR URL as
+  done. A draft means "not ready" and is never reviewed. The `pr` workflow reviews the exact head, runs its check,
+  and posts a COMMENT review plus **`review:passed`** or **`review:changes`**; on a pass the Reliant bot
+  squash-merges it directly. On `review:changes` the workflow's fixer fixes and pushes; every push is checked and
+  reviewed again. `hold` keeps a PR out; `needs:human` hands it to the owner as an inbox question. While a
+  `main-red: forge` issue is open only a trusted fix or revert merges (yours waits, `red:held`, and merges after).
+  Never `gh pr merge` yourself, never `--admin`, never rerun Actions to see green. **Approval is a check, never a
+  label** (owner, 2026-11-20): what merges is decided by the required `Reliant review` check, which reads the review
+  marker on the exact head; labels are markers for people, and a granting label (`release:asap`, `merge:priority`,
+  `main-red:fix`) counts only when the bot or the owner applied it.
 - **Releasing: the `rc-train` workflow, never a chat.** control-plane's `rc-train` cuts a
-  release candidate when a main moved and 2h passed, or right after a PR labelled
-  **`release:asap`** merges: add that label to ship sooner. It tags a commit `main`
+  release candidate hourly from green mains (and holds the next cut until the previous set is promoted), or
+  right after a PR labelled **`release:asap`** merges: add that label to ship sooner. It tags a commit `main`
   already has and lands the release bookkeeping (`VERSION`, `CHANGELOG.md`) as a
   `chore: release vX.Y.Z` PR; nothing pushes to `main`. Never run
   `scripts/release-forge.sh` yourself unless the owner asked you to release.
 - **GitHub identity (owner, 2026-10-30): implement as the user, review and merge as the
   bot.** Commits, pushes and opening a PR are the user's (plain `git`/`gh`). Every review,
-  label, enqueue and merge is `reliant-labs[bot]`'s: `reliant github gh --repo
+  label and merge is `reliant-labs[bot]`'s: `reliant github gh --repo
 reliant-labs/forge -- <gh args>` (or `reliant github token --as app --repo
 reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01`: its
   ruleset bypass is the owner's alone.
@@ -340,7 +350,7 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   deadcodeguard, writeguard; `-p 1`, full mode, no `-race`), whose whole-repo work the
   merge tier runs only in part (above).
 - **Build (-trimpath) + go-licenses + govulncheck** — the release build flags, the second
-  license opinion (Checks covers dependency licenses on every merge-queue entry),
+  license opinion (Checks covers dependency licenses on a `ci:run` pull request),
   `forge ci vuln-scan --go`, the ClickHouse integration tests of `pkg/obsquery` and
   `pkg/alerting`, and every other package's integration tests (db squash, OpenBao with
   envtest, docker builds, the scaffolded MinIO and ClickStack, pgstore, blobstore,
@@ -361,9 +371,10 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold. A red nightly
   on main opens, or comments on, the "Nightly CI is red" issue; the next green one closes it.
 
-So a test gated with `if testing.Short()` runs on main, not in the merge queue: mark the
-slow ones, and a red main is bisected from the merge that caused it. A red main does not
-block merges; it blocks the next release until it is fixed.
+So a test gated with `if testing.Short()` runs on main, not in the PR check: mark the
+slow ones, and a red main is bisected from the merge that caused it. A red main blocks
+ordinary merges until the `main-red: forge` issue closes; only a trusted fix or revert
+may merge while it is open. Releases remain blocked until the full suite is green.
 
 e2e naming is load-bearing: a test in an e2e-tagged file must be named `TestE2E*` and no
 untagged test may be — `internal/e2eshard`'s guard fails the test shards otherwise, because

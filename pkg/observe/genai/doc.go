@@ -79,6 +79,30 @@
 //
 //	sdktrace.NewTracerProvider(sdktrace.WithSampler(genai.KeepSampler(mySampler)), ...)
 //
+// # Scores and feedback
+//
+// A score is one judgment about one target: a span, a trace, a conversation
+// or an eval sample (scores.go). A code evaluator writes one with
+// RecordScore, as the conventions' gen_ai.evaluation.result event; an end
+// user's thumbs-up is the product event EventAIFeedback, from the browser's
+// track() or observe.Track:
+//
+//	observe.Track(ctx, genai.EventAIFeedback,
+//		slog.String(genai.FeedbackPropConversationID, chatID), slog.Int(genai.FeedbackPropValue, 1))
+//
+// The hosted pipeline turns both, and the control plane's
+// ScoresService.CreateScore, into rows of one scores table.
+//
+// # Python and TypeScript
+//
+// The same helpers, emitting the same attributes, exist for Python (forge's
+// sdk/python, the reliant-forge package, module reliant_forge.genai) and for
+// Node and edge runtimes (@reliantlabs/forge-web-runtime/genai). All three
+// replay testdata/sdk_vectors.json, and read testdata/attrs.json (generated
+// from attrs.go: go test ./pkg/observe/genai -run TestContractFile -update), so
+// a change here that the vectors do not show fails TestSDKVectorsExerciseEveryEmittedName,
+// and one they show fails the Python and TypeScript tests until those agree.
+//
 // # Content
 //
 // No helper records a prompt or a completion. Content capture is a later,

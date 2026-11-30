@@ -670,6 +670,48 @@ telemetry?.tracer.startActiveSpan("backend.start", (span) => {
   W3C `traceparent` propagator are this runtime's unless `registerGlobal: false`.
   `reportException` from the barrel reports through it once it is running.
 
+## GenAI spans (`/genai`)
+
+Span helpers for a Node or edge server's model calls, agent turns, tool calls
+and workflow runs: the twin of forge's Go `pkg/observe/genai` and of the Python
+package `reliant-forge` (`reliant_forge.genai`), with the same helpers and the
+same `gen_ai.*` / `forge.ai.*` attributes, so forge's built-in AI dashboards
+draw them. It imports `@opentelemetry/api` alone: spans go to the global tracer
+provider (the NodeSDK, which reads the `OTEL_*` variables `forge obs init`
+prints, or `/node`).
+
+```ts
+import * as genai from "@reliantlabs/forge-web-runtime/genai";
+
+const msg = await genai.inSpan(
+  genai.startChat({ provider: "openai", model: "gpt-5" }),
+  async (span) => {
+    const resp = await client.chat.completions.create({
+      model: "gpt-5",
+      messages,
+    });
+    genai.setResponse(span, {
+      model: resp.model,
+      id: resp.id,
+      finishReasons: resp.choices.map((c) => c.finish_reason),
+      usage: {
+        inputTokens: resp.usage?.prompt_tokens,
+        outputTokens: resp.usage?.completion_tokens,
+      },
+    });
+    return resp;
+  },
+);
+```
+
+`startWorkflow`, `startNode`, `startAgent`, `startChat` and `startTool` each
+return `{ ctx, span }`; what a span names (workflow, run, node, agent) is in
+`ctx`, so its children carry it. `withScope` adds the caller's own
+(`ATTR_USER_ID`, `ATTR_ORG_ID`). `keepSampler(base)` keeps every AI span
+whatever `base` decides. No helper records a prompt or a completion.
+`src/genai.test.ts` replays the vectors the Go and Python helpers replay
+(`pkg/observe/genai/testdata/sdk_vectors.json`).
+
 ## The dev servers' `/_otel` proxy (`/vite`, `/otel-proxy`)
 
 In the dev loop the page sends OTLP/HTTP to `/_otel/v1/{traces,logs}` on its

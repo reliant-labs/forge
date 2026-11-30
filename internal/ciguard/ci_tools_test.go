@@ -298,7 +298,7 @@ func TestPremergeRunsCIToolsFirstOnPath(t *testing.T) {
 	script := readText(t, premergeScript)
 	install := strings.Index(script, "\nstep ci-tools scripts/ci-tools.sh \"$tools_bin\"\n")
 	export := strings.Index(script, "\nexport PATH=\"$tools_bin:$PATH\"\n")
-	first := strings.Index(script, "\nstep test-short test_short &\n")
+	first := strings.Index(script, "  step test-short test_short &\n")
 	if install < 0 || export < 0 || first < 0 {
 		t.Fatalf("%s must run `step ci-tools scripts/ci-tools.sh \"$tools_bin\"` and `export PATH=\"$tools_bin:$PATH\"` before its first step", premergeScript)
 	}

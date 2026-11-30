@@ -195,14 +195,21 @@ tasks:
     # render tests when the branch touches the KCL schema, a KCL template or
     # a composition root (scripts/ci-render-tests.sh), and the checks job
     # (generated code, KCL, pre-commit over the changed files, licenses, the
-    # CHANGELOG and pkg/ API guards) — run concurrently, in one table, non-zero
-    # if any step failed or was skipped. scripts/ci-premerge.sh says what each
-    # step runs and what it leaves to main (`task test`, lint, e2e).
+    # CHANGELOG and pkg/ API guards) — run concurrently (in two waves under 8
+    # CPUs), in one table, non-zero if any step failed or was skipped.
+    # scripts/ci-premerge.sh says what each step runs and what it leaves to
+    # main (`task test`, lint, e2e).
+    #
+    # It judges the committed HEAD in the machine's gate checkout of it
+    # (scripts/ci-gate-checkout.sh: a fixed path under ~/.cache/forge/gate,
+    # so unchanged packages replay their cached results whichever worktree
+    # asks); the calling checkout is only read.
     #
     #   task ci                     the branch against its merge base with origin/main
     #   task ci -- <base>           against another base (a stacked branch's parent)
     #   PR=<n> task ci              also read pull request n's labels and body (apigate)
     #   CI_SKIP=pre-commit task ci  waive a step that cannot run here (still listed)
+    #   CI_GATE_IN_PLACE=1 task ci  run in this checkout, not the gate checkout
     #
     # It is a heavy command: run it in a host slot (`reliant forge slot run --
     # task ci`, or the harness's heavy flag). Contributors verify with

@@ -286,6 +286,10 @@ another runner to queue for (the org runs 20 jobs at once, and was saturated hal
 - **The same tier, locally: `task ci`.** The merge tier plus the pull request checks in
   about five minutes (`scripts/ci-premerge.sh`): the whole `-short` tier, the flake gate,
   the checks and the changed-package golangci-lint above, concurrently, one table, non-zero on any FAIL or unwaived SKIP.
+  It runs the committed HEAD in the machine's fixed-path gate checkout
+  (`scripts/ci-gate-checkout.sh`, under `~/.cache/forge/gate`) so unchanged packages replay
+  from any worktree, and in two waves when its CPU budget is under 8 (a Reliant heavy
+  command has 4); `CI_GATE_IN_PLACE=1` runs it in your checkout instead.
   `PR=<n> task ci` also reads the pull request's labels for the pkg/ API gate. It is not a
   pre-merge ritual for contributors (GitHub's merge queue gates every PR): verify your
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.

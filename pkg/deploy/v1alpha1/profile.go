@@ -145,7 +145,11 @@ var FieldProfiles = map[string]Profile{
 	"before":      ProfileRestricted,
 	"deployPhase": ProfileRestricted,
 
-	"schedule":                  ProfileFull,
+	// A schedule only decides when the author's OWN run pods start. The
+	// hosted platform meters each run for the seconds its pod holds, and
+	// its admission bounds how often one may fire.
+	"schedule": ProfileRestricted,
+
 	"namespacedRBAC":            ProfileFull,
 	"clusterRBAC":               ProfileFull,
 	"crds":                      ProfileFull,
@@ -176,9 +180,7 @@ var FieldProfiles = map[string]Profile{
 	"failedJobsHistoryLimit":     ProfileRestricted,
 	"ttlSecondsAfterFinished":    ProfileRestricted,
 	// How a cron's ticks fire (overlap, lateness, time zone) only schedules
-	// the author's own runs. Restricted, but unreachable on hosted while
-	// schedule and kind cron stay Full: a field is admitted only beside a
-	// kind that is.
+	// the author's own runs.
 	"concurrencyPolicy":       ProfileRestricted,
 	"startingDeadlineSeconds": ProfileRestricted,
 	"timeZone":                ProfileRestricted,
@@ -206,7 +208,6 @@ var fullOnlyReasons = map[string]string{
 	"env.secretRef":                 "a raw Secret name in a shared hosted namespace can address platform-owned Secrets; use managedSecret, which names a value in your environment's secret store",
 	"env.configMapRef":              "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential",
 	"env.fieldRef":                  "the Downward API exposes pod and node placement, which the hosted platform owns",
-	"schedule":                      "cron is not available on hosted until metering covers it",
 	"namespacedRBAC":                "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)",
 	"clusterRBAC":                   "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)",
 	"crds":                          "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
@@ -227,12 +228,12 @@ var fullOnlyReasons = map[string]string{
 }
 
 // KindProfiles is the kind mask: the most restrictive profile each kind is
-// allowed under. Restricted runs service, worker and job.
+// allowed under. Restricted runs service, worker, job and cron.
 var KindProfiles = map[WorkloadKind]Profile{
 	KindService:  ProfileRestricted,
 	KindWorker:   ProfileRestricted,
 	KindJob:      ProfileRestricted,
-	KindCron:     ProfileFull,
+	KindCron:     ProfileRestricted,
 	KindOperator: ProfileFull,
 	KindTool:     ProfileFull,
 }
@@ -240,7 +241,6 @@ var KindProfiles = map[WorkloadKind]Profile{
 // fullOnlyKindReasons is WHY each Full-only kind is refused under
 // ProfileRestricted.
 var fullOnlyKindReasons = map[WorkloadKind]string{
-	KindCron:     "cron is not available on hosted until metering covers it",
 	KindOperator: "an operator needs cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	KindTool:     "a tool is never scheduled, so there is nothing for the hosted runtime to run",
 }

@@ -69,12 +69,10 @@ func EnvBinder(env, kind string) string {
 // workload of kind, or "" when it admits it. The control plane is the
 // authority (deploytarget.PreflightHosted runs its admission at render); this
 // names the kinds a SCAFFOLD must not bind there, so a new workload is never
-// bound somewhere it cannot run.
+// bound somewhere it cannot run. A cron is admitted: the platform runs it as
+// a CronJob in the env's namespace and meters each run.
 func HostedRefusal(kind string) string {
-	switch kind {
-	case WorkloadKindCron:
-		return "the platform does not run crons yet (they are not metered)"
-	case WorkloadKindOperator:
+	if kind == WorkloadKindOperator {
 		return "an operator needs the Kubernetes API, which hosted nodes do not expose"
 	}
 	return ""

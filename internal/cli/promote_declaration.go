@@ -47,6 +47,7 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -136,8 +137,12 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	if err := declareEnvShape(ctx, client, endpoint, env, entities, shape, provenance, split); err != nil {
 		return ctx, promotionDeclarationFailed(env, err)
 	}
-	fmt.Printf("[declare] env %s: %s (%s, %d workload(s), %d secret(s)) recorded at %s\n",
-		env, from, shape.Kind, len(shape.Workloads), len(shape.Secrets), endpoint)
+	if !cloud.ClaimableActive() {
+		// An anonymous deploy's output is held to a budget; what it
+		// declared is not a line its reader acts on.
+		fmt.Printf("[declare] env %s: %s (%s, %d workload(s), %d secret(s)) recorded at %s\n",
+			env, from, shape.Kind, len(shape.Workloads), len(shape.Secrets), endpoint)
+	}
 	return withPromotedDeclaration(ctx, shape, provenance), nil
 }
 
@@ -169,7 +174,9 @@ func promotedBundle(ctx context.Context, client cloudCaller, env, version string
 			return b
 		}
 	}
-	if err != nil {
+	// A control plane that does not serve GetBundle is an older one, whose
+	// fallback below is expected; say only what is unexpected.
+	if err != nil && !hostedErrorHasCode(err, cloud.CodeUnimplemented) && !cloud.ClaimableActive() {
 		fmt.Printf("[declare] Note: release %s's bundle %s for env %s could not be read (%v); declaring from this checkout's render of it.\n",
 			version, shortDigest(digest), env, err)
 	}

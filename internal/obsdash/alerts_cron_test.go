@@ -119,8 +119,15 @@ func TestCronRunSuffixBoundaries(t *testing.T) {
 		}
 	}
 	query := cronRunFailedSQL("", cronInput(), map[string]float64{pWindow: 60})
-	if !strings.Contains(query, "match("+metaWorkload+", '"+cronRunSuffix+"') AND has(c.2, replaceRegexpOne("+metaWorkload+", '"+cronRunSuffix+"', ''))") {
-		t.Fatal("run query must check the suffix and match the remaining name to a declared CronJob workload")
+	if !strings.Contains(query, "match("+eventObjectName+", '"+cronRunSuffix+"')") || !strings.Contains(query, "replaceRegexpOne("+eventObjectName+", '"+cronRunSuffix+"', '')") {
+		t.Fatal("run query must check the object name's suffix before mapping it to a declared CronJob workload")
+	}
+	if !strings.Contains(query, "if("+eventCronOwner+" != '', "+eventCronOwner) {
+		t.Fatal("run query must prefer CronJob ownership over the run-name convention")
+	}
+	schedule := cronMissedScheduleSQL("", cronInput(), map[string]float64{pWindow: 60})
+	if !strings.Contains(schedule, "has(c.2, "+eventObjectName+")") {
+		t.Fatal("schedule query must use the stable object name, not an enriched workload name")
 	}
 }
 
@@ -195,5 +202,33 @@ map('k8s.event.reason', 'BackoffLimitExceeded'), ''`, env, minutes))
 		if got := fired(id, "env-nobody"); got != "" {
 			t.Errorf("%s fired in an env with no data: %s", id, got)
 		}
+	}
+	// These successes would be discarded by the old workload-name mapping,
+	// leaving the older failures firing. Exercise both metadata locations.
+	for _, tc := range []struct {
+		name, id, kind, reason, resource, attrs string
+	}{
+		{"object-name", CronRunFailed, "Job", "Completed", "", "'k8s.object.name', 'nightly-dev-29000099',"},
+		{"owner-resource", CronRunFailed, "Job", "Completed", "'k8s.cronjob.name', 'nightly-dev',", "'k8s.object.name', 'manual-run',"},
+		{"owner-log", CronRunFailed, "Job", "Completed", "", "'k8s.cronjob.name', 'nightly-dev', 'k8s.object.name', 'manual-run',"},
+		{"schedule-object", CronMissedSchedule, "CronJob", "SuccessfulCreate", "'k8s.object.name', 'nightly-dev',", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := "recovery-" + tc.name
+			kind, object, reason := "Job", "nightly-dev-29000098", "BackoffLimitExceeded"
+			if tc.id == CronMissedSchedule {
+				kind, object, reason = "CronJob", "nightly-dev", "MissSchedule"
+			}
+			run(fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body)
+SELECT now() - INTERVAL 1 HOUR, map('reliant.env.id', '%s', 'k8s.workload.name', '%s', 'k8s.object.kind', '%s'), map('k8s.event.reason', '%s'), ''`, env, object, kind, reason))
+			if got := fired(tc.id, env); got == "" {
+				t.Fatal("older failure must fire before the success")
+			}
+			run(fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body)
+SELECT now(), map(%s 'reliant.env.id', '%s', 'k8s.workload.name', 'unmapped-run', 'k8s.object.kind', '%s'), map(%s 'k8s.event.reason', '%s'), ''`, tc.resource, env, tc.kind, tc.attrs, tc.reason))
+			if got := fired(tc.id, env); got != "" {
+				t.Fatalf("later success with stable identity must clear the older failure: %s", got)
+			}
+		})
 	}
 }

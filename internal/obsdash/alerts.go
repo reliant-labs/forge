@@ -1251,6 +1251,12 @@ var (
 // makes "<cronjob>-<scheduled time in minutes since the epoch>".
 const (
 	eventObjectKind = "if(mapContains(LogAttributes, 'k8s.object.kind'), LogAttributes['k8s.object.kind'], ResourceAttributes['k8s.object.kind'])"
+	// The event's object name survives workload enrichment/renaming. Older
+	// collectors only supplied the workload name, so retain that fallback.
+	eventObjectName = "coalesce(nullIf(LogAttributes['k8s.object.name'], ''), nullIf(ResourceAttributes['k8s.object.name'], ''), " + metaWorkload + ")"
+	// k8sattributes can supply the owning CronJob even for a Job whose name
+	// does not follow the scheduled-run convention (for example a manual run).
+	eventCronOwner = "coalesce(nullIf(LogAttributes['k8s.cronjob.name'], ''), ResourceAttributes['k8s.cronjob.name'])"
 	// cronRunSuffix is a cron run's Job-name suffix: decimal minutes since
 	// the epoch, with no fixed digit count, never a standalone Job's hex spec hash.
 	cronRunSuffix = "-[0-9]+$"
@@ -1284,7 +1290,8 @@ var (
 // failure. A run that completes later clears it, so a daily cron's failure
 // holds until the next day's run succeeds, not for a fixed window.
 func cronRunFailedSQL(_ string, in AlertInput, p map[string]float64) string {
-	cronOf := "tupleElement(arrayFirst(c -> match(" + metaWorkload + ", '" + cronRunSuffix + "') AND has(c.2, replaceRegexpOne(" + metaWorkload + ", '" + cronRunSuffix + "', '')), cron_identity), 1)"
+	cronName := "if(" + eventCronOwner + " != '', " + eventCronOwner + ", if(match(" + eventObjectName + ", '" + cronRunSuffix + "'), replaceRegexpOne(" + eventObjectName + ", '" + cronRunSuffix + "', ''), ''))"
+	cronOf := "tupleElement(arrayFirst(c -> has(c.2, " + cronName + "), cron_identity), 1)"
 	return cronLatestSQL(in, p[pWindow], "Job", cronOf, cronRunOutcomes)
 }
 
@@ -1293,7 +1300,7 @@ func cronRunFailedSQL(_ string, in AlertInput, p map[string]float64) string {
 // suspended cron (the owner's stop, or a lapsed hosted org) schedules nothing
 // and so emits none of these.
 func cronMissedScheduleSQL(_ string, in AlertInput, p map[string]float64) string {
-	cronOf := "tupleElement(arrayFirst(c -> has(c.2, " + metaWorkload + "), cron_identity), 1)"
+	cronOf := "tupleElement(arrayFirst(c -> has(c.2, " + eventObjectName + "), cron_identity), 1)"
 	return cronLatestSQL(in, p[pWindow], "CronJob", cronOf, cronScheduleOutcomes)
 }
 

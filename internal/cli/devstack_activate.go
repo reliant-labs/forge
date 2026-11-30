@@ -128,7 +128,7 @@ func activateDevStackRendered(ctx context.Context, projectDir, env string, purpo
 		// only READS the stack. Resolve every key to the block it already
 		// holds; a key with none renders as a labelled preview. Neither the
 		// block registry nor the resolve_port store is written.
-		kclplugin.UseBlockAllocator(inspectBlockAllocator(projectDir, env, os.Stderr))
+		kclplugin.UseBlockAllocator(inspectBlockAllocator(projectDir, env, os.Stderr, nil))
 		rememberKCLContext(projectDir, env, kclRenderContext{Blocks: "inspect", Active: true})
 		return opts, func() {}, nil
 	}
@@ -269,7 +269,11 @@ const (
 // a fact: another worktree can take that block first, and past the ceiling
 // there is no next block at all. Base is deterministic and the notice is
 // explicit about what it is.
-func inspectBlockAllocator(projectDir, env string, w io.Writer) func(base int, key string) (int, error) {
+//
+// rec, when non-nil, is told every (key, base) it previewed: the typed record
+// a command that DIALS the stack reads (readEnvStackEntities), where the
+// stderr notice is only for the person reading it.
+func inspectBlockAllocator(projectDir, env string, w io.Writer, rec *blockPreviews) func(base int, key string) (int, error) {
 	var (
 		mu        sync.Mutex
 		announced = map[string]bool{}
@@ -283,6 +287,7 @@ func inspectBlockAllocator(projectDir, env string, w io.Writer) func(base int, k
 			return base + block*100, nil
 		}
 		if key != "" {
+			rec.add(key, base)
 			mu.Lock()
 			first := !announced[key]
 			announced[key] = true

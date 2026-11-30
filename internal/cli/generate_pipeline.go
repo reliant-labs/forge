@@ -158,6 +158,11 @@ type pipelineContext struct {
 	// per-commit port 8050178.
 	SkipValidate bool
 
+	// SkipCompile suppresses only the compile check (goBuildValidateStep
+	// and scopedValidateStep); the rest of the validate tag still runs.
+	// See pipelineFlags.SkipCompile.
+	SkipCompile bool
+
 	// SoftFailures names each step that failed as a warning (warnOrFail
 	// without --strict), for the closing summary.
 	SoftFailures []string
@@ -384,6 +389,7 @@ func newPipelineContextWithFlags(projectDir string, flags pipelineFlags) (*pipel
 		Force:              flags.Force,
 		ExplainDrift:       flags.ExplainDrift,
 		SkipValidate:       flags.SkipValidate,
+		SkipCompile:        flags.SkipCompile,
 		SkipPreChecks:      flags.SkipPreChecks,
 		SkipConfigCheck:    flags.SkipConfigCheck,
 		ForceCleanup:       flags.ForceCleanup,
@@ -663,8 +669,8 @@ func generateSteps() []GenStep {
 		{Name: "check stale scaffold tests", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepCheckStaleScaffoldTests, Tag: "validate"},
 		// A --scope run compiles the packages it regenerated instead of the
 		// tree (generate_scope.go); the full run never passes this gate.
-		{Name: scopedValidateStep, Gate: and(gateScoped, gateValidateNotSkipped, hasGoModule), GateReason: "not a --scope run, or --skip-validate was passed, or " + noGoModuleReason, Run: stepValidateScopedPackages, Tag: "validate"},
-		{Name: goBuildValidateStep, Gate: and(gateValidateNotSkipped, hasGoModule), GateReason: "--skip-validate was passed, or " + noGoModuleReason, Run: stepGoBuildValidate, Tag: "validate"},
+		{Name: scopedValidateStep, Gate: and(gateScoped, gateValidateNotSkipped, gateCompileNotSkipped, hasGoModule), GateReason: "not a --scope run, or --skip-validate or --skip-compile-check was passed, or " + noGoModuleReason, Run: stepValidateScopedPackages, Tag: "validate"},
+		{Name: goBuildValidateStep, Gate: and(gateValidateNotSkipped, gateCompileNotSkipped, hasGoModule), GateReason: "--skip-validate or --skip-compile-check was passed, or " + noGoModuleReason, Run: stepGoBuildValidate, Tag: "validate"},
 		// The deploy tree must COMPILE, and a tree that does not is a hard
 		// failure rather than a warning. See generate_kcl_loadable.go: a
 		// generate that exits 0 on an unrenderable tree defers the discovery
@@ -1009,6 +1015,12 @@ func always(_ *pipelineContext) bool { return true }
 // doc on pipelineContext for the per-lane-migration rationale.
 func gateValidateNotSkipped(ctx *pipelineContext) bool {
 	return !ctx.SkipValidate
+}
+
+// gateCompileNotSkipped suppresses the compile check alone when the caller
+// passed `--skip-compile-check` (it compiles the same tree itself).
+func gateCompileNotSkipped(ctx *pipelineContext) bool {
+	return !ctx.SkipCompile
 }
 
 // gatePreChecksNotSkipped suppresses the pre-codegen Step 0c contract-

@@ -98,7 +98,7 @@ func runDevUrls(ctx context.Context, jsonOut bool) error {
 
 	// This checkout's stack: a bare render from a linked worktree prints the
 	// primary checkout's ports.
-	entities, err := readEnvConfigEntities(ctx, projectDir, env)
+	entities, unstarted, err := readEnvStackEntities(ctx, projectDir, env)
 	if err != nil {
 		return fmt.Errorf("render dev KCL: %w\nhint: ensure `kcl` is on PATH and deploy/kcl/dev/ exists", err)
 	}
@@ -108,6 +108,12 @@ func runDevUrls(ctx context.Context, jsonOut bool) error {
 	}
 
 	urls := buildIngressURLs(entities)
+	// In a linked worktree that never ran `env up`, a URL on a previewed
+	// port is the PRIMARY checkout's: printing it is how a script ends up
+	// calling another stack. Refuse rather than print it.
+	if err := refusePreviewedURLs(unstarted, urls); err != nil {
+		return err
+	}
 	summary := devUrlsSummary{Env: env, URLs: urls}
 
 	if jsonOut {
@@ -117,6 +123,16 @@ func runDevUrls(ctx context.Context, jsonOut bool) error {
 	}
 
 	renderIngressURLs(os.Stdout, entities, urls)
+	return nil
+}
+
+// refusePreviewedURLs is the refusal for a URL a preview port produced.
+func refusePreviewedURLs(unstarted *unstartedStack, urls []IngressURL) error {
+	for _, u := range urls {
+		if unstarted.previewsURL(u.URL) {
+			return unstarted.refusal("its ingress URLs", "")
+		}
+	}
 	return nil
 }
 

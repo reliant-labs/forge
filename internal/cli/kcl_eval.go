@@ -98,6 +98,10 @@ type kclEvalFlags struct {
 	materialize              bool
 	processRooted            bool
 	renderActive             bool
+	renderActiveOptions      string
+	// previewReport is where an inspect render writes the allocate_port
+	// keys it could only preview (readEnvStackEntities reads it).
+	previewReport string
 }
 
 func newKCLEvalCmd() *cobra.Command {
@@ -175,7 +179,9 @@ Examples:
 	cmd.Flags().BoolVar(&f.materialize, "materialize", false, "Allow launch-time forge.write_file materialization")
 	cmd.Flags().BoolVar(&f.processRooted, "process-rooted", false, "Internal child already started in the project root")
 	cmd.Flags().BoolVar(&f.renderActive, "render-active", false, "Carry operation-armed dev-stack git facts")
-	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active"} {
+	cmd.Flags().StringVar(&f.previewReport, "render-preview-report", "", "Internal stdout envelope for inspect render previews (must be stdout)")
+	cmd.Flags().StringVar(&f.renderActiveOptions, "render-active-options", "", "Selected dev-stack git facts as JSON")
+	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active", "render-preview-report", "render-active-options"} {
 		_ = cmd.Flags().MarkHidden(flag)
 	}
 	return cmd
@@ -189,6 +195,9 @@ Examples:
 // becomes part of V. `env render` learned this the hard way when a `Note:` on
 // stdout became the first YAML document of a stream piped to kubectl.
 func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
+	if f.previewReport != "" && f.previewReport != "stdout" {
+		return fmt.Errorf("--render-preview-report only supports stdout; filesystem paths are not accepted")
+	}
 	selectors, format, options := f.selectors, f.format, f.options
 	renderEnv, renderContext := f.renderEnv, f.renderContext
 	materialize, processRooted, renderActive := f.materialize, f.processRooted, f.renderActive
@@ -203,7 +212,7 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		return err
 	}
 	if !processRooted {
-		if renderEnv != "" || renderContext != "" || materialize || renderActive {
+		if renderEnv != "" || renderContext != "" || materialize || renderActive || f.previewReport != "" || f.renderActiveOptions != "" {
 			return fmt.Errorf("render context requires an isolated --process-rooted child")
 		}
 		source := file
@@ -218,12 +227,19 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		return err
 	}
 
+	var previews *blockPreviews
+	if f.previewReport != "" {
+		if renderContext != "inspect" {
+			return fmt.Errorf("--render-preview-report requires --render-context inspect")
+		}
+		previews = &blockPreviews{}
+	}
 	if renderEnv != "" {
-		if err := armChildKCLContext(projectDir, renderEnv, renderContext, materialize, renderActive); err != nil {
+		if err := armChildKCLContext(projectDir, renderEnv, renderContext, materialize, renderActive, previews, f.renderActiveOptions); err != nil {
 			return err
 		}
 	} else {
-		if renderContext != "" || materialize || renderActive {
+		if renderContext != "" || materialize || renderActive || f.renderActiveOptions != "" {
 			return fmt.Errorf("render context requires --render-env")
 		}
 		armReadOnlyKCLContext(projectDir)
@@ -250,7 +266,11 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 	if err != nil {
 		return err
 	}
-	if _, err := cmd.OutOrStdout().Write(out); err != nil {
+	if previews != nil {
+		if err := writeBlockPreviewReport(cmd.OutOrStdout(), out, previews); err != nil {
+			return fmt.Errorf("write the KCL preview report: %w", err)
+		}
+	} else if _, err := cmd.OutOrStdout().Write(out); err != nil {
 		return err
 	}
 	reportDeclinedWrites(cmd.ErrOrStderr(), kclplugin.SuppressedWrites())

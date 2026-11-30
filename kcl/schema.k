@@ -1256,7 +1256,8 @@ schema ManagedDatabase(Database):
 
     THE SPEC IS GENERATED. `spec` is tiers.ManagedDatabase, generated from
     forge's Go type pkg/deploy/v1alpha1.ManagedDatabaseSpec: engine, instances,
-    storageGiB and deletionPolicy. deletionPolicy defaults to RETAIN, because
+    storageGiB, deletionPolicy, restore and the optional features below.
+    deletionPolicy defaults to RETAIN, because
     deleting a declaration is not a statement about whether the data should
     exist. This wrapper adds the name (which becomes the CloudNativePG Cluster
     name and, hyphens folded, the Postgres database) and the target
@@ -1282,6 +1283,32 @@ schema ManagedDatabase(Database):
     With no `runtime`, a database lands on the env's primary cluster target
     (`Bundle.cluster_target`, else the first cluster-bound workload's), in
     `namespace` when set.
+
+    OPTIONAL FEATURES on `spec`, each absent unless declared (so a database
+    that declares none renders exactly as before), with defaults only inside
+    a declared block:
+
+        spec = {
+            storageGiB = 10
+            backup = {retentionDays = 14}         # 1-35, default 7
+            storageAutogrow = {maxGiB = 50}       # >= storageGiB, at most 500
+            pooler = {}                           # mode transaction, 1 instance
+            instances = 3
+            synchronous = {}                      # dataDurability preferred
+        }
+
+      * `backup` and `storageAutogrow` apply to Reliant hosting only: on a
+        cluster you run forge renders no backups and runs no controller to
+        grow a volume, so a cluster deploy refuses them.
+      * `pooler` runs PgBouncer in front of the database; a workload reads it
+        with `forge.DatabaseRef {name = ..., pooled = True}` (hosted only).
+      * `synchronous` makes a commit wait for a standby: it needs
+        `instances >= 2`, and `dataDurability = "required"` needs 3.
+
+    A field is accepted here so one declaration can move between bindings.
+    Where it is not applied it is REFUSED at deploy, never dropped: on
+    `forge.OnHosted {}` the control plane must advertise the feature, and a
+    cluster deploy refuses what forge does not yet render there.
 
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).
@@ -1681,6 +1708,220 @@ bucket_env = lambda prefix: str, name: str -> {str:} {
         env = forge.bucket_env("UPLOADS", "uploads")
     """
     {"${prefix}_${k.upper()}": BucketRef {name = name, key = k} for k in BUCKET_REF_KEYS}
+}
+
+# ---------------------------------------------------------------------------
+# Key-value stores: forge.KeyValueStore, where it runs, and how a workload
+# reaches it.
+# ---------------------------------------------------------------------------
+
+schema KeyValueStore:
+    """A key-value store the env's workloads share, speaking the Redis
+    protocol (Valkey): a queue backend (Sidekiq, BullMQ, Celery), a cache,
+    sessions, rate limits. A Bundle entry (`Bundle.key_value_stores`), handed
+    to a workload through `forge.key_value_store_env`, the same names in every
+    env, so app code never changes when the binding does:
+
+        key_value_stores = [forge.KeyValueStore {name = "queue", runtime = forge.OnHosted {}}]
+        ...
+        env = forge.key_value_store_env("REDIS", "queue")   # REDIS_URL, _HOST, _PORT, _USERNAME, _PASSWORD
+
+    `name` is how a forge.KeyValueStoreRef names it: an RFC-1123 label of at
+    most 40 characters starting with a letter, unique in the Bundle. On a
+    cluster or on hosting it also names the store's Service, so no workload in
+    the env may share it.
+
+    `mode` is what the store is for. "durable" (the default) persists every
+    write (AOF, fsync every second, plus snapshots) and REFUSES a write past
+    its memory rather than evict a key: what a job queue needs, since an
+    evicted key is a lost job. "cache" persists nothing and evicts the least
+    recently used key when full; a restart empties it.
+
+    `memory_mib` is the store's memory, one of 128, 256 (the default), 512,
+    1024, 2048, 4096 or 8192; the data it holds is a share of it (the rest is
+    headroom for the server and, when durable, its rewrites). `storage_gib` is
+    a durable store's volume: unset, it is derived from `memory_mib`, and it
+    may not be smaller than that floor. A cache has no volume, so it takes no
+    `storage_gib`. These rules and the sizing table are the generated
+    tiers.ManagedKeyValueStore's (pkg/deploy/v1alpha1.ManagedKeyValueStoreSpec),
+    so KCL and Go judge a declaration alike.
+
+    `deletion_policy` is what removing the declaration does to a durable
+    store's data where forge or the platform runs it: "retain" (the default)
+    keeps the volume, "delete" deletes it.
+
+    WHERE IT RUNS is its `runtime`, and there is no default:
+
+      * `forge.KeyValueStoreOnCompose {port}` — the dev Valkey, a
+        docker-compose service (`forge.valkey_workload`, forge's scaffolded
+        docker-compose.yml `valkey`) published on loopback. A host process
+        reaches it on 127.0.0.1, a container of the same compose project by
+        its service name; nothing else does.
+      * `forge.KeyValueStoreExternal {url}` — a store you operate or buy
+        (Upstash, Memorystore, ElastiCache, your own Valkey or Redis): forge
+        renders nothing for it and hands the referrer its `redis://` URL, a
+        reference (forge.ManagedSecret / forge.SecretRef), never a literal.
+        Only the `url` key is known.
+      * `forge.OnCluster {target}` — reserved for cluster provisioning;
+        render refuses it until manifest extraction supports
+        ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store
+        you operate in the meantime.
+      * `forge.OnHosted {}` — Reliant hosting runs it, one dedicated Valkey
+        with its own volume in the env's namespace, published as a
+        ManagedKeyValueStore. Only a hosted workload can reach it; `namespace`
+        is refused.
+    """
+    name: str
+    mode: "cache" | "durable" = "durable"
+    memory_mib: int = 256
+    storage_gib?: int
+    deletion_policy: "retain" | "delete" = "retain"
+    runtime: KeyValueStoreOnCompose | KeyValueStoreExternal | OnCluster | OnHosted
+    # Overrides the cluster target's namespace (forge.OnCluster only).
+    # Defaulted rather than optional: an unset attribute read by bare name in
+    # a check falls through to the module's `namespace` lambda.
+    namespace: str = ""
+    # What the ManagedKeyValueStore record carries: the generated tier spec,
+    # built from the fields above. Its checks (memory tiers, the durable
+    # volume floor, no volume on a cache) are the Go type's own.
+    spec: tiers.ManagedKeyValueStore = _kvs_spec(mode, memory_mib, storage_gib, deletion_policy)
+
+    check:
+        regex.match(name, r"^[a-z]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
+            "KeyValueStore.name '${name}' must be an RFC-1123 label of at most 40 characters starting with a letter: it names the store's Service and its credential Secret (forge-kvs-<name>)"
+        not namespace or runtime.type == "cluster", \
+            "KeyValueStore '${name}'.namespace is set, but only a store on forge.OnCluster takes one (it overrides the target's namespace); on the ${runtime.type} runtime remove it"
+
+# The generated tier spec of a KeyValueStore. storageGiB is set only when the
+# author set storage_gib, so the tier derives the durable default itself.
+_kvs_spec = lambda mode: str, memory_mib: int, storage_gib: any, deletion_policy: str -> tiers.ManagedKeyValueStore {
+    tiers.ManagedKeyValueStore {
+        mode = mode
+        memoryMiB = memory_mib
+        deletionPolicy = deletion_policy
+        if storage_gib not in [Undefined, None]:
+            storageGiB = storage_gib
+    }
+}
+
+schema KeyValueStoreOnCompose:
+    """A key-value store on the env's dev Valkey: the docker-compose service
+    `service` (default "valkey") that `forge.valkey_workload` binds,
+    published on `port` on loopback. Dev and e2e only.
+
+        _queue = forge.KeyValueStore {name = "queue", runtime = forge.KeyValueStoreOnCompose {port = plugin.resolve_port("acme-dev-valkey", 6379)}}
+        key_value_stores = [_queue]
+        workloads = _workloads + [forge.valkey_workload(_queue)]
+
+    `password` is the server's, committed on purpose like the dev postgres
+    password: the server binds loopback and holds only local test data. It is
+    URL-safe characters only, so the `redis://` URL needs no escaping.
+
+    A host process (forge.OnHost) reaches it on 127.0.0.1:`port`, and a
+    compose container of the same compose project at `<service>:6379`. A pod
+    or a hosted workload cannot, and a reference from one is refused.
+    """
+    type: "compose" = "compose"
+    service: str = "valkey"
+    port: int
+    password: str = "valkey-dev"
+
+    check:
+        port > 0 and port < 65536, "KeyValueStoreOnCompose.port must be 1..65535"
+        regex.match(service, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "KeyValueStoreOnCompose.service '${service}' must name a docker-compose service (an RFC-1123 label)"
+        regex.match(password, r"^[A-Za-z0-9._~-]{8,128}$"), \
+            "KeyValueStoreOnCompose.password must be 8..128 URL-safe characters (letters, digits, '.', '_', '~', '-'): it is written into the redis:// URL unescaped"
+
+schema KeyValueStoreExternal:
+    """A key-value store forge does not run: Upstash, Memorystore,
+    ElastiCache, a Valkey or Redis of your own.
+
+        forge.KeyValueStoreExternal {url = forge.ManagedSecret {name = "REDIS_URL"}}
+
+    `url` is the store's whole connection URL (`redis://` or `rediss://`,
+    credentials included), as a reference, never a literal: a
+    forge.ManagedSecret (the env's secret store: `forge secret set --env <env>
+    REDIS_URL`; what a hosted workload reads) or a forge.SecretRef (a
+    Kubernetes Secret on a cluster you operate). A store forge does not run is
+    one URL, so a forge.KeyValueStoreRef to it names `url` only. A compose
+    container's environment is literals, so its referrers run on forge.OnHost,
+    forge.OnCluster or forge.OnHosted.
+    """
+    type: "external" = "external"
+    url: SecretRef | ManagedSecret
+
+# The stores on a cluster or on hosting that share a name with a workload of
+# the env (each is a Service of its name in the env's namespace).
+_kvs_workload_name_clashes = lambda stores: [KeyValueStore], workloads: [any] -> [str] {
+    [s.name for s in stores if s.runtime.type in ["cluster", "hosted"] and s.name in [w.name for w in workloads]]
+}
+
+# The compose Valkey's port inside its container: where a compose container
+# of the same project dials the service (the scaffolded docker-compose.yml
+# serves it on :6379).
+_VALKEY_CONTAINER_PORT = 6379
+
+# Every KeyValueStoreRef key of a store on the dev compose Valkey, for a
+# referrer reaching it at host:port.
+_kvs_compose_values = lambda s: KeyValueStore, host: str, port: int -> {str:str} {
+    {
+        "url" = "redis://default:${s.runtime.password}@${host}:${port}/0"
+        "host" = host
+        "port" = str(port)
+        "username" = "default"
+        "password" = s.runtime.password
+    }
+}
+
+key_value_store_env = lambda prefix: str, name: str -> {str:} {
+    """The env a workload reads key-value store `name` from: one
+    forge.KeyValueStoreRef per fact of KEY_VALUE_STORE_REF_KEYS, named
+    `<prefix>_<KEY>`:
+
+        <prefix>_URL (redis://default:<password>@<host>:<port>/0, what most
+            clients take whole), <prefix>_HOST, <prefix>_PORT,
+            <prefix>_USERNAME, <prefix>_PASSWORD.
+
+    The names are fixed in every env, so a binding change (the compose Valkey
+    in dev, the platform's in prod) never changes the app's config.
+
+        env = forge.key_value_store_env("REDIS", "queue")
+
+    A store on forge.KeyValueStoreExternal is one URL: reference it with
+    `{REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}` alone.
+    """
+    {"${prefix}_${k.upper()}": KeyValueStoreRef {name = name, key = k} for k in KEY_VALUE_STORE_REF_KEYS}
+}
+
+valkey_workload = lambda store: KeyValueStore -> Workload {
+    """The docker-compose workload that runs the env's dev Valkey for `store`
+    (a forge.KeyValueStoreOnCompose): it publishes the server on the store's
+    `port` on loopback, with the store's password, memory and mode. The
+    compose service (forge's scaffolded docker-compose.yml `valkey`) reads
+    all of it from the env below. One server runs one store, as on a cluster
+    or on hosting: a second compose store needs a compose service of its own.
+
+        _queue = forge.KeyValueStore {name = "queue", runtime = forge.KeyValueStoreOnCompose {port = plugin.resolve_port("acme-dev-valkey", 6379)}}
+        workloads = _workloads + [forge.valkey_workload(_queue)]
+    """
+    assert store.runtime.type == "compose", "forge.valkey_workload runs the dev compose Valkey, but KeyValueStore '${store.name}' is on the ${store.runtime.type} runtime: bind it to forge.KeyValueStoreOnCompose {port = ...} in this env, or drop the valkey_workload"
+    _z = tiers.KEY_VALUE_STORE_SIZING[str(store.memory_mib)]
+    _durable = store.mode == "durable"
+    Workload {
+        name = store.runtime.service
+        runtime = OnCompose {
+            service = store.runtime.service
+            env = {
+                VALKEY_PORT = str(store.runtime.port)
+                VALKEY_PASSWORD = store.runtime.password
+                VALKEY_MEMORY = "${store.memory_mib}m"
+                VALKEY_MAXMEMORY = "${_z.durableMaxMemoryMiB if _durable else _z.cacheMaxMemoryMiB}mb"
+                VALKEY_MAXMEMORY_POLICY = "noeviction" if _durable else "allkeys-lru"
+                VALKEY_APPENDONLY = "yes" if _durable else "no"
+                VALKEY_SAVE = "3600 1 300 100 60 10000" if _durable else ""
+            }
+        }
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -7196,10 +7437,17 @@ schema VulnPolicy:
     A finding blocks when it is KEV-listed (`block_kev`), or when its severity
     is at or above `block_severity` and, with `fixable_only`, a fixed version
     exists. Findings at or above `warn_severity` that do not block are warned.
-    `none` for either severity switches that band off. Default mode `audit`:
-    enforcing it can refuse a promotion.
+    `none` for either severity switches that band off.
+
+    Default mode `enforce` — a release must prove it ships no known KEV or
+    fixable critical, as it must pass lint and tests — except under
+    `provenance_sbom = off`, where there is no SBOM to scan and an unset mode
+    resolves to `audit`. Set `mode = "audit"` to record findings and refuse
+    nothing. A project pinned below the release that made enforce the default
+    sees "would block" warnings for one release first (the warn-first rollout
+    row `vuln-gate`). Resolved at render.
     """
-    mode: ControlMode = "audit"
+    mode?: ControlMode
     block_severity: "none" | "low" | "medium" | "high" | "critical" = "critical"
     warn_severity: "none" | "low" | "medium" | "high" | "critical" = "high"
     block_kev: bool = True
@@ -7382,7 +7630,9 @@ schema DeliveryPolicy:
 
     Each control is `off`, `audit` (record and alert, never block) or
     `enforce`. The default follows one rule: a control that cannot block a
-    deploy is `enforce`; one that can is `audit`. Load `deploy/delivery-policy`
+    deploy is `enforce`; one that can is `audit` — except the release's own
+    evidence, `provenance_sbom` and `vuln_gate`, which are `enforce` (secure
+    by default, warn first). Load `deploy/delivery-policy`
     for the table, what each enforces, and which controls are recorded but not
     enforced yet.
 
@@ -7404,9 +7654,10 @@ schema DeliveryPolicy:
     # (the platform signs, and verifies server-side), `off` without one
     # (nothing signs a self-hosted env's bundles yet). Resolved at render.
     signing?: Signing
-    # `audit` (owner, 2026-11-20): enforcing it refuses a promotion whose
-    # artifacts have no SBOM, so it is a control that can block a deploy.
-    provenance_sbom: Control = Control {mode = "audit"}
+    # `enforce` (owner, 2026-11-26: secure by default): every cut writes an
+    # SBOM per artifact, so a release that has none is refused a promotion
+    # (`sbom_missing`). Warn first: the rollout row `sbom-required`.
+    provenance_sbom: Control = Control {mode = "enforce"}
     # Unset follows `signing`'s rule: `audit` with a control plane, `off`
     # without one. `enforce` writes OCIRepository spec.verify on the hub.
     flux_verify?: Control
@@ -7433,7 +7684,7 @@ schema DeliveryPolicy:
             "DeliveryPolicy: signing is \"off\" but ${', '.join(_delivery_enforced_verifiers(flux_verify, admission_verify, signed_promotions))} enforce(s) signature verification: nothing would carry a signature, so nothing could pass. Set them to \"audit\" or \"off\", or turn signing on"
         provenance_sbom.mode != "off" or trusted_builder.mode != "enforce", \
             "DeliveryPolicy: trusted_builder is \"enforce\" but provenance_sbom is \"off\": the builder is read from the provenance, which would not exist, so no artifact could pass. Set trusted_builder to \"audit\" or \"off\", or turn provenance_sbom on"
-        provenance_sbom.mode != "off" or vuln_gate.mode != "enforce", \
+        provenance_sbom.mode != "off" or _delivery_vuln_gate_mode({provenance_sbom = provenance_sbom, vuln_gate = vuln_gate}) != "enforce", \
             "DeliveryPolicy: vuln_gate is \"enforce\" but provenance_sbom is \"off\": the gate scans the SBOM, which would not exist, so no release could pass. Set vuln_gate to \"audit\" or \"off\", or turn provenance_sbom on"
 
 # signing / flux_verify resolved for where the env delivers: the declaration,
@@ -7443,6 +7694,14 @@ _delivery_signing_mode = lambda p: DeliveryPolicy, hosted: bool -> str {
 }
 _delivery_flux_verify_mode = lambda p: DeliveryPolicy, hosted: bool -> str {
     p.flux_verify.mode if p.flux_verify else ("audit" if hosted else "off")
+}
+
+# vuln_gate resolved: the declared mode, else `enforce` — unless
+# provenance_sbom is off, where there is no SBOM to scan, so `audit`.
+# Also accepts the policy fields from the schema check without constructing
+# another DeliveryPolicy (which would recursively run that same check).
+_delivery_vuln_gate_mode = lambda p -> str {
+    p.vuln_gate.mode if p.vuln_gate.mode else ("audit" if p.provenance_sbom.mode == "off" else "enforce")
 }
 
 # The signing controls an env with no control plane declares as enforce:
@@ -7529,7 +7788,7 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
 }
 
 # The release-health finding codes (pkg/release Health*).
-_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed"]
+_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors"]
 
 # A release-health window ("15m", "2h", "90s") in seconds; 0 when malformed.
 _release_health_seconds = lambda w: str -> int {
@@ -7614,7 +7873,16 @@ schema ReleaseHealth:
     by more than `a11y_max_score_drop` points, or a new critical axe
     violation appeared). Both warn unless listed in `fail_on`; a release
     with no previous audit has none, and one whose audit has not finished
-    lists site_audit in `not_evaluated`.
+    lists site_audit in `not_evaluated`. For a service that emits GenAI
+    spans (model and tool calls, any SDK; pkg/observe/genai), each compared
+    only with at least `--threshold ai_min_calls` (50) calls in both
+    windows: ai_error_rate (the share of failed model and tool calls rose by
+    more than ai_max_error_rate_increase, 0.05, with at least ai_min_errors,
+    5, failed after the promotion; a cancelled call is no failure),
+    ai_latency (the model calls' p95 grew by more than ai_max_p95_ratio,
+    1.5) and ai_tool_errors (one tool's error rate rose by more than
+    ai_tool_max_error_rate_increase, 0.1, with as many calls and errors);
+    all three warn unless listed in `fail_on`.
 
     Recorded in the release shape (`release_health`) when any value differs
     from the default, so every reader judges by this one declaration.
@@ -9093,16 +9361,40 @@ schema IdentityEmail:
     env's Mailpit (a HostInfra with engine "mailpit").
 
     Omitted, a hosted instance behaves as `forge.IdentityEmail {}`: platform
-    delivery. `delivery = "none"` sends nothing (the pre-v2 behaviour)."""
+    delivery. `delivery = "none"` sends nothing (the pre-v2 behaviour).
+
+    `sender` names a `forge.Email` of the same Bundle to send the mail as,
+    so the identity's mail goes out the way the env's app mail does:
+
+        emails = [forge.Email {name = "mail", domain = "mail.acme.com", from_name = "Acme"}]
+        identity = IDENTITY | {email = forge.IdentityEmail {sender = "mail"}}
+
+    Where the Email is delivered decides how:
+
+      * `forge.OnHosted` (a hosted instance): the platform relay sends from
+        the Email's domain once it is a verified sending domain of your org,
+        and from the platform's domain until then;
+      * `forge.EmailOnSMTP`: the instance uses that server, as if `smtp`
+        were declared (its password must be a forge.ManagedSecret and its
+        username a literal, the two `smtp` takes);
+      * `forge.EmailOnMailpit` (a host-run instance): that Mailpit catches
+        the mail, as `IdentityOnHost.mail` would.
+
+    The From is `"<from_name or the Email's from_name>" <from_local or the
+    Email's from_local>@<the Email's domain>`, and `reply_to` falls back to
+    the Email's. A sender excludes `smtp`, and needs `delivery = "platform"`."""
     # "platform" (the control plane's identity mail relay) or "none". Ignored
     # when `smtp` is declared.
     delivery: "platform" | "none" = "platform"
-    # The From display name. "" = the project.
+    # The From display name. "" = the project (or the sender's from_name).
     from_name: str = ""
     # The From local part. With `smtp`, smtp.sender is the From: leave this
-    # at its default.
+    # at its default. With `sender`, the default means the sender's.
     from_local: str = "no-reply"
     reply_to: str = ""
+    # The forge.Email (Bundle.emails) the mail is sent as. "" = none: the
+    # platform's domain on a hosted instance, the env's Mailpit in dev.
+    sender: str = ""
 
     check:
         regex.match(from_local, r"^[a-z0-9][a-z0-9._-]{0,63}$"), \
@@ -9317,6 +9609,10 @@ schema ManagedIdentity:
             "ManagedIdentity.passkey_rp_id '${passkey_rp_id}' must be a lower-case DNS name (the sign-in host or a parent of it)"
         not passkey_rp_id or "passkey" in methods, \
             "ManagedIdentity.passkey_rp_id is set but methods do not offer \"passkey\": add it to methods, or drop passkey_rp_id"
+        not smtp or not email or not email.sender, \
+            "ManagedIdentity.email.sender '${email.sender if email else ''}' and smtp both say where the identity's mail goes: declare one (a sender on forge.EmailOnSMTP is the same relay, named once for the env)"
+        not email or not email.sender or email.delivery == "platform", \
+            "ManagedIdentity.email.sender '${email.sender if email else ''}' sends the identity's mail, but email.delivery = \"none\" sends nothing: drop one"
         not smtp or not email or email.from_local == "no-reply", \
             "ManagedIdentity.email.from_local applies to platform delivery only: with smtp, smtp.sender is the From. Leave from_local unset (from_name and reply_to still apply)"
         not share_with or (len(owners) == 0 and owner_role == "owner" and signup == "invite" and len(signup_domains) == 0 and not signup_role and methods == ["password"] and not passkey_rp_id and len(social) == 0 and not email), \
@@ -9630,6 +9926,10 @@ schema Bundle:
     # delivered, reached by a workload through forge.EmailRef /
     # forge.email_env. See Email.
     emails: [Email] = []
+    # Key-value stores (forge.KeyValueStore, Valkey): where each runs,
+    # reached by a workload through forge.KeyValueStoreRef /
+    # forge.key_value_store_env. See KeyValueStore.
+    key_value_stores: [KeyValueStore] = []
     # Platform dependencies rendered from helm charts (helm-as-a-RENDERER:
     # `helm template --skip-crds` → manifests folded into the normal apply
     # pipeline; NO `helm install`). Each is a renderable with a NAME the
@@ -9918,8 +10218,8 @@ schema Bundle:
             "Bundle.frontends ${[f.name for f in frontends if not f.runtime]} bind no runtime: every frontend states where it runs — bind it in this env, e.g. `runtime = forge.OnHost {} | forge.OnHosted {} | forge.OnBucket {bucket = ...} | forge.OnFirebase {project = ..., site = ...} | forge.BuildOnly {}`"
         # HOSTED IS PER WORKLOAD / FRONTEND, and it needs a control plane to
         # publish to.
-        control_plane or not _hosted_names(workloads, databases + buckets, frontends), \
-            "${_hosted_names(workloads, databases + buckets, frontends)} run on the hosted runtime (forge.OnHosted), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published"
+        control_plane or not _hosted_names(workloads, databases + buckets + key_value_stores, frontends), \
+            "${_hosted_names(workloads, databases + buckets + key_value_stores, frontends)} run on the hosted runtime (forge.OnHosted), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published"
         # A database binds a runtime, or lands on the env's cluster_target.
         all db in databases { _db_runtime(db) or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ManagedDatabase ${[db.name for db in databases if not _db_runtime(db)]} binds no runtime: set `runtime = forge.OnCluster {target = ...}` or `forge.OnHosted {}` on it (a database runs on a cluster or on the control plane, never on a host)"
@@ -9975,6 +10275,19 @@ schema Bundle:
         # secret file, never committed: the env needs one.
         not any i in infra { i.engine == "minio" } or (secret_provider and secret_provider.type == "file"), \
             "Bundle.infra ${[i.name for i in infra if i.engine == 'minio']} run MinIO on the host, whose root credentials forge generates into the env's secret file (${[_minio_root_secrets(i.name).user for i in infra if i.engine == 'minio']} and their _ROOT_PASSWORD), never into a committed one. Declare `secret_provider = forge.FileSecrets {path = \"secrets/<env>.yaml\"}` on the Bundle"
+        # A forge.KeyValueStoreRef names a store, so the name is unique.
+        len(_duplicates([s.name for s in key_value_stores])) == 0, \
+            "Bundle.key_value_stores: a key-value store name is declared twice: ${_duplicates([s.name for s in key_value_stores])}. forge.KeyValueStoreRef names one"
+        # A store forge or the platform runs is a Service of its name in the
+        # env's namespace, beside the workloads' own Services.
+        len(_kvs_workload_name_clashes(key_value_stores, workloads)) == 0, \
+            "Bundle.key_value_stores ${_kvs_workload_name_clashes(key_value_stores, workloads)} share a name with a workload: a store on forge.OnCluster or forge.OnHosted is a Service of that name in the env's namespace, so rename the store or the workload"
+        # A store on the compose Valkey needs the Valkey: a workload of that
+        # name, which runs one store.
+        all s in key_value_stores { s.runtime.type != "compose" or s.runtime.service in [w.name for w in workloads] }, \
+            "Bundle.key_value_stores ${[s.name for s in key_value_stores if s.runtime.type == 'compose' and s.runtime.service not in [w.name for w in workloads]]} are on a forge.KeyValueStoreOnCompose that no workload runs: add `forge.valkey_workload(<the KeyValueStore>)` to Bundle.workloads (it binds docker-compose.yml's `valkey` service)"
+        len(_duplicates([s.runtime.service for s in key_value_stores if s.runtime.type == "compose"])) == 0, \
+            "Bundle.key_value_stores: compose service ${_duplicates([s.runtime.service for s in key_value_stores if s.runtime.type == 'compose'])} runs more than one store: one Valkey runs one store (its mode and memory are the store's), so give each its own compose service (`service` on the KeyValueStoreOnCompose, a copy of docker-compose.yml's `valkey` service under that name)"
         # A forge.EmailRef names an Email, so the name is unique.
         len(_duplicates([e.name for e in emails])) == 0, \
             "Bundle.emails: an email name is declared twice: ${_duplicates([e.name for e in emails])}. forge.EmailRef names one"
@@ -10152,6 +10465,10 @@ schema Bundle:
             "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind in IDENTITY_SECRET_KINDS]} have an identity kind. Those are DERIVED from Bundle.identity (forge.ManagedIdentity) and never declared by hand: declare the identity and forge lists its Secrets"
         len(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane)) == 0, \
             _idn_first_error(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane))
+        # An identity's email.sender names a forge.Email this env can send
+        # the identity's mail through (_idn_sender_errors).
+        len(_idn_sender_errors(_idn_all(identity, identities), emails, infra)) == 0, \
+            _idn_first_error(_idn_sender_errors(_idn_all(identity, identities), emails, infra))
         # THE DESTINATION'S HEADERS MUST RESOLVE. The node agent reads them
         # through a secretKeyRef in its own namespace, and a Secret nothing
         # supplies leaves the DaemonSet in CreateContainerConfigError with

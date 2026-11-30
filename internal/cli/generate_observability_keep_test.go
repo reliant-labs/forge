@@ -79,7 +79,7 @@ const operatorRenderFailure = "evaluate KCL in /tmp/p/addverbs: exit status 1\n"
 	"Error: kpm run /tmp/p/addverbs/deploy/kcl/prod: EvaluationError\n" +
 	"  \x1b[1;38;5;12m-->\x1b[0m /tmp/p/addverbs/deploy/kcl/base/env.k:69:1\n" +
 	"\x1b[1;38;5;12m   |\x1b[0m\n" +
-	"\x1b[1;38;5;12m69 |\x1b[0m         + (\" — the hosted platform refuses ${w.kind}s\" if w.kind in [\"cron\", \"operator\"] else \"\")\n" +
+	"\x1b[1;38;5;12m69 |\x1b[0m         + (\" — the hosted platform refuses operators\" if w.kind == \"operator\" else \"\")\n" +
 	"\x1b[1;38;5;12m   |\x1b[0m\x1b[1;38;5;9m \x1b[0m \x1b[1;38;5;9mworkload 'fleet' is bound to _on_cluster, but deploy/kcl/prod/main.k declares no `_cluster`: declare the cluster you operate there\x1b[0m\n" +
 	"\x1b[1;38;5;12m   |\x1b[0m\n"
 

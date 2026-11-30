@@ -114,10 +114,8 @@ var tier1OwnerRegistry = []tier1OwnerEntry{
 	// step retires the on-disk copy — so there is no gate to register.
 	{exact: "db/embed_gen.go", gate: gateMigrateHasDriver},
 
-	// pkg/middleware/mcp_tools_gen.go is emitted by stepMCPTools, gated on
-	// the project declaring services, as procedures_gen.go is; so is each
-	// serving service's mcp_tools_<service>_gen.go beside it.
-	{exact: codegen.MCPToolsGenPath, gate: gateCodegenHasServices},
+	// Only per-service tool declarations are Tier 1. The constant registry
+	// beside them is scaffold-once, not a drift-guarded generated file.
 	{glob: "pkg/middleware/mcp_tools_*_gen.go", gate: gateCodegenHasServices},
 
 	// pkg/app/app_gen.go (the minimal *App carrier) is emitted by

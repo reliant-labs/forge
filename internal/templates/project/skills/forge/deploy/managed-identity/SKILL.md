@@ -46,7 +46,7 @@ identity = forge.ManagedIdentity {share_with = "staging"}
 | `signup`, `signup_domains`, `signup_role` | who may create an account: `invite` (default), `open`, `domain` |
 | `methods`, `passkey_rp_id` | first factors offered: `password` (default), `passkey`, `magic_link` |
 | `social` | `forge.IdentityGoogle` / `forge.IdentityGitHub` with your own OAuth client |
-| `email` | `forge.IdentityEmail {delivery, from_name, from_local, reply_to}`: how the instance's mail is addressed |
+| `email` | `forge.IdentityEmail {delivery, from_name, from_local, reply_to, sender}`: how the instance's mail is addressed; `sender` names a `forge.Email` of the env to send it as (below) |
 
 ## Several identities in one env
 
@@ -73,6 +73,7 @@ IDENTITY = forge.ManagedIdentity {
 - **Owners** are created email-verified, granted `owner_role` and invited once while they have no credential. Removing one revokes nothing, so `owner_role` (default `owner`) must be a declared role with `members_from = "console"`.
 - **Leaving `methods`, `signup` and `social` at their defaults leaves the instance's login policy alone** and delivers no `login_policy`: the broker keeps its legacy behaviour (password, sign-up only in development or with `auth_self_signup`). Owners and `email` alone change neither.
 - **Mail is required** for `magic_link` and for `open`/`domain` signup: `smtp`, a hosted instance whose `email.delivery` is not `"none"` (platform delivery is the default; the sending domain is assigned, so `from_local` is only the local part), or a `forge.HostInfra {engine = "mailpit"}` in dev (`IdentityOnHost.mail` names it; empty = the env's only one).
+- **`email.sender`** names a `forge.Email` of the same Bundle (`Bundle.emails`), so the identity's mail goes out the way the env's app mail does, from one declaration. Where that Email is delivered decides how. On `forge.OnHosted` (a hosted instance), the platform relay sends from the Email's domain once it is a verified sending domain of your org, and from the platform's domain until then (shape `email.sender`). On `forge.EmailOnSMTP`, it becomes the identity's `smtp` (its password must be a `forge.ManagedSecret`, its username a literal, and it needs a `domain`). This legacy identity SMTP shape cannot represent TLS modes: `starttls` and `implicit` are refused rather than silently ignored. Only `tls = "none"` on loopback for a host-run identity is supported; use `forge.OnHosted` for hosted identity mail or `forge.EmailOnMailpit` locally. On `forge.EmailOnMailpit` (a host-run instance), that Mailpit catches it (`dev_mail`). The From is the identity's `from_name`/`from_local` when set, else the Email's, at the Email's domain. A sender excludes `smtp` and `delivery = "none"`. Existing `email.delivery` declarations are unchanged.
 - **Social client secrets never reach a pod**: the shape records the NAME, only the reconciler reads it, and a workload whose env reads it is refused. Rotation applies on the next pass. Setup: `deploy/managed-identity/social`; `pass_tokens` (dev-only): `deploy/managed-identity/upstream-tokens`.
 - **`passkey_rp_id`** (needs `passkey` in `methods`) pins the WebAuthn relying party. Default: the host of the app's sign-in origin (`localhost` in dev). Passkeys are bound to it forever.
 
@@ -158,33 +159,7 @@ hash  = first N hex digits of sha256(envID), N = 6 and grown (to 12) only to res
 
 ## What reaches a consumer
 
-The consumer's typed config fields are filled; the env var is the upper-cased field name.
-
-| output | field | hosted workload | cluster workload | host process (OnHost identity) |
-|---|---|---|---|---|
-| issuer | `jwt_issuer` | managed secret `RELIANT_IDENTITY_<NAME>_ISSUER` | key `ISSUER` of Secret `forge-identity-<name>` | secret store key `ISSUER` |
-| audience | `jwt_audience` | `..._AUDIENCE` | `AUDIENCE` | `AUDIENCE` |
-| scopes | `oidc_scopes` | `..._SCOPES` | `SCOPES` | `SCOPES` |
-| idp_base | `idp_base` | `..._ISSUER` | `ISSUER` | `ISSUER` |
-| client_id, redirect_uri, login_uri | `oidc_client_id`, `oidc_redirect_uri`, `idp_login_uri` | `..._<APP>_<KEY>` | `<APP>_<KEY>` | `<APP>_<KEY>` |
-| broker_token | `idp_broker_token` | managed secret | **file** `IDP_BROKER_TOKEN_FILE` (re-read on change) | store key |
-| jwks | `jwt_jwks_snapshot` | optional managed secret | **file** `JWT_JWKS_SNAPSHOT_FILE`, optional Secret | store key |
-| roles_claim | `jwt_roles_claim` | literal `auto` | literal `auto` | literal `auto` |
-| login_policy | `idp_login_policy` | optional managed secret `..._LOGIN_POLICY` | key `LOGIN_POLICY`, **optional** | optional store key `LOGIN_POLICY` |
-
-`<APP>` is the application name upper-cased with other runs folded to `_` (`prod:api` is `PROD_API`). A cluster consumer waits (`CreateContainerConfigError`) for the first delivery of the `identity` Secret rather than crash-looping on an empty issuer, and starts by itself when it lands. The JWKS snapshot Secret is optional: it is a fallback. `login_policy` (the versioned `LOGIN_POLICY` document the sign-in broker enforces) goes only to a native broker's consumer, only when the declaration sets `methods`, `signup` or `social`, and is always optional: until the control plane writes it the broker serves its legacy policy.
-
-**Escape hatches on a consumer** (`forge.IdentityConsumer`):
-
-- `fields = forge.IdentityFields {...}` remaps an output to a non-standard config field.
-- `omit = ["scopes", "roles_claim", "login_uri", "jwks", "login_policy"]` declines outputs the app's config has no field for. Without it every standard output is projected under its standard name, as env nothing reads. Only those five may be omitted: issuer, audience and the native-broker outputs define the identity (use `deliver_only` to project none). An output cannot be both mapped in `fields` and omitted, and one omitted twice is refused. The delivered Secrets still carry every key, and the shape records `omit` (absent when empty, so existing shapes hash unchanged).
-- `deliver_only = True` delivers the Secrets and projects nothing, for a workload still on its legacy config.
-
-The control plane is the only writer of `forge-identity-*` and `RELIANT_IDENTITY_*`; nobody sets them, and `forge secret` never asks.
-
-## Derived control-plane secrets
-
-`Bundle.identity` derives `forge.ControlPlaneSecret`s you never declare (declaring an identity kind by hand is refused): kind `identity` (required), `identity_jwks` (optional) per cluster namespace that runs a hosted-identity consumer, and `identity_machine_key` per machine user. They are in `shape.control_plane_secrets` and listed in `shape.identity.deliveries`, so the existing delivery path sees them. A cluster consumer needs a connected cluster (`forge cluster connect`), refused at render otherwise.
+Typed config outputs per runtime, consumer escape hatches (`fields`, `omit`, `deliver_only`) and derived control-plane Secrets: load `deploy/managed-identity/consumers`.
 
 ## What is refused
 
@@ -192,7 +167,7 @@ The control plane is the only writer of `forge-identity-*` and `RELIANT_IDENTITY
 - `seed_users` outside a `local`/`ephemeral` env; `domain` on a private instance;
 - `share_with` that is not a bare env name (so never another project), is this env, or sits beside roles/smtp/seed users/machine users/domain/project name; sharing a host-run IdP;
 - duplicate roles, applications, consumers; undeclared roles on a machine or seed user; a consumer naming an undeclared application or a non-service workload;
-- sign-in rules: `domain` signup without `signup_domains` (or the reverse), a wildcard or duplicate signup domain, a `signup_role` or `owner_role` that is not a console role, a duplicate method, no method and no social provider, `magic_link` or open/domain signup with no mail, an owner that is not an email (or listed twice in any case), two providers of one type, an empty client id or a literal client secret, `passkey_rp_id` without `passkey`, header characters in `email`, `email.from_local` beside `smtp`, sign-in fields on a `share_with` sharer, `IdentityOnHost.mail` naming something that is not a mailpit;
+- sign-in rules: `domain` signup without `signup_domains` (or the reverse), a wildcard or duplicate signup domain, a `signup_role` or `owner_role` that is not a console role, a duplicate method, no method and no social provider, `magic_link` or open/domain signup with no mail, an owner that is not an email (or listed twice in any case), two providers of one type, an empty client id or a literal client secret, `passkey_rp_id` without `passkey`, header characters in `email`, `email.from_local` beside `smtp`, `email.sender` naming no Email of the env, beside `smtp` or `delivery = "none"`, or on a runtime the instance cannot send through, sign-in fields on a `share_with` sharer, `IdentityOnHost.mail` naming something that is not a mailpit;
 - **a hand-set field the identity fills**: a workload that sets `JWT_ISSUER`, `JWT_AUDIENCE`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` or `IDP_BASE` (literal or secret ref) beside `Bundle.identity` is refused, naming both. An empty value is the unset default and gives way. To bring your own issuer for an env, declare no identity there.
 
 `share_with` ownership (the owner declares an identity, is not a sharer, same org and project) is judged where both envs are visible: the control plane at admission, since one env's render cannot see another's.

@@ -71,6 +71,11 @@ const (
 //     forge.BucketRef. It mirrors DatabaseRef: it NAMES A BUCKET, never a
 //     Secret, and resolves to the Secret the platform writes for it.
 //
+//   - KeyValueStoreRef — one connection fact (url, host, password, ...) of
+//     a ManagedKeyValueStore in the same namespace. Like BucketRef it NAMES
+//     A STORE, never a Secret, and resolves to the store's credential
+//     Secret.
+//
 //   - WorkloadURL — the public URL of a sibling workload (a backend's
 //     CORS_ORIGINS naming its StaticSite). Added with StaticSite runtime
 //     config, which uses the same reference kind. Like DatabaseRef it NAMES
@@ -131,6 +136,12 @@ type EnvVar struct {
 	// the Secret the platform writes for it (BucketCredentialSecretName).
 	// +optional
 	BucketRef *BucketRef `json:"bucketRef,omitempty"`
+
+	// KeyValueStoreRef projects one connection fact of a
+	// ManagedKeyValueStore, read from its credential Secret
+	// (deploy.KeyValueStoreCredentialSecretName).
+	// +optional
+	KeyValueStoreRef *KeyValueStoreRef `json:"keyValueStoreRef,omitempty"`
 
 	// WorkloadURL is the public URL of another workload in the SAME
 	// environment — the canonical case is a backend's CORS_ORIGINS naming
@@ -302,6 +313,11 @@ type DatabaseRef struct {
 	// Key is the credential part. Empty means uri.
 	// +optional
 	Key DatabaseCredentialKey `json:"key,omitempty"`
+	// Pooled reads the credential of the database's pooler (its PgBouncer)
+	// instead of the database's own: same role and password, the pooler's
+	// host. The database must declare a pooler.
+	// +optional
+	Pooled bool `json:"pooled,omitempty"`
 }
 
 // EffectiveKey resolves an unset Key to uri.

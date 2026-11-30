@@ -71,6 +71,7 @@ func TestBufTemplatesRunEachPluginOnce(t *testing.T) {
 	templates["workspaceBufGenYaml"] = workspaceBufGenYaml("frontends/web")
 	templates["descriptorBufTemplate"] = descriptorBufTemplate(`["forge", "protoc-gen-forge"]`, "/work/out", "/work")
 	templates["openapiBufTemplate"] = openapiBufTemplate("openapi", "users.yaml")
+	templates["mcpBufTemplate"] = mcpBufTemplate("/work/out")
 
 	for _, problem := range checkBufPluginStrategies(templates, perDirectoryBufPlugins) {
 		t.Error(problem)
@@ -89,6 +90,7 @@ func TestEveryBufTemplateEmitterIsGuarded(t *testing.T) {
 		"internal/cli/generate_buf.go":                         true, // writeDefaultBufGenYaml, frontendBufGenYaml, workspaceBufGenYaml
 		"internal/cli/generate_orm.go":                         true, // descriptorBufTemplate
 		"internal/cli/generate_openapi.go":                     true, // openapiBufTemplate
+		"internal/cli/generate_mcp_tools.go":                   true, // mcpBufTemplate
 		"internal/templates/project/buf.gen.yaml":              true,
 		"internal/templates/frontend/shared/buf.gen.yaml.tmpl": true,
 	}

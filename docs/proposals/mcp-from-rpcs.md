@@ -205,14 +205,14 @@ its bridge can be shared.
 
 ### Pieces
 
-1. **Generated tool table.** `forge generate` writes `pkg/middleware/mcp_tools_gen.go`
+1. **Generated tool table.** `forge generate` writes per-service tool files
    beside `procedures_gen.go`: one entry per served rpc with its name, Connect
    procedure constant, description, input and output schema, and annotations.
    Entries use connect's generated procedure constants for the same reason
    `UnauthenticatedProcedures` does: a renamed rpc breaks the build instead of
    leaving a dead string (`internal/templates/project/middleware-procedures.go.tmpl:35-37`).
-   The table is one file per serving service: `mcp_tools_gen.go` declares
-   `MCPTools` and names no service, and each `mcp_tools_<service>_gen.go`
+   The registry `mcp_tools.go` is scaffolded once, exposes `MCPTools()` and
+   names no service; each derived `mcp_tools_<service>_gen.go`
    appends its service's tools at package init. Services opted in on two
    branches then merge with plain git, as forge's merge invariant requires
    (`TestMergeProperty_MCPTools`), and each file carries one connect import.

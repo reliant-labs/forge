@@ -100,6 +100,8 @@ var svcerrConstructors = map[string]bool{
 	"Aborted": true, "OutOfRange": true, "Unimplemented": true, "Internal": true,
 	"Unavailable": true, "DataLoss": true, "Unauthenticated": true, "PlanLimit": true,
 	"InsufficientBalance": true, "Expired": true, "Draining": true,
+	// Sentinel panics on a nil kind rather than returning nil.
+	"Sentinel": true,
 }
 
 // svcerrWrappers are the svcerr functions that return nil exactly when

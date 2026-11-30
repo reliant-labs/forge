@@ -112,7 +112,9 @@ schema ManagedSecret(tiers.ManagedSecretRef):
 
 schema DatabaseRef(tiers.DatabaseRef):
     """A credential of a `forge.ManagedDatabase` in this env:
-    `databaseRef` on the wire. `key` defaults to the connection URI."""
+    `databaseRef` on the wire. `key` defaults to the connection URI.
+    `pooled = True` reads the database's pooler (its `spec.pooler`) instead
+    of the database itself; hosted only."""
 
 schema IdentityRef:
     """One output of this env's `forge.ManagedIdentity`, as an env value:
@@ -241,7 +243,31 @@ schema EmailRef:
 # an app reads in every env, so a key is only ever added.
 EMAIL_REF_KEYS: [str] = ["smtp_host", "smtp_port", "smtp_tls", "smtp_username", "smtp_password", "from", "from_domain", "api_url"]
 
-type EnvValue = str | SecretRef | ConfigMapRef | FieldRef | ManagedSecret | DatabaseRef | WorkloadURL | IdentityRef | BucketRef | LLMRef | EmailRef
+schema KeyValueStoreRef(tiers.KeyValueStoreRef):
+    """One connection fact of a `forge.KeyValueStore` in this env, as an env
+    value:
+
+        env = {REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}
+
+    You rarely write one by hand: `forge.key_value_store_env("REDIS",
+    "queue")` returns all five (REDIS_URL, REDIS_HOST, REDIS_PORT,
+    REDIS_USERNAME, REDIS_PASSWORD).
+
+    `key` is one of KEY_VALUE_STORE_REF_KEYS and defaults to `url`, the
+    `redis://` URL every Redis-protocol client (Sidekiq, BullMQ, Celery,
+    go-redis, ioredis, redis-py) takes whole. What it lowers to depends on
+    where the store runs and where the referrer runs: literals for the dev
+    compose Valkey, the declared reference for a forge.KeyValueStoreExternal,
+    and `keyValueStoreRef` on the wire (the store's credential Secret,
+    `forge-kvs-<name>`) for a store forge or the platform runs.
+    """
+
+# The connection facts a forge.KeyValueStoreRef can name, in the order
+# forge.key_value_store_env emits them. The variable names they make are the
+# contract an app reads in every env, so a key is only ever added.
+KEY_VALUE_STORE_REF_KEYS: [str] = ["url", "host", "port", "username", "password"]
+
+type EnvValue = str | SecretRef | ConfigMapRef | FieldRef | ManagedSecret | DatabaseRef | WorkloadURL | IdentityRef | BucketRef | LLMRef | EmailRef | KeyValueStoreRef
 
 # ---------------------------------------------------------------------------
 # Runtimes. The `type` discriminator is what the JSON contract dispatches on

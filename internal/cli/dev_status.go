@@ -120,7 +120,7 @@ func runDevStatus(ctx context.Context, configPath string, jsonOut bool) error {
 		summary.Siblings = listSiblingNamespaces(ctx, clusterName, ns)
 	}
 	if ingressEnabled {
-		if entities, kclErr := RenderKCL(ctx, ".", "dev"); kclErr == nil && entities != nil {
+		if entities, kclErr := readEnvConfigEntities(ctx, ".", "dev"); kclErr == nil && entities != nil {
 			summary.IngressURLs = buildDevStatusIngressURLs(entities)
 		}
 	}

@@ -201,12 +201,8 @@ func LoadDescriptorWithQuiet(projectDir string, quiet bool) (*ForgeDescriptor, e
 	if err != nil {
 		return nil, err
 	}
-	if DescriptorBuilderRegistered() && (desc == nil || DescriptorDrift(projectDir, desc.Sources) != "") && len(DescriptorSources(projectDir)) > 0 {
-		build := descriptorBuilder
-		if descriptorContextBuilder != nil {
-			build = func(dir string) error { return descriptorContextBuilder(dir, quiet) }
-		}
-		if err := build(projectDir); err != nil {
+	if build := registeredDescriptorBuilder(); build != nil && (desc == nil || DescriptorDrift(projectDir, desc.Sources) != "") && len(DescriptorSources(projectDir)) > 0 {
+		if err := build(projectDir, quiet); err != nil {
 			return nil, fmt.Errorf("extract the forge descriptor (%s/) from proto/: %w", DescriptorDir, err)
 		}
 		if desc, err = ReadDescriptor(projectDir); err != nil {

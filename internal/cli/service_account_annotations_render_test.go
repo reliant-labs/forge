@@ -23,6 +23,9 @@ import (
 // Workload Identity fails silently when it is missing: the pod starts, and
 // every GCP call is made as the node's identity instead.
 func TestServiceAccountAnnotations_ReachTheAppliedStream(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL through the native runtime; runs in task test")
+	}
 	const gsaKey = "iam.gke.io/gcp-service-account"
 	const gsa = "deploy-publisher@reliant-labs-475814.iam.gserviceaccount.com"
 

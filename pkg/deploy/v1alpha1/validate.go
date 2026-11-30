@@ -90,6 +90,12 @@ func (e EnvVar) Validate() error {
 			errs = append(errs, fmt.Errorf("env var %s: %w", e.Name, err))
 		}
 	}
+	if e.KeyValueStoreRef != nil {
+		set++
+		if err := e.KeyValueStoreRef.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("env var %s: %w", e.Name, err))
+		}
+	}
 	if e.WorkloadURL != nil {
 		set++
 		if err := e.WorkloadURL.Validate(); err != nil {
@@ -109,7 +115,7 @@ func (e EnvVar) Validate() error {
 		}
 	}
 	if set > 1 {
-		errs = append(errs, fmt.Errorf("env var %s sets more than one of value / secretRef / managedSecret / databaseRef / bucketRef / workloadURL / configMapRef / fieldRef: a spec that says two things has no correct reading", e.Name))
+		errs = append(errs, fmt.Errorf("env var %s sets more than one of value / secretRef / managedSecret / databaseRef / bucketRef / keyValueStoreRef / workloadURL / configMapRef / fieldRef: a spec that says two things has no correct reading", e.Name))
 	}
 	return errors.Join(errs...)
 }
@@ -391,6 +397,37 @@ func (s ManagedDatabaseSpec) Validate() error {
 	if d.Dashboards != nil {
 		if err := d.Dashboards.Validate(); err != nil {
 			errs = append(errs, err)
+		}
+	}
+	if b := d.Backup; b != nil && (b.RetentionDays < MinDatabaseRetentionDays || b.RetentionDays > MaxDatabaseRetentionDays) {
+		errs = append(errs, fmt.Errorf("backup.retentionDays %d must be %d-%d", s.Backup.RetentionDays, MinDatabaseRetentionDays, MaxDatabaseRetentionDays))
+	}
+	if a := d.StorageAutogrow; a != nil {
+		switch {
+		case a.MaxGiB == 0:
+			errs = append(errs, errors.New("storageAutogrow.maxGiB is required: it is the ceiling the volume may grow to"))
+		case a.MaxGiB < 1 || a.MaxGiB > MaxDatabaseStorageGiB:
+			errs = append(errs, fmt.Errorf("storageAutogrow.maxGiB %d must be 1-%d", a.MaxGiB, MaxDatabaseStorageGiB))
+		case a.MaxGiB < d.StorageGiB:
+			errs = append(errs, fmt.Errorf("storageAutogrow.maxGiB %d is below storageGiB %d: storageGiB is the floor autogrow grows from", a.MaxGiB, d.StorageGiB))
+		}
+	}
+	if p := d.Pooler; p != nil {
+		if p.Mode != DatabasePoolerSession && p.Mode != DatabasePoolerTransaction {
+			errs = append(errs, fmt.Errorf("pooler.mode %q must be session or transaction", s.Pooler.Mode))
+		}
+		if p.Instances < 1 || p.Instances > MaxDatabasePoolerInstances {
+			errs = append(errs, fmt.Errorf("pooler.instances %d must be 1-%d", s.Pooler.Instances, MaxDatabasePoolerInstances))
+		}
+	}
+	if y := d.Synchronous; y != nil {
+		switch {
+		case y.DataDurability != DatabaseDurabilityPreferred && y.DataDurability != DatabaseDurabilityRequired:
+			errs = append(errs, fmt.Errorf("synchronous.dataDurability %q must be preferred or required", s.Synchronous.DataDurability))
+		case d.Instances < MinSynchronousInstances:
+			errs = append(errs, fmt.Errorf("synchronous needs instances >= %d (it has %d): a commit waits for a standby, and a single instance has none", MinSynchronousInstances, d.Instances))
+		case y.DataDurability == DatabaseDurabilityRequired && d.Instances < MinRequiredDurabilityInstances:
+			errs = append(errs, fmt.Errorf("synchronous.dataDurability required needs instances >= %d (it has %d): with one standby, losing it blocks every write; use preferred, or raise instances", MinRequiredDurabilityInstances, d.Instances))
 		}
 	}
 	if r := d.Restore; r != nil {

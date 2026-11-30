@@ -522,15 +522,17 @@ jobs:
         if: ${{ !cancelled() && matrix.flake == 'true' }}
         run: scripts/ci-changed-tests.sh HEAD^1
       # The full-mode KCL render tests, ONLY when the entry touches what they
-      # render: the scaffolded KCL templates or config_gen.k's composition-root
-      # emitters (scripts/ci-render-tests.sh lists both, and why). Every one
-      # skips under -short, and main went red three times on 2026-11-21/22
-      # (#2683 and the fixes after it) from a template change only they could
-      # see. A step here, not a job: the -short tier above compiled the same
-      # packages, so it costs the tests' run, ~2 minutes on the ~2% of entries
-      # that trigger it, and nothing on the rest; windows-changed, beside this
-      # job, stays the tier's critical path.
-      - name: KCL render tests (full mode, when a KCL template changed)
+      # render: the forge KCL schema module (kcl/), the scaffolded KCL
+      # templates or config_gen.k's composition-root emitters
+      # (scripts/ci-render-tests.sh lists them, and why). Every one skips
+      # under -short, and main went red three times on 2026-11-21/22 (#2683
+      # and the fixes after it) from a template change only they could see;
+      # internal/cli's native-KCL render tests joined them when #3151 moved
+      # them off the -short tier. A step here, not a job: the -short tier
+      # above compiled the same packages, so it costs the tests' run, ~2
+      # minutes on the ~9% of entries that trigger it, and nothing on the
+      # rest; windows-changed, beside this job, stays the tier's critical path.
+      - name: KCL render tests (full mode, when the KCL schema or a KCL template changed)
         if: ${{ !cancelled() }}
         run: scripts/ci-render-tests.sh HEAD^1
       # The guards' whole-repo checks that fit this tier, in full mode, when
@@ -733,14 +735,19 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # 4 shards since 2026-11-29: at 3, one name-order deal put three
+      # 4-6 minute tests on shard 1, and it hit the 30m binary timeout
+      # (forge main red, control-plane#4152).
       matrix:
         include:
-          - label: "internal/cli 1/3"
-            args: "cli 0 3"
-          - label: "internal/cli 2/3"
-            args: "cli 1 3"
-          - label: "internal/cli 3/3"
-            args: "cli 2 3"
+          - label: "internal/cli 1/4"
+            args: "cli 0 4"
+          - label: "internal/cli 2/4"
+            args: "cli 1 4"
+          - label: "internal/cli 3/4"
+            args: "cli 2 4"
+          - label: "internal/cli 4/4"
+            args: "cli 3 4"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1765,7 +1772,7 @@ jobs:
       - name: Total coverage against the floor
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
-          COVERAGE_LANES: "unit-race:2 cli-race:3 integration-storage:1 integration-clickhouse:1 integration:1"
+          COVERAGE_LANES: "unit-race:2 cli-race:4 integration-storage:1 integration-clickhouse:1 integration:1"
         run: scripts/ci-coverage-floor.sh .forge/tests/runs .github/coverage-floor
 
   gate:

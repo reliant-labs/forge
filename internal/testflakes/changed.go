@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"os"
@@ -28,15 +29,22 @@ import (
 //     labels each hunk with the nearest preceding unindented line.
 //
 // An edit to TestMain changes how every test of the package runs, so it
-// selects every Test and Fuzz function of the package's (untagged) test files.
+// selects every Test and Fuzz function of the package's (untagged) test files,
+// and the package is run whole (ChangedPackage.Whole): one invocation with
+// -run WholeRun, not its thousands of names cut into 8 KiB -run arguments,
+// each of which relinked the package's test binary (forge#3143: internal/cli
+// alone took 33 invocations, ~9s of link and start-up apiece on a loaded host).
 //
 // An edit to a shared helper names no test and is not chased: this is a cheap
 // gate on new and edited tests, not a substitute for the full suite.
 //
 // Files built only under the e2e or integration tag are skipped (they need the
-// tag and their provisioned tools), and so is a test file outside the module's
-// own packages (testdata/, a nested module): `go test ./<dir>` cannot build it
-// from here.
+// tag and their provisioned tools): a build line that names one of those tags
+// and leaves the file out of a plain `go test` (onlyUnderTestTags). A file
+// that names them only to stay out of those lanes (`//go:build !e2e &&
+// !integration`) is a unit test file like any other. A test file outside the
+// module's own packages is skipped too (testdata/, a nested module): `go test
+// ./<dir>` cannot build it from here.
 
 var (
 	addedTestRe = regexp.MustCompile(`^\+func ((?:Test|Fuzz)[A-Za-z0-9_]*)\(`)
@@ -54,6 +62,9 @@ type ChangedPackage struct {
 	// root package).
 	Rel   string   `json:"rel"`
 	Names []string `json:"names"`
+	// Whole says an edit to TestMain selected every Test and Fuzz of the
+	// package: Names lists them all, and the gate runs the package whole.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // ChangedTests is what FindChangedTests found.
@@ -100,12 +111,20 @@ func (c ChangedTests) RunRegex() string {
 
 func runRegex(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
 
+// WholeRun is the `-run` value of a Whole batch: every Test and Fuzz function
+// of its packages, which is exactly what a TestMain edit selects (go test runs
+// only functions it recognizes as tests, all named Test… or Fuzz…; TestMain is
+// never matched by -run, and examples are not selected).
+const WholeRun = "^(Test|Fuzz)"
+
 // Batch is one `go test` invocation of the flake gate: its packages, and the
 // `-run` value selecting the names it runs.
 type Batch struct {
 	Packages []string `json:"packages"` // "./rel" per package
 	Names    []string `json:"names"`
 	Run      string   `json:"run"`
+	// Whole: every package here is a Whole one and Run is WholeRun.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // Batches packs the selection into `go test` invocations whose `-run` stays
@@ -118,6 +137,12 @@ type Batch struct {
 // binary and so their own -timeout; a split package gets one per part.
 // Names that another package of the same invocation also declares run there
 // too: extra coverage, never an omission.
+//
+// The one exception is a Whole package (its TestMain changed), whose every
+// test IS the selection: the Whole packages share one last invocation with
+// -run WholeRun, each still in its own test binary under its own -timeout.
+// That runs the same tests the same number of times as their names would,
+// without relinking a package's test binary once per 8 KiB of names.
 func (c ChangedTests) Batches(maxRun int) []Batch {
 	if maxRun <= 0 {
 		maxRun = MaxRunBytes
@@ -128,8 +153,17 @@ func (c ChangedTests) Batches(maxRun int) []Batch {
 	}
 	// Each package's names, cut into parts that fit one argument alone.
 	var parts []part
+	whole := Batch{Run: WholeRun, Whole: true}
+	wholeNames := map[string]bool{}
 	for _, p := range c.Packages {
 		pkg := "./" + strings.TrimPrefix(p.Rel, "./")
+		if p.Whole {
+			whole.Packages = append(whole.Packages, pkg)
+			for _, n := range p.Names {
+				wholeNames[n] = true
+			}
+			continue
+		}
 		names := append([]string(nil), p.Names...)
 		sort.Strings(names)
 		var cur []string
@@ -184,6 +218,13 @@ func (c ChangedTests) Batches(maxRun int) []Batch {
 		}
 	}
 	flush()
+	if len(whole.Packages) > 0 {
+		for n := range wholeNames {
+			whole.Names = append(whole.Names, n)
+		}
+		sort.Strings(whole.Names)
+		out = append(out, whole)
+	}
 	return out
 }
 
@@ -231,6 +272,7 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 		return out, err
 	}
 	byDir := map[string]map[string]bool{}
+	whole := map[string]bool{} // packages whose TestMain changed
 	for _, f := range strings.Split(files, "\n") {
 		f = strings.TrimSpace(f)
 		if f == "" {
@@ -248,7 +290,7 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 			out.Skipped = append(out.Skipped, fmt.Sprintf("skip (not a package of this module): %s", f))
 			continue
 		}
-		if taggedRe.Match(data) {
+		if onlyUnderTestTags(abs, data) {
 			out.Skipped = append(out.Skipped, fmt.Sprintf("skip (tagged): %s", f))
 			continue
 		}
@@ -287,6 +329,7 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 		}
 		if byDir[dir]["TestMain"] {
 			delete(byDir[dir], "TestMain")
+			whole[dir] = true
 			for _, name := range packageTests(dir) {
 				add(name)
 			}
@@ -296,7 +339,7 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 		if len(names) == 0 {
 			continue
 		}
-		p := ChangedPackage{Dir: dir, Rel: "."}
+		p := ChangedPackage{Dir: dir, Rel: ".", Whole: whole[dir]}
 		if rel, err := filepath.Rel(root, dir); err == nil {
 			p.Rel = filepath.ToSlash(rel)
 		}
@@ -308,6 +351,22 @@ func FindChangedTests(ctx context.Context, o ChangedOptions) (ChangedTests, erro
 	}
 	sort.Slice(out.Packages, func(i, j int) bool { return out.Packages[i].Rel < out.Packages[j].Rel })
 	return out, nil
+}
+
+// onlyUnderTestTags says the test file at path (content src) is one of the
+// e2e or integration lanes': its build line names one of those tags, and a
+// plain `go test` here (no -tags) leaves it out. `//go:build !e2e` names the
+// tag too, but such a file builds without it, so it is not skipped: taggedRe
+// alone once skipped it, and edits to internal/cli/hermetic_host_test.go were
+// never flake-gated. A file go/build cannot read stays skipped, as before.
+func onlyUnderTestTags(path string, src []byte) bool {
+	if !taggedRe.Match(src) {
+		return false
+	}
+	ctx := build.Default
+	ctx.BuildTags = nil
+	ok, err := ctx.MatchFile(filepath.Dir(path), filepath.Base(path))
+	return err != nil || !ok
 }
 
 // canonicalDir is d with symlinks resolved and cleaned, so a package
@@ -367,7 +426,7 @@ func packageTests(dir string) []string {
 	var out []string
 	for _, f := range files {
 		data, err := os.ReadFile(f)
-		if err != nil || taggedRe.Match(data) {
+		if err != nil || onlyUnderTestTags(f, data) {
 			continue
 		}
 		names, _ := testDecls(f, data)

@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting
-description: Reliant hosting for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, kinds hosting refuses (cron, operator), and how an existing cluster-bound project adopts hosting.
+description: Reliant hosting for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, free envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
 ---
 
 # Hosted by default
@@ -159,11 +159,11 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 
 | Provides | Refuses (bind to a cluster you operate) |
 |---|---|
-| kinds `service`, `worker`, `job`; `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | kind `cron` (a CronJob, not metered yet; a worker running its own scheduler IS fine) |
-| `ports` (the `expose = True` one is routed) | `operator`, `namespacedRBAC`, `clusterRBAC`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
-| env from a literal, `forge.ManagedSecret`, `forge.DatabaseRef`, `forge.WorkloadURL`; a config-projected `forge.SecretRef` lowers to a ManagedSecret | `sidecars`, `volumes`, `securityContext`, `terminationGracePeriodSeconds`, `podAnnotations`: the platform composes the pod |
-| a managed Postgres (`forge.ManagedDatabase`) | `nodeSelector`, `tolerations`, `priorityClassName`: the platform decides placement |
-| static frontends on hosted static hosting (static export only) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
+| kinds `service`, `worker`, `job`, `cron` (`deploy/hosting/cron`); `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | `operator`, `namespacedRBAC`, `clusterRBAC`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
+| `ports` (the `expose = True` one is routed) | `sidecars`, `volumes`, `securityContext`, `terminationGracePeriodSeconds`, `podAnnotations`: the platform composes the pod |
+| env from a literal, `forge.ManagedSecret`, `forge.DatabaseRef`, `forge.WorkloadURL`; a config-projected `forge.SecretRef` lowers to a ManagedSecret | `nodeSelector`, `tolerations`, `priorityClassName`: the platform decides placement |
+| a managed Postgres (`forge.ManagedDatabase`) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
+| static frontends on hosted static hosting (static export only) | |
 
 A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
 
@@ -262,12 +262,25 @@ forge.OnCompose {}}`.
 A binding to `_on_cluster` / `_on_bucket` before its target is declared fails
 the render, naming the workload and the fix. It is never a silent no-op.
 
+## Hosted cron jobs
+
+A `kind = "cron"` workload runs hosted as a CronJob in the env's own namespace,
+each run a pod billed per second, bound `_hosted(wl.<name>)` like any kind.
+Hosting holds it to bounds (UTC unless `timeZone`, no overlapping runs, a 1-hour
+run limit by default and 24 hours at most), and the env's control plane must
+have switched hosted cron on. Load `deploy/hosting/cron`.
+
+## Free env sleep (where enabled)
+
+Sleep is rolling out behind a control-plane switch; where it is not enabled,
+free envs keep running. Only where enabled, services and workers of a free env
+(an unclaimed `--claimable` deploy, or an org with no paid plan) scale to zero
+after 15 minutes with no request and wake on the next one (held up to 25
+seconds); paid envs do not sleep. Load `deploy/hosting/sleep`.
+
 ## Kinds hosting refuses
 
-An operator (no Kubernetes API on shared nodes) and a `kind = "cron"`
-workload — a Kubernetes CronJob, not metered yet — cannot run hosted. forge's
-own cron component (`forge scaffold worker <name> --kind cron`) is a worker
-running its own scheduler, so it IS hosted.
+An operator (no Kubernetes API on shared nodes) cannot run hosted.
 
 `forge scaffold operator` binds the new workload `_on_cluster` in every
 deployed env — the only binding that can run it — and warns, naming the envs,

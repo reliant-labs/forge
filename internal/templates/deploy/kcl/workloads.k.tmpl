@@ -73,7 +73,9 @@ prints the choice instead.
 
   kind = "service"   Deployment + Service (named ports)
   kind = "worker"    Deployment, no Service (nothing dials it)
-  kind = "cron"      CronJob on `schedule` (a process that runs to completion)
+  kind = "cron"      CronJob on `schedule` (a process that runs to completion);
+                     hosted runs it in UTC unless `timeZone` says otherwise,
+                     and never two runs at once (`concurrencyPolicy`)
   kind = "job"       one-shot; `before` names who waits on it
   kind = "operator"  controller Deployment + cluster RBAC
   kind = "tool"      built, never scheduled

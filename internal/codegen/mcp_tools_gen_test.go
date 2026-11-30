@@ -72,7 +72,7 @@ func TestRenderMCPToolsGolden(t *testing.T) {
 	if len(files) != 2 || files[MCPToolsGenPath] == nil {
 		t.Fatalf("want the table and one service file, got %v", mcpFileNames(files))
 	}
-	got := files[MCPToolsServicePath(mcpFixtureServices()[0])]
+	got := files["pkg/middleware/mcp_tools_orders_gen.go"]
 	golden := filepath.Join("testdata", "mcp_tools", "mcp_tools_orders_gen.go.golden")
 	if *updateMCPToolsGolden {
 		if err := os.WriteFile(golden, got, 0o644); err != nil {
@@ -91,33 +91,6 @@ func TestRenderMCPToolsGolden(t *testing.T) {
 	}
 }
 
-func TestRenderMCPToolsSameServiceNameDifferentPackages(t *testing.T) {
-	a := mcpFixtureServices()[0]
-	a.Methods = a.Methods[:1]
-	b := a
-	b.Package, b.GoPackage = "other.v1", "example.com/x/gen/other/v1"
-	b.Methods = append([]Method(nil), a.Methods...)
-	b.Methods[0].Name = "GetOrder"
-	tools, err := MCPTools([]ServiceDef{a, b})
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 3 {
-		t.Fatalf("want separate service files: %v", mcpFileNames(files))
-	}
-	for _, svc := range []ServiceDef{a, b} {
-		got := string(files[MCPToolsServicePath(svc)])
-		alias, path := connectPackageFor(svc, "example.com/x")
-		if !strings.Contains(got, strconv.Quote(path)) || !strings.Contains(got, alias+".OrdersService"+svc.Methods[0].Name+"Procedure") {
-			t.Errorf("wrong service import or procedure for %s: %s", svc.Package, got)
-		}
-	}
-}
-
 func TestRenderMCPToolsNoTools(t *testing.T) {
 	files, err := RenderMCPTools(nil, MCPSchemaDoc{}, "example.com/x")
 	if err != nil {
@@ -127,7 +100,7 @@ func TestRenderMCPToolsNoTools(t *testing.T) {
 		t.Fatalf("RenderMCPTools(no tools) wrote %v, want only %s", mcpFileNames(files), MCPToolsGenPath)
 	}
 	got := string(files[MCPToolsGenPath])
-	if !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") || strings.Contains(got, "connect\"") || strings.Contains(got, "encoding/json") {
+	if !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") || strings.Contains(got, "connect\"") || strings.Contains(got, "encoding/json") {
 		t.Fatalf("RenderMCPTools(no tools) is not an empty table:\n%s", got)
 	}
 }
@@ -175,8 +148,8 @@ func TestRenderMCPToolsSharedPackageNameDoesNotCollide(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		MCPToolsServicePath(svcs[0]): "example.com/x/gen/orders/v1/v1connect",
-		MCPToolsServicePath(svcs[1]): "example.com/x/gen/billing/v1/v1connect",
+		"pkg/middleware/mcp_tools_orders_gen.go":  "example.com/x/gen/orders/v1/v1connect",
+		"pkg/middleware/mcp_tools_billing_gen.go": "example.com/x/gen/billing/v1/v1connect",
 	}
 	if len(files) != len(want)+1 {
 		t.Fatalf("got files %v, want the table plus %d service files", mcpFileNames(files), len(want))
@@ -198,6 +171,36 @@ func TestRenderMCPToolsSharedPackageNameDoesNotCollide(t *testing.T) {
 		if !strings.Contains(string(files[rel]), "v1connect.") {
 			t.Errorf("%s does not name its procedure through its import:\n%s", rel, files[rel])
 		}
+	}
+}
+
+func TestRenderMCPToolsRejectsServiceFileCollision(t *testing.T) {
+	svcs := []ServiceDef{
+		{Name: "OrdersService", Package: "a.v1", PkgName: "av1", GoPackage: "example.com/x/gen/a/v1",
+			Methods: []Method{{Name: "ListOrders", InputTypeFQ: "shop.v1.ListOrdersRequest", OutputTypeFQ: "shop.v1.ListOrdersResponse",
+				NoSideEffects: true, MCP: &MethodMCP{OptIn: true}}}},
+		{Name: "OrdersService", Package: "b.v1", PkgName: "bv1", GoPackage: "example.com/x/gen/b/v1",
+			Methods: []Method{{Name: "GetOrder", InputTypeFQ: "shop.v1.ListOrdersRequest", OutputTypeFQ: "shop.v1.ListOrdersResponse",
+				NoSideEffects: true, MCP: &MethodMCP{OptIn: true}}}},
+	}
+	tools, err := MCPTools(svcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 2 {
+		t.Fatalf("want both distinct tools accepted, got %d", len(tools))
+	}
+	files, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
+	if err == nil {
+		t.Fatalf("want a service-file collision error, got files %v", mcpFileNames(files))
+	}
+	for _, want := range []string{"a.v1.OrdersService", "b.v1.OrdersService", "pkg/middleware/mcp_tools_orders_gen.go"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+	if files != nil {
+		t.Error("collision returned a partial generated table")
 	}
 }
 

@@ -96,6 +96,58 @@ func (p *prefixIssuesCP) Call(_ context.Context, proc string, req, out any) erro
 	return &cloud.Error{Code: cloud.CodeUnimplemented, Message: proc}
 }
 
+// commentNotFoundCP models a committed mutation whose response was lost.
+// Even NotFound on that response must never cause a second write.
+type commentNotFoundCP struct {
+	prefixIssuesCP
+	writes []string
+}
+
+func (p *commentNotFoundCP) Call(ctx context.Context, proc string, req, out any) error {
+	switch proc {
+	case procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment:
+		b, _ := json.Marshal(req)
+		var in struct {
+			IssueID string `json:"issueId"`
+		}
+		_ = json.Unmarshal(b, &in)
+		p.writes = append(p.writes, in.IssueID)
+		return &cloud.Error{Code: cloud.CodeNotFound, Message: "response lost after commit"}
+	default:
+		return p.prefixIssuesCP.Call(ctx, proc, req, out)
+	}
+}
+
+func TestCloudCommentMutationsResolveBeforeWritingAndNeverRetry(t *testing.T) {
+	for _, id := range []string{"484169c0", fullIssueID} {
+		for _, name := range []string{"AddIssueComment", "UpdateIssueComment", "DeleteIssueComment"} {
+			t.Run(id+"/"+name, func(t *testing.T) {
+				cp := &commentNotFoundCP{prefixIssuesCP: prefixIssuesCP{ids: []string{fullIssueID}}}
+				c := Cloud{Env: "prod", EnvID: "env-1", OrgID: "org-1", Caller: cp}
+				err := issueIDCalls(id)[name](context.Background(), c)
+				if !isCloudNotFound(err) {
+					t.Fatalf("mutation error = %v, want the original NotFound", err)
+				}
+				if len(cp.writes) != 1 || cp.writes[0] != fullIssueID {
+					t.Fatalf("writes = %v, want exactly one write with the resolved id", cp.writes)
+				}
+				if len(cp.gets) == 0 || cp.gets[len(cp.gets)-1] != fullIssueID {
+					t.Errorf("state reads = %v, want a full-id read before writing", cp.gets)
+				}
+			})
+		}
+	}
+}
+
+func TestCloudDeleteCommentReturnsResolvedID(t *testing.T) {
+	cp := &prefixIssuesCP{ids: []string{fullIssueID}}
+	c := Cloud{Env: "prod", EnvID: "env-1", OrgID: "org-1", Caller: cp}
+	id, err := c.DeleteIssueCommentWithID(context.Background(), DeleteIssueCommentRequest{ID: "484169c0", CommentID: "cm1"})
+	if err != nil || id != fullIssueID {
+		t.Fatalf("delete = %q, %v; want the resolved id", id, err)
+	}
+}
+
 func prefixNarrow() Narrow {
 	to := time.Date(2026, 11, 25, 18, 0, 0, 0, time.UTC)
 	return Narrow{Range: Range{From: to.Add(-72 * time.Hour), To: to}}

@@ -176,13 +176,18 @@ func (c Cloud) AddIssueComment(ctx context.Context, req AddIssueCommentRequest) 
 	var out struct {
 		Comment wireComment `json:"comment"`
 	}
-	if _, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
-		in := struct {
-			IssueID string `json:"issueId"`
-			Body    string `json:"body"`
-		}{id, req.Body}
-		return c.callIssuesEnvWide(ctx, procAddIssueComment, in, &out)
-	}); err != nil {
+	id, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+		_, err := c.issueState(ctx, id)
+		return err
+	})
+	if err != nil {
+		return AddIssueCommentResult{}, err
+	}
+	in := struct {
+		IssueID string `json:"issueId"`
+		Body    string `json:"body"`
+	}{id, req.Body}
+	if err := c.callIssuesEnvWide(ctx, procAddIssueComment, in, &out); err != nil {
 		return AddIssueCommentResult{}, err
 	}
 	return AddIssueCommentResult{Comment: out.Comment.comment()}, nil
@@ -200,14 +205,19 @@ func (c Cloud) UpdateIssueComment(ctx context.Context, req UpdateIssueCommentReq
 	var out struct {
 		Comment wireComment `json:"comment"`
 	}
-	if _, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
-		in := struct {
-			IssueID   string `json:"issueId"`
-			CommentID string `json:"commentId"`
-			Body      string `json:"body"`
-		}{id, req.CommentID, req.Body}
-		return c.callIssuesEnvWide(ctx, procUpdateIssueComment, in, &out)
-	}); err != nil {
+	id, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+		_, err := c.issueState(ctx, id)
+		return err
+	})
+	if err != nil {
+		return UpdateIssueCommentResult{}, err
+	}
+	in := struct {
+		IssueID   string `json:"issueId"`
+		CommentID string `json:"commentId"`
+		Body      string `json:"body"`
+	}{id, req.CommentID, req.Body}
+	if err := c.callIssuesEnvWide(ctx, procUpdateIssueComment, in, &out); err != nil {
 		return UpdateIssueCommentResult{}, err
 	}
 	return UpdateIssueCommentResult{Comment: out.Comment.comment()}, nil
@@ -227,14 +237,19 @@ func (c Cloud) DeleteIssueCommentWithID(ctx context.Context, req DeleteIssueComm
 	if strings.TrimSpace(req.CommentID) == "" {
 		return "", Wrong("name the comment to delete by its id (comment.id in forge obs issue <id> --timeline-limit N --json)")
 	}
-	return c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
-		in := struct {
-			IssueID   string `json:"issueId"`
-			CommentID string `json:"commentId"`
-		}{id, req.CommentID}
-		var out struct{}
-		return c.callIssuesEnvWide(ctx, procDeleteIssueComment, in, &out)
+	id, err := c.withIssueID(ctx, req.ID, Narrow{}, func(id string) error {
+		_, err := c.issueState(ctx, id)
+		return err
 	})
+	if err != nil {
+		return id, err
+	}
+	in := struct {
+		IssueID   string `json:"issueId"`
+		CommentID string `json:"commentId"`
+	}{id, req.CommentID}
+	var out struct{}
+	return id, c.callIssuesEnvWide(ctx, procDeleteIssueComment, in, &out)
 }
 
 // AssignIssue implements IssueReader over IssuesService.AssignIssue. Like

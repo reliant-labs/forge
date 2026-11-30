@@ -320,11 +320,12 @@ func (c Cloud) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 	return res, c.checkEnv(res.Issue)
 }
 
-// withIssueID runs call, a request about the issue id names, and returns the
-// id it succeeded with. When the control plane does not know id and id can
-// only be a SHORT ID (issueIDPrefix), the prefix is resolved (ResolveIssueID)
-// and call runs again with the full id: a call refused NotFound changed
-// nothing. Every Cloud method that takes an issue id goes through here, so
+// withIssueID runs call, a non-mutating request about the issue id names, and
+// returns the id it succeeded with. When the control plane does not know id
+// and id can only be a SHORT ID (issueIDPrefix), the prefix is resolved
+// (ResolveIssueID) and call runs again with the full id. Mutations must resolve
+// through a read first and then write once: NotFound does not prove a write
+// changed nothing. Every Cloud method that takes an issue id goes through here, so
 // `obs issue` and each of its triage and discussion verbs accept the same ids
 // and refuse the same unknown or ambiguous ones. An id the control plane
 // knows costs no lookup.

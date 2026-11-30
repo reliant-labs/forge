@@ -340,12 +340,12 @@ func TestObsIssueMePreservesServerRefusals(t *testing.T) {
 const commentReply = `{"comment":{"id":"cm9","issueId":"ISS-7f3a","body":"checked the pool","createdAt":"2026-10-22T12:00:00Z","author":{"id":"u-1","name":"Ada"}}}`
 
 func TestObsIssueComment(t *testing.T) {
-	fc := &fakeCloudCaller{replies: map[string]string{cloudComment: commentReply}}
+	fc := &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`, cloudComment: commentReply}}
 	out, _, err := obsRunCloud(t, fc, "issue", "comment", "ISS-7f3a", "checked the pool", "prod", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fc.calls) != 1 || fc.calls[0].procedure != cloudComment || !strings.Contains(fc.calls[0].body, `"issueId":"ISS-7f3a"`) || !strings.Contains(fc.calls[0].body, `"body":"checked the pool"`) {
+	if len(fc.calls) != 2 || fc.calls[0].procedure != cloudIssue || !strings.Contains(fc.calls[0].body, `"stateOnly":true`) || fc.calls[1].procedure != cloudComment || !strings.Contains(fc.calls[1].body, `"issueId":"ISS-7f3a"`) || !strings.Contains(fc.calls[1].body, `"body":"checked the pool"`) {
 		t.Errorf("calls = %v", fc.calls)
 	}
 	doc := decode(t, out)
@@ -353,7 +353,7 @@ func TestObsIssueComment(t *testing.T) {
 	if doc["ok"] != true || doc["schema"] != "forge.obs.issue/v1" || c["id"] != "cm9" || c["body"] != "checked the pool" || c["author"].(map[string]any)["id"] != "u-1" || doc["issue"].(map[string]any)["id"] != "ISS-7f3a" {
 		t.Errorf("document = %v", doc)
 	}
-	text, _, err := obsRunCloud(t, &fakeCloudCaller{replies: map[string]string{cloudComment: commentReply}}, "issue", "comment", "ISS-7f3a", "checked the pool", "prod")
+	text, _, err := obsRunCloud(t, &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`, cloudComment: commentReply}}, "issue", "comment", "ISS-7f3a", "checked the pool", "prod")
 	if err != nil || text != "commented on ISS-7f3a (cm9)\n" {
 		t.Errorf("text = %q %v", text, err)
 	}
@@ -368,13 +368,13 @@ func TestObsIssueCommentFailures(t *testing.T) {
 		calls int
 	}{
 		{"empty text", []string{"issue", "comment", "ISS-1", "  ", "prod"}, nil, 1, 0},
-		{"merged issue", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "failed_precondition"}}, 2, 1},
-		{"no such issue", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "not_found"}}, 1, 1},
-		{"no scope", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "permission_denied"}}, 2, 1},
-		{"old control plane", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "unimplemented"}}, 2, 1},
+		{"merged issue", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "failed_precondition"}}, 2, 2},
+		{"no such issue", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "not_found"}}, 1, 2},
+		{"no scope", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "permission_denied"}}, 2, 2},
+		{"old control plane", []string{"issue", "comment", "ISS-1", "hi", "prod"}, map[string]error{cloudComment: &cloud.Error{Code: "unimplemented"}}, 2, 2},
 		{"too few args", []string{"issue", "comment", "ISS-1"}, nil, 1, 0},
 	} {
-		fc := &fakeCloudCaller{replies: map[string]string{cloudComment: commentReply}, errs: tc.errs}
+		fc := &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`, cloudComment: commentReply}, errs: tc.errs}
 		out, _, err := obsRunCloud(t, fc, append(tc.args, "--json")...)
 		if err == nil || exitCodeForError(err) != tc.exit || len(fc.calls) != tc.calls {
 			t.Errorf("%s: err=%v exit %d (want %d), calls %d (want %d)", tc.name, err, exitCodeForError(err), tc.exit, len(fc.calls), tc.calls)
@@ -398,12 +398,12 @@ func TestObsIssueCommentFailures(t *testing.T) {
 // DeleteIssueComment (agent report 855d1b57), and a local env refuses both.
 func TestObsIssueEditAndDeleteComment(t *testing.T) {
 	edited := strings.Replace(commentReply, `"body":"checked the pool"`, `"body":"checked it twice","updatedAt":"2026-10-22T13:00:00Z"`, 1)
-	fc := &fakeCloudCaller{replies: map[string]string{cloudEditCmt: edited}}
+	fc := &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`, cloudEditCmt: edited}}
 	out, _, err := obsRunCloud(t, fc, "issue", "edit-comment", "ISS-7f3a", "cm9", "checked it twice", "prod", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fc.calls) != 1 || fc.calls[0].procedure != cloudEditCmt || !strings.Contains(fc.calls[0].body, `"commentId":"cm9"`) || !strings.Contains(fc.calls[0].body, `"body":"checked it twice"`) {
+	if len(fc.calls) != 2 || fc.calls[0].procedure != cloudIssue || !strings.Contains(fc.calls[0].body, `"stateOnly":true`) || fc.calls[1].procedure != cloudEditCmt || !strings.Contains(fc.calls[1].body, `"commentId":"cm9"`) || !strings.Contains(fc.calls[1].body, `"body":"checked it twice"`) {
 		t.Errorf("edit calls = %v", fc.calls)
 	}
 	doc := decode(t, out)
@@ -411,26 +411,26 @@ func TestObsIssueEditAndDeleteComment(t *testing.T) {
 		t.Errorf("edit document = %v", doc)
 	}
 
-	fc = &fakeCloudCaller{replies: map[string]string{cloudDelCmt: `{}`}}
+	fc = &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`, cloudDelCmt: `{}`}}
 	out, _, err = obsRunCloud(t, fc, "issue", "delete-comment", "ISS-7f3a", "cm9", "prod", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fc.calls) != 1 || fc.calls[0].procedure != cloudDelCmt || !strings.Contains(fc.calls[0].body, `"issueId":"ISS-7f3a"`) || !strings.Contains(fc.calls[0].body, `"commentId":"cm9"`) {
+	if len(fc.calls) != 2 || fc.calls[0].procedure != cloudIssue || !strings.Contains(fc.calls[0].body, `"stateOnly":true`) || fc.calls[1].procedure != cloudDelCmt || !strings.Contains(fc.calls[1].body, `"issueId":"ISS-7f3a"`) || !strings.Contains(fc.calls[1].body, `"commentId":"cm9"`) {
 		t.Errorf("delete calls = %v", fc.calls)
 	}
 	doc = decode(t, out)
 	if doc["ok"] != true || doc["schema"] != "forge.obs.issue/v1" || doc["deleted_comment"].(map[string]any)["id"] != "cm9" || doc["issue"].(map[string]any)["id"] != "ISS-7f3a" {
 		t.Errorf("delete document = %v", doc)
 	}
-	text, _, err := obsRunCloud(t, &fakeCloudCaller{replies: map[string]string{cloudDelCmt: `{}`}}, "issue", "delete-comment", "ISS-7f3a", "cm9", "prod")
+	text, _, err := obsRunCloud(t, &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`, cloudDelCmt: `{}`}}, "issue", "delete-comment", "ISS-7f3a", "cm9", "prod")
 	if err != nil || text != "deleted comment cm9 from ISS-7f3a\n" {
 		t.Errorf("delete text = %q %v", text, err)
 	}
 
 	// Someone else's comment: the control plane refuses, and nothing is retried.
-	fc = &fakeCloudCaller{errs: map[string]error{cloudDelCmt: &cloud.Error{Code: "permission_denied"}}}
-	if _, _, err := obsRunCloud(t, fc, "issue", "delete-comment", "ISS-7f3a", "cm9", "prod", "--json"); exitCodeForError(err) != 2 || len(fc.calls) != 1 {
+	fc = &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`}, errs: map[string]error{cloudDelCmt: &cloud.Error{Code: "permission_denied"}}}
+	if _, _, err := obsRunCloud(t, fc, "issue", "delete-comment", "ISS-7f3a", "cm9", "prod", "--json"); exitCodeForError(err) != 2 || len(fc.calls) != 2 || fc.calls[0].procedure != cloudIssue || fc.calls[1].procedure != cloudDelCmt {
 		t.Errorf("refused delete: exit %d, calls %d", exitCodeForError(err), len(fc.calls))
 	}
 

@@ -1252,8 +1252,8 @@ var (
 const (
 	eventObjectKind = "if(mapContains(LogAttributes, 'k8s.object.kind'), LogAttributes['k8s.object.kind'], ResourceAttributes['k8s.object.kind'])"
 	// cronRunSuffix is a cron run's Job-name suffix: decimal minutes since
-	// the epoch (8 digits today), never a standalone Job's hex spec hash.
-	cronRunSuffix = "-[0-9]{6,12}$"
+	// the epoch, with no fixed digit count, never a standalone Job's hex spec hash.
+	cronRunSuffix = "-[0-9]+$"
 )
 
 // cronOutcome is one event reason a cron default reads, and how its summary

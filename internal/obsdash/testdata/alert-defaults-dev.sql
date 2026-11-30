@@ -23,7 +23,7 @@ FROM (
     SELECT workload, argMax(event, at) AS latest, countIf(event != 'Completed') AS value
     FROM (
         WITH [('shop-prune', ['shop-prune'])] AS cron_identity
-        SELECT tupleElement(arrayFirst(c -> match(ResourceAttributes['k8s.workload.name'], '-[0-9]{6,12}$') AND has(c.2, replaceRegexpOne(ResourceAttributes['k8s.workload.name'], '-[0-9]{6,12}$', '')), cron_identity), 1) AS workload, LogAttributes['k8s.event.reason'] AS event, Timestamp AS at
+        SELECT tupleElement(arrayFirst(c -> match(ResourceAttributes['k8s.workload.name'], '-[0-9]+$') AND has(c.2, replaceRegexpOne(ResourceAttributes['k8s.workload.name'], '-[0-9]+$', '')), cron_identity), 1) AS workload, LogAttributes['k8s.event.reason'] AS event, Timestamp AS at
         FROM otel_logs
         WHERE Timestamp >= now() - INTERVAL 1440 MINUTE
           AND ResourceAttributes['reliant.env.id'] = {reliant_env_id:String}

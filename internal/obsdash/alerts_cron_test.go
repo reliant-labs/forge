@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,25 @@ func TestCronDefaultsReadEventsByEnvIDForEveryWorkloadName(t *testing.T) {
 	}
 }
 
+func TestCronRunSuffixBoundaries(t *testing.T) {
+	suffix := regexp.MustCompile(cronRunSuffix)
+	for _, minutes := range []string{"0", "1", "99999", "100000", "999999999999", "1000000000000"} {
+		job := "nightly-dev-" + minutes
+		if !suffix.MatchString(job) || suffix.ReplaceAllString(job, "") != "nightly-dev" {
+			t.Errorf("run %q must map to declared CronJob nightly-dev", job)
+		}
+	}
+	for _, job := range []string{"nightly-dev", "nightly-dev-", "nightly-dev-abcdef1234", "nightly-dev-123abc", "nightly-dev-123-pod"} {
+		if suffix.MatchString(job) {
+			t.Errorf("%q must not match a CronJob run suffix", job)
+		}
+	}
+	query := cronRunFailedSQL("", cronInput(), map[string]float64{pWindow: 60})
+	if !strings.Contains(query, "match("+metaWorkload+", '"+cronRunSuffix+"') AND has(c.2, replaceRegexpOne("+metaWorkload+", '"+cronRunSuffix+"', ''))") {
+		t.Fatal("run query must check the suffix and match the remaining name to a declared CronJob workload")
+	}
+}
+
 // TestCronAlertSQLOnClickHouse runs the cron defaults against a real
 // ClickHouse, and through the evaluator: a newest run that failed fires and a
 // later success clears it; a missed start fires and a later start clears it;
@@ -143,6 +163,15 @@ func TestCronAlertSQLOnClickHouse(t *testing.T) {
 	fired := func(id, envID string) string {
 		out := run(BindEnvID(by[id].Expr, envID))
 		return strings.ReplaceAll(out, "\t", "|")
+	}
+	for _, minutes := range []string{"0", "99999", "100000", "999999999999", "1000000000000"} {
+		env := "boundary-" + minutes
+		run(fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body)
+SELECT now(), map('reliant.env.id', '%s', 'k8s.workload.name', 'nightly-dev-%s', 'k8s.object.kind', 'Job'),
+map('k8s.event.reason', 'BackoffLimitExceeded'), ''`, env, minutes))
+		if got := fired(CronRunFailed, env); got != "nightly|failed after exhausting its retries|1" {
+			t.Errorf("run suffix %s: got %q", minutes, got)
+		}
 	}
 	want := map[string]map[string]string{
 		CronRunFailed: {

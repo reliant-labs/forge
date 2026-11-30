@@ -231,6 +231,13 @@ const (
 	// thresholds, so it is sent the policy without them; it judges no site
 	// audit.
 	BundleFeatureReleaseHealthSiteAudit = "shape-release-health-site-audit"
+	// BundleFeatureReleaseHealthServices is ShapeReleaseHealth.Services: the
+	// findings an env does not judge for one service
+	// (forge.ReleaseHealth.services). A control plane that predates it
+	// strict-decodes the policy, so it is sent the policy without them, and
+	// judges every service as before: a skipped finding is still reported
+	// there, with the policy it always had.
+	BundleFeatureReleaseHealthServices = "shape-release-health-services"
 	// BundleFeatureChanges is Shape.Changes: the Forge Changes the release
 	// declares (changes.yaml). A control plane that predates it serves no
 	// change for the env, so the app evaluates every key as unknown and
@@ -425,7 +432,7 @@ const CapabilityManagesKeyValueStores = "manages-key-value-stores"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -551,6 +558,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			if h.SEOMaxScoreDrop != nil || h.A11yMaxScoreDrop != nil {
 				h.SEOMaxScoreDrop, h.A11yMaxScoreDrop, limited = nil, nil, true
 			}
+		}
+		if !r.Supports(BundleFeatureReleaseHealthServices) && h.Services != nil {
+			h.Services, limited = nil, true
 		}
 		switch {
 		case !limited:

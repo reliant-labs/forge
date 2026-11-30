@@ -143,6 +143,39 @@ func TestTestTypeCheck_ValidTestsPass(t *testing.T) {
 	}
 }
 
+// TestTestTypeCheck_FailedImportFailsTheTest: a test whose import cannot be
+// loaded (a test-only dependency that does not compile, or does not exist)
+// never type-checks clean. go/types reports the importer's error through
+// Config.Error as a types.Error ("could not import …"), so it is a test
+// diagnostic like any other.
+func TestTestTypeCheck_FailedImportFailsTheTest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles temp modules with the real toolchain; full mode only")
+	}
+	cases := map[string]map[string]string{
+		"test-only dependency that does not compile": {
+			"broken/b.go": "package broken\n\nvar X int = \"s\"\n",
+			"lib_test.go": "package validateapp\n\nimport \"example.com/validateapp/broken\"\n\nvar _ = broken.X\n",
+		},
+		"external test over a dependency that does not compile": {
+			"broken/b.go":     "package broken\n\nvar X int = \"s\"\n",
+			"lib_ext_test.go": "package validateapp_test\n\nimport \"example.com/validateapp/broken\"\n\nvar _ = broken.X\n",
+		},
+		"test-only dependency that does not exist": {
+			"lib_test.go": "package validateapp\n\nimport \"example.com/validateapp/missing\"\n\nvar _ = missing.X\n",
+		},
+	}
+	for name, files := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := writeValidateFixture(t, files)
+			rep := typeCheckedTestFiles(t, dir)
+			if len(rep.TestFiles) != 1 || !strings.Contains(rep.TestFiles[0], "_test.go:3:8: could not import example.com/validateapp/") {
+				t.Fatalf("a test whose import fails must report it at the import; build %q, tests %q", rep.Build, rep.TestFiles)
+			}
+		})
+	}
+}
+
 // TestTestTypeCheck_OwnershipSplitIsUnchanged: a broken forge-owned test
 // (in-package or external) fails the run; a broken user-owned one is the same
 // caveat as before.

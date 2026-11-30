@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
+	"github.com/reliant-labs/forge/internal/forgecompat"
 )
 
 // A driver command names one forge binary by absolute path, and that binary
@@ -40,6 +43,12 @@ func missingBinaryRepo(t *testing.T) (repo, exe string) {
 	repo = t.TempDir()
 	gitT(t, repo, "init", "-q", "-b", "main")
 	command, ok := mergeDriverCommand(false)
+	if !ok && forgecompat.DirtyVersion(mergeDriverVersion()) {
+		// forge no longer records a +dirty build as the driver
+		// (mergeDriverCommand), but clones keep the ones older forges
+		// wrote, and those must still fall back when the build is gone.
+		command, ok = driverCommandLine(exe, cmdutil.Name()), true
+	}
 	if !ok {
 		t.Fatal("mergeDriverCommand refused a durable binary")
 	}

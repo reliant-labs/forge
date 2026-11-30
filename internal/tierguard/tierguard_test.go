@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -91,7 +92,53 @@ func TestMain(m *testing.M) {
 // memory-bound, not CPU-bound, and a bigger machine does not make a render
 // smaller. Two keeps most of #167's wall-clock win (the renders are ~30s
 // each, so two slots cost roughly one extra render over four).
+//
+// Two is the floor, not the only answer: a host whose available memory
+// holds more renders runs more at once (renderSlots), so the guard's wall
+// time there is its slowest render, not half the sum of all four. The
+// verdicts cannot change with it: every render is its own process, and the
+// results are ordered by the specs slice, never by completion.
 const maxConcurrentRenders = 2
+
+// renderSlotBytes is the available memory renderSlots requires per render
+// child beyond the first two. All four at once peaked at 6.7 GB, about 1.7
+// GB a render; 6 GiB a slot keeps a 16 GB CI runner (13-14 GiB available)
+// at the two slots it was sized for and leaves the rest of its test job
+// room, while a large host runs every render at once.
+const renderSlotBytes = 6 << 30
+
+// renderSlots is how many render children run at once: maxConcurrentRenders,
+// or one per renderSlotBytes of the host's available memory (Linux's
+// MemAvailable), whichever is more, capped at n. A host that does not say
+// (another OS, an unreadable /proc) gets the floor.
+func renderSlots(n int) int {
+	slots := maxConcurrentRenders
+	if avail, ok := memAvailable(); ok {
+		if bySize := int(avail / renderSlotBytes); bySize > slots {
+			slots = bySize
+		}
+	}
+	return min(slots, n)
+}
+
+// memAvailable reads MemAvailable from /proc/meminfo, in bytes.
+func memAvailable() (uint64, bool) {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 3 && f[0] == "MemAvailable:" && f[2] == "kB" {
+			kb, err := strconv.ParseUint(f[1], 10, 64)
+			if err != nil {
+				return 0, false
+			}
+			return kb << 10, true
+		}
+	}
+	return 0, false
+}
 
 // renderOnce memoizes the fixture renders. Each costs ~20s of real
 // codegen (buf, go mod tidy), and every test in this package wants
@@ -155,8 +202,8 @@ func renders(t *testing.T) (inputs []*renderResult, identity *renderResult) {
 
 		results := make([]*renderResult, len(specs))
 		errs := make([]error, len(specs))
-		// At most maxConcurrentRenders children at once: see its doc.
-		slots := make(chan struct{}, maxConcurrentRenders)
+		// At most renderSlots children at once: see maxConcurrentRenders.
+		slots := make(chan struct{}, renderSlots(len(specs)))
 		var wg sync.WaitGroup
 		for i, spec := range specs {
 			wg.Add(1)

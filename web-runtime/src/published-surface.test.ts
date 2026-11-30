@@ -119,6 +119,7 @@ describe("the published surface", () => {
       "./changes-server",
       "./devlog",
       "./fixture-transport",
+      "./genai",
       "./interceptors",
       "./mock-transport",
       "./node",
@@ -170,11 +171,16 @@ describe("the published surface", () => {
     //     token. It imports nothing a browser lacks, but it belongs on a
     //     server only, and a browser bundle must never carry the code that
     //     holds that token.
+    //   - genai is the GenAI span helpers for Node and edge servers (model
+    //     calls, agent turns, tool calls). It imports only
+    //     @opentelemetry/api, but it instruments server code, and a browser
+    //     bundle has no use for it.
     const barrel = readFileSync(join(pkgDir, "dist", "index.d.ts"), "utf8");
     for (const forbidden of [
       "./auth/",
       "./changes-server",
       "./fixture-transport",
+      "./genai",
       "./mock-transport",
       "./node",
       "./otel-proxy",

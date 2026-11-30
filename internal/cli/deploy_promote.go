@@ -393,15 +393,6 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// either way, which is why --plan cannot describe a different change
 	// than the one that gets made.
 	var writeErr error
-	// The promoted release's declaration, after the approval and before
-	// the record: the control plane judges the promotion against the
-	// env's declaration, and a refused declaration writes no promotion
-	// (promote_declaration.go).
-	if !opts.DryRun {
-		if ctx, err = declareForPromotion(ctx, env, version, ledger, nil); err != nil {
-			return err
-		}
-	}
 	// A FLUX env's grants and bundle push, after the approval and before
 	// the record: a failure leaves the ledger untouched
 	// (flux_delivery_deploy.go).
@@ -594,7 +585,6 @@ func resolveReleaseLedger(ctx context.Context, projectDir, env string) (envLedge
 			}
 			l.FluxEntities = entities
 		}
-		l.Rendered = entities
 		return l, nil
 	}
 	return ledgerFor(ctx, projectDir, env)

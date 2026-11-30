@@ -256,11 +256,6 @@ type envLedger struct {
 	// Flux applies each release from its bundle, and forge records, pushes
 	// and points (flux_delivery_deploy.go). Never applies locally.
 	FluxEntities *KCLEntities
-	// Rendered is the env's render the ledger was chosen from, when the
-	// caller rendered one (resolveReleaseLedger); nil otherwise. A promotion
-	// reads the env's control plane, kind and cluster bindings from it to
-	// record the promoted release's declaration (promote_declaration.go).
-	Rendered *KCLEntities
 }
 
 // flux reports an `applier = "flux"` env: forge points its in-cluster Flux and

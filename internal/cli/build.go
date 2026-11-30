@@ -108,13 +108,7 @@ type buildOptions struct {
 	buildTarget string
 	composition *compositionRun
 	planJSON    bool
-	// declareAtBuild is the deprecated --declare-at-build (or
-	// FORGE_DECLARE_AT_BUILD=1): a release cut records the env's declaration
-	// from this checkout even when the control plane already holds one, as
-	// every cut did before the promotion became the declaration's author
-	// (promote_declaration.go).
-	declareAtBuild bool
-	parallel       bool
+	parallel    bool
 	// parallelSet records whether the user explicitly passed
 	// --parallel/--no-parallel. When false, forge is free to auto-select
 	// sequential under a constrained memory budget (see

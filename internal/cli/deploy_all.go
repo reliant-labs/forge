@@ -223,11 +223,9 @@ func buildAndCutForDeploy(ctx context.Context, projectDir, envName string, f dep
 	}
 
 	// The BUILD, by `forge env build <env> --release <version>`'s own path:
-	// --release implies --push and implies a docker build, and runBuild
-	// builds every artifact the env declares, pushes each to its own
-	// declared reference, and cuts. The env's declaration is the
-	// promotion's to record, from this release's bundle
-	// (promote_declaration.go).
+	// --release implies --push and implies a docker build, and runBuild is
+	// what records F-DECL's declaration, builds every artifact the env
+	// declares, pushes each to its own declared reference, and cuts.
 	opts := buildOptions{
 		env:         envName,
 		outputDir:   "bin",

@@ -708,7 +708,8 @@ func declaredEnvContext(entities *KCLEntities, groups []deploytarget.ServiceGrou
 // buildHostedGroup collects everything this env publishes to the control
 // plane into ONE hosted group: every workload bound to OnHosted (of any
 // Restricted kind — a JOB is published as a Workload CR like any other, not
-// dropped), every hosted ManagedDatabase, and every OnHosted frontend.
+// dropped), every hosted ManagedDatabase, ManagedBucket, ManagedEmail and
+// ManagedKeyValueStore, and every OnHosted frontend.
 // nil when nothing in the env is hosted.
 //
 // Hosting is a property of each item, not of the env: the same env's
@@ -791,8 +792,16 @@ func buildHostedGroup(envName string, entities *KCLEntities) (*deploytarget.Serv
 		})
 		names = append(names, m.Name)
 	}
-	if err := refuseHostedKeyValueStores(envName, entities); err != nil {
-		return nil, err
+	for _, kv := range entities.KeyValueStores {
+		if !kv.Hosted() {
+			continue
+		}
+		spec := kv.Spec
+		services = append(services, deploytarget.ResolvedService{
+			Name:   kv.Name,
+			Hosted: &deploytarget.HostedWorkload{Tier: deploytarget.HostedTierKeyValueStore, KeyValueStore: &spec},
+		})
+		names = append(names, kv.Name)
 	}
 	if len(services) == 0 {
 		return nil, nil
@@ -842,29 +851,6 @@ func buildHostedGroup(envName string, entities *KCLEntities) (*deploytarget.Serv
 // platform cache those files forever and keep previous releases' copies
 // serveable for tabs opened before a deploy — the same two guarantees
 // OnFirebase renders into firebase.json.
-// refuseHostedKeyValueStores refuses an env that binds a forge.KeyValueStore
-// to forge.OnHosted. The render records it (key_value_stores), but this forge
-// does not yet publish one, and a control plane runs one only where it
-// advertises release.CapabilityManagesKeyValueStores: until the deploy path
-// carries the store and checks that capability, dropping it would start the
-// env's workloads against a store that does not exist.
-func refuseHostedKeyValueStores(envName string, entities *KCLEntities) error {
-	var hosted []string
-	for _, s := range entities.KeyValueStores {
-		if s.Hosted() {
-			hosted = append(hosted, s.Name)
-		}
-	}
-	if len(hosted) == 0 {
-		return nil
-	}
-	return fmt.Errorf("env %q binds key-value store %s to forge.OnHosted, and this forge does not deploy a hosted key-value store yet "+
-		"(it needs a control plane that advertises %q).\n"+
-		"  fix: bind it in this env to forge.KeyValueStoreExternal {url = forge.ManagedSecret {name = ...}} (a store you buy), "+
-		"or to forge.OnCluster on a cluster you run",
-		envName, strings.Join(hosted, ", "), release.CapabilityManagesKeyValueStores)
-}
-
 func hostedStaticSpec(f FrontendEntity) *v1alpha1.StaticSiteSpec {
 	keep := int32(v1alpha1.DefaultKeepReleases)
 	spec := &v1alpha1.StaticSiteSpec{BasePath: f.BasePath, AssetDir: f.AssetDir, KeepReleases: &keep}

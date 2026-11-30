@@ -56,6 +56,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/pkg/deploy"
+	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
@@ -1036,7 +1037,8 @@ func shapeDomainsOf(e *KCLEntities) []string {
 // shapeStatefulWorkloadsOf names the workloads whose objects hold data their
 // KIND does not announce — the env's declared ManagedDatabases, each of which
 // expands into a Postgres cluster plus its Services and volumes, all stamped
-// with the database's name as their workload.
+// with the database's name as their workload, and its durable key-value
+// stores.
 //
 // The well-known stateful kinds (PVC, StatefulSet, Secret, Namespace, CRD)
 // are recognised by pkg/release without being listed. This covers the case
@@ -1049,6 +1051,14 @@ func shapeStatefulWorkloadsOf(e *KCLEntities) []string {
 	out := make([]string, 0, len(e.Databases))
 	for _, d := range e.Databases {
 		out = append(out, d.Name)
+	}
+	// A durable key-value store holds data too: on a cluster its volume
+	// rides a StatefulSet, and on hosting it is a ManagedKeyValueStore CR,
+	// whose kind says nothing. A cache persists nothing.
+	for _, s := range e.KeyValueStores {
+		if s.Spec.WithDefaults().Mode == deployv1alpha1.KeyValueStoreModeDurable {
+			out = append(out, s.Name)
+		}
 	}
 	return out
 }

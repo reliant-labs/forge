@@ -3422,14 +3422,20 @@ _render_email = lambda e: Email -> any {
 # (forge.OnHosted), as `key_value_stores[]`: where it runs and the generated
 # tier spec, the shape of a `databases[]` entry. A compose or external store
 # is not one: it reaches its workloads as literals or a declared reference.
-_render_key_value_store = lambda s: KeyValueStore -> any {
+#
+# `password_secret` is present only for a cluster store whose password forge
+# mints (an env on forge.FileSecrets that supplies the Secret no other way):
+# the secret-file name the CLI reads to write forge-kvs-<name>.
+_render_key_value_store = lambda s: KeyValueStore, bundle: Bundle -> any {
     _cluster = s.runtime.type == "cluster"
     {
         "name": s.name
         "runtime": s.runtime.type
         "cluster": s.runtime.target.cluster if _cluster else None
-        "namespace": (s.namespace or s.runtime.target.namespace) if _cluster else None
+        "namespace": _kvs_namespace(s) if _cluster else None
         "spec": tiers.managed_key_value_store_json(s.spec)
+        if _kvs_minted(s, bundle.secret_provider, bundle.required_secrets):
+            "password_secret": _kvs_password_secret(s.name)
     }
 }
 
@@ -3612,7 +3618,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
         + [_render_managed_database_record(db, _project) for db in _dbs if db.runtime == "cluster"] \
-        + [_render_managed_key_value_store_record(_render_key_value_store(kv), _project) for kv in b.key_value_stores if kv.runtime.type == "cluster"] \
+        + [_render_managed_key_value_store_record(_render_key_value_store(kv, b), _project) for kv in b.key_value_stores if kv.runtime.type == "cluster"] \
         + ([_openbao(b).record] if b.openbao else []) \
         + [_place_on_primary(item, _pt) for item in _ingress(b, _ns)] \
         + [item for g in b.manifests for item in _raw_manifests(g, _pt, _project)] \
@@ -3634,8 +3640,6 @@ render = lambda bundle: Bundle -> any {
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
-    assert not any s in bundle.key_value_stores { s.runtime.type == "cluster" }, \
-        "forge.KeyValueStore on forge.OnCluster is not yet supported: manifest extraction does not provision ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store you operate until cluster key-value-store deployment support lands"
     {
         "project": bundle.project
         "env": bundle.env
@@ -3797,7 +3801,7 @@ render = lambda bundle: Bundle -> any {
         # the ManagedKeyValueStore each is: present only when there is one,
         # so an env without renders as before.
         if any s in bundle.key_value_stores { s.runtime.type in ["cluster", "hosted"] }:
-            "key_value_stores": [_render_key_value_store(s) for s in bundle.key_value_stores if s.runtime.type in ["cluster", "hosted"]]
+            "key_value_stores": [_render_key_value_store(s, bundle) for s in bundle.key_value_stores if s.runtime.type in ["cluster", "hosted"]]
         if bundle.external_databases:
             "external_databases": [_render_external_database(x, bundle) for x in bundle.external_databases]
         # The APIs the project serves (forge.API): present only when declared,
@@ -3918,8 +3922,10 @@ _host_minio_cors = lambda d: HostInfra, bundle: Bundle -> str {
 # The env's secret provider as rendered. A forge.FileSecrets beside a host
 # MinIO also `generate`s that MinIO's root credentials, under the keys
 # _minio_root_secrets names: hex, because an access key travels inside the
-# SigV4 Credential header, where a base64 '/' would split it. A spec the
-# author declared for the same key wins. Each added spec is the env
+# SigV4 Credential header, where a base64 '/' would split it. Likewise the
+# password of each forge.OnCluster key-value store forge mints
+# (_kvs_password_secret), hex so it needs no escaping in its redis:// URL.
+# A spec the author declared for the same key wins. Each added spec is the env
 # document's GenerateSpec shape (bytes, encoding) and nothing more. The
 # declared provider is merged into, not rebuilt: every field it carries
 # renders as declared, and only `generate` gains entries.
@@ -3927,7 +3933,9 @@ _render_secret_provider = lambda bundle: Bundle -> any {
     _sp = bundle.secret_provider
     _keys = [k for i in bundle.infra if i.engine == "minio" for k in [_minio_root_secrets(i.name).user, _minio_root_secrets(i.name).password]] if _sp.type == "file" else []
     _minio_gen = {k: {"bytes": 16 if k.endswith("_ROOT_USER") else 32, "encoding": "hex"} for k in _keys if k not in (_sp.generate or {})}
-    _sp if not _minio_gen else {k: v for k, v in _sp if k != "generate"} | {"generate": _minio_gen | (_sp.generate or {})}
+    _kvs_gen = {_kvs_password_secret(s.name): {"bytes": 24, "encoding": "hex"} for s in bundle.key_value_stores if _kvs_minted(s, _sp, bundle.required_secrets) and _kvs_password_secret(s.name) not in (_sp.generate or {})}
+    _gen = _minio_gen | _kvs_gen
+    _sp if not _gen else {k: v for k, v in _sp if k != "generate"} | {"generate": _gen | (_sp.generate or {})}
 }
 
 _render_host_infra = lambda d: HostInfra, bundle: Bundle -> any {

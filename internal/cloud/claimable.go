@@ -189,6 +189,11 @@ type ClaimableLimits struct {
 	DatabaseStorageMib          int32 `json:"databaseStorageMib,omitempty"`
 	DatabaseMaxConnections      int32 `json:"databaseMaxConnections,omitempty"`
 	DatabaseDeclaredStorageGib  int32 `json:"databaseDeclaredStorageGib,omitempty"`
+	// The hosted key-value store caps: a control plane that does not run
+	// them publishes none.
+	MaxKeyValueStores               int32 `json:"maxKeyValueStores,omitempty"`
+	KeyValueStoreMemoryMib          int32 `json:"keyValueStoreMemoryMib,omitempty"`
+	KeyValueStoreDeclaredStorageGib int32 `json:"keyValueStoreDeclaredStorageGib,omitempty"`
 }
 
 // ClaimableAPI is the unauthenticated half of the ClaimableService. A seam so

@@ -4841,6 +4841,9 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 					Kind: cluster.SupplyGenerated,
 				})
 			}
+			// The credential Secret of each key-value store whose password
+			// forge mints (applyKeyValueStoreSecretsTo).
+			out = append(out, keyValueStoreSecretSupply(entities)...)
 		}
 	}
 	return out
@@ -5409,6 +5412,12 @@ func applyK8sSecretsFromProviderTo(ctx context.Context, entities *KCLEntities, g
 					"Use secret_provider = forge.ExternalSecrets {} (Secrets provisioned out-of-band) for remote clusters",
 				prov.Kind(), g.Cluster)
 		}
+	}
+
+	// A forge.OnCluster key-value store whose password forge mints: its
+	// credential Secret, before the Valkey that reads it rolls out.
+	if err := applyKeyValueStoreSecretsTo(ctx, envName, entities, prov, dryRun, target); err != nil {
+		return err
 	}
 
 	// One render + apply per destination: every (cluster, namespace) whose

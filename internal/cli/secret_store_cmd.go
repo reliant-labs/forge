@@ -1131,6 +1131,11 @@ func generatableSecretNames(e *KCLEntities) []string {
 		for _, n := range hostInfraSecretNames(e) {
 			seen[n] = struct{}{}
 		}
+		// Likewise a forge.OnCluster key-value store's password forge
+		// mints: the store's own pod reads it.
+		for _, n := range keyValueStorePasswordNames(e) {
+			seen[n] = struct{}{}
+		}
 	}
 	out := make([]string, 0, len(seen))
 	for k := range seen {

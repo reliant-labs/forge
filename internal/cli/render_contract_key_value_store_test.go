@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"strings"
 	"testing"
 
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
-	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // The key-value-store golden decodes its stores into KeyValueStoreEntity with
@@ -17,9 +15,12 @@ func TestRenderContract_KeyValueStoresDecode(t *testing.T) {
 		"sessions": {Name: "sessions", Runtime: RuntimeHosted, Spec: deployv1alpha1.ManagedKeyValueStoreSpec{
 			Engine: deployv1alpha1.EngineValkey, Mode: deployv1alpha1.KeyValueStoreModeCache, MemoryMiB: 256, DeletionPolicy: deployv1alpha1.DeletionPolicyRetain,
 		}},
+		"jobs": {Name: "jobs", Runtime: RuntimeCluster, Cluster: "k3d-acme", Namespace: "acme-dev", PasswordSecret: "FORGE_KVS_JOBS_PASSWORD", Spec: deployv1alpha1.ManagedKeyValueStoreSpec{
+			Engine: deployv1alpha1.EngineValkey, Mode: deployv1alpha1.KeyValueStoreModeDurable, MemoryMiB: 512, StorageGiB: 1, DeletionPolicy: deployv1alpha1.DeletionPolicyRetain,
+		}},
 	}
 	if len(e.KeyValueStores) != len(want) {
-		t.Fatalf("decoded %d key-value stores, want %d (the hosted one; compose and external stores are env values): %+v", len(e.KeyValueStores), len(want), e.KeyValueStores)
+		t.Fatalf("decoded %d key-value stores, want %d (the hosted and the cluster one; compose and external stores are env values): %+v", len(e.KeyValueStores), len(want), e.KeyValueStores)
 	}
 	for _, s := range e.KeyValueStores {
 		w, ok := want[s.Name]
@@ -45,29 +46,11 @@ func TestRenderContract_KeyValueStoresDecode(t *testing.T) {
 			}
 		}
 	}
-	if refs != 5 {
-		t.Errorf("decoded %d keyValueStoreRef env vars, want 5 (api's five of sessions)", refs)
+	if refs != 6 {
+		t.Errorf("decoded %d keyValueStoreRef env vars, want 6 (api's five of sessions, the worker's one of jobs)", refs)
 	}
-}
-
-// Until the hosted deploy carries a store and checks the control plane runs
-// them, an env with a hosted key-value store is refused, naming the
-// capability, rather than deployed without it.
-func TestHostedGroupRefusesHostedKeyValueStores(t *testing.T) {
-	e, _ := loadContract(t, "key-value-store")
-	_, err := buildHostedGroup("dev", e)
-	if err == nil {
-		t.Fatal("buildHostedGroup accepted a hosted key-value store it does not publish")
-	}
-	for _, want := range []string{"sessions", "forge.OnHosted", release.CapabilityManagesKeyValueStores, "forge.KeyValueStoreExternal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal does not name %q:\n%v", want, err)
-		}
-	}
-
-	// A cluster store is not the hosted group's.
-	e.KeyValueStores = []KeyValueStoreEntity{{Name: "jobs", Runtime: RuntimeCluster, Cluster: "k3d-acme", Namespace: "acme-dev"}}
-	if _, err := buildHostedGroup("dev", e); err != nil && strings.Contains(err.Error(), "key-value store") {
-		t.Errorf("a cluster key-value store was refused by the hosted group: %v", err)
+	// forge mints the cluster store's password in this FileSecrets env.
+	if g := e.SecretProvider.Generate["FORGE_KVS_JOBS_PASSWORD"]; g.Encoding != "hex" || g.Bytes != 24 {
+		t.Errorf("secret_provider.generate[FORGE_KVS_JOBS_PASSWORD] = %+v, want 24 hex bytes", g)
 	}
 }

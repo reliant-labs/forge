@@ -1781,8 +1781,11 @@ func (g *workloadGroup) unitOf(app string) string {
 //     NetworkPolicy bundle (network) rides every group, because each group
 //     is a namespace the env deploys into; the group's image-pull Secrets
 //     (pullSecrets, from its Cluster runtimes) ride its own call.
-//   - ManagedDatabase / StaticSite records render one at a time through
-//     deploy.Render, in place.
+//   - ManagedDatabase / ManagedKeyValueStore / StaticSite records render one
+//     at a time through deploy.Render, in place. A key-value store's
+//     credential Secret is not among them: the env supplies it (its secret
+//     provider, or a declared ExternalSecret), because a render is pure and
+//     cannot mint a password.
 //
 // This is how a Cluster-bound workload reaches the cluster: the KCL layer
 // emits the declaration (the same forge.dev/v1alpha1 object the hosted path
@@ -1949,9 +1952,9 @@ func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*worklo
 	return nil
 }
 
-// expandTierRecord renders one ManagedDatabase / StaticSite record in place,
-// copying the record's labels (managed set, env stamp, cluster route) onto
-// every rendered object.
+// expandTierRecord renders one ManagedDatabase / ManagedKeyValueStore /
+// StaticSite record in place, copying the record's labels (managed set, env
+// stamp, cluster route) onto every rendered object.
 func expandTierRecord(i int, m map[string]any) ([]any, error) {
 	var obj runtime.Object
 	switch m["kind"] {
@@ -1959,8 +1962,10 @@ func expandTierRecord(i int, m map[string]any) ([]any, error) {
 		obj = &deployv1alpha1.StaticSite{}
 	case "ManagedDatabase":
 		obj = &deployv1alpha1.ManagedDatabase{}
+	case "ManagedKeyValueStore":
+		obj = &deployv1alpha1.ManagedKeyValueStore{}
 	default:
-		return nil, fmt.Errorf("manifest item %d: %s is not a forge.dev deploy kind (Workload, ManagedDatabase, StaticSite)", i, describeManifest(m))
+		return nil, fmt.Errorf("manifest item %d: %s is not a forge.dev deploy kind (Workload, ManagedDatabase, ManagedKeyValueStore, StaticSite)", i, describeManifest(m))
 	}
 	if err := decodeStrict(m, obj); err != nil {
 		return nil, fmt.Errorf("manifest item %d: %w", i, err)

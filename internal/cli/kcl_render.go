@@ -1392,6 +1392,12 @@ type KeyValueStoreEntity struct {
 	Cluster   string                                  `json:"cluster,omitempty"`
 	Namespace string                                  `json:"namespace,omitempty"`
 	Spec      deployv1alpha1.ManagedKeyValueStoreSpec `json:"spec"`
+	// PasswordSecret is set only for a cluster store whose password forge
+	// mints: an env on forge.FileSecrets that supplies the store's credential
+	// Secret no other way. It is the secret-file name the password lives
+	// under (generated once, never rotated), from which the deploy writes
+	// the Secret deploy.KeyValueStoreCredentialSecretName names.
+	PasswordSecret string `json:"password_secret,omitempty"`
 }
 
 // Hosted reports whether the control plane runs this store.
@@ -2711,13 +2717,16 @@ func (w WorkloadEntity) OnRuntime(runtime string) bool { return w.Runtime.Type =
 // shape. A value maps to value, a SecretRef to secret_ref/secret_key, and a
 // ConfigMapRef to config_map_ref/config_map_key.
 //
-// ManagedSecret, DatabaseRef, WorkloadURL and FieldRef are NOT projected,
-// deliberately. ManagedSecret and DatabaseRef read Secrets the env's secret
-// store does not render by name (forge-managed-secrets is materialized from
-// the managed store, "<db>-app" is published by CloudNativePG), so
-// pre-flighting them as store keys would report each as missing. An
-// unresolved WorkloadURL has no value yet, and a FieldRef exists only inside
-// a pod.
+// ManagedSecret, the resource references (DatabaseRef, BucketRef, EmailRef,
+// KeyValueStoreRef), WorkloadURL and FieldRef are NOT projected,
+// deliberately. ManagedSecret and the resource references read Secrets the
+// env's secret store does not render by name (forge-managed-secrets is
+// materialized from the managed store, "<db>-app" is published by
+// CloudNativePG, forge-bucket-/forge-email-/forge-kvs-<name> by the platform
+// or the env), so pre-flighting them as store keys would report each as
+// missing, and projecting them as a literal would hand a host launch an empty
+// value. An unresolved WorkloadURL has no value yet, and a FieldRef exists
+// only inside a pod.
 func (w WorkloadEntity) EnvVars() []KCLEnvVar {
 	var out []KCLEnvVar
 	for _, e := range w.Spec.Env {
@@ -2726,11 +2735,18 @@ func (w WorkloadEntity) EnvVars() []KCLEnvVar {
 			out = append(out, KCLEnvVar{Name: e.Name, SecretRef: e.SecretRef.Name, SecretKey: e.SecretRef.Key, SecretOptional: e.SecretRef.Optional})
 		case e.ConfigMapRef != nil:
 			out = append(out, KCLEnvVar{Name: e.Name, ConfigMapRef: e.ConfigMapRef.Name, ConfigMapKey: e.ConfigMapRef.Key})
-		case e.ManagedSecret == nil && e.DatabaseRef == nil && e.WorkloadURL == nil && e.FieldRef == nil:
+		case e.ManagedSecret == nil && !envReadsResource(e) && e.WorkloadURL == nil && e.FieldRef == nil:
 			out = append(out, KCLEnvVar{Name: e.Name, Value: e.Value})
 		}
 	}
 	return out
+}
+
+// envReadsResource reports whether e reads one fact of a resource the env
+// declares (a database, bucket, mail sender or key-value store): a reference
+// resolved to a Secret where the workload runs, never a literal.
+func envReadsResource(e deployv1alpha1.EnvVar) bool {
+	return e.DatabaseRef != nil || e.BucketRef != nil || e.EmailRef != nil || e.KeyValueStoreRef != nil
 }
 
 // HostEnv is the literal env a HOST launch of this workload receives from its

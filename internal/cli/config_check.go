@@ -203,7 +203,7 @@ func configCheckEnv(s deployv1alpha1.WorkloadSpec) map[string]string {
 	env := map[string]string{forgeconfig.CheckEnv: "1"}
 	var present []string
 	for _, e := range s.Env {
-		if e.SecretRef != nil || e.ManagedSecret != nil || e.DatabaseRef != nil ||
+		if e.SecretRef != nil || e.ManagedSecret != nil || envReadsResource(e) ||
 			e.ConfigMapRef != nil || e.FieldRef != nil || e.WorkloadURL != nil {
 			env[e.Name] = forgeconfig.CheckPlaceholder
 			present = append(present, e.Name)

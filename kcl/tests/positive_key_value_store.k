@@ -11,8 +11,12 @@ runs:
      port for a host process, the compose service on 6379 for a container of
      the same compose project, and forge.valkey_workload hands the compose
      service the store's password, memory and mode;
-  3. a store on forge.OnCluster is refused until cluster deployment support
-     lands (covered by negative_kvs_cluster_unsupported.k);
+  3. a store on forge.OnCluster is one ManagedKeyValueStore record in its
+     namespace, a pod there keeps keyValueStoreRef, and its credential Secret
+     is supplied: forge.key_value_store_secret generates the password into
+     the store and templates the other four keys from it, and an env on
+     forge.FileSecrets has forge mint it (`password_secret`, and a hex
+     `generate` entry for it);
   4. a store on forge.OnHosted stays a keyValueStoreRef for a hosted workload,
      and is a `key_value_stores` entry with no record in `manifests`;
   5. a store on forge.KeyValueStoreExternal is its declared reference: a
@@ -79,8 +83,44 @@ assert_dev_no_record = "key_value_stores" not in _dev and not [m for m in _dev.m
 _dev_durable = forge.valkey_workload(forge.KeyValueStore {name = "jobs", runtime = forge.KeyValueStoreOnCompose {service = "jobs-valkey", port = 16380, password = "jobs-dev-pw"}})
 assert_valkey_durable_env = _dev_durable.name == "jobs-valkey" and _dev_durable.runtime.env.VALKEY_MAXMEMORY == "153mb" and _dev_durable.runtime.env.VALKEY_MAXMEMORY_POLICY == "noeviction" and _dev_durable.runtime.env.VALKEY_APPENDONLY == "yes" and _dev_durable.runtime.env.VALKEY_SAVE == "3600 1 300 100 60 10000" and _dev_durable.runtime.env.VALKEY_PASSWORD == "jobs-dev-pw"
 
-# 3. OnCluster is refused until manifest extraction provisions stores;
-# negative_kvs_cluster_unsupported.k pins the render diagnostic.
+# 3. A cluster you run, the credential generated into OpenBao.
+_hub = forge.ClusterTarget {cluster = "gke_acme_us-central1_prod", namespace = "acme-prod", platform = "amd64", connected_cluster = "hub"}
+_kvs_secret = forge.key_value_store_secret("jobs", "acme-data", forge.OpenBaoStore {})
+_cluster = forge.render(forge.Bundle {
+    project = "acme"
+    env = "prod"
+    cluster_target = _hub
+    openbao = forge.OpenBao {}
+    external_secrets_operators = [forge.ExternalSecretsOperator {cluster = _hub}]
+    required_secrets = [_kvs_secret]
+    key_value_stores = [forge.KeyValueStore {name = "jobs", namespace = "acme-data", runtime = forge.OnCluster {target = _hub}}]
+    workloads = [fw.Workload {
+        name = "worker"
+        kind = "worker"
+        image = _img
+        env = forge.key_value_store_env("REDIS", "jobs")
+        runtime = forge.OnCluster {target = forge.ClusterTarget {cluster = "gke_acme_us-central1_prod", namespace = "acme-data", platform = "amd64", connected_cluster = "hub"}}
+    }]
+})
+_cluster_records = [m for m in _cluster.manifests if m.kind == "ManagedKeyValueStore"]
+_cluster_es = [m for m in _cluster.manifests if m.kind == "ExternalSecret" and m.metadata.name == "forge-kvs-jobs"]
+
+assert_cluster_record = len(_cluster_records) == 1 and _cluster_records[0].metadata.name == "jobs" and _cluster_records[0].metadata.namespace == "acme-data" and _cluster_records[0].metadata.labels["forge.dev/cluster"] == "gke_acme_us-central1_prod" and _cluster_records[0].spec == {deletionPolicy = "retain", engine = "valkey", memoryMiB = 256, mode = "durable", storageGiB = 1}
+assert_cluster_entry = _cluster.key_value_stores == [{name = "jobs", runtime = "cluster", cluster = "gke_acme_us-central1_prod", namespace = "acme-data", spec = {deletionPolicy = "retain", engine = "valkey", memoryMiB = 256, mode = "durable", storageGiB = 1}}]
+assert_cluster_ref_stays = _env_of(_cluster.workloads[0])["REDIS_URL"].keyValueStoreRef == {name = "jobs", key = "url"}
+assert_secret_name_keys = _kvs_secret.name == "forge-kvs-jobs" and _kvs_secret.namespace == "acme-data" and sorted(_kvs_secret.keys) == ["host", "password", "port", "url", "username"]
+assert_secret_generated_once = _kvs_secret.source.generate["FORGE_KVS_JOBS_PASSWORD"].kind == "random" and _kvs_secret.source.generate["FORGE_KVS_JOBS_PASSWORD"].encoding == "hex" and _kvs_secret.source.immutable == ["FORGE_KVS_JOBS_PASSWORD"] and _kvs_secret.source.pin["FORGE_KVS_JOBS_PASSWORD"] == 1
+assert_secret_url_template = _kvs_secret.source.templates == {url = "redis://default:{{ .password }}@jobs.acme-data.svc:6379/0", host = "jobs.acme-data.svc", port = "6379", username = "default"}
+assert_secret_rendered = len(_cluster_es) == 1
+
+# 3b. A cluster forge creates: forge mints the password into the secret file.
+_local = forge.render(forge.Bundle {
+    project = "acme"
+    secret_provider = forge.FileSecrets {path = "secrets/dev.yaml"}
+    key_value_stores = [forge.KeyValueStore {name = "cache-store", mode = "cache", runtime = forge.OnCluster {target = _k3d}}]
+})
+assert_minted_entry = _local.key_value_stores[0].password_secret == "FORGE_KVS_CACHE_STORE_PASSWORD"
+assert_minted_generate = _local.secret_provider.generate["FORGE_KVS_CACHE_STORE_PASSWORD"] == {bytes = 24, encoding = "hex"}
 
 # 4 + 5 + 6. Reliant hosting, beside a store you buy.
 _hosted = forge.render(forge.Bundle {

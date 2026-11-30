@@ -154,6 +154,46 @@ func TestDeclaredEnvDSNRefusesUnstartedWorktree(t *testing.T) {
 	}
 }
 
+// Preview ports still guard an ambient DSN when no workload declares a DSN,
+// including when config.k supplies a matching fallback declaration.
+func TestAmbientDSNRefusesPreviewWithoutRenderedDatabaseURL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("git worktree and native KCL evaluation; runs in task test")
+	}
+	resetDevStackGlobals(t)
+	_, linked := portblockRepo(t)
+	mainK := strings.Replace(localStackDSNMainK,
+		`env = {DATABASE_URL = "postgres://postgres:postgres@localhost:${_pg}/portblock?sslmode=disable"}`,
+		`env = {API_URL = "http://localhost:${_pg}"}`, 1)
+	writePortblockProject(t, linked, "dev", mainK)
+	rememberKCLContext(linked, "dev", kclRenderContext{})
+	before := stackPortState(t, linked)
+	preview := "postgres://postgres:postgres@localhost:21040/portblock?sslmode=disable"
+	t.Setenv("DATABASE_URL", preview)
+
+	for _, fallback := range []bool{false, true} {
+		if fallback {
+			config := fmt.Sprintf("database_url = %q\n", preview)
+			if err := os.WriteFile(filepath.Join(linked, "deploy", "kcl", "dev", "config.k"), []byte(config), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var notStarted *stackNotStartedError
+		if _, err := resolveEnvDSN(t.Context(), "", linked, "dev"); !errors.As(err, &notStarted) {
+			t.Fatalf("resolveEnvDSN with ambient preview (fallback=%v) = %v; want stack-not-started refusal", fallback, err)
+		}
+		if _, err := resolveSeedWriteDSN(t.Context(), "", linked, "dev", false); !errors.As(err, &notStarted) {
+			t.Fatalf("resolveSeedWriteDSN with ambient preview (fallback=%v) = %v; want stack-not-started refusal", fallback, err)
+		}
+	}
+	if dsn, err := resolveEnvDSN(t.Context(), preview, linked, "dev"); err != nil || dsn != preview {
+		t.Fatalf("explicit --dsn = %q, %v; want the reconciled fallback", dsn, err)
+	}
+	if after := stackPortState(t, linked); after != before {
+		t.Fatalf("resolving the DSN wrote port registries:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
 // The primary checkout IS the stack a base port belongs to: it resolves the
 // base port exactly as before, with no refusal.
 func TestDeclaredEnvDSNPrimaryCheckoutResolvesBasePort(t *testing.T) {

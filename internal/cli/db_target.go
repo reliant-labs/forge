@@ -214,6 +214,16 @@ func declaredEnvDSN(ctx context.Context, projectDir, env string) string {
 // linked worktree holds no port block, so the port is the primary checkout's
 // stack's), it returns that DSN together with a *stackNotStartedError.
 func declaredEnvStackDSN(ctx context.Context, projectDir, env string) (string, error) {
+	dsn, unstarted := declaredEnvStackTarget(ctx, projectDir, env)
+	if unstarted.previewsDSN(dsn) {
+		return dsn, unstarted.refusal("its database", "pass --dsn to name a database explicitly")
+	}
+	return dsn, nil
+}
+
+// declaredEnvStackTarget keeps the preview facts even when the render declares
+// no DATABASE_URL: an ambient DSN must still be checked against those ports.
+func declaredEnvStackTarget(ctx context.Context, projectDir, env string) (string, *unstartedStack) {
 	// This checkout's stack, as `forge env config` reads it: a bare render
 	// from a linked worktree names the PRIMARY checkout's database, and
 	// `forge db reset` DROPs what this returns.
@@ -221,25 +231,22 @@ func declaredEnvStackDSN(ctx context.Context, projectDir, env string) (string, e
 	if err == nil && entities != nil {
 		for _, dsn := range declaredDatabaseURLs(entities) {
 			if dsn != "" {
-				if unstarted.previewsDSN(dsn) {
-					return dsn, unstarted.refusal("its database", "pass --dsn to name a database explicitly")
-				}
-				return dsn, nil
+				return dsn, unstarted
 			}
 		}
 		if provider, perr := secretProviderFromEntities(entities, projectDir); perr == nil {
 			if v, ok := provider.Resolve("DATABASE_URL"); ok && v != "" {
-				return v, nil
+				return v, unstarted
 			}
 		}
 	}
 	if v := envConfigDatabaseURL(projectDir, env); v != "" {
-		return v, nil
+		return v, unstarted
 	}
 	if m := loadProjectConfigEnv(nil, env); m["DATABASE_URL"] != "" {
-		return m["DATABASE_URL"], nil
+		return m["DATABASE_URL"], unstarted
 	}
-	return "", nil
+	return "", unstarted
 }
 
 // kclConfigDBURLRE extracts `database_url = "value"` from a per-env config.k
@@ -279,7 +286,7 @@ func envConfigDatabaseURL(projectDir, env string) string {
 // the primary's DSN reaches this shell. An explicit --dsn is still reconciled
 // exactly as before: the operator named the database.
 func resolveEnvDSN(ctx context.Context, flagDSN, projectDir, env string) (string, error) {
-	declared, unstarted := declaredEnvStackDSN(ctx, projectDir, env)
+	declared, unstarted := declaredEnvStackTarget(ctx, projectDir, env)
 
 	claimed := flagDSN
 	source := "--dsn"
@@ -287,11 +294,12 @@ func resolveEnvDSN(ctx context.Context, flagDSN, projectDir, env string) (string
 		claimed = strings.TrimSpace(os.Getenv("DATABASE_URL"))
 		source = "$DATABASE_URL"
 	}
-	if unstarted != nil && source != "--dsn" {
+	if source != "--dsn" && (unstarted.previewsDSN(declared) || unstarted.previewsDSN(claimed)) {
+		refusal := unstarted.refusal("its database", "pass --dsn to name a database explicitly")
 		if claimed != "" {
-			return "", fmt.Errorf("%w\n\n(refusing the connection string in $DATABASE_URL too: it is not --dsn, and here the env's own database does not exist yet)", unstarted)
+			return "", fmt.Errorf("%w\n\n(refusing the connection string in $DATABASE_URL too: it is not --dsn, and here the env's own database does not exist yet)", refusal)
 		}
-		return "", unstarted
+		return "", refusal
 	}
 	if claimed == "" {
 		if declared == "" {

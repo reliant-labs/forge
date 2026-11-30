@@ -11,10 +11,8 @@ runs:
      port for a host process, the compose service on 6379 for a container of
      the same compose project, and forge.valkey_workload hands the compose
      service the store's password, memory and mode;
-  3. a store on forge.OnCluster stays a keyValueStoreRef for a pod in its
-     namespace, and renders ONE forge.dev/v1alpha1 ManagedKeyValueStore record
-     plus a `key_value_stores` entry carrying the generated tier spec (the
-     durable volume derived from memory);
+  3. a store on forge.OnCluster is refused until cluster deployment support
+     lands (covered by negative_kvs_cluster_unsupported.k);
   4. a store on forge.OnHosted stays a keyValueStoreRef for a hosted workload,
      and is a `key_value_stores` entry with no record in `manifests`;
   5. a store on forge.KeyValueStoreExternal is its declared reference: a
@@ -81,37 +79,8 @@ assert_dev_no_record = "key_value_stores" not in _dev and not [m for m in _dev.m
 _dev_durable = forge.valkey_workload(forge.KeyValueStore {name = "jobs", runtime = forge.KeyValueStoreOnCompose {service = "jobs-valkey", port = 16380, password = "jobs-dev-pw"}})
 assert_valkey_durable_env = _dev_durable.name == "jobs-valkey" and _dev_durable.runtime.env.VALKEY_MAXMEMORY == "153mb" and _dev_durable.runtime.env.VALKEY_MAXMEMORY_POLICY == "noeviction" and _dev_durable.runtime.env.VALKEY_APPENDONLY == "yes" and _dev_durable.runtime.env.VALKEY_SAVE == "3600 1 300 100 60 10000" and _dev_durable.runtime.env.VALKEY_PASSWORD == "jobs-dev-pw"
 
-# 3. A cluster you run.
-_cluster = forge.render(forge.Bundle {
-    project = "acme"
-    key_value_stores = [
-        forge.KeyValueStore {name = "queue", runtime = forge.OnCluster {target = _k3d}}
-        forge.KeyValueStore {name = "sessions", mode = "cache", memory_mib = 512, namespace = "acme-cache", runtime = forge.OnCluster {target = _k3d}}
-    ]
-    workloads = [fw.Workload {
-        name = "worker"
-        kind = "worker"
-        image = _img
-        env = forge.key_value_store_env("REDIS", "queue")
-        runtime = forge.OnCluster {target = _k3d}
-    }]
-})
-_cluster_worker = [w for w in _cluster.workloads if w.name == "worker"][0]
-_records = [m for m in _cluster.manifests if m.kind == "ManagedKeyValueStore"]
-_queue_rec = [m for m in _records if m.metadata.name == "queue"][0]
-_sessions_rec = [m for m in _records if m.metadata.name == "sessions"][0]
-
-assert_cluster_ref_stays = _env_of(_cluster_worker)["REDIS_URL"].keyValueStoreRef == {name = "queue", key = "url"} and _env_of(_cluster_worker)["REDIS_PASSWORD"].keyValueStoreRef == {name = "queue", key = "password"}
-assert_cluster_ref_no_value = "value" not in _env_of(_cluster_worker)["REDIS_URL"]
-assert_cluster_one_record_each = len(_records) == 2
-assert_cluster_record = _queue_rec.apiVersion == "forge.dev/v1alpha1" and _queue_rec.metadata.namespace == "acme-dev" and _queue_rec.metadata.labels["forge.dev/cluster"] == "k3d-acme" and _queue_rec.metadata.labels["app.kubernetes.io/part-of"] == "acme"
-assert_cluster_record_spec_defaults = _queue_rec.spec == {deletionPolicy = "retain", engine = "valkey", memoryMiB = 256, mode = "durable", storageGiB = 1}
-assert_cluster_namespace_override = _sessions_rec.metadata.namespace == "acme-cache"
-assert_cache_no_volume = _sessions_rec.spec == {deletionPolicy = "retain", engine = "valkey", memoryMiB = 512, mode = "cache"}
-assert_cluster_entries = _cluster.key_value_stores == [
-    {name = "queue", runtime = "cluster", cluster = "k3d-acme", namespace = "acme-dev", spec = _queue_rec.spec}
-    {name = "sessions", runtime = "cluster", cluster = "k3d-acme", namespace = "acme-cache", spec = _sessions_rec.spec}
-]
+# 3. OnCluster is refused until manifest extraction provisions stores;
+# negative_kvs_cluster_unsupported.k pins the render diagnostic.
 
 # 4 + 5 + 6. Reliant hosting, beside a store you buy.
 _hosted = forge.render(forge.Bundle {

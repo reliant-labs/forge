@@ -3520,6 +3520,8 @@ render = lambda bundle: Bundle -> any {
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
+    assert not any s in bundle.key_value_stores { s.runtime.type == "cluster" }, \
+        "forge.KeyValueStore on forge.OnCluster is not yet supported: manifest extraction does not provision ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store you operate until cluster key-value-store deployment support lands"
     {
         "project": bundle.project
         "env": bundle.env

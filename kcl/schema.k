@@ -1735,12 +1735,10 @@ schema KeyValueStore:
         renders nothing for it and hands the referrer its `redis://` URL, a
         reference (forge.ManagedSecret / forge.SecretRef), never a literal.
         Only the `url` key is known.
-      * `forge.OnCluster {target}` — forge renders it into the target's
-        namespace (or `namespace`, when set): `output.manifests` carries ONE
-        forge.dev/v1alpha1 ManagedKeyValueStore record, which forge's
-        manifest extraction expands into a single-node Valkey. A workload on
-        the same cluster and namespace reads its credential Secret
-        (`forge-kvs-<name>`).
+      * `forge.OnCluster {target}` — reserved for cluster provisioning;
+        render refuses it until manifest extraction supports
+        ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store
+        you operate in the meantime.
       * `forge.OnHosted {}` — Reliant hosting runs it, one dedicated Valkey
         with its own volume in the env's namespace, published as a
         ManagedKeyValueStore. Only a hosted workload can reach it; `namespace`

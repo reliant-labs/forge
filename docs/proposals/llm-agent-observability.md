@@ -355,8 +355,10 @@ Stored in the tenant ClickHouse as an append-only `scores` table (an edit is a
 newer row with the same id), so every reader joins scores to spans in one
 database. Three ways in, one table:
 
-1. **OTLP.** The GenAI convention's evaluation event (`gen_ai.evaluation.*`,
-   Development stability; verify the field names when building) and
+1. **OTLP.** The GenAI convention's evaluation event (`gen_ai.evaluation.result`,
+   Development stability, with `gen_ai.evaluation.name`, `.score.value`,
+   `.score.label`, `.explanation`; forge adds `forge.ai.score.*` for type,
+   source, author, id and an explicit target: `pkg/observe/genai/scores.go`) and
    OpenInference's `annotations.*` attributes are normalised into score rows at
    ingest. An SDK that already emits evaluations needs nothing new.
 2. **API.** `ScoresService.CreateScore` on the control plane, under a scoped

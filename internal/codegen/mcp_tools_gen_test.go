@@ -100,7 +100,7 @@ func TestRenderMCPToolsNoTools(t *testing.T) {
 		t.Fatalf("RenderMCPTools(no tools) wrote %v, want only %s", mcpFileNames(files), MCPToolsGenPath)
 	}
 	got := string(files[MCPToolsGenPath])
-	if !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") || strings.Contains(got, "connect\"") || strings.Contains(got, "encoding/json") {
+	if !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") || strings.Contains(got, "connect\"") || strings.Contains(got, "encoding/json") {
 		t.Fatalf("RenderMCPTools(no tools) is not an empty table:\n%s", got)
 	}
 }

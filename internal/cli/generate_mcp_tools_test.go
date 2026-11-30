@@ -3,6 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -10,8 +14,13 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/ast/inspector"
+
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/linter/contract"
 )
 
 func mcpStepServices(mcp *codegen.MethodMCP) []codegen.ServiceDef {
@@ -32,17 +41,51 @@ func mcpStepServices(mcp *codegen.MethodMCP) []codegen.ServiceDef {
 // runs no plugin (so it needs neither buf nor network).
 func TestStepMCPTools_NoToolsWritesEmptyTable(t *testing.T) {
 	dir := t.TempDir()
+	checksums.ResetSkipWrite()
+	t.Cleanup(checksums.ResetSkipWrite)
 	ctx := &pipelineContext{ProjectDir: dir, ModulePath: "example.com/x", Checksums: &checksums.FileChecksums{},
 		DeclaredServices: mcpStepServices(nil)}
 	if err := stepMCPTools(ctx); err != nil {
 		t.Fatalf("stepMCPTools: %v", err)
 	}
 	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath))))
-	if !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") {
+	if !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") {
 		t.Fatalf("want an empty table:\n%s", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePath(ctx.DeclaredServices[0])))); !os.IsNotExist(err) {
 		t.Errorf("a service serving no tool got a tool file (stat: %v)", err)
+	}
+	if checksums.IsTier1Target(codegen.MCPToolsGenPath) {
+		t.Fatal("constant registry entered the pipeline's Tier-1 inventory")
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filepath.Join(dir, codegen.MCPToolsGenPath), got, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ast.IsGenerated(file) {
+		t.Fatal("scaffold registry must not hide behind generated-code lint exemptions")
+	}
+	pass := &analysis.Pass{
+		Analyzer: contract.ExportedVarsAnalyzer, Fset: fset, Files: []*ast.File{file},
+		Pkg:       types.NewPackage("example.com/x/pkg/middleware", "middleware"),
+		TypesInfo: &types.Info{Defs: map[*ast.Ident]types.Object{}},
+		ResultOf:  map[*analysis.Analyzer]interface{}{inspect.Analyzer: inspector.New([]*ast.File{file})},
+		Report:    func(d analysis.Diagnostic) { t.Errorf("fresh registry contract lint: %s", d.Message) },
+	}
+	if _, err := contract.ExportedVarsAnalyzer.Run(pass); err != nil {
+		t.Fatal(err)
+	}
+	custom := got + "\n// user customization\n"
+	path := filepath.Join(dir, codegen.MCPToolsGenPath)
+	if err := os.WriteFile(path, []byte(custom), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := stepMCPTools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if string(mcpRead(t, path)) != custom {
+		t.Fatal("generate overwrote the user-owned registry")
 	}
 }
 
@@ -98,8 +141,14 @@ func TestStepMCPTools_EndToEnd(t *testing.T) {
 	if err := stepMCPTools(ctx); err != nil {
 		t.Fatalf("stepMCPTools: %v", err)
 	}
-	if got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath)))); !strings.Contains(got, "var MCPTools = []mcpkit.Tool{}") {
+	if got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath)))); !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") {
 		t.Errorf("mcp_tools_gen.go does not declare the table:\n%s", got)
+	}
+	if !checksums.IsTier1Target(codegen.MCPToolsServicePath(svcs[0])) {
+		t.Fatal("per-service derived tools missing from Tier-1 inventory")
+	}
+	if checksums.IsTier1Target(codegen.MCPToolsGenPath) {
+		t.Fatal("constant registry entered Tier-1 inventory")
 	}
 	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePath(svcs[0])))))
 	for _, frag := range []string{`"orders_list_orders"`, "shopv1connect.OrdersServiceListOrdersProcedure", "ReadOnly:", `\"pageSize\"`} {

@@ -231,7 +231,7 @@ func TestCloudListIssueTimelineDecodesEveryEntryKind(t *testing.T) {
 }
 
 func TestCloudDiscussionCallsUnimplementedAsUndetermined(t *testing.T) {
-	f := &fakeCaller{errs: map[string]error{
+	f := &fakeCaller{replies: map[string]string{procGetIssue: `{"issue":` + discussionIssueJSON + `}`}, errs: map[string]error{
 		procListIssueTimeline: &cloud.Error{Code: "unimplemented"},
 		procAddIssueComment:   &cloud.Error{Code: "unimplemented"},
 	}}
@@ -246,7 +246,7 @@ func TestCloudDiscussionCallsUnimplementedAsUndetermined(t *testing.T) {
 
 func TestCloudAddIssueComment(t *testing.T) {
 	reply := `{"comment":{"id":"cm1","issueId":"ISS-7f3a","body":"hello","createdAt":"2026-10-22T10:10:00Z","updatedAt":"1970-01-01T00:00:00Z","author":{"id":"u-1","name":"Ada"}}}`
-	f := &fakeCaller{replies: map[string]string{procAddIssueComment: reply}}
+	f := &fakeCaller{replies: map[string]string{procGetIssue: `{"issue":` + discussionIssueJSON + `}`, procAddIssueComment: reply}}
 	res, err := cloudWith(f).AddIssueComment(context.Background(), AddIssueCommentRequest{ID: "ISS-7f3a", Body: "hello"})
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestCloudAddIssueComment(t *testing.T) {
 		}
 	}
 	for code, want := range map[string]int{"failed_precondition": ExitUndetermined, "permission_denied": ExitUndetermined, "not_found": ExitWrong, "invalid_argument": ExitWrong} {
-		g := &fakeCaller{errs: map[string]error{procAddIssueComment: &cloud.Error{Code: code}}}
+		g := &fakeCaller{replies: map[string]string{procGetIssue: `{"issue":` + discussionIssueJSON + `}`}, errs: map[string]error{procAddIssueComment: &cloud.Error{Code: code}}}
 		if _, err := cloudWith(g).AddIssueComment(context.Background(), AddIssueCommentRequest{ID: "x", Body: "hi"}); exitOf(err) != want {
 			t.Errorf("%s: exit %d, want %d", code, exitOf(err), want)
 		}
@@ -341,7 +341,7 @@ func TestCloudAssignIssueRefusesAnotherEnvironmentsIssue(t *testing.T) {
 // raw Connect calls).
 func TestCloudUpdateAndDeleteIssueComment(t *testing.T) {
 	reply := `{"comment":{"id":"cm1","issueId":"ISS-7f3a","body":"edited","createdAt":"2026-10-22T10:10:00Z","updatedAt":"2026-10-22T11:00:00Z","author":{"id":"u-1","name":"Ada"}}}`
-	f := &fakeCaller{replies: map[string]string{procUpdateIssueComment: reply, procDeleteIssueComment: `{}`}}
+	f := &fakeCaller{replies: map[string]string{procGetIssue: `{"issue":` + discussionIssueJSON + `}`, procUpdateIssueComment: reply, procDeleteIssueComment: `{}`}}
 	res, err := cloudWith(f).UpdateIssueComment(context.Background(), UpdateIssueCommentRequest{ID: "ISS-7f3a", CommentID: "cm1", Body: "edited"})
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +374,7 @@ func TestCloudUpdateAndDeleteIssueComment(t *testing.T) {
 		t.Errorf("a refused edit or delete must not call the control plane: %v", g.reqs)
 	}
 	for code, want := range map[string]int{"permission_denied": ExitUndetermined, "not_found": ExitWrong, "unimplemented": ExitUndetermined} {
-		h := &fakeCaller{errs: map[string]error{procDeleteIssueComment: &cloud.Error{Code: code}}}
+		h := &fakeCaller{replies: map[string]string{procGetIssue: `{"issue":` + discussionIssueJSON + `}`}, errs: map[string]error{procDeleteIssueComment: &cloud.Error{Code: code}}}
 		if err := cloudWith(h).DeleteIssueComment(context.Background(), DeleteIssueCommentRequest{ID: "x", CommentID: "cm1"}); exitOf(err) != want {
 			t.Errorf("delete %s: exit %d, want %d", code, exitOf(err), want)
 		}

@@ -5,6 +5,11 @@ control-plane#3176, decision N7, rows HO-01 and HO-02) and every design
 decision this proposal raised (the "Settled" list below; the record of options
 is [section 8](#8-owner-decisions-decided-2026-11-25)). Slices land as their
 own pull requests ([section 9](#9-rollout-plan)).
+**Amended 2026-11-30:** the owner reversed two 2026-11-25 rulings, settled item
+3 (scale-to-zero out) and the rejection of KEDA in [section 7](#7-alternatives-considered).
+Scale-to-zero is in, and KEDA is used for queue-scaled workers
+([section 10](#10-amendment-2026-11-30-scale-to-zero-and-keda)). The CPU-range
+and storage-autogrow design is unchanged.
 **Date:** 2026-11-25
 **Related:** [changes.md](changes.md) (the format this follows; cohort rollouts
 are Changes, not traffic splits), `internal/benefits/benefits.yaml` limit
@@ -35,7 +40,11 @@ activity stream and the deploy status.
 
 1. In: backend (service and worker) **min–max replicas on CPU** (HO-01).
 2. In: managed Postgres **storage autogrow** (HO-02).
-3. Out: **scale-to-zero** (no cold-start path, no request-buffering proxy).
+3. ~~Out: scale-to-zero.~~ **In (2026-11-30):** free envs sleep by platform
+   policy and wake on the next request; a paid workload may opt in with
+   `autoscale.minReplicas = 0` plus `idleSeconds`; the wake is the hosted
+   proxy's own activator
+   ([section 10](#10-amendment-2026-11-30-scale-to-zero-and-keda)).
 4. Out: **database compute autoscale** (instance shape stays declared).
 5. Out: **canary / traffic-split rollouts** (N26, HO-10). Changes covers cohort
    rollouts; the limit is published.
@@ -59,13 +68,20 @@ cpuTargetPercent}`.
 13. No console writes of the range in v1: it changes by declaration and
     deploy only.
 
-These are not reopened below.
+14. In (2026-11-30): a worker scales on a key-value-store list with
+    `scaleOn = forge.QueueLength`, rendered as a KEDA ScaledObject on every
+    binding. KEDA is upstream and unmodified, and only the platform authors
+    ScaledObjects on hosting.
+
+Items 1 to 13 are not reopened below; the amendment in
+[section 10](#10-amendment-2026-11-30-scale-to-zero-and-keda) changes only
+items 3 and 14.
 
 ## 1. Problem and experience
 
 Today a hosted backend runs exactly the replica count its env declares
 (`kcl/workload.k:705`, `replicas: int = 1`), and forge's benefits catalogue
-says so: limit `no-hosted-autoscaling` (`internal/benefits/benefits.yaml:5456`),
+says so: limit `no-hosted-autoscaling` (since removed from `internal/benefits/benefits.yaml`),
 "a managed database's storage and compute do not grow on their own". Its advice
 for anyone who needs elasticity, "bind the workload to a cluster you run and
 give it your own HorizontalPodAutoscaler", does not actually work today: forge
@@ -442,7 +458,7 @@ during the lapse.
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Control-plane-only HPA (the operator adds one per hosted workload from a platform setting)         | Hosted-only, invisible in the declaration, and leaves the self-hosted path fighting HPAs. The operator already renders through forge's `RenderWorkloads`, so putting it in forge costs nothing extra and serves both bindings.                     |
 | Bring-your-own HPA, with forge just leaving `spec.replicas` alone (a `replicas = "external"` mode) | Fixes the fight but is not a primitive: hosted users cannot apply an HPA (closed kind set), and nothing knows the max for admission, quota, cost or PDB. Could be added later beside `forge.Autoscale` if a self-hosted user needs custom metrics. |
-| KEDA                                                                                               | A second operator on every cluster, CRDs we would have to vendor and admit on hosting, and its value (event sources, scale-to-zero) is the part the owner ruled out.                                                                               |
+| KEDA                                                                                               | **Reversed 2026-11-30 for queue workers only** (section 10). For CPU ranges it stays rejected: a second operator and CRDs to admit buy nothing an HPA does not already do. Its HTTP add-on is not used (beta, and a second proxy).                 |
 | Memory or custom metrics in v1                                                                     | Memory rarely falls when load falls (caches, Go heap), so memory HPAs flap or never scale in; custom metrics need an adapter on the tenant cluster. The `metrics` list shape leaves room for both later.                                           |
 | Vertical Pod Autoscaler                                                                            | Changes the billed shape under the user and conflicts with the hosted shape band. Out of the approved scope.                                                                                                                                       |
 | Admission at `minReplicas`, letting the quota cap the HPA                                          | Admits deploys whose max could never run; the HPA would hit the ResourceQuota and pods would fail to create with no clear owner of the error. Not chosen (section 8, decision 2).                                                                  |
@@ -510,6 +526,103 @@ fixture runs autoscaled in every e2e, and the first reliant-labs app bound to
 managed database with `storageAutogrow` filled deliberately in e2e past 80%,
 watching the grow, the event and the bill row.
 
-**Explicitly out of v1:** scale-to-zero; database compute autoscale; memory and
-custom-metric HPAs; KEDA; VPA; traffic-split canaries; autogrow on self-hosted
+**Explicitly out of v1:** database compute autoscale; memory and
+custom-metric HPAs; VPA; traffic-split canaries; autogrow on self-hosted
 clusters; console writes of the range; tunable autogrow threshold and step.
+(Scale-to-zero and KEDA left this list on 2026-11-30: section 10.)
+
+## 10. Amendment 2026-11-30: scale-to-zero and KEDA
+
+On 2026-11-30 the owner reversed two rulings above: settled item 3 ("Out:
+scale-to-zero") and the rejection of KEDA in section 7. Nothing in sections 1 to
+9 about CPU ranges or storage autogrow changes. This section records what
+replaces them. It is rolling out behind control-plane switches, so a given
+control plane may not have it yet; `forge env deploy` checks capabilities, never
+this page.
+
+### 10.1 Three kinds of sleep
+
+| Kind              | Who                                                                                           | What happens                                                                                                                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan-forced sleep | every long-running workload in a free env (claimable deploys, and any env the platform funds) | After 15 minutes with no request to any host of the env, its services and its workers without `scaleOn` go to zero replicas together. The next request to any host wakes them all. A new claimable deploy never starts asleep |
+| Declared sleep    | a paid workload with `autoscale.minReplicas = 0` and `idleSeconds`                            | That one workload goes to zero after `idleSeconds` (default 900) with no request to its own hosts, and wakes on the next one                                                                                                  |
+| Queue scaling     | a worker with `autoscale.scaleOn = forge.QueueLength {…}`                                     | KEDA scales it between 0 and `maxReplicas` on the length of a list in a managed key-value store                                                                                                                               |
+
+Free envs also sleep their data: the database and key-value stores of an env
+idle for 3 days are hibernated with their volumes kept, and the first request
+wakes them (a database resume takes tens of seconds, so that wake shows a page
+instead of holding the request). An unclaimed env still expires on its own
+72-hour clock, asleep or not.
+
+### 10.2 forge surface (additive; semver v1)
+
+- `Autoscale.minReplicas` may be 0 (the minimum widens from 1) and gains
+  `idleSeconds` (60 to 86400, only with `minReplicas = 0`, default 900 for a
+  service and 300 for a worker). Every existing declaration renders
+  byte-identically.
+- A service at `minReplicas = 0` needs a public route: a request through the
+  platform edge is what wakes it, so an internal-only service is refused rather
+  than left with callers nothing can wake.
+- `autoscale.scaleOn = forge.QueueLength {store, list, target}` (worker kind
+  only; `store` is a `forge.KeyValueStore` declaration, never an address or a
+  secret). The render emits a KEDA `ScaledObject` and `TriggerAuthentication`
+  beside the Deployment, with no `spec.replicas`, and `idleSeconds` becomes
+  KEDA's `cooldownPeriod`. It is accepted on `forge.OnCluster` (the cluster
+  needs KEDA, which forge's preflight checks) and on hosting.
+- `forge.OnCluster` refuses a service at zero with no `scaleOn`. A plain HPA
+  reaches zero only with the alpha `HPAScaleToZero` feature gate (not on GKE by
+  default), and a cluster the user runs has no activator. The refusal names the
+  fix: `minReplicas >= 1`, or run the service hosted.
+- Two capabilities, advertised by a control plane that does the work and
+  checked at deploy like `autoscales-workloads` (section 3.4):
+  `scales-to-zero` and `scales-on-queue` (which also requires
+  `manages-key-value-stores`). An older control plane is refused with the
+  capability named, never run at its minimum in silence.
+
+### 10.3 control-plane
+
+Hosting's sleep is the platform's, not the HPA's. For a service at zero the
+render is the one section 3.2 describes with a floor of one replica, and an idle
+controller takes it to zero and back with the lapse protocol of section 4.2
+(reused with a second field owner, `control-plane-sleep`): delete the HPA, write
+zero through the scale subresource, apply nothing else; on wake write
+`max(1, minReplicas)` and let the normal apply bring the HPA back. A lapse hold
+always outranks a sleep, a wake never lifts a lapse, and a deploy always wakes.
+Queue-scaled workers belong to KEDA alone; the idle controller never touches
+them.
+
+The wake is an activator inside workspace-proxy, the hosted ingress that
+already resolves every hostname. A request to a sleeping workload is held (25
+seconds at most, one wake per host however many requests wait), then forwarded
+once the backend is ready; if it is not ready in time, a browser gets a "waking
+up" page that refreshes itself and anything else a 503 with `Retry-After`.
+Uptime and release-health probes are signed, never wake an env, and never count
+as activity, and a sleeping env is not reported down. A sleeping workload
+reports as suspended with reason `sleeping` (an additive enum value and an
+additive JSON field). The cold start is a pod start on the gVisor pool with
+`imagePullPolicy: Always` kept, so it includes an image pull; the pool keeps one
+warm node and low-priority placeholder pods so a wake rarely waits on a node.
+
+KEDA is installed on the tenant cluster from vendored upstream manifests (the
+pattern CloudNativePG already uses), unmodified. Only the platform writes
+ScaledObjects: an admission policy refuses any other writer, each tenant
+namespace gets a platform-created TriggerAuthentication, and KEDA's network
+egress reaches only managed key-value stores. A tenant cannot point it at an
+arbitrary address.
+
+### 10.4 What stays out
+
+KEDA's HTTP add-on (beta, and a second proxy beside the one we have), memory and
+custom-metric triggers, scaling a database's compute, and a sleep setting that
+overrides a workload's own `autoscale.minReplicas >= 1`.
+
+### 10.5 Rollout
+
+First the free-env app sleep, which needs no forge change (those workloads run
+one replica and have no HPA), switched on in dev and e2e, then for one dogfood
+org in prod, then for every platform-funded org. Data sleep follows, then the
+paid opt-in (`minReplicas = 0`, after the hosted HPA of section 9 slice 2 and
+the forge field), then KEDA queue workers (after the managed key-value store).
+Every phase has its own control-plane switch, off in prod until its end-to-end
+test passes. The benefits catalogue and the `deploy/hosting/sleep` skill say
+only what is true once the switch is on, and say it is rolling out.

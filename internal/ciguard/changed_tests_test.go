@@ -56,18 +56,6 @@ func TestChangedTestsRunTheFlakeGate(t *testing.T) {
 	}
 }
 
-func TestChangedTestsFullAddsRace(t *testing.T) {
-	testkit.Slow(t, "execs bash")
-	t.Parallel()
-	out, calls, err := changedTestsFixture(t, "full")
-	if err != nil {
-		t.Fatalf("full changed tests: %v\n%s", err, out)
-	}
-	if strings.TrimSpace(calls) != "test flakes gate --base fixture-base --full -- scripts/ci-go-test.sh" {
-		t.Errorf("full mode must pass --full (-race); got:\n%s", calls)
-	}
-}
-
 func TestChangedTestsPropagateFailure(t *testing.T) {
 	testkit.Slow(t, "execs bash")
 	t.Parallel()

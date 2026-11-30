@@ -213,6 +213,145 @@ func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 	}
 }
 
+// The release cut's half of the carried-by-tag check (forge#3156's known
+// gap). Between a release's tag and its `chore: release` bookkeeping,
+// NEXT_VERSION still names the release just tagged, so a rule merged then is
+// keyed to a release that cannot carry it; and the release cut tags main's
+// newest GREEN commit, so a rule keyed to NEXT_VERSION that merged after that
+// commit misses the tag its row names. Either way the rule first ships a
+// release later than its row says, with its grace window already spent: it
+// gates on arrival. Neither is visible to a tagless clone.
+//
+// scripts/release-forge.sh runs this test before it tags, in a checkout of
+// origin/<branch> (the rows main declares) with the tags present, setting
+// FORGE_RELEASE_CUT to the version it cuts and FORGE_RELEASE_CUT_COMMIT to
+// the commit it tags. Every grace row naming that release must be carried by
+// that commit, and every row naming an earlier release by that release's
+// tag. A row naming a later release ships later and is not judged here.
+// Outside a release cut it skips.
+func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
+	release, commit := os.Getenv("FORGE_RELEASE_CUT"), os.Getenv("FORGE_RELEASE_CUT_COMMIT")
+	if release == "" {
+		t.Skip("run by scripts/release-forge.sh before it tags (FORGE_RELEASE_CUT, FORGE_RELEASE_CUT_COMMIT)")
+	}
+	if !semver.IsValid(release) || commit == "" {
+		t.Fatalf("FORGE_RELEASE_CUT=%q must be a vX.Y.Z version and FORGE_RELEASE_CUT_COMMIT=%q a commit", release, commit)
+	}
+	revs := make(map[string]string) // release -> the rev that carries it
+	for _, g := range newRules {
+		switch c := semver.Compare(g.IntroducedIn, release); {
+		case c > 0:
+			continue // a later release: not this cut's to judge
+		case c == 0:
+			revs[g.IntroducedIn] = commit
+		default:
+			tag := "refs/tags/" + g.IntroducedIn
+			cmd := exec.Command("git", "rev-parse", "-q", "--verify", tag+"^{commit}")
+			cmd.Dir = filepath.Join("..", "..", "..")
+			if out, err := cmd.Output(); err == nil {
+				revs[g.IntroducedIn] = strings.TrimSpace(string(out))
+			}
+		}
+	}
+	carried := make(map[string]map[string]bool, len(revs))
+	for v, rev := range revs {
+		var rules []string
+		for _, g := range newRules {
+			if g.IntroducedIn == v {
+				rules = append(rules, g.Rules...)
+			}
+		}
+		carried[v] = rulesCarriedBy(t, rev, rules)
+	}
+	for _, msg := range releaseCutFindings(newRules, release, commit, carried) {
+		t.Error(msg)
+	}
+}
+
+// releaseCutFindings names each row a cut of release, tagging commit, would
+// ship under the wrong release. carried maps each release a row names to the
+// rules its rev carries (release itself to commit's); a release absent from
+// carried has no tag in the checkout, which the cut must not take as proof.
+func releaseCutFindings(groups []rolloutGroup, release, commit string, carried map[string]map[string]bool) []string {
+	var out []string
+	for _, g := range groups {
+		if semver.Compare(g.IntroducedIn, release) > 0 {
+			continue
+		}
+		have, ok := carried[g.IntroducedIn]
+		if !ok {
+			out = append(out, fmt.Sprintf("%s: its row names %s, whose tag is not in this checkout: fetch the tags, so the cut can prove that release carries the rule",
+				strings.Join(g.Rules, ", "), g.IntroducedIn))
+			continue
+		}
+		var missed []string
+		for _, rule := range g.Rules {
+			if !have[rule] {
+				missed = append(missed, rule)
+			}
+		}
+		if len(missed) == 0 {
+			continue
+		}
+		if g.IntroducedIn == release {
+			out = append(out, fmt.Sprintf("%s: its row names %s, the release being cut, but the commit it tags (%.12s) does not carry the rule, "+
+				"so it would first ship in the release after %s and gate on arrival: cut a commit that carries it, "+
+				"or (the owner's call, --owner-override) re-key the row to the next minor once this release's bookkeeping lands",
+				strings.Join(missed, ", "), release, commit, release))
+		} else {
+			out = append(out, fmt.Sprintf("%s: its row names %s, but that tag does not carry the rule, so it ships in a later release: key the row to NEXT_VERSION",
+				strings.Join(missed, ", "), g.IntroducedIn))
+		}
+	}
+	return out
+}
+
+// The window the cut closes, as the release script meets it: cutting v1.14.0
+// at a commit that predates the SEO lane, with a row keyed to v1.13.0 that
+// tag never carried, a v1.12.0 row whose tag is missing, and a v1.15.0 row the
+// cut leaves alone. A pre-release of v1.14.0 judges no v1.14.0 row: the
+// final release may still be cut from a commit that carries it.
+func TestReleaseCutFindings(t *testing.T) {
+	row := func(v string, rules ...string) rolloutGroup {
+		return rolloutGroup{IntroducedIn: v, Grace: &rolloutGrace{Until: nextMinor(v), Reason: "new"}, Rules: rules}
+	}
+	groups := []rolloutGroup{
+		row("v1.14.0", "seo-title-missing", "blocking-primary-key-build"),
+		row("v1.13.0", "late-rule"),
+		row("v1.12.0", "old-rule"),
+		row("v1.15.0", "next-rule"),
+		row("v1.11.0", "fine-rule"),
+	}
+	carried := map[string]map[string]bool{
+		"v1.14.0": {"blocking-primary-key-build": true},
+		"v1.13.0": {},
+		"v1.11.0": {"fine-rule": true},
+	}
+	got := releaseCutFindings(groups, "v1.14.0", "6d15e6c90abcdef", carried)
+	want := []string{
+		"seo-title-missing: its row names v1.14.0, the release being cut, but the commit it tags (6d15e6c90abc) does not carry the rule",
+		"late-rule: its row names v1.13.0, but that tag does not carry the rule",
+		"old-rule: its row names v1.12.0, whose tag is not in this checkout",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d findings, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
+	}
+	for i := range want {
+		if !strings.HasPrefix(got[i], want[i]) {
+			t.Errorf("finding %d:\n got %s\nwant prefix %s", i, got[i], want[i])
+		}
+	}
+	if got := releaseCutFindings(groups, "v1.14.0-rc.1", "6d15e6c90abcdef", carried); len(got) != 2 || strings.Contains(strings.Join(got, "\n"), "seo-title-missing") {
+		t.Errorf("a pre-release judges only the releases already cut: got %q", got)
+	}
+	carried["v1.14.0"]["seo-title-missing"] = true
+	carried["v1.13.0"]["late-rule"] = true
+	carried["v1.12.0"] = map[string]bool{"old-rule": true}
+	if got := releaseCutFindings(groups, "v1.14.0", "6d15e6c90abcdef", carried); len(got) != 0 {
+		t.Errorf("every row carried: got %q, want none", got)
+	}
+}
+
 // A rule this change adds is carried by no release yet: every tag is on a
 // commit main already has, so the first release that can carry it is the
 // one NEXT_VERSION names, and its row must name NEXT_VERSION. A row keyed to
@@ -1175,13 +1314,15 @@ func TestGatesWhenIsOneWording(t *testing.T) {
 // crud-table-unowned, declared v1.10.0, ships in v1.11.0 (#2461 merged after
 // tag v1.10.0). The owner's rule for both (forge#2638): a project that pins
 // the shipping release — from the one before it, from an older pin, or with
-// no history — sees the rule warn, and the next pin gates.
+// no history — sees the rule warn, and the next pin gates. vuln-gate and
+// sbom-required shipped as opt-ins in v1.10.0 and were tightened in v1.14.0,
+// which made enforce their default, so their window is v1.14.0's.
 func TestGraceRowsWarnThroughTheReleaseThatShipsThem(t *testing.T) {
 	prev := previousPinFromHistory
 	t.Cleanup(func() { previousPinFromHistory = prev })
 	for rule, want := range map[string]ruleRollout{
-		RuleVulnGate:                   {IntroducedIn: "v1.10.0", GatesFrom: "v1.11.0"},
-		RuleSBOMRequired:               {IntroducedIn: "v1.10.0", GatesFrom: "v1.11.0"},
+		RuleVulnGate:                   {IntroducedIn: "v1.14.0", GatesFrom: "v1.15.0"},
+		RuleSBOMRequired:               {IntroducedIn: "v1.14.0", GatesFrom: "v1.15.0"},
 		ruleFrontendNoInstall:          {IntroducedIn: "v1.10.0", GatesFrom: "v1.11.0"},
 		ruleTelemetryMetricUncollected: {IntroducedIn: "v1.10.0", GatesFrom: "v1.11.0"},
 		ruleCRUDTableUnowned:           {IntroducedIn: "v1.11.0", GatesFrom: "v1.12.0"},

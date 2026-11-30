@@ -39,6 +39,7 @@ func fullWorkload() *Workload {
 				{Name: "CORS_ORIGINS", WorkloadURL: &WorkloadURLRef{Name: "web"}},
 				{Name: "FEATURES", ConfigMapRef: &ConfigMapKeyRef{Name: "flags", Key: "features"}},
 				{Name: "POD_NAME", FieldRef: &FieldRef{FieldPath: "metadata.name"}},
+				{Name: "POOLED_URL", DatabaseRef: &DatabaseRef{Name: "orders", Pooled: true}},
 				{Name: "UPLOADS_BUCKET", BucketRef: &BucketRef{Name: "uploads", Key: BucketKeyBucket}},
 				{Name: "REDIS_URL", KeyValueStoreRef: &KeyValueStoreRef{Name: "queue", Key: KeyValueStoreKeyURL}},
 			},
@@ -104,9 +105,12 @@ func fullDatabase() *ManagedDatabase {
 	return &ManagedDatabase{
 		TypeMeta:   metav1.TypeMeta{APIVersion: GroupVersion.String(), Kind: "ManagedDatabase"},
 		ObjectMeta: metav1.ObjectMeta{Name: "orders"},
-		Spec:       ManagedDatabaseSpec{Engine: EnginePostgres, Instances: 2, StorageGiB: 50, DeletionPolicy: DeletionPolicyDelete},
+		Spec: ManagedDatabaseSpec{Engine: EnginePostgres, Instances: 2, StorageGiB: 50, DeletionPolicy: DeletionPolicyDelete,
+			Backup: &DatabaseBackupSpec{RetentionDays: 14}, StorageAutogrow: &DatabaseStorageAutogrow{MaxGiB: 100},
+			Pooler: &DatabasePooler{Mode: DatabasePoolerSession, Instances: 2}, Synchronous: &DatabaseSynchronous{DataDurability: DatabaseDurabilityPreferred}},
 		Status: ManagedDatabaseStatus{Phase: PhaseLocked, ObservedGeneration: 2, ClusterName: "orders", DatabaseName: "orders", RoleName: "orders_app",
-			SecretName: "orders-app", EngineVersion: "16.4", ReadyAt: ptr(metav1.Unix(1700000000, 0)), Message: "released"},
+			SecretName: "orders-app", EngineVersion: "16.4", ReadyAt: ptr(metav1.Unix(1700000000, 0)), Message: "released",
+			Storage: &DatabaseStorageStatus{DeclaredGiB: 50, GrownGiB: 63, UsedBytes: 50 << 30, CapacityBytes: 63 << 30, LastGrownAt: ptr(metav1.Unix(1700000200, 0))}},
 	}
 }
 
@@ -373,6 +377,15 @@ func TestDefaultMarkersMatchGoDefaults(t *testing.T) {
 		"RowCap":               strconv.Itoa(int(DefaultDashboardRowCap)),
 		"TimeoutMs":            strconv.Itoa(int(DefaultDashboardTimeoutMs)),
 		"MaxConcurrency":       strconv.Itoa(int(DefaultDashboardMaxConcurrency)),
+		"RetentionDays":        strconv.Itoa(int(DefaultDatabaseRetentionDays)),
+		"Mode":                 string(DatabasePoolerTransaction),
+		"DataDurability":       string(DatabaseDurabilityPreferred),
+	}
+	// Keyed by field NAME: DatabasePooler.Instances shares "Instances" with
+	// the database's, and both default to 1. Pin that, so a change to
+	// either default cannot hide behind the other's marker.
+	if DefaultDatabasePoolerInstances != DefaultDatabaseInstances {
+		t.Errorf("DatabasePooler.Instances (%d) and ManagedDatabaseSpec.Instances (%d) share one pin here; give the pooler's its own", DefaultDatabasePoolerInstances, DefaultDatabaseInstances)
 	}
 	// A default marker applies to the next non-comment line, which is the field.
 	marker := regexp.MustCompile(`^\s*// \+kubebuilder:default=(\S+)$`)

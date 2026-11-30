@@ -238,3 +238,41 @@ func manifestDescFor(t *testing.T, store *memory.Store, d string) ocispec.Descri
 	t.Fatalf("manifest %s not found among %v", d, preds)
 	return ocispec.Descriptor{}
 }
+
+// A readiness wait says what it waits on, and repeats neither that nor the
+// custom-domain block on every poll: each is printed when it changes. A wait
+// of 80 polls once printed 80 identical domain blocks, most of the deploy's
+// output, which pushed its start out of the log tail the control plane keeps.
+func TestHostedWaitPrintsPendingAndDomainsOnlyWhenTheyChange(t *testing.T) {
+	const domains = `,"url":"https://web.example","domains":[{"domain":"hounders.club","state":"DEPLOY_CUSTOM_DOMAIN_STATE_LIVE","liveSince":"2026-02-01T10:00:00Z"}]`
+	cp := &fakeCP{status: func(n int) string {
+		state, digest := "DEPLOY_OBSERVED_STATE_PROGRESSING", digestA
+		switch {
+		case n >= 6:
+			state, digest = "DEPLOY_OBSERVED_STATE_READY", digestB
+		case n >= 3:
+			state = "DEPLOY_OBSERVED_STATE_READY"
+		}
+		return fmt.Sprintf(`{"deployments":[{"deployment":{"id":"dep-web","name":"web","observed":{"state":%q,"imageDigest":%q%s}},"desiredDigest":%q}]}`,
+			state, digest, domains, digestB)
+	}}
+	p := HostedProvider{Client: cp, PollInterval: time.Millisecond}
+	var err error
+	out := captureStdout(t, func() {
+		err = p.Deploy(context.Background(), staticGroup("v2", map[string]string{staticSiteArtifact: digestB}))
+	})
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	// Two reasons, one line each, however many polls each lasted.
+	if n := strings.Count(out, "readiness: waiting on web ("); n != 2 {
+		t.Errorf("printed %d pending lines, want 2 (one per reason):\n%s", n, out)
+	}
+	// Once on the way past (unchanged after), once with the ready summary.
+	if n := strings.Count(out, "custom domains:"); n != 2 {
+		t.Errorf("printed the domain block %d times, want 2:\n%s", n, out)
+	}
+	if !strings.Contains(out, "readiness: all 1 workload(s) ready") {
+		t.Errorf("no ready line:\n%s", out)
+	}
+}

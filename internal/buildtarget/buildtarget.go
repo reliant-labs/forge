@@ -44,6 +44,7 @@ package buildtarget
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,6 +104,11 @@ type Spec struct {
 	// local builds do not claim receipt-backed provenance or automatic reuse.
 	RequireReceipt      bool
 	ExpectedInputDigest string
+
+	// Stdout and Stderr receive the command's output; nil is the process's
+	// own. The dispatcher sets them to line-prefixing writers when the
+	// command runs beside other builds, so its output stays attributable.
+	Stdout, Stderr io.Writer
 }
 
 // commandRunner is the same indirection the deploytarget providers
@@ -128,21 +134,36 @@ type commandRunner interface {
 }
 
 // execRunner is the production commandRunner. Run pipes through to
-// the parent stdout/stderr so users see build progress in real time.
-type execRunner struct{}
-
-func (execRunner) Run(ctx context.Context, name string, args ...string) error {
-	return execRunner{}.RunWithEnv(ctx, nil, name, args...)
+// the parent stdout/stderr so users see build progress in real time, or
+// to stdout/stderr when set (Spec.Stdout/Stderr).
+type execRunner struct {
+	stdout, stderr io.Writer
 }
 
-func (execRunner) RunWithEnv(ctx context.Context, env map[string]string, name string, args ...string) error {
-	return execRunner{}.RunInDir(ctx, "", env, name, args...)
+// streams is where the command's output goes: the set writers, else the
+// process's own.
+func (r execRunner) streams() (stdout, stderr io.Writer) {
+	stdout, stderr = r.stdout, r.stderr
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	return stdout, stderr
 }
 
-func (execRunner) RunInDir(ctx context.Context, dir string, env map[string]string, name string, args ...string) error {
+func (r execRunner) Run(ctx context.Context, name string, args ...string) error {
+	return r.RunWithEnv(ctx, nil, name, args...)
+}
+
+func (r execRunner) RunWithEnv(ctx context.Context, env map[string]string, name string, args ...string) error {
+	return r.RunInDir(ctx, "", env, name, args...)
+}
+
+func (r execRunner) RunInDir(ctx context.Context, dir string, env map[string]string, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = r.streams()
 	// Empty dir leaves cmd.Dir unset, so the command inherits the host
 	// cwd — which equals ProjectDir for forge build invocations.
 	cmd.Dir = dir
@@ -155,8 +176,9 @@ func (execRunner) RunInDir(ctx context.Context, dir string, env map[string]strin
 	return nil
 }
 
-func (execRunner) RunShell(ctx context.Context, dir string, env map[string]string, script string) error {
-	err := shellrun.Run(ctx, script, shellrun.Options{Dir: dir, Env: env, Stdout: os.Stdout, Stderr: os.Stderr})
+func (r execRunner) RunShell(ctx context.Context, dir string, env map[string]string, script string) error {
+	stdout, stderr := r.streams()
+	err := shellrun.Run(ctx, script, shellrun.Options{Dir: dir, Env: env, Stdout: stdout, Stderr: stderr})
 	if err != nil {
 		return fmt.Errorf("shell build %q: %w", script, err)
 	}
@@ -259,6 +281,10 @@ func (r Runner) Build(ctx context.Context, spec Spec) BuildResult {
 	runner := r.runner
 	if runner == nil {
 		runner = execRunner{}
+	}
+	if er, ok := runner.(execRunner); ok && (spec.Stdout != nil || spec.Stderr != nil) {
+		er.stdout, er.stderr = spec.Stdout, spec.Stderr
+		runner = er
 	}
 	// Set the working directory on the runner (cmd.Dir) rather than via
 	// a shell `cd <dir> && …` prefix: the latter breaks on a cwd with

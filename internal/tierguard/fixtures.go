@@ -364,9 +364,17 @@ func render(parent string, fx fixture) (*renderResult, error) {
 	// --link-forge: the renderer is an unreleased build of this checkout, so
 	// a service scaffold must compile forge from it, and that bridge is
 	// opt-in.
+	//
+	// Every service is named here, not scaffolded one by one afterwards:
+	// `project new --service a --service b` writes each service's sources and
+	// runs the generate pipeline once (the batch `forge scaffold service a b`
+	// documents), where a later `forge scaffold service b` paid a whole second
+	// pipeline run (~17s) whose output the measured generate below replaces
+	// anyway. The pipeline is a pure function of the tree, so the project the
+	// measured generate sees is the same either way.
 	args := []string{"project", "new", fx.Name, "--mod", fx.Module, "--link-forge"}
-	if len(fx.Services) > 0 {
-		args = append(args, "--service", fx.Services[0])
+	for _, svc := range fx.Services {
+		args = append(args, "--service", svc)
 	}
 	for _, fe := range fx.Frontends {
 		args = append(args, "--frontend", fe)
@@ -384,12 +392,6 @@ func render(parent string, fx fixture) (*renderResult, error) {
 	if fx.DatabaseTelemetryOff {
 		if err := disableDatabaseTelemetry(root); err != nil {
 			return nil, err
-		}
-	}
-
-	for _, svc := range fx.Services[1:] {
-		if err := forgeIn(root, "scaffold", "service", svc); err != nil {
-			return nil, fmt.Errorf("scaffold service %s: %w", svc, err)
 		}
 	}
 
@@ -439,8 +441,11 @@ func render(parent string, fx fixture) (*renderResult, error) {
 		}
 	}
 
+	// --no-generate: the measured generate below is the projection of the new
+	// contract.go; letting `package new` run its own first costs a whole
+	// pipeline run (~14s) that the measured one then repeats.
 	for _, pkg := range fx.InternalPackages {
-		if err := forgeIn(root, "package", "new", pkg.Name); err != nil {
+		if err := forgeIn(root, "package", "new", pkg.Name, "--no-generate"); err != nil {
 			return nil, fmt.Errorf("package new %s: %w", pkg.Name, err)
 		}
 	}

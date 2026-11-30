@@ -1907,6 +1907,9 @@ _Enforced · Forge, on any infrastructure_
 | `forgeconv-no-handler-error-mapping` | A hand-rolled `toConnectError` switch re-created per service                                                                                                                                                                              | `--conventions`     |
 | `forgeconv-one-service-per-file`     | A multi-service proto file                                                                                                                                                                                                                | `--conventions`     |
 | `forgeconv-activity-declared`        | A mutating rpc that does not declare its activity event (or `activity: { none: "<why>" }`) leaves a hole in a user's history; judged from the compiled descriptors, so it cannot disagree with the runtime interceptor                    | `--conventions`     |
+| `forgeconv-mcp-described`            | An MCP tool rpc with no comment, a terse one or one that restates its name, or uncommented request fields, leaves a model choosing and filling the tool from names alone                                                                  | `--conventions`     |
+| `forgeconv-mcp-mutating`             | An rpc opted in to MCP that mutates without `mcp_mutating: true` is silently not served; `mcp_mutating` on a read declares nothing                                                                                                        | `--conventions`     |
+| `forgeconv-mcp-shape`                | `mcp` on a streaming rpc, two rpcs projecting to one tool name, or more than 40 tools on one listener                                                                                                                                     | `--conventions`     |
 | `forge-proto-markers`                | A misspelled `// forge:` marker in a `.proto` comment is inert and warns nowhere                                                                                                                                                          | `--proto-markers`   |
 | `forge-proto-options`                | A `(forge.v1.*)` annotation naming a field this binary does not define compiles under buf and is read by nothing                                                                                                                          | `--proto-options`   |
 | `forge-proto-format`                 | A `.proto` that `buf format` would rewrite, which the scaffolded pre-commit hook refuses at commit time after `forge lint` passed                                                                                                         | `--proto-format`    |
@@ -2247,9 +2250,9 @@ Every release forge cuts records a CycloneDX SBOM of each artifact's shipped byt
 
 _Recorded · Forge, on any infrastructure_
 
-**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it. Read it back with `forge vuln list <env>`; `forge vuln db pull` fetches the vulnerability database once per machine. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
+**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
 
-**Why:** forge installs syft and grype as pinned release binaries whose sha256 is compiled into forge. An artifact it could not describe is recorded `unavailable` with the reason, a static site's SBOM is its lockfile (it can overstate the bundle), and nothing is refused unless an env opts in (`vuln-gate-self-hosted`). `--no-sbom` and `provenance_sbom = off` turn it off.
+**Why:** forge installs syft and grype as pinned release binaries whose sha256 is compiled into forge. An artifact it could not describe is recorded `unavailable` with the reason, and a static site's SBOM is its lockfile (it can overstate the bundle). A promotion is refused by default (`vuln-gate-self-hosted`, warn first); `mode = "audit"` records and refuses nothing. `--no-sbom` and `provenance_sbom = off` turn the SBOM off.
 
 **Evidence:**
 
@@ -3284,13 +3287,13 @@ _Enforced · Forge, on any infrastructure_
 
 ### Vulnerability gate, warn first
 
-Every release cut prints what its SBOMs are known to be vulnerable to and what each env's `vuln_gate` would do, and an env with no control plane has `vuln_gate = enforce` and `provenance_sbom` judged before forge writes its promotion, warning for one release before it refuses.
+Every release cut prints what its SBOMs are known to be vulnerable to and what each env's `vuln_gate` would do, and an env with no control plane has `vuln_gate` and `provenance_sbom` judged before forge writes its promotion: `enforce` by default, warning for one release before it refuses.
 
 _Enforced · Forge, on any infrastructure_
 
-**Use:** `delivery_policy = forge.DeliveryPolicy { vuln_gate = forge.VulnPolicy { mode = "enforce" } }`; accept one advisory with `forge vuln exempt <env> <id> --reason "..." --expires YYYY-MM-DD`
+**Use:** Nothing to set up; accept one advisory with `forge vuln exempt <env> <id> --reason "..." --expires YYYY-MM-DD`, or opt an env out with `delivery_policy = forge.DeliveryPolicy { vuln_gate = forge.VulnPolicy { mode = "audit" } }`
 
-**Why:** Graded through the lint rollout rows `vuln-gate` and `sbom-required`: below their `gates_from` release an enforce is judged as audit and says "would block". From it, a self-hosted promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` (no SBOM or scan, or a stale database: could not determine is never a pass) or `sbom_missing`, each exit 4; `--override-vuln-gate "<why>"` records who overrode it, why, and which findings. `lint.rules: {vuln-gate: error}` gates now.
+**Why:** Graded through the lint rollout rows `vuln-gate` and `sbom-required` (new in v1.14.0, gating from v1.15.0): below `gates_from`, an enforce, declared or default, is judged as audit and says "would block". From it, a self-hosted promotion is refused `vuln_gate_blocked`, `vuln_gate_unscanned` (no SBOM or scan, or a stale database: could not determine is never a pass) or `sbom_missing`, each exit 4; `--override-vuln-gate "<why>"` records who overrode it, why, and which findings. `lint.rules: {vuln-gate: error}` gates now. With `provenance_sbom = off` and no `vuln_gate` mode declared, the gate is `audit`: there is no SBOM to scan.
 
 **Evidence:**
 
@@ -3299,22 +3302,22 @@ _Enforced · Forge, on any infrastructure_
 - skill `vuln` (`forge skill load vuln`)
 - source [`internal/cli/vuln_gate.go`](../internal/cli/vuln_gate.go)
 
-| Rule            | Bug class it prevents                                                                                                                | Lane               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
-| `vuln-gate`     | An env that declares `vuln_gate = enforce` promoting a release with a fixable critical or KEV-listed advisory, or one nobody scanned | `forge env deploy` |
-| `sbom-required` | A release promoted with no SBOM for an artifact it ships, so nothing can say what it contains or what it is vulnerable to            | `forge env deploy` |
+| Rule            | Bug class it prevents                                                                                                                         | Lane               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `vuln-gate`     | An env whose `vuln_gate` is `enforce` (the default) promoting a release with a fixable critical or KEV-listed advisory, or one nobody scanned | `forge env deploy` |
+| `sbom-required` | A release promoted with no SBOM for an artifact it ships, so nothing can say what it contains or what it is vulnerable to                     | `forge env deploy` |
 
 <a id="delivery-policy-recorded"></a>
 
 ### Per-env delivery policy controls
 
-`forge.DeliveryPolicy` declares per env what a release must prove, each control `off`, `audit` or `enforce`: `health_gate`, `signing` and `flux_verify` are enforced on a control plane, `required_gates` and `approval_hook` wherever the env's ledger lives, `vuln_gate` and `provenance_sbom` are judged by forge itself for an env with no control plane (warn first, and `audit` unless you opt in), while `trusted_builder`, `admission_verify`, `signed_promotions`, `bundle_kinds` and `approvals` are recorded and refuse nothing yet.
+`forge.DeliveryPolicy` declares per env what a release must prove, each control `off`, `audit` or `enforce`: `health_gate`, `signing` and `flux_verify` are enforced on a control plane, `required_gates` and `approval_hook` wherever the env's ledger lives, `vuln_gate` and `provenance_sbom` are judged by forge itself for an env with no control plane (`enforce` by default, warn first), while `trusted_builder`, `admission_verify`, `signed_promotions`, `bundle_kinds` and `approvals` are recorded and refuse nothing yet.
 
 _Recorded · Forge, on any infrastructure_
 
 **Use:** `delivery_policy = forge.DeliveryPolicy { ... }` in `deploy/kcl/<env>/main.k`
 
-**Why:** Setting a recorded control to `enforce` today is a declaration of intent. `vuln_gate` and `provenance_sbom` are not recorded-only for a self-hosted env (`vuln-gate-self-hosted`); on a control-plane env they are the control plane's to judge, once it advertises `enforces-vuln-gate`. `forge env build` does not sign images; only an env with a control plane gets its bundles signed, by the platform. A control that cannot block a deploy defaults to `enforce`; one that can defaults to `audit`, so you read its would-deny verdicts before turning it on.
+**Why:** Setting a recorded control to `enforce` today is a declaration of intent. `vuln_gate` and `provenance_sbom` are not recorded-only for a self-hosted env (`vuln-gate-self-hosted`); on a control-plane env they are the control plane's to judge, once it advertises `enforces-vuln-gate`. `forge env build` does not sign images; only an env with a control plane gets its bundles signed, by the platform. A control that cannot block a deploy defaults to `enforce`; one that can defaults to `audit`, so you read its would-deny verdicts before turning it on. The exception is the release's own evidence: `vuln_gate` and `provenance_sbom` default to `enforce`, warn first.
 
 **Evidence:**
 
@@ -3782,11 +3785,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
-**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
+**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
 
 **Evidence:**
 
@@ -4183,6 +4186,7 @@ _In progress · Reliant hosting_
 - library [`pkg/llmprice`](../pkg/llmprice)
 - source [`pkg/obsbuiltin/ai_clickhouse_test.go`](../pkg/obsbuiltin/ai_clickhouse_test.go)
 - skill `observability/ai` (`forge skill load observability/ai`)
+- skill `observability/llm-migration` (`forge skill load observability/llm-migration`)
 
 <a id="release-markers"></a>
 

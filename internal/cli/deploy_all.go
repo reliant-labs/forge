@@ -223,9 +223,11 @@ func buildAndCutForDeploy(ctx context.Context, projectDir, envName string, f dep
 	}
 
 	// The BUILD, by `forge env build <env> --release <version>`'s own path:
-	// --release implies --push and implies a docker build, and runBuild is
-	// what records F-DECL's declaration, builds every artifact the env
-	// declares, pushes each to its own declared reference, and cuts.
+	// --release implies --push and implies a docker build, and runBuild
+	// builds every artifact the env declares, pushes each to its own
+	// declared reference, and cuts. The env's declaration is the
+	// promotion's to record, from this release's bundle
+	// (promote_declaration.go).
 	opts := buildOptions{
 		env:         envName,
 		outputDir:   "bin",
@@ -266,6 +268,7 @@ func buildAndCutForDeploy(ctx context.Context, projectDir, envName string, f dep
 		targets:                 f.targets,
 		run:                     f.promote.run,
 		noSBOM:                  f.noSBOM,
+		noVulnDBPull:            f.noVulnDBPull,
 	}
 	if err := runDeployBuild(ctx, opts); err != nil {
 		return deployCutResult{}, fmt.Errorf("build env %s for deploy: %w", envName, err)

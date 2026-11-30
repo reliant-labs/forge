@@ -287,6 +287,14 @@ var shippedRules = []rolloutGroup{
 // newRules holds the rules introduced with explicit grace, each row keyed to
 // the release that really ships it.
 var newRules = []rolloutGroup{
+	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project
+	// opts in to serving as MCP tools, judged for description, the
+	// mutating acknowledgement and shape. Tool count stays a warning.
+	{
+		IntroducedIn: "v1.13.0",
+		Grace:        &rolloutGrace{Until: "v1.14.0", Reason: "MCP declarations are new; a project that opts rpcs in needs a release to write tool descriptions and field comments before the MCP rules gate"},
+		Rules:        []string{"forgeconv-mcp-described", "forgeconv-mcp-mutating", "forgeconv-mcp-shape"},
+	},
 	// forge lint --telemetry: declared telemetry (forge.Telemetry) judged for
 	// what it collects. Only the uncollected dashboard series is an error;
 	// the other three are advisory at any pin, and the row is what lets
@@ -305,15 +313,19 @@ var newRules = []rolloutGroup{
 		Grace:        &rolloutGrace{Until: "v1.11.0", Reason: "Give existing Vite sites time to align build output and base paths with their deployment"},
 		Rules:        []string{staticexport.RuleViteOutDir, staticexport.RuleViteBase},
 	},
-	// The vulnerability gate made real (rollout_grade.go): an env's declared
-	// `vuln_gate = enforce` is judged as audit until it gates — at the cut,
-	// at a self-hosted promote and in the vuln-sbom gate step — and a
-	// declared `provenance_sbom = enforce` refuses a promotion whose
-	// artifacts have no SBOM. Both are the approved SBOM design's warn-first
-	// rollout (forge#2468 §1.8).
+	// The vulnerability gate (rollout_grade.go): an env's `vuln_gate =
+	// enforce` is judged as audit until it gates — at the cut, at a
+	// self-hosted promote and in the vuln-sbom gate step — and
+	// `provenance_sbom = enforce` refuses a promotion whose artifacts have no
+	// SBOM. First shipped in v1.10.0 as an opt-in (forge#2468 §1.8, gating
+	// from v1.11.0); v1.14.0 makes enforce the DEFAULT for both (owner,
+	// 2026-11-26: vulnerability scanning gates every release by default, as
+	// lint and tests do). A tightened rule moves to the tightening release,
+	// so the window reopens: every pinned project, declared or not, is warned
+	// "would block" through v1.14.0 and refused from v1.15.0.
 	{
-		IntroducedIn: "v1.10.0",
-		Grace:        &rolloutGrace{Until: "v1.11.0", Reason: "An enforce declared before forge evaluated it blocked nothing; it warns \"would block\" for one release before it refuses a promotion"},
+		IntroducedIn: "v1.14.0",
+		Grace:        &rolloutGrace{Until: "v1.15.0", Reason: "enforce becomes the default vuln_gate and provenance_sbom of every env; a project that declared neither blocked nothing, so it warns \"would block\" for one release before it refuses a promotion"},
 		Rules:        []string{RuleVulnGate, RuleSBOMRequired},
 	},
 	// The license-check gate step made real: the pinned go-licenses ran with
@@ -381,8 +393,10 @@ var newRules = []rolloutGroup{
 	// forge lint, at `forge env shape` and every bundle write (rollout_grade.go).
 	{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "Before this release a pinned source's changes.yaml was never read, so a project whose root declares a key its source also declares differently built cleanly; warn for a release (the root's declaration ships) so each can rename the key or make the two equal before the conflict refuses the build"}, Rules: []string{RuleChangesSourceConflict}},
 	// Like blocking-index-build, table size is unknown, so the default stays
-	// advisory. Projects can opt into a gate via lint.rules.
-	{IntroducedIn: "v1.14.0", Grace: &rolloutGrace{Until: "v1.15.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
+	// advisory. Projects can opt into a gate via lint.rules. It merged (#2979)
+	// after the v1.14.0 tag, while NEXT_VERSION still named v1.14.0, so it
+	// first ships in v1.15.0 and is keyed there.
+	{IntroducedIn: "v1.15.0", Grace: &rolloutGrace{Until: "v1.16.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

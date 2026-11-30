@@ -1055,6 +1055,8 @@ func renderEnv(env []v1alpha1.EnvVar) []corev1.EnvVar {
 			}}
 		case e.FieldRef != nil:
 			ev.ValueFrom = &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: e.FieldRef.FieldPath}}
+		case e.EmailRef != nil:
+			ev.ValueFrom = secretKey(EmailCredentialSecretName(e.EmailRef.Name), string(e.EmailRef.Key))
 		default:
 			ev.Value = e.Value
 		}

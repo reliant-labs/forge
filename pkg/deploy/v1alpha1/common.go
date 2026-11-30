@@ -81,6 +81,11 @@ const (
 //     config, which uses the same reference kind. Like DatabaseRef it NAMES
 //     A WORKLOAD, never a hostname, so it cannot point outside the env.
 //
+//   - EmailRef — one connection fact (SMTP host, credential, From, ...) of
+//     a ManagedEmail in the same namespace, the hosted lowering of a
+//     forge.EmailRef. Like BucketRef it NAMES A SENDER, never a Secret, and
+//     resolves to the Secret the platform writes for it.
+//
 //   - ConfigMapRef — one key of a ConfigMap in the workload's namespace.
 //     FULL PROFILE ONLY.
 //
@@ -164,6 +169,11 @@ type EnvVar struct {
 	// (valueFrom.fieldRef.fieldPath). Full profile only.
 	// +optional
 	FieldRef *FieldRef `json:"fieldRef,omitempty"`
+
+	// EmailRef projects one connection fact of a ManagedEmail, read from
+	// the Secret the platform writes for it (EmailCredentialSecretName).
+	// +optional
+	EmailRef *EmailRef `json:"emailRef,omitempty"`
 }
 
 // ConfigMapKeyRef names one key of a ConfigMap in the workload's own
@@ -313,6 +323,11 @@ type DatabaseRef struct {
 	// Key is the credential part. Empty means uri.
 	// +optional
 	Key DatabaseCredentialKey `json:"key,omitempty"`
+	// Pooled reads the credential of the database's pooler (its PgBouncer)
+	// instead of the database's own: same role and password, the pooler's
+	// host. The database must declare a pooler.
+	// +optional
+	Pooled bool `json:"pooled,omitempty"`
 }
 
 // EffectiveKey resolves an unset Key to uri.

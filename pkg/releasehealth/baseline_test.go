@@ -260,3 +260,44 @@ func TestWithThinBaselines(t *testing.T) {
 		t.Errorf("a FAIL is never softened: %s", got)
 	}
 }
+
+// Judgeable names the figures an after window can still bear on, given the
+// before window, which is complete at the promotion. Under any, a service
+// whose before window is thin is never compared however its after window
+// grows (forge obs check --early-pass does not wait for it), so its worst
+// after window adds no finding and no hold; under none or every it can still
+// matter.
+func TestJudgeable(t *testing.T) {
+	thinBad := svc("new", 15, 5000, 0, 0.5, 100, 900)
+	thinBad.Browser = &BrowserHealth{Before: BrowserStats{PageViews: 1}, After: BrowserStats{PageViews: 5000, JSErrors: 5000}}
+	busy := svc("api", 1000, 1000, 0, 0, 100, 100)
+	busy.Browser = &BrowserHealth{Before: BrowserStats{PageViews: 900}, After: BrowserStats{PageViews: 3}}
+	with := func(policy string, services ...ServiceHealth) Report {
+		in := input(t, true, services...)
+		th, err := Resolve(Options{Overrides: map[string]string{ThresholdRequireBaseline: policy}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Thresholds = th
+		return Evaluate(in)
+	}
+
+	r := with(release.BaselineAny, busy, thinBad)
+	if requests, browser := r.Judgeable(thinBad); requests || browser {
+		t.Errorf("any: thin before window judgeable = %v, %v, want neither", requests, browser)
+	}
+	if len(r.Findings) != 0 || r.Verdict != Pass {
+		t.Errorf("any: the unjudgeable service's worst after window must change nothing: %s %+v", r.Verdict, r.Findings)
+	}
+	if requests, browser := r.Judgeable(busy); !requests || !browser {
+		t.Errorf("any: a busy before window judgeable = %v, %v, want both", requests, browser)
+	}
+	if !r.Compared(busy) || r.BrowserCompared(busy) {
+		t.Errorf("compared = %v, browser compared = %v, want true, false (3 page views after)", r.Compared(busy), r.BrowserCompared(busy))
+	}
+	for _, policy := range []string{release.BaselineNone, release.BaselineEvery} {
+		if requests, browser := with(policy, busy, thinBad).Judgeable(thinBad); !requests || !browser {
+			t.Errorf("%s: judgeable = %v, %v, want both", policy, requests, browser)
+		}
+	}
+}

@@ -13,14 +13,24 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // Run real Cobra parsing, credential resolution and Connect HTTP calls. Only
 // KCL rendering is replaced: no native runtime or subprocess in the short tier.
 func identityTestTarget(t *testing.T, endpoint string, identities ...string) {
 	t.Helper()
+	var shapes []release.ShapeIdentity
+	for _, name := range identities {
+		shapes = append(shapes, release.ShapeIdentity{Name: name})
+	}
+	identityTestTargetWithShapes(t, endpoint, shapes...)
+}
+
+func identityTestTargetWithShapes(t *testing.T, endpoint string, identities ...release.ShapeIdentity) {
+	t.Helper()
 	previous := resolveIdentityCloudTarget
-	resolveIdentityCloudTarget = func(_ context.Context, env, token string) (cloud.Endpoint, cloud.Credential, []string, error) {
+	resolveIdentityCloudTarget = func(_ context.Context, env, token string) (cloud.Endpoint, cloud.Credential, []release.ShapeIdentity, error) {
 		if env != "prod" {
 			return cloud.Endpoint{}, cloud.Credential{}, nil, fmt.Errorf("unexpected env %q", env)
 		}
@@ -230,7 +240,7 @@ func TestCloudIdentityParsing(t *testing.T) {
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			previous := resolveIdentityCloudTarget
-			resolveIdentityCloudTarget = func(context.Context, string, string) (cloud.Endpoint, cloud.Credential, []string, error) {
+			resolveIdentityCloudTarget = func(context.Context, string, string) (cloud.Endpoint, cloud.Credential, []release.ShapeIdentity, error) {
 				t.Fatal("invalid command reached credential resolution")
 				return cloud.Endpoint{}, cloud.Credential{}, nil, nil
 			}

@@ -120,7 +120,16 @@ The openai-go mapping, agent/tool/workflow spans, `genai.WithScope` for the
 user and org, and the 429 backoff event (`genai.RetryWait`, when you retry
 yourself as section 4 says) are in the package doc and `observability/ai`.
 AI spans are never sampled away. Record no prompt or completion text on a
-span: content capture is a later, opt-in phase.
+span: content capture is a later, opt-in phase. An app already traced by
+Langfuse, OpenLLMetry or OpenInference keeps its instrumentation and changes
+the exporter: `observability/llm-migration`.
+
+Scores judge a span, trace or conversation. A code evaluator writes one with
+`genai.RecordScore(ctx, observe.FromContext(ctx), genai.Score{...})` (the
+conventions' `gen_ai.evaluation.result` event); an end user's thumbs-up is
+the product event `genai.EventAIFeedback`, from the browser's
+`track("ai_feedback", {conversation_id, value: 1})` or `observe.Track`. Both
+land in the hosted scores table beside the spans.
 
 ## Rules
 

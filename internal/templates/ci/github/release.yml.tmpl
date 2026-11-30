@@ -120,6 +120,23 @@ jobs:
           go-version-file: go.mod
       - name: Install forge
 {{installForgeRun 8}}
+      # The cut scans each artifact's SBOM with grype, and fetches its 205 MB
+      # database (3.3 GiB unpacked) when the runner has none: a release is
+      # scanned by default, as it is linted and tested. Restore the newest
+      # cached database; the cut refreshes it when the listing names a newer
+      # build. Save under a unique run/attempt key: caches are immutable, so
+      # reusing a daily key would discard refreshes later that same day.
+      # Drop these steps to download on every run instead.
+      - name: Set the vulnerability database directory
+        run: |
+          echo "FORGE_VULN_DB_DIR=$HOME/.cache/forge/vulndb" >> "$GITHUB_ENV"
+      - name: Restore the vulnerability database
+        id: vulndb
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{"{{"}} env.FORGE_VULN_DB_DIR {{"}}"}}
+          key: forge-vulndb-v6-${{"{{"}} github.run_id {{"}}"}}-${{"{{"}} github.run_attempt {{"}}"}}
+          restore-keys: "forge-vulndb-v6-" # gitleaks:allow a cache key prefix, not a secret
       - name: Build, push and record the release
         # ONE command: --release implies --push (a release pins registry
         # digests, and a local tag cannot be promoted anywhere) and records the
@@ -140,6 +157,15 @@ jobs:
         #   printf '%s' "$TOKEN" | forge registry login {{.BuildEnv}} \
         #     --username <user> --password-stdin
         run: forge env build {{.BuildEnv}} --release "$VERSION" --gate-json build.json
+      - name: Save the vulnerability database
+        # Preserve refreshes even when an earlier database was restored.
+        # A cut that fetched nothing (--no-vuln-db-pull, or no network)
+        # leaves no directory, which this step warns about and skips.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{"{{"}} env.FORGE_VULN_DB_DIR {{"}}"}}
+          key: forge-vulndb-v6-${{"{{"}} github.run_id {{"}}"}}-${{"{{"}} github.run_attempt {{"}}"}}
       - name: Summary
         if: always()
         run: forge ci summarize build.json >> "$GITHUB_STEP_SUMMARY" || true

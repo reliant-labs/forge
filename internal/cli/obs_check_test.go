@@ -381,7 +381,16 @@ func TestObsCheckEarlyPass(t *testing.T) {
 		{"less observed than asked", []string{open, open, done}, "20m", 2, false},
 		{"a warn finding waits for the window", []string{healthReply("RELEASE_VERDICT_INCONCLUSIVE", false, latencyFinding, ""), done}, "5m", 1, false},
 		{"rollout not finished", []string{strings.Replace(open, `"versionShare":1`, `"versionShare":0.6`, 1), done}, "5m", 1, false},
-		{"a second service too quiet waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"},"versionShare":1}]`, 1), done}, "5m", 1, false},
+		{"a second service too quiet so far waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"900"},"after":{"requests":"3"},"versionShare":1}]`, 1), done}, "5m", 1, false},
+		// A thin baseline can be ignored only while the service has no
+		// after requests; observed request traffic needs its own proof.
+		{"a baseline-thin service with requests waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"}}]`, 1), done}, "5m", 1, false},
+		{"a baseline-thin service without requests is not waited for", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"}}]`, 1), done}, "5m", 0, true},
+		{"a frontend with too few page views to judge is not waited for", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","browser":{"before":{"pageViews":"1"},"after":{"requests":"229","failedRequests":"5"}}}]`, 1), done}, "5m", 0, true},
+		{"a judged frontend short of page views waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","browser":{"before":{"pageViews":"900"},"after":{"pageViews":"3"}}}]`, 1), done}, "5m", 1, false},
+		{"an unjudged service with request traffic waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"5"},"after":{"requests":"3"},"versionShare":0.4}]`, 1), done}, "5m", 1, false},
+		{"a browser-only frontend's incomplete rollout waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"web","signal":"browser","versionShare":0.4,"browser":{"before":{"pageViews":"900"},"after":{"pageViews":"900"}}}]`, 1), done}, "5m", 1, false},
+		{"nothing judged at all waits for the window", []string{strings.Replace(open, `"before":{"requests":"900",`, `"before":{"requests":"9",`, 1), done}, "5m", 1, false},
 		{"a second service with no version share waits for the window", []string{strings.Replace(open, `"versionShare":1}]`, `"versionShare":1},{"service":"worker","before":{"requests":"900"},"after":{"requests":"900"}}]`, 1), done}, "5m", 1, false},
 		{"a new issue waits for the window", []string{healthReply("RELEASE_VERDICT_INCONCLUSIVE", false, "", `"newIssues":[{"id":"i1","service":"api","title":"boom","events":"9"}],`), done}, "5m", 1, false},
 	} {
@@ -400,6 +409,27 @@ func TestObsCheckEarlyPass(t *testing.T) {
 				t.Errorf("early_pass = %v, want set: %v", doc["early_pass"], tc.wantEarly)
 			}
 		})
+	}
+}
+
+func TestObsCheckEarlyPassBrowserOnlyVersionShare(t *testing.T) {
+	partial, full := 0.4, 1.0
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	for _, share := range []*float64{nil, &partial, &full} {
+		r := releasehealth.Report{
+			After: releasehealth.Range{From: now.Add(-15 * time.Minute), To: now},
+			Services: []releasehealth.ServiceHealth{{
+				Service: "web", VersionShare: share,
+				Browser: &releasehealth.BrowserHealth{
+					Before: releasehealth.BrowserStats{PageViews: 900},
+					After:  releasehealth.BrowserStats{PageViews: 900},
+				},
+			}},
+		}
+		wantPass := share != nil && *share >= earlyPassVersionShare
+		if why := earlyPassWhy(r, 5*time.Minute); (why != "") != wantPass {
+			t.Errorf("browser-only service early pass = %q with share %v, want pass %v", why, share, wantPass)
+		}
 	}
 }
 

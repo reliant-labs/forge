@@ -151,7 +151,18 @@ func compositionDependencyKeys(consumers []release.Consumer, workload string) []
 // already-digest-pinned external image. A registry outage is an error, never tag
 // fallback or proof of absence. Receipts attest actual builder inputs separately.
 func resolveCompositionArtifact(ctx context.Context, ref, version string, receipt *release.BuildReceipt, source *release.Source) (release.SnapshotArtifact, error) {
-	digest, platforms, err := externalImageDigestResolver(ctx, ref)
+	return resolveCompositionArtifactWith(ctx, externalImageDigestResolver, ref, version, receipt, source)
+}
+
+// imageDigestResolver reads a pushed image's descriptor digest and platforms
+// from its registry: externalImageDigestResolver's signature.
+type imageDigestResolver func(ctx context.Context, ref string) (digest string, platforms []string, err error)
+
+// resolveCompositionArtifactWith is resolveCompositionArtifact reading the
+// registry through resolve, so a caller that binds many slots can share one
+// read per distinct reference (imageDigestMemo).
+func resolveCompositionArtifactWith(ctx context.Context, resolve imageDigestResolver, ref, version string, receipt *release.BuildReceipt, source *release.Source) (release.SnapshotArtifact, error) {
+	digest, platforms, err := resolve(ctx, ref)
 	if err != nil {
 		return release.SnapshotArtifact{}, fmt.Errorf("verify snapshot artifact %s: %w", ref, err)
 	}

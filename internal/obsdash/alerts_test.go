@@ -32,8 +32,8 @@ func TestGoldenDefaultAlertSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rules) != 18 {
-		t.Fatalf("got %d default rules, want the 5 telemetry rules (error rate, latency, silent, JS errors, LCP), the 5 customer-metadata rules, the three issue markers (new, regressed, spike), ReleaseRegressed, ServiceAnomaly, DeployFailed and the two quota levels", len(rules))
+	if len(rules) != 20 {
+		t.Fatalf("got %d default rules, want the 5 telemetry rules (error rate, latency, silent, JS errors, LCP), the 5 customer-metadata rules, the 2 cron rules (run failed, missed schedule), the three issue markers (new, regressed, spike), ReleaseRegressed, ServiceAnomaly, DeployFailed and the two quota levels", len(rules))
 	}
 	var b strings.Builder
 	for _, r := range rules {
@@ -246,7 +246,7 @@ func byAlert(rules []AlertRule) map[string]AlertRule {
 	return m
 }
 
-var metadataRuleIDs = []string{"crash-loop", "oom-killed", "memory-near-limit", "image-pull-failed", "evicted"}
+var metadataRuleIDs = []string{"crash-loop", "oom-killed", "memory-near-limit", "image-pull-failed", "evicted", CronRunFailed, CronMissedSchedule}
 
 func TestMetadataDefaultsReadCustomerMetadataByEnvID(t *testing.T) {
 	rules, _ := ResolveAlertDefaults(AlertInputOf(fixture()), "dev", nil)
@@ -313,7 +313,7 @@ func TestOptingOutOfMetadataSkipsTheMetadataDefaults(t *testing.T) {
 	}
 	// A different category changes nothing here.
 	rules, skipped, _ = ResolveAlertDefaultsFor(in, "dev", nil, []string{"logs", "profiles"})
-	if len(skipped) != 0 || len(rules) != 18 {
+	if len(skipped) != 0 || len(rules) != 20 {
 		t.Errorf("opting out of logs skipped %v and left %d rules", skipped, len(rules))
 	}
 }

@@ -1,8 +1,9 @@
 """
-Negative test — a hosted workload cannot send mail yet: the platform opens no SMTP egress for it.
+Negative test — a hosted workload cannot send through its own SMTP server yet: the platform opens SMTP egress only to Reliant-hosted email.
 """
 
-# expect: sending mail from a hosted workload is not yet available on hosted
+# expect: is on forge.EmailOnSMTP and is read by a workload on forge.OnHosted
+# expect: sending through your own SMTP server from a hosted workload is not yet available on hosted
 
 import forge
 import forge.workloads as fw

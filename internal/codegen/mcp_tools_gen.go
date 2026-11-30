@@ -13,9 +13,9 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// MCPToolsGenPath declares the generated tool table, relative to the project
-// root; each service's tools are in its MCPToolsServicePath file.
-const MCPToolsGenPath = "pkg/middleware/mcp_tools_gen.go"
+// MCPToolsGenPath declares the scaffold-once tool registry, relative to the
+// project root; each service's derived tools are in its MCPToolsServicePath file.
+const MCPToolsGenPath = "pkg/middleware/mcp_tools.go"
 
 // MCPSchemaDoc is protoc-gen-connect-openapi's `format=jsonschema` document:
 // one JSON Schema (draft 2020-12) per message, enum and well-known type the
@@ -145,9 +145,9 @@ func MCPToolsServicePath(svc ServiceDef) string {
 // relative to the project root.
 //
 // The table is a tree, not one file, so it keeps forge's merge invariant:
-// MCPToolsGenPath declares MCPTools empty and names no service, and each
-// service's tools are their own MCPToolsServicePath file, appended to
-// MCPTools at package init. Services that opt in, change or leave on two
+// MCPToolsGenPath is scaffold-once registry glue exposing MCPTools() and
+// naming no service. Each service's tools are their own MCPToolsServicePath
+// file, appended to the private registry at package init. Services that opt in, change or leave on two
 // branches touch different files, and a file holds exactly one connect
 // import, so two services whose Go packages share a name never collide on
 // an alias. No tools renders the empty table alone: the scaffolded

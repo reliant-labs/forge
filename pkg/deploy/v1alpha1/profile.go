@@ -95,6 +95,7 @@ var FieldProfiles = map[string]Profile{
 	"env.databaseRef":            ProfileRestricted,
 	"env.databaseRef.name":       ProfileRestricted,
 	"env.databaseRef.key":        ProfileRestricted,
+	"env.databaseRef.pooled":     ProfileRestricted,
 	// bucketRef names a bucket of the workload's own environment, like
 	// databaseRef names a database: it reaches nothing outside the env.
 	"env.bucketRef":      ProfileRestricted,
@@ -110,6 +111,14 @@ var FieldProfiles = map[string]Profile{
 	"env.secretRef":             ProfileFull,
 	"env.configMapRef":          ProfileFull,
 	"env.fieldRef":              ProfileFull,
+
+	// emailRef names a mail sender of the workload's own environment, like
+	// bucketRef names a bucket: it reaches nothing outside the env. A
+	// control plane that does not run hosted email yet is refused at deploy
+	// (release.CapabilityManagesEmail), not here.
+	"env.emailRef":      ProfileRestricted,
+	"env.emailRef.name": ProfileRestricted,
+	"env.emailRef.key":  ProfileRestricted,
 
 	"ports":          ProfileRestricted,
 	"ports.name":     ProfileRestricted,

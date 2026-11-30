@@ -58,7 +58,7 @@ func resolveIdentityImportTargetForHost(ctx context.Context, env string, f *clou
 	projectDir := projectDirForKCL()
 	// Render with the running stack's worktree ports, without claiming a block.
 	// A plain render falls back to base ports and can reach another checkout.
-	e, err := readEnvConfigEntities(ctx, projectDir, env)
+	e, unstarted, err := readEnvStackEntities(ctx, projectDir, env)
 	if err != nil {
 		return nil, fmt.Errorf("resolve identity import target for env %q: %w", env, err)
 	}
@@ -70,6 +70,11 @@ func resolveIdentityImportTargetForHost(ctx context.Context, env string, f *clou
 		in, err := devIdentityInput(e, id, projectDir, prov)
 		if err != nil {
 			return nil, err
+		}
+		// A linked worktree that never started its stack would import into
+		// the PRIMARY checkout's IdP: its issuer port is only a preview.
+		if unstarted.previewsURL(in.BaseURL) {
+			return nil, unstarted.refusal("its host IdP", "")
 		}
 		if expectIssuer != "" && in.BaseURL != expectIssuer {
 			return nil, errors.New("resolved host issuer does not match --expect-host-issuer; nothing was imported")

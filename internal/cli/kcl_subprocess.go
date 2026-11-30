@@ -7,7 +7,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,11 +86,21 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 	if env != "" {
 		args = append(args, "--render-env", env, "--render-context", mode)
 		if c.Active {
-			args = append(args, "--render-active")
+			selection, err := json.Marshal(devstack.Active())
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, "--render-active", "--render-active-options", string(selection))
 		}
 		if c.Materialize {
 			args = append(args, "--materialize")
 		}
+	}
+	// Carry previews and the rendered output in a stdout envelope. No caller-
+	// supplied filesystem path is opened by the child.
+	previewReport := blockPreviewsFrom(ctx) != nil && env != "" && mode == "inspect"
+	if previewReport {
+		args = append(args, "--render-preview-report", "stdout")
 	}
 	for _, option := range options {
 		args = append(args, "-D", option)
@@ -110,7 +122,32 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 	if stderr.Len() > 0 {
 		_, _ = os.Stderr.Write(stderr.Bytes())
 	}
+	if previewReport {
+		return readBlockPreviewReport(stdout.Bytes(), blockPreviewsFrom(ctx))
+	}
 	return stdout.Bytes(), nil
+}
+
+// blockPreviewReport is internal stdout transport, independent of the render
+// format (including raw output). Output is encoded as bytes, not JSON syntax.
+type blockPreviewReport struct {
+	Output   []byte
+	Previews []blockPreview
+}
+
+func readBlockPreviewReport(data []byte, rec *blockPreviews) ([]byte, error) {
+	var report blockPreviewReport
+	if err := json.Unmarshal(data, &report); err != nil {
+		return nil, fmt.Errorf("parse the KCL preview report: %w", err)
+	}
+	for _, p := range report.Previews {
+		rec.add(p.Key, p.Base)
+	}
+	return report.Output, nil
+}
+
+func writeBlockPreviewReport(w io.Writer, out []byte, rec *blockPreviews) error {
+	return json.NewEncoder(w).Encode(blockPreviewReport{Output: out, Previews: rec.all()})
 }
 
 // kclChildFailureTailLines bounds how much of a failed child's stdout is
@@ -142,7 +179,9 @@ const (
 	kclChildSilentNote       = "(the KCL child printed nothing on stderr or stdout before it exited)"
 )
 
-func armChildKCLContext(projectDir, env, mode string, materialize, active bool) error {
+// rec, when non-nil, records the keys an inspect render previews (the child
+// side of --render-preview-report).
+func armChildKCLContext(projectDir, env, mode string, materialize, active bool, rec *blockPreviews, selected string) error {
 	if mode != "read" && mode != "inspect" && mode != "claim" {
 		return fmt.Errorf("invalid --render-context %q: use read, inspect or claim", mode)
 	}
@@ -156,12 +195,24 @@ func armChildKCLContext(projectDir, env, mode string, materialize, active bool) 
 	kclplugin.UseStackPortStore(projectDir, env, mode != "claim")
 	switch mode {
 	case "inspect":
-		kclplugin.UseBlockAllocator(inspectBlockAllocator(projectDir, env, os.Stderr))
+		kclplugin.UseBlockAllocator(inspectBlockAllocator(projectDir, env, os.Stderr, rec))
 	case "claim":
 		// Reuse the launch arming path; renderToLaunch does not probe KCL,
 		// so the child cannot recurse into another evaluation process.
 		_, restore := activateDevStack(context.Background(), projectDir, env, renderToLaunch, claimNewBlocks)
 		defer restore()
+	}
+	if selected != "" {
+		if !active {
+			return fmt.Errorf("--render-active-options requires --render-active")
+		}
+		var opts devstack.Options
+		if err := json.Unmarshal([]byte(selected), &opts); err != nil {
+			return fmt.Errorf("parse --render-active-options: %w", err)
+		}
+		// Claim arming above also resolves git facts. Restore the parent's
+		// selection afterwards, before any KCL or allocator runs.
+		devstack.SetActive(opts)
 	}
 	if materialize {
 		armMaterializer(projectDir, env)

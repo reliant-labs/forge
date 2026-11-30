@@ -52,6 +52,7 @@ func TestLocalPremergeGateMirrorsThePullRequestTier(t *testing.T) {
 		"SKIP=go-vet-mod,proto-generated",
 		"scripts/check-licenses.sh",
 		"scripts/check-npm-licenses.sh web-runtime",
+		`scripts/ci-python-sdk-test.sh "$base"`,
 		`scripts/ci-golangci-changed.sh "$base"`,
 	} {
 		if !strings.Contains(script, want) {
@@ -71,6 +72,7 @@ func TestLocalPremergeGateMirrorsThePullRequestTier(t *testing.T) {
 		"SKIP: go-vet-mod,proto-generated",
 		"./scripts/check-licenses.sh",
 		"./scripts/check-npm-licenses.sh web-runtime",
+		"run: " + pythonSDKStep + "\n",
 		"scripts/ci-golangci-changed.sh HEAD^1",
 	} {
 		if !strings.Contains(ci, want) {

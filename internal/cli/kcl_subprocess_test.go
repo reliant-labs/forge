@@ -269,7 +269,7 @@ func TestIsolatedKCLContextRefusesInvalidCapabilities(t *testing.T) {
 		mode        string
 		materialize bool
 	}{{"", false}, {"write", false}, {"read", true}, {"inspect", true}} {
-		if err := armChildKCLContext(t.TempDir(), "dev", tc.mode, tc.materialize, false); err == nil {
+		if err := armChildKCLContext(t.TempDir(), "dev", tc.mode, tc.materialize, false, nil, ""); err == nil {
 			t.Fatalf("accepted capability %+v", tc)
 		}
 	}

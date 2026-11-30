@@ -4461,16 +4461,19 @@ benefits:
 
   - id: hosted-workloads
     category: host
-    title: Services, workers and jobs hosted
+    title: Services, workers, jobs and crons hosted
     claim: >-
       Services, workers and gating jobs run hosted under a restricted profile
       (read-only root filesystem, no service-account token, restricted pod
-      security, quota and egress containment); cron-kind workloads and operators
-      need a cluster you run.
+      security, quota and egress containment), and so do cron jobs where the
+      env's control plane has switched them on, each run its own pod billed
+      per second; operators need a cluster you run.
     availability: hosted
     evidence:
       - external: control-plane:internal/operators/workload/doc.go
       - external: control-plane:internal/operators/workload/decorate.go
+      - external: control-plane:internal/operators/workload/cronjob.go
+      - external: control-plane:internal/billing/inframeter/run_meter.go
 
   - id: hosted-registry
     category: host
@@ -5573,17 +5576,33 @@ glance:
 # beside the wins, so an agent can recommend forge where it fits and say
 # plainly where it does not. Same evidence rules as a benefit.
 limits:
-  - id: no-hosted-cron-or-operators
-    title: No hosted cron jobs or operators
+  - id: no-hosted-operators
+    title: No hosted operators
     claim: >-
-      Hosting runs services, workers and jobs, not cron-kind workloads or
-      Kubernetes operators.
+      Hosting runs services, workers, jobs and cron jobs, not Kubernetes
+      operators.
     instead: >-
-      a worker that runs its own schedule runs hosted; bind a cron job or an
-      operator to a cluster you run and keep the rest hosted.
+      bind an operator to a cluster you run and keep the rest hosted.
     evidence:
       - skill: deploy/hosting
       - external: control-plane:internal/operators/workload/doc.go
+  - id: hosted-cron-per-env
+    title: Hosted cron is per env
+    claim: >-
+      A `kind = "cron"` workload runs hosted only where the env's control plane
+      has switched hosted cron on, which Reliant's production hosting has not
+      done yet (a deploy with one is refused there, naming the reason, before
+      anything is applied); where it runs, its schedule is read in UTC unless
+      it sets `timeZone`, it fires at most once a minute and never overlaps a
+      run still going, and each run is limited to 1 hour by default and 24
+      hours at most.
+    instead: >-
+      a worker that runs its own schedule (`forge scaffold worker <name> --kind
+      cron`) runs hosted everywhere; or bind the cron job to a cluster you run
+      and keep the rest hosted.
+    evidence:
+      - skill: deploy/hosting
+      - path: pkg/deploy/v1alpha1/profile.go
   - id: codegen-is-go
     title: Generated backends are Go
     claim: >-

@@ -54,6 +54,24 @@ func TestPreflightHostedAdmitsWithoutARelease(t *testing.T) {
 	}
 }
 
+// A cron is a hosted kind: the plan admits it beside the API, reading the
+// database the API reads. Whether the env's control plane has switched hosted
+// cron on is the platform's to answer at publish, not the CLI's.
+func TestPreflightHostedAdmitsACron(t *testing.T) {
+	g := preflightGroup(publicBackend())
+	g.Services = append(g.Services, ResolvedService{Name: "nightly", Hosted: &HostedWorkload{Tier: HostedTierWorkload, Artifact: "hounders", Workload: &v1alpha1.WorkloadSpec{
+		Kind: v1alpha1.KindCron, Image: "hounders", Args: []string{"sweep"}, Schedule: "@daily",
+		Env: []v1alpha1.EnvVar{{Name: "DATABASE_URL", DatabaseRef: &v1alpha1.DatabaseRef{Name: "hounders"}}},
+	}}})
+	items, err := PreflightHosted(g)
+	if err != nil {
+		t.Fatalf("PreflightHosted refused a hosted cron: %v", err)
+	}
+	if len(items) != 4 {
+		t.Fatalf("admitted %d workload(s), want 4", len(items))
+	}
+}
+
 // Every rule the deploy's plan applies is applied here, and each refusal is
 // the plan's own words. The reference checks are new: the platform would
 // publish these specs and wait forever.
@@ -91,14 +109,14 @@ func TestPreflightHostedRefusesWhatTheDeployWould(t *testing.T) {
 		},
 		"a kind the platform does not run": {
 			func(g *ServiceGroup) {
-				g.Services[0].Hosted.Workload.Kind = v1alpha1.KindCron
-				g.Services[0].Hosted.Workload.Schedule = "@hourly"
+				g.Services[0].Hosted.Workload.Kind = v1alpha1.KindOperator
+				g.Services[0].Hosted.Workload.CRDs = []string{"Widget"}
 				g.Services[0].Hosted.Workload.Ports = nil
 				g.Services[0].Hosted.Workload.Probes = nil
 				g.Services = g.Services[:1]
 				g.Services[0].Hosted.Workload.Env = nil
 			},
-			"cron",
+			`kind "operator"`,
 		},
 		"a workload name the CR cannot carry": {
 			func(g *ServiceGroup) {

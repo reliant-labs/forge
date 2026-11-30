@@ -147,12 +147,15 @@ func TestWorkloadValidateRestrictedProfile(t *testing.T) {
 	mustPass(t, WorkloadSpec{Kind: KindWorker, Image: pinnedImage, Replicas: 3}, ProfileRestricted)
 	mustPass(t, WorkloadSpec{Kind: KindJob, Image: pinnedImage, Args: []string{"migrate"}, Before: []string{BeforeAll}}, ProfileRestricted)
 	mustPass(t, WorkloadSpec{Kind: KindJob, Image: pinnedImage, Args: []string{"seed"}, DeployPhase: DeployPhasePostRollout}, ProfileRestricted)
+	mustPass(t, WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily"}, ProfileRestricted)
 
 	cases := map[string]struct {
 		spec WorkloadSpec
 		want string
 	}{
-		"cron kind": {WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily"}, `kind "cron" is not allowed under the restricted profile: cron is not available on hosted until metering covers it`},
+		// A hosted cron is admitted, but not with what stays Full-only.
+		"cron with sidecars": {WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily", Sidecars: []Container{{Name: "proxy", Image: pinnedImage}}},
+			"sidecars: not allowed under the restricted profile"},
 		"operator kind": {WorkloadSpec{Kind: KindOperator, Image: pinnedImage, CRDs: []string{"W"}},
 			`kind "operator" is not allowed under the restricted profile`},
 		"tool kind": {WorkloadSpec{Kind: KindTool, Image: pinnedImage}, `kind "tool" is not allowed under the restricted profile`},
@@ -236,8 +239,8 @@ func TestFieldProfilesClassifyEverySpecField(t *testing.T) {
 		}
 	}
 	sort.Strings(restrictedKinds)
-	if strings.Join(restrictedKinds, ",") != "job,service,worker" {
-		t.Errorf("Restricted kinds = %v, want job, service, worker (ADR 0002 §3)", restrictedKinds)
+	if strings.Join(restrictedKinds, ",") != "cron,job,service,worker" {
+		t.Errorf("Restricted kinds = %v, want cron, job, service, worker (ADR 0002 §3; cron since the hosted platform meters each run)", restrictedKinds)
 	}
 }
 

@@ -853,7 +853,6 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "nodeSelector" = "hosted placement (the isolation pool) is decided by the platform, never by the workload's author"
     "podAnnotations" = "pod annotations drive platform integrations (mesh injection, runtime class, autoscalers) that the hosted platform owns"
     "priorityClassName" = "the hosted platform ranks hosted pods itself, on its own priority ladder; a class you chose could preempt another hosted user's pods, or the platform's own"
-    "schedule" = "cron is not available on hosted until metering covers it"
     "securityContext" = "the hosted platform owns the pod identity (uid, gid, filesystem) its isolation depends on"
     "serviceAccount" = "hosted workloads run under a platform-owned ServiceAccount; naming another one would borrow its identity"
     "serviceAccountAnnotations" = "hosted workloads run under a platform-owned ServiceAccount; cloud workload identity is bound by the platform, never by the workload's author"
@@ -865,7 +864,6 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
 }
 
 RESTRICTED_KIND_REASONS: {str:str} = {
-    "cron" = "cron is not available on hosted until metering covers it"
     "operator" = "an operator needs cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "tool" = "a tool is never scheduled, so there is nothing for the hosted runtime to run"
 }

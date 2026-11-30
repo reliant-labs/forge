@@ -589,3 +589,39 @@ func TestGenerateTidiesBeforeTheCompositionTypeLoad(t *testing.T) {
 		t.Errorf("the pre-composition tidy (#%d) runs after the composition step (#%d)", tidy, compose)
 	}
 }
+
+// TestSkipCompileCheckSkipsOnlyTheCompile pins --skip-compile-check: the
+// compile check (the whole-tree and the --scope form) is off, every other
+// validate-tagged step (the deploy KCL load check) still runs, and the run
+// is never recorded as a verified fixed point. A merge gate that compiles
+// the same tree itself passes it; --skip-validate, which also drops the KCL
+// check, would weaken that gate.
+func TestSkipCompileCheckSkipsOnlyTheCompile(t *testing.T) {
+	ctx := &pipelineContext{SkipCompile: true, Scope: []string{"internal/x"}}
+	for _, s := range generateSteps() {
+		if s.Tag != "validate" {
+			continue
+		}
+		wantOff := s.Name == goBuildValidateStep || s.Name == scopedValidateStep
+		if off := stepGatedOnCompile(s); off != wantOff {
+			t.Errorf("step %q: skipped by --skip-compile-check = %v, want %v", s.Name, off, wantOff)
+		}
+	}
+	if !gateValidateNotSkipped(ctx) {
+		t.Error("--skip-compile-check must not turn the rest of validate off")
+	}
+	if !gateCompileNotSkipped(&pipelineContext{}) {
+		t.Error("the compile check is on by default")
+	}
+	if m := generateCacheModeFor(pipelineFlags{Cache: true, SkipCompile: true}); m.record || !m.consult {
+		t.Error("a run that skipped its compile check may consult a verified record but must never make one")
+	}
+}
+
+// stepGatedOnCompile reports whether s's gate turns off when only
+// SkipCompile is set, every other gate input made to pass.
+func stepGatedOnCompile(s GenStep) bool {
+	on := &pipelineContext{Scope: []string{"internal/x"}}
+	off := &pipelineContext{Scope: []string{"internal/x"}, SkipCompile: true}
+	return s.Gate(on) && !s.Gate(off)
+}

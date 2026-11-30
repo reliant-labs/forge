@@ -184,6 +184,7 @@ func newGenerateCmd() *cobra.Command {
 		explain         bool
 		explainDrift    bool
 		skipValidate    bool
+		skipCompile     bool
 		skipPreChecks   bool
 		skipConfigCheck bool
 		checkOnly       bool
@@ -220,6 +221,7 @@ func newGenerateCmd() *cobra.Command {
 				return runGeneratePlan(".", pipelineFlags{
 					Force:           force,
 					SkipValidate:    skipValidate,
+					SkipCompile:     skipCompile,
 					SkipPreChecks:   skipPreChecks,
 					SkipConfigCheck: skipConfigCheck,
 					ForceCleanup:    forceCleanup,
@@ -233,6 +235,7 @@ func newGenerateCmd() *cobra.Command {
 				Force:              force,
 				ExplainDrift:       explainDrift,
 				SkipValidate:       skipValidate,
+				SkipCompile:        skipCompile,
 				SkipPreChecks:      skipPreChecks,
 				SkipConfigCheck:    skipConfigCheck,
 				ForceCleanup:       forceCleanup,
@@ -313,6 +316,7 @@ func newGenerateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&explain, "explain", false, "Print a per-file provenance log after generate")
 	cmd.Flags().BoolVar(&explainDrift, "explain-drift", false, "On Tier-1 drift, run the pipeline with drifted files redirected to .forge/render/ side renders, print a bounded diff of on-disk vs fresh render per file, then fail with the drift report (explains; never overwrites or approves)")
 	cmd.Flags().BoolVar(&skipValidate, "skip-validate", false, "Skip the final validate step — compiling every package and _test.go, as 'go build ./...' would, without linking (useful during multi-lane migrations when the tree is in a partial-build state)")
+	cmd.Flags().BoolVar(&skipCompile, "skip-compile-check", false, "Skip only the final compile check (every package and _test.go, as 'go build ./...' would, without linking); the deploy KCL load check still runs. For a caller that compiles the same tree itself in the same run (a merge gate's build and test-build phases), so the module is not compiled twice. The run is not recorded as verified.")
 	cmd.Flags().BoolVar(&skipPreChecks, "skip-pre-checks", false, "Bypass the pre-codegen contract-shape check (useful when a parallel lane's contract violation would otherwise block regen of this lane)")
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "Run generate into a tmpdir and diff against the current tree; exit 1 on drift (for CI guards)")
 	cmd.Flags().BoolVar(&forceCleanup, "force-cleanup", false, "Also delete stale generated files that carry hand-edits. Generate always deletes the stale files nobody edited; without this flag it lists the edited ones and keeps them.")
@@ -357,16 +361,17 @@ func newGenerateCmd() *cobra.Command {
 	// visible set is pinned by TestGenerateHelpSurface — a new flag must
 	// consciously pick a side. See help_dev.go for the rule of thumb.
 	hideDevFlags(cmd,
-		"explain-drift",     // drift forensics (debugging the drift guard)
-		"skip-validate",     // multi-lane migration escape hatch
-		"skip-pre-checks",   // parallel-lane escape hatch
-		"templates-only",    // forge-template-development fast path
-		"steps",             // pipeline narrowing (internal/agent fast paths)
-		"strict",            // pipeline-hardening mode for forge CI/dev
-		"plan",              // pipeline introspection (debugging gates)
-		"skip-config-check", // parallel-lane / mid-migration escape hatch
-		"no-revert",         // codegen forensics (inspect the output that failed to build)
-		"timings",           // pipeline profiling (where a run's wall time went)
+		"explain-drift",      // drift forensics (debugging the drift guard)
+		"skip-validate",      // multi-lane migration escape hatch
+		"skip-compile-check", // a gate that compiles the same tree itself
+		"skip-pre-checks",    // parallel-lane escape hatch
+		"templates-only",     // forge-template-development fast path
+		"steps",              // pipeline narrowing (internal/agent fast paths)
+		"strict",             // pipeline-hardening mode for forge CI/dev
+		"plan",               // pipeline introspection (debugging gates)
+		"skip-config-check",  // parallel-lane / mid-migration escape hatch
+		"no-revert",          // codegen forensics (inspect the output that failed to build)
+		"timings",            // pipeline profiling (where a run's wall time went)
 	)
 
 	// --check and --plan/--dry-run write nothing in this checkout
@@ -423,6 +428,12 @@ type pipelineFlags struct {
 	// SkipValidateNote replaces the "--skip-validate" banner for a caller
 	// that skips the compile check on the user's behalf (`project new`).
 	SkipValidateNote string
+	// SkipCompile skips only the final compile check (the go build validate
+	// step, and its --scope form); the deploy KCL load check still runs,
+	// unlike SkipValidate. For a caller that compiles the same tree in the
+	// same run: a merge gate whose build and test-build phases compile
+	// every package and test variant again (reliant's scripts/merge-gate.sh).
+	SkipCompile bool
 
 	SkipPreChecks bool
 	// SkipConfigCheck opts out of the forge.yaml ↔ filesystem cross-
@@ -577,6 +588,8 @@ func announceSkippedChecks(flags pipelineFlags) {
 		fmt.Println(flags.SkipValidateNote)
 	case flags.SkipValidate:
 		fmt.Println("⏩ --skip-validate: the final compile check (validate generated code) will be skipped")
+	case flags.SkipCompile:
+		fmt.Println("⏩ --skip-compile-check: the final compile check will be skipped (the deploy KCL load check still runs)")
 	}
 	if flags.SkipPreChecks {
 		fmt.Println("⚠️  pre-codegen contract check skipped via --skip-pre-checks")

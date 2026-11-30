@@ -193,9 +193,9 @@ func buildEvidenceSnapshot(ctx context.Context, projectDir, env string, doc envS
 // in the registry (two `docker buildx imagetools inspect` children each), and
 // a large env has dozens of slots over a handful of images: control-plane's
 // prod read the same project image once per workload, one after another,
-// for two minutes of a release cut. So the slots a frontend refuses — bound
-// from the render alone — are checked before any read, and every distinct
-// reference is then read once, several at a time, before the slots are bound
+// for two minutes of a release cut. So slot targets and frontends — checked
+// from the render alone — are validated in binding order before any read,
+// and every distinct reference is then read once, several at a time, before the slots are bound
 // in their usual order from those answers. What is bound, and in what order,
 // is unchanged.
 func bindEvidenceSlots(ctx context.Context, candidate *release.Snapshot, entities *KCLEntities, rel release.Release, refs map[release.ConsumerKey]map[string]string) error {
@@ -220,24 +220,23 @@ func bindEvidenceSlots(ctx context.Context, candidate *release.Snapshot, entitie
 		}
 	}
 	ordered := append(append(make([]slot, 0, len(primary)+len(auxiliary)), primary...), auxiliary...)
-	// A frontend slot reads no registry: a seal one refuses costs none.
+	// Validate targets in binding order before any registry read: a later
+	// registry failure must not mask an invalid target's refusal.
+	var reads []string
 	for _, s := range ordered {
 		if s.name == "frontend" {
 			if _, err := evidenceFrontendArtifact(candidate, entities, rel, refs, s.consumer.Key); err != nil {
 				return err
 			}
-		}
-	}
-	resolve := newImageDigestMemo(externalImageDigestResolver)
-	var reads []string
-	for _, s := range ordered {
-		if s.name == "frontend" {
 			continue
 		}
-		if t, err := evidenceSlotTargetOf(entities, rel, refs, s.consumer.Key, s.name); err == nil {
-			reads = append(reads, t.ref)
+		t, err := evidenceSlotTargetOf(entities, rel, refs, s.consumer.Key, s.name)
+		if err != nil {
+			return err
 		}
+		reads = append(reads, t.ref)
 	}
+	resolve := newImageDigestMemo(externalImageDigestResolver)
 	resolve.prefetch(ctx, reads, evidenceRegistryReadParallelism)
 	for _, s := range ordered {
 		if err := bindEvidenceSlot(ctx, candidate, entities, rel, refs, resolve.resolve, s.consumer.Key, s.name); err != nil {

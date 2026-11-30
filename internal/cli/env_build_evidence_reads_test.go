@@ -156,6 +156,38 @@ func TestEvidenceSealRefusedByAFrontendReadsNoRegistry(t *testing.T) {
 	}
 }
 
+func TestEvidenceSealInvalidTargetReadsNoRegistry(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		ref  string
+		want string
+	}{
+		{name: "missing image", want: "wa/container:wa carries no image this deploy can bind"},
+		{name: "mutable tag", ref: "registry.example.com/shop/app:latest", want: "wa/container:wa runs registry.example.com/shop/app:latest, a mutable tag rather than a digest"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			candidate, entities, rel, refs := evidenceReadsFixture(2)
+			first := candidate.Consumers[0].Key
+			refs[first]["container:wa"] = tt.ref
+			var reads atomic.Int32
+			prev := externalImageDigestResolver
+			externalImageDigestResolver = func(context.Context, string) (string, []string, error) {
+				reads.Add(1)
+				return "", nil, errors.New("registry unavailable")
+			}
+			t.Cleanup(func() { externalImageDigestResolver = prev })
+
+			err := bindEvidenceSlots(context.Background(), candidate, entities, rel, refs)
+			if err == nil || err.Error() != tt.want {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+			if got := reads.Load(); got != 0 {
+				t.Errorf("registry reads = %d, want none for an invalid target", got)
+			}
+		})
+	}
+}
+
 func TestImageDigestMemoSharesReadsAndBoundsThem(t *testing.T) {
 	reg := &countingRegistry{reads: map[string]int{}, delay: 20 * time.Millisecond}
 	m := newImageDigestMemo(reg.resolve)

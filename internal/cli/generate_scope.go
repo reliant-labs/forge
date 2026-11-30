@@ -195,21 +195,27 @@ func gateScoped(ctx *pipelineContext) bool { return len(ctx.Scope) > 0 }
 // sources of those packages. A compile error in a scoped package fails the
 // step — the run rolls back, or keeps its writes under
 // --keep-on-build-failure, as the full run's compile check does. Errors in
-// imported dependencies also fail validation: the scoped packages cannot be
-// validated until those dependencies compile.
+// imported dependencies leave the scope not validated, but do not roll back
+// its output: another package's WIP must not block a scoped refresh.
 func stepValidateScopedPackages(ctx *pipelineContext) error {
 	fmt.Printf("\n🔨 Validating %s...\n", strings.Join(ctx.Scope, ", "))
 	rep, err := compileScopedPackages(ctx.ProjectDir, ctx.Scope)
 	if err != nil {
 		return goBuildValidateFailure(ctx.ProjectDir, err.Error(), err)
 	}
-	output := rep.Scoped + rep.Elsewhere
-	if output == "" {
-		fmt.Println("  ✅ The scoped packages compile")
+	if rep.Elsewhere != "" {
+		fmt.Fprint(os.Stderr, rep.Elsewhere)
+	}
+	if rep.Scoped == "" {
+		if rep.Elsewhere == "" {
+			fmt.Println("  ✅ The scoped packages compile")
+		} else {
+			fmt.Fprintln(os.Stderr, "  ⚠️  Scoped packages not validated: imported dependencies outside the scope do not compile; generated output kept")
+		}
 		return nil
 	}
-	fmt.Fprint(os.Stderr, output)
-	verr := goBuildValidateFailure(ctx.ProjectDir, output, errors.New("the scoped packages or their dependencies do not compile"))
+	fmt.Fprint(os.Stderr, rep.Scoped)
+	verr := goBuildValidateFailure(ctx.ProjectDir, rep.Scoped, errors.New("the scoped packages do not compile"))
 	if !ctx.KeepOnBuildFailure {
 		return verr
 	}

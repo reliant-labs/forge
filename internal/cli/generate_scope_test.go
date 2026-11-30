@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -197,6 +198,45 @@ func TestGenerateInternalPackageContractsIn_WritesOnlyTheScopeByteIdentically(t 
 	}
 }
 
+// A dependency-only compile error must not roll back a scoped pipeline's writes.
+func TestGenerateScopeKeepsOutputWhenDependencyDoesNotCompile(t *testing.T) {
+	testkit.Slow(t, "execs go list -export through the pipeline")
+	root := t.TempDir()
+	mustWriteFile(t, filepath.Join(root, "go.mod"), "module example.com/proj\n\ngo 1.24\n")
+	mustWriteFile(t, filepath.Join(root, "internal", "a", "a.go"), "package a\n\nimport \"example.com/proj/internal/b\"\n\nvar _ = b.V\n")
+	mustWriteFile(t, filepath.Join(root, "internal", "b", "b.go"), "package b\n\nvar V = 1\n\nfunc f() { undefinedInB() }\n")
+	const rel = "internal/a/output_gen.go"
+	const body = "package a\n\nconst Generated = true\n"
+	withPipelineSteps(t, []GenStep{{
+		Name: "internal package contracts",
+		Gate: always,
+		Tag:  "codegen",
+		Run: func(ctx *pipelineContext) error {
+			checksums.RecordPreWrite(ctx.AbsPath, rel)
+			return os.WriteFile(filepath.Join(ctx.AbsPath, filepath.FromSlash(rel)), []byte(body), 0o644)
+		},
+	}, productionStep(t, scopedValidateStep)})
+	var runErr error
+	stdout, stderr := captureStdoutAndStderr(t, func() {
+		runErr = runGeneratePipelineFlags(root, pipelineFlags{}.withScope(contractScope{"internal/a"}))
+	})
+	out := stdout + stderr
+	if runErr != nil {
+		t.Fatalf("dependency-only error must exit successfully: %v\n%s", runErr, out)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))); err != nil || string(got) != body {
+		t.Fatalf("generated output must be retained: got %q, err=%v\n%s", got, err, out)
+	}
+	for _, want := range []string{"undefinedInB", "not validated", "generated output kept"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report must contain %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "The scoped packages compile") {
+		t.Fatalf("must not claim successful validation:\n%s", out)
+	}
+}
+
 // TestCompileScopedPackages_AttributesErrors: a compile error in a scoped
 // package is the scope's; one in a package the scope imports is reported
 // apart; one in a package the scope never reaches is not compiled at all —
@@ -232,19 +272,8 @@ func TestCompileScopedPackages_AttributesErrors(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		ctx := &pipelineContext{ProjectDir: root, Scope: scope, KeepOnBuildFailure: keep}
 		stepErr := stepValidateScopedPackages(ctx)
-		if keep {
-			if stepErr != nil || ctx.keptBuildFailure == nil || !slices.Contains(ctx.SoftFailures, scopedValidateStep) {
-				t.Fatalf("broken dependency with --keep-on-build-failure: err=%v kept=%v soft=%v", stepErr, ctx.keptBuildFailure, ctx.SoftFailures)
-			}
-			var ve *validateBuildError
-			if !errors.As(ctx.keptBuildFailure, &ve) || !strings.Contains(ve.Output, "undefinedInB") {
-				t.Fatalf("kept failure lost the dependency diagnostic: %v", ctx.keptBuildFailure)
-			}
-		} else {
-			var ve *validateBuildError
-			if !errors.As(stepErr, &ve) || !strings.Contains(ve.Output, "undefinedInB") {
-				t.Fatalf("broken dependency: err=%v, want a validateBuildError quoting it (the run rolls back)", stepErr)
-			}
+		if stepErr != nil || ctx.keptBuildFailure != nil || len(ctx.SoftFailures) != 0 {
+			t.Fatalf("dependency-only errors must not fail validation (keep=%v): err=%v kept=%v soft=%v", keep, stepErr, ctx.keptBuildFailure, ctx.SoftFailures)
 		}
 	}
 

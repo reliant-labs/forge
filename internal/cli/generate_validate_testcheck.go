@@ -51,6 +51,7 @@ import (
 	"go/token"
 	"go/types"
 	goversion "go/version"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -268,10 +269,11 @@ func checkPackageTests(absDir string, p *listedPackage, exports *exportIndex, si
 		}()
 	}
 
+	check := &testCheck{absDir: absDir, fset: fset, p: p, exports: exports, sizes: sizes, goVersion: goVersion}
 	// The package under test, as the external tests import it.
 	var underTest *types.Package
 	if len(p.TestGoFiles) > 0 {
-		pkg, diags := typeCheck(absDir, fset, p.ImportPath, slices.Concat(goFiles, testFiles), p, exports, sizes, goVersion, nil)
+		pkg, diags := check.typeCheck(p.ImportPath, slices.Concat(goFiles, testFiles), nil)
 		if len(diags) > 0 {
 			variant(testHeader, p.Name, diags)
 			return out // cmd/go compiles no external test over a broken variant
@@ -282,7 +284,7 @@ func checkPackageTests(absDir string, p *listedPackage, exports *exportIndex, si
 	}
 
 	if len(p.XTestGoFiles) > 0 {
-		_, diags := typeCheck(absDir, fset, p.ImportPath+"_test", xtestFiles, p, exports, sizes, goVersion, underTest)
+		_, diags := check.typeCheck(p.ImportPath+"_test", xtestFiles, underTest)
 		variant(xtestHeader, p.Name+"_test", diags)
 	}
 	return out
@@ -306,12 +308,22 @@ func parseFiles(fset *token.FileSet, dir string, names []string) []parsedFile {
 	return out
 }
 
+// testCheck is what the type checks of one package's test variants share.
+type testCheck struct {
+	absDir    string
+	fset      *token.FileSet
+	p         *listedPackage
+	exports   *exportIndex
+	sizes     types.Sizes
+	goVersion string // the compiler's -lang
+}
+
 // typeCheck checks files as the package at path and returns it with the
 // compiler's diagnostics (compilerErrors). Like the compiler, a package with
 // a syntax error reports that and is not type-checked. underTest, when set,
-// is what an import of p resolves to.
-func typeCheck(absDir string, fset *token.FileSet, path string, files []parsedFile, p *listedPackage,
-	exports *exportIndex, sizes types.Sizes, goVersion string, underTest *types.Package) (*types.Package, []string) {
+// is what an import of the package under test resolves to.
+func (c *testCheck) typeCheck(path string, files []parsedFile, underTest *types.Package) (*types.Package, []string) {
+	absDir, fset, p, goVersion := c.absDir, c.fset, c.p, c.goVersion
 	diags := newCompilerErrors(absDir, files)
 	asts := make([]*ast.File, 0, len(files))
 	for _, f := range files {
@@ -331,7 +343,7 @@ func typeCheck(absDir string, fset *token.FileSet, path string, files []parsedFi
 		return nil, diags.lines()
 	}
 
-	imp := &exportImporter{fset: fset, exports: exports, owner: p, imports: map[string]*types.Package{}, loaded: map[string]bool{}}
+	imp := &exportImporter{fset: fset, exports: c.exports, owner: p, imports: map[string]*types.Package{}, loaded: map[string]bool{}}
 	if underTest != nil {
 		imp.imports[p.ImportPath] = underTest
 		imp.loaded[p.ImportPath] = true
@@ -343,7 +355,7 @@ func typeCheck(absDir string, fset *token.FileSet, path string, files []parsedFi
 	}
 	conf := types.Config{
 		Importer:  imp,
-		Sizes:     sizes,
+		Sizes:     c.sizes,
 		GoVersion: goVersion,
 		Error: func(err error) {
 			var te types.Error
@@ -514,10 +526,16 @@ func (i *exportImporter) Import(path string) (*types.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	r, err := gcexportdata.NewReader(bufio.NewReader(f))
-	if err != nil {
-		return nil, fmt.Errorf("reading export data for %s: %w", path, err)
+	defer func() { _ = f.Close() }()
+	var r io.Reader = bufio.NewReader(f)
+	if peek, _ := r.(*bufio.Reader).Peek(len("!<arch>")); string(peek) == "!<arch>" {
+		// Through go1.27, go list -export reports the compiler's archive,
+		// which only NewReader opens; from go1.28 it reports bare export
+		// data, which Read takes as it is.
+		r, err = gcexportdata.NewReader(r) //nolint:staticcheck // the archive go list reports through go1.27; go1.28+ never takes this branch
+		if err != nil {
+			return nil, fmt.Errorf("reading export data for %s: %w", path, err)
+		}
 	}
 	pkg, err := gcexportdata.Read(r, i.fset, i.imports, path)
 	if err != nil {

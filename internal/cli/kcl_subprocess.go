@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/devstack"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 )
@@ -96,19 +96,11 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 			args = append(args, "--materialize")
 		}
 	}
-	// A command that dials the stack (readEnvStackEntities) needs to know
-	// which keys this inspect render could only preview: the child records
-	// them in a file of the parent's choosing.
-	var previewReport string
-	if rec := blockPreviewsFrom(ctx); rec != nil && env != "" && mode == "inspect" {
-		f, err := os.CreateTemp("", "forge-kcl-previews-*.json")
-		if err != nil {
-			return nil, fmt.Errorf("create the KCL preview report: %w", err)
-		}
-		previewReport = f.Name()
-		_ = f.Close()
-		defer func() { _ = os.Remove(previewReport) }()
-		args = append(args, "--render-preview-report", previewReport)
+	// Carry previews and the rendered output in a stdout envelope. No caller-
+	// supplied filesystem path is opened by the child.
+	previewReport := blockPreviewsFrom(ctx) != nil && env != "" && mode == "inspect"
+	if previewReport {
+		args = append(args, "--render-preview-report", "stdout")
 	}
 	for _, option := range options {
 		args = append(args, "-D", option)
@@ -130,46 +122,32 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 	if stderr.Len() > 0 {
 		_, _ = os.Stderr.Write(stderr.Bytes())
 	}
-	if previewReport != "" {
-		if err := readBlockPreviewReport(previewReport, blockPreviewsFrom(ctx)); err != nil {
-			return nil, err
-		}
+	if previewReport {
+		return readBlockPreviewReport(stdout.Bytes(), blockPreviewsFrom(ctx))
 	}
 	return stdout.Bytes(), nil
 }
 
-// readBlockPreviewReport adds the previews a child recorded to rec. An empty
-// file is a child that previewed nothing.
-func readBlockPreviewReport(path string, rec *blockPreviews) error {
-	data, err := os.ReadFile(path) // #nosec G304 -- a temp file this process created
-	if err != nil {
-		return fmt.Errorf("read the KCL preview report: %w", err)
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return nil
-	}
-	var previews []blockPreview
-	if err := json.Unmarshal(data, &previews); err != nil {
-		return fmt.Errorf("parse the KCL preview report: %w", err)
-	}
-	for _, p := range previews {
-		rec.add(p.Key, p.Base)
-	}
-	return nil
+// blockPreviewReport is internal stdout transport, independent of the render
+// format (including raw output). Output is encoded as bytes, not JSON syntax.
+type blockPreviewReport struct {
+	Output   []byte
+	Previews []blockPreview
 }
 
-// writeBlockPreviewReport is the child's half: the previews its inspect
-// render made, as JSON, at the path the parent named.
-func writeBlockPreviewReport(path string, rec *blockPreviews) error {
-	previews := rec.all()
-	if previews == nil {
-		previews = []blockPreview{}
+func readBlockPreviewReport(data []byte, rec *blockPreviews) ([]byte, error) {
+	var report blockPreviewReport
+	if err := json.Unmarshal(data, &report); err != nil {
+		return nil, fmt.Errorf("parse the KCL preview report: %w", err)
 	}
-	data, err := json.Marshal(previews)
-	if err != nil {
-		return err
+	for _, p := range report.Previews {
+		rec.add(p.Key, p.Base)
 	}
-	return atomicfile.WriteFile(path, data, 0o600)
+	return report.Output, nil
+}
+
+func writeBlockPreviewReport(w io.Writer, out []byte, rec *blockPreviews) error {
+	return json.NewEncoder(w).Encode(blockPreviewReport{Output: out, Previews: rec.all()})
 }
 
 // kclChildFailureTailLines bounds how much of a failed child's stdout is

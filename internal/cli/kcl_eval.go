@@ -179,7 +179,7 @@ Examples:
 	cmd.Flags().BoolVar(&f.materialize, "materialize", false, "Allow launch-time forge.write_file materialization")
 	cmd.Flags().BoolVar(&f.processRooted, "process-rooted", false, "Internal child already started in the project root")
 	cmd.Flags().BoolVar(&f.renderActive, "render-active", false, "Carry operation-armed dev-stack git facts")
-	cmd.Flags().StringVar(&f.previewReport, "render-preview-report", "", "Write the port-block keys an inspect render previewed to this file")
+	cmd.Flags().StringVar(&f.previewReport, "render-preview-report", "", "Internal stdout envelope for inspect render previews (must be stdout)")
 	cmd.Flags().StringVar(&f.renderActiveOptions, "render-active-options", "", "Selected dev-stack git facts as JSON")
 	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active", "render-preview-report", "render-active-options"} {
 		_ = cmd.Flags().MarkHidden(flag)
@@ -195,6 +195,9 @@ Examples:
 // becomes part of V. `env render` learned this the hard way when a `Note:` on
 // stdout became the first YAML document of a stream piped to kubectl.
 func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
+	if f.previewReport != "" && f.previewReport != "stdout" {
+		return fmt.Errorf("--render-preview-report only supports stdout; filesystem paths are not accepted")
+	}
 	selectors, format, options := f.selectors, f.format, f.options
 	renderEnv, renderContext := f.renderEnv, f.renderContext
 	materialize, processRooted, renderActive := f.materialize, f.processRooted, f.renderActive
@@ -264,11 +267,10 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		return err
 	}
 	if previews != nil {
-		if err := writeBlockPreviewReport(f.previewReport, previews); err != nil {
+		if err := writeBlockPreviewReport(cmd.OutOrStdout(), out, previews); err != nil {
 			return fmt.Errorf("write the KCL preview report: %w", err)
 		}
-	}
-	if _, err := cmd.OutOrStdout().Write(out); err != nil {
+	} else if _, err := cmd.OutOrStdout().Write(out); err != nil {
 		return err
 	}
 	reportDeclinedWrites(cmd.ErrOrStderr(), kclplugin.SuppressedWrites())

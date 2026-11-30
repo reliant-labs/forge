@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func unstartedFixture() *unstartedStack {
@@ -68,31 +72,51 @@ func TestStackNotStartedErrorSaysWhatToDo(t *testing.T) {
 	}
 }
 
-// The child reports its previews through a file; the parent reads them back
-// into the same record, deduplicated.
+// The child reports its previews through stdout; the parent reads them back
+// into the same record, deduplicated, preserving the rendered bytes.
 func TestBlockPreviewReportRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "previews.json")
+	var report bytes.Buffer
+	out := []byte("raw output\n\x00")
 	child := &blockPreviews{}
 	child.add("rollout-160", 21040)
 	child.add("rollout-160", 21040)
 	child.add("rollout-160", 21050)
-	if err := writeBlockPreviewReport(path, child); err != nil {
+	if err := writeBlockPreviewReport(&report, out, child); err != nil {
 		t.Fatal(err)
 	}
 	parent := &blockPreviews{}
-	if err := readBlockPreviewReport(path, parent); err != nil {
-		t.Fatal(err)
+	if got, err := readBlockPreviewReport(report.Bytes(), parent); err != nil || !bytes.Equal(got, out) {
+		t.Fatalf("output round trip = %q, %v", got, err)
 	}
 	if got := parent.all(); len(got) != 2 || got[0] != (blockPreview{"rollout-160", 21040}) || got[1] != (blockPreview{"rollout-160", 21050}) {
 		t.Fatalf("round trip = %+v", got)
 	}
 
-	empty := filepath.Join(t.TempDir(), "empty.json")
-	if err := writeBlockPreviewReport(empty, &blockPreviews{}); err != nil {
+	report.Reset()
+	if err := writeBlockPreviewReport(&report, nil, &blockPreviews{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := readBlockPreviewReport(empty, parent); err != nil || len(parent.all()) != 2 {
+	if _, err := readBlockPreviewReport(report.Bytes(), parent); err != nil || len(parent.all()) != 2 {
 		t.Fatalf("an empty report must add nothing: %v %+v", err, parent.all())
+	}
+}
+
+func TestBlockPreviewReportRejectsFilesystemPaths(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "existing.json")
+	original := []byte("do not replace")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{path, filepath.Join(t.TempDir(), "new.json")} {
+		err := runKCLEval(&cobra.Command{}, "unused.k", kclEvalFlags{
+			processRooted: true, renderEnv: "dev", renderContext: "inspect", previewReport: target,
+		})
+		if err == nil || !strings.Contains(err.Error(), "filesystem paths are not accepted") {
+			t.Fatalf("report path %q: %v", target, err)
+		}
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("existing file changed: %q, %v", got, err)
 	}
 }
 

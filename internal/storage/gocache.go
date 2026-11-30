@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -814,7 +815,7 @@ func (r Runner) goCachePressureFreeGiB() uint64 {
 // resolved fails with "could not load export data" and succeeds on a rerun;
 // that is the price, paid only while the disk is under the line.
 func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64) (cutoff time.Time, why string, ok bool) {
-	line := r.goCachePressureFreeGiB() * GiB
+	line := saturatingMul(r.goCachePressureFreeGiB(), GiB)
 	if line == 0 || sample.shards == 0 {
 		return time.Time{}, "", false
 	}
@@ -835,7 +836,10 @@ func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards
 	if estTotal <= low {
 		return time.Time{}, "", false
 	}
-	need := min(line+line/4-disk.Available, estTotal-low)
+	// target >= line > disk.Available, so the deficit never underflows: the
+	// addition saturates rather than wrapping for an absurdly large line.
+	target := saturatingAdd(line, line/4)
+	need := min(target-disk.Available, estTotal-low)
 	scale := float64(nShards) / float64(sample.shards)
 	floorCut := now.Add(-gocache.PressureFloor)
 	cutoff = floorCut // the sample cannot cover the need: take everything past the pressure floor
@@ -853,6 +857,22 @@ func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards
 	why = fmt.Sprintf("; DISK PRESSURE: %.1f GiB free under the %.1f GiB line, so entries used since %s are taken too (pressure floor %s, ~%.1f GiB)",
 		float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), gocache.PressureFloor, float64(need)/float64(GiB))
 	return cutoff, why, true
+}
+
+// saturatingMul is a*b, or math.MaxUint64 when the product would overflow.
+func saturatingMul(a, b uint64) uint64 {
+	if a != 0 && b > math.MaxUint64/a {
+		return math.MaxUint64
+	}
+	return a * b
+}
+
+// saturatingAdd is a+b, or math.MaxUint64 when the sum would overflow.
+func saturatingAdd(a, b uint64) uint64 {
+	if a > math.MaxUint64-b {
+		return math.MaxUint64
+	}
+	return a + b
 }
 
 // goCacheProtectedByBuild estimates the bytes of the whole cache with a

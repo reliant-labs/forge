@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,6 +78,24 @@ func TestGoCachePressureCutoff(t *testing.T) {
 	goCachePressureDisk = func(string) (Disk, error) { return Disk{}, os.ErrPermission }
 	if _, _, ok := r.goCachePressureCutoff("/c", sample, 1, now, 0, total); ok {
 		t.Fatal("pressure on an unreadable disk")
+	}
+	// A line too large for uint64 bytes saturates instead of wrapping: the
+	// deficit stays bounded by the cache's low-water mark, never underflows.
+	pressureDisk(t, line-1)
+	for _, gib := range []uint64{math.MaxUint64, math.MaxUint64 / GiB, math.MaxUint64/GiB - 1} {
+		cut, _, ok := Runner{Policy: Policy{GoCachePressureFreeGiB: gib}}.goCachePressureCutoff("/c", sample, 1, now, low, total)
+		if !ok {
+			t.Fatalf("line %d GiB: no pressure %d bytes under it", gib, line-1)
+		}
+		if got := now.Sub(cut); got > 4*time.Hour || got <= 3*time.Hour {
+			t.Fatalf("line %d GiB: cutoff %s ago, want just under 4h (the budget bounds the need)", gib, got)
+		}
+	}
+	if got := saturatingAdd(math.MaxUint64-1, 2); got != math.MaxUint64 {
+		t.Fatalf("saturatingAdd wrapped to %d", got)
+	}
+	if got := saturatingMul(math.MaxUint64/2, 3); got != math.MaxUint64 {
+		t.Fatalf("saturatingMul wrapped to %d", got)
 	}
 	// The line defaults to twice the host reserve.
 	if got := (Runner{Policy: Policy{HostReserveGiB: 60}}).goCachePressureFreeGiB(); got != 120 {

@@ -533,7 +533,7 @@ func judgeCheckAlerts(ctx context.Context, d obsDeps, b obsbackend.Backend, r re
 	return r
 }
 
-// earlyPassVersionShare is how much of each request-judgeable service's traffic the
+// earlyPassVersionShare is how much of each judgeable service's traffic the
 // judged version must serve before an open window may pass early: the rollout
 // is over, so the window is the new release's, not a mix with the old one.
 const earlyPassVersionShare = 0.99
@@ -581,15 +581,23 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 	// Waiting on it held every early pass of an env with one quiet
 	// workload (control-plane prod: identity-reconciler, admin-api, three
 	// frontends with a handful of page views) to the end of the window, to
-	// reach the verdict it already had. Only request-judgeable services'
-	// shares can hold the wait; request attribution does not judge browser figures.
+	// reach the verdict it already had. Request-bearing services still
+	// need proof, and every judgeable service needs a completed rollout.
 	var proven, browserProven, requestsSeen bool
 	var unjudged []string
 	for _, s := range r.Services {
 		requestsSeen = requestsSeen || s.After.Requests > 0
 		requests, browser := r.Judgeable(s)
+		// A thin baseline does not exempt observed request traffic from
+		// the open-window evidence requirement.
+		if s.After.Requests > 0 && !requests {
+			return ""
+		}
+		if (requests || browser) && (s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare) {
+			return ""
+		}
 		if requests {
-			if s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare || s.After.Requests < int64(minReq) || !r.Compared(s) {
+			if s.After.Requests < int64(minReq) || !r.Compared(s) {
 				return ""
 			}
 			proven = true

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // identityFake plays the control plane for the per-user verbs: the org and
@@ -227,7 +228,7 @@ func TestCloudIdentityUserVerbParsing(t *testing.T) {
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			previous := resolveIdentityCloudTarget
-			resolveIdentityCloudTarget = func(context.Context, string, string) (cloud.Endpoint, cloud.Credential, []string, error) {
+			resolveIdentityCloudTarget = func(context.Context, string, string) (cloud.Endpoint, cloud.Credential, []release.ShapeIdentity, error) {
 				t.Fatal("invalid command reached credential resolution")
 				return cloud.Endpoint{}, cloud.Credential{}, nil, nil
 			}
@@ -299,7 +300,7 @@ func TestCloudIdentityElevatesSessionCredentialPerVerb(t *testing.T) {
 	defer srv.Close()
 
 	previous := resolveIdentityCloudTarget
-	resolveIdentityCloudTarget = func(_ context.Context, env, _ string) (cloud.Endpoint, cloud.Credential, []string, error) {
+	resolveIdentityCloudTarget = func(_ context.Context, env, _ string) (cloud.Endpoint, cloud.Credential, []release.ShapeIdentity, error) {
 		ep, err := cloud.ResolveEndpoint(env, &cloud.Declaration{Endpoint: srv.URL})
 		return ep, cloud.Credential{Token: "reliant-session", Source: cloud.SourceHelper, From: "Reliant session"}, nil, err
 	}

@@ -75,7 +75,7 @@ read-only here.`,
 // the same per-environment endpoint and credential resolution as the rest of
 // `forge cloud` (resolveCloudTarget), from ONE render that also names the
 // managed identities the env declares.
-var resolveIdentityCloudTarget = func(ctx context.Context, env, token string) (cloud.Endpoint, cloud.Credential, []string, error) {
+var resolveIdentityCloudTarget = func(ctx context.Context, env, token string) (cloud.Endpoint, cloud.Credential, []release.ShapeIdentity, error) {
 	entities, err := RenderKCL(ctx, projectDirForKCL(), env)
 	if err != nil {
 		return cloud.Endpoint{}, cloud.Credential{}, nil, fmt.Errorf("render KCL for env %q: %w", env, err)
@@ -84,11 +84,7 @@ var resolveIdentityCloudTarget = func(ctx context.Context, env, token string) (c
 	if err != nil {
 		return cloud.Endpoint{}, cloud.Credential{}, nil, err
 	}
-	var names []string
-	for _, id := range entities.AllIdentities() {
-		names = append(names, id.Name)
-	}
-	return ep, cred, names, nil
+	return ep, cred, entities.AllIdentities(), nil
 }
 
 type cloudIdentityFlags struct {
@@ -106,7 +102,7 @@ func (f *cloudIdentityFlags) register(cmd *cobra.Command) {
 // identityBase is what every identity verb resolves before naming an
 // identity: the client, the request it starts from, and the identity names
 // the env declares in KCL.
-func (f *cloudIdentityFlags) identityBase(ctx context.Context, env string) (cloudCaller, map[string]any, []string, error) {
+func (f *cloudIdentityFlags) identityBase(ctx context.Context, env string) (cloudCaller, map[string]any, []release.ShapeIdentity, error) {
 	ep, cred, declared, err := resolveIdentityCloudTarget(ctx, env, f.token)
 	if err != nil {
 		return nil, nil, nil, err
@@ -128,10 +124,11 @@ func (f *cloudIdentityFlags) identityBase(ctx context.Context, env string) (clou
 // request: --identity, else the env's only one. Several and no --identity is
 // refused, listing them.
 func (f *cloudIdentityFlags) target(ctx context.Context, env string) (cloudCaller, map[string]any, error) {
-	client, req, declared, err := f.identityBase(ctx, env)
+	client, req, identities, err := f.identityBase(ctx, env)
 	if err != nil {
 		return nil, nil, err
 	}
+	declared := identityNames(identities)
 	name, err := pickIdentity(env, f.identity, declared)
 	if err != nil {
 		return nil, nil, err
@@ -144,6 +141,14 @@ func (f *cloudIdentityFlags) target(ctx context.Context, env string) (cloudCalle
 		req["identity"] = sel
 	}
 	return client, req, nil
+}
+
+func identityNames(identities []release.ShapeIdentity) []string {
+	names := make([]string, 0, len(identities))
+	for _, id := range identities {
+		names = append(names, id.Name)
+	}
+	return names
 }
 
 // pickIdentity is the identity a verb acts on: flag when given (it must be
@@ -366,13 +371,18 @@ func reissueCodeCommand(env, user string) string {
 
 func newCloudIdentityStatusCmd() *cobra.Command {
 	var f cloudIdentityFlags
-	var checkSocialFlag bool
+	var checkSocialFlag, setupSocial bool
 	var app string
 	cmd := &cobra.Command{
 		Use: "status <env>", Short: "Show managed-identity state, issuer and delivery metadata",
 		Long: `Show the environment's managed-identity state, issuer, applications,
 deliveries and, when it declares social sign-in, the callback to register with
 each provider and each provider's state.
+
+--setup-social prints a read-only checklist for the hosted identity: the
+callback, provider console steps, declared scopes and secret-store commands.
+It never reads OAuth secret values or starts a sign-in. Use it on its own,
+then run --check-social separately after the providers have been applied.
 
 --check-social starts a sign-in with each applied social provider and checks
 the authorize URL the issuer answers with: the provider's own endpoint, a
@@ -385,6 +395,9 @@ offers each provider. It exits non-zero when any provider fails or is not
 applied yet.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if setupSocial && (f.json || checkSocialFlag || app != "") {
+				return fmt.Errorf("--setup-social is read-only text guidance; use --json, --check-social or --app separately")
+			}
 			if app != "" && !checkSocialFlag {
 				return fmt.Errorf("--app goes with --check-social")
 			}
@@ -394,9 +407,13 @@ applied yet.`,
 				}
 			}
 			ctx := cmd.Context()
-			client, req, declared, err := f.identityBase(ctx, args[0])
+			client, req, identities, err := f.identityBase(ctx, args[0])
 			if err != nil {
 				return err
+			}
+			declared := identityNames(identities)
+			if setupSocial {
+				return showIdentitySocialSetup(ctx, cmd.OutOrStdout(), client, req, args[0], f.identity, identities)
 			}
 			names := []string{""}
 			switch {
@@ -460,6 +477,7 @@ applied yet.`,
 		},
 	}
 	f.register(cmd)
+	cmd.Flags().BoolVar(&setupSocial, "setup-social", false, "Print read-only OAuth setup instructions for one hosted identity (text only)")
 	cmd.Flags().BoolVar(&checkSocialFlag, "check-social", false, "Start a sign-in with each social provider and check the authorize URL's redirect_uri equals the printed callback")
 	cmd.Flags().StringVar(&app, "app", "", "With --check-social: start each sign-in through your app's login broker at this URL (POST <url>/auth/social/start) instead of the control plane")
 	return cmd

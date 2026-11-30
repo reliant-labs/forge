@@ -18,3 +18,5 @@ Never hand-edit `schema_migrations` or `DROP DATABASE` — measured, two runs di
 `seed reset` fixes *data*, not migration state: on a dirty database it refuses just like `seed apply`. Clear the migration state first.
 
 **Correcting a born schema** (an enum gained a value, a constraint was wrong) is a *migration*, not a recovery: write one and `forge generate`.
+
+**A deployed hosted database** is not recovered with any of these: undo a bad write by restoring to a point in time. `forge db backups <env>` shows the window a restore can reach, and `forge db restore <env> --to <time>` declares a NEW database restored to that moment beside the source (load the `db` skill).

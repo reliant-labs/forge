@@ -663,9 +663,9 @@ A hosted database is built for continuous WAL archiving and a daily base backup 
 
 _Enforced · Reliant hosting_
 
-**Use:** `forge.ManagedDatabase { spec.restore = forge.DatabaseRestore { sourceDatabase = "db", pointInTime = "2026-11-10T14:05:00Z" } }`, then `forge env deploy <env>`.
+**Use:** `forge db backups <env>` lists the backups and the restorable window; `forge db restore <env> --to <time>` writes the `forge.ManagedDatabase { spec.restore = forge.DatabaseRestore { sourceDatabase = "db", pointInTime = "2026-11-10T14:05:00Z" } }`, then `forge env deploy <env>`.
 
-**Why:** A restore applies once, at creation, and never overwrites the source, so a mistaken one cannot destroy the original; there is no restore button or command. Each database's archive is written by its own workload identity with access to its own stream only. Claimable (unclaimed) databases are not backed up, and a database reports that its backups are not active until the environment's backup store is ready: read deploy status to see whether yours are.
+**Why:** A restore applies once, at creation, and never overwrites the source, so a mistaken one cannot destroy the original; it is a reviewed declaration, not a button. Each database's archive is written by its own workload identity with access to its own stream only. Claimable (unclaimed) databases are not backed up, and a database reports that its backups are not active until the environment's backup store is ready: `forge db backups <env>` says whether yours are.
 
 **Evidence:**
 
@@ -677,6 +677,8 @@ _Enforced · Reliant hosting_
 - `deploy/kcl/lib/hosted_deploy.k` in the control-plane repo
 - source [`pkg/deploy/v1alpha1/manageddatabase_types.go`](../pkg/deploy/v1alpha1/manageddatabase_types.go)
 - source [`kcl/tiers/tiers_gen.k`](../kcl/tiers/tiers_gen.k)
+- command `forge db backups`
+- command `forge db restore`
 
 <a id="schema-behavior-from-columns"></a>
 

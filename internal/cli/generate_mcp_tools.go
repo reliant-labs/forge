@@ -13,8 +13,8 @@ import (
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
-// stepMCPTools emits the MCP tool table: pkg/middleware/mcp_tools_gen.go,
-// which declares MCPTools, and one mcp_tools_<service>_gen.go per serving
+// stepMCPTools scaffolds the registry anchor pkg/middleware/mcp_tools_gen.go
+// once, declaring MCPTools, and emits one mcp_tools_<service>_gen.go per serving
 // service holding the rpcs it serves as MCP tools (codegen.MCPTools decides
 // which), each with the JSON Schemas of its request and response projected
 // by the pinned protoc-gen-connect-openapi in jsonschema format. One file
@@ -48,6 +48,15 @@ func stepMCPTools(ctx *pipelineContext) error {
 	sort.Strings(rels)
 	for _, rel := range rels {
 		relPath := filepath.FromSlash(rel)
+		if rel == codegen.MCPToolsGenPath {
+			// This empty registry projects no input. Retire only a certified,
+			// unedited old anchor, then give the project a scaffold-once seam.
+			codegen.RetireGenerated(ctx.ProjectDir, relPath, ctx.Checksums)
+			if _, err := generator.WriteScaffoldIfMissing(ctx.ProjectDir, relPath, files[rel]); err != nil {
+				return fmt.Errorf("scaffold %s: %w", relPath, err)
+			}
+			continue
+		}
 		if _, err := generator.WriteGeneratedFileTier1(ctx.ProjectDir, relPath, files[rel], ctx.Checksums, true); err != nil {
 			return fmt.Errorf("write %s: %w", relPath, err)
 		}

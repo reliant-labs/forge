@@ -232,6 +232,8 @@ git worktree add -q --detach "$REPO_ROOT" "$COMMIT"
 remove_release_worktree() {
   cd "$CALLER_ROOT" 2>/dev/null || cd /
   git -C "$CALLER_ROOT" worktree remove --force "$REPO_ROOT" >/dev/null 2>&1 || true
+  # Step 4b's checkout of origin/<branch>, if a signal cut that step short.
+  [ -z "${ROLLOUT_TREE:-}" ] || git -C "$CALLER_ROOT" worktree remove --force "$ROLLOUT_TREE" >/dev/null 2>&1 || true
   rm -rf "$RELEASE_WORKTREE_PARENT"
 }
 # Replaced by restore_tree (step 7), which ends by calling this.
@@ -368,6 +370,69 @@ START_HEAD="$(git rev-parse HEAD)"
 if git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
   echo "error: tag $RELEASE_TAG already exists (versions are immutable; bump instead)" >&2
   exit 1
+fi
+
+# ── 4b. Every lint rollout row names a release that carries its rule ─
+# A rule's row (internal/cli/lint/lint_rollout_table.go) names the release
+# that ships it; the rule warns through that release and gates from the
+# next. A tagless clone (the merge queue's) cannot see two ways the row can
+# name a release that does not carry the rule (forge#3156's known gap):
+#   - between a release's tag and its bookkeeping PR, NEXT_VERSION still
+#     names the release just tagged, so a rule merged then is keyed to it;
+#   - this cut tags main's newest GREEN commit (step 2a), so a rule keyed to
+#     NEXT_VERSION that merged after that commit misses the tag it names.
+# Either way the rule first ships a release later than its row says, with its
+# warning window already spent: it gates on arrival. So before anything is
+# tagged, TestReleaseCutCarriesItsRolloutRows judges the rows origin/<branch>
+# declares, with the tags step 2b fetched: every row naming this release must
+# be carried by $COMMIT, and every row naming an earlier one by its tag. The
+# owner may cut over a finding (--owner-override) and re-key the rows after.
+# FORGE_RELEASE_ROLLOUT_CHECK replaces the go test (the script's tests).
+ROLLOUT_TEST="TestReleaseCutCarriesItsRolloutRows"
+ROLLOUT_LOG="$RELEASE_WORKTREE_PARENT/rollout-rows.log"
+ROLLOUT_TREE="$RELEASE_WORKTREE_PARENT/rollout-rows"
+rollout_rows_check() {
+  local rows_rev="origin/$BRANCH" rc=0
+  if [ -n "${FORGE_RELEASE_ROLLOUT_CHECK:-}" ]; then
+    FORGE_RELEASE_CUT="$VERSION" FORGE_RELEASE_CUT_COMMIT="$COMMIT" bash -c "$FORGE_RELEASE_ROLLOUT_CHECK" >"$ROLLOUT_LOG" 2>&1
+    return
+  fi
+  if ! git cat-file -e "$rows_rev:internal/cli/lint/lint_rollout_table.go" 2>/dev/null; then
+    echo "no lint rollout table on $rows_rev: no row to judge" >"$ROLLOUT_LOG"
+    return 0
+  fi
+  if ! git grep -q "^func $ROLLOUT_TEST(" "$rows_rev" -- internal/cli/lint >/dev/null 2>&1; then
+    echo "$rows_rev has a lint rollout table but no $ROLLOUT_TEST to judge its rows with" >"$ROLLOUT_LOG"
+    return 1
+  fi
+  git worktree add -q --detach "$ROLLOUT_TREE" "$rows_rev" >"$ROLLOUT_LOG" 2>&1 || return 1
+  (cd "$ROLLOUT_TREE" && FORGE_RELEASE_CUT="$VERSION" FORGE_RELEASE_CUT_COMMIT="$COMMIT" \
+    go test -count=1 -run "^$ROLLOUT_TEST\$" -v ./internal/cli/lint/) >>"$ROLLOUT_LOG" 2>&1 || rc=$?
+  git worktree remove --force "$ROLLOUT_TREE" >/dev/null 2>&1 || true
+  # A test that never ran (filtered out, skipped) proves nothing.
+  if [ "$rc" = 0 ] && ! grep -q -- "--- PASS: $ROLLOUT_TEST " "$ROLLOUT_LOG"; then
+    echo "$ROLLOUT_TEST did not run to a pass" >>"$ROLLOUT_LOG"
+    rc=1
+  fi
+  return "$rc"
+}
+echo "→ checking every lint rollout row on origin/$BRANCH names a release that carries its rule"
+if rollout_rows_check; then
+  echo "  every row this cut can judge names a release that carries its rule"
+else
+  if grep -q -- "--- FAIL: $ROLLOUT_TEST " "$ROLLOUT_LOG" && grep -qE "lint_rollout_test\.go:[0-9]+: " "$ROLLOUT_LOG"; then
+    echo "error: the lint rollout rows name a release that does not carry their rule; cutting $VERSION at $(git rev-parse --short "$COMMIT") would ship them gated on arrival:" >&2
+    grep -E "lint_rollout_test\.go:[0-9]+: " "$ROLLOUT_LOG" | sed 's/^ *lint_rollout_test\.go:[0-9]*: /  /' >&2
+  else
+    echo "error: cannot prove the lint rollout rows name a release that carries their rule; the end of $ROLLOUT_TEST's run:" >&2
+    tail -n 20 "$ROLLOUT_LOG" >&2
+  fi
+  if [ "$OWNER_OVERRIDE" = 1 ]; then
+    echo "  continuing by the owner's --owner-override: re-key these rows to $NEXT_AFTER once this release's bookkeeping lands" >&2
+  else
+    echo "hint: cut a commit that carries the rules (once its full CI is green, or --commit <sha>), or re-key the rows a tag never carried to $NEXT_FILE in a pull request first" >&2
+    exit 1
+  fi
 fi
 
 # ── 5. The version must not already be PUBLISHED at another commit ──

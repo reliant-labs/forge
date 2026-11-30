@@ -233,6 +233,12 @@ type wireEnvironment struct {
 	// plane's own configuration and the env's policy, so a stored copy
 	// could disagree with either.
 	ConvergesPromotions bool `json:"convergesPromotions,omitempty"`
+
+	// DeclaredAt is when the environment's declaration was last recorded
+	// (DeployEnvironment.declared_at, tag 22): set exactly when one exists.
+	// Nil from a row never declared, and from a control plane that predates
+	// the field, which a reader therefore treats as "not declared".
+	DeclaredAt *time.Time `json:"declaredAt,omitempty"`
 }
 
 type wireObserved struct {
@@ -470,13 +476,20 @@ type HostedEnvironment struct {
 	// been cut or deployed from more than one repository. Only
 	// FindHostedEnvironment reads it; "" from a server that predates it.
 	CodeSourceWarning string
+	// Declared reports that the control plane holds a declaration for the
+	// environment (its declared_at is set). Only FindHostedEnvironment
+	// reads it; false from a server that predates declared_at, so a caller
+	// that skips a write on it falls back to writing.
+	Declared bool
 }
 
 // FindHostedEnvironment is LookupHostedEnvironment with the environment's
-// identity, not only its id, and its app's code-source warning.
+// identity, not only its id, its app's code-source warning, and whether it is
+// declared.
 func FindHostedEnvironment(ctx context.Context, c HostedCaller, project, envName string) (HostedEnvironment, error) {
 	env, warning, err := lookupHostedEnvironment(ctx, c, project, envName)
-	return HostedEnvironment{ID: env.ID, Name: env.Name, Project: env.Project, CodeSourceWarning: warning}, err
+	return HostedEnvironment{ID: env.ID, Name: env.Name, Project: env.Project, CodeSourceWarning: warning,
+		Declared: env.DeclaredAt != nil && !env.DeclaredAt.IsZero()}, err
 }
 
 // GetHostedEnvironment reads one environment by the control plane's id. An

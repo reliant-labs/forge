@@ -130,11 +130,12 @@ func Run(ctx context.Context, o Options) Result {
 		return Result{ExitCode: 2, Err: errors.New("no build command given")}
 	}
 	sigs := o.Signals
+	var subscribed chan os.Signal
 	if sigs == nil {
-		ch := make(chan os.Signal, 4)
-		signal.Notify(ch, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-		defer signal.Stop(ch)
-		sigs = ch
+		subscribed = make(chan os.Signal, 4)
+		signal.Notify(subscribed, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer signal.Stop(subscribed)
+		sigs = subscribed
 	}
 
 	code := 0
@@ -180,8 +181,22 @@ func Run(ctx context.Context, o Options) Result {
 	_, _ = fmt.Fprintf(o.Stderr, "forge: failed to build; the running %s keeps serving the last good build. Fix the error and save to rebuild.\n", filepath.Base(o.Out))
 	// The wait lasts the rest of the air session, and one is left per failed
 	// build: hand it to a shell, else give back what this process can.
-	if o.ExecWaiter {
+	if o.ExecWaiter && subscribed != nil {
+		// Restore normal signal delivery before exec: otherwise a stop can
+		// land in the Go channel just before the shell replaces us and be
+		// lost. Stop synchronizes delivery, so check the buffered events
+		// after it; later signals terminate the process normally.
+		signal.Stop(subscribed)
+		select {
+		case <-sigs:
+			return Result{ExitCode: code, Held: true}
+		case <-ctx.Done():
+			return Result{ExitCode: code, Held: true}
+		default:
+		}
 		_ = execWaiter(o.Out, code, runner)
+		// Exec failed. Resume the subscription for the in-process hold.
+		signal.Notify(subscribed, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	}
 	debug.FreeOSMemory()
 	o.hold(ctx, alive, sigs)

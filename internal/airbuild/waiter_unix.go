@@ -17,7 +17,8 @@ import (
 // still holds its output pipe open. A superseded hold must survive that reap.
 // Removal of tmp_dir ($1) or air's exit ends the wait with build status $4.
 // $5 is this executable, used only briefly to query the native process table.
-const waiterScript = `while [ -d "$1" ]; do "$5" --forge-air-build-alive "$3" || break; s=$(ps -o stat= -p "$2" 2>/dev/null) || break; case "$s" in *Z*) break;; esac; sleep 1; done; exit "$4"`
+// Explicit traps also end the wait on a stop directed at the shell alone.
+const waiterScript = `trap 'exit "$4"' INT TERM HUP; while [ -d "$1" ]; do "$5" --forge-air-build-alive "$3" || break; s=$(ps -o stat= -p "$2" 2>/dev/null) || break; case "$s" in *Z*) break;; esac; sleep 1; done; exit "$4"`
 
 // Handle the private process-table probe before starting the CLI (or a test
 // binary). Reusing lookupProc keeps its ticks/microseconds identical to

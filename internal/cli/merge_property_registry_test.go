@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -93,6 +94,7 @@ var mergeCases = map[string]mergeCase{
 	"snapshot Tier-1 exports":                    noOutput("in-memory snapshot"),
 	"reconcile forge_version with go.mod":        perInput("one forge.yaml line, a function of the pin: two branches agree or genuinely conflict over the pin"),
 	"announce project":                           noOutput("prints"),
+	adviseTemplateFixesStep:                      noOutput("prints which owned files a template fix has not reached"),
 	"sync forge KCL module vendor":               noOutput("vendors into .forge-kcl/, ignored"),
 	"read declared databases":                    noOutput("reads the env declaration's databases into the loaded config"),
 	"detect proto directories":                   noOutput("in-memory"),
@@ -118,7 +120,7 @@ var mergeCases = map[string]mergeCase{
 	"internal package contracts": proved("one sectioned mock per interface (#1568)",
 		"TestMockMergeProperty_IndependentInterfacesMergeWithPlainGit"),
 	"open-procedure set (pkg/middleware)": perInput("procedures_gen.go: one line per rpc; rpcs of different services sort apart"),
-	"MCP tool table (pkg/middleware)": proved("mcp_tools_gen.go declares MCPTools empty and names no service; each service's tools are their own mcp_tools_<service>_gen.go, appended at package init, so services opted in, changed or dropped on different branches are different files",
+	"MCP tool table (pkg/middleware)": proved("scaffold-once mcp_tools.go exposes MCPTools() and names no service; each service's tools are their own mcp_tools_<service>_gen.go, appended at package init, so services opted in, changed or dropped on different branches are different files",
 		"TestMergeProperty_MCPTools"),
 	"webhook routes":                            perInput("one routes file per webhook"),
 	"go mod tidy (pre-composition)":             external("go.mod / go.sum"),
@@ -164,6 +166,7 @@ var mergeCases = map[string]mergeCase{
 	"detect renamed Tier-1 exports":                             noOutput("check"),
 	"check disowned-sibling dangling refs":                      noOutput("check"),
 	"check stale scaffold tests":                                noOutput("check"),
+	"go build (validate scoped packages)":                       noOutput("check"),
 	"go build (validate generated code)":                        noOutput("check"),
 	"deploy KCL loads":                                          noOutput("check"),
 	"record generating forge build":                             noOutput("writes under .forge/, ignored"),
@@ -210,6 +213,15 @@ func TestEveryGenerateStepDeclaresItsMergeCase(t *testing.T) {
 // somewhere in the module, so deleting or renaming one fails here.
 func TestMergeCasesCiteTestsThatExist(t *testing.T) {
 	root := findModuleRootForRegistry(t)
+	cited := append([]string{"TestE2EMergeProperty"}, stateMergeProofs...)
+	for _, c := range mergeCases {
+		cited = append(cited, c.tests...)
+	}
+	sort.Strings(cited)
+	want := map[string]bool{}
+	for _, name := range cited {
+		want[name] = true
+	}
 	have := map[string]bool{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -225,7 +237,18 @@ func TestMergeCasesCiteTestsThatExist(t *testing.T) {
 		if !strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		f, perr := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		src, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		// Parsing every test file in the module cost most of a second (and
+		// several under load) of the -short tier. Only a file whose text
+		// names a cited test can declare one, so parse just those: the
+		// verdict is still the parser's, never the text match's.
+		if !mentionsAny(src, want) {
+			return nil
+		}
+		f, perr := parser.ParseFile(token.NewFileSet(), p, src, parser.SkipObjectResolution)
 		if perr != nil {
 			return nil
 		}
@@ -239,14 +262,27 @@ func TestMergeCasesCiteTestsThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cited := append([]string{"TestE2EMergeProperty"}, stateMergeProofs...)
-	for _, c := range mergeCases {
-		cited = append(cited, c.tests...)
-	}
-	sort.Strings(cited)
 	for _, name := range cited {
 		if !have[name] {
 			t.Errorf("merge-property proof %s does not exist (renamed or deleted?)", name)
+		}
+	}
+}
+
+// mentionsAny reports whether src spells a top-level declaration of any of
+// names, as gofmt writes one ("func TestX("). A test function cannot have
+// type parameters, so that spelling is the only one.
+func mentionsAny(src []byte, names map[string]bool) bool {
+	prefix := []byte("func Test")
+	for {
+		i := bytes.Index(src, prefix)
+		if i < 0 {
+			return false
+		}
+		src = src[i+len("func "):]
+		end := bytes.IndexByte(src, '(')
+		if end > 0 && names[string(src[:end])] {
+			return true
 		}
 	}
 }

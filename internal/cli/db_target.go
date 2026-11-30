@@ -199,7 +199,10 @@ If the connection string is right, the environment is wrong (pass --env). If the
 // teaches people to route around a guard, and the workaround outlives the
 // false alarm.
 func declaredEnvDSN(ctx context.Context, projectDir, env string) string {
-	entities, err := RenderKCL(ctx, projectDir, env)
+	// This checkout's stack, as `forge env config` reads it: a bare render
+	// from a linked worktree names the PRIMARY checkout's database, and
+	// `forge db reset` DROPs what this returns.
+	entities, err := readEnvConfigEntities(ctx, projectDir, env)
 	if err == nil && entities != nil {
 		for _, dsn := range declaredDatabaseURLs(entities) {
 			if dsn != "" {

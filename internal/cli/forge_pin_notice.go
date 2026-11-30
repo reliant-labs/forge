@@ -16,6 +16,12 @@ package cli
 // FORGE_PIN_NOTICE=always prints it on every run, and `forge version --pinned`
 // answers which forge the project runs at any time.
 //
+// A local build of forge (buildinfo.LocalBuild) is never throttled: the stamp
+// is keyed on its version, which a rebuild keeps, so a fix rebuilt in place
+// was handed to the pin in silence and looked as if it had no effect (forge
+// report dd6cf383). Its notice says this build did not run, names the forge
+// that did, and says when the build is of a modified working tree.
+//
 // What stays loud on every run, --quiet included: the full ⚠️ skew warning
 // (a forge nobody chose runs the project's command, so its output may be
 // wrong), the "could not be obtained — running this forge instead" fallback,

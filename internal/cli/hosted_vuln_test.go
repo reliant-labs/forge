@@ -43,6 +43,7 @@ type fakeVulnService struct {
 	// answers GetCapabilities Unimplemented (a control plane predating it).
 	features       []string
 	noCapabilities bool
+	noIdentity     bool // ResolveHostedProject is unavailable on an older server.
 	// unimplemented answers every VulnerabilityService rpc Unimplemented.
 	unimplemented bool
 	// refuse answers every read PermissionDenied.
@@ -57,6 +58,11 @@ type fakeVulnService struct {
 	digestOverride string
 	// records are the RecordReleaseSBOM bodies, in order.
 	records []map[string]any
+	// idempotent answers RecordReleaseSBOM as the real server does: the
+	// SBOM it already holds for (release, artifact) is created=false, a
+	// different one AlreadyExists. held is what it holds, seeded or sent.
+	idempotent bool
+	held       map[string]string
 	// releaseVulns is GetReleaseVulnerabilities' answer, per version.
 	releaseVulns map[string]map[string]any
 	// summary is GetVulnerabilitySummary's environments.
@@ -73,6 +79,14 @@ type fakeVulnService struct {
 
 func (f *fakeVulnService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	const svc = "/controlplane.v1.VulnerabilityService/"
+	if r.URL.Path == "/controlplane.v1.DeployService/ResolveHostedProject" {
+		if f.noIdentity {
+			connectErr(w, http.StatusNotFound, "unimplemented", "identity lookup unavailable")
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"orgId": "org-acme", "projectId": "project-acme"})
+		return
+	}
 	if r.URL.Path != "/controlplane.v1.DeployService/GetCapabilities" && !strings.HasPrefix(r.URL.Path, svc) {
 		if f.next == nil {
 			connectErr(w, http.StatusNotFound, "unimplemented", "no such procedure "+r.URL.Path)
@@ -136,6 +150,22 @@ func (f *fakeVulnService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.digestOverride != "" {
 			digest = f.digestOverride
 		}
+		if f.idempotent {
+			key := str("version") + "\x00" + str("artifactName")
+			if f.held == nil {
+				f.held = map[string]string{}
+			}
+			switch had, ok := f.held[key]; {
+			case ok && had != digest:
+				w.Header().Set(cloud.ReasonHeader, "sbom_binding_conflict")
+				connectErr(w, http.StatusPreconditionFailed, "failed_precondition", "binding conflict")
+				return
+			case ok:
+				_ = json.NewEncoder(w).Encode(map[string]any{"digest": digest, "created": false, "scanState": "VULNERABILITY_SCAN_STATE_SCANNED"})
+				return
+			}
+			f.held[key] = digest
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"digest": digest, "created": true, "scanState": "VULNERABILITY_SCAN_STATE_PENDING", "componentCount": 3})
 	case "GetVulnerabilitySummary":
 		if f.refuse {
@@ -193,7 +223,7 @@ func hostedSBOMCut(t *testing.T, fake *fakeVulnService, names ...string) (*hoste
 	if err != nil {
 		t.Fatal(err)
 	}
-	hs.sboms = func() (sbomBytesReader, error) { return store, nil }
+	hs.sboms = func() (sbomLedger, error) { return store, nil }
 	var warn bytes.Buffer
 	hs.warn = &warn
 	r := release.Release{Version: "v1.0.0", Artifacts: map[string]release.Artifact{}}
@@ -324,8 +354,20 @@ func TestHostedCutSkipsTheUploadWithoutTheCapability(t *testing.T) {
 		if _, err := hs.Cut(context.Background(), r); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if n := fake.count(procRecordReleaseSBOM); n != 0 || warn.Len() != 0 {
-			t.Errorf("%s: %d uploads, output %q; want none, silently", name, n, warn)
+		if n := fake.count(procRecordReleaseSBOM); n != 0 {
+			t.Errorf("%s: %d uploads; want none", name, n)
+		}
+		// One line that names the release, the control plane, and how the
+		// SBOMs get there later; the release is recorded pending.
+		if lines := strings.Split(strings.TrimSpace(warn.String()), "\n"); len(lines) != 1 ||
+			!strings.Contains(lines[0], "release v1.0.0") || !strings.Contains(lines[0], hs.endpoint) ||
+			!strings.Contains(lines[0], "next cut") || !strings.Contains(lines[0], "forge vuln sbom push --release v1.0.0") {
+			t.Errorf("%s: want one notice naming the release, the endpoint and the re-send, got:\n%s", name, warn)
+		}
+		store, _ := hs.sboms()
+		pending, _, err := store.PendingSBOMUploads(hs.endpoint)
+		if err != nil || len(pending) != 1 || pending[0].Version != "v1.0.0" || pending[0].Artifacts["api"].Digest == "" {
+			t.Errorf("%s: pending = %+v, %v; want v1.0.0 with api's SBOM", name, pending, err)
 		}
 	}
 }
@@ -489,8 +531,10 @@ func TestClaimableCutSurfacesARefusedSBOMUploadOnce(t *testing.T) {
 	}
 }
 
-// A signed-in cut whose uploads failed warns per artifact, as before, and its
-// plan says the control plane did not keep the SBOMs; a clean one says it did.
+// A signed-in cut whose uploads were refused says so once for the release
+// (the first refusal stops the rest: every artifact would be answered the
+// same way), and its plan says the control plane did not keep the SBOMs; a
+// clean one says it did.
 func TestHostedVulnPlanFollowsTheCutsUpload(t *testing.T) {
 	t.Parallel()
 	ctx := withSBOMUploadOutcomes(context.Background())
@@ -499,8 +543,8 @@ func TestHostedVulnPlanFollowsTheCutsUpload(t *testing.T) {
 	if _, err := hs.Cut(ctx, r); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(warn.String(), "was not uploaded"); n != 2 {
-		t.Errorf("want a warning per artifact, got:\n%s", warn)
+	if n := strings.Count(warn.String(), "refused release v1.0.0's SBOMs"); n != 1 {
+		t.Errorf("want one refusal warning for the release, got:\n%s", warn)
 	}
 	v := hostedVulnPlan(ctx, envLedger{Bindings: hs, Releases: hs}, r.Version)
 	var out bytes.Buffer
@@ -741,7 +785,7 @@ func TestVulnListReadsTheControlPlane(t *testing.T) {
 		t.Errorf("scanned on this machine: the control plane's findings are the record")
 	}
 	text, _, _ := h.exec("list", "prod")
-	for _, want := range []string{"vuln_gate (audit): BLOCK: CVE-2026-1111", "not scanned: web (no SBOM recorded on the control plane)",
+	for _, want := range []string{"vuln_gate (enforce): BLOCK: CVE-2026-1111", "not scanned: web (no SBOM recorded on the control plane)",
 		"→ https://forge.reliantlabs.io/forge/p/acme/vulnerabilities"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
@@ -1176,8 +1220,9 @@ func (o oneRelease) Get(_ context.Context, v string) (*release.Release, error) {
 }
 
 // ledgerOnlyVulnGates judges v1.0.0's promotion to a ledger-only prod (forge
-// applies, the control plane converges nothing) under the default policy, with
-// fake as the control plane. The release, as a control plane returns it,
+// applies, the control plane converges nothing) under an audit policy (both
+// controls turned down from their enforce default, so every verdict is
+// recorded and none refuses), with fake as the control plane. The release, as a control plane returns it,
 // carries no SBOM refs.
 func ledgerOnlyVulnGates(t *testing.T, fake *fakeVulnService) ([]release.Gate, string) {
 	t.Helper()
@@ -1195,6 +1240,8 @@ func ledgerOnlyVulnGates(t *testing.T, fake *fakeVulnService) ([]release.Gate, s
 		t.Fatal("the fixture is not a ledger-only env")
 	}
 	pol := release.DefaultDeliveryPolicy()
+	pol.VulnGate.Mode = release.DeliveryAudit
+	pol.ProvenanceSBOM.Mode = release.DeliveryAudit
 	var out bytes.Buffer
 	gates, err := checkPromotionVulnGates(context.Background(), &out, t.TempDir(), ledger, &pol, promotionCheckInput{Env: "prod", Version: "v1.0.0"})
 	if err != nil {

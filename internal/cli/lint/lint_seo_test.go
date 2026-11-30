@@ -131,30 +131,33 @@ func TestSEOLaneGatesOnErrorsOnlyAndWarnsFirst(t *testing.T) {
 		t.Fatal("the bad site gated nothing")
 	}
 
-	// A project pinned to the release before the lane: its errors warn, with
-	// the rollout note, and nothing gates.
-	cfg.ForgeVersion = "v1.11.0"
-	graded, gated := gradeProjectLane(cfg, fs, anyErrorFinding(fs))
-	if gated || anyErrorFinding(graded) {
-		t.Errorf("a v1.11.0 pin: gated=%v, errors=%v; want the new rules to warn", gated, seoRules(graded, lintSevError))
-	}
-	graced := 0
-	for _, f := range graded {
-		if f.Grace != nil {
-			graced++
-			if f.Grace.GatesFrom != "v1.13.0" {
-				t.Errorf("%s gates from %q, want v1.13.0", f.Rule, f.Grace.GatesFrom)
+	// A project pinned to a release before the gating one — the release
+	// before the lane, or v1.14.0, the release that ships it: its errors
+	// warn, with the rollout note, and nothing gates.
+	for _, pin := range []string{"v1.13.0", "v1.14.0"} {
+		cfg.ForgeVersion = pin
+		graded, gated := gradeProjectLane(cfg, fs, anyErrorFinding(fs))
+		if gated || anyErrorFinding(graded) {
+			t.Errorf("a %s pin: gated=%v, errors=%v; want the new rules to warn", pin, gated, seoRules(graded, lintSevError))
+		}
+		graced := 0
+		for _, f := range graded {
+			if f.Grace != nil {
+				graced++
+				if f.Grace.GatesFrom != "v1.15.0" {
+					t.Errorf("a %s pin: %s gates from %q, want v1.15.0", pin, f.Rule, f.Grace.GatesFrom)
+				}
 			}
 		}
-	}
-	if graced == 0 {
-		t.Error("no finding carries the warn-first note")
+		if graced == 0 {
+			t.Errorf("a %s pin: no finding carries the warn-first note", pin)
+		}
 	}
 
 	// From the gating release on, an error gates.
-	cfg.ForgeVersion = "v1.13.0"
+	cfg.ForgeVersion = "v1.15.0"
 	if _, gated := gradeProjectLane(cfg, fs, anyErrorFinding(fs)); !gated {
-		t.Error("a v1.13.0 pin: the error findings did not gate")
+		t.Error("a v1.15.0 pin: the error findings did not gate")
 	}
 }
 

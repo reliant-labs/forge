@@ -11,7 +11,9 @@
 # tests (a `+func TestX(` line, or a hunk inside `func TestX(`; e2e- and
 # integration-tagged files and files outside the module's packages skipped)
 # and runs them: one `go test -json -short -count=3 -timeout 10m [-race]
-# -run '^(…)$' <packages>` through scripts/ci-go-test.sh. The run is
+# -run '^(…)$' <packages>` through scripts/ci-go-test.sh (a package whose
+# TestMain changed runs whole instead: `-run '^(Test|Fuzz)' -timeout 30m`, one
+# invocation, not one relink of its test binary per 8 KiB of names). The run is
 # recorded as lane flake-gate under .forge/tests/runs/, so a retry pass feeds
 # `forge test flakes`.
 #

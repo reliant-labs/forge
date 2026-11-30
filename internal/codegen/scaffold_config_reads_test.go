@@ -180,7 +180,7 @@ func TestProvidersGraph_DevSessionCookieReadsTheAuthConfigsEnvironment(t *testin
 // served without editing it. An empty table serves nothing (serverkit).
 func TestProvidersGraph_MCPTableAlwaysWired(t *testing.T) {
 	out := renderFormatted(t, "providers-graph.go.tmpl", providersGraphData{Module: "example.com/rbc", HasDatabase: true, ConfigFields: map[string]bool{}})
-	for _, want := range []string{`"github.com/reliant-labs/forge/pkg/mcpkit"`, "MCP: &mcpkit.Config{", "Tools:             middleware.MCPTools,", "AllowedOrigins:    d.ServerCfg.CORSOrigins,", "CredentialHeaders: []string{middleware.APIKeyHeader},"} {
+	for _, want := range []string{`"github.com/reliant-labs/forge/pkg/mcpkit"`, "MCP: &mcpkit.Config{", "Tools:             middleware.MCPTools(),", "AllowedOrigins:    d.ServerCfg.CORSOrigins,", "CredentialHeaders: []string{middleware.APIKeyHeader},"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("providers.go lacks %q", want)
 		}

@@ -13,13 +13,13 @@ import (
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
-// stepMCPTools emits the MCP tool table: pkg/middleware/mcp_tools_gen.go,
-// which declares MCPTools, and one mcp_tools_<service>_gen.go per serving
+// stepMCPTools scaffolds the MCP tool registry: pkg/middleware/mcp_tools.go,
+// which exposes MCPTools(), and emits one mcp_tools_<service>_gen.go per serving
 // service holding the rpcs it serves as MCP tools (codegen.MCPTools decides
 // which), each with the JSON Schemas of its request and response projected
 // by the pinned protoc-gen-connect-openapi in jsonschema format. One file
 // per service keeps the merge invariant (TestMergeProperty_MCPTools).
-// mcp_tools_gen.go is written whenever
+// mcp_tools.go is scaffolded whenever
 // procedures_gen.go is (the scaffolded providers.go references MCPTools); a
 // project that serves no tool gets an empty table and runs no plugin.
 //
@@ -48,6 +48,14 @@ func stepMCPTools(ctx *pipelineContext) error {
 	sort.Strings(rels)
 	for _, rel := range rels {
 		relPath := filepath.FromSlash(rel)
+		if rel == codegen.MCPToolsGenPath {
+			// The registry is constant glue, not derived code. Keep it as
+			// a user-owned seam; only service tool declarations are Tier 1.
+			if _, err := generator.WriteScaffoldIfMissing(ctx.ProjectDir, relPath, files[rel]); err != nil {
+				return fmt.Errorf("scaffold %s: %w", relPath, err)
+			}
+			continue
+		}
 		if _, err := generator.WriteGeneratedFileTier1(ctx.ProjectDir, relPath, files[rel], ctx.Checksums, true); err != nil {
 			return fmt.Errorf("write %s: %w", relPath, err)
 		}
@@ -85,7 +93,7 @@ func projectMCPSchemas(projectDir string, tools []codegen.MCPToolDef) (codegen.M
 	if err != nil {
 		return doc, fmt.Errorf("MCP tool schemas: %w", err)
 	}
-	outDir, err := os.MkdirTemp("", "forge-mcp-schemas-")
+	outDir, err := os.MkdirTemp("", "forge-tool-schemas-")
 	if err != nil {
 		return doc, err
 	}

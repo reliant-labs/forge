@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The full-mode KCL render tests, when a change touches what they render: the
-# scaffolded KCL templates or the composition-root (config_gen.k) emitters.
+# forge KCL schema module (kcl/), the scaffolded KCL templates or the
+# composition-root (config_gen.k) emitters.
 # ci.yml's test-short job runs it in the merge tier, after the -short tier,
 # and scripts/ci-premerge.sh (`task ci`) runs it locally.
 #
@@ -19,12 +20,22 @@
 # (internal/kclrender with the embedded forge module): no network, no kcl
 # CLI.
 #
-# WHAT IT COSTS. Nothing for a change that touches no trigger path (about 2%
-# of merges touched one, 2026-10-22..11-22). Otherwise the tests below run
-# once in full mode, without -race (main's `test` job runs them under it):
-# 1.5-2.5 minutes on a loaded 48-core dev machine (2026-11-22), nearly all of
-# it run time: the -short tier just compiled the same packages with the same
-# flags. The merge tier's critical path is windows-changed (9-13
+# The forge KCL schema module (kcl/, go:embed'ded by kcl/embed.go) is what
+# every one of these renders imports, and internal/cli's native-KCL render
+# tests read it too. Those cli tests ran in the -short tier until #3151 gated
+# them (each renders through the native runtime, 0.8-2.6s, scaling with host
+# load), so a kcl/ change meets them here instead. One trigger set for all
+# three packages, on purpose: a schema change can break a scaffolded env's
+# render as surely as a template change can, and a template change reaches
+# the cli tests that render the templates' control-plane block.
+#
+# WHAT IT COSTS. Nothing for a change that touches no trigger path (about 9%
+# of merges touched one, 2026-10-28..11-29: kcl/ 116 of 1487, the templates
+# and composition roots 27). Otherwise the tests below run once in full mode,
+# without -race (main's `test` job runs them under it): 1.5-2.5 minutes on a
+# loaded 48-core dev machine (2026-11-22; internal/cli's add ~25s), nearly
+# all of it run time: the -short tier just compiled the same packages with
+# the same flags. The merge tier's critical path is windows-changed (9-13
 # minutes), which runs beside test-short.
 #
 # TRIGGERS are git pathspecs; TESTS are <package dir>.<TestName>, run with an
@@ -34,6 +45,10 @@
 set -euo pipefail
 
 triggers=(
+  # The forge KCL schema module every render imports, and its embed list.
+  ':(glob)kcl/**/*.k'
+  'kcl/kcl.mod'
+  'kcl/embed.go'
   # The project templates rendered as KCL (config-roots.k.tmpl).
   ':(glob)internal/templates/project/**/*.k.tmpl'
   # The env main.k, ingress, identity and workload templates.
@@ -50,6 +65,13 @@ triggers=(
   'internal/templates/scaffold_kcl_eval_test.go'
   'internal/templates/scaffold_object_storage_test.go'
   'internal/templates/release_scaffold_kcl_render_test.go'
+  'internal/cli/applier_test.go'
+  'internal/cli/control_plane_default_test.go'
+  'internal/cli/control_plane_secret_render_test.go'
+  'internal/cli/image_tag_pin_build_test.go'
+  'internal/cli/kcl_write_file_policy_test.go'
+  'internal/cli/service_account_annotations_render_test.go'
+  'internal/cli/test_jwks_render_test.go'
 )
 
 tests=(
@@ -73,6 +95,16 @@ tests=(
   internal/codegen.TestPerBinaryRoots_UnavailableFailsTheRenderNamingTheFix
   internal/codegen.TestPerBinaryKCL_UnsetOptionalConfigRendersAsItsDefault
   internal/codegen.TestRootsKCL_WorkloadEnvOverridesAProjectedString
+  # Real KCL through the CLI's render seams (internal/cli): the ones #3151
+  # moved off the -short tier.
+  internal/cli.TestApplier_RealKCLToLedgerDecision
+  internal/cli.TestServiceAccountAnnotations_ReachTheAppliedStream
+  internal/cli.TestTestJWKSRendersThroughPlugin
+  internal/cli.TestCIValidateKCLLeavesGeneratedFilesAlone
+  internal/cli.TestControlPlaneSecret_RealKCLToPreflightVerdict
+  internal/cli.TestDigestPinnedBuiltImageIsRefused
+  internal/cli.TestControlPlaneDefault_KCLMatchesGo
+  internal/cli.TestNewEnv_DoesNotCopyTheTemplatesControlPlaneEndpoint
 )
 
 plan=false
@@ -95,7 +127,8 @@ git rev-parse -q --verify "$base^{commit}" >/dev/null || { echo "ci-render-tests
 changed=$(git diff --name-only --no-renames "$base" HEAD -- "${triggers[@]}") ||
   { echo "ci-render-tests: git diff failed; cannot tell whether a KCL template changed" >&2; exit 2; }
 if [[ -z "$changed" ]]; then
-  echo "ci-render-tests: no KCL template or composition-root change since $(git rev-parse --short "$base"): nothing to run"
+  # scripts/ci-premerge.sh matches the "ci-render-tests: no KCL template" prefix.
+  echo "ci-render-tests: no KCL template, KCL schema or composition-root change since $(git rev-parse --short "$base"): nothing to run"
   exit 0
 fi
 

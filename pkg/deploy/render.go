@@ -83,8 +83,9 @@ type Context struct {
 	DatabaseBackup *DatabaseBackup
 
 	// DatabasePlacement pins a ManagedDatabase's instances onto the nodes
-	// that may hold data. Empty renders no placement, which is what a
-	// single-pool cluster wants.
+	// that may hold data, spreads them across zones, and picks their
+	// StorageClass. Empty renders no placement, which is what a single-pool
+	// cluster wants, and what forge's own cluster path passes.
 	DatabasePlacement *DatabasePlacement
 
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of
@@ -160,12 +161,50 @@ type DatabaseBackup struct {
 // placement is not the same question as a stateless workload's: these pods
 // own persistent volumes, so the nodes they land on decide where the data
 // physically lives and whether it survives a pool being recycled.
+//
+// Every field is a platform decision, never a spec one, and each renders only
+// when set: a nil or zero placement renders a Cluster with none of these keys,
+// which is what forge's own cluster path passes.
 type DatabasePlacement struct {
-	// NodeSelector restricts instances to matching nodes.
+	// NodeSelector restricts instances to matching nodes. It renders at
+	// spec.affinity.nodeSelector, where CNPG's v1 Cluster reads it.
 	NodeSelector map[string]string
-	// Tolerations let instances onto tainted nodes.
+	// Tolerations let instances onto tainted nodes. They render at
+	// spec.affinity.tolerations.
 	Tolerations []v1alpha1.Toleration
+
+	// ZoneSpread spreads instances across zones and requires them on
+	// separate hosts: CNPG's pod anti-affinity becomes required on
+	// kubernetes.io/hostname, and a topology spread constraint over
+	// topology.kubernetes.io/zone (maxSkew 1, ScheduleAnyway) prefers zones.
+	//
+	// ZONE IS PREFERRED, HOST IS REQUIRED, because a required zone rule
+	// cannot place a third instance in a two-zone pool and would leave it
+	// Pending, while two instances on one host share every failure. A
+	// single-instance database is unaffected. Changing it on an existing
+	// Cluster moves no running instance; new or rescheduled ones follow it.
+	ZoneSpread bool
+
+	// StorageClass names the StorageClass of the instances' PVCs
+	// (spec.storage.storageClass). Empty uses the cluster's default class,
+	// as before. Pinning the class an existing Cluster's PVCs already have
+	// changes nothing for them; a different class applies to new PVCs only.
+	StorageClass string
+
+	// ResizeInUseVolumes writes spec.storage.resizeInUseVolumes: true, so a
+	// raised storage size grows the bound PVCs online. CNPG defaults it to
+	// true today; it is written explicitly, like enableSuperuserAccess, for
+	// a platform that grows volumes and must not depend on that default.
+	// False writes nothing (CNPG's default), never false.
+	ResizeInUseVolumes bool
 }
+
+// Label keys CNPG puts on a Cluster's instance pods, which a placement's
+// spread constraint selects on.
+const (
+	cnpgClusterLabel = "cnpg.io/cluster"
+	cnpgPodRoleLabel = "cnpg.io/podRole"
+)
 
 // EnvNetworkPolicy is the input to the env-wide NetworkPolicy bundle
 // (kcl/lib/netpol.k:53, WorkloadEnv's egress_ports / telemetry_namespace /
@@ -236,7 +275,8 @@ func managedLabels(name, partOf string) map[string]string {
 	return map[string]string{LabelName: name, LabelManagedBy: "forge", LabelPartOf: partOf}
 }
 
-// Render renders one StaticSite, ManagedDatabase or ManagedBucket. The object's
+// Render renders one StaticSite, ManagedDatabase, ManagedBucket or
+// ManagedKeyValueStore. The object's
 // metadata.name is the resource name and its spec is the declaration. Its
 // metadata.namespace is NOT consulted: on hosted the CR lives where the
 // control plane keeps it, not where the workload runs, so the target is
@@ -271,6 +311,8 @@ func Render(obj runtime.Object, ctx Context) ([]*unstructured.Unstructured, erro
 			return nil, fmt.Errorf("managedbucket %s: %w", o.Name, err)
 		}
 		return nil, nil
+	case *v1alpha1.ManagedKeyValueStore:
+		return RenderManagedKeyValueStore(o.Name, o.Spec, ctx)
 	case *v1alpha1.Workload:
 		return nil, fmt.Errorf("deploy.Render: workload %s must be rendered with its environment's other workloads (deploy.RenderWorkloads): `before` and workloadURL are resolved across the set", o.Name)
 	default:
@@ -508,16 +550,7 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 		"managed": map[string]any{"roles": []any{readOnlyRole(name), dashboardRole(name, spec.Dashboards)}},
 	}
 	if p := ctx.DatabasePlacement; p != nil {
-		if len(p.NodeSelector) > 0 {
-			sel := map[string]any{}
-			for k, v := range p.NodeSelector {
-				sel[k] = v
-			}
-			clusterSpec["nodeSelector"] = sel
-		}
-		if tols := databaseTolerations(p.Tolerations); len(tols) > 0 {
-			clusterSpec["tolerations"] = tols
-		}
+		applyDatabasePlacement(name, clusterSpec, *p)
 	}
 
 	objs := []*unstructured.Unstructured{}
@@ -727,6 +760,61 @@ func objectStore(storeName, owner, prefixDatabase string, ctx Context, b Databas
 		},
 		"spec": storeSpec,
 	}}, nil
+}
+
+// applyDatabasePlacement writes a placement into a Cluster spec, each key only
+// when its field is set.
+//
+// NODE SELECTOR AND TOLERATIONS LIVE UNDER spec.affinity. CNPG's v1 Cluster
+// has no top-level nodeSelector or tolerations: its structural schema prunes
+// them, so a Cluster that wrote them there applied cleanly and pinned nothing.
+// They are AffinityConfiguration fields, beside the pod anti-affinity that
+// ZoneSpread sets. topologySpreadConstraints, by contrast, IS a top-level
+// Cluster field.
+func applyDatabasePlacement(name string, clusterSpec map[string]any, p DatabasePlacement) {
+	affinity := map[string]any{}
+	if len(p.NodeSelector) > 0 {
+		sel := map[string]any{}
+		for k, v := range p.NodeSelector {
+			sel[k] = v
+		}
+		affinity["nodeSelector"] = sel
+	}
+	if tols := databaseTolerations(p.Tolerations); len(tols) > 0 {
+		affinity["tolerations"] = tols
+	}
+	if p.ZoneSpread {
+		affinity["enablePodAntiAffinity"] = true
+		affinity["topologyKey"] = "kubernetes.io/hostname"
+		affinity["podAntiAffinityType"] = "required"
+		clusterSpec["topologySpreadConstraints"] = []any{map[string]any{
+			"maxSkew":           int64(1),
+			"topologyKey":       "topology.kubernetes.io/zone",
+			"whenUnsatisfiable": "ScheduleAnyway",
+			// Instance pods only: a Pooler's pods are not the data.
+			"labelSelector": map[string]any{"matchLabels": map[string]any{
+				cnpgClusterLabel: name,
+				cnpgPodRoleLabel: "instance",
+			}},
+		}}
+	}
+	if len(affinity) > 0 {
+		clusterSpec["affinity"] = affinity
+	}
+
+	storage, ok := clusterSpec["storage"].(map[string]any)
+	if !ok {
+		storage = map[string]any{}
+	}
+	if p.StorageClass != "" {
+		storage["storageClass"] = p.StorageClass
+	}
+	if p.ResizeInUseVolumes {
+		storage["resizeInUseVolumes"] = true
+	}
+	if len(storage) > 0 {
+		clusterSpec["storage"] = storage
+	}
 }
 
 // databaseTolerations converts to the unstructured shape, omitting empty

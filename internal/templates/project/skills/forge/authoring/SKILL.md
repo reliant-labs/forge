@@ -28,26 +28,21 @@ message Customer {
 
 There is no CLI field grammar — enums, `optional` (nullable), `buf.validate`
 rules, `forge:read-only` / `forge:secret` / `forge:append-only`, a same-row
-derived column (`forge:generated <sql expr>`) and foreign-key references are
-all spelled in the message. Full vocabulary: `forge project annotations`.
+derived column (`forge:generated <sql expr>`), a table key
+(`// forge:unique namespace,name` above the message) and foreign-key
+references are all spelled in the message. Full vocabulary: `forge project annotations`.
 Which marker keeps clients off a column your code owns (`forge:read-only`,
 `forge:computed`, `forge:generated`, `forge:guards`, `forge:immutable`): the
 decision table in `db/write-policy`.
 
-`protovalidate` vendors itself: add `import "buf/validate/validate.proto";` and
-`forge generate` pulls the protos into your `proto/` tree on the first run that
-imports them. Fixed-length codes take an exact rule — `string.len = N` (ISO
-currency 3, country 2) or `string.const` — because `buf lint` rejects
-`min_len == max_len`.
+Add `import "buf/validate/validate.proto";`; `forge generate` vendors it into
+`proto/`. Fixed-length codes use `string.len = N` (currency 3, country 2) or
+`string.const`: `buf lint` rejects `min_len == max_len`.
 
 ### 2. Every custom rpc is yours to declare
 
-**Forge injects CRUD rpcs only.** Authoring a `FooRequest`/`FooResponse` message
-pair does not create an rpc — nothing scans for orphan message pairs. If the
-`service {}` block does not name it, the rpc does not exist, and you find out at
-`go build`.
-
-Declare it in the block yourself:
+**Forge injects CRUD rpcs only.** A `FooRequest`/`FooResponse` pair creates no
+rpc: declare it in the `service {}` block or `go build` fails:
 
 ```protobuf
 service EstimateService {
@@ -56,18 +51,16 @@ service EstimateService {
 }
 ```
 
-Then `forge scaffold` emits the pb-through stub (a method on `*Service`
-returning Unimplemented) in `internal/handlers/<svc>/rpc_<name>.go`.
-`forge scaffold rpc <svc> <Name>` does the same for one rpc, and prints a proto
-snippet to paste when the rpc is not in the proto yet.
+`forge scaffold` emits an Unimplemented `*Service` stub in
+`internal/handlers/<svc>/rpc_<name>.go`. For one rpc, use
+`forge scaffold rpc <svc> <Name>`; it prints a proto snippet if undeclared.
 
-**What makes an rpc CRUD is its exact name.** A unary rpc named `Create<E>`,
-`Get<E>`, `Update<E>`, `Delete<E>` or `List<Es>`, where `<E>` has a table AND a
-proto message of that name, gets the CRUD wiring. Anything else is custom:
-`UpdateJobStatus`, `CreateInvoiceFromEstimate` and `ListJobsByCrew` get a stub
-and no page, and a custom mutation's hook invalidates every query on its
-service (a CRUD mutation's, only its entity's). Name rpcs for the domain; never
-rename one to dodge CRUD detection. An rpc that is CRUD in name only says so:
+**CRUD is decided by exact name.** Unary `Create<E>`, `Get<E>`, `Update<E>`,
+`Delete<E>` or `List<Es>` gets CRUD wiring when `<E>` has both a table and a
+matching proto message. Others (`UpdateJobStatus`, `CreateInvoiceFromEstimate`,
+`ListJobsByCrew`) get a stub, no page; their mutation hooks invalidate the whole
+service, versus only the entity for CRUD. Use domain names, not names chosen to
+dodge CRUD. Override a CRUD name explicitly:
 
 ```protobuf
 // forge:custom — creating a task also wires its dependencies.
@@ -84,14 +77,9 @@ Every rpc is closed to unauthenticated callers unless it carries
 
 ### 3. Declare the authoritative route when two FKs reach one parent
 
-When a table reaches the same parent two ways — `estimates.customer_id` directly
-**and** `estimates.job_id → jobs.customer_id` — both foreign keys are valid and
-the two routes can name different rows. Nothing in the schema says which wins,
-so `forge db seed` refuses to write those rows until you declare it.
-
-This shapes your entity model, so decide it while authoring the proto, not when
-the seeder complains. Declare it as a comment on the FK constraint, in a
-migration:
+If `estimates.customer_id` and `estimates.job_id → jobs.customer_id` can
+name different rows, `forge db seed` refuses them until you declare which
+route wins. Decide while authoring the proto; comment on the FK in a migration:
 
 ```sql
 COMMENT ON CONSTRAINT estimates_customer_id_fkey ON estimates IS

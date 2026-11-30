@@ -37,6 +37,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 )
@@ -55,16 +56,41 @@ const GeneratedFromFile = DescriptorDir + "/.generated-from"
 // reads as absent and a stale one is refused.
 var descriptorBuilder func(projectDir string) error
 
+// descriptorBuilderMu guards descriptorBuilder and descriptorContextBuilder.
+// cli.NewRootCmd registers the builder on every call, and parallel tests (and
+// embedded hosts) build command trees while other goroutines load
+// descriptors: unguarded, that was the data race that turned forge main red
+// at d9242269b3c1 (control-plane#3975).
+var descriptorBuilderMu sync.RWMutex
+
 // DescriptorBuilderRegistered reports whether a CLI host installed the
 // descriptor-only extractor. Library users may deliberately leave it absent.
 func DescriptorBuilderRegistered() bool {
-	return descriptorBuilder != nil || descriptorContextBuilder != nil
+	return registeredDescriptorBuilder() != nil
+}
+
+// registeredDescriptorBuilder snapshots the registered extractor under the
+// lock, so the caller runs it outside the lock with the given quiet policy.
+// It returns nil when no extractor is registered.
+func registeredDescriptorBuilder() func(projectDir string, quiet bool) error {
+	descriptorBuilderMu.RLock()
+	legacy, policy := descriptorBuilder, descriptorContextBuilder
+	descriptorBuilderMu.RUnlock()
+	switch {
+	case policy != nil:
+		return policy
+	case legacy != nil:
+		return func(dir string, _ bool) error { return legacy(dir) }
+	}
+	return nil
 }
 
 // RegisterDescriptorBuilder installs the extractor LoadDescriptor runs when the
 // descriptor is missing or stale. The extractor lives with the protoc plugin
 // (internal/cli), which imports this package, hence the registration.
 func RegisterDescriptorBuilder(build func(projectDir string) error) {
+	descriptorBuilderMu.Lock()
+	defer descriptorBuilderMu.Unlock()
 	descriptorBuilder = build
 	descriptorContextBuilder = nil
 }
@@ -74,6 +100,8 @@ var descriptorContextBuilder func(string, bool) error
 // RegisterDescriptorPolicyBuilder installs an extractor with invocation-local
 // output policy. RegisterDescriptorBuilder remains available to legacy hosts.
 func RegisterDescriptorPolicyBuilder(build func(string, bool) error) {
+	descriptorBuilderMu.Lock()
+	defer descriptorBuilderMu.Unlock()
 	descriptorContextBuilder = build
 	descriptorBuilder = nil
 }

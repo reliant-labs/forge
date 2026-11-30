@@ -25,11 +25,11 @@ func TestE2EMCPOptedInRPCBuilds(t *testing.T) {
 	addCorpusForgePkgReplace(t, projectDir)
 
 	providers := readFileE2E(t, filepath.Join(projectDir, "internal", "app", "providers.go"))
-	if !strings.Contains(strings.Join(strings.Fields(providers), " "), "Tools: middleware.MCPTools,") {
+	if !strings.Contains(strings.Join(strings.Fields(providers), " "), "Tools: middleware.MCPTools(),") {
 		t.Fatalf("providers.go does not hand the API listener the MCP table:\n%s", providers)
 	}
 	middlewareDir := filepath.Join(projectDir, "pkg", "middleware")
-	if table := readFileE2E(t, filepath.Join(middlewareDir, "mcp_tools_gen.go")); strings.Contains(table, "Procedure:") {
+	if table := readFileE2E(t, filepath.Join(middlewareDir, "mcp_tools.go")); strings.Contains(table, "Procedure:") {
 		t.Errorf("a project with no opted-in rpc has a non-empty table:\n%s", table)
 	}
 	if perService, _ := filepath.Glob(filepath.Join(middlewareDir, "mcp_tools_*_gen.go")); len(perService) > 0 {
@@ -78,7 +78,7 @@ import (
 )
 
 func main() {
-	for _, tool := range middleware.MCPTools {
+	for _, tool := range middleware.MCPTools() {
 		fmt.Printf("%s %s read_only=%t\n", tool.Name, tool.Procedure, tool.ReadOnly)
 	}
 }

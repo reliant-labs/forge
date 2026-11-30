@@ -28,17 +28,13 @@ forge env up dev             # host services + frontends, on a fresh seeded DB
 
 ### Name every service up front
 
-`forge project new --service a --service b --frontend web` composes every
-service into one graph; `<bin> server`, its default root, serves them all on
-one mux. `main.go`'s `cmd.Execute(...)` builds the command tree, with no
-command per service: every env runs `server` as `_api`. A later
-`forge scaffold service <name>` joins the same way.
+`forge project new --service a --service b --frontend web` composes one graph.
+`main.go`'s `cmd.Execute(...)` builds the command tree; `<bin> server` serves
+all services on one mux as `_api` in every env, with no per-service command.
+Later: `forge scaffold service <name>`; batch `sales jobs billing` to generate once.
 
-Batch later ones: `forge scaffold service sales jobs billing` generates once.
-
-A bare `forge project new` scaffolds **zero services**: binary shell, `internal/app`
-composition root, buf/proto scaffolding, Taskfile/CI/deploy. The binary is a
-deployment unit, not a domain entity, so forge never invents a service from its name.
+Bare `forge project new` creates **zero services**: a binary shell, `internal/app`,
+buf/proto, Taskfile/CI/deploy. The binary is a deployment unit, not an entity.
 
 ### The `project new` flags that matter
 
@@ -54,10 +50,9 @@ deployment unit, not a domain entity, so forge never invents a service from its 
 | `--path <dir>` | parent directory for the project (default `.`) |
 | `--claimable` | deploying with no account (`forge env deploy prod --claimable`): sizes prod to the free anonymous plan, which the default prod does not fit; leave it off to deploy signed in |
 
-Everything else has a working default — `--kind` (`service` / `cli` / `library`,
-each with its own `features:` block), `--harness` (`none` writes no agent file at
-all — no AGENTS.md, pointers or .mcp.json — for a repo that keeps its own),
-`--disable`, `--go-version`, `--force`: `forge project new --help`.
+Other defaults: `forge project new --help` (`--kind service|cli|library`, each
+with `features:`; `--harness none` writes no AGENTS.md, pointers or .mcp.json;
+`--disable`, `--go-version`, `--force`).
 
 ## Evolving the schema
 

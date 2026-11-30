@@ -45,8 +45,7 @@ hosted = lambda w: fw.Workload, app_config: any, db_name: str -> fw.Workload {
 }
 
 # A CLUSTER YOU OPERATE, for what hosting refuses — an operator (no
-# Kubernetes API on shared nodes), a `kind = "cron"` CronJob (not metered
-# yet) — or what you would rather run yourself. The env declares the cluster
+# Kubernetes API on shared nodes) — or what you would rather run yourself. The env declares the cluster
 # (`_cluster`), then rebinds the workload's line: `_hosted(_api)` →
 # `_on_cluster(_api)`.
 #
@@ -72,7 +71,7 @@ hosted = lambda w: fw.Workload, app_config: any, db_name: str -> fw.Workload {
 #     }]
 on_cluster = lambda w: fw.Workload, app_config: any, cluster: any, env_name: str, resources: fw.Resources, replicas: int -> fw.Workload {
     assert cluster, "workload '${w.name}' is bound to _on_cluster, but deploy/kcl/${env_name}/main.k declares no `_cluster`: declare the cluster you operate there" \
-        + (" — the hosted platform refuses ${w.kind}s, so it cannot be rebound `_hosted`; drop the line to not run it here" if w.kind in ["cron", "operator"] else ", or rebind the line `_hosted`")
+        + (" — the hosted platform refuses operators, so it cannot be rebound `_hosted`; drop the line to not run it here" if w.kind == "operator" else ", or rebind the line `_hosted`")
     configured(w, app_config) | {
         resources = resources
         # A replica FLOOR for the long-running kinds; above one, forge adds a

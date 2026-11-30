@@ -13,6 +13,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
+	"github.com/reliant-labs/forge/pkg/observe/genai"
 )
 
 const schemaObsTrace = "forge.obs.trace/v1"
@@ -34,6 +35,15 @@ var obsTraceSchema = obsout.Schema{
 		"tree.attributes.*", "tree.children",
 		"logs", "logs.time", "logs.severity", "logs.service", "logs.body", "logs.span_id", "logs.attributes.*", "logs_truncated",
 		"statements", "statements.purpose", "statements.sql", "statements.params.*",
+		"transcript", "transcript.conversation_id", "transcript.user_id", "transcript.conventions", "transcript.content", "transcript.note", "transcript.truncated",
+		"transcript.totals", "transcript.totals.model_calls", "transcript.totals.tool_calls", "transcript.totals.agent_turns", "transcript.totals.failed",
+		"transcript.totals.tokens", "transcript.totals.tokens.input", "transcript.totals.tokens.output", "transcript.totals.tokens.cache_read",
+		"transcript.totals.tokens.cache_write", "transcript.totals.tokens.reasoning", "transcript.totals.cost_usd", "transcript.totals.cost_source",
+		"transcript.steps", "transcript.steps.span_id", "transcript.steps.kind", "transcript.steps.label", "transcript.steps.name", "transcript.steps.service",
+		"transcript.steps.model", "transcript.steps.provider", "transcript.steps.offset_ms", "transcript.steps.duration_ms", "transcript.steps.ttft_ms",
+		"transcript.steps.tokens", "transcript.steps.tokens.input", "transcript.steps.tokens.output", "transcript.steps.tokens.cache_read",
+		"transcript.steps.tokens.cache_write", "transcript.steps.tokens.reasoning", "transcript.steps.cost_usd", "transcript.steps.cost_source",
+		"transcript.steps.failed", "transcript.steps.error_type", "transcript.steps.retries", "transcript.steps.finish_reasons", "transcript.steps.children",
 		"suggested",
 	},
 }
@@ -153,7 +163,9 @@ type obsTraceDoc struct {
 	Logs               []obsTraceLogDoc        `json:"logs,omitempty"`
 	LogsTruncated      bool                    `json:"logs_truncated,omitempty"`
 	Statements         []obsbackend.Statement  `json:"statements,omitempty"`
-	Suggested          []string                `json:"suggested,omitempty"`
+	// Transcript is the trace's GenAI steps (--transcript): metadata only.
+	Transcript *obsTraceTranscriptDoc `json:"transcript,omitempty"`
+	Suggested  []string               `json:"suggested,omitempty"`
 }
 
 type obsTraceOpts struct {
@@ -162,6 +174,9 @@ type obsTraceOpts struct {
 	// attributes carries every span's attributes, not only a failing one's.
 	attributes bool
 	logs       int
+	// transcript adds the trace's GenAI steps, and prints them instead of
+	// the span tree.
+	transcript bool
 }
 
 func newObsTraceCmd() *cobra.Command {
@@ -194,8 +209,19 @@ siblings the read saw part of carries the whole trace's count ("×79,426
 orm.UpdateMaskedOrder … (4,996 read)"); and the whole trace's spans by name,
 counted over every span, follow the tree.
 
+--transcript prints the trace's GenAI steps instead of the span tree: what the
+console's GenAI lens shows. Steps nest as workflow → node → agent → model call /
+tool call, each with its model, provider, tokens (in, out, cache read and write,
+reasoning), reported cost, latency, time to first token, retries and error.type;
+a span between two AI steps that is not one is skipped, its steps lifted. A
+cancellation (error.type=canceled) is not a failure, and a cost appears only
+where the provider or gateway reported one, never $0. It reads every span read,
+under no tree cap. Metadata only: no prompt, completion or tool-argument content
+is captured. --json adds the same as transcript{}.
+
   ` + Name() + ` obs trace 0af7651916cd43dd8448eb211c80319c dev
   ` + Name() + ` obs trace 0af7651916cd43dd8448eb211c80319c dev --full --json
+  ` + Name() + ` obs trace 0af7651916cd43dd8448eb211c80319c prod --transcript --json --fields transcript
 
 ` + obsTraceSchema.Help(),
 		Args: cobra.RangeArgs(1, 2),
@@ -212,6 +238,7 @@ counted over every span, follow the tree.
 	cmd.Flags().BoolVar(&o.full, "full", false, "lift the depth, span and collapse caps")
 	cmd.Flags().BoolVar(&o.attributes, "attributes", false, "carry every span's attributes (the whole db.query.text, every rpc and http attribute), not only a failing span's")
 	cmd.Flags().IntVar(&o.logs, "logs", 20, "most correlated log lines to include (0 = none)")
+	cmd.Flags().BoolVar(&o.transcript, "transcript", false, "the trace's GenAI steps (agent, model and tool calls with tokens, cost and latency; metadata only) instead of the span tree; --json adds transcript{}")
 	_ = cmd.Flags().MarkHidden("limit")
 	return cmd
 }
@@ -345,10 +372,23 @@ func runObsTrace(ctx context.Context, d obsDeps, traceID, env string, o obsTrace
 			Attributes: obsbackend.LogAttributes(l.Attributes)})
 	}
 	doc.LogsTruncated = res.LogsTruncated
-	doc.Suggested = o.inst.carrySuggested(traceSuggestions(env, res))
+	suggested := traceSuggestions(env, res)
+	if o.transcript {
+		doc.Transcript = buildTranscript(res.Spans, doc.Start)
+		doc.Transcript.Truncated = res.SpansTruncated
+		if !hasGenAISpans(res.Spans) {
+			doc.Transcript.Note = "no span of this trace carries " + genai.AttrOperationName + ", so it has no GenAI steps (drop --transcript for the span tree); " + doc.Transcript.Note
+			suggested = append([]string{obsout.Command("forge", "obs", "trace", res.TraceID, env)}, suggested...)
+		}
+	}
+	doc.Suggested = o.inst.carrySuggested(obsout.Suggest(suggested...))
 	doc.Stamp(schemaObsTrace, nil)
 	if done, err := o.out.Emit(d.Stdout, obsTraceSchema, doc, fields); done || err != nil {
 		return err
+	}
+	if o.transcript {
+		renderTranscript(d.Stdout, doc)
+		return nil
 	}
 	renderTrace(d.Stdout, doc, tree, res, o.full)
 	return nil

@@ -23,6 +23,10 @@ func noticeStore(t *testing.T) (advance func(time.Duration)) {
 	now := time.Date(2026, 11, 26, 9, 0, 0, 0, time.Local)
 	pinNoticeNow = func() time.Time { return now }
 	t.Setenv(pinNoticeEnv, "")
+	// The throttle is for a forge that is a module version; a local build's
+	// notice is never throttled (TestHandOffNotice_LocalBuildEveryRun). The
+	// test binary is itself a local build.
+	localBuild(t, false)
 	return func(d time.Duration) { now = now.Add(d) }
 }
 
@@ -217,6 +221,59 @@ func TestPinSkewNotice_OverrideIsThrottledTheWarningIsNot(t *testing.T) {
 	for _, args := range [][]string{{"lint"}, {"lint"}, {"lint", "--quiet"}} {
 		if out, err := runCheck(t, args...); err != nil || !strings.Contains(out, "⚠️  this forge is "+skewTestBinary) {
 			t.Errorf("forge %v with no override, under skew: err %v, printed %q; want the full warning every run", args, err, out)
+		}
+	}
+}
+
+// Forge report dd6cf383: a forge built from a local tree (with uncommitted
+// changes, in the report) was handed to the pinned forge in silence, because
+// the daily stamp is keyed on the version a rebuild keeps, so a fix looked as
+// if it had no effect. A local build's notice prints on every run, says this
+// build did not run, names the forge and executable that did and the override,
+// and names a modified working tree; --quiet still silences it.
+func TestHandOffNotice_LocalBuildEveryRun(t *testing.T) {
+	skewedProject(t)
+	t.Setenv(forgedelegate.MarkerEnv, "")
+	h, _ := armPin(t, pinCached)
+	noticeStore(t)
+	localBuild(t, true)
+
+	for i := range 2 {
+		*h = handoff{}
+		handed, out, err := handOffForTest(t, "generate", "--no-cache")
+		if err != nil || !handed || h.path == "" {
+			t.Fatalf("run %d: handed %v, err %v", i, handed, err)
+		}
+		for _, want := range []string{
+			"this forge is a local build (" + skewTestBinary + ")",
+			"forge.yaml pins forge_version " + skewTestPin,
+			"not this build",
+			h.path,
+			"--allow-version-skew, or FORGE_ALLOW_VERSION_SKEW=1, runs this build instead",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("run %d: the notice does not say %q:\n%q", i, want, out)
+			}
+		}
+		if strings.Contains(out, "modified working tree") || strings.Count(out, "\n") != 1 {
+			t.Errorf("run %d: want one line for a clean build:\n%q", i, out)
+		}
+	}
+
+	if _, out, _ := handOffForTest(t, "lint", "--quiet"); out != "" {
+		t.Errorf("lint --quiet printed %q", out)
+	}
+
+	prevVersion, prevCommit := buildinfo.Version(), buildinfo.GitCommit()
+	buildinfo.Set(skewTestBinary+"+dirty", "", "")
+	t.Cleanup(func() { buildinfo.Set(prevVersion, "", prevCommit) })
+	_, out, err := handOffForTest(t, "generate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"(" + skewTestBinary + "+dirty, from a modified working tree)", "Its uncommitted changes do not run."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dirty build: the notice does not say %q:\n%q", want, out)
 		}
 	}
 }

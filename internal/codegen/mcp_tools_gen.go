@@ -13,9 +13,9 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// MCPToolsGenPath declares the generated tool table, relative to the project
-// root; each service's tools are in its MCPToolsServicePath file.
-const MCPToolsGenPath = "pkg/middleware/mcp_tools_gen.go"
+// MCPToolsGenPath declares the scaffold-once tool registry, relative to the
+// project root; each service's derived tools are in its MCPToolsServicePath file.
+const MCPToolsGenPath = "pkg/middleware/mcp_tools.go"
 
 // MCPSchemaDoc is protoc-gen-connect-openapi's `format=jsonschema` document:
 // one JSON Schema (draft 2020-12) per message, enum and well-known type the
@@ -135,7 +135,7 @@ type mcpServiceTemplateData struct {
 // MCPToolsServicePath is the generated file holding one service's MCP tools,
 // relative to the project root: pkg/middleware/mcp_tools_<service>_gen.go,
 // named as its tools are (the service name in snake case, `Service` dropped).
-// RenderMCPTools rejects different service identities sharing this path.
+// RenderMCPTools rejects distinct services that map to the same file.
 func MCPToolsServicePath(svc ServiceDef) string {
 	return "pkg/middleware/mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"
 }
@@ -145,9 +145,9 @@ func MCPToolsServicePath(svc ServiceDef) string {
 // relative to the project root.
 //
 // The table is a tree, not one file, so it keeps forge's merge invariant:
-// MCPToolsGenPath declares MCPTools empty and names no service, and each
-// service's tools are their own MCPToolsServicePath file, appended to
-// MCPTools at package init. Services that opt in, change or leave on two
+// MCPToolsGenPath is scaffold-once registry glue exposing MCPTools() and
+// naming no service. Each service's tools are their own MCPToolsServicePath
+// file, appended to the private registry at package init. Services that opt in, change or leave on two
 // branches touch different files, and a file holds exactly one connect
 // import, so two services whose Go packages share a name never collide on
 // an alias. No tools renders the empty table alone: the scaffolded
@@ -163,14 +163,14 @@ func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) (ma
 
 	var order []string
 	byFile := map[string]*mcpServiceTemplateData{}
-	owners := map[string]string{}
+	serviceByFile := map[string]string{}
 	for _, tl := range tools {
 		rel := MCPToolsServicePath(tl.Service)
 		identity := tl.Service.Package + "." + tl.Service.Name
-		if owner, exists := owners[rel]; exists && owner != identity {
-			return nil, fmt.Errorf("MCP service file %s collides between %s and %s", rel, owner, identity)
+		if previous, ok := serviceByFile[rel]; ok && previous != identity {
+			return nil, fmt.Errorf("MCP services %s and %s map to the same generated file %s", previous, identity, rel)
 		}
-		owners[rel] = identity
+		serviceByFile[rel] = identity
 		data, ok := byFile[rel]
 		if !ok {
 			alias, path := connectPackageFor(tl.Service, modulePath)

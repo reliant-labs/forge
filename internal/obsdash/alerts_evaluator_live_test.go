@@ -176,3 +176,64 @@ func TestMetadataAlertsThroughTheEvaluator(t *testing.T) {
 		t.Errorf("a platform marker returned rows from ClickHouse: %v", got)
 	}
 }
+
+// TestCronAlertsThroughTheEvaluator drives the cron defaults through the real
+// Evaluator over the cron seed: the guard accepts both, and each makes one
+// instance per cron it fires for, labelled with the cron's forge name and the
+// reason in words.
+func TestCronAlertsThroughTheEvaluator(t *testing.T) {
+	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
+	if testing.Short() || container == "" {
+		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
+	}
+	seed, err := os.ReadFile("testdata/clickhouse-seed-cron.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery")
+	cmd.Stdin = bytes.NewReader(seed)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("seed: %v\n%s", err, out)
+	}
+	in := obsdash.AlertInput{Project: "shop", Crons: []obsdash.AlertCron{
+		{Name: "fresh", Workloads: []string{"fresh"}}, {Name: "nightly", Workloads: []string{"nightly", "nightly-dev"}},
+		{Name: "prune", Workloads: []string{"prune"}}, {Name: "report", Workloads: []string{"report"}}, {Name: "zoned", Workloads: []string{"zoned"}},
+	}}
+	rules, err := obsdash.ResolveAlertDefaults(in, "dev", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := alerting.NewEvaluator(alerting.EvaluatorDeps{
+		Querier: dockerQuerier{container}, Notifier: nopNotifier{}, Store: alerting.NewMemoryStore(),
+		Limits: alerting.Limits{MaxExecutionTime: 20 * time.Second, MaxInstancesPerRule: 200},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{obsdash.CronRunFailed: "nightly,report", obsdash.CronMissedSchedule: "fresh,nightly,report,zoned"}
+	for _, r := range rules {
+		w, ok := want[r.ID]
+		if !ok {
+			continue
+		}
+		spec := alerting.RuleSpec{Alert: r.Alert, Expr: obsdash.BindEnvID(r.Expr, "env-1"), Labels: r.Labels, Annotations: r.Annotations, Source: alerting.SourceDefault}
+		if err := spec.Validate(); err != nil {
+			t.Fatalf("%s: the evaluator's own validation refuses the bound default: %v", r.ID, err)
+		}
+		after, err := ev.EvaluateRule(context.Background(), spec.Rule("t", "env-1", nil), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", r.ID, err)
+		}
+		var got []string
+		for _, inst := range after {
+			if inst.Labels["reason"] == "" || inst.Labels["alertname"] != r.Alert {
+				t.Errorf("%s: instance labels %v lack reason/alertname", r.ID, inst.Labels)
+			}
+			got = append(got, inst.Labels["workload"])
+		}
+		sort.Strings(got)
+		if strings.Join(got, ",") != w {
+			t.Errorf("%s: instances for %v, want %s", r.ID, got, w)
+		}
+	}
+}

@@ -193,6 +193,21 @@ func renders(t *testing.T) (inputs []*renderResult, identity *renderResult) {
 	return renderInputs, renderC
 }
 
+// TestMCPRegistryIsScaffoldOnce exercises the real pipeline's inventory,
+// not just the renderer: constant registry glue must never become Tier 1.
+func TestMCPRegistryIsScaffoldOnce(t *testing.T) {
+	inputs, _ := renders(t)
+	for _, r := range inputs {
+		const rel = "pkg/middleware/mcp_tools.go"
+		if r.Tier1[rel] || r.Tier1["pkg/middleware/mcp_tools_gen.go"] {
+			t.Fatal("constant MCP registry entered the real Tier-1 inventory")
+		}
+		if _, err := os.Stat(filepath.Join(r.Root, rel)); err != nil {
+			t.Fatalf("pipeline did not scaffold MCP registry: %v", err)
+		}
+	}
+}
+
 // TestTier1FilesAreDerivedFromUserInput is the guard.
 //
 // It renders two projects whose user inputs differ in all four

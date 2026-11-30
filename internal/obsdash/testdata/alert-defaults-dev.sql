@@ -1,3 +1,41 @@
+-- CronMissedSchedule (cron-missed-schedule) severity=warning for=0s interval=1m
+SELECT workload, multiIf(latest = 'MissSchedule', 'missed a scheduled run: it could not start within its starting deadline', latest = 'TooManyMissedTimes', 'missed too many scheduled runs to catch up', latest = 'FailedCreate', 'could not create the Job for a scheduled run', latest = 'InvalidSchedule', 'has a schedule the cluster cannot parse, so it never runs', latest = 'UnknownTimeZone', 'names a time zone the cluster does not know, so it never runs', latest) AS reason, value
+FROM (
+    SELECT workload, argMax(event, at) AS latest, countIf(event != 'SuccessfulCreate') AS value
+    FROM (
+        WITH [('shop-prune', ['shop-prune'])] AS cron_identity
+        SELECT tupleElement(arrayFirst(c -> has(c.2, ResourceAttributes['k8s.workload.name']), cron_identity), 1) AS workload, LogAttributes['k8s.event.reason'] AS event, Timestamp AS at
+        FROM otel_logs
+        WHERE Timestamp >= now() - INTERVAL 1440 MINUTE
+          AND ResourceAttributes['reliant.env.id'] = {reliant_env_id:String}
+          AND LogAttributes['k8s.event.reason'] IN ('SuccessfulCreate', 'MissSchedule', 'TooManyMissedTimes', 'FailedCreate', 'InvalidSchedule', 'UnknownTimeZone')
+          AND if(mapContains(LogAttributes, 'k8s.object.kind'), LogAttributes['k8s.object.kind'], ResourceAttributes['k8s.object.kind']) = 'CronJob'
+    )
+    WHERE workload != ''
+    GROUP BY workload
+)
+WHERE latest != 'SuccessfulCreate'
+ORDER BY workload
+
+-- CronRunFailed (cron-run-failed) severity=critical for=0s interval=1m
+SELECT workload, multiIf(latest = 'BackoffLimitExceeded', 'failed after exhausting its retries', latest = 'DeadlineExceeded', 'ran past its time limit', latest = 'PodFailurePolicy', 'was failed by its pod failure policy', latest) AS reason, value
+FROM (
+    SELECT workload, argMax(event, at) AS latest, countIf(event != 'Completed') AS value
+    FROM (
+        WITH [('shop-prune', ['shop-prune'])] AS cron_identity
+        SELECT tupleElement(arrayFirst(c -> match(ResourceAttributes['k8s.workload.name'], '-[0-9]{6,12}$') AND has(c.2, replaceRegexpOne(ResourceAttributes['k8s.workload.name'], '-[0-9]{6,12}$', '')), cron_identity), 1) AS workload, LogAttributes['k8s.event.reason'] AS event, Timestamp AS at
+        FROM otel_logs
+        WHERE Timestamp >= now() - INTERVAL 1440 MINUTE
+          AND ResourceAttributes['reliant.env.id'] = {reliant_env_id:String}
+          AND LogAttributes['k8s.event.reason'] IN ('Completed', 'BackoffLimitExceeded', 'DeadlineExceeded', 'PodFailurePolicy')
+          AND if(mapContains(LogAttributes, 'k8s.object.kind'), LogAttributes['k8s.object.kind'], ResourceAttributes['k8s.object.kind']) = 'Job'
+    )
+    WHERE workload != ''
+    GROUP BY workload
+)
+WHERE latest != 'Completed'
+ORDER BY workload
+
 -- DeployFailed (deploy-failed) severity=critical for=5m interval=1m
 SELECT 1 AS value WHERE 0 /* reliant:platform deploy-failed env:{reliant_env_id:String} */
 

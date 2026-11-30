@@ -66,6 +66,18 @@ type AlertInput struct {
 	// every env's, so the catalog lists the telemetry defaults exactly when
 	// some env declares a system.
 	TelemetryTargets []AlertTelemetryTarget `json:"-"`
+	// Crons are the project's cron jobs (processes of kind cron), empty when
+	// it has none. The cron defaults judge each one's scheduled runs, from the
+	// Kubernetes events its CronJob and Jobs leave.
+	Crons []AlertCron `json:"crons,omitempty"`
+}
+
+// AlertCron is one cron job the cron defaults watch: its forge name, and
+// every workload name an environment gives it (Process.Workloads), which is
+// the name of its CronJob and the prefix of each run's Job.
+type AlertCron struct {
+	Name      string   `json:"name"`
+	Workloads []string `json:"workloads"`
 }
 
 // AlertInputOf derives the defaults' input from the same Input the dashboards
@@ -86,6 +98,18 @@ func AlertInputOf(in Input) AlertInput {
 				Scrapes: len(sys.Scrapes) > 0, Checks: sys.TCPChecks || sys.HTTPChecks})
 		}
 	}
+	for _, p := range in.Processes {
+		if p.Kind != KindCronProc {
+			continue
+		}
+		workloads := append([]string(nil), p.Workloads...)
+		if len(workloads) == 0 {
+			workloads = []string{p.Name}
+		}
+		sort.Strings(workloads)
+		out.Crons = append(out.Crons, AlertCron{Name: p.Name, Workloads: workloads})
+	}
+	sort.Slice(out.Crons, func(i, j int) bool { return out.Crons[i].Name < out.Crons[j].Name })
 	return out
 }
 
@@ -232,6 +256,21 @@ const (
 	PlatformServiceAnomaly = "service-anomaly"
 )
 
+// The cron default ids. Both read the Kubernetes events the node agent's
+// cluster collector ships (customer metadata), so they hold wherever that
+// agent runs: Reliant hosting, or a cluster of the author's own that runs it.
+const (
+	// CronRunFailed fires while a cron's newest finished run failed: its Job
+	// hit its backoff limit (every retry failed), its active deadline, or its
+	// pod failure policy.
+	CronRunFailed = "cron-run-failed"
+	// CronMissedSchedule fires while a cron's newest scheduling event is a
+	// start it did not make: a tick past its starting deadline, too many
+	// missed ticks to catch up, a Job it could not create, or a schedule or
+	// time zone the cluster cannot read.
+	CronMissedSchedule = "cron-missed-schedule"
+)
+
 // hasIssues reports whether the env has anything that can raise an issue.
 func hasIssues(in AlertInput) bool { return len(in.Services) > 0 || hasFrontends(in) }
 
@@ -240,6 +279,8 @@ func hasFrontends(in AlertInput) bool { return len(in.FrontendServices) > 0 }
 func hasServices(in AlertInput) bool { return len(in.Services) > 0 }
 
 func hasUptimeChecks(in AlertInput) bool { return len(in.UptimeChecks) > 0 }
+
+func hasCrons(in AlertInput) bool { return len(in.Crons) > 0 }
 
 // The defaults. Where the signal is rpc traffic they read the RPC server
 // METRICS (rpc.server.calls / .errors / .duration, pkg/observe), never spans:
@@ -504,6 +545,30 @@ var alertDefs = []alertDef{
 		annotations: map[string]string{"summary": "{{ $labels.workload }} had {{ $value }} pod evictions"},
 		applies:     hasServices,
 		sql:         evictedSQL,
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: CronRunFailed, Alert: "CronRunFailed", Title: "A cron job's latest scheduled run failed",
+			Severity: SeverityCritical, For: "0s", Interval: "1m", Signal: "metadata", Requires: "metadata",
+			Params: []AlertParam{
+				{pWindow, 1440, "minutes back each cron's newest run outcome is looked for: the alert holds while that run failed, and clears when a later run completes"},
+			},
+		},
+		annotations: map[string]string{"summary": "{{ $labels.workload }}: its latest scheduled run {{ $labels.reason }} ({{ $value }} failed runs in the window)"},
+		applies:     hasCrons,
+		sql:         cronRunFailedSQL,
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: CronMissedSchedule, Alert: "CronMissedSchedule", Title: "A cron job did not start a scheduled run",
+			Severity: SeverityWarning, For: "0s", Interval: "1m", Signal: "metadata", Requires: "metadata",
+			Params: []AlertParam{
+				{pWindow, 1440, "minutes back each cron's newest scheduling event is looked for: the alert holds while it is a missed start, and clears when a later run starts"},
+			},
+		},
+		annotations: map[string]string{"summary": "{{ $labels.workload }} {{ $labels.reason }} ({{ $value }} times in the window)"},
+		applies:     hasCrons,
+		sql:         cronMissedScheduleSQL,
 	},
 	{
 		AlertDefaultInfo: AlertDefaultInfo{
@@ -1178,3 +1243,98 @@ var (
 	imagePullFailedSQL = eventRuleSQL(pullEvent)
 	evictedSQL         = eventRuleSQL(evictEvent)
 )
+
+// The cron defaults read the events of two kinds of object, as the node agent
+// names them (control-plane otel_agent.k, transform/events_identity): a
+// CronJob's own events carry the CronJob's name, which is the cron's workload
+// name; a run's Job events carry the Job's, which the CronJob controller
+// makes "<cronjob>-<scheduled time in minutes since the epoch>".
+const (
+	eventObjectKind = "if(mapContains(LogAttributes, 'k8s.object.kind'), LogAttributes['k8s.object.kind'], ResourceAttributes['k8s.object.kind'])"
+	// cronRunSuffix is a cron run's Job-name suffix: decimal minutes since
+	// the epoch (8 digits today), never a standalone Job's hex spec hash.
+	cronRunSuffix = "-[0-9]{6,12}$"
+)
+
+// cronOutcome is one event reason a cron default reads, and how its summary
+// says it.
+type cronOutcome struct{ reason, words string }
+
+var (
+	// cronRunOutcomes are the Job controller's terminal events, success first.
+	cronRunOutcomes = []cronOutcome{
+		{jobEventCompleted, "completed"},
+		{"BackoffLimitExceeded", "failed after exhausting its retries"},
+		{"DeadlineExceeded", "ran past its time limit"},
+		{"PodFailurePolicy", "was failed by its pod failure policy"},
+	}
+	// cronScheduleOutcomes are the CronJob controller's scheduling events, a
+	// started run first.
+	cronScheduleOutcomes = []cronOutcome{
+		{jobEventCreated, "started a run"},
+		{"MissSchedule", "missed a scheduled run: it could not start within its starting deadline"},
+		{"TooManyMissedTimes", "missed too many scheduled runs to catch up"},
+		{"FailedCreate", "could not create the Job for a scheduled run"},
+		{"InvalidSchedule", "has a schedule the cluster cannot parse, so it never runs"},
+		{"UnknownTimeZone", "names a time zone the cluster does not know, so it never runs"},
+	}
+)
+
+// cronRunFailedSQL fires per cron whose newest Job outcome in the window is a
+// failure. A run that completes later clears it, so a daily cron's failure
+// holds until the next day's run succeeds, not for a fixed window.
+func cronRunFailedSQL(_ string, in AlertInput, p map[string]float64) string {
+	cronOf := "tupleElement(arrayFirst(c -> match(" + metaWorkload + ", '" + cronRunSuffix + "') AND has(c.2, replaceRegexpOne(" + metaWorkload + ", '" + cronRunSuffix + "', '')), cron_identity), 1)"
+	return cronLatestSQL(in, p[pWindow], "Job", cronOf, cronRunOutcomes)
+}
+
+// cronMissedScheduleSQL fires per cron whose newest scheduling event in the
+// window is a start it did not make. The next run it starts clears it. A
+// suspended cron (the owner's stop, or a lapsed hosted org) schedules nothing
+// and so emits none of these.
+func cronMissedScheduleSQL(_ string, in AlertInput, p map[string]float64) string {
+	cronOf := "tupleElement(arrayFirst(c -> has(c.2, " + metaWorkload + "), cron_identity), 1)"
+	return cronLatestSQL(in, p[pWindow], "CronJob", cronOf, cronScheduleOutcomes)
+}
+
+// cronLatestSQL is one row per cron of the project whose newest event among
+// outcomes (on objects of kind) is not outcomes[0], the good one: workload is
+// the cron's forge name, reason that newest event in words, value how many
+// bad events the window holds. cronOf maps an event to its cron through the
+// cron_identity tuples (empty for anything else).
+func cronLatestSQL(in AlertInput, window float64, kind, cronOf string, outcomes []cronOutcome) string {
+	rows := make([]string, len(in.Crons))
+	for i, c := range in.Crons {
+		ws := make([]string, len(c.Workloads))
+		for j, w := range c.Workloads {
+			ws[j] = sqlQuote(w)
+		}
+		rows[i] = "(" + sqlQuote(c.Name) + ", [" + strings.Join(ws, ", ") + "])"
+	}
+	reasons := make([]string, len(outcomes))
+	words := make([]string, 0, 2*len(outcomes))
+	for i, o := range outcomes {
+		reasons[i] = sqlQuote(o.reason)
+		if i > 0 {
+			words = append(words, "latest = "+sqlQuote(o.reason), sqlQuote(o.words))
+		}
+	}
+	return fmt.Sprintf(`SELECT workload, multiIf(%[1]s, latest) AS reason, value
+FROM (
+    SELECT workload, argMax(event, at) AS latest, countIf(event != %[2]s) AS value
+    FROM (
+        WITH [%[3]s] AS cron_identity
+        SELECT %[4]s AS workload, LogAttributes['k8s.event.reason'] AS event, Timestamp AS at
+        FROM otel_logs
+        WHERE Timestamp >= now() - INTERVAL %[5]s MINUTE
+          AND %[6]s
+          AND LogAttributes['k8s.event.reason'] IN (%[7]s)
+          AND %[8]s = %[9]s
+    )
+    WHERE workload != ''
+    GROUP BY workload
+)
+WHERE latest != %[2]s
+ORDER BY workload`, strings.Join(words, ", "), reasons[0], strings.Join(rows, ", "), cronOf, num(window), metaEnv,
+		strings.Join(reasons, ", "), eventObjectKind, sqlQuote(kind))
+}

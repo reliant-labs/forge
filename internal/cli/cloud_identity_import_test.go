@@ -61,10 +61,15 @@ output = forge.render(forge.Bundle {
 	// Import starts in a new CLI process; it must not inherit env up's
 	// remembered render options from the fixture's launch render.
 	rememberKCLContext(linked, "dev", kclRenderContext{})
+	before := stackPortState(t, linked)
 
 	target, err := resolveIdentityImportTarget(t.Context(), "dev", &cloudIdentityFlags{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// It reuses env up's block and claims nothing of its own.
+	if after := stackPortState(t, linked); after != before {
+		t.Fatalf("resolving the import target wrote the port registries:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	want := fmt.Sprintf("http://localhost:%d", launch.Infra[0].Port)
 	if host, ok := target.(*hostIdentityImporter); !ok || host.in.BaseURL != want {

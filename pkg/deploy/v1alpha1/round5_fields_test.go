@@ -170,12 +170,13 @@ func TestEnableServiceLinks(t *testing.T) {
 }
 
 // TestCronJobHistory: a cron's finished-Job history limits (0-100) and TTL
-// (>= 0) are cron-only, and Restricted-allowed for when cron is. A kind=job is applied by every
+// (>= 0) are cron-only, and Restricted-allowed. A kind=job is applied by every
 // release, so a TTL on it would re-run it on the next apply.
 func TestCronJobHistory(t *testing.T) {
 	cron := WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily",
 		SuccessfulJobsHistoryLimit: ptr(int32(0)), FailedJobsHistoryLimit: ptr(int32(1)), TTLSecondsAfterFinished: ptr(int32(604800))}
 	mustPass(t, cron, ProfileFull)
+	mustPass(t, cron, ProfileRestricted)
 	for _, field := range []string{"successfulJobsHistoryLimit", "failedJobsHistoryLimit", "ttlSecondsAfterFinished"} {
 		if FieldProfiles[field] != ProfileRestricted {
 			t.Errorf("%s must be Restricted-allowed, got %s", field, FieldProfiles[field])
@@ -195,7 +196,7 @@ func TestCronJobHistory(t *testing.T) {
 
 // TestCronScheduleFields: concurrencyPolicy (an enum), startingDeadlineSeconds
 // (10-86400) and timeZone (an IANA name, never "Local") are cron-only, and
-// Restricted-allowed for when cron is.
+// Restricted-allowed.
 func TestCronScheduleFields(t *testing.T) {
 	cron := WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "0 3 * * *",
 		ConcurrencyPolicy: CronConcurrencyForbid, StartingDeadlineSeconds: ptr(int64(300)), TimeZone: "America/New_York"}
@@ -249,7 +250,6 @@ func TestCronScheduleFields(t *testing.T) {
 		mustFail(t, bad.Validate(ProfileFull), field+` is not supported for kind "job"`)
 	}
 
-	// The hosted gate is the cron kind and its schedule, not these fields:
-	// a hosted cron is still refused whatever it declares.
-	mustFail(t, cron.Validate(ProfileRestricted), "schedule: not allowed under the restricted profile")
+	// A hosted cron may declare every one of them.
+	mustPass(t, cron, ProfileRestricted)
 }

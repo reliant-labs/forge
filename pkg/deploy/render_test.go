@@ -503,6 +503,8 @@ func TestEnvChannels(t *testing.T) {
 		{Name: "DBPASS", DatabaseRef: &v1alpha1.DatabaseRef{Name: "orders", Key: v1alpha1.DatabaseKeyPassword}},
 		{Name: "UPLOADS_BUCKET", BucketRef: &v1alpha1.BucketRef{Name: "uploads", Key: v1alpha1.BucketKeyBucket}},
 		{Name: "UPLOADS_SECRET_ACCESS_KEY", BucketRef: &v1alpha1.BucketRef{Name: "uploads", Key: v1alpha1.BucketKeySecretAccessKey}},
+		{Name: "REDIS_URL", KeyValueStoreRef: &v1alpha1.KeyValueStoreRef{Name: "queue"}},
+		{Name: "REDIS_PASSWORD", KeyValueStoreRef: &v1alpha1.KeyValueStoreRef{Name: "queue", Key: v1alpha1.KeyValueStoreKeyPassword}},
 		{Name: "CM", ConfigMapRef: &v1alpha1.ConfigMapKeyRef{Name: "features", Key: "map"}},
 		{Name: "POD_IP", FieldRef: &v1alpha1.FieldRef{FieldPath: "status.podIP"}},
 	}
@@ -518,6 +520,8 @@ func TestEnvChannels(t *testing.T) {
 		map[string]any{"name": "DBPASS", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "orders-app", "key": "password"}}},
 		map[string]any{"name": "UPLOADS_BUCKET", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-bucket-uploads", "key": "bucket"}}},
 		map[string]any{"name": "UPLOADS_SECRET_ACCESS_KEY", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-bucket-uploads", "key": "secret_access_key"}}},
+		map[string]any{"name": "REDIS_URL", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-kvs-queue", "key": "url"}}},
+		map[string]any{"name": "REDIS_PASSWORD", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-kvs-queue", "key": "password"}}},
 		map[string]any{"name": "CM", "valueFrom": map[string]any{"configMapKeyRef": map[string]any{"name": "features", "key": "map"}}},
 		map[string]any{"name": "POD_IP", "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "status.podIP"}}},
 	}
@@ -778,10 +782,12 @@ func TestPodEscapeHatches(t *testing.T) {
 // No RBAC, ever.
 func TestRestrictedKindSet(t *testing.T) {
 	// restrictedSet is pinned by restricted.golden.yaml, so the autoscaled
-	// workload that adds the HorizontalPodAutoscaler joins here only.
+	// workload that adds the HorizontalPodAutoscaler, and the cron that adds
+	// the CronJob, join here only.
 	scaler := wl("scaler", v1alpha1.WorkloadSpec{Kind: v1alpha1.KindWorker, Image: "ghcr.io/acme/app:v1", Args: []string{"scale"},
 		Autoscale: &v1alpha1.Autoscale{MinReplicas: 1, MaxReplicas: 4}})
-	objs := render(t, v1alpha1.ProfileRestricted, append(restrictedSet(), scaler)...)
+	nightly := wl("nightly", v1alpha1.WorkloadSpec{Kind: v1alpha1.KindCron, Image: "ghcr.io/acme/app:v1", Args: []string{"sweep"}, Schedule: "@daily"})
+	objs := render(t, v1alpha1.ProfileRestricted, append(restrictedSet(), scaler, nightly)...)
 	got := map[string]bool{}
 	for _, o := range objs {
 		got[o.GetKind()] = true
@@ -1433,6 +1439,11 @@ func TestRenderDispatch(t *testing.T) {
 	ss.Name = "web"
 	if objs, err := Render(ss, ctx); err != nil || len(objs) != 0 {
 		t.Fatalf("StaticSite: want no objects and no error, got %v %d", err, len(objs))
+	}
+	kvs := &v1alpha1.ManagedKeyValueStore{}
+	kvs.Name = "queue"
+	if objs, err := Render(kvs, ctx); err != nil || len(objs) != 4 {
+		t.Fatalf("ManagedKeyValueStore: %v %d", err, len(objs))
 	}
 	w := svc("api")
 	_, err := Render(&w, ctx)

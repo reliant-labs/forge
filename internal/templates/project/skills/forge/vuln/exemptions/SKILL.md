@@ -15,7 +15,8 @@ forge vuln exempt prod CVE-2026-1234 --reason "unreachable: we never call the pa
 
 The reason is one line a reviewer can check; `--expires` is the last day it applies
 (not in the past); a CVE id covers the GHSA of the same advisory. Rerunning it with
-the same values changes nothing. Review and commit it.
+the same values changes nothing; with new ones it replaces the entry. Review and
+commit it.
 
 **Scoping an exemption.** Unscoped, an exemption covers the advisory in every package
 of every artifact of the env. `--package`, `--artifact` and `--location` (each
@@ -52,8 +53,9 @@ entry; the same scope with a new reason or expiry replaces it. The render record
 scopes never reads one as an exemption of the advisory everywhere. Hosted declaration
 and bundle recording refuse a scoped policy unless the control plane advertises both
 `shape-vuln-scoped-exemptions` (decoding) and `evaluates-scoped-vuln-exemptions`
-(occurrence-aware promotion and reads); decoding alone is not support. Local
-evaluation supports scopes. `ci.vuln_scan.exemptions` (forge.yaml) stays unscoped.
+(occurrence-aware promotion and reads). Upgrade the control plane before using
+scoped policies there; decoding alone is not support. Local evaluation supports
+scopes. `ci.vuln_scan.exemptions` (forge.yaml) stays unscoped.
 
 The edit goes through KCL's own parser: it splices one line into the `VulnExemption`,
 `VulnPolicy`, `DeliveryPolicy` or `Bundle` the env declares, leaving the rest byte for

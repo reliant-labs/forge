@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -51,14 +52,19 @@ func TestFindChangedTests(t *testing.T) {
 		"internal/a/more_test.go":       "package a\n",
 		"internal/b/b_test.go":          "package b\n",
 		"internal/e2e/e2e_test.go":      "//go:build e2e\n\npackage e2e\n",
+		"internal/b/int_test.go":        "//go:build integration && !windows\n\npackage b\n",
+		"internal/b/unit_test.go":       "//go:build !e2e && !integration\n\npackage b\n",
 		"internal/a/testdata/x_test.go": "package x\n",
 		"root_test.go":                  "package m\n",
 	})
 	names := strings.Join([]string{
-		"internal/a/a_test.go", "internal/a/more_test.go", "internal/b/b_test.go",
+		"internal/a/a_test.go", "internal/a/more_test.go", "internal/b/b_test.go", "internal/b/unit_test.go", "internal/b/int_test.go",
 		"internal/e2e/e2e_test.go", "internal/a/testdata/x_test.go", "internal/gone/gone_test.go", "root_test.go",
 	}, "\n")
 	diffs := map[string]string{
+		// Negated tags: a unit test file, flake-gated like any other.
+		"internal/b/unit_test.go": "+func TestUnitOnly(t *testing.T) {\n",
+		"internal/b/int_test.go":  "+func TestIntegrationOnly(t *testing.T) {\n",
 		"internal/a/a_test.go":    "@@ -1,0 +2,3 @@\n+func TestNew(t *testing.T) {\n+}\n@@ -10 +13 @@ func TestEdited(t *testing.T) {\n-\told\n+\tnew\n",
 		"internal/a/more_test.go": "@@ -3 +3 @@ func helper() {\n-x\n+y\n@@ -9 +9 @@ func FuzzParse(f *testing.F) {\n",
 		"internal/b/b_test.go":    "@@ -1 +1 @@ func TestNew(t *testing.T) {\n",
@@ -75,14 +81,17 @@ func TestFindChangedTests(t *testing.T) {
 	for _, p := range got.Packages {
 		pkgs = append(pkgs, p.Rel+"="+strings.Join(p.Names, ","))
 	}
-	if want := ".=TestRoot internal/a=FuzzParse,TestEdited,TestNew internal/b=TestNew"; strings.Join(pkgs, " ") != want {
+	if want := ".=TestRoot internal/a=FuzzParse,TestEdited,TestNew internal/b=TestNew,TestUnitOnly"; strings.Join(pkgs, " ") != want {
 		t.Errorf("packages = %v, want %s", pkgs, want)
 	}
-	if re := got.RunRegex(); re != "^(FuzzParse|TestEdited|TestNew|TestRoot)$" {
+	if re := got.RunRegex(); re != "^(FuzzParse|TestEdited|TestNew|TestRoot|TestUnitOnly)$" {
 		t.Errorf("run regex = %s", re)
 	}
 	skipped := strings.Join(got.Skipped, "\n")
-	for _, want := range []string{"skip (tagged): internal/e2e/e2e_test.go", "skip (not a package of this module): internal/a/testdata/x_test.go"} {
+	if strings.Contains(skipped, "unit_test.go") {
+		t.Errorf("a //go:build !e2e && !integration file is skipped:\n%s", skipped)
+	}
+	for _, want := range []string{"skip (tagged): internal/e2e/e2e_test.go", "skip (tagged): internal/b/int_test.go", "skip (not a package of this module): internal/a/testdata/x_test.go"} {
 		if !strings.Contains(skipped, want) {
 			t.Errorf("skipped lacks %q:\n%s", want, skipped)
 		}
@@ -136,9 +145,9 @@ func TestFindChangedTestsMapsLinesOntoDeclarations(t *testing.T) {
 	}
 	var pkgs []string
 	for _, p := range got.Packages {
-		pkgs = append(pkgs, p.Rel+"="+strings.Join(p.Names, ","))
+		pkgs = append(pkgs, fmt.Sprintf("%s=%s(whole=%t)", p.Rel, strings.Join(p.Names, ","), p.Whole))
 	}
-	if want := "internal/a=TestOther,TestOuter internal/b=FuzzB2,TestB1"; strings.Join(pkgs, " ") != want {
+	if want := "internal/a=TestOther,TestOuter(whole=false) internal/b=FuzzB2,TestB1(whole=true)"; strings.Join(pkgs, " ") != want {
 		t.Errorf("packages = %v, want %s", pkgs, want)
 	}
 }

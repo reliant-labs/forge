@@ -107,8 +107,11 @@ func runEntityFromProto(args []string, fromProto string, opts entityOpts) error 
 	}
 
 	migDir := config.MigrationsPathIn(root)
-	applied, existing, _ := appliedSchema(migDir)
+	applied, existing, appliedTables := appliedSchema(migDir)
 	fkReg := newFKRegistry(existing)
+	if existing == nil {
+		appliedTables = nil // regex fallback has no indexes to check for drift
+	}
 
 	// ── batch form: --from-proto <svc>, no message, no name ─────────
 	if msgArg == "" && len(args) == 0 {
@@ -117,7 +120,7 @@ func runEntityFromProto(args []string, fromProto string, opts entityOpts) error 
 				"--table doesn't apply to the batch form (it sweeps several entities)", "",
 				"name one entity (`forge scaffold entity <name> --from-proto <svc>`) to override its table")
 		}
-		return runEntityFromProtoBatch(ctxLabel, root, migDir, sd, applied, fkReg, opts)
+		return runEntityFromProtoBatch(ctxLabel, root, migDir, sd, applied, appliedTables, fkReg, opts)
 	}
 
 	// ── explicit form: one <svc>.<Message> (+ optional entity name),
@@ -232,6 +235,10 @@ func birthListedEntityFromProto(bc birthContext, msgName, name string, opts enti
 		return cliutil.WrapUserErr(ctxLabel, "forge:generated marker", "",
 			"fix the marker at the line named above and re-run", err)
 	}
+	if err := uniqueMarkerRefusal(emit.spec(), scanMessageOrEmpty(scan, msgName)); err != nil {
+		return cliutil.WrapUserErr(ctxLabel, "forge:unique marker", "",
+			"fix the marker at the line named above and re-run", err)
+	}
 	softDelete := opts.SoftDelete || markers.SoftDelete || messageHasField(fields, "deleted_at")
 	added, merr := birthManagedFields(scan, msgName, !opts.NoTimestamps, softDelete)
 	reportManagedFields(msgName, added, merr)
@@ -340,13 +347,18 @@ func reportManagedFields(msgName string, added []string, err error) {
 // (raw-proto-driven — a marked message may be brand new and thus
 // invisible to the descriptor). Quintet-selected entities already have
 // their wire surface; marked ones get quintet completion + migration.
-func runEntityFromProtoBatch(ctxLabel, root, migDir string, sd codegen.ServiceDef, applied map[string]bool, fkReg *fkRegistry, opts entityOpts) error {
+func runEntityFromProtoBatch(ctxLabel, root, migDir string, sd codegen.ServiceDef, applied map[string]bool, appliedTables []schemadef.Table, fkReg *fkRegistry, opts entityOpts) error {
 	selected, skipped := selectFromProtoBatch(sd, applied)
 
 	scan := rawScanForService(root, sd)
 	marked, markedSkips := selectMarkedFromRawScan(scan, applied, selected)
 	skipped = append(skipped, markerSkipNotes(markedSkips)...)
 
+	// Already-born messages are not selected for birth, but keys added
+	// since birth still need a drift note, even when nothing is selected.
+	for _, n := range uniqueDriftNotes(scan, appliedTables) {
+		fmt.Printf("  ⚠️  %s\n", n)
+	}
 	for _, s := range skipped {
 		fmt.Printf("  ⏭️  %s\n", s)
 	}
@@ -386,9 +398,17 @@ func runEntityFromProtoBatch(ctxLabel, root, migDir string, sd codegen.ServiceDe
 			return cliutil.WrapUserErr(ctxLabel, "retired marker", "",
 				"rewrite the retired marker as its replacement", err)
 		}
-		emit := entityMigrationEmit{migDir, table, sd, msgName, fields, known, opts, entityBirthMarkers{}, fkReg}
+		// Only the unique keys are read off the scan here: the lifecycle
+		// markers (append-only, soft-delete) shape the quintet this path
+		// found already written, so they stay the author's call.
+		emit := entityMigrationEmit{migDir, table, sd, msgName, fields, known, opts,
+			entityBirthMarkers{Unique: markersFromScan(scan, msgName).Unique}, fkReg}
 		if err := generatedPreflight(migDir, emit.spec(), scanMessageOrEmpty(scan, msgName)); err != nil {
 			return cliutil.WrapUserErr(ctxLabel, "forge:generated marker", "",
+				"fix the marker at the line named above and re-run", err)
+		}
+		if err := uniqueMarkerRefusal(emit.spec(), scanMessageOrEmpty(scan, msgName)); err != nil {
+			return cliutil.WrapUserErr(ctxLabel, "forge:unique marker", "",
 				"fix the marker at the line named above and re-run", err)
 		}
 		added, merr := birthManagedFields(scan, msgName,
@@ -654,10 +674,14 @@ func birthMarkedEntity(migDir, root string, scan *codegen.RawProtoScan, m codege
 		AppendOnly:     m.AppendOnly,
 		KnownTables:    known,
 		ExistingTables: fkReg.snapshot(),
+		Unique:         uniqueKeysOf(m.Unique),
 	}
 	// Refused before the managed-field injection below, so a bad expression
-	// leaves the author's proto exactly as they wrote it.
+	// or key leaves the author's proto exactly as they wrote it.
 	if err := generatedPreflight(migDir, spec, m); err != nil {
+		return nil, err
+	}
+	if err := uniqueMarkerRefusal(spec, m); err != nil {
 		return nil, err
 	}
 
@@ -734,6 +758,7 @@ func (e entityMigrationEmit) spec() entityscaffold.EntityFromProtoSpec {
 		AppendOnly:     e.markers.AppendOnly,
 		KnownTables:    e.known,
 		ExistingTables: e.fkReg.snapshot(),
+		Unique:         uniqueKeysOf(e.markers.Unique),
 	}
 }
 
@@ -856,17 +881,19 @@ func messageHasField(fields []codegen.SchemaFieldDef, name string) bool {
 type entityBirthMarkers struct {
 	AppendOnly bool
 	SoftDelete bool
+	// Unique are the message's `// forge:unique` keys, with their sites.
+	Unique []codegen.UniqueKeyMarker
 }
 
 // markersFromScan resolves the `// forge:append-only` / `// forge:soft-delete`
-// markers for one message off the raw scan. Zero value when the scan is nil
+// / `// forge:unique` markers for one message off the raw scan. Zero value when the scan is nil
 // or the message isn't found (the markers are inert then).
 func markersFromScan(scan *codegen.RawProtoScan, msgName string) entityBirthMarkers {
 	if scan == nil {
 		return entityBirthMarkers{}
 	}
 	if m, ok := scan.MessageByName(msgName); ok {
-		return entityBirthMarkers{AppendOnly: m.AppendOnly, SoftDelete: m.SoftDeleteMarked}
+		return entityBirthMarkers{AppendOnly: m.AppendOnly, SoftDelete: m.SoftDeleteMarked, Unique: m.Unique}
 	}
 	return entityBirthMarkers{}
 }

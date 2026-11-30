@@ -88,8 +88,8 @@ func TestWorkloadObjectValidate(t *testing.T) {
 			return s
 		}()), `sidecars[api]: a sidecar may not be named "api", the workload's own name, which its main container uses`},
 		"spec errors are included": {obj("api", WorkloadSpec{}), "image is required"},
-		"profile reaches the spec": {obj("api", WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily"}),
-			`kind "cron" is not allowed under the restricted profile`},
+		"profile reaches the spec": {obj("api", WorkloadSpec{Kind: KindOperator, Image: pinnedImage, CRDs: []string{"W"}}),
+			`kind "operator" is not allowed under the restricted profile`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) { mustFail(t, c.w.Validate(ProfileRestricted), c.want) })

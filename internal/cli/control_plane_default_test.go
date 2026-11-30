@@ -33,6 +33,10 @@ output = forge.render(_bundle)
 // every hosted command would read from it.
 func renderControlPlaneDecl(t *testing.T, main string) *cloud.Declaration {
 	t.Helper()
+	// The callers' text assertions before this render still run under -short.
+	if testing.Short() {
+		t.Skip("renders KCL through the native runtime; runs in task test")
+	}
 	kclplugin.Register()
 	dir := t.TempDir()
 	kclMod := "[package]\nname = \"controlplane\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n\n[dependencies]\n"

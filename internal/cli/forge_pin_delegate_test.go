@@ -127,7 +127,9 @@ func TestDelegation_RewritingCommandRunsUnderThePinnedForge(t *testing.T) {
 	if !hasMarker {
 		t.Errorf("the delegated forge is not told it is one: %v", h.env)
 	}
-	if n := strings.Count(out, "running "); n != 1 || !strings.Contains(out, skewTestPin) || !strings.Contains(out, "--allow-version-skew") {
+	// One notice, in either form: a module build's ("running forge_version
+	// …") or a local build's ("this forge is a local build …").
+	if n := strings.Count(out, "--allow-version-skew"); n != 1 || !strings.Contains(out, skewTestPin) {
 		t.Errorf("want exactly one notice naming the pin and the escape hatch:\n%s", out)
 	}
 }

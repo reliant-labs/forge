@@ -1,15 +1,14 @@
 """
-Negative test — the HOSTED runtime refuses kind='cron' (ADR 0002 §3:
-deferred until metering covers scheduled pods).
+Negative test — a HOSTED cron is refused what stays Full-only (ADR 0002 §3).
 
-Restricted allows kinds service, worker and job. A cron on shared nodes
-would run pods the platform does not yet bill, so it is refused at author
-time, naming the workload and the kind, rather than published and silently
-dropped by the control plane.
+Hosting runs kind='cron', but the Restricted profile's field mask applies to
+it as to every kind: a sidecar is a second container the platform's
+single-container policy does not admit, on a run pod as on a service's. The
+refusal names the workload and the field.
 """
 
 # expect: nightly
-# expect: cron
+# expect: sidecars
 
 import forge
 import forge.workloads as fw
@@ -23,6 +22,7 @@ output = forge.render(forge.Bundle {
         image = "ghcr.io/acme/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         args = ["sweep"]
         schedule = "@daily"
+        sidecars = [fw.Container {name = "proxy", image = "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.1"}]
         runtime = forge.OnHosted {}
     }]
 })

@@ -296,6 +296,10 @@ refactor) is split across several such invocations, a package's own names
 across several when they alone do not fit; only the selected tests ever run,
 and -timeout is a budget per package's test binary.
 
+An edit to a package's TestMain changes how every one of its tests runs, so it
+selects them all, and those packages run whole, in one invocation:
+-run '^(Test|Fuzz)' -timeout 30m (three passes of the whole suite).
+
 --full adds -race. --cpu 1,2,4 runs each test once per GOMAXPROCS value
 instead of -count=3, which Go's test cache keeps. A command after -- replaces
 ` + "`go test`" + ` (a project wrapper such as scripts/ci-go-test.sh); the gate adds

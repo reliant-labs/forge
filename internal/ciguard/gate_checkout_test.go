@@ -104,7 +104,9 @@ func TestGateCheckout(t *testing.T) {
 	}
 	lastLine := func(out string) string { return out[strings.LastIndex(out, "\n")+1:] }
 
-	gotmp := func(slot string) string { return filepath.Join(tmp, "forge-gate-fixture-"+root[:12]+"-"+slot+".gotmpdir") }
+	gotmp := func(slot string) string {
+		return filepath.Join(tmp, "forge-gate-fixture-"+root[:12]+"-"+slot+".gotmpdir")
+	}
 	want := fmt.Sprintf("%s|%s|%s|head|%s|%s", slot0, slot0, head, wantMtime, gotmp("0"))
 	out := gate(caller, "bash", "-c", probe)
 	if got := lastLine(out); got != want {

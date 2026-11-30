@@ -99,25 +99,42 @@ func psToolchainAges(ctx context.Context) ([]time.Duration, error) {
 	if runtime.GOOS == "windows" {
 		return nil, fmt.Errorf("process listing is not supported on windows")
 	}
-	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,etime=,comm=,args=").Output()
+	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,etime=,comm=").Output()
 	if err != nil {
 		return nil, fmt.Errorf("ps: %w", err)
 	}
-	return parsePsToolchainAges(string(out), runtime.GOOS == "linux"), nil
+	var argv func(string) ([]string, bool)
+	if runtime.GOOS == "linux" {
+		argv = procCmdline
+	}
+	return parsePsToolchainAges(string(out), argv), nil
+}
+
+// procCmdline is a process's argv from /proc/<pid>/cmdline: NUL-separated, so
+// an argument holding a space stays one argument (ps's args column is a
+// rendered command line, which loses those boundaries). ok is false when it
+// cannot be read: the process is gone, or its argv is hidden.
+func procCmdline(pid string) ([]string, bool) {
+	b, err := os.ReadFile("/proc/" + pid + "/cmdline")
+	if err != nil || len(b) == 0 {
+		return nil, false
+	}
+	return strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00"), true
 }
 
 type psProc struct {
 	pid, ppid string
 	age       time.Duration
-	name      string   // comm, without a directory
-	args      []string // argv as ps prints it
+	name      string // comm, without a directory
 }
 
-// parsePsToolchainAges reads `ps -axo pid=,ppid=,etime=,comm=,args=` output,
+// parsePsToolchainAges reads `ps -axo pid=,ppid=,etime=,comm=` output,
 // keeping the processes of goToolchainProcs. comm may be a path on some
-// systems. With programsDone, a `go run` or `go tool` whose program is running
-// (goRunsProgram) is not a build and is left out.
-func parsePsToolchainAges(out string, programsDone bool) []time.Duration {
+// systems, and may hold spaces (it is the last column). With argv (a
+// process's exact argv, by pid; Linux's /proc), a `go run` or `go tool` whose
+// program is running (goRunsProgram) is not a build and is left out. Without
+// it every go counts.
+func parsePsToolchainAges(out string, argv func(pid string) ([]string, bool)) []time.Duration {
 	var procs []psProc
 	children := map[string][]int{}
 	for _, line := range strings.Split(out, "\n") {
@@ -129,19 +146,19 @@ func parsePsToolchainAges(out string, programsDone bool) []time.Duration {
 		if !ok {
 			continue
 		}
-		name := f[3]
+		name := strings.Join(f[3:], " ")
 		if i := strings.LastIndexByte(name, '/'); i >= 0 {
 			name = name[i+1:]
 		}
 		children[f[1]] = append(children[f[1]], len(procs))
-		procs = append(procs, psProc{pid: f[0], ppid: f[1], age: age, name: name, args: f[4:]})
+		procs = append(procs, psProc{pid: f[0], ppid: f[1], age: age, name: name})
 	}
 	var ages []time.Duration
 	for _, p := range procs {
 		if !goToolchainProcs[p.name] {
 			continue
 		}
-		if programsDone && goRunsProgram(p, procs, children[p.pid]) {
+		if argv != nil && goRunsProgram(p, procs, children[p.pid], argv) {
 			continue
 		}
 		ages = append(ages, p.age)
@@ -152,19 +169,29 @@ func parsePsToolchainAges(out string, programsDone bool) []time.Duration {
 // goRunsProgram reports whether p is a `go run` or `go tool` that has built
 // its program and is running it: it has a child that is neither a toolchain
 // process (compile, link: still building) nor the GOCACHEPROG helper (`forge
-// cache prog`, a child of every go command for its whole life).
-func goRunsProgram(p psProc, procs []psProc, kids []int) bool {
+// cache prog`, a child of every go command for its whole life). It fails
+// closed: a go whose argv cannot be read, or a child whose argv cannot be read
+// and so might be the helper, leaves p counting as a build.
+func goRunsProgram(p psProc, procs []psProc, kids []int, argv func(string) ([]string, bool)) bool {
 	if p.name != "go" {
 		return false
 	}
-	switch goSubcommand(p.args) {
+	args, ok := argv(p.pid)
+	if !ok {
+		return false
+	}
+	switch goSubcommand(args) {
 	case "run", "tool":
 	default:
 		return false
 	}
 	for _, i := range kids {
 		c := procs[i]
-		if goToolchainProcs[c.name] || isCacheProg(c.args) {
+		if goToolchainProcs[c.name] {
+			continue
+		}
+		cargs, ok := argv(c.pid)
+		if !ok || isCacheProg(cargs) {
 			continue
 		}
 		return true

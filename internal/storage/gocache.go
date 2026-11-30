@@ -796,7 +796,7 @@ func (r Runner) goCachePressureFreeGiB() uint64 {
 	if r.Policy.GoCachePressureFreeGiB > 0 {
 		return r.Policy.GoCachePressureFreeGiB
 	}
-	return 2 * r.Policy.HostReserveGiB
+	return saturatingMul(2, r.Policy.HostReserveGiB)
 }
 
 // goCachePressureCutoff is the cutoff a cache over its budget is trimmed to

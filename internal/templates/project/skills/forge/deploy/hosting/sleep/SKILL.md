@@ -1,20 +1,21 @@
 ---
 name: deploy/hosting/sleep
-description: Free envs sleep on Reliant hosting — services and workers of a free env (an unclaimed --claimable deploy, or an org with no paid plan) scale to zero after 15 idle minutes and wake on the next request (held up to 25s, then a retry page); what wakes it, what does not (probes), what a deploy does, and what is not offered (paid opt-in minReplicas = 0, queue-scaled workers, database sleep) yet. Rolling out behind a control-plane switch.
+description: Where the control-plane sleep switch is enabled on Reliant hosting, services and workers of a free env (an unclaimed --claimable deploy, or an org with no paid plan) scale to zero after 15 idle minutes and wake on the next request (held up to 25s, then a retry page); what wakes it, what does not (probes), what a deploy does, and what is not offered (paid opt-in minReplicas = 0, queue-scaled workers, database sleep) yet. Still rolling out; otherwise free envs keep running.
 ---
 
-# Free envs sleep
-
-A free env on Reliant hosting does not run while nobody uses it. After **15
-minutes with no request** to any host of the env, its services and workers go to
-zero replicas together, so an idle free env holds no compute. The next request
-to any of its hosts wakes the whole env, so an internal service the front calls
-is up as well.
+# Free env sleep (where enabled)
 
 **This is rolling out behind a control-plane switch.** A control plane that has
-not switched it on keeps free envs running as before. Check
-`forge env status <env>`: a sleeping workload reports `suspended` with reason
-`sleeping`. Never promise a user a sleep or a wake time you have not seen.
+not switched it on keeps free envs running as before. The sleep and wake behavior
+below applies only where that switch is enabled.
+
+Where enabled, a free env on Reliant hosting sleeps after **15 minutes with no
+request** to any host of the env. Its services and workers go to zero replicas
+together, so an idle free env holds no compute. The next request to any of its
+hosts wakes the whole env, so an internal service the front calls is up as well.
+
+Check `forge env status <env>`: a sleeping workload reports `suspended` with
+reason `sleeping`. Never promise a user a sleep or a wake time you have not seen.
 
 ## Who sleeps
 

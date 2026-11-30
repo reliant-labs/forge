@@ -5587,19 +5587,20 @@ limits:
       - skill: deploy/hosting
       - external: control-plane:internal/operators/workload/doc.go
   - id: free-envs-sleep
-    title: Free envs sleep when idle
+    title: Free env sleep requires rollout enablement
     claim: >-
-      On Reliant hosting, where the env's control plane has switched sleep on
-      (rolling out behind a switch, not every env yet), the services and
+      Sleep is still rolling out on Reliant hosting; free envs keep running
+      unless the env's control plane has enabled the sleep switch. Only where
+      enabled, the services and
       workers of a free env (an unclaimed `--claimable` deploy, or an org with
       no paid plan) scale to zero after 15 minutes with no request and start
       again on the next one, which waits up to 25 seconds for the app, then
       gets a page that retries. Uptime and release-health probes neither wake
       nor count as traffic. Paid envs do not sleep.
     instead: >-
-      expect a slow first request after a quiet spell, or move the env to a
-      paid plan, or keep it warm by serving real traffic (a probe does not
-      count).
+      where sleep is enabled, expect a slow first request after a quiet spell,
+      or move the env to a paid plan, or keep it warm by serving real traffic
+      (a probe does not count).
     evidence:
       - skill: deploy/hosting/sleep
       - path: docs/proposals/autoscaling.md

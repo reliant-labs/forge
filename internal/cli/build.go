@@ -896,17 +896,15 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// Dockerfile may COPY what the go stage wrote) and are the new home for
 	// per-service image builds; a parallel build runs a few at once. See
 	// buildKCLDockerShell.
+	//
+	// Then the build-only variants from KCL: each declared variant produces
+	// one `bin/<service>-<variant>` binary with the variant's ldflags + build
+	// tags. No docker build; this is the lane for sidecar binaries
+	// shipped in a release artifact, not container images.
 	if entities != nil {
 		results = append(results, timedBuildStage(ctx, "images", func(ctx context.Context) []buildResult {
 			return buildKCLDockerShell(ctx, cfg, entities, opts, cfgArchForDocker, resolvedTag)
 		})...)
-	}
-
-	// Build-only variants from KCL: each declared variant produces one
-	// `bin/<service>-<variant>` binary with the variant's ldflags + build
-	// tags. No docker build; this is the lane for sidecar binaries
-	// shipped in a release artifact, not container images.
-	if entities != nil {
 		results = append(results, timedBuildStage(ctx, "variants", func(ctx context.Context) []buildResult {
 			return buildKCLBuildOnlyVariants(ctx, entities, opts.outputDir)
 		})...)

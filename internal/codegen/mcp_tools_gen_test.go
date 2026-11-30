@@ -174,6 +174,36 @@ func TestRenderMCPToolsSharedPackageNameDoesNotCollide(t *testing.T) {
 	}
 }
 
+func TestRenderMCPToolsRejectsServiceFileCollision(t *testing.T) {
+	svcs := []ServiceDef{
+		{Name: "OrdersService", Package: "a.v1", PkgName: "av1", GoPackage: "example.com/x/gen/a/v1",
+			Methods: []Method{{Name: "ListOrders", InputTypeFQ: "shop.v1.ListOrdersRequest", OutputTypeFQ: "shop.v1.ListOrdersResponse",
+				NoSideEffects: true, MCP: &MethodMCP{OptIn: true}}}},
+		{Name: "OrdersService", Package: "b.v1", PkgName: "bv1", GoPackage: "example.com/x/gen/b/v1",
+			Methods: []Method{{Name: "GetOrder", InputTypeFQ: "shop.v1.ListOrdersRequest", OutputTypeFQ: "shop.v1.ListOrdersResponse",
+				NoSideEffects: true, MCP: &MethodMCP{OptIn: true}}}},
+	}
+	tools, err := MCPTools(svcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 2 {
+		t.Fatalf("want both distinct tools accepted, got %d", len(tools))
+	}
+	files, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x")
+	if err == nil {
+		t.Fatalf("want a service-file collision error, got files %v", mcpFileNames(files))
+	}
+	for _, want := range []string{"a.v1.OrdersService", "b.v1.OrdersService", "pkg/middleware/mcp_tools_orders_gen.go"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+	if files != nil {
+		t.Error("collision returned a partial generated table")
+	}
+}
+
 // The merge invariant for the tool table: services opted in, changed and
 // dropped on two branches merge with plain git into exactly what generate
 // writes for both, including the shapes one aggregate file cannot merge (two

@@ -134,8 +134,8 @@ type mcpServiceTemplateData struct {
 
 // MCPToolsServicePath is the generated file holding one service's MCP tools,
 // relative to the project root: pkg/middleware/mcp_tools_<service>_gen.go,
-// named as its tools are (the service name in snake case, `Service` dropped),
-// so two services MCPTools accepts never share a file.
+// named as its tools are (the service name in snake case, `Service` dropped).
+// RenderMCPTools rejects distinct services that map to the same file.
 func MCPToolsServicePath(svc ServiceDef) string {
 	return "pkg/middleware/mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"
 }
@@ -163,8 +163,14 @@ func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) (ma
 
 	var order []string
 	byFile := map[string]*mcpServiceTemplateData{}
+	serviceByFile := map[string]string{}
 	for _, tl := range tools {
 		rel := MCPToolsServicePath(tl.Service)
+		identity := tl.Service.Package + "." + tl.Service.Name
+		if previous, ok := serviceByFile[rel]; ok && previous != identity {
+			return nil, fmt.Errorf("MCP services %s and %s map to the same generated file %s", previous, identity, rel)
+		}
+		serviceByFile[rel] = identity
 		data, ok := byFile[rel]
 		if !ok {
 			alias, path := connectPackageFor(tl.Service, modulePath)

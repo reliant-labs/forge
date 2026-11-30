@@ -10,6 +10,7 @@
       "instances": 1,
       "storage_gib": 1,
       "backups_active": false,
+      "backups_activity_unknown": true,
       "backups": []
     }
   ]

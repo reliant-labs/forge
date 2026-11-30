@@ -79,6 +79,8 @@ var dbRestoreWindowOf = func(ctx context.Context, projectDir, env, source string
 		obs.Latest = t
 	}
 	switch {
+	case db.BackupsActivityUnknown:
+		obs.Unknown = "the control plane reports no backup activity state for " + source
 	case !db.BackupsActive:
 		obs.Unknown = "backups are not active for " + source + " (a free claimable database has none)"
 	case obs.Earliest.IsZero() && obs.RetentionDays == 0:

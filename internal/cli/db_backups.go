@@ -146,7 +146,7 @@ has not observed prints as -.
 --json prints one document: ok, exit_code and error like every forge --json
 verb, plus schema "` + dbBackupsSchema + `", environment, reason (on a refusal),
 databases[{name, phase, message, instances, storage_gib, backups_active,
-retention_days, earliest_restorable_at, latest_restorable_at,
+backups_activity_unknown, retention_days, earliest_restorable_at, latest_restorable_at,
 latest_restorable_basis, wal_archiving_healthy, last_backup_error,
 last_backup, last_successful_backup_at, next_backup_at, backup_bytes,
 backups[{at, kind, status, size_bytes, error}], restore_command}] and
@@ -210,13 +210,15 @@ type dbBackupsDatabase struct {
 	Message    string `json:"message,omitempty"`
 	Instances  int    `json:"instances,omitempty"`
 	StorageGiB int    `json:"storage_gib,omitempty"`
-	// BackupsActive is false for a database the platform does not back up
-	// (a free claimable one), or not yet (its backup store is not ready).
-	BackupsActive bool `json:"backups_active"`
-	RetentionDays int  `json:"retention_days,omitempty"`
+	// BackupsActive means backup activity was observed. Without evidence,
+	// BackupsActivityUnknown distinguishes unknown from known inactive.
+	BackupsActive          bool `json:"backups_active"`
+	BackupsActivityUnknown bool `json:"backups_activity_unknown,omitempty"`
+	RetentionDays          int  `json:"retention_days,omitempty"`
 	// EarliestRestorableAt and LatestRestorableAt bound the window
 	// `forge db restore --to` can reach; both absent while nothing is
-	// restorable or the control plane reports no floor.
+	// restorable or the control plane reports no floor. Latest remains
+	// absent when WAL health is unknown.
 	EarliestRestorableAt string `json:"earliest_restorable_at,omitempty"`
 	LatestRestorableAt   string `json:"latest_restorable_at,omitempty"`
 	// LatestRestorableBasis says what LatestRestorableAt is: continuous
@@ -533,9 +535,14 @@ func dbBackupsOf(w wireManagedDatabase, bk *topology.Backup, now time.Time) *dbB
 	if w.EffectiveRetentionDays > 0 {
 		db.RetentionDays = w.EffectiveRetentionDays
 	}
-	// The control plane sets the schedule and the retention only while
-	// backups are active.
-	db.BackupsActive = db.RetentionDays > 0 || w.NextBackupAt != nil
+	// Partial responses may omit the schedule: backup history or observed
+	// WAL state also demonstrates activity. Absence of evidence is unknown,
+	// not proof that this is a free claimable database without backups.
+	db.BackupsActive = db.RetentionDays > 0 || w.NextBackupAt != nil ||
+		w.LastBackup != nil || len(w.RecentBackups) > 0 || bk != nil ||
+		w.WALArchivingHealthy != nil || w.EarliestRestorableTime != nil ||
+		w.LastBackupError != "" || db.BackupBytes > 0
+	db.BackupsActivityUnknown = !db.BackupsActive
 	for _, b := range w.RecentBackups {
 		db.Backups = append(db.Backups, dbBackupEntryOf(b))
 	}
@@ -584,8 +591,13 @@ func dbBackupsOf(w wireManagedDatabase, bk *topology.Backup, now time.Time) *dbB
 	// neither bound unless the reported backup/WAL state reaches that floor.
 	floor, floorErr := time.Parse(time.RFC3339, earliest)
 	if floorErr == nil && !lastSuccessful.IsZero() {
+		if db.WALArchivingHealthy == nil {
+			// The floor is observed, but no WAL observation establishes a cap.
+			db.EarliestRestorableAt = earliest
+			return db
+		}
 		latest, basis := lastSuccessful, dbRestoreLatestLastBackup
-		if db.WALArchivingHealthy != nil && *db.WALArchivingHealthy {
+		if *db.WALArchivingHealthy {
 			latest, basis = now.UTC().Truncate(time.Second), dbRestoreLatestContinuous
 		}
 		if !latest.Before(floor) {
@@ -681,6 +693,8 @@ func writeDBBackupsBlock(out io.Writer, env string, db *dbBackupsDatabase, now t
 		}
 	}
 	switch {
+	case db.BackupsActivityUnknown:
+		fmt.Fprintln(out, "  restorable   -: the control plane reports no backup activity state (a free claimable database has none)")
 	case !db.BackupsActive:
 		fmt.Fprintln(out, "  restorable   nothing: backups are not active for this database (a free claimable database has none)")
 	case db.EarliestRestorableAt != "":
@@ -689,7 +703,10 @@ func writeDBBackupsBlock(out io.Writer, env string, db *dbBackupsDatabase, now t
 		if t, err := time.Parse(time.RFC3339, db.EarliestRestorableAt); err == nil && db.RetentionDays > 0 {
 			reach = fmt.Sprintf(" (%dd of %dd retention)", int(now.Sub(t)/(24*time.Hour)), db.RetentionDays)
 		}
-		to := "now"
+		to := "unknown (no WAL health observation)"
+		if db.LatestRestorableBasis == dbRestoreLatestContinuous {
+			to = "now"
+		}
 		if db.LatestRestorableBasis == dbRestoreLatestLastBackup {
 			to = humanTime(db.LatestRestorableAt) + ", the newest completed base backup"
 		}

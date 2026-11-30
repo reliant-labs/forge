@@ -15,6 +15,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/exitcode"
+	"github.com/reliant-labs/forge/pkg/topology"
 )
 
 var updateDBBackupsGolden = flag.Bool("update-db-backups-golden", false, "rewrite testdata/db_backups/*.json from the current document")
@@ -217,6 +218,57 @@ func TestDBBackupsWindowAbsentWithoutAFloor(t *testing.T) {
 	}
 }
 
+func TestDBBackupsAbsentWALHealthDoesNotCapRecovery(t *testing.T) {
+	status := `{"deployments":[]}`
+	shop := strings.Replace(backupsShop, `"backupRetentionDays":7,`, `"earliestRestorableTime":"2026-11-23T03:10:00Z",`, 1)
+	shop = strings.Replace(shop, `"nextBackupAt":"2026-12-01T03:12:00Z",`, ``, 1)
+	cp := &backupsFakeCP{envs: backupsEnvs, status: status, databases: map[string]string{"shop": shop}}
+	stubDBBackups(t, &KCLEntities{Databases: []DatabaseEntity{hostedDB("shop")}}, cp)
+	doc, _, err := runBackupsJSON(t, dbBackupsOptions{env: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := doc.Databases[0]
+	if !db.BackupsActive || db.BackupsActivityUnknown || db.EarliestRestorableAt != "2026-11-23T03:10:00Z" || db.LatestRestorableAt != "" || db.LatestRestorableBasis != "" || db.WALArchivingHealthy != nil {
+		t.Fatalf("database = %+v", db)
+	}
+	if out := runBackupsText(t, dbBackupsOptions{env: "prod"}); !strings.Contains(out, "to unknown") || strings.Contains(out, "to now") || strings.Contains(out, "newest completed base backup") {
+		t.Errorf("invented upper bound:\n%s", out)
+	}
+	obs := dbRestoreWindowOf(context.Background(), t.TempDir(), "prod", "shop", backupsNow)
+	if obs.Earliest.IsZero() || !obs.Latest.IsZero() || obs.LatestBasis != "" || obs.Unknown != "" {
+		t.Fatalf("restore observation = %+v", obs)
+	}
+	if warning := dbRestoreWindowWarning("shop", "2026-11-30T09:00:00Z", backupsNow, obs); warning != "" {
+		t.Errorf("valid PIT warned against: %s", warning)
+	}
+}
+
+func TestDBBackupsActivityFromPartialResponses(t *testing.T) {
+	healthy := false
+	for _, tt := range []struct {
+		name   string
+		wire   wireManagedDatabase
+		backup *topology.Backup
+	}{
+		{name: "history", wire: wireManagedDatabase{RecentBackups: []wireManagedDBBackup{{Status: "MANAGED_DATABASE_BACKUP_STATUS_RUNNING"}}}},
+		{name: "last backup", wire: wireManagedDatabase{LastBackup: &wireManagedDBBackup{}}},
+		{name: "WAL observation", wire: wireManagedDatabase{WALArchivingHealthy: &healthy}},
+		{name: "status", backup: &topology.Backup{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db := dbBackupsOf(tt.wire, tt.backup, backupsNow)
+			if !db.BackupsActive || db.BackupsActivityUnknown {
+				t.Errorf("backup evidence ignored: %+v", db)
+			}
+		})
+	}
+	db := dbBackupsOf(wireManagedDatabase{}, nil, backupsNow)
+	if db.BackupsActive || !db.BackupsActivityUnknown {
+		t.Errorf("absent evidence is not known-inactive: %+v", db)
+	}
+}
+
 func TestDBBackupsWindowEndsAtTheLastBackupWhenWALIsNotArchiving(t *testing.T) {
 	status := strings.Replace(backupsStatus, `"walArchivingHealthy":true,`, `"lastError":"archive command failed",`, 1)
 	cp := &backupsFakeCP{envs: backupsEnvs, status: status, databases: map[string]string{"shop": backupsShop}}
@@ -288,7 +340,7 @@ func TestDBBackupsClaimableDatabaseHasNone(t *testing.T) {
 	if db := doc.Databases[0]; db.BackupsActive || db.WALArchivingHealthy != nil || db.Backups == nil || len(db.Backups) != 0 {
 		t.Errorf("database = %+v", db)
 	}
-	if out := runBackupsText(t, dbBackupsOptions{env: "prod"}); !strings.Contains(out, "backups are not active") || strings.Contains(out, "db restore") {
+	if out := runBackupsText(t, dbBackupsOptions{env: "prod"}); !strings.Contains(out, "no backup activity state") || strings.Contains(out, "db restore") {
 		t.Errorf("output:\n%s", out)
 	}
 }

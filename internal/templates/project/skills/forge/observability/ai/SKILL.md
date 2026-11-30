@@ -109,7 +109,7 @@ OpenTelemetry; all three replay one set of golden vectors
 (`pkg/observe/genai/testdata/sdk_vectors.json`), so they cannot drift.
 
 - **Python:** the `reliant-forge` package (forge's `sdk/python`, 0.x; not on
-  PyPI yet, `pip install <forge checkout>/sdk/python`), module
+  PyPI yet: install it from `sdk/python` in a clone of the forge repository), module
   `reliant_forge.genai`: `start_workflow`, `start_node`, `start_agent`,
   `start_chat`, `start_tool` as context managers and decorators, `set_response`,
   `first_token`, `retry_wait`, `scoped`. `genai.configure()` builds a tracer

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -112,6 +113,40 @@ func TestWithServiceSkips(t *testing.T) {
 	}
 	if !slices.Equal(got.NotEvaluated, []string{skipNote("temporal-worker", release.HealthLatency)}) {
 		t.Errorf("not_evaluated = %v", got.NotEvaluated)
+	}
+}
+
+// Removing a service comparison must not remove independent alert evidence,
+// including an older judge's critical alert that has no finding of its own.
+func TestServiceSkipPreservesAlertEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want Verdict
+	}{
+		{"new critical", t0.Add(time.Minute), Fail},
+		{"standing critical", t0.Add(-time.Minute), Inconclusive},
+		{"outside window", t0.Add(time.Hour), Pass},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := input(t, true, svc("temporal-worker", 1000, 1000, 0, 0, 17500, 31260))
+			in.Thresholds = skipping(t, "temporal-worker", release.HealthLatency)
+			r := Evaluate(in)
+			r.Findings = []Finding{{Code: release.HealthLatency, Service: "temporal-worker", Policy: PolicyFail}}
+			r.FiringAlerts = []Alert{{Rule: "APIUnavailable", Labels: map[string]string{"severity": "critical"}, FiringAt: tc.at}}
+			r.Verdict = Fail
+
+			got := WithServiceSkips(r)
+			if got.Verdict != tc.want {
+				t.Errorf("verdict = %s, want %s", got.Verdict, tc.want)
+			}
+			if slices.ContainsFunc(got.Findings, func(f Finding) bool { return f.Service == "temporal-worker" }) {
+				t.Errorf("skipped finding survived: %+v", got.Findings)
+			}
+			if again := WithServiceSkips(got); !reflect.DeepEqual(again, got) {
+				t.Error("alert verdict is not idempotent")
+			}
+		})
 	}
 }
 

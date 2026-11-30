@@ -133,5 +133,7 @@ func WithServiceSkips(r Report) Report {
 		return out
 	}
 	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
-	return out
+	// Alert evidence is independent of service comparisons. A report from an
+	// older judge may list a critical alert without its failing finding.
+	return WithStandingAlerts(out, nil)
 }

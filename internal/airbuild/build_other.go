@@ -3,6 +3,7 @@
 package airbuild
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 )
@@ -10,9 +11,24 @@ import (
 func prepareBuild(*exec.Cmd) {}
 
 func signalBuild(cmd *exec.Cmd, sig os.Signal) error {
-	return cmd.Process.Signal(sig)
+	err := cmd.Process.Signal(sig)
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	return err
 }
 
-func killBuild(cmd *exec.Cmd) error {
-	return cmd.Process.Kill()
+func waitBuild(cmd *exec.Cmd) error {
+	_ = cmd.Wait()
+	return nil
+}
+
+func reapBuild(*exec.Cmd) {}
+
+func finishBuild(cmd *exec.Cmd) error {
+	err := cmd.Process.Kill()
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	return err
 }

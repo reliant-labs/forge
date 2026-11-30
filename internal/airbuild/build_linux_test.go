@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -14,6 +15,33 @@ import (
 
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
+
+// An exited leader must remain unreaped until the last group signal. This
+// orders the formerly racy exit-before-signal path without timing assumptions.
+func TestExitedBuildLeaderPinsGroupUntilCleanup(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 0")
+	prepareBuild(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer reapBuild(cmd)
+	if err := waitBuild(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(fmt.Sprintf("/proc/%d", cmd.Process.Pid)); err != nil {
+		t.Fatalf("leader reaped before cleanup: %v", err)
+	}
+	if err := signalBuild(cmd, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := finishBuild(cmd); err != nil {
+		t.Fatal(err)
+	}
+	alive, err := buildGroupAlive(cmd.Process.Pid)
+	if err != nil || alive {
+		t.Fatalf("group still running: alive=%t err=%v", alive, err)
+	}
+}
 
 // The child ignores cancellation and retains stdout after the shell exits.
 // A separate readiness pipe orders cancellation after the trap is installed.
@@ -66,6 +94,15 @@ wait`}, nil, writer, io.Discard, sigs)
 			}
 			if err != nil || code == 0 || !canceled {
 				t.Fatalf("execute = %d, %v, canceled=%t", code, err, canceled)
+			}
+			stat, statErr := os.ReadFile(filepath.Join("/proc", fmt.Sprint(pid), "stat"))
+			if statErr == nil {
+				_, state, ok := strings.Cut(string(stat), ") ")
+				if !ok || !strings.HasPrefix(state, "Z ") {
+					t.Fatalf("execute returned before descendant exited: %s", stat)
+				}
+			} else if !os.IsNotExist(statErr) && !errors.Is(statErr, syscall.ESRCH) {
+				t.Fatal(statErr)
 			}
 			// An orphan may remain a zombie until init reaps it; it must not
 			// still be running after execute returns.

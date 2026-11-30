@@ -305,8 +305,9 @@ func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, 
 		return 126, false, err
 	}
 	done := make(chan struct{})
+	var waitErr error
 	go func() {
-		_ = cmd.Wait()
+		waitErr = waitBuild(cmd)
 		close(done)
 	}()
 	var sig os.Signal
@@ -315,28 +316,32 @@ func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, 
 	case <-ctx.Done():
 		sig = os.Interrupt
 	case <-done:
-		return exitStatus(cmd.ProcessState), false, nil
+		cleanupErr := finishBuild(cmd)
+		reapBuild(cmd)
+		return exitStatus(cmd.ProcessState), false, errors.Join(waitErr, cleanupErr)
 	}
 	if sig == nil {
 		sig = os.Interrupt
 	}
-	_ = signalBuild(cmd, sig)
-	// Stop waiting once the command finishes, but still kill the group: the
-	// shell may have exited while descendants ignored the signal and closed
-	// their output.
-	timer := time.NewTimer(time.Second)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-timer.C:
+	signalErr := signalBuild(cmd, sig)
+	// The group leader is not reaped until finishBuild: its reserved PID
+	// anchors the group identity even if it exits before we signal it.
+	if signalErr == nil {
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-done:
+		case <-timer.C:
+		}
+		timer.Stop()
 	}
-	_ = killBuild(cmd)
-	<-done // reap the direct child and finish (bounded) output draining
+	cleanupErr := finishBuild(cmd)
+	<-done
+	reapBuild(cmd)
 	code := exitStatus(cmd.ProcessState)
 	if code == 0 {
 		code = 1 // cancellation must not certify or install a successful build
 	}
-	return code, true, nil
+	return code, true, errors.Join(signalErr, waitErr, cleanupErr)
 }
 
 func exitStatus(ps *os.ProcessState) int {

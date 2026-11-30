@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"unicode/utf8"
 
@@ -213,6 +214,9 @@ func (s Score) Validate() error {
 	}
 	switch s.Type {
 	case ScoreNumeric:
+		if math.IsNaN(s.Value) || math.IsInf(s.Value, 0) {
+			return fmt.Errorf("%w: a numeric score must be finite, got %v", ErrScoreValue, s.Value)
+		}
 	case ScoreBoolean:
 		if s.Value != 0 && s.Value != 1 {
 			return fmt.Errorf("%w: a boolean is 1 or 0, got %v", ErrScoreValue, s.Value)

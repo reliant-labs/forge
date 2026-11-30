@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -110,6 +111,28 @@ func TestRecordScoreWritesNumericValues(t *testing.T) {
 		if got := rec[AttrEvaluationScoreValue]; got != tc.value {
 			t.Errorf("%s score value = %v (%T), want JSON number %v", tc.typ, got, got, tc.value)
 		}
+	}
+}
+
+func TestRecordScoreRejectsNonFiniteValues(t *testing.T) {
+	for name, value := range map[string]float64{
+		"NaN":               math.NaN(),
+		"positive infinity": math.Inf(1),
+		"negative infinity": math.Inf(-1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := Score{Name: "quality", Type: ScoreNumeric, Value: value, TraceID: testTraceID}
+			if err := s.Validate(); !errors.Is(err, ErrScoreValue) {
+				t.Errorf("Validate() = %v, want ErrScoreValue", err)
+			}
+			var buf bytes.Buffer
+			if err := RecordScore(context.Background(), slog.New(slog.NewJSONHandler(&buf, nil)), s); !errors.Is(err, ErrScoreValue) {
+				t.Errorf("RecordScore() = %v, want ErrScoreValue", err)
+			}
+			if buf.Len() != 0 {
+				t.Errorf("wrote %q", buf.String())
+			}
+		})
 	}
 }
 

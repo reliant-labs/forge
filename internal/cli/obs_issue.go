@@ -210,7 +210,9 @@ close together: related_count and incident_key), and the newest
 --timeline-limit timeline entries, oldest first. An issue that groups bug
 reports (forge report-bug, an agent's report_bug) shows the body of each report
 its latest event and --events carry: id, severity, title, summary, expected,
-actual and evidence. [env] defaults to dev.
+actual and evidence. [env] defaults to dev. On a hosted env <id> may be a unique
+prefix of the issue's id, such as the 8 characters a table or a bug report
+shows, here and in every verb below.
 
   ` + Name() + ` obs issue ISS-7f3a prod
   ` + Name() + ` obs issue sfp1-0123456789abcdef dev --events 10

@@ -292,13 +292,16 @@ func runObsIssueComment(ctx context.Context, d obsDeps, id, text, env string, o 
 		return obsFail(d, o.out.JSON, schemaObsIssue, err)
 	}
 	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsIssue, err) }
-	r, b, err := openIssueWriter(ctx, d, env, "comment", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "comment", id, o)
 	if err != nil {
 		return fail(err)
 	}
 	res, err := r.AddIssueComment(ctx, obsbackend.AddIssueCommentRequest{ID: id, Body: text})
 	if err != nil {
 		return fail(err)
+	}
+	if res.Comment.IssueID != "" {
+		id = res.Comment.IssueID
 	}
 	doc := obsIssueCommentDoc{
 		Scope: writeScope(d, b), QueryMode: QueryModeStructured, Issue: obsIssueIDDoc{ID: id}, Comment: commentDoc(res.Comment),
@@ -360,13 +363,16 @@ func runObsIssueEditComment(ctx context.Context, d obsDeps, id, commentID, text,
 		return obsFail(d, o.out.JSON, schemaObsIssue, err)
 	}
 	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsIssue, err) }
-	r, b, err := openIssueWriter(ctx, d, env, "edit-comment", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "edit-comment", id, o)
 	if err != nil {
 		return fail(err)
 	}
 	res, err := r.UpdateIssueComment(ctx, obsbackend.UpdateIssueCommentRequest{ID: id, CommentID: commentID, Body: text})
 	if err != nil {
 		return fail(err)
+	}
+	if res.Comment.IssueID != "" {
+		id = res.Comment.IssueID
 	}
 	doc := obsIssueCommentDoc{
 		Scope: writeScope(d, b), QueryMode: QueryModeStructured, Issue: obsIssueIDDoc{ID: id}, Comment: commentDoc(res.Comment),
@@ -412,11 +418,17 @@ func runObsIssueDeleteComment(ctx context.Context, d obsDeps, id, commentID, env
 		return obsFail(d, o.out.JSON, schemaObsIssue, err)
 	}
 	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsIssue, err) }
-	r, b, err := openIssueWriter(ctx, d, env, "delete-comment", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "delete-comment", id, o)
 	if err != nil {
 		return fail(err)
 	}
-	if err := r.DeleteIssueComment(ctx, obsbackend.DeleteIssueCommentRequest{ID: id, CommentID: commentID}); err != nil {
+	req := obsbackend.DeleteIssueCommentRequest{ID: id, CommentID: commentID}
+	if deleter, ok := r.(issueCommentDeleterWithID); ok {
+		id, err = deleter.DeleteIssueCommentWithID(ctx, req)
+	} else {
+		err = r.DeleteIssueComment(ctx, req)
+	}
+	if err != nil {
 		return fail(err)
 	}
 	doc := obsIssueCommentDeletedDoc{
@@ -496,7 +508,7 @@ func runObsIssueAssign(ctx context.Context, d obsDeps, id, who, env string, o ob
 	if err != nil {
 		return fail(err)
 	}
-	r, b, err := openIssueWriter(ctx, d, env, "assign", o)
+	r, b, id, err := openIssueWriter(ctx, d, env, "assign", id, o)
 	if err != nil {
 		return fail(err)
 	}
@@ -520,14 +532,25 @@ func runObsIssueAssign(ctx context.Context, d obsDeps, id, who, env string, o ob
 	return nil
 }
 
-func openIssueWriter(ctx context.Context, d obsDeps, env, verb string, o obsIssueWriteOpts) (obsbackend.IssueReader, obsbackend.Backend, error) {
+// issueCommentDeleterWithID preserves the successful issue id when a backend
+// resolves a prefix during deletion, which otherwise returns only an error.
+type issueCommentDeleterWithID interface {
+	DeleteIssueCommentWithID(context.Context, obsbackend.DeleteIssueCommentRequest) (string, error)
+}
+
+// openIssueWriter opens the env's issue backend for a write verb. The backend
+// tries the supplied id first and resolves prefixes only after NotFound.
+func openIssueWriter(ctx context.Context, d obsDeps, env, verb, id string, o obsIssueWriteOpts) (obsbackend.IssueReader, obsbackend.Backend, string, error) {
 	c := obsCommon{backend: o.backend, out: o.out}
 	b, _, err := c.open(ctx, d, env, verb)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	r, err := issueReader(b)
-	return r, b, err
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return r, b, id, nil
 }
 
 func writeScope(d obsDeps, b obsbackend.Backend) obsout.Scope {

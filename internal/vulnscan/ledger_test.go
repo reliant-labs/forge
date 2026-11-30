@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -319,6 +320,67 @@ func TestScanReleaseListsNotApplicableArtifacts(t *testing.T) {
 	data, err := json.Marshal(doc.Coverage)
 	if err != nil || !strings.Contains(string(data), `"not_applicable":[{"artifact":"docs"`) {
 		t.Errorf("coverage JSON %s, %v", data, err)
+	}
+}
+
+// prescanInputStore reuses its read buffer, like a store whose results are
+// valid only until the next operation. Workers must receive owned copies.
+type prescanInputStore struct {
+	FindingsStore
+	reads atomic.Int32
+	data  []byte
+}
+
+func (s *prescanInputStore) GetSBOM(digest string) ([]byte, error) {
+	s.reads.Add(1)
+	s.data = append(s.data[:0], digest...)
+	return s.data, nil
+}
+
+func TestPrescanLoadsOwnedInputsBeforeScanning(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	built := testNow.Add(-time.Hour)
+	db, g, _, _ := newTestDB(t, built, built)
+	ledger, rel := testRelease(t)
+	store := &prescanInputStore{FindingsStore: ledger}
+	first := rel.Artifacts["api"].SBOM.Digest
+	other, err := ledger.PutSBOM([]byte(`{"components":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel.Artifacts["worker"] = release.Artifact{Kind: "oci", SBOM: &release.SBOMRef{Digest: other, Status: release.SBOMStatusOK}}
+	local, err := db.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := make(chan string, 2)
+	db.Run = func(ctx context.Context, c Command) error {
+		if got := store.reads.Load(); got != 2 {
+			t.Errorf("scanner started after %d SBOM reads, want all 2", got)
+		}
+		if len(c.Args) > 3 && strings.HasPrefix(c.Args[3], "sbom:") {
+			data, err := os.ReadFile(strings.TrimPrefix(c.Args[3], "sbom:"))
+			if err != nil {
+				return err
+			}
+			inputs <- string(data)
+		}
+		return g.run(ctx, c)
+	}
+	results := prescanDue(ctx, store, &Scanner{DB: db}, local, rel, []string{"api", "worker"}, RescanAlways)
+	for name, pre := range results {
+		if pre.err != nil || pre.scan == nil {
+			t.Fatalf("%s: scan %v, error %v", name, pre.scan, pre.err)
+		}
+	}
+	close(inputs)
+	seen := map[string]int{}
+	for input := range inputs {
+		seen[input]++
+	}
+	if seen[first] != 1 || seen[other] != 1 {
+		t.Errorf("scanned inputs %v, want one owned copy of each SBOM", seen)
 	}
 }
 

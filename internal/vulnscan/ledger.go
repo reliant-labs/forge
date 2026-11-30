@@ -241,16 +241,29 @@ func prescanDue(ctx context.Context, store FindingsStore, scanner *Scanner, loca
 			due = append(due, name)
 		}
 	}
+	// FindingsStore need not support concurrent calls. Load every input before
+	// starting workers, copying it so even a store's reused buffer is safe.
+	inputs := make(map[string][]byte, len(due))
+	for _, name := range due {
+		data, err := store.GetSBOM(rel.Artifacts[name].SBOM.Digest)
+		out[name].err = err
+		if err == nil {
+			inputs[name] = append([]byte(nil), data...)
+		}
+	}
 	sem := make(chan struct{}, scanParallelism)
 	var wg sync.WaitGroup
 	for _, name := range due {
+		if out[name].err != nil {
+			continue
+		}
 		wg.Add(1)
-		go func(p *prescan, digest string) {
+		go func(p *prescan, data []byte) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			p.scan, p.err = scanSBOMOf(ctx, store, scanner, digest)
-		}(out[name], rel.Artifacts[name].SBOM.Digest)
+			p.scan, p.err = scanner.ScanSBOM(ctx, data)
+		}(out[name], inputs[name])
 	}
 	wg.Wait()
 	return out

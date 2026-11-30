@@ -1064,9 +1064,14 @@ func shapeStatefulWorkloadsOf(e *KCLEntities) []string {
 // no render, and a never-deployed env is "declared, not built yet" rather
 // than absent.
 //
-// It runs BEFORE anything is built, pushed or cut, deliberately: a build that
-// fails half-way has still told the control plane what the env is, which is
-// the fact every other surface needs, and it costs one idempotent RPC.
+// WHEN IT RUNS is decided by its callers, and a release's declaration has one
+// author: the PROMOTION that ships it (promote_declaration.go), which records
+// the declaration sealed in the release's bundle. A build records it from the
+// checkout only where no promotion will: a plain build, a local env, and the
+// first cut of an env the control plane has never seen
+// (recordEnvBuildDeclarationFor). A cut must not overwrite the declaration of
+// the release an env runs, because the cut of release N+1 may run while N is
+// still rolling out.
 //
 // An env that declares no control plane records nothing and returns no error.
 // That is not a failure — its ledger is the file ledger (F3), and refusing
@@ -1080,6 +1085,12 @@ func recordEnvDeclaration(ctx context.Context, envName string, entities *KCLEnti
 	if err != nil {
 		return err
 	}
+	return recordEnvDeclarationWith(ctx, envName, entities, client, endpoint)
+}
+
+// recordEnvDeclarationWith is recordEnvDeclaration over a client already
+// resolved: it projects this checkout's render and records it.
+func recordEnvDeclarationWith(ctx context.Context, envName string, entities *KCLEntities, client cloudCaller, endpoint string) error {
 	doc, err := projectEnvShapeFn(ctx, os.Stderr, envName)
 	if err != nil {
 		// A PROJECTION failure is loud but not fatal, and the asymmetry
@@ -1095,16 +1106,6 @@ func recordEnvDeclaration(ctx context.Context, envName string, entities *KCLEnti
 			"[declare]   The build continues; `forge env shape %s` reproduces this.\n", envName, err, envName)
 		return nil
 	}
-	ref := hostedEnvRefFor(envName, entities)
-	ref.Shape, ref.DeclaredBy = &doc.Shape, &doc.Provenance
-	// The bindings ride the SAME ensure as the shape, for the same reason:
-	// this is the one write that happens after a render, so it is the only
-	// one that knows which clusters the bundle rendered for.
-	bindings, err := resolveClusterBindings(ctx, client, entities)
-	if err != nil {
-		return err
-	}
-	ref.ClusterBindings = bindings
 	// WHO APPLIES each delivery unit, by the same split ledgerForEntities
 	// uses to choose between applying from here and following the hub. The
 	// control plane converges a unit's trees only when this says so; without
@@ -1116,7 +1117,32 @@ func recordEnvDeclaration(ctx context.Context, envName string, entities *KCLEnti
 	if serr != nil {
 		return fmt.Errorf("env %q: %w", envName, serr)
 	}
-	ref.HubConverged, ref.HubConvergedUnits = hubConvergedWire(declared)
+	if err := declareEnvShape(ctx, client, endpoint, envName, entities, doc.Shape, doc.Provenance, declared); err != nil {
+		return err
+	}
+	fmt.Printf("[declare] env %s: %s, %d workload(s), %d secret(s), %d object(s) recorded at %s\n",
+		envName, doc.Kind, len(doc.Shape.Workloads), len(doc.Shape.Secrets), len(doc.Shape.Objects), endpoint)
+	return nil
+}
+
+// declareEnvShape is the one EnsureEnvironment that records a declaration:
+// the shape and its provenance, the cluster bindings of the render, and who
+// applies each delivery unit. Both authors — a build's projection and a
+// promotion's release bundle — send it through here, so the two cannot record
+// different parts of a declaration.
+func declareEnvShape(ctx context.Context, client cloudCaller, endpoint, envName string, entities *KCLEntities,
+	shape release.Shape, provenance release.Provenance, split unitSplit) error {
+	ref := hostedEnvRefFor(envName, entities)
+	ref.Shape, ref.DeclaredBy = &shape, &provenance
+	// The bindings ride the SAME ensure as the shape, for the same reason:
+	// this is the one write that happens after a render, so it is the only
+	// one that knows which clusters the bundle rendered for.
+	bindings, err := resolveClusterBindings(ctx, client, entities)
+	if err != nil {
+		return err
+	}
+	ref.ClusterBindings = bindings
+	ref.HubConverged, ref.HubConvergedUnits = hubConvergedWire(split)
 	if err := declareHostedEnv(ctx, client, ref); err != nil {
 		// F-15, stated loudly. A control plane that predates the shape
 		// IGNORES the field (connect's JSON codec discards unknown
@@ -1127,8 +1153,6 @@ func recordEnvDeclaration(ctx context.Context, envName string, entities *KCLEnti
 		// build reported success.
 		return fmt.Errorf("record env %q's declaration on the control plane at %s: %w", envName, endpoint, err)
 	}
-	fmt.Printf("[declare] env %s: %s, %d workload(s), %d secret(s), %d object(s) recorded at %s\n",
-		envName, doc.Kind, len(doc.Shape.Workloads), len(doc.Shape.Secrets), len(doc.Shape.Objects), endpoint)
 	return nil
 }
 

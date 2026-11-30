@@ -13,9 +13,9 @@ import (
 // refuses what it would otherwise drop without a word.
 //
 // Two are hosted-only by design: forge renders no backups and runs no
-// controller on a cluster you run. Two are not rendered by forge YET; the
-// release that renders the CloudNativePG Pooler or the synchronous stanza
-// removes its line here.
+// controller on a cluster you run. The pooler is not rendered by forge YET;
+// the release that renders the CloudNativePG Pooler removes its line here, as
+// the one that rendered spec.postgresql.synchronous removed synchronous's.
 var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
 	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays applies to Reliant hosting; on a cluster you run, forge renders no backups. " +
 		"Remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
@@ -23,8 +23,6 @@ var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
 		"Remove `storageAutogrow` and size storageGiB yourself, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeaturePooler: "pooler is not rendered on a cluster you run by this forge release (no CloudNativePG Pooler would be created). " +
 		"Remove `pooler` until a forge release renders it, or bind the database to forge.OnHosted {}",
-	deployv1alpha1.DatabaseFeatureSynchronous: "synchronous is not rendered on a cluster you run by this forge release (the database would commit asynchronously). " +
-		"Remove `synchronous` until a forge release renders it, or bind the database to forge.OnHosted {}",
 }
 
 // refuseSelfManagedDatabaseFeatures refuses each optional feature of a

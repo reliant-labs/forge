@@ -2658,3 +2658,38 @@ func TestCronScheduleFieldsRender(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderManagedDatabaseSynchronous pins the synchronous stanza: absent
+// unless declared (so an undeclared database renders as before), quorum over
+// one standby with the declared durability when it is, and a declaration
+// Validate refuses never rendered.
+func TestRenderManagedDatabaseSynchronous(t *testing.T) {
+	for name, c := range map[string]struct {
+		spec v1alpha1.ManagedDatabaseSpec
+		want any
+	}{
+		"undeclared":         {v1alpha1.ManagedDatabaseSpec{Instances: 3}, nil},
+		"declared empty":     {v1alpha1.ManagedDatabaseSpec{Instances: 2, Synchronous: &v1alpha1.DatabaseSynchronous{}}, map[string]any{"method": "any", "number": float64(1), "dataDurability": "preferred"}},
+		"declared required":  {v1alpha1.ManagedDatabaseSpec{Instances: 3, Synchronous: &v1alpha1.DatabaseSynchronous{DataDurability: v1alpha1.DatabaseDurabilityRequired}}, map[string]any{"method": "any", "number": float64(1), "dataDurability": "required"}},
+		"declared preferred": {v1alpha1.ManagedDatabaseSpec{Instances: 3, Synchronous: &v1alpha1.DatabaseSynchronous{DataDurability: v1alpha1.DatabaseDurabilityPreferred}}, map[string]any{"method": "any", "number": float64(1), "dataDurability": "preferred"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objs, err := RenderManagedDatabase("order-db", c.spec, ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c2 := objects(t, objs)["Cluster/order-db"]
+			got := get(c2, "spec", "postgresql", "synchronous")
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("spec.postgresql.synchronous = %#v, want %#v", got, c.want)
+			}
+			if c.want == nil && get(c2, "spec", "postgresql") != nil {
+				t.Error("a database declaring no synchronous block rendered spec.postgresql")
+			}
+		})
+	}
+
+	if _, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{Synchronous: &v1alpha1.DatabaseSynchronous{}}, ctx); err == nil {
+		t.Error("synchronous on one instance rendered; it has no standby to wait for and must be refused")
+	}
+}

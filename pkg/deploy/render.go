@@ -571,6 +571,9 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if p := ctx.DatabasePlacement; p != nil {
 		applyDatabasePlacement(name, clusterSpec, *p)
 	}
+	if y := spec.Synchronous; y != nil {
+		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
+	}
 
 	objs := []*unstructured.Unstructured{}
 	if b := ctx.DatabaseBackup; b != nil {
@@ -650,6 +653,33 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	objs = append(objs, cluster)
 	stampEnv(objs, ctx.Env)
 	return objs, nil
+}
+
+// synchronousReplication is the Cluster's spec.postgresql.synchronous stanza
+// for a declared spec.synchronous (already defaulted): quorum-based (method
+// any) over ONE standby, with the declared dataDurability.
+//
+// ONE STANDBY, ANY OF THEM. The spec promises that a commit waits for a
+// standby, not for every one: number 1 with method any (a quorum, Postgres's
+// ANY 1) lets the fastest standby's acknowledgement set the commit latency,
+// where method first would single out one standby by its position in
+// synchronous_standby_names. With instances 3 one standby can fail without
+// blocking writes, even under required.
+//
+// standbyNamesPre/Post are never set: CNPG accepts dataDurability preferred
+// only while both are empty.
+//
+// The stanza is rendered only when declared, so a database that declares
+// nothing renders exactly as before; it is the same on every binding (CNPG
+// itself applies it), which is why a cluster you run renders it too.
+// Validate already holds instances >= 2 (>= 3 for required), the condition
+// under which CNPG accepts number 1.
+func synchronousReplication(y v1alpha1.DatabaseSynchronous) map[string]any {
+	return map[string]any{
+		"method":         "any",
+		"number":         int64(1),
+		"dataDurability": string(y.DataDurability),
+	}
 }
 
 // barmanPluginName is the CNPG-I plugin the Barman Cloud operator registers.

@@ -77,3 +77,39 @@ func TestGoldenManagedDatabase(t *testing.T) {
 		})
 	}
 }
+
+// TestGoldenManagedDatabaseSynchronous pins the Cluster of a database that
+// declares synchronous replication, on the cluster path's Context (no
+// placement): spec.postgresql.synchronous is the only difference from
+// "managed_database", which is what a database that declares nothing renders.
+// Regenerate with: go test ./pkg/deploy -run TestGoldenManagedDatabaseSynchronous -update
+func TestGoldenManagedDatabaseSynchronous(t *testing.T) {
+	spec := v1alpha1.ManagedDatabaseSpec{Instances: 3, StorageGiB: 10, Synchronous: &v1alpha1.DatabaseSynchronous{}}
+	objs, err := RenderManagedDatabase("orders", spec, goldenCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	for _, o := range objs {
+		b, err := yaml.Marshal(o.Object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf.WriteString("---\n")
+		buf.Write(b)
+	}
+	path := filepath.Join("testdata", "managed_database_synchronous.golden.yaml")
+	if *updateGolden {
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (regenerate with -update)", err)
+	}
+	if !bytes.Equal(want, buf.Bytes()) {
+		t.Errorf("%s differs from the render (-update to accept):\n--- got\n%s", path, buf.String())
+	}
+}

@@ -235,6 +235,45 @@ func TestDBBackupsWindowEndsAtTheLastBackupWhenWALIsNotArchiving(t *testing.T) {
 	}
 }
 
+func TestDBBackupsNormalizesWindowAcrossReads(t *testing.T) {
+	for _, tt := range []struct {
+		name, statusBackup, floor, latest string
+		healthy                           bool
+	}{
+		{"stale status", "2026-11-22T03:10:00Z", "2026-11-23T03:10:00Z", "2026-11-30T03:12:05Z", false},
+		{"newer status", "2026-11-30T04:00:00Z", "2026-11-23T03:10:00Z", "2026-11-30T04:00:00Z", false},
+		{"equal bounds", "2026-11-22T03:10:00Z", "2026-11-30T03:12:05Z", "2026-11-30T03:12:05Z", false},
+		{"floor after backup", "2026-11-22T03:10:00Z", "2026-11-30T04:00:00Z", "", false},
+		{"floor after now", "2026-11-22T03:10:00Z", "2026-12-01T00:00:00Z", "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			status := strings.Replace(backupsStatus, "2026-11-30T03:12:05Z", tt.statusBackup, 1)
+			status = strings.Replace(status, "2026-11-23T03:10:00Z", tt.floor, 1)
+			status = strings.Replace(status, `"walArchivingHealthy":true`, fmt.Sprintf(`"walArchivingHealthy":%t`, tt.healthy), 1)
+			cp := &backupsFakeCP{envs: backupsEnvs, status: status, databases: map[string]string{"shop": backupsShop}}
+			stubDBBackups(t, &KCLEntities{Databases: []DatabaseEntity{hostedDB("shop")}}, cp)
+			doc, _, err := runBackupsJSON(t, dbBackupsOptions{env: "prod"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db := doc.Databases[0]
+			if db.LatestRestorableAt != tt.latest {
+				t.Fatalf("latest = %q, want %q", db.LatestRestorableAt, tt.latest)
+			}
+			if tt.latest == "" {
+				if db.EarliestRestorableAt != "" || db.LatestRestorableBasis != "" || db.RestoreCommand != "" {
+					t.Errorf("inconsistent window advertised: %+v", db)
+				}
+				if out := runBackupsText(t, dbBackupsOptions{env: "prod"}); strings.Contains(out, "any point from") || strings.Contains(out, "db restore") {
+					t.Errorf("inconsistent window advertised:\n%s", out)
+				}
+			} else if db.EarliestRestorableAt != tt.floor || db.LatestRestorableBasis != dbRestoreLatestLastBackup || db.RestoreCommand == "" || db.LastSuccessfulBackupAt != tt.latest {
+				t.Errorf("database = %+v", db)
+			}
+		})
+	}
+}
+
 // A free claimable database has no backups at all: a successful answer that
 // says so, with no window and no restore command.
 func TestDBBackupsClaimableDatabaseHasNone(t *testing.T) {

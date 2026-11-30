@@ -567,22 +567,31 @@ func dbBackupsOf(w wireManagedDatabase, bk *topology.Backup, now time.Time) *dbB
 	if w.LastBackupError != "" {
 		db.LastBackupError = w.LastBackupError
 	}
-	if db.LastSuccessfulBackupAt == "" {
-		for _, b := range db.Backups {
-			if b.Status == "completed" && b.At != "" {
-				db.LastSuccessfulBackupAt = b.At
-				break
-			}
+	// The reads are separate: status may lag behind the completed backup
+	// history. Compare instants rather than preferring a nonempty status.
+	lastSuccessful, _ := time.Parse(time.RFC3339, db.LastSuccessfulBackupAt)
+	completed := append([]dbBackupEntry{}, db.Backups...)
+	if db.LastBackup != nil {
+		completed = append(completed, *db.LastBackup)
+	}
+	for _, b := range completed {
+		if at, err := time.Parse(time.RFC3339, b.At); err == nil && b.Status == "completed" && at.After(lastSuccessful) {
+			lastSuccessful = at
+			db.LastSuccessfulBackupAt = b.At
 		}
 	}
-	// A window needs a floor the control plane reports and a completed base
-	// backup: without either, nothing is known to be restorable.
-	if earliest != "" && db.LastSuccessfulBackupAt != "" {
-		db.EarliestRestorableAt = earliest
-		db.LatestRestorableAt, db.LatestRestorableBasis = db.LastSuccessfulBackupAt, dbRestoreLatestLastBackup
+	// A window needs a valid floor and a completed base backup. Publish
+	// neither bound unless the reported backup/WAL state reaches that floor.
+	floor, floorErr := time.Parse(time.RFC3339, earliest)
+	if floorErr == nil && !lastSuccessful.IsZero() {
+		latest, basis := lastSuccessful, dbRestoreLatestLastBackup
 		if db.WALArchivingHealthy != nil && *db.WALArchivingHealthy {
-			db.LatestRestorableAt = now.UTC().Truncate(time.Second).Format(time.RFC3339)
-			db.LatestRestorableBasis = dbRestoreLatestContinuous
+			latest, basis = now.UTC().Truncate(time.Second), dbRestoreLatestContinuous
+		}
+		if !latest.Before(floor) {
+			db.EarliestRestorableAt = earliest
+			db.LatestRestorableAt = latest.UTC().Format(time.RFC3339)
+			db.LatestRestorableBasis = basis
 		}
 	}
 	return db

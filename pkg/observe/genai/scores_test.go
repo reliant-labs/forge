@@ -115,7 +115,7 @@ func TestFeedbackEventNamesAreProductEventNames(t *testing.T) {
 	if !regexpMatch(`^[a-z][a-z0-9_]{0,63}$`, EventAIFeedback) {
 		t.Errorf("EventAIFeedback %q is not a product event name", EventAIFeedback)
 	}
-	for _, k := range []string{FeedbackPropTraceID, FeedbackPropSpanID, FeedbackPropConversationID, FeedbackPropValue, FeedbackPropName, FeedbackPropType} {
+	for _, k := range []string{FeedbackPropTraceID, FeedbackPropSpanID, FeedbackPropConversationID, FeedbackPropValue, FeedbackPropName, FeedbackPropType, FeedbackPropScoreID} {
 		if !regexpMatch(`^[a-z0-9_.]{1,64}$`, k) {
 			t.Errorf("prop %q is not a product event prop key", k)
 		}

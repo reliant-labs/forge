@@ -145,6 +145,14 @@ const (
 	FeedbackPropName = "name"
 	// FeedbackPropType is the score's type; absent, ScoreBoolean.
 	FeedbackPropType = "type"
+	// FeedbackPropScoreID is the score's id (AttrScoreID). Set it when one
+	// target takes several feedbacks — one per assistant reply in a
+	// conversation, say "<message id>" — so each is its own score and the
+	// user changing their mind replaces it. Ingest scopes it to the user
+	// (the stored id is derived from it, the name and user.id), so two
+	// users' feedback on one reply stays two scores. Absent, the derived id
+	// is one per target, name and user.
+	FeedbackPropScoreID = "score_id"
 )
 
 // Bounds on a score's free text, in characters. Longer values are cut.

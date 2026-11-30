@@ -136,7 +136,7 @@ jobs:
         with:
           path: ${{"{{"}} env.FORGE_VULN_DB_DIR {{"}}"}}
           key: forge-vulndb-v6-${{"{{"}} github.run_id {{"}}"}}-${{"{{"}} github.run_attempt {{"}}"}}
-          restore-keys: forge-vulndb-v6- # gitleaks:allow a cache key prefix, not a secret
+          restore-keys: "forge-vulndb-v6-" # gitleaks:allow a cache key prefix, not a secret
       - name: Build, push and record the release
         # ONE command: --release implies --push (a release pins registry
         # digests, and a local tag cannot be promoted anywhere) and records the

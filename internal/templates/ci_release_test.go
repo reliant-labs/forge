@@ -161,6 +161,11 @@ func TestRelease_ChecksThroughTaskAndBuildCutsTheRelease(t *testing.T) {
 // including a second release or a retry on the same UTC day.
 func TestRelease_VulnerabilityCachePreservesRefreshes(t *testing.T) {
 	out := renderCIText(t, "release.yml.tmpl", releaseFixture())
+	// Without quotes, gitleaks' generic-api-key rule consumes the following
+	// step name as part of restore-keys and rejects the scaffold's first commit.
+	if !strings.Contains(out, `restore-keys: "forge-vulndb-v6-"`) {
+		t.Error("quote the public cache prefix so secret scanning cannot consume the next step")
+	}
 	var doc struct {
 		Jobs map[string]struct {
 			Steps []struct {

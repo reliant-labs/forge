@@ -1373,6 +1373,8 @@ _idn_sender_errors_of = lambda l: str, id: any, emails: [any], infra: [any] -> [
             "${l}.email.sender '${_name}' is on forge.EmailOnSMTP, whose password the identity reads from the env's secret store, so it must be a forge.ManagedSecret {name = ...}${' (it is a forge.SecretRef)' if _smtp and _smtp.password else ' (it declares none, and the relay must authenticate)'}"]
         [True if not _smtp or typeof(_smtp.username) == "str" else False, \
             "${l}.email.sender '${_name}' is on forge.EmailOnSMTP with a username that is a secret reference, and an identity's SMTP username is a literal (only its password is read from the env's secret store). Declare username as a literal, or keep the identity on its own `smtp`"]
+        [True if not _smtp or _smtp.tls == "none" else False, \
+            "${l}.email.sender '${_name}' is on forge.EmailOnSMTP with tls = \"${_smtp.tls if _smtp else ''}\", which the identity SMTP shape cannot represent. TLS modes starttls and implicit are not supported for identity email.sender; use forge.OnHosted for hosted identity mail, or forge.EmailOnMailpit for local mail"]
         [True if not _smtp or _smtp.tls != "none" or _idn_rt(id) == "host" else False, \
             "${l}.email.sender '${_name}' is on forge.EmailOnSMTP with tls = \"none\", a server on this machine that a hosted instance cannot reach. Use a TLS submission server"]
     ] if not r[0]]

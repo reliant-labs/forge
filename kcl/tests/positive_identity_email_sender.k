@@ -2,7 +2,7 @@
 Positive test — ManagedIdentity.email.sender: the identity's mail is sent as
 a forge.Email of the same Bundle.
 
-  1. a hosted instance with a sender on forge.EmailOnSMTP is that relay: the
+  1. a local instance with a plaintext loopback forge.EmailOnSMTP is that relay: the
      shape's `smtp` block (host, port, literal user, the password's store
      name, sender = <from_local>@<domain>), with no email.from_local (smtp's
      sender is the From) and the sender's display name and reply-to;
@@ -19,18 +19,27 @@ import forge
 import forge.workloads as fw
 
 _prod = forge.ClusterTarget {cluster = "gke_acme_prod", namespace = "acme-prod", connected_cluster = "acme-prod", platform = "amd64"}
-_smtp = forge.EmailOnSMTP {host = "smtp.postmarkapp.com", username = "acme-user", password = forge.ManagedSecret {name = "SMTP_PASSWORD"}}
+_smtp = forge.EmailOnSMTP {host = "localhost", port = 1025, tls = "none", username = "acme-user", password = forge.ManagedSecret {name = "SMTP_PASSWORD"}}
 MAIL = forge.Email {name = "mail", domain = "mail.acme.com", from_name = "Acme", from_local = "hello", reply_to = "support@acme.com"}
 
 _bundle = lambda email: forge.IdentityEmail -> any {
     forge.render(forge.Bundle {
         project = "acme"
-        env = "prod"
+        env = "dev" if email.sender else "prod"
+        lifecycle = "local" if email.sender else Undefined
         control_plane = forge.ControlPlane {}
+        infra = [
+            forge.HostInfra {name = "pg", engine = "postgres", port = 5432}
+            forge.HostInfra {name = "idp", engine = "zitadel", port = 8098, idp_database_port = 5432}
+        ] if email.sender else []
         emails = [MAIL | {runtime = _smtp}]
-        identity = forge.ManagedIdentity {email = email, methods = ["password", "magic_link"]}
-        workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _prod}}]
-        cluster_target = _prod
+        identity = forge.ManagedIdentity {
+            email = email
+            methods = ["password", "magic_link"]
+            runtime = forge.IdentityOnHost {infra = "idp"} if email.sender else forge.OnHosted {}
+        }
+        workloads = [fw.Workload {name = "api", kind = "service", runtime = forge.OnHost {runner = "binary"}, build = forge.GoBuild {cmd = "./cmd/acme", output_name = "acme"}, args = ["server"]}] if email.sender else [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _prod}}]
+        cluster_target = _prod if not email.sender else Undefined
     })
 }
 
@@ -62,7 +71,7 @@ _dev = forge.render(forge.Bundle {
 })
 
 # 1.
-assert_smtp_lowered = _smtp_id.smtp == {"host": "smtp.postmarkapp.com", "port": 587, "user": "acme-user", "sender": "hello@mail.acme.com", "password_secret": "SMTP_PASSWORD"}
+assert_smtp_lowered = _smtp_id.smtp == {"host": "localhost", "port": 1025, "user": "acme-user", "sender": "hello@mail.acme.com", "password_secret": "SMTP_PASSWORD"}
 assert_smtp_email = _smtp_id.email == {"delivery": "platform", "from_name": "Acme", "from_local": None, "reply_to": "support@acme.com"}
 # 2.
 assert_own_sender = _own_id.smtp.sender == "signin@mail.acme.com"

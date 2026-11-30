@@ -26,6 +26,7 @@ release_health = forge.ReleaseHealth {
                "browser_errors", "browser_failed_requests", "browser_page_load"]   # the default; latency, workload_restarts, seo_regressed, a11y_regressed warn
     warn_on = ["browser_page_load"]     # demote named findings to warnings without restating fail_on
     require_baseline = "any"            # or "every", "none" (observability/release-health)
+    services = {"temporal-worker": forge.ReleaseHealthService {skip = ["latency"]}}   # findings not judged for one service
 }
 ```
 

@@ -363,10 +363,16 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	if !ok {
 		return bad(obsbackend.Undetermined("the %s backend cannot judge release health", b.Info().Backend))
 	}
+	if b.Info().Backend == obsbackend.BackendLocal {
+		// A local env is judged here, by the policy it declares
+		// (release_health), as a control plane judges a promotion by the
+		// policy its release recorded. A control plane reads its own.
+		opts.Shape = common.facts.ReleaseHealth
+	}
 	req := obsbackend.HealthRequest{PromotionID: o.promotion, Release: o.release, Options: opts}
 	if b.Info().Backend == obsbackend.BackendLocal {
 		if o.explain {
-			return explainLocalCheck(ctx, d, b, env, o, &doc)
+			return explainLocalCheck(ctx, d, b, env, o, opts, &doc)
 		}
 		if req.PromotedAt, err = localPromotedAt(d.Now(), env, o); err != nil {
 			return bad(err)
@@ -481,7 +487,11 @@ func withCurrentRules(r releasehealth.Report, overrides map[string]string) relea
 	// rise of a few errors on a quiet service is no evidence (control-plane
 	// v1.20.1-rc.1: 8 errors, one daemon's websockets; pkg/releasehealth
 	// error_rate.go).
-	return releasehealth.WithErrorRateMinErrors(r, overrides)
+	r = releasehealth.WithErrorRateMinErrors(r, overrides)
+	// A finding the env's policy does not judge for its service
+	// (release_health.services) is no finding (pkg/releasehealth
+	// service_skip.go).
+	return releasehealth.WithServiceSkips(r)
 }
 
 // judgeCheckAlerts holds a judged report to the env's alert state. A release
@@ -745,7 +755,7 @@ func localPromotedAt(now time.Time, env string, o obsCheckOpts) (time.Time, erro
 	return t.UTC(), nil
 }
 
-func explainLocalCheck(ctx context.Context, d obsDeps, b obsbackend.Backend, env string, o obsCheckOpts, doc *obsCheckDoc) (obsCheckDoc, error) {
+func explainLocalCheck(ctx context.Context, d obsDeps, b obsbackend.Backend, env string, o obsCheckOpts, opts releasehealth.Options, doc *obsCheckDoc) (obsCheckDoc, error) {
 	l, ok := b.(obsbackend.Local)
 	if !ok {
 		return *doc, obsbackend.Wrong("--explain compiles a local env's statements; this env is read through the control plane")
@@ -754,7 +764,6 @@ func explainLocalCheck(ctx context.Context, d obsDeps, b obsbackend.Backend, env
 	if err != nil {
 		return *doc, err
 	}
-	opts, _ := checkOptions(o)
 	l.Runner = explainRunner{}
 	res, err := l.ReleaseHealth(ctx, obsbackend.HealthRequest{PromotedAt: p, Now: d.Now(), Options: opts})
 	doc.Statements = res.Statements

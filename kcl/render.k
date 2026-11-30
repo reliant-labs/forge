@@ -2731,8 +2731,10 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
 # and baseline_window_seconds only when they are not the defaults (10, 24h),
 # and alert_baseline_min_firings only when it is not the default (1), and
 # seo_max_score_drop and a11y_max_score_drop only when they are not the
-# default (10), so a render that keeps them records the shape it always did.
+# default (10), and services only for the services that skip something (each
+# skip list sorted), so a render that keeps them records the shape it always did.
 _render_release_health = lambda h: ReleaseHealth -> any {
+    _skips = {name: {"skip": sorted(s.skip)} for name, s in h.services if s.skip}
     {
         "window_seconds": _release_health_seconds(h.window)
         "min_requests": h.min_requests
@@ -2754,6 +2756,8 @@ _render_release_health = lambda h: ReleaseHealth -> any {
             "seo_max_score_drop": h.seo_max_score_drop
         if h.a11y_max_score_drop != 10:
             "a11y_max_score_drop": h.a11y_max_score_drop
+        if _skips:
+            "services": _skips
     }
 }
 

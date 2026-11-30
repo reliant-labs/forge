@@ -255,6 +255,11 @@ type Thresholds struct {
 	// env's policy, else release.DefaultSiteAuditMaxScoreDrop.
 	SEOMaxScoreDrop  int
 	A11yMaxScoreDrop int
+	// Skip are the findings not judged for one service, by service name
+	// (release_health.services; service_skip.go): each service's codes
+	// sorted, nil when the env declares none. Resolve fills it from the
+	// env's policy; no request overrides it.
+	Skip map[string][]string
 	// Sources maps a threshold name to SourceReleaseShape, SourceDefault or
 	// SourceRequest.
 	Sources map[string]string
@@ -340,12 +345,16 @@ func Resolve(o Options) (Thresholds, error) {
 		ChangedOpMaxP95Ratio:          DefaultChangedOpMaxP95Ratio,
 		SEOMaxScoreDrop:               base.SEOScoreDrop(),
 		A11yMaxScoreDrop:              base.A11yScoreDrop(),
+		Skip:                          skipsOfShape(base),
 		Sources: map[string]string{
 			ThresholdWindow: src, ThresholdMinRequests: src, ThresholdMaxErrorRateIncrease: src,
 			ThresholdMaxP95Ratio: src, ThresholdNewIssueMinEvents: src, ThresholdFailOn: src,
 			ThresholdRequireBaseline: src, ThresholdErrorRateMinErrors: src, ThresholdBaselineWindow: src,
 			ThresholdAlertBaselineMinFirings: src, ThresholdSEOMaxScoreDrop: src, ThresholdA11yMaxScoreDrop: src,
 		},
+	}
+	if t.Skip != nil {
+		t.Sources[ThresholdSkip] = src
 	}
 	for _, n := range ChangedOpThresholds {
 		t.Sources[n] = SourceDefault
@@ -459,6 +468,13 @@ func (t Thresholds) validate() error {
 			return invalid("fail_on %q is not a finding; use %s", c, strings.Join(release.HealthFindings, ", "))
 		}
 	}
+	for name, codes := range t.Skip {
+		for _, c := range codes {
+			if !slices.Contains(release.ServiceSkippableFindings, c) {
+				return invalid("services %q skips %q; a service may skip only %s", name, c, strings.Join(release.ServiceSkippableFindings, ", "))
+			}
+		}
+	}
 	return nil
 }
 
@@ -492,7 +508,7 @@ func (t Thresholds) List() []Threshold {
 		return SourceDefault
 	}
 	c := t.changedOps()
-	return []Threshold{
+	out := []Threshold{
 		{ThresholdWindow, durationText(t.Window), src(ThresholdWindow)},
 		{ThresholdBaselineWindow, durationText(t.BaselineWindow), src(ThresholdBaselineWindow)},
 		{ThresholdMinRequests, strconv.Itoa(t.MinRequests), src(ThresholdMinRequests)},
@@ -511,6 +527,10 @@ func (t Thresholds) List() []Threshold {
 		{ThresholdFailOn, strings.Join(t.FailOn, ","), src(ThresholdFailOn)},
 		{ThresholdRequireBaseline, baselineOr(t.RequireBaseline), src(ThresholdRequireBaseline)},
 	}
+	if len(t.Skip) > 0 {
+		out = append(out, Threshold{ThresholdSkip, skipText(t.Skip), src(ThresholdSkip)})
+	}
+	return out
 }
 
 func durationText(d time.Duration) string {
@@ -865,10 +885,13 @@ func Evaluate(in Input) Report {
 	r := Report{
 		Subject: in.Subject, Before: in.Windows.Before, After: in.Windows.After, AfterComplete: in.Windows.AfterComplete,
 		Services: in.Services, Findings: []Finding{}, Thresholds: t.List(),
-		NotEvaluated: withNotEvaluated(in.NotEvaluated, t.gauge().entries(in.Services)),
+		NotEvaluated: withNotEvaluated(withNotEvaluated(in.NotEvaluated, t.gauge().entries(in.Services)), skipNotes(t.Skip)),
 	}
 	critical := criticalRules(in.Alerts, p, in.Windows.After.To)
 	add := func(f Finding) {
+		if skipped(t.Skip, f) {
+			return // the env does not judge this finding for its service (service_skip.go)
+		}
 		f.Policy = findingPolicy(f, t.FailOn, critical)
 		r.Findings = append(r.Findings, f)
 	}

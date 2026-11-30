@@ -86,6 +86,7 @@ func TestReleaseHealthReachesTheShape(t *testing.T) {
         alert_baseline_min_firings = 0
         seo_max_score_drop = 0
         a11y_max_score_drop = 25
+        services = {"temporal-worker": forge.ReleaseHealthService {skip = ["latency", "ai_latency"]}}
     }`)
 	got := shapeReleaseHealthOf(e)
 	if got == nil {
@@ -103,6 +104,7 @@ func TestReleaseHealthReachesTheShape(t *testing.T) {
 	want.AlertBaselineMinFirings = &zero
 	twentyFive := 25
 	want.SEOMaxScoreDrop, want.A11yMaxScoreDrop = &zero, &twentyFive
+	want.Services = map[string]release.ShapeReleaseHealthService{"temporal-worker": {Skip: []string{release.HealthAILatency, release.HealthLatency}}}
 	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("shape policy:\n got  %+v\n want %+v", *got, want)
 	}

@@ -342,7 +342,11 @@ func WithChangedOps(r Report, ops []OpHealth, overrides map[string]string) Repor
 
 	fs, thin := changedOpFindings(ops, l, r.Subject)
 	failOn := failOnOf(ths)
+	skips := skipsOf(ths)
 	for _, f := range fs {
+		if skipped(skips, f) {
+			continue // the env does not judge it for this service (service_skip.go)
+		}
 		f.Policy = policyOf(f.Code, failOn)
 		out.Findings = append(out.Findings, f)
 		out.attribute(len(out.Findings) - 1)

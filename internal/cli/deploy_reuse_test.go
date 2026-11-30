@@ -72,7 +72,10 @@ func TestDeployNoVersion_ReusesTheReleaseEnvBuildCut(t *testing.T) {
 			tree := strings.TrimSpace(string(headTree))
 			t.Chdir(dir)
 			t.Setenv("FORGE_E2E_CP_TOKEN", "rlat_e2e")
-			t.Setenv("FORGE_KCL_RENDER_FIXTURE", writeKCLFixture(t, tc.render))
+			// This fixture has no SBOM generator or vulnerability database:
+			// exercise release reuse, not the enforce-by-default evidence gates.
+			render := strings.Replace(tc.render, `{"output":{`, `{"output":{"delivery_policy":{"provenance_sbom":{"mode":"audit"},"vuln_gate":{"mode":"audit"}},`, 1)
+			t.Setenv("FORGE_KCL_RENDER_FIXTURE", writeKCLFixture(t, render))
 			// The build state the cut's build left behind.
 			if err := WriteBuildState(dir, "prod", BuildState{
 				Image: deployTestImage, Tag: cutVersion, Pushed: true, PushedAt: nowRFC3339(), Digest: sha("1"),

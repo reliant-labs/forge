@@ -364,6 +364,87 @@ func TestReleaseForgeScript_RefusesPastNextVersionAndReleasedSource(t *testing.T
 	}
 }
 
+// Before it tags, the cut runs TestReleaseCutCarriesItsRolloutRows in a
+// checkout of origin/main with the version and commit it cuts (step 4b): a
+// pass lets the cut go on, a finding refuses it naming the row, and a test
+// that never ran to a pass refuses it too. --owner-override cuts over a
+// finding. The fixture's stand-in test reports what it was handed.
+func TestReleaseForgeScript_RefusesRolloutRowsTheTagDoesNotCarry(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the release script and go test in the fixture module")
+	}
+	repo := newForgeFixtureRepo(t)
+	for rel, content := range map[string]string{
+		"internal/cli/lint/lint_rollout_table.go": "package lint\n",
+		"internal/cli/lint/lint_rollout_test.go": `package lint
+
+import (
+	"os"
+	"testing"
+)
+
+func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
+	cut, commit := os.Getenv("FORGE_RELEASE_CUT"), os.Getenv("FORGE_RELEASE_CUT_COMMIT")
+	if err := os.WriteFile(os.Getenv("FIXTURE_SAW"), []byte(cut+" "+commit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	switch os.Getenv("FIXTURE_ROWS") {
+	case "missed":
+		t.Error("my-rule: its row names " + cut + ", the release being cut, but the commit it tags does not carry the rule")
+	case "skip":
+		t.Skip("not a release cut")
+	}
+}
+`,
+	} {
+		p := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "feat(lint): a rule (#31)")
+	gitIn(t, repo, "push", "-q", "origin", "HEAD:main")
+	tip := gitOut(t, repo, "rev-parse", "HEAD")
+	saw := filepath.Join(t.TempDir(), "saw")
+	run := func(rows string, args ...string) (string, error) {
+		t.Helper()
+		_ = os.Remove(saw)
+		return runForgeScriptEnv(t, repo, []string{"FIXTURE_ROWS=" + rows, "FIXTURE_SAW=" + saw}, append([]string{"--dry-run"}, args...)...)
+	}
+
+	out, err := run("ok")
+	if err != nil || !strings.Contains(out, "every row this cut can judge names a release that carries its rule") {
+		t.Fatalf("rows the tag carries: want the cut to go on, got err=%v:\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(saw); string(b) != "v0.2.0 "+tip {
+		t.Errorf("the check was handed %q, want the version and commit cut, %q", b, "v0.2.0 "+tip)
+	}
+	assertNoReleaseWorktree(t, repo)
+
+	out, err = run("missed")
+	if err == nil || !strings.Contains(out, "the lint rollout rows name a release that does not carry their rule") ||
+		!strings.Contains(out, "  my-rule: its row names v0.2.0, the release being cut") || !strings.Contains(out, "hint: cut a commit that carries the rules") {
+		t.Errorf("a row the tag does not carry: want a refusal naming it, got err=%v:\n%s", err, out)
+	}
+	assertNoReleaseWorktree(t, repo)
+
+	if out, err = run("skip"); err == nil || !strings.Contains(out, "did not run to a pass") {
+		t.Errorf("a check that skipped proves nothing: want a refusal, got err=%v:\n%s", err, out)
+	}
+
+	out, err = run("missed", "--owner-override", "v0.2.0")
+	if err != nil || !strings.Contains(out, "continuing by the owner's --owner-override: re-key these rows to v0.3.0") {
+		t.Errorf("the owner cuts over a finding: want the cut to go on, got err=%v:\n%s", err, out)
+	}
+	if tags := gitOut(t, repo, "tag", "-l", "v0.2.0"); tags != "" {
+		t.Errorf("a dry run created tags: %q", tags)
+	}
+}
+
 // TestReleaseForgeScript_TagsOriginsCommitAndNeverPushesMain: one module, one
 // tag, on the commit origin/main already has; the bookkeeping that syncs the
 // version files is pushed to release/v0.2.0, a child of the tagged commit, for

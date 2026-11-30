@@ -319,9 +319,10 @@ func TestBuildSpaceChecksScratchAndNewOutputDirectories(t *testing.T) {
 	for _, name := range []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE"} {
 		t.Setenv(name, filepath.Join(root, name, "new"))
 	}
-	// The home directory is always measured too. Point it into the temp dir
-	// so a small home filesystem (a sandboxed gate's tmpfs) is not measured.
+	// The user cache directory is always measured too (userWritePaths).
+	// Point it into the temp dir so the host's own is not measured.
 	t.Setenv("HOME", root)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
 	output := filepath.Join(root, "new", "bin")
 	// This test asserts WHICH filesystems are measured, not how full the host
 	// is, so the reserve is the policy minimum: a real runner disk below the

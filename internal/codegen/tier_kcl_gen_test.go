@@ -66,6 +66,7 @@ func TestTierKCLMatchesGoFieldForField(t *testing.T) {
 
 	for _, typ := range []reflect.Type{
 		reflect.TypeOf(v1alpha1.WorkloadSpec{}), reflect.TypeOf(v1alpha1.StaticSiteSpec{}), reflect.TypeOf(v1alpha1.ManagedDatabaseSpec{}),
+		reflect.TypeOf(v1alpha1.ManagedKeyValueStoreSpec{}), reflect.TypeOf(v1alpha1.KeyValueStoreRef{}), reflect.TypeOf(v1alpha1.BucketRef{}),
 		reflect.TypeOf(v1alpha1.EnvVar{}), reflect.TypeOf(v1alpha1.SecretKeyRef{}), reflect.TypeOf(v1alpha1.DatabaseRef{}),
 		reflect.TypeOf(v1alpha1.ConfigMapKeyRef{}), reflect.TypeOf(v1alpha1.FieldRef{}), reflect.TypeOf(v1alpha1.WorkloadURLRef{}),
 		reflect.TypeOf(v1alpha1.Resources{}), reflect.TypeOf(v1alpha1.Probes{}), reflect.TypeOf(v1alpha1.Port{}),

@@ -38,7 +38,9 @@ package cli
 // that forge alone: it is addressed to the exec'd pid and consumed at start-up,
 // so nothing the delegate starts inherits it; see forgedelegate.MarkerEnv),
 // stdio and exit status. One line on stderr says it happened, once a day per
-// project, pin and forge, and never under --quiet (forge_pin_notice.go).
+// project, pin and forge, and never under --quiet (forge_pin_notice.go). A
+// local build of forge says so on every run (still not under --quiet): its
+// builder means to run it, so a silent hand-off hides that it did not.
 //
 // It is skipped when --allow-version-skew or FORGE_ALLOW_VERSION_SKEW is set
 // (the explicit "run THIS forge"; the skew warning and refusals then apply),
@@ -583,10 +585,37 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 	// The pinned forge may predate the 14 nouns: it is given the spelling
 	// every forge has (legacyArgs), and told not to warn about it.
 	args, rewritten := legacyArgs(args)
-	if pinNoticeDue("handoff", projectRoot, t.String(), t.binary, inv.quiet) {
+	if local := forgeIsLocalBuild(); local && !inv.quiet {
+		// A local build handed off is the one case the notice is never
+		// throttled for: whoever built it means to run it, and a silent
+		// hand-off made a fix look as if it had no effect (forge report
+		// dd6cf383). The daily stamp is per version, and a rebuild keeps
+		// the version, so today's stamp silenced every rebuild after the
+		// first.
+		_, _ = fmt.Fprint(w, localBuildHandOffNotice(t, res))
+	} else if pinNoticeDue("handoff", projectRoot, t.String(), t.binary, inv.quiet) {
 		_, _ = fmt.Fprint(w, handOffNotice(t, res))
 	}
 	return true, execPinned(t, res, args, rewritten)
+}
+
+// localBuildHandOffNotice is handOffNotice for a forge built from a local
+// tree: it says plainly that THIS build is not what runs, names the forge
+// that does (its version and executable), and how to run this build instead.
+// A build from a modified working tree (+dirty) says so, since its
+// uncommitted changes are exactly what the caller expects to see run.
+func localBuildHandOffNotice(t delegateTarget, res forgedelegate.Result) string {
+	build, dirty := t.binary, ""
+	if forgecompat.DirtyVersion(t.binary) {
+		build += ", from a modified working tree"
+		dirty = " Its uncommitted changes do not run."
+	}
+	wants := "forge.yaml pins forge_version " + t.pin
+	if t.checkout != "" {
+		wants = "this project is linked to the checkout " + t.checkout
+	}
+	return fmt.Sprintf("forge: this forge is a local build (%s), but %s, so this command runs under %s (%s), not this build.%s --%s, or %s=1, runs this build instead\n",
+		build, wants, res.Source, res.Path, dirty, allowVersionSkewFlag, allowVersionSkewEnv)
 }
 
 // handOffNotice is the one line that says a command was handed to the

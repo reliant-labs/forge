@@ -122,6 +122,9 @@ func TestGeneratedFilesAreWrittenOnlyByCommandsThatLaunch(t *testing.T) {
 // env) against a project that generates a tracked file, and requires the
 // tree to come out as it went in.
 func TestCIValidateKCLLeavesGeneratedFilesAlone(t *testing.T) {
+	if testing.Short() {
+		t.Skip("evaluates KCL; runs in task test")
+	}
 	kclplugin.Register()
 	resetDevStackGlobals(t)
 	dir := t.TempDir()

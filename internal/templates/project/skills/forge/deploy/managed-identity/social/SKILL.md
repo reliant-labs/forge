@@ -25,7 +25,7 @@ The issuer (not your app) does the OAuth code exchange, so each provider's OAuth
    ```
 
    A literal `client_secret` does not render: it must be a `forge.ManagedSecret`.
-2. **Get the env's callback.** Dev: `reliant forge env up dev` prints `identity <name>: social sign-in callback (…): http://localhost:<idp port>/idps/callback`, even before the secrets exist, so you can register the app first. Hosted: `reliant forge cloud identity status <env>` prints `Social callback: https://<slug>.reliantidentity.com/idps/callback`.
+2. **Get the env's callback.** Dev: `reliant forge env up dev` prints `identity <name>: social sign-in callback (…): http://localhost:<idp port>/idps/callback`, even before the secrets exist, so you can register the app first. Hosted: `reliant forge cloud identity status <env> --setup-social` prints the discovered callback and the console, scope and secret-store instructions for the declared providers. Add `--identity <name>` if the env declares several; use the owning env if the instance is shared. The guide is text-only and does not read or write OAuth secret values or start an intent. Run `--json` or `--check-social` separately.
 3. **Register the OAuth app** with that callback, exactly:
    - GitHub: Settings → Developer settings → **OAuth Apps** → New OAuth App; *Authorization callback URL* = the callback. GitHub matches the callback's host AND port, so a dev app serves one checkout's IdP port.
    - Google: Google Cloud console → APIs & Services → Credentials → Create credentials → **OAuth client ID** → *Web application*; add the callback under *Authorized redirect URIs* (Google accepts `http://localhost` for dev). Configure the consent screen first.

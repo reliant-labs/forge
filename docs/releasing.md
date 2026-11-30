@@ -150,10 +150,26 @@ the released commit descends from, never a tag on another branch, and a commit
 older than a release (a final tag on a later commit) is refused whatever version
 is asked for: it would publish older source under a newer version.
 
+**A lint rollout row must name a release that carries its rule.** Between a
+release's tag and its `chore: release` bookkeeping, `NEXT_VERSION` still names the
+release just tagged, so a rule merged then is keyed to a release that cannot carry
+it; and the cut tags `main`'s newest green commit, so a rule keyed to
+`NEXT_VERSION` that merged after that commit misses its tag. Either way the rule
+would first ship a release later than its row says and gate on arrival, and a
+tagless clone (the merge queue's) cannot see it. So before it tags, the cut runs
+`TestReleaseCutCarriesItsRolloutRows` (`internal/cli/lint`) over the rows
+`origin/main` declares, with the tags present: each row naming the release being
+cut must be carried by the commit it tags, and each row naming an earlier release
+by that release's tag. A finding refuses the cut, naming the rows: cut a commit
+that carries them, or re-key a row its tag never carried to `NEXT_VERSION` first.
+Only the owner cuts over it (`--owner-override`), and then re-keys the rows once
+the bookkeeping lands.
+
 What it does, in order:
 
 1. picks the commit to tag (above) and checks it out in a private worktree;
-   validates the version shape and that the tag does not already exist;
+   validates the version shape and that the tag does not already exist, and that
+   every lint rollout row names a release that carries its rule (above);
 2. confirms against the module proxy that the version was never published at a
    **different** commit (see below), then requires the latest full `ci.yml` run
    at the exact commit being tagged to have succeeded. PR/merge-queue runs do not

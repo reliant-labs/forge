@@ -284,7 +284,30 @@ type ShapeIdentityEmail struct {
 	// platform. Empty with smtp, whose sender is the From.
 	FromLocal string `json:"from_local,omitempty"`
 	ReplyTo   string `json:"reply_to,omitempty"`
+	// Sender is the hosted forge.Email (KCL IdentityEmail.sender on
+	// forge.OnHosted) the platform sends the instance's mail as: from its
+	// domain once that is a verified sending domain of the org, from the
+	// platform's domain until then. Nil = the platform's domain. A sender
+	// on an SMTP server is lowered to [ShapeIdentity.SMTP] instead, and one
+	// on the env's Mailpit to [ShapeIdentity.DevMail], so only a hosted
+	// instance carries one.
+	Sender *ShapeIdentityEmailSender `json:"sender,omitempty"`
 }
+
+// ShapeIdentityEmailSender names the hosted mail sender (a ManagedEmail of
+// the same env) an identity's mail is sent as.
+type ShapeIdentityEmailSender struct {
+	// Name is the forge.Email's name: the ManagedEmail the control plane
+	// resolves in the same env.
+	Name string `json:"name"`
+	// Domain is the From domain it declares. Empty = it declares none, and
+	// the mail goes out from the platform's domain.
+	Domain string `json:"domain,omitempty"`
+}
+
+// MaxIdentityEmailSenderNameLength is the longest
+// [ShapeIdentityEmailSender.Name], kcl/schema.k Email.name's ceiling.
+const MaxIdentityEmailSenderNameLength = 40
 
 // DeclaresLoginPolicy reports whether the declaration takes over the
 // instance's login policy: Methods, Signup or Social is set. When it does not,
@@ -997,6 +1020,20 @@ func (i ShapeIdentity) validateSignIn(roles map[string]ShapeIdentityRole, bad fu
 			return bad("email reply_to %q is not an email address", e.ReplyTo)
 		case i.SMTP != nil && e.FromLocal != "":
 			return bad("email from_local is set with smtp, whose sender is the From")
+		}
+		if s := e.Sender; s != nil {
+			switch {
+			case len(s.Name) > MaxIdentityEmailSenderNameLength || !identityNameRE.MatchString(s.Name):
+				return bad("email sender %q must be the name of a forge.Email (an RFC-1123 label of at most %d characters)", s.Name, MaxIdentityEmailSenderNameLength)
+			case s.Domain != "" && !identityDomainRE.MatchString(s.Domain):
+				return bad("email sender %q domain %q is not a lower-case DNS name", s.Name, s.Domain)
+			case i.Runtime != IdentityRuntimeHosted:
+				return bad("email sender %q is a hosted mail sender, which only a hosted instance uses; this instance runs on the %s", s.Name, i.Runtime)
+			case i.SMTP != nil:
+				return bad("email sender %q is set with smtp: the two both say where the mail goes", s.Name)
+			case e.Delivery != IdentityMailPlatform:
+				return bad("email sender %q is set with delivery %q, which sends nothing", s.Name, e.Delivery)
+			}
 		}
 	}
 

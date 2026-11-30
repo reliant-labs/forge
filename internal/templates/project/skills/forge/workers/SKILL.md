@@ -157,6 +157,27 @@ the expression into the deploy manifests:
 const Schedule = "0 */6 * * *"
 ```
 
+### Choosing: a cron worker or a `kind = "cron"` workload
+
+Both run on a schedule, and both run on Reliant hosting. They differ in where
+each tick runs:
+
+| | cron worker (`forge scaffold worker --kind cron`) | `kind = "cron"` workload (a Kubernetes CronJob) |
+|---|---|---|
+| Runs in | the long-running `server` process (hosted `_api`), beside the services | a pod of its own per run, which exits when the run does |
+| Costs when idle | nothing extra: the process is up anyway | nothing: no pod between runs |
+| Per tick | no start-up; claimed in Postgres so it fires on one replica | a fresh pod: scheduling, a VM boot and an image pull, billed per second of the run |
+| Resources and limits | shares the server's | its own `resources`, and a run time limit (`activeDeadlineSeconds`) |
+| Best for | frequent, light ticks in an app that already has a server | heavy, infrequent batch work (reports, exports, backfills) |
+
+Declare a CronJob in `deploy/kcl/workloads.k` (`kind = "cron"`, `schedule`,
+and `args` for the command one run executes). On hosting it runs in the env's
+own namespace, with the bounds `deploy/hosting` lists (UTC unless `timeZone`
+says otherwise, runs never overlap, a run limit of 1 hour by default and 24
+hours at most). Hosted cron is switched on per env by the control plane, so
+until the env's control plane admits it a deploy is refused naming the reason;
+a cron worker runs hosted everywhere.
+
 ### Simple Periodic (no cron)
 
 For basic intervals without cron expressions, use a plain worker with a ticker:

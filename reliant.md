@@ -174,6 +174,19 @@ breaks every pinned consumer, so ask first. Mechanism and rules:
 `internal/cli/lint/lint_rollout.go`; the consumer-facing description is in the
 `ci` skill.
 
+## A fix to a template a project owns ships a codemod
+
+A scaffold-once file (an internal package's `observe_chain.go`, `cmd/<bin>/cmd/serve.go`)
+is the project's from birth, and an edited Tier-2 starter (`Taskfile.yml`,
+`.golangci.yml`) is too: changing its template reaches only projects scaffolded
+after the change. So a template change existing projects need ships, in the same
+PR or right after it, a template-fix codemod (`internal/codemod/templatefix.go`:
+`registerTemplateFix`, keyed to `NEXT_VERSION`) that turns the old output into the
+new. `forge project upgrade` applies it on the crossing, and an uncached `forge generate`
+names the files still in the old shape (`Advise`). Its test renders today's
+template, reverts the fix, and requires the codemod to restore the render byte for
+byte, so the two cannot drift. A cosmetic change (a comment) needs none.
+
 ## Testing tiers
 
 Run the cheapest tier that answers your question. Wall-clock budgets are
@@ -243,11 +256,12 @@ another runner to queue for (the org runs 20 jobs at once, and was saturated hal
   unchanged package replays main's result, which works because `test-short-warm` runs the
   same command in the same environment, and `scripts/ci-normalize-mtimes.sh` stamps every
   tracked file with a content-derived mtime (Go's test cache keys files on mtime, not
-  content). When the change touches the KCL templates or the composition-root emitters,
-  the same job also runs the full-mode KCL render tests of `internal/templates` and
-  `internal/codegen` (`scripts/ci-render-tests.sh`, ~2 minutes; nothing otherwise): they
-  skip under `-short`, and main went red three times on 2026-11-21/22 from a change only
-  they could see. A new render test that guards those paths goes in its `tests` list.
+  content). When the change touches the forge KCL schema module (`kcl/`), the KCL
+  templates or the composition-root emitters, the same job also runs the full-mode KCL
+  render tests of `internal/templates`, `internal/codegen` and `internal/cli`
+  (`scripts/ci-render-tests.sh`, ~2 minutes; nothing otherwise): they skip under
+  `-short`, and main went red three times on 2026-11-21/22 from a change only they could
+  see. A new render test that guards those paths goes in its `tests` list.
 - **Checks** — `forge ci verify-generated`, `forge ci validate-kcl`, the pre-commit hooks
   (go-vet-mod skipped), and the Go and npm dependency-license allowlists.
 - **golangci-lint (changed packages)** (owner, 2026-11-08; #1947) — its own job, beside
@@ -272,6 +286,10 @@ another runner to queue for (the org runs 20 jobs at once, and was saturated hal
 - **The same tier, locally: `task ci`.** The merge tier plus the pull request checks in
   about five minutes (`scripts/ci-premerge.sh`): the whole `-short` tier, the flake gate,
   the checks and the changed-package golangci-lint above, concurrently, one table, non-zero on any FAIL or unwaived SKIP.
+  It runs the committed HEAD in the machine's fixed-path gate checkout
+  (`scripts/ci-gate-checkout.sh`, under `~/.cache/forge/gate`) so unchanged packages replay
+  from any worktree, and in two waves when its CPU budget is under 8 (a Reliant heavy
+  command has 4); `CI_GATE_IN_PLACE=1` runs it in your checkout instead.
   `PR=<n> task ci` also reads the pull request's labels for the pkg/ API gate. It is not a
   pre-merge ritual for contributors (GitHub's merge queue gates every PR): verify your
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.

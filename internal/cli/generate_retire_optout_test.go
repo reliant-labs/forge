@@ -153,6 +153,44 @@ func TestGenerate_CentralExcludeRetiresSubtree(t *testing.T) {
 	}
 }
 
+// A scope below an excluded ancestor still observes subtree exclusions,
+// but retirement must not touch the ancestor or an unselected sibling.
+func TestGenerate_ScopedCentralExcludeRetiresOnlySelectedSubtree(t *testing.T) {
+	for _, exclude := range []string{"internal/thing", "thing", "internal/thing/"} {
+		t.Run(exclude, func(t *testing.T) {
+			root, mockRel, cs := optOutFixture(t)
+			source, err := os.ReadFile(filepath.Join(root, "internal", "thing", "contract.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sub := range []string{"selected", "selected/child", "sibling"} {
+				dir := filepath.Join(root, "internal", "thing", sub)
+				mustWriteFile(t, filepath.Join(dir, "contract.go"), string(source))
+				if err := contract.GenerateWithOptions(filepath.Join(dir, "contract.go"),
+					contract.Options{ProjectRoot: root, Checksums: cs}); err != nil {
+					t.Fatalf("seed %s: %v", sub, err)
+				}
+			}
+			cfg := &config.ProjectConfig{
+				Name: "proj", Contracts: config.ContractsConfig{Exclude: []string{exclude}},
+			}
+			if err := generateInternalPackageContractsIn(root, cfg, cs, contractScope{"internal/thing/selected"}); err != nil {
+				t.Fatalf("scoped generate: %v", err)
+			}
+			for _, sub := range []string{"selected", "selected/child"} {
+				if _, err := os.Stat(filepath.Join(root, "internal", "thing", sub, "mock_gen.go")); !os.IsNotExist(err) {
+					t.Fatalf("excluded %s mock survived: %v", sub, err)
+				}
+			}
+			for _, rel := range []string{mockRel, "internal/thing/sibling/mock_gen.go"} {
+				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+					t.Fatalf("out-of-scope %s was touched: %v", rel, err)
+				}
+			}
+		})
+	}
+}
+
 // TestContractArtifactOptedOut_DropsFromStompGuard pins the stomp
 // guard's half of the fix: an opted-out artifact is nobody's emit
 // target, so the guard must not claim `forge generate` is about to

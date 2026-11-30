@@ -117,6 +117,49 @@ func TestMCPDescribed(t *testing.T) {
 	}
 }
 
+func TestMCPRequestFieldsImportedAndQualified(t *testing.T) {
+	root := t.TempDir()
+	const source = `syntax = "proto3";
+package shared.v1;
+message Request {
+  // Documented outer field.
+  string outer = 1;
+}
+message Wrapper {
+  message Request {
+    string missing = 1;
+  }
+}
+`
+	must(t, writeFile(filepath.Join(root, "shared.proto"), source))
+	for _, tc := range []struct {
+		name string
+		want string
+		err  bool
+	}{
+		{"shared.v1.Wrapper.Request", "missing", false},
+		{"shared.v1.Request", "", false},
+		{"other.v1.Request", "", true},
+		{"shared.v1.Absent", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			missing, err := uncommentedRequestFields(root, map[string]string{}, codegen.Method{
+				InputTypeFQ: tc.name, InputType: "Request", InputProtoFile: "shared.proto",
+			})
+			if (err != nil) != tc.err || strings.Join(missing, ",") != tc.want {
+				t.Fatalf("missing = %v, err = %v; want %q, error %v", missing, err, tc.want, tc.err)
+			}
+		})
+	}
+	got := byRule(lintMCP(t, []codegen.ServiceDef{ordersService(codegen.Method{
+		Name: "GetOrder", InputTypeFQ: "unavailable.v1.Request", InputProtoFile: "unavailable.proto",
+		Description: goodDesc, MCP: &codegen.MethodMCP{OptIn: true},
+	})}))[ruleMCPDescribed]
+	if len(got) != 1 || !strings.Contains(got[0].Message, "cannot be checked") {
+		t.Fatalf("unavailable imported source must produce a finding: %+v", got)
+	}
+}
+
 func TestMCPDescribed_Short(t *testing.T) {
 	got := byRule(lintMCP(t, []codegen.ServiceDef{ordersService(
 		orderMethod("GetOrder", &codegen.MethodMCP{OptIn: true}, "Fetches one order with line items."),

@@ -167,7 +167,12 @@ func checkMCP(rootDir string, protoFiles []string) map[string][]Finding {
 				at(ruleMCPDescribed, SeverityError, fmt.Sprintf("rpc %s is an MCP tool and %s; a model chooses a tool from its name and description alone", rpc, msg),
 					"write the rpc's leading comment as when-to-call guidance: what it does, when an agent should call it, and its error cases")
 			}
-			if missing := uncommentedRequestFields(sources, m); len(missing) > 0 {
+			missing, fieldErr := uncommentedRequestFields(absRoot, sources, m)
+			if fieldErr != nil {
+				at(ruleMCPDescribed, SeverityError,
+					fmt.Sprintf("rpc %s is an MCP tool, but its request documentation cannot be checked: %v", rpc, fieldErr),
+					"make the request proto source available and run `forge generate`")
+			} else if len(missing) > 0 {
 				at(ruleMCPDescribed, SeverityError,
 					fmt.Sprintf("rpc %s is an MCP tool, but its request fields %s have no comment, so a model has only their names to fill them from", rpc, strings.Join(missing, ", ")),
 					"comment each field of "+shortName(m)+": what it holds, its format and its default")
@@ -313,28 +318,30 @@ var reFieldDecl = regexp.MustCompile(`^\s*(?:optional\s+|repeated\s+)?(?:map\s*<
 
 // uncommentedRequestFields names the top-level fields of m's request
 // message that carry no comment (a // or /* */ comment on the line above,
-// or a trailing // on the same line). An empty request, or one whose file
-// is not in the tree, has none.
-func uncommentedRequestFields(sources map[string]string, m codegen.Method) []string {
-	if m.InputType == "google.protobuf.Empty" || m.InputTypeFQ == "google.protobuf.Empty" {
-		return nil
+// or a trailing // on the same line). Imported sources are read on demand;
+// an unavailable source or unresolved fully-qualified message is a lint error.
+func uncommentedRequestFields(root string, sources map[string]string, m codegen.Method) ([]string, error) {
+	if strings.TrimPrefix(m.InputTypeFQ, ".") == "google.protobuf.Empty" || m.InputType == "google.protobuf.Empty" {
+		return nil, nil
 	}
 	src, ok := sources[filepath.ToSlash(m.InputProtoFile)]
 	if !ok {
-		return nil
-	}
-	reMsg := regexp.MustCompile(`^\s*message\s+` + regexp.QuoteMeta(shortName(m)) + `\s*\{`)
-	ls := strings.Split(src, "\n")
-	start := -1
-	for i, l := range ls {
-		if reMsg.MatchString(l) {
-			start = i
-			break
+		path := filepath.Clean(filepath.FromSlash(m.InputProtoFile))
+		if path == "." || filepath.IsAbs(path) || path == ".." || strings.HasPrefix(path, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("invalid request source %q", m.InputProtoFile)
 		}
+		content, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil {
+			return nil, fmt.Errorf("read request source %s: %w", m.InputProtoFile, err)
+		}
+		src = string(content)
+		sources[filepath.ToSlash(m.InputProtoFile)] = src
 	}
+	start := mcpRequestMessageLine(src, strings.TrimPrefix(m.InputTypeFQ, "."))
 	if start < 0 {
-		return nil
+		return nil, fmt.Errorf("request message %q not found in %s", m.InputTypeFQ, m.InputProtoFile)
 	}
+	ls := strings.Split(src, "\n")
 	var missing []string
 	depth := 0
 	for i := start; i < len(ls); i++ {
@@ -361,7 +368,45 @@ func uncommentedRequestFields(sources map[string]string, m codegen.Method) []str
 			break
 		}
 	}
-	return missing
+	return missing, nil
+}
+
+// Match declarations and braces outside comments and string literals, retaining
+// every enclosing brace so nested messages cannot alias a top-level short name.
+var reMCPSourceToken = regexp.MustCompile(`"(?:\\.|[^"\\])*"|\bpackage\s+([\w.]+)\s*;|\bmessage\s+(\w+)\s*\{|[{}]`)
+
+func mcpRequestMessageLine(src, fq string) int {
+	clean := blankProtoComments(src)
+	pkg := ""
+	var scopes []string
+	for _, loc := range reMCPSourceToken.FindAllStringSubmatchIndex(clean, -1) {
+		token := clean[loc[0]:loc[1]]
+		switch {
+		case loc[2] >= 0:
+			pkg = clean[loc[2]:loc[3]]
+		case loc[4] >= 0:
+			name := clean[loc[4]:loc[5]]
+			parts := []string{}
+			if pkg != "" {
+				parts = append(parts, pkg)
+			}
+			for _, scope := range scopes {
+				if scope != "" {
+					parts = append(parts, scope)
+				}
+			}
+			parts = append(parts, name)
+			if strings.Join(parts, ".") == fq {
+				return strings.Count(src[:loc[0]], "\n")
+			}
+			scopes = append(scopes, name)
+		case token == "{":
+			scopes = append(scopes, "")
+		case token == "}" && len(scopes) > 0:
+			scopes = scopes[:len(scopes)-1]
+		}
+	}
+	return -1
 }
 
 // stripLineComments drops // comments so a comment mentioning `mcp:` is not

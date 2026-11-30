@@ -103,6 +103,16 @@ func TestMCPApp_JSON(t *testing.T) {
 	if len(doc.Clients) != 4 {
 		t.Errorf("clients = %+v", doc.Clients)
 	}
+	if doc.ToolsVerified || !strings.Contains(doc.Message, "unverified") {
+		t.Fatalf("--url must expose unverified descriptor candidates: %+v", doc)
+	}
+	out.Reset()
+	if err := runMCPApp(context.Background(), &out, dir, "prod", mcpAppOptions{URL: "https://api.shop.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Tool list is unverified") {
+		t.Fatalf("text output must warn about unverified tools: %s", out.String())
+	}
 }
 
 func TestMCPApp_NoTools(t *testing.T) {

@@ -20,8 +20,8 @@ import (
 // `forge mcp app <env>` (docs/proposals/mcp-from-rpcs.md §7): the URL of an
 // env's /mcp endpoint, the tools it serves and a ready snippet for each MCP
 // client. The served set is codegen.MCPTools over gen/forge_descriptor, the
-// same answer the generated tool table and the lint lane read, so this never
-// lists a tool the app does not serve.
+// same answer the generated tool table and the lint lane read. Normal env
+// resolution filters by mounts; --url exposes unverified descriptor candidates.
 //
 // Auth is a bearer token for now: the app's /mcp runs each tool call through
 // the same interceptor chain as its API, so whatever token the API accepts
@@ -61,13 +61,15 @@ type mcpAppDoc struct {
 	// Name is the server name every snippet registers.
 	Name string `json:"name"`
 	// URL is the env's MCP endpoint, <api>/mcp; APIURL the API it is on.
-	URL       string         `json:"url,omitempty"`
-	APIURL    string         `json:"api_url,omitempty"`
-	URLSource string         `json:"url_source,omitempty"`
-	Auth      mcpAppAuth     `json:"auth"`
-	Tools     []mcpAppTool   `json:"tools"`
-	Clients   []mcpAppClient `json:"clients"`
-	// Message is set when there is nothing to connect: no rpc opts in.
+	URL       string `json:"url,omitempty"`
+	APIURL    string `json:"api_url,omitempty"`
+	URLSource string `json:"url_source,omitempty"`
+	// ToolsVerified is false when --url bypasses the env's mount resolution.
+	ToolsVerified bool           `json:"tools_verified"`
+	Auth          mcpAppAuth     `json:"auth"`
+	Tools         []mcpAppTool   `json:"tools"`
+	Clients       []mcpAppClient `json:"clients"`
+	// Message explains an empty tool set or warns that mounts are unverified.
 	Message string `json:"message,omitempty"`
 }
 
@@ -124,7 +126,9 @@ the way 'forge env status' does, and prints:
 
 Auth is a bearer token the API accepts, read from $` + mcpAppTokenEnv + ` by every snippet.
 --url names the API yourself when the env's cannot be resolved (or to point at
-another host). --json prints the same as one document (schema_version 1).
+another host). With --url the tool list is unverified: it lists descriptor
+candidates, not confirmed endpoint mounts (tools_verified is false in JSON).
+--json prints the same as one document (schema_version 1).
 
 An app that serves no tools prints why and exits 0.
 
@@ -188,6 +192,10 @@ func runMCPApp(ctx context.Context, w io.Writer, projectDir, env string, o mcpAp
 		if err != nil {
 			return err
 		}
+	}
+	doc.ToolsVerified = api.Services != nil
+	if !doc.ToolsVerified {
+		doc.Message = "Tool list is unverified: descriptor candidates only; the endpoint's mounted services have not been checked."
 	}
 	if api.Services != nil {
 		selected := doc.Tools[:0]
@@ -257,6 +265,9 @@ func renderMCPApp(w io.Writer, doc mcpAppDoc) {
 	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
 	p("MCP endpoint (env %s): %s\n", doc.Env, doc.URL)
 	p("  API %s (from %s)\n\n", doc.APIURL, doc.URLSource)
+	if doc.Message != "" {
+		p("%s\n\n", doc.Message)
+	}
 	p("Tools (%d):\n", len(doc.Tools))
 	for _, t := range doc.Tools {
 		var marks []string

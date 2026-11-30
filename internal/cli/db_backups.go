@@ -92,9 +92,7 @@ func (e dbBackupsCloudFailure) ExitCode() int { return e.code }
 
 // dbBackupsRender renders the env; a var so a test states the render instead
 // of evaluating KCL.
-var dbBackupsRender = func(ctx context.Context, projectDir, env string) (*KCLEntities, error) {
-	return RenderKCL(ctx, projectDir, env)
-}
+var dbBackupsRender = RenderKCL
 
 // dbBackupsOpen builds the env's control-plane client from its own
 // declaration and the credential precedence every hosted read uses. A var so

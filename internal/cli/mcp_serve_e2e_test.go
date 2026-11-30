@@ -25,7 +25,7 @@ func TestE2EMCPOptedInRPCBuilds(t *testing.T) {
 	addCorpusForgePkgReplace(t, projectDir)
 
 	providers := readFileE2E(t, filepath.Join(projectDir, "internal", "app", "providers.go"))
-	if !strings.Contains(providers, "Tools:          middleware.MCPTools,") {
+	if !strings.Contains(strings.Join(strings.Fields(providers), " "), "Tools: middleware.MCPTools,") {
 		t.Fatalf("providers.go does not hand the API listener the MCP table:\n%s", providers)
 	}
 	middlewareDir := filepath.Join(projectDir, "pkg", "middleware")

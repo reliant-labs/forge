@@ -146,6 +146,28 @@ func withNotEvaluated(have, add []string) []string {
 // require_baseline is none, in the before window.
 func (r Report) Compared(s ServiceHealth) bool { return gaugeOf(r.Thresholds).comparable(s) }
 
+// BrowserCompared is Compared for s's browser figures, by page views.
+func (r Report) BrowserCompared(s ServiceHealth) bool {
+	return gaugeOf(r.Thresholds).browserComparable(s)
+}
+
+// Judgeable reports which of s's figures the after window could still bear
+// on, however long it runs: its request figures (error_rate, latency) and its
+// browser figures (browser_*). The before window is complete once the release
+// is promoted, so under require_baseline any a service whose before window
+// holds fewer than min_requests is never compared on those figures, in an
+// open window or a finished one, and a thin baseline holds nothing. Under
+// none the after window alone decides, and under every a thin baseline holds
+// the verdict, so there every figure the service has can still matter.
+func (r Report) Judgeable(s ServiceHealth) (requests, browser bool) {
+	g := gaugeOf(r.Thresholds)
+	if g.policy != release.BaselineAny {
+		return true, s.Browser != nil
+	}
+	m := int64(g.minRequests)
+	return s.Before.Requests >= m, s.Browser != nil && s.Browser.Before.PageViews >= m
+}
+
 // WithThinBaselines applies the baseline rule to a judged report: each
 // service with a thin baseline is named in NotEvaluated, and the verdict is
 // recomputed. Like the other folds it only adds evidence against a release:

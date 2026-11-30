@@ -539,10 +539,12 @@ func judgeCheckAlerts(ctx context.Context, d obsDeps, b obsbackend.Backend, r re
 const earlyPassVersionShare = 0.99
 
 // earlyPassWhy says why an open after window is good enough to PASS now, or ""
-// when it is not: at least min of it observed, every service with a measured
-// version share served by the judged version and at least min_requests, no
-// finding of any policy (a warn too), no new or regressed issue, firing alert
-// or workload restart, and no critical alert standing or unread.
+// when it is not: at least min of it observed, every service the window can
+// judge with a measured version share served by the judged version and at
+// least min_requests (and no service measured below that share), the evidence
+// a finished window would pass on, no finding of any policy (a warn too), no
+// new or regressed issue, firing alert or workload restart, and no critical
+// alert standing or unread.
 func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 	observed := r.After.To.Sub(r.After.From)
 	if r.AfterComplete || observed < min {
@@ -568,19 +570,55 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 			}
 		}
 	}
-	// Every judged service must supply its own evidence: a measured version
-	// share served by the judged version and enough requests. One quiet or
-	// unmeasured service keeps the wait going to the end of the window.
-	if len(r.Services) == 0 {
-		return ""
-	}
+	// Every service the window can judge must supply its own evidence: a
+	// measured version share served by the judged version and enough
+	// requests, or enough page views for its browser figures. One that is
+	// quiet or unmeasured keeps the wait going to the end of the window.
+	//
+	// A service the window can never judge is not waited for: its before
+	// window is complete and too thin to compare against, so no amount of
+	// after window brings its figures into the verdict (Report.Judgeable).
+	// Waiting on it held every early pass of an env with one quiet
+	// workload (control-plane prod: identity-reconciler, admin-api, three
+	// frontends with a handful of page views) to the end of the window, to
+	// reach the verdict it already had. A measured share below the judged
+	// version's still waits, judged or not: the rollout is not over.
+	var proven, browserProven, requestsSeen bool
+	var unjudged []string
 	for _, s := range r.Services {
-		if s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare || s.After.Requests < int64(minReq) || !r.Compared(s) {
+		if s.VersionShare != nil && *s.VersionShare < earlyPassVersionShare {
 			return ""
 		}
+		requestsSeen = requestsSeen || s.After.Requests > 0
+		requests, browser := r.Judgeable(s)
+		if requests {
+			if s.VersionShare == nil || s.After.Requests < int64(minReq) || !r.Compared(s) {
+				return ""
+			}
+			proven = true
+		}
+		if browser {
+			if !r.BrowserCompared(s) {
+				return ""
+			}
+			browserProven = true
+		}
+		if !requests && !browser {
+			unjudged = append(unjudged, s.Service)
+		}
 	}
-	return fmt.Sprintf("%s of the after window observed (until %s), the judged version serving all traffic, nothing found",
+	// What proves the finished window good proves the open one: a compared
+	// service, or browser figures of an app nobody reached by request
+	// (releasehealth verdictOf). No such evidence, no early pass.
+	if !proven && (!browserProven || requestsSeen) {
+		return ""
+	}
+	why := fmt.Sprintf("%s of the after window observed (until %s), the judged version serving all traffic, nothing found",
 		observed.Round(time.Second), r.After.To.UTC().Format(time.RFC3339))
+	if len(unjudged) > 0 {
+		why += fmt.Sprintf("; not waited for, too quiet before the promotion to judge in any window: %s", strings.Join(unjudged, ", "))
+	}
+	return why
 }
 
 // withAlertBaseline applies the baseline-alert rule (pkg/releasehealth

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -325,5 +326,69 @@ func TestCacheSeedEndToEnd(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "already seeded") {
 		t.Fatalf("--force skipped: %q", out.String())
+	}
+}
+
+// A module whose ./... matches no package (a tools-only module: control-plane
+// has 18) makes `go vet ./...` exit 1 with "no packages to vet". That is nothing
+// to vet, never a failed seed: --vet must leave the record OK.
+func TestCacheSeedVetSkipsAModuleWithNoPackages(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs git and vets a module with the real go command; runs in task test")
+	}
+	repo := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := atomicfile.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/seedvet\n\ngo 1.22\n")
+	write("p/p.go", "package p\n\nfunc F() int { return 1 }\n")
+	write("tools/go.mod", "module example.com/seedvet/tools\n\ngo 1.22\n")
+	write("tools/tools.go", "//go:build tools\n\npackage tools\n")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"commit", "-q", "-m", "init"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	trusted := filepath.Join(t.TempDir(), "trusted")
+	var out bytes.Buffer
+	if err := runCacheSeed(cacheSeedOptions{repo: repo, rev: "HEAD", trusted: trusted, vet: true}, &out); err != nil {
+		t.Fatalf("seed --vet: %v\n%s", err, out.String())
+	}
+	b, err := os.ReadFile(filepath.Join(trusted, ".forge-seed", filepath.Base(repo)+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec cacheSeedRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if !rec.OK || !rec.Vet || len(rec.Failures) != 0 || strings.Join(rec.Modules, ",") != ".,tools" {
+		t.Fatalf("record = %+v, want OK with both modules\n%s", rec, out.String())
+	}
+}
+
+func TestCacheSeedNothingToVet(t *testing.T) {
+	novet := errors.New("exit status 1: go: warning: \"./...\" matched no packages\nno packages to vet")
+	for _, tc := range []struct {
+		step []string
+		err  error
+		want bool
+	}{
+		{[]string{"vet", "./..."}, novet, true},
+		{[]string{"vet", "-tags=x", "./..."}, novet, true},
+		{[]string{"vet", "./..."}, errors.New("exit status 1: p/p.go:3:2: unreachable code"), false},
+		{[]string{"list", "-e", "./..."}, novet, false},
+	} {
+		if got := cacheSeedNothingToVet(tc.step, tc.err); got != tc.want {
+			t.Errorf("cacheSeedNothingToVet(%v, %q) = %v, want %v", tc.step, tc.err, got, tc.want)
+		}
 	}
 }

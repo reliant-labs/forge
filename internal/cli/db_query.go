@@ -423,11 +423,18 @@ func dbQueryStatement(stdin io.Reader, o dbQueryOptions) (string, error) {
 // its DATABASE_URL the way `forge env exec` does.
 func resolveDBQueryTarget(ctx context.Context, o dbQueryOptions) (dbQueryTarget, error) {
 	projectDir := projectDirForKCL()
-	e, err := readEnvConfigEntities(ctx, projectDir, o.env)
+	e, unstarted, err := readEnvStackEntities(ctx, projectDir, o.env)
 	if err != nil {
 		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: err.Error()}
 	}
 	t, err := resolveDBQueryTransport(ctx, o, projectDir, e)
+	// A direct read of a linked worktree whose stack never started would
+	// read the PRIMARY checkout's database: its DATABASE_URL names a port
+	// only a preview produced. There is nothing of this worktree's to look
+	// at yet, so it is undetermined, not wrong; --addr names the server.
+	if err == nil && t.scope.Transport == "direct" && unstarted.previewsDSN(t.dsn) {
+		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: unstarted.refusal("its database", "pass --addr to name the server explicitly").Error()}
+	}
 	t.scratch = e != nil && (e.Lifecycle == lifecycleLocal || e.Lifecycle == lifecycleEphemeral)
 	return t, err
 }

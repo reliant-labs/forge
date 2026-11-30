@@ -56,7 +56,11 @@ type devStatusSummary struct {
 	Namespace   string               `json:"namespace"`
 	Pods        []podStatusEntry     `json:"pods"`
 	IngressURLs []ingressURLEntry    `json:"ingress_urls"`
-	Siblings    []string             `json:"siblings"`
+	// IngressNotice says why ingress_urls omits routes: this linked
+	// worktree's stack has not been started, so their ports would be the
+	// primary checkout's. Empty otherwise.
+	IngressNotice string   `json:"ingress_notice,omitempty"`
+	Siblings      []string `json:"siblings"`
 }
 
 type podStatusEntry struct {
@@ -120,8 +124,8 @@ func runDevStatus(ctx context.Context, configPath string, jsonOut bool) error {
 		summary.Siblings = listSiblingNamespaces(ctx, clusterName, ns)
 	}
 	if ingressEnabled {
-		if entities, kclErr := readEnvConfigEntities(ctx, ".", "dev"); kclErr == nil && entities != nil {
-			summary.IngressURLs = buildDevStatusIngressURLs(entities)
+		if entities, unstarted, kclErr := readEnvStackEntities(ctx, ".", "dev"); kclErr == nil && entities != nil {
+			summary.IngressURLs, summary.IngressNotice = withoutPreviewedIngress(buildDevStatusIngressURLs(entities), unstarted)
 		}
 	}
 
@@ -171,7 +175,15 @@ func runDevStatus(ctx context.Context, configPath string, jsonOut bool) error {
 	}
 
 	fmt.Println()
-	writeIngressURLsSection(os.Stdout, summary.IngressURLs, ingressEnabled)
+	if summary.IngressNotice != "" && len(summary.IngressURLs) == 0 {
+		fmt.Println("Ingress URLs:")
+		fmt.Printf("  (none for this worktree: %s)\n", summary.IngressNotice)
+	} else {
+		writeIngressURLsSection(os.Stdout, summary.IngressURLs, ingressEnabled)
+		if summary.IngressNotice != "" {
+			fmt.Printf("  (routes omitted: %s)\n", summary.IngressNotice)
+		}
+	}
 
 	if len(summary.Siblings) > 0 {
 		fmt.Println()
@@ -183,6 +195,26 @@ func runDevStatus(ctx context.Context, configPath string, jsonOut bool) error {
 	fmt.Println()
 	fmt.Println("For declared port mappings, run `forge cluster info`.")
 	return nil
+}
+
+// withoutPreviewedIngress drops the routes whose URL names a port only a
+// preview produced, and says why. Status is a report, so an unstarted stack
+// is an answer it gives (exit 0), not an error: `forge dev cluster urls`, whose
+// output a script dials, refuses instead.
+func withoutPreviewedIngress(urls []ingressURLEntry, unstarted *unstartedStack) ([]ingressURLEntry, string) {
+	if unstarted == nil {
+		return urls, ""
+	}
+	kept := make([]ingressURLEntry, 0, len(urls))
+	for _, u := range urls {
+		if !unstarted.previewsURL(u.URL) {
+			kept = append(kept, u)
+		}
+	}
+	if len(kept) == len(urls) {
+		return urls, ""
+	}
+	return kept, unstarted.refusal("its ingress URLs", "").Error()
 }
 
 // buildDevStatusIngressURLs projects the dev env's rendered KCL gateways +

@@ -93,8 +93,8 @@ func TestMain(m *testing.M) {
 // smaller. Two keeps most of #167's wall-clock win (the renders are ~30s
 // each, so two slots cost roughly one extra render over four).
 //
-// Two is the floor, not the only answer: a host whose available memory
-// holds more renders runs more at once (renderSlots), so the guard's wall
+// Two is the floor, not the only answer: a process whose effective available
+// memory holds more renders runs more at once (renderSlots), so the guard's wall
 // time there is its slowest render, not half the sum of all four. The
 // verdicts cannot change with it: every render is its own process, and the
 // results are ordered by the specs slice, never by completion.
@@ -107,13 +107,15 @@ const maxConcurrentRenders = 2
 // room, while a large host runs every render at once.
 const renderSlotBytes = 6 << 30
 
-// renderSlots is how many render children run at once: maxConcurrentRenders,
-// or one per renderSlotBytes of the host's available memory (Linux's
-// MemAvailable), whichever is more, capped at n. A host that does not say
-// (another OS, an unreadable /proc) gets the floor.
+// renderSlots uses effective available memory, not host memory alone. Unknown
+// limits (including cgroup v1) retain the fixed two-render cap.
 func renderSlots(n int) int {
+	return renderSlotsWithMemory(n, os.ReadFile)
+}
+
+func renderSlotsWithMemory(n int, readFile func(string) ([]byte, error)) int {
 	slots := maxConcurrentRenders
-	if avail, ok := memAvailable(); ok {
+	if avail, ok := memAvailable(readFile); ok {
 		if bySize := int(avail / renderSlotBytes); bySize > slots {
 			slots = bySize
 		}
@@ -121,9 +123,75 @@ func renderSlots(n int) int {
 	return min(slots, n)
 }
 
-// memAvailable reads MemAvailable from /proc/meminfo, in bytes.
-func memAvailable() (uint64, bool) {
-	b, err := os.ReadFile("/proc/meminfo")
+// memAvailable bounds host availability by every visible cgroup v2 ancestor's
+// remaining budget. Only the standard, root-mounted unified hierarchy is
+// supported; unreadable, v1, hybrid or unfamiliar layouts use the fixed cap.
+func memAvailable(readFile func(string) ([]byte, error)) (uint64, bool) {
+	avail, ok := hostMemAvailable(readFile)
+	if !ok {
+		return 0, false
+	}
+	membership, err := readFile("/proc/self/cgroup")
+	if err != nil {
+		return 0, false
+	}
+	line := strings.TrimSpace(string(membership))
+	if !strings.HasPrefix(line, "0::/") || strings.Contains(line, "\n") {
+		return 0, false
+	}
+	group := strings.TrimPrefix(line, "0::")
+	if filepath.Clean(group) != group {
+		return 0, false
+	}
+	mounts, err := readFile("/proc/self/mountinfo")
+	if err != nil {
+		return 0, false
+	}
+	rootMounted := false
+	for _, mount := range strings.Split(string(mounts), "\n") {
+		fields := strings.Fields(mount)
+		if len(fields) > 6 && fields[3] == "/" && fields[4] == "/sys/fs/cgroup" &&
+			strings.Contains(mount, " - cgroup2 ") {
+			rootMounted = true
+		}
+	}
+	if !rootMounted {
+		return 0, false
+	}
+	root := "/sys/fs/cgroup"
+	for dir := filepath.Join(root, group); ; dir = filepath.Dir(dir) {
+		limitText, err := readFile(filepath.Join(dir, "memory.max"))
+		if err != nil {
+			return 0, false
+		}
+		if limit := strings.TrimSpace(string(limitText)); limit != "max" {
+			maxBytes, err := strconv.ParseUint(limit, 10, 64)
+			if err != nil {
+				return 0, false
+			}
+			usageText, err := readFile(filepath.Join(dir, "memory.current"))
+			if err != nil {
+				return 0, false
+			}
+			usage, err := strconv.ParseUint(strings.TrimSpace(string(usageText)), 10, 64)
+			if err != nil {
+				return 0, false
+			}
+			remaining := uint64(0)
+			if usage < maxBytes {
+				remaining = maxBytes - usage
+			}
+			avail = min(avail, remaining)
+		}
+		if dir == root {
+			return avail, true
+		}
+	}
+}
+
+// hostMemAvailable reads MemAvailable from /proc/meminfo, in bytes.
+func hostMemAvailable(readFile func(string) ([]byte, error)) (uint64, bool) {
+	b, err := readFile("/proc/meminfo")
 	if err != nil {
 		return 0, false
 	}

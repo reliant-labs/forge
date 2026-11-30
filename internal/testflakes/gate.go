@@ -131,6 +131,26 @@ func GateFlags(full bool, cpu string) []string {
 	return flags
 }
 
+// WholeTimeout is a Whole batch's -timeout: there one test binary runs its
+// package's whole -short suite three times, where the short tier gives one
+// pass of it 10m (scripts/ci-test-shard.sh), so it gets three times that. It
+// stays a hang detector, not a speed bound.
+const WholeTimeout = "30m"
+
+// batchFlags are flags for one batch: a Whole batch's -timeout is WholeTimeout.
+func batchFlags(flags []string, b Batch) []string {
+	if !b.Whole {
+		return flags
+	}
+	out := append([]string(nil), flags...)
+	for i := range out {
+		if out[i] == "-timeout" && i+1 < len(out) {
+			out[i+1] = WholeTimeout
+		}
+	}
+	return out
+}
+
 // Gate runs the tests the change adds or edits three times through the
 // project's own command and records the run as lane flake-gate. It reports;
 // whether a failure blocks is the caller's (the flake-check gate step's grade).
@@ -158,10 +178,14 @@ func Gate(ctx context.Context, o GateOptions) GateResult {
 		pkgs = append(pkgs, "./"+strings.TrimPrefix(p.Rel, "./"))
 	}
 	// One invocation per Batch: every selected test, and only those, however
-	// many there are (never every test of the packages).
+	// many there are (every test of a package only when its TestMain changed).
 	batches := changed.Batches(MaxRunBytes)
+	split := 0
 	for _, b := range batches {
-		argv := append(append(append([]string(nil), o.Command...), "-json"), flags...)
+		if !b.Whole {
+			split++
+		}
+		argv := append(append(append([]string(nil), o.Command...), "-json"), batchFlags(flags, b)...)
 		res.Argvs = append(res.Argvs, append(append(argv, "-run", b.Run), b.Packages...))
 	}
 	res.Argv = res.Argvs[0]
@@ -180,7 +204,18 @@ func Gate(ctx context.Context, o GateOptions) GateResult {
 	} else {
 		fmt.Fprintf(o.Stdout, "changed tests (%s) — %d packages:\n", mode, len(pkgs))
 	}
-	fmt.Fprintln(o.Stdout, strings.Join(changed.Names(), "\n"))
+	// A Whole package is one line, not its every test name.
+	var listed ChangedTests
+	for _, p := range changed.Packages {
+		if p.Whole {
+			fmt.Fprintf(o.Stdout, "every test of ./%s (%d; its TestMain changed)\n", strings.TrimPrefix(p.Rel, "./"), len(p.Names))
+			continue
+		}
+		listed.Packages = append(listed.Packages, p)
+	}
+	if names := listed.Names(); len(names) > 0 {
+		fmt.Fprintln(o.Stdout, strings.Join(names, "\n"))
+	}
 	if actions {
 		fmt.Fprintln(o.Stdout, "::endgroup::")
 	}
@@ -189,8 +224,8 @@ func Gate(ctx context.Context, o GateOptions) GateResult {
 	for _, w := range warnings {
 		fmt.Fprintf(o.Stderr, "forge test flakes gate: warning: %s\n", w)
 	}
-	if len(batches) > 1 {
-		fmt.Fprintf(o.Stdout, "the selection is too large for one -run argument: %d go test invocations\n", len(batches))
+	if split > 1 {
+		fmt.Fprintf(o.Stdout, "the selection is too large for one -run argument: %d go test invocations\n", split)
 	}
 	laneStart := o.Now()
 	code, failedBatches, stream, startErr := o.runBatches(ctx, runDir, res.Argvs, batches)
@@ -212,7 +247,7 @@ func Gate(ctx context.Context, o GateOptions) GateResult {
 	elapsed := o.Now().Sub(started).Round(time.Second)
 	var repro []string
 	for _, b := range failedBatches {
-		repro = append(repro, fmt.Sprintf("%s %s -run '%s' %s", strings.Join(o.Command, " "), strings.Join(flags, " "), b.Run, strings.Join(b.Packages, " ")))
+		repro = append(repro, fmt.Sprintf("%s %s -run '%s' %s", strings.Join(o.Command, " "), strings.Join(batchFlags(flags, b), " "), b.Run, strings.Join(b.Packages, " ")))
 	}
 	reproduce := strings.Join(repro, "; ")
 	switch {

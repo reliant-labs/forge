@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/doctor"
 	"github.com/reliant-labs/forge/internal/envutil"
 	"github.com/reliant-labs/forge/internal/hostlaunch"
@@ -390,6 +391,20 @@ func TestCovC_RenderUpSummaryTable(t *testing.T) {
 	}
 }
 
+// persistResolvedEnvForCoverage supports both this branch's signature and main's
+// added []string parameter, so these tests also compile on the merged tree.
+func persistResolvedEnvForCoverage(t *testing.T, projectID string, entities *KCLEntities) {
+	t.Helper()
+	switch persist := any(persistResolvedEnv).(type) {
+	case func(string, string, *KCLEntities, *config.ProjectConfig, []string, bool):
+		persist(projectID, "dev", entities, nil, nil, true)
+	case func(string, string, *KCLEntities, *config.ProjectConfig, []string, bool, []string):
+		persist(projectID, "dev", entities, nil, nil, true, nil)
+	default:
+		t.Fatal("unsupported persistResolvedEnv signature")
+	}
+}
+
 func TestCovC_ResolvedEnvStateRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -403,7 +418,7 @@ func TestCovC_ResolvedEnvStateRoundTrip(t *testing.T) {
 		Frontends: []FrontendEntity{{Name: "web", Port: 3000}},
 	}
 	var out string
-	out = captureStdout(t, func() { persistResolvedEnv("projC", "dev", e, nil, nil, true) })
+	out = captureStdout(t, func() { persistResolvedEnvForCoverage(t, "projC", e) })
 	if out != "" {
 		t.Fatalf("a successful persist is silent: %q", out)
 	}
@@ -436,7 +451,7 @@ func TestCovC_ResolvedEnvStateRoundTrip(t *testing.T) {
 	if loadResolvedEnv("projC", "dev") != nil {
 		t.Error("a corrupt cache must degrade to nil, never fail a read-only status command")
 	}
-	out = captureStdout(t, func() { persistResolvedEnv("", "dev", e, nil, nil, true) })
+	out = captureStdout(t, func() { persistResolvedEnvForCoverage(t, "", e) })
 	if !strings.Contains(out, "warning: resolve env state path") {
 		t.Errorf("a persist with no project id warns instead of failing: %q", out)
 	}

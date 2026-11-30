@@ -236,7 +236,8 @@ func managedLabels(name, partOf string) map[string]string {
 	return map[string]string{LabelName: name, LabelManagedBy: "forge", LabelPartOf: partOf}
 }
 
-// Render renders one StaticSite, ManagedDatabase or ManagedBucket. The object's
+// Render renders one StaticSite, ManagedDatabase, ManagedBucket or
+// ManagedKeyValueStore. The object's
 // metadata.name is the resource name and its spec is the declaration. Its
 // metadata.namespace is NOT consulted: on hosted the CR lives where the
 // control plane keeps it, not where the workload runs, so the target is
@@ -271,6 +272,8 @@ func Render(obj runtime.Object, ctx Context) ([]*unstructured.Unstructured, erro
 			return nil, fmt.Errorf("managedbucket %s: %w", o.Name, err)
 		}
 		return nil, nil
+	case *v1alpha1.ManagedKeyValueStore:
+		return RenderManagedKeyValueStore(o.Name, o.Spec, ctx)
 	case *v1alpha1.Workload:
 		return nil, fmt.Errorf("deploy.Render: workload %s must be rendered with its environment's other workloads (deploy.RenderWorkloads): `before` and workloadURL are resolved across the set", o.Name)
 	default:

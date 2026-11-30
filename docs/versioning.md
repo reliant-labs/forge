@@ -136,7 +136,17 @@ forge binary (a stamp under `<user cache dir>/forge/notices/`), and never when
 the command is run with `--quiet`, which promises only what failed.
 `FORGE_PIN_NOTICE=always` prints it on every run; `forge version --pinned`
 answers which forge the project runs at any time. The same rule holds for the
-one-line notice under `--allow-version-skew`. What reports a problem prints on
+one-line notice under `--allow-version-skew`. A forge built from a local tree
+is the exception: whoever built it means to run it, so its notice prints on
+every run (still not under `--quiet`), says the build did not run, names the
+forge and executable that did, and says when the build is of a modified
+working tree, whose uncommitted changes therefore do not run:
+
+```
+forge: this forge is a local build (v1.13.2-0.…+dirty, from a modified working tree), but forge.yaml pins forge_version v1.13.1, so this command runs under the cached build of v1.13.1 (…/forge), not this build. Its uncommitted changes do not run. --allow-version-skew, or FORGE_ALLOW_VERSION_SKEW=1, runs this build instead
+```
+
+What reports a problem prints on
 every run, `--quiet` included: the full skew warning (a forge nobody chose
 runs the command), a pin that could not be obtained, and every refusal.
 

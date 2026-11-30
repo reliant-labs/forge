@@ -16,7 +16,8 @@
 #                    (scripts/ci-changed-tests.sh: only those tests, whose binaries
 #                    changed anyway, so the repetition defeats no cache)
 #   render-tests     the full-mode KCL render tests, when the change touches the
-#                    KCL templates or the composition roots (scripts/ci-render-tests.sh;
+#                    forge KCL schema (kcl/), the KCL templates or the composition
+#                    roots (scripts/ci-render-tests.sh;
 #                    N/A otherwise)
 #   removalguard     internal/removalguard in full mode, the one guard the merge
 #                    tier runs whole (~10s); -count=1, because it lists files with

@@ -133,7 +133,8 @@ func UnenforceableSourceCIDRsError(p v1alpha1.Port) error {
 // ProfileRestricted: the objects that reach only the hosted user's own pods. No
 // RBAC kind is in it, ever. A gating job is an initContainer inside a
 // Deployment or Job, so it needs no kind of its own. A HorizontalPodAutoscaler
-// scales only the workload's own Deployment, within its declared range.
+// scales only the workload's own Deployment, within its declared range. A
+// CronJob only starts the workload's own run pods, on its own schedule.
 var RestrictedKinds = map[string]bool{
 	"Deployment":              true,
 	"HorizontalPodAutoscaler": true,
@@ -143,6 +144,7 @@ var RestrictedKinds = map[string]bool{
 	"NetworkPolicy":           true,
 	"PodDisruptionBudget":     true,
 	"Job":                     true,
+	"CronJob":                 true,
 }
 
 func sortedKindNames(m map[string]bool) []string {
@@ -1045,6 +1047,8 @@ func renderEnv(env []v1alpha1.EnvVar) []corev1.EnvVar {
 			ev.ValueFrom = secretKey(DatabaseCredentialSecretName(e.DatabaseRef.Name), string(e.DatabaseRef.EffectiveKey()))
 		case e.BucketRef != nil:
 			ev.ValueFrom = secretKey(BucketCredentialSecretName(e.BucketRef.Name), string(e.BucketRef.Key))
+		case e.KeyValueStoreRef != nil:
+			ev.ValueFrom = secretKey(KeyValueStoreCredentialSecretName(e.KeyValueStoreRef.Name), string(e.KeyValueStoreRef.EffectiveKey()))
 		case e.ConfigMapRef != nil:
 			ev.ValueFrom = &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
 				LocalObjectReference: corev1.LocalObjectReference{Name: e.ConfigMapRef.Name}, Key: e.ConfigMapRef.Key,

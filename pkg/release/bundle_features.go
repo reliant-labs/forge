@@ -210,6 +210,12 @@ const (
 	// it the whole shape. So it is sent the policy without them, and judges
 	// them as the default does: warn.
 	BundleFeatureReleaseHealthChangedOps = "shape-release-health-changed-ops"
+	// BundleFeatureReleaseHealthAI is the AI finding codes (AIFindings) in
+	// ShapeReleaseHealth.FailOn: a value feature, as
+	// BundleFeatureReleaseHealthChangedOps is. A control plane that predates
+	// it is sent the policy without them; `forge obs check` judges them
+	// itself either way.
+	BundleFeatureReleaseHealthAI = "shape-release-health-ai"
 	// BundleFeatureReleaseHealthSiteAudit is the site-audit finding codes
 	// (HealthSEORegressed, HealthA11yRegressed) in ShapeReleaseHealth.FailOn,
 	// and their thresholds, ShapeReleaseHealth.SEOMaxScoreDrop and
@@ -391,12 +397,29 @@ const CapabilityHonorsEdgeLogOptOut = "honors-edge-log-opt-out"
 // workload there ([BundleReader.CheckAutoscaledWorkloads]).
 const CapabilityAutoscalesWorkloads = "autoscales-workloads"
 
+// CapabilityManagesKeyValueStores is advertised beside the bundle features by
+// a control plane that RUNS hosted key-value stores: its operator converges
+// each hosted ManagedKeyValueStore (pkg/deploy/v1alpha1) into a Valkey with
+// its own volume and writes the credential Secret, and its workload operator
+// resolves a keyValueStoreRef env var against it.
+//
+// Decoding the kind and the env channel is a matter of the forge a control
+// plane pins, which it would gain on any pin bump; running them is not. An
+// older control plane would refuse the unknown kind, or prune an unknown
+// keyValueStoreRef from a workload's spec and start it with the variable
+// empty. So, like [CapabilityEnforcesPromotionChecks], it is deliberately not
+// in [BundleDocFeatures]: a control plane adds it by hand, in the change that
+// runs the stores, and only where its operator is enabled. Until it does,
+// forge refuses to record a hosted key-value store, or a reference to one,
+// there, naming this capability.
+const CapabilityManagesKeyValueStores = "manages-key-value-stores"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -511,6 +534,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		}
 		if changedOp := func(c string) bool { return slices.Contains(ChangedOpFindings, c) }; !r.Supports(BundleFeatureReleaseHealthChangedOps) && slices.ContainsFunc(h.FailOn, changedOp) {
 			h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), changedOp), true
+		}
+		if ai := func(c string) bool { return slices.Contains(AIFindings, c) }; !r.Supports(BundleFeatureReleaseHealthAI) && slices.ContainsFunc(h.FailOn, ai) {
+			h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), ai), true
 		}
 		if !r.Supports(BundleFeatureReleaseHealthSiteAudit) {
 			if siteAudit := func(c string) bool { return slices.Contains(SiteAuditFindings, c) }; slices.ContainsFunc(h.FailOn, siteAudit) {

@@ -25,6 +25,9 @@ import (
 // key decodes to a zero value; a projection that forgets a field records an
 // env that delivers nothing), and only the whole chain sees that.
 func TestControlPlaneSecret_RealKCLToPreflightVerdict(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL through the native runtime; runs in task test")
+	}
 	dir := t.TempDir()
 	const kclMod = "[package]\nname = \"cpsecret\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n"
 	const main = `import forge

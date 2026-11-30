@@ -26,6 +26,9 @@ AwEHoUQDQgAEGdqz6sZl229WS3ixXQmFory5kkkus2UT4cBGQuO3dpMN2FQ/8260
 // a JWKS document whose single key is the PUBLIC JWK derived from the
 // ES256 private PEM, and the private key NEVER appears in the render.
 func TestTestJWKSRendersThroughPlugin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL through the native runtime; runs in task test")
+	}
 	dir := t.TempDir()
 
 	kclMod := "[package]\nname = \"jwkstest\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n\n[dependencies]\n"

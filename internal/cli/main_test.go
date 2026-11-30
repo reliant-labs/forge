@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/forgecompat"
@@ -62,6 +63,10 @@ func TestMain(m *testing.M) {
 	// developer's PATH when its own binary is gone: the launcher clause
 	// names an entry point no machine has. A test of the clause sets its own.
 	driverLaunchers = func(string) [][]string { return [][]string{{"forge-test-no-such-launcher"}} }
+	// Nor is the binary a test wires in as the merge driver a local build
+	// (which would be filed as a durable copy, never named itself) unless
+	// the test says so: the test binary is one, the binaries it names are not.
+	mergeDriverLocalBuild = func() bool { return false }
 	// This binary serves `forge protoc-gen-forge` (below), so the root may
 	// register the self-exec descriptor extractor (descriptorSelfExecAllowed).
 	testBinaryServesForge = true
@@ -250,6 +255,11 @@ func TestMain(m *testing.M) {
 		}
 		checkHostTools = check
 	}
+	// Nor does an in-process generate or scaffold fsync what it writes
+	// under a t.TempDir(): the writes stay atomic, but on a contended disk
+	// thousands of fsyncs outran go test's budget (forge#2957). The process
+	// exits after the run, so nothing unmarks it.
+	atomicfile.MarkScratch(os.TempDir())
 	code := m.Run()
 	if err := checkHostTools(); err != nil {
 		fmt.Fprintf(os.Stderr, "cli: %v\n", err)

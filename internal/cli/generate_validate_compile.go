@@ -52,6 +52,15 @@ import (
 //     declaration with no body: none of them can come from Go source forge
 //     generates, and catching them is exactly the link this stopped paying for.
 
+// noPGO turns profile-guided optimization off for every compile check. Under
+// the default -pgo=auto, a main package with a default.pgo has its whole
+// dependency graph listed and compiled a second time with the profile
+// ("pkg [example.com/cmd/app]"): on reliant, whose cmd/reliant has one, 3104
+// more packages and about 3.9 GiB of build cache per distinct tree. A profile
+// changes how code is optimized, never whether it compiles, so the check
+// compiles each package once, as `go test` builds it.
+const noPGO = "-pgo=off"
+
 // compileFields are the `go list -json` fields compileTree reads.
 const compileFields = "ImportPath,Name,Dir,ForTest,DepOnly,GoFiles,CgoFiles,Deps,Error,DepsErrors"
 
@@ -186,7 +195,7 @@ func compileTreePackages(projectDir string, tests bool, flags, env []string) (co
 // listCompiled runs `go list -e -export -deps -json=<fields>` with flags over
 // patterns in projectDir and decodes every package it reports.
 func listCompiled(projectDir, fields string, flags, env []string, patterns ...string) ([]*listedPackage, error) {
-	args := []string{"list", "-e", "-export", "-deps", "-json=" + fields}
+	args := []string{"list", "-e", "-export", "-deps", noPGO, "-json=" + fields}
 	args = append(args, flags...)
 	args = append(args, patterns...)
 	cmd := exec.Command("go", args...)

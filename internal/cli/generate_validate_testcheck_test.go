@@ -185,9 +185,11 @@ func TestTestTypeCheck_OwnershipSplitIsUnchanged(t *testing.T) {
 	}
 }
 
-// TestTestTypeCheck_NeverCompilesTestVariants pins the cost property: no go
+// TestTestTypeCheck_NeverCompilesTestVariants pins the cost properties: no go
 // invocation of a validate over a tree without cgo carries -test, so no test
-// variant is compiled into the build cache.
+// variant is compiled into the build cache, and every compile passes
+// -pgo=off, so no package is compiled a second time with a main package's
+// profile.
 func TestTestTypeCheck_NeverCompilesTestVariants(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles a temp module with the real toolchain; full mode only")
@@ -205,10 +207,23 @@ func TestTestTypeCheck_NeverCompilesTestVariants(t *testing.T) {
 		t.Fatalf("a valid tree must validate: %v\n%s", err, errOutputOf(err))
 	}
 	calls := readGoCalls(t, logPath)
+	var compiles int
 	for _, c := range calls {
-		if slices.Contains(strings.Fields(c), "-test") {
+		args := strings.Fields(c)
+		if slices.Contains(args, "-test") {
 			t.Errorf("validation ran `go %s`: test variants must be type-checked, not compiled", c)
 		}
+		if slices.Contains(args, "-export") {
+			compiles++
+			// A main package's default.pgo would otherwise compile its
+			// whole dependency graph a second time (noPGO).
+			if !slices.Contains(args, "-pgo=off") {
+				t.Errorf("validation compiled with `go %s`: every compile check must pass -pgo=off", c)
+			}
+		}
+	}
+	if compiles == 0 {
+		t.Errorf("no compiling go list was recorded, so this proves nothing; calls:\n%s", strings.Join(calls, "\n"))
 	}
 }
 

@@ -15,6 +15,12 @@
 # let a test of `forge test begin` join the CI run that is recording it. The
 # lane's coverage path is passed as -coverprofile, which Go's cache ignores.
 #
+# So do GITHUB_STEP_SUMMARY and CI_LOG_DIR: a path of the calling run's own
+# (Actions names a new summary file per step, and `task ci` gives test-short
+# $logs/test-short.md in a new log dir every run), which internal/cli's tests
+# read through os.Getenv after t.Setenv, so they too would key its results on a
+# value no later run repeats. The scripts that set them read them themselves.
+#
 # Remove them before cmd/go starts. The gate's build/generate processes retain
 # their lease; test fixtures provision their own slots and cli's TestMain
 # disables ambient heavy slots. All other environment and test flags survive.
@@ -30,5 +36,5 @@
 # replays. -vet is not part of the test-result cache key, so a lane that
 # turns it off still replays and seeds the same cached results.
 set -euo pipefail
-unset FORGE_SLOT_HELD FORGE_TEST_RUN FORGE_TEST_LANE FORGE_TEST_LANE_DIR
+unset FORGE_SLOT_HELD FORGE_TEST_RUN FORGE_TEST_LANE FORGE_TEST_LANE_DIR GITHUB_STEP_SUMMARY CI_LOG_DIR
 exec go test ${GO_TEST_VET:+"$GO_TEST_VET"} "$@"

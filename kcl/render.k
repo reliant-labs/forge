@@ -387,7 +387,7 @@ _env_var = lambda name: str, v0: any, where: str, rt: any, bundle: Bundle -> any
         if _c == "managedSecret":
             managedSecret = _TManagedSecretRef {name = v.name, optional = v.optional if v.optional else Undefined}
         if _c == "databaseRef":
-            databaseRef = _TDatabaseRef {name = v.name, key = v.key if v.key else Undefined}
+            databaseRef = _TDatabaseRef {name = v.name, key = v.key if v.key else Undefined, pooled = True if v.pooled else Undefined}
         if _c == "bucketRef":
             bucketRef = _TBucketRef {name = v.name, key = v.key}
         if _c == "keyValueStoreRef":

@@ -79,8 +79,8 @@ schema Workload:
         failedJobsHistoryLimit == Undefined or failedJobsHistoryLimit <= 100, "Workload.failedJobsHistoryLimit must be at most 100"
         group == Undefined or regex.match(group, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"), "Workload.group must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
         group == Undefined or len(group) <= 253, "Workload.group must be at most 253 characters"
-        len(image) >= 1, "Workload.image must be at least 1 characters"
-        len(image) <= 500, "Workload.image must be at most 500 characters"
+        image == Undefined or len(image) >= 1, "Workload.image must be at least 1 characters"
+        image == Undefined or len(image) <= 500, "Workload.image must be at most 500 characters"
         kind in ["service", "worker", "job", "cron", "operator", "tool"], "Workload.kind must be one of \"service\", \"worker\", \"job\", \"cron\", \"operator\", \"tool\""
         namespacedRBAC == Undefined or len(namespacedRBAC) <= 64, "Workload.namespacedRBAC allows at most 64 entries"
         nodeSelector == Undefined or len(nodeSelector) <= 32, "Workload.nodeSelector allows at most 32 entries"
@@ -211,12 +211,17 @@ static_site_json = lambda v: StaticSite -> {str:} {
 
 schema ManagedDatabase:
     """ManagedDatabaseSpec is a dedicated Postgres, rendered as a CloudNativePG Cluster in the workload's own namespace."""
+    backup?: DatabaseBackup
     dashboards?: DatabaseDashboards
     deletionPolicy: str = "retain"
     engine: str = "postgres"
     instances: int = 1
+    pooler?: DatabasePooler
     restore?: DatabaseRestore
+    storageAutogrow?: DatabaseStorageAutogrow
     storageGiB: int = 10
+    synchronous?: DatabaseSynchronous
+    _autogrowMaxGiB = storageAutogrow.maxGiB if storageAutogrow not in [Undefined, None] else 0
 
     check:
         deletionPolicy in ["retain", "delete"], "ManagedDatabase.deletionPolicy must be one of \"retain\", \"delete\""
@@ -225,15 +230,22 @@ schema ManagedDatabase:
         instances <= 3, "ManagedDatabase.instances must be at most 3"
         storageGiB >= 1, "ManagedDatabase.storageGiB must be at least 1"
         storageGiB <= 500, "ManagedDatabase.storageGiB must be at most 500"
+        storageAutogrow in [Undefined, None] or _autogrowMaxGiB >= storageGiB, "ManagedDatabase.storageAutogrow.maxGiB ${_autogrowMaxGiB} is below storageGiB ${storageGiB}: storageGiB is the floor autogrow grows from"
+        synchronous in [Undefined, None] or instances >= 2, "ManagedDatabase.synchronous needs instances >= 2 (it has ${instances}): a commit waits for a standby, and a single instance has none"
+        synchronous in [Undefined, None] or synchronous.dataDurability != "required" or instances >= 3, "ManagedDatabase.synchronous.dataDurability required needs instances >= 3 (it has ${instances}): with one standby, losing it blocks every write; use preferred, or raise instances"
 
 managed_database_json = lambda v: ManagedDatabase -> {str:} {
     _d = {
+        "backup": database_backup_json(v.backup) if v.backup else Undefined
         "dashboards": database_dashboards_json(v.dashboards) if v.dashboards else Undefined
         "deletionPolicy": v.deletionPolicy
         "engine": v.engine
         "instances": v.instances
+        "pooler": database_pooler_json(v.pooler) if v.pooler else Undefined
         "restore": database_restore_json(v.restore) if v.restore else Undefined
+        "storageAutogrow": database_storage_autogrow_json(v.storageAutogrow) if v.storageAutogrow else Undefined
         "storageGiB": v.storageGiB
+        "synchronous": database_synchronous_json(v.synchronous) if v.synchronous else Undefined
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -290,10 +302,10 @@ schema Autoscale:
     check:
         cpuTargetPercent >= 10, "Autoscale.cpuTargetPercent must be at least 10"
         cpuTargetPercent <= 95, "Autoscale.cpuTargetPercent must be at most 95"
-        maxReplicas >= 1, "Autoscale.maxReplicas must be at least 1"
-        maxReplicas <= 10, "Autoscale.maxReplicas must be at most 10"
-        minReplicas >= 1, "Autoscale.minReplicas must be at least 1"
-        minReplicas <= 10, "Autoscale.minReplicas must be at most 10"
+        maxReplicas == Undefined or maxReplicas >= 1, "Autoscale.maxReplicas must be at least 1"
+        maxReplicas == Undefined or maxReplicas <= 10, "Autoscale.maxReplicas must be at most 10"
+        minReplicas == Undefined or minReplicas >= 1, "Autoscale.minReplicas must be at least 1"
+        minReplicas == Undefined or minReplicas <= 10, "Autoscale.minReplicas must be at most 10"
 
 autoscale_json = lambda v: Autoscale -> {str:} {
     _d = {
@@ -310,10 +322,10 @@ schema BucketRef:
     name: str
 
     check:
-        key in ["endpoint", "public_endpoint", "region", "bucket", "access_key_id", "secret_access_key", "path_style"], "BucketRef.key must be one of \"endpoint\", \"public_endpoint\", \"region\", \"bucket\", \"access_key_id\", \"secret_access_key\", \"path_style\""
-        regex.match(name, "^[a-z0-9][a-z0-9-]*[a-z0-9]$"), "BucketRef.name must match ^[a-z0-9][a-z0-9-]*[a-z0-9]$"
-        len(name) >= 3, "BucketRef.name must be at least 3 characters"
-        len(name) <= 40, "BucketRef.name must be at most 40 characters"
+        key == Undefined or key in ["endpoint", "public_endpoint", "region", "bucket", "access_key_id", "secret_access_key", "path_style"], "BucketRef.key must be one of \"endpoint\", \"public_endpoint\", \"region\", \"bucket\", \"access_key_id\", \"secret_access_key\", \"path_style\""
+        name == Undefined or regex.match(name, "^[a-z0-9][a-z0-9-]*[a-z0-9]$"), "BucketRef.name must match ^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+        name == Undefined or len(name) >= 3, "BucketRef.name must be at least 3 characters"
+        name == Undefined or len(name) <= 40, "BucketRef.name must be at most 40 characters"
 
 bucket_ref_json = lambda v: BucketRef -> {str:} {
     _d = {
@@ -329,10 +341,10 @@ schema ConfigMapKeyRef:
     name: str
 
     check:
-        len(key) >= 1, "ConfigMapKeyRef.key must be at least 1 characters"
-        len(key) <= 253, "ConfigMapKeyRef.key must be at most 253 characters"
-        len(name) >= 1, "ConfigMapKeyRef.name must be at least 1 characters"
-        len(name) <= 253, "ConfigMapKeyRef.name must be at most 253 characters"
+        key == Undefined or len(key) >= 1, "ConfigMapKeyRef.key must be at least 1 characters"
+        key == Undefined or len(key) <= 253, "ConfigMapKeyRef.key must be at most 253 characters"
+        name == Undefined or len(name) >= 1, "ConfigMapKeyRef.name must be at least 1 characters"
+        name == Undefined or len(name) <= 253, "ConfigMapKeyRef.name must be at most 253 characters"
 
 config_map_key_ref_json = lambda v: ConfigMapKeyRef -> {str:} {
     _d = {
@@ -349,8 +361,8 @@ schema ConfigMapVolumeSource:
 
     check:
         items == Undefined or len(items) <= 64, "ConfigMapVolumeSource.items allows at most 64 entries"
-        len(name) >= 1, "ConfigMapVolumeSource.name must be at least 1 characters"
-        len(name) <= 253, "ConfigMapVolumeSource.name must be at most 253 characters"
+        name == Undefined or len(name) >= 1, "ConfigMapVolumeSource.name must be at least 1 characters"
+        name == Undefined or len(name) <= 253, "ConfigMapVolumeSource.name must be at most 253 characters"
 
 config_map_volume_source_json = lambda v: ConfigMapVolumeSource -> {str:} {
     _d = {
@@ -377,11 +389,11 @@ schema Container:
         args == Undefined or all _x in args { len(_x) <= 4096 }, "Container.args[] must be at most 4096 characters"
         command == Undefined or len(command) <= 64, "Container.command allows at most 64 entries"
         command == Undefined or all _x in command { len(_x) <= 4096 }, "Container.command[] must be at most 4096 characters"
-        len(image) >= 1, "Container.image must be at least 1 characters"
-        len(image) <= 500, "Container.image must be at most 500 characters"
-        regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "Container.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-        len(name) >= 1, "Container.name must be at least 1 characters"
-        len(name) <= 63, "Container.name must be at most 63 characters"
+        image == Undefined or len(image) >= 1, "Container.image must be at least 1 characters"
+        image == Undefined or len(image) <= 500, "Container.image must be at most 500 characters"
+        name == Undefined or regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "Container.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        name == Undefined or len(name) >= 1, "Container.name must be at least 1 characters"
+        name == Undefined or len(name) <= 63, "Container.name must be at most 63 characters"
         ports == Undefined or len(ports) <= 16, "Container.ports allows at most 16 entries"
 
 container_json = lambda v: Container -> {str:} {
@@ -395,6 +407,21 @@ container_json = lambda v: Container -> {str:} {
         "ports": [port_json(_i) for _i in v.ports] if v.ports else Undefined
         "probes": probes_json(v.probes) if v.probes else Undefined
         "resources": resources_json(v.resources) if v.resources else Undefined
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseBackup:
+    """DatabaseBackupSpec is a database's backup tuning: how far back a point-in-time restore can reach."""
+    retentionDays: int = 7
+
+    check:
+        retentionDays >= 1, "DatabaseBackup.retentionDays must be at least 1"
+        retentionDays <= 35, "DatabaseBackup.retentionDays must be at most 35"
+
+database_backup_json = lambda v: DatabaseBackup -> {str:} {
+    _d = {
+        "retentionDays": v.retentionDays
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -424,21 +451,41 @@ database_dashboards_json = lambda v: DatabaseDashboards -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema DatabasePooler:
+    """DatabasePooler is a PgBouncer pool in front of a database."""
+    instances: int = 1
+    mode: str = "transaction"
+
+    check:
+        instances >= 1, "DatabasePooler.instances must be at least 1"
+        instances <= 3, "DatabasePooler.instances must be at most 3"
+        mode in ["session", "transaction"], "DatabasePooler.mode must be one of \"session\", \"transaction\""
+
+database_pooler_json = lambda v: DatabasePooler -> {str:} {
+    _d = {
+        "instances": v.instances
+        "mode": v.mode
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema DatabaseRef:
     """DatabaseRef names a ManagedDatabase, in the workload's own namespace, whose credential to project."""
     key?: str
     name: str
+    pooled?: bool
 
     check:
         key == Undefined or key in ["uri", "host", "port", "dbname", "username", "password"], "DatabaseRef.key must be one of \"uri\", \"host\", \"port\", \"dbname\", \"username\", \"password\""
-        regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "DatabaseRef.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-        len(name) >= 1, "DatabaseRef.name must be at least 1 characters"
-        len(name) <= 40, "DatabaseRef.name must be at most 40 characters"
+        name == Undefined or regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "DatabaseRef.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        name == Undefined or len(name) >= 1, "DatabaseRef.name must be at least 1 characters"
+        name == Undefined or len(name) <= 40, "DatabaseRef.name must be at most 40 characters"
 
 database_ref_json = lambda v: DatabaseRef -> {str:} {
     _d = {
         "key": v.key
         "name": v.name
+        "pooled": v.pooled
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -449,12 +496,41 @@ schema DatabaseRestore:
     sourceDatabase: str
 
     check:
-        len(sourceDatabase) >= 1, "DatabaseRestore.sourceDatabase must be at least 1 characters"
+        sourceDatabase == Undefined or len(sourceDatabase) >= 1, "DatabaseRestore.sourceDatabase must be at least 1 characters"
 
 database_restore_json = lambda v: DatabaseRestore -> {str:} {
     _d = {
         "pointInTime": v.pointInTime
         "sourceDatabase": v.sourceDatabase
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseStorageAutogrow:
+    """DatabaseStorageAutogrow is the ceiling of a database's storage autogrow. The threshold and the step are platform constants, not fields: a field is forever, and there is no data yet on what to tune."""
+    maxGiB: int
+
+    check:
+        maxGiB == Undefined or maxGiB >= 1, "DatabaseStorageAutogrow.maxGiB must be at least 1"
+        maxGiB == Undefined or maxGiB <= 500, "DatabaseStorageAutogrow.maxGiB must be at most 500"
+
+database_storage_autogrow_json = lambda v: DatabaseStorageAutogrow -> {str:} {
+    _d = {
+        "maxGiB": v.maxGiB
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema DatabaseSynchronous:
+    """DatabaseSynchronous is synchronous replication: a commit waits for one standby."""
+    dataDurability: str = "preferred"
+
+    check:
+        dataDurability in ["preferred", "required"], "DatabaseSynchronous.dataDurability must be one of \"preferred\", \"required\""
+
+database_synchronous_json = lambda v: DatabaseSynchronous -> {str:} {
+    _d = {
+        "dataDurability": v.dataDurability
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
@@ -487,9 +563,9 @@ schema EnvVar:
     workloadURL?: WorkloadURLRef
 
     check:
-        regex.match(name, "^[A-Za-z_][A-Za-z0-9_]*$"), "EnvVar.name must match ^[A-Za-z_][A-Za-z0-9_]*$"
-        len(name) >= 1, "EnvVar.name must be at least 1 characters"
-        len(name) <= 253, "EnvVar.name must be at most 253 characters"
+        name == Undefined or regex.match(name, "^[A-Za-z_][A-Za-z0-9_]*$"), "EnvVar.name must match ^[A-Za-z_][A-Za-z0-9_]*$"
+        name == Undefined or len(name) >= 1, "EnvVar.name must be at least 1 characters"
+        name == Undefined or len(name) <= 253, "EnvVar.name must be at most 253 characters"
         value == Undefined or len(value) <= 32768, "EnvVar.value must be at most 32768 characters"
 
 env_var_json = lambda v: EnvVar -> {str:} {
@@ -513,8 +589,8 @@ schema FieldRef:
     fieldPath: str
 
     check:
-        len(fieldPath) >= 1, "FieldRef.fieldPath must be at least 1 characters"
-        len(fieldPath) <= 253, "FieldRef.fieldPath must be at most 253 characters"
+        fieldPath == Undefined or len(fieldPath) >= 1, "FieldRef.fieldPath must be at least 1 characters"
+        fieldPath == Undefined or len(fieldPath) <= 253, "FieldRef.fieldPath must be at most 253 characters"
 
 field_ref_json = lambda v: FieldRef -> {str:} {
     _d = {
@@ -529,10 +605,10 @@ schema KeyToPath:
     path: str
 
     check:
-        len(key) >= 1, "KeyToPath.key must be at least 1 characters"
-        len(key) <= 253, "KeyToPath.key must be at most 253 characters"
-        len(path) >= 1, "KeyToPath.path must be at least 1 characters"
-        len(path) <= 4096, "KeyToPath.path must be at most 4096 characters"
+        key == Undefined or len(key) >= 1, "KeyToPath.key must be at least 1 characters"
+        key == Undefined or len(key) <= 253, "KeyToPath.key must be at most 253 characters"
+        path == Undefined or len(path) >= 1, "KeyToPath.path must be at least 1 characters"
+        path == Undefined or len(path) <= 4096, "KeyToPath.path must be at most 4096 characters"
 
 key_to_path_json = lambda v: KeyToPath -> {str:} {
     _d = {
@@ -549,9 +625,9 @@ schema KeyValueStoreRef:
 
     check:
         key in ["url", "host", "port", "username", "password"], "KeyValueStoreRef.key must be one of \"url\", \"host\", \"port\", \"username\", \"password\""
-        regex.match(name, "^[a-z]([-a-z0-9]*[a-z0-9])?$"), "KeyValueStoreRef.name must match ^[a-z]([-a-z0-9]*[a-z0-9])?$"
-        len(name) >= 1, "KeyValueStoreRef.name must be at least 1 characters"
-        len(name) <= 40, "KeyValueStoreRef.name must be at most 40 characters"
+        name == Undefined or regex.match(name, "^[a-z]([-a-z0-9]*[a-z0-9])?$"), "KeyValueStoreRef.name must match ^[a-z]([-a-z0-9]*[a-z0-9])?$"
+        name == Undefined or len(name) >= 1, "KeyValueStoreRef.name must be at least 1 characters"
+        name == Undefined or len(name) <= 40, "KeyValueStoreRef.name must be at most 40 characters"
 
 key_value_store_ref_json = lambda v: KeyValueStoreRef -> {str:} {
     _d = {
@@ -567,9 +643,9 @@ schema ManagedSecretRef:
     optional?: bool
 
     check:
-        regex.match(name, "^[A-Za-z_][A-Za-z0-9_]*$"), "ManagedSecretRef.name must match ^[A-Za-z_][A-Za-z0-9_]*$"
-        len(name) >= 1, "ManagedSecretRef.name must be at least 1 characters"
-        len(name) <= 253, "ManagedSecretRef.name must be at most 253 characters"
+        name == Undefined or regex.match(name, "^[A-Za-z_][A-Za-z0-9_]*$"), "ManagedSecretRef.name must match ^[A-Za-z_][A-Za-z0-9_]*$"
+        name == Undefined or len(name) >= 1, "ManagedSecretRef.name must be at least 1 characters"
+        name == Undefined or len(name) <= 253, "ManagedSecretRef.name must be at most 253 characters"
 
 managed_secret_ref_json = lambda v: ManagedSecretRef -> {str:} {
     _d = {
@@ -584,8 +660,8 @@ schema PVCVolumeSource:
     claimName: str
 
     check:
-        len(claimName) >= 1, "PVCVolumeSource.claimName must be at least 1 characters"
-        len(claimName) <= 253, "PVCVolumeSource.claimName must be at most 253 characters"
+        claimName == Undefined or len(claimName) >= 1, "PVCVolumeSource.claimName must be at least 1 characters"
+        claimName == Undefined or len(claimName) <= 253, "PVCVolumeSource.claimName must be at most 253 characters"
 
 pvc_volume_source_json = lambda v: PVCVolumeSource -> {str:} {
     _d = {
@@ -624,9 +700,9 @@ schema PolicyRule:
     verbs: [str]
 
     check:
-        len(apiGroups) >= 1, "PolicyRule.apiGroups needs at least 1 entries"
-        len(resources) >= 1, "PolicyRule.resources needs at least 1 entries"
-        len(verbs) >= 1, "PolicyRule.verbs needs at least 1 entries"
+        apiGroups == Undefined or len(apiGroups) >= 1, "PolicyRule.apiGroups needs at least 1 entries"
+        resources == Undefined or len(resources) >= 1, "PolicyRule.resources needs at least 1 entries"
+        verbs == Undefined or len(verbs) >= 1, "PolicyRule.verbs needs at least 1 entries"
 
 policy_rule_json = lambda v: PolicyRule -> {str:} {
     _d = {
@@ -653,11 +729,11 @@ schema Port:
         appProtocol == Undefined or regex.match(appProtocol, "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"), "Port.appProtocol must match ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
         appProtocol == Undefined or len(appProtocol) <= 63, "Port.appProtocol must be at most 63 characters"
         domains == Undefined or len(domains) <= 8, "Port.domains allows at most 8 entries"
-        regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "Port.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-        len(name) >= 1, "Port.name must be at least 1 characters"
-        len(name) <= 15, "Port.name must be at most 15 characters"
-        port >= 1, "Port.port must be at least 1"
-        port <= 65535, "Port.port must be at most 65535"
+        name == Undefined or regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "Port.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        name == Undefined or len(name) >= 1, "Port.name must be at least 1 characters"
+        name == Undefined or len(name) <= 15, "Port.name must be at most 15 characters"
+        port == Undefined or port >= 1, "Port.port must be at least 1"
+        port == Undefined or port <= 65535, "Port.port must be at most 65535"
         protocol in ["tcp", "udp"], "Port.protocol must be one of \"tcp\", \"udp\""
 
 port_json = lambda v: Port -> {str:} {
@@ -761,10 +837,10 @@ schema SecretKeyRef:
     optional?: bool
 
     check:
-        len(key) >= 1, "SecretKeyRef.key must be at least 1 characters"
-        len(key) <= 253, "SecretKeyRef.key must be at most 253 characters"
-        len(name) >= 1, "SecretKeyRef.name must be at least 1 characters"
-        len(name) <= 253, "SecretKeyRef.name must be at most 253 characters"
+        key == Undefined or len(key) >= 1, "SecretKeyRef.key must be at least 1 characters"
+        key == Undefined or len(key) <= 253, "SecretKeyRef.key must be at most 253 characters"
+        name == Undefined or len(name) >= 1, "SecretKeyRef.name must be at least 1 characters"
+        name == Undefined or len(name) <= 253, "SecretKeyRef.name must be at most 253 characters"
 
 secret_key_ref_json = lambda v: SecretKeyRef -> {str:} {
     _d = {
@@ -783,8 +859,8 @@ schema SecretVolumeSource:
 
     check:
         items == Undefined or len(items) <= 64, "SecretVolumeSource.items allows at most 64 entries"
-        len(name) >= 1, "SecretVolumeSource.name must be at least 1 characters"
-        len(name) <= 253, "SecretVolumeSource.name must be at most 253 characters"
+        name == Undefined or len(name) >= 1, "SecretVolumeSource.name must be at least 1 characters"
+        name == Undefined or len(name) <= 253, "SecretVolumeSource.name must be at most 253 characters"
 
 secret_volume_source_json = lambda v: SecretVolumeSource -> {str:} {
     _d = {
@@ -803,7 +879,7 @@ schema StaticSiteCDN:
 
     check:
         invalidate in ["entrypoints", "none", "all"], "StaticSiteCDN.invalidate must be one of \"entrypoints\", \"none\", \"all\""
-        len(urlMap) >= 1, "StaticSiteCDN.urlMap must be at least 1 characters"
+        urlMap == Undefined or len(urlMap) >= 1, "StaticSiteCDN.urlMap must be at least 1 characters"
 
 static_site_cdn_json = lambda v: StaticSiteCDN -> {str:} {
     _d = {
@@ -848,12 +924,12 @@ schema Volume:
     source: VolumeSource
 
     check:
-        regex.match(mountPath, "^/.*$"), "Volume.mountPath must match ^/.*$"
-        len(mountPath) >= 1, "Volume.mountPath must be at least 1 characters"
-        len(mountPath) <= 4096, "Volume.mountPath must be at most 4096 characters"
-        regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "Volume.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-        len(name) >= 1, "Volume.name must be at least 1 characters"
-        len(name) <= 63, "Volume.name must be at most 63 characters"
+        mountPath == Undefined or regex.match(mountPath, "^/.*$"), "Volume.mountPath must match ^/.*$"
+        mountPath == Undefined or len(mountPath) >= 1, "Volume.mountPath must be at least 1 characters"
+        mountPath == Undefined or len(mountPath) <= 4096, "Volume.mountPath must be at most 4096 characters"
+        name == Undefined or regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "Volume.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        name == Undefined or len(name) >= 1, "Volume.name must be at least 1 characters"
+        name == Undefined or len(name) <= 63, "Volume.name must be at most 63 characters"
 
 volume_json = lambda v: Volume -> {str:} {
     _d = {
@@ -890,9 +966,9 @@ schema WorkloadURLRef:
     name: str
 
     check:
-        regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "WorkloadURLRef.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-        len(name) >= 1, "WorkloadURLRef.name must be at least 1 characters"
-        len(name) <= 63, "WorkloadURLRef.name must be at most 63 characters"
+        name == Undefined or regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "WorkloadURLRef.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        name == Undefined or len(name) >= 1, "WorkloadURLRef.name must be at least 1 characters"
+        name == Undefined or len(name) <= 63, "WorkloadURLRef.name must be at most 63 characters"
 
 workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
     _d = {

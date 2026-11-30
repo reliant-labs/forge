@@ -95,6 +95,7 @@ var FieldProfiles = map[string]Profile{
 	"env.databaseRef":            ProfileRestricted,
 	"env.databaseRef.name":       ProfileRestricted,
 	"env.databaseRef.key":        ProfileRestricted,
+	"env.databaseRef.pooled":     ProfileRestricted,
 	// bucketRef names a bucket of the workload's own environment, like
 	// databaseRef names a database: it reaches nothing outside the env.
 	"env.bucketRef":      ProfileRestricted,

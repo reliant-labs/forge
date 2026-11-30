@@ -112,7 +112,9 @@ schema ManagedSecret(tiers.ManagedSecretRef):
 
 schema DatabaseRef(tiers.DatabaseRef):
     """A credential of a `forge.ManagedDatabase` in this env:
-    `databaseRef` on the wire. `key` defaults to the connection URI."""
+    `databaseRef` on the wire. `key` defaults to the connection URI.
+    `pooled = True` reads the database's pooler (its `spec.pooler`) instead
+    of the database itself; hosted only."""
 
 schema IdentityRef:
     """One output of this env's `forge.ManagedIdentity`, as an env value:

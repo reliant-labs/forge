@@ -379,6 +379,32 @@ type tierDerived struct {
 // tierDerivedRules is keyed by Go type name.
 var tierDerivedRules = map[string]tierDerived{
 	"ManagedKeyValueStoreSpec": keyValueStoreDerived(),
+	"ManagedDatabaseSpec":      managedDatabaseDerived(),
+}
+
+// managedDatabaseDerived mirrors the rules of ManagedDatabaseSpec.Validate
+// that span fields: an autogrow ceiling is at least the declared volume, and
+// synchronous replication needs a standby (two for dataDurability required).
+// The instance floors are read from Go.
+func managedDatabaseDerived() tierDerived {
+	minSync := v1alpha1.MinSynchronousInstances
+	minRequired := v1alpha1.MinRequiredDurabilityInstances
+	return tierDerived{
+		// A check's message is evaluated even when its condition holds, so
+		// it may not dereference an absent block: the ceiling is read
+		// through a private attribute that is 0 when nothing is declared.
+		Private: [][2]string{
+			{"_autogrowMaxGiB", "storageAutogrow.maxGiB if storageAutogrow not in [Undefined, None] else 0"},
+		},
+		Checks: []string{
+			`storageAutogrow in [Undefined, None] or _autogrowMaxGiB >= storageGiB, ` +
+				`"ManagedDatabase.storageAutogrow.maxGiB ${_autogrowMaxGiB} is below storageGiB ${storageGiB}: storageGiB is the floor autogrow grows from"`,
+			fmt.Sprintf(`synchronous in [Undefined, None] or instances >= %d, `, minSync) +
+				fmt.Sprintf(`"ManagedDatabase.synchronous needs instances >= %d (it has ${instances}): a commit waits for a standby, and a single instance has none"`, minSync),
+			fmt.Sprintf(`synchronous in [Undefined, None] or synchronous.dataDurability != %q or instances >= %d, `, v1alpha1.DatabaseDurabilityRequired, minRequired) +
+				fmt.Sprintf(`"ManagedDatabase.synchronous.dataDurability required needs instances >= %d (it has ${instances}): with one standby, losing it blocks every write; use preferred, or raise instances"`, minRequired),
+		},
+	}
 }
 
 // KeyValueStoreSizingKCL is the name of the generated table of
@@ -488,7 +514,13 @@ func writeTierSchema(b *strings.Builder, goName string, s apiext.JSONSchemaProps
 			line = fmt.Sprintf("    %s: %s = %s", p, typ, def)
 		}
 		b.WriteString(line + "\n")
-		checks = append(checks, fieldChecks(name, p, ps, !required[p] && ps.Default == nil)...)
+		// A REQUIRED field is guarded like an optional one: a check runs
+		// before KCL reports the attribute missing, so an unguarded
+		// `maxGiB >= 1` on an absent maxGiB failed with "'>=' not supported
+		// between UndefinedType and int" instead of naming the field.
+		// Guarded, the check passes and KCL's own "attribute maxGiB is
+		// missing" is the refusal.
+		checks = append(checks, fieldChecks(name, p, ps, ps.Default == nil)...)
 	}
 	typeChecks, err := typeLevelChecks(name, s)
 	if err != nil {

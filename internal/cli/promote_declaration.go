@@ -108,7 +108,10 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		return ctx, promotionDeclarationFailed(env, err)
 	}
 	if record == nil {
-		record = promotedBundle(ctx, client, env, version)
+		record, err = promotedBundle(ctx, client, env, version)
+		if err != nil {
+			return ctx, err
+		}
 	}
 	var shape release.Shape
 	var provenance release.Provenance
@@ -117,10 +120,9 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		shape, provenance = record.Shape, record.Provenance
 		from = "release " + version + "'s bundle " + shortDigest(record.Digest)
 	} else {
-		// No bundle to read it from: a scoped deploy that renders none, a
-		// bundle that could not be written or read. The promotion's own
-		// render of the release, pinned to it, is the declaration it
-		// applies.
+		// No bundle was recorded, or an older server cannot serve it.
+		// The promotion's own render of the release, pinned to it, is
+		// the declaration it applies.
 		doc, perr := projectEnvShapeFn(withHostedPinRelease(ctx, version), os.Stderr, env)
 		if perr != nil {
 			fmt.Printf("[declare] Warning: env %s's declaration was not recorded (%v).\n"+
@@ -134,6 +136,9 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 	if err != nil {
 		return ctx, fmt.Errorf("env %q: %w", env, err)
 	}
+	// Keep the chosen declaration even if this write is undeliverable:
+	// the hosted publish must retry it, not project the checkout instead.
+	ctx = withPromotedDeclaration(ctx, shape, provenance)
 	if err := declareEnvShape(ctx, client, endpoint, env, entities, shape, provenance, split); err != nil {
 		return ctx, promotionDeclarationFailed(env, err)
 	}
@@ -143,7 +148,7 @@ func declareForPromotion(ctx context.Context, env, version string, ledger envLed
 		fmt.Printf("[declare] env %s: %s (%s, %d workload(s), %d secret(s)) recorded at %s\n",
 			env, from, shape.Kind, len(shape.Workloads), len(shape.Secrets), endpoint)
 	}
-	return withPromotedDeclaration(ctx, shape, provenance), nil
+	return ctx, nil
 }
 
 // promotionDeclarationFailed is the failure rule above: nil (after a warning)
@@ -160,27 +165,28 @@ func promotionDeclarationFailed(env string, err error) error {
 // promotedBundle is the bundle of record this process recorded (or reused)
 // for (env, version) on the way to the promotion, read back from the control
 // plane: the server's record carries the shape and provenance it verified from
-// the bytes. Nil when there is none, or it cannot be read; the caller then
-// declares from the promotion's render.
-func promotedBundle(ctx context.Context, client cloudCaller, env, version string) *release.BundleRecord {
+// the bytes. Nil only when none was recorded or an older server does not
+// serve GetBundle; unexpected read failures stop the promotion.
+func promotedBundle(ctx context.Context, client cloudCaller, env, version string) (*release.BundleRecord, error) {
 	digest := recordedBundleDigest(env, version)
 	if digest == "" {
-		return nil
+		return nil, nil
 	}
 	envID, err := deploytarget.LookupHostedEnvironment(ctx, client, hostedProjectName(), env)
-	if err == nil {
-		var b *release.BundleRecord
-		if b, err = (hostedBundleClient{client: client}).GetBundleByDigest(ctx, env, envID, digest); err == nil && b != nil {
-			return b
-		}
+	if err != nil {
+		return nil, fmt.Errorf("look up env %q for release %s's bundle: %w", env, version, err)
 	}
-	// A control plane that does not serve GetBundle is an older one, whose
-	// fallback below is expected; say only what is unexpected.
-	if err != nil && !hostedErrorHasCode(err, cloud.CodeUnimplemented) && !cloud.ClaimableActive() {
-		fmt.Printf("[declare] Note: release %s's bundle %s for env %s could not be read (%v); declaring from this checkout's render of it.\n",
-			version, shortDigest(digest), env, err)
+	b, err := (hostedBundleClient{client: client}).GetBundleByDigest(ctx, env, envID, digest)
+	if hostedErrorHasCode(err, cloud.CodeUnimplemented) {
+		return nil, nil
 	}
-	return nil
+	if err != nil {
+		return nil, fmt.Errorf("read release %s's bundle %s for env %q: %w", version, shortDigest(digest), env, err)
+	}
+	if b == nil {
+		return nil, fmt.Errorf("release %s's recorded bundle %s for env %q was not found", version, shortDigest(digest), env)
+	}
+	return b, nil
 }
 
 // promotedUnitSplit is who applies each delivery unit, as the release's shape

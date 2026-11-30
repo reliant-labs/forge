@@ -31,6 +31,8 @@ type declarationPlane struct {
 	clusters []map[string]any
 	// ensureErr is what EnsureEnvironment answers instead of storing.
 	ensureErr error
+	lookupErr error
+	bundleErr error
 	// onEnsure runs on every EnsureEnvironment, before it is answered.
 	onEnsure func()
 	calls    []string
@@ -56,6 +58,9 @@ func (p *declarationPlane) Call(_ context.Context, proc string, req, out any) er
 	var reply any
 	switch proc {
 	case "controlplane.v1.DeployService/ListEnvironments":
+		if p.lookupErr != nil {
+			return p.lookupErr
+		}
 		p.mu.Lock()
 		var rows []map[string]any
 		for name, e := range p.envs {
@@ -88,6 +93,9 @@ func (p *declarationPlane) Call(_ context.Context, proc string, req, out any) er
 		p.mu.Unlock()
 		reply = map[string]any{"environment": map[string]any{"id": e.id, "name": name}, "created": !ok}
 	case procGetBundle:
+		if p.bundleErr != nil {
+			return p.bundleErr
+		}
 		digest, _ := body["digest"].(string)
 		p.mu.Lock()
 		b, ok := p.bundles[digest]
@@ -400,6 +408,67 @@ func TestPromotionDeclaresTheReleasesBundleNotTheCheckout(t *testing.T) {
 	}
 	if got, _ := plane.declared(t); got.commit != commitOf("f") {
 		t.Errorf("with no bundle the promotion declared %+v, want this checkout's render", got)
+	}
+}
+
+func TestPromotionKeepsDeclarationWhenEnsureIsUndeliverable(t *testing.T) {
+	plane := newDeclarationPlane()
+	plane.ensureErr = &cloud.Error{HTTPStatus: 503, Code: cloud.CodeUnavailable, Message: "down"}
+	withDeclarationPlane(t, plane, releaseShape("head-only", release.UnitApplierForge), commitOf("f"))
+	digest := plane.recordBundle(t, "v1.0.0", releaseShape("api", release.UnitApplierHub), release.Provenance{Commit: commitOf("a")})
+	noteBundleRecorded(t, "v1.0.0", digest)
+
+	ctx, err := declareForPromotion(context.Background(), "prod", "v1.0.0", envLedger{Hosted: true, Rendered: prodBoundTo("")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape, by := deployDeclarationFor(ctx, "prod", deployOptions{})
+	if shape == nil || by == nil || by.Commit != commitOf("a") || len(shape.Workloads) != 1 || shape.Workloads[0].Name != "api" {
+		t.Fatalf("hosted publish lost the bundle declaration after an undeliverable ensure: shape %+v, provenance %+v", shape, by)
+	}
+}
+
+func TestPromotionBundleReadFailuresDoNotDeclareCheckout(t *testing.T) {
+	unavailable := &cloud.Error{HTTPStatus: 503, Code: cloud.CodeUnavailable, Message: "down"}
+	for _, tc := range []struct {
+		name      string
+		lookupErr error
+		bundleErr error
+		missing   bool
+		fallback  bool
+	}{
+		{name: "lookup unavailable", lookupErr: unavailable},
+		{name: "lookup not found", missing: true},
+		{name: "bundle unavailable", bundleErr: unavailable},
+		{name: "recorded bundle not found", bundleErr: &cloud.Error{HTTPStatus: 404, Code: cloud.CodeNotFound, Message: "missing"}},
+		{name: "older server", bundleErr: &cloud.Error{HTTPStatus: 501, Code: cloud.CodeUnimplemented, Message: "old server"}, fallback: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plane := newDeclarationPlane()
+			withDeclarationPlane(t, plane, releaseShape("head-only", release.UnitApplierForge), commitOf("f"))
+			digest := plane.recordBundle(t, "v1.0.0", releaseShape("api", release.UnitApplierHub), release.Provenance{Commit: commitOf("a")})
+			noteBundleRecorded(t, "v1.0.0", digest)
+			plane.lookupErr, plane.bundleErr = tc.lookupErr, tc.bundleErr
+			if tc.missing {
+				delete(plane.envs, "prod")
+			}
+			_, err := declareForPromotion(context.Background(), "prod", "v1.0.0", envLedger{Hosted: true, Rendered: prodBoundTo("")}, nil)
+			if tc.fallback {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, ok := plane.declared(t); !ok || got.commit != commitOf("f") {
+					t.Fatalf("older server fallback declaration = %+v, present %v", got, ok)
+				}
+			} else {
+				if err == nil {
+					t.Fatal("recorded bundle read failure did not stop promotion")
+				}
+				if n := plane.count(procEnsureEnv); n != 0 {
+					t.Fatalf("bundle read failure made %d declaration writes", n)
+				}
+			}
+		})
 	}
 }
 

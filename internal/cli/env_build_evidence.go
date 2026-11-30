@@ -134,7 +134,8 @@ func buildEvidenceSnapshot(ctx context.Context, projectDir, env string, doc envS
 	if p.Repo == "" || !release.ValidObjectID(p.Commit) {
 		return nil, fmt.Errorf("the render has no git source to attribute it to")
 	}
-	consumers, err := compositionConsumers(doc.entities)
+	entities := withReleaseFrontendSources(doc.entities, rel)
+	consumers, err := compositionConsumers(entities)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +161,12 @@ func buildEvidenceSnapshot(ctx context.Context, projectDir, env string, doc envS
 		})
 	}
 	candidate.Closure = candidate.Selected
-	if err := bindEvidenceSlots(ctx, &candidate, doc.entities, rel, refs); err != nil {
+	if err := bindEvidenceSlots(ctx, &candidate, entities, rel, refs); err != nil {
 		return nil, err
 	}
 	composed, built, err := buildFullSnapshot(ctx, fullSnapshotInput{
 		Candidate: candidate, Bundle: input, Selected: candidate.Selected,
-		Frontends: doc.entities, ProjectDir: projectDir, Env: env,
+		Frontends: entities, ProjectDir: projectDir, Env: env,
 	})
 	if err != nil {
 		var tooLarge *bundle.ConfigTooLargeError
@@ -183,6 +184,52 @@ func buildEvidenceSnapshot(ctx context.Context, projectDir, env string, doc envS
 		return nil, err
 	}
 	return &evidenceSeal{Snapshot: composed, Digest: digest, Bundle: built, Layer: layer}, nil
+}
+
+// withReleaseFrontendSources is e with each git-sourced frontend's resolved
+// commit filled in from the source pin release rel recorded for it.
+//
+// The bundle's render (projectEnvShape) is a plain RenderKCL: it never
+// resolves a frontend's GitSource, which only the build lane does
+// (resolveFrontendEntitySources). So every frontend built from another
+// repository reached the seal with no commit, and the seal of every such env
+// was refused — "frontend <name> source is unresolved or overridden" — on the
+// very cut that had just resolved and recorded that commit. The release's own
+// pin is the commit to bind: the cut resolved it through the same resolver
+// and refused an override (addFrontendSourceArtifactsWith), and it is what
+// this release ships whichever machine seals the bundle, with no fetch.
+//
+// A frontend whose declaration does not match the recorded pin (repository,
+// ref, subdirectory), or a release that recorded none, is left as rendered,
+// and the seal refuses it as before. e itself is never modified.
+func withReleaseFrontendSources(e *KCLEntities, rel release.Release) *KCLEntities {
+	if e == nil {
+		return nil
+	}
+	var frontends []FrontendEntity
+	for i, fe := range e.Frontends {
+		if fe.Source == nil || fe.Source.Repo == "" || fe.SourceOverridden || release.ValidObjectID(fe.SourceCommit) {
+			continue
+		}
+		a, ok := rel.Artifacts[fe.Name]
+		if !ok || a.Kind != release.KindGit || a.Source == nil || !release.ValidObjectID(a.Source.Commit) {
+			continue
+		}
+		declared := toGitSource(fe.Source)
+		if a.Source.Repo != declared.Repo || a.Source.Ref != declared.Ref || a.Source.Subdir != declared.Subdir {
+			continue
+		}
+		if frontends == nil {
+			frontends = append([]FrontendEntity(nil), e.Frontends...)
+		}
+		frontends[i].SourceCommit = a.Source.Commit
+	}
+	if frontends == nil {
+		return e
+	}
+	out := *e
+	out.Frontends = frontends
+	return &out
 }
 
 // bindEvidenceSlots binds every consumer slot to the artifact the render

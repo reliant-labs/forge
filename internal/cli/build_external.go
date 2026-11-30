@@ -200,6 +200,14 @@ func buildExternalServices(ctx context.Context, services []WorkloadEntity, opts 
 	// the ledger once, by the first unit that needs it.
 	reuseBase := newReleaseReuseBase(ctx, projectDir, opts)
 	dispatch := func(svc WorkloadEntity) {
+		ctx := ctx
+		if opts.parallel {
+			// Units run beside each other and beside the other stages
+			// (build_overlap.go): prefix each one's command output.
+			var flush func()
+			ctx, flush = withBuildOutput(ctx, "[build] "+svc.Name+": ")
+			defer flush()
+		}
 		res := buildExternalUnit(ctx, svc, opts, tag, projectDir, aliases, builtImageEnv, reuseBase)
 		mu.Lock()
 		built[svc.Name] = res
@@ -263,6 +271,7 @@ func buildExternalUnit(ctx context.Context, svc WorkloadEntity, opts buildOption
 		BuildEnv:       svc.EffectiveBuildEnv(),
 		RequireReceipt: opts.composition != nil,
 	}
+	spec.Stdout, spec.Stderr = buildStreamsFor(ctx)
 	builtEnv, err := builtImageEnv(svc)
 	if err != nil {
 		r := buildResult{name: svc.Name + " (external)", kind: "external", err: err}

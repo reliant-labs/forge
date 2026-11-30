@@ -33,6 +33,17 @@ One project image carries every binary. Its ENTRYPOINT is the binary and
 its CMD the default subcommand (`server`), so a workload's `args` select
 what the pod runs, the same subcommand the host runtime runs.
 
+What runs at once. A build runs in parallel unless you pass `--no-parallel` or
+the memory budget serializes it. In parallel, the DockerBuilds run a few at a
+time after the Go builds, and a ShellBuild that pushes an `image` and declares
+no `outputs` starts with the Go builds, because its command owns its own build
+and push. A ShellBuild with no `image`, or with `outputs`, may package what the
+local builds wrote, so it waits for them, and so does every workload linked to
+it by `built_images` or a shared image. A ShellBuild still waits for each image
+its `built_images` names. If an image-pushing ShellBuild reads a file another
+build writes, pass `--no-parallel`. Each build's output while builds overlap is
+prefixed `[build] <workload>: `.
+
 ## Profile-guided builds
 
 A Go binary with a committed `cmd/<bin>/default.pgo` is built with it (Go's default `-pgo=auto`), on every runtime. `forge pgo pull --env prod` writes the file from production's CPU profiles and `forge env build` prints a `pgo:` line per binary; `pgo = forge.PGO {...}` on a `GoBuild` (or `DockerBuild.pgo`, keyed by binary) sets the source env and window, and `enabled = False` passes `-pgo=off`. Load `observability/profiles`.

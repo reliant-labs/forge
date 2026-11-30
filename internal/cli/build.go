@@ -876,6 +876,12 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 		memCaps:           memCaps,
 		configCheck:       newProjectConfigCheck(cfg, entities, opts),
 	}
+	// The ShellBuilds that read nothing the stages below write start now,
+	// beside them; the rest run after them (build_overlap.go). Every exit
+	// joins the ones started, so none is left running.
+	shell := startExternalBuildStage(ctx, entities, opts, resolvedTag)
+	defer shell.stop()
+
 	results = timedBuildStage(ctx, "go", func(ctx context.Context) []buildResult {
 		if opts.parallel {
 			return buildParallel(ctx, plan)
@@ -886,8 +892,10 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// KCL DockerBuild / ShellBuild dispatch: services whose build.type is
 	// docker or shell are built by their declared mechanism rather than
 	// the go-build path. These run after the go-builds (a failing go-build
-	// shouldn't waste time on an orthogonal docker/shell build) and are
-	// the new home for per-service image builds. See buildKCLDockerShell.
+	// shouldn't waste time on an orthogonal docker/shell build, and a
+	// Dockerfile may COPY what the go stage wrote) and are the new home for
+	// per-service image builds; a parallel build runs a few at once. See
+	// buildKCLDockerShell.
 	if entities != nil {
 		results = append(results, timedBuildStage(ctx, "images", func(ctx context.Context) []buildResult {
 			return buildKCLDockerShell(ctx, cfg, entities, opts, cfgArchForDocker, resolvedTag)
@@ -908,17 +916,18 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// forge.ShellBuild get their image constructed by a user-supplied shell
 	// command rather than forge's built-in Go-build + docker-build
 	// pipeline (the build-side escape hatch; the deploy-side one is
-	// forge.OnExternal's argv hooks). Runs after Go/docker/variant builds so a failing project
-	// build doesn't waste time on the (likely orthogonal) external
-	// services — but does NOT short-circuit on docker failures because
-	// the external builds may target a different registry / pipeline.
+	// forge.OnExternal's argv hooks). In a serial build they all run here,
+	// after Go/docker/variant builds, so a failing project build doesn't
+	// waste time on the (likely orthogonal) external services. A parallel
+	// build started the ones that push an image and write no local file
+	// above, beside those stages; this joins them and runs the rest. Neither
+	// short-circuits on a docker failure: the external builds may target a
+	// different registry / pipeline.
 	//
 	// Skip-with-warn semantics live in the runner: a missing build_cwd
 	// produces a "skipped: …" log line and an external-skip result that
 	// the summary surfaces but doesn't count as a failure.
-	externalResults, err := timedBuildStageErr(ctx, "shell", func(ctx context.Context) ([]buildResult, error) {
-		return buildExternalServiceResults(ctx, entities, cfg, opts, cfgArchForDocker, resolvedTag)
-	})
+	externalResults, err := shell.finish(ctx)
 	if err != nil {
 		return err
 	}
@@ -1684,19 +1693,14 @@ func resolveBuildTargetSet(cfg *config.ProjectConfig, entities *KCLEntities, opt
 	}, nil
 }
 
-// buildExternalServiceResults runs the external-build dispatcher for services
-// whose KCL declares a forge.ShellBuild, returning their build results.
-// Returns (nil, nil) when there is no rendered KCL or no service opts into
-// external builds.
+// runExternalBuilds runs the external-build dispatcher over services — the
+// workloads whose KCL declares a forge.ShellBuild — returning their build
+// results. Returns (nil, nil) when there are none.
 //
 // No experimental gate: a workload that declares a ShellBuild just builds. See the --target external branch in runBuild for the rationale
 // (fr-da9a6614fb).
-func buildExternalServiceResults(ctx context.Context, entities *KCLEntities, cfg *config.ProjectConfig, opts buildOptions, cfgArchForDocker, resolvedTag string) ([]buildResult, error) {
-	if entities == nil {
-		return nil, nil
-	}
-	externalSvcs := externalBuildServices(entities)
-	if len(externalSvcs) == 0 {
+func runExternalBuilds(ctx context.Context, services []WorkloadEntity, opts buildOptions, resolvedTag string) ([]buildResult, error) {
+	if len(services) == 0 {
 		return nil, nil
 	}
 	externalTag := resolvedTag
@@ -1713,7 +1717,7 @@ func buildExternalServiceResults(ctx context.Context, entities *KCLEntities, cfg
 		externalTag = t
 	}
 	projDir := projectDirForKCL()
-	return buildExternalServices(ctx, externalSvcs, opts, externalTag, projDir), nil
+	return buildExternalServices(ctx, services, opts, externalTag, projDir), nil
 }
 
 // persistProjectBuildState records the build→deploy tag handoff for a
@@ -3571,7 +3575,6 @@ func variantBuildEnv(base []string, v BuildVariant) []string {
 var compositionDockerBuilder = buildServiceDocker
 
 func buildKCLDockerShell(ctx context.Context, cfg *config.ProjectConfig, e *KCLEntities, opts buildOptions, cfgArchForDocker, resolvedTag string) []buildResult {
-	var out []buildResult
 	workloads := e.Workloads
 	aliases := map[string][]WorkloadEntity{}
 	// A --release build compares DockerBuilds that declare inputs against
@@ -3590,6 +3593,11 @@ func buildKCLDockerShell(ctx context.Context, cfg *config.ProjectConfig, e *KCLE
 			aliases[unit[0].Name] = unit[1:]
 		}
 	}
+	// Each DockerBuild is one job; a parallel build runs a few at once
+	// (imageBuildConcurrency), each one's output prefixed with its name, and
+	// the results keep the declared order.
+	workers := imageBuildConcurrency(opts)
+	var jobs []func() []buildResult
 	for _, w := range workloads {
 		switch w.Build.Type {
 		case "docker":
@@ -3604,24 +3612,37 @@ func buildKCLDockerShell(ctx context.Context, cfg *config.ProjectConfig, e *KCLE
 			}
 			checkDockerCredHelpers(os.Stdout)
 			repository, imageTag := serviceDockerImage(w, resolvedTag, opts)
-			result := timedBuild(ctx, func() buildResult {
-				if opts.composition != nil {
-					return compositionDockerBuilder(ctx, cfg, w.Name, repository, w.Build.Docker, opts, cfgArchForDocker, imageTag)
+			jobs = append(jobs, func() []buildResult {
+				ctx := ctx
+				if workers > 1 {
+					var flush func()
+					ctx, flush = withBuildOutput(ctx, "[build] "+w.Name+": ")
+					defer flush()
 				}
-				target := releaseDockerTarget{repository: repository, tag: imageTag}
-				return buildServiceDockerReusing(ctx, cfg, w, target, opts, cfgArchForDocker, projectDir, reuseBase)
+				result := timedBuild(ctx, func() buildResult {
+					if opts.composition != nil {
+						return compositionDockerBuilder(ctx, cfg, w.Name, repository, w.Build.Docker, opts, cfgArchForDocker, imageTag)
+					}
+					target := releaseDockerTarget{repository: repository, tag: imageTag}
+					return buildServiceDockerReusing(ctx, cfg, w, target, opts, cfgArchForDocker, projectDir, reuseBase)
+				})
+				result.workload = w.Name
+				out := []buildResult{result}
+				for _, alias := range aliases[w.Name] {
+					clone := result
+					clone.workload = alias.Name
+					clone.name = alias.Name + " (docker)"
+					out = append(out, clone)
+				}
+				return out
 			})
-			result.workload = w.Name
-			out = append(out, result)
-			for _, alias := range aliases[w.Name] {
-				clone := result
-				clone.workload = alias.Name
-				clone.name = alias.Name + " (docker)"
-				out = append(out, clone)
-			}
 		case "remote":
-			out = append(out, buildServiceRemote(w.Name))
+			jobs = append(jobs, func() []buildResult { return []buildResult{buildServiceRemote(w.Name)} })
 		}
+	}
+	var out []buildResult
+	for _, rs := range runBounded(workers, jobs) {
+		out = append(out, rs...)
 	}
 	return out
 }
@@ -3916,7 +3937,7 @@ func buildServiceDocker(ctx context.Context, cfg *config.ProjectConfig, svcName,
 	}
 	cmd := exec.CommandContext(ctx, "docker", dockerArgs...)
 	var endStep func(error)
-	cmd.Stdout, cmd.Stderr, endStep = buildlog.Step("docker build " + svcName)
+	cmd.Stdout, cmd.Stderr, endStep = buildStep(ctx, "docker build "+svcName)
 	err := cmd.Run()
 	endStep(err)
 	if err != nil {

@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 
 	"github.com/reliant-labs/forge/internal/cloud"
@@ -82,8 +81,9 @@ func deniedPushHint(err error, output, reference string) string {
 func dockerPush(ctx context.Context, reference string) error {
 	var captured bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", "push", reference)
-	cmd.Stdout = io.MultiWriter(os.Stdout, &captured)
-	cmd.Stderr = io.MultiWriter(os.Stderr, &captured)
+	stdout, stderr := buildStreamsFor(ctx)
+	cmd.Stdout = io.MultiWriter(stdout, &captured)
+	cmd.Stderr = io.MultiWriter(stderr, &captured)
 	err := cmd.Run()
 	if err == nil {
 		return nil

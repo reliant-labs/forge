@@ -1684,6 +1684,220 @@ bucket_env = lambda prefix: str, name: str -> {str:} {
 }
 
 # ---------------------------------------------------------------------------
+# Key-value stores: forge.KeyValueStore, where it runs, and how a workload
+# reaches it.
+# ---------------------------------------------------------------------------
+
+schema KeyValueStore:
+    """A key-value store the env's workloads share, speaking the Redis
+    protocol (Valkey): a queue backend (Sidekiq, BullMQ, Celery), a cache,
+    sessions, rate limits. A Bundle entry (`Bundle.key_value_stores`), handed
+    to a workload through `forge.key_value_store_env`, the same names in every
+    env, so app code never changes when the binding does:
+
+        key_value_stores = [forge.KeyValueStore {name = "queue", runtime = forge.OnHosted {}}]
+        ...
+        env = forge.key_value_store_env("REDIS", "queue")   # REDIS_URL, _HOST, _PORT, _USERNAME, _PASSWORD
+
+    `name` is how a forge.KeyValueStoreRef names it: an RFC-1123 label of at
+    most 40 characters starting with a letter, unique in the Bundle. On a
+    cluster or on hosting it also names the store's Service, so no workload in
+    the env may share it.
+
+    `mode` is what the store is for. "durable" (the default) persists every
+    write (AOF, fsync every second, plus snapshots) and REFUSES a write past
+    its memory rather than evict a key: what a job queue needs, since an
+    evicted key is a lost job. "cache" persists nothing and evicts the least
+    recently used key when full; a restart empties it.
+
+    `memory_mib` is the store's memory, one of 128, 256 (the default), 512,
+    1024, 2048, 4096 or 8192; the data it holds is a share of it (the rest is
+    headroom for the server and, when durable, its rewrites). `storage_gib` is
+    a durable store's volume: unset, it is derived from `memory_mib`, and it
+    may not be smaller than that floor. A cache has no volume, so it takes no
+    `storage_gib`. These rules and the sizing table are the generated
+    tiers.ManagedKeyValueStore's (pkg/deploy/v1alpha1.ManagedKeyValueStoreSpec),
+    so KCL and Go judge a declaration alike.
+
+    `deletion_policy` is what removing the declaration does to a durable
+    store's data where forge or the platform runs it: "retain" (the default)
+    keeps the volume, "delete" deletes it.
+
+    WHERE IT RUNS is its `runtime`, and there is no default:
+
+      * `forge.KeyValueStoreOnCompose {port}` — the dev Valkey, a
+        docker-compose service (`forge.valkey_workload`, forge's scaffolded
+        docker-compose.yml `valkey`) published on loopback. A host process
+        reaches it on 127.0.0.1, a container of the same compose project by
+        its service name; nothing else does.
+      * `forge.KeyValueStoreExternal {url}` — a store you operate or buy
+        (Upstash, Memorystore, ElastiCache, your own Valkey or Redis): forge
+        renders nothing for it and hands the referrer its `redis://` URL, a
+        reference (forge.ManagedSecret / forge.SecretRef), never a literal.
+        Only the `url` key is known.
+      * `forge.OnCluster {target}` — reserved for cluster provisioning;
+        render refuses it until manifest extraction supports
+        ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store
+        you operate in the meantime.
+      * `forge.OnHosted {}` — Reliant hosting runs it, one dedicated Valkey
+        with its own volume in the env's namespace, published as a
+        ManagedKeyValueStore. Only a hosted workload can reach it; `namespace`
+        is refused.
+    """
+    name: str
+    mode: "cache" | "durable" = "durable"
+    memory_mib: int = 256
+    storage_gib?: int
+    deletion_policy: "retain" | "delete" = "retain"
+    runtime: KeyValueStoreOnCompose | KeyValueStoreExternal | OnCluster | OnHosted
+    # Overrides the cluster target's namespace (forge.OnCluster only).
+    # Defaulted rather than optional: an unset attribute read by bare name in
+    # a check falls through to the module's `namespace` lambda.
+    namespace: str = ""
+    # What the ManagedKeyValueStore record carries: the generated tier spec,
+    # built from the fields above. Its checks (memory tiers, the durable
+    # volume floor, no volume on a cache) are the Go type's own.
+    spec: tiers.ManagedKeyValueStore = _kvs_spec(mode, memory_mib, storage_gib, deletion_policy)
+
+    check:
+        regex.match(name, r"^[a-z]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
+            "KeyValueStore.name '${name}' must be an RFC-1123 label of at most 40 characters starting with a letter: it names the store's Service and its credential Secret (forge-kvs-<name>)"
+        not namespace or runtime.type == "cluster", \
+            "KeyValueStore '${name}'.namespace is set, but only a store on forge.OnCluster takes one (it overrides the target's namespace); on the ${runtime.type} runtime remove it"
+
+# The generated tier spec of a KeyValueStore. storageGiB is set only when the
+# author set storage_gib, so the tier derives the durable default itself.
+_kvs_spec = lambda mode: str, memory_mib: int, storage_gib: any, deletion_policy: str -> tiers.ManagedKeyValueStore {
+    tiers.ManagedKeyValueStore {
+        mode = mode
+        memoryMiB = memory_mib
+        deletionPolicy = deletion_policy
+        if storage_gib not in [Undefined, None]:
+            storageGiB = storage_gib
+    }
+}
+
+schema KeyValueStoreOnCompose:
+    """A key-value store on the env's dev Valkey: the docker-compose service
+    `service` (default "valkey") that `forge.valkey_workload` binds,
+    published on `port` on loopback. Dev and e2e only.
+
+        _queue = forge.KeyValueStore {name = "queue", runtime = forge.KeyValueStoreOnCompose {port = plugin.resolve_port("acme-dev-valkey", 6379)}}
+        key_value_stores = [_queue]
+        workloads = _workloads + [forge.valkey_workload(_queue)]
+
+    `password` is the server's, committed on purpose like the dev postgres
+    password: the server binds loopback and holds only local test data. It is
+    URL-safe characters only, so the `redis://` URL needs no escaping.
+
+    A host process (forge.OnHost) reaches it on 127.0.0.1:`port`, and a
+    compose container of the same compose project at `<service>:6379`. A pod
+    or a hosted workload cannot, and a reference from one is refused.
+    """
+    type: "compose" = "compose"
+    service: str = "valkey"
+    port: int
+    password: str = "valkey-dev"
+
+    check:
+        port > 0 and port < 65536, "KeyValueStoreOnCompose.port must be 1..65535"
+        regex.match(service, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "KeyValueStoreOnCompose.service '${service}' must name a docker-compose service (an RFC-1123 label)"
+        regex.match(password, r"^[A-Za-z0-9._~-]{8,128}$"), \
+            "KeyValueStoreOnCompose.password must be 8..128 URL-safe characters (letters, digits, '.', '_', '~', '-'): it is written into the redis:// URL unescaped"
+
+schema KeyValueStoreExternal:
+    """A key-value store forge does not run: Upstash, Memorystore,
+    ElastiCache, a Valkey or Redis of your own.
+
+        forge.KeyValueStoreExternal {url = forge.ManagedSecret {name = "REDIS_URL"}}
+
+    `url` is the store's whole connection URL (`redis://` or `rediss://`,
+    credentials included), as a reference, never a literal: a
+    forge.ManagedSecret (the env's secret store: `forge secret set --env <env>
+    REDIS_URL`; what a hosted workload reads) or a forge.SecretRef (a
+    Kubernetes Secret on a cluster you operate). A store forge does not run is
+    one URL, so a forge.KeyValueStoreRef to it names `url` only. A compose
+    container's environment is literals, so its referrers run on forge.OnHost,
+    forge.OnCluster or forge.OnHosted.
+    """
+    type: "external" = "external"
+    url: SecretRef | ManagedSecret
+
+# The stores on a cluster or on hosting that share a name with a workload of
+# the env (each is a Service of its name in the env's namespace).
+_kvs_workload_name_clashes = lambda stores: [KeyValueStore], workloads: [any] -> [str] {
+    [s.name for s in stores if s.runtime.type in ["cluster", "hosted"] and s.name in [w.name for w in workloads]]
+}
+
+# The compose Valkey's port inside its container: where a compose container
+# of the same project dials the service (the scaffolded docker-compose.yml
+# serves it on :6379).
+_VALKEY_CONTAINER_PORT = 6379
+
+# Every KeyValueStoreRef key of a store on the dev compose Valkey, for a
+# referrer reaching it at host:port.
+_kvs_compose_values = lambda s: KeyValueStore, host: str, port: int -> {str:str} {
+    {
+        "url" = "redis://default:${s.runtime.password}@${host}:${port}/0"
+        "host" = host
+        "port" = str(port)
+        "username" = "default"
+        "password" = s.runtime.password
+    }
+}
+
+key_value_store_env = lambda prefix: str, name: str -> {str:} {
+    """The env a workload reads key-value store `name` from: one
+    forge.KeyValueStoreRef per fact of KEY_VALUE_STORE_REF_KEYS, named
+    `<prefix>_<KEY>`:
+
+        <prefix>_URL (redis://default:<password>@<host>:<port>/0, what most
+            clients take whole), <prefix>_HOST, <prefix>_PORT,
+            <prefix>_USERNAME, <prefix>_PASSWORD.
+
+    The names are fixed in every env, so a binding change (the compose Valkey
+    in dev, the platform's in prod) never changes the app's config.
+
+        env = forge.key_value_store_env("REDIS", "queue")
+
+    A store on forge.KeyValueStoreExternal is one URL: reference it with
+    `{REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}` alone.
+    """
+    {"${prefix}_${k.upper()}": KeyValueStoreRef {name = name, key = k} for k in KEY_VALUE_STORE_REF_KEYS}
+}
+
+valkey_workload = lambda store: KeyValueStore -> Workload {
+    """The docker-compose workload that runs the env's dev Valkey for `store`
+    (a forge.KeyValueStoreOnCompose): it publishes the server on the store's
+    `port` on loopback, with the store's password, memory and mode. The
+    compose service (forge's scaffolded docker-compose.yml `valkey`) reads
+    all of it from the env below. One server runs one store, as on a cluster
+    or on hosting: a second compose store needs a compose service of its own.
+
+        _queue = forge.KeyValueStore {name = "queue", runtime = forge.KeyValueStoreOnCompose {port = plugin.resolve_port("acme-dev-valkey", 6379)}}
+        workloads = _workloads + [forge.valkey_workload(_queue)]
+    """
+    assert store.runtime.type == "compose", "forge.valkey_workload runs the dev compose Valkey, but KeyValueStore '${store.name}' is on the ${store.runtime.type} runtime: bind it to forge.KeyValueStoreOnCompose {port = ...} in this env, or drop the valkey_workload"
+    _z = tiers.KEY_VALUE_STORE_SIZING[str(store.memory_mib)]
+    _durable = store.mode == "durable"
+    Workload {
+        name = store.runtime.service
+        runtime = OnCompose {
+            service = store.runtime.service
+            env = {
+                VALKEY_PORT = str(store.runtime.port)
+                VALKEY_PASSWORD = store.runtime.password
+                VALKEY_MEMORY = "${store.memory_mib}m"
+                VALKEY_MAXMEMORY = "${_z.durableMaxMemoryMiB if _durable else _z.cacheMaxMemoryMiB}mb"
+                VALKEY_MAXMEMORY_POLICY = "noeviction" if _durable else "allkeys-lru"
+                VALKEY_APPENDONLY = "yes" if _durable else "no"
+                VALKEY_SAVE = "3600 1 300 100 60 10000" if _durable else ""
+            }
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
 # LLMs: forge.LLM, where the model gateway is, and how a workload reaches it.
 # ---------------------------------------------------------------------------
 
@@ -9639,6 +9853,10 @@ schema Bundle:
     # delivered, reached by a workload through forge.EmailRef /
     # forge.email_env. See Email.
     emails: [Email] = []
+    # Key-value stores (forge.KeyValueStore, Valkey): where each runs,
+    # reached by a workload through forge.KeyValueStoreRef /
+    # forge.key_value_store_env. See KeyValueStore.
+    key_value_stores: [KeyValueStore] = []
     # Platform dependencies rendered from helm charts (helm-as-a-RENDERER:
     # `helm template --skip-crds` → manifests folded into the normal apply
     # pipeline; NO `helm install`). Each is a renderable with a NAME the
@@ -9927,8 +10145,8 @@ schema Bundle:
             "Bundle.frontends ${[f.name for f in frontends if not f.runtime]} bind no runtime: every frontend states where it runs — bind it in this env, e.g. `runtime = forge.OnHost {} | forge.OnHosted {} | forge.OnBucket {bucket = ...} | forge.OnFirebase {project = ..., site = ...} | forge.BuildOnly {}`"
         # HOSTED IS PER WORKLOAD / FRONTEND, and it needs a control plane to
         # publish to.
-        control_plane or not _hosted_names(workloads, databases + buckets, frontends), \
-            "${_hosted_names(workloads, databases + buckets, frontends)} run on the hosted runtime (forge.OnHosted), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published"
+        control_plane or not _hosted_names(workloads, databases + buckets + key_value_stores, frontends), \
+            "${_hosted_names(workloads, databases + buckets + key_value_stores, frontends)} run on the hosted runtime (forge.OnHosted), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published"
         # A database binds a runtime, or lands on the env's cluster_target.
         all db in databases { _db_runtime(db) or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ManagedDatabase ${[db.name for db in databases if not _db_runtime(db)]} binds no runtime: set `runtime = forge.OnCluster {target = ...}` or `forge.OnHosted {}` on it (a database runs on a cluster or on the control plane, never on a host)"
@@ -9984,6 +10202,19 @@ schema Bundle:
         # secret file, never committed: the env needs one.
         not any i in infra { i.engine == "minio" } or (secret_provider and secret_provider.type == "file"), \
             "Bundle.infra ${[i.name for i in infra if i.engine == 'minio']} run MinIO on the host, whose root credentials forge generates into the env's secret file (${[_minio_root_secrets(i.name).user for i in infra if i.engine == 'minio']} and their _ROOT_PASSWORD), never into a committed one. Declare `secret_provider = forge.FileSecrets {path = \"secrets/<env>.yaml\"}` on the Bundle"
+        # A forge.KeyValueStoreRef names a store, so the name is unique.
+        len(_duplicates([s.name for s in key_value_stores])) == 0, \
+            "Bundle.key_value_stores: a key-value store name is declared twice: ${_duplicates([s.name for s in key_value_stores])}. forge.KeyValueStoreRef names one"
+        # A store forge or the platform runs is a Service of its name in the
+        # env's namespace, beside the workloads' own Services.
+        len(_kvs_workload_name_clashes(key_value_stores, workloads)) == 0, \
+            "Bundle.key_value_stores ${_kvs_workload_name_clashes(key_value_stores, workloads)} share a name with a workload: a store on forge.OnCluster or forge.OnHosted is a Service of that name in the env's namespace, so rename the store or the workload"
+        # A store on the compose Valkey needs the Valkey: a workload of that
+        # name, which runs one store.
+        all s in key_value_stores { s.runtime.type != "compose" or s.runtime.service in [w.name for w in workloads] }, \
+            "Bundle.key_value_stores ${[s.name for s in key_value_stores if s.runtime.type == 'compose' and s.runtime.service not in [w.name for w in workloads]]} are on a forge.KeyValueStoreOnCompose that no workload runs: add `forge.valkey_workload(<the KeyValueStore>)` to Bundle.workloads (it binds docker-compose.yml's `valkey` service)"
+        len(_duplicates([s.runtime.service for s in key_value_stores if s.runtime.type == "compose"])) == 0, \
+            "Bundle.key_value_stores: compose service ${_duplicates([s.runtime.service for s in key_value_stores if s.runtime.type == 'compose'])} runs more than one store: one Valkey runs one store (its mode and memory are the store's), so give each its own compose service (`service` on the KeyValueStoreOnCompose, a copy of docker-compose.yml's `valkey` service under that name)"
         # A forge.EmailRef names an Email, so the name is unique.
         len(_duplicates([e.name for e in emails])) == 0, \
             "Bundle.emails: an email name is declared twice: ${_duplicates([e.name for e in emails])}. forge.EmailRef names one"

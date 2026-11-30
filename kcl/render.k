@@ -119,6 +119,7 @@ _TFieldRef = tiers.FieldRef
 _TManagedSecretRef = tiers.ManagedSecretRef
 _TDatabaseRef = tiers.DatabaseRef
 _TBucketRef = tiers.BucketRef
+_TKeyValueStoreRef = tiers.KeyValueStoreRef
 _TWorkloadURLRef = tiers.WorkloadURLRef
 _TResources = tiers.Resources
 _TManagedIdSecret = ManagedSecret
@@ -356,6 +357,10 @@ _channel = lambda v: any -> str {
         # _email_resolve lowers every EmailRef before this; named for the
         # pre-lowering checks.
         "EmailRef" = "emailRef"
+        # _kvs_resolve lowers every KeyValueStoreRef but one to a store forge
+        # or the platform runs (forge.OnCluster, forge.OnHosted), which stays
+        # one and rides the wire as keyValueStoreRef.
+        "KeyValueStoreRef" = "keyValueStoreRef"
     }[typeof(v)]
 }
 
@@ -365,7 +370,7 @@ _channel = lambda v: any -> str {
 # the WorkloadURL, through its cluster's host gateway when it is a pod.
 _env_var = lambda name: str, v0: any, where: str, rt: any, bundle: Bundle -> any {
     hosted = rt.type == "hosted"
-    v = _idn_resolve(v0, where, rt, bundle) if typeof(v0) == "IdentityRef" else (_bucket_resolve(v0, where, rt, bundle) if typeof(v0) == "BucketRef" else (_llm_resolve(name, v0, where, rt, bundle) if typeof(v0) == "LLMRef" else (_email_resolve(v0, where, rt, bundle) if typeof(v0) == "EmailRef" else v0)))
+    v = _idn_resolve(v0, where, rt, bundle) if typeof(v0) == "IdentityRef" else (_bucket_resolve(v0, where, rt, bundle) if typeof(v0) == "BucketRef" else (_llm_resolve(name, v0, where, rt, bundle) if typeof(v0) == "LLMRef" else (_email_resolve(v0, where, rt, bundle) if typeof(v0) == "EmailRef" else (_kvs_resolve(v0, where, rt, bundle) if typeof(v0) == "KeyValueStoreRef" else v0))))
     _c = _channel(v)
     _TEnvVar {
         name = name
@@ -385,6 +390,8 @@ _env_var = lambda name: str, v0: any, where: str, rt: any, bundle: Bundle -> any
             databaseRef = _TDatabaseRef {name = v.name, key = v.key if v.key else Undefined}
         if _c == "bucketRef":
             bucketRef = _TBucketRef {name = v.name, key = v.key}
+        if _c == "keyValueStoreRef":
+            keyValueStoreRef = _TKeyValueStoreRef {name = v.name, key = v.key}
         if _c == "workloadURL" and hosted:
             workloadURL = _TWorkloadURLRef {name = _require_hosted_url_target(v.name, where, bundle)}
         if _c == "workloadURL" and not hosted:
@@ -505,6 +512,62 @@ _compose_email_env = lambda w: any, rt: any, bundle: Bundle -> {str:str} {
     _vals = {k: _email_resolve(v, "workload '${w.name}' env ${k}", rt, bundle) for k, v in w.env if typeof(v) == "EmailRef"}
     _refs = [k for k, v in _vals if typeof(v) != "str"]
     assert not _refs, "workload '${w.name}' env ${_refs}: a forge.EmailOnSMTP credential that is a secret reference cannot reach a compose container, whose environment is literals. Run the referrer on forge.OnHost {} or forge.OnCluster"
+    _vals
+}
+
+# A KeyValueStoreRef as the value its referrer reads. The dev compose Valkey
+# publishes on loopback, so a host process reads it on 127.0.0.1 and a
+# compose container of the same compose project by its service name; nothing
+# else reaches it. A forge.KeyValueStoreExternal is one URL, the reference it
+# declares, which then lowers through its own channel above. A store forge
+# renders (forge.OnCluster) or the platform runs (forge.OnHosted) KEEPS the
+# reference (the wire's keyValueStoreRef, read from its credential Secret
+# forge-kvs-<name>), and only a referrer beside it reaches it: a pod in the
+# same cluster and namespace, a hosted workload.
+_kvs_resolve = lambda v: any, where: str, rt: any, bundle: Bundle -> any {
+    _ss = [s for s in bundle.key_value_stores if s.name == v.name]
+    assert _ss, "${where}: forge.KeyValueStoreRef names key-value store '${v.name}', which this environment does not declare. Declared key-value stores: ${[s.name for s in bundle.key_value_stores]}. Declare it in Bundle.key_value_stores (forge.KeyValueStore)"
+    _s = _ss[0]
+    _st = _s.runtime.type
+    assert _st != "compose" or rt.type in ["host", "compose"], \
+        "${where}: forge.KeyValueStoreRef '${v.name}' is on forge.KeyValueStoreOnCompose, the env's dev Valkey, which listens on 127.0.0.1 of this machine, so a workload on the ${rt.type} runtime cannot reach it. Run the referrer on forge.OnHost {} or in the Valkey's compose project, or bind the store to forge.KeyValueStoreExternal {url = ...} in this env"
+    assert _st != "hosted" or rt.type == "hosted", \
+        "${where}: forge.KeyValueStoreRef '${v.name}' is on forge.OnHosted, whose credential only exists in the platform's namespace, so a workload on the ${rt.type} runtime cannot read it. Run the referrer on forge.OnHosted {}, or bind the store to forge.KeyValueStoreExternal {url = ...} in this env"
+    _at = "${_s.runtime.target.cluster}/${_s.namespace or _s.runtime.target.namespace}" if _st == "cluster" else ""
+    _from = "${rt.target.cluster}/${rt.target.namespace}" if rt.type == "cluster" else ""
+    assert _st != "cluster" or _at == _from, \
+        "${where}: forge.KeyValueStoreRef '${v.name}' is on forge.OnCluster in ${_at} (cluster/namespace), and its Service and credential Secret are reached only from a pod in that namespace; this referrer runs on the ${rt.type} runtime${' in ' + _from if _from else ''}. Run the referrer there, or bind the store to forge.KeyValueStoreExternal {url = ...} in this env"
+    assert _st != "external" or v.key == "url", \
+        "${where}: forge.KeyValueStoreRef '${v.name}' names key '${v.key}', but the store is on forge.KeyValueStoreExternal, which is one URL: reference `url` alone (`{<PREFIX>_URL = forge.KeyValueStoreRef {name = \"${v.name}\"}}`), not forge.key_value_store_env"
+    assert not (_st == "external" and rt.type == "hosted" and typeof(_s.runtime.url) == "SecretRef"), \
+        "${where}: forge.KeyValueStoreRef '${v.name}' url is a forge.SecretRef, a Kubernetes Secret a hosted workload cannot read. Use forge.ManagedSecret {name = ...} on the store's forge.KeyValueStoreExternal (the env's secret store: `forge secret set --env <env> <NAME>`)"
+    _a = _kvs_compose_address(_s, v.name, where, rt, bundle) if _st == "compose" else {}
+    v if _st in ["cluster", "hosted"] else (_s.runtime.url if _st == "external" else _kvs_compose_values(_s, _a.host, _a.port)[v.key])
+}
+
+# Where a referrer dials the dev compose Valkey: 127.0.0.1 and the published
+# port from a host process; the compose service on its container port from a
+# container of the same compose project (a referrer in another compose file,
+# or on the other side of `shared`, has no network to it, so it is refused).
+_kvs_compose_address = lambda s: any, name: str, where: str, rt: any, bundle: Bundle -> {str:} {
+    _svc = s.runtime.service
+    _vw = [w for w in bundle.workloads if w.name == _svc and w.runtime and w.runtime.type == "compose"]
+    _vrt = _vw[0].runtime if _vw else Undefined
+    _compose = rt.type == "compose"
+    _theirs = "${_vrt.file}${', shared' if _vrt.shared else ''}" if _vrt else "no compose file"
+    _mine = "${rt.file}${', shared' if rt.shared else ''}" if _compose else ""
+    assert not _compose or (_vrt and _mine == _theirs), \
+        "${where}: forge.KeyValueStoreRef '${name}' is on the Valkey compose service '${_svc}', which a compose container reaches only from the same compose project (${_theirs}); this one runs from ${_mine}. Run the referrer in the Valkey's compose file, or on forge.OnHost {}"
+    {"host": _svc, "port": _VALKEY_CONTAINER_PORT} if _compose else {"host": "127.0.0.1", "port": s.runtime.port}
+}
+
+# A compose workload's KeyValueStoreRefs as compose process env. The compose
+# process reads only literals, so a store forge.KeyValueStoreExternal names
+# by reference is refused rather than dropped.
+_compose_kvs_env = lambda w: any, rt: any, bundle: Bundle -> {str:str} {
+    _vals = {k: _kvs_resolve(v, "workload '${w.name}' env ${k}", rt, bundle) for k, v in w.env if typeof(v) == "KeyValueStoreRef"}
+    _refs = [k for k, v in _vals if typeof(v) != "str"]
+    assert not _refs, "workload '${w.name}' env ${_refs}: a forge.KeyValueStoreExternal url is a secret reference, which cannot reach a compose container, whose environment is literals. Run the referrer on forge.OnHost {} or forge.OnCluster, or bind the store to forge.KeyValueStoreOnCompose in this env"
     _vals
 }
 
@@ -1956,10 +2019,10 @@ _render_runtime = lambda w: any, rt: any, bundle: Bundle -> any {
         } | ({"optional": True} if rt.optional else {}) | {
         # The compose PROCESS env: the workload's literal env under the
         # runtime's own (the runtime block is the more specific statement).
-        # A BucketRef (an LLMRef, an EmailRef) resolves to its literal here, so the
+        # A BucketRef (an LLMRef, an EmailRef, a KeyValueStoreRef) resolves to its literal here, so the
         # compose file can hand it to the container
         # (`UPLOADS_ENDPOINT: ${UPLOADS_ENDPOINT}`).
-        "env": {k: v for k, v in w.env if typeof(v) == "str"} | _compose_bucket_env(w, rt, bundle) | _compose_llm_env(w, rt, bundle) | _compose_email_env(w, rt, bundle) | rt.env
+        "env": {k: v for k, v in w.env if typeof(v) == "str"} | _compose_bucket_env(w, rt, bundle) | _compose_llm_env(w, rt, bundle) | _compose_email_env(w, rt, bundle) | _compose_kvs_env(w, rt, bundle) | rt.env
     } if rt.type == "compose" else ({
         "type": "cluster"
         "cluster": rt.target.cluster
@@ -3241,6 +3304,37 @@ _render_bucket = lambda b: Bucket -> any {
     }
 }
 
+# A key-value store forge renders (forge.OnCluster) or the platform runs
+# (forge.OnHosted), as `key_value_stores[]`: where it runs and the generated
+# tier spec, the shape of a `databases[]` entry. A compose or external store
+# is not one: it reaches its workloads as literals or a declared reference.
+_render_key_value_store = lambda s: KeyValueStore -> any {
+    _cluster = s.runtime.type == "cluster"
+    {
+        "name": s.name
+        "runtime": s.runtime.type
+        "cluster": s.runtime.target.cluster if _cluster else None
+        "namespace": (s.namespace or s.runtime.target.namespace) if _cluster else None
+        "spec": tiers.managed_key_value_store_json(s.spec)
+    }
+}
+
+# A store on forge.OnCluster as its forge.dev ManagedKeyValueStore record in
+# the target's namespace, which manifest extraction expands into the Valkey
+# (pkg/deploy), exactly as a cluster ManagedDatabase record is expanded.
+_render_managed_key_value_store_record = lambda kv: any, part_of: str -> any {
+    {
+        apiVersion = "forge.dev/v1alpha1"
+        kind = "ManagedKeyValueStore"
+        metadata = {
+            name = kv.name
+            namespace = kv.namespace
+            labels = labels_lib.managed_labels(kv.name, part_of) | {"forge.dev/cluster" = kv.cluster}
+        }
+        spec = kv.spec
+    }
+}
+
 # A forge.Bucket as release.ShapeBucket: its name, its runtime kind, and for a
 # BucketOnS3 the real bucket (the declared one, else the name) and endpoint. A
 # MinIO bucket is its name on a loopback server, and a hosted one's cloud name
@@ -3404,6 +3498,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
         + [_render_managed_database_record(db, _project) for db in _dbs if db.runtime == "cluster"] \
+        + [_render_managed_key_value_store_record(_render_key_value_store(kv), _project) for kv in b.key_value_stores if kv.runtime.type == "cluster"] \
         + ([_openbao(b).record] if b.openbao else []) \
         + [_place_on_primary(item, _pt) for item in _ingress(b, _ns)] \
         + [item for g in b.manifests for item in _raw_manifests(g, _pt, _project)] \
@@ -3425,6 +3520,8 @@ render = lambda bundle: Bundle -> any {
     _agent_telemetry_ok = _check_agent_telemetry(bundle)
     _entities = [_lower(w, bundle) for w in bundle.workloads]
     _pt = _primary_target(bundle)
+    assert not any s in bundle.key_value_stores { s.runtime.type == "cluster" }, \
+        "forge.KeyValueStore on forge.OnCluster is not yet supported: manifest extraction does not provision ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store you operate until cluster key-value-store deployment support lands"
     {
         "project": bundle.project
         "env": bundle.env
@@ -3576,6 +3673,11 @@ render = lambda bundle: Bundle -> any {
         # never a credential.
         if bundle.buckets:
             "declared_buckets": [_render_declared_bucket(b) for b in bundle.buckets]
+        # The env's key-value stores forge renders or the platform runs, as
+        # the ManagedKeyValueStore each is: present only when there is one,
+        # so an env without renders as before.
+        if any s in bundle.key_value_stores { s.runtime.type in ["cluster", "hosted"] }:
+            "key_value_stores": [_render_key_value_store(s) for s in bundle.key_value_stores if s.runtime.type in ["cluster", "hosted"]]
         if bundle.external_databases:
             "external_databases": [_render_external_database(x, bundle) for x in bundle.external_databases]
         # The APIs the project serves (forge.API): present only when declared,

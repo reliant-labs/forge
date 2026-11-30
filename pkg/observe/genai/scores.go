@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"strconv"
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/trace"
@@ -277,7 +276,7 @@ func (s Score) Attrs() []slog.Attr {
 	}
 	switch s.Type {
 	case ScoreNumeric, ScoreBoolean:
-		out = append(out, slog.String(AttrEvaluationScoreValue, strconv.FormatFloat(s.Value, 'g', -1, 64)))
+		out = append(out, slog.Float64(AttrEvaluationScoreValue, s.Value))
 	}
 	str := func(key, v string, max int) {
 		if v != "" {

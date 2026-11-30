@@ -65,7 +65,7 @@ func TestRecordScoreWritesTheEvaluationEvent(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"msg": EventEvaluationResult, "level": "INFO", "event.name": EventEvaluationResult,
-		AttrEvaluationName: "cites_source", AttrEvaluationScoreValue: "1", AttrScoreType: "boolean",
+		AttrEvaluationName: "cites_source", AttrScoreType: "boolean",
 		AttrScoreSource: "llm_judge", AttrScoreAuthor: "cites-source@2",
 		AttrScoreTraceID: testTraceID.String(), AttrScoreSpanID: testSpanID.String(),
 	} {
@@ -73,12 +73,42 @@ func TestRecordScoreWritesTheEvaluationEvent(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
 	}
+	if got := rec[AttrEvaluationScoreValue]; got != float64(1) {
+		t.Errorf("score value = %v (%T), want JSON number 1", got, got)
+	}
 	if c, _ := rec[AttrEvaluationExplanation].(string); len([]rune(c)) != MaxScoreCommentLen {
 		t.Errorf("explanation is %d characters, want it cut to %d", len([]rune(c)), MaxScoreCommentLen)
 	}
 	for _, k := range []string{AttrEvaluationScoreLabel, AttrScoreText, AttrScoreID, AttrConversationID} {
 		if _, ok := rec[k]; ok {
 			t.Errorf("%s is set on a score that has none", k)
+		}
+	}
+}
+
+func TestRecordScoreWritesNumericValues(t *testing.T) {
+	for _, tc := range []struct {
+		typ   ScoreType
+		value float64
+	}{
+		{ScoreNumeric, 0.75},
+		{ScoreNumeric, 0},
+		{ScoreBoolean, 1},
+		{ScoreBoolean, 0},
+	} {
+		var buf bytes.Buffer
+		err := RecordScore(context.Background(), slog.New(slog.NewJSONHandler(&buf, nil)), Score{
+			Name: "quality", Type: tc.typ, Value: tc.value, TraceID: testTraceID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+			t.Fatal(err)
+		}
+		if got := rec[AttrEvaluationScoreValue]; got != tc.value {
+			t.Errorf("%s score value = %v (%T), want JSON number %v", tc.typ, got, got, tc.value)
 		}
 	}
 }

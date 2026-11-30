@@ -290,14 +290,14 @@ func projectEnvShape(ctx context.Context, errOut io.Writer, envName string) (env
 		filepath.Join(projectDir, "deploy", "kcl", "kcl.mod.lock"),
 	)
 	scan := newRenderWriteScan(projectDir, false)
-	activateDevStack(ctx, projectDir, envName, renderDeclaration, inspectBlocks)
+	_, _, probed := activateDevStackRendered(ctx, projectDir, envName, renderDeclaration, inspectBlocks)
 	defer func() {
 		unpin()
 		scan.report(errOut, envName)
 		reportDeclinedWrites(errOut, kclplugin.SuppressedWrites())
 	}()
 
-	doc, err := renderEnvShape(ctx, errOut, projectDir, envName)
+	doc, err := renderEnvShapeFrom(ctx, errOut, projectDir, envName, probed)
 	if err != nil {
 		return envShapeDoc{}, err
 	}
@@ -322,6 +322,23 @@ func projectEnvShape(ctx context.Context, errOut io.Writer, envName string) (env
 // way a deploy would, render the manifests, attribute each document to its
 // cluster(s) through the deploy path's own router, and project the result.
 func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName string) (envShapeDoc, error) {
+	return renderEnvShapeFrom(ctx, errOut, projectDir, envName, nil)
+}
+
+// renderEnvShapeFrom is renderEnvShape over env's declaration as probed, when
+// deciding the render's purpose already evaluated it in the render context
+// every later render shares (activateDevStackRendered: every env that runs
+// nowhere on this machine), else over a fresh RenderKCL. The ledger
+// selections read that one declaration (ledgerForRendered) rather than
+// evaluating it again.
+//
+// One evaluation of the env's declaration per projection, as `forge env
+// render` makes (declarationFor). It used to be four — the probe, the
+// render's own, and one per ledger selection (the digests and the hosted
+// records) — about 25 of the 32 seconds a projection of control-plane's prod
+// took, and every `forge env build --release` projects twice: its
+// declaration, and its bundle.
+func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envName string, probed *KCLEntities) (envShapeDoc, error) {
 	// The project config supplies two facts, and BOTH have a fallback, so a
 	// config that does not load is not fatal here. That is deliberate:
 	// `forge env build` has always worked against an incomplete forge.yaml,
@@ -343,9 +360,13 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 			envName, shown, envName, strings.Join(envs, ", "))
 	}
 
-	entities, kerr := RenderKCL(ctx, projectDir, envName)
-	if kerr != nil {
-		return envShapeDoc{}, fmt.Errorf("render deploy/kcl/%s/: %w", envName, kerr)
+	entities := probed
+	if entities == nil {
+		rendered, kerr := RenderKCL(ctx, projectDir, envName)
+		if kerr != nil {
+			return envShapeDoc{}, fmt.Errorf("render deploy/kcl/%s/: %w", envName, kerr)
+		}
+		entities = rendered
 	}
 
 	namespace := k8sClusterFieldFromEntities(entities, "namespace")
@@ -362,7 +383,7 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 	// release-bound digests away by construction.
 	var digests map[string]string
 	if compositionSnapshotFrom(ctx) == nil {
-		if ledger, lerr := ledgerFor(ctx, projectDir, envName); lerr == nil {
+		if ledger, lerr := ledgerForRendered(ctx, projectDir, envName, entities); lerr == nil {
 			if d, _, derr := resolveDeployDigests(ctx, projectDir, envName, false, ledger.Bindings, ledger.Releases); derr == nil {
 				digests = d
 			} else {
@@ -386,7 +407,7 @@ func renderEnvShape(ctx context.Context, errOut io.Writer, projectDir, envName s
 	// this a hosted env's bundle would be an empty tree that Flux applies as
 	// "nothing" and reports Ready. They are added as the forge.dev records
 	// the platform admits, under one well-known cluster path.
-	hosted, placeholder, herr := hostedBundleObjects(ctx, projectDir, envName, entities)
+	hosted, placeholder, herr := hostedBundleObjectsRendered(ctx, projectDir, envName, entities, entities)
 	if herr != nil {
 		return envShapeDoc{}, herr
 	}
@@ -1309,6 +1330,15 @@ func shortCommit(commit string) string {
 // the hosted cluster tree. It returns placeholder=true when the records had to
 // be planned over placeholder digests (no release pins the artifacts).
 func hostedBundleObjects(ctx context.Context, projectDir, envName string, entities *KCLEntities) (objs []renderedObject, placeholder bool, err error) {
+	return hostedBundleObjectsRendered(ctx, projectDir, envName, entities, nil)
+}
+
+// hostedBundleObjectsRendered is hostedBundleObjects for a caller holding
+// env's whole declaration as rendered in this command's render context
+// (declaration; nil renders it), which the ledger selection reads instead of
+// evaluating the env's KCL again (ledgerForRendered). entities may be a
+// narrowed copy; declaration never is.
+func hostedBundleObjectsRendered(ctx context.Context, projectDir, envName string, entities, declaration *KCLEntities) (objs []renderedObject, placeholder bool, err error) {
 	if entities == nil || !entities.HasHosted() {
 		return nil, false, nil
 	}
@@ -1344,7 +1374,7 @@ func hostedBundleObjects(ctx context.Context, projectDir, envName string, entiti
 		return hostedRenderedObjects(records), false, nil
 	}
 	var pins hostedPins
-	if ledger, lerr := ledgerFor(ctx, projectDir, envName); lerr == nil {
+	if ledger, lerr := ledgerForRendered(ctx, projectDir, envName, declaration); lerr == nil {
 		if version := hostedPinReleaseFrom(ctx); version != "" {
 			if rel, rerr := ledger.Releases.Get(ctx, version); rerr == nil && rel != nil {
 				pins = hostedPins{release: version, digests: rel.SharedDigests(), registries: releaseRegistries(rel)}

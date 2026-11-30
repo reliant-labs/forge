@@ -21,6 +21,8 @@ package cli
 // silently; nothing else would notice.
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,5 +97,26 @@ func TestEnvRender_EvaluatesALocalEnvsDeclarationTwice(t *testing.T) {
 		t.Errorf("`forge env render prod` of an env that runs on this machine evaluated its declaration %d times, want 2: "+
 			"the purpose probe (allocator disarmed), then the render in the armed context. The ledger selection must "+
 			"read the render's entities (ledgerForRendered), not evaluate a third time.", n)
+	}
+}
+
+// The env's shape projection (`forge env shape`, and each `forge env build`'s
+// declaration and bundle) evaluates the declaration once too: the purpose
+// probe's render is the declaration, and both ledger selections — the
+// digests', and the hosted records' — read it (renderEnvShapeFrom).
+func TestEnvShape_EvaluatesACloudEnvsDeclarationOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("evaluates KCL; runs in task test")
+	}
+	dir := writeKCLOnceProject(t, "gke_example_us-central1_prod")
+	t.Chdir(dir)
+	kclplugin.Register()
+	before := declarationRenders.Load()
+	if _, err := projectEnvShape(context.Background(), io.Discard, "prod"); err != nil {
+		t.Fatalf("project env prod: %v", err)
+	}
+	if n := declarationRenders.Load() - before; n != 1 {
+		t.Errorf("projecting env prod's shape evaluated its declaration %d times, want 1: the purpose probe's render "+
+			"is the declaration (activateDevStackRendered), and the ledger selections read it (ledgerForRendered).", n)
 	}
 }

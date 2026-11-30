@@ -478,6 +478,7 @@ func TestDBRestoreWindowWarning(t *testing.T) {
 		{"before the observed floor", "2026-11-23T03:00:00Z", dbRestoreObserved{Earliest: earliest, RetentionDays: 7}, "before shop's earliest restorable time, 2026-11-23T03:10:00Z"},
 		// A floor later than the retention says (a new database): the floor wins.
 		{"after retention, before a recent floor", "2026-11-29T00:00:00Z", dbRestoreObserved{Earliest: now.Add(-time.Hour), RetentionDays: 7}, "earliest restorable time"},
+		{"before the floor within 14-day retention", now.Add(-10 * 24 * time.Hour).Format(time.RFC3339), dbRestoreObserved{Earliest: now.Add(-7 * 24 * time.Hour), RetentionDays: 14}, "earliest restorable time"},
 		{"a 14-day retention keeps 10 days ago", "2026-11-20T10:00:00Z", dbRestoreObserved{RetentionDays: 14}, ""},
 		{"past the observed retention", "2026-11-01T10:00:00Z", dbRestoreObserved{RetentionDays: 14}, "keeps 14 days of backups"},
 		{"unknown: platform default", "2026-11-01T10:00:00Z", dbRestoreObserved{Unknown: "signed out"}, "(platform default; forge could not read shop's own window: signed out)"},

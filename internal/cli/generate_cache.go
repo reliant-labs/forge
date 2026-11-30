@@ -161,7 +161,7 @@ func generateCacheModeFor(flags pipelineFlags) generateCacheMode {
 	// Flags that WEAKEN a run's checks. Such a run may consult a record a
 	// full-strength run made — it asks less of the tree — but never makes
 	// one: a tree that skipped its validate build has not been validated.
-	if flags.SkipValidate || flags.SkipPreChecks || flags.SkipConfigCheck {
+	if flags.SkipValidate || flags.SkipCompile || flags.SkipPreChecks || flags.SkipConfigCheck {
 		m.record = false
 	}
 	return m

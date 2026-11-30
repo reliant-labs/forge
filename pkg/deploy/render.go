@@ -83,8 +83,9 @@ type Context struct {
 	DatabaseBackup *DatabaseBackup
 
 	// DatabasePlacement pins a ManagedDatabase's instances onto the nodes
-	// that may hold data. Empty renders no placement, which is what a
-	// single-pool cluster wants.
+	// that may hold data, spreads them across zones, and picks their
+	// StorageClass. Empty renders no placement, which is what a single-pool
+	// cluster wants, and what forge's own cluster path passes.
 	DatabasePlacement *DatabasePlacement
 
 	// Telemetry, when set, is the declared telemetry (forge.Telemetry) of

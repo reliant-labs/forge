@@ -15,7 +15,10 @@ import (
 // with and without a platform placement, so any change to the Cluster is a
 // reviewed diff. "managed_database" is what forge's own cluster path renders
 // (it passes no placement); "managed_database_placement" is the hosted shape
-// with every placement field set.
+// with every placement field set. "managed_database_backup" is a target with
+// an object store and its own retention, and a database that declares no
+// backup block; "managed_database_backup_retention" is the same target with a
+// database that declares backup.retentionDays, which wins.
 // Regenerate with: go test ./pkg/deploy -run TestGoldenManagedDatabase -update
 func TestGoldenManagedDatabase(t *testing.T) {
 	placed := goldenCtx
@@ -28,15 +31,23 @@ func TestGoldenManagedDatabase(t *testing.T) {
 		StorageClass:       "standard-rwo",
 		ResizeInUseVolumes: true,
 	}
+	backedUp := goldenCtx
+	backedUp.DatabaseBackup = &DatabaseBackup{Bucket: "gs://forge-db-backups/org-demo/prod", RetentionPolicy: "7d"}
+	spec := v1alpha1.ManagedDatabaseSpec{Instances: 3, StorageGiB: 10}
+	retained := spec
+	retained.Backup = &v1alpha1.DatabaseBackupSpec{RetentionDays: 14}
 	for _, c := range []struct {
 		golden string
+		spec   v1alpha1.ManagedDatabaseSpec
 		ctx    Context
 	}{
-		{"managed_database", goldenCtx},
-		{"managed_database_placement", placed},
+		{"managed_database", spec, goldenCtx},
+		{"managed_database_placement", spec, placed},
+		{"managed_database_backup", spec, backedUp},
+		{"managed_database_backup_retention", retained, backedUp},
 	} {
 		t.Run(c.golden, func(t *testing.T) {
-			objs, err := RenderManagedDatabase("orders", v1alpha1.ManagedDatabaseSpec{Instances: 3, StorageGiB: 10}, c.ctx)
+			objs, err := RenderManagedDatabase("orders", c.spec, c.ctx)
 			if err != nil {
 				t.Fatal(err)
 			}

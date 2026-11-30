@@ -85,6 +85,7 @@ func TestGenerateHelpSurface(t *testing.T) {
 		"explain-drift",
 		"no-revert",
 		"plan",
+		"skip-compile-check",
 		"skip-config-check",
 		"skip-pre-checks",
 		"skip-validate",

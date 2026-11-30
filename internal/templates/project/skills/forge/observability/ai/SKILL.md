@@ -136,7 +136,8 @@ original attributes stay queryable. An OpenLLMetry workflow's run is its trace
 (`forge.ai.run.id` = the trace id). The rules, the names forge marks
 unverified and the golden vectors are in the package
 (`reliant forge project libraries observe/genai/conventions`). Message content
-is not mapped (see "Not yet").
+is not mapped (see "Not yet"). Moving from Langfuse, Helicone, OpenLLMetry or
+OpenInference, step by step: `observability/llm-migration`.
 
 ## Never sampled
 

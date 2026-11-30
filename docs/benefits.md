@@ -4183,6 +4183,7 @@ _In progress · Reliant hosting_
 - library [`pkg/llmprice`](../pkg/llmprice)
 - source [`pkg/obsbuiltin/ai_clickhouse_test.go`](../pkg/obsbuiltin/ai_clickhouse_test.go)
 - skill `observability/ai` (`forge skill load observability/ai`)
+- skill `observability/llm-migration` (`forge skill load observability/llm-migration`)
 
 <a id="release-markers"></a>
 

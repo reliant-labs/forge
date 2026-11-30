@@ -381,8 +381,10 @@ var newRules = []rolloutGroup{
 	// forge lint, at `forge env shape` and every bundle write (rollout_grade.go).
 	{IntroducedIn: "v1.12.0", Grace: &rolloutGrace{Until: "v1.13.0", Reason: "Before this release a pinned source's changes.yaml was never read, so a project whose root declares a key its source also declares differently built cleanly; warn for a release (the root's declaration ships) so each can rename the key or make the two equal before the conflict refuses the build"}, Rules: []string{RuleChangesSourceConflict}},
 	// Like blocking-index-build, table size is unknown, so the default stays
-	// advisory. Projects can opt into a gate via lint.rules.
-	{IntroducedIn: "v1.14.0", Grace: &rolloutGrace{Until: "v1.15.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
+	// advisory. Projects can opt into a gate via lint.rules. It merged (#2979)
+	// after the v1.14.0 tag, while NEXT_VERSION still named v1.14.0, so it
+	// first ships in v1.15.0 and is keyed there.
+	{IntroducedIn: "v1.15.0", Grace: &rolloutGrace{Until: "v1.16.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

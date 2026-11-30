@@ -35,6 +35,8 @@
 #                    with the pinned pre-commit
 #   licenses-go      the Go import graph's licenses (scripts/check-licenses.sh)
 #   licenses-npm     web-runtime's, when its package.json or lock changed
+#   python-sdk       sdk/python's pytest suite (scripts/ci-python-sdk-test.sh), when the
+#                    change touches sdk/python or pkg/observe/genai (N/A otherwise)
 #   golangci         golangci-lint on the changed packages (scripts/ci-golangci-changed.sh),
 #                    with the golangci-lint release CI pins (SKIP under any other)
 #
@@ -88,7 +90,7 @@ declare -A waived=()
 IFS=',' read -ra skips <<<"${CI_SKIP:-}"
 for s in "${skips[@]}"; do [[ -n "$s" ]] && waived[$s]=1; done
 
-order=(test-short flake-gate render-tests removalguard guard-tests changelog apigate verify-generated validate-kcl pre-commit licenses-go licenses-npm golangci)
+order=(test-short flake-gate render-tests removalguard guard-tests changelog apigate verify-generated validate-kcl pre-commit licenses-go licenses-npm python-sdk golangci)
 started=$SECONDS
 echo "forge pre-merge gate: $(git rev-parse --short HEAD) against $(git rev-parse --short "$base"), logs in $logs"
 
@@ -176,6 +178,7 @@ licenses_npm() {
   need npm
   (cd web-runtime && npm install --no-audit --no-fund) && scripts/check-npm-licenses.sh web-runtime
 }
+python_sdk() { scripts/ci-python-sdk-test.sh "$base"; }
 golangci() {
   command -v golangci-lint >/dev/null 2>&1 || skip "golangci-lint is not on PATH (ci-tools could not install it: see ci-tools.log)"
   # The release ci.yml's golangci job installs (install-release-tool's pin):
@@ -233,6 +236,7 @@ step apigate apigate &
 step pre-commit pre_commit &
 step licenses-go licenses_go &
 step licenses-npm licenses_npm &
+step python-sdk python_sdk &
 step golangci golangci &
 wait
 

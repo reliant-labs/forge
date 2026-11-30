@@ -48,6 +48,16 @@ const (
 	// budget pressure: cmd/go's one-hour restamp interval plus five minutes.
 	MinFloor = time.Hour + 5*time.Minute
 
+	// PressureFloor is the youngest last use a trim removes when the disk
+	// itself is running out (the volume's free space under the machine's
+	// pressure line): then a build that fails on a vanished entry, and
+	// succeeds on a rerun, is the lesser harm, because a full disk fails
+	// every build and every service on the machine. Inside it are the
+	// entries of the builds running right now, which a trim must leave to
+	// them; it removes from the oldest up, only as much as brings the free
+	// space back.
+	PressureFloor = 15 * time.Minute
+
 	// DefaultUnused is the age rule: an entry unused this long is removed
 	// whatever the cache's size. A day, so a machine that builds many
 	// branches does not keep days of entries nothing will read again; a

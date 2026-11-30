@@ -140,9 +140,26 @@ process (`go`, `compile`, `link`, `vet`, `golangci-lint`, `staticcheck`,
 bigger number: a build of any length is covered while it runs and nothing is
 retained after. A process older than 3h is a server (`go run` of a dev server),
 not a build, and does not count, or it would pin the cache for as long as it
-lives. A process table that cannot be read counts as a build 3h old. The pass
+lives. On Linux a `go run` or `go tool` whose program is running is not a build
+either: it has finished compiling and only waits on its child (on 2026-11-30 an
+hour-old `go run forge@v… project upgrade` held a 156 GiB cache filling at
+~79 GiB/h, and every pass removed nothing). What it still holds is its
+executable, and the trim never removes a cache entry a running process
+executes (`/proc/<pid>/exe`). A process table that cannot be read counts as a build 3h old. The pass
 says when this held the cutoff back, and the record carries the build's age
 (`oldest_live_build_ns` in `go_caches`).
+
+**Disk pressure.** When the volume a cache over its budget lives on has less
+free space than `go_cache_pressure_free_gib` (default: twice
+`host_reserve_gib`), the trim reaches past the floor and any live-build lease,
+least recently used first, down to 15 minutes (`gocache.PressureFloor`), and
+only as much as brings the free space back a quarter above that line or the
+cache to its low-water mark. The pass prints `DISK PRESSURE` and records
+`pressure: true`. A build that loses an entry it resolved then fails with
+`could not load export data` and succeeds on a rerun: the price of not filling
+the disk, which stops every build and service on the machine, and paid only
+under the line. A cache under its low-water mark is never trimmed for pressure:
+something else is filling the disk.
 
 A cache that still takes in more than its budget inside the floor cannot be
 trimmed to it. The pass then removes everything older, prints

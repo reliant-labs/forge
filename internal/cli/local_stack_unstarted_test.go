@@ -31,8 +31,23 @@ func TestUnstartedStackPreviewsOnlyLocalPreviewedAddresses(t *testing.T) {
 			t.Errorf("previewsDSN(%q) = %v, want %v", dsn, got, want)
 		}
 	}
-	if !u.previewsURL("http://api.localhost:21040/") || u.previewsURL("http://localhost/") || u.previewsURL("http://localhost:8080/") {
-		t.Error("previewsURL must match exactly the previewed port")
+	for raw, want := range map[string]bool{
+		"http://localhost:21040/":             true,
+		"http://api.localhost:21040/":         true,
+		"http://API.LOCALHOST.:21040/":        true,
+		"http://127.0.0.1:21040/":             true,
+		"http://[::1]:21040/":                 true,
+		"http://host.k3d.internal:21040/":     true,
+		"http://host.docker.internal:21040/":  true,
+		"http://localhost/":                   false,
+		"http://localhost:8080/":              false,
+		"https://api.example.com:21040/":      false,
+		"http://localhost.example.com:21040/": false,
+		"http://192.0.2.1:21040/":             false,
+	} {
+		if got := u.previewsURL(raw); got != want {
+			t.Errorf("previewsURL(%q) = %v, want %v", raw, got, want)
+		}
 	}
 	var none *unstartedStack
 	if none.previewsDSN("postgres://u:p@localhost:21040/app") || none.previewsURL("http://localhost:21040") {
@@ -95,6 +110,9 @@ func TestDevURLsAndStatusOnUnstartedWorktree(t *testing.T) {
 	if err := refusePreviewedURLs(u, []IngressURL{{Route: "api", URL: "http://localhost:8080/"}}); err != nil {
 		t.Fatalf("a fixed-port URL is not refused: %v", err)
 	}
+	if err := refusePreviewedURLs(u, []IngressURL{{Route: "api", URL: "https://api.example.com:21040/"}}); err != nil {
+		t.Fatalf("a remote URL at a previewed port is not refused: %v", err)
+	}
 
 	rows := []ingressURLEntry{{Route: "api", URL: "http://localhost:21040/"}, {Route: "web", URL: "http://localhost:8080/"}}
 	kept, notice := withoutPreviewedIngress(rows, u)
@@ -108,6 +126,9 @@ func TestDevURLsAndStatusOnUnstartedWorktree(t *testing.T) {
 
 func TestEnvExecPreviewedValue(t *testing.T) {
 	u := unstartedFixture()
+	if got := previewedValue(u, map[string]string{"API_URL": "https://api.example.com:21040/"}); got != "" {
+		t.Errorf("a remote workload URL at a previewed port is not refused, got %q", got)
+	}
 	if got := previewedValue(u, map[string]string{"PORT": "8080", "DATABASE_URL": "postgres://u:p@localhost:21040/app", "NAME": "x"}); got != "DATABASE_URL" {
 		t.Errorf("previewedValue = %q, want DATABASE_URL", got)
 	}

@@ -96,13 +96,17 @@ func (u *unstartedStack) previewsPort(port int) bool {
 	return false
 }
 
-// previewsURL reports whether a URL's explicit port is a previewed one.
+// previewsURL reports whether a URL targets this machine at a previewed port.
 func (u *unstartedStack) previewsURL(raw string) bool {
 	if u == nil {
 		return false
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if !isThisMachinePGHost(host) && !strings.HasSuffix(host, ".localhost") {
 		return false
 	}
 	port, err := strconv.Atoi(parsed.Port())

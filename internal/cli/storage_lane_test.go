@@ -78,6 +78,28 @@ func TestAdmitBuildJudgesEachLaneAgainstItsOwnFloor(t *testing.T) {
 	}
 }
 
+// A disk with no reading (storage.Disk.Unreadable) is admitted with one
+// warning naming it, on every lane and under an override (obs 68c8a14e).
+func TestAdmitBuildWarnsOnceAboutAnUnreadableDisk(t *testing.T) {
+	old := buildSpaceFn
+	buildSpaceFn = func(storage.Policy, ...string) ([]storage.Disk, error) {
+		return []storage.Disk{{Path: "/project", Available: 400 * storage.GiB, Capacity: 800 * storage.GiB}, {Path: "/masked", Unreadable: "statfs /masked: permission denied"}}, nil
+	}
+	t.Cleanup(func() { buildSpaceFn = old })
+	for _, tc := range []struct {
+		lane     buildLane
+		override uint64
+	}{{lane: laneHeavy}, {lane: laneHost}, {lane: laneLight}, {lane: laneHost, override: 30}} {
+		var warn bytes.Buffer
+		if err := admitBuild(policyWithReserve(60), tc.lane, tc.override, &warn, "/project"); err != nil {
+			t.Fatalf("%s lane: an unreadable disk refused the build: %v", tc.lane, err)
+		}
+		if got := warn.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "/masked") || !strings.Contains(got, "permission denied") || !strings.Contains(got, "could not obtain a free-space reading") {
+			t.Errorf("%s lane: warning = %q, want one line naming /masked and why", tc.lane, got)
+		}
+	}
+}
+
 // `forge storage check` is what the scaffolded .air.toml runs before every
 // rebuild. Its lane comes from --lane, else $FORGE_STORAGE_LANE (which env up
 // sets to host for its host processes), else heavy; its reserve from

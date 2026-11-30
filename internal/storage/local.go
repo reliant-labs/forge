@@ -180,7 +180,15 @@ func (r Runner) Local(ctx context.Context) error {
 func (r Runner) Status(ctx context.Context) error {
 	disks, spaceErr := CheckSpace(r.Policy)
 	for _, d := range disks {
-		r.print("host %s: %.1f GiB available / %.1f GiB capacity\n", d.Path, float64(d.Available)/float64(GiB), float64(d.Capacity)/float64(GiB))
+		if d.Unreadable != "" {
+			r.print("host %s: no reading (%s)\n", d.Path, d.Unreadable)
+			continue
+		}
+		fs := ""
+		if d.FSType != "" {
+			fs = " " + d.FSType
+		}
+		r.print("host %s: %.1f GiB available / %.1f GiB capacity%s\n", d.Path, float64(d.Available)/float64(GiB), float64(d.Capacity)/float64(GiB), fs)
 	}
 	if spaceErr != nil {
 		r.print("pressure: %v\n", spaceErr)

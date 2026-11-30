@@ -238,7 +238,7 @@ type scopedCompileReport struct {
 // Each package's own Error is attributed by its directory; DepsErrors only
 // repeat a dependency's, so they are not read.
 func compileScopedPackages(projectDir string, scope contractScope) (scopedCompileReport, error) {
-	args := []string{"list", "-e", "-export", "-deps", "-json=" + compileFields}
+	args := []string{"list", "-e", "-export", "-deps", noPGO, "-json=" + compileFields}
 	for _, dir := range scope {
 		args = append(args, "./"+dir+"/...")
 	}

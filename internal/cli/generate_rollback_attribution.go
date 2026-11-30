@@ -308,7 +308,7 @@ func compileWithPostRunOverlay(root string, replace map[string]postRunFile) ([]*
 		return nil, err
 	}
 
-	args := []string{"list", "-e", "-export", "-deps", "-json=" + compileFields + ",Export,Incomplete", "-overlay=" + overlayFile, "./..."}
+	args := []string{"list", "-e", "-export", "-deps", noPGO, "-json=" + compileFields + ",Export,Incomplete", "-overlay=" + overlayFile, "./..."}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	cmd.Env = goexec.CheckEnv()

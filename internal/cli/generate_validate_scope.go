@@ -310,7 +310,7 @@ func (s *generateWriteScope) compileBefore(projectDir, root string, candidates [
 	for i, p := range candidates {
 		patterns[i] = p.ImportPath
 	}
-	pkgs, err := listCompiled(projectDir, false, []string{"-overlay=" + overlayFile}, nil, patterns...)
+	pkgs, err := listCompiled(projectDir, compileFields, []string{"-overlay=" + overlayFile}, nil, patterns...)
 	if err != nil {
 		return nil, err
 	}

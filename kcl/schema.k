@@ -1256,7 +1256,8 @@ schema ManagedDatabase(Database):
 
     THE SPEC IS GENERATED. `spec` is tiers.ManagedDatabase, generated from
     forge's Go type pkg/deploy/v1alpha1.ManagedDatabaseSpec: engine, instances,
-    storageGiB and deletionPolicy. deletionPolicy defaults to RETAIN, because
+    storageGiB, deletionPolicy, restore and the optional features below.
+    deletionPolicy defaults to RETAIN, because
     deleting a declaration is not a statement about whether the data should
     exist. This wrapper adds the name (which becomes the CloudNativePG Cluster
     name and, hyphens folded, the Postgres database) and the target
@@ -1282,6 +1283,32 @@ schema ManagedDatabase(Database):
     With no `runtime`, a database lands on the env's primary cluster target
     (`Bundle.cluster_target`, else the first cluster-bound workload's), in
     `namespace` when set.
+
+    OPTIONAL FEATURES on `spec`, each absent unless declared (so a database
+    that declares none renders exactly as before), with defaults only inside
+    a declared block:
+
+        spec = {
+            storageGiB = 10
+            backup = {retentionDays = 14}         # 1-35, default 7
+            storageAutogrow = {maxGiB = 50}       # >= storageGiB, at most 500
+            pooler = {}                           # mode transaction, 1 instance
+            instances = 3
+            synchronous = {}                      # dataDurability preferred
+        }
+
+      * `backup` and `storageAutogrow` apply to Reliant hosting only: on a
+        cluster you run forge renders no backups and runs no controller to
+        grow a volume, so a cluster deploy refuses them.
+      * `pooler` runs PgBouncer in front of the database; a workload reads it
+        with `forge.DatabaseRef {name = ..., pooled = True}` (hosted only).
+      * `synchronous` makes a commit wait for a standby: it needs
+        `instances >= 2`, and `dataDurability = "required"` needs 3.
+
+    A field is accepted here so one declaration can move between bindings.
+    Where it is not applied it is REFUSED at deploy, never dropped: on
+    `forge.OnHosted {}` the control plane must advertise the feature, and a
+    cluster deploy refuses what forge does not yet render there.
 
     It is a forge.Database, so it may also declare its schema: `dialect`,
     `migrations`, `orm` and `migration_safety` (see Database).

@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -69,8 +71,12 @@ arguments are logged by Forge.
 // configuration for env layered on top. Shared by env exec and
 // `forge debug start`, so a debugged process sees exactly what env exec's
 // child would.
+//
+// In a linked worktree whose stack never started, a value carrying a port
+// only a preview produced (a DSN, a URL, a bind PORT) is the primary
+// checkout's stack's, and the child would dial or bind it: refused.
 func localWorkloadChildEnv(ctx context.Context, projectDir, env, workload string, base []string) ([]string, error) {
-	e, err := readEnvConfigEntities(ctx, projectDir, env)
+	e, unstarted, err := readEnvStackEntities(ctx, projectDir, env)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +97,9 @@ func localWorkloadChildEnv(ctx context.Context, projectDir, env, workload string
 		return nil, fmt.Errorf("workload %q is ambiguous", w.Name)
 	}
 	values := report.Workloads[0].Env
+	if name := previewedValue(unstarted, values); name != "" {
+		return nil, unstarted.refusal(fmt.Sprintf("workload %q's %s", w.Name, name), "")
+	}
 	var childEnv []string
 	if w.Runtime.Type == RuntimeHost {
 		childEnv = withHostStorageLane(hostlaunch.LayerHostEnv(base, nil, nil, values))
@@ -108,6 +117,29 @@ func localWorkloadChildEnv(ctx context.Context, projectDir, env, workload string
 		}
 	}
 	return childEnv, nil
+}
+
+// previewedValue names the first (sorted) variable whose value is a URL on a
+// previewed port, or the bare port itself; "" when none is.
+func previewedValue(unstarted *unstartedStack, values map[string]string) string {
+	if unstarted == nil {
+		return ""
+	}
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		v := strings.TrimSpace(values[name])
+		if port, err := strconv.Atoi(v); err == nil && unstarted.previewsPort(port) {
+			return name
+		}
+		if strings.Contains(v, "://") && unstarted.previewsURL(v) {
+			return name
+		}
+	}
+	return ""
 }
 
 func selectExecWorkload(e *KCLEntities, name string) (WorkloadEntity, error) {

@@ -16,12 +16,16 @@ import (
 // readEnvConfigEntities is deliberately declaration-only. In particular, it
 // must not open a secret provider before env exec has checked placement.
 //
-// It is THE render for a command that dials a stack `forge env up` runs on
-// this machine (env config/exec, db query/reset/seed, identity import, dev
-// urls): it arms this checkout's worktree facts and resolves every
-// allocate_port key to the block it already holds, claiming none. A bare
-// RenderKCL from a linked worktree resolves allocate_port to its BASE port,
-// which is the primary checkout's stack.
+// It is THE render for a command that reads a stack `forge env up` runs on
+// this machine (env config, debug's workload names): it arms this checkout's
+// worktree facts and resolves every allocate_port key to the block it already
+// holds, claiming none. A bare RenderKCL from a linked worktree resolves
+// allocate_port to its BASE port, which is the primary checkout's stack.
+//
+// A command that DIALS the stack (env exec, db query/reset/seed, identity
+// import, dev urls/status) uses readEnvStackEntities instead: the same render,
+// plus the typed fact that this linked worktree's stack was never started, so
+// a key with no block is refused rather than dialed at the primary's port.
 func readEnvConfigEntities(ctx context.Context, projectDir, env string) (*KCLEntities, error) {
 	_, restore := activateDevStack(ctx, projectDir, env, renderToLaunch, inspectBlocks)
 	defer restore()

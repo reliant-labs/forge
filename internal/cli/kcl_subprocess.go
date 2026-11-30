@@ -7,6 +7,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -90,6 +91,20 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 			args = append(args, "--materialize")
 		}
 	}
+	// A command that dials the stack (readEnvStackEntities) needs to know
+	// which keys this inspect render could only preview: the child records
+	// them in a file of the parent's choosing.
+	var previewReport string
+	if rec := blockPreviewsFrom(ctx); rec != nil && env != "" && mode == "inspect" {
+		f, err := os.CreateTemp("", "forge-kcl-previews-*.json")
+		if err != nil {
+			return nil, fmt.Errorf("create the KCL preview report: %w", err)
+		}
+		previewReport = f.Name()
+		_ = f.Close()
+		defer func() { _ = os.Remove(previewReport) }()
+		args = append(args, "--render-preview-report", previewReport)
+	}
 	for _, option := range options {
 		args = append(args, "-D", option)
 	}
@@ -110,7 +125,46 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 	if stderr.Len() > 0 {
 		_, _ = os.Stderr.Write(stderr.Bytes())
 	}
+	if previewReport != "" {
+		if err := readBlockPreviewReport(previewReport, blockPreviewsFrom(ctx)); err != nil {
+			return nil, err
+		}
+	}
 	return stdout.Bytes(), nil
+}
+
+// readBlockPreviewReport adds the previews a child recorded to rec. An empty
+// file is a child that previewed nothing.
+func readBlockPreviewReport(path string, rec *blockPreviews) error {
+	data, err := os.ReadFile(path) // #nosec G304 -- a temp file this process created
+	if err != nil {
+		return fmt.Errorf("read the KCL preview report: %w", err)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	var previews []blockPreview
+	if err := json.Unmarshal(data, &previews); err != nil {
+		return fmt.Errorf("parse the KCL preview report: %w", err)
+	}
+	for _, p := range previews {
+		rec.add(p.Key, p.Base)
+	}
+	return nil
+}
+
+// writeBlockPreviewReport is the child's half: the previews its inspect
+// render made, as JSON, at the path the parent named.
+func writeBlockPreviewReport(path string, rec *blockPreviews) error {
+	previews := rec.all()
+	if previews == nil {
+		previews = []blockPreview{}
+	}
+	data, err := json.Marshal(previews)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 // kclChildFailureTailLines bounds how much of a failed child's stdout is
@@ -142,7 +196,9 @@ const (
 	kclChildSilentNote       = "(the KCL child printed nothing on stderr or stdout before it exited)"
 )
 
-func armChildKCLContext(projectDir, env, mode string, materialize, active bool) error {
+// rec, when non-nil, records the keys an inspect render previews (the child
+// side of --render-preview-report).
+func armChildKCLContext(projectDir, env, mode string, materialize, active bool, rec *blockPreviews) error {
 	if mode != "read" && mode != "inspect" && mode != "claim" {
 		return fmt.Errorf("invalid --render-context %q: use read, inspect or claim", mode)
 	}
@@ -156,7 +212,7 @@ func armChildKCLContext(projectDir, env, mode string, materialize, active bool) 
 	kclplugin.UseStackPortStore(projectDir, env, mode != "claim")
 	switch mode {
 	case "inspect":
-		kclplugin.UseBlockAllocator(inspectBlockAllocator(projectDir, env, os.Stderr))
+		kclplugin.UseBlockAllocator(inspectBlockAllocator(projectDir, env, os.Stderr, rec))
 	case "claim":
 		// Reuse the launch arming path; renderToLaunch does not probe KCL,
 		// so the child cannot recurse into another evaluation process.

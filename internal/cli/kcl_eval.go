@@ -98,6 +98,9 @@ type kclEvalFlags struct {
 	materialize              bool
 	processRooted            bool
 	renderActive             bool
+	// previewReport is where an inspect render writes the allocate_port
+	// keys it could only preview (readEnvStackEntities reads it).
+	previewReport string
 }
 
 func newKCLEvalCmd() *cobra.Command {
@@ -175,7 +178,8 @@ Examples:
 	cmd.Flags().BoolVar(&f.materialize, "materialize", false, "Allow launch-time forge.write_file materialization")
 	cmd.Flags().BoolVar(&f.processRooted, "process-rooted", false, "Internal child already started in the project root")
 	cmd.Flags().BoolVar(&f.renderActive, "render-active", false, "Carry operation-armed dev-stack git facts")
-	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active"} {
+	cmd.Flags().StringVar(&f.previewReport, "render-preview-report", "", "Write the port-block keys an inspect render previewed to this file")
+	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active", "render-preview-report"} {
 		_ = cmd.Flags().MarkHidden(flag)
 	}
 	return cmd
@@ -203,7 +207,7 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		return err
 	}
 	if !processRooted {
-		if renderEnv != "" || renderContext != "" || materialize || renderActive {
+		if renderEnv != "" || renderContext != "" || materialize || renderActive || f.previewReport != "" {
 			return fmt.Errorf("render context requires an isolated --process-rooted child")
 		}
 		source := file
@@ -218,8 +222,15 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		return err
 	}
 
+	var previews *blockPreviews
+	if f.previewReport != "" {
+		if renderContext != "inspect" {
+			return fmt.Errorf("--render-preview-report requires --render-context inspect")
+		}
+		previews = &blockPreviews{}
+	}
 	if renderEnv != "" {
-		if err := armChildKCLContext(projectDir, renderEnv, renderContext, materialize, renderActive); err != nil {
+		if err := armChildKCLContext(projectDir, renderEnv, renderContext, materialize, renderActive, previews); err != nil {
 			return err
 		}
 	} else {
@@ -249,6 +260,11 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 	out, err := kcleval.Render(res, kcleval.Format(format))
 	if err != nil {
 		return err
+	}
+	if previews != nil {
+		if err := writeBlockPreviewReport(f.previewReport, previews); err != nil {
+			return fmt.Errorf("write the KCL preview report: %w", err)
+		}
 	}
 	if _, err := cmd.OutOrStdout().Write(out); err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -616,7 +617,15 @@ func prepareDockerBuildStorage(ctx context.Context, project string) error {
 	return nil
 }
 
+// registerBuilderMu serializes this process's builder registrations: builds
+// run at once (build_overlap.go), and the storage lock they take refuses a
+// second holder instead of waiting, which would print a spurious "storage
+// maintenance is already running" for a registration the first one made.
+var registerBuilderMu sync.Mutex
+
 func registerDockerBuilderStorage(ctx context.Context, builder string) {
+	registerBuilderMu.Lock()
+	defer registerBuilderMu.Unlock()
 	path, err := storage.DefaultPath()
 	if err == nil {
 		err = (storage.Runner{}).RegisterBuilder(ctx, path, builder)

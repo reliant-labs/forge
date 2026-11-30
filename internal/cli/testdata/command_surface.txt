@@ -90,7 +90,6 @@ forge component search	cmd	allow-version-skew:bool project-dir/C:string
 forge db	group	allow-version-skew:bool project-dir/C:string
 forge db analyze	cmd	all:bool allow-version-skew:bool base:string capture:string dir:string dsn-env:string json:bool project-dir/C:string target:string
 forge db analyze queries	cmd	all:bool allow-version-skew:bool base:string capture:string dir:string dsn-env:string json:bool project-dir/C:string target:string
-forge db backups	cmd	allow-version-skew:bool database:string db:string json:bool project-dir/C:string
 forge db introspect	cmd	allow-version-skew:bool dsn:string format:string project-dir/C:string table:string
 forge db migrate	group	allow-version-skew:bool project-dir/C:string
 forge db migrate force	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string

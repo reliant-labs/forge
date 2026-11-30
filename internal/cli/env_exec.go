@@ -119,8 +119,8 @@ func localWorkloadChildEnv(ctx context.Context, projectDir, env, workload string
 	return childEnv, nil
 }
 
-// previewedValue names the first (sorted) variable whose value is a URL on a
-// previewed port, or the bare port itself; "" when none is.
+// previewedValue names the first (sorted) variable whose value is a URL or local
+// PostgreSQL DSN on a previewed port, or the bare port itself; "" when none is.
 func previewedValue(unstarted *unstartedStack, values map[string]string) string {
 	if unstarted == nil {
 		return ""
@@ -136,6 +136,9 @@ func previewedValue(unstarted *unstartedStack, values map[string]string) string 
 			return name
 		}
 		if strings.Contains(v, "://") && unstarted.previewsURL(v) {
+			return name
+		}
+		if unstarted.previewsDSN(v) {
 			return name
 		}
 	}

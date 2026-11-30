@@ -111,6 +111,16 @@ func TestEnvExecPreviewedValue(t *testing.T) {
 	if got := previewedValue(u, map[string]string{"PORT": "8080", "DATABASE_URL": "postgres://u:p@localhost:21040/app", "NAME": "x"}); got != "DATABASE_URL" {
 		t.Errorf("previewedValue = %q, want DATABASE_URL", got)
 	}
+	for dsn, want := range map[string]string{
+		"host=localhost port=21040 dbname=app":                     "DATABASE_URL",
+		"host=localhost port=5432 dbname=app":                      "",
+		"host=db.example.com port=21040 dbname=app":                "",
+		"host=db.example.com,localhost port=5432,21040 dbname=app": "DATABASE_URL",
+	} {
+		if got := previewedValue(u, map[string]string{"DATABASE_URL": dsn}); got != want {
+			t.Errorf("previewedValue(%q) = %q, want %q", dsn, got, want)
+		}
+	}
 	if got := previewedValue(u, map[string]string{"PORT": "21040"}); got != "PORT" {
 		t.Errorf("previewedValue = %q, want PORT", got)
 	}

@@ -5066,6 +5066,7 @@ benefits:
       - library: pkg/llmprice
       - path: pkg/obsbuiltin/ai_clickhouse_test.go
       - skill: observability/ai
+      - skill: observability/llm-migration
 
   - id: release-markers
     category: run

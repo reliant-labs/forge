@@ -206,12 +206,14 @@ map('k8s.event.reason', 'BackoffLimitExceeded'), ''`, env, minutes))
 	// These successes would be discarded by the old workload-name mapping,
 	// leaving the older failures firing. Exercise both metadata locations.
 	for _, tc := range []struct {
-		name, id, kind, reason, resource, attrs string
+		name, id, kind, reason, resource, attrs, workload string
 	}{
-		{"object-name", CronRunFailed, "Job", "Completed", "", "'k8s.object.name', 'nightly-dev-29000099',"},
-		{"owner-resource", CronRunFailed, "Job", "Completed", "'k8s.cronjob.name', 'nightly-dev',", "'k8s.object.name', 'manual-run',"},
-		{"owner-log", CronRunFailed, "Job", "Completed", "", "'k8s.cronjob.name', 'nightly-dev', 'k8s.object.name', 'manual-run',"},
-		{"schedule-object", CronMissedSchedule, "CronJob", "SuccessfulCreate", "'k8s.object.name', 'nightly-dev',", ""},
+		{"object-name", CronRunFailed, "Job", "Completed", "", "'k8s.object.name', 'nightly-dev-29000099',", "unmapped-run"},
+		{"object-name-empty-workload", CronRunFailed, "Job", "Completed", "", "'k8s.object.name', 'nightly-dev-29000099',", ""},
+		{"resource-object-empty-workload", CronRunFailed, "Job", "Completed", "'k8s.object.name', 'nightly-dev-29000099',", "", ""},
+		{"owner-resource", CronRunFailed, "Job", "Completed", "'k8s.cronjob.name', 'nightly-dev',", "'k8s.object.name', 'manual-run',", "unmapped-run"},
+		{"owner-log", CronRunFailed, "Job", "Completed", "", "'k8s.cronjob.name', 'nightly-dev', 'k8s.object.name', 'manual-run',", "unmapped-run"},
+		{"schedule-object", CronMissedSchedule, "CronJob", "SuccessfulCreate", "'k8s.object.name', 'nightly-dev',", "", "unmapped-run"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := "recovery-" + tc.name
@@ -225,7 +227,7 @@ SELECT now() - INTERVAL 1 HOUR, map('reliant.env.id', '%s', 'k8s.workload.name',
 				t.Fatal("older failure must fire before the success")
 			}
 			run(fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body)
-SELECT now(), map(%s 'reliant.env.id', '%s', 'k8s.workload.name', 'unmapped-run', 'k8s.object.kind', '%s'), map(%s 'k8s.event.reason', '%s'), ''`, tc.resource, env, tc.kind, tc.attrs, tc.reason))
+SELECT now(), map(%s 'reliant.env.id', '%s', 'k8s.workload.name', '%s', 'k8s.object.kind', '%s'), map(%s 'k8s.event.reason', '%s'), ''`, tc.resource, env, tc.workload, tc.kind, tc.attrs, tc.reason))
 			if got := fired(tc.id, env); got != "" {
 				t.Fatalf("later success with stable identity must clear the older failure: %s", got)
 			}

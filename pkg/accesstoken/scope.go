@@ -390,6 +390,17 @@ const (
 	// binds to nothing (an upload names its release in the request, which a
 	// binding would not confine).
 	ScopeSBOMWrite Scope = "sbom:write"
+
+	// ScopeConnectionsManage lists, creates, tests, renames, sets the
+	// default of and deletes the person's own connections (OAuth and API
+	// key). Like the inbox scopes it is a PRODUCT scope for a Reliant API
+	// (ConnectionService), checked by that API with RequireScope; see
+	// connections.go for the rpc mapping. It is what a Reliant Engine
+	// end-user session token holds to connect that end user's accounts.
+	//
+	// It acts as a person (RequiresActingUser), is not bindable to a
+	// resource, and implies nothing. reliant:api permits it (Permits).
+	ScopeConnectionsManage Scope = "connections:manage"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -440,6 +451,7 @@ var AllScopes = []Scope{
 	ScopeMCPForge,
 	ScopeChangesRead,
 	ScopeSBOMWrite,
+	ScopeConnectionsManage,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an
@@ -519,10 +531,10 @@ func (s Set) Permits(want Scope) bool {
 	if s.Has(want) {
 		return true
 	}
-	// reliant:api is the person's whole API, and the runs, triggers and inbox
-	// scopes are slices of it: a token minted before they existed keeps every
-	// permission it had.
-	if s.Has(ScopeReliantAPI) && (isRunsOrTriggersScope(want) || isInboxScope(want)) {
+	// reliant:api is the person's whole API, and the runs, triggers, inbox
+	// and connections scopes are slices of it: a token minted before they
+	// existed keeps every permission it had.
+	if s.Has(ScopeReliantAPI) && (isRunsOrTriggersScope(want) || isInboxScope(want) || isConnectionsScope(want)) {
 		return true
 	}
 	switch want {

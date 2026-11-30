@@ -4,7 +4,7 @@ sampler entry point and configure()."""
 from __future__ import annotations
 
 import asyncio
-from importlib.metadata import entry_points
+import importlib.metadata
 
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -12,6 +12,16 @@ from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
 from opentelemetry.trace import StatusCode
 
 from reliant_forge import genai
+
+
+def entry_points_named(group, name):
+    """The installed entry points of group called name, on every Python the
+    package supports: entry_points(group=..., name=...) and .select() are
+    3.10+, and 3.9's entry_points() is a dict of group -> entry points."""
+    eps = importlib.metadata.entry_points()
+    if hasattr(eps, "select"):
+        return list(eps.select(group=group, name=name))
+    return [ep for ep in eps.get(group, ()) if ep.name == name]
 
 
 def by_name(recorder, name):
@@ -102,11 +112,25 @@ def test_a_span_starts_once(recorder):
 
 def test_keep_sampler_description_and_entry_point(monkeypatch):
     assert genai.KeepSampler(ALWAYS_OFF).get_description() == "KeepGenAI{AlwaysOffSampler}"
-    eps = entry_points(group="opentelemetry_traces_sampler", name=genai.SAMPLER_ENTRY_POINT)
+    eps = entry_points_named("opentelemetry_traces_sampler", genai.SAMPLER_ENTRY_POINT)
     assert [ep.value for ep in eps] == ["reliant_forge.genai._sampler:keep_sampler_from_env"]
     assert "TraceIdRatioBased{0.25}" in genai.keep_sampler_from_env("0.25").get_description()
     monkeypatch.delenv("OTEL_TRACES_SAMPLER_ARG", raising=False)
     assert genai.keep_sampler_from_env().get_description() == "KeepGenAI{" + genai.keep_sampler_from_env()._base.get_description() + "}"
+
+
+def test_the_entry_point_lookup_reads_the_python_3_9_shape(monkeypatch):
+    # Python 3.9's entry_points() takes no selection and returns a dict of
+    # group -> entry points: the lookup must find the sampler through it too,
+    # whatever interpreter runs this test.
+    group = "opentelemetry_traces_sampler"
+    real = entry_points_named(group, genai.SAMPLER_ENTRY_POINT)
+    as_dict = {group: tuple(real) + (importlib.metadata.EntryPoint("other", "x:y", group),)}
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda: as_dict)
+    assert [ep.value for ep in entry_points_named(group, genai.SAMPLER_ENTRY_POINT)] == [
+        "reliant_forge.genai._sampler:keep_sampler_from_env"
+    ]
+    assert entry_points_named("absent", genai.SAMPLER_ENTRY_POINT) == []
 
 
 def test_configure_reads_the_otel_env(monkeypatch):

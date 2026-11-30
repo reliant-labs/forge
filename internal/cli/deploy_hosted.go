@@ -99,9 +99,17 @@ func dispatchHostedDeploy(ctx context.Context, projectDir, envName string, opts 
 // and refusing to deploy a project whose KCL writes a file would break a
 // working deploy over a declaration it did not ask for. The warning says what
 // was not recorded and why.
+//
+// A RELEASE DEPLOY CARRIES ITS PROMOTION'S DECLARATION. The promotion recorded
+// the promoted release's own (promote_declaration.go), from its bundle, and the
+// hosted publish that follows sends that same declaration rather than
+// re-projecting this checkout over it.
 func deployDeclarationFor(ctx context.Context, envName string, opts deployOptions) (*release.Shape, *release.Provenance) {
 	if opts.dryRun {
 		return nil, nil
+	}
+	if d, ok := promotedDeclarationFrom(ctx); ok {
+		return &d.shape, &d.provenance
 	}
 	doc, err := projectEnvShapeFn(ctx, os.Stderr, envName)
 	if err != nil {

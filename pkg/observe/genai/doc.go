@@ -79,6 +79,20 @@
 //
 //	sdktrace.NewTracerProvider(sdktrace.WithSampler(genai.KeepSampler(mySampler)), ...)
 //
+// # Scores and feedback
+//
+// A score is one judgment about one target: a span, a trace, a conversation
+// or an eval sample (scores.go). A code evaluator writes one with
+// RecordScore, as the conventions' gen_ai.evaluation.result event; an end
+// user's thumbs-up is the product event EventAIFeedback, from the browser's
+// track() or observe.Track:
+//
+//	observe.Track(ctx, genai.EventAIFeedback,
+//		slog.String(genai.FeedbackPropConversationID, chatID), slog.Int(genai.FeedbackPropValue, 1))
+//
+// The hosted pipeline turns both, and the control plane's
+// ScoresService.CreateScore, into rows of one scores table.
+//
 // # Content
 //
 // No helper records a prompt or a completion. Content capture is a later,

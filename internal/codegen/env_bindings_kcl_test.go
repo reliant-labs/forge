@@ -85,9 +85,10 @@ func TestAppendEnvBinding(t *testing.T) {
 		{"dev", WorkloadKindOperator, "reaper", "_on_k3d"},
 		{"prod", WorkloadKindWorker, "mailer", "_hosted"},
 		{"prod", WorkloadKindJob, "backfill", "_hosted"},
-		// The platform refuses these: a cluster you operate is the one
-		// binding that can run them.
-		{"prod", WorkloadKindCron, "sweeper", "_on_cluster"},
+		// The platform runs a cron as a CronJob in the env's namespace.
+		{"prod", WorkloadKindCron, "sweeper", "_hosted"},
+		// The platform refuses an operator: a cluster you operate is the one
+		// binding that can run it.
 		{"prod", WorkloadKindOperator, "reaper", "_on_cluster"},
 		{"prod", WorkloadKindTool, "ctl", "_build_only"},
 		// A pre-hosting env keeps its shape: a new service lands beside its
@@ -223,21 +224,25 @@ func TestEnvBinderIn_FollowsMigrate(t *testing.T) {
 		}
 	}
 	// A refused kind never follows migrate onto the control plane.
-	if got := envBinderIn("    _hosted(wl.migrate)\n", "prod", WorkloadKindCron); got != "_on_cluster" {
-		t.Errorf("cron in a hosted env: binder = %s, want _on_cluster", got)
+	if got := envBinderIn("    _hosted(wl.migrate)\n", "prod", WorkloadKindOperator); got != "_on_cluster" {
+		t.Errorf("operator in a hosted env: binder = %s, want _on_cluster", got)
+	}
+	// A cron is admitted, so it follows migrate like a service.
+	if got := envBinderIn("    _hosted(wl.migrate)\n", "prod", WorkloadKindCron); got != "_hosted" {
+		t.Errorf("cron in a hosted env: binder = %s, want _hosted", got)
 	}
 }
 
 // A fresh scaffold's deployed envs are hosted: every kind the Restricted
 // profile admits binds `_hosted`, and only the kinds it refuses bind to a
 // cluster you operate. The refusal list must agree with the profile the
-// deploy skill documents (cron, operator).
+// deploy skill documents (operator).
 func TestEnvBinder_HostedByDefault(t *testing.T) {
 	for kind, want := range map[string]string{
 		WorkloadKindService:  "_hosted",
 		WorkloadKindWorker:   "_hosted",
 		WorkloadKindJob:      "_hosted",
-		WorkloadKindCron:     "_on_cluster",
+		WorkloadKindCron:     "_hosted",
 		WorkloadKindOperator: "_on_cluster",
 		WorkloadKindTool:     "_build_only",
 	} {
@@ -249,6 +254,11 @@ func TestEnvBinder_HostedByDefault(t *testing.T) {
 		if (HostedRefusal(kind) != "") != (want == "_on_cluster") {
 			t.Errorf("HostedRefusal(%s) = %q disagrees with its binder %s", kind, HostedRefusal(kind), want)
 		}
+	}
+	// The local loop has no host-process scheduler for a cron: it runs on
+	// the dev k3d cluster, hosted or not.
+	if got := EnvBinder(DevEnvName, WorkloadKindCron); got != "_on_k3d" {
+		t.Errorf("EnvBinder(dev, cron) = %s, want _on_k3d", got)
 	}
 }
 

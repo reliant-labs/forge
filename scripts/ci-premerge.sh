@@ -54,6 +54,16 @@
 # (nothing for the step to look at) passes. Exit status: 0 only when every
 # row is PASS, N/A or WAIVED.
 #
+# THE GATE CHECKOUT. The steps run in this machine's gate checkout of HEAD, not
+# in the calling checkout (scripts/ci-gate-checkout.sh): a checkout at a fixed
+# path under ~/.cache/forge/gate, synced to HEAD and stamped with
+# content-derived mtimes, so every package the branch did not change replays
+# its cached result from the last gate, whichever worktree ran it. A fresh
+# worktree otherwise replays nothing (the test cache keys on absolute paths and
+# mtimes): 0 of 276 packages on 2026-11-29. The caller's checkout is only
+# read; the gate judges its committed HEAD, as it always has. CI_GATE_IN_PLACE=1
+# runs in the calling checkout instead, as before.
+#
 # Logs go to $CI_LOG_DIR (default: a fresh temp dir, printed). Run it as one
 # heavy command — `reliant forge slot run -- task ci`, or your harness's heavy
 # flag — and the forge processes inside reuse that slot (FORGE_SLOT_HELD).
@@ -72,11 +82,26 @@ fi
 git rev-parse -q --verify "$base^{commit}" >/dev/null || { echo "error: cannot resolve base '$base'" >&2; exit 2; }
 
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-  echo "warning: the tree has uncommitted changes; the diff-driven steps judge $base..HEAD (committed) only" >&2
+  if [[ -n "${CI_GATE_IN_PLACE:-}" ]]; then
+    echo "warning: the tree has uncommitted changes; the diff-driven steps judge $base..HEAD (committed) only" >&2
+  else
+    echo "warning: the tree has uncommitted changes; the gate judges the committed HEAD ($(git rev-parse --short HEAD)) only, in its gate checkout" >&2
+  fi
 fi
 
 logs=${CI_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/forge-premerge.XXXXXX")}
 mkdir -p "$logs"
+logs=$(cd "$logs" && pwd)
+
+# THE GATE CHECKOUT (above): run this script again, from the commit, in the
+# machine's fixed-path checkout of it, with the logs where this caller reads
+# them. CI_GATE_CHECKOUT says this already is that run.
+if [[ -z "${CI_GATE_IN_PLACE:-}" && -z "${CI_GATE_CHECKOUT:-}" ]]; then
+  head=$(git rev-parse HEAD)
+  base=$(git rev-parse "$base^{commit}")
+  CI_LOG_DIR=$logs exec scripts/ci-gate-checkout.sh "$head" "$base" -- scripts/ci-premerge.sh "$base"
+fi
+
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/forge-premerge-scratch.XXXXXX")
 cleanup() {
   if [[ -d "$scratch/pre-commit" ]]; then git worktree remove --force "$scratch/pre-commit" >/dev/null 2>&1; fi
@@ -90,7 +115,7 @@ for s in "${skips[@]}"; do [[ -n "$s" ]] && waived[$s]=1; done
 
 order=(test-short flake-gate render-tests removalguard guard-tests changelog apigate verify-generated validate-kcl pre-commit licenses-go licenses-npm golangci)
 started=$SECONDS
-echo "forge pre-merge gate: $(git rev-parse --short HEAD) against $(git rev-parse --short "$base"), logs in $logs"
+echo "forge pre-merge gate: $(git rev-parse --short HEAD) against $(git rev-parse --short "$base") in $PWD, logs in $logs"
 
 # step NAME CMD... — run CMD with its output in $logs/NAME.log and record
 # "<status> <seconds>" in $logs/NAME.status. Exit 3 from CMD means SKIP and 4
@@ -193,13 +218,34 @@ golangci() {
 # FORGE_HEAVY_SHARE or an exported GOMAXPROCS already set it), and each step
 # on a part of that: test-short, the longest, half (go test -p defaults to
 # GOMAXPROCS), every other step a quarter, never under 2.
+#
+# TWO WAVES under 8 CPUs. A Reliant heavy command is a 4-CPU cgroup, and a
+# dozen steps at GOMAXPROCS=2 in it starved each other until golangci-lint hit
+# its 20m run.timeout and deadcodeguard its 15m -timeout (2026-11-29, a 26-min
+# gate that failed for the host's sake). So on a budget under 8 the steps run
+# in two waves, each on the whole budget: the tests first (test-short on all
+# of it, the rest of the wave on half), then the linters and the
+# generated-code checks (each on half), and the guards (on all of it) once
+# the generated-code checks are done. CI_WAVES=1 or 2 forces either.
 test_procs=
+wave_procs=
+waves=1
 read -r gate_cpus gate_cpus_src < <(scripts/ci-cpu-share.sh)
 if [[ "${gate_cpus:-0}" =~ ^[0-9]+$ ]] && ((gate_cpus > 0)); then
-  test_procs=$((gate_cpus / 2 > 2 ? gate_cpus / 2 : 2))
-  export GOMAXPROCS=$((gate_cpus / 4 > 2 ? gate_cpus / 4 : 2))
-  echo "CPU budget $gate_cpus ($gate_cpus_src): test-short GOMAXPROCS=$test_procs, every other step $GOMAXPROCS"
+  ((gate_cpus >= 8)) || waves=2
+  case "${CI_WAVES:-}" in 1 | 2) waves=$CI_WAVES ;; esac
+  if ((waves == 2)); then
+    test_procs=$((gate_cpus > 2 ? gate_cpus : 2))
+    wave_procs=$((gate_cpus / 2 > 2 ? gate_cpus / 2 : 2))
+    export GOMAXPROCS=$wave_procs
+    echo "CPU budget $gate_cpus ($gate_cpus_src): two waves; wave 1 (tests) test-short GOMAXPROCS=$test_procs, the rest $GOMAXPROCS; wave 2 (lint, generated code) $GOMAXPROCS each, then guard-tests $test_procs"
+  else
+    test_procs=$((gate_cpus / 2 > 2 ? gate_cpus / 2 : 2))
+    export GOMAXPROCS=$((gate_cpus / 4 > 2 ? gate_cpus / 4 : 2))
+    echo "CPU budget $gate_cpus ($gate_cpus_src): test-short GOMAXPROCS=$test_procs, every other step $GOMAXPROCS"
+  fi
 else
+  case "${CI_WAVES:-}" in 2) waves=2 ;; esac
   echo "CPU budget: none (${gate_cpus_src:-scripts/ci-cpu-share.sh printed nothing}); the steps run as wide as the machine"
 fi
 
@@ -210,16 +256,27 @@ tools_bin="$PWD/.forge/tools/bin"
 step ci-tools scripts/ci-tools.sh "$tools_bin"
 export PATH="$tools_bin:$PATH"
 
-step test-short test_short &
-step flake-gate flake_gate &
-step render-tests render_tests &
-step removalguard removalguard &
-step guard-tests guard_tests &
-step changelog changelog &
-step apigate apigate &
-{
-  step forge-tools forge_tools
-  if [[ $(cut -d' ' -f1 "$logs/forge-tools.status") == PASS ]]; then
+# wave_tests and wave_checks are the two waves; one wave runs both at once.
+# forge-tools (go build ./cmd/forge, the codegen tools) runs in the first, so
+# the generated-code checks that need it start with the second; in one wave
+# they start as soon as it is done.
+#
+# In two waves guard-tests starts when the generated-code checks are done, on
+# the whole budget. It is the memory giant (deadcodeguard loads the module as
+# SSA, ~7 GB resident), and a Reliant heavy command's cgroup has a 12 GiB
+# memory.high: beside verify-generated's own compile of every package it was
+# reclaimed into a 15-minute timeout (2026-11-30). After verify-generated it
+# also finds the plain compiles it needs (go list -export -test ./...) cached.
+wave_tests() {
+  step test-short test_short &
+  step flake-gate flake_gate &
+  step render-tests render_tests &
+  step removalguard removalguard &
+  step changelog changelog &
+  step apigate apigate &
+}
+generated_checks() {
+  if [[ $(cut -d' ' -f1 "$logs/forge-tools.status" 2>/dev/null) == PASS ]]; then
     step verify-generated verify_generated &
     step validate-kcl validate_kcl &
     wait
@@ -229,11 +286,32 @@ step apigate apigate &
       echo "could not build forge or install its codegen tools: see forge-tools.log" >"$logs/$s.log"
     done
   fi
-} &
-step pre-commit pre_commit &
-step licenses-go licenses_go &
-step licenses-npm licenses_npm &
-step golangci golangci &
+}
+wave_checks() {
+  step pre-commit pre_commit &
+  step licenses-go licenses_go &
+  step licenses-npm licenses_npm &
+  step golangci golangci &
+}
+if ((waves == 2)); then
+  wave_tests
+  step forge-tools forge_tools &
+  wait
+  echo "── wave 2 ($((SECONDS - started))s)"
+  wave_checks
+  {
+    generated_checks
+    GOMAXPROCS=$test_procs step guard-tests guard_tests
+  } &
+else
+  wave_tests
+  wave_checks
+  step guard-tests guard_tests &
+  {
+    step forge-tools forge_tools
+    generated_checks
+  } &
+fi
 wait
 
 failed=0

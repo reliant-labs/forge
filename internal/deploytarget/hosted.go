@@ -730,6 +730,45 @@ func checkManagedEmailsDelivered(ctx context.Context, c HostedCaller, plan []hos
 	return reader.CheckManagedEmails(emails)
 }
 
+// hostedDatabaseFeatureUses is every optional managed-database feature the
+// plan declares: each database's declared features, and each workload env
+// var that reads a database pooled, in plan order.
+func hostedDatabaseFeatureUses(plan []hostedPlanItem) []release.DatabaseFeatureUse {
+	var uses []release.DatabaseFeatureUse
+	for _, item := range plan {
+		switch spec := item.Spec.(type) {
+		case v1alpha1.ManagedDatabaseSpec:
+			for _, f := range spec.Features() {
+				uses = append(uses, release.DatabaseFeatureUse{Subject: fmt.Sprintf("managed database %q", item.Name), Feature: string(f)})
+			}
+		case v1alpha1.WorkloadSpec:
+			for _, e := range spec.Env {
+				if e.DatabaseRef != nil && e.DatabaseRef.Pooled {
+					uses = append(uses, release.DatabaseFeatureUse{Subject: fmt.Sprintf("workload %q env var %s", item.Name, e.Name), Feature: string(v1alpha1.DatabaseFeaturePooledRef)})
+				}
+			}
+		}
+	}
+	return uses
+}
+
+// checkDatabaseFeaturesApplied refuses the plan's optional managed-database
+// features unless the control plane applies each: refused, never stripped,
+// because an older control plane's CRD prunes the field and runs the
+// database without it. It asks the control plane only when the plan uses
+// one, so every other deploy costs no call.
+func checkDatabaseFeaturesApplied(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	uses := hostedDatabaseFeatureUses(plan)
+	if len(uses) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckManagedDatabaseFeatures(uses)
+}
+
 func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvRef) (wireEnvironment, bool, error) {
 	if ref.Kind == "" {
 		// Never defaulted: the kind is immutable server-side, so a guess
@@ -1276,6 +1315,7 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 //     referring workload waits on it forever.
 func hostedReferenceErrors(group ServiceGroup) []error {
 	databases := map[string]bool{}
+	pooled := map[string]bool{} // database → it declares a pooler
 	buckets := map[string]bool{}
 	emails := map[string]*v1alpha1.ManagedEmailSpec{}
 	urls := map[string]string{} // workload → "" (has a URL) or why it has none
@@ -1287,6 +1327,7 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 		switch {
 		case w.Tier == HostedTierDatabase:
 			databases[svc.Name] = true
+			pooled[svc.Name] = w.Database != nil && w.Database.Pooler != nil
 		case w.Tier == HostedTierBucket:
 			buckets[svc.Name] = true
 		case w.Tier == HostedTierEmail && w.Email != nil:
@@ -1323,6 +1364,10 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 				if e.DatabaseRef != nil && !databases[e.DatabaseRef.Name] {
 					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q, but this env declares no ManagedDatabase of that name — "+
 						"its credential Secret will never exist and the pod will never start", svc.Name, e.Name, e.DatabaseRef.Name))
+				}
+				if e.DatabaseRef != nil && e.DatabaseRef.Pooled && databases[e.DatabaseRef.Name] && !pooled[e.DatabaseRef.Name] {
+					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q pooled, but that ManagedDatabase declares no pooler — "+
+						"declare `pooler = {}` in its spec, or drop pooled", svc.Name, e.Name, e.DatabaseRef.Name))
 				}
 				if e.BucketRef != nil && !buckets[e.BucketRef.Name] {
 					errs = append(errs, fmt.Errorf("%s: env var %s references a bucket the env does not declare (bucketRef %q names no ManagedBucket) — "+
@@ -1583,6 +1628,12 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	// hosted mail would refuse the kind, or start its readers with their
 	// mail settings empty.
 	if err := checkManagedEmailsDelivered(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a managed database's optional features (retention,
+	// autogrow, pooler, synchronous replication) and pooled references: an
+	// older control plane's CRD would prune them.
+	if err := checkDatabaseFeaturesApplied(ctx, c, plan); err != nil {
 		return err
 	}
 	// Likewise for a static site's markdown negotiation or edge-log opt-out:

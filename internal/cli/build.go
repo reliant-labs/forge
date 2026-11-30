@@ -129,6 +129,9 @@ type buildOptions struct {
 	// noSBOM is --no-sbom: cut the release without generating SBOMs
 	// (build_sbom.go). Each artifact records why it has none.
 	noSBOM bool
+	// noVulnDBPull is --no-vuln-db-pull: the cut scans its SBOMs only with a
+	// vulnerability database already on this machine (vuln_gate.go).
+	noVulnDBPull bool
 	// checkForgeBridge: refuse, before any build, a project image that cannot
 	// compile against the go.work-bridged forge the host compiles against
 	// (build_forge_bridge.go). Set by `forge env build` and `forge env
@@ -222,6 +225,9 @@ type buildOptions struct {
 	// config check before the push, and whether a failure refuses it
 	// (config_check.go). "" and "auto" follow the rollout.
 	configCheck string
+	// hostedSites is the hosted-site push runBuild started beside the image
+	// stages, joined at the cut; nil builds them there in line.
+	hostedSites *hostedSiteBuild
 	// tag, when set, overrides the git-derived image tag computed by
 	// resolveImageTag. CI pipelines that pin the image to a release
 	// number (e.g. `--tag v1.2.3`) use this. Empty (the default) means
@@ -676,7 +682,7 @@ func refuseUnbuildableRelease(entities *KCLEntities, targets buildTargetSet, opt
 	return nil
 }
 
-func runBuild(ctx context.Context, opts buildOptions) error {
+func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// Under `forge env up` each step below is a span of the run's timings
 	// (up_timings.go); standalone, the spans are nil and cost nothing.
 	// "generate" is prepareBuild: the config load is noise beside the
@@ -848,10 +854,13 @@ func runBuild(ctx context.Context, opts buildOptions) error {
 	// cloud-daemon pod) serializes the Go + frontend builds and caps the
 	// child compilers, so their combined peak can't trip the OOM killer.
 	// An explicit --parallel/--no-parallel wins over the auto-decision.
-	budget := detectBuildMemoryBudget()
-	parallel, memCaps := resolveBuildConcurrency(opts.parallelSet, opts.parallel, budget)
-	opts.parallel = parallel
-	printBuildMemory(budget, memCaps)
+	memCaps := applyBuildConcurrency(&opts)
+	// When no regular frontend build can share their outputs, a parallel build
+	// pushes hosted sites beside the stages and records them at the cut.
+	opts.hostedSites = startHostedStaticSites(ctx, projectDirForKCL(), entities, opts, targets)
+	defer func() {
+		buildErr = opts.hostedSites.finishOnReturn(ctx, projectDirForKCL(), opts.env, buildErr)
+	}()
 
 	plan := buildPlan{
 		cfg:               cfg,
@@ -947,6 +956,18 @@ func runBuild(ctx context.Context, opts buildOptions) error {
 
 	printBuildSuccess(len(results), opts.outputDir)
 	return nil
+}
+
+// applyBuildConcurrency decides whether the build runs in parallel and the
+// child compilers' caps from the machine's memory budget, writes the decision
+// into opts and reports it. Extracted to hold runBuild under its statement
+// budget.
+func applyBuildConcurrency(opts *buildOptions) buildMemoryCaps {
+	budget := detectBuildMemoryBudget()
+	parallel, memCaps := resolveBuildConcurrency(opts.parallelSet, opts.parallel, budget)
+	opts.parallel = parallel
+	printBuildMemory(budget, memCaps)
+	return memCaps
 }
 
 // printBuildMemory reports the build's memory budget, except on an anonymous
@@ -1817,7 +1838,7 @@ func persistImageBuildStates(opts buildOptions, succeeded []buildResult) {
 // pushed is every image repository the build pushed (cutPushedRepositories):
 // the cut journal is written only when it names each of them.
 func finishReleaseArtifacts(ctx context.Context, opts buildOptions, entities *KCLEntities, pushed []string) error {
-	if err := buildHostedStaticSites(ctx, projectDirForKCL(), entities, opts); err != nil {
+	if err := finishHostedStaticSites(ctx, opts, entities); err != nil {
 		return err
 	}
 	if opts.release == "" && !opts.plan {
@@ -2096,6 +2117,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// Never fails the cut (vuln_gate.go).
 	vulns := scanReleaseAtCut(ctx, cutVulnInput{
 		ProjectDir: projectDir, Env: env, Entities: entities, Release: &rel, Hosted: ledger.Hosted, Log: os.Stderr,
+		NoDBPull: cutDBPullDisabled(opts.noVulnDBPull, os.Getenv),
 	})
 	created, err := ledger.Releases.Cut(ctx, rel)
 	if err != nil {

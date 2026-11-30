@@ -1,11 +1,11 @@
 ---
-name: exemptions
-description: Accepting vulnerability advisories with time-boxed, scoped exemptions; package, artifact and location matching, hosted capability requirements and fail-closed KCL edits.
+name: vuln/exemptions
+description: Accepting a vulnerability advisory with forge vuln exempt — time-boxed exemptions, package/artifact/location scopes, occurrence coverage, hosted capability requirements and fail-closed KCL edits. Use when a finding is accepted rather than patched or a scoped exemption does not cover a finding.
 ---
 
-# Vulnerability exemptions
+# Accepting vulnerability advisories
 
-**Accepting an advisory.** `forge vuln exempt` writes a time-boxed
+`forge vuln exempt` writes a time-boxed
 `forge.VulnExemption` into the env's `deploy/kcl/<env>/main.k` (or its env document),
 renders the env, and keeps the edit only if the rendered policy carries it:
 
@@ -14,8 +14,8 @@ forge vuln exempt prod CVE-2026-1234 --reason "unreachable: we never call the pa
 ```
 
 The reason is one line a reviewer can check; `--expires` is the last day it applies
-(not in the past); a CVE id covers the GHSA of the same advisory. Running it again
-with the same values changes nothing, with new ones replaces the entry. Review and
+(not in the past); a CVE id covers the GHSA of the same advisory. Rerunning it with
+the same values changes nothing; with new ones it replaces the entry. Review and
 commit it.
 
 **Scoping an exemption.** Unscoped, an exemption covers the advisory in every package
@@ -47,20 +47,20 @@ answer (a finding with no path, against a `--location` exemption) covers nothing
 OS packages list their database and doc files as locations, so scope those by
 `--package` and `--artifact` instead.
 
-An exemption's identity is its id **and** its scope: the same id with another scope is
-a second entry, added beside the first; the same id and scope with a new reason or
-expiry replaces the one entry. The render records scoped exemptions in the shape's
+An exemption's identity is its id **and** its scope: another scope adds a second
+entry; the same scope with a new reason or expiry replaces it. The render records scoped exemptions in the shape's
 `vuln_gate.scoped_exemptions`, apart from `exemptions`, so a reader that predates
 scopes never reads one as an exemption of the advisory everywhere. Hosted declaration
 and bundle recording refuse a scoped policy unless the control plane advertises both
 `shape-vuln-scoped-exemptions` (decoding) and `evaluates-scoped-vuln-exemptions`
-(occurrence-aware evaluation in promotion and vulnerability reads). Upgrade the
-control plane before using scoped policies there; decoding alone is not support.
-Local evaluation supports scopes. `ci.vuln_scan.exemptions` (forge.yaml) stays unscoped.
+(occurrence-aware promotion and reads). Upgrade the control plane before using
+scoped policies there; decoding alone is not support. Local evaluation supports
+scopes. `ci.vuln_scan.exemptions` (forge.yaml) stays unscoped.
 
-The edit is made through KCL's own parser, not text matching: it finds the literal
-`VulnExemption`, `VulnPolicy`, `DeliveryPolicy` or `Bundle` the env declares and
-splices one line in, leaving the rest of the file byte for byte. It **fails closed**:
-when it cannot be sure which declaration is effective (two policies, a computed
-`vuln_gate` or exemptions list, the id appearing somewhere it cannot read, a file
-that does not parse), it writes nothing and prints the exact lines to add by hand.
+The edit goes through KCL's own parser: it splices one line into the `VulnExemption`,
+`VulnPolicy`, `DeliveryPolicy` or `Bundle` the env declares, leaving the rest byte for
+byte. It **fails closed**: unsure which declaration is effective (two policies, a
+computed `vuln_gate` or exemptions list, the id somewhere it cannot read, a file that
+does not parse), it writes nothing and prints the lines to add by hand.
+
+For gate modes, rollout and a one-time promotion override: `vuln`.

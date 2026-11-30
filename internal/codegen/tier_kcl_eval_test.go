@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -66,6 +67,7 @@ _api = tiers.Workload {
         tiers.EnvVar { name = "POD", fieldRef = tiers.FieldRef { fieldPath = "metadata.name" } }
         tiers.EnvVar { name = "REDIS_URL", keyValueStoreRef = tiers.KeyValueStoreRef { name = "queue" } }
         tiers.EnvVar { name = "REDIS_PASSWORD", keyValueStoreRef = tiers.KeyValueStoreRef { name = "queue", key = "password" } }
+        tiers.EnvVar { name = "POOLED_URL", databaseRef = tiers.DatabaseRef { name = "orders", pooled = True } }
     ]
     namespacedRBAC = [tiers.PolicyRule { apiGroups = [""], resources = ["configmaps"], verbs = ["get"] }]
     serviceAccountAnnotations = {"iam.gke.io/gcp-service-account" = "api@p.iam.gserviceaccount.com"}
@@ -97,6 +99,14 @@ _min = tiers.Workload { image = "ghcr.io/acme/w:v1", ports = [tiers.Port { name 
 _req = tiers.Workload { image = "ghcr.io/acme/w:v1", resources = tiers.Resources { cpuRequestMillicores = 500, memoryRequestBytes = 2147483648 } }
 _ss = tiers.StaticSite { bucket = "gs://acme", keepReleases = 0, cdn = tiers.StaticSiteCDN { urlMap = "lb" } }
 _db = tiers.ManagedDatabase {}
+_dbf = tiers.ManagedDatabase {
+    instances = 3
+    storageGiB = 20
+    backup = tiers.DatabaseBackup {}
+    storageAutogrow = tiers.DatabaseStorageAutogrow { maxGiB = 40 }
+    pooler = tiers.DatabasePooler {}
+    synchronous = tiers.DatabaseSynchronous { dataDurability = "required" }
+}
 
 api = tiers.workload_json(_api)
 pod = tiers.workload_json(_pod)
@@ -106,6 +116,7 @@ min = tiers.workload_json(_min)
 req = tiers.workload_json(_req)
 ss = tiers.static_site_json(_ss)
 db = tiers.managed_database_json(_db)
+dbf = tiers.managed_database_json(_dbf)
 `)
 	if err != nil {
 		t.Fatalf("kcl: %v\n%s", err, out)
@@ -119,13 +130,14 @@ db = tiers.managed_database_json(_db)
 		Req v1alpha1.WorkloadSpec        `json:"req"`
 		SS  v1alpha1.StaticSiteSpec      `json:"ss"`
 		DB  v1alpha1.ManagedDatabaseSpec `json:"db"`
+		DBF v1alpha1.ManagedDatabaseSpec `json:"dbf"`
 	}
 	dec := json.NewDecoder(strings.NewReader(out))
 	dec.DisallowUnknownFields() // a key the Go type does not know is a generator bug
 	if err := dec.Decode(&doc); err != nil {
 		t.Fatalf("decode KCL output into the Go specs: %v\n%s", err, out)
 	}
-	for name, v := range map[string]interface{ Validate() error }{"ss": doc.SS, "db": doc.DB} {
+	for name, v := range map[string]interface{ Validate() error }{"ss": doc.SS, "db": doc.DB, "dbf": doc.DBF} {
 		if err := v.Validate(); err != nil {
 			t.Errorf("%s: KCL-authored spec fails Go Validate: %v", name, err)
 		}
@@ -219,6 +231,22 @@ db = tiers.managed_database_json(_db)
 	if ref := doc.API.Env[8].KeyValueStoreRef; ref == nil || ref.Key != v1alpha1.KeyValueStoreKeyPassword {
 		t.Errorf("explicit keyValueStoreRef.key projected as %+v, want password", ref)
 	}
+	// The optional database features: absent when undeclared, and a
+	// declared block carries Go's defaults, so the projection IS
+	// WithDefaults of the declaration.
+	if doc.DB.Backup != nil || doc.DB.StorageAutogrow != nil || doc.DB.Pooler != nil || doc.DB.Synchronous != nil {
+		t.Errorf("an empty ManagedDatabase projected an optional feature: %+v", doc.DB)
+	}
+	if !reflect.DeepEqual(doc.DBF, doc.DBF.WithDefaults()) || doc.DBF.Backup.RetentionDays != 7 || doc.DBF.Pooler.Mode != v1alpha1.DatabasePoolerTransaction ||
+		doc.DBF.Pooler.Instances != 1 || doc.DBF.StorageAutogrow.MaxGiB != 40 || doc.DBF.Synchronous.DataDurability != v1alpha1.DatabaseDurabilityRequired {
+		t.Errorf("database features = %+v, want the declared blocks with Go's defaults", doc.DBF)
+	}
+	if ref := doc.API.Env[9].DatabaseRef; ref == nil || !ref.Pooled {
+		t.Errorf("pooled databaseRef projected as %+v", ref)
+	}
+	if doc.API.Env[1].DatabaseRef.Pooled {
+		t.Error("an unpooled databaseRef projected pooled")
+	}
 	// Unset optionals are ABSENT, not null. A null would clear a CR field.
 	if strings.Contains(out, "null") {
 		t.Errorf("projection emitted a null:\n%s", out)
@@ -258,6 +286,18 @@ func TestTierKCLRejects(t *testing.T) {
 		"toleration effect enum":          {`x = tiers.Toleration { key = "k", effect = "Evict" }`, "Toleration.effect must be one of"},
 		"domains ceiling":                 {`x = tiers.Port { name = "http", port = 80, domains = ["a.x.io", "b.x.io", "c.x.io", "d.x.io", "e.x.io", "f.x.io", "g.x.io", "h.x.io", "i.x.io"] }`, "Port.domains allows at most 8 entries"},
 		"policy rule needs verbs":         {`x = tiers.PolicyRule { apiGroups = [""], resources = ["pods"] }`, "verbs"},
+		// The rules of ManagedDatabaseSpec.Validate that span fields, and
+		// the bounds of its optional features.
+		"db synchronous single instance": {`x = tiers.ManagedDatabase { synchronous = tiers.DatabaseSynchronous {} }`, "ManagedDatabase.synchronous needs instances >= 2 (it has 1)"},
+		"db required on two instances":   {`x = tiers.ManagedDatabase { instances = 2, synchronous = tiers.DatabaseSynchronous { dataDurability = "required" } }`, "ManagedDatabase.synchronous.dataDurability required needs instances >= 3 (it has 2)"},
+		"db durability enum":             {`x = tiers.DatabaseSynchronous { dataDurability = "eventual" }`, "DatabaseSynchronous.dataDurability must be one of"},
+		"db autogrow below storage":      {`x = tiers.ManagedDatabase { storageGiB = 20, storageAutogrow = tiers.DatabaseStorageAutogrow { maxGiB = 19 } }`, "ManagedDatabase.storageAutogrow.maxGiB 19 is below storageGiB 20"},
+		"db autogrow needs a ceiling":    {`x = tiers.ManagedDatabase { storageAutogrow = {} }`, "maxGiB is missing"},
+		"db autogrow ceiling":            {`x = tiers.DatabaseStorageAutogrow { maxGiB = 501 }`, "DatabaseStorageAutogrow.maxGiB must be at most 500"},
+		"db retention ceiling":           {`x = tiers.DatabaseBackup { retentionDays = 36 }`, "DatabaseBackup.retentionDays must be at most 35"},
+		"db retention floor":             {`x = tiers.DatabaseBackup { retentionDays = 0 }`, "DatabaseBackup.retentionDays must be at least 1"},
+		"db pooler mode enum":            {`x = tiers.DatabasePooler { mode = "statement" }`, "DatabasePooler.mode must be one of"},
+		"db pooler instances ceiling":    {`x = tiers.DatabasePooler { instances = 4 }`, "DatabasePooler.instances must be at most 3"},
 		// The rules of ManagedKeyValueStoreSpec.Validate that span fields.
 		"kv storage below the durable floor": {`x = tiers.ManagedKeyValueStore { memoryMiB = 8192, storageGiB = 14 }`, "ManagedKeyValueStore.storageGiB 14 is too small for memoryMiB 8192: a durable store needs at least 15 GiB"},
 		"kv storage on a cache":              {`x = tiers.ManagedKeyValueStore { mode = "cache", storageGiB = 1 }`, "ManagedKeyValueStore.storageGiB is set on a cache"},

@@ -4,6 +4,14 @@
     "project": "shop",
     "frontend_services": [
       "shop-web"
+    ],
+    "crons": [
+      {
+        "name": "shop-prune",
+        "workloads": [
+          "shop-prune"
+        ]
+      }
     ]
   },
   "defaults": [
@@ -360,6 +368,40 @@
           "name": "window_minutes",
           "default": 15,
           "doc": "minutes of events considered"
+        }
+      ]
+    },
+    {
+      "id": "cron-run-failed",
+      "alert": "CronRunFailed",
+      "title": "A cron job's latest scheduled run failed",
+      "severity": "critical",
+      "for": "0s",
+      "interval": "1m",
+      "signal": "metadata",
+      "requires": "metadata",
+      "params": [
+        {
+          "name": "window_minutes",
+          "default": 1440,
+          "doc": "minutes back each cron's newest run outcome is looked for: the alert holds while that run failed, and clears when a later run completes"
+        }
+      ]
+    },
+    {
+      "id": "cron-missed-schedule",
+      "alert": "CronMissedSchedule",
+      "title": "A cron job did not start a scheduled run",
+      "severity": "warning",
+      "for": "0s",
+      "interval": "1m",
+      "signal": "metadata",
+      "requires": "metadata",
+      "params": [
+        {
+          "name": "window_minutes",
+          "default": 1440,
+          "doc": "minutes back each cron's newest scheduling event is looked for: the alert holds while it is a missed start, and clears when a later run starts"
         }
       ]
     },

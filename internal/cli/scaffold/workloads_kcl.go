@@ -129,7 +129,7 @@ func readWorkloadsKCL(root string) (string, bool) {
 // Advisory like the declaration: an env that cannot be edited
 // unambiguously gets the line printed instead.
 //
-// A kind the hosted platform refuses (a cron, an operator) is bound to a
+// A kind the hosted platform refuses (an operator) is bound to a
 // cluster you operate in every deployed env — the one binding that can run
 // it. In an env that declares no cluster yet (the scaffold's `_cluster =
 // None`) that binding fails the render, naming the workload, until the

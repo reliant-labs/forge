@@ -323,6 +323,11 @@ type DatabaseRef struct {
 	// Key is the credential part. Empty means uri.
 	// +optional
 	Key DatabaseCredentialKey `json:"key,omitempty"`
+	// Pooled reads the credential of the database's pooler (its PgBouncer)
+	// instead of the database's own: same role and password, the pooler's
+	// host. The database must declare a pooler.
+	// +optional
+	Pooled bool `json:"pooled,omitempty"`
 }
 
 // EffectiveKey resolves an unset Key to uri.

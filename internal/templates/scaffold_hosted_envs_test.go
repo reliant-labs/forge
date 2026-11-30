@@ -386,7 +386,7 @@ func runtimeType(entity map[string]any) string {
 // TestScaffoldedClusterBinderRefusesUntilDeclared pins the behavior for a
 // workload bound to the cluster binder of an env that declares no cluster —
 // which is what `forge scaffold` writes for a kind the hosted platform
-// refuses (a cron, an operator). It must fail the RENDER, naming the
+// refuses (an operator). It must fail the RENDER, naming the
 // workload and the fix, rather than render an env that deploys nowhere.
 // Declaring `_cluster` is the whole fix: the env then renders, mixed.
 func TestScaffoldedClusterBinderRefusesUntilDeclared(t *testing.T) {

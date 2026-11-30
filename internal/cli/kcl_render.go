@@ -213,6 +213,12 @@ type KCLEntities struct {
 	// Email on an SMTP server or the env's Mailpit is not one: it reaches
 	// its workloads as literals.
 	Emails []EmailEntity `json:"emails,omitempty"`
+	// KeyValueStores are the env's key-value stores forge renders
+	// (forge.OnCluster) or the platform runs (forge.OnHosted), each a
+	// ManagedKeyValueStore. A compose or external store is not one: it
+	// reaches its workloads as literals or a declared reference. See
+	// KeyValueStoreEntity.
+	KeyValueStores []KeyValueStoreEntity `json:"key_value_stores,omitempty"`
 	// SecretProvider is the bundle-level secret provider declaration
 	// (WHERE secret values come from for this env). Nil when the bundle
 	// declares no provider.
@@ -1376,6 +1382,21 @@ type EmailEntity struct {
 // Hosted reports whether the control plane delivers this sender's mail.
 func (e EmailEntity) Hosted() bool { return e.Runtime == RuntimeHosted }
 
+// KeyValueStoreEntity is one forge.KeyValueStore that forge renders or the
+// platform runs: its name (the Valkey's StatefulSet and Service), its runtime
+// ("cluster" or "hosted"), where it lands when cluster-bound, and its spec,
+// which is forge's Go tier type.
+type KeyValueStoreEntity struct {
+	Name      string                                  `json:"name"`
+	Runtime   string                                  `json:"runtime,omitempty"`
+	Cluster   string                                  `json:"cluster,omitempty"`
+	Namespace string                                  `json:"namespace,omitempty"`
+	Spec      deployv1alpha1.ManagedKeyValueStoreSpec `json:"spec"`
+}
+
+// Hosted reports whether the control plane runs this store.
+func (s KeyValueStoreEntity) Hosted() bool { return s.Runtime == RuntimeHosted }
+
 // ExternalDatabaseEntity is one forge.ExternalDatabase: a Postgres forge does
 // not run, reached through Service in Namespace on Cluster (a kube context),
 // signed in to as Username with the password at PasswordKey of the
@@ -1907,6 +1928,7 @@ type kclRenderRaw struct {
 	Buckets                  []BucketEntity                            `json:"buckets,omitempty"`
 	DeclaredBuckets          []release.ShapeBucket                     `json:"declared_buckets,omitempty"`
 	Emails                   []EmailEntity                             `json:"emails,omitempty"`
+	KeyValueStores           []KeyValueStoreEntity                     `json:"key_value_stores,omitempty"`
 	HelmCharts               []HelmChartEntity                         `json:"helm_charts,omitempty"`
 	SecretProvider           *SecretProviderEntity                     `json:"secret_provider,omitempty"`
 	RenderedSecrets          []RenderedSecretEntity                    `json:"rendered_secrets,omitempty"`
@@ -2354,6 +2376,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Buckets:                  raw.Buckets,
 		DeclaredBuckets:          raw.DeclaredBuckets,
 		Emails:                   raw.Emails,
+		KeyValueStores:           raw.KeyValueStores,
 		SecretProvider:           raw.SecretProvider,
 		Observability:            raw.Observability,
 		DeliveryPolicy:           raw.DeliveryPolicy,
@@ -2848,6 +2871,11 @@ func (e *KCLEntities) HasHosted() bool {
 	}
 	for _, m := range e.Emails {
 		if m.Hosted() {
+			return true
+		}
+	}
+	for _, s := range e.KeyValueStores {
+		if s.Hosted() {
 			return true
 		}
 	}

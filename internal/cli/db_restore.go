@@ -39,6 +39,9 @@ const dbRestoreWindowTimeout = 15 * time.Second
 type dbRestoreObserved struct {
 	// Earliest is the floor of point-in-time recovery; zero when unknown.
 	Earliest time.Time
+	// Latest bounds recovery by continuous WAL or the newest completed backup.
+	Latest      time.Time
+	LatestBasis string
 	// RetentionDays is the source's backup retention; 0 when unknown.
 	RetentionDays int
 	// Unknown says why nothing was read, for the fallback warning.
@@ -68,9 +71,12 @@ var dbRestoreWindowOf = func(ctx context.Context, projectDir, env, source string
 	if err != nil {
 		return dbRestoreObserved{Unknown: err.Error()}
 	}
-	obs := dbRestoreObserved{RetentionDays: db.RetentionDays}
+	obs := dbRestoreObserved{RetentionDays: db.RetentionDays, LatestBasis: db.LatestRestorableBasis}
 	if t, err := time.Parse(time.RFC3339, db.EarliestRestorableAt); err == nil {
 		obs.Earliest = t
+	}
+	if t, err := time.Parse(time.RFC3339, db.LatestRestorableAt); err == nil {
+		obs.Latest = t
 	}
 	switch {
 	case !db.BackupsActive:
@@ -87,6 +93,14 @@ func dbRestoreWindowWarning(source, pit string, now time.Time, obs dbRestoreObse
 	t, err := time.Parse(time.RFC3339, pit)
 	if err != nil {
 		return ""
+	}
+	if !obs.Latest.IsZero() && t.After(obs.Latest) {
+		basis := ""
+		if obs.LatestBasis == dbRestoreLatestLastBackup {
+			basis = " (the newest completed base backup; WAL archiving is not healthy)"
+		}
+		return fmt.Sprintf("warning: %s is after %s's latest restorable time, %s%s, so a hosted restore to it fails at deploy (%s db backups shows the window)",
+			pit, source, obs.Latest.UTC().Format(time.RFC3339), basis, Name())
 	}
 	switch {
 	case !obs.Earliest.IsZero():

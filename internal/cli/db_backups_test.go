@@ -440,6 +440,39 @@ func TestDBRestoreWindowWarning(t *testing.T) {
 	}
 }
 
+func TestDBRestoreObservedUpperBound(t *testing.T) {
+	for _, healthy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("WAL healthy=%t", healthy), func(t *testing.T) {
+			status := strings.ReplaceAll(backupsStatus, `"walArchivingHealthy":true`, fmt.Sprintf(`"walArchivingHealthy":%t`, healthy))
+			cp := &backupsFakeCP{envs: backupsEnvs, status: status, databases: map[string]string{"shop": backupsShop}}
+			stubDBBackups(t, &KCLEntities{Databases: []DatabaseEntity{hostedDB("shop")}}, cp)
+			obs := dbRestoreWindowOf(context.Background(), t.TempDir(), "prod", "shop", backupsNow)
+			latest := "2026-11-30T03:12:05Z"
+			basis := dbRestoreLatestLastBackup
+			if healthy {
+				latest = backupsNow.Format(time.RFC3339)
+				basis = dbRestoreLatestContinuous
+			}
+			if obs.Latest.Format(time.RFC3339) != latest || obs.LatestBasis != basis {
+				t.Fatalf("latest = %s (%s), want %s (%s)", obs.Latest, obs.LatestBasis, latest, basis)
+			}
+			// After the newest base backup but within retention: only continuous
+			// WAL makes this point restorable.
+			warning := dbRestoreWindowWarning("shop", "2026-11-30T04:00:00Z", backupsNow, obs)
+			if healthy {
+				if warning != "" {
+					t.Fatalf("healthy WAL warning = %q", warning)
+				}
+			} else if !strings.Contains(warning, "after shop's latest restorable time, "+latest) || !strings.Contains(warning, "newest completed base backup") {
+				t.Fatalf("unhealthy WAL warning = %q", warning)
+			}
+			if warning := dbRestoreWindowWarning("shop", latest, backupsNow, obs); warning != "" {
+				t.Fatalf("warning at inclusive upper bound = %q", warning)
+			}
+		})
+	}
+}
+
 func TestDBBackupSize(t *testing.T) {
 	for n, want := range map[int64]string{512: "512 B", 1536: "1.5 KiB", 1 << 20: "1.0 MiB", 5 << 30: "5.0 GiB"} {
 		if got := dbBackupSize(n); got != want {

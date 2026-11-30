@@ -2174,9 +2174,23 @@ _source_cidr_violations = lambda w: any, rt: any -> [str] {
     ] if rt.type in ["host", "cluster", "external"] else []
 }
 
+# A hosted sidecar is classified like the main container (FieldProfiles
+# "sidecars.*"): an env channel that is Full-only there is Full-only in a
+# sidecar too. On a job or a cron it must be native, or the run never
+# completes (v1alpha1 restrictedSidecarErrors, the server-side gate).
+_SIDECAR_ENV_PREFIX = "sidecars.env."
+_hosted_sidecar_violations = lambda w: any -> [str] {
+    ["sidecar ${s.name} env ${e.name} (${f[len(_SIDECAR_ENV_PREFIX):]}): ${tiers.RESTRICTED_FIELD_REASONS[f]}" \
+        for s in (w.sidecars or []) for e in (s.env or []) for f in tiers.RESTRICTED_FIELD_REASONS \
+        if f.startswith(_SIDECAR_ENV_PREFIX) and tiers.RESTRICTED_FIELD_REASONS[f] and e[f[len(_SIDECAR_ENV_PREFIX):]]] \
+    + ["sidecar ${s.name}: a ${w.kind}'s pod finishes only when every container exits, and a plain sidecar runs until it is killed, so the run would never complete: set native = True" \
+        for s in (w.sidecars or []) if w.kind in ["job", "cron"] and not s.native]
+}
+
 _mask_violations = lambda w: any, rt: any -> [str] {
     _hosted = ["${f}: ${tiers.RESTRICTED_FIELD_REASONS[f]}" for f in tiers.RESTRICTED_FIELD_REASONS if tiers.RESTRICTED_FIELD_REASONS[f] and f in w and _set(w, f)] \
         + ["env ${k} (${_channel(v)}): ${tiers.RESTRICTED_FIELD_REASONS['env.' + _channel(v)]}" for k, v in w.env if "env." + _channel(v) in tiers.RESTRICTED_FIELD_REASONS and not (_channel(v) == "secretRef" and v.store_key)] \
+        + _hosted_sidecar_violations(w) \
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \

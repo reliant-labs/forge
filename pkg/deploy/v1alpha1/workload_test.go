@@ -153,9 +153,10 @@ func TestWorkloadValidateRestrictedProfile(t *testing.T) {
 		spec WorkloadSpec
 		want string
 	}{
-		// A hosted cron is admitted, but not with what stays Full-only.
-		"cron with sidecars": {WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily", Sidecars: []Container{{Name: "proxy", Image: pinnedImage}}},
-			"sidecars: not allowed under the restricted profile"},
+		// A hosted cron may run a sidecar, but only a native one: a plain
+		// one would keep every run from completing.
+		"cron with a plain sidecar": {WorkloadSpec{Kind: KindCron, Image: pinnedImage, Args: []string{"x"}, Schedule: "@daily", Sidecars: []Container{{Name: "proxy", Image: pinnedImage}}},
+			"sidecars[proxy]: a cron's pod finishes only when every container exits"},
 		"operator kind": {WorkloadSpec{Kind: KindOperator, Image: pinnedImage, CRDs: []string{"W"}},
 			`kind "operator" is not allowed under the restricted profile`},
 		"tool kind": {WorkloadSpec{Kind: KindTool, Image: pinnedImage}, `kind "tool" is not allowed under the restricted profile`},
@@ -516,7 +517,6 @@ func TestWorkloadPodLevelProfiles(t *testing.T) {
 
 	err := podSpec().Validate(ProfileRestricted)
 	for field, reason := range map[string]string{
-		"sidecars":       "single-container policy",
 		"volumes":        "use storageGiB for a persistent disk",
 		"serviceAccount": "borrow its identity",
 		"nodeSelector":   "hosted placement",
@@ -529,7 +529,7 @@ func TestWorkloadPodLevelProfiles(t *testing.T) {
 			t.Errorf("FieldProfiles[%q] = %s, want full", field, FieldProfiles[field])
 		}
 	}
-	for _, field := range []string{"ports.appProtocol", "ports.domains"} {
+	for _, field := range []string{"ports.appProtocol", "ports.domains", "sidecars"} {
 		if FieldProfiles[field] != ProfileRestricted {
 			t.Errorf("FieldProfiles[%q] = %s, want restricted", field, FieldProfiles[field])
 		}

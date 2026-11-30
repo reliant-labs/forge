@@ -402,6 +402,24 @@ func snapshotRuntimeRefs(resources []release.SnapshotResource, consumers []relea
 				if err := set(r.Owners[0], "container:"+r.Owners[0].Workload, image); err != nil {
 					return nil, err
 				}
+				// Each sidecar is a runtime slot of the same owner, named
+				// as the release binds it (release_compose_declaration.go).
+				sidecars, _ := spec["sidecars"].([]any)
+				for _, raw := range sidecars {
+					sc, _ := raw.(map[string]any)
+					scName, _ := sc["name"].(string)
+					scImage, _ := sc["image"].(string)
+					if scName == "" || scImage == "" {
+						continue
+					}
+					slot := "container:" + scName
+					if native, _ := sc["native"].(bool); native {
+						slot = "init:" + scName
+					}
+					if err := set(r.Owners[0], slot, scImage); err != nil {
+						return nil, err
+					}
+				}
 			}
 			continue
 		case api == "forge.dev/v1alpha1" && kind == "StaticSite":

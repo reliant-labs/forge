@@ -318,8 +318,9 @@ import regex
 func writeRestrictedMask(b *strings.Builder) {
 	var fields []string
 	for path, p := range v1alpha1.FieldProfiles {
-		// Keep the formerly restricted schedule lookup compatible within v1.
-		if p == v1alpha1.ProfileFull || path == "schedule" {
+		// Keep the formerly refused schedule and sidecars lookups compatible
+		// within v1: each stays a key, with the empty (admitted) reason.
+		if p == v1alpha1.ProfileFull || path == "schedule" || path == "sidecars" {
 			fields = append(fields, path)
 		}
 	}
@@ -337,7 +338,7 @@ func writeRestrictedMask(b *strings.Builder) {
 	b.WriteString("# kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full\n")
 	b.WriteString("# profile, with the reason admission gives. Paths are JSON names joined\n")
 	b.WriteString(`# with "."; a list element shares its list's path ("env.secretRef").` + "\n")
-	b.WriteString("# Deprecated lookups schedule and cron remain for v1 compatibility; an empty\n")
+	b.WriteString("# Deprecated lookups schedule, sidecars and cron remain for v1 compatibility; an empty\n")
 	b.WriteString("# reason means admitted, not refused. Test the reason, not key membership.\n")
 	b.WriteString("RESTRICTED_FIELD_REASONS: {str:str} = {\n")
 	for _, f := range fields {

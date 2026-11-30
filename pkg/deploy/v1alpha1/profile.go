@@ -158,8 +158,76 @@ var FieldProfiles = map[string]Profile{
 	"leaderElection":            ProfileFull,
 	"serviceAccountAnnotations": ProfileFull,
 
+	// sidecars add containers to the author's OWN pod. The hosted pod
+	// contract is per pod, not per container: the VM boundary (runtime
+	// class), the namespace's egress policy and Pod Security level, image
+	// admission and pull policy, the hardened securityContext forge renders
+	// onto every container, and the size band, quota and meter that sum
+	// every container's request. So a sidecar reaches nothing the main
+	// container does not, and its fields are classified like the main
+	// container's: what is Full-only there (a raw secretRef, a configMapRef,
+	// the Downward API) is Full-only here too. A sidecar has no volumes or
+	// securityContext of its own (Container), so it cannot loosen either.
+	// Restricted adds two rules of its own (restrictedSidecarErrors).
+	"sidecars":         ProfileRestricted,
+	"sidecars.name":    ProfileRestricted,
+	"sidecars.image":   ProfileRestricted,
+	"sidecars.command": ProfileRestricted,
+	"sidecars.args":    ProfileRestricted,
+	"sidecars.native":  ProfileRestricted,
+
+	"sidecars.env":                        ProfileRestricted,
+	"sidecars.env.name":                   ProfileRestricted,
+	"sidecars.env.value":                  ProfileRestricted,
+	"sidecars.env.managedSecret":          ProfileRestricted,
+	"sidecars.env.managedSecret.name":     ProfileRestricted,
+	"sidecars.env.managedSecret.optional": ProfileRestricted,
+	"sidecars.env.databaseRef":            ProfileRestricted,
+	"sidecars.env.databaseRef.name":       ProfileRestricted,
+	"sidecars.env.databaseRef.key":        ProfileRestricted,
+	"sidecars.env.bucketRef":              ProfileRestricted,
+	"sidecars.env.bucketRef.name":         ProfileRestricted,
+	"sidecars.env.bucketRef.key":          ProfileRestricted,
+	"sidecars.env.keyValueStoreRef":       ProfileRestricted,
+	"sidecars.env.keyValueStoreRef.name":  ProfileRestricted,
+	"sidecars.env.keyValueStoreRef.key":   ProfileRestricted,
+	"sidecars.env.workloadURL":            ProfileRestricted,
+	"sidecars.env.workloadURL.name":       ProfileRestricted,
+	"sidecars.env.secretRef":              ProfileFull,
+	"sidecars.env.configMapRef":           ProfileFull,
+	"sidecars.env.fieldRef":               ProfileFull,
+
+	// A sidecar's ports are container ports only: Validate refuses expose,
+	// domains and allowedSourceCIDRs on one under every profile, and the
+	// rendered Service and NetworkPolicy admit the main container's ports
+	// alone, so nothing here becomes routable.
+	"sidecars.ports":                    ProfileRestricted,
+	"sidecars.ports.name":               ProfileRestricted,
+	"sidecars.ports.port":               ProfileRestricted,
+	"sidecars.ports.protocol":           ProfileRestricted,
+	"sidecars.ports.expose":             ProfileRestricted,
+	"sidecars.ports.appProtocol":        ProfileRestricted,
+	"sidecars.ports.domains":            ProfileRestricted,
+	"sidecars.ports.allowedSourceCIDRs": ProfileRestricted,
+
+	"sidecars.resources":                      ProfileRestricted,
+	"sidecars.resources.cpuRequestMillicores": ProfileRestricted,
+	"sidecars.resources.cpuLimitMillicores":   ProfileRestricted,
+	"sidecars.resources.memoryRequestBytes":   ProfileRestricted,
+	"sidecars.resources.memoryLimitBytes":     ProfileRestricted,
+
+	"sidecars.probes":                     ProfileRestricted,
+	"sidecars.probes.port":                ProfileRestricted,
+	"sidecars.probes.readinessPath":       ProfileRestricted,
+	"sidecars.probes.livenessPath":        ProfileRestricted,
+	"sidecars.probes.startupPath":         ProfileRestricted,
+	"sidecars.probes.tcp":                 ProfileRestricted,
+	"sidecars.probes.initialDelaySeconds": ProfileRestricted,
+	"sidecars.probes.periodSeconds":       ProfileRestricted,
+	"sidecars.probes.timeoutSeconds":      ProfileRestricted,
+	"sidecars.probes.failureThreshold":    ProfileRestricted,
+
 	// Pod-level escape hatches (pod_types.go).
-	"sidecars":       ProfileFull,
 	"volumes":        ProfileFull,
 	"serviceAccount": ProfileFull,
 	"nodeSelector":   ProfileFull,
@@ -215,7 +283,9 @@ var fullOnlyReasons = map[string]string{
 	"version":                       "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"leaderElection":                "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"serviceAccountAnnotations":     "hosted workloads run under a platform-owned ServiceAccount; cloud workload identity is bound by the platform, never by the workload's author",
-	"sidecars":                      "the hosted platform composes the pod itself (runtime class, isolation, egress), and a second container you author would run outside the single-container policy it enforces",
+	"sidecars.env.secretRef":        "a raw Secret name in a shared hosted namespace can address platform-owned Secrets; use managedSecret, which names a value in your environment's secret store",
+	"sidecars.env.configMapRef":     "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential",
+	"sidecars.env.fieldRef":         "the Downward API exposes pod and node placement, which the hosted platform owns",
 	"volumes":                       "a Secret, ConfigMap or PVC volume reads namespace objects you did not write; use storageGiB for a persistent disk, and env for configuration",
 	"serviceAccount":                "hosted workloads run under a platform-owned ServiceAccount; naming another one would borrow its identity",
 	"nodeSelector":                  "hosted placement (the isolation pool) is decided by the platform, never by the workload's author",

@@ -9,8 +9,12 @@ import (
 )
 
 func TestDescriptorBuilderRegistrationLastWins(t *testing.T) {
+	descriptorBuilderMu.RLock()
 	oldBuilder, oldPolicyBuilder := descriptorBuilder, descriptorContextBuilder
+	descriptorBuilderMu.RUnlock()
 	t.Cleanup(func() {
+		descriptorBuilderMu.Lock()
+		defer descriptorBuilderMu.Unlock()
 		descriptorBuilder, descriptorContextBuilder = oldBuilder, oldPolicyBuilder
 	})
 
@@ -40,7 +44,10 @@ func TestDescriptorBuilderRegistrationLastWins(t *testing.T) {
 	t.Run("legacy then policy", func(t *testing.T) {
 		RegisterDescriptorBuilder(legacy)
 		RegisterDescriptorPolicyBuilder(policy)
-		if descriptorBuilder != nil {
+		descriptorBuilderMu.RLock()
+		legacyRegistered := descriptorBuilder != nil
+		descriptorBuilderMu.RUnlock()
+		if legacyRegistered {
 			t.Fatal("policy registration retained the legacy builder")
 		}
 		if _, err := LoadDescriptorWithQuiet(projectDir, true); !errors.Is(err, policyErr) {
@@ -51,7 +58,10 @@ func TestDescriptorBuilderRegistrationLastWins(t *testing.T) {
 	t.Run("policy then legacy", func(t *testing.T) {
 		RegisterDescriptorPolicyBuilder(policy)
 		RegisterDescriptorBuilder(legacy)
-		if descriptorContextBuilder != nil {
+		descriptorBuilderMu.RLock()
+		policyRegistered := descriptorContextBuilder != nil
+		descriptorBuilderMu.RUnlock()
+		if policyRegistered {
 			t.Fatal("legacy registration retained the policy builder")
 		}
 		if _, err := LoadDescriptorWithQuiet(projectDir, true); !errors.Is(err, legacyErr) {
@@ -65,8 +75,12 @@ func TestDescriptorBuilderRegistrationLastWins(t *testing.T) {
 // other goroutines (control-plane#3975): under -race this fails without
 // descriptorBuilderMu.
 func TestDescriptorBuilderRegistrationIsSafeForConcurrentUse(t *testing.T) {
+	descriptorBuilderMu.RLock()
 	oldBuilder, oldPolicyBuilder := descriptorBuilder, descriptorContextBuilder
+	descriptorBuilderMu.RUnlock()
 	t.Cleanup(func() {
+		descriptorBuilderMu.Lock()
+		defer descriptorBuilderMu.Unlock()
 		descriptorBuilder, descriptorContextBuilder = oldBuilder, oldPolicyBuilder
 	})
 

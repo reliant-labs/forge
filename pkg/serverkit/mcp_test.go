@@ -158,6 +158,45 @@ func toolNames(t *testing.T, s *mcp.ClientSession) map[string]*mcp.Tool {
 	return out
 }
 
+func TestMCP_RefusesCredentialCheckCollision(t *testing.T) {
+	chain, err := serverkit.NewChain(serverkit.ChainDeps{Auth: serverkit.AuthFor(serverkit.AudienceUser, mcpAuth{}), Logger: discardLogger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{mcpkit.AuthCheckProcedure, "POST " + mcpkit.AuthCheckProcedure} {
+		t.Run(pattern, func(t *testing.T) {
+			routes := mcpRoutes()
+			l, err := serverkit.NewListener(serverkit.ListenerDeps{
+				Config: loopback(), Chain: chain, Logger: discardLogger(),
+				Routes: serverkit.RoutesFunc(func(mux *http.ServeMux, opts ...connect.HandlerOption) []string {
+					services := routes.Register(mux, opts...)
+					mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) {
+						w.WriteHeader(http.StatusOK) // not authenticated by the chain
+					})
+					return services
+				}),
+				MCP: &mcpkit.Config{Tools: mcpTools[:1]},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, _ := startListener(t, l)
+			if s, err := mcpConnect(t, base, "bad"); err == nil {
+				s.Close()
+				t.Fatal("project route bypassed MCP credential validation")
+			}
+			s, err := mcpConnect(t, base, "good")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if toolNames(t, s)["widget_get_widget"] == nil {
+				t.Fatal("authenticated caller lost its private tool")
+			}
+		})
+	}
+}
+
 func TestMCP_ListAndCall(t *testing.T) {
 	base := mcpListener(t, loopback(), mcpTools)
 	s, err := mcpConnect(t, base, "good")

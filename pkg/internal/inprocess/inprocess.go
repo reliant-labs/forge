@@ -43,8 +43,13 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Body = http.NoBody
 	}
 	pr, pw := io.Pipe()
+	stop := context.AfterFunc(req.Context(), func() {
+		_ = pr.CloseWithError(req.Context().Err())
+		_ = pw.CloseWithError(req.Context().Err())
+	})
 	w := &pipeResponseWriter{header: http.Header{}, body: pw, sent: make(chan struct{})}
 	go func() {
+		defer stop()
 		var failed error
 		defer func() {
 			if p := recover(); p != nil {
@@ -56,7 +61,11 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}()
 		t.Handler.ServeHTTP(w, req)
 	}()
-	<-w.sent
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-w.sent:
+	}
 	return &http.Response{
 		Status:        fmt.Sprintf("%d %s", w.status, http.StatusText(w.status)),
 		StatusCode:    w.status,

@@ -1,10 +1,14 @@
 package mcpkit
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	"google.golang.org/protobuf/proto"
@@ -84,6 +88,55 @@ func TestAuthenticatedLimitsIgnoreUnrelatedCookies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestToolCancellationReleasesLimit(t *testing.T) {
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	h, err := New(Config{RequestsPerMinute: -1, MaxInFlight: 1}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		close(started)
+		<-r.Context().Done()
+		_, _ = w.Write([]byte(`{}`))
+		close(finished)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	outer, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/mcp", nil)
+	c := &caller{req: outer, identity: "user"}
+	done := make(chan struct{})
+	go func() {
+		// Deliberately independent of the outer HTTP context, as SDK callbacks
+		// may be: caller cancellation must still reach the relay.
+		_, _ = h.toolHandler(c, &Tool{Name: "test", Procedure: "/test"})(context.Background(),
+			&mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Arguments: json.RawMessage(`{}`)}})
+		close(done)
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("relay did not start")
+	}
+	if release, ok := h.limits.acquire(h.limitKey(c)); ok {
+		release()
+		t.Fatal("active call did not hold the in-flight permit")
+	}
+	cancel()
+	for _, ch := range []<-chan struct{}{done, finished} {
+		select {
+		case <-ch:
+		case <-time.After(time.Second):
+			t.Fatal("caller cancellation did not terminate the call and handler")
+		}
+	}
+	release, ok := h.limits.acquire(h.limitKey(c))
+	if !ok {
+		t.Fatal("canceled call retained the in-flight permit")
+	}
+	release()
 }
 
 func TestLimiter(t *testing.T) {

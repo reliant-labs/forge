@@ -333,17 +333,25 @@ func newListener(deps ListenerDeps) (*Listener, error) {
 			mcpTools = toolsOfServices(deps.MCP.Tools, l.services)
 		}
 		if len(mcpTools) > 0 {
+			// Keep credential validation private to MCP: project routes (including
+			// method-specific patterns) must never override the chain's check.
+			relayMux := http.NewServeMux()
+			relayMux.Handle("/", mux)
+			var authCheck bool
 			if deps.Chain == nil && deps.ChainV2 != nil {
-				mountAuthCheckV2(mux, deps.ChainV2.ServerInterceptors(), deps.ChainV2.HTTPOptions()...)
+				authCheck = mountAuthCheckV2(relayMux, deps.ChainV2.ServerInterceptors(), deps.ChainV2.HTTPOptions()...)
 			} else {
-				mcpkit.MountAuthCheck(mux, opts...)
+				authCheck = mcpkit.MountAuthCheck(relayMux, opts...)
+			}
+			if !authCheck {
+				return nil, fmt.Errorf("serverkit.NewListener: MCP credential check route %s is already registered", mcpkit.AuthCheckProcedure)
 			}
 			mcpCfg := *deps.MCP
 			mcpCfg.Tools = mcpTools
 			if mcpCfg.Logger == nil {
 				mcpCfg.Logger = logger
 			}
-			m, err := mcpkit.New(mcpCfg, mux)
+			m, err := mcpkit.New(mcpCfg, relayMux)
 			if err != nil {
 				return nil, fmt.Errorf("serverkit.NewListener: %w", err)
 			}

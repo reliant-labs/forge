@@ -1,9 +1,12 @@
 package inprocess
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // The in-process hop never takes the process down: a handler that panics
@@ -40,6 +43,31 @@ func TestTransport_PanicAndEmptyHandlers(t *testing.T) {
 				t.Errorf("body %q, header %v", body, res.Header)
 			}
 		})
+	}
+}
+
+func TestTransport_CancelUnblocksWrite(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL+"/x", nil)
+	res, err := (Transport{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte("blocked until read or canceled"))
+		done <- err
+	})}).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	// No reader consumes the pipe: the handler's write cannot complete.
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("write error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation left the handler blocked writing")
 	}
 }
 

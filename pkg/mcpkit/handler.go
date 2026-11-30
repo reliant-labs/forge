@@ -398,6 +398,15 @@ func (h *Handler) traceMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 // toolHandler relays one tools/call to t's procedure.
 func (h *Handler) toolHandler(c *caller, t *Tool) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		// The SDK callback context can outlive the HTTP request. Preserve its
+		// values and cancellation, but also stop work when the caller leaves.
+		ctx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(c.req.Context(), cancel)
+		defer stop()
+		defer cancel()
+		if c.req.Context().Err() != nil {
+			cancel()
+		}
 		args := json.RawMessage(req.Params.Arguments)
 		if len(bytes.TrimSpace(args)) == 0 || bytes.Equal(bytes.TrimSpace(args), []byte("null")) {
 			args = json.RawMessage("{}")

@@ -3,7 +3,9 @@ package storage
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -33,10 +35,16 @@ import (
 // lives, so it is not counted. 3h is three times the longest run timeout the
 // gates here declare (60m).
 //
-// The lease also covers a `go run` executable, which lives in the cache as an
-// executable entry: `go run` waits on its child, so the parent `go` counts as a
-// build for as long as the program runs, up to goCacheLongLived. A program
-// that must outlive that runs from an installed binary, not from the cache.
+// A `go run` or `go tool` whose program is running has finished its build: it
+// only waits on the child. Counting it held the whole cache back for as long
+// as the program ran (2026-11-30: a `go run forge@v… project upgrade` an hour
+// old held a 156 GiB cache filling at ~79 GiB/h, and the trim removed
+// nothing), so on Linux it is not a build once it has a child that is not a
+// toolchain process. What it still holds is the executable it runs, which may
+// live in the cache as an executable entry and may re-exec itself: the trim
+// never removes an entry a running process executes (runningCacheExecutables),
+// which /proc shows. Elsewhere there is no /proc to protect the executable
+// with, so the parent `go` keeps counting as a build, up to goCacheLongLived.
 
 // liveBuildMargin is added to cmd/go's mtimeInterval (1h): a process's clock
 // reading and the filesystem's mtime resolution are not exact.
@@ -91,34 +99,148 @@ func psToolchainAges(ctx context.Context) ([]time.Duration, error) {
 	if runtime.GOOS == "windows" {
 		return nil, fmt.Errorf("process listing is not supported on windows")
 	}
-	out, err := exec.CommandContext(ctx, "ps", "-axo", "etime=,comm=").Output()
+	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,etime=,comm=,args=").Output()
 	if err != nil {
 		return nil, fmt.Errorf("ps: %w", err)
 	}
-	return parsePsToolchainAges(string(out)), nil
+	return parsePsToolchainAges(string(out), runtime.GOOS == "linux"), nil
 }
 
-// parsePsToolchainAges reads `ps -axo etime=,comm=` output, keeping the
-// processes of goToolchainProcs. comm may be a path on some systems.
-func parsePsToolchainAges(out string) []time.Duration {
-	var ages []time.Duration
+type psProc struct {
+	pid, ppid string
+	age       time.Duration
+	name      string   // comm, without a directory
+	args      []string // argv as ps prints it
+}
+
+// parsePsToolchainAges reads `ps -axo pid=,ppid=,etime=,comm=,args=` output,
+// keeping the processes of goToolchainProcs. comm may be a path on some
+// systems. With programsDone, a `go run` or `go tool` whose program is running
+// (goRunsProgram) is not a build and is left out.
+func parsePsToolchainAges(out string, programsDone bool) []time.Duration {
+	var procs []psProc
+	children := map[string][]int{}
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 2 {
+		if len(f) < 4 {
 			continue
 		}
-		name := f[1]
+		age, ok := parsePsElapsed(f[2])
+		if !ok {
+			continue
+		}
+		name := f[3]
 		if i := strings.LastIndexByte(name, '/'); i >= 0 {
 			name = name[i+1:]
 		}
-		if !goToolchainProcs[name] {
+		children[f[1]] = append(children[f[1]], len(procs))
+		procs = append(procs, psProc{pid: f[0], ppid: f[1], age: age, name: name, args: f[4:]})
+	}
+	var ages []time.Duration
+	for _, p := range procs {
+		if !goToolchainProcs[p.name] {
 			continue
 		}
-		if d, ok := parsePsElapsed(f[0]); ok {
-			ages = append(ages, d)
+		if programsDone && goRunsProgram(p, procs, children[p.pid]) {
+			continue
 		}
+		ages = append(ages, p.age)
 	}
 	return ages
+}
+
+// goRunsProgram reports whether p is a `go run` or `go tool` that has built
+// its program and is running it: it has a child that is neither a toolchain
+// process (compile, link: still building) nor the GOCACHEPROG helper (`forge
+// cache prog`, a child of every go command for its whole life).
+func goRunsProgram(p psProc, procs []psProc, kids []int) bool {
+	if p.name != "go" {
+		return false
+	}
+	switch goSubcommand(p.args) {
+	case "run", "tool":
+	default:
+		return false
+	}
+	for _, i := range kids {
+		c := procs[i]
+		if goToolchainProcs[c.name] || isCacheProg(c.args) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// goSubcommand is the go command's subcommand in argv: the first argument
+// after argv[0] that is not a flag (`go -C dir run .` is a run).
+func goSubcommand(args []string) string {
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		if a == "-C" || a == "--C" {
+			i++ // -C takes the next argument
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return a
+	}
+	return ""
+}
+
+// isCacheProg reports whether argv is a GOCACHEPROG helper's (`… cache prog …`).
+func isCacheProg(args []string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "cache" && args[i+1] == "prog" {
+			return true
+		}
+	}
+	return false
+}
+
+// runningCacheExecutables is the set of cache entries under root that a
+// running process executes (/proc/<pid>/exe), keyed <xx>/<hex>-d relative to
+// root. A `go run` or `go tool` program is one of them once its
+// executable is cached, and it may re-exec itself from that path; the trim
+// never removes one. Nil where there is no /proc.
+func runningCacheExecutables(root string) map[string]bool {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	root = canonicalCacheRoot(root)
+	pids, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	keep := map[string]bool{}
+	for _, p := range pids {
+		if p.Name()[0] < '0' || p.Name()[0] > '9' {
+			continue
+		}
+		exe, err := os.Readlink("/proc/" + p.Name() + "/exe")
+		if err != nil {
+			continue
+		}
+		if e := cacheEntryOf(root, strings.TrimSuffix(exe, " (deleted)")); e != "" {
+			keep[e] = true
+		}
+	}
+	return keep
+}
+
+// cacheEntryOf is the cache entry that path lies inside, as <xx>/<name>
+// relative to root, or "" when it is not inside one.
+func cacheEntryOf(root, path string) string {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) < 2 || len(parts[0]) != 2 {
+		return ""
+	}
+	return parts[0] + "/" + parts[1]
 }
 
 // parsePsElapsed parses ps's etime: [[dd-]hh:]mm:ss.

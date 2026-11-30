@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,15 +31,15 @@ func TestParsePsElapsed(t *testing.T) {
 
 func TestParsePsToolchainAgesKeepsOnlyTheToolchain(t *testing.T) {
 	out := strings.Join([]string{
-		"   10:00 go",
-		" 1:05:00 /usr/local/go/pkg/tool/linux_amd64/compile",
-		"   02:00 golangci-lint",
-		"   99:00 bash",
-		"   99:00 gopls",
-		" 3-00:00:00 vet",
+		"  10   1    10:00 go go test ./...",
+		"  11  10  1:05:00 /usr/local/go/pkg/tool/linux_amd64/compile /usr/local/go/pkg/tool/linux_amd64/compile -o x",
+		"  12   1    02:00 golangci-lint golangci-lint run",
+		"  13   1    99:00 bash bash",
+		"  14   1    99:00 gopls gopls",
+		"  15   1 3-00:00:00 vet vet",
 		"garbage",
 	}, "\n")
-	got := parsePsToolchainAges(out)
+	got := parsePsToolchainAges(out, true)
 	want := []time.Duration{10 * time.Minute, time.Hour + 5*time.Minute, 2 * time.Minute, 72 * time.Hour}
 	if len(got) != len(want) {
 		t.Fatalf("ages = %v, want %v", got, want)
@@ -46,6 +47,73 @@ func TestParsePsToolchainAgesKeepsOnlyTheToolchain(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("ages = %v, want %v", got, want)
+		}
+	}
+}
+
+// A `go run` or `go tool` running its program has finished its build and no
+// longer holds the cache back (2026-11-30: an hour-old `go run forge@v…
+// project upgrade` held a 156 GiB cache untrimmable). One still compiling, a
+// `go test` running its test binaries, and any go with only its GOCACHEPROG
+// helper as a child, still count.
+func TestParsePsToolchainAgesSkipsAGoRunWhoseProgramRuns(t *testing.T) {
+	out := strings.Join([]string{
+		// go run, its cache prog and its program: done building.
+		"  100    1  1:00:00 go go run github.com/reliant-labs/forge/cmd/forge@v1.2.3 project upgrade",
+		"  101  100  1:00:00 forge /usr/local/libexec/forge-cache/forge cache prog --trusted /t",
+		"  102  100    59:00 forge /tmp/go-build1/b001/exe/forge project upgrade",
+		// go -C dir tool, still linking: building.
+		"  200    1    20:00 go go -C /src tool stringer",
+		"  201  200    20:00 forge forge cache prog --trusted /t",
+		"  202  200    00:10 link /go/pkg/tool/linux_amd64/link -o x",
+		// go test running a test binary: building.
+		"  300    1    30:00 go go test ./...",
+		"  301  300    00:05 chat.test /tmp/go-build2/b3/chat.test",
+		// go run with only its cache prog: building.
+		"  400    1    40:00 go go run ./cmd/gen",
+		"  401  400    40:00 forge forge cache prog",
+	}, "\n")
+	got := parsePsToolchainAges(out, true)
+	want := []time.Duration{20 * time.Minute, 10 * time.Second, 30 * time.Minute, 40 * time.Minute}
+	if len(got) != len(want) {
+		t.Fatalf("ages = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ages = %v, want %v", got, want)
+		}
+	}
+	// Without /proc to protect the running executable, the go run counts.
+	if got := parsePsToolchainAges(out, false); len(got) != len(want)+1 || got[0] != time.Hour {
+		t.Fatalf("without programsDone the go run must count: %v", got)
+	}
+}
+
+func TestGoSubcommand(t *testing.T) {
+	for in, want := range map[string]string{
+		"go run .":            "run",
+		"go -C /x run .":      "run",
+		"go -C=/x tool cover": "tool",
+		"go -x test ./...":    "test",
+		"go":                  "",
+	} {
+		if got := goSubcommand(strings.Fields(in)); got != want {
+			t.Errorf("goSubcommand(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCacheEntryOf(t *testing.T) {
+	root := filepath.Join(string(filepath.Separator), "c")
+	for in, want := range map[string]string{
+		filepath.Join(root, "ab", "0123-d", "forge"):                      "ab/0123-d",
+		filepath.Join(root, "ab", "0123-d"):                               "ab/0123-d",
+		filepath.Join(root, "README"):                                     "",
+		filepath.Join(root, "abc", "x", "y"):                              "",
+		filepath.Join(string(filepath.Separator), "elsewhere", "ab", "x"): "",
+	} {
+		if got := cacheEntryOf(root, in); got != want {
+			t.Errorf("cacheEntryOf(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

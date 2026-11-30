@@ -75,6 +75,14 @@ type Policy struct {
 	// on a 1 TB laptop: the budget is the smaller of go_cache_gib and this
 	// share. Zero means the default (15); 100 leaves go_cache_gib alone.
 	GoCacheVolumePercent int `json:"go_cache_volume_percent,omitempty"`
+	// GoCachePressureFreeGiB is the disk-pressure line of every Go build
+	// cache's trim: when the free space of the volume a cache over its budget
+	// lives on falls under it, the trim reaches inside the safety floor and
+	// the live-build lease, down to gocache.PressureFloor, oldest first,
+	// until the free space is back a quarter above the line (or the cache at
+	// its budget). Zero means twice host_reserve_gib, so the trim acts while
+	// builds are still admitted.
+	GoCachePressureFreeGiB uint64 `json:"go_cache_pressure_free_gib,omitempty"`
 	// GolangciCacheGiB is the size the golangci-lint cache is trimmed down
 	// to, least recently used first, like go_cache_gib for the build cache
 	// and capped the same way. Its own budget because its entries are tiny

@@ -347,8 +347,11 @@ type goCachePass struct {
 type goCacheSample struct {
 	bytes   uint64
 	shards  int
-	entries []goCacheEntry // sampled entries older than the minimum age, oldest first
-	err     error          // filesystem distress that stopped the sample
+	entries []goCacheEntry // sampled entries older than the pressure floor, oldest first
+	// minFloor is now minus goCacheMinFloor: the entries before it are the
+	// ones a trim may take without disk pressure.
+	minFloor time.Time
+	err      error // filesystem distress that stopped the sample
 }
 
 // goCacheShardList returns the cache's shard directories, sorted.
@@ -440,8 +443,11 @@ func sampleGoCache(ctx context.Context, root string, shards []string, offset int
 	if n > len(shards) {
 		n = len(shards)
 	}
-	var out goCacheSample
-	floor := now.Add(-goCacheMinFloor)
+	out := goCacheSample{minFloor: now.Add(-goCacheMinFloor)}
+	// Every entry past the pressure floor: the disk-pressure cutoff
+	// (goCachePressureCutoff) reaches that far; every other rule stops at
+	// minFloor.
+	floor := now.Add(-gocache.PressureFloor)
 	for i := 0; i < n && ctx.Err() == nil; i++ {
 		shard := shards[(offset+i*len(shards)/n)%len(shards)]
 		entries, err := readGoCacheShard(root, shard)
@@ -509,7 +515,7 @@ func goCacheCutoff(sample goCacheSample, nShards int, now time.Time, unused time
 
 // goCacheNeed estimates how many entries are last used before cutoff across
 // the whole cache: the sample's count scaled to every shard. The sample's
-// entries are those past the minimum floor, which every cutoff is.
+// entries are those past the pressure floor, which every cutoff is.
 func goCacheNeed(sample goCacheSample, nShards int, cutoff time.Time) int {
 	if sample.shards == 0 {
 		return 0
@@ -633,6 +639,10 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 		cutoff, liveBuild = bound, oldest
 		heldBack = fmt.Sprintf("; held back by a running Go build %s old (anything it resolved has a last-use time after its start minus %s)", oldest.Round(time.Second), liveBuildMargin)
 	}
+	pressure := ""
+	if pc, why, ok := r.goCachePressureCutoff(root, sample, len(shards), now, budget, estTotal); ok && pc.After(cutoff) {
+		cutoff, pressure = pc, why
+	}
 	overBudget := ""
 	if estTotal > budget {
 		// Over its size budget: the per-pass cap must not stop the trim short
@@ -644,13 +654,13 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 		overBudget = fmt.Sprintf("; over budget, per-pass cap lifted for ~%d entries", need)
 	}
 
-	pass := streamTrimGoCache(ctx, root, shards, start, cutoff, apply, del)
+	pass := streamTrimGoCacheKeeping(ctx, root, shards, start, cutoff, apply, del, runningCacheExecutables(root))
 	if apply {
 		r.saveGoCacheCursor(label, (start+pass.shardsCovered)%len(shards))
 	}
 
 	r.print("%s %s: ~%.1f GiB estimated (budget %.1f GiB, trimmed to %.1f GiB when over); deleting entries last used before %s (age rule %s, floor %s, down to %s only to meet the budget, and the start of any running Go build)%s\n",
-		label, root, float64(estTotal)/float64(GiB), float64(budget)/float64(GiB), float64(budget)*goCacheLowWater/float64(GiB), cutoff.Format(time.RFC3339), unused, goCacheFloor, goCacheMinFloor, heldBack+overBudget)
+		label, root, float64(estTotal)/float64(GiB), float64(budget)/float64(GiB), float64(budget)*goCacheLowWater/float64(GiB), cutoff.Format(time.RFC3339), unused, goCacheFloor, goCacheMinFloor, heldBack+pressure+overBudget)
 	for _, p := range pass.samples {
 		r.print("  %s %s\n", verb(apply), p)
 	}
@@ -667,21 +677,14 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 		status = fmt.Sprintf("%s after %d/%d shards; next pass resumes at shard %02x", why, pass.shardsCovered, pass.shardsTotal, shards[(start+pass.shardsCovered)%len(shards)])
 	}
 	r.print("%s: %s %d entries, %.1f GiB (%s)\n", label, map[bool]string{true: "removed", false: "would remove"}[apply], pass.removed, float64(pass.freed)/float64(GiB), status)
-	young := goCacheYoungBytes(sample, len(shards))
-	protectedFor := goCacheMinFloor
-	if liveBuild > 0 {
-		// What a running build can hold is as untouchable as the floor's
-		// share: count the sampled entries between the floor and the bound.
-		young += goCacheProtectedByBuild(sample, len(shards), cutoff)
-		protectedFor = max(protectedFor, now.Sub(cutoff))
-	}
+	young, protectedFor := goCacheUntouched(sample, len(shards), now, cutoff, pressure != "", liveBuild > 0)
 	if r.OnGoCacheTrim != nil {
 		r.OnGoCacheTrim(GoCacheTrim{
 			Cache: label, Root: root, Applied: apply,
 			EstimatedBytes: estTotal, BudgetBytes: budget, YoungBytes: young,
 			Cutoff: cutoff, Removed: pass.removed, FreedBytes: pass.freed,
 			ShardsCovered: pass.shardsCovered, ShardsTotal: pass.shardsTotal, Finished: pass.finished,
-			OldestLiveBuild: liveBuild,
+			OldestLiveBuild: liveBuild, Pressure: pressure != "",
 		})
 	}
 	// A walk the deadline stopped is a cut-off. streamTrimGoCache records
@@ -706,16 +709,39 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 	return pass.stop
 }
 
+// goCacheUntouched is the estimated bytes the pass could not touch and the
+// window they were used in: the minimum floor's share; with a live build,
+// also what lies between the floor and its bound; under disk pressure, what
+// was used after the cutoff, which then lies inside the floor.
+func goCacheUntouched(sample goCacheSample, nShards int, now, cutoff time.Time, pressure, liveBuild bool) (uint64, time.Duration) {
+	switch {
+	case pressure:
+		return goCacheBytesSince(sample, nShards, cutoff), now.Sub(cutoff)
+	case liveBuild:
+		return goCacheYoungBytes(sample, nShards) + goCacheProtectedByBuild(sample, nShards, cutoff), max(goCacheMinFloor, now.Sub(cutoff))
+	}
+	return goCacheYoungBytes(sample, nShards), goCacheMinFloor
+}
+
 // goCacheYoungBytes estimates the bytes of the whole cache last used inside the
-// minimum floor — the part no pass may delete. The sample's entries are those
-// past it, so the rest of its bytes are the young ones.
+// minimum floor — the part no pass may delete without disk pressure.
 func goCacheYoungBytes(sample goCacheSample, nShards int) uint64 {
+	return goCacheBytesSince(sample, nShards, sample.minFloor)
+}
+
+// goCacheBytesSince estimates the bytes of the whole cache last used at or
+// after since, which is no later than the pressure floor: the sample's
+// entries are every entry past it, so the rest of its bytes are the younger
+// ones.
+func goCacheBytesSince(sample goCacheSample, nShards int, since time.Time) uint64 {
 	if sample.shards == 0 {
 		return 0
 	}
 	var old uint64
 	for _, e := range sample.entries {
-		old += uint64(e.size)
+		if e.mtime.Before(since) {
+			old += uint64(e.size)
+		}
 	}
 	if old >= sample.bytes {
 		return 0
@@ -753,6 +779,80 @@ type GoCacheTrim struct {
 	// OldestLiveBuild is the age of the oldest running Go build that held the
 	// cutoff back past the floor (gocache_livebuild.go); zero when none did.
 	OldestLiveBuild time.Duration `json:"oldest_live_build_ns,omitempty"`
+	// Pressure is true when the volume's free space was under the pressure
+	// line (go_cache_pressure_free_gib) and the trim reached inside the
+	// safety floor and any live-build lease (goCachePressureCutoff).
+	Pressure bool `json:"pressure,omitempty"`
+}
+
+// goCachePressureDisk reads the free space the pressure line is judged on;
+// nil is DiskSpace (none under test). Tests set it.
+var goCachePressureDisk func(string) (Disk, error)
+
+// goCachePressureFreeGiB is the pressure line: go_cache_pressure_free_gib, or
+// twice host_reserve_gib.
+func (r Runner) goCachePressureFreeGiB() uint64 {
+	if r.Policy.GoCachePressureFreeGiB > 0 {
+		return r.Policy.GoCachePressureFreeGiB
+	}
+	return 2 * r.Policy.HostReserveGiB
+}
+
+// goCachePressureCutoff is the cutoff a cache over its budget is trimmed to
+// when its volume is running out of space: past every safety floor and live
+// build lease, down to gocache.PressureFloor, least recently used first, and
+// only as much as brings the volume's free space back to a quarter above the
+// pressure line, or the cache to its low-water mark, whichever is less. ok is
+// false when there is no pressure: the volume cannot be read, is above the
+// line, or the cache is under its low-water mark (then something else fills
+// the disk, and taking this cache's young entries would only fail builds).
+//
+// Why a disk-pressure rule reaches where the size rule never does (the floor
+// history above, #1191): the size rule's remedy for a fill it cannot reach is
+// a slower fill or a larger budget, and a disk that fills first stops every
+// build, the daemon and the databases on it. A build that loses an entry it
+// resolved fails with "could not load export data" and succeeds on a rerun;
+// that is the price, paid only while the disk is under the line.
+func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64) (cutoff time.Time, why string, ok bool) {
+	line := r.goCachePressureFreeGiB() * GiB
+	if line == 0 || sample.shards == 0 {
+		return time.Time{}, "", false
+	}
+	read := goCachePressureDisk
+	if read == nil {
+		if testing.Testing() {
+			// A test's temp volume says nothing about pressure: only a test
+			// that sets goCachePressureDisk sees any.
+			return time.Time{}, "", false
+		}
+		read = DiskSpace
+	}
+	disk, err := read(root)
+	if err != nil || disk.Capacity == 0 || disk.Available >= line {
+		return time.Time{}, "", false
+	}
+	low := uint64(float64(budget) * goCacheLowWater)
+	if estTotal <= low {
+		return time.Time{}, "", false
+	}
+	need := min(line+line/4-disk.Available, estTotal-low)
+	scale := float64(nShards) / float64(sample.shards)
+	floorCut := now.Add(-gocache.PressureFloor)
+	cutoff = floorCut // the sample cannot cover the need: take everything past the pressure floor
+	var acc float64
+	for _, e := range sample.entries {
+		acc += float64(e.size) * scale
+		if acc >= float64(need) {
+			cutoff = e.mtime.Add(time.Second) // include this entry itself
+			break
+		}
+	}
+	if cutoff.After(floorCut) {
+		cutoff = floorCut
+	}
+	why = fmt.Sprintf("; DISK PRESSURE: %.1f GiB free under the %.1f GiB line, so entries used since %s are taken too (pressure floor %s, ~%.1f GiB)",
+		float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), gocache.PressureFloor, float64(need)/float64(GiB))
+	return cutoff, why, true
 }
 
 // goCacheProtectedByBuild estimates the bytes of the whole cache with a
@@ -765,7 +865,7 @@ func goCacheProtectedByBuild(sample goCacheSample, nShards int, cutoff time.Time
 	}
 	var n uint64
 	for _, e := range sample.entries {
-		if !e.mtime.Before(cutoff) {
+		if !e.mtime.Before(cutoff) && e.mtime.Before(sample.minFloor) {
 			n += uint64(e.size)
 		}
 	}
@@ -829,6 +929,12 @@ func (e *BudgetUnreachableError) Error() string {
 // off at the first sign of filesystem distress. Any of those stops every
 // worker: a capped or backed-off pass does not read on to the next shard.
 func streamTrimGoCache(ctx context.Context, root string, shards []string, start int, cutoff time.Time, apply bool, del deleter) goCachePass {
+	return streamTrimGoCacheKeeping(ctx, root, shards, start, cutoff, apply, del, nil)
+}
+
+// streamTrimGoCacheKeeping is streamTrimGoCache that never removes an entry
+// in keep (<xx>/<name>: runningCacheExecutables).
+func streamTrimGoCacheKeeping(ctx context.Context, root string, shards []string, start int, cutoff time.Time, apply bool, del deleter, keep map[string]bool) goCachePass {
 	n := len(shards)
 	pass := goCachePass{shardsTotal: n}
 	done := make([]bool, n)
@@ -887,7 +993,7 @@ func streamTrimGoCache(ctx context.Context, root string, shards []string, start 
 				// stops partway has taken the entries least likely to be wanted.
 				sort.Slice(entries, func(a, b int) bool { return entries[a].mtime.Before(entries[b].mtime) })
 				for _, e := range entries {
-					if !e.mtime.Before(cutoff) {
+					if !e.mtime.Before(cutoff) || keep[e.sub+"/"+e.name] {
 						continue
 					}
 					if ctx.Err() != nil || halted.Load() {

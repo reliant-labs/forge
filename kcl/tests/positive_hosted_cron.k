@@ -12,6 +12,11 @@ refused as it is on every kind (negative_runtime_mask_hosted_cron_sidecars.k).
 
 import forge
 import forge.workloads as fw
+import forge.tiers
+
+# Deprecated public lookups remain accessible, but no longer refuse cron.
+assert_legacy_cron_lookup = tiers.RESTRICTED_KIND_REASONS["cron"] == ""
+assert_legacy_schedule_lookup = tiers.RESTRICTED_FIELD_REASONS["schedule"] == ""
 
 _img = "ghcr.io/acme/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 

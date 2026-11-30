@@ -840,6 +840,8 @@ workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
 # kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full
 # profile, with the reason admission gives. Paths are JSON names joined
 # with "."; a list element shares its list's path ("env.secretRef").
+# Deprecated lookups schedule and cron remain for v1 compatibility; an empty
+# reason means admitted, not refused. Test the reason, not key membership.
 RESTRICTED_FIELD_REASONS: {str:str} = {
     "clusterRBAC" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
     "crds" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
@@ -853,6 +855,7 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "nodeSelector" = "hosted placement (the isolation pool) is decided by the platform, never by the workload's author"
     "podAnnotations" = "pod annotations drive platform integrations (mesh injection, runtime class, autoscalers) that the hosted platform owns"
     "priorityClassName" = "the hosted platform ranks hosted pods itself, on its own priority ladder; a class you chose could preempt another hosted user's pods, or the platform's own"
+    "schedule" = ""
     "securityContext" = "the hosted platform owns the pod identity (uid, gid, filesystem) its isolation depends on"
     "serviceAccount" = "hosted workloads run under a platform-owned ServiceAccount; naming another one would borrow its identity"
     "serviceAccountAnnotations" = "hosted workloads run under a platform-owned ServiceAccount; cloud workload identity is bound by the platform, never by the workload's author"
@@ -864,6 +867,7 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
 }
 
 RESTRICTED_KIND_REASONS: {str:str} = {
+    "cron" = ""
     "operator" = "an operator needs cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"
     "tool" = "a tool is never scheduled, so there is nothing for the hosted runtime to run"
 }

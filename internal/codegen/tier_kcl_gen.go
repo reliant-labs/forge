@@ -317,14 +317,16 @@ import regex
 func writeRestrictedMask(b *strings.Builder) {
 	var fields []string
 	for path, p := range v1alpha1.FieldProfiles {
-		if p == v1alpha1.ProfileFull {
+		// Keep the formerly restricted schedule lookup compatible within v1.
+		if p == v1alpha1.ProfileFull || path == "schedule" {
 			fields = append(fields, path)
 		}
 	}
 	sort.Strings(fields)
 	var kinds []string
 	for k, p := range v1alpha1.KindProfiles {
-		if p == v1alpha1.ProfileFull {
+		// Keep the formerly restricted cron lookup compatible within v1.
+		if p == v1alpha1.ProfileFull || k == v1alpha1.KindCron {
 			kinds = append(kinds, string(k))
 		}
 	}
@@ -334,6 +336,8 @@ func writeRestrictedMask(b *strings.Builder) {
 	b.WriteString("# kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full\n")
 	b.WriteString("# profile, with the reason admission gives. Paths are JSON names joined\n")
 	b.WriteString(`# with "."; a list element shares its list's path ("env.secretRef").` + "\n")
+	b.WriteString("# Deprecated lookups schedule and cron remain for v1 compatibility; an empty\n")
+	b.WriteString("# reason means admitted, not refused. Test the reason, not key membership.\n")
 	b.WriteString("RESTRICTED_FIELD_REASONS: {str:str} = {\n")
 	for _, f := range fields {
 		fmt.Fprintf(b, "    %s = %s\n", strconv.Quote(f), strconv.Quote(v1alpha1.FullOnlyReason(f)))

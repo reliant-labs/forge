@@ -162,7 +162,7 @@ func runCacheSeed(o cacheSeedOptions, out io.Writer) error {
 			for _, b := range broken {
 				rec.Broken = append(rec.Broken, mod+": "+b)
 			}
-			if err != nil {
+			if err != nil && !cacheSeedNothingToVet(step, err) {
 				rec.Failures = append(rec.Failures, fmt.Sprintf("%s: go %s: %v", mod, strings.Join(step, " "), err))
 			}
 		}
@@ -207,6 +207,14 @@ func cacheSeedSteps(o cacheSeedOptions) [][]string {
 		steps = append(steps, list("-race"))
 	}
 	return steps
+}
+
+// cacheSeedNothingToVet reports whether err is `go vet ./...` finding no package
+// in a module: a tools-only module (one whose every file a build tag excludes,
+// or none at all) is nothing to vet, not a failed seed. `go list` warns and
+// exits 0 on the same module; `go vet` exits 1 with "no packages to vet".
+func cacheSeedNothingToVet(step []string, err error) bool {
+	return len(step) > 0 && step[0] == "vet" && strings.Contains(err.Error(), "no packages to vet")
 }
 
 // runCacheSeedStep runs one go command in dir and returns the broken packages it

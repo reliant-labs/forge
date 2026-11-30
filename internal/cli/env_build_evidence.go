@@ -188,6 +188,16 @@ func buildEvidenceSnapshot(ctx context.Context, projectDir, env string, doc envS
 // bindEvidenceSlots binds every consumer slot to the artifact the render
 // carries for it. Primary slots first, as populateCompositionBindings does, so
 // an auxiliary input of a build-only producer finds the producer's binding.
+//
+// THE REGISTRY READS ARE THE COST. Every image slot verifies its descriptor
+// in the registry (two `docker buildx imagetools inspect` children each), and
+// a large env has dozens of slots over a handful of images: control-plane's
+// prod read the same project image once per workload, one after another,
+// for two minutes of a release cut. So the slots a frontend refuses — bound
+// from the render alone — are checked before any read, and every distinct
+// reference is then read once, several at a time, before the slots are bound
+// in their usual order from those answers. What is bound, and in what order,
+// is unchanged.
 func bindEvidenceSlots(ctx context.Context, candidate *release.Snapshot, entities *KCLEntities, rel release.Release, refs map[release.ConsumerKey]map[string]string) error {
 	type slot struct {
 		consumer release.Consumer
@@ -209,8 +219,28 @@ func bindEvidenceSlots(ctx context.Context, candidate *release.Snapshot, entitie
 			recorded[d] = true
 		}
 	}
-	for _, s := range append(primary, auxiliary...) {
-		if err := bindEvidenceSlot(ctx, candidate, entities, rel, refs, s.consumer.Key, s.name); err != nil {
+	ordered := append(append(make([]slot, 0, len(primary)+len(auxiliary)), primary...), auxiliary...)
+	// A frontend slot reads no registry: a seal one refuses costs none.
+	for _, s := range ordered {
+		if s.name == "frontend" {
+			if _, err := evidenceFrontendArtifact(candidate, entities, rel, refs, s.consumer.Key); err != nil {
+				return err
+			}
+		}
+	}
+	resolve := newImageDigestMemo(externalImageDigestResolver)
+	var reads []string
+	for _, s := range ordered {
+		if s.name == "frontend" {
+			continue
+		}
+		if t, err := evidenceSlotTargetOf(entities, rel, refs, s.consumer.Key, s.name); err == nil {
+			reads = append(reads, t.ref)
+		}
+	}
+	resolve.prefetch(ctx, reads, evidenceRegistryReadParallelism)
+	for _, s := range ordered {
+		if err := bindEvidenceSlot(ctx, candidate, entities, rel, refs, resolve.resolve, s.consumer.Key, s.name); err != nil {
 			return err
 		}
 	}
@@ -224,89 +254,116 @@ func bindEvidenceSlots(ctx context.Context, candidate *release.Snapshot, entitie
 	return nil
 }
 
-func bindEvidenceSlot(ctx context.Context, candidate *release.Snapshot, entities *KCLEntities, rel release.Release, refs map[release.ConsumerKey]map[string]string, key release.ConsumerKey, slot string) error {
-	ref := refs[key][slot]
-	if slot == "frontend" {
-		// A hosted frontend binds the site release its StaticSite serves;
-		// selectedFrontendArtifact reads it as a result of this invocation.
-		var results []buildResult
-		if platformPublishedFrontend(key) {
-			repository, digest, ok := strings.Cut(ref, "@")
-			if !ok {
-				return fmt.Errorf("hosted frontend %s has no StaticSite record naming its release", key.Workload)
-			}
-			results = []buildResult{{kind: hostedSiteResultKind, workload: key.Workload, repository: repository, digest: digest}}
+// evidenceRegistryReadParallelism bounds the registry reads one seal runs at
+// once: each is a docker child, and a large env names a few dozen images.
+const evidenceRegistryReadParallelism = 8
+
+// evidenceFrontendArtifact is the artifact a frontend slot binds. A hosted
+// frontend binds the site release its StaticSite serves;
+// selectedFrontendArtifact reads it as a result of this invocation. It reads
+// the render alone, never a registry.
+func evidenceFrontendArtifact(candidate *release.Snapshot, entities *KCLEntities, rel release.Release, refs map[release.ConsumerKey]map[string]string, key release.ConsumerKey) (release.SnapshotArtifact, error) {
+	var results []buildResult
+	if platformPublishedFrontend(key) {
+		repository, digest, ok := strings.Cut(refs[key]["frontend"], "@")
+		if !ok {
+			return release.SnapshotArtifact{}, fmt.Errorf("hosted frontend %s has no StaticSite record naming its release", key.Workload)
 		}
-		artifact, err := selectedFrontendArtifact(candidate, entities, buildOptions{release: rel.Version}, results, key)
-		if err != nil {
-			return err
-		}
-		return addEvidenceBinding(candidate, key, slot, artifact, "")
+		results = []buildResult{{kind: hostedSiteResultKind, workload: key.Workload, repository: repository, digest: digest}}
 	}
+	return selectedFrontendArtifact(candidate, entities, buildOptions{release: rel.Version}, results, key)
+}
+
+// evidenceSlotTarget is what an image slot binds: the exact reference the
+// render carries for it, whether this release built it, and the platform its
+// runtime requires ("" for none).
+type evidenceSlotTarget struct {
+	ref              string
+	built            bool
+	requiredPlatform string
+}
+
+// evidenceSlotTargetOf reads an image slot's target from the render and the
+// release. An error is a slot no seal can bind: no image, or a mutable tag.
+func evidenceSlotTargetOf(entities *KCLEntities, rel release.Release, refs map[release.ConsumerKey]map[string]string, key release.ConsumerKey, slot string) (evidenceSlotTarget, error) {
+	t := evidenceSlotTarget{ref: refs[key][slot]}
 	var w *WorkloadEntity
 	for i := range entities.Workloads {
 		if entities.Workloads[i].Name == key.Workload {
 			w = &entities.Workloads[i]
 		}
 	}
-	built := false
-	requiredPlatform := ""
 	if w != nil {
-		built = w.Build.Type != "" && compositionPrimarySlot(entities, key, slot)
+		t.built = w.Build.Type != "" && compositionPrimarySlot(entities, key, slot)
 		if w.Runtime.Type == RuntimeHosted {
-			requiredPlatform = "linux/" + w.Runtime.HostedPlatform()
+			t.requiredPlatform = "linux/" + w.Runtime.HostedPlatform()
 		} else if w.Runtime.Cluster != nil && w.Runtime.Cluster.Platform != "" {
-			requiredPlatform = "linux/" + w.Runtime.Cluster.Platform
+			t.requiredPlatform = "linux/" + w.Runtime.Cluster.Platform
 		} else if w.Runtime.External != nil {
-			requiredPlatform = "linux/" + w.Runtime.External.ImagePlatform()
+			t.requiredPlatform = "linux/" + w.Runtime.External.ImagePlatform()
 		}
-		if ref == "" && strings.HasPrefix(slot, "input:") {
-			ref = w.ReleaseInputs[strings.TrimPrefix(slot, "input:")]
+		if t.ref == "" && strings.HasPrefix(slot, "input:") {
+			t.ref = w.ReleaseInputs[strings.TrimPrefix(slot, "input:")]
 		}
-		if ref == "" && slot == "build-only" {
-			ref = releaseImageRef(rel, w.Image)
+		if t.ref == "" && slot == "build-only" {
+			t.ref = releaseImageRef(rel, w.Image)
 		}
 	}
 	for _, m := range entities.ReleaseManifestConsumers {
-		if ref == "" && m.Name == key.Workload && m.Cluster == key.Cluster {
-			ref = m.ReleaseInputs[slot]
+		if t.ref == "" && m.Name == key.Workload && m.Cluster == key.Cluster {
+			t.ref = m.ReleaseInputs[slot]
 		}
 	}
-	if provider := entities.OpenBao; ref == "" && provider != nil && provider.ReleaseOwner == key.Workload && provider.Cluster == key.Cluster {
-		ref = provider.ReleaseInputs[slot]
+	if provider := entities.OpenBao; t.ref == "" && provider != nil && provider.ReleaseOwner == key.Workload && provider.Cluster == key.Cluster {
+		t.ref = provider.ReleaseInputs[slot]
 	}
-	if ref == "" {
-		return fmt.Errorf("%s/%s carries no image this deploy can bind", key.Workload, slot)
+	if t.ref == "" {
+		return t, fmt.Errorf("%s/%s carries no image this deploy can bind", key.Workload, slot)
 	}
-	if !strings.Contains(ref, "@sha256:") {
-		return fmt.Errorf("%s/%s runs %s, a mutable tag rather than a digest", key.Workload, slot, ref)
+	if !strings.Contains(t.ref, "@sha256:") {
+		return t, fmt.Errorf("%s/%s runs %s, a mutable tag rather than a digest", key.Workload, slot, t.ref)
 	}
-	artifact, bound, err := compositionInputArtifact(candidate, entities, key, slot, ref)
+	return t, nil
+}
+
+func bindEvidenceSlot(ctx context.Context, candidate *release.Snapshot, entities *KCLEntities, rel release.Release, refs map[release.ConsumerKey]map[string]string, resolve imageDigestResolver, key release.ConsumerKey, slot string) error {
+	if slot == "frontend" {
+		artifact, err := evidenceFrontendArtifact(candidate, entities, rel, refs, key)
+		if err != nil {
+			return err
+		}
+		return addEvidenceBinding(candidate, key, slot, artifact, "")
+	}
+	t, err := evidenceSlotTargetOf(entities, rel, refs, key, slot)
+	if err != nil {
+		return err
+	}
+	artifact, bound, err := compositionInputArtifact(candidate, entities, key, slot, t.ref)
 	if err != nil {
 		return err
 	}
 	if !bound {
 		var source *release.Source
-		if built {
+		if t.built {
 			source = releaseBuildSource(rel, candidate.Source)
 		}
-		artifact, err = resolveCompositionArtifact(ctx, ref, rel.Version, nil, source)
+		artifact, err = resolveCompositionArtifactWith(ctx, resolve, t.ref, rel.Version, nil, source)
 		if err != nil {
 			return err
 		}
 	}
-	if requiredPlatform != "" {
+	if t.requiredPlatform != "" {
 		found := false
 		for _, platform := range artifact.Platforms {
-			found = found || platform == requiredPlatform
+			found = found || platform == t.requiredPlatform
 		}
 		if !found {
-			return fmt.Errorf("%s/%s does not provide required platform %s", key.Workload, slot, requiredPlatform)
+			return fmt.Errorf("%s/%s does not provide required platform %s", key.Workload, slot, t.requiredPlatform)
 		}
 	}
 	// The tag the resource carries is kept, so the binding reproduces its
 	// exact image reference (release.BindingReference).
-	return addEvidenceBinding(candidate, key, slot, artifact, declaredImageTag(ref))
+	return addEvidenceBinding(candidate, key, slot, artifact, declaredImageTag(t.ref))
 }
 
 func addEvidenceBinding(candidate *release.Snapshot, key release.ConsumerKey, slot string, artifact release.SnapshotArtifact, tag string) error {

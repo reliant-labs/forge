@@ -32,6 +32,11 @@ type fakeGrype struct {
 	lastEnv                           []string
 	lastDir                           string
 	failUpdate                        bool
+
+	// scanDelay holds every scan this long, outside mu, and scanPeak
+	// records the most scans in flight at once.
+	scanDelay          time.Duration
+	scanning, scanPeak atomic.Int32
 }
 
 func newFakeGrype(t *testing.T) *fakeGrype {
@@ -54,6 +59,16 @@ func (g *fakeGrype) tool(context.Context) (string, string, error) {
 }
 
 func (g *fakeGrype) run(_ context.Context, c Command) error {
+	if len(c.Args) > 3 && strings.HasPrefix(c.Args[3], "sbom:") {
+		n := g.scanning.Add(1)
+		for p := g.scanPeak.Load(); n > p; p = g.scanPeak.Load() {
+			if g.scanPeak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(g.scanDelay)
+		g.scanning.Add(-1)
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.lastEnv, g.lastDir = c.Env, c.Dir

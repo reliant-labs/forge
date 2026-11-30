@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -318,5 +319,57 @@ func TestScanReleaseListsNotApplicableArtifacts(t *testing.T) {
 	data, err := json.Marshal(doc.Coverage)
 	if err != nil || !strings.Contains(string(data), `"not_applicable":[{"artifact":"docs"`) {
 		t.Errorf("coverage JSON %s, %v", data, err)
+	}
+}
+
+// A release's due scans run concurrently, bounded, and the pass still stores
+// and reads them in artifact order: an artifact sharing an SBOM with an
+// earlier one reads that scan back rather than running grype again.
+func TestScanReleaseScansConcurrentlyInArtifactOrder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	built := testNow.Add(-6 * time.Hour)
+	db, g, _, _ := newTestDB(t, built, built)
+	g.scanDelay = 30 * time.Millisecond
+	store, err := ledgerfile.Open(t.TempDir(), "vulnscan-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := &release.Release{Version: "v1.2.0", Artifacts: map[string]release.Artifact{}}
+	for i := 0; i < 8; i++ {
+		digest, err := store.PutSBOM([]byte(fmt.Sprintf(`{"bomFormat":"CycloneDX","specVersion":"1.6","serialNumber":"urn:uuid:%d","components":[]}`, i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel.Artifacts[fmt.Sprintf("img-%d", i)] = release.Artifact{Kind: "oci", SBOM: &release.SBOMRef{Digest: digest, Status: release.SBOMStatusOK, Source: release.SBOMSourceImage}}
+	}
+	// "img-9" names img-0's SBOM: the same bytes shipped twice.
+	rel.Artifacts["img-9"] = rel.Artifacts["img-0"]
+	local, err := db.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := ScanRelease(ctx, store, &Scanner{DB: db}, local, rel, RescanIfNewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs.Rescanned != 8 || g.scans.Load() != 8 {
+		t.Errorf("rescanned %d (grype scans %d), want one per distinct SBOM (8)", rs.Rescanned, g.scans.Load())
+	}
+	if p := g.scanPeak.Load(); p < 2 || p > 4 {
+		t.Errorf("%d scans in flight at once, want 2..4 (scanParallelism)", p)
+	}
+	if len(rs.Artifacts) != 9 {
+		t.Fatalf("artifacts = %d, want 9", len(rs.Artifacts))
+	}
+	for _, a := range rs.Artifacts {
+		if a.Latest == nil || len(a.History) != 1 || a.Reason != "" {
+			t.Errorf("%s: latest %v, %d scan(s), reason %q; want its one stored scan", a.Artifact, a.Latest != nil, len(a.History), a.Reason)
+		}
+	}
+	// Read again: every scan is in the ledger, nothing is due.
+	again, err := ScanRelease(ctx, store, &Scanner{DB: db}, local, rel, RescanIfNewer)
+	if err != nil || again.Rescanned != 0 || g.scans.Load() != 8 {
+		t.Errorf("second read rescanned %d (grype scans %d, err %v), want none", again.Rescanned, g.scans.Load(), err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/reliant-labs/forge/internal/ledgerfile"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -113,6 +114,10 @@ func ScanRelease(ctx context.Context, store FindingsStore, scanner *Scanner, loc
 	}
 	sort.Strings(names)
 	canScan := scanner != nil && local.Present && !local.Stale(scanner.DB.now())
+	var prescanned map[string]*prescan
+	if canScan && policy != RescanNever {
+		prescanned = prescanDue(ctx, store, scanner, local, rel, names, policy)
+	}
 	for _, name := range names {
 		art := rel.Artifacts[name]
 		a := ArtifactScan{Artifact: name}
@@ -147,7 +152,7 @@ func ScanRelease(ctx context.Context, store FindingsStore, scanner *Scanner, loc
 			due = a.Latest == nil || local.BuiltAt.After(a.Latest.DBBuiltAt)
 		}
 		if due && canScan {
-			s, err := scanAndStore(ctx, store, scanner, a.SBOMDigest)
+			s, err := scanAndStore(ctx, store, scanner, a.SBOMDigest, takePrescan(prescanned, a.SBOMDigest))
 			if err != nil {
 				if a.Latest == nil {
 					a.Reason = "scan failed: " + err.Error()
@@ -168,12 +173,99 @@ func ScanRelease(ctx context.Context, store FindingsStore, scanner *Scanner, loc
 	return out, nil
 }
 
-func scanAndStore(ctx context.Context, store FindingsStore, scanner *Scanner, digest string) (*Scan, error) {
+// scanParallelism bounds the grype scans ScanRelease runs at once. Each is a
+// grype child reading the shared database (Scanner.Scan takes its lock
+// shared), seconds of CPU apiece; a release of a dozen images scanned one
+// after another was most of a minute of every cut.
+const scanParallelism = 4
+
+// prescan is one SBOM's scan, run ahead of ScanRelease's ordered pass and not
+// yet stored.
+type prescan struct {
+	scan *Scan
+	err  error
+}
+
+// prescanDue runs, concurrently, every scan ScanRelease's ordered pass is
+// about to run, and returns them by SBOM digest for that pass to store in its
+// own order. The pass decides what is due exactly as before; this only moves
+// the grype runs ahead of it.
+//
+// Only the FIRST artifact naming each SBOM is prescanned. The pass stores
+// that scan before it reaches a later artifact with the same SBOM, which then
+// reads it back from the ledger (RescanIfNewer: not due) or scans again
+// (RescanAlways) — as it always has. A record that cannot be listed here is
+// left to the pass, which fails on it the same way.
+func prescanDue(ctx context.Context, store FindingsStore, scanner *Scanner, local Status, rel *release.Release, names []string, policy Rescan) map[string]*prescan {
+	seen := map[string]bool{}
+	var due []string
+	for _, name := range names {
+		art := rel.Artifacts[name]
+		if !art.SBOM.HasSBOM() || seen[art.SBOM.Digest] {
+			continue
+		}
+		digest := art.SBOM.Digest
+		seen[digest] = true
+		if policy == RescanIfNewer {
+			records, err := store.ListFindings(digest)
+			if err != nil {
+				continue
+			}
+			if n := len(records); n > 0 && !local.BuiltAt.After(records[n-1].DBBuiltAt) {
+				continue
+			}
+		}
+		due = append(due, digest)
+	}
+	if len(due) < 2 {
+		return nil // nothing to overlap: the pass scans it in place
+	}
+	out := make(map[string]*prescan, len(due))
+	for _, d := range due {
+		out[d] = &prescan{}
+	}
+	sem := make(chan struct{}, scanParallelism)
+	var wg sync.WaitGroup
+	for _, d := range due {
+		wg.Add(1)
+		go func(p *prescan, digest string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			p.scan, p.err = scanSBOMOf(ctx, store, scanner, digest)
+		}(out[d], d)
+	}
+	wg.Wait()
+	return out
+}
+
+// takePrescan returns digest's prescanned scan and forgets it, so a later
+// artifact naming the same SBOM never reuses it; nil when there is none.
+func takePrescan(m map[string]*prescan, digest string) *prescan {
+	p := m[digest]
+	delete(m, digest)
+	return p
+}
+
+// scanSBOMOf reads digest's SBOM from the ledger and scans it.
+func scanSBOMOf(ctx context.Context, store FindingsStore, scanner *Scanner, digest string) (*Scan, error) {
 	data, err := store.GetSBOM(digest)
 	if err != nil {
 		return nil, err
 	}
-	s, err := scanner.ScanSBOM(ctx, data)
+	return scanner.ScanSBOM(ctx, data)
+}
+
+// scanAndStore scans digest's SBOM — or takes the scan prescanDue already
+// ran for it — and stores it in the ledger.
+func scanAndStore(ctx context.Context, store FindingsStore, scanner *Scanner, digest string, pre *prescan) (*Scan, error) {
+	var s *Scan
+	var err error
+	if pre != nil {
+		s, err = pre.scan, pre.err
+	} else {
+		s, err = scanSBOMOf(ctx, store, scanner, digest)
+	}
 	if err != nil {
 		return nil, err
 	}

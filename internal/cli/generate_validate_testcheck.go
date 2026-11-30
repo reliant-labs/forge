@@ -22,7 +22,9 @@ package cli
 //     variant standing in for p. A dependency q that imports p (cmd/go
 //     recompiles it for the test) is read from q's ordinary export data: the
 //     importer resolves q's references to p's objects by name in the
-//     variant, whose non-test declarations are p's own;
+//     variant, whose non-test declarations are p's own. Both checks of one
+//     package share one importer, so a dependency's types are one set of
+//     objects on both sides of that boundary;
 //   - a package only the tests import (testing, testify) has no export data
 //     yet, so those packages alone are compiled, with one more
 //     `go list -export -deps` over them: ordinary packages, the entries

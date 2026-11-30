@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -200,7 +199,6 @@ Examples:
 	cmd.Flags().BoolVar(&noBuild, "no-build", false, "With --release: record the release over the digests an earlier --push already captured in .forge/state, without rebuilding. This is the cut-only half of a pipeline whose build and release are separate jobs.")
 	cmd.Flags().StringVar(&opts.bundleEnvs, "bundle-envs", "", "Write a bundle for each of these envs (comma-separated) from this one build, instead of only for the env argument. A release is env-agnostic and a bundle is not, so this is how one cut produces the manifests for every env it will ship to — each pinned to the same release and the same source. Each env is rendered; each bundle is pushed beside its images for a control-plane env, or written to this machine's ledger otherwise.")
 	registerRunFlags(cmd.Flags(), &opts.run)
-	registerDeclareAtBuildFlag(cmd.Flags(), &opts.declareAtBuild)
 
 	endReleaseCutWithResult(cmd, &opts, &noBuild)
 
@@ -262,16 +260,6 @@ func finishReleaseCut(w io.Writer, env, version string, noBuild bool, err error)
 // failed half-way, and it must leave the control plane exactly
 // as it found it. Today that is one case, a hosted static site
 // with no --push (hostedSitesNeedPush).
-//
-// A RELEASE CUT RECORDS ONLY A FIRST DECLARATION. The declaration of a release
-// is recorded by the promotion that ships it, from the release's own bundle
-// (promote_declaration.go). A cut that overwrote it would make the env's
-// declared gates, health policy, appliers and bindings those of a release
-// that is not running — and with a release train that builds N+1 while N
-// promotes, that is the normal case, not a corner. So a cut records the
-// declaration only for an env the control plane holds none for (a first cut
-// still makes a never-deployed env "declared, not built yet"), and
-// --declare-at-build restores the old overwrite, deprecated.
 func recordDeclarationBeforeBuild(ctx context.Context, opts buildOptions, noBuild, composing bool) error {
 	if opts.plan {
 		return nil
@@ -280,15 +268,7 @@ func recordDeclarationBeforeBuild(ctx context.Context, opts buildOptions, noBuil
 	if !noBuild && !composing {
 		precheck = func(entities *KCLEntities) error { return hostedSitesNeedPush(entities, opts) }
 	}
-	mode := declareAlways
-	if opts.release != "" {
-		mode = declareIfUndeclared
-		if opts.declareAtBuild || declareAtBuildFromEnv() {
-			warnDeclareAtBuildDeprecated(os.Stdout, opts.env)
-			mode = declareAlways
-		}
-	}
-	return recordEnvBuildDeclarationFor(ctx, opts.env, precheck, mode)
+	return recordEnvBuildDeclarationChecked(ctx, opts.env, precheck)
 }
 
 // recordEnvBuildDeclaration is `forge env build`'s declaration step: render
@@ -315,13 +295,13 @@ func recordDeclarationBeforeBuild(ctx context.Context, opts buildOptions, noBuil
 // change, a credential it rejected. Those are facts about the env or its
 // configuration, and a green build over them would leave Live wrong.
 func recordEnvBuildDeclaration(ctx context.Context, envName string) error {
-	return recordEnvBuildDeclarationFor(ctx, envName, nil, declareAlways)
+	return recordEnvBuildDeclarationChecked(ctx, envName, nil)
 }
 
-// recordEnvBuildDeclarationFor is recordEnvBuildDeclaration with a precheck
-// run on the rendered env before anything is recorded (an error from it is
-// returned and nothing reaches the control plane), and the cut's mode.
-func recordEnvBuildDeclarationFor(ctx context.Context, envName string, precheck func(*KCLEntities) error, mode buildDeclareMode) error {
+// recordEnvBuildDeclarationChecked is recordEnvBuildDeclaration with a
+// precheck run on the rendered env before anything is recorded: an error from
+// it is returned and nothing reaches the control plane.
+func recordEnvBuildDeclarationChecked(ctx context.Context, envName string, precheck func(*KCLEntities) error) error {
 	entities, err := renderKCLForDeclaration(ctx, projectDirForKCL(), envName)
 	if err != nil || entities == nil {
 		return nil
@@ -331,11 +311,7 @@ func recordEnvBuildDeclarationFor(ctx context.Context, envName string, precheck 
 			return err
 		}
 	}
-	if mode == declareIfUndeclared {
-		err = recordFirstEnvDeclaration(ctx, envName, entities)
-	} else {
-		err = recordEnvDeclaration(ctx, envName, entities)
-	}
+	err = recordEnvDeclaration(ctx, envName, entities)
 	if err != nil && declarationUndeliverable(err) {
 		fmt.Printf("[declare] Warning: env %s's declaration was not recorded: %v\n"+
 			"[declare]   The build continues; the next build or deploy that reaches the control plane records it.\n", envName, err)

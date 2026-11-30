@@ -710,20 +710,12 @@ func TestEnvBuildRecordsTheDeclarationBeforeCuttingAnything(t *testing.T) {
 	cmd.SetErr(io.Discard)
 	buildErr := cmd.Execute()
 
-	// A release cut first READS whether the env is declared (it records only
-	// a first declaration; promote_declaration.go), so the declaration is
-	// the first WRITE, not the first call.
-	var calls []fakeCPCall
-	for _, c := range fake.calls {
-		if c.Proc != "controlplane.v1.DeployService/ListEnvironments" {
-			calls = append(calls, c)
-		}
-	}
+	calls := fake.calls
 	if len(calls) == 0 {
-		t.Fatalf("`forge env build prod` made no control-plane write, so it recorded no declaration (build error: %v)", buildErr)
+		t.Fatalf("`forge env build prod` made no control-plane call, so it recorded no declaration (build error: %v)", buildErr)
 	}
 	if calls[0].Proc != procEnsureEnv {
-		t.Fatalf("the declaration must be the FIRST control-plane write a build makes; got %v", procNames(fake.calls))
+		t.Fatalf("the declaration must be the FIRST control-plane call a build makes; got %v", procNames(calls))
 	}
 	spec, _ := calls[0].Body["spec"].(map[string]any)
 	if _, present := spec["shape"]; !present {

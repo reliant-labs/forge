@@ -3782,11 +3782,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
-**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
+**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
 
 **Evidence:**
 

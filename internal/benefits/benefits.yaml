@@ -4605,8 +4605,8 @@ benefits:
       Every env gets default alert rules for error rate, latency, silent
       services, frontend errors and LCP, new, regressed and spiking issues,
       regressed releases, anomalies, uptime, certificates, crash loops, OOM
-      kills, memory, image pulls, evictions, failed deploys and observability
-      quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
+      kills, memory, image pulls, evictions, failed and missed cron runs,
+      failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
       when hosted.
     availability: forge
     headline: true
@@ -4617,7 +4617,7 @@ benefits:
       `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`,
       `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`,
       `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`,
-      `DeployFailed`, `ObservabilityQuotaOver100` and
+      `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and
       `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read
       tail-sampled spans correctly rather than over-stating the rate.
     evidence:

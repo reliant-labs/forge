@@ -7443,7 +7443,7 @@ schema DeliveryPolicy:
             "DeliveryPolicy: signing is \"off\" but ${', '.join(_delivery_enforced_verifiers(flux_verify, admission_verify, signed_promotions))} enforce(s) signature verification: nothing would carry a signature, so nothing could pass. Set them to \"audit\" or \"off\", or turn signing on"
         provenance_sbom.mode != "off" or trusted_builder.mode != "enforce", \
             "DeliveryPolicy: trusted_builder is \"enforce\" but provenance_sbom is \"off\": the builder is read from the provenance, which would not exist, so no artifact could pass. Set trusted_builder to \"audit\" or \"off\", or turn provenance_sbom on"
-        provenance_sbom.mode != "off" or vuln_gate.mode != "enforce", \
+        provenance_sbom.mode != "off" or _delivery_vuln_gate_mode({provenance_sbom = provenance_sbom, vuln_gate = vuln_gate}) != "enforce", \
             "DeliveryPolicy: vuln_gate is \"enforce\" but provenance_sbom is \"off\": the gate scans the SBOM, which would not exist, so no release could pass. Set vuln_gate to \"audit\" or \"off\", or turn provenance_sbom on"
 
 # signing / flux_verify resolved for where the env delivers: the declaration,
@@ -7457,7 +7457,9 @@ _delivery_flux_verify_mode = lambda p: DeliveryPolicy, hosted: bool -> str {
 
 # vuln_gate resolved: the declared mode, else `enforce` — unless
 # provenance_sbom is off, where there is no SBOM to scan, so `audit`.
-_delivery_vuln_gate_mode = lambda p: DeliveryPolicy -> str {
+# Also accepts the policy fields from the schema check without constructing
+# another DeliveryPolicy (which would recursively run that same check).
+_delivery_vuln_gate_mode = lambda p -> str {
     p.vuln_gate.mode if p.vuln_gate.mode else ("audit" if p.provenance_sbom.mode == "off" else "enforce")
 }
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"strings"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestCloudIdentityStatusSetupSocial(t *testing.T) {
-	id := release.ShapeIdentity{Name: release.DefaultIdentityName, Social: []release.ShapeIdentitySocial{
+	id := release.ShapeIdentity{Name: release.DefaultIdentityName, Runtime: release.IdentityRuntimeHosted, Social: []release.ShapeIdentitySocial{
 		{Type: release.IdentitySocialGitHub, ClientIDSecret: "FIXTURE_GH_ID", ClientSecretSecret: "FIXTURE_GH_SECRET", Scopes: []string{"read:user", "user:email"}},
 		{Type: release.IdentitySocialGoogle, ClientID: "fixture-public-id", ClientSecretSecret: "FIXTURE_GOOGLE_SECRET", Scopes: []string{"openid", "email"}},
 	}}
@@ -61,11 +62,39 @@ func TestCloudIdentityStatusSetupSocial(t *testing.T) {
 	}
 }
 
+func TestCloudIdentityStatusSetupSocialRequiresHostedRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		id   release.ShapeIdentity
+		want string
+	}{
+		{"unspecified", release.ShapeIdentity{}, "no known hosted runtime"},
+		{"host", release.ShapeIdentity{Runtime: release.IdentityRuntimeHost}, "runs on the host"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := tc.id
+			id.Name = release.DefaultIdentityName
+			id.Social = []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub}}
+			var out bytes.Buffer
+			// No cloud client: non-hosted identities must return before status reads.
+			err := showIdentitySocialSetup(context.Background(), &out, nil, nil, "dev", id.Name, []release.ShapeIdentity{id})
+			if err != nil || !strings.Contains(out.String(), tc.want) || !strings.Contains(out.String(), "forge env up") {
+				t.Fatalf("setup output = %q, err = %v; want %q and local guidance", out.String(), err, tc.want)
+			}
+			for _, unwanted := range []string{"OAuth setup", "Callback: ", "secret set", "HTTPS"} {
+				if strings.Contains(out.String(), unwanted) {
+					t.Errorf("non-hosted setup printed %q: %s", unwanted, out.String())
+				}
+			}
+		})
+	}
+}
+
 func TestCloudIdentityStatusSetupSocialSelectsOneIdentity(t *testing.T) {
 	s, srv := newSeveralIdentitiesServer(t, true)
 	identityTestTargetWithShapes(t, srv.URL,
-		release.ShapeIdentity{Name: "users", Social: []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub, ClientSecretSecret: "USERS_GH_SECRET"}}},
-		release.ShapeIdentity{Name: "operators", Social: []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub, ClientSecretSecret: "OPERATOR_GH_SECRET"}}},
+		release.ShapeIdentity{Name: "users", Runtime: release.IdentityRuntimeHosted, Social: []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub, ClientSecretSecret: "USERS_GH_SECRET"}}},
+		release.ShapeIdentity{Name: "operators", Runtime: release.IdentityRuntimeHosted, Social: []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub, ClientSecretSecret: "OPERATOR_GH_SECRET"}}},
 	)
 	t.Setenv("IDENTITY_TEST_TOKEN", "fixture-token")
 	if _, err := executeIdentity("status", "prod", "--setup-social"); err == nil || !strings.Contains(err.Error(), "name one with --identity") {
@@ -85,7 +114,7 @@ func TestCloudIdentityStatusSetupSocialSelectsOneIdentity(t *testing.T) {
 
 func TestCloudIdentityStatusSetupSocialIsOptInTextOnly(t *testing.T) {
 	srv, _ := socialCheckCP(t, `{"hasInstance":true,"socialCallbackUrl":"`+testSocialCallback+`"}`, 500, `{}`)
-	identityTestTargetWithShapes(t, srv.URL, release.ShapeIdentity{Name: release.DefaultIdentityName, Social: []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub}}})
+	identityTestTargetWithShapes(t, srv.URL, release.ShapeIdentity{Name: release.DefaultIdentityName, Runtime: release.IdentityRuntimeHosted, Social: []release.ShapeIdentitySocial{{Type: release.IdentitySocialGitHub}}})
 	t.Setenv("IDENTITY_TEST_TOKEN", "fixture-token")
 	for _, args := range [][]string{nil, {"--json"}} {
 		out, err := executeIdentity(append([]string{"status", "prod"}, args...)...)

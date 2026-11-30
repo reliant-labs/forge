@@ -31,6 +31,10 @@ func showIdentitySocialSetup(ctx context.Context, out io.Writer, client cloudCal
 		fmt.Fprintln(out, "This identity runs on the host. Use the callback printed by forge env up for this checkout's own dev IdP.")
 		return nil
 	}
+	if id.Runtime != release.IdentityRuntimeHosted {
+		fmt.Fprintln(out, "This identity has no known hosted runtime. For a local identity, use the callback printed by forge env up for this checkout's own dev IdP.")
+		return nil
+	}
 	if id.ShareWith != "" {
 		fmt.Fprintf(out, "This identity is shared from environment %q. Run --setup-social in the owning environment; do not set provider credentials in the sharer.\n", id.ShareWith)
 		return nil

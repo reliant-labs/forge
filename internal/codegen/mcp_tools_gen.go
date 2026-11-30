@@ -133,11 +133,10 @@ type mcpServiceTemplateData struct {
 }
 
 // MCPToolsServicePath is the generated file holding one service's MCP tools,
-// relative to the project root: pkg/middleware/mcp_tools_<service>_gen.go,
-// named as its tools are (the service name in snake case, `Service` dropped),
-// so two services MCPTools accepts never share a file.
+// relative to the project root. Preserve the fully qualified proto identity:
+// tool names alone do not distinguish same-named services in different packages.
 func MCPToolsServicePath(svc ServiceDef) string {
-	return "pkg/middleware/mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"
+	return "pkg/middleware/mcp_tools_" + svc.Package + "." + svc.Name + "_gen.go"
 }
 
 // RenderMCPTools renders the MCP tool table from the tools MCPTools decided

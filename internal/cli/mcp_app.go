@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 )
 
@@ -42,11 +43,15 @@ type mcpAppAPI struct {
 	// of a stack on this machine), "hosted" (Reliant hosting's status) or
 	// "ingress" (the env's rendered gateway route).
 	Source string
+	// Services is the selected workload's mounted proto services.
+	Services map[string]bool
 }
 
 // mcpAppResolveAPI resolves an env's API address. A var so tests state the
 // answer instead of rendering an env.
 var mcpAppResolveAPI = resolveMCPAppAPI
+
+var mcpAppHostedStatus hostedStatusReader = readHostedStatusFromDeclaration
 
 // mcpAppDoc is the --json document.
 type mcpAppDoc struct {
@@ -184,6 +189,16 @@ func runMCPApp(ctx context.Context, w io.Writer, projectDir, env string, o mcpAp
 			return err
 		}
 	}
+	if api.Services != nil {
+		selected := doc.Tools[:0]
+		for _, tool := range doc.Tools {
+			service := strings.Split(strings.TrimPrefix(tool.Procedure, "/"), "/")[0]
+			if api.Services[service] {
+				selected = append(selected, tool)
+			}
+		}
+		doc.Tools = selected
+	}
 	base, err := url.Parse(strings.TrimRight(api.URL, "/"))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
 		return fmt.Errorf("API URL %q is not an absolute http(s) URL; pass --url", api.URL)
@@ -221,8 +236,10 @@ func mcpAppClients(name, endpoint string) []mcpAppClient {
 		return string(b)
 	}
 	return []mcpAppClient{
-		{Client: "claude-code", Kind: "command",
-			Text: fmt.Sprintf(`claude mcp add --transport http %s %s --header "Authorization: Bearer $%s"`, name, endpoint, mcpAppTokenEnv)},
+		{Client: "claude-code", Kind: "file", File: ".mcp.json", Format: "json",
+			Text: mustJSON(map[string]any{"mcpServers": map[string]any{name: map[string]any{
+				"type": "http", "url": endpoint, "headers": map[string]string{"Authorization": "Bearer ${" + mcpAppTokenEnv + "}"},
+			}}})},
 		{Client: "codex", Kind: "file", File: "~/.codex/config.toml", Format: "toml",
 			Text: fmt.Sprintf("[mcp_servers.%s]\nurl = %q\nbearer_token_env_var = %q", strings.ReplaceAll(name, "-", "_"), endpoint, mcpAppTokenEnv)},
 		{Client: "cursor", Kind: "file", File: ".cursor/mcp.json", Format: "json",
@@ -269,25 +286,89 @@ func renderMCPApp(w io.Writer, doc mcpAppDoc) {
 	}
 }
 
-// resolveMCPAppAPI finds the env's API address the way `forge env status`
-// does: render the env; for a stack on this machine, the first host
-// service with a URL; otherwise Reliant hosting's status for a hosted
-// workload, then the env's rendered gateway routes.
+// resolveMCPAppAPI resolves only workloads whose command mounts opted-in RPCs.
+// Multiple serving workloads need an explicit --url, never an order-based guess.
 func resolveMCPAppAPI(ctx context.Context, env string) (mcpAppAPI, error) {
 	read, err := readRuntimeStatus(ctx, env)
 	if err != nil {
 		return mcpAppAPI{}, err
 	}
 	api := mcpAppAPI{Project: read.projectName}
+	if read.entities == nil {
+		return api, fmt.Errorf("no workload declaration for env %s; pass --url", env)
+	}
+	services, err := codegen.ParseDeclaredServices(read.projectDir)
+	if err != nil {
+		return api, err
+	}
+	module, err := codegen.GetModulePath(read.projectDir)
+	if err != nil {
+		return api, err
+	}
+	processes, err := renderedDashboardProcesses(&pipelineContext{AbsPath: read.projectDir, Cfg: &config.ProjectConfig{ModulePath: module}, Services: services}, read.entities)
+	if err != nil {
+		return api, fmt.Errorf("resolve RPC mounts: %w (or pass --url)", err)
+	}
+	mounts := map[string][]string{}
+	for _, p := range processes {
+		for _, name := range p.Workloads {
+			mounts[name] = p.RPCServices
+		}
+	}
+	workload, mounted, err := selectMCPAppWorkload(mounts, services)
+	if err != nil {
+		return api, err
+	}
+	api.Services = mounted
+	return resolveMCPAppWorkloadURL(ctx, env, read, workload, api)
+}
+
+// selectMCPAppWorkload requires one known serving workload, even when another
+// qualifying workload has not yet acquired a URL.
+func selectMCPAppWorkload(mounts map[string][]string, services []codegen.ServiceDef) (string, map[string]bool, error) {
+	tools, err := codegen.MCPTools(services)
+	if err != nil {
+		return "", nil, err
+	}
+	opted := map[string]bool{}
+	for _, tool := range tools {
+		opted[tool.Service.Package+"."+tool.Service.Name] = true
+	}
+	selected := ""
+	var mounted map[string]bool
+	for workload, names := range mounts {
+		serves := false
+		for _, name := range names {
+			serves = serves || opted[name]
+		}
+		if !serves {
+			continue
+		}
+		if selected != "" {
+			return "", nil, fmt.Errorf("multiple workloads mount MCP services; pass --url to select the API explicitly")
+		}
+		selected = workload
+		mounted = map[string]bool{}
+		for _, name := range names {
+			mounted[name] = true
+		}
+	}
+	if selected == "" {
+		return "", nil, fmt.Errorf("no workload with known MCP service mounts; pass --url")
+	}
+	return selected, mounted, nil
+}
+
+func resolveMCPAppWorkloadURL(ctx context.Context, env string, read runtimeStatusRead, workload string, api mcpAppAPI) (mcpAppAPI, error) {
 	if !read.remote {
 		for _, r := range read.rows {
-			if r.Kind == "host" && r.URL != "" {
+			if r.Kind == "host" && r.Name == workload && r.URL != "" {
 				api.URL, api.Source = r.URL, "host"
 				return api, nil
 			}
 		}
 	} else if read.entities != nil {
-		if err := resolveRemoteMCPAppAPI(ctx, env, read.entities, &api); err != nil || api.URL != "" {
+		if err := resolveRemoteMCPAppAPI(ctx, env, read.entities, workload, &api); err != nil || api.URL != "" {
 			return api, err
 		}
 	}
@@ -296,17 +377,16 @@ func resolveMCPAppAPI(ctx context.Context, env string) (mcpAppAPI, error) {
 }
 
 // resolveRemoteMCPAppAPI sets api.URL for an env that runs off this machine:
-// a hosted workload's URL, else the first gateway route. It leaves it empty
-// when the env has neither.
-func resolveRemoteMCPAppAPI(ctx context.Context, env string, e *KCLEntities, api *mcpAppAPI) error {
+// the selected hosted workload's URL, else its gateway route.
+func resolveRemoteMCPAppAPI(ctx context.Context, env string, e *KCLEntities, workload string, api *mcpAppAPI) error {
 	hosted := false
 	for _, w := range e.Workloads {
-		hosted = hosted || w.OnRuntime(RuntimeHosted)
+		hosted = hosted || (w.Name == workload && w.OnRuntime(RuntimeHosted))
 	}
 	if hosted {
-		if st, herr := readHostedStatusFromDeclaration(ctx, env, e); herr == nil {
+		if st, herr := mcpAppHostedStatus(ctx, env, e); herr == nil {
 			for _, w := range st.Workloads {
-				if deploytarget.HostedTier(w.Tier) == deploytarget.HostedTierWorkload && w.URL != "" {
+				if w.Name == workload && deploytarget.HostedTier(w.Tier) == deploytarget.HostedTierWorkload && w.URL != "" {
 					api.URL, api.Source = w.URL, "hosted"
 					return nil
 				}
@@ -315,11 +395,18 @@ func resolveRemoteMCPAppAPI(ctx context.Context, env string, e *KCLEntities, api
 			return fmt.Errorf("read env %s's status from Reliant hosting: %w (or pass --url)", env, herr)
 		}
 	}
-	for _, u := range buildIngressURLs(e) {
-		if u.Kind == "HTTPRoute" && u.URL != "" {
-			api.URL, api.Source = u.URL, "ingress"
-			return nil
+	for _, route := range e.HTTPRoutes {
+		if route.Service != workload || (route.Path != "" && route.Path != "/") {
+			continue
 		}
+		u := buildOneIngressURL(e, route, "HTTPRoute")
+		if u.URL == "" {
+			continue
+		}
+		if api.URL != "" && api.URL != u.URL {
+			return fmt.Errorf("multiple HTTP routes serve MCP workload %s; pass --url", workload)
+		}
+		api.URL, api.Source = u.URL, "ingress"
 	}
 	return nil
 }

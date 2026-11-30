@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/deploytarget"
 )
 
 // writeMCPAppDescriptor writes a project dir whose descriptor declares the
@@ -62,7 +63,8 @@ func TestMCPApp_Text(t *testing.T) {
 		"Tools (2):",
 		"order_list_orders (read-only)",
 		"order_cancel_order (destructive)",
-		`claude mcp add --transport http shop-dev http://localhost:8080/mcp --header "Authorization: Bearer $MCP_TOKEN"`,
+		`"Authorization": "Bearer ${MCP_TOKEN}"`,
+		`claude-code (merge into .mcp.json)`,
 		"[mcp_servers.shop_dev]",
 		`bearer_token_env_var = "MCP_TOKEN"`,
 		".cursor/mcp.json",
@@ -133,6 +135,98 @@ func TestMCPApp_UnresolvedEnv(t *testing.T) {
 	}
 	if doc.OK || doc.ExitCode != exitWrong || !strings.Contains(doc.Error, "could not resolve") || len(doc.Tools) != 2 {
 		t.Errorf("doc = %+v", doc)
+	}
+}
+
+func TestMCPAppClaudeUsesRuntimeEnvironment(t *testing.T) {
+	t.Setenv("MCP_TOKEN", "registration-must-not-see-this")
+	client := mcpAppClients("shop", "https://api.example/mcp")[0]
+	if client.Kind != "file" || client.File != ".mcp.json" || strings.Contains(client.Text, os.Getenv("MCP_TOKEN")) {
+		t.Fatalf("Claude registration must not pass a credential in argv: %+v", client)
+	}
+	var cfg struct {
+		Servers map[string]struct {
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(client.Text), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Servers["shop"].Headers["Authorization"] != "Bearer ${MCP_TOKEN}" {
+		t.Fatalf("not a Claude runtime environment reference: %s", client.Text)
+	}
+}
+
+func TestMCPAppSelectWorkload(t *testing.T) {
+	services := []codegen.ServiceDef{{Name: "OrderService", Package: "orders.v1", Methods: []codegen.Method{{Name: "ListOrders", NoSideEffects: true, MCP: &codegen.MethodMCP{OptIn: true}}}}}
+	mounts := map[string][]string{"frontend": {"web.v1.WebService"}, "api": {"orders.v1.OrderService"}}
+	name, mounted, err := selectMCPAppWorkload(mounts, services)
+	if err != nil || name != "api" || !mounted["orders.v1.OrderService"] || mounted["web.v1.WebService"] {
+		t.Fatalf("selection = %s %v %v", name, mounted, err)
+	}
+	mounts["other-api"] = mounts["api"]
+	if _, _, err := selectMCPAppWorkload(mounts, services); err == nil || !strings.Contains(err.Error(), "--url") {
+		t.Fatalf("ambiguous selection: %v", err)
+	}
+}
+
+func TestMCPAppWorkloadURLIgnoresUnrelatedHost(t *testing.T) {
+	read := runtimeStatusRead{rows: []upServiceRow{
+		{Name: "web", Kind: "host", URL: "http://localhost:3000"},
+		{Name: "api", Kind: "host", URL: "http://localhost:8080"},
+	}}
+	api, err := resolveMCPAppWorkloadURL(context.Background(), "dev", read, "api", mcpAppAPI{})
+	if err != nil || api.URL != "http://localhost:8080" {
+		t.Fatalf("resolved unrelated host: %+v %v", api, err)
+	}
+}
+
+func TestMCPAppRemoteURLIgnoresUnrelatedWorkloads(t *testing.T) {
+	prev := mcpAppHostedStatus
+	t.Cleanup(func() { mcpAppHostedStatus = prev })
+	mcpAppHostedStatus = func(context.Context, string, *KCLEntities) (deploytarget.HostedEnvStatus, error) {
+		return deploytarget.HostedEnvStatus{Workloads: []deploytarget.HostedWorkloadStatus{
+			{Name: "other", Tier: string(deploytarget.HostedTierWorkload), URL: "https://other.example"},
+			{Name: "api", Tier: string(deploytarget.HostedTierWorkload), URL: "https://api.example"},
+		}}, nil
+	}
+	e := &KCLEntities{Workloads: []WorkloadEntity{{Name: "api", Runtime: RuntimeEntity{Type: RuntimeHosted}}}}
+	var api mcpAppAPI
+	if err := resolveRemoteMCPAppAPI(context.Background(), "prod", e, "api", &api); err != nil || api.URL != "https://api.example" {
+		t.Fatalf("resolved unrelated hosted workload: %+v %v", api, err)
+	}
+}
+
+func TestMCPAppRemoteURLIgnoresUnrelatedRoutes(t *testing.T) {
+	e := &KCLEntities{
+		Gateways: []GatewayEntity{{Name: "gw", Host: "api.example", Listeners: []GatewayListenerEntity{{Name: "https", Protocol: "HTTPS", Port: 443}}}},
+		HTTPRoutes: []HTTPRouteEntity{
+			{Name: "other", Gateway: "gw", Listener: "https", Service: "other", Host: "other.example"},
+			{Name: "api", Gateway: "gw", Listener: "https", Service: "api"},
+		},
+	}
+	var api mcpAppAPI
+	if err := resolveRemoteMCPAppAPI(context.Background(), "prod", e, "api", &api); err != nil || api.URL != "https://api.example:443/" {
+		t.Fatalf("resolved unrelated route: %+v %v", api, err)
+	}
+	e.HTTPRoutes = append(e.HTTPRoutes, HTTPRouteEntity{Name: "second", Gateway: "gw", Listener: "https", Service: "api", Host: "second.example"})
+	if err := resolveRemoteMCPAppAPI(context.Background(), "prod", e, "api", &mcpAppAPI{}); err == nil || !strings.Contains(err.Error(), "--url") {
+		t.Fatalf("ambiguous routes: %v", err)
+	}
+}
+
+func TestMCPAppRestrictsToolsToMounts(t *testing.T) {
+	fakeMCPAppAPI(t, mcpAppAPI{URL: "https://api.example", Services: map[string]bool{"other.v1.OtherService": true}}, nil)
+	var out bytes.Buffer
+	if err := runMCPApp(context.Background(), &out, mcpAppFixture(t), "dev", mcpAppOptions{JSON: true}); err != nil {
+		t.Fatal(err)
+	}
+	var doc mcpAppDoc
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Tools) != 0 {
+		t.Fatalf("reported unmounted tools: %+v", doc.Tools)
 	}
 }
 

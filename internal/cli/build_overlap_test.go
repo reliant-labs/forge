@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -237,12 +238,31 @@ func shellOverlapProject(t *testing.T) {
 	t.Chdir(dir)
 }
 
-// The `shell` stage starts its image-pushing ShellBuilds beside the earlier
-// stages: runtime is running before finish is called (while the caller is
-// still in the go and images stages). The built_images edge still holds —
-// base starts only after runtime finished, with its digest — and the
-// image-less packaging step starts only in finish, after the early group.
-func TestExternalBuildStage_StartsBesideEarlierStagesAndKeepsEdges(t *testing.T) {
+// Pin the orchestration boundary: ShellBuild commands have unknown local
+// inputs, so even image-only groups must start after all local stages.
+func TestShellStage_WaitsForAllLocalStages(t *testing.T) {
+	source, err := os.ReadFile("build.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(source)
+	start := strings.Index(body, "shell := startExternalBuildStage(")
+	if start < 0 || strings.Count(body, "startExternalBuildStage(") != 1 {
+		t.Fatal("expected exactly one shell stage start")
+	}
+	for _, stage := range []string{"go", "images", "variants"} {
+		marker := "timedBuildStage(ctx, \"" + stage + "\""
+		pos := strings.Index(body, marker)
+		if pos < 0 || pos >= start {
+			t.Fatalf("shell stage must start after %s", stage)
+		}
+	}
+}
+
+// Within the shell stage, runtime starts before finish is called. The
+// built_images edge still holds: base starts only after runtime finished,
+// with its digest, and packaging starts in finish after the image group.
+func TestExternalBuildStage_KeepsEdgesWithinShellStage(t *testing.T) {
 	shellOverlapProject(t)
 	deps := map[string][]string{"base": {"runtime"}}
 	rec := recordExternalBuilds(t, nil, nil, deps)
@@ -284,7 +304,7 @@ func TestExternalBuildStage_StartsBesideEarlierStagesAndKeepsEdges(t *testing.T)
 	select {
 	case <-runtimeStarted:
 	case <-time.After(overlapWait):
-		t.Fatal("runtime did not start before finish: the shell stage is not beside the earlier stages")
+		t.Fatal("runtime did not start before finish within the shell stage")
 	}
 	mu.Lock()
 	if finished["base"] || finished["pkg"] {

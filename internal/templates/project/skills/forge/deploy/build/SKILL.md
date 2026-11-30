@@ -35,13 +35,10 @@ what the pod runs, the same subcommand the host runtime runs.
 
 What runs at once. A build runs in parallel unless you pass `--no-parallel` or
 the memory budget serializes it. In parallel, the DockerBuilds run a few at a
-time after the Go builds, and a ShellBuild that pushes an `image` and declares
-no `outputs` starts with the Go builds, because its command owns its own build
-and push. A ShellBuild with no `image`, or with `outputs`, may package what the
-local builds wrote, so it waits for them, and so does every workload linked to
-it by `built_images` or a shared image. A ShellBuild still waits for each image
-its `built_images` names. If an image-pushing ShellBuild reads a file another
-build writes, pass `--no-parallel`. Each build's output while builds overlap is
+time after the Go builds. All ShellBuilds wait for the Go, DockerBuild and
+variant stages: arbitrary commands can read local artifacts even when they
+push an `image` and declare no `outputs`. A ShellBuild still waits for each
+image its `built_images` names. Each build's output while builds overlap is
 prefixed `[build] <workload>: `.
 
 ## Profile-guided builds

@@ -876,12 +876,6 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 		memCaps:           memCaps,
 		configCheck:       newProjectConfigCheck(cfg, entities, opts),
 	}
-	// The ShellBuilds that read nothing the stages below write start now,
-	// beside them; the rest run after them (build_overlap.go). Every exit
-	// joins the ones started, so none is left running.
-	shell := startExternalBuildStage(ctx, entities, opts, resolvedTag)
-	defer shell.stop()
-
 	results = timedBuildStage(ctx, "go", func(ctx context.Context) []buildResult {
 		if opts.parallel {
 			return buildParallel(ctx, plan)
@@ -914,17 +908,17 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// forge.ShellBuild get their image constructed by a user-supplied shell
 	// command rather than forge's built-in Go-build + docker-build
 	// pipeline (the build-side escape hatch; the deploy-side one is
-	// forge.OnExternal's argv hooks). In a serial build they all run here,
-	// after Go/docker/variant builds, so a failing project build doesn't
-	// waste time on the (likely orthogonal) external services. A parallel
-	// build started the ones that push an image and write no local file
-	// above, beside those stages; this joins them and runs the rest. Neither
-	// short-circuits on a docker failure: the external builds may target a
-	// different registry / pipeline.
+	// forge.OnExternal's argv hooks). All ShellBuilds wait for the local
+	// Go/docker/variant builds: arbitrary commands may read their artifacts,
+	// even when an image is declared and outputs are empty. The shell groups
+	// do not short-circuit on a docker failure: the external builds may
+	// target a different registry / pipeline.
 	//
 	// Skip-with-warn semantics live in the runner: a missing build_cwd
 	// produces a "skipped: …" log line and an external-skip result that
 	// the summary surfaces but doesn't count as a failure.
+	shell := startExternalBuildStage(ctx, entities, opts, resolvedTag)
+	defer shell.stop()
 	externalResults, err := shell.finish(ctx)
 	if err != nil {
 		return err

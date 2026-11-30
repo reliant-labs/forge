@@ -13,9 +13,8 @@
 // serializes, keeps today's order exactly):
 //
 //   - the `images` stage builds up to imageBuildWorkers DockerBuilds at once;
-//   - the ShellBuilds that cannot consume a local stage's output start beside
-//     the `go` stage (startExternalBuildStage), and the rest still run after
-//     `variants`, as before.
+//   - all ShellBuilds wait for `variants`; startExternalBuildStage then runs
+//     image-only groups before the remaining shell groups.
 //
 // # What still waits, and why
 //
@@ -30,12 +29,11 @@
 //     installer, a CLI — and so may read what the local stages wrote. They
 //     keep running after `variants`.
 //
-// A ShellBuild that pushes an image and declares no file outputs is started
-// early. Its command owns its build and push, and forge's own stage comment
-// called those builds "likely orthogonal" to the project build; the order was
-// for not wasting work on a failing project build, not a dependency. A
-// project whose image-pushing ShellBuild does read a local stage's output
-// keeps the old order with --no-parallel.
+// A ShellBuild's arbitrary command can read local artifacts even if it pushes
+// an image and declares no outputs. Those declarations do not prove input
+// independence, so startExternalBuildStage must only be called after all local
+// stages finish. "Early" below means before the remaining shell groups, never
+// before the local stages.
 package cli
 
 import (
@@ -92,9 +90,9 @@ func runBounded[T any](n int, jobs []func() T) []T {
 	return out
 }
 
-// externalBuildStage is the `shell` stage of one runBuild: the ShellBuilds
-// started beside the earlier stages (early), joined by finish, which then
-// runs the rest (late) in line.
+// externalBuildStage is the `shell` stage of one runBuild, after the local
+// stages: the first shell group (early) is joined by finish, which then runs
+// the rest (late) in line.
 type externalBuildStage struct {
 	opts        buildOptions
 	resolvedTag string
@@ -107,11 +105,10 @@ type externalBuildStage struct {
 	err     error
 }
 
-// startExternalBuildStage starts, in the background, the ShellBuilds that
-// can run beside the `go`, `images` and `variants` stages (see the file
-// comment) and returns the stage, whose finish joins them and runs the rest.
-// A serial build or a snapshot composition starts nothing: finish then runs
-// every ShellBuild after the other stages, exactly as before.
+// startExternalBuildStage is called after `go`, `images` and `variants`.
+// It starts image-only shell groups in the background and returns the stage,
+// whose finish joins them and runs the rest. A serial build or a snapshot
+// composition starts nothing: finish then runs every ShellBuild.
 func startExternalBuildStage(ctx context.Context, entities *KCLEntities, opts buildOptions, resolvedTag string) *externalBuildStage {
 	s := &externalBuildStage{opts: opts, resolvedTag: resolvedTag}
 	services := externalBuildServices(entities)
@@ -128,7 +125,7 @@ func startExternalBuildStage(ctx context.Context, entities *KCLEntities, opts bu
 	for _, w := range early {
 		names = append(names, w.Name)
 	}
-	fmt.Printf("[build] shell builds: starting %s beside the go and image builds\n", strings.Join(names, ", "))
+	fmt.Printf("[build] shell builds: starting %s after the local builds\n", strings.Join(names, ", "))
 	ctx, s.cancel = context.WithCancel(ctx)
 	s.done = make(chan struct{})
 	go func() {
@@ -173,8 +170,8 @@ func (s *externalBuildStage) stop() {
 	<-s.done
 }
 
-// splitEarlyExternalBuilds partitions ShellBuild workloads into those that may
-// start beside the earlier stages and those that wait for them. Workloads
+// splitEarlyExternalBuilds partitions ShellBuild workloads into the first
+// shell group and those that wait for it, all after the local stages. Workloads
 // joined by a built_images edge, or sharing an image (one artifact), form one
 // group, and a group starts early only when every member may: a dependent
 // never runs in a different group from the image it is built FROM, and one
@@ -238,9 +235,9 @@ func splitEarlyExternalBuilds(services []WorkloadEntity, pushBase string) (early
 	return early, late
 }
 
-// externalBuildMayStartEarly reports whether a ShellBuild, on its own, may run
-// beside the local stages: it pushes an image and declares no file outputs.
-// Anything else writes local artifacts and may read what those stages wrote.
+// externalBuildMayStartEarly selects the first shell group after the local
+// stages. An image and empty outputs do not prove independence from those
+// stages; callers must wait for them before starting either shell group.
 func externalBuildMayStartEarly(w WorkloadEntity) bool {
 	return w.Image != "" && len(w.Build.Outputs) == 0
 }

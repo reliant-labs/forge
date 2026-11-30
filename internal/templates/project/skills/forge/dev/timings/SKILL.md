@@ -19,7 +19,7 @@ parent. Offsets, not a sum, because phases overlap: `infra` runs beside
 | `clusters/<name>`, `kubeconfigs` | each declared cluster's ensure, one after another; the cross-cluster kubeconfig mint |
 | `preflight/…` | `go-mod-tidy`, `air`, `host-runners`, `frontend-deps` |
 | `infra` | the infra pre-warm (host infra, compose), concurrent with `build` |
-| `build/…` | `generate`, `render`, then stages `go` (Go binaries, frontends, the project image), `images` (DockerBuild, a few at once in a parallel build), `variants`, `shell` (ShellBuild); one child per image or binary. In a parallel build the ShellBuilds that push an image and declare no `outputs` run in a `shell` span that starts beside `go`; the rest run in a second `shell` span after `variants` |
+| `build/…` | `generate`, `render`, then stages `go` (Go binaries, frontends, the project image), `images` (DockerBuild, a few at once in a parallel build), `variants`, `shell` (ShellBuild); one child per image or binary. All `shell` spans start after `variants`, since ShellBuild commands may read local build artifacts |
 | `deploy` | the apply and its rollout waits |
 | `replace-stack` | stopping this project's previous host processes for the env |
 | `host/…` | `infra` (when the pre-warm did not converge), `database`, `identity`, `jobs`, `launch` |

@@ -289,7 +289,7 @@ func statOrNil(path string) fs.FileInfo {
 // execute runs argv and returns its exit status: the command's own, 128+n
 // when signal n killed it, 127 when it was not found and 126 when it could
 // not start. Cancellation is forwarded to the build's own process group,
-// then escalated after a grace period, even if its leader already exited.
+// then escalated after a grace period or as soon as the command finishes.
 func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, sigs <-chan os.Signal) (int, bool, error) {
 	cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // the build command the air config names
 	cmd.Env = env
@@ -321,11 +321,15 @@ func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, 
 		sig = os.Interrupt
 	}
 	_ = signalBuild(cmd, sig)
-	// Do not stop escalation when Wait completes: the shell may have exited
-	// while its descendants ignored the signal (or closed their output).
+	// Stop waiting once the command finishes, but still kill the group: the
+	// shell may have exited while descendants ignored the signal and closed
+	// their output.
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
-	<-timer.C
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 	_ = killBuild(cmd)
 	<-done // reap the direct child and finish (bounded) output draining
 	code := exitStatus(cmd.ProcessState)

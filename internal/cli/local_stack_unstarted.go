@@ -73,8 +73,8 @@ func blockPreviewsFrom(ctx context.Context) *blockPreviews {
 }
 
 // unstartedStack says that this LINKED worktree's stack for Env has not been
-// started: the render previewed at least one allocate_port key, so the ports
-// those keys produced are the primary checkout's. nil means there is nothing
+// started: the render previewed its active worktree's allocate_port key, so
+// the ports that key produced are the primary checkout's. nil means there is nothing
 // to refuse: the primary checkout, an env with no allocate_port key, or a
 // worktree whose every key holds its block.
 type unstartedStack struct {
@@ -220,7 +220,14 @@ func readEnvStackEntities(ctx context.Context, projectDir, env string) (*KCLEnti
 	if opts.Worktree == "" {
 		return e, nil, nil
 	}
-	previews := rec.all()
+	// A custom allocation key is not evidence about this worktree's stack.
+	// Only the active worktree key has the primary-checkout ownership contract.
+	var previews []blockPreview
+	for _, p := range rec.all() {
+		if p.Key == opts.Worktree {
+			previews = append(previews, p)
+		}
+	}
 	if len(previews) == 0 {
 		return e, nil, nil
 	}

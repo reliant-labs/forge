@@ -33,6 +33,71 @@ output = forge.render(forge.Bundle {
 })
 `
 
+func TestStackPreviewKeysBelongToActiveWorktree(t *testing.T) {
+	if testing.Short() {
+		t.Skip("git worktree and native KCL evaluation; runs in task test")
+	}
+	for _, tc := range []struct {
+		name, key string
+		refuse    bool
+	}{
+		{"active-git-facts", `option("worktree") or ""`, true},
+		{"custom-key", `"custom-service"`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetDevStackGlobals(t)
+			_, linked := portblockRepo(t)
+			main := strings.Replace(localStackDSNMainK, `option("worktree") or ""`, tc.key, 1)
+			writePortblockProject(t, linked, "dev", main)
+			before := stackPortState(t, linked)
+			_, stack, err := readEnvStackEntities(t.Context(), linked, "dev")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (stack != nil) != tc.refuse {
+				t.Fatalf("unstarted stack = %+v, want refusal %v", stack, tc.refuse)
+			}
+			if stack != nil && (len(stack.Previews) != 1 || stack.Previews[0].Key != devstack.Resolve(linked).Worktree) {
+				t.Fatalf("preview must belong to active git worktree: %+v", stack)
+			}
+			if after := stackPortState(t, linked); after != before {
+				t.Fatal("inspect render wrote port registries")
+			}
+		})
+	}
+}
+
+func TestStackPreviewChildPreservesExplicitSelection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("git worktree and native KCL evaluation; runs in task test")
+	}
+	resetDevStackGlobals(t)
+	_, linked := portblockRepo(t)
+	writePortblockProject(t, linked, "dev", localStackDSNMainK)
+	_, restore := activateDevStack(t.Context(), linked, "dev", renderToLaunch, inspectBlocks)
+	defer restore()
+	selected := devstack.Options{Worktree: "explicit-selection", Branch: "selected-branch"}
+	if selected.Worktree == devstack.Resolve(linked).Worktree {
+		t.Fatal("fixture must differ from automatic resolution")
+	}
+	devstack.SetActive(selected)
+	rec := &blockPreviews{}
+	before := stackPortState(t, linked)
+	entities, err := RenderKCLWith(withBlockPreviews(t.Context(), rec), linked, "dev", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if urls := declaredDatabaseURLs(entities); len(urls) != 1 || !strings.Contains(urls[0], ":21040/") {
+		t.Fatalf("expected preview DSN, got %v", urls)
+	}
+	if previews := rec.all(); len(previews) != 1 || previews[0].Key != selected.Worktree || previews[0].Base != 21040 {
+		t.Fatalf("child previewed %+v, want parent's selection %+v", previews, selected)
+	}
+	if after := stackPortState(t, linked); after != before {
+		t.Fatal("inspect render wrote port registries")
+	}
+}
+
 // stackPortState is the bytes of the machine-local port registries a render
 // could write: the block registry and the resolve_port store.
 func stackPortState(t *testing.T, projectDir string) string {

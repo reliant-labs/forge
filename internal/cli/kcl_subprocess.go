@@ -86,7 +86,11 @@ func evalKCLCommand(ctx context.Context, projectDir, source, env string, options
 	if env != "" {
 		args = append(args, "--render-env", env, "--render-context", mode)
 		if c.Active {
-			args = append(args, "--render-active")
+			selection, err := json.Marshal(devstack.Active())
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, "--render-active", "--render-active-options", string(selection))
 		}
 		if c.Materialize {
 			args = append(args, "--materialize")
@@ -199,7 +203,7 @@ const (
 
 // rec, when non-nil, records the keys an inspect render previews (the child
 // side of --render-preview-report).
-func armChildKCLContext(projectDir, env, mode string, materialize, active bool, rec *blockPreviews) error {
+func armChildKCLContext(projectDir, env, mode string, materialize, active bool, rec *blockPreviews, selected string) error {
 	if mode != "read" && mode != "inspect" && mode != "claim" {
 		return fmt.Errorf("invalid --render-context %q: use read, inspect or claim", mode)
 	}
@@ -219,6 +223,18 @@ func armChildKCLContext(projectDir, env, mode string, materialize, active bool, 
 		// so the child cannot recurse into another evaluation process.
 		_, restore := activateDevStack(context.Background(), projectDir, env, renderToLaunch, claimNewBlocks)
 		defer restore()
+	}
+	if selected != "" {
+		if !active {
+			return fmt.Errorf("--render-active-options requires --render-active")
+		}
+		var opts devstack.Options
+		if err := json.Unmarshal([]byte(selected), &opts); err != nil {
+			return fmt.Errorf("parse --render-active-options: %w", err)
+		}
+		// Claim arming above also resolves git facts. Restore the parent's
+		// selection afterwards, before any KCL or allocator runs.
+		devstack.SetActive(opts)
 	}
 	if materialize {
 		armMaterializer(projectDir, env)

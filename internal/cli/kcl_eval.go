@@ -98,6 +98,7 @@ type kclEvalFlags struct {
 	materialize              bool
 	processRooted            bool
 	renderActive             bool
+	renderActiveOptions      string
 	// previewReport is where an inspect render writes the allocate_port
 	// keys it could only preview (readEnvStackEntities reads it).
 	previewReport string
@@ -179,7 +180,8 @@ Examples:
 	cmd.Flags().BoolVar(&f.processRooted, "process-rooted", false, "Internal child already started in the project root")
 	cmd.Flags().BoolVar(&f.renderActive, "render-active", false, "Carry operation-armed dev-stack git facts")
 	cmd.Flags().StringVar(&f.previewReport, "render-preview-report", "", "Write the port-block keys an inspect render previewed to this file")
-	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active", "render-preview-report"} {
+	cmd.Flags().StringVar(&f.renderActiveOptions, "render-active-options", "", "Selected dev-stack git facts as JSON")
+	for _, flag := range []string{"render-env", "render-context", "materialize", "process-rooted", "render-active", "render-preview-report", "render-active-options"} {
 		_ = cmd.Flags().MarkHidden(flag)
 	}
 	return cmd
@@ -207,7 +209,7 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		return err
 	}
 	if !processRooted {
-		if renderEnv != "" || renderContext != "" || materialize || renderActive || f.previewReport != "" {
+		if renderEnv != "" || renderContext != "" || materialize || renderActive || f.previewReport != "" || f.renderActiveOptions != "" {
 			return fmt.Errorf("render context requires an isolated --process-rooted child")
 		}
 		source := file
@@ -230,11 +232,11 @@ func runKCLEval(cmd *cobra.Command, file string, f kclEvalFlags) error {
 		previews = &blockPreviews{}
 	}
 	if renderEnv != "" {
-		if err := armChildKCLContext(projectDir, renderEnv, renderContext, materialize, renderActive, previews); err != nil {
+		if err := armChildKCLContext(projectDir, renderEnv, renderContext, materialize, renderActive, previews, f.renderActiveOptions); err != nil {
 			return err
 		}
 	} else {
-		if renderContext != "" || materialize || renderActive {
+		if renderContext != "" || materialize || renderActive || f.renderActiveOptions != "" {
 			return fmt.Errorf("render context requires --render-env")
 		}
 		armReadOnlyKCLContext(projectDir)

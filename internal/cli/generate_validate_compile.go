@@ -29,15 +29,20 @@ import (
 // checking every dependency from source (~85s), only to typecheck the _test.go
 // files `go build` never compiles.
 //
-// One `go list -e -export -test -deps ./...` answers both. -export makes go
+// One `go list -e -export -deps ./...` answers the first. -export makes go
 // list run the compiler on every package it lists (it reports their export
-// data), through the same build cache and action IDs `go build` and `go test`
-// use, and go list never links: cmd/go skips the link action under list. -test
-// adds each package's test variants, so _test.go files are compiled by the
-// real compiler too — the work `go test` does next, which then finds it
-// cached. With -e a package's compile error lands in its JSON Error field and
-// propagates to every dependent's DepsErrors, so nothing has to be scraped
-// from stderr.
+// data), through the same build cache and action IDs `go build` uses, and go
+// list never links: cmd/go skips the link action under list. With -e a
+// package's compile error lands in its JSON Error field and propagates to
+// every dependent's DepsErrors, so nothing has to be scraped from stderr.
+//
+// The _test.go files are type-checked in process instead
+// (generate_validate_testcheck.go), against the export data that list just
+// produced. They used to be compiled by the same go list with -test, and the
+// test variants were 70% of what a validate wrote into the build cache:
+// measured on reliant, after an export change in internal/db, 1.1 GB for the
+// packages and 2.6 GB for their test variants, per distinct tree. A type
+// check writes nothing there.
 //
 // What only the linker reports, and how each is covered:
 //
@@ -65,6 +70,21 @@ type listedPackage struct {
 	Deps       []string              `json:"Deps"`
 	Error      *listedPackageError   `json:"Error"`
 	DepsErrors []*listedPackageError `json:"DepsErrors"`
+
+	// The fields below are listed only for the test type check
+	// (testCheckFields).
+	Export       string            `json:"Export"`
+	TestGoFiles  []string          `json:"TestGoFiles"`
+	XTestGoFiles []string          `json:"XTestGoFiles"`
+	TestImports  []string          `json:"TestImports"`
+	XTestImports []string          `json:"XTestImports"`
+	ImportMap    map[string]string `json:"ImportMap"`
+	Module       *listedModule     `json:"Module"`
+}
+
+// listedModule is the part of cmd/go's Module the test type check reads.
+type listedModule struct {
+	GoVersion string `json:"GoVersion"`
 }
 
 // listedPackageError is cmd/go's PackageError as `go list -json` renders it.
@@ -124,8 +144,8 @@ func (e *listFailure) Error() string {
 	return fmt.Sprintf("go list: %v: %s", e.err, strings.TrimSpace(e.stderr))
 }
 
-// compileTree compiles every package under projectDir — and, with tests, the
-// test variant of each — without linking anything.
+// compileTree compiles every package under projectDir without linking
+// anything and, with tests, type-checks the test variant of each.
 func compileTree(projectDir string, tests bool) (compileReport, error) {
 	return compileTreeWith(projectDir, tests, nil, nil)
 }
@@ -140,21 +160,33 @@ func compileTreeWith(projectDir string, tests bool, flags, env []string) (compil
 // compileTreePackages is compileTreeWith that also returns every package go
 // list reported, for a caller that attributes the failures (validate
 // scope, generate_validate_scope.go).
+//
+// The test variants it reports are the ones with an error, built by
+// checkTestVariants in go list's shape (ForTest set, the diagnostics in
+// Error), so classifyCompile reads them as it read go list -test's.
 func compileTreePackages(projectDir string, tests bool, flags, env []string) (compileReport, []*listedPackage, error) {
-	pkgs, err := listCompiled(projectDir, tests, flags, env, "./...")
+	fields := compileFields
+	if tests {
+		fields = testCheckFields
+	}
+	pkgs, err := listCompiled(projectDir, fields, flags, env, "./...")
 	if err != nil {
 		return compileReport{}, nil, err
+	}
+	if tests {
+		variants, err := checkTestVariants(projectDir, pkgs, flags, env)
+		if err != nil {
+			return compileReport{}, nil, err
+		}
+		pkgs = append(pkgs, variants...)
 	}
 	return classifyCompile(projectDir, pkgs), pkgs, nil
 }
 
-// listCompiled runs `go list -e -export -deps` over patterns in projectDir
-// and decodes every package it reports.
-func listCompiled(projectDir string, tests bool, flags, env []string, patterns ...string) ([]*listedPackage, error) {
-	args := []string{"list", "-e", "-export", "-deps", "-json=" + compileFields}
-	if tests {
-		args = append(args, "-test")
-	}
+// listCompiled runs `go list -e -export -deps -json=<fields>` with flags over
+// patterns in projectDir and decodes every package it reports.
+func listCompiled(projectDir, fields string, flags, env []string, patterns ...string) ([]*listedPackage, error) {
+	args := []string{"list", "-e", "-export", "-deps", "-json=" + fields}
 	args = append(args, flags...)
 	args = append(args, patterns...)
 	cmd := exec.Command("go", args...)

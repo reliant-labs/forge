@@ -1829,11 +1829,11 @@ func goSourceOriginOf(path string) goSourceOrigin {
 // forge:hash), so the user cannot even edit their way out.
 //
 // diags are compileTree's TestFiles: the compiler's diagnostics from the
-// test builds that cite a _test.go file, relative to projectDir. They come
-// from the same `go list -export -test` pass as the non-test verdict, so
-// the tree is loaded once; it used to be loaded a second time through
-// go/packages, which type-checked every dependency from source to answer
-// this.
+// test builds that cite a _test.go file, relative to projectDir. The test
+// variants are type-checked in process against the export data of the
+// non-test `go list -export` pass (generate_validate_testcheck.go), so the
+// tree is compiled once and nothing is type-checked from source but the test
+// variants themselves.
 //
 // This is a COMPILE check, deliberately not `go vet ./...`. Vet does
 // typecheck test files, but it also runs its analyzer suite over

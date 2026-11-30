@@ -216,7 +216,7 @@ func TestAISessionTraceFilters(t *testing.T) {
 // The GenAI keys a trace list filters and groups by are the attribute names
 // pkg/observe/genai emits.
 func TestGenAIKeysAreAllowlisted(t *testing.T) {
-	for _, k := range []string{genai.AttrOperationName, genai.AttrRequestModel, genai.AttrAgentName, genai.AttrConversationID} {
+	for _, k := range []string{genai.AttrOperationName, genai.AttrRequestModel, genai.AttrAgentName, genai.AttrConversationID, genai.AttrUserID} {
 		if attrClasses[k] != classSpan {
 			t.Errorf("%s is not an allowlisted span key", k)
 		}

@@ -70,9 +70,9 @@ var attrClasses = func() map[string]int {
 		"db.system", "db.operation.name", "db.operation",
 		"messaging.system", "messaging.destination.name", "error.type", "peer.service",
 		// GenAI spans (pkg/observe/genai): narrow a trace list to one
-		// conversation's traces (the Sessions view's drill-down, see
+		// conversation's or user's traces (the Sessions view's drill-down, see
 		// AISessionBy.TraceFilters), or split it by operation, model or agent.
-		"gen_ai.operation.name", "gen_ai.request.model", "gen_ai.agent.name", "gen_ai.conversation.id",
+		"gen_ai.operation.name", "gen_ai.request.model", "gen_ai.agent.name", "gen_ai.conversation.id", "user.id",
 	} {
 		m[k] = classSpan
 	}

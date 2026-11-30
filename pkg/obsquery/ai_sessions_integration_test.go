@@ -242,7 +242,14 @@ func TestAISessionsOverGenAISpans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, rows := tracePageRows(ctx, t, c, st); len(rows) != 3 {
-		t.Errorf("u-1 traces = %d, want 3", len(rows))
+	_, rows := tracePageRows(ctx, t, c, st)
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.id)
+	}
+	sort.Strings(ids)
+	want := []string{aiTraceID(1), aiTraceID(2), aiTraceID(4)}
+	if !reflect.DeepEqual(ids, want) {
+		t.Errorf("u-1 traces = %v, want %v", ids, want)
 	}
 }

@@ -223,3 +223,25 @@ func TestConfidenceFrom(t *testing.T) {
 		}
 	}
 }
+
+// TestLinesForNVLinkNaming pins the 4.8 rename boundary: exporterRelease pads
+// the minor, so 4.8.x and 4.10.x are not "before 4.8".
+func TestLinesForNVLinkNaming(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		pre48   bool
+	}{
+		{"3.3.9-3.6.1-ubuntu22.04", true},
+		{"4.2.3", true},
+		{"4.7.1", true},
+		{"4.8.4", false},
+		{"4.9.0", false},
+		{"4.10.0", false},
+	} {
+		lines := linesFor([]string{"NVLINK_ERRORS"}, mldiscover.Component{Version: tc.version})
+		got := len(lines) == 1 && lines[0] == classicNVLinkPre48
+		if got != tc.pre48 {
+			t.Errorf("%s: pre-4.8 NVLink spelling = %v, want %v (%v)", tc.version, got, tc.pre48, lines)
+		}
+	}
+}

@@ -124,7 +124,7 @@ func linesFor(parts []string, src mldiscover.Component) []csvLine {
 	modern := src.Config != nil && mldiscover.UsesModernDCGMNames(src.Config.Fields)
 	pre48 := false
 	if v := exporterRelease(src.Version); v != "" && !modern {
-		pre48 = v < "4.8"
+		pre48 = v < "4.08"
 	}
 	help := map[string]mldiscover.DCGMField{}
 	for _, f := range mldiscover.ForgeDCGMFields {
@@ -149,7 +149,8 @@ func linesFor(parts []string, src mldiscover.Component) []csvLine {
 }
 
 // exporterRelease is "major.minor" of a dcgm-exporter tag's exporter part,
-// zero-padded for string comparison of single-digit majors ("4.8").
+// with the minor zero-padded for string comparison ("4.8.4" is "4.08",
+// "4.10.0" is "4.10"): compare it against padded releases only.
 func exporterRelease(tag string) string {
 	parts := strings.Split(tag, "-")
 	cand := parts[0]

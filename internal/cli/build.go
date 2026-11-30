@@ -852,9 +852,9 @@ func runBuild(ctx context.Context, opts buildOptions) (buildErr error) {
 	// child compilers, so their combined peak can't trip the OOM killer.
 	// An explicit --parallel/--no-parallel wins over the auto-decision.
 	memCaps := applyBuildConcurrency(&opts)
-	// The hosted sites depend on no image: a parallel build pushes them beside
-	// the stages below and records them at the cut (hostedSiteBuild).
-	opts.hostedSites = startHostedStaticSites(ctx, projectDirForKCL(), entities, opts)
+	// When no regular frontend build can share their outputs, a parallel build
+	// pushes hosted sites beside the stages and records them at the cut.
+	opts.hostedSites = startHostedStaticSites(ctx, projectDirForKCL(), entities, opts, targets)
 	defer func() {
 		buildErr = opts.hostedSites.finishOnReturn(ctx, projectDirForKCL(), opts.env, buildErr)
 	}()

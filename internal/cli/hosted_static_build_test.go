@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/buildtarget"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -49,7 +50,7 @@ func TestHostedSitesBuildBesideTheImages(t *testing.T) {
 	opts := buildOptions{env: "prod", release: "v1", parallel: true, pushPlan: pushPlan{push: true, env: "prod"}}
 	entities := hostedSiteEntities()
 
-	b := startHostedStaticSites(context.Background(), dir, entities, opts)
+	b := startHostedStaticSites(context.Background(), dir, entities, opts, buildTargetSet{})
 	if b == nil {
 		t.Fatal("a parallel pushing build with a hosted site started no background push")
 	}
@@ -82,7 +83,7 @@ func TestHostedSitesStopWithTheBuild(t *testing.T) {
 	dir := t.TempDir()
 	entered, _ := blockingSitePusher(t)
 	opts := buildOptions{env: "prod", release: "v1", parallel: true, pushPlan: pushPlan{push: true, env: "prod"}}
-	b := startHostedStaticSites(context.Background(), dir, hostedSiteEntities(), opts)
+	b := startHostedStaticSites(context.Background(), dir, hostedSiteEntities(), opts, buildTargetSet{})
 	if b == nil {
 		t.Fatal("no background push started")
 	}
@@ -116,7 +117,7 @@ func TestHostedSitesEarlyReturnAccountsForPartialPush(t *testing.T) {
 	}
 	t.Cleanup(func() { hostedStaticPusher = prev })
 	opts := buildOptions{env: "prod", parallel: true, pushPlan: pushPlan{push: true}}
-	b := startHostedStaticSites(context.Background(), dir, entities, opts)
+	b := startHostedStaticSites(context.Background(), dir, entities, opts, buildTargetSet{})
 	if b == nil {
 		t.Fatal("no background push started")
 	}
@@ -139,7 +140,7 @@ func TestHostedSitesCanceledReturnSurfacesPushError(t *testing.T) {
 	dir := t.TempDir()
 	entered, _ := blockingSitePusher(t)
 	opts := buildOptions{env: "prod", parallel: true, pushPlan: pushPlan{push: true}}
-	b := startHostedStaticSites(context.Background(), dir, hostedSiteEntities(), opts)
+	b := startHostedStaticSites(context.Background(), dir, hostedSiteEntities(), opts, buildTargetSet{})
 	if b == nil {
 		t.Fatal("no background push started")
 	}
@@ -199,14 +200,27 @@ func TestHostedSitesBuildInLineWhenNotStarted(t *testing.T) {
 	for name, c := range map[string]struct {
 		opts     buildOptions
 		entities *KCLEntities
+		targets  buildTargetSet
 	}{
-		"serial":         {buildOptions{env: "prod", parallel: false, pushPlan: push}, hostedSiteEntities()},
-		"no push":        {buildOptions{env: "prod", parallel: true}, hostedSiteEntities()},
-		"no hosted site": {buildOptions{env: "prod", parallel: true, pushPlan: push}, &KCLEntities{}},
-		"composition":    {buildOptions{env: "prod", parallel: true, pushPlan: push, composition: &compositionRun{}}, hostedSiteEntities()},
+		"serial":         {buildOptions{env: "prod", parallel: false, pushPlan: push}, hostedSiteEntities(), buildTargetSet{}},
+		"no push":        {buildOptions{env: "prod", parallel: true}, hostedSiteEntities(), buildTargetSet{}},
+		"no hosted site": {buildOptions{env: "prod", parallel: true, pushPlan: push}, &KCLEntities{}, buildTargetSet{}},
+		"composition":    {buildOptions{env: "prod", parallel: true, pushPlan: push, composition: &compositionRun{}}, hostedSiteEntities(), buildTargetSet{}},
+		"hosted frontend also built as image": {
+			buildOptions{env: "prod", parallel: true, pushPlan: push}, hostedSiteEntities(),
+			buildTargetSet{frontends: []config.FrontendConfig{{Name: "web"}}, dockerFrontends: []config.FrontendConfig{{Name: "web"}}},
+		},
+		"image consumes existing frontend output": {
+			buildOptions{env: "prod", parallel: true, pushPlan: push}, hostedSiteEntities(),
+			buildTargetSet{dockerFrontends: []config.FrontendConfig{{Name: "web"}}},
+		},
+		"another frontend may share source": {
+			buildOptions{env: "prod", parallel: true, pushPlan: push}, hostedSiteEntities(),
+			buildTargetSet{frontends: []config.FrontendConfig{{Name: "docs"}}},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if b := startHostedStaticSites(context.Background(), t.TempDir(), c.entities, c.opts); b != nil {
+			if b := startHostedStaticSites(context.Background(), t.TempDir(), c.entities, c.opts, c.targets); b != nil {
 				b.stop()
 				t.Fatal("started a background push")
 			}

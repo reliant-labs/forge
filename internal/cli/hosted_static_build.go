@@ -192,12 +192,17 @@ func (b *hostedSiteBuild) finishOnReturn(ctx context.Context, projectDir, env st
 // line at the cut as before: a serial build (--no-parallel, or a memory budget
 // that serializes; the sites' bundlers would double the peak), a snapshot
 // composition (its own site path), a build that does not push (the cut refuses
-// it, unchanged), or no hosted site at all.
+// it, unchanged), or no hosted site at all. Regular frontend builds also keep
+// the hosted push at the cut: even differently named frontends can share a
+// source directory, and both bundlers and image builds consume its outputs.
 //
 // The source resolution, the one step that writes the entities, runs here in
 // line, so the background push and the image stages only read them.
-func startHostedStaticSites(ctx context.Context, projectDir string, entities *KCLEntities, opts buildOptions) *hostedSiteBuild {
+func startHostedStaticSites(ctx context.Context, projectDir string, entities *KCLEntities, opts buildOptions, targets buildTargetSet) *hostedSiteBuild {
 	if !opts.parallel || opts.composition != nil || !opts.pushPlan.push || len(hostedStaticSites(entities, opts)) == 0 {
+		return nil
+	}
+	if len(targets.frontends) > 0 || len(targets.dockerFrontends) > 0 {
 		return nil
 	}
 	b := &hostedSiteBuild{done: make(chan struct{})}

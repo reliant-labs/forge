@@ -1301,9 +1301,81 @@ _idn_dev_mail = lambda id: any, infra: [any] -> str {
 }
 
 # "Mail available" (M): BYO smtp; a hosted instance whose email delivery is not
-# "none" (platform delivery is the default); or a host-run one with a mailpit.
+# "none" (platform delivery is the default); a host-run one with a mailpit; or
+# an email.sender (whose own rules, _idn_sender_errors, make it deliverable).
 _idn_mail_available = lambda id: any, infra: [any] -> bool {
-    True if id.smtp or (_idn_rt(id) == "hosted" and (not id.email or id.email.delivery != "none")) or _idn_dev_mail(id, infra) else False
+    True if id.smtp or (_idn_rt(id) == "hosted" and (not id.email or id.email.delivery != "none")) or _idn_dev_mail(id, infra) or (id.email and id.email.sender) else False
+}
+
+# --- email.sender: the forge.Email an identity's mail is sent as ------------
+
+# The forge.Email an identity's email.sender names, or None (no sender, or a
+# name the env does not declare, which _idn_sender_errors refuses).
+_idn_sender = lambda id: any, emails: [any] -> any {
+    _es = [e for e in emails if id.email and id.email.sender and e.name == id.email.sender]
+    _es[0] if _es else None
+}
+
+# Where a sender is delivered: _email_rt, or "" without one.
+_idn_sender_rt = lambda id: any, emails: [any] -> str {
+    _s = _idn_sender(id, emails)
+    _email_rt(_s) if _s else ""
+}
+
+# The sender's From parts, the identity's own value winning: the local part
+# (the identity's when it leaves the default), the display name and reply-to.
+_idn_sender_local = lambda id: any, s: any -> str {
+    id.email.from_local if id.email.from_local != "no-reply" or not s else s.from_local
+}
+_idn_sender_from_name = lambda id: any, s: any -> str {
+    id.email.from_name if id.email.from_name or not s else s.from_name
+}
+_idn_sender_reply_to = lambda id: any, s: any -> str {
+    id.email.reply_to if id.email.reply_to or not s else s.reply_to
+}
+
+# The mailpit HostInfra a host-run identity's mail goes to: its sender's
+# Mailpit when the sender is on one, else _idn_dev_mail's.
+_idn_dev_mail_of = lambda id: any, emails: [any], infra: [any] -> str {
+    _s = _idn_sender(id, emails)
+    _mp = _email_mailpits(_s, infra) if _s and _email_rt(_s) == "mailpit" and _idn_rt(id) == "host" else []
+    _mp[0].name if _mp else _idn_dev_mail(id, infra)
+}
+
+# Every identity's email.sender rule, as messages (empty = fine). A sender
+# names an Email of the Bundle, and is delivered where the instance can send
+# through it: a hosted Email from a hosted instance (the platform relay); an
+# SMTP server from either, lowered to the `smtp` block the control plane and
+# the dev IdP already read, so its password is a forge.ManagedSecret and its
+# username a literal, and never in plaintext from a hosted instance; the
+# env's Mailpit from a host-run one.
+_idn_sender_errors = lambda ids: [any], emails: [any], infra: [any] -> [str] {
+    [e for id in ids for e in _idn_sender_errors_of(_idn_label(ids, id), id, emails, infra)]
+}
+_idn_sender_errors_of = lambda l: str, id: any, emails: [any], infra: [any] -> [str] {
+    _name = id.email.sender if id.email else ""
+    _s = _idn_sender(id, emails)
+    _rt = _email_rt(_s) if _s else ""
+    _smtp = _s.runtime if _rt == "smtp" else None
+    _mailpits = [i.name for i in _email_mailpits(_s, infra)] if _rt == "mailpit" else []
+    [str(r[1]) for r in [
+        [True if not _name or _s else False, \
+            "${l}.email.sender names email '${_name}', which this environment does not declare. Declared emails: ${[e.name for e in emails]}. Declare it in Bundle.emails (forge.Email)"]
+        [True if _rt != "hosted" or _idn_rt(id) == "hosted" else False, \
+            "${l}.email.sender '${_name}' is on forge.OnHosted, which delivers a hosted instance's mail, and this identity runs on forge.IdentityOnHost. Bind the Email to forge.EmailOnMailpit (or forge.EmailOnSMTP) in this env"]
+        [True if _rt != "mailpit" or _idn_rt(id) == "host" else False, \
+            "${l}.email.sender '${_name}' is on forge.EmailOnMailpit, the env's Mailpit on this machine, which a hosted instance cannot reach. Bind the Email to forge.OnHosted {} or forge.EmailOnSMTP in this env"]
+        [True if _rt != "mailpit" or _idn_rt(id) != "host" or not id.runtime.mail or id.runtime.mail in _mailpits else False, \
+            "${l}.runtime = IdentityOnHost names mail '${id.runtime.mail if _idn_rt(id) == 'host' else ''}', but its email.sender '${_name}' is on a different Mailpit: name one (drop IdentityOnHost.mail, or point the Email's EmailOnMailpit.infra at it)"]
+        [True if _rt != "smtp" or _s.domain else False, \
+            "${l}.email.sender '${_name}' is on forge.EmailOnSMTP and names no domain, so the identity's mail has no From address. Set domain = \"mail.example.com\" on the Email"]
+        [True if not _smtp or typeof(_smtp.password) == "ManagedSecret" else False, \
+            "${l}.email.sender '${_name}' is on forge.EmailOnSMTP, whose password the identity reads from the env's secret store, so it must be a forge.ManagedSecret {name = ...}${' (it is a forge.SecretRef)' if _smtp and _smtp.password else ' (it declares none, and the relay must authenticate)'}"]
+        [True if not _smtp or typeof(_smtp.username) == "str" else False, \
+            "${l}.email.sender '${_name}' is on forge.EmailOnSMTP with a username that is a secret reference, and an identity's SMTP username is a literal (only its password is read from the env's secret store). Declare username as a literal, or keep the identity on its own `smtp`"]
+        [True if not _smtp or _smtp.tls != "none" or _idn_rt(id) == "host" else False, \
+            "${l}.email.sender '${_name}' is on forge.EmailOnSMTP with tls = \"none\", a server on this machine that a hosted instance cannot reach. Use a TLS submission server"]
+    ] if not r[0]]
 }
 _idn_no_mail_msg = lambda id: any -> str {
     ("declare smtp, or a forge.HostInfra with engine 'mailpit' (named by IdentityOnHost.mail when the env has several)" if _idn_rt(id) == "host" else "declare smtp, or drop email.delivery = \"none\" to use platform delivery") if id else ""
@@ -1635,6 +1707,9 @@ _idn_managed_names = lambda b: Bundle, _id: any -> [str] {
 _render_identity = lambda b: Bundle, _id: any -> any {
     _apps = _idn_apps(b.workloads, _id, b.env, b.project)
     _dl = [s for s in _idn_cps(b.workloads, _id, b.env, b.project) if s.kind in IDENTITY_SECRET_KINDS]
+    # The forge.Email the identity's mail is sent as (email.sender), if any.
+    _snd = _idn_sender(_id, b.emails)
+    _snd_rt = _email_rt(_snd) if _snd else ""
     {
         "name": _id.name
         "runtime": _idn_rt(_id)
@@ -1681,7 +1756,15 @@ _render_identity = lambda b: Bundle, _id: any -> any {
             "user": _id.smtp.user if _id.smtp.user else None
             "sender": _id.smtp.sender
             "password_secret": _id.smtp.password.name
-        } if _id.smtp else None
+        } if _id.smtp else ({
+            # An email.sender on forge.EmailOnSMTP is that relay, lowered to
+            # the block every reader of `smtp` already handles.
+            "host": _snd.runtime.host
+            "port": _snd.runtime.port
+            "user": _snd.runtime.username if _snd.runtime.username else None
+            "sender": "${_idn_sender_local(_id, _snd)}@${_snd.domain}"
+            "password_secret": _snd.runtime.password.name
+        } if _snd_rt == "smtp" else None)
         "seed_users": [{
             "email": u.email
             "roles": u.roles if u.roles else None
@@ -1727,13 +1810,18 @@ _render_identity = lambda b: Bundle, _id: any -> any {
         if _id.email:
             "email": {
                 "delivery": _id.email.delivery
-                "from_name": _id.email.from_name if _id.email.from_name else None
-                # With smtp, smtp.sender is the From (V13).
-                "from_local": _id.email.from_local if not _id.smtp else None
-                "reply_to": _id.email.reply_to if _id.email.reply_to else None
+                "from_name": _idn_sender_from_name(_id, _snd) or None
+                # With smtp, smtp.sender is the From (V13); an email.sender
+                # on SMTP is lowered to smtp, so the same holds.
+                "from_local": _idn_sender_local(_id, _snd) if not _id.smtp and _snd_rt != "smtp" else None
+                "reply_to": _idn_sender_reply_to(_id, _snd) or None
+                # A hosted sender: the control plane resolves the domain
+                # it may send from (the org's verified sending domains).
+                if _snd_rt == "hosted":
+                    "sender": {"name": _snd.name, "domain": _snd.domain or None}
             }
-        if _idn_dev_mail(_id, b.infra):
-            "dev_mail": _idn_dev_mail(_id, b.infra)
+        if _idn_dev_mail_of(_id, b.emails, b.infra):
+            "dev_mail": _idn_dev_mail_of(_id, b.emails, b.infra)
         # A Go duration, so the control plane parses it as it is.
         if _id.code_lifetime:
             "code_lifetime": str(_idn_code_lifetime_minutes(_id.code_lifetime)) + "m"

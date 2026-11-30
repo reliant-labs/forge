@@ -155,6 +155,12 @@ const (
 	// shape declaring a lifetime is sent to it without one rather than
 	// refused.
 	BundleFeatureIdentityCodeLifetime = "shape-identity-code-lifetime"
+	// BundleFeatureIdentityEmailSender is ShapeIdentityEmail.Sender: the
+	// hosted forge.Email a hosted instance's mail is sent as. A control
+	// plane that predates it is sent the identity without one, and sends
+	// from the platform's domain, which is what a sender whose domain is not
+	// yet verified falls back to anyway: the mail still goes out.
+	BundleFeatureIdentityEmailSender = "shape-identity-email-sender"
 	// BundleFeatureExternalDatabases is Shape.ExternalDatabases: the
 	// databases the env uses but forge does not run, as routes (Service,
 	// database, role, password Secret name). A control plane that predates it
@@ -419,7 +425,7 @@ const CapabilityManagesKeyValueStores = "manages-key-value-stores"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -678,6 +684,11 @@ func (r *BundleReader) limitIdentity(id ShapeIdentity) ShapeIdentity {
 	}
 	if !r.Supports(BundleFeatureIdentityCodeLifetime) && id.CodeLifetime != "" {
 		id.CodeLifetime = ""
+	}
+	if !r.Supports(BundleFeatureIdentityEmailSender) && id.Email != nil && id.Email.Sender != nil {
+		e := *id.Email
+		e.Sender = nil
+		id.Email = &e
 	}
 	return id
 }

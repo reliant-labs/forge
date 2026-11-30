@@ -9102,16 +9102,40 @@ schema IdentityEmail:
     env's Mailpit (a HostInfra with engine "mailpit").
 
     Omitted, a hosted instance behaves as `forge.IdentityEmail {}`: platform
-    delivery. `delivery = "none"` sends nothing (the pre-v2 behaviour)."""
+    delivery. `delivery = "none"` sends nothing (the pre-v2 behaviour).
+
+    `sender` names a `forge.Email` of the same Bundle to send the mail as,
+    so the identity's mail goes out the way the env's app mail does:
+
+        emails = [forge.Email {name = "mail", domain = "mail.acme.com", from_name = "Acme"}]
+        identity = IDENTITY | {email = forge.IdentityEmail {sender = "mail"}}
+
+    Where the Email is delivered decides how:
+
+      * `forge.OnHosted` (a hosted instance): the platform relay sends from
+        the Email's domain once it is a verified sending domain of your org,
+        and from the platform's domain until then;
+      * `forge.EmailOnSMTP`: the instance uses that server, as if `smtp`
+        were declared (its password must be a forge.ManagedSecret and its
+        username a literal, the two `smtp` takes);
+      * `forge.EmailOnMailpit` (a host-run instance): that Mailpit catches
+        the mail, as `IdentityOnHost.mail` would.
+
+    The From is `"<from_name or the Email's from_name>" <from_local or the
+    Email's from_local>@<the Email's domain>`, and `reply_to` falls back to
+    the Email's. A sender excludes `smtp`, and needs `delivery = "platform"`."""
     # "platform" (the control plane's identity mail relay) or "none". Ignored
     # when `smtp` is declared.
     delivery: "platform" | "none" = "platform"
-    # The From display name. "" = the project.
+    # The From display name. "" = the project (or the sender's from_name).
     from_name: str = ""
     # The From local part. With `smtp`, smtp.sender is the From: leave this
-    # at its default.
+    # at its default. With `sender`, the default means the sender's.
     from_local: str = "no-reply"
     reply_to: str = ""
+    # The forge.Email (Bundle.emails) the mail is sent as. "" = none: the
+    # platform's domain on a hosted instance, the env's Mailpit in dev.
+    sender: str = ""
 
     check:
         regex.match(from_local, r"^[a-z0-9][a-z0-9._-]{0,63}$"), \
@@ -9326,6 +9350,10 @@ schema ManagedIdentity:
             "ManagedIdentity.passkey_rp_id '${passkey_rp_id}' must be a lower-case DNS name (the sign-in host or a parent of it)"
         not passkey_rp_id or "passkey" in methods, \
             "ManagedIdentity.passkey_rp_id is set but methods do not offer \"passkey\": add it to methods, or drop passkey_rp_id"
+        not smtp or not email or not email.sender, \
+            "ManagedIdentity.email.sender '${email.sender if email else ''}' and smtp both say where the identity's mail goes: declare one (a sender on forge.EmailOnSMTP is the same relay, named once for the env)"
+        not email or not email.sender or email.delivery == "platform", \
+            "ManagedIdentity.email.sender '${email.sender if email else ''}' sends the identity's mail, but email.delivery = \"none\" sends nothing: drop one"
         not smtp or not email or email.from_local == "no-reply", \
             "ManagedIdentity.email.from_local applies to platform delivery only: with smtp, smtp.sender is the From. Leave from_local unset (from_name and reply_to still apply)"
         not share_with or (len(owners) == 0 and owner_role == "owner" and signup == "invite" and len(signup_domains) == 0 and not signup_role and methods == ["password"] and not passkey_rp_id and len(social) == 0 and not email), \
@@ -10161,6 +10189,10 @@ schema Bundle:
             "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind in IDENTITY_SECRET_KINDS]} have an identity kind. Those are DERIVED from Bundle.identity (forge.ManagedIdentity) and never declared by hand: declare the identity and forge lists its Secrets"
         len(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane)) == 0, \
             _idn_first_error(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane))
+        # An identity's email.sender names a forge.Email this env can send
+        # the identity's mail through (_idn_sender_errors).
+        len(_idn_sender_errors(_idn_all(identity, identities), emails, infra)) == 0, \
+            _idn_first_error(_idn_sender_errors(_idn_all(identity, identities), emails, infra))
         # THE DESTINATION'S HEADERS MUST RESOLVE. The node agent reads them
         # through a secretKeyRef in its own namespace, and a Secret nothing
         # supplies leaves the DaemonSet in CreateContainerConfigError with

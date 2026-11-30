@@ -1826,9 +1826,10 @@ func stepDescriptorGenerate(ctx *pipelineContext) error {
 
 // stepOpenAPIGenerate is the api.openapi: true projection. Runs
 // protoc-gen-connect-openapi over each proto/services/<svc>/ to emit
-// `openapi/<service>.yaml`. The project opted in via forge.yaml, so a
-// plugin forge cannot provision, or a service whose spec is not written,
-// fails the step rather than warning past it.
+// `openapi/<service>.yaml` — or over each api.openapi_specs entry's path,
+// to emit `openapi/<name>.yaml`, when the project declares them. The
+// project opted in via forge.yaml, so a plugin forge cannot provision, or
+// a spec that is not written, fails the step rather than warning past it.
 func stepOpenAPIGenerate(ctx *pipelineContext) error {
 	if err := runOpenAPIGenerate(ctx.ProjectDir, ctx.Cfg); err != nil {
 		return fmt.Errorf("openapi generation: %w", err)

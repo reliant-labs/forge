@@ -31,7 +31,9 @@ owns:
 
 1. **The server serves REST.** In a composition-graph project,
    `internal/app/providers.go` passes `REST: true` in
-   `serverkit.ListenerDeps`; a project that predates the graph calls
+   `serverkit.ListenerDeps` (a project that builds its listener in its own
+   package under `internal/`, such as `internal/grpc/`, passes it there);
+   a project that predates the graph calls
    `serverkit.RESTHandler(srv.Mux, mounted, logger)` in
    `cmd/<bin>/cmd/serve.go` and serves its result. Either way, a request
    the mux has a route for — every Connect / gRPC / gRPC-Web procedure,
@@ -42,10 +44,14 @@ owns:
    Connect request, and it sees the REST caller's address, TLS state and
    Host. If the REST routes cannot be built, the error is logged and the
    bare mux serves: REST is lost, Connect is not.
-2. **`buf.yaml`** declares the `buf.build/googleapis/googleapis` BSR dep,
-   and `buf.lock` pins it, so `google/api/annotations.proto` resolves.
+2. **`google/api/annotations.proto` resolves.** Either `buf.yaml`
+   declares the `buf.build/googleapis/googleapis` BSR dep and `buf.lock`
+   pins it, or a module of the workspace vendors the file (with
+   `modules: - path: proto`, at `proto/google/api/annotations.proto`, beside
+   `proto/google/api/http.proto`) — the offline choice, with no BSR access.
 3. **RPCs carry `google.api.http` annotations.** Vanguard routes only an
-   annotated rpc; with none, REST serves no routes.
+   annotated rpc; with none, REST serves no routes. Every proto of the
+   workspace's buf modules counts, not only `proto/services/`.
 
 ### On an existing project
 
@@ -54,7 +60,12 @@ any of these: `providers.go` and `serve.go` are scaffolded once with the
 `api.rest` value of their birth, `buf.yaml` is Tier-2 (hand edits are
 respected), and the protos are yours. forge never rewrites owned files, so
 instead `forge generate` prints a post-generation warning for each piece
-that is missing, naming the edit. Make them by hand:
+that is missing, naming the edit. It reads the server wiring as Go syntax in
+`internal/app/`, the primary binary's `cmd/<bin>/cmd/` and the rest of
+`internal/` (test files, comments and `testdata/` never count), the protos of
+every module `buf.yaml` declares (`proto/` without one), and a vendored
+`google/api/annotations.proto` in any of those modules. Make the edits by
+hand:
 
 ```go
 // internal/app/providers.go, in serverkit.ListenerDeps
@@ -153,12 +164,14 @@ spec" workflow.
 ## Troubleshooting
 
 - **`google/api/annotations.proto: file does not exist`** — buf.yaml
-  is missing the googleapis dep (or buf.lock is missing). Add the dep by
-  hand, then run `buf dep update`:
+  is missing the googleapis dep (or buf.lock is missing), and no module
+  vendors the file. Add the dep by hand, then run `buf dep update`:
   ```yaml
   deps:
     - buf.build/googleapis/googleapis
   ```
+  or vendor `google/api/annotations.proto` and `google/api/http.proto` into
+  a module (`proto/google/api/`).
 - **REST request returns `404`** — vanguard only routes requests
   whose path matches an annotation. Check `forge project audit` (or `buf
   build`) confirms the annotation parsed, and that the server did not log

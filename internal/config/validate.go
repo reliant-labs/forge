@@ -841,6 +841,7 @@ func validateRequired(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 	out = append(out, validateConfigGuard(cfg, root)...)
 	out = append(out, validateDevStack(cfg, root)...)
 	out = append(out, validateAPIProtoPackage(cfg, root)...)
+	out = append(out, validateOpenAPISpecs(cfg, root)...)
 	out = append(out, validateGenerateHooks(cfg, root)...)
 	out = append(out, validateMigrationsDir(cfg, root)...)
 	out = append(out, validateMigrations(cfg, root)...)
@@ -878,6 +879,64 @@ func validateAPIProtoPackage(cfg *ProjectConfig, root *yaml.Node) []validationIs
 			"\"controlplane.v1\" (every service shares it) or \"acme.{service}.v1\" (one per service). " +
 			"Delete the key to infer it from the existing service protos.",
 	}}
+}
+
+// openAPISpecNameRE is the shape of an api.openapi_specs name: one file name
+// under openapi/, so no separator and no leading dot.
+var openAPISpecNameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+// validateOpenAPISpecs checks each api.openapi_specs entry: a name that is a
+// file name, used once, and a path inside the project. Whether the path
+// exists is checked when generate runs it, where the error says so in the
+// step that needs it. Declaring specs with openapi off is legal (they are
+// read only when it is on) but almost always a forgotten flag, so it warns.
+func validateOpenAPISpecs(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
+	var out []validationIssue
+	seen := map[string]bool{}
+	for i, s := range cfg.API.OpenAPISpecs {
+		idx := fmt.Sprintf("[%d]", i)
+		key := fmt.Sprintf("api.openapi_specs[%d]", i)
+		issue := func(field, msg, fix string) {
+			line, col := findNodePos(root, []string{"api", "openapi_specs", idx, field})
+			if line == 0 {
+				line, col = findNodePos(root, []string{"api", "openapi_specs", idx})
+			}
+			out = append(out, validationIssue{line: line, column: col, msg: msg, fix: fix})
+		}
+		name := strings.TrimSpace(s.Name)
+		switch {
+		case name == "":
+			issue("name", key+".name is required", "name the spec: `name: engine` writes openapi/engine.yaml.")
+		case !openAPISpecNameRE.MatchString(name) || strings.HasSuffix(name, ".yaml"):
+			issue("name", fmt.Sprintf("%s.name %q is not a spec file name", key, s.Name),
+				"use letters, digits, '_', '-' or '.', with no directory and no .yaml extension: `name: engine` writes openapi/engine.yaml.")
+		case seen[name]:
+			issue("name", fmt.Sprintf("%s.name %q is used by an earlier entry", key, s.Name),
+				"each entry writes openapi/<name>.yaml, so names must be unique.")
+		}
+		seen[name] = true
+		p := strings.TrimSpace(s.Path)
+		clean := path.Clean(filepath.ToSlash(p))
+		switch {
+		case p == "":
+			issue("path", key+".path is required", "point it at the protos the spec covers: `path: proto/acme/v1`.")
+		case filepath.IsAbs(p) || strings.HasPrefix(clean, "/") || filepath.VolumeName(p) != "" ||
+			clean == "." || clean == ".." || strings.HasPrefix(clean, "../"):
+			issue("path", fmt.Sprintf("%s.path %q is not a directory inside the project", key, s.Path),
+				"use a path relative to the project root, e.g. `path: proto/acme/v1`.")
+		}
+	}
+	if len(cfg.API.OpenAPISpecs) > 0 && !cfg.API.OpenAPI {
+		line, col := findNodePos(root, []string{"api", "openapi_specs"})
+		out = append(out, validationIssue{
+			line:    line,
+			column:  col,
+			msg:     "api.openapi_specs is set but api.openapi is not true, so no spec is written",
+			fix:     "set `api.openapi: true`, or delete api.openapi_specs.",
+			warning: true,
+		})
+	}
+	return out
 }
 
 // validateDevStack checks the `dev_stack:` bounds. Absent (or zero) is valid

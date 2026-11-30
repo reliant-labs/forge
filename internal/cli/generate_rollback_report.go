@@ -370,6 +370,7 @@ func writePreRunDoesNotCompileNote(w io.Writer, clean bool) {
 func writeArtifactSection(w io.Writer, rep rollbackReport) {
 	var artifacts, preExisting, other []string
 	var why []string
+	occurrences := map[string]int{}
 	bucket := &other
 	for _, line := range strings.Split(strings.TrimRight(rep.Consistency.Output, "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -379,7 +380,9 @@ func writeArtifactSection(w io.Writer, rep rollbackReport) {
 		}
 		if trimmed == line || errorLineFile(line) != "" {
 			// Indented continuation lines (e.g. have/want) follow the diagnostic.
-			switch o := rep.Attribution.of(line); o.origin {
+			o := rep.Attribution.of(line, occurrences[trimmed])
+			occurrences[trimmed]++
+			switch o.origin {
 			case originRollback:
 				bucket = &artifacts
 			case originPreExisting:

@@ -72,22 +72,22 @@ type lineOrigin struct {
 // attribution means no check ran; every untouched-file error is then
 // reported as not attributed.
 type postRollbackAttribution struct {
-	// lines maps a trimmed compiler error line to its origin.
-	lines map[string]lineOrigin
+	// lines maps a trimmed compiler error line to its origins, in occurrence order.
+	lines map[string][]lineOrigin
 	// reason says why the check could not run at all ("" when it ran).
 	reason string
 }
 
-// of returns line's attribution.
-func (a *postRollbackAttribution) of(line string) lineOrigin {
+// of returns the attribution of a zero-based occurrence of line.
+func (a *postRollbackAttribution) of(line string, occurrence int) lineOrigin {
 	if a == nil {
 		return lineOrigin{origin: originUnknown, why: "the check did not run"}
 	}
 	if a.reason != "" {
 		return lineOrigin{origin: originUnknown, why: a.reason}
 	}
-	if o, ok := a.lines[strings.TrimSpace(line)]; ok {
-		return o
+	if origins := a.lines[strings.TrimSpace(line)]; occurrence < len(origins) {
+		return origins[occurrence]
 	}
 	return lineOrigin{origin: originUnknown, why: "the check did not reach it"}
 }
@@ -133,7 +133,7 @@ func capturePostRunGoInputs(root string, changed []string) postRunGoInputs {
 // (restored) overlaid by the bytes the run left there, and attributes every
 // error line in output. Nothing on disk changes.
 func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, restored []string, output string) *postRollbackAttribution {
-	attr := &postRollbackAttribution{lines: map[string]lineOrigin{}}
+	attr := &postRollbackAttribution{lines: map[string][]lineOrigin{}}
 	root, err := filepath.Abs(projectDir)
 	if err != nil {
 		attr.reason = "the check could not run: " + err.Error()
@@ -157,6 +157,7 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 	// Each line's package, by its file's directory. A line citing a file
 	// outside the project has no package here to compile.
 	lines := map[string]string{}
+	counts := map[string]int{}
 	for _, raw := range strings.Split(output, "\n") {
 		line := strings.TrimSpace(raw)
 		file := errorLineFile(line)
@@ -165,10 +166,11 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 		}
 		dir, inside := projectRelDirOf(root, filepath.Dir(file))
 		if !inside {
-			attr.lines[line] = lineOrigin{why: "it cites a file outside the project"}
+			attr.lines[line] = append(attr.lines[line], lineOrigin{why: "it cites a file outside the project"})
 			continue
 		}
 		lines[line] = dir
+		counts[line]++
 	}
 	if len(lines) == 0 {
 		return attr
@@ -177,7 +179,9 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 		// The revert put back no Go build input, so the tree with this
 		// run's output in place compiles exactly as the restored one does.
 		for line := range lines {
-			attr.lines[line] = lineOrigin{origin: originPreExisting}
+			for range counts[line] {
+				attr.lines[line] = append(attr.lines[line], lineOrigin{origin: originPreExisting})
+			}
 		}
 		return attr
 	}
@@ -197,7 +201,9 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 		}
 	}
 	for line, dir := range lines {
-		attr.lines[line] = originUnder(byDir[dir], line)
+		for occurrence := range counts[line] {
+			attr.lines[line] = append(attr.lines[line], originUnder(byDir[dir], line, occurrence))
+		}
 	}
 	return attr
 }
@@ -205,7 +211,7 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 // originUnder attributes one post-rollback error line from its package's
 // compile with this run's output in place (p, nil when that compile did
 // not list it).
-func originUnder(p *postRunPackage, line string) lineOrigin {
+func originUnder(p *postRunPackage, line string, occurrence int) lineOrigin {
 	if p == nil {
 		return lineOrigin{origin: originUnknown, why: "its package is not there with this run's output in place"}
 	}
@@ -225,9 +231,14 @@ func originUnder(p *postRunPackage, line string) lineOrigin {
 	if len(p.DepsErrors) > 0 || !strings.HasPrefix(p.Error.Err, "# ") {
 		return lineOrigin{origin: originUnknown, why: "the replay did not reach this package's compiler"}
 	}
+	// A replay occurrence can prove persistence for only one restored
+	// occurrence at the same source location with the same message.
 	for _, l := range strings.Split(p.Error.text(), "\n") {
 		if strings.TrimSpace(l) == line {
-			return lineOrigin{origin: originPreExisting}
+			if occurrence == 0 {
+				return lineOrigin{origin: originPreExisting}
+			}
+			occurrence--
 		}
 	}
 	// A package still failing for another reason can mask diagnostics (e.g.

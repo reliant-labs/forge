@@ -22,10 +22,10 @@ import (
 
 // attributedAs attributes every error line in output to origin.
 func attributedAs(origin errorOrigin, output string) *postRollbackAttribution {
-	a := &postRollbackAttribution{lines: map[string]lineOrigin{}}
+	a := &postRollbackAttribution{lines: map[string][]lineOrigin{}}
 	for _, line := range strings.Split(output, "\n") {
 		if line = strings.TrimSpace(line); errorLineFile(line) != "" {
-			a.lines[line] = lineOrigin{origin: origin}
+			a.lines[line] = append(a.lines[line], lineOrigin{origin: origin})
 		}
 	}
 	return a
@@ -51,7 +51,7 @@ func sectionAfter(out, marker string) string {
 func TestRollbackReport_PreExistingErrorIsNotCalledAnArtifact(t *testing.T) {
 	output := postRollbackBuildOutput + preExistingLine + "\n"
 	attr := attributedAs(originRollback, postRollbackBuildOutput)
-	attr.lines[preExistingLine] = lineOrigin{origin: originPreExisting}
+	attr.lines[preExistingLine] = []lineOrigin{{origin: originPreExisting}}
 
 	var sb strings.Builder
 	writeRollbackReport(&sb, rollbackReport{
@@ -136,11 +136,93 @@ func TestOriginUnder(t *testing.T) {
 		"not listed": {why: "not there"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := originUnder(tc.pkg, line)
+			got := originUnder(tc.pkg, line, 0)
 			if got.origin != tc.origin || !strings.Contains(got.why, tc.why) {
 				t.Errorf("originUnder = %+v, want origin %d with why containing %q", got, tc.origin, tc.why)
 			}
 		})
+	}
+}
+
+func TestOriginUnder_DuplicateDiagnostics(t *testing.T) {
+	const line = "internal/x/x.go:3:2: undefined: y"
+	for _, replayCount := range []int{1, 2} {
+		p := &postRunPackage{listedPackage: listedPackage{Error: &listedPackageError{
+			Err: "# ex.com/m/internal/x\n" + strings.Repeat(line+"\n", replayCount),
+		}}}
+		for occurrence := range 3 {
+			want := originUnknown
+			if occurrence < replayCount {
+				want = originPreExisting
+			}
+			if got := originUnder(p, line, occurrence); got.origin != want {
+				t.Errorf("replay count %d, occurrence %d: got %+v, want %v", replayCount, occurrence, got, want)
+			}
+		}
+	}
+}
+
+func TestRollbackAttribution_DuplicateDiagnostics(t *testing.T) {
+	testkit.Slow(t, "compiles duplicate diagnostics and an overlay with go")
+	root := t.TempDir()
+	writeRollbackFile(t, root, "go.mod", "module example.com/app\n\ngo 1.22\n")
+	const one = "package x\nvar _ = missing\n"
+	writeRollbackFile(t, root, "x.go", one)
+	writeRollbackFile(t, root, "output.go", "package x\nvar _ = otherMissing\n")
+	pkgs, err := compileWithPostRunOverlay(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 || pkgs[0].Error == nil {
+		t.Fatalf("expected one failing package, got %+v", pkgs)
+	}
+	replay := pkgs[0].Error.text()
+	var line string
+	for _, raw := range strings.Split(replay, "\n") {
+		if strings.HasSuffix(errorLineFile(raw), "x.go") {
+			line = strings.TrimSpace(raw)
+			break
+		}
+	}
+	if line == "" {
+		t.Fatalf("expected a compiler diagnostic, got %q", replay)
+	}
+	// Supply repeated restored diagnostics explicitly: cmd/compile may
+	// deduplicate identical diagnostics.
+	inputs := postRunGoInputs{files: map[string]postRunFile{"output.go": {exists: true, content: []byte("package x\n")}}}
+	overlaid, err := compileWithPostRunOverlay(root, inputs.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(overlaid) != 1 || overlaid[0].Error == nil {
+		t.Fatalf("expected one failing replay package, got %+v", overlaid)
+	}
+	// Use the replay's spelling of the location (go may print an overlay
+	// path differently), keeping two restored occurrences of that diagnostic.
+	for _, raw := range strings.Split(overlaid[0].Error.text(), "\n") {
+		if strings.HasSuffix(errorLineFile(raw), "x.go") {
+			line = strings.TrimSpace(raw)
+			break
+		}
+	}
+	output := line + "\n" + line + "\n"
+	attr := attributePostRollbackErrors(root, inputs, []string{"output.go"}, output)
+	if got := attr.of(line, 0); got.origin != originPreExisting {
+		t.Fatalf("first occurrence = %+v, want pre-existing", got)
+	}
+	// The package still fails, so disappearance is not proof of an artifact:
+	// the remaining error may mask other diagnostics. It is not pre-existing.
+	if got := attr.of(line, 1); got.origin != originUnknown {
+		t.Fatalf("second occurrence = %+v, want unknown", got)
+	}
+	for range 2 { // Rendering must not consume or reuse attribution occurrences.
+		var sb strings.Builder
+		writeArtifactSection(&sb, rollbackReport{Consistency: rollbackConsistency{Output: output}, Attribution: attr})
+		out := sb.String()
+		if strings.Count(sectionAfter(out, rollbackPreExistingMarker), line) != 1 ||
+			strings.Count(sectionAfter(out, "❔ Errors forge could not attribute"), line) != 1 {
+			t.Fatalf("expected one pre-existing and one unattributed occurrence:\n%s", out)
+		}
 	}
 }
 
@@ -165,7 +247,7 @@ func TestRollbackAttribution_CrossPackage(t *testing.T) {
 			if brokenDependency {
 				want = originUnknown
 			}
-			if got := attr.of(line); got.origin != want {
+			if got := attr.of(line, 0); got.origin != want {
 				t.Fatalf("attribution = %+v, want %v", got, want)
 			}
 			// The replay includes the full restored-tree scope, even though

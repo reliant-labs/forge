@@ -102,6 +102,14 @@ has the exact anthropic-go and openai-go usage mappings (Anthropic's
 `input_tokens` excludes cache reads; add them). `genai.End` records a
 cancellation as `error.type=canceled` with no error status.
 
+## One trace's steps
+
+`reliant forge obs trace <trace-id> <env> --transcript` prints a trace's GenAI
+steps as the console's GenAI lens shows them: workflow → node → agent → model
+call / tool call, each with model, provider, tokens, reported cost, latency, time
+to first token, retries and `error.type`, and the trace's totals; `--json` adds
+the same as `transcript{}`. Metadata only, under the rules above.
+
 ## In release health
 
 `reliant forge obs check <env>` judges each service's GenAI spans across a

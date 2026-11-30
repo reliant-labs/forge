@@ -780,6 +780,17 @@ func buildHostedGroup(envName string, entities *KCLEntities) (*deploytarget.Serv
 		})
 		names = append(names, b.Name)
 	}
+	for _, m := range entities.Emails {
+		if !m.Hosted() {
+			continue
+		}
+		spec := m.Spec
+		services = append(services, deploytarget.ResolvedService{
+			Name:   m.Name,
+			Hosted: &deploytarget.HostedWorkload{Tier: deploytarget.HostedTierEmail, Email: &spec},
+		})
+		names = append(names, m.Name)
+	}
 	if len(services) == 0 {
 		return nil, nil
 	}

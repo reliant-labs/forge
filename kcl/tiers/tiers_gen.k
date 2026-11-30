@@ -459,6 +459,25 @@ database_restore_json = lambda v: DatabaseRestore -> {str:} {
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }
 
+schema EmailRef:
+    """EmailRef names a ManagedEmail, in the workload's own namespace, and one connection fact of it to project. Like BucketRef it NAMES A SENDER, NEVER A SECRET, so what it can resolve to is closed by construction."""
+    key: str
+    name: str
+
+    check:
+        key in ["smtp_host", "smtp_port", "smtp_tls", "smtp_username", "smtp_password", "from", "from_domain", "api_url"], "EmailRef.key must be one of \"smtp_host\", \"smtp_port\", \"smtp_tls\", \"smtp_username\", \"smtp_password\", \"from\", \"from_domain\", \"api_url\""
+        regex.match(name, "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"), "EmailRef.name must match ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        len(name) >= 1, "EmailRef.name must be at least 1 characters"
+        len(name) <= 40, "EmailRef.name must be at most 40 characters"
+
+email_ref_json = lambda v: EmailRef -> {str:} {
+    _d = {
+        "key": v.key
+        "name": v.name
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
 schema EmptyDirVolumeSource:
     """EmptyDirVolumeSource is pod-lifetime scratch space."""
     sizeLimitBytes?: int
@@ -478,6 +497,7 @@ schema EnvVar:
     bucketRef?: BucketRef
     configMapRef?: ConfigMapKeyRef
     databaseRef?: DatabaseRef
+    emailRef?: EmailRef
     fieldRef?: FieldRef
     keyValueStoreRef?: KeyValueStoreRef
     managedSecret?: ManagedSecretRef
@@ -497,6 +517,7 @@ env_var_json = lambda v: EnvVar -> {str:} {
         "bucketRef": bucket_ref_json(v.bucketRef) if v.bucketRef else Undefined
         "configMapRef": config_map_key_ref_json(v.configMapRef) if v.configMapRef else Undefined
         "databaseRef": database_ref_json(v.databaseRef) if v.databaseRef else Undefined
+        "emailRef": email_ref_json(v.emailRef) if v.emailRef else Undefined
         "fieldRef": field_ref_json(v.fieldRef) if v.fieldRef else Undefined
         "keyValueStoreRef": key_value_store_ref_json(v.keyValueStoreRef) if v.keyValueStoreRef else Undefined
         "managedSecret": managed_secret_ref_json(v.managedSecret) if v.managedSecret else Undefined

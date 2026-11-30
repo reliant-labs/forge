@@ -115,6 +115,7 @@ DatabaseRef = tiers.DatabaseRef
 BucketRef = tiers.BucketRef
 KeyValueStoreRef = tiers.KeyValueStoreRef
 WorkloadURLRef = tiers.WorkloadURLRef
+EmailRef = tiers.EmailRef
 
 # The BROADCAST selector for `Workload.before` (v1alpha1.BeforeAll): gate
 # every workload in the environment without naming any of them. Schema

@@ -414,6 +414,22 @@ const CapabilityAutoscalesWorkloads = "autoscales-workloads"
 // there, naming this capability.
 const CapabilityManagesKeyValueStores = "manages-key-value-stores"
 
+// CapabilityManagesEmail is advertised beside the bundle features by a
+// control plane that DELIVERS hosted email: its managedemail operator
+// converges each hosted ManagedEmail (pkg/deploy/v1alpha1) into a sender with
+// its own credential and writes the Secret deploy.EmailCredentialSecretName
+// names, and its workload operator resolves an emailRef env var against it.
+//
+// Decoding the kind and the env channel is a matter of the forge a control
+// plane pins, which it would gain on any pin bump; delivering mail is not. An
+// older control plane would refuse the unknown kind, or prune an unknown
+// emailRef from a workload's spec and start it with the variable empty. So,
+// like [CapabilityEnforcesPromotionChecks], it is deliberately not in
+// [BundleDocFeatures]: a control plane adds it by hand, in the change that
+// delivers hosted mail. Until it does, forge refuses to deploy a hosted Email
+// there ([BundleReader.CheckManagedEmails]).
+const CapabilityManagesEmail = "manages-email"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
@@ -782,6 +798,22 @@ func (r *BundleReader) CheckAutoscaledWorkloads(workloads []string) error {
 			"(it does not advertise %q); set replicas instead until it is upgraded", name, CapabilityAutoscalesWorkloads))
 	}
 	return errors.Join(errs...)
+}
+
+// CheckManagedEmails refuses hosted mail senders (emails names them) to a
+// reader that does not deliver them: one that does not advertise
+// [CapabilityManagesEmail] would refuse the ManagedEmail kind, or start every
+// workload reading one with its mail settings empty. No such sender, and the
+// nil reader (this forge's own machine ledger), always pass. Callers run it
+// before anything is written.
+func (r *BundleReader) CheckManagedEmails(emails []string) error {
+	if len(emails) == 0 || r.Supports(CapabilityManagesEmail) {
+		return nil
+	}
+	return fmt.Errorf("forge.Email %s is on forge.OnHosted, and this control plane does not deliver hosted email yet "+
+		"(it does not advertise %q). Upgrade the control plane, or until it is, remove the hosted Email from this env "+
+		"(a hosted identity still sends its own mail from the platform's domain without one)",
+		strings.Join(emails, ", "), CapabilityManagesEmail)
 }
 
 // identityOutputLoginPolicy is the identity output the sign-in feature added.

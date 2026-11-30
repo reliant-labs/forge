@@ -28,8 +28,15 @@ func scratchForge(t *testing.T, version string, local bool) (exe, cache string) 
 	}
 	// t.TempDir() is under the temp directory, which ephemeralExecutable
 	// refuses outright; move the temp directory elsewhere so the binary
-	// reads as a scratch path, as it does on a real machine.
-	t.Setenv("TMPDIR", t.TempDir())
+	// reads as a scratch path, as it does on a real machine. Windows reads
+	// TMP/TEMP rather than TMPDIR.
+	movedTemp := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, movedTemp)
+	}
+	if got := os.TempDir(); got != movedTemp {
+		t.Fatalf("os.TempDir() = %q, want %q", got, movedTemp)
+	}
 	cache = t.TempDir()
 	prevExe, prevID, prevVer, prevCache, prevLocal := mergeDriverExecutable, mergeDriverIdentity, mergeDriverVersion, mergeDriverCacheDir, mergeDriverLocalBuild
 	t.Cleanup(func() {

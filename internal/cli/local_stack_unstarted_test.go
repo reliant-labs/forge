@@ -81,7 +81,7 @@ func TestBlockPreviewReportRoundTrip(t *testing.T) {
 	}
 }
 
-// `forge dev urls` refuses a previewed URL; `forge dev status` reports it.
+// `forge dev cluster urls` refuses a previewed URL; `forge dev cluster status` reports it.
 func TestDevURLsAndStatusOnUnstartedWorktree(t *testing.T) {
 	u := unstartedFixture()
 	previewed := []IngressURL{{Route: "api", URL: "http://localhost:21040/"}}

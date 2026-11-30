@@ -199,7 +199,7 @@ func runDevStatus(ctx context.Context, configPath string, jsonOut bool) error {
 
 // withoutPreviewedIngress drops the routes whose URL names a port only a
 // preview produced, and says why. Status is a report, so an unstarted stack
-// is an answer it gives (exit 0), not an error: `forge dev urls`, whose
+// is an answer it gives (exit 0), not an error: `forge dev cluster urls`, whose
 // output a script dials, refuses instead.
 func withoutPreviewedIngress(urls []ingressURLEntry, unstarted *unstartedStack) ([]ingressURLEntry, string) {
 	if unstarted == nil {

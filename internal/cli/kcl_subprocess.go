@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/devstack"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 )
@@ -164,7 +165,7 @@ func writeBlockPreviewReport(path string, rec *blockPreviews) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return atomicfile.WriteFile(path, data, 0o600)
 }
 
 // kclChildFailureTailLines bounds how much of a failed child's stdout is

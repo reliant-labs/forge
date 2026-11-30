@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting
-description: Reliant hosting for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
+description: Reliant hosting for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, free envs sleeping when idle, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
 ---
 
 # Hosted by default
@@ -269,6 +269,13 @@ each run a pod billed per second, bound `_hosted(wl.<name>)` like any kind.
 Hosting holds it to bounds (UTC unless `timeZone`, no overlapping runs, a 1-hour
 run limit by default and 24 hours at most), and the env's control plane must
 have switched hosted cron on. Load `deploy/hosting/cron`.
+
+## Free envs sleep
+
+On a free env (an unclaimed `--claimable` deploy, or an org with no paid plan),
+services and workers scale to zero after 15 minutes with no request and wake on
+the next one (held up to 25 seconds); paid envs do not sleep. It is rolling out
+behind a control-plane switch. Load `deploy/hosting/sleep`.
 
 ## Kinds hosting refuses
 

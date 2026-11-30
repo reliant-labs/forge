@@ -24,7 +24,7 @@ _api = fw.Workload {
 
 | field | default | range |
 |---|---|---|
-| `minReplicas` | required | 1-10. The fewest pods and the starting count. No scale to zero. |
+| `minReplicas` | required | 1-10. The fewest pods and the starting count. No scale to zero (free hosted envs sleep by platform policy: `deploy/hosting/sleep`). |
 | `maxReplicas` | required | 1-10, not below `minReplicas`. |
 | `cpuTargetPercent` | 70 | 10-95. Average pod CPU as a percent of the pod's CPU **request**, summed over its containers. |
 

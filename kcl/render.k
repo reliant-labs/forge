@@ -121,6 +121,7 @@ _TDatabaseRef = tiers.DatabaseRef
 _TBucketRef = tiers.BucketRef
 _TKeyValueStoreRef = tiers.KeyValueStoreRef
 _TWorkloadURLRef = tiers.WorkloadURLRef
+_TEmailRef = tiers.EmailRef
 _TResources = tiers.Resources
 _TManagedIdSecret = ManagedSecret
 _TIdSecretRef = SecretRef
@@ -354,8 +355,8 @@ _channel = lambda v: any -> str {
         # _llm_resolve lowers every LLMRef before this (a hosted one to a
         # blank literal the platform fills); named for the pre-lowering checks.
         "LLMRef" = "llmRef"
-        # _email_resolve lowers every EmailRef before this; named for the
-        # pre-lowering checks.
+        # _email_resolve lowers every EmailRef but a hosted referrer's of a
+        # hosted Email, which stays one and rides the wire as emailRef.
         "EmailRef" = "emailRef"
         # _kvs_resolve lowers every KeyValueStoreRef but one to a store forge
         # or the platform runs (forge.OnCluster, forge.OnHosted), which stays
@@ -390,6 +391,8 @@ _env_var = lambda name: str, v0: any, where: str, rt: any, bundle: Bundle -> any
             databaseRef = _TDatabaseRef {name = v.name, key = v.key if v.key else Undefined, pooled = True if v.pooled else Undefined}
         if _c == "bucketRef":
             bucketRef = _TBucketRef {name = v.name, key = v.key}
+        if _c == "emailRef":
+            emailRef = _TEmailRef {name = v.name, key = v.key}
         if _c == "keyValueStoreRef":
             keyValueStoreRef = _TKeyValueStoreRef {name = v.name, key = v.key}
         if _c == "workloadURL" and hosted:
@@ -484,25 +487,27 @@ _compose_llm_env = lambda w: any, rt: any, bundle: Bundle -> {str:str} {
 # An EmailRef as the value its referrer reads: a literal, or (an
 # EmailOnSMTP credential) the SecretRef / ManagedSecret it declares, which
 # then lowers through its own channel above. The env's Mailpit binds
-# 127.0.0.1, so only a host process reaches it. Reliant-hosted email is not
-# yet available (the Bundle refuses an Email on forge.OnHosted), and neither
-# is mail from a hosted workload: the platform does not yet open SMTP egress
-# for it, so a hosted referrer is refused rather than rendered to fail at
-# its first send.
+# 127.0.0.1, so only a host process reaches it. An Email on forge.OnHosted is
+# the reverse: only the control plane holds its submission credential, so a
+# hosted referrer KEEPS the EmailRef (the wire's emailRef, read from the
+# Secret the platform writes) and any other referrer is refused. A hosted
+# workload reaches no other SMTP server yet: the platform opens SMTP egress
+# only to its own relay, so a hosted referrer of an EmailOnSMTP is refused
+# rather than rendered to fail at its first send.
 _email_resolve = lambda v: any, where: str, rt: any, bundle: Bundle -> any {
     _es = [e for e in bundle.emails if e.name == v.name]
     assert _es, "${where}: forge.EmailRef names email '${v.name}', which this environment does not declare. Declared emails: ${[e.name for e in bundle.emails]}. Declare it in Bundle.emails (forge.Email)"
     _e = _es[0]
     _rtype = _email_rt(_e)
-    assert _rtype != "hosted", \
-        "${where}: forge.EmailRef '${v.name}' is on forge.OnHosted, and Reliant-hosted email is not yet available on hosted. Bind the Email to forge.EmailOnSMTP or forge.EmailOnMailpit in this env"
-    assert rt.type != "hosted", \
-        "${where}: forge.EmailRef '${v.name}' is read by a workload on forge.OnHosted, and sending mail from a hosted workload is not yet available on hosted: the platform does not yet open SMTP egress for hosted workloads, so every send would fail. Run the referrer on a runtime you operate (forge.OnHost, forge.OnCompose, forge.OnCluster)"
+    assert not (_rtype == "hosted" and rt.type != "hosted"), \
+        "${where}: forge.EmailRef '${v.name}' is on forge.OnHosted, whose credential only exists in the control plane's namespace, so a workload on the ${rt.type} runtime cannot read it. Run the referrer on forge.OnHosted {}, or bind the Email to forge.EmailOnSMTP in this env"
+    assert not (_rtype == "smtp" and rt.type == "hosted"), \
+        "${where}: forge.EmailRef '${v.name}' is on forge.EmailOnSMTP and is read by a workload on forge.OnHosted, and sending through your own SMTP server from a hosted workload is not yet available on hosted: the platform opens SMTP egress only to Reliant-hosted email, so every send would fail. Bind the Email to forge.OnHosted {} in this env (Reliant delivers it), or run the referrer on a runtime you operate (forge.OnHost, forge.OnCompose, forge.OnCluster)"
     assert _rtype != "mailpit" or rt.type == "host", \
         "${where}: forge.EmailRef '${v.name}' is on forge.EmailOnMailpit, the env's Mailpit, which listens on 127.0.0.1 of this machine, so a workload on the ${rt.type} runtime cannot reach it. Run the referrer on forge.OnHost {}, or bind the Email to forge.EmailOnSMTP in this env"
     assert _e.domain, \
         "${where}: forge.EmailRef '${v.name}' names a forge.Email with no domain, so there is no From address to send app mail as. Set domain = \"mail.example.com\" (a domain you own) on the Email"
-    (_email_mailpit_values(_e, _email_mailpits(_e, bundle.infra)[0].port) if _rtype == "mailpit" else _email_smtp_values(_e))[v.key]
+    v if _rtype == "hosted" else (_email_mailpit_values(_e, _email_mailpits(_e, bundle.infra)[0].port) if _rtype == "mailpit" else _email_smtp_values(_e))[v.key]
 }
 
 # A compose workload's EmailRefs as compose process env. The compose
@@ -3394,6 +3399,21 @@ _render_bucket = lambda b: Bucket -> any {
     }
 }
 
+# A hosted forge.Email as its forge.dev ManagedEmail: the name, and the spec
+# the control plane's managedemail operator reconciles.
+_render_email = lambda e: Email -> any {
+    {
+        "name": e.name
+        "runtime": "hosted"
+        "spec": {k: _v for k, _v in {
+            "domain": e.domain if e.domain else Undefined
+            "fromName": e.from_name if e.from_name else Undefined
+            "fromLocal": e.from_local
+            "replyTo": e.reply_to if e.reply_to else Undefined
+        } if _v != Undefined}
+    }
+}
+
 # A key-value store forge renders (forge.OnCluster) or the platform runs
 # (forge.OnHosted), as `key_value_stores[]`: where it runs and the generated
 # tier spec, the shape of a `databases[]` entry. A compose or external store
@@ -3763,6 +3783,12 @@ render = lambda bundle: Bundle -> any {
         # never a credential.
         if bundle.buckets:
             "declared_buckets": [_render_declared_bucket(b) for b in bundle.buckets]
+        # The env's mail senders Reliant hosting delivers, as the
+        # ManagedEmail the hosted provider publishes. An Email on an SMTP
+        # server or the env's Mailpit reaches its workloads as literals, so
+        # neither is an entry.
+        if any e in bundle.emails { _email_rt(e) == "hosted" }:
+            "emails": [_render_email(e) for e in bundle.emails if _email_rt(e) == "hosted"]
         # The env's key-value stores forge renders or the platform runs, as
         # the ManagedKeyValueStore each is: present only when there is one,
         # so an env without renders as before.

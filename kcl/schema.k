@@ -2087,8 +2087,13 @@ schema Email:
         message lands in its web UI and nothing leaves the machine. It binds
         loopback, so only a host process (forge.OnHost) reaches it.
       * `forge.OnHosted {}` (also what an Email that binds no runtime means)
-        — Reliant hosting delivers it. Not yet available: a hosted Email is
-        refused at render until it is, so bind EmailOnSMTP or EmailOnMailpit.
+        — Reliant hosting delivers it: the Email is published as a forge.dev
+        ManagedEmail, the platform mints a submission credential for it,
+        and a hosted workload's forge.EmailRef reads that credential. Only a
+        hosted workload can read it, and `domain` must be one of your org's
+        verified sending domains. The deploy is refused, naming the
+        capability, while the control plane does not deliver hosted email
+        yet.
 
     Transactional mail only: what the recipient's own action or account
     caused, never newsletters or bulk lists.
@@ -10291,10 +10296,12 @@ schema Bundle:
         # A forge.EmailRef names an Email, so the name is unique.
         len(_duplicates([e.name for e in emails])) == 0, \
             "Bundle.emails: an email name is declared twice: ${_duplicates([e.name for e in emails])}. forge.EmailRef names one"
-        # Reliant-hosted email is not yet available: refuse it rather than
-        # render a sender nothing would ever deliver for.
-        all e in emails { _email_rt(e) != "hosted" }, \
-            "Bundle.emails ${[e.name for e in emails if _email_rt(e) == 'hosted']} are on forge.OnHosted (what an Email that binds no runtime means), and Reliant-hosted email is not yet available on hosted. Bind each in this env to forge.EmailOnSMTP {host = ..., username = ..., password = forge.ManagedSecret {name = ...}} (any SMTP provider), or to forge.EmailOnMailpit {} in a dev env"
+        # A hosted Email is published to the control plane (a ManagedEmail),
+        # so it needs one, like every other hosted part of the env. Whether
+        # that control plane delivers hosted mail yet is asked at deploy
+        # (release.CapabilityManagesEmail).
+        control_plane or all e in emails { _email_rt(e) != "hosted" }, \
+            "Bundle.emails ${[e.name for e in emails if _email_rt(e) == 'hosted']} are on forge.OnHosted (what an Email that binds no runtime means), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published. Or bind each in this env to forge.EmailOnSMTP {host = ..., username = ..., password = forge.ManagedSecret {name = ...}} (any SMTP provider), or to forge.EmailOnMailpit {} in a dev env"
         # An Email on a Mailpit needs the Mailpit: exactly one mailpit
         # HostInfra it can mean.
         all e in emails { _email_rt(e) != "mailpit" or len(_email_mailpits(e, infra)) == 1 }, \

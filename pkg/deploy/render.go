@@ -276,11 +276,10 @@ func managedLabels(name, partOf string) map[string]string {
 }
 
 // Render renders one StaticSite, ManagedDatabase, ManagedBucket or
-// ManagedKeyValueStore. The object's
-// metadata.name is the resource name and its spec is the declaration. Its
-// metadata.namespace is NOT consulted: on hosted the CR lives where the
-// control plane keeps it, not where the workload runs, so the target is
-// always ctx.Namespace.
+// ManagedEmail or ManagedKeyValueStore. The object's metadata.name is the
+// resource name and its spec is the declaration. Its metadata.namespace is
+// NOT consulted: on hosted the CR lives where the control plane keeps it,
+// not where the workload runs, so the target is always ctx.Namespace.
 //
 // A Workload is REFUSED here. Its `before` ordering and workloadURL
 // references are relations between workloads, so one Workload cannot be
@@ -311,6 +310,18 @@ func Render(obj runtime.Object, ctx Context) ([]*unstructured.Unstructured, erro
 			return nil, fmt.Errorf("managedbucket %s: %w", o.Name, err)
 		}
 		return nil, nil
+	case *v1alpha1.ManagedEmail:
+		// Like a ManagedBucket, a ManagedEmail renders NO Kubernetes
+		// objects: its executor is the control plane's managedemail
+		// operator, which mints the sender's credential and writes the
+		// Secret.
+		if err := v1alpha1.ValidateEmailName(o.Name); err != nil {
+			return nil, fmt.Errorf("managedemail: %w", err)
+		}
+		if err := o.Spec.Validate(); err != nil {
+			return nil, fmt.Errorf("managedemail %s: %w", o.Name, err)
+		}
+		return nil, nil
 	case *v1alpha1.ManagedKeyValueStore:
 		return RenderManagedKeyValueStore(o.Name, o.Spec, ctx)
 	case *v1alpha1.Workload:
@@ -334,6 +345,13 @@ func DatabaseCredentialSecretName(databaseName string) string { return databaseN
 // IS forge's choice, and the control plane's managedbucket operator writes
 // exactly it. A BucketRef env var reads it directly.
 func BucketCredentialSecretName(bucketName string) string { return "forge-bucket-" + bucketName }
+
+// EmailCredentialSecretName is the Secret the hosted platform writes for a
+// ManagedEmail: "forge-email-<email>", in the sender's namespace, with one key
+// per v1alpha1.EmailCredentialKey. Like BucketCredentialSecretName this name
+// IS forge's choice, and the control plane's managedemail operator writes
+// exactly it. An EmailRef env var reads it directly.
+func EmailCredentialSecretName(emailName string) string { return "forge-email-" + emailName }
 
 // DatabaseIdentifiers are the Postgres objects a ManagedDatabase creates. The
 // Cluster name is the resource name unchanged. The database is that name with

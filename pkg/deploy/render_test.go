@@ -507,6 +507,7 @@ func TestEnvChannels(t *testing.T) {
 		{Name: "REDIS_PASSWORD", KeyValueStoreRef: &v1alpha1.KeyValueStoreRef{Name: "queue", Key: v1alpha1.KeyValueStoreKeyPassword}},
 		{Name: "CM", ConfigMapRef: &v1alpha1.ConfigMapKeyRef{Name: "features", Key: "map"}},
 		{Name: "POD_IP", FieldRef: &v1alpha1.FieldRef{FieldPath: "status.podIP"}},
+		{Name: "MAIL_SMTP_PASSWORD", EmailRef: &v1alpha1.EmailRef{Name: "mail", Key: v1alpha1.EmailKeySMTPPassword}},
 	}
 	env := get(podOf(objects(t, render(t, v1alpha1.ProfileFull, w))["Deployment/api"]), "containers", 0, "env").([]any)
 	want := []any{
@@ -524,6 +525,7 @@ func TestEnvChannels(t *testing.T) {
 		map[string]any{"name": "REDIS_PASSWORD", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-kvs-queue", "key": "password"}}},
 		map[string]any{"name": "CM", "valueFrom": map[string]any{"configMapKeyRef": map[string]any{"name": "features", "key": "map"}}},
 		map[string]any{"name": "POD_IP", "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "status.podIP"}}},
+		map[string]any{"name": "MAIL_SMTP_PASSWORD", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-email-mail", "key": "smtp_password"}}},
 	}
 	if !reflect.DeepEqual(env, want) {
 		gb, _ := json.MarshalIndent(env, "", " ")
@@ -1164,6 +1166,31 @@ func TestRenderManagedBucket(t *testing.T) {
 	}
 	if BucketCredentialSecretName("uploads") != "forge-bucket-uploads" {
 		t.Error("the managedbucket operator writes forge-bucket-<name>; BucketRef reads it")
+	}
+}
+
+// TestRenderManagedEmail: a ManagedEmail renders nothing (the control plane's
+// operator is its executor) but is still validated, and the Secret an
+// emailRef reads is the one name the operator writes.
+func TestRenderManagedEmail(t *testing.T) {
+	ok := &v1alpha1.ManagedEmail{Spec: v1alpha1.ManagedEmailSpec{Domain: "mail.acme.com"}}
+	ok.Name = "mail"
+	objs, err := Render(ok, Context{Namespace: "acme-prod"})
+	if err != nil || len(objs) != 0 {
+		t.Fatalf("Render(ManagedEmail) = %v, %v; want no objects and no error", objs, err)
+	}
+	bad := ok.DeepCopy()
+	bad.Spec.FromName = "Acme\r\nBcc: x@evil.com"
+	if _, err := Render(bad, Context{Namespace: "acme-prod"}); err == nil || !strings.Contains(err.Error(), "fromName") {
+		t.Fatalf("an invalid spec must be refused, got %v", err)
+	}
+	long := ok.DeepCopy()
+	long.Name = strings.Repeat("a", v1alpha1.MaxEmailNameLength+1)
+	if _, err := Render(long, Context{Namespace: "acme-prod"}); err == nil {
+		t.Fatal("an over-long email name must be refused, never truncated")
+	}
+	if EmailCredentialSecretName("mail") != "forge-email-mail" {
+		t.Error("the managedemail operator writes forge-email-<name>; EmailRef reads it")
 	}
 }
 

@@ -12,11 +12,34 @@ import (
 	"syscall"
 )
 
-// waiterScript watches air itself ($2, identified by its start time $3),
+// waiterScript watches air itself ($2, identified by its precise runner ID $3),
 // not the build-group leader: air can reap that shell while a descendant
 // still holds its output pipe open. A superseded hold must survive that reap.
 // Removal of tmp_dir ($1) or air's exit ends the wait with build status $4.
-const waiterScript = `while [ -d "$1" ]; do p=$(ps -o lstart= -p "$2" 2>/dev/null) || break; [ "$p" = "$3" ] || break; s=$(ps -o stat= -p "$2" 2>/dev/null) || break; case "$s" in *Z*) break;; esac; sleep 1; done; exit "$4"`
+// $5 is this executable, used only briefly to query the native process table.
+const waiterScript = `while [ -d "$1" ]; do "$5" --forge-air-build-alive "$3" || break; s=$(ps -o stat= -p "$2" 2>/dev/null) || break; case "$s" in *Z*) break;; esac; sleep 1; done; exit "$4"`
+
+// Handle the private process-table probe before starting the CLI (or a test
+// binary). Reusing lookupProc keeps its ticks/microseconds identical to
+// CurrentRunner's, without leaving a Go runtime resident for each held build.
+func init() {
+	if len(os.Args) == 3 && os.Args[1] == "--forge-air-build-alive" {
+		if runnerAlive(os.Args[2]) {
+			os.Exit(0)
+		}
+		os.Exit(1)
+	}
+}
+
+func runnerAlive(runner string) bool {
+	pid, start, ok := strings.Cut(runner, "@")
+	air, err := strconv.Atoi(pid)
+	if !ok || err != nil || air <= 1 || start == "" {
+		return false
+	}
+	now, ok := lookupProc(air)
+	return ok && now.start == start
+}
 
 // execWaiter replaces this process with waiterScript under /bin/sh, so a held
 // build costs a shell (about a megabyte) rather than a forge (tens of
@@ -37,9 +60,9 @@ func execWaiter(out string, code int, runner string) error {
 	if !ok || err != nil || air <= 1 {
 		return errors.New("no air process to wait on")
 	}
-	// The runner was captured before announcing the hold. Its group leader
-	// may already have been reaped, so never look it up again here.
-	start, err := exec.Command("ps", "-o", "lstart=", "-p", pid).Output()
+	// Pass the original runner identity unchanged: looking up a new start
+	// time here could adopt a replacement process after PID reuse.
+	probe, err := os.Executable()
 	if err != nil {
 		return err
 	}
@@ -47,6 +70,6 @@ func execWaiter(out string, code int, runner string) error {
 	if err != nil {
 		return err
 	}
-	argv := []string{"sh", "-c", waiterScript, "forge-air-build-held", dir, pid, strings.TrimRight(string(start), "\n"), strconv.Itoa(code)}
-	return syscall.Exec(sh, argv, os.Environ()) //nolint:gosec // a fixed script; the arguments are numbers and a path
+	argv := []string{"sh", "-c", waiterScript, "forge-air-build-held", dir, pid, runner, strconv.Itoa(code), probe}
+	return syscall.Exec(sh, argv, os.Environ()) //nolint:gosec // a fixed script; arguments are a runner ID, numbers and paths
 }

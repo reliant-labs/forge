@@ -3,15 +3,49 @@
 package airbuild
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
+
+// A reused PID with a different native start time must release the hold,
+// including a difference below ps's whole-second display precision.
+func TestWaiterRejectsReusedPID(t *testing.T) {
+	pid := os.Getpid()
+	p, ok := lookupProc(pid)
+	if !ok {
+		t.Fatal("cannot read this process's identity")
+	}
+	runner := strconv.Itoa(pid) + "@" + p.start
+	if !runnerAlive(runner) {
+		t.Fatal("current process identity rejected")
+	}
+	// Change only the least significant digit (one tick on Linux, one
+	// microsecond on Darwin), retaining the same PID and coarse timestamp.
+	last := p.start[len(p.start)-1]
+	replacement := p.start[:len(p.start)-1] + string('0'+(last-'0'+1)%10)
+	stale := strconv.Itoa(pid) + "@" + replacement
+	if runnerAlive(stale) {
+		t.Fatal("different start time accepted for the same PID")
+	}
+	probe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	w := exec.CommandContext(ctx, "/bin/sh", "-c", waiterScript, "held", t.TempDir(), strconv.Itoa(pid), stale, "7", probe)
+	err = w.Run()
+	var ee *exec.ExitError
+	if ctx.Err() != nil || !errors.As(err, &ee) || ee.ExitCode() != 7 {
+		t.Fatalf("stale identity: waiter exit = %v, want build status 7", err)
+	}
+}
 
 // The held shell watches air's identity directly. Here a sleep plays air.
 func TestWaiterScriptWaitsWhileAirRuns(t *testing.T) {
@@ -34,11 +68,16 @@ func TestWaiterScriptWaitsWhileAirRuns(t *testing.T) {
 			if err := os.Mkdir(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			start, err := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(leader.Process.Pid)).Output()
+			p, ok := lookupProc(leader.Process.Pid)
+			if !ok {
+				t.Fatal("cannot read fake air's identity")
+			}
+			probe, err := os.Executable()
 			if err != nil {
 				t.Fatal(err)
 			}
-			w := exec.Command("/bin/sh", "-c", waiterScript, "held", dir, strconv.Itoa(leader.Process.Pid), strings.TrimRight(string(start), "\n"), "7")
+			pid := strconv.Itoa(leader.Process.Pid)
+			w := exec.Command("/bin/sh", "-c", waiterScript, "held", dir, pid, pid+"@"+p.start, "7", probe)
 			if err := w.Start(); err != nil {
 				t.Fatal(err)
 			}

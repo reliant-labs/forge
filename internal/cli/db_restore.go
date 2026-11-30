@@ -104,12 +104,14 @@ func dbRestoreWindowWarning(source, pit string, now time.Time, obs dbRestoreObse
 		return fmt.Sprintf("warning: %s is after %s's latest restorable time, %s%s, so a hosted restore to it fails at deploy (%s db backups shows the window)",
 			pit, source, obs.Latest.UTC().Format(time.RFC3339), basis, Name())
 	}
+	if !obs.Earliest.IsZero() && t.Before(obs.Earliest) {
+		return fmt.Sprintf("warning: %s is before %s's earliest restorable time, %s, so a hosted restore to it fails at deploy (%s db backups shows the window)",
+			pit, source, obs.Earliest.UTC().Format(time.RFC3339), Name())
+	}
+	if !obs.Earliest.IsZero() {
+		return ""
+	}
 	switch {
-	case !obs.Earliest.IsZero():
-		if t.Before(obs.Earliest) {
-			return fmt.Sprintf("warning: %s is before %s's earliest restorable time, %s, so a hosted restore to it fails at deploy (%s db backups shows the window)",
-				pit, source, obs.Earliest.UTC().Format(time.RFC3339), Name())
-		}
 	case obs.RetentionDays > 0:
 		if now.Sub(t) > time.Duration(obs.RetentionDays)*24*time.Hour {
 			return fmt.Sprintf("warning: %s is more than %d days ago; %s keeps %d days of backups, so a hosted restore to it fails at deploy",

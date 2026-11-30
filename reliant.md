@@ -217,8 +217,8 @@ PR check). A forge PR is landed by control-plane's **`pr` workflow** (`.reliant/
 control-plane `docs/pr-pipeline.md`, "How a change lands"): `scripts/pr/check.sh` runs on the PR head **merged
 onto current main**, the exact head is reviewed, a fixer repairs a failure (3 rounds), and on a pass the Reliant
 bot squash-merges it directly. forge's `main` ruleset requires only the `Reliant review` check (plus linear history
-and no force-push). Then a **push to main** runs the slow tier after the merge; a red there never blocks a merge
-but opens a `main-red: forge` issue that stops the line (only a trusted fix or revert merges until it closes) and is
+and no force-push). Then a **push to main** runs the slow tier after the merge; a red there
+opens a `main-red: forge` issue that stops the line (only a trusted fix or revert merges until it closes) and is
 fixed or reverted automatically, and a release never ships a forge commit whose full tests are not green. Each
 workflow's header says why its lanes are shaped the way they are; read it before moving a check between lanes.
 `ci.yml`'s `CI gate` job prints every job's wall time and the critical path on each run on main: watch it when you
@@ -368,8 +368,9 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   on main opens, or comments on, the "Nightly CI is red" issue; the next green one closes it.
 
 So a test gated with `if testing.Short()` runs on main, not in the PR check: mark the
-slow ones, and a red main is bisected from the merge that caused it. A red main does not
-block merges; it blocks the next release until it is fixed.
+slow ones, and a red main is bisected from the merge that caused it. A red main blocks
+ordinary merges until the `main-red: forge` issue closes; only a trusted fix or revert
+may merge while it is open. Releases remain blocked until the full suite is green.
 
 e2e naming is load-bearing: a test in an e2e-tagged file must be named `TestE2E*` and no
 untagged test may be — `internal/e2eshard`'s guard fails the test shards otherwise, because

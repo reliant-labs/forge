@@ -533,7 +533,7 @@ func judgeCheckAlerts(ctx context.Context, d obsDeps, b obsbackend.Backend, r re
 	return r
 }
 
-// earlyPassVersionShare is how much of every service's after-window traffic the
+// earlyPassVersionShare is how much of each request-judgeable service's traffic the
 // judged version must serve before an open window may pass early: the rollout
 // is over, so the window is the new release's, not a mix with the old one.
 const earlyPassVersionShare = 0.99
@@ -541,7 +541,7 @@ const earlyPassVersionShare = 0.99
 // earlyPassWhy says why an open after window is good enough to PASS now, or ""
 // when it is not: at least min of it observed, every service the window can
 // judge with a measured version share served by the judged version and at
-// least min_requests (and no service measured below that share), the evidence
+// least min_requests for its request figures, the evidence
 // a finished window would pass on, no finding of any policy (a warn too), no
 // new or regressed issue, firing alert or workload restart, and no critical
 // alert standing or unread.
@@ -581,18 +581,15 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 	// Waiting on it held every early pass of an env with one quiet
 	// workload (control-plane prod: identity-reconciler, admin-api, three
 	// frontends with a handful of page views) to the end of the window, to
-	// reach the verdict it already had. A measured share below the judged
-	// version's still waits, judged or not: the rollout is not over.
+	// reach the verdict it already had. Only request-judgeable services'
+	// shares can hold the wait; request attribution does not judge browser figures.
 	var proven, browserProven, requestsSeen bool
 	var unjudged []string
 	for _, s := range r.Services {
-		if s.VersionShare != nil && *s.VersionShare < earlyPassVersionShare {
-			return ""
-		}
 		requestsSeen = requestsSeen || s.After.Requests > 0
 		requests, browser := r.Judgeable(s)
 		if requests {
-			if s.VersionShare == nil || s.After.Requests < int64(minReq) || !r.Compared(s) {
+			if s.VersionShare == nil || *s.VersionShare < earlyPassVersionShare || s.After.Requests < int64(minReq) || !r.Compared(s) {
 				return ""
 			}
 			proven = true

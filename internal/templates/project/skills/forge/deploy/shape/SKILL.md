@@ -1,6 +1,6 @@
 ---
 name: deploy/shape
-description: What an environment DECLARES, as a value — `forge env shape`, the projection it prints, why it never carries a secret value, and the declaration `forge env build` / `forge env deploy` record on the control plane so the console works with no daemon online.
+description: What an environment DECLARES, as a value — `forge env shape`, the projection it prints, why it never carries a secret value, and the declaration the promoted release (`forge env deploy <env> <release>`) records on the control plane so the console works with no daemon online.
 ---
 
 # The declared shape
@@ -250,10 +250,28 @@ plane reports nothing: the tree reads `unobserved`.
 
 ## Recording it is what makes the console work offline
 
-`forge env build <env>` and `forge env deploy <env>` record this same
-projection on the control plane for any env that declares one — the build
-does it BEFORE building or cutting anything, so a build that fails half-way
-has still said what the env is. `--plan` and `--dry-run` record nothing.
+The control plane holds one declaration per env: this projection, who applies
+each delivery unit, and which connected cluster each rendered cluster lands
+on. Its author is the release the env runs:
+
+- `forge env deploy <env> <release>` records the PROMOTED release's
+  declaration, read from that release's bundle of record for the env (not
+  from the checkout the deploy runs in), just before it writes the
+  promotion. The control plane judges the promotion against it. A
+  declaration the control plane refuses stops the deploy with nothing
+  promoted; one it cannot be reached for warns and the deploy goes on.
+- `forge env build <env> --release <v>` (a cut) records the declaration only
+  for an env the control plane has never declared, so a never-deployed env
+  reads "declared, not built yet". A cut leaves an existing declaration
+  alone: with a release train, the cut of N+1 can run while N is still
+  rolling out, and N+1's gates, appliers and bindings must not govern N.
+  `--declare-at-build` (or `FORGE_DECLARE_AT_BUILD=1`) restores the old
+  overwrite; it is deprecated.
+- A plain `forge env build <env>` (no `--release`) records this checkout's
+  projection, BEFORE building anything, so a build that fails half-way has
+  still said what the env is.
+
+`--plan` and `--dry-run` record nothing.
 
 That one idempotent write is what lets a console answer "what kind, which
 secrets, which provider" for an environment with no daemon online and no
@@ -267,10 +285,10 @@ rendered by two forge versions is two different artifacts. The worktree PATH
 is stripped before anything leaves the machine; it names a person's home
 directory.
 
-An ensure that has NOT rendered the env — `forge secret set`, a promote —
-sends no shape at all, and an absent shape leaves the stored one untouched.
+An ensure that has NOT rendered the env — `forge secret set`, `forge obs
+init` — sends no shape at all, and an absent shape leaves the stored one untouched.
 That is load-bearing rather than tidy: an inferred shape from a command that
-could not render would erase the declaration a build recorded.
+could not render would erase the declaration a promotion or build recorded.
 
 ## The released bundle names every env the source declares
 

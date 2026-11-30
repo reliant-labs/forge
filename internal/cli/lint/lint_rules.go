@@ -82,7 +82,7 @@ func gradableRules() []string {
 		migrationlint.RuleDuplicateVersion, migrationlint.RuleEnumValueUsedBeforeCommit,
 		migrationlint.RuleInvalidAdoption, migrationlint.RuleNoDownMigration,
 		migrationlint.RuleNonTimestampVersion, migrationlint.RuleNonTransactionalStatement,
-		migrationlint.RuleVersionBelowMergedHead, migrationlint.RuleBlockingIndexBuild,
+		migrationlint.RuleVersionBelowMergedHead, migrationlint.RuleBlockingIndexBuild, migrationlint.RuleBlockingPrimaryKeyBuild,
 		"destructive-change", "set-not-null-without-backfill", "unsafe-add-not-null-column", "volatile-default",
 		// forge conventions (proto, Go tree, frontend env)
 		"forgeconv-activity-declared", "forgeconv-allocate-port-spacing",
@@ -91,7 +91,8 @@ func gradableRules() []string {
 		"forgeconv-deps-no-downcast", "forgeconv-deps-root-config", "forgeconv-deps-surface",
 		"forgeconv-frontend-env-forge-owned", "forgeconv-frontend-process-env",
 		"forgeconv-handler-connect-error", "forgeconv-handler-file-size",
-		"forgeconv-list-filter-optional", "forgeconv-no-container-deps", "forgeconv-no-getenv",
+		"forgeconv-list-filter-optional", "forgeconv-mcp-described", "forgeconv-mcp-mutating", "forgeconv-mcp-shape",
+		"forgeconv-no-container-deps", "forgeconv-no-getenv",
 		"forgeconv-no-handler-error-mapping", "forgeconv-one-rpc-per-file", "forgeconv-one-service-per-file",
 		"forgeconv-optional-dep-marker-position", "forgeconv-product-event-pii", "forgeconv-service-dir-consistency",
 		"forgeconv-tx-lock-under-serializable", "forgeconv-unwrapped-domain-error",

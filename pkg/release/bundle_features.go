@@ -155,6 +155,12 @@ const (
 	// shape declaring a lifetime is sent to it without one rather than
 	// refused.
 	BundleFeatureIdentityCodeLifetime = "shape-identity-code-lifetime"
+	// BundleFeatureIdentityEmailSender is ShapeIdentityEmail.Sender: the
+	// hosted forge.Email a hosted instance's mail is sent as. A control
+	// plane that predates it is sent the identity without one, and sends
+	// from the platform's domain, which is what a sender whose domain is not
+	// yet verified falls back to anyway: the mail still goes out.
+	BundleFeatureIdentityEmailSender = "shape-identity-email-sender"
 	// BundleFeatureExternalDatabases is Shape.ExternalDatabases: the
 	// databases the env uses but forge does not run, as routes (Service,
 	// database, role, password Secret name). A control plane that predates it
@@ -210,6 +216,12 @@ const (
 	// it the whole shape. So it is sent the policy without them, and judges
 	// them as the default does: warn.
 	BundleFeatureReleaseHealthChangedOps = "shape-release-health-changed-ops"
+	// BundleFeatureReleaseHealthAI is the AI finding codes (AIFindings) in
+	// ShapeReleaseHealth.FailOn: a value feature, as
+	// BundleFeatureReleaseHealthChangedOps is. A control plane that predates
+	// it is sent the policy without them; `forge obs check` judges them
+	// itself either way.
+	BundleFeatureReleaseHealthAI = "shape-release-health-ai"
 	// BundleFeatureReleaseHealthSiteAudit is the site-audit finding codes
 	// (HealthSEORegressed, HealthA11yRegressed) in ShapeReleaseHealth.FailOn,
 	// and their thresholds, ShapeReleaseHealth.SEOMaxScoreDrop and
@@ -219,6 +231,13 @@ const (
 	// thresholds, so it is sent the policy without them; it judges no site
 	// audit.
 	BundleFeatureReleaseHealthSiteAudit = "shape-release-health-site-audit"
+	// BundleFeatureReleaseHealthServices is ShapeReleaseHealth.Services: the
+	// findings an env does not judge for one service
+	// (forge.ReleaseHealth.services). A control plane that predates it
+	// strict-decodes the policy, so it is sent the policy without them, and
+	// judges every service as before: a skipped finding is still reported
+	// there, with the policy it always had.
+	BundleFeatureReleaseHealthServices = "shape-release-health-services"
 	// BundleFeatureChanges is Shape.Changes: the Forge Changes the release
 	// declares (changes.yaml). A control plane that predates it serves no
 	// change for the env, so the app evaluates every key as unknown and
@@ -391,12 +410,45 @@ const CapabilityHonorsEdgeLogOptOut = "honors-edge-log-opt-out"
 // workload there ([BundleReader.CheckAutoscaledWorkloads]).
 const CapabilityAutoscalesWorkloads = "autoscales-workloads"
 
+// CapabilityManagesKeyValueStores is advertised beside the bundle features by
+// a control plane that RUNS hosted key-value stores: its operator converges
+// each hosted ManagedKeyValueStore (pkg/deploy/v1alpha1) into a Valkey with
+// its own volume and writes the credential Secret, and its workload operator
+// resolves a keyValueStoreRef env var against it.
+//
+// Decoding the kind and the env channel is a matter of the forge a control
+// plane pins, which it would gain on any pin bump; running them is not. An
+// older control plane would refuse the unknown kind, or prune an unknown
+// keyValueStoreRef from a workload's spec and start it with the variable
+// empty. So, like [CapabilityEnforcesPromotionChecks], it is deliberately not
+// in [BundleDocFeatures]: a control plane adds it by hand, in the change that
+// runs the stores, and only where its operator is enabled. Until it does,
+// forge refuses to record a hosted key-value store, or a reference to one,
+// there, naming this capability.
+const CapabilityManagesKeyValueStores = "manages-key-value-stores"
+
+// CapabilityManagesEmail is advertised beside the bundle features by a
+// control plane that DELIVERS hosted email: its managedemail operator
+// converges each hosted ManagedEmail (pkg/deploy/v1alpha1) into a sender with
+// its own credential and writes the Secret deploy.EmailCredentialSecretName
+// names, and its workload operator resolves an emailRef env var against it.
+//
+// Decoding the kind and the env channel is a matter of the forge a control
+// plane pins, which it would gain on any pin bump; delivering mail is not. An
+// older control plane would refuse the unknown kind, or prune an unknown
+// emailRef from a workload's spec and start it with the variable empty. So,
+// like [CapabilityEnforcesPromotionChecks], it is deliberately not in
+// [BundleDocFeatures]: a control plane adds it by hand, in the change that
+// delivers hosted mail. Until it does, forge refuses to deploy a hosted Email
+// there ([BundleReader.CheckManagedEmails]).
+const CapabilityManagesEmail = "manages-email"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -512,6 +564,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		if changedOp := func(c string) bool { return slices.Contains(ChangedOpFindings, c) }; !r.Supports(BundleFeatureReleaseHealthChangedOps) && slices.ContainsFunc(h.FailOn, changedOp) {
 			h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), changedOp), true
 		}
+		if ai := func(c string) bool { return slices.Contains(AIFindings, c) }; !r.Supports(BundleFeatureReleaseHealthAI) && slices.ContainsFunc(h.FailOn, ai) {
+			h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), ai), true
+		}
 		if !r.Supports(BundleFeatureReleaseHealthSiteAudit) {
 			if siteAudit := func(c string) bool { return slices.Contains(SiteAuditFindings, c) }; slices.ContainsFunc(h.FailOn, siteAudit) {
 				h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), siteAudit), true
@@ -519,6 +574,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			if h.SEOMaxScoreDrop != nil || h.A11yMaxScoreDrop != nil {
 				h.SEOMaxScoreDrop, h.A11yMaxScoreDrop, limited = nil, nil, true
 			}
+		}
+		if !r.Supports(BundleFeatureReleaseHealthServices) && h.Services != nil {
+			h.Services, limited = nil, true
 		}
 		switch {
 		case !limited:
@@ -653,6 +711,11 @@ func (r *BundleReader) limitIdentity(id ShapeIdentity) ShapeIdentity {
 	if !r.Supports(BundleFeatureIdentityCodeLifetime) && id.CodeLifetime != "" {
 		id.CodeLifetime = ""
 	}
+	if !r.Supports(BundleFeatureIdentityEmailSender) && id.Email != nil && id.Email.Sender != nil {
+		e := *id.Email
+		e.Sender = nil
+		id.Email = &e
+	}
 	return id
 }
 
@@ -756,6 +819,22 @@ func (r *BundleReader) CheckAutoscaledWorkloads(workloads []string) error {
 			"(it does not advertise %q); set replicas instead until it is upgraded", name, CapabilityAutoscalesWorkloads))
 	}
 	return errors.Join(errs...)
+}
+
+// CheckManagedEmails refuses hosted mail senders (emails names them) to a
+// reader that does not deliver them: one that does not advertise
+// [CapabilityManagesEmail] would refuse the ManagedEmail kind, or start every
+// workload reading one with its mail settings empty. No such sender, and the
+// nil reader (this forge's own machine ledger), always pass. Callers run it
+// before anything is written.
+func (r *BundleReader) CheckManagedEmails(emails []string) error {
+	if len(emails) == 0 || r.Supports(CapabilityManagesEmail) {
+		return nil
+	}
+	return fmt.Errorf("forge.Email %s is on forge.OnHosted, and this control plane does not deliver hosted email yet "+
+		"(it does not advertise %q). Upgrade the control plane, or until it is, remove the hosted Email from this env "+
+		"(a hosted identity still sends its own mail from the platform's domain without one)",
+		strings.Join(emails, ", "), CapabilityManagesEmail)
 }
 
 // identityOutputLoginPolicy is the identity output the sign-in feature added.

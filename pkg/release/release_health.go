@@ -2,9 +2,11 @@ package release
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -67,16 +69,30 @@ const (
 	// score dropped by more than a11y_max_score_drop, or a new critical axe
 	// violation appeared. It warns by default.
 	HealthA11yRegressed = "a11y_regressed"
+	// HealthAIErrorRate: the share of a service's model and tool calls
+	// (GenAI spans, pkg/observe/genai) that failed rose by more than
+	// ai_max_error_rate_increase, with at least ai_min_errors failed calls
+	// after the promotion. A cancelled call (error.type canceled) is not a
+	// failure. It warns by default.
+	HealthAIErrorRate = "ai_error_rate"
+	// HealthAILatency: a service's model calls' p95 grew by more than
+	// ai_max_p95_ratio. It warns by default.
+	HealthAILatency = "ai_latency"
+	// HealthAIToolErrors: one tool's error rate rose by more than
+	// ai_tool_max_error_rate_increase; the finding names the tool. It warns
+	// by default.
+	HealthAIToolErrors = "ai_tool_errors"
 )
 
 // HealthFindings is every finding code, in a stable order. A code added here
 // is a value a control plane that predates it refuses in a recorded fail_on,
 // so it needs a bundle feature that withholds it (bundle_features.go:
 // BundleFeatureReleaseProbes, BundleFeatureReleaseHealthChangedOps,
-// BundleFeatureReleaseHealthSiteAudit).
+// BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI).
 var HealthFindings = []string{HealthErrorRate, HealthLatency, HealthNewIssue, HealthRegressedIssue, HealthAlertFiring, HealthWorkloadRestarts,
 	HealthBrowserErrors, HealthBrowserFailedRequests, HealthBrowserPageLoad, HealthProbeFailed, HealthProbeLatency,
-	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed}
+	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed,
+	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}
 
 // ChangedOpFindings are the codes judged per op the release changed
 // (HealthChangedOpErrors, HealthChangedOpLatency).
@@ -85,6 +101,23 @@ var ChangedOpFindings = []string{HealthChangedOpErrors, HealthChangedOpLatency}
 // SiteAuditFindings are the codes judged from a static frontend's site audit
 // (HealthSEORegressed, HealthA11yRegressed).
 var SiteAuditFindings = []string{HealthSEORegressed, HealthA11yRegressed}
+
+// AIFindings are the codes judged from a service's GenAI spans
+// (HealthAIErrorRate, HealthAILatency, HealthAIToolErrors).
+var AIFindings = []string{HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}
+
+// ServiceSkippableFindings are the codes ShapeReleaseHealthService.Skip may
+// name: the comparisons judged from one service's own figures (its requests,
+// its browser telemetry, the ops it changed, its GenAI calls, its site audit).
+// The absolute findings are not among them: a new or regressed issue, a
+// firing alert, a workload restart and a failed probe are judged for every
+// service, whatever the env declares. It must agree with
+// _RELEASE_HEALTH_SERVICE_FINDINGS in kcl/schema.k
+// (TestServiceSkippableFindingsMatchKCL).
+var ServiceSkippableFindings = []string{HealthErrorRate, HealthLatency,
+	HealthBrowserErrors, HealthBrowserFailedRequests, HealthBrowserPageLoad,
+	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed,
+	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}
 
 // How many services a release needs a baseline for
 // (ShapeReleaseHealth.RequireBaseline). A service's baseline is its before
@@ -188,6 +221,31 @@ type ShapeReleaseHealth struct {
 	// A11yMaxScoreDrop is SEOMaxScoreDrop for the accessibility score and
 	// a11y_regressed.
 	A11yMaxScoreDrop *int `json:"a11y_max_score_drop,omitempty"`
+	// Services is what the env declares about one service's judgement, by
+	// the service name release health reports (a finding's `service`):
+	// today the findings not judged for it (ShapeReleaseHealthService.Skip).
+	// Nil when no service declares anything, and that is how the default is
+	// recorded, so a shape without it encodes as it did before the field (a
+	// reader that predates it is sent none: BundleFeatureReleaseHealthServices,
+	// and judges every service as before).
+	Services map[string]ShapeReleaseHealthService `json:"services,omitempty"`
+}
+
+// ShapeReleaseHealthService is one service's entry in
+// ShapeReleaseHealth.Services (forge.ReleaseHealthService).
+type ShapeReleaseHealthService struct {
+	// Skip are the finding codes not judged for this service, each one of
+	// ServiceSkippableFindings. A skipped finding neither fails nor warns
+	// (nor holds an early pass); the report names it in not_evaluated
+	// instead. Every other finding of the service, and every finding of
+	// every other service, is judged as before. Sorted, no duplicates.
+	Skip []string `json:"skip"`
+}
+
+// Skips reports whether finding code is not judged for service under h.
+func (h ShapeReleaseHealth) Skips(service, code string) bool {
+	s, ok := h.Services[service]
+	return ok && slices.Contains(s.Skip, code)
 }
 
 // The defaults of the fields a shape records as 0.
@@ -327,6 +385,17 @@ func (h ShapeReleaseHealth) canonical() ShapeReleaseHealth {
 	if out.A11yMaxScoreDrop != nil && *out.A11yMaxScoreDrop == DefaultSiteAuditMaxScoreDrop {
 		out.A11yMaxScoreDrop = nil
 	}
+	out.Services = nil
+	for name, s := range h.Services {
+		skip := slices.Compact(slices.Sorted(slices.Values(s.Skip)))
+		if len(skip) == 0 {
+			continue // declares nothing: the default
+		}
+		if out.Services == nil {
+			out.Services = map[string]ShapeReleaseHealthService{}
+		}
+		out.Services[name] = ShapeReleaseHealthService{Skip: skip}
+	}
 	return out
 }
 
@@ -375,6 +444,16 @@ func (h ShapeReleaseHealth) validate() error {
 	for _, c := range h.FailOn {
 		if !slices.Contains(HealthFindings, c) {
 			return fmt.Errorf("%w: shape release_health fails on %q (expected one of %v)", ErrInvalid, c, HealthFindings)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.Services)) {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("%w: shape release_health services names an empty service", ErrInvalid)
+		}
+		for _, c := range h.Services[name].Skip {
+			if !slices.Contains(ServiceSkippableFindings, c) {
+				return fmt.Errorf("%w: shape release_health services %q skips %q (expected one of %v)", ErrInvalid, name, c, ServiceSkippableFindings)
+			}
 		}
 	}
 	return nil

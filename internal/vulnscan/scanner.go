@@ -11,6 +11,9 @@ import (
 )
 
 // Scanner runs grype against the machine's shared database.
+// Scan and ScanSBOM may be called concurrently. Configure DB before use and
+// do not mutate its fields while calls are in flight; injected DB callbacks
+// (Grype, Run, Now and Log) must also support concurrent calls.
 type Scanner struct {
 	DB *DB
 }

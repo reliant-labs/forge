@@ -225,12 +225,13 @@ func TestRollbackGeneratedTree_UnchangedClaimRequiresReadOnlySteps(t *testing.T)
 // to the project tree by ANY route, and deserves review.
 func TestGenerateStepsReadOnlySet(t *testing.T) {
 	want := map[string]bool{
-		"load project config":         true,
-		"forge version compatibility": true,
-		"pre-codegen contract check":  true,
-		"retired ShellBuild tokens":   true,
-		"legacy config proto layout":  true,
-		"announce project":            true,
+		"load project config":              true,
+		"forge version compatibility":      true,
+		"pre-codegen contract check":       true,
+		"retired ShellBuild tokens":        true,
+		"legacy config proto layout":       true,
+		"announce project":                 true,
+		"advise owned-file template fixes": true,
 	}
 	got := map[string]bool{}
 	for _, s := range generateSteps() {

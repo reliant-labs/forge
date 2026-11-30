@@ -256,6 +256,11 @@ type envLedger struct {
 	// Flux applies each release from its bundle, and forge records, pushes
 	// and points (flux_delivery_deploy.go). Never applies locally.
 	FluxEntities *KCLEntities
+	// Rendered is the env's render the ledger was chosen from, when the
+	// caller rendered one (resolveReleaseLedger); nil otherwise. A promotion
+	// reads the env's control plane, kind and cluster bindings from it to
+	// record the promoted release's declaration (promote_declaration.go).
+	Rendered *KCLEntities
 }
 
 // flux reports an `applier = "flux"` env: forge points its in-cluster Flux and
@@ -494,7 +499,7 @@ func attachSBOMSource(l envLedger, projectDir string) envLedger {
 	if projectDir == "" {
 		return l
 	}
-	return attachSBOMStore(l, func() (sbomBytesReader, error) { return openMachineLedger(projectDir) })
+	return attachSBOMStore(l, func() (sbomLedger, error) { return openMachineLedger(projectDir) })
 }
 
 // attachSBOMStore is attachSBOMSource with the store named: a ledger whose
@@ -502,7 +507,7 @@ func attachSBOMSource(l envLedger, projectDir string) envLedger {
 // ledger (`forge release record`, which files them under the record's
 // project, openRecordSBOMStore) reads them from there. A ledger that already
 // has a source keeps it.
-func attachSBOMStore(l envLedger, open func() (sbomBytesReader, error)) envLedger {
+func attachSBOMStore(l envLedger, open func() (sbomLedger, error)) envLedger {
 	if hs, ok := l.Bindings.(*hostedStore); ok && hs.sboms == nil && open != nil {
 		hs.sboms = open
 	}

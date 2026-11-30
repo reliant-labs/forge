@@ -221,6 +221,11 @@ func executeSnapshotPromotion(ctx context.Context, r release.Release, ledger env
 	if err != nil {
 		return err
 	}
+	// The sealed bundle's declaration, before the write that freezes it
+	// (promote_declaration.go).
+	if ctx, err = declareForPromotion(ctx, env, r.Version, ledger, record); err != nil {
+		return err
+	}
 	written, err := ledger.Bindings.Append(ctx, promotion, guard)
 	if err != nil {
 		return err

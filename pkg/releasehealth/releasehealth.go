@@ -255,6 +255,11 @@ type Thresholds struct {
 	// env's policy, else release.DefaultSiteAuditMaxScoreDrop.
 	SEOMaxScoreDrop  int
 	A11yMaxScoreDrop int
+	// Skip are the findings not judged for one service, by service name
+	// (release_health.services; service_skip.go): each service's codes
+	// sorted, nil when the env declares none. Resolve fills it from the
+	// env's policy; no request overrides it.
+	Skip map[string][]string
 	// Sources maps a threshold name to SourceReleaseShape, SourceDefault or
 	// SourceRequest.
 	Sources map[string]string
@@ -282,7 +287,8 @@ type Options struct {
 // OverrideNames are the thresholds a request may override by name.
 var OverrideNames = []string{ThresholdMaxErrorRateIncrease, ThresholdMaxP95Ratio, ThresholdMinRequests, ThresholdNewIssueMinEvents, ThresholdRegressedIssueMinEvents, ThresholdRequireBaseline,
 	ThresholdErrorRateMinErrors, ThresholdBaselineWindow, ThresholdAlertBaselineMinFirings,
-	ThresholdChangedOpMinCalls, ThresholdChangedOpMaxErrorRateIncrease, ThresholdChangedOpMinErrors, ThresholdChangedOpMaxP95Ratio}
+	ThresholdChangedOpMinCalls, ThresholdChangedOpMaxErrorRateIncrease, ThresholdChangedOpMinErrors, ThresholdChangedOpMaxP95Ratio,
+	ThresholdAIMinCalls, ThresholdAIMaxErrorRateIncrease, ThresholdAIMinErrors, ThresholdAIMaxP95Ratio, ThresholdAIToolMaxErrorRateIncrease}
 
 // ParseOverrides reads --threshold name=value pairs.
 func ParseOverrides(pairs []string) (map[string]string, error) {
@@ -339,12 +345,16 @@ func Resolve(o Options) (Thresholds, error) {
 		ChangedOpMaxP95Ratio:          DefaultChangedOpMaxP95Ratio,
 		SEOMaxScoreDrop:               base.SEOScoreDrop(),
 		A11yMaxScoreDrop:              base.A11yScoreDrop(),
+		Skip:                          skipsOfShape(base),
 		Sources: map[string]string{
 			ThresholdWindow: src, ThresholdMinRequests: src, ThresholdMaxErrorRateIncrease: src,
 			ThresholdMaxP95Ratio: src, ThresholdNewIssueMinEvents: src, ThresholdFailOn: src,
 			ThresholdRequireBaseline: src, ThresholdErrorRateMinErrors: src, ThresholdBaselineWindow: src,
 			ThresholdAlertBaselineMinFirings: src, ThresholdSEOMaxScoreDrop: src, ThresholdA11yMaxScoreDrop: src,
 		},
+	}
+	if t.Skip != nil {
+		t.Sources[ThresholdSkip] = src
 	}
 	for _, n := range ChangedOpThresholds {
 		t.Sources[n] = SourceDefault
@@ -363,6 +373,14 @@ func Resolve(o Options) (Thresholds, error) {
 	}
 	for k, v := range o.Overrides {
 		var err error
+		if slices.Contains(AIThresholds, k) {
+			// Judged by WithAI, which lists them: checked here, so a bad
+			// value is refused before anything is read.
+			if !ValidAIThreshold(k, v) {
+				return Thresholds{}, invalid("threshold %s=%q is out of range (counts at least 1, increases in (0, 1], ratios above 1)", k, v)
+			}
+			continue
+		}
 		switch k {
 		case ThresholdMinRequests:
 			t.MinRequests, err = strconv.Atoi(v)
@@ -450,6 +468,13 @@ func (t Thresholds) validate() error {
 			return invalid("fail_on %q is not a finding; use %s", c, strings.Join(release.HealthFindings, ", "))
 		}
 	}
+	for name, codes := range t.Skip {
+		for _, c := range codes {
+			if !slices.Contains(release.ServiceSkippableFindings, c) {
+				return invalid("services %q skips %q; a service may skip only %s", name, c, strings.Join(release.ServiceSkippableFindings, ", "))
+			}
+		}
+	}
 	return nil
 }
 
@@ -483,7 +508,7 @@ func (t Thresholds) List() []Threshold {
 		return SourceDefault
 	}
 	c := t.changedOps()
-	return []Threshold{
+	out := []Threshold{
 		{ThresholdWindow, durationText(t.Window), src(ThresholdWindow)},
 		{ThresholdBaselineWindow, durationText(t.BaselineWindow), src(ThresholdBaselineWindow)},
 		{ThresholdMinRequests, strconv.Itoa(t.MinRequests), src(ThresholdMinRequests)},
@@ -502,6 +527,10 @@ func (t Thresholds) List() []Threshold {
 		{ThresholdFailOn, strings.Join(t.FailOn, ","), src(ThresholdFailOn)},
 		{ThresholdRequireBaseline, baselineOr(t.RequireBaseline), src(ThresholdRequireBaseline)},
 	}
+	if len(t.Skip) > 0 {
+		out = append(out, Threshold{ThresholdSkip, skipText(t.Skip), src(ThresholdSkip)})
+	}
+	return out
 }
 
 func durationText(d time.Duration) string {
@@ -822,7 +851,10 @@ type Report struct {
 	// ChangedOps are the figures of the ops the release's commit range
 	// changed, as judged (changed_ops.go): the thin ones too, which are
 	// named in NotEvaluated rather than judged.
-	ChangedOps   []OpHealth  `json:"changed_ops,omitempty"`
+	ChangedOps []OpHealth `json:"changed_ops,omitempty"`
+	// AI are the per-service figures of the GenAI spans, as judged (ai.go):
+	// the thin ones too, which are named in NotEvaluated rather than judged.
+	AI           []AIHealth  `json:"ai,omitempty"`
 	Verdict      Verdict     `json:"verdict"`
 	Findings     []Finding   `json:"findings"`
 	Thresholds   []Threshold `json:"thresholds"`
@@ -853,10 +885,13 @@ func Evaluate(in Input) Report {
 	r := Report{
 		Subject: in.Subject, Before: in.Windows.Before, After: in.Windows.After, AfterComplete: in.Windows.AfterComplete,
 		Services: in.Services, Findings: []Finding{}, Thresholds: t.List(),
-		NotEvaluated: withNotEvaluated(in.NotEvaluated, t.gauge().entries(in.Services)),
+		NotEvaluated: withNotEvaluated(withNotEvaluated(in.NotEvaluated, t.gauge().entries(in.Services)), skipNotes(t.Skip)),
 	}
 	critical := criticalRules(in.Alerts, p, in.Windows.After.To)
 	add := func(f Finding) {
+		if skipped(t.Skip, f) {
+			return // the env does not judge this finding for its service (service_skip.go)
+		}
 		f.Policy = findingPolicy(f, t.FailOn, critical)
 		r.Findings = append(r.Findings, f)
 	}
@@ -985,10 +1020,12 @@ func Evaluate(in Input) Report {
 }
 
 // unproven reports whether something outside the findings keeps a PASS from
-// being proven: a standing critical alert, alert state that was not read, or
-// an after window that is not the live release's or that it barely served.
+// being proven: a standing critical alert, alert state that was not read,
+// unevaluated AI calls, or an after window that is not the live release's or
+// that it barely served.
 func (r Report) unproven() bool {
-	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != ""
+	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != "" ||
+		slices.ContainsFunc(r.NotEvaluated, func(e string) bool { return strings.HasPrefix(e, NotEvaluatedAI) })
 }
 
 // WithStandingAlerts applies the critical-alert rule to a judged report from

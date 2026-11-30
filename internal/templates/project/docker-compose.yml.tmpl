@@ -765,6 +765,53 @@ services:
     networks:
       - {{.ProjectName}}-net
 
+  # Valkey: the dev key-value store (Redis protocol) for a forge.KeyValueStore
+  # on forge.KeyValueStoreOnCompose. `forge env up` starts it when an env runs
+  # forge.valkey_workload, which passes the store's settings in the env
+  # below: its port, its password (a committed dev one; the server binds
+  # loopback), its memory, and its mode. A durable store appends every write
+  # and snapshots, and refuses a write past maxmemory rather than evict a key;
+  # a cache persists nothing and evicts the least recently used key. The data
+  # persists in the valkey_data volume. A host process dials
+  # 127.0.0.1:$VALKEY_PORT, a container of this project valkey:6379.
+  #
+  # Docker Hub's Valkey, through mirror.gcr.io (Google's Docker Hub cache);
+  # the docker-entrypoint.sh keeps the image's drop to the valkey user.
+  valkey:
+    image: mirror.gcr.io/valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    restart: unless-stopped
+    mem_limit: ${VALKEY_MEMORY:-256m}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -- valkey-server --port 6379 --dir /data \
+          --requirepass "$$VALKEY_PASSWORD" \
+          --maxmemory "$$VALKEY_MAXMEMORY" \
+          --maxmemory-policy "$$VALKEY_MAXMEMORY_POLICY" \
+          --appendonly "$$VALKEY_APPENDONLY"
+        if [ -n "$$VALKEY_SAVE" ]; then set -- "$$@" --save $$VALKEY_SAVE; else set -- "$$@" --save ''; fi
+        exec docker-entrypoint.sh "$$@"
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:-valkey-dev}
+      VALKEY_MAXMEMORY: ${VALKEY_MAXMEMORY:-153mb}
+      VALKEY_MAXMEMORY_POLICY: ${VALKEY_MAXMEMORY_POLICY:-noeviction}
+      VALKEY_APPENDONLY: ${VALKEY_APPENDONLY:-yes}
+      VALKEY_SAVE: ${VALKEY_SAVE-3600 1 300 100 60 10000}
+      # valkey-cli reads it, so the healthcheck authenticates without the
+      # password on its command line.
+      REDISCLI_AUTH: ${VALKEY_PASSWORD:-valkey-dev}
+    ports:
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - {{.ProjectName}}-net
+
 volumes:
   postgres_data:
   go_mod_cache:
@@ -774,6 +821,7 @@ volumes:
   alertmanager_data:
   minio_data:
   mailpit_data:
+  valkey_data:
 {{- if and .HasFrontend (not .NoIdentity)}}
   idp_db_data:
 {{- end}}

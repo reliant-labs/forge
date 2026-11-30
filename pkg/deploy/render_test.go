@@ -503,8 +503,11 @@ func TestEnvChannels(t *testing.T) {
 		{Name: "DBPASS", DatabaseRef: &v1alpha1.DatabaseRef{Name: "orders", Key: v1alpha1.DatabaseKeyPassword}},
 		{Name: "UPLOADS_BUCKET", BucketRef: &v1alpha1.BucketRef{Name: "uploads", Key: v1alpha1.BucketKeyBucket}},
 		{Name: "UPLOADS_SECRET_ACCESS_KEY", BucketRef: &v1alpha1.BucketRef{Name: "uploads", Key: v1alpha1.BucketKeySecretAccessKey}},
+		{Name: "REDIS_URL", KeyValueStoreRef: &v1alpha1.KeyValueStoreRef{Name: "queue"}},
+		{Name: "REDIS_PASSWORD", KeyValueStoreRef: &v1alpha1.KeyValueStoreRef{Name: "queue", Key: v1alpha1.KeyValueStoreKeyPassword}},
 		{Name: "CM", ConfigMapRef: &v1alpha1.ConfigMapKeyRef{Name: "features", Key: "map"}},
 		{Name: "POD_IP", FieldRef: &v1alpha1.FieldRef{FieldPath: "status.podIP"}},
+		{Name: "MAIL_SMTP_PASSWORD", EmailRef: &v1alpha1.EmailRef{Name: "mail", Key: v1alpha1.EmailKeySMTPPassword}},
 	}
 	env := get(podOf(objects(t, render(t, v1alpha1.ProfileFull, w))["Deployment/api"]), "containers", 0, "env").([]any)
 	want := []any{
@@ -518,8 +521,11 @@ func TestEnvChannels(t *testing.T) {
 		map[string]any{"name": "DBPASS", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "orders-app", "key": "password"}}},
 		map[string]any{"name": "UPLOADS_BUCKET", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-bucket-uploads", "key": "bucket"}}},
 		map[string]any{"name": "UPLOADS_SECRET_ACCESS_KEY", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-bucket-uploads", "key": "secret_access_key"}}},
+		map[string]any{"name": "REDIS_URL", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-kvs-queue", "key": "url"}}},
+		map[string]any{"name": "REDIS_PASSWORD", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-kvs-queue", "key": "password"}}},
 		map[string]any{"name": "CM", "valueFrom": map[string]any{"configMapKeyRef": map[string]any{"name": "features", "key": "map"}}},
 		map[string]any{"name": "POD_IP", "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "status.podIP"}}},
+		map[string]any{"name": "MAIL_SMTP_PASSWORD", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "forge-email-mail", "key": "smtp_password"}}},
 	}
 	if !reflect.DeepEqual(env, want) {
 		gb, _ := json.MarshalIndent(env, "", " ")
@@ -778,10 +784,12 @@ func TestPodEscapeHatches(t *testing.T) {
 // No RBAC, ever.
 func TestRestrictedKindSet(t *testing.T) {
 	// restrictedSet is pinned by restricted.golden.yaml, so the autoscaled
-	// workload that adds the HorizontalPodAutoscaler joins here only.
+	// workload that adds the HorizontalPodAutoscaler, and the cron that adds
+	// the CronJob, join here only.
 	scaler := wl("scaler", v1alpha1.WorkloadSpec{Kind: v1alpha1.KindWorker, Image: "ghcr.io/acme/app:v1", Args: []string{"scale"},
 		Autoscale: &v1alpha1.Autoscale{MinReplicas: 1, MaxReplicas: 4}})
-	objs := render(t, v1alpha1.ProfileRestricted, append(restrictedSet(), scaler)...)
+	nightly := wl("nightly", v1alpha1.WorkloadSpec{Kind: v1alpha1.KindCron, Image: "ghcr.io/acme/app:v1", Args: []string{"sweep"}, Schedule: "@daily"})
+	objs := render(t, v1alpha1.ProfileRestricted, append(restrictedSet(), scaler, nightly)...)
 	got := map[string]bool{}
 	for _, o := range objs {
 		got[o.GetKind()] = true
@@ -1161,6 +1169,31 @@ func TestRenderManagedBucket(t *testing.T) {
 	}
 }
 
+// TestRenderManagedEmail: a ManagedEmail renders nothing (the control plane's
+// operator is its executor) but is still validated, and the Secret an
+// emailRef reads is the one name the operator writes.
+func TestRenderManagedEmail(t *testing.T) {
+	ok := &v1alpha1.ManagedEmail{Spec: v1alpha1.ManagedEmailSpec{Domain: "mail.acme.com"}}
+	ok.Name = "mail"
+	objs, err := Render(ok, Context{Namespace: "acme-prod"})
+	if err != nil || len(objs) != 0 {
+		t.Fatalf("Render(ManagedEmail) = %v, %v; want no objects and no error", objs, err)
+	}
+	bad := ok.DeepCopy()
+	bad.Spec.FromName = "Acme\r\nBcc: x@evil.com"
+	if _, err := Render(bad, Context{Namespace: "acme-prod"}); err == nil || !strings.Contains(err.Error(), "fromName") {
+		t.Fatalf("an invalid spec must be refused, got %v", err)
+	}
+	long := ok.DeepCopy()
+	long.Name = strings.Repeat("a", v1alpha1.MaxEmailNameLength+1)
+	if _, err := Render(long, Context{Namespace: "acme-prod"}); err == nil {
+		t.Fatal("an over-long email name must be refused, never truncated")
+	}
+	if EmailCredentialSecretName("mail") != "forge-email-mail" {
+		t.Error("the managedemail operator writes forge-email-<name>; EmailRef reads it")
+	}
+}
+
 // backupCtx is an environment that HAS declared an object store.
 var backupCtx = Context{
 	Namespace: "acme-prod",
@@ -1397,11 +1430,99 @@ func TestRenderManagedDatabasePlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := objects(t, objs)["Cluster/order-db"]
-	if got := get(c, "spec", "nodeSelector", "reliant.dev/pool"); got != "data" {
-		t.Errorf("nodeSelector = %v", get(c, "spec", "nodeSelector"))
+	if got := get(c, "spec", "affinity", "nodeSelector", "reliant.dev/pool"); got != "data" {
+		t.Errorf("affinity.nodeSelector = %v", get(c, "spec", "affinity", "nodeSelector"))
 	}
-	if got := get(c, "spec", "tolerations", 0, "effect"); got != "NoSchedule" {
-		t.Errorf("tolerations = %v", get(c, "spec", "tolerations"))
+	if got := get(c, "spec", "affinity", "tolerations", 0, "effect"); got != "NoSchedule" {
+		t.Errorf("affinity.tolerations = %v", get(c, "spec", "affinity", "tolerations"))
+	}
+	// CNPG's v1 Cluster has no top-level nodeSelector or tolerations: its
+	// structural schema prunes them, so a Cluster carrying them there
+	// applies and pins nothing.
+	for _, k := range []string{"nodeSelector", "tolerations"} {
+		if v, ok := get(c, "spec").(map[string]any)[k]; ok {
+			t.Errorf("spec.%s = %v rendered at the top level, where CNPG prunes it", k, v)
+		}
+	}
+	// Selector and tolerations alone leave CNPG's anti-affinity and the
+	// storage as they were.
+	for _, k := range []string{"enablePodAntiAffinity", "topologyKey", "podAntiAffinityType"} {
+		if v := get(c, "spec", "affinity", k); v != nil {
+			t.Errorf("affinity.%s = %v without ZoneSpread", k, v)
+		}
+	}
+	if got := get(c, "spec", "storage"); !reflect.DeepEqual(got, map[string]any{"size": "10Gi"}) {
+		t.Errorf("storage = %v, want only the size", got)
+	}
+}
+
+// TestRenderManagedDatabaseZoneSpread: ZoneSpread requires separate hosts and
+// prefers separate zones, selecting the Cluster's instance pods only.
+func TestRenderManagedDatabaseZoneSpread(t *testing.T) {
+	pctx := ctx
+	pctx.DatabasePlacement = &DatabasePlacement{ZoneSpread: true}
+	objs, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{Instances: 3}, pctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := objects(t, objs)["Cluster/order-db"]
+	wantAffinity := map[string]any{
+		"enablePodAntiAffinity": true,
+		"topologyKey":           "kubernetes.io/hostname",
+		"podAntiAffinityType":   "required",
+	}
+	if got := get(c, "spec", "affinity"); !reflect.DeepEqual(got, wantAffinity) {
+		t.Errorf("affinity = %v, want %v", got, wantAffinity)
+	}
+	wantSpread := []any{map[string]any{
+		"maxSkew":           float64(1),
+		"topologyKey":       "topology.kubernetes.io/zone",
+		"whenUnsatisfiable": "ScheduleAnyway",
+		"labelSelector": map[string]any{"matchLabels": map[string]any{
+			"cnpg.io/cluster": "order-db",
+			"cnpg.io/podRole": "instance",
+		}},
+	}}
+	if got := get(c, "spec", "topologySpreadConstraints"); !reflect.DeepEqual(got, wantSpread) {
+		t.Errorf("topologySpreadConstraints = %v, want %v", got, wantSpread)
+	}
+}
+
+// TestRenderManagedDatabaseStoragePlacement: the platform's storage class and
+// online resize render beside the declared size.
+func TestRenderManagedDatabaseStoragePlacement(t *testing.T) {
+	pctx := ctx
+	pctx.DatabasePlacement = &DatabasePlacement{StorageClass: "standard-rwo", ResizeInUseVolumes: true}
+	objs, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{StorageGiB: 10}, pctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := objects(t, objs)["Cluster/order-db"]
+	want := map[string]any{"size": "10Gi", "storageClass": "standard-rwo", "resizeInUseVolumes": true}
+	if got := get(c, "spec", "storage"); !reflect.DeepEqual(got, want) {
+		t.Errorf("storage = %v, want %v", got, want)
+	}
+	if v, ok := get(c, "spec").(map[string]any)["affinity"]; ok {
+		t.Errorf("affinity = %v rendered for a storage-only placement", v)
+	}
+}
+
+// TestRenderManagedDatabaseEmptyPlacement: a zero placement renders exactly
+// what no placement does, so an executor that always passes one changes
+// nothing until it sets a field.
+func TestRenderManagedDatabaseEmptyPlacement(t *testing.T) {
+	want, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{}, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pctx := ctx
+	pctx.DatabasePlacement = &DatabasePlacement{}
+	got, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{}, pctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(objects(t, got), objects(t, want)) {
+		t.Errorf("zero placement changed the render:\n got %v\nwant %v", objects(t, got), objects(t, want))
 	}
 }
 
@@ -1433,6 +1554,11 @@ func TestRenderDispatch(t *testing.T) {
 	ss.Name = "web"
 	if objs, err := Render(ss, ctx); err != nil || len(objs) != 0 {
 		t.Fatalf("StaticSite: want no objects and no error, got %v %d", err, len(objs))
+	}
+	kvs := &v1alpha1.ManagedKeyValueStore{}
+	kvs.Name = "queue"
+	if objs, err := Render(kvs, ctx); err != nil || len(objs) != 4 {
+		t.Fatalf("ManagedKeyValueStore: %v %d", err, len(objs))
 	}
 	w := svc("api")
 	_, err := Render(&w, ctx)

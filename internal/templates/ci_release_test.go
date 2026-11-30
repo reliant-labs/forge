@@ -157,6 +157,48 @@ func TestRelease_ChecksThroughTaskAndBuildCutsTheRelease(t *testing.T) {
 	}
 }
 
+// Immutable cache entries must not discard a database refreshed after restore,
+// including a second release or a retry on the same UTC day.
+func TestRelease_VulnerabilityCachePreservesRefreshes(t *testing.T) {
+	out := renderCIText(t, "release.yml.tmpl", releaseFixture())
+	// Without quotes, gitleaks' generic-api-key rule consumes the following
+	// step name as part of restore-keys and rejects the scaffold's first commit.
+	if !strings.Contains(out, `restore-keys: "forge-vulndb-v6-"`) {
+		t.Error("quote the public cache prefix so secret scanning cannot consume the next step")
+	}
+	var doc struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Uses string            `yaml:"uses"`
+				If   string            `yaml:"if"`
+				With map[string]string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var restoreKey, saveKey, prefix, saveIf string
+	for _, step := range doc.Jobs["build-release"].Steps {
+		switch step.Uses {
+		case "actions/cache/restore@v4":
+			restoreKey, prefix = step.With["key"], step.With["restore-keys"]
+		case "actions/cache/save@v4":
+			saveKey, saveIf = step.With["key"], step.If
+		}
+	}
+	wantKey := "forge-vulndb-v6-${{ github.run_id }}-${{ github.run_attempt }}"
+	if restoreKey != wantKey || saveKey != wantKey {
+		t.Errorf("restore/save keys = %q / %q, want unique run/attempt key %q", restoreKey, saveKey, wantKey)
+	}
+	if prefix != "forge-vulndb-v6-" {
+		t.Errorf("restore prefix = %q; must select the newest saved database across runs", prefix)
+	}
+	if saveIf != "always()" {
+		t.Errorf("save condition = %q; refreshed databases must be saved even after restore or build failure", saveIf)
+	}
+}
+
 // A MIXED env (hosted plus a cluster part) gets the kubeconfig, because
 // `forge env deploy` applies that half from CI. It needs NO flag to say so:
 // the verb reads the env's own declaration (envLedger.Mixed), which is why

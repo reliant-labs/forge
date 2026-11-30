@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/cli/audittype"
+	"github.com/reliant-labs/forge/internal/codegen"
 )
 
 const unimplementedHeader = "package shop\n\nimport (\n\t\"context\"\n\t\"connectrpc.com/connect\"\n\t\"github.com/reliant-labs/forge/pkg/svcerr\"\n)\n\n"
@@ -129,5 +130,92 @@ func TestUnscopedAuth_OnlyUnimplementedLeftIsOK(t *testing.T) {
 	}
 	if !strings.Contains(cat.Summary, "all 1 implemented") || !strings.Contains(cat.Summary, "1 more answer CodeUnimplemented") {
 		t.Errorf("summary = %q", cat.Summary)
+	}
+}
+
+// forge's own scaffold stub, `svcerr.Wrap(svcerr.ScaffoldStub("<Rpc>"))`,
+// answers CodeUnimplemented like svcerr.Unimplemented does, so a freshly
+// scaffolded rpc is listed apart rather than reported as an unscoped
+// finding. svcerr.Wrap is recognised around Unimplemented too.
+func TestUnscopedAuth_ScaffoldStubIsUnimplemented(t *testing.T) {
+	src := unimplementedHeader +
+		"func (s *Service) Scaffolded(ctx context.Context, req *connect.Request[pb.ScaffoldedRequest]) (*connect.Response[pb.ScaffoldedResponse], error) {\n" +
+		"\treturn nil, svcerr.Wrap(svcerr.ScaffoldStub(\"Scaffolded\"))\n}\n" +
+		"func (s *Service) Bare(ctx context.Context, req *connect.Request[pb.BareRequest]) (*connect.Response[pb.BareResponse], error) {\n" +
+		"\treturn nil, svcerr.ScaffoldStub(\"Bare\")\n}\n" +
+		"func (s *Service) Stream(ctx context.Context, st *connect.BidiStream[pb.A, pb.B]) error {\n" +
+		"\treturn svcerr.Wrap(svcerr.ScaffoldStub(\"Stream\"))\n}\n" +
+		"func (s *Service) Wrapped(ctx context.Context, req *connect.Request[pb.WrappedRequest]) (*connect.Response[pb.WrappedResponse], error) {\n" +
+		"\treturn nil, svcerr.Wrap(svcerr.Unimplemented(\"gone\"))\n}\n" +
+		delegationBody("GetOrder")
+	dir := writeProject(t, "ShopService", map[string]bool{
+		"Scaffolded": true, "Bare": true, "Stream": true, "Wrapped": true, "GetOrder": true,
+	}, src)
+	cat := auditUnscopedAuth(nil, dir)
+
+	if names := unscopedMethods(t, cat); len(names) != 1 || names[0] != "GetOrder" {
+		t.Fatalf("unscoped = %v, want exactly [GetOrder] — the other four only answer CodeUnimplemented", names)
+	}
+	if got := strings.Join(unimplementedMethods(t, cat), ","); got != "Bare,Scaffolded,Stream,Wrapped" {
+		t.Fatalf("unimplemented_rpcs = %s, want Bare,Scaffolded,Stream,Wrapped", got)
+	}
+}
+
+// Recognising svcerr.Wrap and svcerr.ScaffoldStub widens nothing else: Wrap
+// around another error, work before the stub return, and a ScaffoldStub
+// that is not forge's svcerr keep the handler judged as usual.
+func TestUnscopedAuth_ScaffoldStubExemptionIsExact(t *testing.T) {
+	src := unimplementedHeader +
+		"func (s *Service) NotFound(ctx context.Context, req *connect.Request[pb.NotFoundRequest]) (*connect.Response[pb.NotFoundResponse], error) {\n" +
+		"\treturn nil, svcerr.Wrap(svcerr.NotFound(\"order\"))\n}\n" +
+		"func (s *Service) Work(ctx context.Context, req *connect.Request[pb.WorkRequest]) (*connect.Response[pb.WorkResponse], error) {\n" +
+		"\ts.deps.Store.Delete(ctx, req.Msg.Id)\n\treturn nil, svcerr.Wrap(svcerr.ScaffoldStub(\"Work\"))\n}\n" +
+		"func (s *Service) WrapErr(ctx context.Context, req *connect.Request[pb.WrapErrRequest]) (*connect.Response[pb.WrapErrResponse], error) {\n" +
+		"\treturn nil, svcerr.Wrap(s.deps.Store.Delete(ctx, req.Msg.Id))\n}\n"
+	fake := "package shop\n\nimport (\n\t\"context\"\n\t\"connectrpc.com/connect\"\n\tsvcerr \"example.com/app/internal/fakeerr\"\n)\n\n" +
+		"func (s *Service) Fake(ctx context.Context, req *connect.Request[pb.FakeRequest]) (*connect.Response[pb.FakeResponse], error) {\n" +
+		"\treturn nil, svcerr.Wrap(svcerr.ScaffoldStub(\"Fake\"))\n}\n"
+	dir := writeProject(t, "ShopService", map[string]bool{"NotFound": true, "Work": true, "WrapErr": true, "Fake": true}, src)
+	if err := os.WriteFile(filepath.Join(dir, "internal", "handlers", "shop", "fake.go"), []byte(fake), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat := auditUnscopedAuth(nil, dir)
+
+	if got := strings.Join(unscopedMethods(t, cat), ","); got != "Fake,NotFound,Work,WrapErr" {
+		t.Fatalf("unscoped = %s, want Fake,NotFound,Work,WrapErr — none of them is only an Unimplemented answer", got)
+	}
+	if names := unimplementedMethods(t, cat); len(names) != 0 {
+		t.Fatalf("unimplemented_rpcs = %v, want none", names)
+	}
+}
+
+// The stub forge's own templates render — not a hand-copied string — is
+// recognised, so the audit cannot drift from the emitters again (it did: the
+// templates moved to svcerr.ScaffoldStub and every scaffolded rpc became an
+// unscoped finding).
+func TestUnscopedAuth_RecognisesTheEmittedStub(t *testing.T) {
+	dir := writeProject(t, "ShopService", map[string]bool{"Ping": true, "Tail": true}, "package shop\n")
+	svc := codegen.ServiceDef{
+		Name:       "ShopService",
+		Package:    "services.shop.v1",
+		GoPackage:  "example.com/app/gen/services/shop/v1",
+		PkgName:    "shopv1",
+		ProtoFile:  "proto/services/shop/v1/shop.proto",
+		ModulePath: "example.com/app",
+		Methods: []codegen.Method{
+			{Name: "Ping", InputType: "PingRequest", OutputType: "PingResponse"},
+			{Name: "Tail", InputType: "TailRequest", OutputType: "TailResponse", ServerStreaming: true},
+		},
+	}
+	if err := codegen.GenerateServiceStub(svc, filepath.Join(dir, "internal", "handlers", "shop")); err != nil {
+		t.Fatalf("GenerateServiceStub: %v", err)
+	}
+	cat := auditUnscopedAuth(nil, dir)
+
+	if names := unscopedMethods(t, cat); len(names) != 0 {
+		t.Fatalf("unscoped = %v, want none — forge's own scaffold stubs answer CodeUnimplemented", names)
+	}
+	if got := strings.Join(unimplementedMethods(t, cat), ","); got != "Ping,Tail" {
+		t.Fatalf("unimplemented_rpcs = %s, want Ping,Tail", got)
 	}
 }

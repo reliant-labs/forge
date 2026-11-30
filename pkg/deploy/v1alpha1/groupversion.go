@@ -30,10 +30,13 @@ var AddToScheme = SchemeBuilder.AddToScheme
 
 func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(GroupVersion,
+		&ManagedEmail{}, &ManagedEmailList{},
+
 		&Workload{}, &WorkloadList{},
 		&StaticSite{}, &StaticSiteList{},
 		&ManagedDatabase{}, &ManagedDatabaseList{},
 		&ManagedBucket{}, &ManagedBucketList{},
+		&ManagedKeyValueStore{}, &ManagedKeyValueStoreList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

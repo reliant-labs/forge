@@ -99,6 +99,12 @@ func TestMergeDriverCommand_NeverNamesALocalBuildsOwnPath(t *testing.T) {
 	})
 	t.Run("a module build at a stable path names itself, as before", func(t *testing.T) {
 		exe, cache := scratchForge(t, scratchVersion, false)
+		// The driver resolves executable paths, including Windows 8.3 temp
+		// directory names (RUNNER~1), before recording them in git config.
+		exe, err := filepath.EvalSymlinks(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
 		command, ok := mergeDriverCommand(true)
 		if !ok || !strings.HasPrefix(command, "[ -x '"+exe+"' ] ") {
 			t.Errorf("command %q (ok %v), want %s", command, ok, exe)

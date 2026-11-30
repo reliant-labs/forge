@@ -45,6 +45,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/pflag"
+
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -221,6 +223,14 @@ const (
 	declareAtBuildFlag = "declare-at-build"
 	declareAtBuildEnv  = "FORGE_DECLARE_AT_BUILD"
 )
+
+// registerDeclareAtBuildFlag adds the deprecated, hidden --declare-at-build to
+// `forge env build`.
+func registerDeclareAtBuildFlag(flags *pflag.FlagSet, into *bool) {
+	flags.BoolVar(into, declareAtBuildFlag, false, "Deprecated: with --release, record the env's declaration from this checkout even "+
+		"when the control plane already holds one. forge env deploy <env> <release> records it from the release's bundle; also FORGE_DECLARE_AT_BUILD=1")
+	_ = flags.MarkHidden(declareAtBuildFlag)
+}
 
 // declareAtBuildFromEnv reports FORGE_DECLARE_AT_BUILD set to a true value.
 func declareAtBuildFromEnv() bool {

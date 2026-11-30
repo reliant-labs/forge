@@ -200,8 +200,7 @@ Examples:
 	cmd.Flags().BoolVar(&noBuild, "no-build", false, "With --release: record the release over the digests an earlier --push already captured in .forge/state, without rebuilding. This is the cut-only half of a pipeline whose build and release are separate jobs.")
 	cmd.Flags().StringVar(&opts.bundleEnvs, "bundle-envs", "", "Write a bundle for each of these envs (comma-separated) from this one build, instead of only for the env argument. A release is env-agnostic and a bundle is not, so this is how one cut produces the manifests for every env it will ship to — each pinned to the same release and the same source. Each env is rendered; each bundle is pushed beside its images for a control-plane env, or written to this machine's ledger otherwise.")
 	registerRunFlags(cmd.Flags(), &opts.run)
-	cmd.Flags().BoolVar(&opts.declareAtBuild, declareAtBuildFlag, false, "Deprecated: with --release, record the env's declaration from this checkout even when the control plane already holds one. forge env deploy <env> <release> records it from the release's bundle; also FORGE_DECLARE_AT_BUILD=1")
-	_ = cmd.Flags().MarkHidden(declareAtBuildFlag)
+	registerDeclareAtBuildFlag(cmd.Flags(), &opts.declareAtBuild)
 
 	endReleaseCutWithResult(cmd, &opts, &noBuild)
 

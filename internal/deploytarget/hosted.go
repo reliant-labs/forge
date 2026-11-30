@@ -1701,6 +1701,7 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 	}
 	deadline := time.Now().Add(policy.Timeout)
 	var last map[string]string
+	var shown readinessShown
 	// rollout is sticky-off: once this wait has given up on the rollout
 	// read, every later poll goes straight to GetStatus. Re-asking each
 	// time would spend a call per poll re-learning the same answer.
@@ -1831,11 +1832,7 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 		}
 		if err == nil {
 			last = reasons
-			// Printed on the way past, not only at the end: a domain
-			// waiting on a DNS record the author has not set yet is
-			// exactly what a deploy that looks stuck is waiting for,
-			// and the record is actionable right now.
-			printHostedDomains(plan, published)
+			shown.print(hostedPendingText(pending, reasons), hostedDomainsText(plan, published))
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			return p.readinessTimedOut(envName, last, err, plan, policy)
@@ -2135,19 +2132,64 @@ func FormatHostedURLs(indent string, workloads []HostedWorkloadStatus) string {
 // block on. Printing the exact record is what turns "not live" into a next
 // step.
 func printHostedDomains(plan []hostedPlanItem, published map[string]hostedPublished) {
-	var printed bool
+	fmt.Print(hostedDomainsText(plan, published))
+}
+
+// hostedDomainsText is the custom-domain block printHostedDomains prints, or
+// "" when no workload of plan has a domain.
+func hostedDomainsText(plan []hostedPlanItem, published map[string]hostedPublished) string {
+	var b strings.Builder
 	for _, item := range plan {
 		d := published[item.Name].Domains
 		if len(d) == 0 {
 			continue
 		}
-		if !printed {
-			fmt.Println("  custom domains:")
-			printed = true
+		if b.Len() == 0 {
+			b.WriteString("  custom domains:\n")
 		}
-		fmt.Printf("    %s:\n", item.Name)
-		fmt.Print(FormatCustomDomains("      ", d))
+		fmt.Fprintf(&b, "    %s:\n", item.Name)
+		b.WriteString(FormatCustomDomains("      ", d))
 	}
+	return b.String()
+}
+
+// readinessShown is what a readiness wait last printed on the way past, so
+// each part is printed again only when it changes.
+//
+// The pending line says what the wait is on: without it a slow readiness
+// wait (control-plane prod: minutes on three static sites) left no trace of
+// which workload held it, or why. The domain block is printed on the way
+// past, not only at the end: a domain waiting on a DNS record the author has
+// not set yet is exactly what a deploy that looks stuck is waiting for, and
+// the record is actionable right now. Printed on every 3s poll, an unchanged
+// block of live domains was most of a long deploy's output and pushed its
+// start out of the log tail its control plane keeps.
+type readinessShown struct{ pending, domains string }
+
+func (s *readinessShown) print(pending, domains string) {
+	if pending != s.pending {
+		s.pending = pending
+		fmt.Print(pending)
+	}
+	if domains != s.domains {
+		s.domains = domains
+		fmt.Print(domains)
+	}
+}
+
+// hostedPendingText is one readiness line naming the workloads a wait is
+// still on and why, in name order, or "" when none is pending.
+func hostedPendingText(pending []string, reasons map[string]string) string {
+	if len(pending) == 0 {
+		return ""
+	}
+	names := slices.Clone(pending)
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s (%s)", name, emptyOr(reasons[name], "no status reported")))
+	}
+	return fmt.Sprintf("  readiness: waiting on %s\n", strings.Join(parts, ", "))
 }
 
 func hostedDeploymentReady(st wireDeploymentStatus, desiredDigest string) bool {

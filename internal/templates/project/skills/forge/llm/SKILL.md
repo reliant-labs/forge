@@ -124,6 +124,13 @@ span: content capture is a later, opt-in phase. An app already traced by
 Langfuse, OpenLLMetry or OpenInference keeps its instrumentation and changes
 the exporter: `observability/llm-migration`.
 
+Scores judge a span, trace or conversation. A code evaluator writes one with
+`genai.RecordScore(ctx, observe.FromContext(ctx), genai.Score{...})` (the
+conventions' `gen_ai.evaluation.result` event); an end user's thumbs-up is
+the product event `genai.EventAIFeedback`, from the browser's
+`track("ai_feedback", {conversation_id, value: 1})` or `observe.Track`. Both
+land in the hosted scores table beside the spans.
+
 ## Rules
 
 - The app holds no provider key, ever, and the frontend never calls a model.

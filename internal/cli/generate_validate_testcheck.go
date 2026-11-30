@@ -269,7 +269,8 @@ func checkPackageTests(absDir string, p *listedPackage, exports *exportIndex, si
 		}()
 	}
 
-	check := &testCheck{absDir: absDir, fset: fset, p: p, exports: exports, sizes: sizes, goVersion: goVersion}
+	check := &testCheck{absDir: absDir, fset: fset, p: p, sizes: sizes, goVersion: goVersion,
+		imp: &exportImporter{fset: fset, exports: exports, owner: p, imports: map[string]*types.Package{}, loaded: map[string]bool{}}}
 	// The package under test, as the external tests import it.
 	var underTest *types.Package
 	if len(p.TestGoFiles) > 0 {
@@ -313,9 +314,13 @@ type testCheck struct {
 	absDir    string
 	fset      *token.FileSet
 	p         *listedPackage
-	exports   *exportIndex
 	sizes     types.Sizes
 	goVersion string // the compiler's -lang
+	// imp is shared by the in-package and the external check: the variant
+	// the external test imports refers to its dependencies' objects, so the
+	// external test must see the same objects (one "context", not two
+	// copies that do not implement each other).
+	imp *exportImporter
 }
 
 // typeCheck checks files as the package at path and returns it with the
@@ -343,7 +348,7 @@ func (c *testCheck) typeCheck(path string, files []parsedFile, underTest *types.
 		return nil, diags.lines()
 	}
 
-	imp := &exportImporter{fset: fset, exports: c.exports, owner: p, imports: map[string]*types.Package{}, loaded: map[string]bool{}}
+	imp := c.imp
 	if underTest != nil {
 		imp.imports[p.ImportPath] = underTest
 		imp.loaded[p.ImportPath] = true

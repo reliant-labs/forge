@@ -108,22 +108,27 @@ func diagnosticPositions(diags []string) []string {
 // TestTestTypeCheck_ValidTestsPass: what compiles under go test type-checks
 // clean, including the shapes the compiler handles by recompiling — an
 // external test that reaches the package under test through a dependency
-// that imports it, and in-package test exports (export_test.go).
+// that imports it, in-package test exports (export_test.go), and a
+// dependency's type passed between the variant and the external test.
 func TestTestTypeCheck_ValidTestsPass(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles a temp module with the real toolchain; full mode only")
 	}
 	dir := writeValidateFixture(t, map[string]string{
-		"lib.go": "package validateapp\n\ntype T struct{ n int }\n\nfunc F() int { return 1 }\n\nfunc Use(t T) int { return t.n }\n\nfunc internal() int { return 2 }\n",
+		"lib.go": "package validateapp\n\nimport \"context\"\n\ntype T struct{ n int }\n\nfunc F() int { return 1 }\n\nfunc Use(t T) int { return t.n }\n\n" +
+			"func internal() int { return 2 }\n\nfunc WithCtx(ctx context.Context) context.Context { return ctx }\n",
 		// in-package test exports for the external test
 		"export_test.go": "package validateapp\n\nvar Internal = internal\n",
 		"lib_test.go":    "package validateapp\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { _ = F() }\n\nfunc TestMain(m *testing.M) { m.Run() }\n",
 		// q imports the package under test; the external test uses a T that
 		// reaches it through q.
 		"q/q.go": "package q\n\nimport \"example.com/validateapp\"\n\nfunc Make() validateapp.T { return validateapp.T{} }\n",
-		"lib_ext_test.go": "package validateapp_test\n\nimport (\n\t\"net/http/httptest\"\n\t\"testing\"\n\n" +
+		"lib_ext_test.go": "package validateapp_test\n\nimport (\n\t\"context\"\n\t\"net/http/httptest\"\n\t\"testing\"\n\n" +
 			"\t\"example.com/validateapp\"\n\t\"example.com/validateapp/q\"\n)\n\n" +
-			"func TestExt(t *testing.T) {\n\t_ = validateapp.Use(q.Make()) + validateapp.Internal()\n\t_ = httptest.NewRecorder()\n}\n\nfunc BenchmarkX(b *testing.B) {}\n\nfunc FuzzX(f *testing.F) {}\n",
+			"func TestExt(t *testing.T) {\n\t_ = validateapp.Use(q.Make()) + validateapp.Internal()\n\t_ = httptest.NewRecorder()\n" +
+			// a dependency's type crossing from the in-package variant into
+			// the external test: one importer, one "context" package
+			"\t_ = validateapp.WithCtx(context.Background())\n}\n\nfunc BenchmarkX(b *testing.B) {}\n\nfunc FuzzX(f *testing.F) {}\n",
 		// build constraints: an excluded test file is not checked
 		"other_test.go": "//go:build ignore\n\npackage validateapp\n\nvar _ string = 1\n",
 		// generics need the module's language version

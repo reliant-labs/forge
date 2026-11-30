@@ -307,7 +307,7 @@ jobs:
         with:
           path: ${{"{{"}} env.FORGE_VULN_DB_DIR {{"}}"}}
           key: forge-vulndb-v6-${{"{{"}} steps.vulndb-key.outputs.day {{"}}"}}
-          restore-keys: forge-vulndb-v6-
+          restore-keys: forge-vulndb-v6- # gitleaks:allow a cache key prefix, not a secret
 
       - name: Refresh the vulnerability database
         id: vulndb-pull

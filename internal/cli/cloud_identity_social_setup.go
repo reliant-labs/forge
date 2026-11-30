@@ -79,6 +79,7 @@ func showIdentitySocialSetup(ctx context.Context, out io.Writer, client cloudCal
 func writeIdentitySocialSetup(out io.Writer, env string, id release.ShapeIdentity, callback string) {
 	fmt.Fprintf(out, "OAuth setup for %s / %s (instructions only)\n", env, id.Name)
 	fmt.Fprintf(out, "Callback: %s\nRegister this exact issuer URL, not the app's /auth/social/callback page.\n", callback)
+	emitted := false
 	for _, provider := range id.Social {
 		switch provider.Type {
 		case release.IdentitySocialGoogle:
@@ -88,8 +89,10 @@ func writeIdentitySocialSetup(out io.Writer, env string, id release.ShapeIdentit
 			fmt.Fprintln(out, "\nGitHub: Settings → Developer settings → OAuth Apps. Set Authorization callback URL to the callback above.")
 			fmt.Fprintln(out, "Sign-in scopes: read:user and user:email for profile and verified email. Repository and organization scopes are not needed for sign-in.")
 		default:
+			fmt.Fprintf(out, "\nProvider %q is unsupported by this setup guide; no configuration instructions are provided for it. Configure it separately.\n", provider.Type)
 			continue
 		}
+		emitted = true
 		fmt.Fprintf(out, "Declared scopes: %s\n", strings.Join(provider.Scopes, " "))
 		if provider.ClientIDSecret == "" {
 			fmt.Fprintln(out, "Client ID is declared as a public literal in KCL; no client-ID store key is needed.")
@@ -99,6 +102,9 @@ func writeIdentitySocialSetup(out io.Writer, env string, id release.ShapeIdentit
 				fmt.Fprintf(out, "  %s secret set --env %s -- %s\n", Name(), shellQuote(env), shellQuote(key))
 			}
 		}
+	}
+	if !emitted {
+		return
 	}
 	fmt.Fprintln(out, "\nAn authorized operator runs the commands from this project's checkout, providing each value via stdin or --from-file. Never put a value in argv, KCL, or chat. The guide does not read or set secrets.")
 	fmt.Fprintf(out, "After the providers show applied, run:\n  %s cloud identity status --identity %s --check-social -- %s\n", Name(), shellQuote(id.Name), shellQuote(env))

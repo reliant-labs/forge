@@ -62,6 +62,30 @@ func TestCloudIdentityStatusSetupSocial(t *testing.T) {
 	}
 }
 
+func TestIdentitySocialSetupUnsupportedProviders(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unsupported only", true: "mixed"}[mixed], func(t *testing.T) {
+			id := release.ShapeIdentity{Name: "users", Social: []release.ShapeIdentitySocial{
+				{Type: "unsupported", ClientSecretSecret: "UNSUPPORTED_SECRET"},
+			}}
+			if mixed {
+				id.Social = append(id.Social, release.ShapeIdentitySocial{Type: release.IdentitySocialGoogle, ClientSecretSecret: "GOOGLE_SECRET"})
+			}
+			var out bytes.Buffer
+			writeIdentitySocialSetup(&out, "prod", id, testSocialCallback)
+			text := out.String()
+			if !strings.Contains(text, `Provider "unsupported" is unsupported by this setup guide`) || strings.Contains(text, "UNSUPPORTED_SECRET") {
+				t.Fatalf("missing unsupported-provider warning or printed unsupported commands: %s", text)
+			}
+			for _, guidance := range []string{"An authorized operator", "--check-social", "GOOGLE_SECRET"} {
+				if strings.Contains(text, guidance) != mixed {
+					t.Errorf("guidance %q present = %v, want %v: %s", guidance, strings.Contains(text, guidance), mixed, text)
+				}
+			}
+		})
+	}
+}
+
 func TestCloudIdentityStatusSetupSocialRequiresHostedRuntime(t *testing.T) {
 	for _, tc := range []struct {
 		name string

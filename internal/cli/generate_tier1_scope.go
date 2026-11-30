@@ -114,6 +114,10 @@ var tier1OwnerRegistry = []tier1OwnerEntry{
 	// step retires the on-disk copy — so there is no gate to register.
 	{exact: "db/embed_gen.go", gate: gateMigrateHasDriver},
 
+	// Only per-service tool declarations are Tier 1. The constant registry
+	// beside them is scaffold-once, not a drift-guarded generated file.
+	{glob: "pkg/middleware/mcp_tools_*_gen.go", gate: gateCodegenHasServices},
+
 	// pkg/app/app_gen.go (the minimal *App carrier) is emitted by
 	// stepAppSubstrate, gated on the project having at least one entrypoint
 	// (services, workers, operators). A pure-CLI project shouldn't see it

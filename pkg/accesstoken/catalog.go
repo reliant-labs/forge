@@ -215,6 +215,8 @@ var catalog = []scopeEntry{
 	// write-once (the first one stands), so a CI identity is minted it only
 	// on a protected ref. Unbindable: it has no scopeResourceRules entry.
 	{scope: ScopeSBOMWrite, class: ClassStandard, bundles: inCIAndUp, federation: FederationProtectedRef},
+	// A slice of reliant:api, bundled with it like questions:answer.
+	{scope: ScopeConnectionsManage, class: ClassPersonal, bundles: inDeveloperOnly},
 }
 
 // entryOf returns scope's catalog row.

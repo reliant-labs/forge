@@ -280,7 +280,7 @@ func TestBundleContents(t *testing.T) {
 			ScopeRunsStart, ScopeRunsRead, ScopeRunsControl, ScopeTriggersFire, ScopeTriggersManage,
 			ScopeInboxRead, ScopeInboxManage, ScopeQuestionsAnswer,
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
-			ScopeSBOMWrite,
+			ScopeSBOMWrite, ScopeConnectionsManage,
 		},
 		BundleAdmin: {
 			ScopeDeployRead, ScopeDeployWrite, ScopeBillingRead, ScopeClusterManage,
@@ -309,6 +309,7 @@ func TestClasses_MatchWhatConsumersHeld(t *testing.T) {
 		ScopeProxyPort, ScopeMCPConnector, ScopeMCPOAuth, ScopeMCPForge,
 		ScopeRunsStart, ScopeRunsRead, ScopeRunsControl, ScopeTriggersFire, ScopeTriggersManage,
 		ScopeInboxRead, ScopeInboxManage, ScopeApprovalsDecide, ScopeQuestionsAnswer,
+		ScopeConnectionsManage,
 	}
 	if got := SetOf(ScopesOfClass(ClassPersonal)...); !reflect.DeepEqual(got, SetOf(personal...)) {
 		t.Errorf("personal = %s\nwant      %s", got, SetOf(personal...))

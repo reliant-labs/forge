@@ -256,6 +256,9 @@ var actingUserScopes = []Scope{
 	ScopeInboxManage,
 	ScopeApprovalsDecide,
 	ScopeQuestionsAnswer,
+	// Connections are a person's: their accounts, sealed under their
+	// tenant.
+	ScopeConnectionsManage,
 }
 
 // RequiresActingUser reports whether a scope acts as a person.

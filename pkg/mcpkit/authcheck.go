@@ -13,6 +13,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/emptypb"
+
+	"github.com/reliant-labs/forge/pkg/authn"
 )
 
 // AuthCheckProcedure is the no-op rpc /mcp sends a caller's credential
@@ -54,8 +56,14 @@ var authCheckSchema = sync.OnceValue(func() protoreflect.MethodDescriptor {
 	return fd.Services().Get(0).Methods().Get(0)
 })
 
-func checkCaller(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[emptypb.Empty], error) {
-	return connect.NewResponse(&emptypb.Empty{}), nil
+// limitIdentityHeader is produced only by the authenticated check handler,
+// never copied from the incoming request.
+const limitIdentityHeader = "Forge-Mcp-Identity"
+
+func checkCaller(ctx context.Context, _ *connect.Request[emptypb.Empty]) (*connect.Response[emptypb.Empty], error) {
+	res := connect.NewResponse(&emptypb.Empty{})
+	res.Header().Set(limitIdentityHeader, authn.UserIDFromContext(ctx))
+	return res, nil
 }
 
 // MountAuthCheck mounts AuthCheckProcedure on mux with opts — the listener's
@@ -81,10 +89,13 @@ func AuthCheckMethodV2() connectv2.Method {
 			Schema:           AuthCheckSchema(),
 			IdempotencyLevel: connectv2.IdempotencyNoSideEffects,
 		},
-		Handler: func(_ context.Context, _ connectv2.Spec, stream connectv2.ServerStream) error {
+		Handler: func(ctx context.Context, _ connectv2.Spec, stream connectv2.ServerStream) error {
 			var req emptypb.Empty
 			if err := stream.Receive(&req); err != nil {
 				return err
+			}
+			if info, ok := connectv2.CallInfoForServerContext(ctx); ok && info != nil {
+				info.ResponseHeader().Set(limitIdentityHeader, authn.UserIDFromContext(ctx))
 			}
 			return stream.Send(&emptypb.Empty{})
 		},

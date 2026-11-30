@@ -280,8 +280,9 @@ func NewAPIListener(d APIListenerDeps) (*APIListener, error) {
 		// keeps current). An empty table serves no /mcp; MCP_ENABLED=false turns it
 		// off in an env (d.ServerCfg.MCPDisabled, through Listener()).
 		MCP: &mcpkit.Config{
-			Tools:          middleware.MCPTools,
-			AllowedOrigins: d.ServerCfg.CORSOrigins,
+			Tools:             middleware.MCPTools,
+			AllowedOrigins:    d.ServerCfg.CORSOrigins,
+			CredentialHeaders: []string{middleware.APIKeyHeader},
 		},
 	})
 	if err != nil {

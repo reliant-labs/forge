@@ -91,6 +91,21 @@ func TestRenderMCPToolsGolden(t *testing.T) {
 	}
 }
 
+func TestRenderMCPToolsRejectsServiceFileCollision(t *testing.T) {
+	a := mcpFixtureServices()[0]
+	b := a
+	b.Package = "other.v1"
+	a.Methods = a.Methods[:1]
+	b.Methods = b.Methods[1:2]
+	tools, err := MCPTools([]ServiceDef{a, b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RenderMCPTools(tools, loadMCPFixtureDoc(t), "example.com/x"); err == nil || !strings.Contains(err.Error(), "collides") {
+		t.Fatalf("want service file collision, got %v", err)
+	}
+}
+
 func TestRenderMCPToolsNoTools(t *testing.T) {
 	files, err := RenderMCPTools(nil, MCPSchemaDoc{}, "example.com/x")
 	if err != nil {

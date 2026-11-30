@@ -31,13 +31,17 @@ const (
 
 // mcpAuth admits "Bearer good", and anyone on the public procedure — the
 // project authenticator /mcp defers to.
-type mcpAuth struct{}
+type mcpAuth struct{ apiKey bool }
 
 func (mcpAuth) Claims() func(context.Context) (*authn.Claims, bool) { return authn.ClaimsFromContext }
 
-func (mcpAuth) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+func (a mcpAuth) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if req.Spec().Procedure != mcpPublicProc && req.Header().Get("Authorization") != "Bearer good" {
+		valid := req.Header().Get("Authorization") == "Bearer good"
+		if a.apiKey {
+			valid = req.Header().Get("X-API-Key") == "good"
+		}
+		if req.Spec().Procedure != mcpPublicProc && !valid {
 			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("bad credential"))
 		}
 		return next(ctx, req)
@@ -192,6 +196,55 @@ func TestMCP_ListAndCall(t *testing.T) {
 	if _, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "widget_delete_widget", Arguments: map[string]any{}}); err == nil {
 		t.Fatal("a tool not in the table was callable")
 	}
+}
+
+func TestMCP_APIKey(t *testing.T) {
+	chain, err := serverkit.NewChain(serverkit.ChainDeps{Auth: serverkit.AuthFor(serverkit.AudienceUser, mcpAuth{apiKey: true}), Logger: discardLogger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := serverkit.NewListener(serverkit.ListenerDeps{
+		Config: loopback(), Chain: chain, Routes: mcpRoutes(), Logger: discardLogger(),
+		MCP: &mcpkit.Config{Tools: mcpTools[:1], CredentialHeaders: []string{"X-API-Key"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := startListener(t, l)
+	for _, key := range []string{"good", "bad"} {
+		client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+		s, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
+			Endpoint:   base + mcpkit.Path,
+			HTTPClient: &http.Client{Transport: apiKeyRT{key}},
+			MaxRetries: -1, DisableStandaloneSSE: true,
+		}, nil)
+		if key == "bad" {
+			if err == nil {
+				s.Close()
+				t.Fatal("invalid API key accepted")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if toolNames(t, s)["widget_get_widget"] == nil {
+			t.Fatal("private tool not listed")
+		}
+		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "widget_get_widget"})
+		s.Close()
+		if err != nil || res.IsError {
+			t.Fatalf("private call: %v %+v", err, res)
+		}
+	}
+}
+
+type apiKeyRT struct{ key string }
+
+func (a apiKeyRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("X-API-Key", a.key)
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 func TestMCP_Auth(t *testing.T) {

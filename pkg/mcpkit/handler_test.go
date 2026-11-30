@@ -35,6 +35,57 @@ func TestConnectErrorViolations(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedLimitsIgnoreUnrelatedCookies(t *testing.T) {
+	for _, mode := range []string{"rate", "concurrency", "identity", "peer"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := Config{RequestsPerMinute: -1, MaxInFlight: 1, AuthenticatedKey: func(r *http.Request) string {
+				return r.Header.Get("Authorization")
+			}}
+			if mode == "rate" {
+				cfg.RequestsPerMinute, cfg.Burst, cfg.MaxInFlight = 1, 1, -1
+			}
+			if mode == "identity" || mode == "peer" {
+				cfg.AuthenticatedKey = nil
+			}
+			h, err := New(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer good" {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				if mode == "identity" {
+					w.Header().Set(limitIdentityHeader, "user-1")
+				}
+				_, _ = w.Write([]byte("{}"))
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, cookie := range []string{"irrelevant=one", "irrelevant=two"} {
+				r, _ := http.NewRequest(http.MethodPost, "http://localhost/mcp", nil)
+				r.Header.Set("Authorization", "Bearer good")
+				r.Header.Set("Cookie", cookie)
+				c := &caller{req: r, credentials: true}
+				if _, err := h.checkCredential(r, c); err != nil {
+					t.Fatal(err)
+				}
+				release, ok := h.limits.acquire(h.limitKey(c))
+				if i == 0 {
+					if !ok {
+						t.Fatal("first call refused")
+					}
+					defer release()
+				} else if ok {
+					release()
+					t.Fatal("varying ignored cookie bypassed limit")
+				}
+			}
+			if len(h.limits.keys) != 1 {
+				t.Fatal("ignored cookies allocated limiter entries")
+			}
+		})
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	l := newLimiter(-1, 0, 2)
 	r1, ok1 := l.acquire("k")

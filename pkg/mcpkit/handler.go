@@ -80,7 +80,8 @@ type Config struct {
 	Tools []Tool
 
 	// RequestsPerMinute, Burst and MaxInFlight bound tool calls per
-	// credential (per peer address for a caller with none), so a model that
+	// authenticated identity (or AuthenticatedKey; per peer address when
+	// neither is available), so a model that
 	// retries a refusal forever is stopped. Zero is the default (120/min,
 	// burst 30, 4 in flight); negative is no limit. A limited call is a
 	// ResourceExhausted tool error. The chain's own RateLimit slot still
@@ -101,6 +102,12 @@ type Config struct {
 	// carry a credential the project's Authenticator reads (an API-key
 	// header). Each is copied onto relayed calls and counts as a credential.
 	CredentialHeaders []string
+
+	// AuthenticatedKey optionally selects the effective credential after the
+	// chain accepts it. It must exclude ignored headers/cookies. Empty uses
+	// the authenticated authn user ID, or the peer address when unavailable.
+	// The returned value is hashed before storage.
+	AuthenticatedKey func(*http.Request) string
 
 	// MaxRequestBytes caps one MCP request body. Zero is 4 MiB, the
 	// listener's default payload cap.
@@ -182,6 +189,7 @@ type callerKey struct{}
 type caller struct {
 	req         *http.Request
 	credentials bool
+	identity    string
 }
 
 // ServeHTTP answers one MCP request: the Origin check, the credential
@@ -194,7 +202,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := &caller{req: r, credentials: h.hasCredential(r.Header)}
 	switch {
 	case c.credentials:
-		if status, err := h.checkCredential(r); err != nil {
+		if status, err := h.checkCredential(r, c); err != nil {
 			if status == http.StatusUnauthorized {
 				h.challenge(w, r, err.Error())
 				return
@@ -265,7 +273,7 @@ func (h *Handler) hasCredential(hdr http.Header) bool {
 
 // checkCredential asks the chain, through AuthCheckProcedure, whether r's
 // credential is good. It returns the HTTP status to refuse with.
-func (h *Handler) checkCredential(r *http.Request) (int, error) {
+func (h *Handler) checkCredential(r *http.Request, c *caller) (int, error) {
 	res, err := h.relay(r.Context(), r, AuthCheckProcedure, []byte("{}"))
 	if err != nil {
 		return http.StatusBadGateway, err
@@ -273,6 +281,10 @@ func (h *Handler) checkCredential(r *http.Request) (int, error) {
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
 	if res.StatusCode == http.StatusOK {
+		c.identity = res.Header.Get(limitIdentityHeader)
+		if h.cfg.AuthenticatedKey != nil {
+			c.identity = h.cfg.AuthenticatedKey(r)
+		}
 		return 0, nil
 	}
 	ce := decodeConnectError(res.StatusCode, body)
@@ -429,18 +441,11 @@ func errorResult(code, message string, violations []string) *mcp.CallToolResult 
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
-// limitKey is the caller's credential, hashed; the peer address without one.
+// limitKey uses only the authenticated identity, never unrelated credentials.
 func (h *Handler) limitKey(c *caller) string {
-	sum := sha256.New()
-	var any bool
-	for _, k := range h.credentialHeaders() {
-		for _, v := range c.req.Header.Values(k) {
-			any = true
-			_, _ = io.WriteString(sum, k+"\x00"+v+"\x00")
-		}
-	}
-	if any {
-		return "cred:" + hex.EncodeToString(sum.Sum(nil))
+	if c.identity != "" {
+		sum := sha256.Sum256([]byte(c.identity))
+		return "cred:" + hex.EncodeToString(sum[:])
 	}
 	host, _, err := net.SplitHostPort(c.req.RemoteAddr)
 	if err != nil {

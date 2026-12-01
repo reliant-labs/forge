@@ -172,15 +172,7 @@ Examples:
 				return runEnvBuildCutOnly(ctx, opts)
 			}
 			if opts.planJSON {
-				if !opts.plan || opts.composition == nil {
-					return fmt.Errorf("--json requires snapshot composition --plan")
-				}
-				_, err := captureProcessStdout(func() error { return runBuild(cmd.Context(), opts) })
-				if err != nil {
-					return err
-				}
-				fmt.Fprintln(cmd.OutOrStdout(), string(opts.composition.PlanDocument))
-				return nil
+				return runEnvBuildPlanJSON(cmd, opts)
 			}
 			return runBuild(ctx, opts)
 		},
@@ -212,6 +204,18 @@ Examples:
 	endReleaseCutWithResult(cmd, &opts, &noBuild)
 
 	return cmd
+}
+
+func runEnvBuildPlanJSON(cmd *cobra.Command, opts buildOptions) error {
+	if !opts.plan || opts.composition == nil {
+		return fmt.Errorf("--json requires snapshot composition --plan")
+	}
+	_, err := captureProcessStdout(func() error { return runBuild(cmd.Context(), opts) })
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), string(opts.composition.PlanDocument))
+	return nil
 }
 
 // endReleaseCutWithResult wraps the command's RunE so a release cut ends with

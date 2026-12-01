@@ -43,23 +43,23 @@ func TestEnvBuildTimings_PrintsEveryStageNested(t *testing.T) {
 func TestEnvBuildTimings_RecordsNothingWhereItShouldNot(t *testing.T) {
 	t.Run("FORGE_BUILD_TIMINGS=0", func(t *testing.T) {
 		t.Setenv("FORGE_BUILD_TIMINGS", "0")
-		assertNoBuildTimings(t, context.Background(), false)
+		assertNoBuildTimings(context.Background(), t, false)
 	})
 	t.Run("--plan", func(t *testing.T) {
 		t.Setenv("FORGE_BUILD_TIMINGS", "")
-		assertNoBuildTimings(t, context.Background(), true)
+		assertNoBuildTimings(context.Background(), t, true)
 	})
 	t.Run("under forge env up, whose recorder owns the spans", func(t *testing.T) {
 		t.Setenv("FORGE_BUILD_TIMINGS", "")
 		up := newUpTimings(nil)
-		assertNoBuildTimings(t, withUpTimings(context.Background(), up), false)
+		assertNoBuildTimings(withUpTimings(context.Background(), up), t, false)
 		if _, phases := up.finish(); len(phases) != 1 || phases[0].Name != "cut" {
 			t.Errorf("env up's recorder got %+v, want the build's cut span", phases)
 		}
 	})
 }
 
-func assertNoBuildTimings(t *testing.T, parent context.Context, plan bool) {
+func assertNoBuildTimings(parent context.Context, t *testing.T, plan bool) {
 	t.Helper()
 	var errOut bytes.Buffer
 	ctx, finish := withEnvBuildTimings(parent, plan, &errOut)

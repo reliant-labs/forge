@@ -7,7 +7,8 @@ package bundle
 //
 //	manifest   artifactType application/vnd.forge.bundle.v1
 //	 ├─ config  application/vnd.forge.bundle.config.v1+json   the BundleDoc
-//	 └─ layer   ….bundle.manifests.v1.tar+gzip                manifests/<cluster>/<NNN>-<kind>-<name>.yaml
+//	 ├─ layer   ….bundle.manifests.v1.tar+gzip                manifests/<cluster>/<NNN>-<kind>-<name>.yaml
+//	 └─ layer   ….bundle.snapshot.v1+json+gzip                (only a snapshot too large to ride in the config)
 //
 // IT IS FLUX'S SOURCE, WHICH IS WHY THE LAYOUT IS A CONTRACT. A Flux
 // OCIRepository selects the one layer by media type with
@@ -17,10 +18,20 @@ package bundle
 // side re-derives them — see release.BundleClusterPath on why a second
 // spelling fails silently and green.
 //
-// EXACTLY ONE LAYER, AND NO CHART LAYER. A layerSelector picks one layer, so a
-// second one is invisible to the reconciler: anything in it would be recorded
-// as shipped and never applied. The bundle therefore carries the env's own
-// objects and nothing else.
+// EXACTLY ONE APPLIED LAYER, FIRST, AND NO CHART LAYER. A layerSelector picks
+// one layer by media type ([release.BundleManifestsLayer]), so any other layer
+// is invisible to the reconciler: anything to be applied in it would be
+// recorded as shipped and never applied. The bundle therefore applies the
+// env's own objects and nothing else, from the first layer (a reader that
+// takes layer 0 gets the same one).
+//
+// A SECOND LAYER IS SAFE ONLY BECAUSE NOTHING IN IT IS APPLIED. A v2 bundle
+// whose snapshot would push the config past [MaxManifestBytes] carries it in a
+// snapshot layer instead ([release.BundleSnapshotLayer]), for a reader that
+// names [release.CapabilitySnapshotLayer]. That layer is the record of what
+// the first one holds (the snapshot without the resource bytes and assets the
+// manifests layer already carries), so Flux's selection skipping it is
+// exactly right.
 //
 // PLATFORM CHARTS ARE DELIBERATELY NOT IN HERE, and that is a safety property
 // rather than a simplification. Every forge.HelmChart is by declaration a
@@ -268,10 +279,23 @@ func (b Bundle) Layer(mediaType string) ([]byte, bool) {
 // the bound both ends hold it to. It is a release.ErrInvalid, as it always
 // was; the type lets a caller that can build a smaller bundle instead (an env
 // deploy that skips its snapshot) tell the bound from every other refusal.
-type ConfigTooLargeError struct{ Size int64 }
+type ConfigTooLargeError struct {
+	Size int64
+	// SnapshotLayerUnsupported says the config is too large because its
+	// snapshot rides inline, and the snapshot could have moved into a layer
+	// of its own were the recording backend able to read one: it does not
+	// name release.CapabilitySnapshotLayer. Upgrading the control plane is
+	// the fix.
+	SnapshotLayerUnsupported bool
+}
 
 func (e *ConfigTooLargeError) Error() string {
-	return fmt.Sprintf("%v: bundle config exceeds %d bytes", release.ErrInvalid, MaxManifestBytes)
+	msg := fmt.Sprintf("%v: bundle config exceeds %d bytes", release.ErrInvalid, MaxManifestBytes)
+	if e.SnapshotLayerUnsupported {
+		msg += fmt.Sprintf("; its snapshot rides inline because the control plane does not read a snapshot carried by layer reference (%q): "+
+			"upgrade the control plane", release.CapabilitySnapshotLayer)
+	}
+	return msg
 }
 
 // Is makes a ConfigTooLargeError a release.ErrInvalid.
@@ -420,9 +444,9 @@ func Build(ctx context.Context, in BuildInput) (Bundle, error) {
 	if err := doc.Validate(); err != nil {
 		return Bundle{}, fmt.Errorf("bundle %s/%s: %w", in.Project, in.Env, err)
 	}
-	configBlob, err := json.Marshal(doc)
+	configBlob, snapshotLayer, err := encodeConfig(&doc, in.Reader, manifestsLayer)
 	if err != nil {
-		return Bundle{}, fmt.Errorf("bundle %s/%s: encode document: %w", in.Project, in.Env, err)
+		return Bundle{}, fmt.Errorf("bundle %s/%s: %w", in.Project, in.Env, err)
 	}
 
 	// F-13, THE LAST GATE. parseStream already redacted every Secret, so
@@ -438,13 +462,7 @@ func Build(ctx context.Context, in BuildInput) (Bundle, error) {
 	if int64(len(configBlob)) > MaxManifestBytes {
 		return Bundle{}, &ConfigTooLargeError{Size: int64(len(configBlob))}
 	}
-	configDesc := content.NewDescriptorFromBytes(release.BundleConfigMediaType, configBlob)
-	manifestsDesc := content.NewDescriptorFromBytes(release.BundleManifestsLayer, manifestsLayer)
-	blobs := []blob{{configDesc, configBlob}, {manifestsDesc, manifestsLayer}}
-	// ONE layer. A Flux layerSelector selects exactly one, so a second
-	// would be recorded as shipped and never applied — see the package
-	// note on why platform charts are not here.
-	layers := []ocispec.Descriptor{manifestsDesc}
+	configDesc, layers, blobs := describeBlobs(configBlob, manifestsLayer, snapshotLayer)
 
 	ociManifest := ocispec.Manifest{
 		Versioned:    specs.Versioned{SchemaVersion: 2},
@@ -466,6 +484,77 @@ func Build(ctx context.Context, in BuildInput) (Bundle, error) {
 		GuardedObjects: guarded,
 		blobs:          append(blobs, blob{manifestDesc, raw}),
 	}, nil
+}
+
+// describeBlobs is the config descriptor, the manifest's layers and every
+// blob they name.
+//
+// ONE APPLIED layer, and it is first. A Flux layerSelector selects exactly
+// one, by media type, so nothing that must be applied may live in a second —
+// see the package note on why platform charts are not here. A snapshot layer
+// is the one exception, because it is never applied: it is the record of what
+// the first layer holds.
+func describeBlobs(config, manifestsLayer, snapshotLayer []byte) (ocispec.Descriptor, []ocispec.Descriptor, []blob) {
+	configDesc := content.NewDescriptorFromBytes(release.BundleConfigMediaType, config)
+	manifestsDesc := content.NewDescriptorFromBytes(release.BundleManifestsLayer, manifestsLayer)
+	blobs := []blob{{configDesc, config}, {manifestsDesc, manifestsLayer}}
+	layers := []ocispec.Descriptor{manifestsDesc}
+	if snapshotLayer != nil {
+		snapshotDesc := content.NewDescriptorFromBytes(release.BundleSnapshotLayer, snapshotLayer)
+		blobs = append(blobs, blob{snapshotDesc, snapshotLayer})
+		layers = append(layers, snapshotDesc)
+	}
+	return configDesc, layers, blobs
+}
+
+// encodeConfig is doc's config blob and, for a snapshot too large to ride
+// inline, the snapshot layer it moves into, for a reader that reads one
+// (snapshot_layer_ref.go in pkg/release). Only then: a config that fits keeps
+// today's bytes, so a small env's bundle digest never moves. A layered doc
+// keeps its snapshot AND gains the reference: the hydrated in-memory form
+// every reader acts on, exactly as Fetch returns it.
+func encodeConfig(doc *release.BundleDoc, reader *release.BundleReader, manifestsLayer []byte) (config, snapshotLayer []byte, err error) {
+	config, err = json.Marshal(doc)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode document: %w", err)
+	}
+	if int64(len(config)) <= MaxManifestBytes || doc.Snapshot == nil {
+		return config, nil, nil
+	}
+	if !reader.Supports(release.CapabilitySnapshotLayer) {
+		return nil, nil, &ConfigTooLargeError{Size: int64(len(config)), SnapshotLayerUnsupported: true}
+	}
+	if config, snapshotLayer, err = layerSnapshot(*doc, manifestsLayer); err != nil {
+		return nil, nil, err
+	}
+	doc.SnapshotLayer = &release.BundleLayerRef{
+		MediaType: release.BundleSnapshotLayer, Digest: release.SpecDigest(snapshotLayer), Size: int64(len(snapshotLayer)),
+	}
+	return config, snapshotLayer, nil
+}
+
+// layerSnapshot is the layered wire form of doc, whose snapshot is inline:
+// the config blob with a reference in the snapshot's place, and the snapshot
+// layer it names. Like the ingest gate in Build, it proves at build what every
+// reader will do with those bytes: the config decodes strictly and hydrates,
+// from exactly these layers, back to the sealed snapshot.
+func layerSnapshot(doc release.BundleDoc, manifestsLayer []byte) (config, snapshotLayer []byte, err error) {
+	wire, snapshotLayer, err := doc.WithSnapshotLayer()
+	if err != nil {
+		return nil, nil, err
+	}
+	config, err = json.Marshal(wire)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode layered document: %w", err)
+	}
+	decoded, err := release.DecodeBundleDoc(config)
+	if err != nil {
+		return nil, nil, fmt.Errorf("layered document does not decode: %w", err)
+	}
+	if _, err := decoded.HydrateSnapshot(snapshotLayer, manifestsLayer); err != nil {
+		return nil, nil, fmt.Errorf("layered snapshot does not hydrate: %w", err)
+	}
+	return config, snapshotLayer, nil
 }
 
 // annotationsFor is the manifest's annotation set (doc §4.1). Empty values

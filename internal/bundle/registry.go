@@ -187,10 +187,17 @@ type Fetched struct {
 	// [Unpack] — which is where the hostile-input discipline lives, and
 	// the reason this is not handed back as a directory.
 	Manifests []byte
+	// SnapshotLayer is the snapshot layer's bytes, verified, for a bundle
+	// that carries its snapshot by layer reference; nil otherwise. Doc is
+	// already hydrated from it: Doc.Snapshot is the whole snapshot either
+	// way. Held so a caller that re-records the bundle can send its bytes.
+	SnapshotLayer []byte
 }
 
 // Fetch resolves a reference and pulls the bundle it names, verifying every
-// byte against the digest that named it.
+// byte against the digest that named it. A bundle that carries its snapshot
+// by layer reference comes back hydrated: Doc.Snapshot is the whole snapshot,
+// rebuilt from the manifests layer and checked against Doc.SnapshotDigest.
 //
 // Four refusals, and each one closes a way the record could lie:
 //
@@ -246,32 +253,66 @@ func Fetch(ctx context.Context, res Resolver, reference string) (Fetched, error)
 		return Fetched{}, fmt.Errorf("bundle %s: %w", digest, err)
 	}
 
-	if len(manifest.Layers) != 1 {
-		return Fetched{}, fmt.Errorf("%w: bundle must carry exactly one manifests layer", ErrNotBundle)
+	// The manifests layer, first; then at most the snapshot layer, which
+	// only a document that names it may carry (build.go's package note).
+	if n := len(manifest.Layers); n < 1 || n > 2 {
+		return Fetched{}, fmt.Errorf("%w: bundle %s carries %d layers; a bundle carries its manifests layer and at most a snapshot layer", ErrNotBundle, digest, n)
 	}
 	out := Fetched{Digest: digest, Doc: doc}
-	for _, layer := range manifest.Layers {
-		data, lerr := readBlob(ctx, res, layer, MaxLayerBytes)
-		if lerr != nil {
-			return Fetched{}, fmt.Errorf("fetch bundle %s layer %s: %w", digest, layer.MediaType, lerr)
-		}
-		switch layer.MediaType {
-		case release.BundleManifestsLayer:
+	for i, layer := range manifest.Layers {
+		switch {
+		case i == 0 && layer.MediaType == release.BundleManifestsLayer:
+			data, lerr := readBlob(ctx, res, layer, MaxLayerBytes)
+			if lerr != nil {
+				return Fetched{}, fmt.Errorf("fetch bundle %s layer %s: %w", digest, layer.MediaType, lerr)
+			}
 			out.Manifests = data
+		case i == 1 && layer.MediaType == release.BundleSnapshotLayer:
+			// Bounded by its own limit, far below a manifests layer's: it
+			// holds no resource bytes.
+			data, lerr := readBlob(ctx, res, layer, release.SnapshotLayerMaxBytes)
+			if lerr != nil {
+				return Fetched{}, fmt.Errorf("fetch bundle %s layer %s: %w", digest, layer.MediaType, lerr)
+			}
+			out.SnapshotLayer = data
 		default:
 			// Refused rather than ignored. A layer forge does not
 			// understand may be the one carrying what a deploy
 			// needs, and silently dropping it would apply an
-			// incomplete bundle while reporting success.
-			return Fetched{}, fmt.Errorf("%w: bundle %s carries an unknown layer %q",
-				ErrNotBundle, digest, layer.MediaType)
+			// incomplete bundle while reporting success. A known
+			// layer out of place is refused too: a reader that takes
+			// layer 0 must get the manifests.
+			return Fetched{}, fmt.Errorf("%w: bundle %s carries an unknown layer %q at position %d",
+				ErrNotBundle, digest, layer.MediaType, i)
 		}
 	}
 	if len(out.Manifests) == 0 {
 		return Fetched{}, fmt.Errorf("%w: bundle %s carries no manifest layer", ErrNotBundle, digest)
 	}
-	if doc.Snapshot != nil {
-		if err := release.ValidateSnapshotLayer(*doc.Snapshot, out.Manifests); err != nil {
+	switch {
+	case doc.SnapshotLayer != nil && out.SnapshotLayer == nil:
+		return Fetched{}, fmt.Errorf("%w: bundle %s names a snapshot layer it does not carry", release.ErrInvalid, digest)
+	case doc.SnapshotLayer == nil && out.SnapshotLayer != nil:
+		return Fetched{}, fmt.Errorf("%w: bundle %s carries a snapshot layer its document does not name", release.ErrInvalid, digest)
+	case doc.SnapshotLayer != nil:
+		// The descriptor must be the reference, not merely bytes that
+		// hash alike under another claim; HydrateSnapshot then checks the
+		// bytes against the reference and rebuilds the snapshot from the
+		// manifests layer, so every caller reads doc.Snapshot as for an
+		// inline bundle.
+		ref, desc := *doc.SnapshotLayer, manifest.Layers[1]
+		if desc.Digest.String() != ref.Digest || desc.Size != ref.Size || desc.MediaType != ref.MediaType {
+			return Fetched{}, fmt.Errorf("%w: bundle %s snapshot layer %s is not the one its document names (%s)",
+				release.ErrInvalid, digest, desc.Digest, ref.Digest)
+		}
+		hydrated, herr := doc.HydrateSnapshot(out.SnapshotLayer, out.Manifests)
+		if herr != nil {
+			return Fetched{}, fmt.Errorf("bundle %s: %w", digest, herr)
+		}
+		out.Doc = hydrated
+	}
+	if out.Doc.Snapshot != nil {
+		if err := release.ValidateSnapshotLayer(*out.Doc.Snapshot, out.Manifests); err != nil {
 			return Fetched{}, err
 		}
 	}

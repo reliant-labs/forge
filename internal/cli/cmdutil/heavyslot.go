@@ -18,6 +18,12 @@ import (
 // (HoldHeavySlot took one, not re-entrantly, and has not released it).
 var ownSlots atomic.Int32
 
+// inheritedSlots counts the HoldHeavySlot holds that took nothing because
+// this process already runs inside a live heavy slot a parent holds (a
+// verified FORGE_SLOT_HELD token, or a Subtree holder among its ancestors),
+// and have not been released.
+var inheritedSlots atomic.Int32
+
 // HoldHeavySlot takes a host-wide heavy slot (pkg/hostslot) for a forge
 // command that does heavy work in its own process — `forge generate`,
 // `forge lint` — and returns the release. While every slot is held it waits,
@@ -64,11 +70,15 @@ func HoldHeavySlotInLane(ctx context.Context, stderr io.Writer, lane string) (re
 		return func() {}, nil
 	}
 	own := s.Index() >= 0
+	inherited := !own && s.Reentrant() != ""
 	unexport, unshare := func() {}, func() {}
 	if own {
 		ownSlots.Add(1)
 		unexport = exportSlotEnv(s.Env())
 		unshare = shareProcess(s)
+	}
+	if inherited {
+		inheritedSlots.Add(1)
 	}
 	var once atomic.Bool
 	return func() {
@@ -77,6 +87,9 @@ func HoldHeavySlotInLane(ctx context.Context, stderr io.Writer, lane string) (re
 		}
 		if own {
 			ownSlots.Add(-1)
+		}
+		if inherited {
+			inheritedSlots.Add(-1)
 		}
 		unshare()
 		unexport()
@@ -196,8 +209,25 @@ func exportSlotEnv(env []string) (restore func()) {
 // was inherited from a parent (the parent's slot may be shared by several
 // children), and when acquisition failed and the command runs unthrottled.
 //
-// A tool with its own machine-global mutex (golangci-lint's lock) can drop it
-// while this is true: the slot already bounds the concurrency the mutex was
-// protecting, and keeping both serializes every lint on the machine behind
-// one lock while each waiter holds a slot.
+// Whether a tool may drop its own machine-global mutex is
+// RunsInsideHeavySlot's question, not this one's.
 func HoldsOwnHeavySlot() bool { return ownSlots.Load() > 0 }
+
+// RunsInsideHeavySlot reports whether the host-wide heavy-slot limiter bounds
+// this process right now: it holds a slot of its own (HoldsOwnHeavySlot), or
+// HoldHeavySlot found it already running inside a live slot a parent holds —
+// the Reliant shell tool, `forge ci gate` or a wrapper that took one slot for
+// the command that started this process. False when the limit is off and when
+// acquisition failed.
+//
+// This, not HoldsOwnHeavySlot, is what decides whether a tool may drop its own
+// machine-global mutex (golangci-lint's lock). Under Reliant every heavy shell
+// command runs inside a slot the daemon took for it, so `forge lint` always
+// inherited its slot, never owned one; keying the choice to an own slot kept
+// golangci-lint's lock on for every agent's lint, and on a loaded 48-CPU host
+// a scoped lint sat at 0.3% CPU for 49 of its 53 minutes queued behind other
+// agents' golangci-lint runs, each of which held a slot of its own already
+// bounding the memory the lock protects. A parent may run more than one child
+// in its slot, but that is a constant factor the slot's sizing already
+// absorbs; one machine-wide queue is not.
+func RunsInsideHeavySlot() bool { return ownSlots.Load() > 0 || inheritedSlots.Load() > 0 }

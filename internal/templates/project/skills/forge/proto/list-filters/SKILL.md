@@ -37,6 +37,11 @@ Empty means the field's own name. `op` is the comparison:
   `Timestamp`, an empty string, a zero number. Declare range fields
   `optional` (`forgeconv-list-filter-optional`), so that 0 and "" can be
   real bounds.
+- **A scope, not a filter, says which.** `forgeconv-list-filter-optional`
+  accepts a plain field that is `[(buf.validate.field).required = true]`, or
+  that a message-level rule names, for a scope required together with a
+  sibling: `option (buf.validate.message).cel = {id: "…", expression:
+  "this.project != '' || size(this.projects) > 0"};`.
 - **A prefix is literal.** `orm.WherePrefix` escapes `%`, `_` and `\`, so
   `weekly_` does not match `weeklyX`.
 - **A Timestamp compares against a time column**, bound as `AsTime()`, by

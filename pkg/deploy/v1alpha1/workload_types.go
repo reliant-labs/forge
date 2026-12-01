@@ -209,6 +209,21 @@ type WorkloadSpec struct {
 	// +listMapKey=name
 	Env []EnvVar `json:"env,omitempty"`
 
+	// SMTPServers are the SMTP submission servers the workload sends mail
+	// through: forge fills it from the workload's forge.EmailRef references
+	// to a forge.Email on forge.EmailOnSMTP when the workload runs on
+	// forge.OnHosted, and leaves it empty everywhere else.
+	//
+	// It is the declaration a hosted platform opens SMTP egress for, the one
+	// network reach a hosted workload does not get by default (hosted egress
+	// is HTTP and HTTPS). The Restricted profile admits only the submission
+	// ports, 587 (STARTTLS) and 465 (implicit TLS), and never 25. A cluster
+	// you run reads nothing from it: egress there is your namespace's policy.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=8
+	SMTPServers []SMTPServer `json:"smtpServers,omitempty"`
+
 	// Ports are the ports the container listens on. A service's ports are
 	// all on its ClusterIP Service. An operator's and a worker's are
 	// container ports only, because nothing resolves them by name.
@@ -513,6 +528,23 @@ type WorkloadSpec struct {
 	// every pod is still Pod Security `restricted`.
 	// +optional
 	SecurityContext *PodSecurity `json:"securityContext,omitempty"`
+}
+
+// SMTPServer is one SMTP submission server a workload sends mail through
+// (WorkloadSpec.SMTPServers): a host and a port, nothing else, so what it can
+// open is one TCP port to the named host.
+type SMTPServer struct {
+	// Host is the server's DNS name or IP address, with no scheme, port or
+	// path.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Host string `json:"host"`
+
+	// Port is the submission port. The Restricted profile admits 587 and
+	// 465 only.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
 }
 
 // Autoscale is the replica range of an autoscaled workload, and the CPU use

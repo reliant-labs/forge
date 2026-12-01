@@ -2201,6 +2201,12 @@ schema EmailOnSMTP:
 
     A compose container takes literals only, so with a referenced credential
     run the referrer on forge.OnHost or forge.OnCluster.
+
+    A workload on forge.OnHosted may read one too. Its spec then names the
+    server (`smtpServers`), and the platform opens SMTP egress to it: on a
+    submission port only (587 or 465, never 25, which is refused at render),
+    with the password a forge.ManagedSecret. The deploy is refused, naming
+    the capability, while the control plane does not open that egress yet.
     """
     type: "smtp" = "smtp"
     host: str

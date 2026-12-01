@@ -491,9 +491,11 @@ _compose_llm_env = lambda w: any, rt: any, bundle: Bundle -> {str:str} {
 # the reverse: only the control plane holds its submission credential, so a
 # hosted referrer KEEPS the EmailRef (the wire's emailRef, read from the
 # Secret the platform writes) and any other referrer is refused. A hosted
-# workload reaches no other SMTP server yet: the platform opens SMTP egress
-# only to its own relay, so a hosted referrer of an EmailOnSMTP is refused
-# rather than rendered to fail at its first send.
+# referrer of an EmailOnSMTP reads its declared values like any other, and
+# its spec names the server (smtpServers, _smtp_servers) so the platform
+# opens SMTP egress to it: on a submission port only, 587 or 465, never 25.
+# A control plane that does not open that egress yet refuses the deploy
+# (release.CapabilityOpensSMTPSubmissionEgress).
 _email_resolve = lambda v: any, where: str, rt: any, bundle: Bundle -> any {
     _es = [e for e in bundle.emails if e.name == v.name]
     assert _es, "${where}: forge.EmailRef names email '${v.name}', which this environment does not declare. Declared emails: ${[e.name for e in bundle.emails]}. Declare it in Bundle.emails (forge.Email)"
@@ -501,13 +503,27 @@ _email_resolve = lambda v: any, where: str, rt: any, bundle: Bundle -> any {
     _rtype = _email_rt(_e)
     assert not (_rtype == "hosted" and rt.type != "hosted"), \
         "${where}: forge.EmailRef '${v.name}' is on forge.OnHosted, whose credential only exists in the control plane's namespace, so a workload on the ${rt.type} runtime cannot read it. Run the referrer on forge.OnHosted {}, or bind the Email to forge.EmailOnSMTP in this env"
-    assert not (_rtype == "smtp" and rt.type == "hosted"), \
-        "${where}: forge.EmailRef '${v.name}' is on forge.EmailOnSMTP and is read by a workload on forge.OnHosted, and sending through your own SMTP server from a hosted workload is not yet available on hosted: the platform opens SMTP egress only to Reliant-hosted email, so every send would fail. Bind the Email to forge.OnHosted {} in this env (Reliant delivers it), or run the referrer on a runtime you operate (forge.OnHost, forge.OnCompose, forge.OnCluster)"
+    assert not (_rtype == "smtp" and rt.type == "hosted" and _e.runtime.port not in _SMTP_SUBMISSION_PORTS), \
+        "${where}: forge.EmailRef '${v.name}' is on forge.EmailOnSMTP port ${_e.runtime.port if _rtype == 'smtp' else ''} and is read by a workload on forge.OnHosted, which sends mail only by submission: port 587 (tls = \"starttls\") or 465 (tls = \"implicit\"), never 25. Use your provider's submission port, or bind the Email to forge.OnHosted {} in this env (Reliant delivers it)"
     assert _rtype != "mailpit" or rt.type == "host", \
         "${where}: forge.EmailRef '${v.name}' is on forge.EmailOnMailpit, the env's Mailpit, which listens on 127.0.0.1 of this machine, so a workload on the ${rt.type} runtime cannot reach it. Run the referrer on forge.OnHost {}, or bind the Email to forge.EmailOnSMTP in this env"
     assert _e.domain, \
         "${where}: forge.EmailRef '${v.name}' names a forge.Email with no domain, so there is no From address to send app mail as. Set domain = \"mail.example.com\" (a domain you own) on the Email"
     v if _rtype == "hosted" else (_email_mailpit_values(_e, _email_mailpits(_e, bundle.infra)[0].port) if _rtype == "mailpit" else _email_smtp_values(_e))[v.key]
+}
+
+# The SMTP submission ports a hosted workload may reach
+# (v1alpha1.SMTPSubmissionPorts).
+_SMTP_SUBMISSION_PORTS = [587, 465]
+
+# The SMTP servers a hosted workload sends through: every forge.EmailOnSMTP
+# its env names, once per host and port, as the spec's smtpServers (the
+# platform opens egress to exactly these). Empty off forge.OnHosted, where
+# egress is the namespace's policy and the spec is unchanged.
+_smtp_servers = lambda w: any, rt: any, bundle: Bundle -> [{str:}] {
+    _names = [v.name for _, v in w.env if typeof(v) == "EmailRef"] if rt.type == "hosted" and w.env else []
+    _servers = {"${e.runtime.host}:${e.runtime.port}": {host = e.runtime.host, port = e.runtime.port} for e in bundle.emails if e.name in _names and _email_rt(e) == "smtp"}
+    [s for _, s in _servers]
 }
 
 # A compose workload's EmailRefs as compose process env. The compose
@@ -2047,6 +2063,7 @@ _spec = lambda w: any, rt: any, bundle: Bundle -> any {
         if w.resources:
             resources = w.resources
         env = [_env_var(k, v, "workload '${w.name}' env ${k}", rt, bundle) for k, v in _env] if _env else Undefined
+        smtpServers = _smtp_servers(w, rt, bundle) or Undefined
         ports = w.ports
         probes = _default_probes(w)
         storageGiB = w.storageGiB

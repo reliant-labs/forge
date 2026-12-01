@@ -565,7 +565,7 @@ type ServiceHealth struct {
 	// local env has no promoted version).
 	VersionShare *float64 `json:"version_share,omitempty"`
 	// Endpoints are the service's figures per endpoint (server span name).
-	// When set, latency is judged endpoint by endpoint (LatencyRatio), so a
+	// When set, latency is judged endpoint by endpoint (LatencyRatioMin), so a
 	// change in which endpoints were called cannot pass for a regression.
 	// Empty = judge the service-level p95.
 	Endpoints []EndpointHealth `json:"endpoints,omitempty"`
@@ -587,22 +587,78 @@ type EndpointHealth struct {
 	After    WindowStats `json:"after"`
 	// Baseline is the endpoint's figures over the baseline_window before the
 	// promotion, read for an endpoint whose before window is thin: what its
-	// error rate is compared against then (error_rate.go). Nil when not
-	// read.
+	// error rate (error_rate.go) and p95 ([EndpointHealth.BaselineP95]) are
+	// compared against then. Nil when not read.
 	Baseline *WindowStats `json:"baseline,omitempty"`
 }
 
-// LatencyRatio is how much slower the service got, and whether there is a
+// LatencyRatioMin is how much slower the service got, and whether there is a
 // comparison at all. With per-endpoint figures it is the after-window
-// request-weighted mean of each endpoint's after/before p95, over the
-// endpoints with a p95 in both windows: a window filled with one client's
-// fast calls (a deploy polling its own release) and then emptied of them
-// moves the service-level p95 without any endpoint getting slower
-// (forge#1728). An endpoint with no p95 before the promotion (new in the
-// after window) is judged against the service-level before p95: an unknown
-// baseline is never read as safe, so a new, slow endpoint counts. An endpoint
-// gone from the after window has nothing to judge. Without per-endpoint
-// figures it is the service-level ratio.
+// request-weighted mean of each endpoint's after p95 over its baseline p95
+// ([EndpointHealth.BaselineP95]): a window filled with one client's fast
+// calls (a deploy polling its own release) and then emptied of them moves the
+// service-level p95 without any endpoint getting slower (forge#1728). An
+// endpoint's baseline is its before window's p95 when that window held
+// minRequests requests, else its baseline_window's when THAT did, else the
+// service-level before p95: a p95 over a handful of requests is noise, and an
+// unknown baseline is never read as safe, so a new, slow endpoint counts. It
+// is the baseline rule error_rate uses (error_rate.go). An endpoint gone from
+// the after window has nothing to judge. Without per-endpoint figures it is
+// the service-level ratio. Pass 1 for minRequests to take any before traffic,
+// as require_baseline none does.
+func (s ServiceHealth) LatencyRatioMin(minRequests int) (float64, bool) {
+	if len(s.Endpoints) == 0 {
+		if s.Before.P95Ms <= 0 {
+			return 0, false
+		}
+		return s.After.P95Ms / s.Before.P95Ms, true
+	}
+	var sum, weight float64
+	for _, e := range s.Endpoints {
+		// An after p95 of zero is no measurement, not a 0x ratio: counted as
+		// zero, a busy fast route would add weight and nothing else, diluting
+		// a slow route beside it below the limit. Skipping it can only raise
+		// the ratio, never hide a slow endpoint.
+		if e.After.P95Ms <= 0 || e.After.Requests <= 0 {
+			continue
+		}
+		base := e.BaselineP95(s.Before.P95Ms, minRequests)
+		if base <= 0 {
+			continue
+		}
+		w := float64(e.After.Requests)
+		sum += w * e.After.P95Ms / base
+		weight += w
+	}
+	if weight == 0 {
+		return 0, false
+	}
+	return sum / weight, true
+}
+
+// BaselineP95 is the p95 e's after window is compared against: its before
+// window's when that held minRequests requests and measured a p95, else its
+// baseline_window's when that did, else serviceBefore, the service's before
+// p95.
+func (e EndpointHealth) BaselineP95(serviceBefore float64, minRequests int) float64 {
+	m := int64(max(minRequests, 1))
+	switch {
+	case e.Before.Requests >= m && e.Before.P95Ms > 0:
+		return e.Before.P95Ms
+	case e.Baseline != nil && e.Baseline.Requests >= m && e.Baseline.P95Ms > 0:
+		return e.Baseline.P95Ms
+	}
+	return serviceBefore
+}
+
+// LatencyRatio is [ServiceHealth.LatencyRatioMin] with no request floor and
+// no baseline_window: an endpoint's before p95 is its baseline however few
+// requests it held, and an endpoint with none is judged against the
+// service-level before p95.
+//
+// Deprecated: use LatencyRatioMin, which holds an endpoint's before window to
+// min_requests and falls back to its baseline_window figures, as the
+// error_rate rule does. LatencyRatio keeps its original rule.
 func (s ServiceHealth) LatencyRatio() (float64, bool) {
 	if len(s.Endpoints) == 0 {
 		if s.Before.P95Ms <= 0 {
@@ -903,7 +959,7 @@ func Evaluate(in Input) Report {
 		if f, ok := errorRateFinding(s, t); ok {
 			add(f) // error_rate.go
 		}
-		if ratio, ok := s.LatencyRatio(); ok && ratio > t.MaxP95Ratio {
+		if ratio, ok := s.LatencyRatioMin(t.gauge().endpointMin()); ok && ratio > t.MaxP95Ratio {
 			per := ""
 			if len(s.Endpoints) > 0 {
 				per = " per endpoint"

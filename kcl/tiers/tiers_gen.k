@@ -257,10 +257,10 @@ managed_database_json = lambda v: ManagedDatabase -> {str:} {
 # memoryMiB: what a store of that size requests and runs with, and the
 # volume a durable one defaults to and may not go below.
 KEY_VALUE_STORE_SIZING: {str:{str:int}} = {
-    "128" = {cpuRequestMillicores = 125, cpuLimitMillicores = 250, cacheMaxMemoryMiB = 102, durableMaxMemoryMiB = 76, defaultStorageGiB = 1, minStorageGiB = 1}
-    "256" = {cpuRequestMillicores = 125, cpuLimitMillicores = 250, cacheMaxMemoryMiB = 204, durableMaxMemoryMiB = 153, defaultStorageGiB = 1, minStorageGiB = 1}
-    "512" = {cpuRequestMillicores = 125, cpuLimitMillicores = 250, cacheMaxMemoryMiB = 409, durableMaxMemoryMiB = 307, defaultStorageGiB = 1, minStorageGiB = 1}
-    "1024" = {cpuRequestMillicores = 250, cpuLimitMillicores = 500, cacheMaxMemoryMiB = 819, durableMaxMemoryMiB = 614, defaultStorageGiB = 2, minStorageGiB = 2}
+    "128" = {cpuRequestMillicores = 125, cpuLimitMillicores = 1000, cacheMaxMemoryMiB = 102, durableMaxMemoryMiB = 76, defaultStorageGiB = 1, minStorageGiB = 1}
+    "256" = {cpuRequestMillicores = 125, cpuLimitMillicores = 1000, cacheMaxMemoryMiB = 204, durableMaxMemoryMiB = 153, defaultStorageGiB = 1, minStorageGiB = 1}
+    "512" = {cpuRequestMillicores = 125, cpuLimitMillicores = 1000, cacheMaxMemoryMiB = 409, durableMaxMemoryMiB = 307, defaultStorageGiB = 1, minStorageGiB = 1}
+    "1024" = {cpuRequestMillicores = 250, cpuLimitMillicores = 1000, cacheMaxMemoryMiB = 819, durableMaxMemoryMiB = 614, defaultStorageGiB = 2, minStorageGiB = 2}
     "2048" = {cpuRequestMillicores = 500, cpuLimitMillicores = 1000, cacheMaxMemoryMiB = 1638, durableMaxMemoryMiB = 1228, defaultStorageGiB = 4, minStorageGiB = 4}
     "4096" = {cpuRequestMillicores = 1000, cpuLimitMillicores = 2000, cacheMaxMemoryMiB = 3276, durableMaxMemoryMiB = 2457, defaultStorageGiB = 8, minStorageGiB = 8}
     "8192" = {cpuRequestMillicores = 2000, cpuLimitMillicores = 2000, cacheMaxMemoryMiB = 6553, durableMaxMemoryMiB = 4915, defaultStorageGiB = 16, minStorageGiB = 15}

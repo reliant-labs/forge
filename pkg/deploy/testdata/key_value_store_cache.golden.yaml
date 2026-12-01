@@ -141,7 +141,7 @@ spec:
           timeoutSeconds: 5
         resources:
           limits:
-            cpu: 250m
+            cpu: "1"
             memory: 512Mi
           requests:
             cpu: 125m

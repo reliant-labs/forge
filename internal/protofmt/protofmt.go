@@ -48,7 +48,6 @@ import (
 	"github.com/reliant-labs/forge/internal/assets"
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cigate"
-	"github.com/reliant-labs/forge/internal/toolpin"
 )
 
 // protoDir is the tree forge writes protos into, relative to the project root.
@@ -215,17 +214,16 @@ func Format(ctx context.Context, bin string, src []byte) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// resolveBin is the buf this project formats with: the one `forge generate`
-// runs (cli's pinBuf). go.mod's pin when the project declares one; otherwise
-// the buf on PATH, else forge's pin built into the shared tool cache. A seam
-// for tests.
+// resolveBin is the buf this project formats with: the release the project
+// pins (go.mod's when it declares one, else forge's — cigate.BufTool, what
+// `forge ci gate`, the scaffolded CI and `forge lint --proto-format` run),
+// from PATH when PATH's buf is that release, else built into the shared tool
+// cache. Never another release: two buf releases format option literals
+// differently, so a proto formatted by PATH's buf 1.71 failed the lane and
+// hook running forge's 1.50. A pin that cannot be had is an error (Settle
+// warns and leaves the protos as forge wrote them). A seam for tests.
 var resolveBin = func(ctx context.Context, root string) (string, error) {
-	if !toolpin.BufFor(root).Declared() {
-		if p, err := exec.LookPath("buf"); err == nil {
-			return p, nil
-		}
-	}
-	dir, err := cigate.NewResolver(root, io.Discard).Ensure(ctx, cigate.BufTool(root))
+	dir, err := ensureBuf(ctx, root)
 	if err != nil {
 		return "", err
 	}
@@ -237,6 +235,12 @@ var resolveBin = func(ctx context.Context, root string) (string, error) {
 		bin += ".exe"
 	}
 	return bin, nil
+}
+
+// ensureBuf resolves root's buf pin as the gate does: "" when PATH's buf is
+// it, else its tool-cache directory, built on first use. A seam for tests.
+var ensureBuf = func(ctx context.Context, root string) (string, error) {
+	return cigate.NewResolver(root, io.Discard).Ensure(ctx, cigate.BufTool(root))
 }
 
 // readProtos reads every .proto under root/proto that a session may settle,

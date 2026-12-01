@@ -1346,27 +1346,37 @@ const typedAccessGuardUnavailableHint = "read the golangci-lint output above —
 const bufMissingReason = "buf is not on PATH, so the buf lint lane cannot run"
 
 // lintBufBinary is the buf the buf lint and proto-format lanes run: the buf
-// the project pins, resolved as `forge generate` and `forge ci gate` resolve it
-// (pinBuf, cigate.BufTool). A project whose go.mod declares buf runs that
-// release — PATH's buf when it is that version, else a build in forge's tool
-// cache — so a local lint and CI format and lint the protos with the same
-// buf (two buf releases format multi-line option literals differently, each
-// rewriting the other's output). A project that declares none runs PATH's buf,
-// else forge's pin built into the tool cache, so a fresh machine's lint runs
-// the lanes instead of failing them. ok is false only when no buf is
-// available at all.
+// the project pins, resolved as `forge ci gate` resolves it (cigate.BufTool)
+// — go.mod's pin when the project declares one, forge's own
+// (templates.BufVersion) when it does not. Either way that release runs:
+// PATH's buf when it is that version, else a build in forge's tool cache. So
+// a local lint and CI format and lint the protos with the same buf (two buf
+// releases format multi-line option literals differently, each rewriting the
+// other's output). An undeclared project used to run whatever buf PATH had:
+// on a machine with buf 1.71 the lane demanded on one line the one-element
+// list literal buf 1.50 — forge's pin, which the gate and the scaffolded CI
+// run — spreads over two. ok is false only when no buf is available at all.
 //
-// When the declared pin cannot be installed (offline, say) and PATH has some
-// other buf, buf lint still runs PATH's, with a note that its verdict may
-// differ from CI's. The proto-format lane refuses instead (resolveLintBuf's
+// When the pin cannot be installed (offline, say) and PATH has some other
+// buf, buf lint still runs PATH's, with a note that its verdict may differ
+// from CI's. The proto-format lane refuses instead (resolveLintBuf's
 // standIn): another release's formatting is not a finding about the protos.
 func lintBufBinary(ctx context.Context) (string, bool) {
 	b, ok := resolveLintBuf(ctx, ".")
 	if ok && b.standIn != nil {
-		fmt.Fprintf(os.Stderr, "⚠️  buf lint: buf %s, which go.mod pins, could not be installed (%v); running %s instead, whose verdict may differ from CI's\n",
-			b.pin.Bare(), b.standIn, b.bin)
+		fmt.Fprintf(os.Stderr, "⚠️  buf lint: buf %s, which %s, could not be installed (%v); running %s instead, whose verdict may differ from CI's\n",
+			b.pin.Bare(), bufPinOrigin(b.pin), b.standIn, b.bin)
 	}
 	return b.bin, ok
+}
+
+// bufPinOrigin names who pins the release ("which go.mod pins"): go.mod, or
+// forge for a project that declares no buf.
+func bufPinOrigin(pin toolpin.Buf) string {
+	if pin.Declared() {
+		return "go.mod pins"
+	}
+	return "forge pins"
 }
 
 // lintBuf is the buf a buf lane runs, and whether it is the project's pin.
@@ -1374,9 +1384,9 @@ type lintBuf struct {
 	bin string
 	// pin is the buf the project runs (go.mod's, else forge's).
 	pin toolpin.Buf
-	// standIn is set when bin is PATH's buf running in place of a pin go.mod
-	// declares that could not be installed: why the pin could not be had.
-	// nil when bin is the pin, or the project declares none.
+	// standIn is set when bin is PATH's buf running in place of the pin,
+	// which could not be installed: why the pin could not be had. nil when
+	// bin is the pin.
 	standIn error
 }
 
@@ -1385,9 +1395,6 @@ type lintBuf struct {
 func resolveLintBuf(ctx context.Context, root string) (lintBuf, bool) {
 	pin := lintBufPin(root)
 	pathBuf, pathErr := lintBufLookPath("buf")
-	if pathErr == nil && !pin.Declared() {
-		return lintBuf{bin: pathBuf, pin: pin}, true
-	}
 	dir, err := lintBufEnsure(ctx, root, pin)
 	switch {
 	case err == nil && dir == "" && pathErr == nil:

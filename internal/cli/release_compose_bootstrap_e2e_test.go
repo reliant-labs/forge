@@ -20,6 +20,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -180,7 +181,7 @@ func TestE2ESnapshotBootstrapBindsGoConsumerToProjectImage(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(name, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), env...)
+		cmd.Env = goexec.WithTrimpath(append(os.Environ(), env...))
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

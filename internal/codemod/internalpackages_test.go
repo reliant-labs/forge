@@ -559,17 +559,27 @@ func TestInternalPackages_OwnershipRecordsFollow(t *testing.T) {
 }
 
 func TestInternalPackages_ModesAreKept(t *testing.T) {
-	dir := writeTree(t, ipProject(nil))
-	p := filepath.Join(dir, "pkg", "middleware", "middleware.go")
-	if err := os.Chmod(p, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runIP(t, dir, true)
-	info, err := os.Stat(filepath.Join(dir, "internal", "middleware", "middleware.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != fs.FileMode(0o600) {
-		t.Errorf("mode = %v", info.Mode().Perm())
+	for name, mode := range map[string]fs.FileMode{"private": 0o600, "executable": 0o755} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, ipProject(nil))
+			p := filepath.Join(dir, "pkg", "middleware", "middleware.go")
+			if err := os.Chmod(p, mode); err != nil {
+				t.Fatal(err)
+			}
+			// Windows only supports the writable bit in Chmod. Preserve the
+			// filesystem's effective mode, not the requested Unix permissions.
+			before, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runIP(t, dir, true)
+			info, err := os.Stat(filepath.Join(dir, "internal", "middleware", "middleware.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != before.Mode().Perm() {
+				t.Errorf("mode = %v, want %v", info.Mode().Perm(), before.Mode().Perm())
+			}
+		})
 	}
 }

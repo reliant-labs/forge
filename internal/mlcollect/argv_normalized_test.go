@@ -21,6 +21,9 @@ var normalizedAttachedCases = []struct {
 	{"double quoted whole flag", `agent "--token=first second"`, `agent '--token=REDACTED'`, "second"},
 	{"escaped flag name", `agent --to\ken=opaque-value`, `agent '--token=REDACTED'`, "opaque-value"},
 	{"quoted mysql password", `mysql '-popaque-mysql-value'`, `mysql '-pREDACTED'`, "opaque-mysql-value"},
+	{"escaped assignment name", `export HF_TO\KEN=opaque-credential; exec trainer`, `export 'HF_TOKEN=REDACTED'; exec trainer`, "opaque-credential"},
+	{"double quoted assignment name fragment", `export HF_TO"KEN"=opaque-double; exec trainer`, `export 'HF_TOKEN=REDACTED'; exec trainer`, "opaque-double"},
+	{"single quoted assignment name fragment", `export HF_'TOKEN'=opaque-single; exec trainer`, `export 'HF_TOKEN=REDACTED'; exec trainer`, "opaque-single"},
 }
 
 func TestRedactNormalizedAttachedCredentials(t *testing.T) {

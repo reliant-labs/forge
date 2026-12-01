@@ -342,6 +342,14 @@ func redactScriptWord(raw string, t argTok, depth int) string {
 			return shellQuote(r)
 		}
 	}
+	// Apply substring redaction to normalized words too: shell quoting and
+	// escapes can hide credential assignment names (HF_TO\KEN, HF_TO"KEN").
+	if r := argText(t.val); r != t.val {
+		if plain := argText(raw); plain == r {
+			return plain
+		}
+		return shellQuote(r)
+	}
 	return argText(raw)
 }
 

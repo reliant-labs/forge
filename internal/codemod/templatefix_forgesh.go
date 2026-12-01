@@ -109,6 +109,11 @@ var taskfileForgeComments = [][2]string{
 	},
 }
 
+const taskfileCaptureLegacy = `        sh: 'case "{{.FORGE}}" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || echo "{{.FORGE}}";; *) echo "{{.FORGE}}";; esac'` + "\n"
+
+const taskfileCaptureQuoted = "        sh: >-\n" +
+	`          f={{.FORGE | shellQuote}}; case "$f" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || printf "%s\n" "$f";; *) printf "%s\n" "$f";; esac` + "\n"
+
 var taskfileForgeLine = regexp.MustCompile(`(?m)^  FORGE: .*$`)
 
 func rewriteTaskfileForgeReleaseBinary(_ string, src []byte) (out []byte, note, next string) {
@@ -118,7 +123,13 @@ func rewriteTaskfileForgeReleaseBinary(_ string, src []byte) (out []byte, note, 
 		return nil, "", ""
 	}
 	line := s[loc[0]:loc[1]]
-	if strings.Contains(line, "scripts/forge.sh") || !strings.Contains(line, "go run github.com/reliant-labs/forge/cmd/forge@") {
+	if strings.Contains(line, "scripts/forge.sh") {
+		if strings.Contains(s, taskfileCaptureLegacy) {
+			return []byte(strings.Replace(s, taskfileCaptureLegacy, taskfileCaptureQuoted, 1)), "preserve FORGE's shell quoting in test:short's CAPTURE", ""
+		}
+		return nil, "", ""
+	}
+	if !strings.Contains(line, "go run github.com/reliant-labs/forge/cmd/forge@") {
 		return nil, "", ""
 	}
 	if !strings.HasSuffix(line, taskfileForgeGoRun) {
@@ -127,6 +138,7 @@ func rewriteTaskfileForgeReleaseBinary(_ string, src []byte) (out []byte, note, 
 			"(`forge project upgrade --check Taskfile.yml` shows the template's whole FORGE)"
 	}
 	s = s[:loc[0]] + strings.TrimSuffix(line, taskfileForgeGoRun) + taskfileForgeRelease + s[loc[1]:]
+	s = strings.Replace(s, taskfileCaptureLegacy, taskfileCaptureQuoted, 1)
 	for _, c := range taskfileForgeComments {
 		if strings.Count(s, c[0]) == 1 {
 			s = strings.Replace(s, c[0], c[1], 1)

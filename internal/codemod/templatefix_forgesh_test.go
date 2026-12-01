@@ -88,6 +88,11 @@ func TestTemplateFix_TaskfileForgeReleaseBinary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			old := oldify(t, render, taskfileForgeRelease, taskfileForgeGoRun)
+			old = oldify(t, old, taskfileCaptureQuoted, taskfileCaptureLegacy)
+			quoted, _, _ := rewriteTaskfileForgeReleaseBinary("Taskfile.yml", []byte(oldify(t, render, taskfileCaptureQuoted, taskfileCaptureLegacy)))
+			if string(quoted) != render {
+				t.Fatal("an existing launcher must also get the CAPTURE quoting fix")
+			}
 			reverted := false
 			for _, c := range taskfileForgeComments {
 				if strings.Contains(old, c[1]) {

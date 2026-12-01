@@ -58,7 +58,7 @@ func TestTaskfilesRunThePinnedForge(t *testing.T) {
 			}
 			capture, _ := tasks.Tasks["test:short"].Vars["CAPTURE"].(map[string]any)
 			captureSh, _ := capture["sh"].(string)
-			if captureSh == "" || !strings.Contains(captureSh, `case "{{.FORGE}}" in "go run "*)`) {
+			if captureSh == "" || !strings.Contains(captureSh, `f={{.FORGE | shellQuote}}; case "$f" in "go run "*)`) {
 				t.Errorf("test:short's CAPTURE must fall back to the forge on PATH only in place of a `go run` FORGE; got %q", captureSh)
 			}
 			for _, snippet := range taskfileShellSnippets(t, rendered) {
@@ -164,8 +164,8 @@ esac
 		env             []string
 		want            string
 	}{
-		{"PATH forge lacks the flag", "exit 1", nil, "sh " + filepath.Join(dir, "scripts/forge.sh") + shortCmd},
-		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, "sh " + filepath.Join(dir, "scripts/forge.sh") + shortCmd},
+		{"PATH forge lacks the flag", "exit 1", nil, `sh "` + filepath.Join(dir, "scripts/forge.sh") + `"` + shortCmd},
+		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, `sh "` + filepath.Join(dir, "scripts/forge.sh") + `"` + shortCmd},
 		{"FORGE_BIN", "exit 0", []string{"FORGE_BIN=" + filepath.Join(bin, "pinned-forge")}, filepath.Join(bin, "pinned-forge") + shortCmd},
 	} {
 		fake("forge", tc.pathForge+"\n")
@@ -287,6 +287,45 @@ func TestTaskfileRunsTheReleaseThroughForgeSh(t *testing.T) {
 			}
 			if _, err := os.Stat(f.cached()); err != nil {
 				t.Fatalf("the release is not cached: %v", err)
+			}
+		})
+	}
+}
+
+// Execute CAPTURE, not just a dry run: quotes must survive both shells.
+func TestTaskfileShortInPathWithSpaces(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs task; runs in task test")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the launcher fixture is a POSIX shell script")
+	}
+	taskBin := mustLookPath(t, "task")
+	for _, name := range taskfileTemplates {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "my project")
+			if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string][]byte{
+				"Taskfile.yml": renderProject(t, name, projectData()),
+				"forge.yaml":   []byte("name: demo\nforge_version: v1.14.0\n"),
+				"scripts/forge.sh": []byte(`#!/bin/sh
+[ "$*" = "test capture --no-record -- go test -short -json -timeout 60s ./..." ] || exit 9
+printf 'capture reached launcher\n'
+`),
+			}
+			for path, body := range files {
+				if err := os.WriteFile(filepath.Join(dir, path), body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(taskBin, "test:short", "SLOT=")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "FORGE_BIN=")
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "capture reached launcher") {
+				t.Fatalf("task test:short in a path with spaces: %v\n%s", err, out)
 			}
 		})
 	}

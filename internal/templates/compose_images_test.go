@@ -38,8 +38,12 @@ func dockerHubImage(ref string) bool {
 // content change.
 func TestScaffoldedComposeImagesAvoidDockerHubAndPinDigests(t *testing.T) {
 	data := struct {
-		ProjectName string
-		HasFrontend bool
+		ProjectName     string
+		HasFrontend     bool
+		NoObservability bool
+		NoObjectStorage bool
+		NoKeyValueStore bool
+		NoMailCatcher   bool
 	}{ProjectName: "shopdemo"}
 	images := map[string]string{} // "<file>:<service>" -> image
 	for name, category := range map[string]TemplateCategory{

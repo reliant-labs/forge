@@ -86,9 +86,13 @@ func TestIdPPort_DeclaredOnceInKCL(t *testing.T) {
 // instead, `Compose.env` would set a variable nothing reads.
 func TestIdPPort_ComposeFileInterpolatesTheDeclaration(t *testing.T) {
 	out, err := ProjectTemplates().Render("docker-compose.yml.tmpl", struct {
-		ProjectName string
-		HasFrontend bool
-		NoIdentity  bool
+		ProjectName     string
+		HasFrontend     bool
+		NoIdentity      bool
+		NoObservability bool
+		NoObjectStorage bool
+		NoKeyValueStore bool
+		NoMailCatcher   bool
 	}{ProjectName: "demo", HasFrontend: true})
 	if err != nil {
 		t.Fatalf("render docker-compose.yml.tmpl: %v", err)

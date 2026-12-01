@@ -126,6 +126,8 @@ type provider struct {
 	fetch func(ctx context.Context, t toolfetch.Tool) (string, error)
 	// url is where fetch downloads from, for the error message.
 	url func(t toolfetch.Tool) string
+	// remove invalidates an unverified native installation's version marker.
+	remove func(string) error
 }
 
 func defaultProvider() *provider {
@@ -138,7 +140,8 @@ func defaultProvider() *provider {
 			path, _, err := toolfetch.Ensure(ctx, t)
 			return path, err
 		},
-		url: func(t toolfetch.Tool) string { return toolfetch.New().URL(t) },
+		url:    func(t toolfetch.Tool) string { return toolfetch.New().URL(t) },
+		remove: os.Remove,
 	}
 }
 
@@ -181,6 +184,13 @@ func (p *provider) provide(ctx context.Context) ([]byte, Source, error) {
 			p.tool.Version, p.platform())
 	}
 
+	// The loader may reuse its installed file instead of CliLib, even when
+	// FORGE_LIBKCL supplies the bytes. Validate it before choosing any source.
+	installed, available, err := p.installed(want)
+	if err != nil {
+		return nil, "", err
+	}
+
 	if path := strings.TrimSpace(p.getenv(EnvPath)); path != "" {
 		data, err := p.readVerified(path, want)
 		if err != nil {
@@ -190,8 +200,8 @@ func (p *provider) provide(ctx context.Context) ([]byte, Source, error) {
 		return data, SourceEnv, nil
 	}
 
-	if data, ok := p.installed(want); ok {
-		return data, SourceInstalled, nil
+	if available {
+		return installed, SourceInstalled, nil
 	}
 
 	path, err := p.fetch(ctx, p.tool)
@@ -214,23 +224,25 @@ func (p *provider) provide(ctx context.Context) ([]byte, Source, error) {
 // library whose kcl.version claims this version but whose bytes do not
 // match would be loaded as it is (the loader rewrites only on a version
 // change), so its kcl.version is removed: the loader then installs the
-// verified bytes over it.
-func (p *provider) installed(want string) ([]byte, bool) {
+// verified bytes over it. If invalidation fails, no source is safe to load.
+func (p *provider) installed(want string) ([]byte, bool, error) {
 	dir, err := p.nativeDir()
 	if err != nil || dir == "" {
-		return nil, false
+		return nil, false, nil
 	}
 	versionFile := filepath.Join(dir, "kcl.version")
 	recorded, err := os.ReadFile(versionFile) // #nosec G304 -- the KCL runtime's own install directory
 	if err != nil || string(recorded) != fmt.Sprintf("%s-%s-%s", p.version, p.goos, p.goarch) {
-		return nil, false
+		return nil, false, nil
 	}
 	data, err := p.readVerified(filepath.Join(dir, p.file()), want)
 	if err != nil {
-		_ = os.Remove(versionFile)
-		return nil, false
+		if removeErr := p.remove(versionFile); removeErr != nil && !os.IsNotExist(removeErr) {
+			return nil, false, fmt.Errorf("libkcl native installation is unverified (%v); cannot invalidate %s: %w\n  fix: remove the version marker before retrying", err, versionFile, removeErr)
+		}
+		return nil, false, nil
 	}
-	return data, true
+	return data, true, nil
 }
 
 // errMismatch is a library whose sha256 is not the pinned one.

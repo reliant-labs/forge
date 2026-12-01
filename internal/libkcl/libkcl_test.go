@@ -99,7 +99,8 @@ func fakeProvider(t *testing.T, dir string) *provider {
 			t.Error("fetched, but the library was available without a download")
 			return "", errors.New("no fetch")
 		},
-		url: func(toolfetch.Tool) string { return "https://example.test/kcl-lib-v9.9.9-linux-amd64.tar.gz" },
+		url:    func(toolfetch.Tool) string { return "https://example.test/kcl-lib-v9.9.9-linux-amd64.tar.gz" },
+		remove: os.Remove,
 	}
 }
 
@@ -155,6 +156,55 @@ func TestProvide(t *testing.T) {
 			t.Errorf("kcl.version still vouches for the corrupted library: %v", err)
 		}
 	})
+
+	t.Run("FORGE_LIBKCL invalidates a poisoned current installation", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		version := writeFile(t, filepath.Join(dir, "kcl.version"), "v9.9.9-linux-amd64")
+		writeFile(t, filepath.Join(dir, "libkcl.so"), "a corrupted library")
+		good := writeFile(t, filepath.Join(t.TempDir(), "libkcl.so"), fakeLib)
+		p := fakeProvider(t, dir)
+		p.getenv = func(string) string { return good }
+		data, src, err := p.provide(context.Background())
+		if err != nil || src != SourceEnv || string(data) != fakeLib {
+			t.Fatalf("provide = %q, %s, %v", data, src, err)
+		}
+		if _, err := os.Stat(version); !os.IsNotExist(err) {
+			t.Errorf("kcl.version still vouches for the corrupted library: %v", err)
+		}
+	})
+
+	for _, override := range []bool{false, true} {
+		name := "download"
+		if override {
+			name = "override"
+		}
+		t.Run("failed invalidation blocks "+name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			version := writeFile(t, filepath.Join(dir, "kcl.version"), "v9.9.9-linux-amd64")
+			writeFile(t, filepath.Join(dir, "libkcl.so"), "a corrupted library")
+			p := fakeProvider(t, dir)
+			if override {
+				good := writeFile(t, filepath.Join(t.TempDir(), "libkcl.so"), fakeLib)
+				p.getenv = func(string) string { return good }
+			}
+			// Inject a permission error rather than chmod: tests also run as root.
+			p.remove = func(path string) error {
+				if path != version {
+					t.Errorf("removing %s, want %s", path, version)
+				}
+				return os.ErrPermission
+			}
+			data, src, err := p.provide(context.Background())
+			if !errors.Is(err, os.ErrPermission) || !strings.Contains(err.Error(), version) || data != nil || src != "" {
+				t.Fatalf("provide = %q, %s, %v, want a failed invalidation with no loadable bytes", data, src, err)
+			}
+			if _, err := os.Stat(version); err != nil {
+				t.Fatalf("failed invalidation unexpectedly removed the marker: %v", err)
+			}
+		})
+	}
 
 	t.Run("ignores another version's installed library", func(t *testing.T) {
 		t.Parallel()

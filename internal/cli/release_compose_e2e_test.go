@@ -125,7 +125,7 @@ output = forge.render(forge.Bundle {
 		return "sha256:" + strings.Repeat("a", 64), []string{"linux/amd64"}, nil
 	}
 	t.Cleanup(func() { externalImageDigestResolver = previousResolve })
-	fake := &fakeDSOTCaller{errs: map[string]error{procGetRelease: &cloud.Error{Code: cloud.CodeNotFound}}, replies: map[string]any{procDeployCapabilities: map[string]any{"snapshotSchemaVersions": []string{release.SnapshotSchema}, "immutableSnapshotSeals": true, "frozenPromotionBundles": true}}}
+	fake := &fakeDSOTCaller{errs: map[string]error{procGetRelease: &cloud.Error{Code: cloud.CodeNotFound}}, replies: map[string]any{procDeployCapabilities: map[string]any{"snapshotSchemaVersions": []string{release.SnapshotSchema}, "immutableSnapshotSeals": true, "frozenPromotionBundles": true, "snapshotFeatures": []string{snapshotFeatureSealedBundleLookup}}}}
 	fake.reply = func(proc string, body map[string]any) (any, bool) {
 		if proc != procCutRelease {
 			return nil, false
@@ -228,7 +228,7 @@ output = forge.render(forge.Bundle {
 		t.Fatal(err)
 	}
 	// Stale admission fails before registry/approval/promote; no blind retry.
-	fake.replies["controlplane.v1.DeployService/ListBundles"] = map[string]any{"bundles": []wireBundle{{ID: next.ID, ReleaseVersion: "v2", Digest: next.Digest, Reference: next.Reference, Snapshot: next.Snapshot, SnapshotDigest: next.SnapshotDigest, CreatedAt: next.CreatedAt}}}
+	serveSealedBundle(t, fake, "env-prod", wireBundle{ID: next.ID, EnvironmentID: "env-prod", ReleaseVersion: "v2", Digest: next.Digest, Reference: next.Reference, Snapshot: next.Snapshot, SnapshotDigest: next.SnapshotDigest, CreatedAt: next.CreatedAt})
 	if err := captureStaleCompositionFixture(ctx, ledger, basePromotion); err == nil {
 		t.Fatal("moved captured base was accepted")
 	}
@@ -329,6 +329,35 @@ output = forge.render(forge.Bundle {
 		t.Fatalf("outer stale base refusal: %v", err)
 	}
 	testCompositionAdoptionRecovery(ctx, t, registry, *base.Snapshot, ledger, fake, &statuses)
+}
+
+// serveSealedBundle makes fake answer GetBundle's sealed_release_version
+// selector for (environmentID, w.ReleaseVersion) with w, as a control plane
+// reading its seal table does. Every other call, another release's seal
+// included, falls through to the reply already installed.
+func serveSealedBundle(t *testing.T, fake *fakeDSOTCaller, environmentID string, w wireBundle) {
+	t.Helper()
+	previous := fake.reply
+	fake.reply = func(proc string, body map[string]any) (any, bool) {
+		if proc == procGetBundle {
+			if version, sealed := body["sealedReleaseVersion"].(string); sealed {
+				if body["environmentId"] != environmentID || body["bundleId"] != nil || body["digest"] != nil {
+					t.Errorf("sealed GetBundle carries another selector or environment: %v", body)
+				}
+				if version == w.ReleaseVersion {
+					return map[string]any{"bundle": w}, true
+				}
+				if previous != nil {
+					return previous(proc, body)
+				}
+				return nil, false
+			}
+		}
+		if previous != nil {
+			return previous(proc, body)
+		}
+		return nil, false
+	}
 }
 
 func compositionCallCount(fake *fakeDSOTCaller, proc string) int {

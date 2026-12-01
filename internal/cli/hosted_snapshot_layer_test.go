@@ -209,9 +209,6 @@ func TestLayeredSnapshotWireFields(t *testing.T) {
 		`"layeredSnapshot":`+string(packedJSON)+`,"layeredSnapshotDigest":"`+digest+`"}`), &w); err != nil {
 		t.Fatal(err)
 	}
-	if w.sealedSnapshotDigest() != digest {
-		t.Errorf("sealedSnapshotDigest = %q, want %q", w.sealedSnapshotDigest(), digest)
-	}
 	rec, err := bundleFromWire("prod", w)
 	if err != nil {
 		t.Fatal(err)

@@ -95,11 +95,14 @@ func planForDeploy(ctx context.Context, projectDir, env, version string, targets
 // returns "", and the deploy proceeds with no plan — gated by the confirmation
 // and, on a control plane, still judged server-side at the write.
 //
-// The fix is a server-side lookup by (env, release), which needs an RPC that
-// does not exist yet: GetBundle takes an id or a digest, and ListBundles is
-// not in the doc's §6.3 list at all. Raised with the orchestrator rather than
-// papered over, because the honest degradation (no plan, gate still stands) is
-// safe and inventing a client-side substitute would not be.
+// The fix is a server-side lookup by (env, release). GetBundle has one only
+// for a SEALED release (sealed_release_version, behind the control plane's
+// sealed-bundle-lookup snapshot feature), which reads the seal table: a
+// snapshot promote resolves its bundle that way (runSnapshotPromote). A legacy
+// release has no seal, and there is no RPC that lists an env's bundles, so
+// here GetBundle still takes only an id or a digest. The honest degradation
+// (no plan, gate still stands) is safe; inventing a client-side substitute
+// would not be.
 func bundleDigestForRelease(_ context.Context, projectDir, env, version string, ledger envLedger) (string, error) {
 	// A hosted env's bundle is recorded on the control plane, not in the
 	// machine ledger, so the digest this process just recorded is the one

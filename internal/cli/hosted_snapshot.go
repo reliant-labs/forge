@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -49,6 +50,29 @@ const snapshotFeatureEvidenceSeal = "evidence-seal"
 // that asset. Without it, an env whose bundle carries a catalog is not sealed:
 // sealing must never cost it the catalog (the RPC explorer's routes).
 const snapshotFeatureEvidenceSealServiceCatalog = "evidence-seal-service-catalog"
+
+// snapshotFeatureSealedBundleLookup is the control plane serving GetBundle's
+// sealed_release_version selector: the one bundle sealed for (env, release),
+// from its seal table. A snapshot promote resolves the bundle it ships that
+// way (runSnapshotPromote).
+const snapshotFeatureSealedBundleLookup = "sealed-bundle-lookup"
+
+// requireSealedBundleLookup is fail-closed, like requireSnapshotCapabilities:
+// a control plane that predates the selector ignores the unknown field and
+// would answer with some other bundle, or none, so a promote never asks one.
+func requireSealedBundleLookup(ctx context.Context, client cloudCaller) error {
+	var caps struct {
+		Features []string `json:"snapshotFeatures"`
+	}
+	if err := client.Call(ctx, procDeployCapabilities, map[string]any{}, &caps); err != nil {
+		return fmt.Errorf("snapshot server capability required: %w", err)
+	}
+	if !slices.Contains(caps.Features, snapshotFeatureSealedBundleLookup) {
+		return fmt.Errorf("the control plane cannot look up a release's sealed bundle (snapshot feature %q), "+
+			"which promoting a snapshot release needs: upgrade the control plane", snapshotFeatureSealedBundleLookup)
+	}
+	return nil
+}
 
 // evidenceSealFeatures is what a control plane takes of an evidence seal.
 type evidenceSealFeatures struct {

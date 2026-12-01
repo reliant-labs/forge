@@ -58,6 +58,11 @@ func runSnapshotPromote(ctx context.Context, env string, r release.Release, ledg
 	if err := requireSnapshotCapabilities(ctx, store.client); err != nil {
 		return err
 	}
+	// Before anything else asks the control plane for the seal: one that
+	// cannot look a seal up is told apart from one that holds none.
+	if err := requireSealedBundleLookup(ctx, store.client); err != nil {
+		return err
+	}
 	resolver, ok := ledger.Bindings.(*hostedStore)
 	if !ok {
 		return fmt.Errorf("snapshot binding store missing")
@@ -66,29 +71,20 @@ func runSnapshotPromote(ctx context.Context, env string, r release.Release, ledg
 	if err != nil {
 		return err
 	}
-	// Resolve by sealed snapshot intent, not newest arbitrary record.
-	var response struct {
-		Bundles []wireBundle `json:"bundles"`
-	}
-	if err := store.client.Call(ctx, "controlplane.v1.DeployService/ListBundles", map[string]any{"environmentId": envID, "limit": 500}, &response); err != nil {
+	// Resolve by the release's seal for this env, never by the newest
+	// arbitrary record: the control plane holds one seal per (release,
+	// env), and the bundle it names must carry the snapshot the release
+	// intended for the env.
+	record, err := (hostedBundleClient{client: store.client}).GetSealedBundle(ctx, env, envID, r.Version)
+	if err != nil {
 		return err
-	}
-	var record *release.BundleRecord
-	for _, w := range response.Bundles {
-		if w.ReleaseVersion != r.Version || w.sealedSnapshotDigest() != r.SnapshotIntents[env] {
-			continue
-		}
-		b, err := bundleFromWire(env, w)
-		if err != nil {
-			return err
-		}
-		if record != nil && record.Digest != b.Digest {
-			return fmt.Errorf("ambiguous snapshot seal")
-		}
-		record = &b
 	}
 	if record == nil || record.Snapshot == nil {
 		return fmt.Errorf("release %s has no sealed snapshot for %s", r.Version, env)
+	}
+	if record.Release != r.Version || record.SnapshotDigest != r.SnapshotIntents[env] {
+		return fmt.Errorf("the control plane's seal for release %s on %s names bundle %s, whose snapshot %s is not the release's intent %s",
+			r.Version, env, shortDigest(record.Digest), record.SnapshotDigest, r.SnapshotIntents[env])
 	}
 	s := record.Snapshot
 	if s.Project != r.Project || s.Environment != env {

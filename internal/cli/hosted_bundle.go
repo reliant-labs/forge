@@ -227,15 +227,6 @@ type wireBundle struct {
 	CreatedAt             time.Time         `json:"createdAt"`
 }
 
-// sealedSnapshotDigest is the digest of the snapshot the bundle seals, in
-// whichever form the control plane answered.
-func (w wireBundle) sealedSnapshotDigest() string {
-	if w.LayeredSnapshotDigest != "" {
-		return w.LayeredSnapshotDigest
-	}
-	return w.SnapshotDigest
-}
-
 // bundleFromWire converts one bundle. env is the NAME the caller asked about;
 // the wire carries ids, and release.BundleRecord speaks names like every other
 // domain record.
@@ -464,7 +455,50 @@ func (c hostedBundleClient) GetBundleByDigest(ctx context.Context, env, environm
 	return c.getBundle(ctx, env, map[string]any{"environmentId": environmentID, "digest": digest})
 }
 
+// GetSealedBundle reads the ONE bundle sealed for release version on an env
+// (GetDeployBundleRequest.sealed_release_version), from the control plane's
+// seal table: what a snapshot promote ships. (nil, nil) when the release was
+// never sealed for the env. Only a control plane advertising
+// snapshotFeatureSealedBundleLookup serves the selector
+// (requireSealedBundleLookup); an older one ignores the unknown field.
+//
+// The answer is held to the question: a bundle of another env or another
+// release is refused here rather than handed to a caller that would promote
+// it.
+func (c hostedBundleClient) GetSealedBundle(ctx context.Context, env, environmentID, version string) (*release.BundleRecord, error) {
+	if environmentID == "" || version == "" {
+		return nil, fmt.Errorf("%w: reading a sealed bundle needs an environment and a release", release.ErrInvalid)
+	}
+	w, err := c.getBundleWire(ctx, map[string]any{"environmentId": environmentID, "sealedReleaseVersion": version})
+	if err != nil || w == nil {
+		return nil, err
+	}
+	if (w.EnvironmentID != "" && w.EnvironmentID != environmentID) || w.ReleaseVersion != version {
+		return nil, fmt.Errorf("the control plane answered the seal of release %s on %s with bundle %s of release %q, environment %q",
+			version, env, w.Digest, w.ReleaseVersion, w.EnvironmentID)
+	}
+	b, err := bundleFromWire(env, *w)
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
 func (c hostedBundleClient) getBundle(ctx context.Context, env string, req map[string]any) (*release.BundleRecord, error) {
+	w, err := c.getBundleWire(ctx, req)
+	if err != nil || w == nil {
+		return nil, err
+	}
+	b, err := bundleFromWire(env, *w)
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+// getBundleWire is one GetBundle call: the wire bundle, or (nil, nil) when
+// the control plane holds none.
+func (c hostedBundleClient) getBundleWire(ctx context.Context, req map[string]any) (*wireBundle, error) {
 	var resp struct {
 		Bundle wireBundle `json:"bundle"`
 	}
@@ -474,9 +508,5 @@ func (c hostedBundleClient) getBundle(ctx context.Context, env string, req map[s
 		}
 		return nil, err
 	}
-	b, err := bundleFromWire(env, resp.Bundle)
-	if err != nil {
-		return nil, err
-	}
-	return &b, nil
+	return &resp.Bundle, nil
 }

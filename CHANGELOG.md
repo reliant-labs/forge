@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.20.0] - 2026-12-01
+
+### Added
+
+- **build:** forge env build prints each stage's timing, the release cut's included ([#3285](https://github.com/reliant-labs/forge/pull/3285))
+
+### Changed
+
+- **deploy:** key-value store skill, adopt mapping and benefits ([#3245](https://github.com/reliant-labs/forge/pull/3245))
+- **kcl:** download the pinned libkcl on first use instead of embedding it in release builds ([#3256](https://github.com/reliant-labs/forge/pull/3256))
+- **templates:** scaffolded Taskfile runs the signed forge release binary instead of compiling forge ([#3258](https://github.com/reliant-labs/forge/pull/3258))
+- **kcl:** render and resolve KCL dependencies without kpm (-31 MB) ([#3259](https://github.com/reliant-labs/forge/pull/3259))
+
+### Fixed
+
+- **env:** forge env up e2e creates the local databases the env declares ([#3274](https://github.com/reliant-labs/forge/pull/3274))
+- **generate:** journal the directories a root-out buf plugin's module= mappings write, so rollback and the change summary cover them ([#3288](https://github.com/reliant-labs/forge/pull/3288))
+- **bundle:** a snapshot's placement graph orders only across placements and keeps non-consumer owners ([#3311](https://github.com/reliant-labs/forge/pull/3311))
+
 ## [v1.19.0] - 2026-12-01
 
 ### Added
@@ -10113,7 +10132,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.19.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.20.0...HEAD
+[v1.20.0]: https://github.com/reliant-labs/forge/compare/v1.19.0...v1.20.0
 [v1.19.0]: https://github.com/reliant-labs/forge/compare/v1.18.1...v1.19.0
 [v1.18.1]: https://github.com/reliant-labs/forge/compare/v1.18.0...v1.18.1
 [v1.18.0]: https://github.com/reliant-labs/forge/compare/v1.17.0...v1.18.0

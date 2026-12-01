@@ -24,6 +24,37 @@ const hostedSiteResultKind = "hosted-static"
 // binding (hostedBundleObjects). A carried (unselected) frontend is not
 // rebuilt; its binding, and so its record, are the base's.
 func compositionHostedSites(ctx context.Context, run *compositionRun, entities *KCLEntities, opts buildOptions) ([]buildResult, error) {
+	sites, err := compositionSelectedHostedSites(run, entities, opts)
+	if err != nil || len(sites) == 0 {
+		return nil, err
+	}
+	frontends := compositionFrontendEntities(run, entities)
+	var out []buildResult
+	for _, f := range sites {
+		repository, digest, err := pushHostedStaticSite(ctx, projectDirForKCL(), frontends, opts, f)
+		if err != nil {
+			return nil, err
+		}
+		if !release.ValidDigest(digest) {
+			return nil, fmt.Errorf("hosted static site %s: push returned no immutable digest", f.Name)
+		}
+		fmt.Printf("[build]   %s release %s\n", f.Name, digest)
+		out = append(out, hostedSiteResult(f.Name, repository, digest))
+	}
+	return out, nil
+}
+
+// hostedSiteResult is a hosted frontend's pushed site release as a build
+// output: the one shape both the cut (compositionHostedSites) and the plan's
+// rehearsal (rehearsedHostedSites) hand the composition.
+func hostedSiteResult(name, repository, digest string) buildResult {
+	return buildResult{name: name + " (hosted static site)", kind: hostedSiteResultKind, workload: name, repository: repository, digest: digest}
+}
+
+// compositionSelectedHostedSites is the selected hosted frontends a snapshot
+// composition publishes, refused without a push: the cut pushes each one, the
+// plan rehearses each one.
+func compositionSelectedHostedSites(run *compositionRun, entities *KCLEntities, opts buildOptions) ([]FrontendEntity, error) {
 	selected := map[release.ConsumerKey]bool{}
 	for _, k := range run.Selected {
 		selected[k] = true
@@ -54,19 +85,7 @@ func compositionHostedSites(ctx context.Context, run *compositionRun, entities *
 		}
 		return nil, errHostedSiteMustPush(opts.env, names)
 	}
-	var out []buildResult
-	for _, f := range sites {
-		repository, digest, err := pushHostedStaticSite(ctx, projectDirForKCL(), frontends, opts, f)
-		if err != nil {
-			return nil, err
-		}
-		if !release.ValidDigest(digest) {
-			return nil, fmt.Errorf("hosted static site %s: push returned no immutable digest", f.Name)
-		}
-		fmt.Printf("[build]   %s release %s\n", f.Name, digest)
-		out = append(out, buildResult{name: f.Name + " (hosted static site)", kind: hostedSiteResultKind, workload: f.Name, repository: repository, digest: digest})
-	}
-	return out, nil
+	return sites, nil
 }
 
 func consumerHasSlot(c release.Consumer, slot string) bool {

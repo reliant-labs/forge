@@ -291,13 +291,20 @@ func pushHostedStaticSite(ctx context.Context, projectDir string, entities *KCLE
 	// loop runs over the --target-narrowed set, so a lookup would also
 	// have to answer "absent because narrowed" — which is not a
 	// question the push needs to ask.
-	repository = hostedStaticDestination(opts.pushPlan.pushBase, f.Image)
+	repository = hostedSiteRepository(opts, f)
 	fmt.Printf("[build] %s: hosted static site → %s\n", f.Name, repository)
 	digest, err = hostedStaticPusher(ctx, projectDir, repository, fe)
 	if err != nil {
 		return "", "", fmt.Errorf("hosted static site %s: %w%s", f.Name, err, deniedPushHint(err, "", repository))
 	}
 	return repository, digest, nil
+}
+
+// hostedSiteRepository is where a build pushes hosted frontend f's site
+// release: the resolved push plan's rule (above), read by the push and by
+// `env build --plan`'s composition rehearsal alike.
+func hostedSiteRepository(opts buildOptions, f FrontendEntity) string {
+	return hostedStaticDestination(opts.pushPlan.pushBase, f.Image)
 }
 
 // hostedStaticSites is the set of frontends a build publishes as hosted

@@ -2221,10 +2221,10 @@ func buildParallel(ctx context.Context, plan buildPlan) []buildResult {
 	// Resolving with the docker arch forces GOOS=linux/GOARCH=<arch> even when
 	// the arch equals the host's, so the binary matches the image it ships in.
 	goArch := resolveBuildArch(cfg.Deploy.TargetArch, opts.targetArch, false)
-	if opts.buildDocker && len(goTargets) > 0 && !skipProjectDocker {
+	if projectImageConsumesGoTargets(opts, goTargets, skipProjectDocker) {
 		goArch = resolveBuildArchForImage(cfgArchForDocker, opts.targetArch)
-		goTargets = withTrimpath(goTargets)
 	}
+	goTargets = projectImageGoTargets(opts, goTargets, skipProjectDocker)
 	for _, t := range goTargets {
 		wg.Add(1)
 		go func(t goBuildTarget) {
@@ -2320,10 +2320,10 @@ func buildSequential(ctx context.Context, plan buildPlan) []buildResult {
 	// binaries, they must be built for the image platform (GOOS=linux +
 	// deploy-target GOARCH), never a native (possibly darwin) host build.
 	goArch := resolveBuildArch(cfg.Deploy.TargetArch, opts.targetArch, false)
-	if opts.buildDocker && len(goTargets) > 0 && !skipProjectDocker {
+	if projectImageConsumesGoTargets(opts, goTargets, skipProjectDocker) {
 		goArch = resolveBuildArchForImage(cfgArchForDocker, opts.targetArch)
-		goTargets = withTrimpath(goTargets)
 	}
+	goTargets = projectImageGoTargets(opts, goTargets, skipProjectDocker)
 	for _, t := range goTargets {
 		r := timedBuild(ctx, func() buildResult {
 			return buildGoTarget(ctx, t, opts.outputDir, opts.debug, goArch, resolvedVersion, plan.memCaps)
@@ -2369,6 +2369,27 @@ func buildSequential(ctx context.Context, plan buildPlan) []buildResult {
 	}
 
 	return results
+}
+
+// projectImageConsumesGoTargets reports whether this build's project image
+// COPYs the host-built Go binaries (see buildParallel), so they are compiled
+// for, and recorded as, the image.
+func projectImageConsumesGoTargets(opts buildOptions, goTargets []goBuildTarget, skipProjectDocker bool) bool {
+	return opts.buildDocker && len(goTargets) > 0 && !skipProjectDocker
+}
+
+// projectImageGoTargets is the Go build set as this build compiles it: trimmed
+// (withTrimpath) when the project image consumes it. It is the ONE answer to
+// "which recipes does the project image contain", read by buildParallel and
+// buildSequential, which compile and record them (buildResult.goTargets), and
+// by `env build --plan`'s composition rehearsal, which binds consumers to them
+// (release_compose_rehearse.go). Two derivations let the composition check
+// expect an untrimmed recipe the real image never had (#1380, fixed by #3304).
+func projectImageGoTargets(opts buildOptions, goTargets []goBuildTarget, skipProjectDocker bool) []goBuildTarget {
+	if projectImageConsumesGoTargets(opts, goTargets, skipProjectDocker) {
+		return withTrimpath(goTargets)
+	}
+	return goTargets
 }
 
 // withTrimpath returns targets with trimpath set, without touching the
@@ -3008,11 +3029,20 @@ func dockerBuildProject(ctx context.Context, cfg *config.ProjectConfig, tags doc
 		}
 	}
 
+	r := projectImageResult(cfg, tags, digest, platforms)
+	r.duration = time.Since(start)
+	return r
+}
+
+// projectImageResult is the project image's output: its repository, tag and
+// pushed digest. The Go recipes it contains (goTargets) are set by the caller
+// that compiled them (buildParallel, buildSequential), from
+// projectImageGoTargets. The one shape the build and `env build --plan`'s
+// composition rehearsal hand the composition.
+func projectImageResult(cfg *config.ProjectConfig, tags dockerImageTags, digest string, platforms []string) buildResult {
 	return buildResult{
 		name:       cfg.Name + " (docker)",
 		kind:       "docker",
-		duration:   time.Since(start),
-		err:        nil,
 		image:      cfg.Name,
 		repository: tags.repository,
 		tag:        tags.tag,
@@ -3203,11 +3233,18 @@ func dockerBuild(ctx context.Context, cfg *config.ProjectConfig, name, path stri
 		}
 	}
 
+	r := namedImageResult(name, tags, digest, platforms)
+	r.duration = time.Since(start)
+	return r
+}
+
+// namedImageResult is a named image's output (a frontend's docker image):
+// its name, repository, tag and pushed digest. The one shape dockerBuild and
+// `env build --plan`'s composition rehearsal hand the composition.
+func namedImageResult(name string, tags dockerImageTags, digest string, platforms []string) buildResult {
 	return buildResult{
 		name:       name + " (docker)",
 		kind:       "docker",
-		duration:   time.Since(start),
-		err:        nil,
 		image:      name,
 		repository: tags.repository,
 		tag:        tags.tag,
@@ -3606,25 +3643,51 @@ func variantBuildEnv(base []string, v BuildVariant) []string {
 // the full set.
 var compositionDockerBuilder = buildServiceDocker
 
-func buildKCLDockerShell(ctx context.Context, cfg *config.ProjectConfig, e *KCLEntities, opts buildOptions, cfgArchForDocker, resolvedTag string) []buildResult {
-	workloads := e.Workloads
+// imageBuildUnits is the DockerBuild dispatch's set: every workload, or, in a
+// snapshot composition, one per build unit (compositionBuildUnits) with the
+// unit's other workloads as its aliases. Read by the dispatch and by
+// `env build --plan`'s composition rehearsal.
+func imageBuildUnits(e *KCLEntities, opts buildOptions) ([]WorkloadEntity, map[string][]WorkloadEntity, error) {
 	aliases := map[string][]WorkloadEntity{}
+	if opts.composition == nil {
+		return e.Workloads, aliases, nil
+	}
+	units, err := compositionBuildUnits(e)
+	if err != nil {
+		return nil, nil, err
+	}
+	var workloads []WorkloadEntity
+	for _, unit := range units {
+		workloads = append(workloads, unit[0])
+		aliases[unit[0].Name] = unit[1:]
+	}
+	return workloads, aliases, nil
+}
+
+// dockerUnitResults is one DockerBuild unit's outputs: its own result, as the
+// workload that requested it, and one per alias sharing the image.
+func dockerUnitResults(result buildResult, w WorkloadEntity, aliases []WorkloadEntity) []buildResult {
+	result.workload = w.Name
+	out := []buildResult{result}
+	for _, alias := range aliases {
+		clone := result
+		clone.workload = alias.Name
+		clone.name = alias.Name + " (docker)"
+		out = append(out, clone)
+	}
+	return out
+}
+
+func buildKCLDockerShell(ctx context.Context, cfg *config.ProjectConfig, e *KCLEntities, opts buildOptions, cfgArchForDocker, resolvedTag string) []buildResult {
+	workloads, aliases, err := imageBuildUnits(e, opts)
+	if err != nil {
+		return []buildResult{{err: err}}
+	}
 	// A --release build compares DockerBuilds that declare inputs against
 	// earlier releases (build_docker_release_reuse.go); the ledger is read
 	// once, and only if one needs it.
 	projectDir := projectDirForKCL()
 	reuseBase := newReleaseReuseBase(ctx, projectDir, opts)
-	if opts.composition != nil {
-		units, err := compositionBuildUnits(e)
-		if err != nil {
-			return []buildResult{{err: err}}
-		}
-		workloads = nil
-		for _, unit := range units {
-			workloads = append(workloads, unit[0])
-			aliases[unit[0].Name] = unit[1:]
-		}
-	}
 	// Each DockerBuild is one job; a parallel build runs a few at once
 	// (imageBuildConcurrency), each one's output prefixed with its name, and
 	// the results keep the declared order.
@@ -3658,15 +3721,7 @@ func buildKCLDockerShell(ctx context.Context, cfg *config.ProjectConfig, e *KCLE
 					target := releaseDockerTarget{repository: repository, tag: imageTag}
 					return buildServiceDockerReusing(ctx, cfg, w, target, opts, cfgArchForDocker, projectDir, reuseBase)
 				})
-				result.workload = w.Name
-				out := []buildResult{result}
-				for _, alias := range aliases[w.Name] {
-					clone := result
-					clone.workload = alias.Name
-					clone.name = alias.Name + " (docker)"
-					out = append(out, clone)
-				}
-				return out
+				return dockerUnitResults(result, w, aliases[w.Name])
 			})
 		case "remote":
 			jobs = append(jobs, func() []buildResult { return []buildResult{buildServiceRemote(w.Name)} })

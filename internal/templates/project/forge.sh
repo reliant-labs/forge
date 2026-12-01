@@ -15,7 +15,8 @@
 #      else <user cache dir>/forge/pinned. forge keeps the forge a command is
 #      handed to in the same place, so either one fills it for the other.
 #   4. The pin's signed release binary (forge_<os>_<arch>.tar.gz, about 60 MB),
-#      downloaded once, verified (below) and cached there.
+#      downloaded once, verified (below) and cached there. An entry is never
+#      replaced once there: a concurrent run that loses the race uses it.
 #   5. When no release serves the pin (a pseudo-version, which names a commit
 #      rather than a release, or an OS or CPU releases do not cover) or it
 #      cannot be downloaded (no curl or wget, offline): `go install` of the pin
@@ -141,11 +142,25 @@ digest_in() {
 }
 
 # stage makes a fresh directory beside the cache entry: what is built or
-# unpacked there is renamed into place, so a concurrent run sees no forge or a
-# whole one, never half of one.
+# unpacked there is published from it whole (publish), so a concurrent run
+# sees no forge or a whole one, never half of one.
 stage() {
   mkdir -p "$entry" || die "cannot create $entry; set FORGE_PINNED_CACHE to a writable directory"
   tmp=$(mktemp -d "$entry/.stage.XXXXXX") || die "cannot create a directory in $entry"
+}
+
+# publish FILE puts the staged FILE at $bin without ever replacing one that is
+# there: a hard link fails when the target exists, where a rename would swap
+# out a binary another process may be running. The first publisher wins, as in
+# forge's own hand-off (internal/forgedelegate), and a loser runs the winner's
+# forge, which is the same release. The staging directory is removed either way.
+publish() {
+  if ln "$1" "$bin" 2>/dev/null || [ -f "$bin" ]; then
+    rm -rf "$tmp"
+    return 0
+  fi
+  rm -rf "$tmp"
+  die "cannot write $bin"
 }
 
 # release installs the pin's release binary. It returns non-zero, with the
@@ -242,11 +257,7 @@ release() {
     die "$asset does not contain $exe"
   }
   chmod 755 "$tmp/unpacked/$exe"
-  mv -f "$tmp/unpacked/$exe" "$bin" || {
-    rm -rf "$tmp"
-    die "cannot write $bin"
-  }
-  rm -rf "$tmp"
+  publish "$tmp/unpacked/$exe"
 }
 
 # build compiles the pin with `go install` into the cache entry.
@@ -261,11 +272,7 @@ build() {
     rm -rf "$tmp"
     die "go install $FORGE_MOD/cmd/forge@$pin failed"
   fi
-  mv -f "$tmp/$exe" "$bin" || {
-    rm -rf "$tmp"
-    die "cannot write $bin"
-  }
-  rm -rf "$tmp"
+  publish "$tmp/$exe"
 }
 
 why=""

@@ -250,3 +250,41 @@ func TestForgeSh_OverridesAndUnpublishedPins(t *testing.T) {
 		t.Fatalf("FORGE_PIN must override forge.yaml's pin, got %d %q %q", code, out, errOut)
 	}
 }
+
+// A cache entry is never replaced: when another run publishes the pin while
+// this one downloads or builds it (simulated by the fake curl or go writing
+// the entry first), this run keeps that binary, runs it, and leaves no staging
+// directory behind. Replacing it could swap out a forge another process is
+// running, which forge's own hand-off (internal/forgedelegate) never does.
+func TestForgeSh_NeverReplacesAPublishedEntry(t *testing.T) {
+	t.Parallel()
+	const winner = "#!/bin/sh\necho \"winner forge $*\"\n"
+	for _, tc := range []struct{ name, version string }{
+		{"release", "v9.9.9"},
+		{"build", "v1.14.1-0.20261130120000-abcdefabcdef"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newForgeShFixture(t, tc.version)
+			f.publish(true)
+			entry := filepath.Dir(f.cached())
+			src := filepath.Join(t.TempDir(), "winner")
+			f.write(src, []byte(winner), 0o755)
+			publishFirst := fmt.Sprintf("mkdir -p %q && cp %q %q\n", entry, src, f.cached())
+			curl := mustLookPath(t, "curl")
+			f.fake("curl", "\""+curl+"\" \"$@\" || exit $?\ncase \"$*\" in *"+f.asset+"*) "+publishFirst+";; esac\n")
+			f.fake("go", publishFirst+"printf '#!/bin/sh\\necho \"loser forge $*\"\\n' >\"$GOBIN/forge\"\nchmod 755 \"$GOBIN/forge\"\n")
+			out, errOut, code := f.run(nil, "version")
+			if code != 0 || out != "winner forge version\n" {
+				t.Fatalf("want the entry the other run published, got %d %q\nstderr: %s", code, out, errOut)
+			}
+			if got, err := os.ReadFile(f.cached()); err != nil || string(got) != winner {
+				t.Fatalf("the published entry was replaced: %q, %v", got, err)
+			}
+			left, err := filepath.Glob(filepath.Join(entry, ".stage.*"))
+			if err != nil || len(left) != 0 {
+				t.Fatalf("staging left behind: %v %v", left, err)
+			}
+		})
+	}
+}

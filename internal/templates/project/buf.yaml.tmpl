@@ -51,3 +51,11 @@ lint:
 breaking:
   use:
     - FILE
+  # Adding `option idempotency_level = NO_SIDE_EFFECTS;` to a read rpc, as
+  # `forge lint` asks of every read (forge-idempotency-read-undeclared),
+  # breaks no client: older clients keep POSTing it, and the server accepts a
+  # GET as well. buf cannot tell that direction from the breaking one
+  # (dropping the option from a read, which the same lint fails), so its rule
+  # is off here and forge lint guards reads instead.
+  except:
+    - RPC_SAME_IDEMPOTENCY_LEVEL

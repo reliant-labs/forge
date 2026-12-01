@@ -187,7 +187,9 @@ func idempotencyFindingsFor(rpcs []idempotencyRPC) []finding.Finding {
 		default:
 			add(r, ruleIdempotencyReadUndeclared,
 				fmt.Sprintf("rpc %s is named as a read (%s) but does not declare %#q: a read-only fixture transport refuses it, and clients cannot cache or retry it as a read", rpc, verb, noSideEffectsOption),
-				fmt.Sprintf("declare %#q in the rpc's body; if it really writes, mark it `// %s: <what it writes>` above the rpc (its generated hook then becomes a useMutation too)", noSideEffectsOption, codegen.ProtoMarkerMutation))
+				fmt.Sprintf("declare %#q in the rpc's body; if it really writes, mark it `// %s: <what it writes>` above the rpc (its generated hook then becomes a useMutation too). "+
+					"On an rpc that already shipped, `buf breaking` reports the new option as %s although no client breaks: "+
+					"the scaffolded buf.yaml excepts that rule, and `forge fix buf-breaking-idempotency` adds the exception to an older one", noSideEffectsOption, codegen.ProtoMarkerMutation, "RPC_SAME_IDEMPOTENCY_LEVEL"))
 		}
 	}
 	return out

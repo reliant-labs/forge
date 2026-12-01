@@ -12,7 +12,10 @@ package releasehealth
 //   - A service is compared only with ai_min_calls (default 50) model and
 //     tool calls in BOTH windows; a tool only with ai_min_calls calls of it.
 //     A thinner one is not a finding: it is named in one not_evaluated entry
-//     ([NotEvaluatedAI]).
+//     ([NotEvaluatedAI]). A thin service holds the verdict INCONCLUSIVE
+//     ([ReasonAINotEvaluated]); a thin tool, whose calls its service's
+//     ai_error_rate still counts, and a service with no AI calls at all do
+//     not ([AIHolds]).
 //   - ai_error_rate: the share of the service's model and tool calls that
 //     failed rose by more than ai_max_error_rate_increase (default 0.05,
 //     five percentage points), with at least ai_min_errors (default 5)
@@ -76,6 +79,38 @@ var AIThresholds = []string{ThresholdAIMinCalls, ThresholdAIMaxErrorRateIncrease
 // NotEvaluatedAI prefixes the not_evaluated entries that name the services
 // and tools whose AI calls were not judged.
 const NotEvaluatedAI = "ai:"
+
+// The text of the two AI not_evaluated entries that are listed for the
+// record and hold no verdict (AIHolds): a service that made no AI call in
+// either window has no AI evidence to judge, as a service with no requests
+// has none for error rate, and a tool below ai_min_calls is not judged on
+// its own while its calls still count in its service's ai_error_rate. Every
+// other AI entry (AI calls that could not be read, a service whose AI calls
+// are below ai_min_calls or are not the judged release's) is AI evidence
+// that exists and was not judged, and keeps a PASS from being proven.
+const (
+	aiNoCallsEntry   = " service(s) have no AI calls in either window: "
+	aiThinToolsEntry = " tool(s) below ai_min_calls "
+)
+
+// AIHolds reports whether not_evaluated entry e is AI evidence that keeps a
+// release from being proven good: an "ai:" entry other than a service with
+// no AI calls in either window or a tool below ai_min_calls.
+func AIHolds(e string) bool {
+	return strings.HasPrefix(e, NotEvaluatedAI) && !strings.Contains(e, aiNoCallsEntry) && !strings.Contains(e, aiThinToolsEntry)
+}
+
+// AIHeld is r's not_evaluated entries that hold its verdict (AIHolds), in
+// order; nil when none does.
+func (r Report) AIHeld() []string {
+	var out []string
+	for _, e := range r.NotEvaluated {
+		if AIHolds(e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
 
 // AICalls are one window's model or tool calls.
 type AICalls struct {
@@ -210,8 +245,8 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 	}
 	if len(thinTools) > 0 {
 		names, list := fewNames(thinTools)
-		entries = append(entries, fmt.Sprintf("%s %d tool(s) below ai_min_calls (%d calls in each window): %s",
-			NotEvaluatedAI, len(names), l.minCalls, list))
+		entries = append(entries, fmt.Sprintf("%s %d%s(%d calls in each window): %s",
+			NotEvaluatedAI, len(names), aiThinToolsEntry, l.minCalls, list))
 	}
 	return out, entries
 }
@@ -226,8 +261,10 @@ func aiFindings(hs []AIHealth, l aiLimits, s Subject) ([]Finding, []string) {
 // Each finding's policy follows the report's fail_on, it is attributed as
 // [Attribute] attributes one, and the verdict is recomputed as [Rejudge]
 // recomputes it, so a fail_on that names an AI code can fail the release.
-// A report service absent from hs has no AI evidence in either window and
-// is named in not_evaluated, preventing a healthy report from passing.
+// A report service absent from hs made no AI call in either window: it is
+// named in not_evaluated, and like a tool below ai_min_calls it holds no
+// verdict (AIHolds), so a service that never calls a model (an API server
+// beside an agent worker) cannot keep every release INCONCLUSIVE.
 func WithAI(r Report, hs []AIHealth, overrides map[string]string) Report {
 	if hs == nil {
 		hs = r.AI
@@ -255,7 +292,7 @@ func WithAI(r Report, hs []AIHealth, overrides map[string]string) Report {
 	}
 	if len(missing) > 0 {
 		names, list := fewNames(missing)
-		entries = append(entries, fmt.Sprintf("%s %d service(s) have no AI calls in either window: %s", NotEvaluatedAI, len(names), list))
+		entries = append(entries, fmt.Sprintf("%s %d%s%s", NotEvaluatedAI, len(names), aiNoCallsEntry, list))
 	}
 	failOn := failOnOf(ths)
 	skips := skipsOf(ths)

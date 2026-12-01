@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/frontenddeps"
 )
 
 // TestEnsureDevWebRuntimeLink_WritesAGitignoredBridge is the other half of the
@@ -268,30 +270,98 @@ func TestEnsureDevWebRuntimeLink_HealsABridgeIntoTheModuleCache(t *testing.T) {
 	}
 }
 
-// TestEnsureDevWebRuntimeLink_LeavesARealCheckoutBridgeAlone: a released
-// forge running in a maintainer's tree must not dismantle their bridge to a
-// real sibling checkout, and a user's own root manifest is never touched.
-func TestEnsureDevWebRuntimeLink_LeavesARealCheckoutBridgeAlone(t *testing.T) {
+// TestEnsureDevWebRuntimeLink_UnlinkedProjectLosesItsBridge: the twin follows
+// the go.work link, so once the go.work no longer links a forge checkout the
+// twin goes too — the next install runs in the frontend, against its own
+// lockfile. A bridge that outlived its go.work kept a control-plane frontend
+// resolving off the root's lockfile (obs issue 6251e1f0). A user's own root
+// manifest is still never touched.
+func TestEnsureDevWebRuntimeLink_UnlinkedProjectLosesItsBridge(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		userRoot bool
+	}{
+		{"forge-owned root", false},
+		{"user-owned root", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			checkout := fakeForgeCheckout(t, filepath.Join(base, "forge"))
+			projectDir := filepath.Join(base, "app")
+			bridgeProject(t, projectDir, checkout)
+			writeFrontendManifest(t, projectDir, "web", `"react": "^19.1.0"`)
+			const userRoot = `{"name":"my-monorepo","private":true,"workspaces":["frontends/*"]}`
+			if tc.userRoot {
+				if err := os.WriteFile(filepath.Join(projectDir, "package.json"), []byte(userRoot), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pinDevBuild(t, false, "")
+			EnsureDevWebRuntimeLink(projectDir)
+			link := filepath.Join(projectDir, devLinkDir, "web-runtime")
+			if _, err := os.Lstat(link); err != nil {
+				t.Fatalf("no bridge while linked: %v", err)
+			}
+			nm := filepath.Join(projectDir, "frontends", "web", "node_modules")
+			if err := os.MkdirAll(nm, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(projectDir, "package-lock.json"), []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Remove(filepath.Join(projectDir, "go.work")); err != nil {
+				t.Fatal(err)
+			}
+			EnsureDevWebRuntimeLink(projectDir)
+
+			if _, err := os.Lstat(link); !os.IsNotExist(err) {
+				t.Errorf("the bridge outlived the go.work link (%v)", err)
+			}
+			for _, rel := range []string{devNpmrcName, devLinkDir} {
+				if _, err := os.Lstat(filepath.Join(projectDir, rel)); !os.IsNotExist(err) {
+					t.Errorf("%s was left behind (%v)", rel, err)
+				}
+			}
+			got, _ := os.ReadFile(filepath.Join(projectDir, "package.json"))
+			if tc.userRoot {
+				if string(got) != userRoot {
+					t.Errorf("a user's own root package.json was modified: %s", got)
+				}
+				return
+			}
+			if got != nil {
+				t.Errorf("forge's root package.json was left behind:\n%s", got)
+			}
+			if _, err := os.Stat(filepath.Join(projectDir, "package-lock.json")); !os.IsNotExist(err) {
+				t.Errorf("the root install's package-lock.json was left behind (%v)", err)
+			}
+			if !frontenddeps.Stale(filepath.Join(projectDir, "frontends", "web")) {
+				t.Error("the frontend's root-resolved node_modules is not marked for a reinstall from its own lockfile")
+			}
+		})
+	}
+}
+
+// TestEnsureDevWebRuntimeLink_GOWORKOffKeepsTheBridge: GOWORK=off switches the
+// workspace off for one command; the go.work recording the link is still
+// there, so the bridge stays.
+func TestEnsureDevWebRuntimeLink_GOWORKOffKeepsTheBridge(t *testing.T) {
 	base := t.TempDir()
 	checkout := fakeForgeCheckout(t, filepath.Join(base, "forge"))
 	projectDir := filepath.Join(base, "app")
-	writeFrontendManifest(t, projectDir, "web", `"react": "^19.1.0"`)
-	const userRoot = `{"name":"my-monorepo","private":true,"workspaces":["frontends/*"]}`
-	if err := os.WriteFile(filepath.Join(projectDir, "package.json"), []byte(userRoot), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(projectDir, devLinkDir, "web-runtime")
-	if _, err := ensureRelativeSymlink(link, filepath.Join(checkout, "web-runtime")); err != nil {
-		t.Fatal(err)
-	}
+	bridgeProject(t, projectDir, checkout)
+	writeFrontendManifest(t, projectDir, "web", "")
 	pinDevBuild(t, false, "")
-
 	EnsureDevWebRuntimeLink(projectDir)
 
-	if _, err := os.Lstat(link); err != nil {
-		t.Errorf("a bridge to a real checkout was removed: %v", err)
+	t.Setenv("GOWORK", "off")
+	EnsureDevWebRuntimeLink(projectDir)
+
+	if _, err := os.Lstat(filepath.Join(projectDir, devLinkDir, "web-runtime")); err != nil {
+		t.Errorf("GOWORK=off removed the bridge: %v", err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(projectDir, "package.json")); string(got) != userRoot {
-		t.Errorf("a user's own root package.json was modified: %s", got)
+	if !isForgeOwnedWorkspaceRoot(filepath.Join(projectDir, "package.json")) {
+		t.Error("GOWORK=off removed forge's root package.json")
 	}
 }

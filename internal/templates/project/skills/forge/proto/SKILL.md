@@ -332,7 +332,10 @@ ordering controls (`page_size`, `page_token`, `order_by`, `descending`,
 `cursor`, `limit`, `offset`, …) are exempt, as are message-typed fields
 (they already have presence). A field that is a required parameter rather
 than a filter — an org or account scope the handler insists on — says so with
-`[(buf.validate.field).required = true]` instead of `optional`.
+`[(buf.validate.field).required = true]` instead of `optional`. A scope
+required together with a sibling ("exactly one of `project` or `projects`")
+says so in a message-level rule, which the lint reads too:
+`option (buf.validate.message).cel = {id: "…", expression: "this.project != '' || size(this.projects) > 0"};`.
 
 The rule judges only what the generated filter reads: when the rpc's response
 lists a message (`repeated Task tasks`), a field is judged only if it shares a

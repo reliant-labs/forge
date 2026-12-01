@@ -59,6 +59,14 @@
 //     required parameter rather than a filter, the zero value is rejected on
 //     the wire, and so the ambiguity the rule exists to remove cannot occur.
 //     It is also the self-documenting answer for a field like org_id.
+//   - a field a MESSAGE-level buf.validate rule names: `this.<field>` in a
+//     `(buf.validate.message).cel` expression, or a name in a
+//     `(buf.validate.message).oneof` fields list. "Exactly one of project
+//     or projects" cannot be said on either field alone, and neither
+//     `optional` (a presence change, buf-breaking on a shipped v1 field) nor
+//     `required = true` (the field is legitimately empty when its partner is
+//     set) fits it; the message rule is where the proto records that the
+//     field is a scope, not a filter, so the ambiguity is resolved there.
 //
 // Enums are resolved across the whole proto tree, so a filter typed by an
 // enum declared in proto/shared/v1/types.proto is still an enum. A type the
@@ -220,6 +228,9 @@ func checkListFilterOptional(rootDir string, protoFiles []string) map[string][]F
 					}
 					contents[msg.File] = content
 				}
+				if messageRuleFields(content, msg)[f.Name] {
+					continue // a message-level rule states what the field is
+				}
 				line, decl := locateField(content, msg, f.Name)
 				rel, err := filepath.Rel(rootDir, msg.File)
 				if err != nil {
@@ -375,6 +386,92 @@ func filterWithoutPresence(f codegen.SchemaFieldDef, enums map[string]bool) (str
 	return "", false
 }
 
+var (
+	// messageRuleRE finds a message-level buf.validate option. Its value runs
+	// to the `;` that ends the option statement at the message body's own
+	// depth (messageRuleFields).
+	messageRuleRE = regexp.MustCompile(`\boption\s*\(\s*buf\.validate\.message\s*\)`)
+	// celFieldRefRE is a field reference in a CEL expression.
+	celFieldRefRE = regexp.MustCompile(`\bthis\.([A-Za-z_]\w*)`)
+	// oneofFieldsRE is a `(buf.validate.message).oneof` rule's fields list.
+	oneofFieldsRE = regexp.MustCompile(`(?s)\bfields\s*:\s*\[([^\]]*)\]`)
+	quotedNameRE  = regexp.MustCompile(`"([A-Za-z_]\w*)"`)
+)
+
+// messageRuleFields is the set of the message's fields its own message-level
+// buf.validate rules name: `this.<field>` in a CEL expression, and the names
+// of a message oneof rule. Options of nested messages are not this
+// message's, so only options at the body's own brace depth are read.
+// content has had comments blanked (strings are kept: a CEL expression is a
+// string).
+func messageRuleFields(content string, msg codegen.RawProtoMessage) map[string]bool {
+	if content == "" || msg.BodyOpen > msg.BodyClose || msg.BodyClose > len(content) {
+		return nil
+	}
+	body := content[msg.BodyOpen:msg.BodyClose]
+	var names map[string]bool
+	for _, loc := range messageRuleRE.FindAllStringIndex(body, -1) {
+		if braceDepth(body[:loc[0]]) != 0 {
+			continue // a nested message's option
+		}
+		stmt := body[loc[0]:optionEnd(body, loc[1])]
+		if names == nil {
+			names = map[string]bool{}
+		}
+		for _, m := range celFieldRefRE.FindAllStringSubmatch(stmt, -1) {
+			names[m[1]] = true
+		}
+		for _, list := range oneofFieldsRE.FindAllStringSubmatch(stmt, -1) {
+			for _, m := range quotedNameRE.FindAllStringSubmatch(list[1], -1) {
+				names[m[1]] = true
+			}
+		}
+	}
+	return names
+}
+
+// braceDepth is how many `{` outside string literals s leaves open.
+func braceDepth(s string) int {
+	depth, inString := 0, false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case inString && c == '\\':
+			i++
+		case c == '"':
+			inString = !inString
+		case inString:
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+		}
+	}
+	return depth
+}
+
+// optionEnd is the offset just past the `;` ending the option statement
+// whose value starts at from in body — the first `;` outside string literals
+// and outside the value's own braces — or len(body) when none does.
+func optionEnd(body string, from int) int {
+	depth, inString := 0, false
+	for i := from; i < len(body); i++ {
+		switch c := body[i]; {
+		case inString && c == '\\':
+			i++
+		case c == '"':
+			inString = !inString
+		case inString:
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+		case c == ';' && depth <= 0:
+			return i + 1
+		}
+	}
+	return len(body)
+}
+
 // zeroValueFor names, for the message, the value an unset field of this kind
 // reads as.
 func zeroValueFor(kind string) string {
@@ -412,8 +509,10 @@ func listFilterFinding(file string, line int, msg, field, kind, decl string) Fin
 			msg, field, zeroValueFor(kind), consequence),
 		Remediation: fmt.Sprintf(
 			"a filter: mark it `optional` — `optional %s;` — so unset means \"no filter\" end to end (Go pointer, TS `?:`, generated nil-guard). "+
-				"A required parameter (a parent or org id the handler insists on): declare it with `[(buf.validate.field).required = true]`",
-			decl),
+				"A required parameter (a parent or org id the handler insists on): declare it with `[(buf.validate.field).required = true]`. "+
+				"A scope required together with another field (exactly one of %s or a sibling): state it in a message-level rule, "+
+				"`option (buf.validate.message).cel = {id: \"…\", expression: \"this.%s != '' || …\"};`",
+			decl, field, field),
 	}
 }
 

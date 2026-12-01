@@ -1002,7 +1002,7 @@ workload_url_ref_json = lambda v: WorkloadURLRef -> {str:} {
 # kind v1alpha1.FieldProfiles / KindProfiles allow ONLY under the Full
 # profile, with the reason admission gives. Paths are JSON names joined
 # with "."; a list element shares its list's path ("env.secretRef").
-# Deprecated lookups schedule and cron remain for v1 compatibility; an empty
+# Deprecated lookups schedule, sidecars and cron remain for v1 compatibility; an empty
 # reason means admitted, not refused. Test the reason, not key membership.
 RESTRICTED_FIELD_REASONS: {str:str} = {
     "clusterRBAC" = "hosted workloads have no Kubernetes API access until each hosted user runs in an isolated cluster (vcluster)"
@@ -1021,7 +1021,10 @@ RESTRICTED_FIELD_REASONS: {str:str} = {
     "securityContext" = "the hosted platform owns the pod identity (uid, gid, filesystem) its isolation depends on"
     "serviceAccount" = "hosted workloads run under a platform-owned ServiceAccount; naming another one would borrow its identity"
     "serviceAccountAnnotations" = "hosted workloads run under a platform-owned ServiceAccount; cloud workload identity is bound by the platform, never by the workload's author"
-    "sidecars" = "the hosted platform composes the pod itself (runtime class, isolation, egress), and a second container you author would run outside the single-container policy it enforces"
+    "sidecars" = ""
+    "sidecars.env.configMapRef" = "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential"
+    "sidecars.env.fieldRef" = "the Downward API exposes pod and node placement, which the hosted platform owns"
+    "sidecars.env.secretRef" = "a raw Secret name in a shared hosted namespace can address platform-owned Secrets; use managedSecret, which names a value in your environment's secret store"
     "terminationGracePeriodSeconds" = "the hosted platform sets the grace period, because it holds shared node capacity past SIGTERM; tune PRE_STOP_DELAY and SHUTDOWN_TIMEOUT, which it derives from"
     "tolerations" = "hosted placement (the isolation pool) is decided by the platform, never by the workload's author; a toleration would let a pod onto nodes reserved for something else"
     "version" = "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)"

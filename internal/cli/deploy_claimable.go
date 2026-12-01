@@ -751,6 +751,10 @@ func claimableIneligibility(e *KCLEntities, caps deploy.ClaimableLimits) []strin
 		if w.Spec.StorageGiB > 0 {
 			out = append(out, fmt.Sprintf("workload %q asks for a %d GiB persistent volume (use the database)", w.Name, w.Spec.StorageGiB))
 		}
+		if n := len(w.Spec.Sidecars); n > 0 {
+			// The control plane's computegate refuses the same (LimitSidecars).
+			out = append(out, fmt.Sprintf("workload %q runs %d sidecar(s) (one container is allowed)", w.Name, n))
+		}
 		if w.Build.Type == "remote" {
 			out = append(out, fmt.Sprintf("workload %q uses a remote build (build and push the image from this machine)", w.Name))
 		}

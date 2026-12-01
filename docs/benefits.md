@@ -3628,7 +3628,7 @@ _Enforced · Reliant hosting_
 
 ### Services, workers, jobs and crons hosted
 
-Services, workers and gating jobs run hosted under a restricted profile (read-only root filesystem, no service-account token, restricted pod security, quota and egress containment), and so do cron jobs where the env's control plane has switched them on, each run its own pod billed per second; operators need a cluster you run.
+Services, workers and gating jobs run hosted under a restricted profile (read-only root filesystem, no service-account token, restricted pod security, quota and egress containment), sidecars included, and so do cron jobs where the env's control plane has switched them on, each run its own pod billed per second; operators need a cluster you run.
 
 _Enforced · Reliant hosting_
 

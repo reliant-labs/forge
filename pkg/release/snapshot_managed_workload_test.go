@@ -73,3 +73,44 @@ func TestSnapshotManagedWorkloadFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+// A hosted Workload's sidecars are runtime slots of its sole owner, each bound
+// as the release composes it: container:<name>, or init:<name> when native.
+func TestSnapshotManagedWorkloadBindsDeclaredSidecars(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		t.Run(fmt.Sprintf("native=%v", native), func(t *testing.T) {
+			s, _ := managedWorkloadSnapshot(t)
+			content := SpecDigest([]byte("proxy"))
+			artifact := SnapshotArtifact{Kind: KindOCI, Location: "registry.test/proxy", Content: content, Platforms: []string{"linux/amd64"}, Origin: ArtifactOrigin{Release: "v1", External: &ExternalArtifact{Verifier: "registry/v1", DescriptorDigest: content}}}
+			id, err := ArtifactIdentity(artifact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Artifacts[id] = artifact
+			slot, nativeLine := "container:proxy", ""
+			if native {
+				slot, nativeLine = "init:proxy", "      native: true\n"
+			}
+			s.Bindings = append(s.Bindings, ConsumerBinding{Consumer: s.Consumers[0].Key, Slot: slot, Artifact: id})
+			base := string(s.Resources[0].Spec)
+			s.Resources[0].Spec = []byte(base + "  sidecars:\n    - name: proxy\n      image: registry.test/proxy@" + content + "\n" + nativeLine)
+			if err := ValidateSnapshotBindings(s); err != nil {
+				t.Fatalf("a declared, bound sidecar was refused: %v", err)
+			}
+			// The sidecar's image must be exactly its binding's reference.
+			s.Resources[0].Spec = []byte(base + "  sidecars:\n    - name: proxy\n      image: registry.test/proxy@" + SpecDigest([]byte("other")) + "\n" + nativeLine)
+			if err := ValidateSnapshotBindings(s); err == nil {
+				t.Fatal("a sidecar image that is not its binding's reference was admitted")
+			}
+			// And the binding's kind must match: a native sidecar is init:.
+			flipped := "      native: true\n"
+			if native {
+				flipped = ""
+			}
+			s.Resources[0].Spec = []byte(base + "  sidecars:\n    - name: proxy\n      image: registry.test/proxy@" + content + "\n" + flipped)
+			if err := ValidateSnapshotBindings(s); err == nil {
+				t.Fatal("a sidecar bound under the other slot kind was admitted")
+			}
+		})
+	}
+}

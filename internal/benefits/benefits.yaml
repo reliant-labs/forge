@@ -5138,6 +5138,25 @@ benefits:
       - path: kcl/schema.k
       - library: pkg/observe
 
+  - id: key-value-store-telemetry
+    category: run
+    title: Key-value stores watched by default
+    claim: >-
+      A key-value store forge or the platform runs gets its Valkey's metrics,
+      logs, a check, a dashboard and alerts with no line of config, including a
+      critical alert before a durable store fills and starts refusing writes.
+    availability: forge
+    why: >-
+      A durable store never evicts, so at its memory limit every write fails,
+      and in a job queue that is a job never enqueued. The default pages at 90%
+      of maxmemory, on refused writes and on a failing AOF or snapshot save;
+      `telemetry` on the store replaces it, `default_telemetry = False` turns
+      it off.
+    evidence:
+      - path: kcl/key_value_store_telemetry.k
+      - path: kcl/render.k
+      - path: pkg/deploy/render_keyvaluestore.go
+
   - id: node-telemetry
     category: run
     title: Telemetry for any Node process

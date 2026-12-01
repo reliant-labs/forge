@@ -1785,8 +1785,26 @@ schema KeyValueStore:
     # built from the fields above. Its checks (memory tiers, the durable
     # volume floor, no volume on a cache) are the Go type's own.
     spec: tiers.ManagedKeyValueStore = _kvs_spec(mode, memory_mib, storage_gib, deletion_policy)
+    # How the store itself is watched, where forge or the platform runs it
+    # (forge.OnCluster, forge.OnHosted). Unset, it gets
+    # forge.key_value_store_telemetry(name, mode, env)
+    # (kcl/key_value_store_telemetry.k): its exporter's metrics with a
+    # bounded allow list, its Valkey logs, a check on its port, a dashboard
+    # and alerts (down; and, durable, memory near maxmemory, refused writes,
+    # failing persistence), as service `<name>-valkey`, collected like any
+    # forge.Telemetry (forge's agent on a cluster, the platform on
+    # forge.OnHosted). Set, it REPLACES that default. The target is the
+    # store's pod (`app.kubernetes.io/name: <name>`, ports `metrics` 9121 and
+    # `valkey` 6379), so selector, namespaces, cluster and address are
+    # refused.
+    telemetry?: Telemetry
+    # False turns the default telemetry off. A declared `telemetry` still
+    # renders.
+    default_telemetry: bool = True
 
     check:
+        not telemetry or _tel_targets_self(telemetry), \
+            "KeyValueStore '${name}': telemetry targets this store's pod itself, so selector, namespaces, cluster and address are refused"
         regex.match(name, r"^[a-z]([-a-z0-9]*[a-z0-9])?$") and len(name) <= 40, \
             "KeyValueStore.name '${name}' must be an RFC-1123 label of at most 40 characters starting with a letter: it names the store's Service and its credential Secret (forge-kvs-<name>)"
         not namespace or runtime.type == "cluster", \

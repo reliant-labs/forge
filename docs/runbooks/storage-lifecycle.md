@@ -149,30 +149,40 @@ executes (`/proc/<pid>/exe`). A process table that cannot be read counts as a bu
 says when this held the cutoff back, and the record carries the build's age
 (`oldest_live_build_ns` in `go_caches`).
 
-**Disk pressure.** When the volume a cache over its budget lives on has less
-free space than the pressure line, the trim reaches past the floor and any live-build lease,
-least recently used first, down to 15 minutes (`gocache.PressureFloor`), and
-only as much as brings the free space back a quarter above that line or the
-cache to its low-water mark. The pass prints `DISK PRESSURE` and records
-`pressure: true`. A build that loses an entry it resolved then fails with
-`could not load export data` and succeeds on a rerun: the price of not filling
-the disk, which stops every build and service on the machine, and paid only
-under the line. A cache under its low-water mark is never trimmed for pressure:
-something else is filling the disk.
+**Disk pressure.** A cache over its low-water mark is trimmed harder while its
+volume is short of space, least recently used first, and only as much as
+brings the free space back a quarter above the line it is under or the cache
+to its low-water mark. There are two lines:
 
-The line is `go_cache_pressure_free_gib` when the policy sets it. Otherwise it
-is `go_cache_pressure_free_percent` of the volume (default 35, so a volume more
-than 65% used is under it), but never less than twice `host_reserve_gib`, so
-the trim acts while builds are still admitted. A share of the volume rather
-than a fixed size because a busy build machine's cache can fill faster than
-the age and size rules reach (both stop at the 2h floor): measured on an
-878 GiB build box at ~84-100 GiB/h, the cache sat at 107-138 GiB against a
-50 GiB budget while the old default line (twice `host_reserve_gib`, there
-120 GiB, 86% used) waited for a nearly full disk. A line at 40% of that disk
-took 63 GiB in one pass. Because pressure only trims a cache over its
-low-water mark, a high line makes the budget enforceable and never empties a
-cache under it. Before v1.15 the default was twice `host_reserve_gib`; set
-`go_cache_pressure_free_gib` to keep a fixed line.
+- **Soft line**: `go_cache_soft_pressure_free_percent` of the volume (default
+  35, so a volume more than 65% used is under it), never below the hard line.
+  Under it the trim reaches inside the 2h floor down to 1h05
+  (`gocache.MinFloor`, the size rule's own limit) and **never past the
+  live-build lease**, so no running build loses an entry. The pass prints
+  `DISK PRESSURE (soft line)` and records `pressure: true`.
+- **Hard line**: `go_cache_pressure_free_gib`, or twice `host_reserve_gib` when
+  unset: the disk nearly full. Under it the trim also reaches past the
+  live-build lease, down to 15 minutes (`gocache.PressureFloor`). It prints
+  `DISK PRESSURE (hard line)` and records `pressure: true, hard_pressure: true`.
+  A build that loses an entry it resolved then fails with
+  `could not import … no such file or directory` (or
+  `could not load export data`) and succeeds on a rerun: the price of not
+  filling the disk, which stops every build and service on the machine.
+
+A cache under its low-water mark is never trimmed for pressure: something else
+is filling the disk.
+
+Why two lines. A busy build machine's cache can fill faster than the age and
+size rules reach (they stop at the 2h floor and 1h05): measured on an 878 GiB
+build box at ~84-100 GiB/h, the cache sat at 107-138 GiB against a 50 GiB
+budget while the only pressure line (twice `host_reserve_gib`, there 120 GiB,
+86% used) waited for a nearly full disk. Raising that line to 350 GiB (40% of
+the disk) took 63 GiB in one pass, but the disk then stayed under it, so every
+10-minute pass reached past the lease and deleted entries running builds were
+reading, failing them (2026-12-01). The soft line acts early, before full, and
+is safe under running builds; only the hard line, near full, pays in failed
+builds. Do not set `go_cache_pressure_free_gib` high: it is the hard line. Use
+`go_cache_soft_pressure_free_percent` to move the early line.
 
 A cache that still takes in more than its budget inside the floor cannot be
 trimmed to it. The pass then removes everything older, prints

@@ -70,19 +70,41 @@ func TestNewAuthSummary(t *testing.T) {
 	for _, tc := range []struct {
 		mode        string
 		hasFrontend bool
+		signInOff   bool
 		want        []string
 	}{
-		{"", true, []string{"native sign-in", "--auth-mode none"}},
-		{authModeNative, true, []string{"native sign-in", "--auth-mode none"}},
-		{authModeNone, true, []string{"Auth: none", "auth_required: false", "401"}},
-		{"", false, []string{"no sign-in system", "auth_required: false"}},
-		{authModeNone, false, []string{"no sign-in system"}},
+		{"", true, false, []string{"native sign-in", "--auth-mode none"}},
+		{authModeNative, true, false, []string{"native sign-in", "--auth-mode none"}},
+		{authModeNone, true, false, []string{"Auth: none", "auth_required: false", "401"}},
+		{"", false, false, []string{"no sign-in system", "no login broker", "auth_required: false"}},
+		{authModeNone, false, false, []string{"no sign-in system"}},
+		{"", true, true, []string{"--disable sign_in", "no identity, dev IdP, login broker", "fails closed"}},
+		{"", false, true, []string{"no sign-in system"}},
+		// --auth-mode none says more than --disable sign_in: the frontend is public.
+		{authModeNone, true, true, []string{"Auth: none"}},
 	} {
-		got := newAuthSummary(tc.mode, tc.hasFrontend)
+		got := newAuthSummary(tc.mode, tc.hasFrontend, tc.signInOff)
 		for _, w := range tc.want {
 			if !strings.Contains(got, w) {
-				t.Errorf("newAuthSummary(%q, %v) = %q, want it to mention %q", tc.mode, tc.hasFrontend, got, w)
+				t.Errorf("newAuthSummary(%q, %v, %v) = %q, want it to mention %q", tc.mode, tc.hasFrontend, tc.signInOff, got, w)
 			}
+		}
+	}
+}
+
+func TestDisablesSignIn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		disable []string
+		want    bool
+	}{
+		{nil, false},
+		{[]string{"ci", "deploy"}, false},
+		{[]string{"sign_in"}, true},
+		{[]string{"ci", " Sign_In "}, true},
+	} {
+		if got := disablesSignIn(tc.disable); got != tc.want {
+			t.Errorf("disablesSignIn(%q) = %v, want %v", tc.disable, got, tc.want)
 		}
 	}
 }

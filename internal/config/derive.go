@@ -138,6 +138,78 @@ func declaresGateway(projectDir string) bool {
 	return found
 }
 
+// IdentityKCLRelPath is the project's managed-identity declaration,
+// relative to its root: `forge project new` writes it for a project people
+// sign in to (a frontend and a backend, not --auth-mode none).
+const IdentityKCLRelPath = "deploy/kcl/identity.k"
+
+// SignInConfigFields are the config proto fields the login broker
+// (internal/app/login_broker.go) cannot work without, by proto name. A
+// config declaring every one of them is a project with forge's browser
+// sign-in on its server; `forge project new` declares them only for a
+// project that declares users. codegen keys the broker's birth on the same
+// set, by Go name (TestBrokerConfigFieldsMatchSignInConfigFields).
+var SignInConfigFields = []string{"idp_base", "idp_host", "idp_broker_token", "idp_broker_token_file",
+	"oidc_client_id", "oidc_redirect_uri", "idp_login_uri"}
+
+// signInFieldREs match a proto field declaration of each SignInConfigFields
+// name: `<name> = <tag>`.
+var signInFieldREs = func() []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(SignInConfigFields))
+	for i, n := range SignInConfigFields {
+		out[i] = regexp.MustCompile(`\b` + n + `\s*=\s*\d+`)
+	}
+	return out
+}()
+
+// declaresSignIn is the evidence for features.sign_in: the project declares
+// users (IdentityKCLRelPath), or some .proto under proto/ declares every
+// SignInConfigFields field. Like declaresGateway it is a TEXT scan, not a
+// descriptor build: config load runs on every command. With no on-disk
+// project, a service is assumed to have it, as every service scaffolded
+// before the field set became conditional does.
+func (c *ProjectConfig) declaresSignIn() bool {
+	if c.projectDir == "" {
+		return c.IsServiceKind()
+	}
+	if fileExists(filepath.Join(c.projectDir, filepath.FromSlash(IdentityKCLRelPath))) {
+		return true
+	}
+	return DeclaresSignInConfigFields(c.projectDir)
+}
+
+// DeclaresSignInConfigFields reports whether one .proto file under
+// projectDir/proto declares every SignInConfigFields field.
+func DeclaresSignInConfigFields(projectDir string) bool {
+	found := false
+	_ = filepath.WalkDir(filepath.Join(projectDir, "proto"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || found {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".proto") {
+			return nil
+		}
+		body, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil
+		}
+		for _, re := range signInFieldREs {
+			if !re.Match(body) {
+				return nil
+			}
+		}
+		found = true
+		return nil
+	})
+	return found
+}
+
 // hasOperatorPackage reports whether internal/operators holds an operator —
 // the same presence test the generate pipeline's component discovery uses.
 func hasOperatorPackage(projectDir string) bool {
@@ -204,6 +276,8 @@ func DeriveFrontendWorkspaces(c *ProjectConfig) {
 //	deploy        ⇔ deploy/kcl exists
 //	ingress       ⇔ deploy AND deploy/kcl declares a forge.Gateway
 //	operators     ⇔ internal/operators holds an operator
+//	sign_in       ⇔ deploy/kcl/identity.k exists OR a config proto declares
+//	                the login broker's fields (SignInConfigFields)
 //
 // "a database" means db/migrations exists (DeriveDatabase).
 //
@@ -239,6 +313,7 @@ func DeriveFeatureDefaults(c *ProjectConfig) map[FeatureName]bool {
 		FeatureDeploy:        deploy,
 		FeatureIngress:       deploy && declaresGateway(c.projectDir),
 		FeatureOperators:     hasOperatorPackage(c.projectDir),
+		FeatureSignIn:        c.declaresSignIn(),
 	}
 }
 

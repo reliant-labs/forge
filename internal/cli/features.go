@@ -43,6 +43,7 @@ var featureDisplayOrder = []config.FeatureName{
 	config.FeatureDeploy,
 	config.FeatureIngress,
 	config.FeatureOperators,
+	config.FeatureSignIn,
 }
 
 func newFeaturesCmd() *cobra.Command {
@@ -179,6 +180,11 @@ func featureReason(cfg *config.ProjectConfig, name config.FeatureName, on bool) 
 			return "(internal/operators exists)"
 		}
 		return "(no internal/operators)"
+	case config.FeatureSignIn:
+		if on {
+			return "(" + config.IdentityKCLRelPath + " or the config proto's sign-in fields exist)"
+		}
+		return "(no " + config.IdentityKCLRelPath + ", no sign-in fields in the config proto)"
 	}
 	return ""
 }

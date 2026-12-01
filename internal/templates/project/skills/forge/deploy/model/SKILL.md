@@ -214,7 +214,8 @@ sources (`pkg/app`, `internal/handlers`, `proto/services`) →
 `observability`/`hot_reload`; `deploy/kcl` → `deploy`; non-library →
 `ci`/`build`; `db/migrations/` → `migrations`/`orm` (off under
 `//forge:no-orm`); a frontend → `frontend`; a `forge.Gateway` in `deploy/kcl` →
-`ingress`; `internal/operators/<name>/` → `operators`. When a derived default is
+`ingress`; `internal/operators/<name>/` → `operators`; `deploy/kcl/identity.k` or
+the login broker's config fields → `sign_in`. When a derived default is
 wrong for the project, pin it in forge.yaml, e.g. `features: {observability:
 false}`. No later change to the tree turns a pinned feature back on. `orm` has
 no key. `forge project features` explains each one.

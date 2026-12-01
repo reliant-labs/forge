@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.23.0] - 2026-12-01
+
+### Added
+
+- **release:** carry a bundle's snapshot by layer reference ([#3329](https://github.com/reliant-labs/forge/pull/3329))
+
+### Fixed
+
+- **templates:** task test records coverage only when the race detector is off ([#3314](https://github.com/reliant-labs/forge/pull/3314))
+
 ## [v1.22.0] - 2026-12-01
 
 ### Added
@@ -10167,7 +10177,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.22.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.23.0...HEAD
+[v1.23.0]: https://github.com/reliant-labs/forge/compare/v1.22.0...v1.23.0
 [v1.22.0]: https://github.com/reliant-labs/forge/compare/v1.21.0...v1.22.0
 [v1.21.0]: https://github.com/reliant-labs/forge/compare/v1.20.0...v1.21.0
 [v1.20.0]: https://github.com/reliant-labs/forge/compare/v1.19.0...v1.20.0

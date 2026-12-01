@@ -89,8 +89,10 @@ const ownedPruneCap = 50
 func ObjectOwner(project, env string) string { return CRDOwner(project, env) }
 
 // ownedPrunableKinds maps each kind the prune may delete to the kubectl resource
-// argument that lists it. Inert kinds only; see the file comment.
+// argument that lists it. Inert kinds only; Pooler owns stateless proxies,
+// never database storage. Its optional CRD is discovered before listing.
 var ownedPrunableKinds = map[string]string{
+	"Pooler":                  "poolers.postgresql.cnpg.io",
 	"ServiceAccount":          "serviceaccounts",
 	"Role":                    "roles.rbac.authorization.k8s.io",
 	"RoleBinding":             "rolebindings.rbac.authorization.k8s.io",
@@ -227,8 +229,10 @@ func refsOf(refs []ObjectRef) (desiredRefs, int) {
 
 func ownedPruneResources() string {
 	rs := make([]string, 0, len(ownedPrunableKinds))
-	for _, r := range ownedPrunableKinds {
-		rs = append(rs, r)
+	for kind, r := range ownedPrunableKinds {
+		if kind != "Pooler" { // Optional CRD: discovered separately before listing.
+			rs = append(rs, r)
+		}
 	}
 	sort.Strings(rs)
 	return strings.Join(rs, ",")
@@ -285,6 +289,11 @@ func ownedPruneCandidates(ctx context.Context, kctx string, desired desiredRefs,
 	if err := json.Unmarshal(out, &list); err != nil {
 		return rep, fmt.Errorf("owned prune: parse the owned objects: %w", err)
 	}
+	poolers, err := livePoolers(ctx, kctx)
+	if err != nil {
+		return rep, err
+	}
+	list.Items = append(list.Items, poolers...)
 	for _, o := range list.Items {
 		if desired.has(o.Kind, o.Metadata.Namespace, o.Metadata.Name) {
 			continue

@@ -1071,8 +1071,7 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	// What the render holds for this cluster, before the hub's units are taken
 	// out: the prunes below compare the cluster against THIS, never against
 	// what this apply chose to send.
-	desired := manifests
-	manifests = dropHubUnits(opts, manifests)
+	desired, manifests := manifests, dropHubUnits(opts, manifests)
 
 	// The WHOLE scoped stream, checked once before any pass is sent: an object
 	// still stamped for another cluster here would otherwise be refused only
@@ -1141,6 +1140,9 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	if opts.DryRun {
 		printDryRunManifests(manifests, renderedCharts, opts.DryRunFramed)
 		return nil, nil
+	}
+	if err := guardLivePoolerNames(ctx, opts.Context, desired); err != nil {
+		return nil, err
 	}
 
 	// Apply the platform deps FIRST: a `--target=<platform>` apply must
@@ -1920,9 +1922,12 @@ func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, p
 
 // checkDatabaseIdentityNames refuses a ManagedDatabase record that shares its
 // name with a Workload record in the same cluster and namespace: both would
-// run as one ServiceAccount (deploy.CheckDatabaseIdentityNames).
+// run as one ServiceAccount (deploy.CheckDatabaseIdentityNames). It also
+// refuses a name that collides with what a database's declared pooler creates
+// there (deploy.CheckDatabasePoolerNames).
 func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*workloadGroup) error {
 	databases := map[workloadGroupKey][]string{}
+	pooled := map[workloadGroupKey][]string{}
 	for _, it := range items {
 		m, ok := it.(map[string]any)
 		if !ok || m["apiVersion"] != deployv1alpha1.GroupVersion.String() || m["kind"] != "ManagedDatabase" {
@@ -1935,17 +1940,21 @@ func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*worklo
 		cluster, _ := labels[ClusterRoutingLabel].(string)
 		key := workloadGroupKey{cluster: cluster, namespace: namespace}
 		databases[key] = append(databases[key], name)
+		if spec, _ := m["spec"].(map[string]any); spec != nil && spec["pooler"] != nil {
+			pooled[key] = append(pooled[key], name)
+		}
 	}
 	for key, names := range databases {
-		g, ok := groups[key]
-		if !ok {
-			continue
-		}
-		workloads := make([]string, 0, len(g.records))
-		for _, w := range g.records {
-			workloads = append(workloads, w.Name)
+		var workloads []string
+		if g, ok := groups[key]; ok {
+			for _, w := range g.records {
+				workloads = append(workloads, w.Name)
+			}
 		}
 		if err := deploy.CheckDatabaseIdentityNames(workloads, names); err != nil {
+			return fmt.Errorf("namespace %s (cluster %q): %w", key.namespace, key.cluster, err)
+		}
+		if err := deploy.CheckDatabasePoolerNames(workloads, names, pooled[key]); err != nil {
 			return fmt.Errorf("namespace %s (cluster %q): %w", key.namespace, key.cluster, err)
 		}
 	}

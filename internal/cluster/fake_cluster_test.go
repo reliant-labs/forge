@@ -334,7 +334,19 @@ func runFakeKubectl(statePath string, args []string, stdin io.Reader, stdout, st
 			b, _ := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": applied})
 			fmt.Fprintln(stdout, string(b))
 		}
+	case "api-resources":
+		for _, o := range state.Objects {
+			md := strMap(o["metadata"])
+			if o["kind"] == "CustomResourceDefinition" && md["name"] == "poolers.postgresql.cnpg.io" {
+				fmt.Fprintln(stdout, "poolers.postgresql.cnpg.io")
+				break
+			}
+		}
 	case "get":
+		if os.Getenv("FORGE_FAKE_NAMESPACE_READS_ONLY") != "" && (hasArg(args, "-A") || args[1] == "customresourcedefinition") {
+			fmt.Fprintln(stderr, "Error from server (Forbidden): cluster-wide reads denied")
+			return 1
+		}
 		if raw := flag("--raw"); raw != "" {
 			var resources []map[string]any
 			seen := map[string]bool{}
@@ -402,7 +414,7 @@ func runFakeKubectl(statePath string, args []string, stdin io.Reader, stdout, st
 		items := []map[string]any{}
 		for _, o := range state.Objects {
 			labels := strMap(strMap(o["metadata"])["labels"])
-			match := len(sel) > 0 && ofResource(o)
+			match := ofResource(o)
 			for k, v := range sel {
 				if labels[k] != v {
 					match = false

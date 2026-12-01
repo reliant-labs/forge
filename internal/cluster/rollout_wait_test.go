@@ -53,6 +53,7 @@ case "$1" in
     done
     exit 0 ;;
   get)
+    if [ "$2" = "services,serviceaccounts,deployments.apps" ]; then echo '{"items":[]}'; fi
     if [ "$2" = "deployments" ]; then sort -u "$state/deployments-$ctx" 2>/dev/null; fi
     exit 0 ;;
 esac

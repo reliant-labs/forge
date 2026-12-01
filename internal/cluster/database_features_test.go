@@ -22,7 +22,6 @@ func TestExpandTierDeclarationsRefusesSelfManagedDatabaseFeatures(t *testing.T) 
 	}{
 		"backup":          {map[string]any{"backup": map[string]any{"retentionDays": 14}}, `managed database "orders": backup.retentionDays applies to Reliant hosting; on a cluster you run, forge renders no backups`},
 		"storageAutogrow": {map[string]any{"storageAutogrow": map[string]any{"maxGiB": 50}}, `managed database "orders": storageAutogrow applies to Reliant hosting`},
-		"pooler":          {map[string]any{"pooler": map[string]any{}}, `managed database "orders": pooler is not rendered on a cluster you run by this forge release`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -108,5 +107,62 @@ func TestExpandTierDeclarationsRefusesAPooledDatabaseRef(t *testing.T) {
 	spec["env"] = []any{map[string]any{"name": "DATABASE_URL", "databaseRef": map[string]any{"name": "orders"}}}
 	if _, err := expandTierDeclarations([]any{w}, nil, nil); err != nil {
 		t.Errorf("an unpooled databaseRef was refused: %v", err)
+	}
+}
+
+// A cluster-bound database that declares a pooler expands into its Cluster
+// and a CloudNativePG Pooler in front of it: the same declaration renders the
+// same PgBouncer on a cluster you run as on hosting, and is no longer
+// refused. The refusal message of a pooled reference names what to dial by
+// hand meanwhile.
+//
+// MUTATION VERIFIED RED: restoring pooler's selfManagedDatabaseRefusals line
+// refuses the expansion; dropping the render leaves no Pooler.
+func TestExpandTierDeclarationsRendersAPooler(t *testing.T) {
+	rec := databaseRecord("orders", "shop-data")
+	rec["spec"] = map[string]any{"pooler": map[string]any{"mode": "session", "instances": 2}}
+	out, err := expandTierDeclarations([]any{rec}, nil, nil)
+	if err != nil {
+		t.Fatalf("a pooler on a cluster you run was refused: %v", err)
+	}
+	var pooler map[string]any
+	for _, o := range out {
+		if m, _ := o.(map[string]any); m["kind"] == "Pooler" {
+			pooler = m
+		}
+	}
+	if pooler == nil {
+		t.Fatalf("no Pooler expanded: %v", out)
+	}
+	md, _ := pooler["metadata"].(map[string]any)
+	spec, _ := pooler["spec"].(map[string]any)
+	pgb, _ := spec["pgbouncer"].(map[string]any)
+	if md["name"] != "orders-pooler-rw" || md["namespace"] != "shop-data" || spec["type"] != "rw" ||
+		spec["instances"] != int64(2) || pgb["poolMode"] != "session" ||
+		!reflect.DeepEqual(spec["cluster"], map[string]any{"name": "orders"}) {
+		t.Errorf("Pooler = %#v", pooler)
+	}
+
+	w := workloadRecord("api", "")
+	w["spec"].(map[string]any)["env"] = []any{map[string]any{"name": "DATABASE_URL", "databaseRef": map[string]any{"name": "orders", "pooled": true}}}
+	_, err = expandTierDeclarations([]any{rec, w}, nil, nil)
+	for _, want := range []string{"orders-pooler-app", "host orders-pooler-rw, port 5432", "Secret orders-app"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("expand = %v, want it to name %q", err, want)
+		}
+	}
+}
+
+// A name that collides with what a database's pooler creates in the same
+// namespace is refused before anything is applied, workloads or not.
+func TestExpandTierDeclarationsRefusesPoolerNameCollisions(t *testing.T) {
+	pooled := databaseRecord("orders", "shop-data")
+	pooled["spec"] = map[string]any{"pooler": map[string]any{}}
+	_, err := expandTierDeclarations([]any{pooled, databaseRecord("orders-pooler", "shop-data")}, nil, nil)
+	if want := `database "orders-pooler" publishes its credential as "orders-pooler-app"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expand = %v, want it to contain %q", err, want)
+	}
+	if _, err := expandTierDeclarations([]any{databaseRecord("orders", "shop-data"), databaseRecord("orders-pooler", "shop-data")}, nil, nil); err != nil {
+		t.Errorf("the same names with no pooler were refused: %v", err)
 	}
 }

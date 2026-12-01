@@ -42,6 +42,9 @@ func TestConfigCheckEnvIsTheRenderWithPlaceholders(t *testing.T) {
 		deployv1alpha1.EnvVar{Name: "DELIVERY_SIGNER_ENABLED", Value: "true"},
 		secretEnv("INTERNAL_SERVICE_SECRET"),
 		deployv1alpha1.EnvVar{Name: "DATABASE_URL", DatabaseRef: &deployv1alpha1.DatabaseRef{Name: "cp"}},
+		// A pooled reference reads a Secret too (the pooler's credential):
+		// a placeholder like any other reference, never a literal.
+		deployv1alpha1.EnvVar{Name: "POOLED_DATABASE_URL", DatabaseRef: &deployv1alpha1.DatabaseRef{Name: "cp", Pooled: true}},
 		deployv1alpha1.EnvVar{Name: "POD_NAME", FieldRef: &deployv1alpha1.FieldRef{FieldPath: "metadata.name"}},
 	)
 	w.Spec.Volumes = []deployv1alpha1.Volume{
@@ -54,8 +57,9 @@ func TestConfigCheckEnvIsTheRenderWithPlaceholders(t *testing.T) {
 		"DELIVERY_SIGNER_ENABLED":   "true",
 		"INTERNAL_SERVICE_SECRET":   forgeconfig.CheckPlaceholder,
 		"DATABASE_URL":              forgeconfig.CheckPlaceholder,
+		"POOLED_DATABASE_URL":       forgeconfig.CheckPlaceholder,
 		"POD_NAME":                  forgeconfig.CheckPlaceholder,
-		forgeconfig.CheckPresentEnv: "DATABASE_URL,INTERNAL_SERVICE_SECRET,POD_NAME",
+		forgeconfig.CheckPresentEnv: "DATABASE_URL,INTERNAL_SERVICE_SECRET,POD_NAME,POOLED_DATABASE_URL",
 		forgeconfig.CheckMountsEnv:  "/etc/cp",
 	}
 	for k, v := range want {

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.19.0] - 2026-12-01
+
+### Added
+
+- **email:** a hosted workload can send through its own SMTP server (EmailOnSMTP) ([#3308](https://github.com/reliant-labs/forge/pull/3308))
+
+### Changed
+
+- **release:** e2e a snapshot bootstrap cut of a Go consumer of the project image ([#3307](https://github.com/reliant-labs/forge/pull/3307))
+
+### Fixed
+
+- **hooks:** pre-push lets a ref through when the remote already has its commits; finds reliant forge ([#3248](https://github.com/reliant-labs/forge/pull/3248))
+
 ## [v1.18.1] - 2026-12-01
 
 ### Changed
@@ -10099,7 +10113,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.18.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.19.0...HEAD
+[v1.19.0]: https://github.com/reliant-labs/forge/compare/v1.18.1...v1.19.0
 [v1.18.1]: https://github.com/reliant-labs/forge/compare/v1.18.0...v1.18.1
 [v1.18.0]: https://github.com/reliant-labs/forge/compare/v1.17.0...v1.18.0
 [v1.17.0]: https://github.com/reliant-labs/forge/compare/v1.16.0...v1.17.0

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.17.0] - 2026-12-01
+
+### Added
+
+- **deploy:** allow sidecars on Reliant hosting ([#3194](https://github.com/reliant-labs/forge/pull/3194))
+- **cli:** forge db query retries while a hosted database wakes ([#3297](https://github.com/reliant-labs/forge/pull/3297))
+
+### Changed
+
+- **cli:** remove flaky TestE2ERouteToOnHostWorkloadResolves (skips on a failed GitHub CRD download) ([#3299](https://github.com/reliant-labs/forge/pull/3299))
+- move CI and testing detail out of the agent memory file into docs/ci.md ([#3264](https://github.com/reliant-labs/forge/pull/3264))
+
 ## [v1.16.0] - 2026-12-01
 
 ### Added
@@ -10070,7 +10082,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.17.0...HEAD
+[v1.17.0]: https://github.com/reliant-labs/forge/compare/v1.16.0...v1.17.0
 [v1.16.0]: https://github.com/reliant-labs/forge/compare/v1.15.0...v1.16.0
 [v1.15.0]: https://github.com/reliant-labs/forge/compare/v1.14.0...v1.15.0
 [v1.14.0]: https://github.com/reliant-labs/forge/compare/v1.13.0...v1.14.0

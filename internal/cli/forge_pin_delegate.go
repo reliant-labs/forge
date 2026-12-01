@@ -638,6 +638,8 @@ func handOffNotice(t delegateTarget, res forgedelegate.Result) string {
 		from = "the cached build"
 	case forgedelegate.KindBuilt:
 		from = "just built"
+	case forgedelegate.KindDownloaded:
+		from = "just downloaded"
 	}
 	return fmt.Sprintf("forge: running forge_version %s, which forge.yaml pins (%s — %s)\n", t.pin, from, tail)
 }
@@ -691,7 +693,7 @@ func (t delegateTarget) pinIsNewer() bool {
 // PinnedForge is the forge a project pins, resolved and ready to run. It is
 // pkg/forgepin's Forge, the leaf type a host passes around without linking
 // this package. Source is PinnedSourceSelf, or forgedelegate's KindTools,
-// KindCache or KindBuilt.
+// KindCache, KindDownloaded or KindBuilt.
 type PinnedForge = forgepin.Forge
 
 // init answers pkg/forgepin.Resolve with ResolvePinnedForge whenever the CLI

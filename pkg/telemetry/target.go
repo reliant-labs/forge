@@ -56,6 +56,13 @@ const (
 	// Like Manifests, forge renders no NetworkPolicy for it unless asked:
 	// one selecting the instances would deny every other Postgres caller.
 	AttachManagedDatabase Attachment = "manageddatabase"
+	// AttachKeyValueStore is a forge.KeyValueStore's telemetry: its
+	// declared one, or the default forge renders for it (kcl/
+	// key_value_store_telemetry.k), whose target is the store's one Valkey
+	// pod (`app.kubernetes.io/name: <name>`) and its redis_exporter sidecar.
+	// Like a database, forge renders no NetworkPolicy for it unless asked:
+	// one selecting the pod would deny every client of the store.
+	AttachKeyValueStore Attachment = "keyvaluestore"
 )
 
 // Origin is who declared a target.
@@ -69,7 +76,8 @@ const (
 	OriginDeclared Origin = ""
 	// OriginDefault is a target forge rendered on its own, with no line of
 	// the project's: a forge.ManagedDatabase's default telemetry and the
-	// CloudNativePG operator target that comes with it. It is collected
+	// CloudNativePG operator target that comes with it, and a
+	// forge.KeyValueStore's default telemetry. It is collected
 	// like any other; what changes is what forge SAYS about it: a person
 	// deploying is not warned that a default goes uncollected where the
 	// control plane does not collect hosted telemetry yet, because they
@@ -173,6 +181,7 @@ type Target struct {
 	//     project owns admission (Warnings notes that the collector needs it).
 	//   - nil on AttachManagedDatabase: render NO policy either. A policy
 	//     selecting the instances would deny every other Postgres caller.
+	//   - nil on AttachKeyValueStore: likewise, for the store's clients.
 	//   - true: render it. false: never.
 	//
 	// AdmitCollector resolves it.

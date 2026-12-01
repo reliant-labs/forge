@@ -393,6 +393,7 @@ message AppConfig {
     sensitive: true
     description: "The static signing key: an HS* SHARED SECRET, or a PEM-encoded RS*/ES* PUBLIC key. SENSITIVE — an HS* value verifies AND mints, so it is never an inline manifest value: the deploy projection binds it to valueFrom.secretKeyRef in every environment (dev: the gitignored secrets/dev/ store; staging/prod: an out-of-band Secret forge never sees). Leave it empty when jwt_jwks_url is set. Empty in both means the service can verify nothing and every credential it is shown is rejected — which is the correct closed state, not a bug."
   }];
+{{- if not .NoSignIn}}
 
   // ── OIDC browser sign-in (the PUBLIC/PKCE client) ─────────────────────
   //
@@ -543,6 +544,21 @@ message AppConfig {
     flag: "handoff-redirects"
     description: "Comma-separated allowlist of the redirect URIs a sign-in handoff may send a one-time code to (POST /auth/handoff/start). Each entry is EXACT: https://<sibling host>/<path> (redeems into a session cookie on that host), http://127.0.0.1/<path> or http://[::1]/<path> (a desktop app's loopback listener; any port matches, RFC 8252), or a private-use scheme with a dot (com.example.app:/cb). Wildcards, fragments, queries, http off loopback and 'localhost' are refused, and one bad entry turns the handoff off (logged at ERROR). EMPTY (the default) serves no handoff routes. Needs server-side sessions and the auth_handoffs table."
   }];
+{{- else}}
+
+  // ── Browser sign-in: not declared ──────────────────────────────────────
+  //
+  // This project was born without forge's browser sign-in (no frontend,
+  // --auth-mode none, or --disable sign_in): no oidc_* / idp_* fields, so
+  // no login broker, no server-side sessions, no auth_sessions table. The
+  // API still authenticates every rpc — bearer tokens (the jwt_* fields)
+  // and API keys — and fails closed.
+  //
+  // Field numbers 30-36, 41 and 48-51 are where forge declares the sign-in
+  // fields. Leave them free: to add sign-in later, declare those fields
+  // here and run `forge generate`, which births internal/app/login_broker.go
+  // (`forge skill load auth/no-sign-in`).
+{{- end}}
 
   // ── Roles and key fallback for the token validator ────────────────────
 

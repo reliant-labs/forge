@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -127,12 +126,17 @@ func TestReconcileForgePin_HopNeedingUpgradeIsLeftToUpgrade(t *testing.T) {
 }
 
 // A project linked to a forge checkout (go.work `use`, what --link-forge
-// writes) compiles against that checkout; its go.mod require is the published
-// floor tidy resolves without the workspace. Generate used to "follow" that
-// floor and move the pin BACK from the version project new wrote (owner's
-// dogfood: "forge_version v0.1.47-0.…-67ceee830b1b → v0.1.46"). The pin
-// follows the linked checkout's commit instead.
-func TestReconcileForgePin_LinkedCheckoutIsThePin(t *testing.T) {
+// writes) compiles against that checkout through a gitignored, machine-local
+// file, and generate leaves its committed pin alone in BOTH directions:
+//
+//   - it used to "follow" the go.mod floor and move the pin BACK from the
+//     version project new wrote (owner's dogfood: "forge_version
+//     v0.1.47-0.…-67ceee830b1b → v0.1.46");
+//   - it then followed the checkout instead, which rewrote control-plane's
+//     committed release pin to the pseudo-version of an unreleased local
+//     commit as soon as a go.work was added to compile against it (obs issue
+//     6251e1f0).
+func TestReconcileForgePin_LinkedCheckoutLeavesPin(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a git checkout to derive its pseudo-version; runs in task test")
 	}
@@ -158,32 +162,30 @@ func TestReconcileForgePin_LinkedCheckoutIsThePin(t *testing.T) {
 	git("commit", "-q", "-m", "after the tag")
 	sha := git("rev-parse", "--short=12", "HEAD")
 
-	const forgeYAML = "name: app\nmodule_path: example.com/app\nforge_version: v0.1.46\n"
-	dir, ctx := writePinProject(t, forgeYAML,
-		"module example.com/app\n\ngo 1.24\n\nrequire github.com/reliant-labs/forge v0.1.46\n")
-	writeFileForTest(t, filepath.Join(dir, "go.work"), "go 1.24\n\nuse (\n\t.\n\t"+checkout+"\n)\n")
+	for _, tc := range []struct{ name, pin string }{
+		{"release pin is not moved to the checkout", "v0.1.46"},
+		{"checkout pin is not moved back to the go.mod floor", "v0.1.47-0.20261001000000-67ceee830b1b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forgeYAML := "name: app\nmodule_path: example.com/app\nforge_version: " + tc.pin + "\n"
+			dir, ctx := writePinProject(t, forgeYAML,
+				"module example.com/app\n\ngo 1.24\n\nrequire github.com/reliant-labs/forge v0.1.46\n")
+			writeFileForTest(t, filepath.Join(dir, "go.work"), "go 1.24\n\nuse (\n\t.\n\t"+checkout+"\n)\n")
 
-	out := captureStdout(t, func() {
-		if err := stepReconcileForgePin(ctx); err != nil {
-			t.Fatalf("stepReconcileForgePin: %v", err)
-		}
-	})
-	got, _ := os.ReadFile(filepath.Join(dir, "forge.yaml"))
-	want := regexp.MustCompile(`(?m)^forge_version: v0\.1\.47-0\.\d{14}-` + sha + `$`)
-	if !want.Match(got) {
-		t.Fatalf("forge_version does not name the linked checkout's commit %s (no +dev/+dirty either):\n%s\noutput:\n%s", sha, got, out)
-	}
-	if !strings.Contains(out, "the forge checkout go.work links") {
-		t.Errorf("the pin change must name the linked checkout as its source:\n%s", out)
-	}
-
-	// Converged: a second run says nothing and writes nothing.
-	again := captureStdout(t, func() {
-		if err := stepReconcileForgePin(ctx); err != nil {
-			t.Fatalf("stepReconcileForgePin: %v", err)
-		}
-	})
-	if again != "" {
-		t.Errorf("a converged pin must be left alone, got:\n%s", again)
+			out := captureStdout(t, func() {
+				if err := stepReconcileForgePin(ctx); err != nil {
+					t.Fatalf("stepReconcileForgePin: %v", err)
+				}
+			})
+			if got, _ := os.ReadFile(filepath.Join(dir, "forge.yaml")); string(got) != forgeYAML {
+				t.Fatalf("a go.work link rewrote the committed pin:\n%s\noutput:\n%s", got, out)
+			}
+			// The run says which forge it is under and that the pin stays.
+			for _, want := range []string{checkout, sha, "forge_version stays " + tc.pin, "go work edit -dropuse="} {
+				if !strings.Contains(out, want) {
+					t.Errorf("the linked-pin note does not mention %q:\n%s", want, out)
+				}
+			}
+		})
 	}
 }

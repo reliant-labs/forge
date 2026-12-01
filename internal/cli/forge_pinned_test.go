@@ -37,6 +37,7 @@ func pinnedResolverProbing(t *testing.T, versionOf func(path string, args []stri
 	h, installs := armDelegation(t)
 	pinDelegateResolver = func(w io.Writer) *forgedelegate.Resolver {
 		return &forgedelegate.Resolver{
+			Fetch:   noPinRelease,
 			Log:     w,
 			Version: func(_ context.Context, path string) (string, error) { return versionOf(path, nil), nil },
 			CommandVersion: func(_ context.Context, path string, args []string) (string, error) {

@@ -147,9 +147,9 @@ byte, so the two cannot drift. A cosmetic change (a comment) needs none.
 Run the cheapest tier that answers your question (full rules: `docs/ci.md`,
 "Testing tiers"):
 
-1. **Every edit:** `task test:short -- ./internal/<pkg>/...`, only the packages you touched.
-2. **Before committing:** `task test -- ./internal/<pkg>/...` (full mode, `-race`), so your gated slow tests run.
-3. **Once, at the end:** `task test` plus `task test:e2e` (`-- -run <regex>` to narrow); both exceed ~2 minutes, so run them in the background.
+1. **Inner loop — every edit:** `task test:short -- ./internal/<pkg>/...`, naming only the packages you touched (`go test -short`, cached, no `-race`).
+2. **Package-targeted — before committing:** `task test -- ./internal/<pkg>/...`. Full mode (no `-short`, with `-race`) for the packages you touched, so the gated slow tests run too. **`internal/cli` is the exception:** its whole full lane does not finish inside the 45m package timeout on a loaded shared host (CI splits it 4 ways, `scripts/ci-test-full-shard.sh`), so name the tests you touched: `task test -- ./internal/cli/ -run '^(TestA|TestB)$'`. Main's sharded run covers the rest.
+3. **Full gate — once, at the end / main's CI:** `task test` — the whole module in main's three CI lanes from `scripts/ci-test-packages.sh` (unit and `internal/cli` under `-race -count=1`, the guards at `-p 1` without `-race`), each with its own hang budget (15m / 45m / 30m) — plus the e2e corpus: `task test:e2e` (`go test -tags e2e -count=1 -timeout 60m -run '^TestE2E' ./internal/cli/`; narrow it with `task test:e2e -- -run <regex>`). The e2e tests are `t.Parallel()` (independent projects in separate temp dirs, forge binary built once via `sync.Once`), so wall-clock is roughly the slowest fixture. Run it in the background: the full lane, `internal/cli` / `internal/tierguard` in full mode, and the e2e corpus all exceed ~2 minutes.
 
 - A test over **2s** skips under `testing.Short()` (`t.Skip("<why>; runs in task test")`) or bypasses its slow side effect; gate, never weaken the assertion. A fixture that waits on something it never needed is a fixture bug: fix it.
 - A test that runs under `-short` must be **cache-sound**: repo files read by a child process (`go build`, `git`, `kcl`, `node`) are invisible to Go's test cache, so such a test skips under `-short` or opens/stats those inputs itself.

@@ -33,11 +33,14 @@ import (
 // caller turns that into the actionable message, because what to say
 // depends on what the caller was trying to do.
 func controlPlaneDeclaration(ctx context.Context, envName string) (*cloud.Declaration, error) {
-	entities, err := RenderKCL(ctx, projectDirForKCL(), envName)
+	projectDir := projectDirForKCL()
+	entities, err := RenderKCL(ctx, projectDir, envName)
 	if err != nil {
 		return nil, fmt.Errorf("render KCL for env %q: %w", envName, err)
 	}
-	return declarationFromEntities(entities), nil
+	decl := declarationFromEntities(entities)
+	recordControlPlane(projectDir, envName, decl)
+	return decl, nil
 }
 
 // declarationFromEntities maps the rendered entity onto the cloud

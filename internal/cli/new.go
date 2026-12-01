@@ -132,7 +132,7 @@ service and a frontend, every env declares a managed database, which hosting
 provisions and bills. --disable migrations alone keeps it.
 
 Valid feature names: orm, codegen, migrations, ci, build, deploy,
-contracts, docs, frontend, observability, hot_reload.
+contracts, docs, frontend, observability, hot_reload, sign_in.
 
 --connect picks the connect-go major a service project's Go code targets:
 v2 (connectrpc.com/connect/v2, the default) or v1 (connectrpc.com/connect,
@@ -150,7 +150,7 @@ native (the default) scaffolds today's: the users in deploy/kcl/identity.k,
 the dev identity provider and mail catcher, the sign-in pages and the route
 guard. none scaffolds an app nobody signs in to: no identity, no dev IdP, a
 public frontend with no route guard, no sign-in pages and no session requests,
-and a login broker that is never mounted. The API still authenticates,
+and no login broker. The API still authenticates,
 fail-closed: an rpc answers anonymous callers only when its proto declares
 ` + "`option (forge.v1.method) = {auth_required: false}`" + `; every other rpc
 answers 401, because nothing can issue the token it requires. So in such a
@@ -158,11 +158,23 @@ project ` + "`forge scaffold`" + ` births each entity's CRUD rpcs with
 auth_required: false written out, and ` + "`forge lint`" + ` warns about any rpc
 that still requires a caller.
 
+A project with no --frontend is born without forge's browser sign-in: its
+config declares the bearer-token (jwt_*) fields and none of the oidc_*/idp_*
+ones, so it gets no login broker (internal/app/login_broker.go), no Sessions
+provider, no auth_sessions table and no idp-steps.yaml. Bearer tokens and API
+keys authenticate every rpc as before. --disable sign_in says the same for a
+project WITH a frontend whose users sign in through someone else (Clerk, Auth0,
+a hosted page): no identity, dev IdP, sign-in pages or broker, and, unlike
+--auth-mode none, the API keeps requiring a credential on every rpc that does
+not declare auth_required: false. It pins features.sign_in: false, so
+` + "`forge generate`" + ` never births the broker later.
+
 Example:
   forge project new my-project --mod github.com/example/my-project
   forge project new my-project --mod github.com/example/my-project --service gateway
   forge project new my-project --mod github.com/example/my-project --frontend web
   forge project new my-project --mod github.com/example/my-project --frontend web --auth-mode none
+  forge project new my-project --mod github.com/example/my-project --frontend web --disable sign_in
   forge project new my-project --mod github.com/example/my-project --service orders --connect v1
   forge project new mycli      --mod github.com/example/mycli --kind cli
   forge project new mylib      --mod github.com/example/mylib --kind library
@@ -547,6 +559,13 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	if err := validateComponentNames(serviceNames, frontendNames, disableFeatures); err != nil {
 		return err
 	}
+	newSignInOff = disablesSignIn(disableFeatures)
+	defer func() { newSignInOff = false }()
+	if newSignInOff && newAuthMode == authModeNative {
+		return cliutil.UserErr(Name()+" project new",
+			"--auth-mode native asks for forge's sign-in system, and --disable sign_in leaves it out", "",
+			"drop one: --disable sign_in for a frontend that signs in through another provider, --auth-mode native for forge's")
+	}
 
 	// An in-place target may already hold a frontend app. Refuse to scaffold
 	// a same-named second one beside it before anything is written; any
@@ -596,7 +615,7 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 
 	announceNewProject(projectName, targetPath, serviceNames, frontendNames)
 	if kindNormalized == config.ProjectKindService {
-		fmt.Println(newAuthSummary(newAuthMode, len(frontendNames) > 0))
+		fmt.Println(newAuthSummary(newAuthMode, len(frontendNames) > 0, newSignInOff))
 	}
 
 	_, statErr := os.Stat(filepath.Join(targetPath, ".mcp.json"))
@@ -1374,6 +1393,19 @@ func newNextSteps(projectName string, inPlace bool, kind string, serviceNames []
 				"",
 				"  The UI you will see is starter code, not a design — yours to rewrite.",
 				"      ↳ why, and what finishing it takes, is in your project memory file")
+		} else if hasFrontend && newSignInOff {
+			// No forge sign-in: the frontend is public until the project
+			// wires its own provider, and the API keeps failing closed.
+			out = append(out,
+				"      ↳ applies migrations, seeds demo rows, prints your URLs",
+				"",
+				"  No forge sign-in (--disable sign_in): wire your provider's tokens into",
+				"  internal/app/auth.go; until then every rpc without",
+				"      option (forge.v1.method) = {auth_required: false};",
+				"      ↳ answers 401 — the API still fails closed",
+				"",
+				"  The UI you will see is starter code, not a design — yours to rewrite.",
+				"      ↳ why, and what finishing it takes, is in your project memory file")
 		} else if hasFrontend {
 			// Auth is fail-closed, so every RPC 401s until an identity
 			// provider is wired. `forge env up` does that wiring itself and
@@ -1785,11 +1817,28 @@ func resolveNewAuthMode(changed bool, value, kindFlag string, frontendNames []st
 	return mode, nil
 }
 
+// newSignInOff is whether the `project new` run in progress was passed
+// --disable sign_in (features.sign_in pinned off).
+var newSignInOff bool
+
+// disablesSignIn reports whether --disable names sign_in.
+func disablesSignIn(disable []string) bool {
+	for _, name := range disable {
+		if strings.TrimSpace(strings.ToLower(name)) == config.FeatureSignIn {
+			return true
+		}
+	}
+	return false
+}
+
 // newAuthSummary is the one line `project new` prints about authentication,
 // so the choice is visible whether or not --auth-mode was passed: what was
 // scaffolded, and the flag that picks the other.
-func newAuthSummary(mode string, hasFrontend bool) string {
+func newAuthSummary(mode string, hasFrontend, signInOff bool) string {
 	switch {
+	case signInOff && hasFrontend && mode != authModeNone:
+		return "  Auth: no forge sign-in (--disable sign_in) — no identity, dev IdP, login broker or sign-in pages; wire your own issuer in internal/app/auth.go. " +
+			"The API still fails closed: an rpc answers anonymous callers only if its proto declares `auth_required: false`; every other rpc needs a bearer token or API key."
 	case mode == authModeNone && hasFrontend:
 		return "  Auth: none (--auth-mode none) — no identity, dev IdP or sign-in pages; the frontend is public. " +
 			"An rpc answers anonymous callers only if its proto declares `auth_required: false` (`forge scaffold` writes it on entity rpcs); every other rpc answers 401."
@@ -1797,7 +1846,7 @@ func newAuthSummary(mode string, hasFrontend bool) string {
 		return "  Auth: native sign-in — managed identity (deploy/kcl/identity.k), the dev IdP, sign-in pages and a route guard. " +
 			"--auth-mode none scaffolds an app nobody signs in to."
 	default:
-		return "  Auth: no sign-in system (no --frontend) — an rpc needs a bearer token or API key unless its proto declares `auth_required: false`."
+		return "  Auth: no sign-in system (no --frontend) — no login broker or sessions table; an rpc needs a bearer token or API key unless its proto declares `auth_required: false`."
 	}
 }
 
@@ -2311,7 +2360,7 @@ func applyDisableFlags(gen *generator.ProjectGenerator, disable []string) error 
 var disableableFeatures = []config.FeatureName{
 	config.FeatureORM, config.FeatureCodegen, config.FeatureMigrations, config.FeatureCI,
 	config.FeatureBuild, config.FeatureDeploy, config.FeatureContracts, config.FeatureFrontend,
-	config.FeatureObservability, config.FeatureHotReload,
+	config.FeatureObservability, config.FeatureHotReload, config.FeatureSignIn,
 }
 
 // rootModuleOwnsGen reports whether the module at dir already owns gen/: dir

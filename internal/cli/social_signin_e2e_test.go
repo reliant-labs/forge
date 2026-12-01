@@ -72,6 +72,8 @@ func TestE2ESocialSignInGitHubAndGoogleAgainstZitadel(t *testing.T) {
 	runCmd(t, dir, forgeBin, "project", "new", "socialapp", "--mod", "example.com/socialapp", "--service", "widgets")
 	projectDir := filepath.Join(dir, "socialapp")
 	addCorpusForgePkgReplace(t, projectDir)
+	// Born with no frontend, so with no browser sign-in: grow it.
+	growBrowserSignInE2E(t, forgeBin, projectDir, "socialapp")
 	protoPath := filepath.Join(projectDir, "proto", "services", "widgets", "v1", "widgets.proto")
 	proto := readFileE2E(t, protoPath) + `
 // forge:entity

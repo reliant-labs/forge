@@ -4234,6 +4234,22 @@ _Enforced · Forge, on any infrastructure_
 - source [`kcl/schema.k`](../kcl/schema.k)
 - library [`pkg/observe`](../pkg/observe)
 
+<a id="key-value-store-telemetry"></a>
+
+### Key-value stores watched by default
+
+A key-value store forge or the platform runs gets its Valkey's metrics, logs, a check, a dashboard and alerts with no line of config, including a critical alert before a durable store fills and starts refusing writes.
+
+_Enforced · Forge, on any infrastructure_
+
+**Why:** A durable store never evicts, so at its memory limit every write fails, and in a job queue that is a job never enqueued. The default pages at 90% of maxmemory, on refused writes and on a failing AOF or snapshot save; `telemetry` on the store replaces it, `default_telemetry = False` turns it off.
+
+**Evidence:**
+
+- source [`kcl/key_value_store_telemetry.k`](../kcl/key_value_store_telemetry.k)
+- source [`kcl/render.k`](../kcl/render.k)
+- source [`pkg/deploy/render_keyvaluestore.go`](../pkg/deploy/render_keyvaluestore.go)
+
 <a id="node-telemetry"></a>
 
 ### Telemetry for any Node process

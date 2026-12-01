@@ -353,6 +353,16 @@ func obsScope(info obsbackend.Info, n obsbackend.Narrow) obsout.Scope {
 func obsFail(d obsDeps, jsonOut bool, schema string, err error) error {
 	if jsonOut {
 		f := obsout.Failed(schema, err, obsbackend.SuggestedOf(err)...)
+		now := time.Now()
+		if d.Now != nil {
+			now = d.Now()
+		}
+		if code, at, ok := obsbackend.Refusal(err, now); ok {
+			f.ReasonCode = code
+			if !at.IsZero() {
+				f.RetryAt = &at
+			}
+		}
 		if werr := (obsout.Schema{Name: schema}).Write(d.Stdout, f, nil); werr != nil {
 			return errors.Join(err, werr)
 		}

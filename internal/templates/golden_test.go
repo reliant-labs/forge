@@ -131,6 +131,18 @@ func projectData() any {
 	}
 }
 
+// composeData is the docker-compose.yml template's slice of the generator's
+// projectTemplateData: the fields it reads.
+type composeData struct {
+	ProjectName     string
+	HasFrontend     bool
+	NoIdentity      bool
+	NoObservability bool
+	NoObjectStorage bool
+	NoKeyValueStore bool
+	NoMailCatcher   bool
+}
+
 // TestGoldenSnapshots renders a curated set of templates with stable data
 // and compares the output byte-for-byte to the corresponding file under
 // testdata/golden/. When the output diverges — even by whitespace — the
@@ -152,6 +164,37 @@ func TestGoldenSnapshots(t *testing.T) {
 			name: "Dockerfile",
 			render: func(t *testing.T) []byte {
 				return renderProject(t, "Dockerfile.tmpl", projectData())
+			},
+		},
+		// The dev stack, once per shape that changes which services it
+		// carries: an app with a browser and users (every optional service
+		// but the ones bound by declaration), a backend that only serves an
+		// API (Postgres and the local telemetry), and one with the
+		// observability feature off as well (Postgres and the app alone).
+		{
+			name: "docker-compose.yml",
+			render: func(t *testing.T) []byte {
+				return renderProject(t, "docker-compose.yml.tmpl", composeData{
+					ProjectName: "demo", HasFrontend: true, NoObjectStorage: true, NoKeyValueStore: true,
+				})
+			},
+		},
+		{
+			name: "docker-compose_backend.yml",
+			render: func(t *testing.T) []byte {
+				return renderProject(t, "docker-compose.yml.tmpl", composeData{
+					ProjectName: "demo", NoIdentity: true,
+					NoObjectStorage: true, NoKeyValueStore: true, NoMailCatcher: true,
+				})
+			},
+		},
+		{
+			name: "docker-compose_minimal.yml",
+			render: func(t *testing.T) []byte {
+				return renderProject(t, "docker-compose.yml.tmpl", composeData{
+					ProjectName: "demo", NoIdentity: true, NoObservability: true,
+					NoObjectStorage: true, NoKeyValueStore: true, NoMailCatcher: true,
+				})
 			},
 		},
 		// The Next.js frontend image, once per `frontends[].output` mode:

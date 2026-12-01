@@ -17,6 +17,7 @@ package serverkit_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -190,5 +191,74 @@ func TestRun_DevelopmentCORSWithoutFactoryIsBootError(t *testing.T) {
 	if err == nil || !contains(err.Error(), "CORSMiddleware is nil") {
 		t.Fatalf("expected fail-closed CORS boot error in development, got %v — "+
 			"development enables CORS with no origins, so an unwired factory must be rejected", err)
+	}
+}
+
+// TestEdge_NoCORS pins the opt-out for a listener with no browser clients:
+// development needs no CORS factory once the edge declares NoCORS, the
+// factory is never reached even when supplied, and configured origins
+// contradict the declaration loudly instead of being dropped.
+func TestEdge_NoCORS(t *testing.T) {
+	t.Parallel()
+	const marker = "X-Cors-Applied"
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	t.Run("development without a factory boots", func(t *testing.T) {
+		t.Parallel()
+		wrap, err := serverkit.Edge{NoCORS: true}.Wrap(serverkit.Config{Environment: serverkit.EnvDevelopment})
+		if err != nil {
+			t.Fatalf("Wrap: %v — NoCORS must answer the development arm without a CORS factory", err)
+		}
+		rec := httptest.NewRecorder()
+		wrap(ok).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+	})
+
+	t.Run("a supplied factory is not reached", func(t *testing.T) {
+		t.Parallel()
+		factory, calls := markerCORSFactory(marker)
+		wrap, err := serverkit.Edge{CORS: factory, NoCORS: true}.Wrap(serverkit.Config{Environment: serverkit.EnvDevelopment})
+		if err != nil {
+			t.Fatalf("Wrap: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		wrap(ok).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
+		if calls.Load() != 0 || rec.Header().Get(marker) != "" {
+			t.Errorf("CORS layer ran on a NoCORS edge (factory calls %d, %s=%q)", calls.Load(), marker, rec.Header().Get(marker))
+		}
+	})
+
+	t.Run("configured origins contradict it", func(t *testing.T) {
+		t.Parallel()
+		factory, _ := markerCORSFactory(marker)
+		for _, env := range []string{serverkit.EnvDevelopment, "production"} {
+			cfg := serverkit.Config{Environment: env, CORSOrigins: []string{"https://example.com"}}
+			if _, err := (serverkit.Edge{CORS: factory, NoCORS: true}).Wrap(cfg); err == nil || !contains(err.Error(), "NoCORS") {
+				t.Errorf("Environment=%s: Wrap err = %v, want a NoCORS contradiction error", env, err)
+			}
+		}
+	})
+
+	t.Run("without NoCORS development still requires a factory", func(t *testing.T) {
+		t.Parallel()
+		if _, err := (serverkit.Edge{}).Wrap(serverkit.Config{Environment: serverkit.EnvDevelopment}); err == nil {
+			t.Fatal("Wrap succeeded in development with no CORS factory and no NoCORS — the fail-closed check regressed")
+		}
+	})
+}
+
+// TestRun_NoCORSWithOriginsIsBootError: Server.NoCORS carries the same
+// contradiction check as Edge.NoCORS, before the listener binds.
+func TestRun_NoCORSWithOriginsIsBootError(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(":0")
+	cfg.CORSOrigins = []string{"https://example.com"}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	err := serverkit.Run(ctx, cfg, serverkit.Server{Handler: emptyHandler(), NoCORS: true})
+	if err == nil || !contains(err.Error(), "NoCORS") {
+		t.Fatalf("expected a NoCORS contradiction boot error, got %v", err)
 	}
 }

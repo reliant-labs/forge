@@ -76,7 +76,9 @@
 // project nobody had asked to bridge got .forge-link/ on its first generate.
 // The workspace root is a maintainer's dev-loop artifact; scattering one into
 // a project that did not opt in changes how its install resolves for no
-// benefit.
+// benefit. For the same reason it goes when the go.work link goes
+// (removeStaleBridge): a twin outliving its opt-in kept a project's installs
+// on the root's lockfile with nothing left to say why.
 package generator
 
 import (
@@ -90,6 +92,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/forgecompat"
+	"github.com/reliant-labs/forge/internal/frontenddeps"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 )
@@ -227,7 +230,7 @@ var devBridgeIgnoreEntries = []string{
 func EnsureDevWebRuntimeLink(projectDir string) {
 	target, ok := devWebRuntimeCheckout(projectDir)
 	if !ok {
-		removeModuleCacheBridge(projectDir)
+		removeStaleBridge(projectDir)
 		return
 	}
 	npmMembers, pnpmMembers := splitBridgeMembers(projectDir, bridgeMembers(projectDir))
@@ -247,12 +250,19 @@ func EnsureDevWebRuntimeLink(projectDir string) {
 	if len(pnpmMembers) > 0 {
 		ignore = append(append([]string(nil), ignore...), devBridgePnpmIgnoreEntries...)
 	}
-	if err := ensureGitignoreEntries(filepath.Join(projectDir, ".gitignore"), ignore); err != nil {
+	added, err := ensureGitignoreEntries(filepath.Join(projectDir, ".gitignore"), ignore)
+	if err != nil {
 		// Refuse to write files we could not first make uncommittable —
 		// that is the failure mode this change exists to eliminate.
 		fmt.Fprintf(os.Stderr, "warning: could not ignore the dev %s bridge in %s (%v); bridge not written\n",
 			WebRuntimePackage, projectDir, err)
 		return
+	}
+	if len(added) > 0 {
+		// .gitignore is tracked: say what went into it, and why, rather than
+		// leave an unexplained diff.
+		fmt.Printf("📝 .gitignore: added %s so the dev %s bridge (the project's go.work links a forge checkout) can never be committed\n",
+			strings.Join(added, " "), WebRuntimePackage)
 	}
 
 	if len(npmMembers) == 0 {
@@ -287,9 +297,18 @@ func EnsureDevWebRuntimeLink(projectDir string) {
 		case len(pnpmMembers) > 0:
 			install = "pnpm install"
 		}
+		lockNote := ""
+		if len(pnpmMembers) > 0 {
+			// The frontend's tracked pnpm-lock.yaml stays byte-identical, but
+			// it is not what the root install resolves from.
+			lockNote = fmt.Sprintf(" forge now installs %s at the project root, from the root's own gitignored "+
+				"pnpm-lock.yaml rather than each frontend's, so versions there can differ from the frontend lockfile.",
+				strings.Join(pnpmMembers, ", "))
+		}
 		fmt.Printf("🔗 Dev forge build: %s is bridged to the local checkout via %s/ "+
-			"(gitignored; your frontends' package.json keeps %s). Run `%s` at the project root.\n",
-			WebRuntimePackage, devLinkDir, webRuntimePublishedRange, install)
+			"(gitignored; your frontends' package.json keeps %s), because the project's go.work links that checkout.%s "+
+			"Run `%s` at the project root. Unlinking the go.work removes the bridge on the next generate.\n",
+			WebRuntimePackage, devLinkDir, webRuntimePublishedRange, lockNote, install)
 	}
 }
 
@@ -315,51 +334,161 @@ func reconcileNpmBridge(projectDir, rootPath string, members []string) bool {
 	return true
 }
 
-// removeModuleCacheBridge tears down a bridge an earlier forge wrote into the
-// Go MODULE CACHE, and nothing else.
+// removeStaleBridge tears the twin down when nothing warrants it any more,
+// so installs go back to each frontend and its OWN lockfile.
 //
-// forge used to mistake a `go install …@<version>` build — which compiles from
-// $GOMODCACHE/github.com/reliant-labs/forge@<version>/ — for a dev checkout,
-// and linked .forge-link/web-runtime into that read-only tree. Discovery no
-// longer does that (buildinfo.forgeRootFromFile), but the link it left behind
-// outlives the fix: `npm install` at the root keeps trying to create
-// node_modules inside the module cache and fails with EACCES, so the
-// project's frontend test lane stays broken until someone deletes it by hand.
+// Two cases, and nothing else:
 //
-// Only a link that resolves INTO a module cache is removed, together with the
-// root manifest forge wrote for it. A bridge to a real sibling checkout is a
-// maintainer's dev loop and is left exactly as it is — a released forge
-// running in that tree has no business dismantling it. A user's own root
-// package.json is never touched.
-func removeModuleCacheBridge(projectDir string) {
+//   - The project's go.work no longer links a forge checkout. The twin follows
+//     the Go bridge (see the package comment), so dropping the go.work —
+//     `go work edit -dropuse`, or deleting it — is the opt-out. Leaving the
+//     twin behind kept every later forge install running at the project root
+//     against the root's own gitignored lockfile: a control-plane frontend
+//     went on resolving @bufbuild/protoc-gen-es 2.17.0 over its pnpm-lock.yaml's
+//     2.16.0, and every generate rewrote the header of ~75 *_pb.ts files, long
+//     after the go.work that started it was gone (obs issue 6251e1f0).
+//     GOWORK=off is NOT an opt-out: it switches the workspace off for one
+//     command, and the go.work that records the link is still there.
+//   - The link resolves INTO the Go module cache, whatever the go.work says.
+//     forge used to mistake a `go install …@<version>` build — which compiles
+//     from $GOMODCACHE/github.com/reliant-labs/forge@<version>/ — for a dev
+//     checkout, and linked .forge-link/web-runtime into that read-only tree.
+//     `npm install` at the root then kept trying to create node_modules inside
+//     the module cache and failed with EACCES.
+//
+// A project still linked but not bridged here — on CI, or to a checkout with
+// no web-runtime — keeps whatever twin it has. Only the files the bridge
+// writes are removed (each recognised by its marker) together with the
+// lockfile its root install wrote beside them; a user's own root
+// package.json or pnpm-workspace.yaml is never touched.
+func removeStaleBridge(projectDir string) {
 	link := filepath.Join(projectDir, devLinkDir, "web-runtime")
-	dest, err := os.Readlink(link)
+	intoModCache := false
+	if dest, err := os.Readlink(link); err == nil {
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(link), dest)
+		}
+		intoModCache = buildinfo.IsModuleCachePath(filepath.Clean(dest))
+	}
+	if !intoModCache && !goBridgeDropped(projectDir) {
+		return
+	}
+	members := forgeOwnedBridgeMembers(projectDir)
+	removed, err := removeBridgeFiles(projectDir)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not remove the stale %s bridge in %s: %v\n", WebRuntimePackage, projectDir, err)
 		return
 	}
-	if !filepath.IsAbs(dest) {
-		dest = filepath.Join(filepath.Dir(link), dest)
-	}
-	if !buildinfo.IsModuleCachePath(filepath.Clean(dest)) {
+	if len(removed) == 0 {
 		return
 	}
-	if err := os.Remove(link); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: could not remove the stale %s bridge %s: %v\n", WebRuntimePackage, link, err)
-		return
+	reinstall := markForReinstall(projectDir, members)
+	why := "the project's go.work no longer links a forge checkout"
+	if intoModCache {
+		why = "it pointed into the read-only Go module cache"
 	}
-	_ = os.Remove(filepath.Join(projectDir, devLinkDir)) // only if now empty
-	rootPath := filepath.Join(projectDir, "package.json")
-	if isForgeOwnedWorkspaceRoot(rootPath) {
-		_ = os.Remove(rootPath)
+	next := "Reinstall in each frontend to use the registry copy."
+	if len(reinstall) > 0 {
+		next = "forge's next install of " + strings.Join(reinstall, ", ") + " runs in the frontend, against its own lockfile."
 	}
-	if npmrc := filepath.Join(projectDir, devNpmrcName); isForgeOwnedNpmrc(npmrc) {
-		_ = os.Remove(npmrc)
+	if st, err := os.Stat(filepath.Join(projectDir, "node_modules")); err == nil && st.IsDir() {
+		next += " The root node_modules/ its install wrote is left in place: delete it yourself."
+	}
+	fmt.Printf("🧹 removed the dev %s bridge (%s): %s. %s\n",
+		WebRuntimePackage, strings.Join(removed, ", "), why, next)
+}
+
+// goBridgeDropped reports whether projectDir is no longer linked to a forge
+// checkout by the files that record a link (go.work, a go.mod replace).
+// GOWORK=off does not count: it disables the workspace for one command and
+// leaves the record in place.
+func goBridgeDropped(projectDir string) bool {
+	if strings.TrimSpace(os.Getenv("GOWORK")) == "off" {
+		return false
+	}
+	_, bridged := forgecompat.LocalBridge(projectDir)
+	return !bridged
+}
+
+// forgeOwnedBridgeMembers lists the project-relative frontends the bridge's
+// own root files adopt, read before they are removed.
+func forgeOwnedBridgeMembers(projectDir string) []string {
+	var members []string
+	if root := filepath.Join(projectDir, "package.json"); isForgeOwnedWorkspaceRoot(root) {
+		var pkg struct {
+			Workspaces []string `json:"workspaces"`
+		}
+		if body, err := os.ReadFile(root); err == nil && json.Unmarshal(body, &pkg) == nil {
+			for _, w := range pkg.Workspaces {
+				if !strings.HasPrefix(w, devLinkDir+"/") {
+					members = append(members, w)
+				}
+			}
+		}
 	}
 	if ws := filepath.Join(projectDir, devPnpmWorkspaceName); isForgeOwnedPnpmWorkspace(ws) {
-		_ = os.Remove(ws)
+		members = append(members, pnpmBridgePackages(ws)...)
 	}
-	fmt.Printf("🧹 removed a stale %s bridge into the read-only Go module cache (%s/, root package.json). "+
-		"Reinstall in each frontend to use the registry copy.\n", WebRuntimePackage, devLinkDir)
+	sort.Strings(members)
+	return members
+}
+
+// removeBridgeFiles removes the twin's files from projectDir and names each
+// one it removed, project-relative.
+func removeBridgeFiles(projectDir string) ([]string, error) {
+	var removed []string
+	rm := func(rel string) error {
+		err := os.Remove(filepath.Join(projectDir, filepath.FromSlash(rel)))
+		switch {
+		case err == nil:
+			removed = append(removed, rel)
+		case !errors.Is(err, os.ErrNotExist):
+			return err
+		}
+		return nil
+	}
+	link := filepath.Join(projectDir, devLinkDir, "web-runtime")
+	if _, err := os.Readlink(link); err == nil {
+		if err := rm(devLinkDir + "/web-runtime"); err != nil {
+			return removed, err
+		}
+		_ = os.Remove(filepath.Join(projectDir, devLinkDir)) // only if now empty
+	}
+	if isForgeOwnedWorkspaceRoot(filepath.Join(projectDir, "package.json")) {
+		for _, rel := range []string{"package.json", "package-lock.json"} {
+			if err := rm(rel); err != nil {
+				return removed, err
+			}
+		}
+	}
+	if isForgeOwnedNpmrc(filepath.Join(projectDir, devNpmrcName)) {
+		if err := rm(devNpmrcName); err != nil {
+			return removed, err
+		}
+	}
+	if isForgeOwnedPnpmWorkspace(filepath.Join(projectDir, devPnpmWorkspaceName)) {
+		for _, rel := range []string{devPnpmWorkspaceName, "pnpm-lock.yaml"} {
+			if err := rm(rel); err != nil {
+				return removed, err
+			}
+		}
+	}
+	return removed, nil
+}
+
+// markForReinstall makes each member frontend's installed tree stale, so the
+// next forge install (frontenddeps.Stale) runs in the frontend itself and
+// re-resolves node_modules from that frontend's own lockfile — the tree the
+// bridge's root install left there resolved from the root's. It names the
+// members it marked.
+func markForReinstall(projectDir string, members []string) []string {
+	var marked []string
+	for _, m := range members {
+		if frontenddeps.MarkStale(filepath.Join(projectDir, filepath.FromSlash(m))) {
+			marked = append(marked, m)
+		}
+	}
+	return marked
 }
 
 // devWebRuntimeCheckout returns the absolute web-runtime directory projectDir
@@ -520,11 +649,12 @@ func ensureRelativeSymlink(linkPath, targetDir string) (bool, error) {
 }
 
 // ensureGitignoreEntries appends any of want that the file does not already
-// ignore, under a short explanatory header. Creates the file when absent.
-func ensureGitignoreEntries(path string, want []string) error {
+// ignore, under a short explanatory header, and returns the entries it
+// added. Creates the file when absent.
+func ensureGitignoreEntries(path string, want []string) ([]string, error) {
 	existing, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	body := string(existing)
 
@@ -535,7 +665,7 @@ func ensureGitignoreEntries(path string, want []string) error {
 		}
 	}
 	if len(missing) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	var b strings.Builder
@@ -555,7 +685,7 @@ func ensureGitignoreEntries(path string, want []string) error {
 	for _, entry := range missing {
 		b.WriteString(entry + "\n")
 	}
-	return atomicfile.WriteFile(path, []byte(b.String()), 0o644)
+	return missing, atomicfile.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 // gitignoreHasEntry reports whether body already ignores entry, ignoring

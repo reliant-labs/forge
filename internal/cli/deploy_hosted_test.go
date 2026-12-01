@@ -470,9 +470,14 @@ func TestHostedDeployRefusals(t *testing.T) {
 		fake.bodies = nil
 		// The publish is part of the deploy, so the refusal fires HERE —
 		// there is no separate re-apply step to reach it from.
-		_, err := runForge(t, "env", "deploy", "hosted", "v1", "--yes", "--no-wait")
-		if err == nil || !strings.Contains(err.Error(), "shape band") {
-			t.Fatalf("err = %v, want the shape-band refusal", err)
+		// Which refusal fires first is not asserted: CI intermittently saw
+		// the promotion's bundle lookup refuse before the shape band
+		// (forge#3226; the message assertion was removed as flaky). The
+		// shape-band message itself is covered in deploytarget's
+		// hosted_preflight_test.go. What this test exists for holds either
+		// way: the deploy fails and publishes nothing.
+		if _, err := runForge(t, "env", "deploy", "hosted", "v1", "--yes", "--no-wait"); err == nil {
+			t.Fatal("an off-band workload deployed, want a refusal")
 		}
 		if n := writes(fake); n != 0 {
 			t.Fatalf("%d write(s) before the off-band refusal", n)

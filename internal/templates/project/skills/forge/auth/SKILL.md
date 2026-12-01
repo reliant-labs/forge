@@ -1,6 +1,6 @@
 ---
 name: auth
-description: Authentication — managed identity as the default (forge.ManagedIdentity fills the validator's issuer, audience and the login broker's credentials; bring-your-own issuer is the escape hatch), the owned SetupAuth validator (JWT default with OIDC discovery, Clerk/Firebase variants), the fail-closed interceptor, mixed public/authenticated APIs via auth_required, and how to tell from source whether a server authenticates. Sub-skills: authorization, dev-loop, frontend, sessions, handoff, account, shared-issuer, external-provider, import-users, api-keys, chain.
+description: Authentication — managed identity as the default (forge.ManagedIdentity fills the validator's issuer, audience and the login broker's credentials; bring-your-own issuer is the escape hatch), the owned SetupAuth validator (JWT default with OIDC discovery, Clerk/Firebase variants), the fail-closed interceptor, mixed public/authenticated APIs via auth_required, and how to tell from source whether a server authenticates. Sub-skills: authorization, dev-loop, frontend, sessions, handoff, account, shared-issuer, external-provider, import-users, api-keys, chain, no-sign-in.
 ---
 
 # Authentication
@@ -11,7 +11,7 @@ Authentication is a **middleware, nothing more**: an interceptor validates the r
 
 Everything downstream reads the context: `middleware.GetUser(ctx)` answers **who the caller is**. What that caller may DO, and which rows they may see, is application policy no annotation can express.
 
-Sub-skills: **`auth/authorization`** (`Enrich`, provisioning), **`auth/shared-issuer`** (Zitadel roles, the JWKS snapshot, a rotating broker token), **`auth/dev-loop`** (a token locally, the dev IdP `forge env up` converges), **`auth/frontend`** (native sign-in, the login broker), **`auth/sessions`** (server-side sessions: refresh, sign-out, lifetimes), **`auth/handoff`** (desktop and sibling-host sign-in), **`auth/account`** (account settings on the broker: address, password, social links, sessions, re-authentication), **`auth/external-provider`** (Supabase, Auth0, Clerk, Firebase: the validator, the provider name, the caller), **`auth/import-users`** (moving users from another provider onto managed identity, ids and password hashes kept), **`auth/api-keys`**, **`auth/chain`** (audiences, public rpcs), **`auth/public-pages`** (pages a signed-out visitor can open).
+Sub-skills: **`auth/authorization`** (`Enrich`, provisioning), **`auth/shared-issuer`** (Zitadel roles, the JWKS snapshot, a rotating broker token), **`auth/dev-loop`** (a token locally, the dev IdP `forge env up` converges), **`auth/frontend`** (native sign-in, the login broker), **`auth/sessions`** (server-side sessions: refresh, sign-out, lifetimes), **`auth/handoff`** (desktop and sibling-host sign-in), **`auth/account`** (account settings on the broker: address, password, social links, sessions, re-authentication), **`auth/external-provider`** (Supabase, Auth0, Clerk, Firebase: the validator, the provider name, the caller), **`auth/import-users`** (moving users from another provider onto managed identity, ids and password hashes kept), **`auth/api-keys`**, **`auth/chain`** (audiences, public rpcs), **`auth/public-pages`** (pages a signed-out visitor can open), **`auth/no-sign-in`** (no frontend, `--auth-mode none`, `--disable sign_in`).
 
 ## The default: managed identity
 
@@ -22,13 +22,9 @@ A project with a frontend declares its users once, in `deploy/kcl/identity.k` (`
 - **Hosted:** the control plane delivers the same values; `deploy/managed-identity` has the fields, what each runtime receives, and what is refused.
 - **Bring your own issuer** (Auth0, Okta, Keycloak, a Zitadel you run) stays supported and is the escape hatch: declare no `identity` in that env and set `jwt_issuer` / `oidc_client_id` in its `config.k` (see "Swapping the IdP").
 
-## No sign-in system (`--auth-mode none`)
+## Projects without sign-in (sub-skill `auth/no-sign-in`)
 
-`forge project new <name> --frontend web --auth-mode none` scaffolds an app nobody signs in to: no `deploy/kcl/identity.k`, no `identity` on any env, no dev IdP or mail catcher, no IdP in `docker-compose.yml`, and a public frontend (no route guard mounted, no sign-in screens; `auth/frontend`). The login broker is still scaffolded but never mounted: with no identity, its config is empty. `--auth-mode native` (the default) is today's managed identity. Nothing records the choice: identity.k being absent IS the answer, and `forge generate` keeps it.
-
-**The API still fails closed.** `SetupAuth`, the interceptor and `AnonymousOK: false` are unchanged, so `auth_required` keeps its meaning: an rpc without `auth_required: false` answers **401 to every caller**, since no issuer exists to mint the token it requires. Entity CRUD rpcs are born `auth_required: false` in the proto; a custom rpc is public once its proto says so, and lint names the rest (`forge-auth-required-no-sign-in`). The frontend never calls `/auth/*`. Older projects: `migrations/v1.11.0/auth-none-public`.
-
-**Adding sign-in later** has no single command. Write `deploy/kcl/identity.k` (copy the `ManagedIdentity` from a scratch `forge project new x --frontend web`), import it and set `identity` in each env's `main.k` (dev: on the `idp` HostInfra, with `mail` beside it), run `forge generate` (the compose IdP comes back), and gate the frontend (`auth/frontend`).
+A project with no frontend, or made with `--auth-mode none` or `--disable sign_in`, is born without forge's browser sign-in (no identity, dev IdP, login broker, sessions table or `idp-steps.yaml`); the API still fails closed. What each choice leaves out, `features.sign_in`, and adding sign-in later: `auth/no-sign-in`.
 
 ## Choosing the validator (owned code, not config)
 

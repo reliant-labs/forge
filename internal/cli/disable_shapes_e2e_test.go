@@ -67,6 +67,8 @@ func TestE2EProjectNewDisableShapes(t *testing.T) {
 		{name: "frontend", disable: "frontend", components: service},
 		{name: "observability", disable: "observability", components: both},
 		{name: "hot_reload", disable: "hot_reload", components: both},
+		// A frontend whose users sign in through another provider.
+		{name: "sign_in", disable: "sign_in", components: both},
 		// TestE2EFrontendOnlyLifecycle's shape: a static site with no backend.
 		{name: "frontend-only", disable: "orm,migrations,codegen,observability,ci,contracts",
 			components: slices.Concat(frontend, []string{"--output", "static", "--routes", "none"})},
@@ -87,6 +89,17 @@ func TestE2EProjectNewDisableShapes(t *testing.T) {
 			// project new exits non-zero when its own generate run fails.
 			runCmd(t, dir, forgeBin, args...)
 			projectDir := filepath.Join(dir, "shape")
+			if tc.disable == "sign_in" {
+				// No identity, broker or sessions, and — unlike --auth-mode
+				// none — no declaration that makes born rpcs public.
+				assertNoBrowserSignInE2E(t, projectDir)
+				if !strings.Contains(readFileE2E(t, filepath.Join(projectDir, "forge.yaml")), "sign_in: false") {
+					t.Error("--disable sign_in must pin features.sign_in: false in forge.yaml")
+				}
+				if strings.Contains(readFileE2E(t, filepath.Join(projectDir, "deploy", "kcl", "dev", "main.k")), "# forge:auth-mode none") {
+					t.Error("--disable sign_in must not declare --auth-mode none: the API keeps failing closed")
+				}
+			}
 
 			runCmdTimeout(t, projectDir, 10*time.Minute, forgeBin, "generate")
 			runCmdTimeout(t, projectDir, 10*time.Minute, "go", "build", "./...")

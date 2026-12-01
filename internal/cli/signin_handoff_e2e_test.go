@@ -54,6 +54,8 @@ func TestE2ESignInHandoffAgainstZitadel(t *testing.T) {
 	runCmd(t, dir, forgeBin, "project", "new", "handoffapp", "--mod", "example.com/handoffapp", "--service", "widgets")
 	projectDir := filepath.Join(dir, "handoffapp")
 	addCorpusForgePkgReplace(t, projectDir)
+	// Born with no frontend, so with no browser sign-in: grow it.
+	growBrowserSignInE2E(t, forgeBin, projectDir, "handoffapp")
 
 	protoPath := filepath.Join(projectDir, "proto", "services", "widgets", "v1", "widgets.proto")
 	proto := readFileE2E(t, protoPath) + `

@@ -25,6 +25,31 @@ func extractMember(archivePath, assetName, member, dest string, mode os.FileMode
 	})
 }
 
+// ExtractExecutable is extractMember for a caller outside this package that
+// verified the archive itself (internal/forgedelegate, which installs forge's
+// own release binary): the regular file whose base name is member, out of the
+// .zip or .tar.gz at archivePath (assetName decides which), written to dest
+// with mode.
+func ExtractExecutable(archivePath, assetName, member, dest string, mode os.FileMode) error {
+	return extractMember(archivePath, assetName, member, dest, mode)
+}
+
+// ReadMember returns the contents of the regular file whose base name is
+// member, out of the .zip or .tar.gz at archivePath (assetName decides
+// which), refusing one larger than limit bytes.
+func ReadMember(archivePath, assetName, member string, limit int64) ([]byte, error) {
+	var data []byte
+	err := readMember(archivePath, assetName, member, func(src io.Reader, size int64) error {
+		if size < 0 || size > limit {
+			return fmt.Errorf("read %s from %s: size %d is out of range", member, assetName, size)
+		}
+		var err error
+		data, err = io.ReadAll(io.LimitReader(src, size))
+		return err
+	})
+	return data, err
+}
+
 // readMember passes the archive member named member to consume, with its
 // declared size.
 func readMember(archivePath, assetName, member string, consume func(io.Reader, int64) error) error {

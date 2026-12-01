@@ -81,9 +81,13 @@ func renderComposeFor(t *testing.T, hasFrontend bool) composeFile {
 func renderComposeWith(t *testing.T, hasFrontend, noIdentity bool) composeFile {
 	t.Helper()
 	out, err := ProjectTemplates().Render("docker-compose.yml.tmpl", struct {
-		ProjectName string
-		HasFrontend bool
-		NoIdentity  bool
+		ProjectName     string
+		HasFrontend     bool
+		NoIdentity      bool
+		NoObservability bool
+		NoObjectStorage bool
+		NoKeyValueStore bool
+		NoMailCatcher   bool
 	}{ProjectName: "shopdemo", HasFrontend: hasFrontend, NoIdentity: noIdentity})
 	if err != nil {
 		t.Fatalf("render docker-compose.yml.tmpl: %v", err)

@@ -174,7 +174,7 @@ func MapCloudError(err error) error {
 	case "invalid_argument", "not_found", "out_of_range", "aborted", "already_exists":
 		return (&Error{Code: ExitWrong}).Cause(err)
 	case "resource_exhausted":
-		return Undetermined("the control plane's query quota is exhausted; retry later").Cause(err)
+		return Undetermined("%s", exhaustedMessage(FailureOf(err))).Cause(err)
 	}
 	return (&Error{Code: ExitUndetermined}).Cause(err)
 }

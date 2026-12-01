@@ -289,10 +289,13 @@ var shippedRules = []rolloutGroup{
 var newRules = []rolloutGroup{
 	// The MCP lane (docs/proposals/mcp-from-rpcs.md §6): the rpcs a project
 	// opts in to serving as MCP tools, judged for description, the
-	// mutating acknowledgement and shape. Tool count stays a warning.
+	// mutating acknowledgement and shape. Tool count stays a warning. The
+	// row was first declared v1.13.0, but the lane (#3100, reverted in #3215,
+	// relanded in #3216) merged after the commit tagged v1.14.0, so neither
+	// tag carries it: it first ships in v1.15.0 and gates from v1.16.0.
 	{
-		IntroducedIn: "v1.13.0",
-		Grace:        &rolloutGrace{Until: "v1.14.0", Reason: "MCP declarations are new; a project that opts rpcs in needs a release to write tool descriptions and field comments before the MCP rules gate"},
+		IntroducedIn: "v1.15.0",
+		Grace:        &rolloutGrace{Until: "v1.16.0", Reason: "MCP declarations are new; a project that opts rpcs in needs a release to write tool descriptions and field comments before the MCP rules gate"},
 		Rules:        []string{"forgeconv-mcp-described", "forgeconv-mcp-mutating", "forgeconv-mcp-shape"},
 	},
 	// forge lint --telemetry: declared telemetry (forge.Telemetry) judged for

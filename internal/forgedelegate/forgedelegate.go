@@ -15,14 +15,22 @@
 //     (`task tools` / scripts/install-tools.sh installs it there);
 //  2. the content-addressed cache, <user cache>/forge/pinned/<version>/…
 //     A pseudo-version names one commit, so an entry never goes stale;
-//  3. a build: `go install github.com/reliant-labs/forge/cmd/forge@<version>`
-//     into a temp dir that is renamed into the cache, so a build that dies
-//     never leaves a half-written binary where step 2 would trust it. One
-//     process builds an entry at a time, in a heavy slot, with its scratch
-//     inside the temp dir (stage).
+//  3. the pin's signed release binary (release.go): forge_<os>_<arch>.tar.gz,
+//     about 60 MB, verified against the checksums signed for the release and
+//     installed into that cache entry. The scaffolded scripts/forge.sh fills
+//     the same entry the same way, so either one serves the other;
+//  4. when no release serves the pin (a pseudo-version, a platform releases
+//     do not cover, no network to GitHub), a build, saying why:
+//     `go install github.com/reliant-labs/forge/cmd/forge@<version>` (about
+//     1.5 GB of modules and a minute or more of linking, once).
+//
+// Steps 3 and 4 work in a temp dir that is renamed into the cache, so an
+// install that dies never leaves a half-written binary where step 2 would
+// trust it. One process installs an entry at a time; a build also takes a
+// heavy slot, and keeps its scratch inside the temp dir (stage).
 //
 // A pin carrying +dirty (a forge built from a modified working tree, which
-// `forge project new` stamps as it is) is the exception to 2 and 3: it names
+// `forge project new` stamps as it is) is the exception to 2, 3 and 4: it names
 // no commit, so no build can be it and no cache keyed by its spelling can hold
 // it. `go install …@<pin>+dirty` drops the metadata and builds the clean
 // commit, WITHOUT the edits, and a cache entry of that build was served for
@@ -135,8 +143,8 @@ type Result struct {
 	Path string
 	// Source says where it came from, for the one-line notice.
 	Source string
-	// Kind says where it came from, for a program: KindTools, KindCache or
-	// KindBuilt.
+	// Kind says where it came from, for a program: KindTools, KindCache,
+	// KindDownloaded or KindBuilt.
 	Kind string
 }
 
@@ -148,6 +156,8 @@ const (
 	KindCache = "cache"
 	// KindBuilt is a build this call made.
 	KindBuilt = "built"
+	// KindDownloaded is a release binary this call downloaded and verified.
+	KindDownloaded = "downloaded"
 )
 
 // CacheDirEnv relocates the builds the resolver keeps (default
@@ -155,11 +165,11 @@ const (
 // isolation.
 const CacheDirEnv = "FORGE_PINNED_CACHE"
 
-// Resolver finds or builds forge binaries. The zero value is usable; the func
-// fields are seams for tests and default to the real thing.
+// Resolver finds, downloads or builds forge binaries. The zero value is
+// usable; the func fields are seams for tests and default to the real thing.
 type Resolver struct {
-	// Log receives the notice that a build is starting (a minute of silence
-	// reads as a hang).
+	// Log receives the notice that a download or a build is starting (a
+	// minute of silence reads as a hang).
 	Log io.Writer
 
 	// Version runs a forge binary and returns the version it reports.
@@ -170,6 +180,11 @@ type Resolver struct {
 	CommandVersion func(ctx context.Context, path string, args []string) (string, error)
 	// Same reports whether version got is the forge want names.
 	Same func(want, got string) bool
+	// Fetch installs pin's release binary into dir (dir/forge, forge.exe on
+	// Windows). An error wrapping ErrNoRelease means no release serves the
+	// pin, and Pinned builds it with Install instead; any other error is
+	// final. Nil is the Release NewRelease configures from the environment.
+	Fetch func(ctx context.Context, pin, dir string) error
 	// Install runs `go install pkg` with GOBIN=gobin.
 	Install func(ctx context.Context, pkg, gobin string) error
 	// Build runs `go build` of cmd/forge in checkout dir, writing out.
@@ -270,7 +285,9 @@ func (r *Resolver) Pinned(ctx context.Context, projectRoot, pin string) (Result,
 	if err := os.MkdirAll(entry, 0o755); err != nil {
 		return Result{}, err
 	}
-	tmp, done, err := r.stage(ctx, entry, bin, "forge: building forge "+pin)
+	// The entry's lock, without a heavy slot: a download is not a build,
+	// and must not queue behind the machine's builds.
+	tmp, done, err := r.claim(ctx, entry, bin)
 	if err != nil {
 		return Result{}, err
 	}
@@ -280,6 +297,34 @@ func (r *Resolver) Pinned(ctx context.Context, projectRoot, pin string) (Result,
 		return Result{Path: bin, Source: "the cached build of " + pin, Kind: KindCache}, nil
 	}
 
+	// The release binary first (release.go), in a directory of its own so
+	// nothing a failed download left behind reaches the build below.
+	downloaded := filepath.Join(tmp, "release")
+	if err := os.Mkdir(downloaded, 0o755); err != nil {
+		return Result{}, err
+	}
+	err = r.fetch(ctx, pin, downloaded)
+	if err == nil {
+		if err := builtInTime(ctx); err != nil {
+			return Result{}, err
+		}
+		if err := publish(filepath.Join(downloaded, exeName()), bin); err != nil {
+			return Result{}, err
+		}
+		touch(entry)
+		r.prune(dir, safeName(pin))
+		return Result{Path: bin, Source: "forge " + pin + " (just downloaded)", Kind: KindDownloaded}, nil
+	}
+	if !errors.Is(err, ErrNoRelease) {
+		return Result{}, fmt.Errorf("could not install the release binary of forge %s: %w", pin, err)
+	}
+	fmt.Fprintf(r.logw(), "forge: no release binary to download for forge %s (%v); building it from source\n", pin, err)
+
+	release, err := r.slot()(ctx, "forge: building forge "+pin)
+	if err != nil {
+		return Result{}, err
+	}
+	defer release()
 	fmt.Fprintf(r.logw(), "forge: building forge %s (one time; cached in %s)\n", pin, dir)
 	install := r.Install
 	if install == nil {
@@ -297,6 +342,19 @@ func (r *Resolver) Pinned(ctx context.Context, projectRoot, pin string) (Result,
 	touch(entry)
 	r.prune(dir, safeName(pin))
 	return Result{Path: bin, Source: "forge " + pin + " (just built)", Kind: KindBuilt}, nil
+}
+
+// fetch installs pin's release binary into dir through Fetch, else the
+// Release the environment configures.
+func (r *Resolver) fetch(ctx context.Context, pin, dir string) error {
+	if r.Fetch != nil {
+		return r.Fetch(ctx, pin, dir)
+	}
+	rel, err := NewRelease(r.logw())
+	if err != nil {
+		return err
+	}
+	return rel.Fetch(ctx, pin, dir)
 }
 
 // dirtyPinError says why the +dirty pin cannot be obtained, naming the clean
@@ -487,6 +545,25 @@ const stagingPrefix = ".build-"
 // is a dead build's: only the lock holder builds here, so any .build-* the
 // holder finds is from a process that died holding it, and is removed.
 func (r *Resolver) stage(ctx context.Context, entry, bin, label string) (tmp string, done func(), err error) {
+	tmp, unstage, err := r.claim(ctx, entry, bin)
+	if err != nil || tmp == "" {
+		return tmp, unstage, err
+	}
+	release, err := r.slot()(ctx, label)
+	if err != nil {
+		unstage()
+		return "", nil, err
+	}
+	return tmp, func() {
+		release()
+		unstage()
+	}, nil
+}
+
+// claim is stage without the heavy slot: the entry's lock and a staging
+// directory in it. Pinned claims an entry this way, and takes a slot only
+// when it must build (a download needs none).
+func (r *Resolver) claim(ctx context.Context, entry, bin string) (tmp string, done func(), err error) {
 	unlock, err := lockEntry(ctx, filepath.Join(entry, ".lock"))
 	if err != nil {
 		return "", nil, fmt.Errorf("waiting for another build of %s: %w", entry, err)
@@ -498,26 +575,23 @@ func (r *Resolver) stage(ctx context.Context, entry, bin, label string) (tmp str
 	if entryLocks {
 		sweepStaging(entry)
 	}
-	slot := r.Slot
-	if slot == nil {
-		slot = heavySlot(r.logw())
-	}
-	release, err := slot(ctx, label)
-	if err != nil {
-		unlock()
-		return "", nil, err
-	}
 	tmp, err = os.MkdirTemp(entry, stagingPrefix)
 	if err != nil {
-		release()
 		unlock()
 		return "", nil, err
 	}
 	return tmp, func() {
 		_ = os.RemoveAll(tmp)
-		release()
 		unlock()
 	}, nil
+}
+
+// slot is Slot, else the machine's heavy slots.
+func (r *Resolver) slot() func(ctx context.Context, label string) (func(), error) {
+	if r.Slot != nil {
+		return r.Slot
+	}
+	return heavySlot(r.logw())
 }
 
 // sweepStaging removes the staging directories of builds that died in entry.

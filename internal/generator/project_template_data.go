@@ -97,7 +97,17 @@ type projectTemplateData struct {
 	// the scaffold lane from what it is about to write, the regenerate lane
 	// from deploy/kcl/identity.k (projectDeclaresIdentity). Negative so the
 	// zero value keeps every existing render.
-	NoIdentity             bool
+	NoIdentity bool
+	// NoObservability, NoObjectStorage, NoKeyValueStore and NoMailCatcher
+	// drop docker-compose.yml's optional services a project does not use:
+	// the local observability stack, MinIO, Valkey and Mailpit. Derived in
+	// both lanes by deriveComposeServiceUse (compose_services.go) from the
+	// observability feature and what deploy/kcl declares. Negative so the
+	// zero value keeps every existing render.
+	NoObservability        bool
+	NoObjectStorage        bool
+	NoKeyValueStore        bool
+	NoMailCatcher          bool
 	GoVersion              string
 	GoVersionMinor         string
 	DockerBuilderGoVersion string
@@ -315,6 +325,10 @@ func (g *ProjectGenerator) forScaffold() projectTemplateData {
 		HasMigrations: codegen.ProjectHasSQLMigrations(g.treeDir()),
 		ConnectV2:     g.connectMajor().IsV2(),
 	}
+	// Read off what generateKCLDeploy has written to g.Path by the time the
+	// compose file renders (and, before it, off nothing: every service kept).
+	data.setComposeServiceUse(deriveComposeServiceUse(g.Path,
+		g.Features.ObservabilityEnabled(), data.HasFrontend && !data.NoIdentity))
 
 	// Strip migration-related config fields when migrations are disabled.
 	// The server template conditionally includes migration code based on
@@ -380,7 +394,7 @@ func forUpgrade(cfg *config.ProjectConfig, projectDir string) projectTemplateDat
 		}
 	}
 
-	return projectTemplateData{
+	data := projectTemplateData{
 		Name:         cfg.Name,
 		ProtoName:    protoName,
 		Module:       cfg.ModulePath,
@@ -422,4 +436,18 @@ func forUpgrade(cfg *config.ProjectConfig, projectDir string) projectTemplateDat
 		// (projectDir ""), forge's v1 default.
 		ConnectV2: projectDir != "" && connectmajor.DetectOrDefault(projectDir).IsV2(),
 	}
+	// The live tree, so declaring the first bucket (or pinning observability
+	// off) changes the render `forge project upgrade` compares
+	// docker-compose.yml against.
+	data.setComposeServiceUse(deriveComposeServiceUse(projectDir,
+		cfg.Features.ObservabilityEnabled(), data.HasFrontend && !data.NoIdentity))
+	return data
+}
+
+// setComposeServiceUse records use as the template's negative gates.
+func (d *projectTemplateData) setComposeServiceUse(use composeServiceUse) {
+	d.NoObservability = !use.Observability
+	d.NoObjectStorage = !use.ObjectStorage
+	d.NoKeyValueStore = !use.KeyValueStore
+	d.NoMailCatcher = !use.MailCatcher
 }

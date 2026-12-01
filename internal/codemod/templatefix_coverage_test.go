@@ -7,7 +7,7 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// Each Taskfile family's render, reverted to the pre-v1.19.0 coverage flags
+// Each Taskfile family's render, reverted to the pre-v1.20.0 coverage flags
 // and comment, converges back to the render byte for byte.
 func TestTemplateFix_TaskfileCoverageOffUnderRace(t *testing.T) {
 	t.Parallel()

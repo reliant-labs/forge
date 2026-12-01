@@ -13,7 +13,7 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "taskfile-coverage-off-under-race",
-		version: "v1.19.0",
+		version: "v1.20.0",
 		short:   "Stop task test measuring coverage under -race, which made CPU-bound tests over ten times slower",
 		long: `Record a test lane's coverage only when the race detector is off.
 
@@ -22,7 +22,7 @@ Since v1.12.0 the scaffolded test and test:integration lanes ran
 counters must be atomic, and the race detector tracking every increment made
 CPU-bound tests over ten times slower (one of ranger's went from 26s under
 -race to past 300s with coverage too), far past the lane's -timeout. Since
-v1.19.0 the coverage flags are wrapped in {{if not .GOTESTRACE}}: results are
+v1.20.0 the coverage flags are wrapped in {{if not .GOTESTRACE}}: results are
 recorded on every run, coverage on 'task test GOTESTRACE=' runs.
 
 This wraps the coverage flags of every 'go test {{.GOTESTRACE}}' line that
@@ -45,7 +45,7 @@ const taskfileCoverageGuard = "{{if not .GOTESTRACE}}-covermode=atomic"
 // -coverprofile into the run's lane directory.
 var taskfileRaceCoverage = regexp.MustCompile(`-covermode=atomic -coverprofile="\{\{\.RUN\}\}/[^"/]+/cover\.out" `)
 
-// taskfileCoverageOldComment is the unit lane's comment line before v1.19.0,
+// taskfileCoverageOldComment is the unit lane's comment line before v1.20.0,
 // in the service Taskfile's spelling and the CLI and library one's.
 var taskfileCoverageOldComment = regexp.MustCompile(`(?m)^      # and records the results and -coverprofile in the run( \(see test:report\))?\.\n`)
 

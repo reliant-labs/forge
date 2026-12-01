@@ -42,6 +42,27 @@ func TestUpgradeCodemods_KeyedByRelease(t *testing.T) {
 	}
 }
 
+func TestUpgradeCodemods_CoverageOffUnderRaceFromV119(t *testing.T) {
+	for _, tc := range []struct {
+		from, to string
+		want     bool
+	}{
+		{"v1.19.0", "v1.20.0", true},
+		{"v1.19.0", "v1.19.0", false},
+		{"v1.20.0", "v1.20.0", false},
+	} {
+		found := false
+		for _, c := range upgradeCodemods(tc.from, tc.to) {
+			if c.Name == "taskfile-coverage-off-under-race" {
+				found = true
+			}
+		}
+		if found != tc.want {
+			t.Errorf("upgrade %s → %s selects coverage fix = %v, want %v", tc.from, tc.to, found, tc.want)
+		}
+	}
+}
+
 // Codemods and migration playbooks are keyed to a release that shipped (at or
 // before VERSION), to the minor NEXT_VERSION names, or to a patch release
 // between them: the version is computed (scripts/semver-next.sh), so a

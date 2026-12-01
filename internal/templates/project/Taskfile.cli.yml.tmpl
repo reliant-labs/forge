@@ -1,4 +1,4 @@
-version: '3'
+version: "3"
 
 # Task wrappers for the {{.Name}} CLI. Kept intentionally minimal — only
 # the verbs that have an obvious meaning for a single-binary tool (build,
@@ -38,13 +38,13 @@ vars:
   # downloaded. The test is Task's own `contains`, not grep: this file runs on
   # Windows too.
   FORGE_BRIDGED:
-    sh: 'go list -m -json github.com/reliant-labs/forge 2>/dev/null || true'
+    sh: "go list -m -json github.com/reliant-labs/forge 2>/dev/null || true"
   FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh "{{.ROOT_DIR}}/scripts/forge.sh"{{end}}`}}'
   # GOTESTRACE is a TOP-LEVEL var on purpose: only global vars can be
   # overridden from the command line (`task test GOTESTRACE=`), which is how
   # the generated CI workflow passes through forge.yaml's `ci.test.race`.
   # Declared on the task itself it would silently win over the override.
-  GOTESTRACE: '-race'
+  GOTESTRACE: "-race"
   # SLOT runs the heavy lanes (`test`, `test:integration`) inside one of this
   # machine's host-wide heavy slots: `forge slot run` waits while N other heavy
   # jobs (builds, test lanes, codegen, lints — from any agent, worktree or
@@ -108,7 +108,7 @@ tasks:
       # RUN is this run's directory, .forge/tests/runs/<id>/ (`forge test
       # begin`; the one FORGE_TEST_RUN names when `forge test run` set it).
       RUN:
-        sh: '{{`{{.FORGE}}`}} test begin'
+        sh: "{{`{{.FORGE}}`}} test begin"
     cmds:
       # `-timeout 120s` matches the global per-package timeout convention so a
       # hung test fails the suite quickly rather than wedging CI. Integration
@@ -117,8 +117,15 @@ tasks:
       # `forge test capture` runs the `go test` after `--` unchanged and exits
       # with its exit status. It reads -json and prints it as the text `go test`
       # prints (raw when you pass -json yourself: `task test -- -json ./...`),
-      # and records the results and -coverprofile in the run (see test:report).
-      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane unit{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -count=1 -json -covermode=atomic -coverprofile="{{`{{.RUN}}`}}/unit/cover.out" -timeout 120s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
+      # and records the results and its coverage in the run (see test:report).
+      #
+      # Coverage is recorded only when the race detector is off (`task test
+      # GOTESTRACE=`; CI with ci.test.race false). Under -race the coverage
+      # counters must be atomic, and the detector tracking every increment made
+      # CPU-bound tests over ten times slower (one of ranger's went from 26s
+      # under -race to past 300s with coverage as well), far past -timeout. The
+      # results are recorded on every run; test:integration does the same.
+      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane unit{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -count=1 -json {{`{{if not .GOTESTRACE}}`}}-covermode=atomic -coverprofile="{{`{{.RUN}}`}}/unit/cover.out" {{`{{end}}`}}-timeout 120s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
 
   test:short:
     # The inner loop: run this after each edit, scoped to the packages you
@@ -156,14 +163,14 @@ tasks:
     desc: Run integration tests (build tag `integration`, real dependencies expected)
     vars:
       RUN:
-        sh: '{{`{{.FORGE}}`}} test begin'
+        sh: "{{`{{.FORGE}}`}} test begin"
     cmds:
       # Integration tests rely on out-of-process state (postgres, sqlite tmp
       # dir, etc.) so they're gated behind the `integration` build tag and
       # excluded from `task test`. Run this in an environment that satisfies
       # the per-test setup contract; see the testing-integration skill.
       # Recorded as lane `integration`, like `task test`'s unit lane.
-      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane integration{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -count=1 -json -covermode=atomic -coverprofile="{{`{{.RUN}}`}}/integration/cover.out" -timeout 600s -tags=integration {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
+      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane integration{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -count=1 -json {{`{{if not .GOTESTRACE}}`}}-covermode=atomic -coverprofile="{{`{{.RUN}}`}}/integration/cover.out" {{`{{end}}`}}-timeout 600s -tags=integration {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
 
   test:all:
     # The pre-merge sweep. `task test` stays the lane the CI test job runs
@@ -193,7 +200,7 @@ tasks:
     # without a credential that is one line on stderr, never a failure.
     desc: "Summarise the recorded test runs (results, merged coverage); -- --upload sends them to the control plane"
     cmds:
-      - '{{`{{.FORGE}}`}} test report {{`{{.CLI_ARGS}}`}}'
+      - "{{`{{.FORGE}}`}} test report {{`{{.CLI_ARGS}}`}}"
 
   ci:
     # The whole PR gate, locally: ci:checks, then test, then test:integration,
@@ -219,7 +226,7 @@ tasks:
     # inside it skip the queue (they would all be "inside a slot").
     desc: "The whole PR gate locally (what CI runs): ci:checks + test + test:integration, one summary"
     cmds:
-      - '{{`{{.FORGE}}`}} ci gate all'
+      - "{{`{{.FORGE}}`}} ci gate all"
 
   ci:checks:
     # The static and build lane — what the `checks` CI job runs after its one
@@ -228,7 +235,7 @@ tasks:
     # See `task ci` for the semantics; `forge ci gate --list` names every check.
     desc: "Static + build lane of the CI gate: verify-generated, lint, build, vuln-scan, KCL (what the CI `checks` job runs)"
     cmds:
-      - '{{`{{.FORGE}}`}} ci gate checks'
+      - "{{`{{.FORGE}}`}} ci gate checks"
 
   coverage:
     # HTML coverage report at coverage.html. Race testing happens in
@@ -248,7 +255,7 @@ tasks:
     # canonical to call.
     desc: Run forge generate (contract mocks, etc.)
     cmds:
-      - '{{`{{.FORGE}}`}} generate'
+      - "{{`{{.FORGE}}`}} generate"
 
   verify-generate:
     # CI gate: regenerate everything, then assert nothing changed.
@@ -258,7 +265,7 @@ tasks:
     # codegen packages. Mirrors the service-kind Taskfile's verbatim.
     desc: Verify generated code is committed up to date (forge ci verify-generated)
     cmds:
-      - '{{`{{.FORGE}}`}} ci verify-generated'
+      - "{{`{{.FORGE}}`}} ci verify-generated"
 
   lint:
     desc: Run golangci-lint

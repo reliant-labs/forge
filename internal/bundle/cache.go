@@ -187,7 +187,13 @@ func (c *Cache) Get(ctx context.Context, res Resolver, reference string) (Cached
 	if uerr != nil {
 		return Cached{}, stats, uerr
 	}
-	docBytes, merr := json.Marshal(fetched.Doc)
+	// A layered bundle's document is cached with its snapshot inline, the
+	// form that decodes on its own: the cache keeps the manifests unpacked,
+	// so it could not hydrate a reference again. Fetch already verified the
+	// snapshot, and a hit returns the same document a miss does.
+	doc := fetched.Doc
+	doc.SnapshotLayer = nil
+	docBytes, merr := json.Marshal(doc)
 	if merr != nil {
 		return Cached{}, stats, merr
 	}
@@ -195,7 +201,7 @@ func (c *Cache) Get(ctx context.Context, res Resolver, reference string) (Cached
 		return Cached{}, stats, fmt.Errorf("write %s: %w", docFileName, werr)
 	}
 
-	out := Cached{Digest: digest, Doc: fetched.Doc, Dir: dir, ManifestFiles: files}
+	out := Cached{Digest: digest, Doc: doc, Dir: dir, ManifestFiles: files}
 	if rerr := os.Rename(staging, dir); rerr != nil {
 		// A concurrent process may have won the race and populated the
 		// directory with the SAME digest — which by definition holds the

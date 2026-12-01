@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -559,6 +560,9 @@ func TestInternalPackages_OwnershipRecordsFollow(t *testing.T) {
 }
 
 func TestInternalPackages_ModesAreKept(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits do not apply on windows")
+	}
 	for name, mode := range map[string]fs.FileMode{"private": 0o600, "executable": 0o755} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeTree(t, ipProject(nil))

@@ -383,6 +383,7 @@ func checkForgePinSkew(cmd, root *cobra.Command, w io.Writer, allow bool) error 
 			allow:          allow,
 			machineWide:    machineWideRun(rel, cmd.Flags()),
 			implicitTarget: implicitTargetRun(rel, cmd.Flags()),
+			to:             explicitTarget(rel, cmd.Flags()),
 			quiet:          quiet,
 		}
 		handed, err := handOff(ctx, w, inv, projectRoot, forgeInvocationArgs())

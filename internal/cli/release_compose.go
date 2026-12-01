@@ -36,8 +36,10 @@ func captureCompositionBase(ctx context.Context, ledger envLedger, env, requeste
 	if current.Snapshot.Environment != env {
 		return nil, fmt.Errorf("base snapshot environment mismatch")
 	}
-	d, err := current.Snapshot.Digest()
-	if err != nil || d != current.SnapshotDigest {
+	// A promotion of a layered bundle carries its snapshot packed: its
+	// bytes come from the bundle itself, which verifyCompositionBase fetches
+	// and hydrates before anything composes over it.
+	if err := release.CheckFrozenSnapshot(*current.Snapshot, current.SnapshotDigest, current.SnapshotLayered); err != nil {
 		return nil, fmt.Errorf("invalid captured base snapshot")
 	}
 	return &current, nil
@@ -45,7 +47,9 @@ func captureCompositionBase(ctx context.Context, ledger envLedger, env, requeste
 
 // verifyCompositionBase fetches the exact recorded archive, never today's render
 // or a mutable version tag. The shared bundle reader validates descriptors and
-// the snapshot-layer match.
+// the snapshot-layer match, and hydrates a snapshot carried by layer
+// reference, so fetched.Doc.Snapshot is the whole sealed snapshot either way:
+// the one a caller acts on, never a ledger's packed answer.
 func verifyCompositionBase(ctx context.Context, resolver bundle.Resolver, p release.Promotion) (bundle.Fetched, error) {
 	fetched, err := bundle.Fetch(ctx, resolver, p.BundleDigest)
 	if err != nil {

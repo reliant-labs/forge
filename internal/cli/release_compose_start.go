@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -35,26 +36,34 @@ func prepareComposition(ctx context.Context, opts *buildOptions, base string, bo
 	}
 	lookup, cancel := boundCompositionLookup(ctx)
 	defer cancel()
-	if err := checkCompositionCheckoutImported(lookup, held, projectDirForKCL(), opts.env, ledger); err != nil {
-		return err
-	}
 	// The file ledger lacks transactional immutable seals and frozen snapshot
-	// promotion today. Refuse rather than silently falling back to legacy rows.
-	store, ok := ledger.Releases.(*hostedStore)
-	if !ok {
+	// promotion today. Refuse rather than silently falling back to legacy rows,
+	// except for the one invocation that records nothing: a --plan of a
+	// bootstrap (planOnMachineLedger).
+	store, hosted := ledger.Releases.(*hostedStore)
+	project := hostedProjectName()
+	var current *release.Promotion
+	switch {
+	case hosted:
+		project = store.project
+		if err := checkCompositionCheckoutImported(lookup, held, projectDirForKCL(), opts.env, ledger); err != nil {
+			return err
+		}
+		if err := requireSnapshotCapabilities(lookup, store.client); err != nil {
+			return err
+		}
+		// Required mixed evidence cannot be dropped by generic feature limiting.
+		// Negotiate before any build, release cut, artifact push or seal.
+		if err := requirePlacementReader(lookup, projectDirForKCL(), opts.env, e, ledger); err != nil {
+			return err
+		}
+		if current, err = captureCompositionBase(lookup, ledger, opts.env, base, bootstrap); err != nil {
+			return err
+		}
+	case planOnMachineLedger(*opts, ledger, bootstrap):
+		fmt.Fprintf(os.Stderr, "[composition] plan on this machine's ledger: no ledger is read; the bootstrap's base is empty and no expected-current promotion is captured\n")
+	default:
 		return fmt.Errorf("snapshot composition requires a ledger with immutable seals and frozen promotion support; file-ledger adapter is not yet available")
-	}
-	if err := requireSnapshotCapabilities(lookup, store.client); err != nil {
-		return err
-	}
-	// Required mixed evidence cannot be dropped by generic feature limiting.
-	// Negotiate before any build, release cut, artifact push or seal.
-	if err := requirePlacementReader(lookup, projectDirForKCL(), opts.env, e, ledger); err != nil {
-		return err
-	}
-	current, err := captureCompositionBase(lookup, ledger, opts.env, base, bootstrap)
-	if err != nil {
-		return err
 	}
 	consumers, err := compositionConsumers(e)
 	if err != nil {
@@ -69,7 +78,7 @@ func prepareComposition(ctx context.Context, opts *buildOptions, base string, bo
 	}
 	run := &compositionRun{Base: current, Ledger: ledger, Selected: selected, Entities: e}
 	if !bootstrap {
-		if current.Snapshot.Project != store.project {
+		if current.Snapshot.Project != project {
 			return fmt.Errorf("captured base belongs to another project")
 		}
 		recorder, err := bundleRecorderFor(lookup, projectDirForKCL(), opts.env, ledger)
@@ -95,7 +104,7 @@ func prepareComposition(ctx context.Context, opts *buildOptions, base string, bo
 	}
 	// Conservative policy identity is a versioned fixed policy, not a claimed
 	// compatibility proof. All partial dependency validation remains hard-fail.
-	run.Declaration = release.Snapshot{Schema: release.SnapshotSchema, Project: store.project, Environment: opts.env, Source: release.Source{Repo: provenance.Repo, Commit: provenance.Commit}, PolicyDigest: compositionPolicyDigest(), Consumers: consumers, Artifacts: map[release.ArtifactID]release.SnapshotArtifact{}}
+	run.Declaration = release.Snapshot{Schema: release.SnapshotSchema, Project: project, Environment: opts.env, Source: release.Source{Repo: provenance.Repo, Commit: provenance.Commit}, PolicyDigest: compositionPolicyDigest(), Consumers: consumers, Artifacts: map[release.ArtifactID]release.SnapshotArtifact{}}
 	if bootstrap && current != nil {
 		run.Declaration.BootstrapFromPromotionID = current.ID
 	}
@@ -133,4 +142,15 @@ func prepareComposition(ctx context.Context, opts *buildOptions, base string, bo
 	}
 	opts.buildTarget = "all"
 	return nil
+}
+
+// planOnMachineLedger reports whether a snapshot composition runs on a ledger
+// that is not a control plane's (FORGE_LEDGER=machine, or an env that
+// declares none) because it is a --plan of a bootstrap. Such a plan records
+// nothing and composes from no base, so it needs no seal support and reads no
+// ledger: it is how a check with no credential runs a release cut's exact
+// arguments (`forge env build <env> --release <v> --snapshot-bootstrap
+// --target all --plan`) through the composition's binding and seal checks.
+func planOnMachineLedger(opts buildOptions, ledger envLedger, bootstrap bool) bool {
+	return opts.plan && bootstrap && !ledger.Hosted
 }

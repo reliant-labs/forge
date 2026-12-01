@@ -45,7 +45,7 @@ func testCompositionAdoptionRecovery(ctx context.Context, t *testing.T, registry
 	r := release.Release{Version: "adoption", Project: s.Project, Catalog: s.Artifacts, SnapshotIntents: map[string]string{s.Environment: snapshotDigest}}
 	current := wirePromotion{ID: s.BootstrapFromPromotionID, ReleaseVersion: "legacy", Kind: wireKindPromote}
 	written := wirePromotion{ID: "adopted-promotion", ReleaseVersion: r.Version, Kind: wireKindPromote, Snapshot: &s, SnapshotDigest: snapshotDigest, BundleID: "adoption-bundle", BundleDigest: built.Digest}
-	fake.replies["controlplane.v1.DeployService/ListBundles"] = map[string]any{"bundles": []wireBundle{{ID: written.BundleID, ReleaseVersion: r.Version, Digest: built.Digest, Reference: "registry.test/acme@" + built.Digest, Snapshot: &s, SnapshotDigest: snapshotDigest}}}
+	serveSealedBundle(t, fake, "env-prod", wireBundle{ID: written.BundleID, EnvironmentID: "env-prod", ReleaseVersion: r.Version, Digest: built.Digest, Reference: "registry.test/acme@" + built.Digest, Snapshot: &s, SnapshotDigest: snapshotDigest})
 	var plan release.Plan
 	updatePlan := func() {
 		plan, err = release.BuildPlan(release.PlanInput{EnvironmentID: "env-prod", BundleID: written.BundleID, ReleaseVersion: r.Version, Candidate: built.Doc.Shape, CandidateConfigDigest: built.Doc.ConfigDigest, Basis: release.PlanBasis{CurrentPromotionID: current.ID}})

@@ -168,6 +168,8 @@ case "$1" in
   rollout)
     exit 0 ;;
   get)
+    if [ "$2" = "customresourcedefinition" ]; then exit 0; fi
+    if [ "$2" = "services,serviceaccounts,deployments.apps" ]; then echo '{"items":[]}'; exit 0; fi
     if [ "$2" = "deployments" ]; then echo api; exit 0; fi
     f="$state/$2-$5-$3.json"
     if [ -f "$f" ]; then cat "$f"; exit 0; fi

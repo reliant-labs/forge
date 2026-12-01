@@ -392,8 +392,8 @@ func newUpgradeRun(opts upgradeOptions, rep *upgradeReport) (*upgradeRun, error)
 			fmt.Sprintf("%s is %d minor releases behind %s — forge supports upgrading from at most %d minors back in one step",
 				describeVersion(r.from), hop, r.target, supportedUpgradeWindowMinors),
 			"",
-			fmt.Sprintf("staged upgrade: run '%s project upgrade --to v%s' first, then re-run '%s project upgrade --to %s'",
-				Name(), stagedTo, Name(), r.target),
+			fmt.Sprintf("staged upgrade: run '%s project upgrade --to v%s.0' first (it runs under forge v%s.0, as each stage must), then re-run '%s project upgrade --to %s'",
+				Name(), stagedTo, stagedTo, Name(), r.target),
 		)
 	}
 	r.startedClean = opts.allowDirty || !upgradeTreeDirty(r.projectDir)

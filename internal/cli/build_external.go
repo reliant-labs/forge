@@ -235,17 +235,25 @@ func buildExternalServices(ctx context.Context, services []WorkloadEntity, opts 
 	close(resultCh)
 	results := make([]buildResult, 0, len(services))
 	for r := range resultCh {
-		results = append(results, r)
-		name := strings.TrimSuffix(r.name, " (external)")
-		for _, alias := range aliases[name] {
-			clone := r
-			clone.name = alias.Name + " (external)"
-			clone.image = alias.Image
-			clone.workload = alias.Name
-			results = append(results, clone)
-		}
+		results = append(results, externalUnitResults(r, aliases)...)
 	}
 	return results
+}
+
+// externalUnitResults is one ShellBuild unit's outputs: its own result and
+// one per alias sharing the image. Read by the dispatch and by
+// `env build --plan`'s composition rehearsal.
+func externalUnitResults(r buildResult, aliases map[string][]WorkloadEntity) []buildResult {
+	out := []buildResult{r}
+	name := strings.TrimSuffix(r.name, " (external)")
+	for _, alias := range aliases[name] {
+		clone := r
+		clone.name = alias.Name + " (external)"
+		clone.image = alias.Image
+		clone.workload = alias.Name
+		out = append(out, clone)
+	}
+	return out
 }
 
 // buildExternalUnit runs one ShellBuild unit and records its state. env is
@@ -410,12 +418,19 @@ func buildExternalUnit(ctx context.Context, svc WorkloadEntity, opts buildOption
 		state.ReleaseInputsDigest = inputs.releaseFP.Digest
 	}
 	recordExternalBuildState(svc, opts, projectDir, aliases, state)
+	r := externalBuiltResult(svc, opts, res.Receipt, digest, platforms)
+	r.duration = res.Duration
+	return r
+}
+
+// externalBuiltResult is a ShellBuild unit's output as the composition binds
+// it: the workload that requested it, the repository it pushed to, the digest
+// and the builder's receipt. The one shape the dispatch and
+// `env build --plan`'s composition rehearsal hand the composition.
+func externalBuiltResult(svc WorkloadEntity, opts buildOptions, receipt *release.BuildReceipt, digest string, platforms []string) buildResult {
 	return buildResult{
-		name:     svc.Name + " (external)",
-		kind:     "external",
-		duration: res.Duration,
-		err:      nil,
-		receipt:  res.Receipt, digest: digest, platforms: platforms, repository: externalPushedRepository(svc, opts.pushPlan.pushBase), image: svc.Image, workload: svc.Name,
+		name: svc.Name + " (external)", kind: "external",
+		receipt: receipt, digest: digest, platforms: platforms, repository: externalPushedRepository(svc, opts.pushPlan.pushBase), image: svc.Image, workload: svc.Name,
 	}
 }
 

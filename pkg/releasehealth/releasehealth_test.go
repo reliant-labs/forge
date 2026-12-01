@@ -97,8 +97,8 @@ func TestLatencyIsJudgedPerEndpointNotByTrafficMix(t *testing.T) {
 	if r := Evaluate(input(t, true, mix)); len(r.Findings) != 0 {
 		t.Errorf("a traffic-mix shift is judged a latency regression: %+v", r.Findings)
 	}
-	if ratio, ok := mix.LatencyRatio(); !ok || ratio > 1.2 {
-		t.Errorf("LatencyRatio = %v, %v; want the endpoints' ~1.1x", ratio, ok)
+	if ratio, ok := mix.LatencyRatioMin(defaults(t).MinRequests); !ok || ratio > 1.2 {
+		t.Errorf("LatencyRatioMin = %v, %v; want the endpoints' ~1.1x", ratio, ok)
 	}
 
 	slow := svc("admin-server", 300, 300, 0, 0, 100, 110)
@@ -116,7 +116,7 @@ func TestLatencyIsJudgedPerEndpointNotByTrafficMix(t *testing.T) {
 
 	none := svc("api", 0, 100, 0, 0, 0, 900)
 	none.Endpoints = []EndpointHealth{ep("/a.v1.A/New", 0, 100, 0, 900)}
-	if _, ok := none.LatencyRatio(); ok {
+	if _, ok := none.LatencyRatioMin(defaults(t).MinRequests); ok {
 		t.Error("a service with no before traffic at all still produced a latency ratio")
 	}
 }
@@ -130,9 +130,9 @@ func TestAfterOnlyEndpointIsJudgedAgainstServiceBaseline(t *testing.T) {
 		ep("/a.v1.A/Stable", 1000, 1000, 100, 100),
 		ep("/a.v1.A/New", 0, 100, 0, 20000),
 	}
-	ratio, ok := s.LatencyRatio()
+	ratio, ok := s.LatencyRatioMin(defaults(t).MinRequests)
 	if !ok || ratio <= defaults(t).MaxP95Ratio {
-		t.Fatalf("LatencyRatio = %v, %v; a 200x after-only endpoint must exceed the limit", ratio, ok)
+		t.Fatalf("LatencyRatioMin = %v, %v; a 200x after-only endpoint must exceed the limit", ratio, ok)
 	}
 	r := Evaluate(input(t, true, s))
 	if len(r.Findings) != 1 || r.Findings[0].Code != release.HealthLatency {
@@ -151,13 +151,65 @@ func TestZeroP95EndpointDoesNotDiluteSlowAfterOnlyEndpoint(t *testing.T) {
 		ep("/a.v1.A/Fast", 1000, 100000, 0, 0),
 		ep("/a.v1.A/New", 0, 100, 0, 20000),
 	}
-	ratio, ok := s.LatencyRatio()
+	ratio, ok := s.LatencyRatioMin(defaults(t).MinRequests)
 	if !ok || ratio <= defaults(t).MaxP95Ratio {
-		t.Fatalf("LatencyRatio = %v, %v; a busy zero-p95 route diluted a 200x after-only endpoint", ratio, ok)
+		t.Fatalf("LatencyRatioMin = %v, %v; a busy zero-p95 route diluted a 200x after-only endpoint", ratio, ok)
 	}
 	r := Evaluate(input(t, true, s))
 	if len(r.Findings) != 1 || r.Findings[0].Code != release.HealthLatency {
 		t.Fatalf("a slow after-only endpoint beside a zero-p95 route produced no latency finding: %+v", r.Findings)
+	}
+}
+
+// control-plane#4204: an endpoint the before window barely saw (a release
+// check's own polling, three calls) has no p95 of its own worth comparing
+// against. It is judged against its baseline_window p95 when that held
+// min_requests, as error_rate is, so three fast calls cannot make a steady
+// slow endpoint read 14x slower.
+func TestLatencyJudgesThinBeforeEndpointAgainstItsBaseline(t *testing.T) {
+	s := svc("admin-server", 1003, 1200, 0, 0, 55, 133)
+	poll := ep("/release.v1.ReleaseService/GetReleaseHealth", 3, 200, 100, 1400)
+	poll.Baseline = &WindowStats{Requests: 300, P95Ms: 1300}
+	s.Endpoints = []EndpointHealth{ep("/a.v1.A/Steady", 1000, 1000, 50, 55), poll}
+
+	ratio, ok := s.LatencyRatioMin(defaults(t).MinRequests)
+	if !ok || ratio > 1.2 {
+		t.Errorf("LatencyRatioMin = %v, %v; want ~1.1x, the polling endpoint judged against its own baseline", ratio, ok)
+	}
+	if r := Evaluate(input(t, true, s)); len(r.Findings) != 0 {
+		t.Errorf("a thin before window read as a latency regression: %+v", r.Findings)
+	}
+	// The deprecated rule is unchanged: three calls are the endpoint's baseline.
+	if old, ok := s.LatencyRatio(); !ok || old < 3 {
+		t.Errorf("LatencyRatio = %v, %v; the deprecated rule must keep judging against the before p95", old, ok)
+	}
+}
+
+func TestEndpointBaselineP95(t *testing.T) {
+	const service, minReq = 40.0, 50
+	cases := map[string]struct {
+		e    EndpointHealth
+		want float64
+	}{
+		"before held min_requests": {EndpointHealth{Before: WindowStats{Requests: 50, P95Ms: 10},
+			Baseline: &WindowStats{Requests: 500, P95Ms: 90}}, 10},
+		"thin before, baseline held min_requests": {EndpointHealth{Before: WindowStats{Requests: 3, P95Ms: 10},
+			Baseline: &WindowStats{Requests: 500, P95Ms: 90}}, 90},
+		"thin before, thin baseline": {EndpointHealth{Before: WindowStats{Requests: 3, P95Ms: 10},
+			Baseline: &WindowStats{Requests: 4, P95Ms: 90}}, service},
+		"thin before, no baseline read": {EndpointHealth{Before: WindowStats{Requests: 3, P95Ms: 10}}, service},
+		"new in the after window":       {EndpointHealth{}, service},
+		"busy before with no p95":       {EndpointHealth{Before: WindowStats{Requests: 500}}, service},
+	}
+	for name, c := range cases {
+		if got := c.e.BaselineP95(service, minReq); got != c.want {
+			t.Errorf("%s: BaselineP95 = %v, want %v", name, got, c.want)
+		}
+	}
+	// require_baseline none compares however thin: any before traffic counts.
+	thin := EndpointHealth{Before: WindowStats{Requests: 1, P95Ms: 10}}
+	if got := thin.BaselineP95(service, 0); got != 10 {
+		t.Errorf("BaselineP95 with no floor = %v, want the before p95 10", got)
 	}
 }
 

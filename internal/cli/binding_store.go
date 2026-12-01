@@ -132,6 +132,11 @@ type bundleBlobs struct {
 	// names.
 	Manifest, Config []byte
 	ManifestsLayer   []byte
+	// SnapshotLayer is the snapshot layer of a bundle that carries its
+	// snapshot by layer reference (release.BundleSnapshotLayer), sent beside
+	// ManifestsLayer so the control plane can rebuild the snapshot it seals.
+	// Nil for every other bundle.
+	SnapshotLayer []byte
 }
 
 // bundleRecorder records a built bundle and reads one back. A bundle IS its

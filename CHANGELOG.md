@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.22.0] - 2026-12-01
+
+### Added
+
+- **releasehealth:** judge an endpoint's latency against its baseline when its before window is thin ([#3325](https://github.com/reliant-labs/forge/pull/3325))
+- **deploy:** key-value stores may burst to a full vCPU ([#3328](https://github.com/reliant-labs/forge/pull/3328))
+- **deploy:** render a CloudNativePG Pooler and lower pooled database refs ([#3241](https://github.com/reliant-labs/forge/pull/3241))
+
+### Fixed
+
+- **app:** say why an agent's daemon-bound session cannot delete an app, and where to run it instead ([#3326](https://github.com/reliant-labs/forge/pull/3326))
+- **scaffold:** buf breaking accepts the NO_SIDE_EFFECTS option forge lint asks reads to declare ([#3315](https://github.com/reliant-labs/forge/pull/3315))
+- **upgrade:** project upgrade --to <version> runs under that forge, so a staged upgrade works from a newer forge ([#3316](https://github.com/reliant-labs/forge/pull/3316))
+
+## [v1.21.0] - 2026-12-01
+
+### Added
+
+- **generate:** emit a project's generated config and middleware packages under internal/ ([#3289](https://github.com/reliant-labs/forge/pull/3289))
+
+### Changed
+
+- **debug:** speak dlv's JSON-RPC directly instead of linking delve ([#3253](https://github.com/reliant-labs/forge/pull/3253))
+- **e2e:** stub pnpm in TestE2EFrontendOnlyLifecycle so it never runs a real registry install ([#3319](https://github.com/reliant-labs/forge/pull/3319))
+- perf(debug): speak dlv's JSON-RPC directly instead of linking delve (#3253) ([#3322](https://github.com/reliant-labs/forge/pull/3322))
+- **codemod:** skip TestInternalPackages_ModesAreKept on windows ([#3324](https://github.com/reliant-labs/forge/pull/3324))
+- **observability:** document the Kubernetes inventory events watch stall on quiet GKE clusters ([#3317](https://github.com/reliant-labs/forge/pull/3317))
+
+### Fixed
+
+- **lint:** typed-config guardrail skips \_test.go files ([#3312](https://github.com/reliant-labs/forge/pull/3312))
+- **lint:** forgeconv-list-filter-optional reads message-level buf.validate rules ([#3267](https://github.com/reliant-labs/forge/pull/3267))
+- **cli:** env build --plan runs snapshot composition's binding and seal checks, without a ledger ([#3321](https://github.com/reliant-labs/forge/pull/3321))
+- **templates:** the CLI and library Taskfiles are prettier-clean, so tests-capture writes lines the pre-commit hook keeps ([#3313](https://github.com/reliant-labs/forge/pull/3313))
+
+## [v1.20.0] - 2026-12-01
+
+### Added
+
+- **build:** forge env build prints each stage's timing, the release cut's included ([#3285](https://github.com/reliant-labs/forge/pull/3285))
+
+### Changed
+
+- **deploy:** key-value store skill, adopt mapping and benefits ([#3245](https://github.com/reliant-labs/forge/pull/3245))
+- **kcl:** download the pinned libkcl on first use instead of embedding it in release builds ([#3256](https://github.com/reliant-labs/forge/pull/3256))
+- **templates:** scaffolded Taskfile runs the signed forge release binary instead of compiling forge ([#3258](https://github.com/reliant-labs/forge/pull/3258))
+- **kcl:** render and resolve KCL dependencies without kpm (-31 MB) ([#3259](https://github.com/reliant-labs/forge/pull/3259))
+
+### Fixed
+
+- **env:** forge env up e2e creates the local databases the env declares ([#3274](https://github.com/reliant-labs/forge/pull/3274))
+- **generate:** journal the directories a root-out buf plugin's module= mappings write, so rollback and the change summary cover them ([#3288](https://github.com/reliant-labs/forge/pull/3288))
+- **bundle:** a snapshot's placement graph orders only across placements and keeps non-consumer owners ([#3311](https://github.com/reliant-labs/forge/pull/3311))
+
 ## [v1.19.0] - 2026-12-01
 
 ### Added
@@ -10113,7 +10167,10 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.19.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.22.0...HEAD
+[v1.22.0]: https://github.com/reliant-labs/forge/compare/v1.21.0...v1.22.0
+[v1.21.0]: https://github.com/reliant-labs/forge/compare/v1.20.0...v1.21.0
+[v1.20.0]: https://github.com/reliant-labs/forge/compare/v1.19.0...v1.20.0
 [v1.19.0]: https://github.com/reliant-labs/forge/compare/v1.18.1...v1.19.0
 [v1.18.1]: https://github.com/reliant-labs/forge/compare/v1.18.0...v1.18.1
 [v1.18.0]: https://github.com/reliant-labs/forge/compare/v1.17.0...v1.18.0

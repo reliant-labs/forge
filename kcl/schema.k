@@ -1300,8 +1300,13 @@ schema ManagedDatabase(Database):
       * `backup` and `storageAutogrow` apply to Reliant hosting only: on a
         cluster you run forge renders no backups and runs no controller to
         grow a volume, so a cluster deploy refuses them.
-      * `pooler` runs PgBouncer in front of the database; a workload reads it
-        with `forge.DatabaseRef {name = ..., pooled = True}` (hosted only).
+      * `pooler` runs PgBouncer in front of the database (a CloudNativePG
+        Pooler, Service `<name>-pooler-rw`, on every binding); a workload
+        reads it with `forge.DatabaseRef {name = ..., pooled = True}`
+        (hosted only for now: on a cluster you run, dial `<name>-pooler-rw`
+        with the database's own username and password). Transaction mode,
+        the default, keeps no session state between transactions: migrations
+        and session advisory locks belong on the unpooled reference.
       * `synchronous` makes a commit wait for a standby: it needs
         `instances >= 2`, and `dataDurability = "required"` needs 3.
 

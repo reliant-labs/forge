@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -157,7 +158,7 @@ func queryDatabaseHosted(ctx context.Context, caller dbQueryCaller, envID string
 		body["reason"] = r
 	}
 	var w wireQueryDatabase
-	if err := caller.Call(ctx, procQueryDatabase, body, &w); err != nil {
+	if err := callWhileWaking(ctx, caller, body, &w, o.progress); err != nil {
 		return nil, nil, "", dbQueryCloudError(err)
 	}
 	res, err := resultOfWire(w, o.maxRows)
@@ -165,6 +166,53 @@ func queryDatabaseHosted(ctx context.Context, caller dbQueryCaller, envID string
 		return nil, nil, "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("the control plane's answer is unreadable: %v", err)}
 	}
 	return res, &dbQueryAudit{ID: w.AuditID, SQLSHA256: w.SQLSHA256, Replica: w.Replica}, w.Database, nil
+}
+
+// reasonDatabaseWaking is the control plane's reason on an Unavailable
+// QueryDatabase whose database the platform had put to sleep (scale-to-zero):
+// the call woke it, ran nothing, and the same call succeeds once it is up.
+const reasonDatabaseWaking = "database_waking"
+
+// dbQueryWakeBudget is how long a query waits for a sleeping database to
+// wake, retrying: a database wakes in 20-60s. dbQueryWakeBackoff is the wait
+// before each retry, the last repeated. Variables so a test need not wait.
+var (
+	dbQueryWakeBudget  = 90 * time.Second
+	dbQueryWakeBackoff = []time.Duration{5 * time.Second, 10 * time.Second, 15 * time.Second}
+	dbQueryWakeNow     = time.Now
+	dbQueryWakeAfter   = time.After
+)
+
+// callWhileWaking calls QueryDatabase, and while the control plane answers
+// that the database is waking, says so on progress and calls again, with
+// backoff, for up to dbQueryWakeBudget. Each retry is a new call the control
+// plane admits and audits like the first, and nothing ran in the ones it
+// refused. Any other answer, or the budget spent, is returned as it is.
+func callWhileWaking(ctx context.Context, caller dbQueryCaller, body map[string]any, out any, progress io.Writer) error {
+	deadline := dbQueryWakeNow().Add(dbQueryWakeBudget)
+	for attempt := 0; ; attempt++ {
+		err := caller.Call(ctx, procQueryDatabase, body, out)
+		var ce *cloud.Error
+		if err == nil || !errors.As(err, &ce) || ce.Code != cloud.CodeUnavailable || ce.Reason != reasonDatabaseWaking {
+			return err
+		}
+		wait := dbQueryWakeBackoff[min(attempt, len(dbQueryWakeBackoff)-1)]
+		if dbQueryWakeNow().Add(wait).After(deadline) {
+			return err
+		}
+		if progress != nil {
+			if attempt == 0 {
+				fmt.Fprintf(progress, "the database is asleep and is waking up; retrying for up to %s…\n", dbQueryWakeBudget)
+			} else {
+				fmt.Fprintf(progress, "the database is still waking; retrying in %s…\n", wait)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-dbQueryWakeAfter(wait):
+		}
+	}
 }
 
 // resultOfWire converts the reply. maxRows is the row cap the request asked

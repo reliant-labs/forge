@@ -44,7 +44,7 @@ func TestTaskfilesRunThePinnedForge(t *testing.T) {
 			// The pin runs through scripts/forge.sh (its signed release
 			// binary), never a compile of forge; Windows, which has no sh,
 			// keeps `go run` of the pin.
-			if !strings.Contains(forge, "forge_version") || !strings.Contains(forge, "{{else}}sh scripts/forge.sh{{end}}") ||
+			if !strings.Contains(forge, "forge_version") || !strings.Contains(forge, `{{else}}sh "{{.ROOT_DIR}}/scripts/forge.sh"{{end}}`) ||
 				!strings.Contains(forge, `{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}`) {
 				t.Errorf("FORGE must run forge.yaml's forge_version through scripts/forge.sh (go run on Windows); got %q", forge)
 			}
@@ -151,7 +151,7 @@ esac
 		return string(out)
 	}
 
-	if out := run(nil, "--dry", "ci"); !strings.Contains(out, "sh scripts/forge.sh ci gate all") {
+	if out := run(nil, "--dry", "ci"); !strings.Contains(out, `sh "`+filepath.Join(dir, "scripts/forge.sh")+`" ci gate all`) {
 		t.Errorf("task ci does not run the pinned forge:\n%s", out)
 	}
 
@@ -164,8 +164,8 @@ esac
 		env             []string
 		want            string
 	}{
-		{"PATH forge lacks the flag", "exit 1", nil, "sh scripts/forge.sh" + shortCmd},
-		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, "sh scripts/forge.sh" + shortCmd},
+		{"PATH forge lacks the flag", "exit 1", nil, "sh " + filepath.Join(dir, "scripts/forge.sh") + shortCmd},
+		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, "sh " + filepath.Join(dir, "scripts/forge.sh") + shortCmd},
 		{"FORGE_BIN", "exit 0", []string{"FORGE_BIN=" + filepath.Join(bin, "pinned-forge")}, filepath.Join(bin, "pinned-forge") + shortCmd},
 	} {
 		fake("forge", tc.pathForge+"\n")
@@ -242,8 +242,9 @@ func TestTaskfileRunsTheBridgedForgeWhenLinked(t *testing.T) {
 			if err != nil {
 				t.Fatalf("task --dry ci: %v\n%s", err, out)
 			}
-			if !strings.Contains(string(out), tc.want) {
-				t.Errorf("want %q in:\n%s", tc.want, out)
+			want := strings.ReplaceAll(tc.want, "sh scripts/forge.sh", `sh "`+filepath.Join(dir, "scripts/forge.sh")+`"`)
+			if !strings.Contains(string(out), want) {
+				t.Errorf("want %q in:\n%s", want, out)
 			}
 			if tc.notWant != "" && strings.Contains(string(out), tc.notWant) {
 				t.Errorf("a bridged project must not run the pinned release (%q):\n%s", tc.notWant, out)

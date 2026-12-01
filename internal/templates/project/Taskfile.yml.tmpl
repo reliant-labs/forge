@@ -68,7 +68,7 @@ vars:
   # Windows too.
   FORGE_BRIDGED:
     sh: "go list -m -json github.com/reliant-labs/forge 2>/dev/null || true"
-  FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh scripts/forge.sh{{end}}`}}'
+  FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh "{{.ROOT_DIR}}/scripts/forge.sh"{{end}}`}}'
   # GOTESTRACE is a TOP-LEVEL var on purpose: only global vars can be
   # overridden from the command line (`task test GOTESTRACE=`), which is how
   # the generated CI workflow passes through forge.yaml's `ci.test.race`.

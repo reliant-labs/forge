@@ -48,7 +48,10 @@ func TestServiceTaskfileFrontendLaneReachesVitest(t *testing.T) {
 		}
 	}
 	write(filepath.Join(dir, "Taskfile.yml"), string(renderProject(t, "Taskfile.yml.tmpl", projectData())), 0o644)
-	write(filepath.Join(dir, "forge.yaml"), "name: demo\n", 0o644)
+	write(filepath.Join(dir, "forge.yaml"), "name: demo\nforge_version: v9.9.9\n", 0o644)
+	// Exercise FORGE's pinned launcher branch, including capture after cd
+	// into each frontend, without downloading a real release.
+	write(filepath.Join(dir, "scripts/forge.sh"), "#!/bin/sh\nexec \"$(dirname \"$0\")/../bin/forge\" \"$@\"\n", 0o755)
 	// The fake forge: no slots, three frontends, one run, and a capture that
 	// logs the command it was handed and then runs it, as capture does.
 	write(filepath.Join(bin, "forge"), `#!/bin/sh
@@ -78,7 +81,7 @@ printf '%s\n' "$*" > "$(dirname "$0")/../../argv"
 
 	cmd := exec.Command("task", "test:frontend")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FORGE_BIN="+filepath.Join(bin, "forge"), "npm_config_update_notifier=false")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "npm_config_update_notifier=false")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("task test:frontend: %v\n%s", err, out)

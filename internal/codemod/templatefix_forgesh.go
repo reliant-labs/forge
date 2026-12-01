@@ -51,7 +51,7 @@ This rewrites FORGE when its last branch is still the template's
 template's, and writes scripts/forge.sh when the project has none. A FORGE
 edited past that shape is listed, not rewritten.`,
 		candidates: globCandidates("Taskfile.yml"),
-		ready:      templateContains(templates.ProjectTemplates(), "Taskfile.yml.tmpl", "sh scripts/forge.sh"),
+		ready:      templateContains(templates.ProjectTemplates(), "Taskfile.yml.tmpl", `sh "{{.ROOT_DIR}}/scripts/forge.sh"`),
 		tier2:      true,
 		rewrite:    rewriteTaskfileForgeReleaseBinary,
 		companions: []string{ForgeScriptPath},
@@ -82,7 +82,7 @@ and writes scripts/forge.sh when the project has none.`,
 // Taskfile templates (service, cli, library) render it.
 const (
 	taskfileForgeGoRun   = `{{else}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{end}}'`
-	taskfileForgeRelease = `{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh scripts/forge.sh{{end}}'`
+	taskfileForgeRelease = `{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh "{{.ROOT_DIR}}/scripts/forge.sh"{{end}}'`
 )
 
 // taskfileForgeNote is the paragraph the templates now carry about how FORGE
@@ -123,7 +123,7 @@ func rewriteTaskfileForgeReleaseBinary(_ string, src []byte) (out []byte, note, 
 	}
 	if !strings.HasSuffix(line, taskfileForgeGoRun) {
 		return nil, "", "FORGE runs `go run github.com/reliant-labs/forge/cmd/forge@<pin>`, in a shape this fix does not recognise; " +
-			"make its `go run …@{{$pin}}` branch `{{if eq OS \"windows\"}}go run …@{{$pin}}{{else}}sh scripts/forge.sh{{end}}` " +
+			"make its `go run …@{{$pin}}` branch `{{if eq OS \"windows\"}}go run …@{{$pin}}{{else}}sh \"{{.ROOT_DIR}}/scripts/forge.sh\"{{end}}` " +
 			"(`forge project upgrade --check Taskfile.yml` shows the template's whole FORGE)"
 	}
 	s = s[:loc[0]] + strings.TrimSuffix(line, taskfileForgeGoRun) + taskfileForgeRelease + s[loc[1]:]
@@ -180,7 +180,33 @@ func EnsureForgeScript(root string, write bool) (note string, err error) {
 }
 
 func ensureCompanion(root, rel string, write, listOnly bool) (note, next string, err error) {
-	abs := filepath.Join(root, filepath.FromSlash(rel))
+	local := filepath.FromSlash(rel)
+	if !filepath.IsLocal(local) {
+		return "", "", fmt.Errorf("companion %s: path is not project-local", rel)
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", "", err
+	}
+	// Like templateFixFile, do not follow a symlink beneath the resolved
+	// project root. Missing parents are safe to create; existing ones must
+	// be directories owned by this project.
+	parent := root
+	parts := strings.Split(filepath.Clean(local), string(filepath.Separator))
+	for _, part := range parts[:len(parts)-1] {
+		parent = filepath.Join(parent, part)
+		info, statErr := os.Lstat(parent)
+		if os.IsNotExist(statErr) {
+			break
+		}
+		if statErr != nil {
+			return "", "", statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return "", "", fmt.Errorf("companion %s: refusing non-directory or symlinked parent %s", rel, parent)
+		}
+	}
+	abs := filepath.Join(root, local)
 	if _, err := os.Lstat(abs); err == nil || !os.IsNotExist(err) {
 		return "", "", err
 	}

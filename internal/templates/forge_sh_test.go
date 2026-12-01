@@ -222,8 +222,11 @@ chmod 755 "$GOBIN/forge"
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := "install github.com/reliant-labs/forge/cmd/forge@" + tc.version + " GOBIN=" + filepath.Join(f.cache, tc.version, runtime.GOOS+"-"+runtime.GOARCH); !strings.HasPrefix(string(got), want) || !strings.Contains(string(got), "GOFLAGS=-trimpath") {
-				t.Fatalf("go was asked %q, want %q… with GOFLAGS=-trimpath", got, want)
+			want := "install github.com/reliant-labs/forge/cmd/forge@" + tc.version + " GOBIN="
+			gobin, flags, ok := strings.Cut(strings.TrimPrefix(string(got), want), " GOFLAGS=")
+			entry := filepath.Join(f.cache, tc.version, runtime.GOOS+"-"+runtime.GOARCH)
+			if !strings.HasPrefix(string(got), want) || !ok || filepath.Dir(gobin) != entry || !strings.HasPrefix(filepath.Base(gobin), ".stage.") || strings.TrimSpace(flags) != "-trimpath" {
+				t.Fatalf("go was asked %q, want %q with a staging GOBIN beneath %q and GOFLAGS=-trimpath", got, want, entry)
 			}
 			if _, err := os.Stat(f.cached()); err != nil {
 				t.Fatalf("the build is not cached: %v", err)

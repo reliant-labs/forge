@@ -123,6 +123,22 @@ func TestTemplateFix_TaskfileForgeReleaseBinary(t *testing.T) {
 	}
 }
 
+func TestEnsureForgeScriptRefusesSymlinkedParent(t *testing.T) {
+	t.Parallel()
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "scripts")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for _, write := range []bool{false, true} {
+		if _, err := EnsureForgeScript(root, write); err == nil || !strings.Contains(err.Error(), "symlinked parent") {
+			t.Fatalf("write=%v: want refusal of symlinked parent, got %v", write, err)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "forge.sh")); !os.IsNotExist(err) {
+			t.Fatalf("write=%v: companion must not be created outside project: %v", write, err)
+		}
+	}
+}
+
 // Every scaffolded workflow's install line, reverted to the `go install` it
 // had, is restored byte for byte, at each indent and each occurrence.
 func TestTemplateFix_CIForgeReleaseBinary(t *testing.T) {

@@ -32,7 +32,6 @@ var goflagsExempt = map[string]string{
 	"internal/cli/cache_test.go:TestCacheSeedChildEnv":                                        "inputs to cacheSeedChildEnv, asserting it replaces GOFLAGS with exactly -trimpath; never handed to go",
 	"internal/ciguard/gate_test.go:runGateFixture":                                            "scripts/gate.sh under a stub go on a private PATH: no go toolchain runs under it",
 	// Expected output from a stub go, not a child environment override.
-	"internal/templates/forge_sh_test.go:TestForgeSh_BuildsWhatNoReleaseServes": "asserts the stub go received GOFLAGS=-trimpath; never sets a child environment",
 	// Printed for a person's shell, never handed to go: the line is -trimpath itself.
 	"internal/cli/cache.go:cacheEnvLines":          "prints `forge cache env`'s KEY=value lines (GOFLAGS=-trimpath) for a shell; never handed to go",
 	"internal/cli/cache_test.go:TestCacheEnvLines": "asserts the text cacheEnvLines prints; never handed to go",

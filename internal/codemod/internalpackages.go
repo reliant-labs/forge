@@ -85,9 +85,10 @@ Each package moves on its own: one already at internal/ (or with no pkg/ copy,
 or a pkg/ package that re-exports internal/) is left alone, and a second run
 changes nothing.
 
-Nothing is written when internal/<name> already holds a file that forge did not
-generate (a package of your own); the file is named, and so is how to clear it.
-Stale forge-generated files there, from a half-finished move, are replaced.
+Nothing is written when internal/<name> already holds a file that is not verified
+pristine forge-owned output (including modified or disowned files); the file is
+named, and so is how to clear it. Verified stale forge output there, from a
+half-finished move, is replaced.
 
 Forge's own libraries (github.com/reliant-labs/forge/pkg/config and
 pkg/middleware) are not touched.
@@ -274,6 +275,10 @@ func reexportsInternal(dir, module string, p ipPackage) bool {
 // planMoves reads every file of each moving package and checks what already
 // sits at its destination.
 func (r *ipRun) planMoves() error {
+	cs, err := checksums.Load(r.dir)
+	if err != nil {
+		return err
+	}
 	for _, p := range r.moving {
 		// What internal/<name> holds: forge's stale output is replaced,
 		// anything else is the project's own and stops the move.
@@ -295,12 +300,12 @@ func (r *ipRun) planMoves() error {
 			if err != nil {
 				return err
 			}
-			if isGenerated(src) {
+			if !cs.IsDisowned(rel) && checksums.ClassifyPath(r.dir, rel, src) == checksums.Pristine {
 				stale[rel] = true
 				return nil
 			}
 			r.rep.Blocked = append(r.rep.Blocked, fmt.Sprintf(
-				"%s: not forge-generated output, so %s cannot move onto %s — it is a package of your own: "+
+				"%s: not verified pristine forge-owned output (modified, disowned, or unverified), so %s cannot move onto %s — it is a package of your own: "+
 					"move it elsewhere (or merge it into %s by hand), then re-run; to keep it as the config package instead, "+
 					"leave %s where it is and pin `layout.%s: %s` in forge.yaml",
 				rel, p.legacy, p.internal, p.legacy, p.legacy, p.pinKey, p.internal))

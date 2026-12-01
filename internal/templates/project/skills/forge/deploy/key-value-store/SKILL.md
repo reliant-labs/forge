@@ -84,13 +84,18 @@ this for forge, the hosted operator and the bill:
 
 | memory_mib | CPU request / limit | maxmemory durable / cache | volume default / floor (durable) |
 |---|---|---|---|
-| 128 | 125m / 250m | 76 / 102 MiB | 1 / 1 GiB |
-| 256 | 125m / 250m | 153 / 204 MiB | 1 / 1 GiB |
-| 512 | 125m / 250m | 307 / 409 MiB | 1 / 1 GiB |
-| 1024 | 250m / 500m | 614 / 819 MiB | 2 / 2 GiB |
+| 128 | 125m / 1000m | 76 / 102 MiB | 1 / 1 GiB |
+| 256 | 125m / 1000m | 153 / 204 MiB | 1 / 1 GiB |
+| 512 | 125m / 1000m | 307 / 409 MiB | 1 / 1 GiB |
+| 1024 | 250m / 1000m | 614 / 819 MiB | 2 / 2 GiB |
 | 2048 | 500m / 1000m | 1228 / 1638 MiB | 4 / 4 GiB |
 | 4096 | 1000m / 2000m | 2457 / 3276 MiB | 8 / 8 GiB |
 | 8192 | 2000m / 2000m | 4915 / 6553 MiB | 16 / 15 GiB |
+
+The CPU limit is at least one vCPU, so a small store can burst: Valkey runs
+commands on one thread, and a limit near the request throttles it at trivial
+load (tail latency in the tens of milliseconds). Scheduling and the hosted bill
+use the request, not the limit.
 
 The pod also runs a metrics sidecar (redis_exporter, 32 MiB, 10m CPU).
 

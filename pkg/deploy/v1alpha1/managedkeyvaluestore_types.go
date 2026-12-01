@@ -116,6 +116,13 @@ const (
 	keyValueStoreMiBPerVCPU = 4096
 	// keyValueStoreCPUFloorMillicores is the smallest CPU request.
 	keyValueStoreCPUFloorMillicores int32 = 125
+	// keyValueStoreCPULimitFloorMillicores is the smallest CPU limit: every
+	// store may burst to a full vCPU. Valkey's single command thread is
+	// syscall-bound, and a limit near the request throttles it at trivial
+	// load: on hosting's gVisor pool a 250m limit throttled a 256 MiB store
+	// in 80-97% of CFS periods (p99 ~83 ms); 1000m took it to ~3% (p99
+	// ~24 ms). The request, which scheduling and the bill read, is unchanged.
+	keyValueStoreCPULimitFloorMillicores int32 = 1000
 	// keyValueStoreCPULimitCeilingMillicores caps the CPU limit, which is
 	// otherwise twice the request (an AOF rewrite or RDB save bursts).
 	keyValueStoreCPULimitCeilingMillicores int32 = 2000
@@ -137,7 +144,8 @@ type KeyValueStoreSizing struct {
 	// CPURequestMillicores is the pod's CPU request: one vCPU per 4 GiB,
 	// at least 125m.
 	CPURequestMillicores int32
-	// CPULimitMillicores is twice the request, at most 2000m.
+	// CPULimitMillicores is twice the request, at least 1000m and at most
+	// 2000m. Only the request is billed and scheduled; the limit is burst.
 	CPULimitMillicores int32
 	// MaxMemoryMiB is Valkey's maxmemory: 80% of MemoryMiB for a cache, 60%
 	// for a durable store.
@@ -180,7 +188,7 @@ func (s ManagedKeyValueStoreSpec) Sizing() KeyValueStoreSizing {
 	if z.CPURequestMillicores < keyValueStoreCPUFloorMillicores {
 		z.CPURequestMillicores = keyValueStoreCPUFloorMillicores
 	}
-	z.CPULimitMillicores = min(2*z.CPURequestMillicores, keyValueStoreCPULimitCeilingMillicores)
+	z.CPULimitMillicores = min(max(2*z.CPURequestMillicores, keyValueStoreCPULimitFloorMillicores), keyValueStoreCPULimitCeilingMillicores)
 	if d.Mode == KeyValueStoreModeCache {
 		z.MaxMemoryMiB = int32(int64(d.MemoryMiB) * keyValueStoreCacheMaxMemoryPercent / 100)
 		return z

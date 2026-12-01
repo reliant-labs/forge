@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -390,6 +391,34 @@ func TestObsIssueCommentFailures(t *testing.T) {
 	_, _, err := obsRun(t, devFacts(), &scriptedRunner{}, "issue", "comment", "sfp1-"+issueFP, "hi", "dev")
 	if exitCodeForError(err) != 2 {
 		t.Errorf("local: exit %d, want 2 (%v)", exitCodeForError(err), err)
+	}
+}
+
+// TestObsIssueCommentQuotaRefusalIsStructured: a comment refused by the org's
+// query quota prints reason_code and retry_at in its failure document, so an
+// agent waits for the refill instead of parsing the message (agent report
+// 855d1b57).
+func TestObsIssueCommentQuotaRefusalIsStructured(t *testing.T) {
+	quota := &cloud.Error{Code: "resource_exhausted", Reason: "obs_query_quota", HTTPStatus: 429, Header: http.Header{},
+		Details: []cloud.ErrorDetail{{Type: "controlplane.v1.QueryQuotaExhausted", Debug: json.RawMessage(`{"resetsAt":"2026-11-01T10:00:00Z"}`)}}}
+	fc := &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`}, errs: map[string]error{cloudComment: quota}}
+	out, _, err := obsRunCloud(t, fc, "issue", "comment", "ISS-1", "hi", "prod", "--json")
+	if exitCodeForError(err) != 2 {
+		t.Fatalf("exit %d, want 2 (%v)", exitCodeForError(err), err)
+	}
+	doc := decode(t, out)
+	if doc["reason_code"] != "quota_exhausted" || doc["retry_at"] != "2026-11-01T10:00:00Z" {
+		t.Errorf("document = %v, want reason_code quota_exhausted and retry_at 2026-11-01T10:00:00Z", doc)
+	}
+	if msg, _ := doc["error"].(string); !strings.Contains(msg, "refills at 2026-11-01T10:00:00Z") {
+		t.Errorf("error %q does not say when the quota refills", msg)
+	}
+
+	// Any other failure carries neither field.
+	fc = &fakeCloudCaller{replies: map[string]string{cloudIssue: `{"issue":` + cloudIssueJSON + `}`}, errs: map[string]error{cloudComment: &cloud.Error{Code: "not_found"}}}
+	out, _, _ = obsRunCloud(t, fc, "issue", "comment", "ISS-1", "hi", "prod", "--json")
+	if doc := decode(t, out); doc["reason_code"] != nil || doc["retry_at"] != nil {
+		t.Errorf("a not-found failure carries refusal fields: %v", doc)
 	}
 }
 

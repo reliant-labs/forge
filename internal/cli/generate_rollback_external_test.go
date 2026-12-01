@@ -358,6 +358,46 @@ plugins:
 	}
 }
 
+// Root-only plugins can write both M-mapped SDK stubs and unmapped gen stubs.
+// All of buf's equivalent option representations must journal both, not root.
+func TestGoBufOutDirs_RootOnlyMappings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opt  string
+	}{
+		{"scalar", "    opt: paths=import,module=github.com/acme/app,Macme/v1/chat.proto=github.com/acme/app/sdk/go/gen/acme/v1\n"},
+		{"list", "    opt:\n      - paths=import\n      - module=github.com/acme/app\n      - Macme/v1/chat.proto=github.com/acme/app/sdk/go/gen/acme/v1\n"},
+		{"comma list", "    opt:\n      - paths=import,module=github.com/acme/app\n      - Macme/v1/chat.proto=github.com/acme/app/sdk/go/gen/acme/v1\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTreeFileT(t, filepath.Join(dir, "buf.gen.yaml"), "version: v2\nplugins:\n  - local: protoc-gen-go\n    out: .\n"+tc.opt)
+			writeTreeFileT(t, filepath.Join(dir, "proto", "unmapped.proto"), "syntax = \"proto3\";\noption go_package = \"github.com/acme/app/gen/unmapped\";\n")
+			outs := goBufOutDirs(&pipelineContext{ProjectDir: dir})
+			if want := []string{"gen", "sdk/go/gen/acme/v1"}; !reflect.DeepEqual(outs, want) {
+				t.Fatalf("goBufOutDirs = %v, want %v", outs, want)
+			}
+			files := []string{"gen/unmapped/unmapped.pb.go", "sdk/go/gen/acme/v1/chat.pb.go"}
+			for _, file := range files {
+				writeTreeFileT(t, filepath.Join(dir, file), "before")
+			}
+			before := snapshotTree(t, dir)
+			checksums.ResetPerRunState()
+			t.Cleanup(checksums.ResetPerRunState)
+			checksums.BeginRollbackJournal(dir)
+			t.Cleanup(checksums.CommitRollback)
+			checksums.CaptureExternalWrites(dir, outs...)
+			for _, file := range files {
+				writeTreeFileT(t, filepath.Join(dir, file), "after")
+			}
+			checksums.RestoreRollback(dir)
+			if diffs := diffTrees(before, snapshotTree(t, dir)); len(diffs) > 0 {
+				t.Errorf("buf outputs must be restored:\n  %s", strings.Join(diffs, "\n  "))
+			}
+		})
+	}
+}
+
 // TestBirthContractTest_IsJournaled is the undeclared write the post-revert
 // verification found in the cp-forge e2e fixture: the scaffold-once
 // contract_test.go was written with a raw os.WriteFile, so a refused generate

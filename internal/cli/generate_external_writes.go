@@ -185,27 +185,32 @@ func bufTemplateOutDirs(templatePath string) []string {
 	if yaml.Unmarshal(data, &tmpl) != nil {
 		return nil
 	}
-	var out []string
+	var out, mapped []string
 	for _, p := range tmpl.Plugins {
 		if dir := cleanProjectRel(p.Out); dir != "" {
 			out = append(out, dir)
 		}
-		out = append(out, bufModuleMappedDirs(p.Out, bufPluginOpts(p.Opt))...)
+		mapped = append(mapped, bufModuleMappedDirs(p.Out, bufPluginOpts(p.Opt))...)
 	}
-	return dedupeSorted(out)
+	if len(out) == 0 && len(mapped) > 0 {
+		// M mappings must not suppress goBufOutDirs' gen fallback: unmapped
+		// protos can still write there through their go_package options.
+		out = append(out, "gen")
+	}
+	return dedupeSorted(append(out, mapped...))
 }
 
 // bufPluginOpts is a plugin's `opt`, which buf accepts as one string or a
-// list of them.
+// list of them. Each string can contain comma-separated plugin parameters.
 func bufPluginOpts(n yaml.Node) []string {
 	switch n.Kind {
 	case yaml.ScalarNode:
-		return []string{n.Value}
+		return strings.Split(n.Value, ",")
 	case yaml.SequenceNode:
 		opts := make([]string, 0, len(n.Content))
 		for _, c := range n.Content {
 			if c.Kind == yaml.ScalarNode {
-				opts = append(opts, c.Value)
+				opts = append(opts, strings.Split(c.Value, ",")...)
 			}
 		}
 		return opts

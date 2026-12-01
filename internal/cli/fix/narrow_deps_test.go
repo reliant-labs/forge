@@ -82,6 +82,9 @@ func (s *Service) Raw() *store.Impl {
 	return impl
 }
 `,
+		// A generated observability decorator: narrowing must leave it in
+		// place (obs 0bef2131), since only a full generate writes it back.
+		"internal/handlers/tools/middleware_gen.go": "package tools\n\n// decorator sentinel\n",
 		"internal/handlers/lean/service.go": `package lean
 
 type Deps struct{ Name string }
@@ -113,6 +116,9 @@ type Deps struct{ Name string }
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "internal/handlers/tools/middleware_gen.go")); err != nil {
+		t.Errorf("narrow-deps removed the package's middleware_gen.go, breaking its callers until a full generate: %v", err)
 	}
 	deps, err := os.ReadFile(filepath.Join(root, "internal/handlers/tools/deps.go"))
 	if err != nil {

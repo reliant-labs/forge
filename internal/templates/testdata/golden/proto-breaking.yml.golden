@@ -59,10 +59,31 @@ jobs:
       - uses: bufbuild/buf-action@v1
         if: steps.base.outputs.has_protos == 'true'
         with:
-          breaking: true
+          # Install buf; the directional check below filters only additive changes.
+          breaking: false
           breaking_against: "https://github.com/${{ github.repository }}.git#branch=${{ github.base_ref }}"
           lint: false
           format: false
           push: false
           archive: false
           pr_comment: false
+      - name: Check directional proto compatibility
+        if: steps.base.outputs.has_protos == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Keep RPC_SAME_IDEMPOTENCY_LEVEL enabled in buf.yaml. Only an UNKNOWN
+          # baseline may gain a declaration; losing either shipped guarantee fails.
+          set -euo pipefail
+          rc=0
+          findings=$(buf breaking --against ".git#branch=origin/${BASE_REF}" --error-format json) || rc=$?
+          if [ "$rc" = 0 ]; then exit 0; fi
+          if [ "$rc" != 100 ]; then
+            printf '%s\n' "$findings" >&2
+            exit "$rc"
+          fi
+          printf '%s\n' "$findings" | jq -se '
+            length > 0 and all(.[];
+              .type == "RPC_SAME_IDEMPOTENCY_LEVEL" and
+              (.message | test("^RPC \"[^\"]+\" on service \"[^\"]+\" changed option \"idempotency_level\" from \"IDEMPOTENCY_UNKNOWN\" to \"(NO_SIDE_EFFECTS|IDEMPOTENT)\"\\.$")))
+          ' >/dev/null || { printf '%s\n' "$findings" >&2; exit 1; }

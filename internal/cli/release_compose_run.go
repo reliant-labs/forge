@@ -23,6 +23,19 @@ type compositionRun struct {
 	Selected     []release.ConsumerKey
 	Entities     *KCLEntities
 	PlanDocument []byte
+	// Rehearsal is `env build --plan`'s run of the composition over
+	// placeholder outputs (release_compose_rehearse.go): its artifacts are
+	// resolved without a registry (rehearsalResolver).
+	Rehearsal bool
+}
+
+// resolveArtifact is resolveCompositionArtifact, or, in a rehearsal, the same
+// resolution read from the reference alone (no registry).
+func (r *compositionRun) resolveArtifact(ctx context.Context, ref, version string, receipt *release.BuildReceipt, source *release.Source) (release.SnapshotArtifact, error) {
+	if r.Rehearsal {
+		return resolveCompositionArtifactWith(ctx, rehearsalResolver, ref, version, receipt, source)
+	}
+	return resolveCompositionArtifact(ctx, ref, version, receipt, source)
 }
 
 type compositionSnapshotKey struct{}
@@ -56,6 +69,15 @@ func runCompositionBuildPlan(ctx context.Context, cfg *config.ProjectConfig, ent
 	if bad := p.Build.problems(); len(bad) > 0 {
 		return fmt.Errorf("composition preflight has %d failed steps", len(bad))
 	}
+	if !opts.planJSON {
+		printBuildPlan(p.Build, opts)
+	}
+	// The binding and seal checks the cut runs after its builds, over the
+	// outputs this invocation would produce (release_compose_rehearse.go).
+	check, err := rehearseComposition(ctx, cfg, entities, opts, p, tag, projectTag)
+	if err != nil {
+		return fmt.Errorf("composition preflight: the cut would fail binding or sealing this composition: %w", err)
+	}
 	if opts.planJSON {
 		decisions := []release.CompositionDecision{}
 		set := map[release.ConsumerKey]bool{}
@@ -77,14 +99,21 @@ func runCompositionBuildPlan(ctx context.Context, cfg *config.ProjectConfig, ent
 			Decisions          []release.CompositionDecision `json:"decisions"`
 			Pending            bool                          `json:"pending"`
 			Approvable         bool                          `json:"approvable"`
-		}{"forge.dev/composition-preflight/v1", basePromotionID(run.Base), ref, run.Selected, decisions, true, false}
+			// CompositionChecked: the composition's binding and seal checks
+			// ran over placeholder outputs and passed (a failure exits
+			// non-zero). False with CompositionUnchecked naming why they
+			// could not run. Absent from a forge that predates it.
+			CompositionChecked   bool   `json:"composition_checked"`
+			CompositionUnchecked string `json:"composition_unchecked,omitempty"`
+		}{"forge.dev/composition-preflight/v1", basePromotionID(run.Base), ref, run.Selected, decisions, true, false, check.Unchecked == "", check.Unchecked}
 		data, err := json.Marshal(out)
 		run.PlanDocument = data
 		return err
 	}
-	printBuildPlan(p.Build, opts)
-	if bad := p.Build.problems(); len(bad) > 0 {
-		return fmt.Errorf("composition preflight has %d failed steps", len(bad))
+	if check.Unchecked != "" {
+		fmt.Printf("[composition] composition not checked: %s\n", check.Unchecked)
+	} else {
+		fmt.Printf("[composition] binding and seal checks passed over placeholder outputs (nothing built, pushed or read from a registry).\n")
 	}
 	fmt.Printf("[composition] base: %s; %d consumers selected; output digests pending. NOT an approvable promotion plan. Nothing built or recorded.\n", basePromotionID(run.Base), len(run.Selected))
 	return nil
@@ -260,7 +289,7 @@ func addSelectedCompositionBinding(ctx context.Context, candidate *release.Snaps
 		return err
 	}
 	if !bound {
-		artifact, err = resolveCompositionArtifact(ctx, ref, opts.release, receipt, source)
+		artifact, err = run.resolveArtifact(ctx, ref, opts.release, receipt, source)
 	}
 	if err != nil {
 		return err
@@ -311,69 +340,17 @@ func declaredImageTag(ref string) string {
 
 func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot) error {
 	run := opts.composition
-	pinned, err := withCompositionSnapshot(ctx, candidate)
-	if err != nil {
-		return err
-	}
-	// The hosted records are rendered from the snapshot's bindings under
-	// THIS release; nothing is read from the ledger in snapshot mode.
-	doc, err := renderEnvShape(withHostedPinRelease(pinned, opts.release), os.Stderr, projectDirForKCL(), opts.env)
-	if err != nil {
-		return err
-	}
-	if doc.hostedPlaceholder {
-		return fmt.Errorf("composition rendered hosted records over placeholder digests; no seal recorded")
-	}
 	now := time.Now().UTC()
 	if prior, err := run.Ledger.Releases.Get(ctx, opts.release); err != nil {
 		return err
 	} else if prior != nil {
 		now = prior.CreatedAt
 	}
-	assets, err := bundleObservabilityFiles(projectDirForKCL(), bundleBuildInputs{Release: opts.release, OutputDir: opts.outputDir, StrictObservability: true}, doc.entities)
+	seal, err := composeSeal(ctx, cfg, entities, opts, candidate, now)
 	if err != nil {
 		return err
 	}
-	// A snapshot carries its assets inline, base64, in the bundle's config
-	// blob, which both ends bound at bundle.MaxManifestBytes (1 MiB): a
-	// catalog grows with its project and does not belong there. Until it
-	// travels by layer reference, a composition bundle ships without it.
-	var withheld bool
-	if assets, withheld = dropServiceCatalog(assets); withheld {
-		fmt.Fprintf(os.Stderr, "[bundle] Note: the service catalog was not uploaded: a composition bundle does not carry it yet, "+
-			"so the RPC explorer will lack env %s's declared routes. The deploy is unaffected.\n", opts.env)
-	}
-	if doc.Provenance.Commit != candidate.Source.Commit || doc.Provenance.Dirty {
-		return fmt.Errorf("composition source changed during build")
-	}
-	placements, err := bundlePlacementDeclarations(doc.entities)
-	if err != nil {
-		return err
-	}
-	reader, err := bundleReaderFor(ctx, projectDirForKCL(), opts.env, run.Ledger)
-	if err != nil {
-		return err
-	}
-	assets, _ = withholdUnservedDashboards(assets, reader)
-	input := bundle.BuildInput{Project: cfg.Name, Env: opts.env, Release: opts.release, Provenance: doc.Provenance, Shape: bundleShapeInputOf(doc), CreatedAt: now, Units: doc.units, Reconciled: doc.reconciled(), ReconciledUnits: doc.reconciledUnits(), Observability: assets, Placements: placements, Reader: reader}
-	if sealsDeclaredEnvs(opts.release, run.Ledger, reader) {
-		input.DeclaredEnvs = declaredEnvCatalogFn(ctx, projectDirForKCL(), os.Stderr)
-	}
-	var ref *release.SnapshotBase
-	if run.BaseSnapshot != nil {
-		ref = &release.SnapshotBase{PromotionID: run.Base.ID, SnapshotDigest: run.Base.SnapshotDigest, BundleDigest: run.Base.BundleDigest}
-	}
-	composed, built, err := buildFullSnapshot(pinned, fullSnapshotInput{
-		Candidate: candidate, Bundle: input, Base: run.BaseSnapshot, BaseRef: ref, Selected: run.Selected,
-		Frontends: compositionFrontendEntities(run, entities), ProjectDir: projectDirForKCL(), Env: opts.env,
-	})
-	if err != nil {
-		return err
-	}
-	digest, err := composed.Digest()
-	if err != nil {
-		return err
-	}
+	composed, built, doc, digest := seal.composed, seal.built, seal.doc, seal.digest
 	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest}}
 	rel.SetProvenance(doc.Provenance)
 	if _, err := run.Ledger.Releases.Cut(ctx, rel); err != nil {
@@ -397,6 +374,83 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 	}
 	fmt.Printf("[composition] sealed %s snapshot %s; captured base %s. Promotion requires that exact expected-current basis.\n", opts.release, digest, basePromotionID(run.Base))
 	return nil
+}
+
+// composedSeal is a composition's complete snapshot and the bundle that seals
+// it, built and checked but not yet cut, pushed or recorded.
+type composedSeal struct {
+	composed release.Snapshot
+	built    bundle.Bundle
+	doc      envShapeDoc
+	digest   string
+}
+
+// composeSeal is everything a seal checks before it writes: the hosted
+// records rendered from the candidate's bindings, the source unchanged, the
+// snapshot inventory and frontends, the composition over the base, and the
+// bundle built from it. It reads no ledger beyond the bundle reader the run's
+// ledger offers (none for a machine ledger), and writes nothing, so the cut
+// (sealComposition) and `env build --plan`'s rehearsal run the same checks.
+func composeSeal(ctx context.Context, cfg *config.ProjectConfig, entities *KCLEntities, opts buildOptions, candidate release.Snapshot, now time.Time) (composedSeal, error) {
+	run := opts.composition
+	pinned, err := withCompositionSnapshot(ctx, candidate)
+	if err != nil {
+		return composedSeal{}, err
+	}
+	// The hosted records are rendered from the snapshot's bindings under
+	// THIS release; nothing is read from the ledger in snapshot mode.
+	doc, err := renderEnvShape(withHostedPinRelease(pinned, opts.release), os.Stderr, projectDirForKCL(), opts.env)
+	if err != nil {
+		return composedSeal{}, err
+	}
+	if doc.hostedPlaceholder {
+		return composedSeal{}, fmt.Errorf("composition rendered hosted records over placeholder digests; no seal recorded")
+	}
+	assets, err := bundleObservabilityFiles(projectDirForKCL(), bundleBuildInputs{Release: opts.release, OutputDir: opts.outputDir, StrictObservability: true}, doc.entities)
+	if err != nil {
+		return composedSeal{}, err
+	}
+	// A snapshot carries its assets inline, base64, in the bundle's config
+	// blob, which both ends bound at bundle.MaxManifestBytes (1 MiB): a
+	// catalog grows with its project and does not belong there. Until it
+	// travels by layer reference, a composition bundle ships without it.
+	var withheld bool
+	if assets, withheld = dropServiceCatalog(assets); withheld {
+		fmt.Fprintf(os.Stderr, "[bundle] Note: the service catalog was not uploaded: a composition bundle does not carry it yet, "+
+			"so the RPC explorer will lack env %s's declared routes. The deploy is unaffected.\n", opts.env)
+	}
+	if doc.Provenance.Commit != candidate.Source.Commit || doc.Provenance.Dirty {
+		return composedSeal{}, fmt.Errorf("composition source changed during build")
+	}
+	placements, err := bundlePlacementDeclarations(doc.entities)
+	if err != nil {
+		return composedSeal{}, err
+	}
+	reader, err := bundleReaderFor(ctx, projectDirForKCL(), opts.env, run.Ledger)
+	if err != nil {
+		return composedSeal{}, err
+	}
+	assets, _ = withholdUnservedDashboards(assets, reader)
+	input := bundle.BuildInput{Project: cfg.Name, Env: opts.env, Release: opts.release, Provenance: doc.Provenance, Shape: bundleShapeInputOf(doc), CreatedAt: now, Units: doc.units, Reconciled: doc.reconciled(), ReconciledUnits: doc.reconciledUnits(), Observability: assets, Placements: placements, Reader: reader}
+	if sealsDeclaredEnvs(opts.release, run.Ledger, reader) {
+		input.DeclaredEnvs = declaredEnvCatalogFn(ctx, projectDirForKCL(), os.Stderr)
+	}
+	var ref *release.SnapshotBase
+	if run.BaseSnapshot != nil {
+		ref = &release.SnapshotBase{PromotionID: run.Base.ID, SnapshotDigest: run.Base.SnapshotDigest, BundleDigest: run.Base.BundleDigest}
+	}
+	composed, built, err := buildFullSnapshot(pinned, fullSnapshotInput{
+		Candidate: candidate, Bundle: input, Base: run.BaseSnapshot, BaseRef: ref, Selected: run.Selected,
+		Frontends: compositionFrontendEntities(run, entities), ProjectDir: projectDirForKCL(), Env: opts.env,
+	})
+	if err != nil {
+		return composedSeal{}, err
+	}
+	digest, err := composed.Digest()
+	if err != nil {
+		return composedSeal{}, err
+	}
+	return composedSeal{composed: composed, built: built, doc: doc, digest: digest}, nil
 }
 func recordCompositionBuildEvent(s *release.Snapshot, c release.ConsumerKey, id release.ArtifactID, origin release.ArtifactOrigin) {
 	// Several slots may use the same verified artifact (for example a Job's

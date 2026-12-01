@@ -81,6 +81,11 @@ type compositionBuildPlan struct {
 	// Pending is deliberately not a final approval plan: pushed identities and
 	// complete composed resource deltas are not yet known before building.
 	Pending bool
+	// entities and targets are the narrowed render and the build set the plan
+	// resolved: what the real build would build, which the composition
+	// rehearsal shapes its outputs from (release_compose_rehearse.go).
+	entities *KCLEntities
+	targets  buildTargetSet
 }
 
 // planCompositionBuild uses the normal target resolver and preflight. It does
@@ -123,7 +128,7 @@ func planCompositionBuild(ctx context.Context, cfg *config.ProjectConfig, entiti
 		}
 	}
 	report := planBuild(ctx, in)
-	return compositionBuildPlan{Selected: selected, Build: report, Pending: true}, nil
+	return compositionBuildPlan{Selected: selected, Build: report, Pending: true, entities: narrowed, targets: targets}, nil
 }
 
 // compositionBuildUnits validates explicit recipe sharing against effective

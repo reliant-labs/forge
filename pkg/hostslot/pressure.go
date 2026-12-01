@@ -29,10 +29,10 @@ import (
 //
 //   - Only the bulk lane. An express waiter (a command bounded to minutes)
 //     never waits on pressure.
-//   - Never a priority waiter: one whose cgroup — its own, or one of its
-//     ancestors below the outermost delegation boundary (the cgroups a daemon
-//     manages for its commands) — has a cpu.weight above the kernel's default
-//     of 100. A daemon that weights the runs it must not delay (a CI pipeline)
+//   - Never a priority waiter: one whose cgroup — its own, or any ancestor
+//     below the outermost delegation boundary (the cgroups a daemon manages
+//     for its commands; with no boundary, any ancestor) — has a cpu.weight
+//     above the kernel's default of 100. A daemon that weights the runs it must not delay (a CI pipeline)
 //     above its agents' commands has declared them priority; the same weight
 //     makes the kernel's scheduler favor them once they run.
 //   - Never past its max wait (DefaultPressureMaxWait): admission smooths a
@@ -210,9 +210,12 @@ var priorityWeight = platformPriorityWeight
 // cgroupPriorityWeight is priorityWeight over a cgroup v2 tree at root, for
 // the process whose /proc/<pid>/cgroup is selfCgroup. It reads the process's
 // own cgroup, then each ancestor up to (not including) the outermost level
-// delegated reports. With no delegation boundary on the path it reads the
-// process's own cgroup alone: a weight above that was set by the machine's
-// manager for everything below it, not for this job.
+// delegated reports: the daemon's delegated root, whose own weight its
+// manager set for everything the daemon runs. With no delegation boundary on
+// the path it reads every level up to root. A weight usually sits above the
+// waiter itself: reliant weights a command's cmd-* cgroup and its heavy-slot
+// wrapper then splits it into heavy-<pid>-caller / heavy-<pid>-command
+// children at the default 100, so the leaf alone would miss it.
 func cgroupPriorityWeight(root, selfCgroup string, delegated func(dir string) bool) (int, bool) {
 	data, err := os.ReadFile(selfCgroup)
 	if err != nil {
@@ -244,7 +247,7 @@ func cgroupPriorityWeight(root, selfCgroup string, delegated func(dir string) bo
 			}
 		}
 	}
-	consider := levels[:1]
+	consider := levels
 	if boundary >= 0 {
 		consider = levels[:boundary] // none when the process sits in the boundary itself
 	}

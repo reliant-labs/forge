@@ -267,6 +267,15 @@ func TestCgroupPriorityWeight(t *testing.T) {
 	mk("system.slice/daemon.service/pipeline", "800")
 	mk("system.slice/daemon.service/pipeline/cmd-3", "100")
 	mk("user.slice/shell", "100")
+	// reliant's layout: the daemon weights a pipeline command's cmd-* cgroup,
+	// and its heavy-slot wrapper splits it into children at the default 100.
+	mk("system.slice/daemon.service/commands/cmd-7", "600")
+	mk("system.slice/daemon.service/commands/cmd-7/heavy-123-caller", "100")
+	mk("system.slice/daemon.service/commands/cmd-7/heavy-123-command", "100")
+	mk("system.slice/daemon.service/commands/cmd-8", "100")
+	mk("system.slice/daemon.service/commands/cmd-8/heavy-124-caller", "100")
+	mk("user.slice/ci.scope", "300")
+	mk("user.slice/ci.scope/job/heavy-125-command", "100")
 	delegated := func(dir string) bool { return dir == filepath.Join(root, "system.slice/daemon.service") }
 	self := func(rel string) string {
 		p := filepath.Join(t.TempDir(), "cgroup")
@@ -285,7 +294,11 @@ func TestCgroupPriorityWeight(t *testing.T) {
 		{"system.slice/daemon.service/pipeline/cmd-3", delegated, true}, // an ancestor below the boundary
 		{"system.slice/daemon.service", delegated, false},               // the boundary itself
 		{"user.slice/shell", nil, false},
-		{"system.slice/daemon.service/pipeline/cmd-3", nil, false}, // no boundary: its own cgroup only
+		{"system.slice/daemon.service/commands/cmd-7/heavy-123-caller", delegated, true},  // the weighted cmd-* is its parent
+		{"system.slice/daemon.service/commands/cmd-7/heavy-123-command", delegated, true}, // and the command's
+		{"system.slice/daemon.service/commands/cmd-8/heavy-124-caller", delegated, false}, // an agent's: 100 all the way up
+		{"user.slice/ci.scope/job/heavy-125-command", nil, true},                          // no boundary: every ancestor up to root
+		{"system.slice/daemon.service/pipeline/cmd-3", nil, true},                         // no boundary reaches daemon.service's ancestors too
 	} {
 		if _, got := cgroupPriorityWeight(root, self(tc.rel), tc.delegated); got != tc.want {
 			t.Errorf("%s: priority = %v, want %v", tc.rel, got, tc.want)

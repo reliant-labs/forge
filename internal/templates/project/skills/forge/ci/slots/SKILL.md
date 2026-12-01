@@ -107,7 +107,7 @@ wait behind someone's gate.
 | `FORGE_HEAVY_SLOTS=<n>` | override the count. Default min(CPUs / 2, memory GiB / 8), read from the cgroup v2 limit when there is one (inside a VM sandbox or container that is the truth, not nproc / MemTotal), at least 1 |
 | `FORGE_HEAVY_SLOTS=off` | switch the limit off: nothing waits (a CI runner that runs one job per machine may) |
 | `FORGE_HEAVY_SHARE=<n>` / `off` | fix every holder's CPU share at n, or export none. Default: the formula above, for the holders busy when the slot is taken |
-| `forge machine slot pressure <percent>` / `off` | hold this machine's **bulk** waiters while its CPU pressure (Linux PSI, `/proc/pressure/cpu` some avg10) is above percent, `--max-wait` (default 5m) at most, released one at a time while busy. Written to the class's `cpu-pressure` file, which every waiter reads at once. Express waiters, and a waiter whose cgroup has a `cpu.weight` above 100 (work a daemon declared priority, such as a CI pipeline's), never wait on it. Off by default |
+| `forge machine slot pressure <percent>` / `off` | hold this machine's **bulk** waiters while its CPU pressure (Linux PSI, `/proc/pressure/cpu` some avg10) is above percent, `--max-wait` (default 5m) at most, released one at a time while busy. Written to the class's `cpu-pressure` file, which every waiter reads at once. Express waiters, and a waiter whose cgroup, or an ancestor up to the daemon's delegated root, has a `cpu.weight` above 100 (work a daemon declared priority, such as a CI pipeline's), never wait on it. Off by default |
 | `FORGE_HEAVY_CPU_PRESSURE=<percent>[,<max wait>]` / `off` | the same for one process, over the machine's file |
 | `FORGE_SLOTS_DIR` | relocate the slot files (default: the user cache dir, so one user's processes share them; point every user of a multi-user host at one mode-1777 directory to share across users) |
 
@@ -125,7 +125,7 @@ machine's CPU pressure is above 40%, at most `--max-wait`, and the waiters are
 released one per 30s while the machine stays busy, so four codegen runs started
 together start staggered. It never touches the express lane (scope the command
 to the packages you changed and it does not wait), and never a waiter whose
-cgroup the machine's daemon weighted above the default 100: weight the work that
+cgroup (or an ancestor of it) the machine's daemon weighted above the default 100: weight the work that
 must not wait, and the same weight makes the kernel favor it once it runs.
 `forge machine slot status` shows the setting, the pressure now and who it holds.
 

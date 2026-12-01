@@ -52,7 +52,7 @@ func newSlotCmd() *cobra.Command {
 			"saturated: `forge machine slot pressure 40` makes every bulk waiter on this machine wait (5 minutes at\n" +
 			"most) while /proc/pressure/cpu's some avg10 is above 40%, releasing them one at a time.\n" +
 			"FORGE_HEAVY_CPU_PRESSURE=<percent>[,<max wait>] or =off overrides it per process. Express\n" +
-			"waiters never wait on it, nor does a waiter whose cgroup has a cpu.weight above 100 (work its\n" +
+			"waiters never wait on it, nor does a waiter whose cgroup or an ancestor has a cpu.weight above 100 (work its\n" +
 			"machine's daemon declared priority, such as a CI pipeline's).",
 	}
 	cmd.AddCommand(newSlotRunCmd(), newSlotStatusCmd(), newSlotPressureCmd())
@@ -354,7 +354,7 @@ func newSlotPressureCmd() *cobra.Command {
 		Long: "Writes the class's cpu-pressure file in the slot directory, which every waiter on this machine\n" +
 			"reads (no restart): while /proc/pressure/cpu's some avg10 is above <percent>, a bulk waiter waits\n" +
 			"before queueing for a slot, --max-wait at most, and waiters are released one at a time while\n" +
-			"the machine is busy. Express waiters and priority ones (a cgroup cpu.weight above 100) never\n" +
+			"the machine is busy. Express waiters and priority ones (cpu.weight above 100 on their cgroup or an ancestor) never\n" +
 			"wait on it. `off` removes the file. FORGE_HEAVY_CPU_PRESSURE overrides it per process.",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,

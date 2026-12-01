@@ -1917,9 +1917,12 @@ func expandTierDeclarationsWith(items []any, network *deploy.EnvNetworkPolicy, p
 
 // checkDatabaseIdentityNames refuses a ManagedDatabase record that shares its
 // name with a Workload record in the same cluster and namespace: both would
-// run as one ServiceAccount (deploy.CheckDatabaseIdentityNames).
+// run as one ServiceAccount (deploy.CheckDatabaseIdentityNames). It also
+// refuses a name that collides with what a database's declared pooler creates
+// there (deploy.CheckDatabasePoolerNames).
 func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*workloadGroup) error {
 	databases := map[workloadGroupKey][]string{}
+	pooled := map[workloadGroupKey][]string{}
 	for _, it := range items {
 		m, ok := it.(map[string]any)
 		if !ok || m["apiVersion"] != deployv1alpha1.GroupVersion.String() || m["kind"] != "ManagedDatabase" {
@@ -1932,17 +1935,21 @@ func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*worklo
 		cluster, _ := labels[ClusterRoutingLabel].(string)
 		key := workloadGroupKey{cluster: cluster, namespace: namespace}
 		databases[key] = append(databases[key], name)
+		if spec, _ := m["spec"].(map[string]any); spec != nil && spec["pooler"] != nil {
+			pooled[key] = append(pooled[key], name)
+		}
 	}
 	for key, names := range databases {
-		g, ok := groups[key]
-		if !ok {
-			continue
-		}
-		workloads := make([]string, 0, len(g.records))
-		for _, w := range g.records {
-			workloads = append(workloads, w.Name)
+		var workloads []string
+		if g, ok := groups[key]; ok {
+			for _, w := range g.records {
+				workloads = append(workloads, w.Name)
+			}
 		}
 		if err := deploy.CheckDatabaseIdentityNames(workloads, names); err != nil {
+			return fmt.Errorf("namespace %s (cluster %q): %w", key.namespace, key.cluster, err)
+		}
+		if err := deploy.CheckDatabasePoolerNames(workloads, names, pooled[key]); err != nil {
 			return fmt.Errorf("namespace %s (cluster %q): %w", key.namespace, key.cluster, err)
 		}
 	}

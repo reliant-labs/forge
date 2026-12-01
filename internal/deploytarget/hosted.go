@@ -1229,16 +1229,23 @@ func planHostedWith(group ServiceGroup, digests map[string]string) ([]hostedPlan
 	errs = append(errs, hostedReferenceErrors(group)...)
 	// Every hosted item lands in the environment's one namespace, so a
 	// workload and a database of one name would share a ServiceAccount.
-	var workloadNames, databaseNames []string
+	// So, too, does what a database's pooler creates there.
+	var workloadNames, databaseNames, pooledNames []string
 	for _, item := range out {
-		switch item.Spec.(type) {
+		switch spec := item.Spec.(type) {
 		case v1alpha1.WorkloadSpec:
 			workloadNames = append(workloadNames, item.Name)
 		case v1alpha1.ManagedDatabaseSpec:
 			databaseNames = append(databaseNames, item.Name)
+			if spec.Pooler != nil {
+				pooledNames = append(pooledNames, item.Name)
+			}
 		}
 	}
 	if err := deploy.CheckDatabaseIdentityNames(workloadNames, databaseNames); err != nil {
+		errs = append(errs, err)
+	}
+	if err := deploy.CheckDatabasePoolerNames(workloadNames, databaseNames, pooledNames); err != nil {
 		errs = append(errs, err)
 	}
 	if len(errs) == 0 {
@@ -1316,7 +1323,9 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 //
 //   - a databaseRef naming no ManagedDatabase in this env reads a
 //     "<name>-app" Secret nothing will ever publish, so the pod never
-//     starts (CreateContainerConfigError, no application log);
+//     starts (CreateContainerConfigError, no application log); a pooled
+//     one naming a database that declares no pooler reads a
+//     "<name>-pooler-app" Secret nothing will ever compose, the same way;
 //   - a bucketRef naming no ManagedBucket in this env reads a
 //     "forge-bucket-<name>" Secret nothing will ever write, the same way;
 //   - an emailRef naming no ManagedEmail reads a "forge-email-<name>"
@@ -1380,7 +1389,8 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 				}
 				if e.DatabaseRef != nil && e.DatabaseRef.Pooled && databases[e.DatabaseRef.Name] && !pooled[e.DatabaseRef.Name] {
 					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q pooled, but that ManagedDatabase declares no pooler — "+
-						"declare `pooler = {}` in its spec, or drop pooled", svc.Name, e.Name, e.DatabaseRef.Name))
+						"its pooled credential Secret %s will never exist and the pod will never start; "+
+						"declare `pooler = {}` in its spec, or drop pooled", svc.Name, e.Name, e.DatabaseRef.Name, deploy.DatabasePoolerCredentialSecretName(e.DatabaseRef.Name)))
 				}
 				if e.BucketRef != nil && !buckets[e.BucketRef.Name] {
 					errs = append(errs, fmt.Errorf("%s: env var %s references a bucket the env does not declare (bucketRef %q names no ManagedBucket) — "+

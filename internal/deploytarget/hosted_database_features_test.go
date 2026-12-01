@@ -127,7 +127,24 @@ func TestHostedPlanRefusesAPooledRefWithoutAPooler(t *testing.T) {
 	g := featuredGroup()
 	g.Services[1].Hosted.Database.Pooler = nil
 	_, err := planHosted(g)
-	want := `api: env var DATABASE_URL reads databaseRef "orders" pooled, but that ManagedDatabase declares no pooler`
+	for _, want := range []string{
+		`api: env var DATABASE_URL reads databaseRef "orders" pooled, but that ManagedDatabase declares no pooler`,
+		`its pooled credential Secret orders-pooler-app will never exist`,
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("planHosted = %v, want it to contain %q", err, want)
+		}
+	}
+}
+
+// A workload named like a database's pooler would share the Pooler's
+// Deployment, Service and ServiceAccount in the env's one namespace: refused
+// at planning, before anything is published.
+func TestHostedPlanRefusesAWorkloadNamedLikeAPooler(t *testing.T) {
+	g := featuredGroup()
+	g.Services[0].Name = "orders-pooler-rw"
+	_, err := planHosted(g)
+	want := `workload "orders-pooler-rw" is the name of database "orders"'s pooler`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("planHosted = %v, want it to contain %q", err, want)
 	}

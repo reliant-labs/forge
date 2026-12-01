@@ -538,6 +538,9 @@ func roleSecret(name, password string, ctx Context, secretName, role string) (*u
 // pull the whole operator module into every forge consumer to type-check six
 // fields.
 //
+// A declared spec.pooler adds a CNPG Pooler (PgBouncer) after the Cluster;
+// see renderDatabasePooler.
+//
 // Self-hosted, applying this requires the CNPG operator in the cluster (and,
 // for backups, the Barman Cloud plugin). The executor should detect the
 // postgresql.cnpg.io CRD and fail with a runbook if it is missing.
@@ -647,6 +650,11 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 		"spec": clusterSpec,
 	}}
 	objs = append(objs, cluster)
+	// A declared pooler renders beside its Cluster on every binding; a
+	// database that declares none renders exactly as before.
+	if p := spec.Pooler; p != nil {
+		objs = append(objs, renderDatabasePooler(name, *p, ctx))
+	}
 	stampEnv(objs, ctx.Env)
 	return objs, nil
 }

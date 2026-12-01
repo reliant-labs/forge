@@ -1043,6 +1043,8 @@ func renderEnv(env []v1alpha1.EnvVar) []corev1.EnvVar {
 			if e.ManagedSecret.Optional {
 				ev.ValueFrom.SecretKeyRef.Optional = new(true)
 			}
+		case e.DatabaseRef != nil && e.DatabaseRef.Pooled:
+			ev.ValueFrom = secretKey(DatabasePoolerCredentialSecretName(e.DatabaseRef.Name), string(e.DatabaseRef.EffectiveKey()))
 		case e.DatabaseRef != nil:
 			ev.ValueFrom = secretKey(DatabaseCredentialSecretName(e.DatabaseRef.Name), string(e.DatabaseRef.EffectiveKey()))
 		case e.BucketRef != nil:

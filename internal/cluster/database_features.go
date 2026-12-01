@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
@@ -13,16 +14,14 @@ import (
 // refuses what it would otherwise drop without a word.
 //
 // Two are hosted-only by design: forge renders no backups and runs no
-// controller on a cluster you run. Two are not rendered by forge YET; the
-// release that renders the CloudNativePG Pooler or the synchronous stanza
-// removes its line here.
+// controller on a cluster you run. Synchronous is not rendered by forge YET;
+// the release that renders its stanza removes its line here, as the one that
+// rendered the CloudNativePG Pooler removed pooler's.
 var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
 	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays applies to Reliant hosting; on a cluster you run, forge renders no backups. " +
 		"Remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureStorageAutogrow: "storageAutogrow applies to Reliant hosting; on a cluster you run, forge runs no controller that could grow the volume. " +
 		"Remove `storageAutogrow` and size storageGiB yourself, or bind the database to forge.OnHosted {}",
-	deployv1alpha1.DatabaseFeaturePooler: "pooler is not rendered on a cluster you run by this forge release (no CloudNativePG Pooler would be created). " +
-		"Remove `pooler` until a forge release renders it, or bind the database to forge.OnHosted {}",
 	deployv1alpha1.DatabaseFeatureSynchronous: "synchronous is not rendered on a cluster you run by this forge release (the database would commit asynchronously). " +
 		"Remove `synchronous` until a forge release renders it, or bind the database to forge.OnHosted {}",
 }
@@ -42,16 +41,21 @@ func refuseSelfManagedDatabaseFeatures(name string, spec deployv1alpha1.ManagedD
 }
 
 // refusePooledDatabaseRefs refuses a cluster-bound workload's pooled
-// databaseRef. The pooled credential Secret (<db>-pooler-app) is composed by
-// the hosted platform; forge does not compose it on a cluster you run, so the
-// variable would read a Secret that never exists and the pod would never
-// start.
+// databaseRef. The Pooler itself renders on a cluster you run, but its
+// credential Secret (deploy.DatabasePoolerCredentialSecretName) is composed
+// by the hosted platform: forge does not compose it here, so the variable
+// would read a Secret that never exists and the pod would never start. The
+// message says how to reach the pooler by hand meanwhile: its Service, with
+// the database's own role and password.
 func refusePooledDatabaseRefs(w deployv1alpha1.Workload) error {
 	var errs []error
 	for _, e := range w.Spec.Env {
 		if e.DatabaseRef != nil && e.DatabaseRef.Pooled {
-			errs = append(errs, fmt.Errorf("workload %q env var %s: a pooled databaseRef needs Reliant hosting for now (forge does not compose the pooler's credential on a cluster you run); "+
-				"drop `pooled`, or bind the workload and database %q to forge.OnHosted {}", w.Name, e.Name, e.DatabaseRef.Name))
+			db := e.DatabaseRef.Name
+			errs = append(errs, fmt.Errorf("workload %q env var %s: a pooled databaseRef needs Reliant hosting for now: on a cluster you run, forge renders the pooler "+
+				"but does not compose its credential Secret %s. Drop `pooled` and reach the pooler yourself: host %s, port 5432, with the username, password "+
+				"and dbname keys of databaseRef %q (Secret %s); or bind the workload and database to forge.OnHosted {}",
+				w.Name, e.Name, deploy.DatabasePoolerCredentialSecretName(db), deploy.DatabasePoolerName(db), db, deploy.DatabaseCredentialSecretName(db)))
 		}
 	}
 	return errors.Join(errs...)

@@ -114,7 +114,8 @@ schema DatabaseRef(tiers.DatabaseRef):
     """A credential of a `forge.ManagedDatabase` in this env:
     `databaseRef` on the wire. `key` defaults to the connection URI.
     `pooled = True` reads the database's pooler (its `spec.pooler`) instead
-    of the database itself; hosted only."""
+    of the database itself: the same role and password, the pooler's host
+    (`<name>-pooler-rw`). Hosted only for now; a cluster deploy refuses it."""
 
 schema IdentityRef:
     """One output of this env's `forge.ManagedIdentity`, as an env value:

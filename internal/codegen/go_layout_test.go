@@ -98,7 +98,7 @@ func TestGoLayout_ScaffoldImports(t *testing.T) {
 	for _, tc := range layoutCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := layoutProject(t, tc.legacy)
-			if err := GenerateGraphProviders("example.com/proj", "", dir, 0); err != nil {
+			if err := GenerateGraphProviders("example.com/proj", "", dir, 0, true); err != nil {
 				t.Fatalf("GenerateGraphProviders: %v", err)
 			}
 			providers, err := os.ReadFile(filepath.Join(dir, "internal", "app", "providers.go"))

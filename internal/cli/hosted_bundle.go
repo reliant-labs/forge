@@ -206,17 +206,34 @@ func shapeFromWire(raw json.RawMessage) (*release.Shape, error) {
 type wireBundle struct {
 	Snapshot       *release.Snapshot `json:"snapshot,omitempty"`
 	SnapshotDigest string            `json:"snapshotDigest,omitempty"`
-	ID             string            `json:"id"`
-	EnvironmentID  string            `json:"environmentId,omitempty"`
-	ReleaseVersion string            `json:"releaseVersion,omitempty"`
-	Digest         string            `json:"digest"`
-	Reference      string            `json:"reference,omitempty"`
-	ConfigDigest   string            `json:"configDigest,omitempty"`
-	Shape          json.RawMessage   `json:"shape,omitempty"`
-	Provenance     *wireProvenance   `json:"provenance,omitempty"`
-	Run            *wireRun          `json:"run,omitempty"`
-	CreatedBy      string            `json:"createdBy,omitempty"`
-	CreatedAt      time.Time         `json:"createdAt"`
+	// LayeredSnapshot and LayeredSnapshotDigest answer for a bundle recorded
+	// with its snapshot by layer reference, in place of Snapshot and
+	// SnapshotDigest (which the control plane then leaves empty, so a forge
+	// that predates them reads a legacy bundle). LayeredSnapshot is
+	// release.PackedSnapshot of the sealed snapshot: a hydrated one would be
+	// megabytes, over both ends' message bounds.
+	LayeredSnapshot       *release.Snapshot `json:"layeredSnapshot,omitempty"`
+	LayeredSnapshotDigest string            `json:"layeredSnapshotDigest,omitempty"`
+	ID                    string            `json:"id"`
+	EnvironmentID         string            `json:"environmentId,omitempty"`
+	ReleaseVersion        string            `json:"releaseVersion,omitempty"`
+	Digest                string            `json:"digest"`
+	Reference             string            `json:"reference,omitempty"`
+	ConfigDigest          string            `json:"configDigest,omitempty"`
+	Shape                 json.RawMessage   `json:"shape,omitempty"`
+	Provenance            *wireProvenance   `json:"provenance,omitempty"`
+	Run                   *wireRun          `json:"run,omitempty"`
+	CreatedBy             string            `json:"createdBy,omitempty"`
+	CreatedAt             time.Time         `json:"createdAt"`
+}
+
+// sealedSnapshotDigest is the digest of the snapshot the bundle seals, in
+// whichever form the control plane answered.
+func (w wireBundle) sealedSnapshotDigest() string {
+	if w.LayeredSnapshotDigest != "" {
+		return w.LayeredSnapshotDigest
+	}
+	return w.SnapshotDigest
 }
 
 // bundleFromWire converts one bundle. env is the NAME the caller asked about;
@@ -228,13 +245,13 @@ func bundleFromWire(env string, w wireBundle) (release.BundleRecord, error) {
 		Digest: w.Digest, Reference: w.Reference, ConfigDigest: w.ConfigDigest,
 		Run: runFromWire(w.Run), CreatedBy: w.CreatedBy, CreatedAt: w.CreatedAt,
 	}
-	b.Snapshot = w.Snapshot
-	b.SnapshotDigest = w.SnapshotDigest
-	if b.Snapshot != nil {
-		digest, err := b.Snapshot.Digest()
-		if err != nil || digest != b.SnapshotDigest || b.Snapshot.Environment != env {
-			return release.BundleRecord{}, fmt.Errorf("invalid frozen bundle snapshot")
-		}
+	var err error
+	if b.Snapshot, b.SnapshotDigest, b.SnapshotLayered, err = frozenSnapshotFromWire(
+		w.Snapshot, w.SnapshotDigest, w.LayeredSnapshot, w.LayeredSnapshotDigest); err != nil {
+		return release.BundleRecord{}, fmt.Errorf("invalid frozen bundle snapshot: %w", err)
+	}
+	if b.Snapshot != nil && b.Snapshot.Environment != env {
+		return release.BundleRecord{}, fmt.Errorf("invalid frozen bundle snapshot")
 	}
 	shape, err := shapeFromWire(w.Shape)
 	if err != nil {
@@ -251,6 +268,31 @@ func bundleFromWire(env string, w wireBundle) (release.BundleRecord, error) {
 		b.Provenance = *prov
 	}
 	return b, nil
+}
+
+// frozenSnapshotFromWire reads the snapshot a control plane answered with for
+// a bundle or a promotion: the legacy inline pair, or the layered pair for a
+// bundle that carries its snapshot by layer reference. At most one pair may
+// be set. An inline snapshot must hash to its digest; a packed one is checked
+// for what it can show without its bytes (release.CheckFrozenSnapshot).
+func frozenSnapshotFromWire(inline *release.Snapshot, inlineDigest string, layered *release.Snapshot, layeredDigest string) (*release.Snapshot, string, bool, error) {
+	switch {
+	case layered == nil && layeredDigest == "":
+		if inline != nil {
+			if err := release.CheckFrozenSnapshot(*inline, inlineDigest, false); err != nil {
+				return nil, "", false, err
+			}
+		}
+		return inline, inlineDigest, false, nil
+	case inline != nil || inlineDigest != "":
+		return nil, "", false, fmt.Errorf("%w: both an inline and a layered snapshot", release.ErrInvalid)
+	case layered == nil:
+		return nil, "", false, fmt.Errorf("%w: a layered snapshot digest without its snapshot", release.ErrInvalid)
+	}
+	if err := release.CheckFrozenSnapshot(*layered, layeredDigest, true); err != nil {
+		return nil, "", false, err
+	}
+	return layered, layeredDigest, true, nil
 }
 
 // ─── The client ──────────────────────────────────────────────────────────────
@@ -271,6 +313,9 @@ type hostedBundleClient struct {
 // organization (the subtree its realm admits) or the env's declared BYO
 // registry.
 // run is the CI run that built the bundle, or the zero Run when a human did.
+// layers are the manifests layer, which a snapshot bundle must send, and then
+// the snapshot layer, which a bundle carrying its snapshot by layer reference
+// must send (RecordDeployBundleRequest.manifests_layer and .snapshot_layer).
 //
 // THE BYTES ARE PARAMETERS, and there is deliberately no struct bundling them
 // with a description — no shape, no provenance, no config digest. The server
@@ -299,22 +344,21 @@ func (c hostedBundleClient) RecordBundle(ctx context.Context, env, environmentID
 	if len(layers) > 0 && len(layers[0]) > 0 {
 		req["manifestsLayer"] = layers[0]
 	}
-	var doc struct {
-		Snapshot *release.Snapshot `json:"snapshot"`
+	var snapshotLayer []byte
+	if len(layers) > 1 {
+		snapshotLayer = layers[1]
 	}
-	if err := json.Unmarshal(config, &doc); err != nil {
+	doc, err := sealedSnapshotOf(config, layers, snapshotLayer)
+	if err != nil {
 		return release.BundleRecord{}, false, err
 	}
 	if doc.Snapshot != nil {
 		if err := requireSnapshotCapabilities(ctx, c.client); err != nil {
 			return release.BundleRecord{}, false, err
 		}
-		if len(layers) == 0 || len(layers[0]) == 0 {
-			return release.BundleRecord{}, false, fmt.Errorf("snapshot seal requires complete verified manifest layer")
-		}
-		if err := release.ValidateSnapshotLayer(*doc.Snapshot, layers[0]); err != nil {
-			return release.BundleRecord{}, false, err
-		}
+	}
+	if doc.SnapshotLayer != nil {
+		req["snapshotLayer"] = snapshotLayer
 	}
 	var resp struct {
 		Bundle  wireBundle `json:"bundle"`
@@ -327,13 +371,73 @@ func (c hostedBundleClient) RecordBundle(ctx context.Context, env, environmentID
 	if err != nil {
 		return release.BundleRecord{}, false, err
 	}
-	if doc.Snapshot != nil {
-		d, err := doc.Snapshot.Digest()
-		if err != nil || b.Snapshot == nil || b.SnapshotDigest != d {
-			return release.BundleRecord{}, false, fmt.Errorf("server did not preserve the sealed snapshot")
-		}
+	if doc.Snapshot != nil && !preservedSnapshot(b, *doc.Snapshot, layers[0]) {
+		return release.BundleRecord{}, false, fmt.Errorf("server did not preserve the sealed snapshot")
 	}
 	return b, resp.Created, nil
+}
+
+// sealedSnapshotOf reads what the config blob seals, before anything is sent:
+// nothing for a bundle without a snapshot; for a snapshot bundle, the whole
+// snapshot, checked against the manifests layer the request carries. A layered
+// config is hydrated here, from the snapshot layer the request carries, which
+// is the check the control plane will run: a request it would refuse is never
+// sent.
+func sealedSnapshotOf(config []byte, layers [][]byte, snapshotLayer []byte) (release.BundleDoc, error) {
+	var probe struct {
+		Snapshot      *release.Snapshot       `json:"snapshot"`
+		SnapshotLayer *release.BundleLayerRef `json:"snapshot_layer"`
+	}
+	if err := json.Unmarshal(config, &probe); err != nil {
+		return release.BundleDoc{}, err
+	}
+	if probe.Snapshot == nil && probe.SnapshotLayer == nil {
+		if len(snapshotLayer) > 0 {
+			return release.BundleDoc{}, fmt.Errorf("%w: a snapshot layer for a bundle whose document names none", release.ErrInvalid)
+		}
+		return release.BundleDoc{}, nil
+	}
+	if len(layers) == 0 || len(layers[0]) == 0 {
+		return release.BundleDoc{}, fmt.Errorf("snapshot seal requires complete verified manifest layer")
+	}
+	if probe.SnapshotLayer == nil {
+		if len(snapshotLayer) > 0 {
+			return release.BundleDoc{}, fmt.Errorf("%w: a snapshot layer for a bundle whose snapshot is inline", release.ErrInvalid)
+		}
+		if err := release.ValidateSnapshotLayer(*probe.Snapshot, layers[0]); err != nil {
+			return release.BundleDoc{}, err
+		}
+		return release.BundleDoc{Snapshot: probe.Snapshot}, nil
+	}
+	if len(snapshotLayer) == 0 {
+		return release.BundleDoc{}, fmt.Errorf("snapshot seal by layer reference requires its snapshot layer")
+	}
+	doc, err := release.DecodeBundleDoc(config)
+	if err != nil {
+		return release.BundleDoc{}, err
+	}
+	return doc.HydrateSnapshot(snapshotLayer, layers[0])
+}
+
+// preservedSnapshot is the proof that the server sealed the snapshot this
+// client sent. For an inline seal the server answers with the whole snapshot,
+// which bundleFromWire already held to its digest. For a layered seal it
+// answers with the packed snapshot: rebuilt from the manifests layer this
+// client holds, it must be exactly the sealed snapshot.
+func preservedSnapshot(b release.BundleRecord, sealed release.Snapshot, manifestsLayer []byte) bool {
+	want, err := sealed.Digest()
+	if err != nil || b.Snapshot == nil || b.SnapshotDigest != want {
+		return false
+	}
+	if !b.SnapshotLayered {
+		return true
+	}
+	hydrated, err := release.HydrateSnapshot(*b.Snapshot, manifestsLayer)
+	if err != nil {
+		return false
+	}
+	got, err := hydrated.Digest()
+	return err == nil && got == want
 }
 
 // GetBundleByID reads one bundle by its ledger id — what a caller reading

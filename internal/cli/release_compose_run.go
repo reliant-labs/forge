@@ -391,8 +391,9 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 		return err
 	}
 	layer, _ := built.Layer(release.BundleManifestsLayer)
+	snapshotLayer, _ := built.Layer(release.BundleSnapshotLayer)
 	record := release.BundleRecord{Env: opts.env, Release: opts.release, Digest: built.Digest, Reference: placed.Reference, ConfigDigest: built.Doc.ConfigDigest, Shape: built.Doc.Shape, Provenance: doc.Provenance, CreatedAt: now, Snapshot: &composed, SnapshotDigest: digest}
-	if _, _, err := recorder.RecordBundle(ctx, record, bundleBlobs{Repository: placed.repository, Manifest: built.Manifest, Config: built.ConfigBlob(), ManifestsLayer: layer}); err != nil {
+	if _, _, err := recorder.RecordBundle(ctx, record, bundleBlobs{Repository: placed.repository, Manifest: built.Manifest, Config: built.ConfigBlob(), ManifestsLayer: layer, SnapshotLayer: snapshotLayer}); err != nil {
 		return err
 	}
 	fmt.Printf("[composition] sealed %s snapshot %s; captured base %s. Promotion requires that exact expected-current basis.\n", opts.release, digest, basePromotionID(run.Base))

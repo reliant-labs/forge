@@ -171,7 +171,14 @@ func buildEvidenceSnapshot(ctx context.Context, projectDir, env string, doc envS
 	if err != nil {
 		var tooLarge *bundle.ConfigTooLargeError
 		if errors.As(err, &tooLarge) {
-			return nil, fmt.Errorf("its snapshot (with every asset the bundle carries) is %d bytes, over the %d-byte bundle bound", tooLarge.Size, bundle.MaxManifestBytes)
+			// A control plane that reads a snapshot by layer reference
+			// never gets here for size alone: Build moved the snapshot
+			// out of the config. One that does not is told to upgrade.
+			why := fmt.Sprintf("its snapshot (with every asset the bundle carries) is %d bytes, over the %d-byte bundle bound", tooLarge.Size, bundle.MaxManifestBytes)
+			if tooLarge.SnapshotLayerUnsupported {
+				why += fmt.Sprintf(", and its control plane does not read a snapshot carried by layer reference (%s): upgrade the control plane", release.CapabilitySnapshotLayer)
+			}
+			return nil, errors.New(why)
 		}
 		return nil, err
 	}

@@ -65,6 +65,11 @@ func verifySnapshotBindings(s release.Snapshot, key string, running []cluster.Wo
 // snapshotStatusImages verifies a snapshot's bindings. sealed is the release
 // the env's promotion names: the release a site this snapshot built stamped
 // into its marker.
+//
+// It reads resource keys and owners, consumers, bindings and artifacts, never
+// a resource's spec or an asset's data, so the packed snapshot a promotion of
+// a layered bundle answers with (release.Promotion.SnapshotLayered) serves as
+// well as a whole one, with no bundle fetch.
 func snapshotStatusImages(ctx context.Context, s release.Snapshot, env, sealed string, opts envStatusOptions) []imageVerification {
 	namespaces := map[string]string{}
 	for _, r := range s.Resources {

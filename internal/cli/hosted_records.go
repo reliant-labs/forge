@@ -100,7 +100,7 @@ func (s hostedRecordStore) RecordBundle(ctx context.Context, b release.BundleRec
 		return release.BundleRecord{}, false, err
 	}
 	return hostedBundleClient{client: s.client}.RecordBundle(
-		ctx, b.Env, envID, blobs.Repository, blobs.Manifest, blobs.Config, b.Run, blobs.ManifestsLayer)
+		ctx, b.Env, envID, blobs.Repository, blobs.Manifest, blobs.Config, b.Run, blobs.ManifestsLayer, blobs.SnapshotLayer)
 }
 
 // BundleReader is what this control plane's strict bundle decoder accepts:

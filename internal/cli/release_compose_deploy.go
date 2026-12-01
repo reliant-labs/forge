@@ -75,7 +75,7 @@ func runSnapshotPromote(ctx context.Context, env string, r release.Release, ledg
 	}
 	var record *release.BundleRecord
 	for _, w := range response.Bundles {
-		if w.ReleaseVersion != r.Version || w.SnapshotDigest != r.SnapshotIntents[env] {
+		if w.ReleaseVersion != r.Version || w.sealedSnapshotDigest() != r.SnapshotIntents[env] {
 			continue
 		}
 		b, err := bundleFromWire(env, w)
@@ -133,6 +133,10 @@ func runSnapshotPromote(ctx context.Context, env string, r release.Release, ledg
 	if fetched.Doc.Release != r.Version {
 		return fmt.Errorf("sealed bundle release mismatch")
 	}
+	// From here on the snapshot is the bundle's own, hydrated by the fetch:
+	// a layered record answers with a packed one, without the resource
+	// bytes and assets the apply and the frontend publication need.
+	s = fetched.Doc.Snapshot
 	plan, err := (hostedPlanClient{client: store.client}).PlanDeploy(ctx, envID, record.ID, r.Version)
 	if err != nil {
 		return err

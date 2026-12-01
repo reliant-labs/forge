@@ -8,8 +8,14 @@ import (
 func TestGoSDKSkillPublishesTheNestedModule(t *testing.T) {
 	t.Parallel()
 	skills := shippedSkills(t)
-	if !strings.Contains(skills["forge/migration-cli/SKILL.md"], "`migration-cli/go-sdk`") {
-		t.Error("migration-cli must point SDK authors at the release recipe")
+	// The recipe is for every project other modules import, not only a
+	// migrated CLI: the skills a service project's author reads when asked
+	// to ship or publish (greenfield's "Ship it", the deploy hub) point at it
+	// too. Ranger, a service project, released v0.2.0 without finding it.
+	for _, from := range []string{"forge/migration-cli/SKILL.md", "forge/greenfield/SKILL.md", "forge/deploy/SKILL.md"} {
+		if !strings.Contains(skills[from], "`migration-cli/go-sdk`") {
+			t.Errorf("%s must point SDK authors at the release recipe", from)
+		}
 	}
 	body := skills["forge/migration-cli/go-sdk/SKILL.md"]
 	for _, want := range []string{

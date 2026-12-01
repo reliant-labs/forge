@@ -12,6 +12,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// readProcStat reads one /proc/<pid>/stat; a test replaces it.
+var readProcStat = os.ReadFile
+
 // WNOWAIT observes exit without releasing the PID that anchors the group.
 func waitBuild(cmd *exec.Cmd) error {
 	for {
@@ -35,8 +38,15 @@ func buildGroupAlive(group int) (bool, error) {
 		if _, err := strconv.Atoi(entry.Name()); err != nil {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(procRoot, entry.Name(), "stat"))
+		data, err := readProcStat(filepath.Join(procRoot, entry.Name(), "stat"))
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
+			continue
+		}
+		// A process this user cannot read (procfs hidepid, another user's) is
+		// not build work: the build's members are this process's descendants,
+		// and their stat stays readable to it. Failing on one would make every
+		// check, and so every rebuild, wait on an unrelated process forever.
+		if errors.Is(err, os.ErrPermission) {
 			continue
 		}
 		if err != nil {

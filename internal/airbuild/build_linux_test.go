@@ -120,3 +120,39 @@ wait`}, nil, writer, io.Discard, sigs)
 		})
 	}
 }
+
+// A /proc entry this user may not read (hidepid, another user's process) is
+// not a build member: the group check skips it rather than failing, so cleanup
+// of a group that has exited returns at once instead of retrying forever.
+func TestGroupCheckSkipsUnreadableUnrelatedProcesses(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 0")
+	prepareBuild(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer reapBuild(cmd)
+	if err := waitBuild(cmd); err != nil {
+		t.Fatal(err)
+	}
+	own := fmt.Sprintf("/proc/%d/stat", cmd.Process.Pid)
+	real := readProcStat
+	t.Cleanup(func() { readProcStat = real })
+	denied := 0
+	readProcStat = func(name string) ([]byte, error) {
+		if name != own {
+			denied++
+			return nil, &os.PathError{Op: "open", Path: name, Err: syscall.EACCES}
+		}
+		return real(name)
+	}
+	alive, err := buildGroupAlive(cmd.Process.Pid)
+	if err != nil || alive {
+		t.Fatalf("exited group with unreadable neighbours: alive=%v err=%v", alive, err)
+	}
+	if denied == 0 {
+		t.Fatal("no other /proc entry was consulted; the test proves nothing")
+	}
+	if err := finishBuild(cmd, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -374,6 +374,11 @@ func scriptWords(s string) []wordSpan {
 		case c == ' ' || c == '\t' || c == '\r':
 			i++
 			continue
+		case c == '\\' && i+1 < len(s) && s[i+1] == '\n':
+			// A line continuation between words: sh removes it before
+			// splitting, so it is neither a word nor a separator.
+			i += 2
+			continue
 		case isSep(c):
 			j := i
 			for j < len(s) && isSep(s[j]) {

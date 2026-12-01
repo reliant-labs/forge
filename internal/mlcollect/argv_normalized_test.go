@@ -27,6 +27,8 @@ var normalizedAttachedCases = []struct {
 	// A backslash-newline is a line continuation: sh runs `--token`, so redaction must see it too.
 	{"flag name split by a line continuation", "agent --to\\\nken=opaque-continued", `agent '--token=REDACTED'`, "opaque-continued"},
 	{"flag name split by a line continuation, value apart", "agent --to\\\nken opaque-value", "agent --to\\\nken REDACTED", "opaque-value"},
+	{"line continuation between a flag and its value", "agent --token \\\n  opaque-apart", "agent --token \\\n  REDACTED", "opaque-apart"},
+	{"indented continuations around a password flag", "agent \\\n --password \\\n\topaque-indented; next", "agent \\\n --password \\\n\tREDACTED; next", "opaque-indented"},
 	{"double quoted flag split by a line continuation", "agent \"--to\\\nken=opaque-dq-continued\"", `agent '--token=REDACTED'`, "opaque-dq-continued"},
 }
 

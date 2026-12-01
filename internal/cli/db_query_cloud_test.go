@@ -379,3 +379,83 @@ func TestDBQueryCloudErrorOfAProjectTheCallerCannotSee(t *testing.T) {
 		t.Fatalf("reason = %q", r)
 	}
 }
+
+// wakingCaller answers QueryDatabase with database_waking `waking` times, then
+// with reply.
+type wakingCaller struct {
+	waking int
+	reply  string
+	calls  int
+}
+
+func (f *wakingCaller) Call(_ context.Context, procedure string, _, out any) error {
+	if procedure != procQueryDatabase {
+		return errors.New("unexpected call " + procedure)
+	}
+	f.calls++
+	if f.calls <= f.waking {
+		return &cloud.Error{Code: cloud.CodeUnavailable, Reason: reasonDatabaseWaking,
+			Message: "the database is asleep and is waking; retry in about a minute"}
+	}
+	return json.Unmarshal([]byte(f.reply), out)
+}
+
+func fastWake(t *testing.T, budget time.Duration) {
+	t.Helper()
+	prevBudget, prevBackoff := dbQueryWakeBudget, dbQueryWakeBackoff
+	dbQueryWakeBudget, dbQueryWakeBackoff = budget, []time.Duration{time.Millisecond, 2 * time.Millisecond}
+	t.Cleanup(func() { dbQueryWakeBudget, dbQueryWakeBackoff = prevBudget, prevBackoff })
+}
+
+// A hosted database the platform put to sleep: the first call wakes it and
+// answers database_waking. forge says so on stderr, retries with backoff, and
+// returns the rows once it is up.
+func TestDBQueryHostedRetriesWhileTheDatabaseWakes(t *testing.T) {
+	fastWake(t, time.Minute)
+	caller := &wakingCaller{waking: 3, reply: queryDatabaseReply}
+	var progress strings.Builder
+	res, audit, database, err := queryDatabaseHosted(context.Background(), caller, "env-prod-1",
+		dbQueryOptions{env: "prod", progress: &progress}, "select 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caller.calls != 4 || res.RowCount != 2 || audit.ID != "aud-1" || database != "main" {
+		t.Fatalf("calls %d, rows %d, audit %+v, database %q", caller.calls, res.RowCount, audit, database)
+	}
+	got := progress.String()
+	if !strings.Contains(got, "the database is asleep and is waking up; retrying") ||
+		strings.Count(got, "the database is still waking; retrying in") != 2 {
+		t.Fatalf("progress:\n%s", got)
+	}
+}
+
+// A database that does not wake inside the budget is the control plane's own
+// answer, exit 2 (forge could not look), with its reason.
+func TestDBQueryHostedGivesUpOnAWakeThatOutlastsTheBudget(t *testing.T) {
+	fastWake(t, 20*time.Millisecond)
+	caller := &wakingCaller{waking: 1 << 30}
+	_, _, _, err := queryDatabaseHosted(context.Background(), caller, "env-prod-1",
+		dbQueryOptions{env: "prod"}, "select 1")
+	var failure dbQueryCloudFailure
+	if !errors.As(err, &failure) || failure.ExitCode() != exitUndetermined || dbQueryErrorReason(err) != reasonDatabaseWaking {
+		t.Fatalf("err = %v, want exit %d with reason %s", err, exitUndetermined, reasonDatabaseWaking)
+	}
+	if !strings.Contains(err.Error(), "waking") {
+		t.Fatalf("message %q does not say the database is waking", err.Error())
+	}
+	if caller.calls < 2 {
+		t.Fatalf("calls = %d, want retries before giving up", caller.calls)
+	}
+}
+
+// Only database_waking is retried: any other Unavailable is answered at once.
+func TestDBQueryHostedRetriesOnlyAWakingDatabase(t *testing.T) {
+	fastWake(t, time.Minute)
+	fake := &fakeQueryDatabase{err: &cloud.Error{Code: cloud.CodeUnavailable, Reason: "unavailable", Message: "the database is unreachable"}}
+	if _, _, _, err := queryDatabaseHosted(context.Background(), fake, "env-prod-1", dbQueryOptions{env: "prod"}, "select 1"); err == nil {
+		t.Fatal("an unreachable database succeeded")
+	}
+	if len(fake.bodies) != 1 {
+		t.Fatalf("calls = %d, want 1", len(fake.bodies))
+	}
+}

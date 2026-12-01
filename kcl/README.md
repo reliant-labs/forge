@@ -381,6 +381,7 @@ kcl/
   schema.k             # the Bundle and every env-level declaration
   telemetry.k          # forge.Telemetry: declared telemetry for systems forge did not build
   database_telemetry.k # the default Telemetry of a ManagedDatabase and its CloudNativePG operator
+  key_value_store_telemetry.k # the default Telemetry of a KeyValueStore (its Valkey and redis_exporter)
   ml.k                 # forge.MLStack: a cluster's ML components, each adopted or installed
   render.k             # the lowering: Bundle -> output (forge.render)
   core.k               # env-map helpers for [EnvVar] lists (frontends)

@@ -25,7 +25,9 @@ test:
 with its exit status, so `task test` passes and fails exactly as before. It prints
 `go test -json` as the text `go test` prints (raw when you pass `-json`
 yourself), and records the results, the coverage profile, the command and its
-exit status in the run. Each Vitest frontend is recorded as lane
+exit status in the run. Since v1.23.0 a Go lane records coverage only with the
+race detector off (`task test GOTESTRACE=`; -race with coverage slows CPU-bound
+tests over tenfold). Each Vitest frontend is recorded as lane
 `frontend-<dir>`, with coverage when `@vitest/coverage-v8` is installed.
 
 `task test:report` summarises the latest run: results, coverage merged across

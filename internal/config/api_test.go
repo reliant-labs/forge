@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestAPIConfigRoundTrip verifies the new api: block parses correctly
 // under LoadProject and that an unknown sub-key (e.g. typo) is reported
@@ -70,6 +73,63 @@ func TestAPIConfigProtoPackage(t *testing.T) {
 		if !contains(err.Error(), "api.proto_package") {
 			t.Errorf("error for %q should name the key: %v", bad, err)
 		}
+	}
+}
+
+// api.openapi_specs declares the specs for protos outside proto/services/.
+// A good list loads; each malformed entry fails the load naming its key; a
+// list with openapi off loads with a warning (it is read only when on).
+func TestAPIConfigOpenAPISpecs(t *testing.T) {
+	const head = "name: test\nmodule_path: github.com/foo/bar\napi:\n"
+	cfg, err := LoadProject([]byte(head+`  openapi: true
+  openapi_specs:
+    - name: engine
+      path: proto/reliant/engine/v1
+    - name: reliant
+      path: proto/reliant/v1/
+`), "t.yaml")
+	if err != nil {
+		t.Fatalf("LoadProject: %v", err)
+	}
+	want := []OpenAPISpec{{Name: "engine", Path: "proto/reliant/engine/v1"}, {Name: "reliant", Path: "proto/reliant/v1/"}}
+	if len(cfg.API.OpenAPISpecs) != len(want) {
+		t.Fatalf("api.openapi_specs = %+v, want %+v", cfg.API.OpenAPISpecs, want)
+	}
+	for i := range want {
+		if cfg.API.OpenAPISpecs[i] != want[i] {
+			t.Errorf("api.openapi_specs[%d] = %+v, want %+v", i, cfg.API.OpenAPISpecs[i], want[i])
+		}
+	}
+
+	for _, tt := range []struct {
+		name, specs, wantErr string
+	}{
+		{"missing name", "    - path: proto/a/v1\n", "api.openapi_specs[0].name is required"},
+		{"name with a directory", "    - name: a/b\n      path: proto/a/v1\n", "is not a spec file name"},
+		{"name with the extension", "    - name: a.yaml\n      path: proto/a/v1\n", "is not a spec file name"},
+		{"duplicate name", "    - name: a\n      path: proto/a/v1\n    - name: a\n      path: proto/b/v1\n", "api.openapi_specs[1].name \"a\" is used by an earlier entry"},
+		{"missing path", "    - name: a\n", "api.openapi_specs[0].path is required"},
+		{"path outside the project", "    - name: a\n      path: ../other/proto\n", "is not a directory inside the project"},
+		{"absolute path", "    - name: a\n      path: /proto/a\n", "is not a directory inside the project"},
+		{"project root", "    - name: a\n      path: .\n", "is not a directory inside the project"},
+		{"unknown key", "    - name: a\n      paht: proto/a/v1\n", "paht"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadProject([]byte(head+"  openapi: true\n  openapi_specs:\n"+tt.specs), "t.yaml")
+			if err == nil || !contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+
+	var sink strings.Builder
+	prev := SetConfigWarningSink(&sink)
+	defer SetConfigWarningSink(prev)
+	if _, err := LoadProject([]byte(head+"  openapi_specs:\n    - name: a\n      path: proto/a/v1\n"), "t.yaml"); err != nil {
+		t.Fatalf("specs with openapi off must load: %v", err)
+	}
+	if !contains(sink.String(), "api.openapi is not true") {
+		t.Errorf("specs with openapi off should warn, got %q", sink.String())
 	}
 }
 

@@ -2208,9 +2208,10 @@ func (f FeaturesConfig) EffectiveFeatures() map[string]bool {
 // emits standard REST-shaped annotations on Get/List/Create/Update/Delete
 // RPCs so the default CRUD surface gains REST URLs without hand-editing.
 //
-// OpenAPI=true is owned by a sibling agent and emits an OpenAPI spec
-// alongside the proto compile step. The two fields compose: with both
-// on, the generated spec reflects the REST URLs.
+// OpenAPI=true emits an OpenAPI spec alongside the proto compile step: one
+// per proto/services/<svc>/, or one per OpenAPISpecs entry when the project
+// declares them. The two fields compose: with both on, the generated spec
+// reflects the REST URLs.
 type APIConfig struct {
 	REST    bool `yaml:"rest,omitempty"`
 	OpenAPI bool `yaml:"openapi,omitempty"`
@@ -2230,6 +2231,27 @@ type APIConfig struct {
 	// affected — every service keeps its own gen/services/<svc>/v1 Go
 	// package whatever its wire package.
 	ProtoPackage string `yaml:"proto_package,omitempty"`
+
+	// OpenAPISpecs declares the specs `openapi: true` writes, for a project
+	// whose protos do not live under proto/services/<svc>/. Each entry runs
+	// protoc-gen-connect-openapi scoped to Path (a proto directory or file,
+	// relative to the project root, as buf's --path takes it) and writes
+	// openapi/<Name>.yaml. Absent is the normal case: forge then writes one
+	// spec per proto/services/<svc>/ directory. Set, it is the complete
+	// list — a proto/services/ directory it does not name gets no spec.
+	// Read only when openapi is true.
+	OpenAPISpecs []OpenAPISpec `yaml:"openapi_specs,omitempty"`
+}
+
+// OpenAPISpec is one api.openapi_specs entry: the spec openapi/<Name>.yaml,
+// projected from the protos under Path.
+type OpenAPISpec struct {
+	// Name is the spec's file name under openapi/, without the .yaml
+	// extension ("engine" → openapi/engine.yaml).
+	Name string `yaml:"name"`
+	// Path is the proto directory (or one .proto file) the spec covers,
+	// relative to the project root: "proto/reliant/engine/v1".
+	Path string `yaml:"path"`
 }
 
 // ProtoPackageServicePlaceholder is the token in api.proto_package that

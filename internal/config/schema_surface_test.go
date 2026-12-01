@@ -233,9 +233,16 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 		{
 			// proto_package: read by generator.ResolveServiceProtoPackage,
 			// the package a scaffolded service declares.
+			// openapi_specs: read by runOpenAPIGenerate
+			// (internal/cli/generate_openapi.go), the specs it writes.
 			name: "APIConfig",
 			typ:  reflect.TypeFor[APIConfig](),
-			want: []string{"openapi", "proto_package", "rest"},
+			want: []string{"openapi", "openapi_specs", "proto_package", "rest"},
+		},
+		{
+			name: "OpenAPISpec",
+			typ:  reflect.TypeFor[OpenAPISpec](),
+			want: []string{"name", "path"},
 		},
 		{
 			// hooks: read by the "generate hooks (forge.yaml)" pipeline

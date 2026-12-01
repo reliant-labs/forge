@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/reliant-labs/forge/internal/config"
 
@@ -97,9 +98,10 @@ func resolveOpenAPIPlugin(ctx context.Context) (string, error) {
 }
 
 // runOpenAPIGenerate runs `buf generate` with a synthesized
-// buf.gen.openapi.yaml that invokes protoc-gen-connect-openapi for each
-// service under proto/services/. Emits one yaml spec per service to
-// `openapi/<service>.yaml` at the project root.
+// buf.gen.openapi.yaml that invokes protoc-gen-connect-openapi once per
+// spec: one per service under proto/services/ (`openapi/<service>.yaml`),
+// or, when forge.yaml declares api.openapi_specs, one per entry
+// (`openapi/<name>.yaml`) — the projects whose protos live elsewhere.
 //
 // Always uses a synthesized template (written + removed per run) so
 // the user's hand-edited buf.gen.yaml stays the source of truth for
@@ -108,17 +110,20 @@ func resolveOpenAPIPlugin(ctx context.Context) (string, error) {
 // main buf.gen.yaml in that case.
 //
 // The project opted in, so a spec that cannot be written fails the step
-// (and generate) like any other generate step. Every service is still
+// (and generate) like any other generate step. Every spec is still
 // attempted, and the error names each one that failed.
 func runOpenAPIGenerate(projectDir string, cfg *config.ProjectConfig) error {
 	if cfg == nil || !cfg.API.OpenAPI {
 		return nil
 	}
 
-	// Discover service proto paths. Each invocation is scoped to a single
-	// service dir, and writes one merged spec named after it.
-	serviceDirs := discoverServiceProtoDirs(projectDir)
-	if len(serviceDirs) == 0 {
+	// Each invocation is scoped to one target's protos and writes one
+	// merged spec named after it.
+	targets, err := openAPITargets(projectDir, cfg)
+	if err != nil {
+		return err
+	}
+	if len(targets) == 0 {
 		// Nothing to project — silent no-op. The flag may be on in a
 		// project that hasn't added services yet.
 		return nil
@@ -137,18 +142,61 @@ func runOpenAPIGenerate(projectDir string, cfg *config.ProjectConfig) error {
 	fmt.Println("🔨 Generating OpenAPI specs (protoc-gen-connect-openapi)...")
 
 	var errs []error
-	for _, svc := range serviceDirs {
-		if err := runOpenAPIForService(projectDir, svc, pluginDir); err != nil {
-			fmt.Fprintf(os.Stderr, "  ❌ OpenAPI generation for %s failed: %v\n", svc, err)
-			errs = append(errs, fmt.Errorf("%s: %w", svc, err))
+	for _, tg := range targets {
+		if err := runOpenAPIForService(projectDir, tg, pluginDir); err != nil {
+			fmt.Fprintf(os.Stderr, "  ❌ OpenAPI generation for %s failed: %v\n", tg.Path, err)
+			errs = append(errs, fmt.Errorf("%s: %w", tg.Path, err))
 		}
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("%d of %d OpenAPI specs not written: %w", len(errs), len(serviceDirs), errors.Join(errs...))
+		return fmt.Errorf("%d of %d OpenAPI specs not written: %w", len(errs), len(targets), errors.Join(errs...))
 	}
 
 	fmt.Println("  ✅ OpenAPI specs written to openapi/")
 	return nil
+}
+
+// openAPITarget is one spec runOpenAPIGenerate writes: openapi/<Spec>,
+// projected from the protos under Path (project-relative, slash-separated,
+// as buf's --path takes it).
+type openAPITarget struct {
+	Spec string
+	Path string
+}
+
+// openAPITargets resolves the specs to write. api.openapi_specs, when the
+// project declares any, is the complete list; otherwise every service
+// directory under proto/services/ gets a spec named after it — the layout
+// forge scaffolds, and the behavior of every project that predates the
+// list. A declared path that does not exist, or holds no .proto, is an
+// error: the project asked for that spec by name, and an empty spec would
+// hide the typo.
+func openAPITargets(projectDir string, cfg *config.ProjectConfig) ([]openAPITarget, error) {
+	if len(cfg.API.OpenAPISpecs) == 0 {
+		var out []openAPITarget
+		for _, d := range discoverServiceProtoDirs(projectDir) {
+			out = append(out, openAPITarget{Spec: openAPISpecName(d), Path: d})
+		}
+		return out, nil
+	}
+	out := make([]openAPITarget, 0, len(cfg.API.OpenAPISpecs))
+	for i, s := range cfg.API.OpenAPISpecs {
+		rel := path.Clean(filepath.ToSlash(strings.TrimSpace(s.Path)))
+		key := fmt.Sprintf("api.openapi_specs[%d] (%s)", i, s.Name)
+		info, err := os.Stat(filepath.Join(projectDir, filepath.FromSlash(rel)))
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("%s: path %s does not exist in the project; fix the path in forge.yaml", key, rel)
+		case info.IsDir():
+			if has, _ := hasProtoFilesInDir(filepath.Join(projectDir, filepath.FromSlash(rel))); !has {
+				return nil, fmt.Errorf("%s: %s holds no .proto file; point path at the protos the spec covers", key, rel)
+			}
+		case !strings.HasSuffix(rel, ".proto"):
+			return nil, fmt.Errorf("%s: %s is neither a directory nor a .proto file", key, rel)
+		}
+		out = append(out, openAPITarget{Spec: strings.TrimSpace(s.Name) + ".yaml", Path: rel})
+	}
+	return out, nil
 }
 
 // openAPISpecName is the file, relative to openapi/, that the spec of the
@@ -157,12 +205,12 @@ func openAPISpecName(serviceProtoDir string) string {
 	return path.Base(filepath.ToSlash(serviceProtoDir)) + ".yaml"
 }
 
-// runOpenAPIForService invokes buf generate scoped to one service proto
-// directory. Writes/removes a per-service ephemeral buf.gen.openapi.yaml
-// — the template is small enough that re-writing per service is cheaper
-// than threading state through a shared template.
-func runOpenAPIForService(projectDir, serviceProtoDir, pluginDir string) error {
-	spec := openAPISpecName(serviceProtoDir)
+// runOpenAPIForService invokes buf generate scoped to one target's protos.
+// Writes/removes a per-target ephemeral buf.gen.openapi.yaml — the
+// template is small enough that re-writing per spec is cheaper than
+// threading state through a shared template.
+func runOpenAPIForService(projectDir string, tg openAPITarget, pluginDir string) error {
+	spec := tg.Spec
 	tmpl := openapiBufTemplate("openapi", spec)
 	tmpPath := filepath.Join(projectDir, "buf.gen.openapi.yaml")
 	if err := atomicfile.WriteFile(tmpPath, []byte(tmpl), 0o644); err != nil {
@@ -170,7 +218,7 @@ func runOpenAPIForService(projectDir, serviceProtoDir, pluginDir string) error {
 	}
 	defer func() { _ = os.Remove(tmpPath) }()
 
-	args := bufGenerateArgs("--template", "buf.gen.openapi.yaml", "--path", serviceProtoDir)
+	args := bufGenerateArgs("--template", "buf.gen.openapi.yaml", "--path", tg.Path)
 	cmd := exec.Command("buf", args...)
 	cmd.Dir = projectDir
 	if err := withPinnedTools(cmd, projectDir); err != nil {

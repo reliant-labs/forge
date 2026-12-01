@@ -263,6 +263,28 @@ service UserService { rpc GetUser(GetUserRequest) returns (GetUserResponse); }
 	if err == nil || !strings.Contains(err.Error(), "proto/services/orders") {
 		t.Fatalf("a service buf cannot compile must fail the step, naming it; got %v", err)
 	}
+
+	// A project whose protos live outside proto/services declares its specs.
+	if err := os.RemoveAll(filepath.Join(dir, "proto", "services", "orders")); err != nil {
+		t.Fatal(err)
+	}
+	write("proto/acme/engine/v1/run.proto", `syntax = "proto3";
+package acme.engine.v1;
+message StartRunRequest { string id = 1; }
+message StartRunResponse { string run_id = 1; }
+service RunService { rpc StartRun(StartRunRequest) returns (StartRunResponse); }
+`)
+	cfg.API.OpenAPISpecs = []config.OpenAPISpec{{Name: "engine", Path: "proto/acme/engine/v1"}}
+	if err := runOpenAPIGenerate(dir, cfg); err != nil {
+		t.Fatalf("runOpenAPIGenerate with openapi_specs: %v", err)
+	}
+	spec, err = os.ReadFile(filepath.Join(dir, "openapi", "engine.yaml"))
+	if err != nil {
+		t.Fatalf("declared spec not written: %v", err)
+	}
+	if !strings.Contains(string(spec), "RunService/StartRun") || strings.Contains(string(spec), "UserService") {
+		t.Errorf("engine spec should describe RunService alone:\n%s", spec)
+	}
 }
 
 // TestDiscoverServiceProtoDirs covers the canonical (proto/services/
@@ -317,6 +339,91 @@ func TestDiscoverServiceProtoDirs(t *testing.T) {
 		if strings.Contains(p, "empty") {
 			t.Errorf("discoverServiceProtoDirs returned the empty service dir: %v", got)
 		}
+	}
+}
+
+// TestOpenAPITargets pins which specs api.openapi writes: one per
+// proto/services/<svc>/ when api.openapi_specs is absent (unchanged for every
+// existing project), and exactly the declared list when it is set — the
+// layout of a project whose protos live elsewhere (reliant's
+// proto/reliant/engine/v1). A declared path that projects nothing fails,
+// naming the entry.
+func TestOpenAPITargets(t *testing.T) {
+	const proto = "syntax = \"proto3\";\n"
+	files := map[string]string{
+		"proto/services/users/v1/users.proto": proto,
+		"proto/reliant/v1/chat.proto":         proto,
+		"proto/reliant/engine/v1/run.proto":   proto,
+		"proto/reliant/empty/README.md":       "no protos here\n",
+	}
+	for _, tt := range []struct {
+		name    string
+		specs   []config.OpenAPISpec
+		want    []openAPITarget
+		wantErr string
+	}{
+		{name: "no list: proto/services discovery", want: []openAPITarget{{Spec: "users.yaml", Path: "proto/services/users"}}},
+		{
+			name: "declared list is the complete set",
+			specs: []config.OpenAPISpec{
+				{Name: "engine", Path: "proto/reliant/engine/v1"},
+				{Name: "reliant", Path: "proto/reliant/v1/"},
+			},
+			want: []openAPITarget{
+				{Spec: "engine.yaml", Path: "proto/reliant/engine/v1"},
+				{Spec: "reliant.yaml", Path: "proto/reliant/v1"},
+			},
+		},
+		{
+			name:  "a single proto file",
+			specs: []config.OpenAPISpec{{Name: "run", Path: "proto/reliant/engine/v1/run.proto"}},
+			want:  []openAPITarget{{Spec: "run.yaml", Path: "proto/reliant/engine/v1/run.proto"}},
+		},
+		{name: "missing path", specs: []config.OpenAPISpec{{Name: "x", Path: "proto/nope"}}, wantErr: "api.openapi_specs[0] (x): path proto/nope does not exist"},
+		{name: "path with no protos", specs: []config.OpenAPISpec{{Name: "x", Path: "proto/reliant/empty"}}, wantErr: "holds no .proto file"},
+		{name: "a file that is not a proto", specs: []config.OpenAPISpec{{Name: "x", Path: "proto/reliant/empty/README.md"}}, wantErr: "neither a directory nor a .proto file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeRESTFixture(t, dir, files)
+			cfg := &config.ProjectConfig{API: config.APIConfig{OpenAPI: true, OpenAPISpecs: tt.specs}}
+			got, err := openAPITargets(dir, cfg)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("targets = %+v, want %+v", got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("target %d = %+v, want %+v", i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// A declared spec whose path is wrong fails generate before forge provisions
+// the plugin or creates openapi/.
+func TestRunOpenAPIGenerateDeclaredSpecMissingPathFails(t *testing.T) {
+	installs := stubOpenAPIPlugin(t, "", errors.New("offline"))
+	dir := t.TempDir()
+	cfg := &config.ProjectConfig{API: config.APIConfig{OpenAPI: true, OpenAPISpecs: []config.OpenAPISpec{{Name: "engine", Path: "proto/engine/v1"}}}}
+	err := runOpenAPIGenerate(dir, cfg)
+	if err == nil || !strings.Contains(err.Error(), "proto/engine/v1 does not exist") {
+		t.Fatalf("err = %v, want the missing path named", err)
+	}
+	if *installs != 0 {
+		t.Errorf("plugin install attempted %d times before the path was checked", *installs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "openapi")); !os.IsNotExist(err) {
+		t.Errorf("openapi/ must not be created when a declared path is missing")
 	}
 }
 

@@ -213,6 +213,57 @@ billing = fw.Workload {
 	}
 }
 
+// TestComponentDrift_AHandWrittenCommandsWorkloadIsNotAnOrphan: ranger's
+// `extproc` is a cobra command it wrote itself (cmd/ranger/cmd/extproc.go,
+// listed in commands.go), deployed as `args = ["extproc"]` of the project
+// binary. No Go component is named extproc, so the orphan direction reported
+// it as matching none while the no-command check, reading the binary's
+// commands, accepted it: the two checks of one lint contradicted each other.
+// A workload whose first arg names no command still warns, on both
+// compositions.
+func TestComponentDrift_AHandWrittenCommandsWorkloadIsNotAnOrphan(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		dir := scaffoldedWorkloadsProject(t, "demo", false)
+		if legacy {
+			withLegacyComposition(t, dir)
+		}
+		withCmdTree(t, dir, "demo", "server", "version", "db")
+		ext := filepath.Join(dir, "cmd", "demo", "cmd", "extproc.go")
+		if err := os.WriteFile(ext, []byte("package cmd\n\nimport \"github.com/spf13/cobra\"\n\nfunc newExtprocCmd() *cobra.Command {\n\treturn &cobra.Command{\n\t\tUse:   \"extproc\",\n\t\tShort: \"Run the Envoy ext_proc server\",\n\t}\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		appendWorkloads(t, dir, `
+_demo_build = forge.GoBuild {cmd = "./cmd/demo", output_name = "demo"}
+
+extproc = fw.Workload {
+    name = "extproc"
+    kind = "service"
+    build = _demo_build
+    args = ["extproc"]
+}
+
+stale = fw.Workload {
+    name = "stale"
+    kind = "service"
+    build = _demo_build
+    args = ["gone"]
+}
+`)
+		findings, err := collectComponentDrift(dir, &config.ProjectConfig{Name: "demo"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range findings {
+			if f.Name == "extproc" {
+				t.Errorf("legacy=%v: extproc runs a command of the binary, got %+v", legacy, f)
+			}
+		}
+		if got := strings.Join(orphanNames(findings), ","); got != "stale" {
+			t.Errorf("legacy=%v: orphans = %q, want only stale (its args name no command)", legacy, got)
+		}
+	}
+}
+
 // withWorkers adds one discoverable worker package per name — discovery
 // counts any internal/workers/<name> holding a non-test Go file.
 func withWorkers(t *testing.T, dir string, names ...string) {

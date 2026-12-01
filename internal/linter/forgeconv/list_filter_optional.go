@@ -88,6 +88,9 @@ import (
 	"sort"
 	"strings"
 
+	validatepb "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
+	"google.golang.org/protobuf/encoding/prototext"
+
 	"github.com/reliant-labs/forge/internal/codegen"
 )
 
@@ -393,9 +396,6 @@ var (
 	messageRuleRE = regexp.MustCompile(`\boption\s*\(\s*buf\.validate\.message\s*\)`)
 	// celFieldRefRE is a field reference in a CEL expression.
 	celFieldRefRE = regexp.MustCompile(`\bthis\.([A-Za-z_]\w*)`)
-	// oneofFieldsRE is a `(buf.validate.message).oneof` rule's fields list.
-	oneofFieldsRE = regexp.MustCompile(`(?s)\bfields\s*:\s*\[([^\]]*)\]`)
-	quotedNameRE  = regexp.MustCompile(`"([A-Za-z_]\w*)"`)
 )
 
 // messageRuleFields is the set of the message's fields its own message-level
@@ -414,16 +414,39 @@ func messageRuleFields(content string, msg codegen.RawProtoMessage) map[string]b
 		if braceDepth(body[:loc[0]]) != 0 {
 			continue // a nested message's option
 		}
-		stmt := body[loc[0]:optionEnd(body, loc[1])]
+		// Decode the option as protobuf text so only expression values and
+		// actual oneof fields count, never an id or diagnostic message.
+		stmt := body[loc[1]:optionEnd(body, loc[1])]
+		path, value, ok := strings.Cut(strings.TrimSuffix(stmt, ";"), "=")
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		path = strings.TrimPrefix(strings.TrimSpace(path), ".")
+		if path == "" {
+			value = strings.TrimSuffix(strings.TrimPrefix(value, "{"), "}")
+		} else {
+			parts := strings.Split(path, ".")
+			value = parts[len(parts)-1] + ": " + value
+			for i := len(parts) - 2; i >= 0; i-- {
+				value = parts[i] + ": {" + value + "}"
+			}
+		}
+		var rules validatepb.MessageRules
+		if err := prototext.Unmarshal([]byte(value), &rules); err != nil {
+			continue // invalid options are buf's to report
+		}
 		if names == nil {
 			names = map[string]bool{}
 		}
-		for _, m := range celFieldRefRE.FindAllStringSubmatch(stmt, -1) {
-			names[m[1]] = true
-		}
-		for _, list := range oneofFieldsRE.FindAllStringSubmatch(stmt, -1) {
-			for _, m := range quotedNameRE.FindAllStringSubmatch(list[1], -1) {
+		for _, rule := range rules.GetCel() {
+			for _, m := range celFieldRefRE.FindAllStringSubmatch(rule.GetExpression(), -1) {
 				names[m[1]] = true
+			}
+		}
+		for _, rule := range rules.GetOneof() {
+			for _, name := range rule.GetFields() {
+				names[name] = true
 			}
 		}
 	}

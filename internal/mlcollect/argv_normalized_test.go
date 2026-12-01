@@ -24,6 +24,10 @@ var normalizedAttachedCases = []struct {
 	{"escaped assignment name", `export HF_TO\KEN=opaque-credential; exec trainer`, `export 'HF_TOKEN=REDACTED'; exec trainer`, "opaque-credential"},
 	{"double quoted assignment name fragment", `export HF_TO"KEN"=opaque-double; exec trainer`, `export 'HF_TOKEN=REDACTED'; exec trainer`, "opaque-double"},
 	{"single quoted assignment name fragment", `export HF_'TOKEN'=opaque-single; exec trainer`, `export 'HF_TOKEN=REDACTED'; exec trainer`, "opaque-single"},
+	// A backslash-newline is a line continuation: sh runs `--token`, so redaction must see it too.
+	{"flag name split by a line continuation", "agent --to\\\nken=opaque-continued", `agent '--token=REDACTED'`, "opaque-continued"},
+	{"flag name split by a line continuation, value apart", "agent --to\\\nken opaque-value", "agent --to\\\nken REDACTED", "opaque-value"},
+	{"double quoted flag split by a line continuation", "agent \"--to\\\nken=opaque-dq-continued\"", `agent '--token=REDACTED'`, "opaque-dq-continued"},
 }
 
 func TestRedactNormalizedAttachedCredentials(t *testing.T) {

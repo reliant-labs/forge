@@ -412,8 +412,10 @@ func scriptWords(s string) []wordSpan {
 
 // shellUnquote is a shell word's text with one level of quoting removed, as
 // sh reads it: '…' is literal, "…" keeps its contents with \" \\ \$ and \`
-// unescaped, and a backslash outside quotes escapes the next byte. An
-// unterminated quote runs to the end of the word.
+// unescaped, and a backslash outside quotes escapes the next byte. A
+// backslash-newline outside '…' is a line continuation and is removed, so
+// `--to\<newline>ken` reads as `--token`. An unterminated quote runs to the
+// end of the word.
 func shellUnquote(w string) string {
 	var b strings.Builder
 	var quote byte
@@ -430,12 +432,19 @@ func shellUnquote(w string) string {
 				quote = 0
 				continue
 			}
-			if c == '\\' && i+1 < len(w) && strings.IndexByte("\"\\$`\n", w[i+1]) >= 0 {
+			if c == '\\' && i+1 < len(w) && w[i+1] == '\n' {
+				i++ // a line continuation: sh removes the pair
+				continue
+			}
+			if c == '\\' && i+1 < len(w) && strings.IndexByte("\"\\$`", w[i+1]) >= 0 {
 				i++
 				c = w[i]
 			}
 		case c == '\'' || c == '"':
 			quote = c
+			continue
+		case c == '\\' && i+1 < len(w) && w[i+1] == '\n':
+			i++ // a line continuation: sh removes the pair
 			continue
 		case c == '\\' && i+1 < len(w):
 			i++

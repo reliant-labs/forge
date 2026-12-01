@@ -302,6 +302,7 @@ func startZitadel(ctx context.Context, projectDir string, spec Spec) error {
 
 	fmt.Printf("  %s: zitadel %s starting on :%d (host process, data %s)\n",
 		spec.Name, ZitadelVersion, spec.Port, shortPath(projectDir, dataDir))
+	fmt.Printf("  %s: %s\n", spec.Name, zitadelAllInterfacesNotice)
 
 	if err := waitZitadelReady(ctx, spec, pid, zitadelReadyTimeout); err != nil {
 		return fmt.Errorf("host-infra %s: %w\n  logs: %s", spec.Name, err, shortPath(projectDir, logPath))
@@ -693,6 +694,17 @@ func extractZitadelFor(archive, dest, goos string) error {
 	}
 	return fmt.Errorf("archive %s contained no `%s` executable", archive, memberName)
 }
+
+// zitadelAllInterfacesNotice says, at every host start, what EXTERNALDOMAIN
+// (localhost, below) does not: the host process listens on EVERY interface.
+// Zitadel binds ":<port>" unconditionally — cmd/start/start.go's listen() has
+// no address setting through v4.20.5 and on main — so nothing forge passes can
+// narrow it, and a networked host exposes this dev instance to its network.
+// The Compose idp service publishes on 127.0.0.1 only, so it is the path for
+// a loopback-only identity until Zitadel can bind an address.
+const zitadelAllInterfacesNotice = "listening on all interfaces, not only loopback (Zitadel has no listen-address setting)\n" +
+	"    for a loopback-only dev identity, run it as the Compose idp service (published on 127.0.0.1) — in deploy/kcl/dev/main.k:\n" +
+	"      deploy = forge.Compose {service = \"idp\", env = {\"IDP_PORT\": str(_idp_port)}}"
 
 // zitadelEnv is the process environment for the IdP — the SAME variables
 // the compose service set, with the same values, so the container path and

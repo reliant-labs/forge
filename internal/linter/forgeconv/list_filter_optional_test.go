@@ -601,3 +601,79 @@ func TestProtoMessagesResolve(t *testing.T) {
 		})
 	}
 }
+
+// A scope field a message-level rule requires together with a sibling
+// (obs 36622251, control-plane ListFlakyTestsRequest): "one of project or
+// projects" cannot be said on either field, and `optional` would be a
+// buf-breaking presence change on a shipped v1 field. The message rule is
+// the proto's statement of what the field is, so it is not flagged; a
+// nested message's rule, and a field no rule names, still are.
+func TestListFilterOptional_MessageLevelRuleDeclaresTheField(t *testing.T) {
+	src := `syntax = "proto3";
+package tests.v1;
+
+import "buf/validate/validate.proto";
+
+message ListFlakyTestsRequest {
+  option (buf.validate.message).cel = {
+    id: "list_flaky_tests.project_required",
+    message: "set project or projects; a } or ; in a string is not the end",
+    expression: "this.project != '' || size(this.projects) > 0"
+  };
+  option (buf.validate.message).oneof = {fields: ["org", "team"], required: true};
+  string project = 1;
+  repeated string projects = 2;
+  string org = 3;
+  string team = 4;
+  string branch = 5;
+  message Inner {
+    option (buf.validate.message).cel = {id: "x", expression: "this.branch != ''"};
+    string branch = 1;
+  }
+}
+`
+	got := lintListFilters(t, "tests.proto", src)
+	if len(got) != 1 || !strings.Contains(got[0].Message, "ListFlakyTestsRequest.branch") {
+		t.Fatalf("expected only branch to be flagged (named only by a nested message's rule), got %+v", got)
+	}
+	if !strings.Contains(got[0].Remediation, "buf.validate.message") {
+		t.Errorf("remediation does not name the message-level shape: %q", got[0].Remediation)
+	}
+}
+
+func TestListFilterOptional_MessageRuleDiagnosticIsNotAnExpression(t *testing.T) {
+	for name, option := range map[string]string{
+		"diagnostic": `option (buf.validate.message).cel = {
+  id: "this.branch"
+  message: "this.branch must be supplied when project is empty"
+  expression: "this.project != ''"
+};`,
+		"decoded expression": `option (buf.validate.message).cel = {
+  id: "this.branch"
+  message: "expression: \"this.branch != ''\"; fields: [\"branch\"]"
+  expression: "this\056project != ''"
+};`,
+		"aggregate": `option (buf.validate.message) = {
+  cel: {id: "this.branch", message: "this.branch", expression: "this.project != ''"}
+  oneof: {fields: ["org", "team"], required: true}
+};`,
+		"subfield": `option (buf.validate.message).cel.expression = "this.project != ''";`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := `syntax = "proto3";
+package tests.v1;
+import "buf/validate/validate.proto";
+message ListRowsRequest {
+` + option + `
+  string project = 1;
+  string branch = 2;
+  optional string org = 3;
+  optional string team = 4;
+}`
+			got := lintListFilters(t, "tests.proto", src)
+			if len(got) != 1 || !strings.Contains(got[0].Message, "ListRowsRequest.branch") {
+				t.Fatalf("expected only branch (absent from expressions and oneof fields) to be flagged, got %+v", got)
+			}
+		})
+	}
+}

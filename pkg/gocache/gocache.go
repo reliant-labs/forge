@@ -58,6 +58,15 @@ const (
 	// space back.
 	PressureFloor = 15 * time.Minute
 
+	// DefaultPressureFreePercent is the default pressure line as a share of
+	// the cache's volume: a trim of a cache over its budget reaches down to
+	// PressureFloor while the volume has less than this share free. A share,
+	// so the line sits well before full on any disk size: a cache that fills
+	// faster than the rules above can reach is held to its budget, not left
+	// to grow until the disk is nearly out. It only trims a cache over its
+	// LowWater mark, so it never empties one under budget.
+	DefaultPressureFreePercent = 35
+
 	// DefaultUnused is the age rule: an entry unused this long is removed
 	// whatever the cache's size. A day, so a machine that builds many
 	// branches does not keep days of entries nothing will read again; a

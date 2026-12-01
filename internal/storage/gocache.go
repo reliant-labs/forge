@@ -781,7 +781,8 @@ type GoCacheTrim struct {
 	// cutoff back past the floor (gocache_livebuild.go); zero when none did.
 	OldestLiveBuild time.Duration `json:"oldest_live_build_ns,omitempty"`
 	// Pressure is true when the volume's free space was under the pressure
-	// line (go_cache_pressure_free_gib) and the trim reached inside the
+	// line (go_cache_pressure_free_gib, or go_cache_pressure_free_percent of
+	// the volume) and the trim reached inside the
 	// safety floor and any live-build lease (goCachePressureCutoff).
 	Pressure bool `json:"pressure,omitempty"`
 }
@@ -790,13 +791,24 @@ type GoCacheTrim struct {
 // nil is DiskSpace (none under test). Tests set it.
 var goCachePressureDisk func(string) (Disk, error)
 
-// goCachePressureFreeGiB is the pressure line: go_cache_pressure_free_gib, or
-// twice host_reserve_gib.
-func (r Runner) goCachePressureFreeGiB() uint64 {
+// defaultGoCachePressureFreePercent is GoCachePressureFreePercent's default.
+const defaultGoCachePressureFreePercent = gocache.DefaultPressureFreePercent
+
+// goCachePressureLine is the pressure line, in bytes, on a volume of
+// capacity bytes: go_cache_pressure_free_gib when set; otherwise
+// go_cache_pressure_free_percent of the volume (default 35%), but never under
+// twice host_reserve_gib, so the trim acts while builds are still admitted.
+// A capacity of zero (unknown) leaves the host-reserve floor alone.
+func (r Runner) goCachePressureLine(capacity uint64) uint64 {
 	if r.Policy.GoCachePressureFreeGiB > 0 {
-		return r.Policy.GoCachePressureFreeGiB
+		return saturatingMul(r.Policy.GoCachePressureFreeGiB, GiB)
 	}
-	return saturatingMul(2, r.Policy.HostReserveGiB)
+	floor := saturatingMul(saturatingMul(2, r.Policy.HostReserveGiB), GiB)
+	pct := r.Policy.GoCachePressureFreePercent
+	if pct <= 0 || pct >= 100 {
+		pct = defaultGoCachePressureFreePercent
+	}
+	return max(floor, capacity/100*uint64(pct))
 }
 
 // goCachePressureCutoff is the cutoff a cache over its budget is trimmed to
@@ -815,8 +827,7 @@ func (r Runner) goCachePressureFreeGiB() uint64 {
 // resolved fails with "could not load export data" and succeeds on a rerun;
 // that is the price, paid only while the disk is under the line.
 func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64) (cutoff time.Time, why string, ok bool) {
-	line := saturatingMul(r.goCachePressureFreeGiB(), GiB)
-	if line == 0 || sample.shards == 0 {
+	if sample.shards == 0 {
 		return time.Time{}, "", false
 	}
 	read := goCachePressureDisk
@@ -829,7 +840,11 @@ func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards
 		read = DiskSpace
 	}
 	disk, err := read(root)
-	if err != nil || disk.Capacity == 0 || disk.Available >= line {
+	if err != nil || disk.Capacity == 0 {
+		return time.Time{}, "", false
+	}
+	line := r.goCachePressureLine(disk.Capacity)
+	if line == 0 || disk.Available >= line {
 		return time.Time{}, "", false
 	}
 	low := uint64(float64(budget) * goCacheLowWater)

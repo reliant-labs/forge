@@ -58,6 +58,32 @@ func TestLoadReadsTheOldGoCacheDefaultAsTheNewOne(t *testing.T) {
 	}
 }
 
+// TestLoadReadsTheOldImageUnusedDefaultAsTheNewOne: like go_cache_unused,
+// every policy an older forge saved carries image_unused "168h", so the
+// lowered two-day default reaches those machines only if Load reads it as the
+// default. Any other value is the machine's choice and is kept.
+func TestLoadReadsTheOldImageUnusedDefaultAsTheNewOne(t *testing.T) {
+	dir := t.TempDir()
+	for doc, want := range map[string]string{
+		`{"image_unused": "168h"}`:     "48h",
+		`{"image_unused": "168h0m0s"}`: "168h0m0s",
+		`{"image_unused": "72h"}`:      "72h",
+		`{}`:                           "48h",
+	} {
+		path := filepath.Join(dir, "storage.json")
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.ImageUnused != want {
+			t.Errorf("%s: image_unused = %q, want %q", doc, p.ImageUnused, want)
+		}
+	}
+}
+
 func TestValidateRefusesARelativeGoCache(t *testing.T) {
 	p := DefaultPolicy()
 	p.GoCaches = []string{"cache/go-build"}

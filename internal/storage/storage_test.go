@@ -112,7 +112,7 @@ func TestUnknownPolicyFieldToleratedWithWarning(t *testing.T) {
 func TestKubeletHasAgeGCIndependentOfPressure(t *testing.T) {
 	var config map[string]any
 	_ = json.Unmarshal(DefaultPolicy().KubeletConfig(), &config)
-	if config["imageMaximumGCAge"] != "168h" {
+	if config["imageMaximumGCAge"] != "48h" {
 		t.Fatal(config)
 	}
 	if config["imageGCLowThresholdPercent"].(float64) >= config["imageGCHighThresholdPercent"].(float64) {

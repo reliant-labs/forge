@@ -97,9 +97,71 @@ func TestGoCachePressureCutoff(t *testing.T) {
 	if got := saturatingMul(math.MaxUint64/2, 3); got != math.MaxUint64 {
 		t.Fatalf("saturatingMul wrapped to %d", got)
 	}
-	// The line defaults to twice the host reserve.
-	if got := (Runner{Policy: Policy{HostReserveGiB: 60}}).goCachePressureFreeGiB(); got != 120 {
-		t.Fatalf("default line %d GiB, want 120", got)
+}
+
+// The pressure line is go_cache_pressure_free_gib when set; otherwise a share
+// of the volume (35% by default), never under twice the host reserve.
+func TestGoCachePressureLine(t *testing.T) {
+	const vol = 1000 * GiB
+	for _, tc := range []struct {
+		name     string
+		p        Policy
+		capacity uint64
+		want     uint64
+	}{
+		{"default share of a 1000 GiB volume", Policy{HostReserveGiB: 20}, vol, 350 * GiB},
+		{"explicit share", Policy{HostReserveGiB: 20, GoCachePressureFreePercent: 50}, vol, 500 * GiB},
+		{"explicit GiB wins over the share", Policy{HostReserveGiB: 20, GoCachePressureFreeGiB: 100, GoCachePressureFreePercent: 50}, vol, 100 * GiB},
+		{"explicit GiB wins over the host-reserve floor", Policy{HostReserveGiB: 60, GoCachePressureFreeGiB: 10}, vol, 10 * GiB},
+		{"host-reserve floor wins on a small volume", Policy{HostReserveGiB: 60}, 100 * GiB, 120 * GiB},
+		{"unknown capacity: the host-reserve floor", Policy{HostReserveGiB: 60}, 0, 120 * GiB},
+	} {
+		if got := (Runner{Policy: tc.p}).goCachePressureLine(tc.capacity); got != tc.want {
+			t.Errorf("%s: line %.1f GiB, want %.1f", tc.name, float64(got)/float64(GiB), float64(tc.want)/float64(GiB))
+		}
+	}
+	if defaultGoCachePressureFreePercent != gocache.DefaultPressureFreePercent || gocache.DefaultPressureFreePercent != 35 {
+		t.Fatalf("default pressure share %d%%, want pkg/gocache's 35", defaultGoCachePressureFreePercent)
+	}
+}
+
+// With no explicit line, a 1000 GiB volume with 300 GiB free (70% used) is
+// under the default 35% line, and the same volume with 400 GiB free is not.
+func TestGoCachePressureCutoffDefaultsToAShareOfTheVolume(t *testing.T) {
+	now := time.Now()
+	sample := goCacheSample{shards: 1, bytes: 10 * GiB, entries: []goCacheEntry{{size: int64(10 * GiB), mtime: now.Add(-5 * time.Hour)}}}
+	r := Runner{Policy: Policy{HostReserveGiB: 20}}
+	disk := func(avail uint64) {
+		prev := goCachePressureDisk
+		goCachePressureDisk = func(path string) (Disk, error) {
+			return Disk{Path: path, Capacity: 1000 * GiB, Available: avail}, nil
+		}
+		t.Cleanup(func() { goCachePressureDisk = prev })
+	}
+	disk(300 * GiB)
+	if _, why, ok := r.goCachePressureCutoff("/c", sample, 1, now, 0, sample.bytes); !ok || !strings.Contains(why, "350.0 GiB line") {
+		t.Fatalf("300 GiB free of 1000 is under the default 35%% line: ok=%v %q", ok, why)
+	}
+	disk(400 * GiB)
+	if _, why, ok := r.goCachePressureCutoff("/c", sample, 1, now, 0, sample.bytes); ok {
+		t.Fatalf("400 GiB free of 1000 is above the default 35%% line: %q", why)
+	}
+}
+
+func TestValidateGoCachePressureFreePercent(t *testing.T) {
+	for _, pct := range []int{0, 1, 35, 99} {
+		p := DefaultPolicy()
+		p.GoCachePressureFreePercent = pct
+		if err := p.Validate(); err != nil {
+			t.Errorf("go_cache_pressure_free_percent %d refused: %v", pct, err)
+		}
+	}
+	for _, pct := range []int{-1, 100, 150} {
+		p := DefaultPolicy()
+		p.GoCachePressureFreePercent = pct
+		if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "go_cache_pressure_free_percent") {
+			t.Errorf("go_cache_pressure_free_percent %d: want a refusal naming the key, got %v", pct, err)
+		}
 	}
 }
 

@@ -73,6 +73,11 @@ type Codemod struct {
 	// restructuring is run on request, after the person running it has read
 	// what it does.
 	Upgrade bool
+	// OptIn marks a restructuring forge never runs on its own: not on
+	// upgrade, not as a playbook automation step. Its migration playbook
+	// (skills/forge/migrations/<Version>) surfaces it through detection and
+	// tells the reader to run `forge fix <name>`.
+	OptIn bool
 	// Advise marks a codemod `forge generate` dry-runs on an uncached run,
 	// whatever the pin, and names when it would rewrite something: the fix
 	// to a template whose output the project owns (templatefix.go), which

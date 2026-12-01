@@ -7,7 +7,7 @@ description: Authentication — managed identity as the default (forge.ManagedId
 
 Authentication is a **middleware, nothing more**: an interceptor validates the request's credential — a bearer token, or an API key — and puts `*Claims` on the context, **fail-closed** — no credential, or an invalid one, is rejected before any handler runs. Forge scaffolds the validator choice in OWNED code (`internal/app/auth.go`) and wires the interceptor.
 
-**Which RPCs are callable without credentials is declared in the proto**, per rpc, with `option (forge.v1.method) = { auth_required: false }` — projected into `pkg/middleware/procedures_gen.go`, which the interceptor reads. No second list to keep in step.
+**Which RPCs are callable without credentials is declared in the proto**, per rpc, with `option (forge.v1.method) = { auth_required: false }` — projected into `internal/middleware/procedures_gen.go`, which the interceptor reads. No second list to keep in step. (Before v1.19.0 the package was `pkg/middleware`; a project not yet moved by `forge fix internal-packages` still has it there.)
 
 Everything downstream reads the context: `middleware.GetUser(ctx)` answers **who the caller is**. What that caller may DO, and which rows they may see, is application policy no annotation can express.
 
@@ -89,13 +89,13 @@ Load `auth/shared-issuer` for the document format, the exact trust rules and the
 
 ## The Claims struct
 
-`Claims` is the canonical auth payload — `UserID` / `Email` / `EmailVerified` (bind by email only when true) / `OrgID` / `Role` / `Roles` — defined in `forge/pkg/auth` and aliased in the owned `pkg/middleware/middleware.go` (`type Claims = auth.Claims`), so library and project code name ONE type.
+`Claims` is the canonical auth payload — `UserID` / `Email` / `EmailVerified` (bind by email only when true) / `OrgID` / `Role` / `Roles` — defined in `forge/pkg/auth` and aliased in the owned `internal/middleware/middleware.go` (`type Claims = auth.Claims`), so library and project code name ONE type.
 
 Read it with `middleware.ClaimsFromContext(ctx)` (`(*Claims, ok)`) on an RPC that may be anonymous, or `middleware.GetUser(ctx)` (`(*Claims, error)` — `CodeUnauthenticated` when none) on one that requires a principal. Additional claim DATA rides the `enrichClaims` hook; additional claim FIELDS go on `forge/pkg/auth.Claims`, never a parallel type.
 
 ## The wiring file + interceptor chain
 
-The auth MECHANISM (mode resolution, refusal-to-start, allow-list gate, Bearer parsing, claims plumbing) lives in `forge/pkg/authn`. The project keeps ONE scaffolded-once file, `pkg/middleware/middleware.go`, wiring the things projects customize: the **credential validator** (passed EXPLICITLY into `NewAuthInterceptor(AuthDeps{Validate: fn})`, with the request's context — no package global), the **identity enricher** `enrichClaims`, and the **credential channel** `credentialFrom` (a Bearer header, else `APIKeyHeader`, else the session cookie — one credential per request, never a fallback). It also owns `Claims`, the claims context key, and `GetUser`. The allow-list is not among them — it is generated into `procedures_gen.go`.
+The auth MECHANISM (mode resolution, refusal-to-start, allow-list gate, Bearer parsing, claims plumbing) lives in `forge/pkg/authn`. The project keeps ONE scaffolded-once file, `internal/middleware/middleware.go`, wiring the things projects customize: the **credential validator** (passed EXPLICITLY into `NewAuthInterceptor(AuthDeps{Validate: fn})`, with the request's context — no package global), the **identity enricher** `enrichClaims`, and the **credential channel** `credentialFrom` (a Bearer header, else `APIKeyHeader`, else the session cookie — one credential per request, never a fallback). It also owns `Claims`, the claims context key, and `GetUser`. The allow-list is not among them — it is generated into `procedures_gen.go`.
 
 **How to tell from SOURCE whether this server authenticates** — two facts, both in the repo, neither of them runtime state:
 

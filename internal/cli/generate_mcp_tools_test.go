@@ -20,6 +20,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/linter/contract"
 )
 
@@ -48,18 +49,18 @@ func TestStepMCPTools_NoToolsWritesEmptyTable(t *testing.T) {
 	if err := stepMCPTools(ctx); err != nil {
 		t.Fatalf("stepMCPTools: %v", err)
 	}
-	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath))))
+	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsPath(config.DefaultGoLayout())))))
 	if !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") {
 		t.Fatalf("want an empty table:\n%s", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePath(ctx.DeclaredServices[0])))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePathFor(config.DefaultGoLayout(), ctx.DeclaredServices[0])))); !os.IsNotExist(err) {
 		t.Errorf("a service serving no tool got a tool file (stat: %v)", err)
 	}
-	if checksums.IsTier1Target(codegen.MCPToolsGenPath) {
+	if checksums.IsTier1Target(codegen.MCPToolsPath(config.DefaultGoLayout())) {
 		t.Fatal("constant registry entered the pipeline's Tier-1 inventory")
 	}
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filepath.Join(dir, codegen.MCPToolsGenPath), got, parser.ParseComments)
+	file, err := parser.ParseFile(fset, filepath.Join(dir, codegen.MCPToolsPath(config.DefaultGoLayout())), got, parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestStepMCPTools_NoToolsWritesEmptyTable(t *testing.T) {
 	}
 	pass := &analysis.Pass{
 		Analyzer: contract.ExportedVarsAnalyzer, Fset: fset, Files: []*ast.File{file},
-		Pkg:       types.NewPackage("example.com/x/pkg/middleware", "middleware"),
+		Pkg:       types.NewPackage("example.com/x/internal/middleware", "middleware"),
 		TypesInfo: &types.Info{Defs: map[*ast.Ident]types.Object{}},
 		ResultOf:  map[*analysis.Analyzer]interface{}{inspect.Analyzer: inspector.New([]*ast.File{file})},
 		Report:    func(d analysis.Diagnostic) { t.Errorf("fresh registry contract lint: %s", d.Message) },
@@ -77,7 +78,7 @@ func TestStepMCPTools_NoToolsWritesEmptyTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	custom := got + "\n// user customization\n"
-	path := filepath.Join(dir, codegen.MCPToolsGenPath)
+	path := filepath.Join(dir, codegen.MCPToolsPath(config.DefaultGoLayout()))
 	if err := os.WriteFile(path, []byte(custom), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -141,16 +142,16 @@ func TestStepMCPTools_EndToEnd(t *testing.T) {
 	if err := stepMCPTools(ctx); err != nil {
 		t.Fatalf("stepMCPTools: %v", err)
 	}
-	if got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsGenPath)))); !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") {
+	if got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsPath(config.DefaultGoLayout()))))); !strings.Contains(got, "var mcpTools = []mcpkit.Tool{}") {
 		t.Errorf("mcp_tools_gen.go does not declare the table:\n%s", got)
 	}
-	if !checksums.IsTier1Target(codegen.MCPToolsServicePath(svcs[0])) {
+	if !checksums.IsTier1Target(codegen.MCPToolsServicePathFor(config.DefaultGoLayout(), svcs[0])) {
 		t.Fatal("per-service derived tools missing from Tier-1 inventory")
 	}
-	if checksums.IsTier1Target(codegen.MCPToolsGenPath) {
+	if checksums.IsTier1Target(codegen.MCPToolsPath(config.DefaultGoLayout())) {
 		t.Fatal("constant registry entered Tier-1 inventory")
 	}
-	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePath(svcs[0])))))
+	got := string(mcpRead(t, filepath.Join(dir, filepath.FromSlash(codegen.MCPToolsServicePathFor(config.DefaultGoLayout(), svcs[0])))))
 	for _, frag := range []string{`"orders_list_orders"`, "shopv1connect.OrdersServiceListOrdersProcedure", "ReadOnly:", `\"pageSize\"`} {
 		if !strings.Contains(got, frag) {
 			t.Errorf("tool table lacks %s:\n%s", frag, got)

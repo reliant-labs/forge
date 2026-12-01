@@ -44,7 +44,7 @@
 // Rule 4 is the one that matters most, and it is why a naive version of
 // this check is dangerous. forge picks the FIRST unbound, uncomposed
 // message as the project-global config — the `Config` alias that
-// pkg/config.Load emits for (codegen: RootConfigMessage). The motivating
+// the config package's Load emits for (codegen: RootConfigMessage). The motivating
 // project's AppConfig carries NO binary annotation for exactly this
 // reason: it is in substance one binary's config, but it is also the
 // root every subcommand and test helper calls. It has 75 fields. A check

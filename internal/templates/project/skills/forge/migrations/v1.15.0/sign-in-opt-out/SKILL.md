@@ -114,8 +114,8 @@ sign-in. Reserve what you removed, as the `proto-breaking` skill requires:
 Before deleting, check nothing sets them: an owned `deploy/kcl/<env>/config.k`
 that does fails the render once the field is gone, and a secret store entry
 for `IDP_BROKER_TOKEN` is now unread (delete it). `forge generate` then
-regenerates `pkg/config/config_gen.go` and `deploy/kcl/config_gen.k` without
-them.
+regenerates `config_gen.go` (in `pkg/config`, or `internal/config` since
+v1.19.0) and `deploy/kcl/config_gen.k` without them.
 
 ### 5. Drop the tables with a forward migration
 
@@ -150,7 +150,8 @@ forge project features   # [ ] sign_in  (pinned in forge.yaml features:)
 
 ## What stays
 
-- `pkg/middleware/middleware.go`'s session cookie names. They are constants
+- `middleware.go`'s session cookie names (in `pkg/middleware`, or
+  `internal/middleware` since v1.19.0). They are constants
   the auth chain may read in development; leaving them costs nothing.
 - `docker-compose.yml`'s `OIDC_*` passthrough variables on the `app` service.
   An env var no config field declares is ignored; delete the lines if you like.

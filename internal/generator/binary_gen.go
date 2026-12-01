@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/templates"
 
@@ -51,10 +52,13 @@ func GenerateBinaryFiles(root, modulePath, binaryName string) error {
 		Name    string // display form, may contain hyphens
 		Package string // Go-package-safe form
 		Module  string
+		// ConfigImport is the project's config package import path.
+		ConfigImport string
 	}{
-		Name:    binaryName,
-		Package: binaryPackage,
-		Module:  modulePath,
+		Name:         binaryName,
+		Package:      binaryPackage,
+		Module:       modulePath,
+		ConfigImport: config.GoLayoutFor(root).ConfigImport(modulePath),
 	}
 
 	files := []struct {

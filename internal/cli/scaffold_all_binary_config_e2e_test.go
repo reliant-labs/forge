@@ -67,10 +67,10 @@ func TestE2EAllBinaryConfigScaffoldCompiles(t *testing.T) {
 	// The regression this test exists to catch: config_gen.go must alias
 	// Config onto the primary binary's own message so every other
 	// template compiles against it.
-	genPath := filepath.Join(projectDir, "pkg", "config", "config_gen.go")
+	genPath := filepath.Join(projectDir, "internal", "config", "config_gen.go")
 	genContent := readFileE2E(t, genPath)
 	if !strings.Contains(genContent, "type Config = configv1.AppConfig") {
-		t.Errorf("pkg/config/config_gen.go does not alias Config onto the primary binary's config message:\n%s", genContent)
+		t.Errorf("internal/config/config_gen.go does not alias Config onto the primary binary's config message:\n%s", genContent)
 	}
 
 	// The real assertion: the whole all-binary-annotated tree compiles.

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/naming"
 
@@ -110,6 +111,7 @@ func GenerateServiceFilesWithMode(root, modulePath, serviceName, projectName str
 		HandlerName:         connectService,
 		Methods:             []string{},
 		HasConfig:           codegen.ProjectHasTypedConfig(root),
+		ConfigImport:        config.GoLayoutFor(root).ConfigImport(modulePath),
 		ConnectV2:           connectmajor.DetectOrDefault(root).IsV2(),
 	}
 	if hasExisting {
@@ -242,6 +244,9 @@ type serviceGoData struct {
 	HandlerName         string
 	Methods             []string
 	HasConfig           bool
+	// ConfigImport is the project's config package (internal/config by
+	// default), imported when HasConfig.
+	ConfigImport string
 	// ConnectV2 renders service.go for connect-go v2 (RegisterV2 on a
 	// *connect.Server) — the project's go.mod requires connect/v2 directly.
 	ConnectV2 bool

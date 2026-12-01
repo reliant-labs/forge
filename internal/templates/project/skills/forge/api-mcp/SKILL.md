@@ -91,9 +91,9 @@ v1.14.0:
 
 `/mcp` is mounted on the app's existing API listener (MCP streamable HTTP,
 stateless) by the runtime that lands with the `/mcp` serving release: `forge
-generate` emits the table `middleware.MCPTools` (`pkg/middleware/mcp_tools_gen.go`
+generate` emits the table `middleware.MCPTools` (`internal/middleware/mcp_tools_gen.go`
 declares it, empty when nothing opts in, and each service with an opted-in rpc
-gets its own `pkg/middleware/mcp_tools_<service>_gen.go` that appends its tools
+gets its own `internal/middleware/mcp_tools_<service>_gen.go` that appends its tools
 at package init), and the scaffolded `internal/app/providers.go` passes it to the API
 listener:
 

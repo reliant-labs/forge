@@ -2900,7 +2900,7 @@ benefits:
       `option (forge.v1.method) = { auth_required: false }` publishes exactly
       one rpc.
     why: >-
-      The setting is projected into `pkg/middleware/procedures_gen.go`, so there
+      The setting is projected into `internal/middleware/procedures_gen.go`, so there
       is one source.
     evidence:
       - path: pkg/authn/authn.go
@@ -3248,8 +3248,8 @@ benefits:
     title: Rate limits, idempotency, webhook checks
     claim: >-
       Ready-made middleware for rate limits, idempotency keys, webhook signature
-      checks, log redaction and per-request audit records ships in
-      `pkg/middleware`.
+      checks, log redaction and per-request audit records ships in forge's
+      `pkg/middleware` library.
     availability: forge
     evidence:
       - path: pkg/middleware/ratelimit.go

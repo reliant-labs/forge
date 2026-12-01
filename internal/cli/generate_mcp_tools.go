@@ -10,10 +10,12 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
-// stepMCPTools scaffolds the MCP tool registry: pkg/middleware/mcp_tools.go,
+// stepMCPTools scaffolds the MCP tool registry: mcp_tools.go in the project's
+// middleware package (internal/middleware; pkg/middleware on the legacy layout),
 // which exposes MCPTools(), and emits one mcp_tools_<service>_gen.go per serving
 // service holding the rpcs it serves as MCP tools (codegen.MCPTools decides
 // which), each with the JSON Schemas of its request and response projected
@@ -37,10 +39,12 @@ func stepMCPTools(ctx *pipelineContext) error {
 			return err
 		}
 	}
-	files, err := codegen.RenderMCPTools(tools, doc, ctx.ModulePath)
+	layout := config.GoLayoutFor(ctx.ProjectDir)
+	files, err := codegen.RenderMCPToolsFor(layout, tools, doc, ctx.ModulePath)
 	if err != nil {
 		return err
 	}
+	registryRel := codegen.MCPToolsPath(layout)
 	rels := make([]string, 0, len(files))
 	for rel := range files {
 		rels = append(rels, rel)
@@ -48,7 +52,7 @@ func stepMCPTools(ctx *pipelineContext) error {
 	sort.Strings(rels)
 	for _, rel := range rels {
 		relPath := filepath.FromSlash(rel)
-		if rel == codegen.MCPToolsGenPath {
+		if rel == registryRel {
 			// The registry is constant glue, not derived code. Keep it as
 			// a user-owned seam; only service tool declarations are Tier 1.
 			if _, err := generator.WriteScaffoldIfMissing(ctx.ProjectDir, relPath, files[rel]); err != nil {
@@ -62,7 +66,7 @@ func stepMCPTools(ctx *pipelineContext) error {
 	}
 	// A service that no longer serves tools leaves its file unwritten; the
 	// stale-codegen sweep removes it at the end of the run.
-	fmt.Printf("  ✅ Generated %s (%d MCP tools in %d service file(s))\n", filepath.FromSlash(codegen.MCPToolsGenPath), len(tools), len(files)-1)
+	fmt.Printf("  ✅ Generated %s (%d MCP tools in %d service file(s))\n", filepath.FromSlash(registryRel), len(tools), len(files)-1)
 	return nil
 }
 

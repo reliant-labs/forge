@@ -144,6 +144,14 @@ func runRequireContract(pass *analysis.Pass) (interface{}, error) {
 		return nil, nil
 	}
 
+	// Skip the project's generated config and middleware packages
+	// (internal/config, internal/middleware): forge writes them, they are
+	// plumbing rather than a service, and their shape is forge's. Structural
+	// like the exemptions above — see isGeneratedSupportPackage.
+	if isGeneratedSupportPackage(pass, pkgPath) {
+		return nil, nil
+	}
+
 	// Honor forge.yaml's contracts.exclude AND the per-package
 	// //forge:exclude-contract header — these packages are intentionally kept
 	// contract-free (utility packages with no behavioral interface), opted out
@@ -652,6 +660,37 @@ func isORMProjectionPackage(pass *analysis.Pass) bool {
 		base := filepath.Base(pass.Fset.Position(file.Pos()).Filename)
 		if (base == "store_gen.go" || strings.HasSuffix(base, "_orm_gen.go")) && isForgeGeneratedFile(file) {
 			return true
+		}
+	}
+	return false
+}
+
+// generatedSupportFiles maps the module-root internal/ packages forge
+// generates (the typed config loader and the middleware package) to the
+// forge-written files whose presence certifies them.
+var generatedSupportFiles = map[string]map[string]bool{
+	"internal/config":     {"config_gen.go": true, "roots_gen.go": true},
+	"internal/middleware": {"procedures_gen.go": true},
+}
+
+// isGeneratedSupportPackage reports whether the package under analysis is the
+// project's generated config or middleware package: internal/config or
+// internal/middleware AND a forge-generated file beside the user's code
+// (config_gen.go / roots_gen.go, procedures_gen.go — each with the generated
+// header). Both halves matter, as for isCompositionSeamPackage: a hand-rolled
+// internal/config that forge never wrote stays subject to the rule, as does a
+// project on the legacy layout, whose pkg/config and pkg/middleware were never
+// under internal/ and so never subject to it.
+func isGeneratedSupportPackage(pass *analysis.Pass, pkgPath string) bool {
+	for dir, markers := range generatedSupportFiles {
+		if pkgPath != dir && !strings.HasSuffix(pkgPath, "/"+dir) {
+			continue
+		}
+		for _, file := range pass.Files {
+			base := filepath.Base(pass.Fset.Position(file.Pos()).Filename)
+			if markers[base] && isForgeGeneratedFile(file) {
+				return true
+			}
 		}
 	}
 	return false

@@ -100,3 +100,49 @@ type Deps struct {
 		t.Error("a concrete type from a non-config package should still be flagged")
 	}
 }
+
+// The project's config package is exempt as the generated config it is, at
+// whichever directory the layout puts it: pkg/config on the legacy layout, and
+// internal/config once forge's generated files are in it. A hand-written
+// internal/config is an ordinary package and stays subject to the rule.
+func TestDepsAreInterfaces_ConfigPackageFollowsTheLayout(t *testing.T) {
+	cases := []struct {
+		name      string
+		cfgDir    string
+		cfgFile   string
+		wantFlags bool
+	}{
+		{"legacy pkg/config", "pkg/config", "config_gen.go", false},
+		{"generated internal/config", "internal/config", "config_gen.go", false},
+		{"hand-written internal/config", "internal/config", "config.go", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write := func(rel, body string) {
+				p := filepath.Join(dir, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("go.mod", "module github.com/acme/proj\n\ngo 1.24\n")
+			write(tc.cfgDir+"/"+tc.cfgFile, "package config\n\ntype Config struct{ Port int }\n\nfunc (c *Config) Run() { go func() {}() }\n")
+			write("internal/orders/service.go", "package orders\n\nimport \"github.com/acme/proj/"+tc.cfgDir+"\"\n\ntype Deps struct {\n\tCfg *config.Config\n}\n")
+
+			res, err := lintDepsAreInterfaces(dir)
+			if err != nil {
+				t.Fatalf("lint: %v", err)
+			}
+			var flagged bool
+			for _, f := range res.Findings {
+				flagged = flagged || strings.Contains(f.Message, `"Cfg"`)
+			}
+			if flagged != tc.wantFlags {
+				t.Errorf("Cfg flagged = %v, want %v: %+v", flagged, tc.wantFlags, res.Findings)
+			}
+		})
+	}
+}

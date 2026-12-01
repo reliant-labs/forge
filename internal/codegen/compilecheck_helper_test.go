@@ -25,7 +25,7 @@ func TestGenerateConfigLoader_DefaultScaffoldParses(t *testing.T) {
 	if err := GenerateConfigLoader(DefaultConfigMessages(), dir, nil); err != nil {
 		t.Fatalf("GenerateConfigLoader: %v", err)
 	}
-	src := filepath.Join(dir, "pkg", "config", "config_gen.go")
+	src := filepath.Join(dir, "internal", "config", "config_gen.go")
 	data, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)

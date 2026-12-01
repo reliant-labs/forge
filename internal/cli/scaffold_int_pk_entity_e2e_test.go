@@ -143,7 +143,7 @@ import (
 
 	pb "example.com/intpkapp/gen/services/tasks/v1"
 	"example.com/intpkapp/internal/handlers/tasks"
-	"example.com/intpkapp/pkg/middleware"
+	"example.com/intpkapp/internal/middleware"
 )
 
 func TestIntegerPrimaryKeyRoundTrip(t *testing.T) {

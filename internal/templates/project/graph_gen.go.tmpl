@@ -35,7 +35,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/lifecyclekit"
 	"github.com/reliant-labs/forge/pkg/serverkit"
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- range .Imports}}
 	{{.Alias}} "{{.Path}}"
 {{- end}}

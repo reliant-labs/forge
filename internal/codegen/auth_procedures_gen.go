@@ -165,7 +165,8 @@ func connectPackageFor(svc ServiceDef, modulePath string) (alias, path string) {
 	return alias, modulePath + "/gen/services/" + synth + "/v1/" + alias
 }
 
-// RenderOpenProcedures renders pkg/middleware/procedures_gen.go.
+// RenderOpenProcedures renders procedures_gen.go, which the project's middleware
+// package (internal/middleware; pkg/middleware on the legacy layout) holds.
 func RenderOpenProcedures(services []ServiceDef, modulePath string) ([]byte, error) {
 	content, err := templates.ProjectTemplates().Render("middleware-procedures.go.tmpl",
 		BuildOpenProcedures(services, modulePath))

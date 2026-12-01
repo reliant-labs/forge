@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/reliant-labs/forge/internal/codemod"
 	"github.com/reliant-labs/forge/internal/exitcode"
 	"github.com/reliant-labs/forge/internal/frontenddeps"
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -639,7 +641,32 @@ func TestEveryRegisteredCodemodIsReachableFromUpgrade(t *testing.T) {
 			named[name] = m.ID
 		}
 	}
+	// An OptIn codemod is a restructuring forge never runs on its own:
+	// upgrade reaches it through its playbook's detection, and the
+	// playbook tells the reader to run `forge fix <name>`. It must not be
+	// an automation step, and a playbook of its release must name it.
+	optInNamed := map[string]bool{}
+	for _, m := range metas {
+		body, err := templates.ProjectTemplates().Get(path.Join("skills", "forge", m.SkillPath, "SKILL.md"))
+		if err != nil {
+			t.Fatalf("playbook %s: %v", m.ID, err)
+		}
+		for _, c := range codemod.All() {
+			if c.OptIn && strings.Contains(string(body), "forge fix "+c.Name) {
+				optInNamed[c.Name] = true
+			}
+		}
+	}
 	for _, c := range codemod.All() {
+		if c.OptIn {
+			if c.Upgrade || named[c.Name] != "" {
+				t.Errorf("codemod %q is OptIn, so neither Upgrade:true nor a playbook's `automation:` may run it", c.Name)
+			}
+			if !optInNamed[c.Name] {
+				t.Errorf("codemod %q is OptIn, but no migration playbook tells the reader to run `forge fix %s`", c.Name, c.Name)
+			}
+			continue
+		}
 		if !c.Upgrade && named[c.Name] == "" {
 			t.Errorf("codemod %q (%s) is reachable from neither Upgrade:true nor a playbook's `automation:` — `forge project upgrade` would never run it", c.Name, c.Version)
 		}

@@ -34,7 +34,7 @@ forge project new <name>-next --kind <service|cli|library> --mod <module-path>
 | Kind | Use when |
 |------|----------|
 | `service` (default) | Network-facing app: Connect-RPC server, middleware stack, observability, k8s deploy. See `migration-service`. |
-| `cli` | Cobra-based CLI binary. No `pkg/middleware/`, no `cmd/server.go`, no `deploy/`, no service protos. See `migration-cli`. |
+| `cli` | Cobra-based CLI binary. No `internal/middleware/`, no `cmd/server.go`, no `deploy/`, no service protos. See `migration-cli`. |
 | `library` | Pure Go module with an `internal/` skeleton (and `pkg/` only if you have real external importers); no `cmd/` at all. For shared libraries. |
 
 **Pick this at scaffold time.** `--disable` flags only toggle `forge.yaml` features; they do NOT prevent server-shaped files from being emitted. If you scaffold with the wrong kind, wipe and start over rather than pruning by hand.
@@ -56,7 +56,7 @@ service ChatService {
 }
 ```
 
-- **What forge still does:** buf generates the service's Go/TS code as before, it stays in `gen/forge_descriptor/`, and its rpcs' `auth_required` declarations still project into `pkg/middleware/procedures_gen.go` (whether an rpc is public is part of the contract, whoever serves it — so a hand-written server can use the generated open set).
+- **What forge still does:** buf generates the service's Go/TS code as before, it stays in `gen/forge_descriptor/`, and its rpcs' `auth_required` declarations still project into `internal/middleware/procedures_gen.go` (whether an rpc is public is part of the contract, whoever serves it — so a hand-written server can use the generated open set).
 - **What forge skips:** everything service-scoped — handler dir and rpc stubs, scaffold tests, mocks, CRUD wiring and entities, the mount, compose entry and subcommand, frontend hooks and pages. `forge scaffold` skips it and refuses `scaffold service|rpc|entity --from-proto` on it; `forge lint`'s list-filter rule and `forge project shapes` treat its rpcs as not forge's.
 - **The ledger:** `forge project audit --json` lists every unmanaged service under the shape category's `unmanaged_services`; `generate` prints the count each run.
 - **Adopt one:** delete its marker line, run `forge generate` — it scaffolds `internal/handlers/<svc>/` like any new service — move the real logic onto the generated `*Service` methods, swap the old mount for `Mount<Svc>`, and delete the old handler. One service per PR; the rest of the tree is untouched.
@@ -66,7 +66,7 @@ A NEW service added to an in-place project gets no marker, so it is born forge-m
 
 **`forge.proto` arrives with the first annotated proto.** An adopted project has no `proto/forge/v1/forge.proto` until it needs one: the first `forge generate` after a proto imports `forge/v1/forge.proto` (a typed config proto, say) vendors it. The project's own `buf.gen.yaml` must take it as an import only — add `inputs: [{directory: proto, exclude_paths: [proto/forge/v1, proto/buf/validate]}]` — or `forge generate` refuses it: its Go is `forge/pkg/forgepb`, and a second Go copy panics every binary at init. Exclude it at the INPUT; a plugin's `exclude_types` also keeps it out, but prunes the image buf hands every plugin, so it changes every other generated `.pb.go` too.
 
-**Typed config starts advisory.** An in-place scaffold that finds an existing project writes `config: {enforce_typed_access: warn}` into `forge.yaml`, where a greenfield `forge project new` writes `error`. The project's existing `os.Getenv` reads are reported by `forge lint` instead of failing it. Move them onto the typed config (`proto/<project>/config/v1/config.proto`, loaded by `pkg/config`), then set `error`. `.golangci.yml` is yours, so re-render it after the flip (`rm .golangci.yml && forge project upgrade`).
+**Typed config starts advisory.** An in-place scaffold that finds an existing project writes `config: {enforce_typed_access: warn}` into `forge.yaml`, where a greenfield `forge project new` writes `error`. The project's existing `os.Getenv` reads are reported by `forge lint` instead of failing it. Move them onto the typed config (`proto/<project>/config/v1/config.proto`, loaded by `internal/config`), then set `error`. `.golangci.yml` is yours, so re-render it after the flip (`rm .golangci.yml && forge project upgrade`).
 
 ## Service / package naming
 

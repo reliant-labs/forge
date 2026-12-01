@@ -60,8 +60,29 @@ func migrationDetector(name string) (func(projectRoot string) bool, bool) {
 		// forge's browser sign-in still on disk in a project nobody signs
 		// in to through a browser (the v1.15.0 sign-in-opt-out playbook).
 		return projectHasUnusedSignIn, true
+	case "internal-packages":
+		// The layout forge reads from the tree: a config or middleware
+		// package still at pkg/ that nothing pinned there.
+		return projectOnLegacyGoLayout, true
 	}
 	return nil, false
+}
+
+// projectOnLegacyGoLayout is the v1.19.0 internal-packages playbook's
+// detection (`forge-detect internal-packages`): whether the project's
+// generated config or middleware package is still at pkg/config or
+// pkg/middleware, as the tree shows it (config.GoLayoutFor, the resolver
+// `forge generate` uses). A package that forge.yaml's `layout:` pins is the
+// project's decision, pin to pkg/ included, so it is not offered; a pkg/
+// package that re-exports internal/ never resolves as legacy.
+func projectOnLegacyGoLayout(projectRoot string) bool {
+	var pin config.LayoutConfig
+	if cfg, err := config.LoadProjectDir(projectRoot); err == nil && cfg != nil {
+		pin = cfg.Layout
+	}
+	l := config.GoLayoutFor(projectRoot)
+	return (pin.ConfigPackage == "" && l.ConfigDir == config.ConfigPackageLegacy) ||
+		(pin.MiddlewarePackage == "" && l.MiddlewareDir == config.MiddlewarePackageLegacy)
 }
 
 // projectNeedsEntityTypeAlias is the v1.11.0 entity-type-alias playbook's

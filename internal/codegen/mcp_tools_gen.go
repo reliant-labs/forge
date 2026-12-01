@@ -5,17 +5,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// MCPToolsGenPath declares the scaffold-once tool registry, relative to the
-// project root; each service's derived tools are in its MCPToolsServicePath file.
+// MCPToolsGenPath is the scaffold-once tool registry on the legacy layout.
+//
+// Deprecated: the registry follows the project's middleware package; use
+// [MCPToolsPath], which takes the resolved layout.
 const MCPToolsGenPath = "pkg/middleware/mcp_tools.go"
+
+// MCPToolsPath declares the scaffold-once tool registry, relative to the
+// project root and slash-separated: mcp_tools.go in the project's middleware
+// package. Each service's derived tools are in its [MCPToolsServicePathFor]
+// file.
+func MCPToolsPath(l config.GoLayout) string {
+	return filepath.ToSlash(l.MiddlewareFile("mcp_tools.go"))
+}
 
 // MCPSchemaDoc is protoc-gen-connect-openapi's `format=jsonschema` document:
 // one JSON Schema (draft 2020-12) per message, enum and well-known type the
@@ -132,40 +144,56 @@ type mcpServiceTemplateData struct {
 	Tools     []mcpToolEntry
 }
 
-// MCPToolsServicePath is the generated file holding one service's MCP tools,
-// relative to the project root: pkg/middleware/mcp_tools_<service>_gen.go,
-// named as its tools are (the service name in snake case, `Service` dropped).
-// RenderMCPTools rejects distinct services that map to the same file.
-func MCPToolsServicePath(svc ServiceDef) string {
-	return "pkg/middleware/mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"
+// MCPToolsServicePathFor is the generated file holding one service's MCP
+// tools, relative to the project root and slash-separated:
+// mcp_tools_<service>_gen.go in the project's middleware package, named as its
+// tools are (the service name in snake case, `Service` dropped).
+// RenderMCPToolsFor rejects distinct services that map to the same file.
+func MCPToolsServicePathFor(l config.GoLayout, svc ServiceDef) string {
+	return filepath.ToSlash(l.MiddlewareFile("mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"))
 }
 
-// RenderMCPTools renders the MCP tool table from the tools MCPTools decided
+// MCPToolsServicePath is [MCPToolsServicePathFor] on the legacy layout.
+//
+// Deprecated: use [MCPToolsServicePathFor] with the project's layout.
+func MCPToolsServicePath(svc ServiceDef) string {
+	return MCPToolsServicePathFor(config.LegacyGoLayout(), svc)
+}
+
+// RenderMCPTools is [RenderMCPToolsFor] on the legacy layout.
+//
+// Deprecated: use [RenderMCPToolsFor] with the project's layout.
+func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) (map[string][]byte, error) {
+	return RenderMCPToolsFor(config.LegacyGoLayout(), tools, doc, modulePath)
+}
+
+// RenderMCPToolsFor renders the MCP tool table from the tools MCPTools decided
 // and the plugin's schema document, as files keyed by slash-separated path
-// relative to the project root.
+// relative to the project root, in the middleware package l names.
 //
 // The table is a tree, not one file, so it keeps forge's merge invariant:
-// MCPToolsGenPath is scaffold-once registry glue exposing MCPTools() and
-// naming no service. Each service's tools are their own MCPToolsServicePath
+// MCPToolsPath(l) is scaffold-once registry glue exposing MCPTools() and
+// naming no service. Each service's tools are their own MCPToolsServicePathFor
 // file, appended to the private registry at package init. Services that opt in, change or leave on two
 // branches touch different files, and a file holds exactly one connect
 // import, so two services whose Go packages share a name never collide on
 // an alias. No tools renders the empty table alone: the scaffolded
 // providers.go references MCPTools whether or not the project serves any,
 // so a project that opts in later gets /mcp.
-func RenderMCPTools(tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) (map[string][]byte, error) {
+func RenderMCPToolsFor(l config.GoLayout, tools []MCPToolDef, doc MCPSchemaDoc, modulePath string) (map[string][]byte, error) {
 	files := map[string][]byte{}
-	anchor, err := renderMCPGoFile("middleware-mcp-tools.go.tmpl", MCPToolsGenPath, nil)
+	registry := MCPToolsPath(l)
+	anchor, err := renderMCPGoFile("middleware-mcp-tools.go.tmpl", registry, nil)
 	if err != nil {
 		return nil, err
 	}
-	files[MCPToolsGenPath] = anchor
+	files[registry] = anchor
 
 	var order []string
 	byFile := map[string]*mcpServiceTemplateData{}
 	serviceByFile := map[string]string{}
 	for _, tl := range tools {
-		rel := MCPToolsServicePath(tl.Service)
+		rel := MCPToolsServicePathFor(l, tl.Service)
 		identity := tl.Service.Package + "." + tl.Service.Name
 		if previous, ok := serviceByFile[rel]; ok && previous != identity {
 			return nil, fmt.Errorf("MCP services %s and %s map to the same generated file %s", previous, identity, rel)

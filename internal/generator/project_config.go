@@ -57,6 +57,9 @@ func (g *ProjectGenerator) writeProjectConfig() error {
 		// Only the pins serialize (`project new --disable`); the derived
 		// state the scaffold describes itself with is not a yaml field.
 		Features: g.Features,
+		// Only an adopted repo's own internal/config or internal/middleware
+		// package pins (project new --in-place); empty otherwise.
+		Layout: g.Layout,
 	}
 
 	// Kind sync: cfg.Kind is set from the requested kind so NormalizeForWrite's

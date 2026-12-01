@@ -59,21 +59,26 @@ func GenerateWorkerFiles(root, modulePath, workerName, kind, schedule string) er
 		Module   string
 		Schedule string
 		// HasConfig: Deps takes Config, and the worker imports
-		// <module>/pkg/config, only when the project has typed config — the
-		// rule service.go follows. A project adopted in place has none.
+		// the project's config package, only when the project has typed
+		// config — the rule service.go follows. A project adopted in place
+		// has none.
 		HasConfig bool
+		// ConfigImport is that package's import path (internal/config by
+		// default; pkg/config on the legacy layout).
+		ConfigImport string
 		// HasDatabase: a cron worker's Deps takes the ORM handle its ticks
 		// are claimed on (forge/pkg/cronkit), only when the project has a
 		// database — the db/migrations directory, the same evidence
 		// config.DeriveDatabase reads. Without one every replica fires.
 		HasDatabase bool
 	}{
-		Name:        workerName,
-		Package:     workerPackage,
-		Module:      modulePath,
-		Schedule:    schedule,
-		HasConfig:   codegen.ProjectHasTypedConfig(root),
-		HasDatabase: isDir(config.MigrationsPathIn(root)),
+		Name:         workerName,
+		Package:      workerPackage,
+		Module:       modulePath,
+		Schedule:     schedule,
+		HasConfig:    codegen.ProjectHasTypedConfig(root),
+		ConfigImport: config.GoLayoutFor(root).ConfigImport(modulePath),
+		HasDatabase:  isDir(config.MigrationsPathIn(root)),
 	}
 
 	// -- worker.go --

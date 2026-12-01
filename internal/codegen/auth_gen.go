@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -13,11 +14,14 @@ import (
 // scaffold (app-auth.go.tmpl).
 type AuthSetupTemplateData struct {
 	Module string
+	// ConfigImport is the import path of the project's config package;
+	// GenerateAuthSetupData fills it from the project's layout when unset.
+	ConfigImport string
 	// Graph renders the composition-graph form: APIKeyValidator takes the
 	// serving pool (*DB), not the legacy *Infra.
 	Graph       bool
 	HasDatabase bool
-	// AuthConfigType is the pkg/config type SetupAuth reads its jwt_*
+	// AuthConfigType is the config-package type SetupAuth reads its jwt_*
 	// settings from — the config that declares them (ConfigDeclaring): ""
 	// is the root config, Config.
 	AuthConfigType string
@@ -61,6 +65,9 @@ func GenerateAuthSetupData(projectDir string, data AuthSetupTemplateData) (bool,
 	}
 	if err := os.MkdirAll(appDir, 0o755); err != nil {
 		return false, fmt.Errorf("create internal/app dir: %w", err)
+	}
+	if data.ConfigImport == "" {
+		data.ConfigImport = config.GoLayoutFor(projectDir).ConfigImport(data.Module)
 	}
 	content, err := templates.ProjectTemplates().Render("app-auth.go.tmpl", data)
 	if err != nil {

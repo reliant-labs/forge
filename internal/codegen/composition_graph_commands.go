@@ -38,6 +38,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
 )
 
@@ -227,9 +228,11 @@ type rootCmdView struct {
 }
 
 type rootsGenView struct {
-	Module   string
-	Commands []rootCmdView
-	Top      []string
+	Module string
+	// ConfigImport is the import path of the project's config package.
+	ConfigImport string
+	Commands     []rootCmdView
+	Top          []string
 	// ConfigInputs are the primary binary's configs beside the root config:
 	// rootConfigs' fields.
 	ConfigInputs []graphConfigInputView
@@ -359,7 +362,7 @@ func emitRootCommands(projectDir, module string, roots []graphRootView, groups m
 			filepath.ToSlash(filepath.Join(treeDir, "root.go")))
 	}
 	cmds, top := rootCommandViews(roots, groups)
-	view := rootsGenView{Module: module, Commands: cmds, Top: top, ConfigInputs: inputs, RootFlagsHomed: rootFlags}
+	view := rootsGenView{Module: module, ConfigImport: config.GoLayoutFor(projectDir).ConfigImport(module), Commands: cmds, Top: top, ConfigInputs: inputs, RootFlagsHomed: rootFlags}
 	for _, r := range roots {
 		view.Fmt = view.Fmt || len(r.Loads) > 0
 	}

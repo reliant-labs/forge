@@ -302,8 +302,8 @@ type ReportSource interface {
 	Ledger ledger.Service
 `)
 	mustReplaceInFile(t, filepath.Join(projectDir, "internal", "handlers", "api", "service.go"),
-		"\t\"example.com/cpforge/pkg/config\"",
-		"\t\"example.com/cpforge/internal/ledger\"\n\t\"example.com/cpforge/pkg/config\"")
+		"\t\"example.com/cpforge/internal/config\"",
+		"\t\"example.com/cpforge/internal/config\"\n\t\"example.com/cpforge/internal/ledger\"")
 
 	// ── 1. THE REFUSAL ────────────────────────────────────────────────
 	// No node satisfies ledger.Repository or reporting.ReportSource yet. forge must REFUSE rather than emit a nil that passes
@@ -319,8 +319,8 @@ type ReportSource interface {
 	// One provider's CONCRETE value resolves both consumer-local
 	// interfaces. Its type only has to be assignable to each dep type.
 	mustReplaceInFile(t, filepath.Join(projectDir, "internal", "app", "providers.go"),
-		"\t\"example.com/cpforge/pkg/config\"",
-		"\t\"example.com/cpforge/internal/pgstore\"\n\t\"example.com/cpforge/pkg/config\"")
+		"\t\"example.com/cpforge/internal/config\"",
+		"\t\"example.com/cpforge/internal/config\"\n\t\"example.com/cpforge/internal/pgstore\"")
 	appendCorpusFile(t, filepath.Join(projectDir, "internal", "app", "providers.go"), `
 // LedgerRepoDeps is empty: the store needs nothing from the graph.
 type LedgerRepoDeps struct{}
@@ -561,8 +561,8 @@ func (*Adapter) Pending(_ context.Context) ([]string, error) {
 	// A provider of the third package's concrete adapter fills the
 	// WORKER-LOCAL interface — the cross-package hop proven by type.
 	mustReplaceInFile(t, filepath.Join(projectDir, "internal", "app", "providers.go"),
-		"\t\"example.com/kalshishape/pkg/config\"",
-		"\t\"example.com/kalshishape/internal/marketfeed\"\n\t\"example.com/kalshishape/pkg/config\"")
+		"\t\"example.com/kalshishape/internal/config\"",
+		"\t\"example.com/kalshishape/internal/marketfeed\"\n\t\"example.com/kalshishape/internal/config\"")
 	appendCorpusFile(t, filepath.Join(projectDir, "internal", "app", "providers.go"), `
 // UnsettledDeps is empty: the adapter needs nothing from the graph.
 type UnsettledDeps struct{}
@@ -1987,7 +1987,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/testkit"
 
 	pb "example.com/crudlife/gen/services/item/v1"
-	"example.com/crudlife/pkg/middleware"
+	"example.com/crudlife/internal/middleware"
 )
 
 // corpusProjectRoot walks up from the test's working directory (the package
@@ -2772,7 +2772,7 @@ func mintDevJWT(t *testing.T) (pubPEM string, bearer string) {
 // the handler claim-less, enforcing identity was every handler's job, and
 // `auth_required` gated nothing at runtime. One measured app shipped 17 of
 // 20 CRUD RPCs open that way, all 20 of them declaring auth_required: true.
-// The declaration is now projected into pkg/middleware/procedures_gen.go and
+// The declaration is now projected into internal/middleware/procedures_gen.go and
 // enforced, so this is a shape forge generates.
 func bootCRUDAuthEnforced(t *testing.T, projectDir string) {
 	t.Helper()

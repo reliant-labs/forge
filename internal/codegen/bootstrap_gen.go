@@ -1080,11 +1080,14 @@ type bootstrapTestingTemplateData struct {
 // component's own package clause, so two components can never collide on an
 // identifier and a new service never rewrites an existing service's file.
 type componentTestHelperData struct {
-	Module    string
-	Package   string // package CLAUSE of the component's dir
-	Name      string
-	FieldName string
-	IsService bool
+	Module string
+	// MiddlewareImport is the import path of the project's middleware
+	// package, which a service's harness builds claims through.
+	MiddlewareImport string
+	Package          string // package CLAUSE of the component's dir
+	Name             string
+	FieldName        string
+	IsService        bool
 
 	ConstructorName string
 	Fallible        bool
@@ -1174,9 +1177,11 @@ const componentTestHelperFile = "helpers_gen_test.go"
 // test files of this directory, while remaining invisible to every other
 // package. That is exactly the scope a test factory should have.
 func writeComponentTestHelpers(data bootstrapTestingTemplateData, projectDir string, cs *checksums.FileChecksums) error {
+	middlewareImport := config.GoLayoutFor(projectDir).MiddlewareImport(data.Module)
 	for _, svc := range data.Services {
 		d := componentTestHelperData{
 			Module:                 data.Module,
+			MiddlewareImport:       middlewareImport,
 			Package:                svc.Package,
 			Name:                   svc.Name,
 			FieldName:              svc.FieldName,
@@ -1220,16 +1225,17 @@ func writeComponentTestHelpers(data bootstrapTestingTemplateData, projectDir str
 	}
 	for _, pkg := range data.Packages {
 		d := componentTestHelperData{
-			Module:          data.Module,
-			Package:         pkg.Package,
-			Name:            pkg.Name,
-			FieldName:       pkg.FieldName,
-			IsService:       false,
-			ConstructorName: pkg.ConstructorName(),
-			Fallible:        pkg.Fallible,
-			HasDB:           pkg.HasDB,
-			HasLogger:       pkg.HasLogger,
-			HasMigrationsFS: data.HasMigrationsFS,
+			Module:           data.Module,
+			MiddlewareImport: middlewareImport,
+			Package:          pkg.Package,
+			Name:             pkg.Name,
+			FieldName:        pkg.FieldName,
+			IsService:        false,
+			ConstructorName:  pkg.ConstructorName(),
+			Fallible:         pkg.Fallible,
+			HasDB:            pkg.HasDB,
+			HasLogger:        pkg.HasLogger,
+			HasMigrationsFS:  data.HasMigrationsFS,
 		}
 		dir := filepath.Join(projectDir, "internal", filepath.FromSlash(pkg.ImportPath))
 		d.setConfigImport(dir, projectDir)

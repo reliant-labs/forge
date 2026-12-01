@@ -5,7 +5,7 @@ description: Turning an IdP identity into an application principal — the enric
 
 # From identity to principal
 
-The token says who the caller is; your database says what they are. `enrichClaims(ctx, claims)` in `pkg/middleware/middleware.go` runs AFTER validation and BEFORE any handler sees the claims — the one chokepoint where an IdP identity becomes an application principal. Hydrate by `claims.Subject`/`UserID`, the stable IdP identifier, never by email (users change it, and two IdPs can assert the same one):
+The token says who the caller is; your database says what they are. `enrichClaims(ctx, claims)` in `internal/middleware/middleware.go` runs AFTER validation and BEFORE any handler sees the claims — the one chokepoint where an IdP identity becomes an application principal. Hydrate by `claims.Subject`/`UserID`, the stable IdP identifier, never by email (users change it, and two IdPs can assert the same one):
 
 ```go
 func enrichClaims(ctx context.Context, claims *Claims) (*Claims, error) {
@@ -39,10 +39,10 @@ Enrichment runs on every authenticated request, so a query here is on the hot pa
    func (s *service) EnrichClaims(ctx context.Context, claims *auth.Claims) (*auth.Claims, error) { /* ... */ }
    ```
 
-   `middleware.Claims` is an alias of `github.com/reliant-labs/forge/pkg/auth.Claims`, so the package does not need to import `pkg/middleware`.
+   `middleware.Claims` is an alias of `github.com/reliant-labs/forge/pkg/auth.Claims`, so the package does not need to import `internal/middleware`.
 2. Run `forge generate`. `UserAuthDeps.Enrich` (`internal/app/providers.go`) is a `// forge:optional-dep` field of type `middleware.ClaimsEnricher`. The graph fills it with the one component whose value implements that interface, and `NewAuthInterceptor` uses `AuthDeps.Enrich` in place of `enrichClaims`. You register nothing, and the component's `Deps` brings the database the way every other component's does. With no such component the field stays nil and `enrichClaims` runs. If two components implement it, generate stops with an ambiguity error; settle it by naming one in `compose.go`.
 
-Projects scaffolded before this have no `ClaimsEnricher` in `pkg/middleware/middleware.go`. Add the interface, the `Enrich ClaimsEnricher` field on `AuthDeps`, and the `deps.Enrich` branch in `NewAuthInterceptor` by hand, then wire `Enrich: d.Enrich` in `NewUserAuth`.
+Projects scaffolded before this have no `ClaimsEnricher` in `internal/middleware/middleware.go`. Add the interface, the `Enrich ClaimsEnricher` field on `AuthDeps`, and the `deps.Enrich` branch in `NewAuthInterceptor` by hand, then wire `Enrich: d.Enrich` in `NewUserAuth`.
 
 **Request VALIDATION is not `Enrich`'s job.** Field-level input checking is already handled, separately and earlier in the chain, by protovalidate from the `buf.validate` rules on your proto messages:
 

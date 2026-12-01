@@ -79,7 +79,7 @@ func TestReach_AnUnreachedNodeWhoseDepsDoNotResolveIsLeftOut(t *testing.T) {
 	if got := strings.Join(built, ","); got != "Store,Listener,Gamma" {
 		t.Fatalf("graph_gen.go's nodes = %s", got)
 	}
-	gv := graphGenViewOf("example.com/p", m.built(), m.rootViews, nil, nil)
+	gv := graphGenViewOf("example.com/p", "example.com/p/internal/config", m.built(), m.rootViews, nil, nil)
 	for _, imp := range gv.Imports {
 		if strings.Contains(imp.Path, "handlers/alpha") {
 			t.Errorf("graph_gen.go imports a left-out node's package: %s", imp.Path)

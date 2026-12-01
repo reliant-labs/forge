@@ -33,7 +33,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"{{.Module}}/internal/app"
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 )
 
 func newServerCmd(deps Deps) *cobra.Command {

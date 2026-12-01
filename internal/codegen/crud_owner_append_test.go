@@ -66,7 +66,7 @@ func customizeOwners(t *testing.T, src string, blocks map[string]string) string 
 		src = src[:start] + placeholderBlock.ReplaceAllLiteralString(body, block) + src[end:]
 	}
 	if !strings.Contains(src, "\n\tclaims, err := middleware.GetUser(ctx)\n") {
-		src = strings.Replace(src, "\t\"example.com/test/pkg/middleware\"\n", "\t\"example.com/test/internal/tenancy\"\n", 1)
+		src = strings.Replace(src, "\t\"example.com/test/internal/middleware\"\n", "\t\"example.com/test/internal/tenancy\"\n", 1)
 	}
 	return src
 }
@@ -193,7 +193,7 @@ func TestAppendedShim_ReusesTheSiblingsResolver(t *testing.T) {
 	// The import it needs is the one the file already has; forge's seam is
 	// not added back, since nothing calls it (an unused import does not
 	// compile).
-	if n := importCount(t, got, "example.com/test/pkg/middleware"); n != 0 {
+	if n := importCount(t, got, "example.com/test/internal/middleware"); n != 0 {
 		t.Errorf("no method calls the seam, so it must not be imported:\n%s", got)
 	}
 	if n := importCount(t, got, "example.com/test/internal/tenancy"); n != 1 {
@@ -252,7 +252,7 @@ func TestAppendedShim_DisagreeingSiblingsDoNotCompile(t *testing.T) {
 	if !strings.Contains(create, "e.CompanyID = owner") {
 		t.Errorf("the stamp must still be there for when the resolver is chosen:\n%s", create)
 	}
-	if n := importCount(t, got, "example.com/test/pkg/middleware"); n != 0 {
+	if n := importCount(t, got, "example.com/test/internal/middleware"); n != 0 {
 		t.Errorf("the stub calls no seam, so none is imported:\n%s", got)
 	}
 }
@@ -289,7 +289,7 @@ func TestAppendedShim_ClaimsFieldMapping(t *testing.T) {
 	if !strings.Contains(get, "owner := claims.OrgID") || strings.Contains(get, "FORGE_SCAFFOLD") {
 		t.Errorf("appended GetCrew must reuse the siblings' claims.OrgID mapping:\n%s", get)
 	}
-	if n := importCount(t, got, "example.com/test/pkg/middleware"); n != 1 {
+	if n := importCount(t, got, "example.com/test/internal/middleware"); n != 1 {
 		t.Errorf("middleware imported %d times, want 1", n)
 	}
 }
@@ -362,7 +362,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/orm"
 
 	tn "example.com/app/internal/tenancy"
-	"example.com/app/pkg/middleware"
+	"example.com/app/internal/middleware"
 )
 
 func (s *Service) GetA(ctx context.Context, req *connect.Request[pb.GetARequest]) (*connect.Response[pb.GetAResponse], error) {

@@ -291,6 +291,40 @@ func cmdTreePath(binName string, segs ...string) string {
 // per declared frontend (frontendManagedFiles), so it can only be built
 // from a config that names them.
 func managedFilesForCfg(cfg *config.ProjectConfig) []managedFile {
+	return managedFilesForLayout(cfg, cfg.GoLayout())
+}
+
+// managedFilesForDir is managedFilesForCfg with the layout resolved from the
+// project tree at projectDir, for callers that hold the directory (a config
+// built in memory carries none). An empty projectDir defers to cfg.
+func managedFilesForDir(cfg *config.ProjectConfig, projectDir string) []managedFile {
+	if projectDir == "" {
+		return managedFilesForCfg(cfg)
+	}
+	return managedFilesForLayout(cfg, config.GoLayoutFor(projectDir))
+}
+
+// middlewareTablePrefix is where the managed table below spells the
+// middleware package: the default (internal/) layout. withMiddlewareLayout
+// rewrites it to the project's resolved directory, so a project still on
+// pkg/middleware keeps being upgraded in place.
+const middlewareTablePrefix = config.MiddlewarePackageInternal + "/"
+
+// withMiddlewareLayout points the middleware entries of files at l's
+// middleware directory.
+func withMiddlewareLayout(files []managedFile, l config.GoLayout) []managedFile {
+	if l.MiddlewareDir == config.MiddlewarePackageInternal {
+		return files
+	}
+	for i := range files {
+		if rest, ok := strings.CutPrefix(files[i].destPath, middlewareTablePrefix); ok {
+			files[i].destPath = l.MiddlewareFile(rest)
+		}
+	}
+	return files
+}
+
+func managedFilesForLayout(cfg *config.ProjectConfig, l config.GoLayout) []managedFile {
 	// A static site (`forge project new --kind site`: frontends and their
 	// deploy envs, no go.mod) has none of the Go project's frozen files. Its
 	// deploy/kcl tree makes the kind derive as "service", so without this the
@@ -314,7 +348,7 @@ func managedFilesForCfg(cfg *config.ProjectConfig) []managedFile {
 		kind = cfg.EffectiveKind()
 		binName = cfg.Name
 	}
-	files := managedFilesForKindBinary(kind, binary, binName)
+	files := withMiddlewareLayout(managedFilesForKindBinary(kind, binary, binName), l)
 	// Fresh scaffolds put graph-independent commands in a sibling package.
 	// Keep the original hook for older/adopted projects that do not have it.
 	if cfg != nil {
@@ -464,8 +498,8 @@ func managedFilesForKindBinary(kind, binary, binName string) []managedFile {
 		// pkg/middleware/*.go copies; those files are user-owned and
 		// simply stop being managed here. Adopting the library
 		// (pkg/authn, pkg/middleware, pkg/observe) is a hand-migration.
-		{templateName: "middleware.go.tmpl", destPath: "pkg/middleware/middleware.go", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
-		{templateName: "middleware_test.go", destPath: "pkg/middleware/middleware_test.go", templated: false, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
+		{templateName: "middleware.go.tmpl", destPath: middlewareTablePrefix + "middleware.go", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
+		{templateName: "middleware_test.go", destPath: middlewareTablePrefix + "middleware_test.go", templated: false, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
 
 		// cmd/<bin>/cmd/commands.go — the user-owned cobra extension point the
 		// Tier-1 cmd/<bin>/cmd/root.go consumes (userCommands(deps)).
@@ -545,6 +579,13 @@ func UpgradeManagedPaths() map[string]bool {
 		} {
 			for _, f := range managedFilesForKindBinary(kind, binary, "") {
 				add(f.destPath)
+				// The middleware package's directory depends on the
+				// project's layout; the sweep must spare it in either.
+				for _, l := range []config.GoLayout{config.DefaultGoLayout(), config.LegacyGoLayout()} {
+					for _, g := range withMiddlewareLayout([]managedFile{f}, l) {
+						add(g.destPath)
+					}
+				}
 			}
 		}
 	}
@@ -672,7 +713,11 @@ func Tier2ManagedPaths() map[string]bool {
 		} {
 			for _, f := range managedFilesForKindBinary(kind, binary, "") {
 				if f.tier == Tier2 {
-					out[filepath.ToSlash(f.destPath)] = true
+					for _, l := range []config.GoLayout{config.DefaultGoLayout(), config.LegacyGoLayout()} {
+						for _, g := range withMiddlewareLayout([]managedFile{f}, l) {
+							out[filepath.ToSlash(g.destPath)] = true
+						}
+					}
 				}
 			}
 		}
@@ -942,7 +987,7 @@ func RegenerateInfraFiles(projectDir string, cfg *config.ProjectConfig) error {
 // A nil cs falls back to untracked writes (legacy callers).
 func RegenerateInfraFilesTracked(projectDir string, cfg *config.ProjectConfig, cs *FileChecksums) error {
 	data := buildTemplateData(cfg, projectDir)
-	filtered := filterManagedFiles(managedFilesForCfg(cfg), cfg)
+	filtered := filterManagedFiles(managedFilesForDir(cfg, projectDir), cfg)
 	for _, f := range filtered {
 		if f.tier != Tier1 {
 			continue
@@ -977,22 +1022,25 @@ func RegenerateInfraFilesTracked(projectDir string, cfg *config.ProjectConfig, c
 	return nil
 }
 
-// hasLegacyMiddlewareLayout reports whether the project's
-// pkg/middleware still has the pre-library-split shape: legacy
-// mechanism files present (auth.go / claims.go are the sentinels —
-// every old scaffold had both) and no thin middleware.go yet. Upgrade
-// must not emit the thin policy pair into such a package — the symbol
-// sets collide.
-func hasLegacyMiddlewareLayout(projectDir string) bool {
-	if _, err := os.Stat(filepath.Join(projectDir, "pkg", "middleware", "middleware.go")); err == nil {
-		return false // already on the thin layout
+// preLibrarySplitMiddleware returns the project-relative, slash-terminated
+// directory of the project's middleware package ("pkg/middleware/" on the
+// legacy layout) when it still has the pre-library-split shape — legacy
+// mechanism files present (auth.go / claims.go are the sentinels — every old
+// scaffold had both) and no thin middleware.go yet — and "" otherwise.
+// Upgrade must not emit the thin policy pair into such a package — the
+// symbol sets collide.
+func preLibrarySplitMiddleware(projectDir string) string {
+	layout := config.GoLayoutFor(projectDir)
+	mwDir := layout.MiddlewarePath(projectDir)
+	if _, err := os.Stat(filepath.Join(mwDir, "middleware.go")); err == nil {
+		return "" // already on the thin layout
 	}
 	for _, sentinel := range []string{"auth.go", "claims.go"} {
-		if _, err := os.Stat(filepath.Join(projectDir, "pkg", "middleware", sentinel)); err == nil {
-			return true
+		if _, err := os.Stat(filepath.Join(mwDir, sentinel)); err == nil {
+			return layout.MiddlewareDir + "/"
 		}
 	}
-	return false
+	return ""
 }
 
 // Upgrade checks all managed (frozen) files against the current templates
@@ -1073,7 +1121,7 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 		return nil, fmt.Errorf("load checksums: %w", err)
 	}
 
-	files := filterManagedFiles(managedFilesForCfg(cfg), cfg)
+	files := filterManagedFiles(managedFilesForDir(cfg, projectDir), cfg)
 	deleted := deletedInGit(projectDir, absentScaffoldCandidates(projectDir, files, cs))
 
 	var results []UpgradeResult
@@ -1085,10 +1133,10 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 	// the package compiling. Their copies are user-owned and keep
 	// working; converging on the library is a user-driven hand-migration,
 	// never an upgrade side effect.
-	legacyMiddleware := hasLegacyMiddlewareLayout(projectDir)
+	legacyMiddleware := preLibrarySplitMiddleware(projectDir)
 
 	for _, f := range files {
-		if legacyMiddleware && strings.HasPrefix(f.destPath, "pkg/middleware/") {
+		if legacyMiddleware != "" && strings.HasPrefix(filepath.ToSlash(f.destPath), legacyMiddleware) {
 			results = append(results, UpgradeResult{
 				Path:   f.destPath,
 				Status: UpgradeSkipped,

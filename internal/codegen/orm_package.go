@@ -192,7 +192,7 @@ func generatedShimImportNames(data CRUDTemplateData) map[string]string {
 	return map[string]string{
 		importSpecPath(data.DBImport):              data.orm.PackageName(),
 		data.Module + "/internal/metrics":          "metrics",
-		data.Module + "/pkg/" + crudAuthSeamPkg:    crudAuthSeamPkg,
+		data.middlewareImportPath():                crudAuthSeamPkg,
 		"connectrpc.com/connect":                   "connect",
 		crudLibImport:                              "crud",
 		"github.com/reliant-labs/forge/pkg/orm":    "orm",
@@ -219,7 +219,7 @@ var opsFileImportNames = map[string]bool{
 func shimORMBinding(projectDir string, data CRUDTemplateData, methods []CRUDMethodTemplateData, existing []byte) (ORMBinding, error) {
 	ormPath := importSpecPath(data.DBImport)
 	wanted := crudShimImports(CRUDTemplateData{
-		Module: data.Module, ProtoPackage: data.ProtoPackage, DBImport: data.DBImport, ConnectV2: data.ConnectV2, CRUDMethods: methods,
+		Module: data.Module, MiddlewareImport: data.MiddlewareImport, ProtoPackage: data.ProtoPackage, DBImport: data.DBImport, ConnectV2: data.ConnectV2, CRUDMethods: methods,
 	})
 	needsORM := false
 	for _, imp := range wanted {

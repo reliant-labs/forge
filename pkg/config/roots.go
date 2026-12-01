@@ -12,11 +12,13 @@ import (
 // roots.go — each root of a project's composition graph as data, with the
 // validation its process runs at boot.
 //
-// A project's generated pkg/config/roots_gen.go returns one Root per root
+// A project's generated roots_gen.go (in its config package: internal/config,
+// or pkg/config on the pre-v1.19.0 layout) returns one Root per root
 // (Roots, RootNamed, ValidateRootEnv): the command that runs it, every
 // environment variable it reaches and the configs its process loads. It is
 // the same reach deploy/kcl/config_gen.k's ROOTS projects, as Go another
-// module can import: the repo that keeps a deployment's VALUES checks them
+// module can import (through a pkg/ re-export of the internal package): the
+// repo that keeps a deployment's VALUES checks them
 // against the SCHEMA of the binary it deploys, per root, in a unit test —
 //
 //	for _, r := range appconfig.Roots() {

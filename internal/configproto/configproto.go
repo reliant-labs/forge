@@ -10,7 +10,7 @@
 // conflict ("proto: file config/v1/config.proto is already registered").
 // So two forge projects whose config protos share a path or a package
 // cannot be linked into one binary — and that is exactly what a project's
-// generated pkg/config invites: another repo imports it at a pin and
+// generated config package invites: another repo imports it at a pin and
 // validates a rendered env against its Roots() (roots_gen.go).
 //
 // Every forge project used to declare `package config.v1` at
@@ -30,7 +30,7 @@
 // Every config message of a project — the root config, each binary's, each
 // frontend's — lives in [Layout.Dir] and declares [Layout.Package]. buf's
 // STANDARD lint enforces PACKAGE_DIRECTORY_MATCH, so one package means one
-// directory, and pkg/config/config_gen.go names every config message through
+// directory, and the generated config package's config_gen.go names every config message through
 // one generated Go package.
 //
 //forge:exclude-contract: pure path/name derivations — data and functions, no collaborator to substitute
@@ -266,7 +266,7 @@ func (l Layout) OtherLayouts(projectDir string) []Layout {
 // RenamedFrom reports the layout this project's config was scaffolded under
 // when forge.yaml's name no longer matches it: l (the layout of today's name)
 // holds no .proto file, exactly one other project-unique layout exists, AND
-// the project's own generated config (pkg/config/config_gen.go) still imports
+// the project's own generated config (config_gen.go in its config package) still imports
 // that layout's Go package under module. The import is what makes the other
 // layout THIS project's former config rather than one vendored beside it.
 func (l Layout) RenamedFrom(projectDir, module string) (Layout, bool) {
@@ -277,7 +277,7 @@ func (l Layout) RenamedFrom(projectDir, module string) (Layout, bool) {
 	if len(others) != 1 {
 		return Layout{}, false
 	}
-	gen, err := os.ReadFile(filepath.Join(projectDir, "pkg", "config", "config_gen.go"))
+	gen, err := os.ReadFile(config.GoLayoutFor(projectDir).ConfigPath(projectDir, "config_gen.go"))
 	if err != nil || !strings.Contains(string(gen), strconv.Quote(others[0].GoImportPath(module))) {
 		return Layout{}, false
 	}

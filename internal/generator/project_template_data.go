@@ -150,7 +150,7 @@ type projectTemplateData struct {
 	TypedAccessGuard string
 	// LoaderPackage is the allowlisted package path the guardrail excludes
 	// from forbidigo (forge's generated config loader). Defaults to
-	// config.DefaultLoaderPackage ("pkg/config").
+	// the project's resolved config package (internal/config by default).
 	LoaderPackage string
 	// Binaries enumerates every buildable entrypoint the project ships —
 	// one per `cmd/<bin>/` directory on disk (devspace idiom: each binary
@@ -314,7 +314,7 @@ func (g *ProjectGenerator) forScaffold() projectTemplateData {
 		// (project_config.go): gating for greenfield, advisory for a project
 		// adopted in place (scaffoldTypedAccess).
 		TypedAccessGuard: guardTemplateMode(config.ConfigGuardConfig{EnforceTypedAccess: g.scaffoldTypedAccess()}),
-		LoaderPackage:    config.DefaultLoaderPackage,
+		LoaderPackage:    g.goLayout().ConfigDir,
 		// At scaffold time the cmd/ tree isn't written yet, so this resolves
 		// to the primary alone — exactly right for a fresh `forge project new`. Once
 		// the user runs `forge scaffold binary`, the upgrade/regenerate lane
@@ -424,7 +424,7 @@ func forUpgrade(cfg *config.ProjectConfig, projectDir string) projectTemplateDat
 		// projects gain the guardrail without a flag-day; an explicit
 		// off/error is honored.
 		TypedAccessGuard: guardTemplateMode(cfg.Config),
-		LoaderPackage:    cfg.Config.EffectiveLoaderPackage(),
+		LoaderPackage:    cfg.EffectiveLoaderPackage(),
 		// Re-scan the cmd/ tree so the Dockerfile builds EVERY entrypoint
 		// the project has grown (server + every `forge scaffold binary`), each
 		// into /app/<bin> in the single image.

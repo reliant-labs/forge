@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/templates"
 )
@@ -113,9 +114,12 @@ func serviceAudienceOrUser(a string) string {
 
 // InventoryGenData is the rendered template input for mounts_services_gen.go.tmpl.
 type InventoryGenData struct {
-	Module      string
-	RESTEnabled bool
-	Services    []InventoryServiceData
+	Module string
+	// ConfigImport and MiddlewareImport are the import paths of the
+	// project's config and middleware packages.
+	ConfigImport, MiddlewareImport string
+	RESTEnabled                    bool
+	Services                       []InventoryServiceData
 	// ConnectImports are the *v1connect import lines needed for the
 	// ConnectPath descriptor constants (and REST). Deduped + sorted.
 	ConnectImports []string
@@ -145,12 +149,15 @@ func GenerateInventory(in InventoryGenInput) error {
 		return err
 	}
 
+	layout := config.GoLayoutFor(in.ProjectDir)
 	data := InventoryGenData{
-		Module:         in.ModulePath,
-		RESTEnabled:    restEnabled,
-		Services:       rows,
-		ConnectImports: imports,
-		ConnectV2:      in.connectV2(),
+		Module:           in.ModulePath,
+		ConfigImport:     layout.ConfigImport(in.ModulePath),
+		MiddlewareImport: layout.MiddlewareImport(in.ModulePath),
+		RESTEnabled:      restEnabled,
+		Services:         rows,
+		ConnectImports:   imports,
+		ConnectV2:        in.connectV2(),
 	}
 
 	content, err := templates.ProjectTemplates().Render("mounts_services_gen.go.tmpl", data)

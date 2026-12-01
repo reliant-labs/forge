@@ -13,7 +13,7 @@ import (
 
 	"github.com/reliant-labs/forge/pkg/observe"
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- if .OrmEnabled}}
 
 	"github.com/reliant-labs/forge/pkg/orm"
@@ -205,7 +205,7 @@ func openDatabase(ctx context.Context, cfg *config.Config) (*sql.DB, error) {
 		return nil, nil
 	}
 	// Pool sizing comes from the DB_* config knobs (db_max_open_conns and
-	// friends in pkg/config), NOT from literals baked in at scaffold time —
+	// friends in the config package), NOT from literals baked in at scaffold time —
 	// the same knobs the generated `cmd serve` applies to its migration
 	// connection, so one setting tunes both pools. A zero/unset knob leaves
 	// the corresponding database/sql default in place.

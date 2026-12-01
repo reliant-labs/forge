@@ -58,6 +58,8 @@ func renderServe(t *testing.T, configFields map[string]bool) *ast.File {
 	t.Helper()
 	data := struct {
 		Module           string
+		ConfigImport     string
+		MiddlewareImport string
 		HasDatabase      bool
 		DatabaseDriver   string
 		OrmEnabled       bool
@@ -65,9 +67,11 @@ func renderServe(t *testing.T, configFields map[string]bool) *ast.File {
 		RESTEnabled      bool
 		DevSessionCookie bool
 	}{
-		Module:       "example.com/myproject",
-		HasDatabase:  true,
-		ConfigFields: configFields,
+		Module:           "example.com/myproject",
+		ConfigImport:     "example.com/myproject/internal/config",
+		MiddlewareImport: "example.com/myproject/internal/middleware",
+		HasDatabase:      true,
+		ConfigFields:     configFields,
 	}
 	content, err := ProjectTemplates().Render("cmd-tree-serve.go.tmpl", data)
 	if err != nil {

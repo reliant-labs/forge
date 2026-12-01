@@ -175,6 +175,8 @@ func TestDockerfile_VersionVarLdflags(t *testing.T) {
 func TestCmdServerTemplate_ComposesServer(t *testing.T) {
 	data := struct {
 		Module           string
+		ConfigImport     string
+		MiddlewareImport string
 		HasDatabase      bool
 		DatabaseDriver   string
 		OrmEnabled       bool
@@ -182,8 +184,10 @@ func TestCmdServerTemplate_ComposesServer(t *testing.T) {
 		RESTEnabled      bool
 		DevSessionCookie bool
 	}{
-		Module:       "example.com/myproject",
-		ConfigFields: map[string]bool{"OtlpEndpoint": true},
+		Module:           "example.com/myproject",
+		ConfigImport:     "example.com/myproject/internal/config",
+		MiddlewareImport: "example.com/myproject/internal/middleware",
+		ConfigFields:     map[string]bool{"OtlpEndpoint": true},
 	}
 
 	content, err := ProjectTemplates().Render("cmd-tree-serve.go.tmpl", data)

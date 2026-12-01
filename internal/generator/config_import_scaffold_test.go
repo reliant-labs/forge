@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// writeTypedConfig gives root a pkg/config that declares Config — what
-// codegen.ProjectHasTypedConfig reads as typed config.
-func writeTypedConfig(t *testing.T, root string) {
+// writeTypedConfig gives root a config package (dir, project-relative) that
+// declares Config — what codegen.ProjectHasTypedConfig reads as typed config.
+func writeTypedConfig(t *testing.T, root, dir string) {
 	t.Helper()
-	dir := filepath.Join(root, "pkg", "config")
+	dir = filepath.Join(root, filepath.FromSlash(dir))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -26,20 +26,24 @@ func writeTypedConfig(t *testing.T, root string) {
 // config — the rule service.go follows — and one with typed config keeps it.
 // Both kinds, both files.
 func TestGenerateWorkerFiles_FollowTypedConfig(t *testing.T) {
-	for _, kind := range []string{"", "cron"} {
-		for _, typed := range []bool{false, true} {
-			root := t.TempDir()
-			if typed {
-				writeTypedConfig(t, root)
-			}
-			if err := GenerateWorkerFiles(root, "example.com/myapp", "sweeper", kind, "*/5 * * * *"); err != nil {
-				t.Fatalf("GenerateWorkerFiles(kind %q): %v", kind, err)
-			}
-			for _, f := range []string{"worker.go", "worker_test.go"} {
-				src := readFile(t, filepath.Join(root, "internal", "workers", "sweeper", f))
-				names := strings.Contains(src, `"example.com/myapp/pkg/config"`) && strings.Contains(src, "Config")
-				if names != typed {
-					t.Errorf("kind %q, typed config %v: %s names pkg/config = %v:\n%s", kind, typed, f, names, src)
+	// The config package a worker imports is the project's resolved one: a
+	// new project's internal/config, a legacy project's pkg/config.
+	for _, dir := range []string{"internal/config", "pkg/config"} {
+		for _, kind := range []string{"", "cron"} {
+			for _, typed := range []bool{false, true} {
+				root := t.TempDir()
+				if typed {
+					writeTypedConfig(t, root, dir)
+				}
+				if err := GenerateWorkerFiles(root, "example.com/myapp", "sweeper", kind, "*/5 * * * *"); err != nil {
+					t.Fatalf("GenerateWorkerFiles(kind %q): %v", kind, err)
+				}
+				for _, f := range []string{"worker.go", "worker_test.go"} {
+					src := readFile(t, filepath.Join(root, "internal", "workers", "sweeper", f))
+					names := strings.Contains(src, `"example.com/myapp/`+dir+`"`) && strings.Contains(src, "Config")
+					if names != typed {
+						t.Errorf("layout %s, kind %q, typed config %v: %s names %s = %v:\n%s", dir, kind, typed, f, dir, names, src)
+					}
 				}
 			}
 		}
@@ -47,7 +51,7 @@ func TestGenerateWorkerFiles_FollowTypedConfig(t *testing.T) {
 }
 
 // TestGenerateWorkerFiles_CompilesWithoutTypedConfig builds a scaffolded
-// worker, tests included, in a module with no pkg/config.
+// worker, tests included, in a module with no typed config package.
 func TestGenerateWorkerFiles_CompilesWithoutTypedConfig(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a module (go get + go vet); -short runs the string-level assertions only")
@@ -101,8 +105,8 @@ func TestGenerateWebhookFiles_TestFollowsServiceConfig(t *testing.T) {
 				t.Fatalf("GenerateWebhookFiles: %v", err)
 			}
 			test := readFile(t, filepath.Join(svcDir, "webhook_stripe_test.go"))
-			if strings.Contains(test, "pkg/config") {
-				t.Errorf("the webhook test must not assume <module>/pkg/config:\n%s", test)
+			if strings.Contains(test, "pkg/config") || strings.Contains(test, "internal/config") {
+				t.Errorf("the webhook test must not assume a config package:\n%s", test)
 			}
 			if c.want == "" {
 				if strings.Contains(test, "Config:") {

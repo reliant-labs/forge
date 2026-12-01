@@ -104,16 +104,23 @@ func goldenRoutesView(v2 bool) routesGenView {
 	}
 }
 
+// The goldens render a project on the default layout (internal/config,
+// internal/middleware): what `forge project new` scaffolds.
+const (
+	goldenConfigImport     = "example.com/shop/internal/config"
+	goldenMiddlewareImport = "example.com/shop/internal/middleware"
+)
+
 func goldenProvidersData(v2, rich bool) providersGraphData {
 	if !rich {
 		return providersGraphData{
-			Module: "example.com/shop", ConfigFields: map[string]bool{},
+			Module: "example.com/shop", ConfigImport: goldenConfigImport, MiddlewareImport: goldenMiddlewareImport, ConfigFields: map[string]bool{},
 			NoBrokerConfig: true, NoProjectAuthInterceptor: true,
 			ConnectV2: v2,
 		}
 	}
 	return providersGraphData{
-		Module: "example.com/shop", HasDatabase: true, RESTEnabled: true,
+		Module: "example.com/shop", ConfigImport: goldenConfigImport, MiddlewareImport: goldenMiddlewareImport, HasDatabase: true, RESTEnabled: true,
 		ConfigFields: map[string]bool{
 			"RateLimitRps": true, "RateLimitBurst": true, "LogSuccessSampleWindow": true,
 			"CorsOrigins": true, "Environment": true, "CorsAllowHeaders": true,
@@ -126,10 +133,10 @@ func goldenProvidersData(v2, rich bool) providersGraphData {
 
 func goldenHelperData(v2 bool) componentTestHelperData {
 	return componentTestHelperData{
-		Module: "example.com/shop", Package: "orders", Name: "orders", FieldName: "Orders",
+		Module: "example.com/shop", MiddlewareImport: goldenMiddlewareImport, Package: "orders", Name: "orders", FieldName: "Orders",
 		IsService: true, ConstructorName: "New", Fallible: true, HasDB: true, HasLogger: true,
 		HasMigrationsFS: true,
-		ConfigImport:    "example.com/shop/pkg/config", ConfigType: "Config", ConfigDefaults: "Defaults",
+		ConfigImport:    goldenConfigImport, ConfigType: "Config", ConfigDefaults: "Defaults",
 		ConnectServiceGoName:   "OrdersService",
 		ProtoConnectImportPath: "example.com/shop/gen/services/orders/v1/ordersv1connect",
 		ProtoConnectPkg:        "ordersv1connect",
@@ -161,11 +168,11 @@ func connectGoldenCases() []connectGoldenCase {
 		}},
 		{"mounts_services_gen", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "mounts_services_gen.go.tmpl", InventoryGenData{
-				Module: "example.com/shop", Services: goldenInventoryRows(v2), ConnectImports: goldenConnectImports, ConnectV2: v2,
+				Module: "example.com/shop", ConfigImport: goldenConfigImport, MiddlewareImport: goldenMiddlewareImport, Services: goldenInventoryRows(v2), ConnectImports: goldenConnectImports, ConnectV2: v2,
 			})
 		}},
 		{"mounts_services_gen_empty", func(t *testing.T, v2 bool) []byte {
-			return renderProjectTemplate(t, "mounts_services_gen.go.tmpl", InventoryGenData{Module: "example.com/shop", ConnectV2: v2})
+			return renderProjectTemplate(t, "mounts_services_gen.go.tmpl", InventoryGenData{Module: "example.com/shop", ConfigImport: goldenConfigImport, MiddlewareImport: goldenMiddlewareImport, ConnectV2: v2})
 		}},
 		{"providers_graph", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "providers-graph.go.tmpl", goldenProvidersData(v2, true))
@@ -175,17 +182,17 @@ func connectGoldenCases() []connectGoldenCase {
 		}},
 		{"cmd_svc_mount_gen", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "cmd-svc-mount-gen.go.tmpl", CmdGroupItem{
-				Module: "example.com/shop", Bin: "shop", Name: "orders", FieldName: "Orders", MountFieldName: "Orders", ConnectV2: v2,
+				Module: "example.com/shop", ConfigImport: goldenConfigImport, Bin: "shop", Name: "orders", FieldName: "Orders", MountFieldName: "Orders", ConnectV2: v2,
 			})
 		}},
 		{"cmd_svc_mount_gen_missing", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "cmd-svc-mount-gen.go.tmpl", CmdGroupItem{
-				Module: "example.com/shop", Bin: "shop", Name: "orders", FieldName: "Orders", MountFieldName: "Orders", MountMissing: true, ConnectV2: v2,
+				Module: "example.com/shop", ConfigImport: goldenConfigImport, Bin: "shop", Name: "orders", FieldName: "Orders", MountFieldName: "Orders", MountMissing: true, ConnectV2: v2,
 			})
 		}},
 		{"cmd_tree_serve", func(t *testing.T, v2 bool) []byte {
 			return renderProjectTemplate(t, "cmd-tree-serve.go.tmpl", CmdServerTemplateData{
-				Module: "example.com/shop", Name: "shop", ConfigFields: DefaultConfigFieldNames(), DevSessionCookie: true, ConnectV2: v2,
+				Module: "example.com/shop", ConfigImport: goldenConfigImport, MiddlewareImport: goldenMiddlewareImport, Name: "shop", ConfigFields: DefaultConfigFieldNames(), DevSessionCookie: true, ConnectV2: v2,
 			})
 		}},
 		{"component_test_helpers", func(t *testing.T, v2 bool) []byte {

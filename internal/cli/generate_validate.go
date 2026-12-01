@@ -22,9 +22,9 @@ func validateGeneratedProject(projectDir string, cfg *config.ProjectConfig, serv
 	var warnings []string
 
 	// Check: if the primary binary's cmd/<bin>/cmd/serve.go imports
-	// pkg/config, the generated loader must exist.
+	// the project's config package, the generated loader must exist.
 	//
-	// The file is pkg/config/config_gen.go — it was renamed from config.go
+	// The file is config_gen.go in that package — it was renamed from config.go
 	// when the tier was made explicit (RetireRenamedGenerated in
 	// codegen.GenerateConfigLoader still retires the old name), but this
 	// check kept looking for the pre-rename spelling. It therefore fired on
@@ -33,10 +33,11 @@ func validateGeneratedProject(projectDir string, cfg *config.ProjectConfig, serv
 	// points at "your proto/<project>/config/v1/ annotations" when nothing is wrong.
 	bin := bootstrapBinaryName(projectDir)
 	servePath := filepath.Join(projectDir, "cmd", bin, "cmd", "serve.go")
-	if fileImportsPackage(servePath, "pkg/config") {
-		if !fileExists(filepath.Join(projectDir, "pkg", "config", "config_gen.go")) {
+	layout := config.GoLayoutFor(projectDir)
+	if fileImportsPackage(servePath, layout.ConfigDir) {
+		if !fileExists(layout.ConfigPath(projectDir, "config_gen.go")) {
 			warnings = append(warnings,
-				"cmd/"+bin+"/cmd/serve.go imports pkg/config but pkg/config/config_gen.go was not generated. "+
+				"cmd/"+bin+"/cmd/serve.go imports "+layout.ConfigDir+" but "+layout.ConfigDir+"/config_gen.go was not generated. "+
 					"Check your proto/<project>/config/v1/ annotations.")
 		}
 	}
@@ -57,7 +58,7 @@ func validateGeneratedProject(projectDir string, cfg *config.ProjectConfig, serv
 }
 
 // fileImportsPackage returns true if the Go source file at path contains
-// an import path ending with the given suffix (e.g. "pkg/config").
+// an import path ending with the given suffix (e.g. "internal/config").
 func fileImportsPackage(path, pkgSuffix string) bool {
 	data, err := os.ReadFile(path)
 	if err != nil {

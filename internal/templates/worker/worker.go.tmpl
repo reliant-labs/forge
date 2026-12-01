@@ -8,7 +8,7 @@ import (
 	"go.opentelemetry.io/otel"
 {{- if .HasConfig}}
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- end}}
 )
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/connectv2test"
 	"github.com/reliant-labs/forge/internal/templates"
 )
@@ -158,7 +159,8 @@ func renderV2ItemsService(t *testing.T, projectDir string) map[string][]byte {
 	get, create := data.CRUDMethods[0], data.CRUDMethods[1]
 	crudTest, err := templates.ServiceTemplates().Render("handlers_crud_test.go.tmpl", CRUDTestTemplateData{
 		Package: "items", Module: v2ItemsModule, ProtoPackage: "services/items",
-		TestHelperName: "Items", ServiceImportPath: "items",
+		MiddlewareImport: config.GoLayoutFor(projectDir).MiddlewareImport(v2ItemsModule),
+		TestHelperName:   "Items", ServiceImportPath: "items",
 		MigrationsDir: "db/migrations", MigrationsDirArgs: `"db", "migrations"`,
 		ConnectV2: true,
 		Entities: []CRUDTestEntityData{{
@@ -349,7 +351,7 @@ import "context"
 
 func RecordCreated(ctx context.Context, entity string, err error) {}
 `)
-	mod.Write(t, "pkg/middleware/middleware.go", `package middleware
+	mod.Write(t, "internal/middleware/middleware.go", `package middleware
 
 import "context"
 

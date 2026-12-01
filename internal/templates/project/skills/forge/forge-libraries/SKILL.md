@@ -79,7 +79,7 @@ When porting a utility from an existing codebase to forge:
 
 1. **Run `forge project libraries` first.** If a forge package covers the surface, adopt it. The migration of control-plane to forge skipped two ports outright (`forge/pkg/svcerr`, tracing) because forge equivalents existed and were strict supersets.
 2. **If forge covers ~80%**, adopt the forge package and add a thin project-local extension for the missing 20%. Don't fork forge into your project tree.
-3. **If forge doesn't cover it**, write your project-local package under `internal/<name>/` (top-level `pkg/` is only for code with real external importers — see the architecture skill). Don't bend forge's package to fit a domain it wasn't designed for.
+3. **If forge doesn't cover it**, write your project-local package under `internal/<name>/` (top-level `pkg/` is only for code with real external importers — `services/go-layout` shows how to re-export the generated `internal/config` or `internal/middleware` for another module). Don't bend forge's package to fit a domain it wasn't designed for.
 
 ## The traps
 
@@ -90,7 +90,7 @@ These are the packages people re-implement. The list is judgment, not inventory 
 | a parallel set of error sentinels, or a hand-rolled `error → connect.Code` switch | `forge/pkg/svcerr`. The single biggest "I almost ported it before realizing it existed" trap from the migration. Handlers call `svcerr.Wrap(err)`; service code returns the sentinels. A collaborator's error that may or may not be classified is `svcerr.WrapOr(err, svcerr.Internal("<what failed>"))` — never a hand-written `if svcerr.IsClassified(err) {…}` pair. |
 | per-RPC table-test boilerplate | `forge/pkg/tdd` (`RunRPCCases`), plus the generated `mock_gen.go` you configure by field. |
 | a bootstrap harness for integration tests | `forge/pkg/testkit` — a test-bound logger (`Logger(t)`, printed only on failure), real postgres via `forge/pkg/pgtest`, httptest harness, claims-bearing `AuthedContext`. Extend it; don't roll your own. |
-| your own JWT / JWKS / HMAC validator | `forge/pkg/auth` for the validators, `forge/pkg/authn` for the interceptor mechanism. Tune the policy hooks in your owned `pkg/middleware/middleware.go`. |
+| your own JWT / JWKS / HMAC validator | `forge/pkg/auth` for the validators, `forge/pkg/authn` for the interceptor mechanism. Tune the policy hooks in your owned `internal/middleware/middleware.go`. |
 | API-key generation, hashing, or comparison | `forge/pkg/apikey`. You own the table and the store; these are the get-it-wrong-and-you're-breached parts. |
 | running a user-supplied SQL statement read-only (a query verb, an admin console, an agent tool) | `forge/pkg/dbquery`. A read-only transaction, statement timeout, row and size caps, a single-statement guard, JSON-encodable typed results and an audit hook. `dbquery.Run(ctx, conn, sql, opts)`; never a `BEGIN`/`SET` you assemble yourself. To reach a CloudNativePG database on a cluster you only have a kube API credential for, `forge/pkg/dbquery/kubedial` (a pods/portforward stream as a pgx `DialFunc`, the CA and read-only credentials through the same client, and `PolicyRules` for the RBAC) — never `kubectl port-forward` in a subprocess. |
 | a CORS / security-headers / request-id / rate-limit middleware | `forge/pkg/middleware`. Your composition root wires the chain; don't photocopy the middlewares. |

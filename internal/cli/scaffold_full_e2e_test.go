@@ -98,13 +98,13 @@ func TestE2EScaffoldFullSpecProject(t *testing.T) {
 		"cmd/demo/cmd/version.go",
 		"cmd/demo/cmd/db.go",
 
-		// pkg/middleware — the ONE thin user-owned auth-policy file (plus
+		// internal/middleware — the ONE thin user-owned auth-policy file (plus
 		// its policy test). The security-critical mechanisms (auth modes,
 		// auth interceptor, CORS, recovery, audit, rate limiting, …) live
 		// in forge/pkg/{authn,middleware,observe} and are NOT
 		// photocopied into the scaffold anymore.
-		"pkg/middleware/middleware.go",
-		"pkg/middleware/middleware_test.go",
+		"internal/middleware/middleware.go",
+		"internal/middleware/middleware_test.go",
 
 		// Service + proto — the scaffold's raison d'être.
 		"internal/handlers/api/service.go",
@@ -214,7 +214,7 @@ func TestE2EScaffoldFullSpecProject(t *testing.T) {
 			excerpt(serveGo, "import", 400))
 	}
 
-	authGo := readFileE2E(t, filepath.Join(projectDir, "pkg", "middleware", "middleware.go"))
+	authGo := readFileE2E(t, filepath.Join(projectDir, "internal", "middleware", "middleware.go"))
 	// Past bug: the unauthenticated allow-list was implemented as
 	// `strings.Contains(procedure, "Health")`, which matches any RPC with
 	// "Health" anywhere in its name — e.g. a user-defined `HealthReport`
@@ -222,7 +222,7 @@ func TestE2EScaffoldFullSpecProject(t *testing.T) {
 	// exact-match map (the gate itself lives in forge/pkg/authn).
 	healthContains := regexp.MustCompile(`strings\.Contains\([^)]*Health`)
 	if healthContains.MatchString(authGo) {
-		t.Errorf("pkg/middleware/middleware.go must not use strings.Contains(...Health...) for unauthenticated allow-list; use exact procedure matching instead. Got:\n%s",
+		t.Errorf("internal/middleware/middleware.go must not use strings.Contains(...Health...) for unauthenticated allow-list; use exact procedure matching instead. Got:\n%s",
 			authGo)
 	}
 	// The allow-list is DERIVED from the protos' auth_required declarations
@@ -231,12 +231,12 @@ func TestE2EScaffoldFullSpecProject(t *testing.T) {
 	// one fact, able to disagree with the annotation that `forge project
 	// graph` reports.
 	if !strings.Contains(authGo, "Unauthenticated:     UnauthenticatedProcedures") {
-		t.Errorf("pkg/middleware/middleware.go must wire the generated UnauthenticatedProcedures into the interceptor; got:\n%s", authGo)
+		t.Errorf("internal/middleware/middleware.go must wire the generated UnauthenticatedProcedures into the interceptor; got:\n%s", authGo)
 	}
-	proceduresGo := readFileE2E(t, filepath.Join(projectDir, "pkg", "middleware", "procedures_gen.go"))
+	proceduresGo := readFileE2E(t, filepath.Join(projectDir, "internal", "middleware", "procedures_gen.go"))
 	for _, probe := range []string{"/grpc.health.v1.Health/Check", "/grpc.health.v1.Health/Watch"} {
 		if !strings.Contains(proceduresGo, probe) {
-			t.Errorf("pkg/middleware/procedures_gen.go must allow %s (probes run before anything can authenticate); got:\n%s", probe, proceduresGo)
+			t.Errorf("internal/middleware/procedures_gen.go must allow %s (probes run before anything can authenticate); got:\n%s", probe, proceduresGo)
 		}
 	}
 
@@ -245,19 +245,19 @@ func TestE2EScaffoldFullSpecProject(t *testing.T) {
 	// assigned; a width-checked ParseUint rejects at parse time instead.
 	//
 	// There is no longer a generated per-field loader to grep for that
-	// call: pkg/config/config_gen.go is a thin shim over the generic,
+	// call: internal/config/config_gen.go is a thin shim over the generic,
 	// descriptor-driven loader in forge/pkg/config, which does the
 	// width-checked parse once for every numeric field (see typedValue in
-	// pkg/config/loader.go, covered by that package's own tests). What this
+	// internal/config/loader.go, covered by that package's own tests). What this
 	// gate can still prove is that the scaffold routes config through that
 	// library rather than growing a hand-rolled parser again.
-	configGo := readFileE2E(t, filepath.Join(projectDir, "pkg", "config", "config_gen.go"))
+	configGo := readFileE2E(t, filepath.Join(projectDir, "internal", "config", "config_gen.go"))
 	if !strings.Contains(configGo, `forgeconfig "github.com/reliant-labs/forge/pkg/config"`) {
-		t.Errorf("pkg/config/config_gen.go must delegate loading to forge/pkg/config (which width-checks numeric parses); got:\n%s",
+		t.Errorf("internal/config/config_gen.go must delegate loading to forge/pkg/config (which width-checks numeric parses); got:\n%s",
 			excerpt(configGo, "import", 400))
 	}
 	if strings.Contains(configGo, "strconv.Atoi(") {
-		t.Errorf("pkg/config/config_gen.go must not hand-roll an unchecked strconv.Atoi port parse; got:\n%s",
+		t.Errorf("internal/config/config_gen.go must not hand-roll an unchecked strconv.Atoi port parse; got:\n%s",
 			excerpt(configGo, "Atoi", 400))
 	}
 

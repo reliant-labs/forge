@@ -36,6 +36,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/goexec"
 )
 
@@ -95,7 +96,7 @@ type Field struct {
 	// Container names the container the field holds ("" for none).
 	Container string
 	// RootConfig is true for a field holding the project's root config
-	// (pkg/config.Config) rather than the component's own block.
+	// (the config package's Config) rather than the component's own block.
 	RootConfig bool
 
 	typ types.Type
@@ -237,12 +238,13 @@ func Analyze(projectDir string, dirs []string) ([]*Package, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load component packages: %w", err)
 	}
+	configImport := config.GoLayoutFor(abs).ConfigImport(module)
 	var out []*Package
 	for _, p := range pkgs {
 		if len(p.Errors) > 0 || p.Types == nil || p.TypesInfo == nil {
 			continue
 		}
-		if r := analyzePackage(abs, module, p); r != nil {
+		if r := analyzePackage(abs, module, configImport, p); r != nil {
 			out = append(out, r)
 		}
 	}
@@ -263,7 +265,7 @@ func modulePath(dir string) (string, error) {
 	return "", fmt.Errorf("%s/go.mod declares no module", dir)
 }
 
-func analyzePackage(projectDir, module string, p *packages.Package) *Package {
+func analyzePackage(projectDir, module, configImport string, p *packages.Package) *Package {
 	obj, ok := p.Types.Scope().Lookup("Deps").(*types.TypeName)
 	if !ok {
 		return nil
@@ -310,7 +312,7 @@ func analyzePackage(projectDir, module string, p *packages.Package) *Package {
 			}
 		}
 		f.Container = containerKind(module, v.Type())
-		f.RootConfig = isRootConfig(module, v.Type())
+		f.RootConfig = isRootConfig(configImport, v.Type())
 		byVar[v] = len(out.Fields)
 		out.Fields = append(out.Fields, f)
 	}
@@ -319,9 +321,10 @@ func analyzePackage(projectDir, module string, p *packages.Package) *Package {
 	return out
 }
 
-// isRootConfig reports whether t is the project's root config,
-// <module>/pkg/config.Config, by value or pointer.
-func isRootConfig(module string, t types.Type) bool {
+// isRootConfig reports whether t is the project's root config, Config in the
+// config package at configImport (<module>/internal/config, or
+// <module>/pkg/config on the legacy layout), by value or pointer.
+func isRootConfig(configImport string, t types.Type) bool {
 	if p, ok := t.(*types.Pointer); ok {
 		t = p.Elem()
 	}
@@ -329,7 +332,7 @@ func isRootConfig(module string, t types.Type) bool {
 	if !ok || named.Obj().Pkg() == nil {
 		return false
 	}
-	return named.Obj().Pkg().Path() == module+"/pkg/config" && named.Obj().Name() == "Config"
+	return named.Obj().Pkg().Path() == configImport && named.Obj().Name() == "Config"
 }
 
 // envFuncs are the os functions that read the process environment.

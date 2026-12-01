@@ -6,7 +6,7 @@ import (
 	"log/slog"
 {{- if .HasConfig}}
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- end}}
 )
 

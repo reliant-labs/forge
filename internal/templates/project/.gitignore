@@ -77,7 +77,7 @@ node_modules/
 # the duplication: a fresh clone or `git worktree add` did not compile until
 # someone ran codegen, so CI, every new contributor and every throwaway
 # worktree started from a broken tree — a scaffolded project's CI was red on
-# `undefined: UnauthenticatedProcedures` because pkg/middleware/*_gen.go was
+# `undefined: UnauthenticatedProcedures` because internal/middleware/*_gen.go was
 # ignored and no CI job regenerates. It also made generator upgrades
 # invisible: a forge bump that changes emitted code produced no diff to
 # review, and `forge ci verify-generated` (which diffs with `git status`)
@@ -196,7 +196,7 @@ tmp/
 # preserve your edits. Commit them.
 #
 #   cmd/*.go            — entrypoints (package main)
-#   pkg/middleware/*.go  — non-generated middleware (scaffolded, user-owned)
+#   internal/middleware/*.go — non-generated middleware (scaffolded, user-owned)
 #   CHANGELOG.md         — project changelog
 #   docs/                — ADRs, runbook, SLO definitions
 #

@@ -118,7 +118,7 @@ func TestGraphConstructorValidationScopesHelpersWithoutChangingOperatorCatalogue
 	if !model.disowned || model.compose != compose || model.unbuilt["Operators"].Via == "" {
 		t.Fatalf("disowned scope/aggregate = %v, %q, %+v", model.disowned, model.compose, model.unbuilt)
 	}
-	gv := graphGenViewOf("example.com/test", model.built(), model.rootViews, &graphOperatorsView{}, model.nodes)
+	gv := graphGenViewOf("example.com/test", "example.com/test/internal/config", model.built(), model.rootViews, &graphOperatorsView{}, model.nodes)
 	if gv.Operators != nil {
 		t.Fatal("generated manager still references omitted helpers")
 	}

@@ -139,8 +139,8 @@ func TestWriteScaffoldFiles_InPlaceKeepsTheGoModConnectMajor(t *testing.T) {
 							t.Errorf("%s/service.go: RegisterV2 = %v in a %s module:\n%s", svc, got, gm.major, src)
 						}
 					}
-					if got := strings.Contains(read("pkg/middleware/middleware.go"), "NewAuthInterceptorV2"); got != v2 {
-						t.Errorf("pkg/middleware/middleware.go: NewAuthInterceptorV2 = %v in a %s module", got, gm.major)
+					if got := strings.Contains(read("internal/middleware/middleware.go"), "NewAuthInterceptorV2"); got != v2 {
+						t.Errorf("internal/middleware/middleware.go: NewAuthInterceptorV2 = %v in a %s module", got, gm.major)
 					}
 					// Kept, or (--force) replaced by forge's — on the same major.
 					gomod := read("go.mod")

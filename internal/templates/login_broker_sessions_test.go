@@ -66,7 +66,7 @@ func TestLoginBrokerScaffoldKeepsSessionsServerSide(t *testing.T) {
 	if err := scratchmod.Write(root, dir, "example.com/app"); err != nil {
 		t.Fatal(err)
 	}
-	write("pkg/config/config.go", `package config
+	write("internal/config/config.go", `package config
 
 type Config struct {
 	Environment, IdpBase, IdpHost, IdpBrokerToken, IdpBrokerTokenFile string
@@ -74,7 +74,7 @@ type Config struct {
 	AuthSelfSignup bool
 }
 `)
-	write("pkg/middleware/middleware.go", "package middleware\n\nconst SessionCookieName = \"app_session\"\n\nconst SecureSessionCookieName = \"__Host-\" + SessionCookieName\n")
+	write("internal/middleware/middleware.go", "package middleware\n\nconst SessionCookieName = \"app_session\"\n\nconst SecureSessionCookieName = \"__Host-\" + SessionCookieName\n")
 	write("internal/app/login_broker.go", renderBroker(t, brokerData(map[string]any{"ScopesField": true,
 		"MiddlewareDeclaresSecureSessionCookie": true})))
 	write("internal/app/login_broker_session_test.go", `package app
@@ -97,7 +97,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/devidp"
 	"github.com/reliant-labs/forge/pkg/session"
 
-	"example.com/app/pkg/config"
+	"example.com/app/internal/config"
 )
 
 func jwt(sub string, exp time.Time) string {

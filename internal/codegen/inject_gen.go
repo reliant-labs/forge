@@ -72,6 +72,7 @@ import (
 	"regexp"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/templates"
 )
@@ -1531,12 +1532,12 @@ func LegacyComposePlaceholder(value, comment string) bool {
 }
 
 // parseConfigFields returns the exported fields of the generated Config
-// struct (pkg/config/config.go), keyed by field name. Reuses parseInfraFields'
+// struct (config_gen.go in the project's config package), keyed by field name. Reuses parseInfraFields'
 // AST walk by reading the config dir and matching the `Config` struct. Returns
 // an empty map when config.go hasn't been generated yet — every scalar then
 // falls to the typed-zero, the prior behavior.
 func parseConfigFields(projectDir string) map[string]InfraField {
-	out, err := parseStructFields(filepath.Join(projectDir, "pkg", "config"), "Config")
+	out, err := parseStructFields(config.GoLayoutFor(projectDir).ConfigPath(projectDir), "Config")
 	if err != nil {
 		return map[string]InfraField{}
 	}
@@ -1742,10 +1743,11 @@ func GenerateProviders(modulePath, databaseDriver string, ormEnabled bool, proje
 		return err
 	}
 	data := struct {
-		Module      string
-		HasDatabase bool
-		OrmEnabled  bool
-	}{Module: modulePath, HasDatabase: databaseDriver != "", OrmEnabled: ormEnabled}
+		Module       string
+		ConfigImport string
+		HasDatabase  bool
+		OrmEnabled   bool
+	}{Module: modulePath, ConfigImport: config.GoLayoutFor(projectDir).ConfigImport(modulePath), HasDatabase: databaseDriver != "", OrmEnabled: ormEnabled}
 	content, err := templates.ProjectTemplates().Render("providers.go.tmpl", data)
 	if err != nil {
 		return fmt.Errorf("render providers.go.tmpl: %w", err)

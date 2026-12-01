@@ -18,7 +18,7 @@ func TestCmdTreeDB_RegistersNoServerConfigFlags(t *testing.T) {
 		t.Errorf("newDBCmd registers config flags; the migrator reads none of them:\n%s", body)
 	}
 	for _, imp := range dbFileImports(t, src) {
-		if strings.HasSuffix(imp, "/pkg/config") && !strings.Contains(imp, "reliant-labs/forge") {
+		if (strings.HasSuffix(imp, "/pkg/config") || strings.HasSuffix(imp, "/internal/config")) && !strings.Contains(imp, "reliant-labs/forge") {
 			t.Errorf("rendered db.go imports the project's typed config %q, which it no longer uses", imp)
 		}
 	}

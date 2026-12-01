@@ -87,6 +87,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/linter/forgeconv"
 )
@@ -115,6 +116,7 @@ func lintDepsAreInterfaces(rootDir string) (forgeconv.Result, error) {
 	lin := &depsLinter{
 		rootDir:            rootDir,
 		modulePath:         readModulePath(rootDir),
+		generatedConfigDir: generatedConfigDir(rootDir),
 		declCache:          map[string]typeDecls{},
 		dirCache:           map[string]string{},
 		nameCache:          map[string]string{},
@@ -182,6 +184,12 @@ func lintDepsAreInterfaces(rootDir string) (forgeconv.Result, error) {
 type depsLinter struct {
 	rootDir    string
 	modulePath string
+	// generatedConfigDir is the project's internal/config when forge
+	// generated it (config_gen.go or roots_gen.go present), else "". A
+	// hand-written internal/config is an ordinary package: only forge's own
+	// output is the data-by-construction config the rule exempts. pkg/config
+	// keeps matching by its import path alone.
+	generatedConfigDir string
 	// resolveErr is the first `go list` lookup that FAILED, as opposed to
 	// one that answered "no such package". It fails the whole rule: every
 	// unresolvable selector is judged concrete, so a lookup that merely
@@ -372,7 +380,7 @@ func (l *depsLinter) lintPkg(pkgDir string) ([]forgeconv.Finding, error) {
 		// scalars the other rule moved there, and its methods are protoc's
 		// accessors, not behavior this package calls. There is nothing to
 		// fake, so there is nothing to gain from an interface.
-		if isGeneratedConfigType(field.Type, fileImports) {
+		if l.isGeneratedConfigType(field.Type, fileImports) {
 			continue
 		}
 		// A concrete type whose every declared method is a PURE ACCESSOR
@@ -903,13 +911,14 @@ func isStdlibType(expr ast.Expr, imports map[string]string) bool {
 
 // isGeneratedConfigType reports whether expr names a type from a project's
 // GENERATED config package — `*configv1.IdpConfig` out of
-// `<module>/gen/<project>/config/v1`, or the `pkg/config` alias over it.
+// `<module>/gen/<project>/config/v1`, or the project's config package
+// (internal/config, or pkg/config on the legacy layout) aliasing it.
 //
 // Matched on the import path rather than the type name so it cannot be
 // spoofed by naming a repository `FooConfig`: the path is what marks it as
 // forge's own projection of proto/<project>/config/v1, and those messages
 // are exactly the config blocks forge-config-deps asks authors to create.
-func isGeneratedConfigType(expr ast.Expr, imports map[string]string) bool {
+func (l *depsLinter) isGeneratedConfigType(expr ast.Expr, imports map[string]string) bool {
 	sel := underlyingSelector(expr)
 	if sel == nil {
 		return false
@@ -923,7 +932,23 @@ func isGeneratedConfigType(expr ast.Expr, imports map[string]string) bool {
 		return false
 	}
 	return (strings.Contains(importPath, "/gen/") && strings.HasSuffix(importPath, "/config/v1")) ||
-		strings.HasSuffix(importPath, "/pkg/config")
+		strings.HasSuffix(importPath, "/pkg/config") ||
+		(l.generatedConfigDir != "" && strings.HasSuffix(importPath, "/"+l.generatedConfigDir))
+}
+
+// generatedConfigDir is the project-relative config package directory when it
+// is internal/config holding forge's generated files, else "".
+func generatedConfigDir(rootDir string) string {
+	l := config.GoLayoutFor(rootDir)
+	if l.ConfigDir != config.ConfigPackageInternal {
+		return ""
+	}
+	for _, name := range []string{"config_gen.go", "roots_gen.go"} {
+		if _, err := os.Stat(l.ConfigPath(rootDir, name)); err == nil {
+			return l.ConfigDir
+		}
+	}
+	return ""
 }
 
 // underlyingSelector peels pointer / slice / array / map-value wrappers off

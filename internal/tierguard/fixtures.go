@@ -106,14 +106,14 @@ type fixture struct {
 	InternalPackages []internalPackage
 	// PublicRPCs maps a service name to RPCs declared with
 	// `auth_required: false`. These are the input that
-	// pkg/middleware/procedures_gen.go projects: without at least one
+	// internal/middleware/procedures_gen.go projects: without at least one
 	// fixture declaring a public RPC, that file renders the same
 	// two health-check entries either way and looks constant while
 	// really only being unexercised.
 	PublicRPCs map[string][]string
 	// ConfigBlocks are extra component config messages composed onto
 	// AppConfig in proto/<project>/config/v1/config.proto — part of derivation
-	// input #1, and the one that pkg/config/config.go tracks. AppConfig's
+	// input #1, and the one that internal/config/config.go tracks. AppConfig's
 	// SHAPE is user-authored, so a fixture that never touches it leaves
 	// the config surface unexercised.
 	ConfigBlocks []configBlock
@@ -124,7 +124,7 @@ type fixture struct {
 	Binaries []string
 	// BinaryConfigs are config messages bound to a binary with
 	// `(forge.v1.binary_config) = {binary: "<name>"}`. This is the input
-	// pkg/config/config_gen.go's per-binary section is projected from:
+	// internal/config/config_gen.go's per-binary section is projected from:
 	// the file emits a Config alias plus Register/Load/ModeOf/Validate
 	// FOR EACH ONE. A fixture set where no project declares one leaves
 	// that whole half of the template unexercised, and the file then
@@ -236,7 +236,7 @@ func projectB() fixture {
 			},
 		}},
 		// A SECOND BINARY with its OWN config. This is what exercises
-		// pkg/config/config_gen.go's per-binary half: the template emits a
+		// internal/config/config_gen.go's per-binary half: the template emits a
 		// type alias plus Register/Load/ModeOf/Validate per binary-bound
 		// message, and a project that annotates nothing gets none of it.
 		// Without this the file renders the same AppConfig shim either way
@@ -568,7 +568,7 @@ func normalizeKey(rel, projectName string) string {
 // the project's config.proto (proto/<project>/config/v1): the `<Name>Config` message is appended at
 // file scope and a field referencing it is inserted as the last member of
 // AppConfig. This exercises the user-authored config surface that
-// pkg/config/config.go and the deploy config projections are derived
+// internal/config/config.go and the deploy config projections are derived
 // from.
 //
 // Field tags start at configBlockFirstTag, comfortably above the tags the
@@ -654,7 +654,7 @@ func addBinaryConfigs(root string, blocks []binaryConfigBlock) error {
 
 // addPublicRPCs declares each named RPC on the service with
 // `auth_required: false`, plus its request/response messages. This is
-// the proto annotation that pkg/middleware/procedures_gen.go projects
+// the proto annotation that internal/middleware/procedures_gen.go projects
 // into UnauthenticatedProcedures.
 //
 // The RPC is inserted inside the `service {}` block, before its closing

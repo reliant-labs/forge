@@ -25,6 +25,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/contractsrc"
 	"github.com/reliant-labs/forge/internal/naming"
 )
@@ -205,7 +206,7 @@ func classifyGeneratedFile(rel, projectDir string, svcByName map[string]codegen.
 			sources = append(sources, filepath.ToSlash(filepath.Join(dir, contractsrc.FileName)))
 		}
 
-	case strings.HasPrefix(relSlash, "pkg/config/") && strings.HasSuffix(relSlash, "_gen.go"):
+	case (strings.HasPrefix(relSlash, config.ConfigPackageInternal+"/") || strings.HasPrefix(relSlash, config.ConfigPackageLegacy+"/")) && strings.HasSuffix(relSlash, "_gen.go"):
 		kind = "config"
 		if desc != nil {
 			for _, c := range desc.Configs {

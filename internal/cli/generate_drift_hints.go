@@ -43,6 +43,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 )
 
 // noSeam formats the NO-SEAM verdict. `missing` names the extension
@@ -173,7 +174,7 @@ func tier1ExtensionPointHint(relPath string) string {
 	if strings.HasSuffix(base, "_orm_gen.go") { // in any database.orm.package directory
 		return "edit the migration + proto that derive it — this file is a projection of the schema, not a source of truth"
 	}
-	if dir == "pkg/config" && (base == "config_gen.go" || base == "config.go") {
+	if (dir == config.ConfigPackageInternal || dir == config.ConfigPackageLegacy) && (base == "config_gen.go" || base == "config.go") {
 		return seamAt("forge.yaml", "config: / environments[].config — the generated struct is a projection of it")
 	}
 	if strings.HasPrefix(rel, "frontends/") {

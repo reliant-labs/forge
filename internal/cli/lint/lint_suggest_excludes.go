@@ -462,6 +462,7 @@ func conventionPrefixes() []string {
 		"internal/auth",
 		"internal/buildinfo",
 		"internal/checksums",
+		"internal/config",
 		"internal/db",
 		"internal/metrics",
 		"internal/middleware",

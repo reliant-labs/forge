@@ -9,7 +9,7 @@ import (
 	"time"
 {{- if .HasConfig}}
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- end}}
 )
 

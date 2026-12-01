@@ -1,10 +1,11 @@
 // File: internal/codegen/config_roots_go.go
 //
-// The Go half of per-root config (roots plan F9): pkg/config/roots_gen.go,
+// The Go half of per-root config (roots plan F9): roots_gen.go in the project's
+// config package (internal/config; pkg/config on the legacy layout),
 // each root of the composition graph as data another module can import —
 // the same reach deploy/kcl/config_gen.k's ROOTS projects, written from the
 // same []GraphRoot in the same generate step, plus the configs each root's
-// process loads, so pkg/config.Root.Validate runs exactly the boot load over
+// process loads, so the config package's Root.Validate runs exactly the boot load over
 // a rendered env. The repo that keeps a deployment's values validates them
 // against the schema of the binary it deploys, at its pinned version.
 
@@ -19,12 +20,16 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 )
 
-// rootsGoFile is the generated file, in the project's pkg/config.
-var rootsGoFile = filepath.Join("pkg", "config", "roots_gen.go")
+// rootsGoFile is the generated file, in the project's config package, relative
+// to the project root.
+func rootsGoFile(projectDir string) string {
+	return config.GoLayoutFor(projectDir).ConfigFile("roots_gen.go")
+}
 
-// GenerateRootsGo writes pkg/config/roots_gen.go for a graph-mode project's
+// GenerateRootsGo writes roots_gen.go in the project's config package for a graph-mode project's
 // roots — the ones its composition step assembled, which deploy config's
 // ROOTS projects too — whether or not the project deploys with forge's KCL:
 // the binary's env schema is the binary's, and the repo that deploys it may
@@ -47,7 +52,7 @@ func projectRootConfigMessage(projectDir string) string {
 	return rootConfigMessageName(messages, primaryBinaryName(projectDir))
 }
 
-// emitRootsGo writes pkg/config/roots_gen.go for roots — the roots ROOTS was
+// emitRootsGo writes roots_gen.go in the project's config package for roots — the roots ROOTS was
 // just rendered from — or retires it when ROOTS is not projected (no roots,
 // or no reach to read them against). rootMessage is the root config's message
 // name, which config.Config aliases.
@@ -56,12 +61,13 @@ func emitRootsGo(projectDir string, roots []GraphRoot, rootMessage string, cs *c
 	if err != nil {
 		return err
 	}
+	rel := rootsGoFile(projectDir)
 	if !ok {
-		RetireGenerated(projectDir, rootsGoFile, cs)
+		RetireGenerated(projectDir, rel, cs)
 		return nil
 	}
-	if err := writeForgeOwned(projectDir, rootsGoFile, src, cs); err != nil {
-		return fmt.Errorf("write %s: %w", rootsGoFile, err)
+	if err := writeForgeOwned(projectDir, rel, src, cs); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.ToSlash(rel), err)
 	}
 	return nil
 }
@@ -193,7 +199,7 @@ func ValidateRootEnv(name string, env map[string]string) []error {
 `)
 	out, err := format.Source([]byte(b.String()))
 	if err != nil {
-		return nil, false, fmt.Errorf("format %s (a forge bug — please report it): %w\n%s", rootsGoFile, err, b.String())
+		return nil, false, fmt.Errorf("format roots_gen.go (a forge bug — please report it): %w\n%s", err, b.String())
 	}
 	return out, true, nil
 }

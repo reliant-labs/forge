@@ -839,6 +839,7 @@ func validateRequired(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 	var out []validationIssue
 	out = append(out, validateProjectFields(cfg, root)...)
 	out = append(out, validateConfigGuard(cfg, root)...)
+	out = append(out, validateLayout(cfg, root)...)
 	out = append(out, validateDevStack(cfg, root)...)
 	out = append(out, validateAPIProtoPackage(cfg, root)...)
 	out = append(out, validateOpenAPISpecs(cfg, root)...)

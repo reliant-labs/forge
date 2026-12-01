@@ -10,7 +10,7 @@ option go_package = "{{.ConfigGoPackage}}";
 // AppConfig defines the application's runtime configuration.
 // Each field maps to an environment variable and/or CLI flag via
 // forge.v1.config annotations. Running `forge generate`
-// produces a typed Go config loader in pkg/config/config_gen.go.
+// produces a typed Go config loader in internal/config/config_gen.go.
 //
 // Component config blocks: a component (worker/service/operator) that
 // needs configuration declares its own message — conventionally
@@ -56,7 +56,7 @@ option go_package = "{{.ConfigGoPackage}}";
 // other binary — while DEFINITIONS stay shared: every binary having a log
 // level is not duplication, they are separate values on separate processes.
 //
-// What forge generates per binary: a typed config + Load in pkg/config, a
+// What forge generates per binary: a typed config + Load in internal/config, a
 // KCL schema + env projection, and a per-env instance in config.k. Every
 // leaf — composed blocks included — registers as a PERSISTENT flag on the
 // binary's root command (config.Register<Msg>Flags(root)), so every

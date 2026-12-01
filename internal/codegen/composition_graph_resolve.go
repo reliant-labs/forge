@@ -33,11 +33,16 @@ import (
 	"go/types"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/config"
 )
 
 // graphResolver resolves missing Deps keys against the graph.
 type graphResolver struct {
-	module       string
+	module string
+	// layout is the project's resolved Go layout: where its config package
+	// is imported from. The zero value reads as the default layout.
+	layout       config.GoLayout
 	nodes        []*graphNode
 	byName       map[string]*graphNode
 	u            *graphUniverse
@@ -47,6 +52,15 @@ type graphResolver struct {
 	// configInputs are the primary binary's configs beside the root
 	// config, by message name: each is the graph input g.<Message>.
 	configInputs map[string]bool
+}
+
+// configImport is the import path of the project's config package.
+func (r *graphResolver) configImport() string {
+	l := r.layout
+	if l.ConfigDir == "" {
+		l = config.DefaultGoLayout()
+	}
+	return l.ConfigImport(r.module)
 }
 
 // graphProblem is an unresolvable key: missing, or ambiguous.
@@ -77,7 +91,7 @@ func (r *graphResolver) inputFor(want types.Type, written string) (string, bool)
 		return "g.Ctx", true
 	case q == "*log/slog.Logger" || (q == "" && written == "*slog.Logger"):
 		return "g.Log", true
-	case q == "*"+r.module+"/pkg/config.Config" || (q == "" && written == "*config.Config"):
+	case q == "*"+r.configImport()+".Config" || (q == "" && written == "*config.Config"):
 		return "g.Cfg", true
 	case q == "github.com/reliant-labs/forge/pkg/serverkit.Config" || (q == "" && written == "serverkit.Config"):
 		return "g.ServerCfg", true
@@ -93,7 +107,7 @@ func (r *graphResolver) inputFor(want types.Type, written string) (string, bool)
 	// input of its own: *config.<Message> (an alias of the generated
 	// message, either spelling) is g.<Message>.
 	for name := range r.configInputs {
-		if q == "*"+r.module+"/pkg/config."+name || r.isGeneratedConfig(q, name) || written == "*config."+name {
+		if q == "*"+r.configImport()+"."+name || r.isGeneratedConfig(q, name) || written == "*config."+name {
 			return "g." + name, true
 		}
 	}

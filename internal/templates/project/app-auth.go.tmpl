@@ -12,7 +12,7 @@
 //
 //   - SetupAuth — bearer tokens (JWTs). The generated cmd serve.go calls it
 //     BEFORE anything is opened and threads the authenticator it returns into
-//     the auth interceptor (pkg/middleware AuthDeps.Validate), so a server
+//     the auth interceptor (the middleware package's AuthDeps.Validate), so a server
 //     that cannot authenticate refuses to start.
 {{- if .Graph}}
 //   - APIKeyValidator — API keys. The UserAuth provider (providers.go) calls
@@ -40,7 +40,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/oauth2"
 {{- end}}
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 )
 {{- if not .NoJWTConfig}}
 

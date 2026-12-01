@@ -26,7 +26,7 @@ func TestE2EConfigFileVariableIsTheProjectsOwn(t *testing.T) {
 	addCorpusForgePkgReplace(t, projectDir)
 	runCmd(t, projectDir, forgeBin, "generate")
 
-	gen := readFileE2E(t, filepath.Join(projectDir, "pkg", "config", "config_gen.go"))
+	gen := readFileE2E(t, filepath.Join(projectDir, "internal", "config", "config_gen.go"))
 	if !strings.Contains(gen, `const ConfigPathEnv = "CFGFILEAPP_CONFIG"`) {
 		t.Fatalf("config_gen.go does not name CFGFILEAPP_CONFIG:\n%s", gen)
 	}

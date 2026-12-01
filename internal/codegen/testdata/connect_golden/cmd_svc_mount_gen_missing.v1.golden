@@ -30,7 +30,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"example.com/shop/pkg/config"
+	"example.com/shop/internal/config"
 	"example.com/shop/internal/app"
 )
 

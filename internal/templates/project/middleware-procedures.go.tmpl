@@ -27,7 +27,7 @@ import (
 // declares the RPC, next to the RPC — and `forge project graph` and this
 // set then say the same thing because they read the same annotation.
 //
-// This file used to be a hand-written map in pkg/middleware, which made two
+// This file used to be a hand-written map in the middleware package, which made two
 // declaration surfaces for one fact: a proto could say auth_required: false
 // while the map disagreed, and only the map did anything. The proto is the
 // declaration; this is its projection.

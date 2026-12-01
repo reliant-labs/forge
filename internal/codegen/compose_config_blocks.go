@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/config"
 )
 
 // configBlocks is what compose.go needs to fill a component's config-block
@@ -21,12 +23,12 @@ import (
 // loaded Config holds exactly one value of it, so compose.go resolves it the
 // way it resolves every other dependency: by type, to `infra.Cfg.Get<Field>()`.
 //
-// It is read from the generated Go rather than from the proto: pkg/config's
+// It is read from the generated Go rather than from the proto: the config package's
 // `type Config = configv1.<Root>` names the root message, and that message's
 // generated struct names each block field and its type. That is the code
 // compose.go has to compile against, so it cannot disagree with it.
 type configBlocks struct {
-	// pkgPaths are the import paths whose types name the blocks: pkg/config,
+	// pkgPaths are the import paths whose types name the blocks: the project's config package,
 	// which re-exports each block under its own name, and the generated
 	// proto package itself.
 	pkgPaths map[string]bool
@@ -37,7 +39,7 @@ type configBlocks struct {
 }
 
 // parseConfigBlocks reads the config blocks the project's loaded Config
-// composes. A project with no generated pkg/config, or whose Config is not an
+// composes. A project with no generated config package, or whose Config is not an
 // alias of a generated message, has none: every config-block Deps field then
 // falls through to the ordinary missing-provider path.
 func parseConfigBlocks(projectDir, modulePath string) configBlocks {
@@ -45,8 +47,9 @@ func parseConfigBlocks(projectDir, modulePath string) configBlocks {
 	if modulePath == "" {
 		return out
 	}
-	cfgPath := modulePath + "/pkg/config"
-	genPath, root := configAliasTarget(filepath.Join(projectDir, "pkg", "config"))
+	layout := config.GoLayoutFor(projectDir)
+	cfgPath := layout.ConfigImport(modulePath)
+	genPath, root := configAliasTarget(layout.ConfigPath(projectDir))
 	rel, ok := strings.CutPrefix(genPath, modulePath+"/")
 	if root == "" || !ok {
 		return out
@@ -122,7 +125,7 @@ func (b configBlocks) resolve(depType string, imports map[string]string) (string
 	return "infra.Cfg." + getters[0] + "()", true
 }
 
-// configAliasTarget reads pkg/config for `type Config = <alias>.<Msg>` and
+// configAliasTarget reads the project's config package for `type Config = <alias>.<Msg>` and
 // returns the import path <alias> names and <Msg>, or "" for both when the
 // package declares no such alias.
 func configAliasTarget(dir string) (importPath, message string) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/configproto"
 	"github.com/reliant-labs/forge/internal/templates"
 )
@@ -17,8 +18,12 @@ import (
 // internal/app/login_broker.go scaffold (app-login-broker.go.tmpl).
 type LoginBrokerTemplateData struct {
 	Module string
+	// ConfigImport and MiddlewareImport are the import paths of the
+	// project's config and middleware packages (config.GoLayoutFor).
+	ConfigImport     string
+	MiddlewareImport string
 	// Name is the stem of the cookie names the broker declares itself
-	// (brokerCookieStem): the project's name, as pkg/middleware's
+	// (brokerCookieStem): the project's name, as the middleware package's
 	// SessionCookieName was scaffolded from it.
 	Name string
 	// MiddlewareDeclaresSessionCookie reports whether the project's OWN
@@ -32,7 +37,7 @@ type LoginBrokerTemplateData struct {
 	// SecureSessionCookieName (the __Host- name it reads first). Without it
 	// the broker keeps the plain name, which that middleware reads.
 	MiddlewareDeclaresSecureSessionCookie bool
-	// ConfigType is the pkg/config type the broker reads its idp_* / oidc_*
+	// ConfigType is the config-package type the broker reads its idp_* / oidc_*
 	// settings from — the config that declares them; "" is Config.
 	ConfigType string
 	// SelfSignupField reports whether that config declares auth_self_signup,
@@ -118,7 +123,7 @@ func cookieNameChars(name string) string {
 }
 
 // middlewareSessionCookieDecl matches the constant the scaffolded
-// pkg/middleware/middleware.go declares.
+// middleware.go in the project's middleware package declares.
 var (
 	middlewareSessionCookieDecl       = regexp.MustCompile(`(?m)^const SessionCookieName\b`)
 	middlewareSecureSessionCookieDecl = regexp.MustCompile(`(?m)^const SecureSessionCookieName\b`)
@@ -129,11 +134,12 @@ var (
 // reads only the __Host- name outside development (forge#2276): sign-in
 // answers 200 and then every rpc is 401 in every deployed env, with nothing
 // saying why. It is what an upgrade from before the __Host- cookie leaves
-// behind when pkg/middleware is adopted and the owned broker is not. "" when
+// behind when the middleware package is adopted and the owned broker is not. "" when
 // there is no broker, the middleware has no __Host- name, or the broker uses
 // it.
 func LoginBrokerCookieMismatch(projectDir string) string {
-	mw, err := os.ReadFile(filepath.Join(projectDir, "pkg", "middleware", "middleware.go"))
+	layout := config.GoLayoutFor(projectDir)
+	mw, err := os.ReadFile(layout.MiddlewarePath(projectDir, "middleware.go"))
 	if err != nil || !middlewareSecureSessionCookieDecl.Match(mw) {
 		return ""
 	}
@@ -141,10 +147,10 @@ func LoginBrokerCookieMismatch(projectDir string) string {
 	if err != nil || !bytes.Contains(broker, []byte("SessionCookieName")) || bytes.Contains(broker, []byte("SecureSessionCookieName")) {
 		return ""
 	}
-	return "internal/app/login_broker.go sets the session cookie by its plain name (SessionCookieName), but pkg/middleware reads only " +
+	return "internal/app/login_broker.go sets the session cookie by its plain name (SessionCookieName), but " + filepath.ToSlash(layout.MiddlewareDir) + " reads only " +
 		"SecureSessionCookieName (the __Host- name) outside development: deployed sign-in succeeds and every rpc after it is 401. " +
 		"Set `SecureSessionCookieName` wherever the broker sets, reads or clears the session cookie on a secure origin " +
-		"(declare `SecureSessionCookieName = \"__Host-\" + SessionCookieName` in pkg/middleware and use it when the request is secure), " +
+		"(declare `SecureSessionCookieName = \"__Host-\" + SessionCookieName` in " + filepath.ToSlash(layout.MiddlewareDir) + " and use it when the request is secure), " +
 		"or delete login_broker.go to have forge scaffold the current one"
 }
 
@@ -200,9 +206,12 @@ func GenerateLoginBroker(modulePath, projectName, projectDir string) (bool, erro
 		in, ok := configDeclaring(projectDir, append(append([]string{}, brokerConfigFields...), field))
 		return ok && in == configType
 	}
-	mw, _ := os.ReadFile(filepath.Join(projectDir, "pkg", "middleware", "middleware.go"))
+	layout := config.GoLayoutFor(projectDir)
+	mw, _ := os.ReadFile(layout.MiddlewarePath(projectDir, "middleware.go"))
 	content, err := templates.ProjectTemplates().Render("app-login-broker.go.tmpl", LoginBrokerTemplateData{
 		Module:                                modulePath,
+		ConfigImport:                          layout.ConfigImport(modulePath),
+		MiddlewareImport:                      layout.MiddlewareImport(modulePath),
 		Name:                                  brokerCookieStem(projectName, projectDir, modulePath),
 		MiddlewareDeclaresSessionCookie:       middlewareSessionCookieDecl.Match(mw),
 		MiddlewareDeclaresSecureSessionCookie: middlewareSecureSessionCookieDecl.Match(mw),

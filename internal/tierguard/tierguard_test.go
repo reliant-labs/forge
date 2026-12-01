@@ -313,8 +313,8 @@ func renders(t *testing.T) (inputs []*renderResult, identity *renderResult) {
 func TestMCPRegistryIsScaffoldOnce(t *testing.T) {
 	inputs, _ := renders(t)
 	for _, r := range inputs {
-		const rel = "pkg/middleware/mcp_tools.go"
-		if r.Tier1[rel] || r.Tier1["pkg/middleware/mcp_tools_gen.go"] {
+		const rel = "internal/middleware/mcp_tools.go"
+		if r.Tier1[rel] || r.Tier1["internal/middleware/mcp_tools_gen.go"] {
 			t.Fatal("constant MCP registry entered the real Tier-1 inventory")
 		}
 		if _, err := os.Stat(filepath.Join(r.Root, rel)); err != nil {
@@ -485,8 +485,8 @@ func assertInventoryIsReal(t *testing.T, inputs []*renderResult) {
 	// being a non-test .go file in pkg/app put package `testing` into every
 	// scaffolded project's production binary.
 	mustContain := []string{
-		"pkg/config/config_gen.go",
-		"pkg/middleware/procedures_gen.go",
+		"internal/config/config_gen.go",
+		"internal/middleware/procedures_gen.go",
 		// NOT a cmd-tree file: there is no longer any Tier-1 file under
 		// cmd/<bin>/cmd/. root_gen.go was the last one, and its facts either
 		// stopped being derived (ServiceName; the db command, now added by
@@ -536,7 +536,7 @@ func TestClassifierAgreesWithKnownDerivedFiles(t *testing.T) {
 	// is per-service or per-entity BY CONSTRUCTION, so its content
 	// cannot be constant unless the comparison itself is broken.
 	//
-	// pkg/config/config.go is deliberately NOT in this list, though it
+	// internal/config/config.go is deliberately NOT in this list, though it
 	// is often cited as per-project. Its per-project element is the
 	// `type Config = configv1.AppConfig` alias — and an alias to a
 	// varying type is itself invariant text. Adding a component config
@@ -552,7 +552,7 @@ func TestClassifierAgreesWithKnownDerivedFiles(t *testing.T) {
 	// (internal/handlers/<svc>/{helpers,factories}_gen_test.go), so that
 	// `cmd/<proj>` no longer links package `testing`.
 	known := []string{
-		"pkg/middleware/procedures_gen.go",
+		"internal/middleware/procedures_gen.go",
 		"internal/handlers/task/factories_gen_test.go",
 		"internal/handlers/task/helpers_gen_test.go",
 	}

@@ -21,7 +21,7 @@ import (
 )
 
 // ADR-0003 F2 end-to-end: a route that targets an OnHost workload really
-// does carry traffic from the gateway listener into a HOST process, and a
+// is accepted and resolved by Envoy Gateway, and a
 // `traffic.health_check` expecting 401 really does keep a 401-answering
 // backend in service.
 //
@@ -53,67 +53,17 @@ const (
 	e2eEnvoyGatewayVersion = "v1.9.2"
 )
 
-// TestE2ERouteToOnHostWorkloadResolves renders a real forge env
-// whose HTTPRoute targets an OnHost workload, applies it to a throwaway
-// k3d cluster running Envoy Gateway, and requires Envoy Gateway to accept
-// and resolve the route (the assertion the ExternalName Service and a
-// disabled Backend API both fail).
-func TestE2ERouteToOnHostWorkloadResolves(t *testing.T) {
-	t.Parallel() // own k3d cluster, own temp dir, kernel-allocated ports
-
-	requireE2EBinaries(t, "k3d", "kubectl", "helm")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
-	defer cancel()
-
-	// The host process the route must reach. Started FIRST so the port is
-	// genuinely bound before the cluster resolves it.
-	const wantBody = "adr3-f2-host-process-reached"
-	hostPort, stopHost := startHostProbeServer(t, wantBody)
-	defer stopHost()
-
-	const listenerPort = 80
-
-	// ── Render the env through forge's own KCL module ──────────────────
-	// Not a hand-written manifest: the point is that what FORGE renders
-	// is what Envoy Gateway accepts.
-	manifests := renderOnHostRouteEnv(t, onHostRouteEnvParams{
-		ClusterContext: "k3d-" + e2eClusterName(t),
-		Namespace:      "adr3-f2",
-		ListenerPort:   listenerPort,
-		HostListenPort: hostPort,
-	})
-
-	// The rendered output must contain the EG Backend pointing at the host
-	// gateway on the allocated port — assert before paying for a cluster.
-	assertRenderedHostBackend(t, manifests, hostPort)
-
-	// ── Throwaway cluster, named and deleted by name ───────────────────
-	cluster := e2eClusterName(t)
-	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
-	_ = createK3dClusterF2(ctx, t, cluster, listenerPort, kubeconfig)
-
-	installEnvoyGateway(ctx, t, kubeconfig)
-
-	// ── Apply what forge rendered ──────────────────────────────────────
-	kubectlApplyManifests(ctx, t, kubeconfig, manifests)
-
-	// The route must RESOLVE. This is the assertion ExternalName failed,
-	// and the one the Backend-API prerequisite fails.
-	waitForRouteResolved(ctx, t, kubeconfig, "adr3-f2", "host-route")
-
-	// The traffic proof (GET the gateway listener until the host process
-	// answers) was removed as flaky: on CI runners the gateway intermittently
-	// answered 503 "no healthy upstream" for the whole 90s window (11 failed
-	// runs in 7 days, main and pull requests). Owner policy: a flaky
-	// assertion is removed, not retried. Restoring it is tracked by the
-	// flake:removed issue reliant-labs/forge#1554.
-}
-
 // TestE2ERouteTrafficHealthCheckExpects401 pins the trap from ADR-0003 S1
 // §5: a registry with token auth answers /v2/ with 401 when HEALTHY, so a
 // default (2xx) health check marks every replica down and the route
 // serves nothing.
+//
+// Its routes target OnHost workloads, so it also proves Envoy Gateway
+// accepts and resolves what forge renders for one (the assertion an
+// ExternalName Service and a disabled Backend API both fail). That was
+// TestE2ERouteToOnHostWorkloadResolves, removed as flaky: it repeated this
+// test's cluster and its Gateway API download, and skipped when the
+// download failed on a CI runner, which the e2e coverage ledger fails.
 //
 // The assertion reads ENVOY'S OWN health-check counters, not curl. That
 // distinction is load-bearing and was measured during the F2 probe: with a
@@ -146,6 +96,11 @@ func TestE2ERouteTrafficHealthCheckExpects401(t *testing.T) {
 		HealthyPort:   healthyPort,
 		UnhealthyPort: unhealthyPort,
 	})
+
+	// The rendered output must contain an EG Backend pointing at the host
+	// gateway on each allocated port — assert before paying for a cluster.
+	assertRenderedHostBackend(t, manifests, healthyPort)
+	assertRenderedHostBackend(t, manifests, unhealthyPort)
 
 	cluster := e2eClusterName(t)
 	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
@@ -187,61 +142,6 @@ func TestE2ERouteTrafficHealthCheckExpects401(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Rendering — through forge's own KCL module, not hand-written YAML.
 // ---------------------------------------------------------------------------
-
-type onHostRouteEnvParams struct {
-	ClusterContext string
-	Namespace      string
-	ListenerPort   int
-	HostListenPort int
-}
-
-func renderOnHostRouteEnv(t *testing.T, p onHostRouteEnvParams) []map[string]any {
-	t.Helper()
-
-	src := fmt.Sprintf(`import forge
-
-_target = forge.ClusterTarget {
-    cluster = %q
-    namespace = %q
-}
-
-_gw = forge.Gateway {
-    name = "adr3-f2-gw"
-    listeners = [
-        forge.GatewayListener {
-            name = "http"
-            port = %d
-            protocol = "HTTP"
-        }
-    ]
-}
-
-_hostproc = forge.Workload {
-    name = "hostproc"
-    command = ["./bin/hostproc"]
-    runtime = forge.OnHost {runner = "binary", listen_ports = [%d]}
-}
-
-_route = forge.HTTPRoute {
-    name = "host-route"
-    gateway = "adr3-f2-gw"
-    listener = "http"
-    workload = "hostproc"
-}
-
-_bundle = forge.Bundle {
-    project = "adr3-f2"
-    cluster_target = _target
-    workloads = [_hostproc]
-    gateways = [_gw]
-    http_routes = [_route]
-}
-
-manifests = forge.render(_bundle).manifests
-`, p.ClusterContext, p.Namespace, p.ListenerPort, p.HostListenPort)
-
-	return renderKCLManifests(t, src)
-}
 
 type healthCheckEnvParams struct {
 	Namespace     string
@@ -359,10 +259,11 @@ func renderKCLManifests(t *testing.T, source string) []map[string]any {
 }
 
 // assertRenderedHostBackend fails before any cluster is created if the
-// render did not produce the EG Backend at the allocated host port.
+// render did not produce an EG Backend at the allocated host port.
 func assertRenderedHostBackend(t *testing.T, manifests []map[string]any, wantPort int) {
 	t.Helper()
 
+	var ports []int
 	for _, m := range manifests {
 		if m["kind"] != "Backend" {
 			continue
@@ -391,31 +292,22 @@ func assertRenderedHostBackend(t *testing.T, manifests []map[string]any, wantPor
 			t.Fatalf("Backend has %d endpoints, want 1", len(b.Spec.Endpoints))
 		}
 		fqdn := b.Spec.Endpoints[0].FQDN
+		if fqdn.Port != wantPort {
+			ports = append(ports, fqdn.Port)
+			continue
+		}
 		if fqdn.Hostname != "host.k3d.internal" {
 			t.Errorf("Backend fqdn hostname = %q, want host.k3d.internal", fqdn.Hostname)
 		}
-		if fqdn.Port != wantPort {
-			t.Errorf("Backend fqdn port = %d, want the workload's allocated listen port %d",
-				fqdn.Port, wantPort)
-		}
 		return
 	}
-	t.Fatalf("render produced no gateway.envoyproxy.io Backend for the OnHost target")
+	t.Fatalf("render produced no gateway.envoyproxy.io Backend at the OnHost workload's allocated listen port %d"+
+		" (Backend ports rendered: %v)", wantPort, ports)
 }
 
 // ---------------------------------------------------------------------------
 // Host probe servers.
 // ---------------------------------------------------------------------------
-
-func startHostProbeServer(t *testing.T, body string) (int, func()) {
-	t.Helper()
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, body)
-	})
-	return startServer(t, mux)
-}
 
 // startRegistryStyleServer answers /v2/ with statusForV2 and everything
 // else with 200 — the shape of a token-authed registry, whose healthy

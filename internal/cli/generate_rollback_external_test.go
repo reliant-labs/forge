@@ -327,6 +327,37 @@ func TestBufTemplateOutDirs(t *testing.T) {
 	}
 }
 
+// A plugin writing into the project root (reliant's protoc-gen-go, `out: .`
+// with paths=import and module=) is not captured whole, but the directories
+// its M mappings place files in are: sdk/go/gen here. The root itself, a
+// mapping outside the module and a plugin with no module= add nothing.
+func TestBufTemplateOutDirs_RootOutWithModuleMappings(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := filepath.Join(dir, "buf.gen.yaml")
+	writeTreeFileT(t, tmpl, `version: v2
+plugins:
+  - local: [go, tool, protoc-gen-go]
+    out: .
+    opt:
+      - paths=import
+      - module=github.com/acme/app
+      - Macme/v1/chat.proto=github.com/acme/app/sdk/go/gen/acme/v1;acmev1
+      - Macme/v1/run.proto=github.com/acme/app/sdk/go/gen/acme/v1;acmev1
+      - Mother/v1/x.proto=github.com/elsewhere/x/v1;xv1
+  - local: [go, tool, protoc-gen-connect-go]
+    out: gen
+    opt:
+      - paths=source_relative
+      - Macme/v1/chat.proto=github.com/acme/app/sdk/go/gen/acme/v1;acmev1
+  - local: protoc-gen-single
+    out: out
+    opt: module=github.com/acme/app
+`)
+	if got, want := bufTemplateOutDirs(tmpl), []string{"gen", "out", "sdk/go/gen/acme/v1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("bufTemplateOutDirs = %v, want %v", got, want)
+	}
+}
+
 // TestBirthContractTest_IsJournaled is the undeclared write the post-revert
 // verification found in the cp-forge e2e fixture: the scaffold-once
 // contract_test.go was written with a raw os.WriteFile, so a refused generate

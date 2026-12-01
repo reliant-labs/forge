@@ -162,6 +162,15 @@ func vendoredProtoDirs() []string {
 // names, project-relative (buf resolves them against the directory it runs
 // in, which is the project root for every invocation forge makes). nil when
 // the template is absent or unreadable.
+//
+// A plugin whose `out` is the project root itself is never captured whole
+// (that would journal every file in the project), but where its files land
+// can still be read off its options: with `module=<m>`, protoc-gen-go places
+// a file at its Go import path minus <m>, and an `M<file>=<path>` option
+// names that path. reliant's buf.gen.yaml writes its public protos into
+// sdk/go/gen that way (`out: .`); undeclared, a failed run's rollback left
+// them as buf wrote them, and the closing summary called them updated when a
+// later hook had already put them back.
 func bufTemplateOutDirs(templatePath string) []string {
 	data, err := os.ReadFile(templatePath)
 	if err != nil {
@@ -169,7 +178,8 @@ func bufTemplateOutDirs(templatePath string) []string {
 	}
 	var tmpl struct {
 		Plugins []struct {
-			Out string `yaml:"out"`
+			Out string    `yaml:"out"`
+			Opt yaml.Node `yaml:"opt"`
 		} `yaml:"plugins"`
 	}
 	if yaml.Unmarshal(data, &tmpl) != nil {
@@ -180,8 +190,63 @@ func bufTemplateOutDirs(templatePath string) []string {
 		if dir := cleanProjectRel(p.Out); dir != "" {
 			out = append(out, dir)
 		}
+		out = append(out, bufModuleMappedDirs(p.Out, bufPluginOpts(p.Opt))...)
 	}
 	return dedupeSorted(out)
+}
+
+// bufPluginOpts is a plugin's `opt`, which buf accepts as one string or a
+// list of them.
+func bufPluginOpts(n yaml.Node) []string {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		return []string{n.Value}
+	case yaml.SequenceNode:
+		opts := make([]string, 0, len(n.Content))
+		for _, c := range n.Content {
+			if c.Kind == yaml.ScalarNode {
+				opts = append(opts, c.Value)
+			}
+		}
+		return opts
+	}
+	return nil
+}
+
+// bufModuleMappedDirs is where a protoc-gen-go style plugin run with
+// `module=<m>` writes each file an `M<file>=<import path>[;name]` option
+// maps under <m>: <out>/<import path minus "<m>/">. Nothing without a
+// module= option, and nothing for a mapping outside <m> (protoc-gen-go
+// refuses to write those).
+func bufModuleMappedDirs(outDir string, opts []string) []string {
+	module := ""
+	for _, o := range opts {
+		if m, ok := strings.CutPrefix(o, "module="); ok {
+			module = strings.TrimSuffix(strings.TrimSpace(m), "/")
+		}
+	}
+	if module == "" {
+		return nil
+	}
+	var dirs []string
+	for _, o := range opts {
+		if !strings.HasPrefix(o, "M") {
+			continue
+		}
+		_, importPath, ok := strings.Cut(o, "=")
+		if !ok {
+			continue
+		}
+		importPath, _, _ = strings.Cut(importPath, ";")
+		rel, ok := strings.CutPrefix(strings.TrimSpace(importPath), module+"/")
+		if !ok {
+			continue
+		}
+		if dir := cleanProjectRel(path.Join(filepath.ToSlash(strings.TrimSpace(outDir)), rel)); dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // cleanProjectRel normalizes a tool-config path to a project-relative slash

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -87,8 +88,7 @@ func TestWithAIThinSamplesMakeHealthyReportInconclusive(t *testing.T) {
 		h    AIHealth
 	}{
 		{"service", aiSvc(win(10, 0, 800), win(100, 0, 800))},
-		{"tool", aiSvc(win(100, 0, 800), win(100, 0, 800),
-			AITool{Tool: "rare", Before: AICalls{Calls: 3}, After: AICalls{Calls: 3}})},
+		{"service whose calls stopped", aiSvc(win(100, 0, 800), win(0, 0, 0))},
 		{"unscoped version", AIHealth{Service: "agent", Before: win(100, 0, 800), After: win(100, 0, 800)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,8 +96,16 @@ func TestWithAIThinSamplesMakeHealthyReportInconclusive(t *testing.T) {
 			if r.Verdict != Inconclusive || len(r.Findings) != 0 {
 				t.Fatalf("unevaluated AI must not pass or produce findings: %+v", r)
 			}
-			if !slices.ContainsFunc(r.NotEvaluated, func(e string) bool { return strings.HasPrefix(e, NotEvaluatedAI) }) {
+			if len(r.AIHeld()) == 0 {
 				t.Fatalf("missing AI uncertainty: %v", r.NotEvaluated)
+			}
+			// Held by its AI calls alone, not by its traffic: the code and
+			// the sentence say so (not low_traffic, forge bug 8f41ab95).
+			if code := InconclusiveCode(r); code != ReasonAINotEvaluated {
+				t.Errorf("reason_code %s, want %s", code, ReasonAINotEvaluated)
+			}
+			if why := InconclusiveWhy(r); !strings.HasPrefix(why, "the requests would pass the release, but its AI calls could not be judged: ") {
+				t.Errorf("reason %q", why)
 			}
 			if again := WithAI(r, nil, nil); !reflect.DeepEqual(again, r) {
 				t.Errorf("not idempotent: %+v", again)
@@ -110,22 +118,93 @@ func TestWithAIThinSamplesMakeHealthyReportInconclusive(t *testing.T) {
 	}
 }
 
-func TestWithAIMissingServicesAreInconclusive(t *testing.T) {
+// A service that made no AI call in either window has no AI evidence to
+// judge: it is listed, and it holds no verdict (forge bug 8f41ab95: every
+// control-plane prod promotion was INCONCLUSIVE, reported as low_traffic,
+// because its API servers never call a model).
+func TestWithAIServicesWithNoAICallsAreListedNotHeld(t *testing.T) {
 	base := Evaluate(input(t, true, healthy()))
 	for _, hs := range [][]AIHealth{nil, {}, {aiSvc(win(100, 0, 800), win(100, 0, 800))}} {
 		r := WithAI(base, hs, nil)
 		want := NotEvaluatedAI + " 1 service(s) have no AI calls in either window: api"
-		if r.Verdict != Inconclusive || len(r.Findings) != 0 || !slices.Contains(r.NotEvaluated, want) {
-			t.Fatalf("missing service AI must be explicit uncertainty: %+v", r)
+		if r.Verdict != Pass || len(r.Findings) != 0 || !slices.Contains(r.NotEvaluated, want) {
+			t.Fatalf("a service with no AI calls must be listed and pass: %+v", r)
+		}
+		if AIHolds(want) || len(r.AIHeld()) != 0 {
+			t.Errorf("no AI calls holds the verdict: %v", r.AIHeld())
 		}
 		if again := WithAI(r, nil, nil); !reflect.DeepEqual(again, r) {
 			t.Errorf("not idempotent: %+v", again)
 		}
-		complete := aiSvc(win(100, 0, 800), win(100, 0, 800))
-		complete.Service = "api"
-		if got := WithAI(r, []AIHealth{complete}, nil); got.Verdict != Pass {
-			t.Errorf("complete service evidence should clear uncertainty: %+v", got)
+	}
+}
+
+// A tool below ai_min_calls is not judged on its own, and its calls still
+// count in its service's ai_error_rate: it is listed and holds no verdict.
+func TestWithAIThinToolsAreListedNotHeld(t *testing.T) {
+	base := Evaluate(input(t, true, svc("agent", 1000, 1000, 0, 0, 100, 100)))
+	r := WithAI(base, []AIHealth{aiSvc(win(100, 0, 800), win(100, 0, 800),
+		AITool{Tool: "rare", Before: AICalls{Calls: 3}, After: AICalls{Calls: 3, Errors: 3}})}, nil)
+	want := NotEvaluatedAI + " 1 tool(s) below ai_min_calls (50 calls in each window): rare"
+	if r.Verdict != Pass || len(r.Findings) != 0 || !slices.Contains(r.NotEvaluated, want) {
+		t.Fatalf("a thin tool must be listed and pass: %+v", r)
+	}
+	if AIHolds(want) {
+		t.Errorf("a thin tool holds the verdict")
+	}
+}
+
+// The shape of a control-plane prod promotion (v1.46.0-rc.3.b3): four
+// services with thousands of requests in each window, one of them an agent
+// worker with plenty of model calls and 28 long-tail tools under
+// ai_min_calls, and every other service making no AI call at all. It passes.
+func TestWithAIProdShapedReportPasses(t *testing.T) {
+	base := Evaluate(input(t, true,
+		svc("admin-server", 5091, 4073, 0, 0, 101, 123),
+		svc("reliant-temporal-worker", 3325, 2846, 0.0015, 0, 36035, 17096),
+		svc("reliant-api-server", 2704, 2377, 0, 0, 497, 631),
+		svc("workspace-proxy", 1495, 1905, 0, 0, 251, 225),
+		svc("admin-api", 15, 15, 0, 0, 100, 25),
+		svc("identity-reconciler", 0, 12, 0, 0, 0, 60)))
+	if base.Verdict != Pass {
+		t.Fatalf("expected a healthy base report: %+v", base)
+	}
+	worker := AIHealth{Service: "reliant-temporal-worker", AfterVersion: "v2",
+		Before: AIWindow{Model: AICalls{Calls: 1255, Errors: 1}, Tool: AICalls{Calls: 734}, ModelP95Ms: 23542},
+		After:  AIWindow{Model: AICalls{Calls: 749, Errors: 2}, Tool: AICalls{Calls: 528}, ModelP95Ms: 17065}}
+	for i := range 28 {
+		worker.Tools = append(worker.Tools, AITool{Tool: "tool" + strconv.Itoa(i), Before: AICalls{Calls: int64(i)}, After: AICalls{Calls: 3}})
+	}
+	r := WithAI(base, []AIHealth{worker}, nil)
+	if r.Verdict != Pass || len(r.Findings) != 0 {
+		t.Fatalf("verdict %s, findings %v, not_evaluated %v", r.Verdict, codes(r.Findings), r.NotEvaluated)
+	}
+	for _, want := range []string{
+		NotEvaluatedAI + " 28 tool(s) below ai_min_calls (50 calls in each window): tool0, tool1, tool10, 25 more",
+		NotEvaluatedAI + " 5 service(s) have no AI calls in either window: admin-api, admin-server, identity-reconciler, 2 more",
+	} {
+		if !slices.Contains(r.NotEvaluated, want) {
+			t.Errorf("not_evaluated %v lacks %q", r.NotEvaluated, want)
 		}
+	}
+
+	// The same report with an AI regression the env fails on still fails.
+	broke := worker
+	broke.After.Model = AICalls{Calls: 749, Errors: 200}
+	in := input(t, true, base.Services...)
+	in.Thresholds.FailOn = normalizeCodes(append(slices.Clone(in.Thresholds.FailOn), release.HealthAIErrorRate))
+	if got := WithAI(Evaluate(in), []AIHealth{broke}, nil); got.Verdict != Fail || !slices.Equal(codes(got.Findings), []string{release.HealthAIErrorRate}) {
+		t.Errorf("an AI regression in fail_on: verdict %s, findings %v", got.Verdict, codes(got.Findings))
+	}
+}
+
+// Too little traffic stays low_traffic when the AI calls are also held: the
+// requests could not have passed the release either.
+func TestAIHeldBehindLowTrafficIsLowTraffic(t *testing.T) {
+	base := Evaluate(input(t, true, svc("agent", 10, 10, 0, 0, 100, 100)))
+	r := WithAI(base, []AIHealth{aiSvc(win(10, 0, 800), win(10, 0, 800))}, nil)
+	if r.Verdict != Inconclusive || InconclusiveCode(r) != ReasonLowTraffic {
+		t.Errorf("verdict %s, reason_code %s", r.Verdict, InconclusiveCode(r))
 	}
 }
 

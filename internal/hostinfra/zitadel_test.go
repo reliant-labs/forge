@@ -13,6 +13,30 @@ import (
 	"time"
 )
 
+func TestZitadelAllInterfacesNotice_ExplainsStandaloneComposeMigration(t *testing.T) {
+	for _, want := range []string{
+		"listening on all interfaces",
+		"127.0.0.1",
+		"forge env down dev",
+		"BEFORE editing",
+		"remove the idp HostInfra entry",
+		"add a workload",
+		"runtime = forge.OnCompose",
+		"Remove the env's identity declaration",
+		"Compose does not register the app or publish identity outputs",
+		"jwt_issuer",
+		"login broker",
+		"forge skill load auth/external-provider",
+	} {
+		if !strings.Contains(zitadelAllInterfacesNotice, want) {
+			t.Errorf("notice missing migration guidance %q", want)
+		}
+	}
+	if strings.Contains(zitadelAllInterfacesNotice, "deploy = forge.Compose") {
+		t.Error("notice must not suggest a deploy field for host infra")
+	}
+}
+
 // THE CACHE PATH IS A CONTRACT, not an implementation detail.
 //
 // control-plane's workspace image pre-caches this binary so a container

@@ -214,7 +214,13 @@ calls; to shrink it, split the package.`,
 				fmt.Fprintf(out, "  ✅ Deps.%s: %s → %s (%s%d method(s): %s)\n", n.Field, n.From, n.To, embeds, len(n.Methods), strings.Join(n.Methods, ", "))
 			}
 			target := filepath.Join(cwd, filepath.FromSlash(res.File))
-			if err := contract.GenerateWithOptions(target, contract.Options{ProjectRoot: cwd, Resolver: contract.NewResolver(target)}); err != nil {
+			// The mock alone: GenerateWithOptions also deletes the package's
+			// middleware_gen.go, which only `forge generate` writes back, so
+			// a narrowed contract package stopped compiling for every caller
+			// of its New<Iface>WithForgeMiddleware until a full generate
+			// (obs 0bef2131). Narrowing Deps changes the Service interface
+			// the decorator wraps not at all, so the decorator stays current.
+			if err := contract.GenerateMock(target, contract.Options{ProjectRoot: cwd, Resolver: contract.NewResolver(target)}); err != nil {
 				return fmt.Errorf("write the mocks for %s: %w", res.File, err)
 			}
 			for _, b := range res.Bloated {

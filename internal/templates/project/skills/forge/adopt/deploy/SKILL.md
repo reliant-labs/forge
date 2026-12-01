@@ -57,7 +57,7 @@ block appended to `.gitignore`. It refuses in a directory that already has a
 | compose env: literals, and credentials (`*_SECRET`, `*_TOKEN`, `*PASSWORD*`, `*_KEY`, `${…}`) | literals in workloads.k; each credential a `forge.ManagedSecret` on staging and prod, set with `forge secret set` |
 | a compose file with a built service | dev runs that compose file (`forge.OnCompose`), exactly as `docker compose up` did |
 | no compose file | dev runs each workload's dev command (`package.json` `dev`/`start`, the Procfile's `web`, else the Dockerfile's `CMD`) on the host, beside a forge host-native Postgres |
-| Redis / Valkey / Memcached in compose | a hosted workload of that image; dev tools (adminer, mailpit) and other services stay dev-only |
+| Redis / Valkey / Memcached in compose | a hosted workload of that image, with no volume (a restart empties it); dev tools (adminer, mailpit) and other services stay dev-only. A Redis or Valkey that holds a queue or sessions is better as a `forge.KeyValueStore` (below) |
 
 It prints what it **detected**, what it **assumed**, what it **left out**,
 and the next commands. Every assumption is also a `# check:` line in the file
@@ -260,6 +260,12 @@ secret is never delivered.
 
 **A third-party image** (Redis, a worker someone else ships): declare it with
 no `build`, its registry host included, `image = "docker.io/library/redis:7"`.
+A Redis-image workload keeps nothing across a restart, so a queue's jobs go
+with it. For a queue (Sidekiq, BullMQ, Celery) or sessions, replace it with a
+`forge.KeyValueStore`: durable by default, `forge.KeyValueStoreOnCompose` in
+dev, `forge.OnHosted` where the control plane advertises
+`manages-key-value-stores` (else `forge.KeyValueStoreExternal`), and its
+readers' `REDIS_URL` from `forge.key_value_store_env` (`deploy/key-value-store`).
 On hosting forge copies it into your org's registry at release cut and pins it
 by digest. A one-line `FROM` Dockerfile with a `forge.DockerBuild` works too,
 when you want to change the image.

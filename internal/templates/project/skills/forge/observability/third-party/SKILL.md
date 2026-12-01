@@ -30,6 +30,7 @@ Where it attaches decides what forge can infer.
 | `Manifests.telemetry` (a **list**) | raw objects: one group can hold several systems | group's cluster and namespace (`namespaces` overrides) | `selector` (pod labels, all must match) or `address`; **numeric** ports; a `service_name` when the group has no `name` or holds several systems |
 | `Observability.telemetry` | what forge never declares as objects: a Helm chart, an operator, a system outside the bundle | nothing | `service_name`, a `selector` plus the `cluster` whose collector scrapes it, or an `address` (with no cluster, a host address `forge env up` reaches) |
 | `ManagedDatabase.telemetry` | a `forge.ManagedDatabase`, **watched by default** with no line at all | everything: its instances (`cnpg.io/cluster`), ports `metrics` 9187 and `postgres` 5432, service `<name>-postgres` | nothing; set it only to replace the default (`observability/third-party/runtimes`, "A ManagedDatabase") |
+| `KeyValueStore.telemetry` | a `forge.KeyValueStore` on a cluster or hosting, **watched by default** | its pod, ports `metrics` 9121 and `valkey` 6379, service `<name>-valkey`, default alerts | nothing; set it only to replace the default (`runtimes`, "A KeyValueStore") |
 
 `service_name` is unique per env: every signal is stamped with it. A workload on `forge.OnExternal` or `forge.BuildOnly` has nothing forge can reach: describe it under `Observability.telemetry`.
 

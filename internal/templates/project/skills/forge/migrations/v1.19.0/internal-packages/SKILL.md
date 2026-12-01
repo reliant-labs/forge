@@ -155,6 +155,13 @@ forge will not guess which one your code imports. `forge generate` stops and
 names three ways out: finish the move with `forge fix internal-packages`,
 delete the stale copy, or pin the package you mean in `forge.yaml`.
 
+The codemod replaces a file already in `internal/config` or
+`internal/middleware` only when forge can prove it is its own unedited render:
+the `forge:hash` certificate embedded in the file still verifies, and
+`.forge/disowned.json` does not list it. A forge file you edited or disowned,
+another generator's output, or a file of your own there stops the run before
+anything is written, and the codemod names each one.
+
 ## Rollback
 
 Commit the tree before step 3 and the move is one diff to review and to undo:

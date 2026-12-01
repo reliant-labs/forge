@@ -85,9 +85,12 @@ Each package moves on its own: one already at internal/ (or with no pkg/ copy,
 or a pkg/ package that re-exports internal/) is left alone, and a second run
 changes nothing.
 
-Nothing is written when internal/<name> already holds a file that forge did not
-generate (a package of your own); the file is named, and so is how to clear it.
-Stale forge-generated files there, from a half-finished move, are replaced.
+Nothing is written when internal/<name> already holds a file that is not an
+unedited forge render — a package of your own, a forge file you edited or
+disowned, another generator's output; each is named, and so is how to clear
+it. Unedited forge output there, from a half-finished move, is replaced: forge's
+own forge:hash certificate in the file is the proof, not its header.
+Files under pkg/<name> move with their bytes, so your edits move with them.
 
 Forge's own libraries (github.com/reliant-labs/forge/pkg/config and
 pkg/middleware) are not touched.
@@ -156,6 +159,9 @@ type ipRun struct {
 	mentions    []string
 	outsiders   map[string]*ipOutsider // nested module dir → importer
 	modCache    map[string]string      // dir → owning module path
+	// disownedData is .forge/disowned.json's bytes, read once; empty
+	// (not nil) when the project has none.
+	disownedData []byte
 }
 
 func runInternalPackages(dir string, opts Options) (Report, error) {
@@ -275,8 +281,10 @@ func reexportsInternal(dir, module string, p ipPackage) bool {
 // sits at its destination.
 func (r *ipRun) planMoves() error {
 	for _, p := range r.moving {
-		// What internal/<name> holds: forge's stale output is replaced,
-		// anything else is the project's own and stops the move.
+		// What internal/<name> holds: forge's stale output — a file whose
+		// embedded forge:hash still verifies it as an unedited render, and
+		// that nobody disowned — is replaced; anything else stops the move
+		// before a byte is written (destinationVerdict).
 		stale := map[string]bool{}
 		destDir := filepath.Join(r.dir, filepath.FromSlash(p.internal))
 		err := filepath.WalkDir(destDir, func(abs string, d fs.DirEntry, err error) error {
@@ -295,15 +303,16 @@ func (r *ipRun) planMoves() error {
 			if err != nil {
 				return err
 			}
-			if isGenerated(src) {
+			why := r.destinationVerdict(rel, src)
+			if why == "" {
 				stale[rel] = true
 				return nil
 			}
 			r.rep.Blocked = append(r.rep.Blocked, fmt.Sprintf(
-				"%s: not forge-generated output, so %s cannot move onto %s — it is a package of your own: "+
-					"move it elsewhere (or merge it into %s by hand), then re-run; to keep it as the config package instead, "+
-					"leave %s where it is and pin `layout.%s: %s` in forge.yaml",
-				rel, p.legacy, p.internal, p.legacy, p.legacy, p.pinKey, p.internal))
+				"%s: %s, so %s cannot move onto it and nothing was written — "+
+					"move the file elsewhere (or merge it into %s by hand), then re-run; to keep %s as the %s package instead, "+
+					"pin `layout.%s: %s` in forge.yaml",
+				rel, why, p.legacy, p.legacy, p.internal, p.name, p.pinKey, p.internal))
 			return nil
 		})
 		if err != nil {
@@ -358,6 +367,48 @@ func (r *ipRun) planMoves() error {
 		}
 	}
 	return nil
+}
+
+// destinationVerdict says why a file already at a move's destination must
+// not be replaced or deleted, "" when it may: only output forge can prove is
+// its own unedited render is disposable. That proof is forge's own ownership
+// record — the forge:hash certificate embedded in the file, verified against
+// its content (checksums.ClassifyPath, the check `forge generate`'s stomp
+// guard runs) — and the file must not be in .forge/disowned.json. A
+// "Code generated ... DO NOT EDIT." header alone proves nothing: another
+// generator writes it too, and a forge file keeps it after a hand edit.
+func (r *ipRun) destinationVerdict(rel string, src []byte) string {
+	if r.disowned(rel) {
+		return "disowned (`forge project disown`): the file is yours, not forge's"
+	}
+	switch checksums.ClassifyPath(r.dir, rel, src) {
+	case checksums.Pristine:
+		return ""
+	case checksums.Modified:
+		return "a forge-generated file with hand edits"
+	}
+	if isGenerated(src) {
+		return "generated, but not by forge (no forge:hash certificate)"
+	}
+	return "not forge-generated output — a file of your own"
+}
+
+// disowned reports whether .forge/disowned.json disowns rel. A record that
+// does not parse disowns everything: the caller is deciding whether it may
+// discard a file's content.
+func (r *ipRun) disowned(rel string) bool {
+	if r.disownedData == nil {
+		data, err := os.ReadFile(filepath.Join(r.dir, filepath.FromSlash(checksums.DisownedFile)))
+		if err != nil {
+			data = []byte{}
+		}
+		r.disownedData = data
+	}
+	if len(r.disownedData) == 0 {
+		return false
+	}
+	disowned, ok := checksums.DisownedIn(r.disownedData, rel)
+	return disowned || !ok
 }
 
 func plural(n int, one, many string) string {

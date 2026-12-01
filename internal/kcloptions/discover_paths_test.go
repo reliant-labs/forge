@@ -51,7 +51,7 @@ func TestDiscoverRefusesAnUnmigratedKclMod(t *testing.T) {
 	}
 }
 
-// A kcl.mod kpm cannot parse is an error that names the module, not a project
+// A kcl.mod that does not parse is an error that names the module, not a project
 // that quietly declares no options.
 func TestDiscoverReportsAnUnloadableKclMod(t *testing.T) {
 	testkit.Slow(t, "starts the native KCL client")
@@ -125,7 +125,7 @@ func TestDiscoverWithoutAKclModStillFindsOptions(t *testing.T) {
 	}
 }
 
-// A path dependency in kcl.mod is resolved through kpm and handed to the
+// A path dependency in kcl.mod is resolved (internal/kclmod) and handed to the
 // walk, so an env importing it is discoverable.
 func TestDiscoverResolvesAPathDependency(t *testing.T) {
 	testkit.Slow(t, "evaluates KCL")
@@ -142,39 +142,5 @@ func TestDiscoverResolvesAPathDependency(t *testing.T) {
 	}
 	if len(opts) != 1 || opts[0].Name != "zone" {
 		t.Fatalf("Discover() = %+v, want only the env's zone option", opts)
-	}
-}
-
-func TestFindModuleRoot(t *testing.T) {
-	root := writeFiles(t, map[string]string{
-		"deploy/kcl/kcl.mod":        emptyKclMod,
-		"deploy/kcl/dev/main.k":     "",
-		"deploy/kcl/inner/kcl.mod":  emptyKclMod,
-		"deploy/kcl/inner/env/a.k":  "",
-		"unrelated/leaf/.gitignore": "",
-	})
-	for _, tc := range []struct{ name, dir, want string }{
-		{"env without its own kcl.mod walks up", "deploy/kcl/dev", "deploy/kcl"},
-		{"the nearest kcl.mod wins", "deploy/kcl/inner/env", "deploy/kcl/inner"},
-		{"a dir holding the kcl.mod is its own root", "deploy/kcl", "deploy/kcl"},
-	} {
-		got := findModuleRoot(filepath.Join(root, filepath.FromSlash(tc.dir)))
-		if want := filepath.Join(root, filepath.FromSlash(tc.want)); got != want {
-			t.Errorf("%s: findModuleRoot = %q, want %q", tc.name, got, want)
-		}
-	}
-	// With no kcl.mod above, the walk ends at the filesystem root and says "".
-	// The temp dir is private to this test; an ancestor holding a kcl.mod
-	// would make the expectation wrong, so that is a broken fixture.
-	for dir := filepath.Dir(root); ; dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, "kcl.mod")); err == nil {
-			t.Fatalf("fixture broken: %s holds a kcl.mod above the temp dir", dir)
-		}
-		if filepath.Dir(dir) == dir {
-			break
-		}
-	}
-	if got := findModuleRoot(filepath.Join(root, "unrelated", "leaf")); got != "" {
-		t.Errorf("findModuleRoot with no kcl.mod above = %q, want \"\"", got)
 	}
 }

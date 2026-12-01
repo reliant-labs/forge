@@ -1,29 +1,29 @@
 // Package kclrender is the single seam through which forge evaluates KCL.
-// It renders via the embedded kpm package manager + kcl-go runtime — no
-// external `kcl` binary required on PATH — and registers forge's KCL
-// plugin namespace (kcl_plugin.forge.*) so KCL can pull host-runtime
-// values (e.g. resolve_port) during evaluation.
+// It renders through the embedded kcl-go runtime — no external `kcl` binary
+// required on PATH for a project whose kcl.mod declares no remote
+// dependencies — and registers forge's KCL plugin namespace
+// (kcl_plugin.forge.*) so KCL can pull host-runtime values (e.g.
+// resolve_port) during evaluation.
 //
-// kpm reads the package's kcl.mod and resolves dependencies — git, local
-// path, and OCI/registry — exactly like the `kcl` CLI, so projects
-// declare the forge module (and any extra packages) in kcl.mod in
-// whatever style they like; forge neither parses nor special-cases deps.
-// The two packages forge supplies itself — `forge` (internal/kclvendor) and
-// any other forge project the kcl.mod imports under [forge_projects]
-// (internal/kclprojects) — are external packages kpm never sees.
+// The package's kcl.mod is read the way kpm's `kcl run` reads it — its
+// [profile], a kcl.yaml beside it, and its [dependencies], whether git, local
+// path or OCI/registry — see compileOptions and internal/kclmod, which also
+// says why kpm itself is no longer linked. The two packages forge supplies
+// itself — `forge` (internal/kclvendor) and any other forge project the
+// kcl.mod imports under [forge_projects] (internal/kclprojects) — are external
+// packages dependency resolution never sees.
 package kclrender
 
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	kcl "kcl-lang.io/kcl-go"
-	"kcl-lang.io/kpm/pkg/client"
+	kclapi "kcl-lang.io/kcl-go/pkg/kcl"
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/devstack"
@@ -45,11 +45,11 @@ import (
 // See internal/kclvendor.
 //
 // The unmigrated-kcl.mod refusal lives here, at the one seam every render
-// passes through, because the failure it prevents is silent: kpm resolves a
-// declared `forge` dependency AHEAD of an external package, so an old
-// `forge = { path = "../../.forge-kcl" }` line would render against whatever
-// stale copy sat on disk — or fail on a missing directory with kpm's own
-// `kcl mod add` advice, which is wrong for a forge project.
+// passes through, because the failure it prevents is silent: a declared
+// `forge` dependency would be resolved as a package of its own beside the
+// external one, so an old `forge = { path = "../../.forge-kcl" }` line would
+// render against whatever stale copy sat on disk — or fail on a missing
+// directory with advice that is wrong for a forge project.
 func forgeModuleArg(workDir string) (string, error) {
 	if err := kclvendor.CheckKclMods(workDir); err != nil {
 		return "", err
@@ -213,7 +213,7 @@ func withDevStackDArgs(dArgs []string) []string {
 // dArgs are `-D key=value` top-level option assignments (e.g. "env=dev").
 // `kubeconfig` is appended here for every render — see withKubeconfigDArg —
 // as are the active dev-stack git facts, see withDevStackDArgs.
-// kpm progress/diagnostics go to stderr.
+// Dependency-resolution progress and diagnostics go to stderr.
 func Run(workDir, source string, dArgs []string) ([]byte, error) {
 	return run(workDir, source, dArgs, false)
 }
@@ -224,9 +224,9 @@ func Run(workDir, source string, dArgs []string) ([]byte, error) {
 //
 // # Why this is not just what Run does
 //
-// kpm's client.WithWorkDir decides where kpm resolves the PACKAGE from. It does
-// NOT reach `file.read`, which the KCL runtime resolves against the real
-// process cwd — so a project whose KCL reads a file by project-relative path
+// The render's work dir (kcl-go's WithWorkDir) decides where the PACKAGE
+// resolves from. It does NOT reach `file.read`, which the KCL runtime
+// resolves against the real process cwd — so a project whose KCL reads a file by project-relative path
 // (control-plane's deploy/kcl/lib/barman_plugin.k does
 // `file.read("deploy/cnpg/plugin-barman-cloud.yaml")`) renders correctly only
 // when forge was invoked from the project root, and fails with "No such file or
@@ -256,9 +256,9 @@ func RunInWorkDir(workDir, source string, dArgs []string) ([]byte, error) {
 }
 
 func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, error) {
-	// Install the kcl_plugin.forge bridge before kpm or kcl can initialize
-	// the native client without it. Idempotent; an error is a runtime that
-	// could not load (kclplugin.Ready), reported before kpm can hit it.
+	// Install the kcl_plugin.forge bridge before kcl can initialize the
+	// native client without it. Idempotent; an error is a runtime that
+	// could not load (kclplugin.Ready), reported before the render hits it.
 	if err := kclplugin.Ready(); err != nil {
 		return nil, err
 	}
@@ -283,22 +283,27 @@ func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, err
 	}
 	// Other forge projects this KCL imports ([forge_projects] in kcl.mod),
 	// at the version go.mod pins each one to. Supplied the way `forge` is:
-	// as external packages, which kpm never sees. See internal/kclprojects.
+	// as external packages, which dependency resolution never sees. See internal/kclprojects.
 	imports, err := kclprojects.Resolve(kclprojects.FindKCLRoot(source))
 	if err != nil {
 		return nil, err
 	}
-	externalPkgs := append([]string{forgeArg}, kclprojects.ExternalPkgArgs(imports)...)
-
-	c, err := client.NewKpmClient()
+	cli := kcl.NewOption()
+	cli.Merge(
+		kcl.WithWorkDir(workDir),
+		kcl.WithOptions(withKubeconfigDArg(withDevStackDArgs(withPreviewDArgs(source, dArgs)))...),
+		kcl.WithExternalPkgs(append([]string{forgeArg}, kclprojects.ExternalPkgArgs(imports)...)...),
+		kcl.WithLogger(os.Stderr),
+	)
+	// The kcl.mod's own compile options and its [dependencies], resolved
+	// as kpm's `kcl run` resolves them — see compileOptions. Dependency
+	// progress (a git clone, an OCI pull) goes to stderr: stdout carries
+	// the rendered value.
+	opts, err := compileOptions(context.Background(), workDir, source, cli, os.Stderr)
 	if err != nil {
-		return nil, fmt.Errorf("kpm client: %w", err)
+		return nil, annotateRenderErr(fmt.Errorf("kcl run %s: %w", source, err),
+			pinnedVersion, buildinfo.Version())
 	}
-	// kpm's client writes its own progress ("cloning ...", "downloading ...",
-	// "waiting for package-cache lock...") to os.Stdout by default;
-	// WithLogger below only redirects the KCL runtime. Stdout carries the
-	// rendered value, so route kpm's chatter to stderr.
-	c.SetLogWriter(os.Stderr)
 	// Serialized: concurrent evaluations in one process corrupt each other's
 	// refusals (a refused render can come back as success, or carrying
 	// another render's message). See kclplugin.Serialized.
@@ -314,35 +319,29 @@ func run(workDir, source string, dArgs []string, enterWorkDir bool) ([]byte, err
 			}
 			defer restore()
 		}
-		return c.Run(
-			client.WithRunSourceUrl(kpmRunSource(workDir, source)),
-			client.WithWorkDir(workDir),
-			client.WithArguments(withKubeconfigDArg(withDevStackDArgs(withPreviewDArgs(source, dArgs)))),
-			client.WithExternalPkgs(externalPkgs),
-			client.WithLogger(os.Stderr),
-		)
+		return kclapi.RunWithOpts(*opts)
 	})
 	if err != nil {
 		// Lead with the skew when there is one — see annotateRenderErr.
 		// The preflight above already refused every COMPARABLE skew, so
 		// this is the backstop for the pairings it stayed quiet about.
-		return nil, annotateRenderErr(fmt.Errorf("kpm run %s: %w", source, err),
+		return nil, annotateRenderErr(fmt.Errorf("kcl run %s: %w", source, err),
 			pinnedVersion, buildinfo.Version())
 	}
 	return []byte(res.GetRawJsonResult()), nil
 }
 
-// absPaths resolves workDir and source against the process cwd, before kpm
-// sees either.
+// absPaths resolves workDir and source against the process cwd, before the
+// render reads either.
 //
-// kpm resolves a RELATIVE source against workDir, not against the cwd. So a
-// caller with a relative project dir — `forge project new shop` scaffolds
-// into `<--path>/shop`, and its generate pipeline renders from there — handed
-// kpm `shop/deploy/kcl/dev/...` with workDir `shop`, and kpm looked for
-// `shop/shop/deploy/kcl/dev/...`. The frontend-config probe failed that way on
-// every fresh scaffold, and its fallback wrote the dev config.js from proto
-// defaults. RunInWorkDir was worse off still: it entered workDir and then
-// handed kpm the same relative workDir from inside it.
+// A relative source used to reach kpm, which resolved it against workDir,
+// not against the cwd. So a caller with a relative project dir — `forge
+// project new shop` scaffolds into `<--path>/shop`, and its generate pipeline
+// renders from there — rendered `shop/shop/deploy/kcl/dev/...`. The
+// frontend-config probe failed that way on every fresh scaffold, and its
+// fallback wrote the dev config.js from proto defaults. RunInWorkDir was worse
+// off still: it entered workDir and then resolved the same relative workDir
+// from inside it.
 //
 // Resolving both here, at the seam every render passes through, makes the
 // two paths mean one thing for every caller instead of auditing each one.
@@ -356,45 +355,6 @@ func absPaths(workDir, source string) (string, string, error) {
 		return "", "", fmt.Errorf("resolve render source %q: %w", source, err)
 	}
 	return absWork, absSource, nil
-}
-
-// kpmSourceURL is source in the form kpm's WithRunSourceUrl parses.
-//
-// kpm does not take a filesystem path; it takes a URL (it also accepts git://,
-// oci:// and registry sources) and re-serializes it with url.URL.String before
-// using the path. A backslash is not a URL path character, so a native Windows
-// path does not survive that round trip: a relative `deploy\kcl\prod` came
-// back `deploy%5Ckcl%5Cprod`, which names no file, and every render failed
-// with "Cannot find the kcl file". Since absPaths the source is absolute, and
-// forward slashes keep it a plain path through that round trip too (`C:/a/b`
-// parses as scheme `c`, path `/a/b`, and prints back as `c:/a/b`). Windows
-// accepts forward slashes in every file API. A no-op on POSIX.
-func kpmSourceURL(source string) string {
-	return filepath.ToSlash(source)
-}
-
-// kpmRunSource is the source handed to kpm for a render in workDir.
-//
-// kpm percent-encodes the source when it re-serializes it and never decodes it
-// again, so an absolute path with a space (a project in "My Landing") reached
-// the filesystem as `My%20Landing` and every render failed with "Cannot find
-// the kcl file". A source under workDir is handed over relative to it instead,
-// which kpm resolves against workDir; that keeps the offending directory name
-// out of the URL. A source that survives the round trip, or one outside
-// workDir, goes as before.
-func kpmRunSource(workDir, source string) string {
-	abs := kpmSourceURL(source)
-	if (&url.URL{Path: abs}).EscapedPath() == abs {
-		return abs
-	}
-	rel, err := filepath.Rel(workDir, source)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return abs
-	}
-	if relSlash := kpmSourceURL(rel); (&url.URL{Path: relSlash}).EscapedPath() == relSlash {
-		return relSlash
-	}
-	return abs
 }
 
 // chdir moves the process to dir and returns a func restoring the previous

@@ -45,7 +45,7 @@ func TestKCLVersionIsPinnedEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse go.mod: %v", err)
 	}
-	modules := map[string]string{"kcl-lang.io/kcl-go": "", "kcl-lang.io/kpm": "", "kcl-lang.io/lib": ""}
+	modules := map[string]string{"kcl-lang.io/kcl-go": "", "kcl-lang.io/lib": ""}
 	for _, r := range mf.Require {
 		if _, ok := modules[r.Mod.Path]; ok {
 			modules[r.Mod.Path] = r.Mod.Version

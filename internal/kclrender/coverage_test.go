@@ -84,47 +84,6 @@ func TestAbsPaths(t *testing.T) {
 	}
 }
 
-func TestKpmRunSource(t *testing.T) {
-	work := filepath.Join(t.TempDir(), "My Landing")
-	if err := os.MkdirAll(filepath.Join(work, "deploy", "kcl"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Run("a plain path goes through as a slash path", func(t *testing.T) {
-		plain := filepath.Join(t.TempDir(), "proj", "main.k")
-		if got := kpmRunSource(filepath.Dir(plain), plain); got != filepath.ToSlash(plain) {
-			t.Errorf("got %q, want %q", got, filepath.ToSlash(plain))
-		}
-	})
-	t.Run("a space in the project path is kept out of the URL by going relative", func(t *testing.T) {
-		src := filepath.Join(work, "deploy", "kcl")
-		if got := kpmRunSource(work, src); got != "deploy/kcl" {
-			t.Errorf("got %q, want the workDir-relative deploy/kcl", got)
-		}
-	})
-	t.Run("the work dir itself or a source outside it stays absolute", func(t *testing.T) {
-		if got := kpmRunSource(work, work); got != filepath.ToSlash(work) {
-			t.Errorf("source == workDir: got %q", got)
-		}
-		outside := filepath.Join(t.TempDir(), "other dir", "x.k")
-		if got := kpmRunSource(work, outside); got != filepath.ToSlash(outside) {
-			t.Errorf("source outside workDir: got %q", got)
-		}
-	})
-	t.Run("a relative path that would itself need escaping stays absolute", func(t *testing.T) {
-		src := filepath.Join(work, "deploy kcl", "main.k")
-		if got := kpmRunSource(work, src); got != filepath.ToSlash(src) {
-			t.Errorf("got %q: a relative path with a space is no better than the absolute one", got)
-		}
-	})
-}
-
-func TestKpmSourceURL(t *testing.T) {
-	p := filepath.Join("a", "b", "c.k")
-	if got := kpmSourceURL(p); got != "a/b/c.k" {
-		t.Errorf("kpmSourceURL(%q) = %q", p, got)
-	}
-}
-
 func TestChdir(t *testing.T) {
 	start, err := os.Getwd()
 	if err != nil {

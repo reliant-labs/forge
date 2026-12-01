@@ -41,7 +41,12 @@ func TestRenderFailureCause_SurfacesTheKCLChildsError(t *testing.T) {
 			want: `render.k: forge.render: no workload named "api"`,
 		},
 		{
-			name: "kpm's empty header is skipped for the line under it",
+			name: "the render's empty header is skipped for the line under it",
+			err:  "evaluate KCL in /p: exit status 1\nError: kcl run /My Projects/p/deploy/kcl/dev:\nerror[E3M38]: something unexpected\n",
+			want: "error[E3M38]: something unexpected",
+		},
+		{
+			name: "an older forge child's kpm header is skipped too",
 			err:  "evaluate KCL in /p: exit status 1\nError: kpm run /My Projects/p/deploy/kcl/dev:\nerror[E3M38]: something unexpected\n",
 			want: "error[E3M38]: something unexpected",
 		},

@@ -1,6 +1,6 @@
 ---
 name: deploy/key-value-store
-description: A Redis-protocol key-value store (Valkey) for a job queue (Sidekiq, BullMQ, Celery), a cache or sessions — declare forge.KeyValueStore once, bind it per env (the dev compose Valkey, a cluster you run, a store you buy, or Reliant hosting), and read it with forge.key_value_store_env. Cache vs durable and why durable is the default, the sizing table, what hosting runs and refuses, no backups yet, the default telemetry and alerts, and the errors you will see.
+description: A Redis-protocol key-value store (Valkey) for a job queue (Sidekiq, BullMQ, Celery), a cache or sessions — declare forge.KeyValueStore once, bind it per env (the dev compose Valkey, a cluster you run, a store you buy, or Reliant hosting), and read its URL with forge.KeyValueStoreRef. Cache vs durable and why durable is the default, the sizing table, what hosting runs and refuses, no backups yet, the default telemetry and alerts, and the errors you will see.
 ---
 
 # Key-value stores: forge.KeyValueStore
@@ -8,7 +8,7 @@ description: A Redis-protocol key-value store (Valkey) for a job queue (Sidekiq,
 A key-value store exists only when you declare one; nothing is provisioned
 otherwise. It speaks the Redis protocol (Valkey 9), so every Redis client and
 queue library works unchanged. Declare it once per env in `Bundle.key_value_stores`,
-bind it to a runtime, and hand it to workloads with `forge.key_value_store_env`.
+bind it to a runtime, and hand its URL to workloads with `forge.KeyValueStoreRef`.
 The variable names are the same in every env, so the app never changes when the
 binding does.
 
@@ -22,7 +22,7 @@ workloads = _workloads + [forge.valkey_workload(_queue)]   # runs docker-compose
 key_value_stores = [forge.KeyValueStore {name = "queue", runtime = forge.OnHosted {}}]
 
 # workloads.k, the same in every env
-env = forge.key_value_store_env("REDIS", "queue")   # REDIS_URL, _HOST, _PORT, _USERNAME, _PASSWORD
+env = {REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}   # key defaults to url
 ```
 
 `REDIS_URL` is `redis://default:<password>@<host>:<port>/0`, which most clients
@@ -50,12 +50,12 @@ both a queue and a cache.
 
 ```kcl
 # Sidekiq (Ruby) reads REDIS_URL by itself
-env = forge.key_value_store_env("REDIS", "queue")
+env = {REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}
 ```
 
 ```kcl
 # BullMQ (Node): new Worker("jobs", fn, {connection: new IORedis(process.env.REDIS_URL, {maxRetriesPerRequest: null})})
-env = forge.key_value_store_env("REDIS", "queue")
+env = {REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}
 ```
 
 ```kcl
@@ -64,9 +64,13 @@ env = {CELERY_BROKER_URL = forge.KeyValueStoreRef {name = "queue"}}   # key defa
 ```
 
 One `forge.KeyValueStoreRef {name, key}` reads one fact. `key` is `url`
-(the default), `host`, `port`, `username` or `password`. The URL always
-selects database 0. A store is one database, so give each use its own store
-rather than a `/1` index.
+(the default), `host`, `port`, `username` or `password`. External bindings
+support only `url`, so use the URL-only env map above to keep bindings portable.
+`forge.key_value_store_env("REDIS", "queue")` emits five fields (`REDIS_URL`,
+`REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`); that map cannot
+be used with `forge.KeyValueStoreExternal` because its non-URL refs are invalid.
+For managed stores, the URL selects database 0. A store is one database, so give
+each use its own store rather than a `/1` index.
 
 ## Sizing
 

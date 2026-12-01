@@ -264,8 +264,12 @@ A Redis-image workload keeps nothing across a restart, so a queue's jobs go
 with it. For a queue (Sidekiq, BullMQ, Celery) or sessions, replace it with a
 `forge.KeyValueStore`: durable by default, `forge.KeyValueStoreOnCompose` in
 dev, `forge.OnHosted` where the control plane advertises
-`manages-key-value-stores` (else `forge.KeyValueStoreExternal`), and its
-readers' `REDIS_URL` from `forge.key_value_store_env` (`deploy/key-value-store`).
+`manages-key-value-stores` (else `forge.KeyValueStoreExternal`). Give readers
+`env = {REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}` (using your store's
+name): this URL-only map works across bindings. `forge.key_value_store_env`
+emits five fields, including host, port, username and password refs; external
+bindings support only URL refs, so that helper's map cannot be used with them
+(`deploy/key-value-store`).
 On hosting forge copies it into your org's registry at release cut and pins it
 by digest. A one-line `FROM` Dockerfile with a `forge.DockerBuild` works too,
 when you want to change the image.

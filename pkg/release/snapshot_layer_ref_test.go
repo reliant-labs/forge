@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -200,5 +201,56 @@ func TestLayeredBundleDocWireForm(t *testing.T) {
 	v1.SnapshotDigest = ""
 	if err := v1.Validate(); err == nil {
 		t.Error("a v1 document carrying a snapshot layer validated")
+	}
+}
+
+// A ledger answers for a layered bundle with the packed snapshot: checked by
+// its structure beside a canonical digest, never by a digest of its own.
+func TestCheckFrozenSnapshotTakesEachFormByItsOwnRule(t *testing.T) {
+	s, _ := assetSiteSnapshot(t)
+	digest, err := s.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed := PackedSnapshot(s)
+	if err := CheckFrozenSnapshot(s, digest, false); err != nil {
+		t.Errorf("whole snapshot: %v", err)
+	}
+	if err := CheckFrozenSnapshot(packed, digest, true); err != nil {
+		t.Errorf("packed snapshot: %v", err)
+	}
+	for name, check := range map[string]error{
+		"a whole snapshot under another digest": CheckFrozenSnapshot(s, SpecDigest([]byte("other")), false),
+		"a packed snapshot read as whole":       CheckFrozenSnapshot(packed, digest, false),
+		"a whole snapshot read as packed":       CheckFrozenSnapshot(s, digest, true),
+		"a packed snapshot with no digest":      CheckFrozenSnapshot(packed, "", true),
+	} {
+		if !errors.Is(check, ErrInvalid) {
+			t.Errorf("%s: want ErrInvalid, got %v", name, check)
+		}
+	}
+}
+
+func TestPromotionValidatesALayeredSnapshot(t *testing.T) {
+	s, _ := assetSiteSnapshot(t)
+	digest, err := s.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed := PackedSnapshot(s)
+	p := Promotion{Env: s.Environment, Release: "v1", Kind: KindPromote, Snapshot: &packed, SnapshotDigest: digest,
+		SnapshotLayered: true, BundleID: "bundle-1", BundleDigest: SpecDigest([]byte("bundle"))}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("a layered promotion must validate: %v", err)
+	}
+	unflagged := p
+	unflagged.SnapshotLayered = false
+	if err := unflagged.Validate(); err == nil {
+		t.Error("a packed snapshot validated as a whole one")
+	}
+	bare := p
+	bare.Snapshot = nil
+	if err := bare.Validate(); err == nil {
+		t.Error("a layered promotion with no snapshot validated")
 	}
 }

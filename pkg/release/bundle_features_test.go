@@ -68,8 +68,9 @@ var bundleFeatureKeys = map[string][]string{
 }
 
 // snapshotKeys are not features: a snapshot bundle is its own schema, gated
-// on the server's snapshot capability (see bundle_features.go).
-var snapshotKeys = []string{"snapshot", "snapshot_digest"}
+// on the server's snapshot capability (see bundle_features.go), and its
+// layered form on CapabilitySnapshotLayer.
+var snapshotKeys = []string{"snapshot", "snapshot_digest", "snapshot_layer"}
 
 // legacyBundleDocKeys is the key-path fixture of the decoder every control
 // plane built before forge#850 runs (forge ee3bded4).

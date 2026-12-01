@@ -32,9 +32,12 @@ import (
 // server that predates the capability, or the RPC, names none, and gets the
 // document its strict decoder knew.
 //
-// The snapshot fields (Snapshot, SnapshotDigest) are not features: a snapshot
-// bundle is a different schema, and composing one already requires the
-// server's snapshot capability and fails closed without it.
+// The snapshot fields (Snapshot, SnapshotDigest, SnapshotLayer) are not
+// features: a snapshot bundle is a different schema, and composing one already
+// requires the server's snapshot capability and fails closed without it. The
+// layered form (SnapshotLayer) is written only to a reader that names
+// [CapabilitySnapshotLayer], a capability rather than a decode feature
+// (snapshot_layer_ref.go says why).
 //
 // Adding an optional field to BundleDoc means adding a feature here.
 // TestEveryBundleDocAdditionIsAFeature (bundle_features_test.go) fails until

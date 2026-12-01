@@ -126,6 +126,29 @@ func ValidatePackedSnapshot(s Snapshot) error {
 	return nil
 }
 
+// CheckFrozenSnapshot checks a snapshot a ledger returned against the digest
+// it was sealed under. A whole snapshot must hash to digest. A packed one
+// (layered: the ledger answered for a bundle that carries its snapshot by
+// layer reference) has no digest of its own until it is hydrated, so it is
+// checked for what it can show ([ValidatePackedSnapshot]) beside a canonical
+// digest; the bundle's own bytes are what prove it.
+func CheckFrozenSnapshot(s Snapshot, digest string, layered bool) error {
+	if layered {
+		if !ValidDigest(digest) {
+			return snapshotBad("packed snapshot names no canonical digest")
+		}
+		return ValidatePackedSnapshot(s)
+	}
+	d, err := s.Digest()
+	if err != nil {
+		return err
+	}
+	if d != digest {
+		return snapshotBad("frozen snapshot does not hash to its digest")
+	}
+	return nil
+}
+
 // EncodeSnapshotLayer validates s and writes its snapshot layer: the packed
 // snapshot's JSON, gzipped deterministically, so one snapshot always produces
 // the same layer digest.

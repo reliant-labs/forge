@@ -17,7 +17,9 @@ const BundleSchema = "forge.dev/bundle/v1"
 const SnapshotBundleSchema = "forge.dev/bundle/v2"
 
 // Bundle OCI media types. One bundle is one OCI image manifest whose config
-// blob is the [BundleDoc] and whose single layer is the manifest stream.
+// blob is the [BundleDoc] and whose first layer is the manifest stream: its
+// only layer, unless a v2 bundle's snapshot rides beside it in a
+// [BundleSnapshotLayer] (snapshot_layer_ref.go), which nothing applies.
 //
 // THE MANIFEST LAYER IS WHAT FLUX APPLIES. A Flux OCIRepository selects it by
 // media type and `operation: extract`, which untars it into the source
@@ -26,9 +28,11 @@ const SnapshotBundleSchema = "forge.dev/bundle/v2"
 // CONTRACT with the reconciler, not an internal detail — see
 // [BundleClusterPath].
 //
-// There is deliberately no charts layer. A second layer would be invisible to
-// Flux (a layerSelector picks exactly one), so anything put there would be
-// recorded as shipped and never applied. Platform charts are a
+// There is deliberately no charts layer. A second layer is invisible to Flux
+// (a layerSelector picks exactly one, by media type), so anything to be
+// applied put there would be recorded as shipped and never applied; the
+// snapshot layer is safe there only because it is a record, never applied.
+// Platform charts are a
 // cluster-bootstrap concern and stay off the bundle entirely; see
 // internal/bundle's package doc.
 const (
@@ -416,8 +420,17 @@ func DecodeBundleDoc(data []byte) (BundleDoc, error) {
 type BundleRecord struct {
 	Snapshot       *Snapshot `json:"snapshot,omitempty"`
 	SnapshotDigest string    `json:"snapshot_digest,omitempty"`
-	ID             string    `json:"id"`
-	Env            string    `json:"env"`
+	// SnapshotLayered says Snapshot is PACKED ([PackedSnapshot]): the bundle
+	// carries its snapshot by layer reference, and the ledger answered with
+	// the snapshot's structure and digests but not its resource or asset
+	// bytes. Check such a Snapshot with [ValidatePackedSnapshot], not
+	// [Snapshot.Digest] ([CheckFrozenSnapshot] does either); its bytes are
+	// the bundle's, from which a reader that fetches it rebuilds them
+	// ([BundleDoc.HydrateSnapshot]). False for an inline snapshot and for a
+	// machine ledger, which keeps the whole snapshot.
+	SnapshotLayered bool   `json:"snapshot_layered,omitempty"`
+	ID              string `json:"id"`
+	Env             string `json:"env"`
 	// Release is the version pinned, "" for an unreleased bundle.
 	Release string `json:"release,omitempty"`
 	// Digest is the OCI MANIFEST digest: the bundle's identity, and the

@@ -77,8 +77,13 @@ type Promotion struct {
 	// Frozen complete desired state; absent only on historical promotions.
 	Snapshot       *Snapshot `json:"snapshot,omitempty"`
 	SnapshotDigest string    `json:"snapshot_digest,omitempty"`
-	BundleID       string    `json:"bundle_id,omitempty"`
-	BundleDigest   string    `json:"bundle_digest,omitempty"`
+	// SnapshotLayered says Snapshot is PACKED ([PackedSnapshot]), as
+	// [BundleRecord.SnapshotLayered] does for the bundle the promotion froze:
+	// its structure and digests without its resource or asset bytes, which
+	// the bundle at BundleDigest carries.
+	SnapshotLayered bool   `json:"snapshot_layered,omitempty"`
+	BundleID        string `json:"bundle_id,omitempty"`
+	BundleDigest    string `json:"bundle_digest,omitempty"`
 	// ID is assigned by the backend that recorded the entry.
 	ID string `json:"id,omitempty"`
 	// Env is the environment name.
@@ -160,15 +165,14 @@ type Promotion struct {
 // Validate checks a promotion before it is appended, and every entry read
 // back.
 func (p Promotion) Validate() error {
-	if p.Snapshot != nil || p.SnapshotDigest != "" {
+	if p.Snapshot != nil || p.SnapshotDigest != "" || p.SnapshotLayered {
 		if p.Snapshot == nil || !ValidDigest(p.BundleDigest) || p.BundleID == "" {
 			return fmt.Errorf("%w: incomplete frozen promotion snapshot/bundle", ErrInvalid)
 		}
-		d, err := p.Snapshot.Digest()
-		if err != nil {
+		if err := CheckFrozenSnapshot(*p.Snapshot, p.SnapshotDigest, p.SnapshotLayered); err != nil {
 			return err
 		}
-		if d != p.SnapshotDigest || p.Snapshot.Environment != p.Env {
+		if p.Snapshot.Environment != p.Env {
 			return fmt.Errorf("%w: promotion snapshot mismatch", ErrInvalid)
 		}
 	}

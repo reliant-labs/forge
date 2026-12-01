@@ -2332,9 +2332,23 @@ _source_cidr_violations = lambda w: any, rt: any -> [str] {
     ] if rt.type in ["host", "cluster", "external"] else []
 }
 
+# A hosted sidecar is classified like the main container (FieldProfiles
+# "sidecars.*"): an env channel that is Full-only there is Full-only in a
+# sidecar too. On a job or a cron it must be native, or the run never
+# completes (v1alpha1 restrictedSidecarErrors, the server-side gate).
+_SIDECAR_ENV_PREFIX = "sidecars.env."
+_hosted_sidecar_violations = lambda w: any -> [str] {
+    ["sidecar ${s.name} env ${e.name} (${f[len(_SIDECAR_ENV_PREFIX):]}): ${tiers.RESTRICTED_FIELD_REASONS[f]}" \
+        for s in (w.sidecars or []) for e in (s.env or []) for f in tiers.RESTRICTED_FIELD_REASONS \
+        if f.startswith(_SIDECAR_ENV_PREFIX) and tiers.RESTRICTED_FIELD_REASONS[f] and e[f[len(_SIDECAR_ENV_PREFIX):]]] \
+    + ["sidecar ${s.name}: a ${w.kind}'s pod finishes only when every container exits, and a plain sidecar runs until it is killed, so the run would never complete: set native = True" \
+        for s in (w.sidecars or []) if w.kind in ["job", "cron"] and not s.native]
+}
+
 _mask_violations = lambda w: any, rt: any -> [str] {
     _hosted = ["${f}: ${tiers.RESTRICTED_FIELD_REASONS[f]}" for f in tiers.RESTRICTED_FIELD_REASONS if tiers.RESTRICTED_FIELD_REASONS[f] and f in w and _set(w, f)] \
         + ["env ${k} (${_channel(v)}): ${tiers.RESTRICTED_FIELD_REASONS['env.' + _channel(v)]}" for k, v in w.env if "env." + _channel(v) in tiers.RESTRICTED_FIELD_REASONS and not (_channel(v) == "secretRef" and v.store_key)] \
+        + _hosted_sidecar_violations(w) \
         + (["kind '${w.kind}' (${tiers.RESTRICTED_KIND_REASONS[w.kind]})"] if w.kind in tiers.RESTRICTED_KIND_REASONS and tiers.RESTRICTED_KIND_REASONS[w.kind] else []) \
         + (["image: a hosted workload needs a build or an image to run"] if not w.build and not w.image else []) \
         + _hosted_domain_violations(w) \
@@ -3243,6 +3257,32 @@ _tel_managed_database = lambda db: any, t: Telemetry, b: Bundle -> any {
         {"cnpg.io/cluster": db.name}, "", MANAGED_DATABASE_PORTS, b, "" if db.telemetry else "default")
 }
 
+# A KeyValueStore's Telemetry (kcl/key_value_store_telemetry.k): its own,
+# else the default unless default_telemetry is off. The default's alerts are
+# scoped to the env, and present only where the env evaluates alerts.
+_kvs_telemetry = lambda s: KeyValueStore, b: Bundle -> any {
+    s.telemetry if s.telemetry else (key_value_store_telemetry(s.name, s.mode, b.env, _tel_ships(b, "metrics"), _tel_ships(b, "logs"), _obs_on(b)) if s.default_telemetry else Undefined)
+}
+
+# Every store whose Telemetry renders: {s, t}, in declaration order. Only a
+# store forge or the platform runs (forge.OnCluster, forge.OnHosted) has a
+# pod to watch; a store on the dev compose Valkey or forge.KeyValueStoreExternal
+# renders no target, its declared telemetry included.
+_kvs_telemetries = lambda b: Bundle -> [any] {
+    [{"s": s, "t": _kvs_telemetry(s, b)} for s in b.key_value_stores if s.runtime.type in ["cluster", "hosted"] and (s.telemetry or (s.default_telemetry and (_tel_ships(b, "metrics") or _tel_ships(b, "logs"))))]
+}
+
+# A store's target: its pod, by the name label forge renders on it (on
+# hosting, the platform places the namespace and cluster).
+_tel_key_value_store = lambda s: KeyValueStore, t: Telemetry, b: Bundle -> any {
+    _hosted = s.runtime.type == "hosted"
+    _ns = "" if _hosted else (s.namespace or s.runtime.target.namespace)
+    _tel_target(t, t.service_name or key_value_store_service_name(s.name), "keyvaluestore:${s.name}", "keyvaluestore", s.runtime.type, \
+        "" if _hosted else (s.runtime.target.cluster or ""), \
+        [_ns] if _ns else [], \
+        {"app.kubernetes.io/name": s.name}, "", KEY_VALUE_STORE_PORTS, b, "" if s.telemetry else "default")
+}
+
 # Every Telemetry the env declares, beside its resolved service name:
 # {t, svc}, in render order. A ManagedDatabase's default counts: it is the
 # database's Telemetry until replaced.
@@ -3258,7 +3298,8 @@ _tel_declared_own = lambda b: Bundle -> [any] {
         + [{"t": d.telemetry, "svc": d.telemetry.service_name or d.name} for d in b.infra if d.telemetry] \
         + [{"t": t, "svc": t.service_name or g.name} for g in b.manifests for t in g.telemetry] \
         + ([{"t": t, "svc": t.service_name} for t in b.observability.telemetry] if b.observability else []) \
-        + [{"t": d.t, "svc": d.t.service_name or managed_database_service_name(d.db.name)} for d in _db_telemetries(b)]
+        + [{"t": d.t, "svc": d.t.service_name or managed_database_service_name(d.db.name)} for d in _db_telemetries(b)] \
+        + [{"t": d.t, "svc": d.t.service_name or key_value_store_service_name(d.s.name)} for d in _kvs_telemetries(b)]
 }
 
 # The Telemetry an env's ML stacks lower to (kcl/ml.k _ml_telemetry): one
@@ -3298,6 +3339,7 @@ _render_telemetry = lambda b: Bundle -> [any] {
         + ([_tel_observability(t, b) for t in b.observability.telemetry] if b.observability else []) \
         + [_tel_ml(t, b) for t in _ml_telemetry_of(b, [d.svc for d in _tel_declared_own(b)])] \
         + [_tel_managed_database(d.db, d.t, b) for d in _db_telemetries(b)] \
+        + [_tel_key_value_store(d.s, d.t, b) for d in _kvs_telemetries(b)] \
         + _tel_cnpg_operators(b)
 }
 

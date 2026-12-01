@@ -2027,6 +2027,13 @@ func parseDeclaredServicesAndModule(ctx *pipelineContext) (services, declared []
 	}
 	services = codegen.ManagedServices(declared)
 	announceUnmanagedServices(codegen.UnmanagedServices(declared))
+	// Two services in different proto packages with one short name
+	// (reliant.v1.RunService, reliant.engine.v1.RunService) would share a
+	// handler package and accessor; refuse them by name before any
+	// emitter scaffolds one into the other's directory.
+	if err := codegen.CheckServiceNameCollisions(services); err != nil {
+		return nil, nil, "", err
+	}
 	// Catch a proto service name that generates a Go identifier
 	// incompatible with the one forge's own bootstrap wiring derives
 	// from the proto/services/<dir>/ directory name — BEFORE any

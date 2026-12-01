@@ -853,8 +853,10 @@ func TestRestrictedRefusesFullOnly(t *testing.T) {
 	rule := []v1alpha1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}}
 	for name, mutate := range map[string]func(*v1alpha1.WorkloadSpec){
 		"namespacedRBAC": func(s *v1alpha1.WorkloadSpec) { s.NamespacedRBAC = rule },
-		"sidecars": func(s *v1alpha1.WorkloadSpec) {
-			s.Sidecars = []v1alpha1.Container{{Name: "x", Image: "ghcr.io/a/b:v1"}}
+		// Sidecars run under Restricted, but not with what is Full-only
+		// inside one (TestRestrictedRendersSidecars).
+		"sidecars[x].env[X].secretRef": func(s *v1alpha1.WorkloadSpec) {
+			s.Sidecars = []v1alpha1.Container{{Name: "x", Image: "ghcr.io/a/b:v1", Env: []v1alpha1.EnvVar{{Name: "X", SecretRef: &v1alpha1.SecretKeyRef{Name: "a", Key: "b"}}}}}
 		},
 		"volumes": func(s *v1alpha1.WorkloadSpec) {
 			s.Volumes = []v1alpha1.Volume{{Name: "v", MountPath: "/v", Source: v1alpha1.VolumeSource{EmptyDir: &v1alpha1.EmptyDirVolumeSource{}}}}

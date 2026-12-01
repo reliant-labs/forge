@@ -82,7 +82,10 @@ func compositionResultMatches(r buildResult, w WorkloadEntity) bool {
 		if w.GoBuild() == nil || r.repository == "" || r.repository != imageRepository(w.Image) {
 			return false
 		}
-		targets := goBuildTargetsFromKCL(&KCLEntities{Workloads: []WorkloadEntity{w}})
+		// The recipe as the project image compiles it: buildParallel and
+		// buildSequential trim every target that feeds the image, so r's
+		// recipes carry trimpath and the expected one must too.
+		targets := withTrimpath(goBuildTargetsFromKCL(&KCLEntities{Workloads: []WorkloadEntity{w}}))
 		for _, target := range r.goTargets {
 			if len(targets) == 1 && reflect.DeepEqual(target, targets[0]) {
 				return true

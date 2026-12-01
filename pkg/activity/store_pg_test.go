@@ -220,3 +220,35 @@ func TestStore_JoinsTheOrmTransaction(t *testing.T) {
 		t.Fatalf("committed transaction left %d events, want 1", len(page.Events))
 	}
 }
+
+// TestStore_WriteWithIDIsIdempotent: a caller-set Event.ID is stored, and a
+// retried write of the same event records it once (agent report 7537c6e9:
+// Write ignored the ID, so a retry-safe event could not be written).
+func TestStore_WriteWithIDIsIdempotent(t *testing.T) {
+	store, _ := newPGStore(t)
+	ctx := context.Background()
+	const id = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+	ev := Event{ID: id, Scope: "p1", Actor: User("sean", "sean"), Verb: "rotate", Target: Target{Kind: "secret", ID: "s1"}}
+	for range 2 {
+		if err := store.Write(ctx, ev); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+	}
+	page, err := store.List(ctx, Filter{Scope: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Events) != 1 || page.Events[0].ID != id {
+		t.Fatalf("events = %+v, want one with id %s", page.Events, id)
+	}
+	// An event with no id is still assigned one, and never deduplicated.
+	ev.ID = ""
+	for range 2 {
+		if err := store.Write(ctx, ev); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+	}
+	if page, _ := store.List(ctx, Filter{Scope: "p1"}); len(page.Events) != 3 {
+		t.Fatalf("%d events, want 3", len(page.Events))
+	}
+}

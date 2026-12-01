@@ -302,6 +302,7 @@ func startZitadel(ctx context.Context, projectDir string, spec Spec) error {
 
 	fmt.Printf("  %s: zitadel %s starting on :%d (host process, data %s)\n",
 		spec.Name, ZitadelVersion, spec.Port, shortPath(projectDir, dataDir))
+	fmt.Printf("  %s: %s\n", spec.Name, zitadelAllInterfacesNotice)
 
 	if err := waitZitadelReady(ctx, spec, pid, zitadelReadyTimeout); err != nil {
 		return fmt.Errorf("host-infra %s: %w\n  logs: %s", spec.Name, err, shortPath(projectDir, logPath))
@@ -693,6 +694,23 @@ func extractZitadelFor(archive, dest, goos string) error {
 	}
 	return fmt.Errorf("archive %s contained no `%s` executable", archive, memberName)
 }
+
+// zitadelAllInterfacesNotice says, at every host start, what EXTERNALDOMAIN
+// (localhost, below) does not: the host process listens on EVERY interface.
+// Zitadel binds ":<port>" unconditionally — cmd/start/start.go's listen() has
+// no address setting through v4.20.5 and on main — so nothing forge passes can
+// narrow it, and a networked host exposes this dev instance to its network.
+// The Compose idp service publishes on 127.0.0.1 only, but is a standalone
+// issuer, not a drop-in replacement for managed host identity.
+const zitadelAllInterfacesNotice = "listening on all interfaces, not only loopback (Zitadel has no listen-address setting)\n" +
+	"    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:\n" +
+	"      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.\n" +
+	"      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with\n" +
+	"         runtime = forge.OnCompose {service = \"idp\", env = {\"IDP_PORT\": str(_idp_port)}} (not a deploy field).\n" +
+	"      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.\n" +
+	"         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;\n" +
+	"         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.\n" +
+	"         See `forge skill load auth/external-provider` before restarting with `forge env up dev`."
 
 // zitadelEnv is the process environment for the IdP — the SAME variables
 // the compose service set, with the same values, so the container path and

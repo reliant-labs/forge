@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -96,7 +97,13 @@ func NewStore(db DB, opts ...StoreOption) *Store {
 	return s
 }
 
-// Write inserts ev. The store assigns the id; a zero OccurredAt is now.
+// uuidRE is the textual shape of a uuid, the type of activity_events.id.
+var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// Write inserts ev; a zero OccurredAt is now. An empty ID is assigned by the
+// store. A caller-set ID (a uuid) makes the write idempotent: a retried write
+// of the same event, or any later write with that ID, records nothing new and
+// returns nil.
 func (s *Store) Write(ctx context.Context, ev Event) error {
 	ev.normalize()
 	detail := []byte("{}")
@@ -107,11 +114,20 @@ func (s *Store) Write(ctx context.Context, ev Event) error {
 		}
 		detail = b
 	}
-	_, err := s.db.Exec(ctx, `INSERT INTO `+s.table+` (occurred_at, scope, actor_id, actor_name, actor_kind, verb,
-		target_kind, target_id, target_label, env, via, procedure, detail, trace_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-		ev.OccurredAt, ev.Scope, ev.Actor.ID, ev.Actor.Name, string(ev.Actor.Kind), ev.Verb,
-		ev.Target.Kind, ev.Target.ID, ev.Target.Label, ev.Env, ev.Via, ev.Procedure, string(detail), ev.TraceID)
+	cols := `occurred_at, scope, actor_id, actor_name, actor_kind, verb,
+		target_kind, target_id, target_label, env, via, procedure, detail, trace_id`
+	vals := `$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14`
+	args := []any{ev.OccurredAt, ev.Scope, ev.Actor.ID, ev.Actor.Name, string(ev.Actor.Kind), ev.Verb,
+		ev.Target.Kind, ev.Target.ID, ev.Target.Label, ev.Env, ev.Via, ev.Procedure, string(detail), ev.TraceID}
+	conflict := ""
+	if ev.ID != "" {
+		if !uuidRE.MatchString(ev.ID) {
+			return fmt.Errorf("activity store: event id %q is not a uuid", ev.ID)
+		}
+		cols, vals, conflict = cols+", id", vals+", $15", " ON CONFLICT (id) DO NOTHING"
+		args = append(args, ev.ID)
+	}
+	_, err := s.db.Exec(ctx, `INSERT INTO `+s.table+` (`+cols+`) VALUES (`+vals+`)`+conflict, args...)
 	if err != nil {
 		return fmt.Errorf("activity store: insert: %w", err)
 	}

@@ -204,15 +204,16 @@ func insertTelemetryPolicies(items []any, e *envTelemetry, refs map[string]colle
 // joins the policy forge already renders for it instead (deploy.Context).
 func standalonePolicyAttachment(a telemetry.Attachment) bool {
 	switch a {
-	case telemetry.AttachManifests, telemetry.AttachObservability, telemetry.AttachManagedDatabase:
+	case telemetry.AttachManifests, telemetry.AttachObservability, telemetry.AttachManagedDatabase, telemetry.AttachKeyValueStore:
 		return true
 	}
 	return false
 }
 
 // groupEnd is the index of the last object on cluster c of the Manifests
-// group source names ("manifests:<name>") or of the ManagedDatabase it names
-// ("manageddatabase:<name>": the objects its record expanded into, grouped by
+// group source names ("manifests:<name>") or of the ManagedDatabase or
+// ManagedKeyValueStore it names ("manageddatabase:<name>",
+// "keyvaluestore:<name>": the objects its record expanded into, grouped by
 // name like every object forge renders), -1 when there is none.
 func groupEnd(items []any, source, c string) int {
 	group := func(l map[string]string) string { return l[WorkloadLabel] }
@@ -220,6 +221,9 @@ func groupEnd(items []any, source, c string) int {
 	if !ok {
 		name, ok = strings.CutPrefix(source, "manageddatabase:")
 		group = ManifestGroup
+	}
+	if !ok {
+		name, ok = strings.CutPrefix(source, "keyvaluestore:")
 	}
 	if !ok || name == "" {
 		return -1

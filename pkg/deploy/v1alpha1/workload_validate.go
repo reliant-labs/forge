@@ -369,7 +369,41 @@ func (s WorkloadSpec) Validate(p Profile) error {
 
 	// --- profile ---
 	errs = append(errs, profileViolations(s, p)...)
+	if p == ProfileRestricted {
+		errs = append(errs, restrictedSidecarErrors(s)...)
+	}
 	return errors.Join(errs...)
+}
+
+// restrictedSidecarErrors is what the Restricted profile adds for a sidecar
+// beyond its field classification (FieldProfiles "sidecars.*"):
+//
+//   - its image is registry-qualified and pinned, as the main image is
+//     there (ValidateImage): the platform pulls it from a registry the
+//     hosted user does not control;
+//   - on a job or a cron it is NATIVE. A Job's pod finishes only when every
+//     regular container has exited, and a plain sidecar runs until it is
+//     killed, so the run would never complete: it would hold its metered
+//     reservation until its deadline and, under concurrencyPolicy Forbid,
+//     skip every tick after it. A native sidecar is stopped by the kubelet
+//     once the main container exits. Full leaves this to the author, who may
+//     run a sidecar that quits by itself.
+func restrictedSidecarErrors(s WorkloadSpec) []error {
+	var errs []error
+	batch := s.EffectiveKind() == KindJob || s.EffectiveKind() == KindCron
+	for _, c := range s.Sidecars {
+		label := fmt.Sprintf("sidecars[%s]", c.Name)
+		if c.Image != "" && !strings.ContainsAny(c.Image, " \t\n") {
+			if err := ValidateImage(c.Image); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", label, err))
+			}
+		}
+		if batch && !c.Native {
+			errs = append(errs, fmt.Errorf("%s: a %s's pod finishes only when every container exits, and a plain sidecar runs until it is killed, so the run would never complete: set native = true, and the kubelet stops it after the main container exits",
+				label, s.EffectiveKind()))
+		}
+	}
+	return errs
 }
 
 // autoscaleErrors checks an autoscaled spec: the range itself, and the

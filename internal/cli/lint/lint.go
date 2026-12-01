@@ -1284,18 +1284,21 @@ func describeHiddenRules(byRule map[string]int) string {
 // so every lane that shells golangci-lint takes golangci-lint's machine-global
 // lock ($TMPDIR/golangci-lint.lock) the same way.
 //
-// Inside a heavy slot of its own (cmdutil.HoldsOwnHeavySlot; `forge lint`
-// takes one) it passes --allow-parallel-runners, which drops the lock. The
-// lock exists because two full golangci-lint runs at once can exhaust a small
-// machine's memory, and the slot already bounds that: slots are sized at
-// GiBPerSlot of memory each (pkg/hostslot). Keeping the lock as well made
-// every golangci-lint on the machine run one at a time while each queued run
-// held a slot it could not use — measured on a 16-CPU Mac, three scoped lints
-// started together finished in 5s, 10s and 13s under the lock and in 4s each
-// without it.
+// Inside a heavy slot (cmdutil.RunsInsideHeavySlot: one `forge lint` took
+// itself, or one it inherited from whatever ran it — the Reliant shell tool
+// takes a slot for every heavy command) it passes --allow-parallel-runners,
+// which drops the lock. The lock exists because two full golangci-lint runs
+// at once can exhaust a small machine's memory, and the slot already bounds
+// that: slots are sized at GiBPerSlot of memory each (pkg/hostslot). Keeping
+// the lock as well made every golangci-lint on the machine run one at a time
+// while each queued run held a slot it could not use — measured on a 16-CPU
+// Mac, three scoped lints started together finished in 5s, 10s and 13s under
+// the lock and in 4s each without it. Keying this to a slot of forge's OWN
+// left the lock on under Reliant, where the slot is always inherited: scoped
+// lints took 15-53 minutes on a loaded shared host, golangci-lint idle at
+// 0.3% CPU behind other agents' runs.
 //
-// Outside a slot (the limit is off, the slot was inherited from a parent that
-// may run several children in it, or the limiter is broken) it passes
+// Outside any slot (the limit is off, or the limiter is broken) it passes
 // --allow-serial-runners: keep the lock and drop only its deadline. Without
 // either flag golangci-lint gives the lock five seconds and then exits 3 with
 // "parallel golangci-lint is running", which on a shared box fails `forge
@@ -1307,7 +1310,7 @@ func describeHiddenRules(byRule map[string]int) string {
 // before the serial flag.
 func golangciRunArgs(extra []string, paths []string) []string {
 	lock := "--allow-serial-runners"
-	if cmdutil.HoldsOwnHeavySlot() {
+	if cmdutil.RunsInsideHeavySlot() {
 		lock = "--allow-parallel-runners"
 	}
 	args := append([]string{"run", lock}, extra...)
@@ -1330,7 +1333,7 @@ func golangciGateArgs(_ *lintRunCtx, pkgs []string) []string {
 // invocation that never reported.
 //
 // It no longer leads with golangci-lint's machine-global lock. forge passes
-// --allow-serial-runners or, inside its own heavy slot, --allow-parallel-runners
+// --allow-serial-runners or, inside a heavy slot, --allow-parallel-runners
 // on every invocation (golangciRunArgs), so a contended lock never fails the
 // run after five seconds. What is
 // left is a golangci-lint that could not start at all — most often an old
@@ -1339,7 +1342,7 @@ func golangciGateArgs(_ *lintRunCtx, pkgs []string) []string {
 const typedAccessGuardUnavailableHint = "read the golangci-lint output above — it exited before reporting. The usual " +
 	"causes are a golangci-lint too old for this project's .golangci.yml (the version CI pins is in " +
 	".github/workflows) or a config it cannot load. A lock held by another golangci-lint on this machine is " +
-	"NOT the cause: forge runs it with --allow-serial-runners (or --allow-parallel-runners inside its own heavy slot), so a " +
+	"NOT the cause: forge runs it with --allow-serial-runners (or --allow-parallel-runners inside a heavy slot), so a " +
 	"contended lock waits its turn instead of failing"
 
 // bufMissingReason completes "buf lint did NOT run: …".

@@ -10,7 +10,7 @@
 # `go test -short` over the shard's packages: the packages run side by side
 # (-p = the runner's cores), vet runs, and a package whose inputs main's build
 # cache already holds a result for replays it. The -short tier is held
-# cache-sound (reliant.md, "Testing tiers"), so that replay is correct.
+# cache-sound (docs/ci.md, "Testing tiers"), so that replay is correct.
 #
 # OUTPUT. The `go test -json` stream goes to $CI_TEST_JSON (default
 # test-shard.json) so it can be uploaded; the console gets the package lines

@@ -130,6 +130,13 @@ spec:
 		if err != nil || len(got) != 0 {
 			t.Errorf("a shared Workload has no sole owner and binds nothing: %v %v", got, err)
 		}
+		// A hosted Workload's sidecars are its owner's slots too: plain as
+		// container:, native as init:.
+		withSidecars := "apiVersion: forge.dev/v1alpha1\nkind: Workload\nmetadata: {name: api}\nspec:\n  image: \"r/managed@sha256:7\"\n  sidecars:\n  - {name: sidecar, image: \"r/side@sha256:9\"}\n  - {name: migrate, image: \"r/mig@sha256:a\", native: true}\n"
+		got, err = snapshotRuntimeRefs([]release.SnapshotResource{resource([]release.ConsumerKey{api}, withSidecars)}, consumers)
+		if err != nil || got[api]["container:sidecar"] != "r/side@sha256:9" || got[api]["init:migrate"] != "r/mig@sha256:a" || len(got[api]) != 3 {
+			t.Errorf("sidecar slots: %v %v", got, err)
+		}
 	})
 
 	t.Run("a StaticSite binds its frontend release", func(t *testing.T) {

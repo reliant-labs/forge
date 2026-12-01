@@ -186,7 +186,7 @@ env:
 # have lengthened the slower of them by the lint's own time, and the merge
 # queue's budget is wall time, not runner slots.
 #
-# CACHE-SOUND REPLAY. The -short tier is held cache-sound (reliant.md,
+# CACHE-SOUND REPLAY. The -short tier is held cache-sound (docs/ci.md,
 # "Testing tiers"), so a package whose inputs did not change replays main's
 # result instead of running. That needs two things this file provides:
 # test-short-warm and test-short run the same `go test` flags
@@ -1028,7 +1028,7 @@ jobs:
           # This is the documented override that turns that back into a skip.
           FORGE_E2E_REQUIRE_TOOLS: "0"
         # No -count=1: this is the -short tier, which the repo holds
-        # cache-sound (reliant.md, "Testing tiers"), so a package whose
+        # cache-sound (docs/ci.md, "Testing tiers"), so a package whose
         # inputs did not change replays its result from the build cache main
         # last saved instead of re-running. -count=1 defeated exactly that.
         run: |

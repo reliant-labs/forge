@@ -286,8 +286,8 @@ func mapServiceDefToTemplateData(svc ServiceDef, projectDir ...string) ServiceTe
 	var methods []MethodTemplateData
 	res := newMockTypeResolver(svc)
 	for _, m := range svc.Methods {
-		inType, inImp := res.qualifyWithImport(m.InputType, m.InputTypeFQ, m.InputProtoFile)
-		outType, outImp := res.qualifyWithImport(m.OutputType, m.OutputTypeFQ, m.OutputProtoFile)
+		inType, inImp := res.qualifyWithImport(m.InputType, m.InputProtoFile, m.InputGoImportPath)
+		outType, outImp := res.qualifyWithImport(m.OutputType, m.OutputProtoFile, m.OutputGoImportPath)
 		methods = append(methods, MethodTemplateData{
 			Name:            m.Name,
 			InputType:       m.InputType,
@@ -493,8 +493,11 @@ func newMockTypeResolver(svc ServiceDef) *mockTypeResolver {
 
 // qualify returns the Go type reference (e.g. "pb.GetItemRequest",
 // "reliantv1.CreateDaemonTokenRequest", "emptypb.Empty") for one message,
-// registering any foreign import it implies as a side effect.
-func (r *mockTypeResolver) qualify(msgType, fqType, protoFile string) string {
+// registering any foreign import it implies as a side effect. goImportPath
+// is the message's compiled go_package (Method.InputGoImportPath); empty —
+// a descriptor written by an older forge — derives it from protoFile's
+// directory under the project's gen/ tree.
+func (r *mockTypeResolver) qualify(msgType, protoFile, goImportPath string) string {
 	if msgType == "google.protobuf.Empty" {
 		r.needsEmp = true
 		return "emptypb.Empty"
@@ -507,7 +510,10 @@ func (r *mockTypeResolver) qualify(msgType, fqType, protoFile string) string {
 	}
 	// The proto short name, cased the way protoc-gen-go declares the type.
 	short = naming.GoCamelCase(short)
-	goPkg := GoPackageForProtoFile(protoFile, r.svc.ModulePath)
+	goPkg := goImportPath
+	if goPkg == "" {
+		goPkg = GoPackageForProtoFile(protoFile, r.svc.ModulePath)
+	}
 	// Same-file (or unknown provenance) → the service's own package, `pb`.
 	if protoFile == "" || goPkg == "" || protoFile == r.svc.ProtoFile || goPkg == r.svc.GoPackage {
 		r.needsPb = true
@@ -528,8 +534,8 @@ func (r *mockTypeResolver) qualify(msgType, fqType, protoFile string) string {
 // astutil.AddNamedImport when a stub is appended), so the qualifier and the
 // import agree whatever package clause a go_package `;name` suffix gives the
 // generated package.
-func (r *mockTypeResolver) qualifyWithImport(msgType, fqType, protoFile string) (string, GoImport) {
-	ref := r.qualify(msgType, fqType, protoFile)
+func (r *mockTypeResolver) qualifyWithImport(msgType, protoFile, goImportPath string) (string, GoImport) {
+	ref := r.qualify(msgType, protoFile, goImportPath)
 	alias, _, _ := strings.Cut(ref, ".")
 	switch alias {
 	case "pb":
@@ -625,11 +631,11 @@ func prepareServiceData(svc ServiceDef, connectV2 bool) map[string]any {
 // qualified Go type via the resolver, replacing Method.GoInputType's
 // hardcoded `pb.` assumption for the mock path.
 func inputGoType(m Method, r *mockTypeResolver) string {
-	return r.qualify(m.InputType, m.InputTypeFQ, m.InputProtoFile)
+	return r.qualify(m.InputType, m.InputProtoFile, m.InputGoImportPath)
 }
 
 func outputGoType(m Method, r *mockTypeResolver) string {
-	return r.qualify(m.OutputType, m.OutputTypeFQ, m.OutputProtoFile)
+	return r.qualify(m.OutputType, m.OutputProtoFile, m.OutputGoImportPath)
 }
 
 func buildMethodSignature(m Method, r *mockTypeResolver) string {

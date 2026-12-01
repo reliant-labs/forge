@@ -155,9 +155,9 @@ func (v *validator) target() {
 		v.add("scope", fmt.Sprintf("%q must be project or platform", t.Scope))
 	}
 	switch t.Attachment {
-	case AttachWorkload, AttachHostInfra, AttachManifests, AttachObservability, AttachManagedDatabase:
+	case AttachWorkload, AttachHostInfra, AttachManifests, AttachObservability, AttachManagedDatabase, AttachKeyValueStore:
 	default:
-		v.add("attachment", fmt.Sprintf("%q is not one of workload, hostinfra, manifests, observability, manageddatabase", t.Attachment))
+		v.add("attachment", fmt.Sprintf("%q is not one of workload, hostinfra, manifests, observability, manageddatabase, keyvaluestore", t.Attachment))
 	}
 	if t.Origin != OriginDeclared && t.Origin != OriginDefault {
 		v.add("origin", fmt.Sprintf("%q must be empty (declared) or default", t.Origin))

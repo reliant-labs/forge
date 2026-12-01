@@ -201,37 +201,70 @@ func ValidateSnapshotBindings(s Snapshot) error {
 		spec, _ := body["spec"].(map[string]any)
 		if api == "forge.dev/v1alpha1" && kind == "Workload" {
 			// Managed Workload's primary image is spec.image, not a Pod
-			// template. Its explicit sole owner names the primary container.
-			// Hosted observation has one image measurement; do not infer
-			// additional runtime slots even when their digests happen to agree.
+			// template, and each sidecar's is spec.sidecars[].image: the
+			// runtime slots are exactly those, named as the release binds
+			// them (container:<workload>, then container:<sidecar> or, for a
+			// native one, init:<sidecar>). Its explicit sole owner names them.
+			// Do not infer any other runtime slot, even when its digest
+			// happens to agree.
 			if len(r.Owners) != 1 || r.Owners[0].Cluster != r.Key.Cluster || r.Owners[0].Workload != name {
 				return snapshotBad("managed Workload requires its exact sole consumer owner")
 			}
 			owner := r.Owners[0]
-			slot := "container:" + owner.Workload
+			image, _ := spec["image"].(string)
+			slots := map[string]string{"container:" + owner.Workload: image}
+			for _, field := range []string{"initContainers", "containers"} {
+				if value, present := spec[field]; present && value != nil {
+					list, ok := value.([]any)
+					if !ok || len(list) != 0 {
+						return snapshotBad("managed Workload supports only its declared primary and sidecar runtime slots")
+					}
+				}
+			}
+			if value, present := spec["sidecars"]; present && value != nil {
+				list, ok := value.([]any)
+				if !ok {
+					return snapshotBad("managed Workload sidecars are not a list")
+				}
+				for _, raw := range list {
+					sc, ok := raw.(map[string]any)
+					if !ok {
+						return snapshotBad("invalid managed Workload sidecar")
+					}
+					scName, _ := sc["name"].(string)
+					scImage, _ := sc["image"].(string)
+					prefix := "container:"
+					if native, _ := sc["native"].(bool); native {
+						prefix = "init:"
+					}
+					slot := prefix + scName
+					if _, dup := slots[slot]; dup || scName == "" {
+						return snapshotBad("managed Workload sidecar slot %s is declared twice or unnamed", slot)
+					}
+					slots[slot] = scImage
+				}
+			}
 			runtimeSlots := 0
 			for candidate := range bindings[owner] {
 				if strings.HasPrefix(candidate, "container:") || strings.HasPrefix(candidate, "init:") {
 					runtimeSlots++
 				}
 			}
-			a, exists := bindings[owner][slot]
-			image, _ := spec["image"].(string)
-			if !exists || runtimeSlots != 1 || a.artifact.Kind != KindOCI || image != a.ref {
+			if runtimeSlots != len(slots) {
 				return snapshotBad("managed Workload image/primary binding mismatch for %v", owner)
 			}
-			for _, field := range []string{"sidecars", "initContainers", "containers"} {
-				if value, present := spec[field]; present && value != nil {
-					list, ok := value.([]any)
-					if !ok || len(list) != 0 {
-						return snapshotBad("managed Workload supports only its declared primary runtime slot")
-					}
+			for slot, ref := range slots {
+				a, exists := bindings[owner][slot]
+				if !exists || a.artifact.Kind != KindOCI || ref != a.ref {
+					return snapshotBad("managed Workload image/primary binding mismatch for %v/%s", owner, slot)
 				}
 			}
 			if seen[owner] == nil {
 				seen[owner] = map[string]bool{}
 			}
-			seen[owner][slot] = true
+			for slot := range slots {
+				seen[owner][slot] = true
+			}
 			continue
 		}
 		if api == "forge.dev/v1alpha1" && kind == "StaticSite" {

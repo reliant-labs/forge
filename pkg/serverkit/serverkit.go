@@ -140,6 +140,10 @@ type Server struct {
 	RequestIDMiddleware       func() func(http.Handler) http.Handler
 	HTTPMiddleware            func(http.Handler) http.Handler
 
+	// NoCORS declares that this server has no browser clients, so
+	// development needs no CORSMiddleware; see Edge.NoCORS.
+	NoCORS bool
+
 	// FlowChecks are the APP-FLOW health assertions this service exposes at
 	// GET /flow-health. They are the readiness/liveness analogue for an
 	// END-TO-END invariant only this service can assert (it holds the state

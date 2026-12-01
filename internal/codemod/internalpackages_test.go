@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -559,6 +560,9 @@ func TestInternalPackages_OwnershipRecordsFollow(t *testing.T) {
 }
 
 func TestInternalPackages_ModesAreKept(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits do not apply on windows")
+	}
 	dir := writeTree(t, ipProject(nil))
 	p := filepath.Join(dir, "pkg", "middleware", "middleware.go")
 	if err := os.Chmod(p, 0o600); err != nil {

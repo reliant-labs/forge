@@ -96,6 +96,9 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 			IngressEnabled:  true,
 			HasFrontend:     hasFrontend,
 			NoIdentity:      !g.declaresIdentity(),
+			// The dev env's `_observability` follows the feature, as
+			// docker-compose.yml's telemetry services do.
+			NoObservability: !g.Features.ObservabilityEnabled(),
 			SessionReplay:   hasFrontend,
 			FrontendName:    g.FrontendName,
 			FrontendIdent:   naming.KCLIdentifier(g.FrontendName),

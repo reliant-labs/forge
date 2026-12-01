@@ -69,12 +69,23 @@ func degradeWithoutDocker(ctx context.Context, e *KCLEntities, env string, targe
 			"start Docker and re-run; or bind the service to a runtime that needs no daemon (forge.OnHost, or forge.HostInfra for Postgres and the dev IdP); or mark it `optional = True` on its forge.OnCompose if the app runs without it")
 	}
 
+	dependents, collectorSkipped := dropOptionalCompose(e, optional)
+	printNoDockerSkip(w, env, optional, dependents, collectorSkipped, dockerErr)
+	return nil
+}
+
+// dropOptionalCompose removes the named optional compose workloads from e,
+// with every workload that requires one of them (transitively), and records
+// them in e.OptionalSkipped so the deploy phase drops the same ones. It
+// returns the dependents it dropped and whether the env's local telemetry
+// collector was among them, in which case local telemetry is turned off.
+func dropOptionalCompose(e *KCLEntities, names []string) (dependents []string, collectorSkipped bool) {
 	skip := map[string]bool{}
-	for _, n := range optional {
+	for _, n := range names {
 		skip[n] = true
 	}
-	collectorSkipped := skip[localCollectorWorkload(e)]
-	dependents := closeOverRequires(e, skip)
+	collectorSkipped = skip[localCollectorWorkload(e)]
+	dependents = closeOverRequires(e, skip)
 
 	kept := make([]WorkloadEntity, 0, len(e.Workloads))
 	for _, wl := range e.Workloads {
@@ -88,8 +99,7 @@ func degradeWithoutDocker(ctx context.Context, e *KCLEntities, env string, targe
 	if collectorSkipped {
 		disableLocalTelemetry(e)
 	}
-	printNoDockerSkip(w, env, optional, dependents, collectorSkipped, dockerErr)
-	return nil
+	return dependents, collectorSkipped
 }
 
 // disableLocalTelemetry turns local telemetry off for this run: the collector

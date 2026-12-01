@@ -26,7 +26,9 @@ import (
 // ONCE. Authentication is code now, not forge.yaml config: SetupAuth picks
 // the validator (default JWT from env) and the generated cmd serve wiring
 // calls it. Write-if-absent — the user owns the file after first emit.
-func generateAuthSetup(modulePath string, projectDir string) error {
+//
+// signIn is features.sign_in; off, the login broker is not scaffolded.
+func generateAuthSetup(modulePath string, projectDir string, signIn bool) error {
 	fmt.Println("🔧 Scaffolding auth setup (internal/app/auth.go)...")
 
 	modPath := modulePath
@@ -45,8 +47,29 @@ func generateAuthSetup(modulePath string, projectDir string) error {
 	if wrote {
 		fmt.Println("  ✅ Scaffolded internal/app/auth.go (SetupAuth — yours to edit)")
 	}
-	return generateLoginBroker(modPath, projectDir)
+	return generateLoginBrokerIf(signIn, modPath, projectDir)
 }
+
+// generateLoginBrokerIf is generateLoginBroker when features.sign_in is on.
+// Off, nothing is born and nothing is recorded, so turning the feature back
+// on (declaring the broker's config fields, or dropping the pin) births the
+// broker on the next run. A broker still on disk is left alone — it is the
+// project's file — and named, because a pin that says "no sign-in" beside a
+// broker that serves one is a contradiction only the owner can settle.
+func generateLoginBrokerIf(signIn bool, modulePath, projectDir string) error {
+	if signIn {
+		return generateLoginBroker(modulePath, projectDir)
+	}
+	if _, err := os.Stat(filepath.Join(projectDir, "internal", "app", "login_broker.go")); err == nil {
+		fmt.Printf("  ⚠️  features.sign_in is off, but internal/app/login_broker.go is still here (forge leaves your file alone). "+
+			"Removing forge's browser sign-in: `%s skill load %s`\n", Name(), signInOptOutPlaybook)
+	}
+	return nil
+}
+
+// signInOptOutPlaybook is the migration playbook that removes forge's
+// browser sign-in from a project that does not use it.
+const signInOptOutPlaybook = "migrations/v1.15.0/sign-in-opt-out"
 
 // generateLoginBroker scaffolds internal/app/login_broker.go: the server half
 // of the API-only sign-in flow, so a project that wants its own sign-in

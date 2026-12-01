@@ -1,6 +1,6 @@
 ---
 name: observability/third-party/runtimes
-description: Where a forge.Telemetry declaration is collected, per runtime — forge env up (the local telemetry agent, the .forge/logs/.telemetry includes, the agent log, the upgrade row for older otel-collector.yaml), forge's cluster node agent (no address pulls, mounted Secrets), Reliant hosted (shape-telemetry + collects-telemetry, the 5000/20 caps, allow required, scope platform refused), and your own collector (Observability.telemetry_collector, forge.telemetry_targets and forge.telemetry_collector with the exact call and what to splice), and the default telemetry of a forge.ManagedDatabase (ManagedDatabase.telemetry, default_telemetry, forge.managed_database_telemetry, forge.cnpg_operator_telemetry).
+description: Where a forge.Telemetry declaration is collected, per runtime — forge env up (the local telemetry agent, the .forge/logs/.telemetry includes, the agent log, the upgrade row for older otel-collector.yaml), forge's cluster node agent (no address pulls, mounted Secrets), Reliant hosted (shape-telemetry + collects-telemetry, the 5000/20 caps, allow required, scope platform refused), and your own collector (Observability.telemetry_collector, forge.telemetry_targets and forge.telemetry_collector with the exact call and what to splice), and the default telemetry of a forge.ManagedDatabase (ManagedDatabase.telemetry, default_telemetry, forge.managed_database_telemetry, forge.cnpg_operator_telemetry) and of a forge.KeyValueStore (forge.key_value_store_telemetry).
 ---
 
 # Where a Telemetry is collected
@@ -130,7 +130,7 @@ Three things bite. **Mount every referenced Secret non-optional** at `<mount_roo
 
 ## A ManagedDatabase
 
-A `forge.ManagedDatabase` is the one system forge watches with no line, because forge renders it (a CloudNativePG Cluster, on a cluster or by the platform on `forge.OnHosted`). Its default is an ordinary `forge.Telemetry`, `forge.managed_database_telemetry(name)`, collected like any other (the node agent, your `telemetry_collector`, or the platform). It covers the instances' `:9187` exporter under `forge.MANAGED_DATABASE_METRICS_ALLOW` (`sample_limit` 2000), the Postgres JSON logs (`record.error_severity` → severity), a tcp check on 5432, and a dashboard with id `<name>-postgres`. Its service name is `<name>-postgres`, attachment `manageddatabase`. A host-run Postgres (`HostInfra`) gets no default.
+A `forge.ManagedDatabase` is watched with no line, because forge renders it (a CloudNativePG Cluster, on a cluster or by the platform on `forge.OnHosted`). Its default is an ordinary `forge.Telemetry`, `forge.managed_database_telemetry(name)`, collected like any other (the node agent, your `telemetry_collector`, or the platform). It covers the instances' `:9187` exporter under `forge.MANAGED_DATABASE_METRICS_ALLOW` (`sample_limit` 2000), the Postgres JSON logs (`record.error_severity` → severity), a tcp check on 5432, and a dashboard with id `<name>-postgres`. Its service name is `<name>-postgres`, attachment `manageddatabase`. A host-run Postgres (`HostInfra`) gets no default.
 
 ```kcl
 forge.ManagedDatabase {name = "orders", ...}                     # watched by default
@@ -147,5 +147,9 @@ A declared `telemetry` **replaces** the default. To keep series from your own mo
 ```kcl
 forge.Observability {telemetry = [forge.cnpg_operator_telemetry("prod-hub") | {namespaces = ["cnpg-system"]}]}
 ```
+
+## A KeyValueStore
+
+A `forge.KeyValueStore` on `forge.OnCluster` or `forge.OnHosted` is watched with no line too, for the same reason: forge renders its Valkey pod. `forge.key_value_store_telemetry(name, mode, env)` covers the redis_exporter sidecar's `:9121` under `forge.KEY_VALUE_STORE_METRICS_ALLOW` (`sample_limit` 1000), the Valkey container's logs, a tcp check on 6379 and a dashboard. With observability on, it also carries alert rules for the store: down, rejecting connections, and, durable, memory near maxmemory, OOM-refused writes, failing persistence. Its service name is `<name>-valkey`, attachment `keyvaluestore`, ports `metrics` and `valkey`. A compose or external store gets no default. `telemetry` replaces it and `default_telemetry = False` turns it off, as for a database. The alerts are a list, so extend with `_d | {alerts = _d.alerts + [_mine]}`, never a bare `| {alerts = [...]}`, which merges index by index. Details: `deploy/key-value-store`.
 
 **No NetworkPolicy by default.** One selecting the instances would deny every other Postgres caller. When the database's namespace already denies ingress, admit the collector on 9187 and 5432 yourself, or set `network_policy = True` in the override. forge then renders a policy beside the database's objects.

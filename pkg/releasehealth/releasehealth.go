@@ -1025,7 +1025,14 @@ func Evaluate(in Input) Report {
 // that it barely served.
 func (r Report) unproven() bool {
 	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != "" ||
-		slices.ContainsFunc(r.NotEvaluated, func(e string) bool { return strings.HasPrefix(e, NotEvaluatedAI) })
+		slices.ContainsFunc(r.NotEvaluated, AIHolds)
+}
+
+// requestsProve reports whether r's request and browser evidence alone, with
+// no fail finding, would prove the release good: what tells an INCONCLUSIVE
+// held by its AI evidence from one held by too little traffic.
+func (r Report) requestsProve() bool {
+	return verdictOf(r.Findings, r.AfterComplete, r.Services, gaugeOf(r.Thresholds), false) == Pass
 }
 
 // WithStandingAlerts applies the critical-alert rule to a judged report from
@@ -1348,6 +1355,10 @@ const (
 	ReasonWindowOpen         = "window_open"
 	ReasonNoRequestTelemetry = "no_request_telemetry"
 	ReasonLowTraffic         = "low_traffic"
+	// ReasonAINotEvaluated: the requests would prove the release good, but
+	// AI calls that exist could not be judged (unread, below ai_min_calls,
+	// or not the judged release's version); see AIHolds.
+	ReasonAINotEvaluated = "ai_not_evaluated"
 )
 
 // NoRequestTelemetry reports whether not one service sent a request in
@@ -1387,6 +1398,8 @@ func InconclusiveCode(r Report) string {
 		return ReasonStandingCritical
 	case !r.AfterComplete:
 		return ReasonWindowOpen
+	case len(r.AIHeld()) > 0 && r.requestsProve():
+		return ReasonAINotEvaluated
 	case r.NoRequestTelemetry():
 		return ReasonNoRequestTelemetry
 	case r.hasThinBaseline():
@@ -1417,6 +1430,13 @@ func InconclusiveWhy(r Report) string {
 	}
 	if !r.AfterComplete {
 		return fmt.Sprintf("the after window has not finished (it ends %s)", r.AfterEnds().UTC().Format(time.RFC3339))
+	}
+	if held := r.AIHeld(); len(held) > 0 && r.requestsProve() {
+		notes := make([]string, len(held))
+		for i, e := range held {
+			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedAI))
+		}
+		return "the requests would pass the release, but its AI calls could not be judged: " + strings.Join(notes, "; ")
 	}
 	if r.NoRequestTelemetry() {
 		return noRequestTelemetryWhy(r)

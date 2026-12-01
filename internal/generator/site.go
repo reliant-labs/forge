@@ -147,11 +147,13 @@ repos:
 `
 }
 
-// kclModLockPath is the lock kpm writes beside deploy/kcl/kcl.mod on the first
-// render. A scaffold's kcl.mod has no dependencies, so kpm writes it byte-empty
-// and the same every time; writing it with the scaffold puts it in the user's
-// first commit, where the render that would otherwise create it after that
-// commit makes the checkout look dirty to the next deploy.
+// kclModLockPath is the lock KCL's package manager writes beside
+// deploy/kcl/kcl.mod when it resolves the module (forge v1.14 and earlier did
+// on the first render; the `kcl` CLI still does). A scaffold's kcl.mod has
+// no dependencies, so that lock is byte-empty and the same every time; writing
+// it with the scaffold puts it in the user's first commit, where a tool that
+// would otherwise create it after that commit makes the checkout look dirty
+// to the next deploy.
 const kclModLockPath = "deploy/kcl/kcl.mod.lock"
 
 // siteGitignore keeps forge's per-developer state out of a site's commits

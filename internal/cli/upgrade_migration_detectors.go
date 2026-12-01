@@ -56,6 +56,10 @@ func migrationDetector(name string) (func(projectRoot string) bool, bool) {
 		// The codemod's own decision: a page whose entity type import
 		// collides with another import of the file.
 		return projectNeedsEntityTypeAlias, true
+	case "unused-sign-in":
+		// forge's browser sign-in still on disk in a project nobody signs
+		// in to through a browser (the v1.15.0 sign-in-opt-out playbook).
+		return projectHasUnusedSignIn, true
 	}
 	return nil, false
 }
@@ -72,6 +76,43 @@ func projectNeedsEntityTypeAlias(projectRoot string) bool {
 	}
 	rep, err := c.Run(projectRoot, codemod.Options{})
 	return err == nil && (rep.Changed() || len(rep.Next) > 0)
+}
+
+// projectHasUnusedSignIn is the v1.15.0 sign-in-opt-out playbook's detection
+// (`forge-detect unused-sign-in`): the project still carries forge's browser
+// sign-in — internal/app/login_broker.go, the broker's config fields, or
+// idp-steps.yaml — and nothing in the tree signs anyone in through it. That is
+// a project that declares no identity (codegen.ProjectDeclaresIdentity, which
+// errs toward yes) and either has no frontend at all or declared
+// `--auth-mode none`. A frontend with no identity.k may still use the broker
+// against an issuer of its own, so it is not offered the playbook.
+//
+// `features: {sign_in: true}` is the project saying it does use it (a frontend
+// or app outside this repo calls /auth/*): the playbook is not offered. A pin
+// to false is not the end of it: the playbook stays listed until the files are
+// gone too.
+func projectHasUnusedSignIn(projectRoot string) bool {
+	if cfg, err := config.LoadProjectDir(projectRoot); err == nil && cfg != nil {
+		if !cfg.IsServiceKind() || (cfg.Features.Pinned(config.FeatureSignIn) && cfg.Features.SignInEnabled()) {
+			return false
+		}
+	}
+	_, brokerErr := os.Stat(filepath.Join(projectRoot, "internal", "app", "login_broker.go"))
+	_, stepsErr := os.Stat(filepath.Join(projectRoot, "idp-steps.yaml"))
+	if brokerErr != nil && stepsErr != nil && !config.DeclaresSignInConfigFields(projectRoot) {
+		return false
+	}
+	if codegen.ProjectDeclaresIdentity(projectRoot) {
+		return false
+	}
+	if codegen.ProjectHasNoSignIn(projectRoot) {
+		return true
+	}
+	if len(config.DiscoverInRepoFrontends(projectRoot)) > 0 {
+		return false
+	}
+	_, rootFrontend := config.DiscoverRootFrontend(projectRoot)
+	return !rootFrontend
 }
 
 // migrationDetectionCommands are the in-process commands a detection script

@@ -18,8 +18,17 @@ if <go.mod requires github.com/reliant-labs/forge>; then
 else
   v=<forge_version from forge.yaml>
 fi
-go install "github.com/reliant-labs/forge/cmd/forge@${v}"
+bin=$(FORGE_PIN="$v" sh scripts/forge.sh --path)   # that version's signed release binary
+cp "$bin" "$(go env GOPATH)/bin/forge"
 ```
+
+`scripts/forge.sh` (the launcher the Taskfile's FORGE runs too) downloads the
+version's release archive (about 60 MB), checks it against the checksums signed
+for that release (the `@reliantlabs/forge` npm package of the same version
+carries them), and caches it. Only a version no release serves (a
+pseudo-version) is compiled from source, by `go install`, about 1.5 GB of
+modules on a cold runner. A workflow scaffolded before v1.15.0 still ran that
+`go install` for every version: `forge fix ci-forge-release-binary` moves it.
 
 go.mod's forge requirement is the forge the code compiles against and the
 one that generated it, so **bumping forge in go.mod is the whole upgrade** — the

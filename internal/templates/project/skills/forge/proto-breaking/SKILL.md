@@ -42,7 +42,7 @@ message User {
 }
 ```
 
-The `reserved` declarations are what make the removal safe. Without them, a future contributor could renumber tag 2 onto a new field of a different type — and deployed clients that still send tag 2 as a string would silently corrupt the new field. The breaking-change detector flags removal-without-reserve for exactly this reason.
+The `reserved` declarations are what make the removal safe. Without them, a future contributor could renumber tag 2 onto a new field of a different type — and deployed clients that still send tag 2 as a string would silently corrupt the new field. Under `WIRE`/`WIRE_JSON` the detector flags removal-without-reserve for exactly this reason; under `FILE` (forge's default, below) it flags every removal, reserved or not — see "Allowing a deliberate break".
 
 ### Worked example: renaming an RPC
 
@@ -114,14 +114,14 @@ buf breaking --against 'https://github.com/<owner>/<repo>.git#branch=main'
 buf breaking --against '.git#ref=<sha>'
 ```
 
-The standard rule category to enforce is `WIRE_JSON` — it catches anything that breaks existing wire-format clients (added/removed enum values, type-changed fields, removed RPCs, renumbered fields, deleted oneof variants, JSON-name conflicts). Tighten to `WIRE` if you don't ship JSON; loosen to `FILE` only if you don't care about cross-version client compatibility (uncommon).
+buf's categories, strictest first: `FILE` ⊃ `PACKAGE` ⊃ `WIRE_JSON` ⊃ `WIRE`. `FILE` (buf's default, and what the scaffolded `buf.yaml` declares) also guards generated source: deleting a field fails `FIELD_NO_DELETE` even when its number and name are reserved, and moving a message between files fails. `WIRE_JSON` guards only what deployed clients see on the wire and in JSON — so a removal is allowed once its number and name are reserved. `WIRE` additionally allows renames, so use it only if you don't ship JSON.
 
 ```yaml
-# buf.yaml
+# buf.yaml (as scaffolded)
 version: v2
 breaking:
   use:
-    - WIRE_JSON
+    - FILE
 ```
 
 A clean exit means the change is non-breaking. A non-empty output lists each rule violation with file/line — fix or deprecate-then-rev each one.
@@ -131,7 +131,7 @@ A clean exit means the change is non-breaking. A non-empty output lists each rul
 - **Deprecate first, remove later.** The deprecation window is typically one minor version unless the team has explicit reason to extend it.
 - **Reserve removed tags AND names.** `reserved 2;` and `reserved "name";` together. Otherwise the detector correctly flags the removal as unsafe.
 - **Version-rev for hard breaks.** Copy `proto/<svc>/v1/` to `v2/`, make the changes there, deprecate `v1`, delete `v1` after the window.
-- **Don't loosen the breaking-change rules below `WIRE_JSON`** unless you don't ship JSON. `FILE` is too loose for any project with an actual client.
+- **Don't loosen the breaking-change rules below `WIRE_JSON`** unless you don't ship JSON. Keep `FILE` while other code compiles against your generated stubs.
 
 <!-- @forge-only:start -->
 ## Forge CI integration
@@ -139,7 +139,7 @@ A clean exit means the change is non-breaking. A non-empty output lists each rul
 Forge generates a `.github/workflows/proto-breaking.yml` workflow that runs `buf breaking` against `main` on every PR that touches `proto/**`, `buf.yaml`, or `buf.gen.yaml`. The gate is on by default.
 
 ```yaml
-# .github/workflows/proto-breaking.yml (forge-generated, Tier-1)
+# .github/workflows/proto-breaking.yml (scaffolded once, then yours)
 on:
   pull_request:
     branches: [main]
@@ -177,33 +177,30 @@ It checks breaking changes ONLY. buf-action's defaults would also run lint and f
 
 `forge.yaml` toggles whether the workflow is generated, not which rules run — edit `buf.yaml` directly to change the rule set.
 
-## Override flags
+## Allowing a deliberate break
 
-For legitimately breaking changes the gate must allow — internal-only tools where you control every client, or a v1-deletion as part of the hard-break flow — bypass `buf breaking` for the single PR:
+The generated workflow has **no bypass marker**: it runs `buf breaking` unconditionally, and a breaking change fails the check. To land a legitimate one — internal-only protos where you control every client, the v1 deletion of the hard-break flow, or the step-3 removal under `FILE`:
 
-**Per-PR commit-message escape (recommended for one-offs).** Add this line to the PR's merge commit:
-
-```
-[skip-buf-breaking] reason: removing v1 after deprecation window
-```
-
-The forge-generated action recognises the marker and emits a warning instead of failing. The marker is auditable in git history and forces the author to write down a reason.
-
-**Per-file ignore in `buf.yaml`.** When a single file legitimately breaks (e.g. an internal-only proto consumed only by your own server process), add it to the ignore list:
+**Scope the exemption in `buf.yaml`** (`ignore_only`: one rule, named files). A reserved field removal under `FILE` — exempt `FIELD_NO_DELETE` for that file, and keep the reserve rules enforcing the tombstones:
 
 ```yaml
 breaking:
   use:
-    - WIRE_JSON
-  ignore:
-    - proto/internal/heartbeat/v1/heartbeat.proto
+    - FILE
+    - FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED
+    - FIELD_NO_DELETE_UNLESS_NAME_RESERVED
+  ignore_only:
+    FIELD_NO_DELETE:
+      - proto/config/v1/config.proto
 ```
 
-Use sparingly — every entry on the ignore list is a permanent exemption, not a one-time bypass.
+`ignore:` (every rule, for a file or directory) suits an internal-only proto consumed only by your own server. Both are permanent exemptions, reviewed in the diff, not one-time bypasses: remove the entry once the change has merged if it was a one-off.
 
-**Disable the workflow entirely (not recommended).** Set `ci.lint.buf_breaking: false` in `forge.yaml` and re-run `forge generate` — the workflow file is removed. Only do this for projects where the protos are an internal implementation detail and there are no external clients (most forge projects DO have external clients, even if it's just their own frontend bundle deployed independently).
+**Merge over the red check**, if your branch protection does not require it — the failing run is then the audit trail.
 
-`forge ci` does not currently wrap `buf breaking` (the command is short enough that the wrapper has no leverage). Just call `buf` directly.
+**Stop gating (not recommended).** Delete `.github/workflows/proto-breaking.yml` — forge records the deletion and does not re-create it — or set `ci.lint.buf_breaking: false` before it is scaffolded. Only for protos that are an internal implementation detail with no external clients (most forge projects have one: their own frontend bundle, deployed independently).
+
+`forge ci` does not wrap `buf breaking`; call `buf` directly (above).
 
 ## When this skill is not enough (forge sub-skills)
 

@@ -443,6 +443,20 @@ const CapabilityManagesKeyValueStores = "manages-key-value-stores"
 // there ([BundleReader.CheckManagedEmails]).
 const CapabilityManagesEmail = "manages-email"
 
+// CapabilityOpensSMTPSubmissionEgress is advertised beside the bundle
+// features by a control plane that opens SMTP egress for a hosted workload's
+// WorkloadSpec.SMTPServers (pkg/deploy/v1alpha1): TCP to each named server on
+// its submission port, 587 or 465, and never 25. forge fills SMTPServers from
+// the forge.EmailOnSMTP references of a workload on forge.OnHosted.
+//
+// An older control plane would prune the unknown field and start the
+// workload with hosted egress alone (HTTP and HTTPS), so every send would
+// fail to connect. So, like [CapabilityManagesEmail], it is deliberately not
+// in [BundleDocFeatures]: a control plane adds it by hand, in the change that
+// opens the egress. Until it does, forge refuses to deploy such a workload
+// there ([BundleReader.CheckSMTPSubmissionEgress]).
+const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
@@ -835,6 +849,22 @@ func (r *BundleReader) CheckManagedEmails(emails []string) error {
 		"(it does not advertise %q). Upgrade the control plane, or until it is, remove the hosted Email from this env "+
 		"(a hosted identity still sends its own mail from the platform's domain without one)",
 		strings.Join(emails, ", "), CapabilityManagesEmail)
+}
+
+// CheckSMTPSubmissionEgress refuses hosted workloads that send through their
+// own SMTP server (workloads names them) to a reader that does not open that
+// egress: one that does not advertise [CapabilityOpensSMTPSubmissionEgress]
+// would start each with no route to its server. No such workload, and the
+// nil reader (this forge's own machine ledger), always pass. Callers run it
+// before anything is written.
+func (r *BundleReader) CheckSMTPSubmissionEgress(workloads []string) error {
+	if len(workloads) == 0 || r.Supports(CapabilityOpensSMTPSubmissionEgress) {
+		return nil
+	}
+	return fmt.Errorf("workload %s sends mail through your own SMTP server (a forge.Email on forge.EmailOnSMTP), and this control plane "+
+		"does not open SMTP egress for a hosted workload yet (it does not advertise %q), so every send would fail to connect. Upgrade the "+
+		"control plane, or until it is, bind the Email to forge.OnHosted {} in this env (Reliant delivers it), or send through your "+
+		"provider's HTTP API", strings.Join(workloads, ", "), CapabilityOpensSMTPSubmissionEgress)
 }
 
 // CheckKeyValueStores refuses hosted key-value stores (stores names them) to

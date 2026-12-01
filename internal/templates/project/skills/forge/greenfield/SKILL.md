@@ -128,3 +128,10 @@ needs hosting billing.
 Without it the deploy is **queued, not refused**: `env deploy` exits **7** with
 the billing link; give it to the user, don't retry. Under Reliant never ask for
 `forge login`. Depth: `deploy`, `deploy/hosting`, `deploy/static-site`.
+
+Publishing the project as a Go library other modules import (its generated
+clients, or an SDK under `pkg/`) is a Go module release, not a deploy. `gen/`
+is a module of its own, and consumers ignore the root's `replace … => ./gen`.
+So tag `gen/vX.Y.Z` on the commit with the generated sources, pin that version
+in the root `go.mod`, then tag `vX.Y.Z`. The commands and the
+clean-consumer check are in `migration-cli/go-sdk`.

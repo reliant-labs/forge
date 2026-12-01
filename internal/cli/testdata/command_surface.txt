@@ -360,7 +360,7 @@ forge project memory	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge project migrate	group	allow-version-skew:bool project-dir/C:string
 forge project migrate import	cmd	allow-version-skew:bool dest-dir:string dry-run:bool force:bool from:string project-dir/C:string src-dir:string
 forge project migrate tdd	cmd	allow-version-skew:bool dry-run:bool path:string project-dir/C:string
-forge project new	cmd	binary:string buf-plugins:string claimable:bool disable:stringSlice dry-run:bool force:bool forge-root:string frontend-kind:string frontend-workspaces:bool frontend:stringSlice go-version:string harness:string in-place:bool kind:string link-forge:bool mod:string name:string output:string path/p:string project-dir/C:string routes:stringSlice service:stringSlice skip-tools:bool verbose/v:bool verify:bool
+forge project new	cmd	auth-mode:string binary:string buf-plugins:string claimable:bool connect:string disable:stringSlice dry-run:bool envs:stringSlice force:bool forge-root:string frontend-kind:string frontend-workspaces:bool frontend:stringSlice go-version:string harness:string in-place:bool kind:string link-forge:bool mod:string name:string output:string path/p:string project-dir/C:string routes:stringSlice service:stringSlice skip-tools:bool verbose/v:bool verify:bool
 forge project prune	cmd	allow-version-skew:bool dry-run:bool orphans:bool project-dir/C:string
 forge project rescaffold	cmd	allow-version-skew:bool project-dir/C:string
 forge project scaffolded	cmd	absent:bool allow-version-skew:bool project-dir/C:string

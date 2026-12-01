@@ -107,6 +107,16 @@ The imported package's own absolute imports (`import config_gen`) resolve
 against ITS root, so both projects keeping a `config_gen.k` is fine. Its
 `[forge_projects]` are resolved too, against YOUR go.mod.
 
+## Third-party KCL packages: `[dependencies]`
+
+A KCL package that is not a forge project (the `k8s` schemas, a shared
+library) goes under `[dependencies]` in kpm's own syntax, as for the `kcl` CLI.
+A `path = "…"` dependency is resolved by forge directly, relative to the
+kcl.mod. A git, OCI or registry one is resolved by the KCL CLI at the release
+forge pins (`kcl mod metadata --update`), which forge downloads and verifies on
+first use — `forge tools install kcl` installs it ahead of time, e.g. on a CI
+image — with the same `KCL_PKG_PATH` cache and `kcl.mod.lock` as the CLI.
+
 ## Seeing what was resolved
 
 ```bash

@@ -342,3 +342,48 @@ func TestExtractManifestsManagedDatabasePolicy(t *testing.T) {
 		}
 	}
 }
+
+// A key-value store target (kcl/key_value_store_telemetry.k) is judged like
+// a database's: network_policy = True renders the collector's policy right
+// after the objects its ManagedKeyValueStore record expanded into, and unset
+// renders none, since a policy selecting the store's pod would deny every
+// client of the store.
+func TestExtractManifestsKeyValueStorePolicy(t *testing.T) {
+	for _, ask := range []bool{true, false} {
+		doc := telemetryDoc(false)
+		out := doc["output"].(map[string]any)
+		sts := map[string]any{
+			"apiVersion": "apps/v1", "kind": "StatefulSet",
+			"metadata": map[string]any{"name": "queue", "namespace": "shop-prod", "labels": map[string]any{
+				AppNameLabel: "queue", release.LabelDeliveryUnit: "data", ClusterRoutingLabel: "gke-prod",
+			}},
+		}
+		out["manifests"] = append(out["manifests"].([]any), sts)
+		target := map[string]any{
+			"service_name": "queue-valkey", "scope": "project", "source": "keyvaluestore:queue", "attachment": "keyvaluestore",
+			"origin": "default", "runtime": "cluster", "cluster": "gke-prod", "namespaces": []any{"shop-prod"},
+			"selector": map[string]any{"app.kubernetes.io/name": "queue"}, "ports": map[string]any{"metrics": 9121, "valkey": 6379},
+			"metrics": []any{map[string]any{"port": 0, "port_name": "metrics", "allow": "redis_.*"}},
+		}
+		if ask {
+			target["network_policy"] = true
+		}
+		out["telemetry"] = append(out["telemetry"].([]any), target)
+		objs := extractTelemetryDoc(t, doc)
+		at, np := telemetryPolicy(objs, "queue-valkey")
+		if !ask {
+			if np != nil {
+				t.Error("network_policy unset rendered a policy for the store's pod")
+			}
+			continue
+		}
+		group, _ := findObject(objs, "StatefulSet", "queue")
+		if np == nil || at != group+1 {
+			t.Fatalf("queue-valkey policy at %d, want right after the store's StatefulSet at %d", at, group)
+		}
+		labels := np["metadata"].(map[string]any)["labels"].(map[string]any)
+		if labels[release.LabelDeliveryUnit] != "data" || labels[ClusterRoutingLabel] != "gke-prod" {
+			t.Errorf("queue-valkey policy labels = %v, want the store's delivery unit and cluster", labels)
+		}
+	}
+}

@@ -88,7 +88,13 @@ jobs:
               echo "::error file=go.mod::no installable forge version (got '$v') — require $forge in go.mod, or set forge_version in forge.yaml to a published version."
               exit 1 ;;
           esac
-          go install "$forge/cmd/forge@${v}"
+          # The signed release binary of that version (about 60 MB), downloaded and
+          # verified once by scripts/forge.sh, which builds a version no release serves.
+          bin=$(FORGE_PIN="$v" sh scripts/forge.sh --path)
+          gobin=$(go env GOBIN)
+          gobin=${gobin:-$(go env GOPATH)/bin}
+          mkdir -p "$gobin"
+          cp "$bin" "$gobin/forge"
 
       - name: Log in to the declared registry
         # forge logs docker in to the registry each image this env builds
@@ -248,7 +254,13 @@ jobs:
               echo "::error file=go.mod::no installable forge version (got '$v') — require $forge in go.mod, or set forge_version in forge.yaml to a published version."
               exit 1 ;;
           esac
-          go install "$forge/cmd/forge@${v}"
+          # The signed release binary of that version (about 60 MB), downloaded and
+          # verified once by scripts/forge.sh, which builds a version no release serves.
+          bin=$(FORGE_PIN="$v" sh scripts/forge.sh --path)
+          gobin=$(go env GOBIN)
+          gobin=${gobin:-$(go env GOPATH)/bin}
+          mkdir -p "$gobin"
+          cp "$bin" "$gobin/forge"
 
       - name: Log in to the declared registry
         # The scanner reads the image from its registry with the docker

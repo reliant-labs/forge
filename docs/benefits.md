@@ -3486,6 +3486,39 @@ _Enforced · Reliant hosting_
 - `internal/operators/manageddatabase/doc.go` in the control-plane repo
 - `internal/operators/manageddatabase/controller.go` in the control-plane repo
 
+<a id="key-value-store"></a>
+
+### A key-value store per env
+
+A `forge.KeyValueStore` is one Valkey declaration bound per env (the dev compose Valkey, a store you buy, or a cluster you run) that workloads read under the same `REDIS_URL` everywhere, durable by default so a queue never loses a job to eviction.
+
+_Enforced · Forge, on any infrastructure_
+
+**Use:** `key_value_stores = [forge.KeyValueStore {name = "queue", runtime = ...}]`, then `env = forge.key_value_store_env("REDIS", "queue")` on the workload.
+
+**Why:** Sidekiq, BullMQ and Celery need a store that persists every write and refuses rather than evicts when full; that is `mode = "durable"`, and `mode = "cache"` is the evicting one. The sizing table is one Go function, so forge, the platform and the bill agree.
+
+**Evidence:**
+
+- skill `deploy/key-value-store` (`forge skill load deploy/key-value-store`)
+- source [`kcl/schema.k`](../kcl/schema.k)
+- source [`pkg/deploy/render_keyvaluestore.go`](../pkg/deploy/render_keyvaluestore.go)
+- source [`pkg/deploy/v1alpha1/managedkeyvaluestore_types.go`](../pkg/deploy/v1alpha1/managedkeyvaluestore_types.go)
+
+<a id="managed-key-value-store"></a>
+
+### Managed Valkey on hosting
+
+A key-value store on `forge.OnHosted` runs as its own Valkey pod and volume in the env's namespace, reached only by the env's hosted workloads and billed on the workload meters, wherever the control plane advertises `manages-key-value-stores`.
+
+_In progress · Reliant hosting_
+
+**Evidence:**
+
+- skill `deploy/key-value-store` (`forge skill load deploy/key-value-store`)
+- source [`pkg/release/bundle_features.go`](../pkg/release/bundle_features.go)
+- source [`pkg/deploy/render_keyvaluestore.go`](../pkg/deploy/render_keyvaluestore.go)
+
 <a id="static-hosting-cdn"></a>
 
 ### Static hosting with a CDN
@@ -3628,7 +3661,7 @@ _Enforced · Reliant hosting_
 
 ### Services, workers, jobs and crons hosted
 
-Services, workers and gating jobs run hosted under a restricted profile (read-only root filesystem, no service-account token, restricted pod security, quota and egress containment), and so do cron jobs where the env's control plane has switched them on, each run its own pod billed per second; operators need a cluster you run.
+Services, workers and gating jobs run hosted under a restricted profile (read-only root filesystem, no service-account token, restricted pod security, quota and egress containment), sidecars included, and so do cron jobs where the env's control plane has switched them on, each run its own pod billed per second; operators need a cluster you run.
 
 _Enforced · Reliant hosting_
 
@@ -4233,6 +4266,22 @@ _Enforced · Forge, on any infrastructure_
 - skill `observability/destination` (`forge skill load observability/destination`)
 - source [`kcl/schema.k`](../kcl/schema.k)
 - library [`pkg/observe`](../pkg/observe)
+
+<a id="key-value-store-telemetry"></a>
+
+### Key-value stores watched by default
+
+A key-value store forge or the platform runs gets its Valkey's metrics, logs, a check, a dashboard and alerts with no line of config, including a critical alert before a durable store fills and starts refusing writes.
+
+_Enforced · Forge, on any infrastructure_
+
+**Why:** A durable store never evicts, so at its memory limit every write fails, and in a job queue that is a job never enqueued. The default pages at 90% of maxmemory, on refused writes and on a failing AOF or snapshot save; `telemetry` on the store replaces it, `default_telemetry = False` turns it off.
+
+**Evidence:**
+
+- source [`kcl/key_value_store_telemetry.k`](../kcl/key_value_store_telemetry.k)
+- source [`kcl/render.k`](../kcl/render.k)
+- source [`pkg/deploy/render_keyvaluestore.go`](../pkg/deploy/render_keyvaluestore.go)
 
 <a id="node-telemetry"></a>
 

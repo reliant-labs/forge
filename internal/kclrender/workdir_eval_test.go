@@ -4,7 +4,7 @@ package kclrender_test
 // project's KCL reads FILES relative to workDir rather than to the caller's
 // process cwd.
 //
-// kpm's client.WithWorkDir decides where kpm resolves the PACKAGE from. It does
+// The render's work dir decides where the PACKAGE resolves from. It does
 // NOT reach the KCL runtime's `file.read`, which resolves a relative path
 // against the real process cwd. So a project whose KCL reads a file by
 // project-relative path — control-plane's deploy/kcl/lib/barman_plugin.k does
@@ -120,8 +120,8 @@ func TestRunInWorkDirRestoresTheCallerCwd(t *testing.T) {
 
 // TestRunResolvesARelativeProjectDirOnce: a caller holding a RELATIVE project
 // dir builds its source the ordinary Go way, filepath.Join(projectDir, ...),
-// so both arguments are relative to the process cwd. kpm resolves a relative
-// source against workDir instead, which named every path twice:
+// so both arguments are relative to the process cwd. kpm (forge v1.14 and
+// earlier) resolved a relative source against workDir instead, which named every path twice:
 //
 //	kpm run shop/deploy/kcl/dev/zz_forge_frontend_config_probe_17401.k:
 //	Cannot find the kcl file, please check the file path

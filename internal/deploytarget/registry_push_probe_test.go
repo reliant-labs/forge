@@ -157,12 +157,21 @@ func TestProbePushAccess_UnknownWhenThereIsNoAuthoritativeAnswer(t *testing.T) {
 		t.Parallel()
 		f := newFakeRealm(t)
 		site, _ := f.repos()
-		f.srv.Close()
-		got := probePushAccess(context.Background(), &http.Client{}, staticCred(goodCred), f.host, []string{site})
+		// The dial fails in-process: a closed server's port can be reused by a
+		// parallel test's server before the probe dials it.
+		unreachable := &http.Client{Transport: refusingTransport{}}
+		got := probePushAccess(context.Background(), unreachable, staticCred(goodCred), f.host, []string{site})
 		if got.Verdict != PushAccessUnknown || !strings.Contains(got.Reason, "could not reach") {
 			t.Errorf("got %+v, want unknown: could not reach", got)
 		}
 	})
+}
+
+// refusingTransport fails every request as a refused connection would.
+type refusingTransport struct{}
+
+func (refusingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("dial tcp %s: connect: connection refused", r.URL.Host)
 }
 
 // The probe presents the credential the pushes present: docker's reading of

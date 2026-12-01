@@ -129,14 +129,14 @@ func Run(ctx context.Context, o Options) Result {
 	if len(o.Argv) == 0 {
 		return Result{ExitCode: 2, Err: errors.New("no build command given")}
 	}
-	sigs := o.Signals
 	var subscribed chan os.Signal
-	if sigs == nil {
+	if o.Signals == nil {
 		subscribed = make(chan os.Signal, 4)
 		signal.Notify(subscribed, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer signal.Stop(subscribed)
-		sigs = subscribed
+		o.Signals = subscribed
 	}
+	sigs := o.Signals
 
 	code := 0
 	var err error
@@ -212,6 +212,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Runner == nil {
 		o.Runner = CurrentRunner
+	}
+	if o.Env == nil {
+		o.Env = os.Environ()
 	}
 	if o.Stdout == nil {
 		o.Stdout = io.Discard

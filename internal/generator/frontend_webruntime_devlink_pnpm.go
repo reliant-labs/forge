@@ -222,6 +222,22 @@ func splitBridgeMembers(projectDir string, members []string) (npmMembers, pnpmMe
 // removeForgeOwnedNpmRoot deletes the npm bridge's root package.json and
 // .npmrc once no npm frontend is left for them to adopt (every frontend
 // moved to pnpm). A user's own files are never touched.
+// pnpmBridgePackages is the `packages` list of the bridge's root file at
+// path, or nil when it cannot be read.
+func pnpmBridgePackages(path string) []string {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var ws struct {
+		Packages []string `yaml:"packages"`
+	}
+	if yaml.Unmarshal(body, &ws) != nil {
+		return nil
+	}
+	return ws.Packages
+}
+
 func removeForgeOwnedNpmRoot(projectDir string) {
 	if root := filepath.Join(projectDir, "package.json"); isForgeOwnedWorkspaceRoot(root) {
 		_ = os.Remove(root)

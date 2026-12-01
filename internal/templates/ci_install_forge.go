@@ -1,6 +1,9 @@
 package templates
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // installForgeScript is the ONE shell script every scaffolded workflow runs
 // to install forge — ci.yml (every job that runs forge), deploy.yml,
@@ -27,6 +30,11 @@ import "strings"
 //   - go.mod does not require forge (a CLI or library that never links it)
 //     → forge.yaml's forge_version, the generator it was scaffolded with.
 //   - An uninstallable pin (a +dirty build, dev, 0.0.0) fails by name.
+//
+// The version chosen, scripts/forge.sh installs it (InstallForgeRelease): the
+// release's signed binary, about 60 MB, where `go install` compiled forge
+// from about 1.5 GB of modules. A version no release serves (a pseudo-version)
+// is still built from source, by the same script.
 const installForgeScript = `set -euo pipefail
 forge=github.com/reliant-labs/forge
 command -v jq >/dev/null || { echo "::error::jq is required to read go.mod (preinstalled on GitHub-hosted runners)"; exit 1; }
@@ -46,7 +54,26 @@ case "$v" in
     echo "::error file=go.mod::no installable forge version (got '$v') — require $forge in go.mod, or set forge_version in forge.yaml to a published version."
     exit 1 ;;
 esac
-go install "$forge/cmd/forge@${v}"
+` + InstallForgeRelease
+
+// InstallForgeLegacyLine is the line installForgeScript ended with before
+// v1.15.0: it compiled the pinned forge from source. `forge fix
+// ci-forge-release-binary` replaces it in a project's workflows with
+// InstallForgeRelease.
+const InstallForgeLegacyLine = `go install "$forge/cmd/forge@${v}"`
+
+// InstallForgeRelease is how installForgeScript installs the version it
+// chose, ending with a newline: scripts/forge.sh fetches the release binary
+// (or builds a version no release serves) into its cache and prints the path,
+// which is copied to where `go install` put forge, a directory setup-go keeps
+// on PATH.
+const InstallForgeRelease = `# The signed release binary of that version (about 60 MB), downloaded and
+# verified once by scripts/forge.sh, which builds a version no release serves.
+bin=$(FORGE_PIN="$v" sh scripts/forge.sh --path)
+gobin=$(go env GOBIN)
+gobin=${gobin:-$(go env GOPATH)/bin}
+mkdir -p "$gobin"
+cp "$bin" "$gobin/forge"
 `
 
 // installForgeRun renders installForgeScript as a YAML `run: |` block whose
@@ -65,4 +92,25 @@ func installForgeRun(indent int) string {
 		}
 	}
 	return b.String()
+}
+
+// legacyForgeInstall matches InstallForgeLegacyLine on a line of its own,
+// capturing its indent (a workflow's `run: |` block indents the script).
+var legacyForgeInstall = regexp.MustCompile(`(?m)^([ \t]*)` + regexp.QuoteMeta(InstallForgeLegacyLine) + `[ \t]*$`)
+
+// UpgradeForgeInstall replaces each InstallForgeLegacyLine in a workflow with
+// InstallForgeRelease at the same indent. ok is false when src has none.
+func UpgradeForgeInstall(src []byte) (out []byte, ok bool) {
+	if !legacyForgeInstall.Match(src) {
+		return nil, false
+	}
+	release := strings.Split(strings.TrimSuffix(InstallForgeRelease, "\n"), "\n")
+	return legacyForgeInstall.ReplaceAllFunc(src, func(m []byte) []byte {
+		indent := legacyForgeInstall.FindSubmatch(m)[1]
+		lines := make([]string, len(release))
+		for i, l := range release {
+			lines[i] = string(indent) + l
+		}
+		return []byte(strings.Join(lines, "\n"))
+	}), true
 }

@@ -107,7 +107,7 @@ task test:e2e -- -run TestE2EFixtureCorpus   # a slice of it
 ```
 
 CI runs it sharded in `.github/workflows/e2e-suite.yml` on every push to main and nightly,
-and on a pull request labelled `ci:e2e`; `reliant.md` ("CI: what runs where") says what runs
+and on a pull request labelled `ci:e2e`; `docs/ci.md` ("CI: what runs where") says what runs
 in which workflow.
 
 ## Commit messages

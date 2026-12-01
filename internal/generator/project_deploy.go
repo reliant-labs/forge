@@ -19,6 +19,24 @@ import (
 // (deploy/kcl/cloud/main.k.tmpl).
 func hostedEnvNames() []string { return []string{"staging", "prod"} }
 
+// scaffoldedHostedEnvs is the hostedEnvNames this scaffold writes:
+// g.DeployedEnvs when set, every one when nil.
+func (g *ProjectGenerator) scaffoldedHostedEnvs() []string {
+	if g.DeployedEnvs == nil {
+		return hostedEnvNames()
+	}
+	var envs []string
+	for _, env := range hostedEnvNames() {
+		for _, want := range g.DeployedEnvs {
+			if want == env {
+				envs = append(envs, env)
+				break
+			}
+		}
+	}
+	return envs
+}
+
 func (g *ProjectGenerator) generateKCLDeploy() error {
 	deployDir := filepath.Join(g.Path, "deploy", "kcl")
 
@@ -77,7 +95,7 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 	hasBackend := len(born) > 0 || g.Features.MigrationsEnabled()
 	hasDatabase := g.scaffoldsDatabase()
 	envs := []struct{ env, template string }{{codegen.DevEnvName, "kcl/dev/main.k.tmpl"}}
-	for _, env := range hostedEnvNames() {
+	for _, env := range g.scaffoldedHostedEnvs() {
 		envs = append(envs, struct{ env, template string }{env, "kcl/cloud/main.k.tmpl"})
 	}
 	wroteBase := false
@@ -96,6 +114,9 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 			IngressEnabled:  true,
 			HasFrontend:     hasFrontend,
 			NoIdentity:      !g.declaresIdentity(),
+			// The dev env's `_observability` follows the feature, as
+			// docker-compose.yml's telemetry services do.
+			NoObservability: !g.Features.ObservabilityEnabled(),
 			SessionReplay:   hasFrontend,
 			FrontendName:    g.FrontendName,
 			FrontendIdent:   naming.KCLIdentifier(g.FrontendName),
@@ -172,8 +193,14 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 		}{
 			{"kcl/ingress.k.tmpl", "ingress.k"},
 			{"kcl/dev/ingress.k.tmpl", "dev/ingress.k"},
-			{"kcl/staging/ingress.k.tmpl", "staging/ingress.k"},
-			{"kcl/prod/ingress.k.tmpl", "prod/ingress.k"},
+		}
+		// Only beside an env this scaffold writes: an ingress.k alone would
+		// make deploy/kcl/<env>/ look like an env with no main.k.
+		for _, env := range g.scaffoldedHostedEnvs() {
+			ingressFiles = append(ingressFiles, struct {
+				templateName string
+				dest         string
+			}{"kcl/" + env + "/ingress.k.tmpl", env + "/ingress.k"})
 		}
 		for _, f := range ingressFiles {
 			content, err := templates.DeployTemplates().Render(f.templateName, templateData)
@@ -447,13 +474,19 @@ func (g *ProjectGenerator) generateDockerCompose() error {
 	if err := atomicfile.WriteFile(destPath, content, 0644); err != nil {
 		return err
 	}
+	if !g.declaresIdentity() {
+		// No users, so no dev IdP to converge: the steps file would be
+		// read by nothing.
+		return nil
+	}
 	return g.generateIDPSteps()
 }
 
 // generateIDPSteps writes the dev IdP's declared state, which the `idp`
-// compose service mounts as its setup steps. It rides alongside the
-// compose file because the two are one artifact: the service is
-// meaningless without the file it converges to.
+// compose service and the dev env's zitadel HostInfra read as their setup
+// steps. It rides alongside the compose file because the two are one
+// artifact: the IdP is meaningless without the file it converges to, and a
+// project that declares no identity gets neither.
 func (g *ProjectGenerator) generateIDPSteps() error {
 	data := struct {
 		ProjectName string
@@ -471,13 +504,14 @@ func (g *ProjectGenerator) generateIDPSteps() error {
 // deploy/kcl/identity.k ManagedIdentity, and with it the dev identity
 // provider, the sign-in pages and the route guard. A project has users to
 // sign in only when it ships a browser AND has a backend to sign them in to,
-// and only when it was not created with --auth-mode none.
+// and only when it was not created with --auth-mode none or --disable sign_in
+// (features.sign_in pinned off: the frontend signs in through someone else).
 //
 // It is the scaffold lane's answer. Once identity.k is written (or not), the
 // file IS the answer, and the regenerate lane reads it back
 // (projectDeclaresIdentity), so nothing has to record the choice.
 func (g *ProjectGenerator) declaresIdentity() bool {
-	if g.FrontendName == "" || g.AuthNone {
+	if g.FrontendName == "" || g.AuthNone || !g.Features.SignInEnabled() {
 		return false
 	}
 	return len(g.bornComponents()) > 0 || g.Features.MigrationsEnabled()

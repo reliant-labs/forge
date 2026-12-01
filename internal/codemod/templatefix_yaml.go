@@ -147,7 +147,7 @@ const (
 		"      # hands off to the pin, so which one prints the run changes nothing but\n" +
 		"      # what the inner loop waits for.\n" +
 		"      CAPTURE:\n" +
-		`        sh: 'case "{{.FORGE}}" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || echo "{{.FORGE}}";; *) echo "{{.FORGE}}";; esac'` + "\n" +
+		taskfileCaptureQuoted +
 		"    cmds:\n" +
 		`      - '{{.CAPTURE}} test capture --no-record{{if contains "-json" .CLI_ARGS}} --render raw{{end}} -- go test -short {{if not (regexMatch "(^|[[:space:]])--?json(=true)?([[:space:]]|$)" .CLI_ARGS)}}-json {{end}}-timeout 60s {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}'` + "\n"
 )

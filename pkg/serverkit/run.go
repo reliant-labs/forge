@@ -58,8 +58,11 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 	// them (origins set, SecurityHeaders=true) but forgets to supply the
 	// factory must NOT silently serve with the layer absent. Reject
 	// loudly instead.
-	if cfg.CORSEnabled() && srv.CORSMiddleware == nil {
-		return fmt.Errorf("serverkit.Run: CORS is enabled (origins set, or Environment=%s) but Server.CORSMiddleware is nil — refusing to serve with CORS unenforced", EnvDevelopment)
+	if err := checkNoCORS(cfg, srv.NoCORS); err != nil {
+		return fmt.Errorf("serverkit.Run: %w", err)
+	}
+	if cfg.CORSEnabled() && !srv.NoCORS && srv.CORSMiddleware == nil {
+		return fmt.Errorf("serverkit.Run: CORS is enabled (origins set, or Environment=%s) but Server.CORSMiddleware is nil — refusing to serve with CORS unenforced (a server with no browser clients sets Server.NoCORS)", EnvDevelopment)
 	}
 	if cfg.SecurityHeaders && srv.SecurityHeadersMiddleware == nil {
 		return fmt.Errorf("serverkit.Run: Config.SecurityHeaders is enabled but Server.SecurityHeadersMiddleware is nil — refusing to serve without security headers")
@@ -119,6 +122,7 @@ func Run(ctx context.Context, cfg Config, srv Server) error {
 		SecurityHeaders: srv.SecurityHeadersMiddleware,
 		RequestID:       srv.RequestIDMiddleware,
 		Outer:           srv.HTTPMiddleware,
+		NoCORS:          srv.NoCORS,
 	}.Wrap(cfg)
 	if err != nil {
 		return err

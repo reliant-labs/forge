@@ -196,12 +196,15 @@ func TestCIWorkflows_InstallForgeScriptResolvesFromProject(t *testing.T) {
 		t.Fatal("jq not on PATH — installForgeScript requires it (GitHub-hosted runners ship it)")
 	}
 
-	// `go install` reports its target; every other go subcommand is real.
+	// `go install` reports its target and writes a stand-in forge where it
+	// was asked to; every other go subcommand is real. forgeTestPin is a
+	// pseudo-version, which no release serves, so scripts/forge.sh installs
+	// it with `go install` (its release path is forge_sh_test.go's).
 	shimDir := t.TempDir()
 	// goBin is single-quoted and slash-separated: sh reads a backslash as an
 	// escape, so a native Windows path (C:\hostedtoolcache\...) reached exec
 	// as "C:hostedtoolcache..." and the shim exited 127.
-	shim := "#!/bin/sh\nif [ \"$1\" = install ]; then echo \"INSTALL $2\"; exit 0; fi\nexec '" + filepath.ToSlash(goBin) + "' \"$@\"\n"
+	shim := "#!/bin/sh\nif [ \"$1\" = install ]; then echo \"INSTALL $2\"; printf '#!/bin/sh\\n' >\"$GOBIN/forge\"; exit 0; fi\nexec '" + filepath.ToSlash(goBin) + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(shimDir, "go"), []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -268,11 +271,22 @@ func TestCIWorkflows_InstallForgeScriptResolvesFromProject(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte(c.forgeYAML), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			script, err := ProjectTemplates().Get("forge.sh")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "scripts", "forge.sh"), script, 0o644); err != nil {
+				t.Fatal(err)
+			}
 			// GitHub Actions runs `run:` blocks with `bash -e {0}`; the
 			// script sets its own -euo pipefail on top.
 			cmd := exec.Command(bash, "-e", "-c", installForgeScript)
 			cmd.Dir = dir
-			cmd.Env = hermeticGoEnv(t, c.proxy, shimDir)
+			cmd.Env = append(hermeticGoEnv(t, c.proxy, shimDir),
+				"FORGE_PINNED_CACHE="+t.TempDir(), "GOPATH="+t.TempDir(), "GOBIN=", "FORGE_PIN=")
 			out, err := cmd.CombinedOutput()
 			got := strings.TrimSpace(string(out))
 			if c.wantErr != "" {

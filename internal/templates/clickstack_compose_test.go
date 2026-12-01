@@ -39,9 +39,13 @@ type clickstackCompose struct {
 func renderClickstackCompose(t *testing.T) (clickstackCompose, string) {
 	t.Helper()
 	out, err := ProjectTemplates().Render("docker-compose.yml.tmpl", struct {
-		ProjectName string
-		HasFrontend bool
-		NoIdentity  bool
+		ProjectName     string
+		HasFrontend     bool
+		NoIdentity      bool
+		NoObservability bool
+		NoObjectStorage bool
+		NoKeyValueStore bool
+		NoMailCatcher   bool
 	}{ProjectName: "shopdemo"})
 	if err != nil {
 		t.Fatalf("render docker-compose.yml.tmpl: %v", err)

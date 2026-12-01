@@ -320,10 +320,11 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 		}
 		// deploy.yml exists while it has an env to deploy. A project whose
 		// every env is hosted has none — release.yml is its whole deploy
-		// path — and a deploy.yml with no env renders no trigger and no
-		// job, which GitHub rejects as an invalid workflow on every push.
-		// A project with NO deploy env at all keeps today's placeholder.
-		if len(clusterEnvs) > 0 || len(hostedEnvs) == 0 {
+		// path — and neither does one with no deploy env at all (dev alone,
+		// `forge project new --envs dev`): a deploy.yml with no env renders
+		// no trigger and no job, which GitHub rejects as an invalid workflow
+		// on every push. The first env declared later brings it back.
+		if len(clusterEnvs) > 0 {
 			files = append(files,
 				CIWorkflowFile{"deploy.yml.tmpl", ".github/workflows/deploy.yml", templates.DeployWorkflowData{
 					ProjectName:      cfg.Name,

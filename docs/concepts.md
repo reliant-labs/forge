@@ -576,7 +576,7 @@ expands; `forge.OnHosted {}` publishes the spec to a forge control plane,
 which admits it under its Restricted profile and renders it with the same
 code; `forge.OnCompose` hands it to docker compose; `forge.BuildOnly`
 builds and never runs it. A field a runtime cannot honour — `namespacedRBAC` on a
-host process, sidecars on the hosted runtime — fails at render, naming the
+host process, volumes on the hosted runtime — fails at render, naming the
 workload and field, rather than being silently dropped.
 
 Deploying is one verb for every runtime: `forge env deploy <env>` builds,

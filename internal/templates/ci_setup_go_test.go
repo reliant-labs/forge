@@ -31,10 +31,11 @@ import (
 // goInvocation matches a `go` command in a shell script — `go install`,
 // `go build`, `go test`, `GOWORK=off go mod edit`.
 //
-// Anchored to a command POSITION (start of line, or after a pipe, `&&`, `;`,
-// or an inline env assignment) so it does not fire on the word "go" in prose,
-// on `go-licenses check` or `gopls`, or on a path segment like `cmd/forge@`.
-var goInvocation = regexp.MustCompile(`(?m)(?:^|[|;&]|\bthen\b|\bdo\b|^\s*)\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*go\s+(?:install|build|test|run|mod|list|vet|generate|env|tool)\b`)
+// Anchored to a command POSITION (start of line, after a pipe, `&&`, `;` or
+// the `$(` of a command substitution, or after an inline env assignment) so
+// it does not fire on the word "go" in prose, on `go-licenses check` or
+// `gopls`, or on a path segment like `cmd/forge@`.
+var goInvocation = regexp.MustCompile(`(?m)(?:^|[|;&]|\$\(|\bthen\b|\bdo\b|^\s*)\s*(?:[A-Z_][A-Z0-9_]*=\S*\s+)*go\s+(?:install|build|test|run|mod|list|vet|generate|env|tool)\b`)
 
 // setupGoUsesGoModVersion is actions/setup-go configured from go.mod.
 var setupGoAction = regexp.MustCompile(`^actions/setup-go@`)

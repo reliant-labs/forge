@@ -158,12 +158,23 @@ Which forge is "the project's", in order:
    edits change. (If this binary already was built from it, nothing is done.)
 2. **`.tools/bin/forge`**, when it reports the pinned version (what `task tools`
    and `scripts/install-tools.sh` install).
-3. **The pinned module version**, built with `go install
-github.com/reliant-labs/forge/cmd/forge@<forge_version>` into a
-   content-addressed cache, `<user cache dir>/forge/pinned/<version>/<os>-<arch>/`.
-   A pseudo-version names one commit, so an entry never goes stale; the build
-   happens once (about a minute), is renamed into place only when complete, and
-   the cache keeps the newest few versions.
+3. **The pinned version, from the cache** `<user cache dir>/forge/pinned/<version>/<os>-<arch>/`
+   (`FORGE_PINNED_CACHE` moves it). A version names one release or commit, so an
+   entry never goes stale, and the cache keeps the newest few versions. An entry
+   is filled once, in a temp dir renamed into place only when complete, by:
+   - **the release binary**, for a release version (`v1.14.0`, `v1.15.0-rc.1`):
+     `forge_<os>_<arch>.tar.gz` (about 60 MB) from the GitHub release, verified
+     against the checksums signed for it, which the `@reliantlabs/forge` npm
+     package of that version carries (`lib/release-checksums.txt`). When that
+     package cannot be had, the release's own `checksums.txt` is used with a
+     warning; `FORGE_REQUIRE_SIGNATURE=1` refuses instead. A mismatch fails and is
+     never answered with a build. `FORGE_RELEASE_BASE_URL` and `FORGE_NPM_REGISTRY`
+     name mirrors. The scaffolded `scripts/forge.sh` fills the same entry the same
+     way, so either serves the other;
+   - **a build**, `go install github.com/reliant-labs/forge/cmd/forge@<forge_version>`,
+     when no release serves the pin (a pseudo-version, a platform releases do not
+     cover, a download that failed), saying why. It downloads about 1.5 GB of
+     modules and links for a minute or more.
 
 The decision is made before forge parses the command line (`forge` through its
 entrypoint, a host such as `reliant forge` through `cli.HandOffToPinned`), so a
@@ -208,20 +219,20 @@ forge version --pinned --json -C path/to/project   # one forge.version.pinned/v1
 ```
 
 It fetches or builds the pin exactly as the hand-off would (the linked
-checkout, `.tools/bin/forge`, the cache, a build), checks that it reports the
+checkout, `.tools/bin/forge`, the cache, the release binary, a build), checks that it reports the
 pinned version, and prints it instead of running it. This forge's own
 executable is checked too: it is run, not vouched for, and when it reports
 another version (a host replaced on disk since it started) it is not the
 pin, which is then fetched or built like any other. `source` is `self` (this
-forge already is the pin; `path` is its own executable), `tools`, `cache` or
-`built`; the document's `command` is the exec-ready prefix, `[path]`, or
+forge already is the pin; `path` is its own executable), `tools`, `cache`,
+`downloaded` or `built`; the document's `command` is the exec-ready prefix, `[path]`, or
 `[path, "forge"]` when the forge is embedded (`reliant forge`). No project, no
 `forge_version`, or a pin that cannot be had is an error. It is part of
 `version`, so it is never handed off, and `FORGE_ALLOW_VERSION_SKEW` does not
 change the answer. A host that embeds forge gets the same answer from
 `cli.ResolvePinnedForgePath`. The cache layout (`FORGE_PINNED_CACHE`, else
-`<user cache dir>/forge/pinned/…`) is forge's private business, not an
-interface.
+`<user cache dir>/forge/pinned/…`) is forge's private business, shared only
+with the `scripts/forge.sh` forge scaffolds, not an interface.
 
 **No pin.** Outside a project, or in one whose forge.yaml pins no
 `forge_version`, the forge you ran runs. An embedded forge says which on stderr
@@ -271,3 +282,38 @@ to keep current, and costs one `go list` instead of a `go build`.
 ## Releasing
 
 `task release:forge` — one tag, on a green commit `main` already has, for the release `NEXT_VERSION` names; the version bump lands as a pull request. See `docs/releasing.md`.
+
+## Semver at major 1: deprecate, never break
+
+Owner decision, 2026-11-05: forge follows real semver, and its major stays at 1.
+`scripts/semver-next.sh` (the same file in reliant and control-plane) computes each
+release's version from the PR titles since the last final tag. Any `feat` makes
+the release a minor (`v1.Y+1.0`); anything else makes it a patch. `NEXT_VERSION`
+names the next minor, and the lint rollout table, codemods and playbooks are keyed
+to it (`docs/releasing.md`).
+
+A public surface never changes incompatibly within v1. The public surfaces are the
+`pkg/` Go API, CLI commands, flags, exit codes and `--json` document shapes (pin bots
+and consumer scripts branch on them), the `forge.yaml` and KCL schemas, the proto
+options under `proto/forge`, generated-code contracts, and lint rules a consumer's
+gate runs. To retire something:
+
+- keep the old path working beside the new one;
+- mark it deprecated (`// Deprecated: use X.`, `[deprecated = true]`, a hidden flag
+  that warns and names the replacement), for at least 2 minors;
+- leave its removal to a future major.
+
+A major (v2) stays possible, and only the owner cuts one. forge is upgraded by
+agents, so a major's contract is its upgrade path, not stability: every break it
+carries ships a `migrations/<version>` playbook that `forge project upgrade list`
+surfaces, with the mechanical part as a codemod (or playbook `automation:` step)
+that `forge project upgrade` applies itself, and the rest written as steps an agent
+can follow. The consumer-facing statement of this policy is the `migration-upgrade`
+skill's "Compatibility policy"; keep the two in step.
+
+The gates hold this line. `internal/apigate` fails an incompatible `pkg/` change
+that the PR does not declare (the `api-break` label or an `API-BREAK:` line) and
+ship a codemod or migration playbook for; the reviewer treats any break as a blocker;
+and `scripts/semver-next.sh` refuses to cut a release over a breaking title. A new
+or stricter lint rule is not a break, because it still warns before it gates
+(`reliant.md`, "New lint rules warn before they gate").

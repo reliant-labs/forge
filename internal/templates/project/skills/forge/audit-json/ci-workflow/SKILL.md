@@ -31,7 +31,9 @@ jobs:
         # @main, which audits with whichever release is newest.
         run: |
           v=$(GOWORK=off go list -m -f '{{.Version}}' github.com/reliant-labs/forge)
-          go install "github.com/reliant-labs/forge/cmd/forge@${v}"
+          # That version's signed release binary, through the project's
+          # scripts/forge.sh (it builds a version no release serves).
+          cp "$(FORGE_PIN="$v" sh scripts/forge.sh --path)" "$(go env GOPATH)/bin/forge"
 
       - name: Forge audit
         id: audit

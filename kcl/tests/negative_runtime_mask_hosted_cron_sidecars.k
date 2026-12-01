@@ -1,14 +1,18 @@
 """
-Negative test — a HOSTED cron is refused what stays Full-only (ADR 0002 §3).
+Negative test — a HOSTED cron's sidecar must be native (ADR 0002 §3).
 
-Hosting runs kind='cron', but the Restricted profile's field mask applies to
-it as to every kind: a sidecar is a second container the platform's
-single-container policy does not admit, on a run pod as on a service's. The
-refusal names the workload and the field.
+Hosting runs sidecars on every kind it runs, a cron's included, but a Job's pod
+finishes only when every regular container exits. A plain sidecar runs until
+it is killed, so the run would never complete: it would hold its metered
+reservation to its deadline and, under concurrencyPolicy Forbid, skip every
+tick after it. A native sidecar (an initContainer with restartPolicy Always)
+is stopped by the kubelet after the main container exits
+(positive_hosted_sidecars.k). The refusal names the workload and the fix.
 """
 
 # expect: nightly
-# expect: sidecars
+# expect: sidecar proxy
+# expect: set native = True
 
 import forge
 import forge.workloads as fw

@@ -316,7 +316,11 @@ func skipUnlessPtraceAttachAllowed(t *testing.T) {
 	if err != nil || os.Geteuid() == 0 {
 		return
 	}
-	if scope := strings.TrimSpace(string(b)); scope != "" && scope != "0" {
-		t.Skipf("kernel.yama.ptrace_scope is %s and the test is not root: dlv cannot attach to a process it did not start", scope)
+	scope, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatalf("parse kernel.yama.ptrace_scope: %v", err)
+	}
+	if scope > 0 {
+		t.Skipf("kernel.yama.ptrace_scope is %d and the test is not root: dlv cannot attach to a process it did not start", scope)
 	}
 }

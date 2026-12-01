@@ -405,11 +405,12 @@ var kclDiagnosticMessageRE = regexp.MustCompile(`(?m)^[ \t]*\|[ \t^~]+(\S.*)$`)
 // above a diagnostic's source excerpt.
 var kclDiagnosticLocationRE = regexp.MustCompile(`(?m)^[ \t]*-->[ \t]*(\S.*)$`)
 
-// kclWrapperLineRE matches the lines forge (and kpm) wrap a KCL child's
-// output in, which name the failed evaluation but not why it failed:
-// "render deploy/kcl/dev/: evaluate KCL in /p: exit status 1", and kpm's
-// "Error: kpm run /p/deploy/kcl/dev:" with nothing after the colon.
-var kclWrapperLineRE = regexp.MustCompile(`^(render \S.*: )?evaluate KCL in .*: (exit status -?\d+|signal: .*)$|^(Error: )?kpm run .*:$`)
+// kclWrapperLineRE matches the lines forge wraps a KCL child's output in,
+// which name the failed evaluation but not why it failed:
+// "render deploy/kcl/dev/: evaluate KCL in /p: exit status 1", and
+// "Error: kcl run /p/deploy/kcl/dev:" with nothing after the colon (spelled
+// "kpm run" by forge v1.14 and earlier, which a pinned child may still be).
+var kclWrapperLineRE = regexp.MustCompile(`^(render \S.*: )?evaluate KCL in .*: (exit status -?\d+|signal: .*)$|^(Error: )?(kpm|kcl) run .*:$`)
 
 func knownFrontendsSuffix(cfg *config.ProjectConfig) string {
 	if len(cfg.Frontends) == 0 {

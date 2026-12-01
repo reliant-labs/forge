@@ -50,9 +50,10 @@ func TestRunSuppliesForgeModuleFromTheBinary(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(dir, "deploy", "kcl", "kcl.mod")); string(got) != kclMod {
 		t.Errorf("render edited kcl.mod:\n%s", got)
 	}
-	// kpm writes an empty kcl.mod.lock for a dependency-free package. That
-	// is the one file a render may leave, and it must be byte-empty so a
-	// committed one never shows a diff after rendering.
+	// forge v1.14 and earlier (through kpm) wrote an empty kcl.mod.lock for
+	// a dependency-free package. That is the one file a render may leave,
+	// and it must be byte-empty so a committed one never shows a diff after
+	// rendering.
 	var extra []string
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
@@ -76,7 +77,7 @@ func TestRunSuppliesForgeModuleFromTheBinary(t *testing.T) {
 }
 
 // TestRunRefusesAnUnmigratedKclMod: a kcl.mod still declaring the old
-// vendored path would make kpm resolve `import forge` from a stale project
+// vendored path would make the render resolve `import forge` from a stale project
 // copy (or fail on a missing one with advice that is wrong for forge). The
 // render must refuse and name `forge generate`.
 func TestRunRefusesAnUnmigratedKclMod(t *testing.T) {

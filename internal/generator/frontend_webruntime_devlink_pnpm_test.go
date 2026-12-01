@@ -110,3 +110,47 @@ func TestBridgeSeparatesNpmAndPnpmMembers(t *testing.T) {
 		}
 	}
 }
+
+// TestPnpmBridgeTornDownWhenUnlinked: dropping the go.work link removes the
+// pnpm root and its lockfile, so PnpmInstallRoot sends installs back to the
+// frontend and its own pnpm-lock.yaml (obs issue 6251e1f0).
+func TestPnpmBridgeTornDownWhenUnlinked(t *testing.T) {
+	base := t.TempDir()
+	forgeRoot := fakeForgeCheckout(t, filepath.Join(base, "forge"))
+	pinDevBuild(t, true, forgeRoot)
+	projectDir := filepath.Join(base, "app")
+	bridgeProject(t, projectDir, forgeRoot)
+	writePnpmBridgeFrontend(t, projectDir, "web")
+	feDir := filepath.Join(projectDir, "frontends", "web")
+	EnsureDevWebRuntimeLink(projectDir)
+	if got := frontenddeps.PnpmInstallRoot(feDir); got != projectDir {
+		t.Fatalf("pnpm install root = %s, want the bridge root %s", got, projectDir)
+	}
+	if err := os.WriteFile(filepath.Join(projectDir, "pnpm-lock.yaml"), []byte("lockfileVersion: '9.0'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(feDir, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lockBefore, _ := os.ReadFile(filepath.Join(feDir, "pnpm-lock.yaml"))
+
+	if err := os.Remove(filepath.Join(projectDir, "go.work")); err != nil {
+		t.Fatal(err)
+	}
+	EnsureDevWebRuntimeLink(projectDir)
+
+	for _, rel := range []string{devPnpmWorkspaceName, "pnpm-lock.yaml", devLinkDir} {
+		if _, err := os.Lstat(filepath.Join(projectDir, rel)); !os.IsNotExist(err) {
+			t.Errorf("root %s outlived the go.work link (%v)", rel, err)
+		}
+	}
+	if got := frontenddeps.PnpmInstallRoot(feDir); got != feDir {
+		t.Errorf("pnpm install root = %s after unlinking, want the frontend %s", got, feDir)
+	}
+	if !frontenddeps.Stale(feDir) {
+		t.Error("the frontend's root-resolved node_modules is not marked for a reinstall")
+	}
+	if lockAfter, _ := os.ReadFile(filepath.Join(feDir, "pnpm-lock.yaml")); string(lockAfter) != string(lockBefore) {
+		t.Error("teardown touched the frontend's tracked lockfile")
+	}
+}

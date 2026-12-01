@@ -26,6 +26,10 @@ type hybridCompositionInput struct {
 	DatabaseDriver  string
 	ORMEnabled      bool
 	WebhookServices map[string]bool
+	// SignIn is features.sign_in: off, internal/app gets no login broker,
+	// no Sessions provider and no auth_sessions migration, whatever the
+	// config proto declares.
+	SignIn bool
 }
 
 // generateHybridComposition emits the internal/app composition layer
@@ -64,10 +68,10 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 	// the legacy Infra / NewComponents composition keeps the legacy
 	// generators below until it migrates.
 	if codegen.GraphComposition(in.ProjectDir) {
-		if err := codegen.GenerateGraphProviders(in.ModulePath, in.DatabaseDriver, in.ProjectDir, in.ConnectMajor); err != nil {
+		if err := codegen.GenerateGraphProviders(in.ModulePath, in.DatabaseDriver, in.ProjectDir, in.ConnectMajor, in.SignIn); err != nil {
 			return nil, fmt.Errorf("failed to scaffold internal/app/providers.go: %w", err)
 		}
-		if err := generateLoginBroker(in.ModulePath, in.ProjectDir); err != nil {
+		if err := generateLoginBrokerIf(in.SignIn, in.ModulePath, in.ProjectDir); err != nil {
 			return nil, err
 		}
 		var roots []codegen.GraphRoot
@@ -96,7 +100,7 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 	// exist for exactly the server-shaped trees whose generated cmd serve
 	// calls app.SetupAuth. Authentication is code now, not forge.yaml
 	// config — the user edits SetupAuth to pick the validator.
-	if err := generateAuthSetup(in.ModulePath, in.ProjectDir); err != nil {
+	if err := generateAuthSetup(in.ModulePath, in.ProjectDir, in.SignIn); err != nil {
 		return nil, fmt.Errorf("failed to scaffold internal/app/auth.go: %w", err)
 	}
 

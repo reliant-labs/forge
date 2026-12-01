@@ -150,14 +150,11 @@ func runAirKeepRunning(dir string, opts codemod.Options) (codemod.Report, error)
 }
 
 // airTemplateData renders a scaffolded air config outside the generator: the
-// binary name, and the pin its ForgeAtLeast guards read ("" renders every
-// guarded block's older form).
-type airTemplateData struct{ Name, ForgeVersion string }
+// binary name, with every ForgeAtLeast-guarded block in its older form.
+type airTemplateData struct{ Name string }
 
-// ForgeAtLeast reports whether ForgeVersion has everything release has.
-func (d airTemplateData) ForgeAtLeast(release string) bool {
-	return templates.ForgeAtLeast(d.ForgeVersion, release)
-}
+// ForgeAtLeast reports no release: the older form of every guarded block.
+func (airTemplateData) ForgeAtLeast(string) bool { return false }
 
 // airKeepRunningConfigs are the air configs to read, project-relative:
 // .air.toml, .air-debug.toml and each air_config the KCL names.

@@ -2286,8 +2286,8 @@ func renderKCLRaw(ctx context.Context, projectDir, env string, extra ...string) 
 	if _, err := os.Stat(kclDir); err != nil {
 		return nil, fmt.Errorf("kcl dir %s: %w", kclDir, err)
 	}
-	// Render the JSON contract through the shared embedded kpm + kcl-go
-	// seam in an isolated `kcl eval` child (no external `kcl` binary).
+	// Render the JSON contract through the shared embedded kcl-go seam
+	// (internal/kclrender) in an isolated `kcl eval` child.
 	// `-D env=<env>` drives per-env conditionals; cmd.Dir = projectDir makes
 	// `file.read("deploy/...")` resolve without changing the parent's cwd.
 	// option("worktree")/option("branch") are bound inside kclrender.Run for

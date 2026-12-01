@@ -39,6 +39,7 @@ telemetry, deployed to Reliant hosting or to infrastructure you run.
 |---|---|---|
 | Vercel, Netlify | a typed backend, Postgres, migrations, auth, telemetry, alerts and release gates in the same project | a frontend-first workflow built around Next.js |
 | Supabase | your own typed API generated from proto, per-endpoint telemetry, safety-checked migrations and release gates | queries straight from the browser under row-level security, realtime channels |
+| Upstash, Redis Cloud, ElastiCache | a Valkey per env declared beside the app (the dev one, your cluster's, or Reliant hosting's, rolling out) under the same `REDIS_URL`, watched and alerted on by default | backups, replicas and failover for the store |
 | Render, Fly.io, Railway | codegen, telemetry, alerts, release health checks and build-once promotion that come with the project | hosted cron jobs everywhere today (Reliant switches them on per env) |
 
 A split is fine: a Next.js app that needs a server can stay on Vercel and call

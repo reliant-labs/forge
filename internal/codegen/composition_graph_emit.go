@@ -1177,13 +1177,20 @@ func projectMiddlewareDeclares(projectDir string, decl *regexp.Regexp) bool {
 // ORM, the outbound HTTP client, the user audience's authenticator, chain and
 // API listener, pprof) and auth.go, each exactly once. major is the
 // connect-go major the providers are born on (zero: projectDir's go.mod's).
-func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major) error {
+//
+// signIn is features.sign_in. Off, providers.go is born with no login broker
+// wiring and no Sessions provider (so no auth_sessions migration either),
+// even when the config declares the broker's fields.
+func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major, signIn bool) error {
 	v2 := GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2()
 	hasDB := databaseDriver != ""
 	// auth.go and login_broker.go read the config that declares their
 	// fields — a command config's, in a binary_config project — or none.
 	authConfig, hasJWT := configDeclaring(projectDir, jwtConfigFields)
-	brokerConfig, hasBroker := configDeclaring(projectDir, brokerConfigFields)
+	brokerConfig, hasBroker := "", false
+	if signIn {
+		brokerConfig, hasBroker = configDeclaring(projectDir, brokerConfigFields)
+	}
 	if _, err := GenerateAuthSetupData(projectDir, AuthSetupTemplateData{Module: modulePath, Graph: true, HasDatabase: hasDB, AuthConfigType: authConfig, NoJWTConfig: !hasJWT}); err != nil {
 		return err
 	}

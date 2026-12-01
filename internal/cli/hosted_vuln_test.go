@@ -1394,3 +1394,56 @@ func TestClaimableSBOMMissingRefusalSaysClaimFirst(t *testing.T) {
 		t.Errorf("an unclaimed refusal of a release cut elsewhere does not say to claim first:\n%s", msg)
 	}
 }
+
+// 74d537f7: the control plane holds one finding per (advisory, package), with
+// the path of ONE artifact's scan. Spread onto every artifact, x/crypto read
+// "at /usr/local/bin/grype" in workspace images that have no grype, and the
+// paths they did contain went unlisted. Each artifact now carries the paths
+// its own scan reported, from the finding's occurrences; a control plane that
+// predates them keeps the old shape.
+func TestHostedArtifactScans_EachArtifactCarriesItsOwnLocations(t *testing.T) {
+	artifacts := []wireReleaseArtifactSBOM{
+		{ArtifactName: "control-plane", SBOMDigest: "sha256:aa", ScanState: wireScanScanned, LastScannedAt: vulnTestNow},
+		{ArtifactName: "workspace-runtime", SBOMDigest: "sha256:bb", ScanState: wireScanScanned, LastScannedAt: vulnTestNow},
+		{ArtifactName: "source", SBOMDigest: "sha256:cc", ScanState: wireScanScanned, LastScannedAt: vulnTestNow},
+	}
+	finding := wireVulnFinding{
+		Advisory:      wireVulnAdvisory{ID: "GO-2026-5932", Severity: "VULNERABILITY_SEVERITY_HIGH"},
+		Package:       wireVulnPackage{Name: "golang.org/x/crypto", Version: "v0.58.0", PURL: "pkg:golang/golang.org/x/crypto@v0.58.0", Location: "/usr/local/bin/grype"},
+		ArtifactNames: []string{"control-plane", "source", "workspace-runtime"},
+	}
+	locations := func(scans []vulnscan.ArtifactScan) map[string][]string {
+		out := map[string][]string{}
+		for _, s := range scans {
+			for _, f := range s.Latest.Findings {
+				out[s.Artifact] = f.Locations
+			}
+		}
+		return out
+	}
+
+	withOcc := finding
+	withOcc.Occurrences = []wireVulnFindingOccurrence{
+		{ArtifactName: "control-plane", Location: "/usr/local/bin/grype"},
+		{ArtifactName: "source"},
+		{ArtifactName: "workspace-runtime", Location: "/opt/reliant/bin/buf"},
+		{ArtifactName: "workspace-runtime", Location: "/usr/bin/dockerd"},
+	}
+	scans, _, _, _ := hostedArtifactScans(wireReleaseVulns{Artifacts: artifacts, Findings: []wireVulnFinding{withOcc}})
+	want := map[string][]string{
+		"control-plane":     {"/usr/local/bin/grype"},
+		"source":            nil,
+		"workspace-runtime": {"/opt/reliant/bin/buf", "/usr/bin/dockerd"},
+	}
+	if got := locations(scans); !reflect.DeepEqual(got, want) {
+		t.Errorf("locations = %v, want each artifact's own %v", got, want)
+	}
+
+	// A control plane with no occurrences: Package.Location, as before.
+	scans, _, _, _ = hostedArtifactScans(wireReleaseVulns{Artifacts: artifacts, Findings: []wireVulnFinding{finding}})
+	for name, locs := range locations(scans) {
+		if !reflect.DeepEqual(locs, []string{"/usr/local/bin/grype"}) {
+			t.Errorf("%s locations = %v without occurrences, want package.location", name, locs)
+		}
+	}
+}

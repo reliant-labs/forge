@@ -80,10 +80,19 @@ const (
 	// exists. Deploying one needs a control plane that delivers hosted mail
 	// (release.CapabilityManagesEmail).
 	HostedTierEmail HostedTier = "email"
+	// HostedTierKeyValueStore is a ManagedKeyValueStore: a Valkey the
+	// control plane's operator runs in the env's namespace, with its own
+	// volume and credential Secret. Like a bucket it is never release-bound,
+	// and this deploy does not wait on it: a workload reading it through
+	// keyValueStoreRef does not start until its Secret exists, so that
+	// workload's readiness is the store's too. Deploying one needs a control
+	// plane that runs them (release.CapabilityManagesKeyValueStores).
+	HostedTierKeyValueStore HostedTier = "key-value-store"
 )
 
 // HostedWorkload is one declaration bound for the control plane. Exactly one
-// of Workload / Database / Bucket / Email / Static is set, matching Tier.
+// of Workload / Database / Bucket / Email / KeyValueStore / Static is set,
+// matching Tier.
 type HostedWorkload struct {
 	Tier HostedTier
 	// Artifact is the release-ledger artifact name this workload's digest is
@@ -99,6 +108,8 @@ type HostedWorkload struct {
 	Database *v1alpha1.ManagedDatabaseSpec
 	Bucket   *v1alpha1.ManagedBucketSpec
 	Email    *v1alpha1.ManagedEmailSpec
+	// KeyValueStore is a hosted forge.KeyValueStore's tier spec.
+	KeyValueStore *v1alpha1.ManagedKeyValueStoreSpec
 	// Static is the deployed half of a StaticSite: everything but the
 	// digest, which planHosted pins from the bound release as liveDigest.
 	Static *v1alpha1.StaticSiteSpec
@@ -743,6 +754,51 @@ func checkManagedEmailsDelivered(ctx context.Context, c HostedCaller, plan []hos
 	return reader.CheckManagedEmails(emails)
 }
 
+// checkSMTPSubmissionEgressOpened refuses the plan's workloads that send
+// through their own SMTP server (WorkloadSpec.SMTPServers, filled from a
+// forge.EmailOnSMTP they read) unless the control plane opens that egress
+// (release.CapabilityOpensSMTPSubmissionEgress). It asks the control plane
+// only when a workload declares one, so every other deploy costs no call.
+func checkSMTPSubmissionEgressOpened(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var senders []string
+	for _, item := range plan {
+		if spec, ok := item.Spec.(v1alpha1.WorkloadSpec); ok && len(spec.SMTPServers) > 0 {
+			senders = append(senders, item.Name)
+		}
+	}
+	if len(senders) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckSMTPSubmissionEgress(senders)
+}
+
+// checkKeyValueStoresRun refuses the plan's hosted key-value stores unless
+// the control plane runs them (release.CapabilityManagesKeyValueStores). A
+// reader of one names it through keyValueStoreRef, which the plan already
+// requires to name a published store, so refusing the stores refuses their
+// readers. It asks the control plane only when the env declares one, so
+// every other deploy costs no call.
+func checkKeyValueStoresRun(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var stores []string
+	for _, item := range plan {
+		if item.Tier == HostedTierKeyValueStore {
+			stores = append(stores, item.Name)
+		}
+	}
+	if len(stores) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckKeyValueStores(stores)
+}
+
 // hostedDatabaseFeatureUses is every optional managed-database feature the
 // plan declares: each database's declared features, and each workload env
 // var that reads a database pooled, in plan order.
@@ -1131,7 +1187,7 @@ func planHostedWith(group ServiceGroup, digests map[string]string) ([]hostedPlan
 			// The plan's resource rule: the shape band (a billing rule) for
 			// the standard plan, the caps for the never-billed claimable plan
 			// (the control plane exempts it from the band, control-plane#1359).
-			if err := deploy.CheckHostedResourcesWithin(group.HostedPlan, group.ClaimableCaps(), spec.Resources); err != nil {
+			if err := deploy.CheckHostedWorkloadResourcesWithin(group.HostedPlan, group.ClaimableCaps(), spec); err != nil {
 				errs = append(errs, hostedResourcesError(group, svc.Name, err))
 				continue
 			}
@@ -1192,36 +1248,13 @@ func planHostedWith(group ServiceGroup, digests map[string]string) ([]hostedPlan
 				continue
 			}
 			out = append(out, hostedPlanItem{Name: svc.Name, Tier: w.Tier, Spec: spec})
-		case HostedTierBucket:
-			if w.Bucket == nil {
-				errs = append(errs, fmt.Errorf("%s: bucket has no spec", svc.Name))
+		case HostedTierBucket, HostedTierEmail, HostedTierKeyValueStore:
+			item, err := planProvisionedTier(svc.Name, w)
+			if err != nil {
+				errs = append(errs, err)
 				continue
 			}
-			spec := w.Bucket.WithDefaults()
-			if err := v1alpha1.ValidateBucketName(svc.Name); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", svc.Name, err))
-				continue
-			}
-			if err := spec.Validate(); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", svc.Name, err))
-				continue
-			}
-			out = append(out, hostedPlanItem{Name: svc.Name, Tier: w.Tier, Spec: spec})
-		case HostedTierEmail:
-			if w.Email == nil {
-				errs = append(errs, fmt.Errorf("%s: email has no spec", svc.Name))
-				continue
-			}
-			spec := w.Email.WithDefaults()
-			if err := v1alpha1.ValidateEmailName(svc.Name); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", svc.Name, err))
-				continue
-			}
-			if err := spec.Validate(); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", svc.Name, err))
-				continue
-			}
-			out = append(out, hostedPlanItem{Name: svc.Name, Tier: w.Tier, Spec: spec})
+			out = append(out, item)
 		default:
 			errs = append(errs, fmt.Errorf("%s: unknown hosted tier %q", svc.Name, w.Tier))
 		}
@@ -1304,7 +1337,7 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 	// that names an artifact for a database is a declaration the platform
 	// will refuse, and honouring it here would only move the failure to
 	// the far side of the wire where the message is worse.
-	if w.Tier == HostedTierDatabase || w.Tier == HostedTierBucket || w.Tier == HostedTierEmail {
+	if w.Tier == HostedTierDatabase || w.Tier == HostedTierBucket || w.Tier == HostedTierEmail || w.Tier == HostedTierKeyValueStore {
 		return ""
 	}
 	if w.Artifact != "" {
@@ -1314,6 +1347,93 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 		return HostedArtifactName(w.Workload.Image)
 	}
 	return name
+}
+
+// planProvisionedTier plans a tier the control plane provisions from its spec
+// alone — a bucket, a mail sender or a key-value store: never release-bound,
+// its name and its defaulted spec each validated.
+func planProvisionedTier(name string, w *HostedWorkload) (hostedPlanItem, error) {
+	var (
+		spec      any
+		hasSpec   bool
+		what      string
+		validName func(string) error
+		validSpec func() error
+	)
+	switch w.Tier {
+	case HostedTierBucket:
+		what, validName, hasSpec = "bucket", v1alpha1.ValidateBucketName, w.Bucket != nil
+		if hasSpec {
+			d := w.Bucket.WithDefaults()
+			spec, validSpec = d, d.Validate
+		}
+	case HostedTierEmail:
+		what, validName, hasSpec = "email", v1alpha1.ValidateEmailName, w.Email != nil
+		if hasSpec {
+			d := w.Email.WithDefaults()
+			spec, validSpec = d, d.Validate
+		}
+	default: // HostedTierKeyValueStore
+		what, validName, hasSpec = "key-value store", v1alpha1.ValidateKeyValueStoreName, w.KeyValueStore != nil
+		if hasSpec {
+			d := w.KeyValueStore.WithDefaults()
+			spec, validSpec = d, d.Validate
+		}
+	}
+	if !hasSpec {
+		return hostedPlanItem{}, fmt.Errorf("%s: %s has no spec", name, what)
+	}
+	if err := validName(name); err != nil {
+		return hostedPlanItem{}, fmt.Errorf("%s: %w", name, err)
+	}
+	if err := validSpec(); err != nil {
+		return hostedPlanItem{}, fmt.Errorf("%s: %w", name, err)
+	}
+	return hostedPlanItem{Name: name, Tier: w.Tier, Spec: spec}, nil
+}
+
+// hostedResources is what of an env's hosted resources a workload's env can
+// reference by name, for hostedReferenceErrors.
+type hostedResources struct {
+	databases map[string]bool
+	pooled    map[string]bool // database → it declares a pooler
+	buckets   map[string]bool
+	stores    map[string]bool
+	emails    map[string]*v1alpha1.ManagedEmailSpec
+}
+
+// envRefErrors is every resource reference of env var e (of workload svc)
+// the control plane can never satisfy.
+func (r hostedResources) envRefErrors(svc string, e v1alpha1.EnvVar) []error {
+	var errs []error
+	if e.DatabaseRef != nil && !r.databases[e.DatabaseRef.Name] {
+		errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q, but this env declares no ManagedDatabase of that name — "+
+			"its credential Secret will never exist and the pod will never start", svc, e.Name, e.DatabaseRef.Name))
+	}
+	if e.DatabaseRef != nil && e.DatabaseRef.Pooled && r.databases[e.DatabaseRef.Name] && !r.pooled[e.DatabaseRef.Name] {
+		errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q pooled, but that ManagedDatabase declares no pooler — "+
+			"its pooled credential Secret %s will never exist and the pod will never start; "+
+			"declare `pooler = {}` in its spec, or drop pooled", svc, e.Name, e.DatabaseRef.Name, deploy.DatabasePoolerCredentialSecretName(e.DatabaseRef.Name)))
+	}
+	if e.BucketRef != nil && !r.buckets[e.BucketRef.Name] {
+		errs = append(errs, fmt.Errorf("%s: env var %s references a bucket the env does not declare (bucketRef %q names no ManagedBucket) — "+
+			"its credential Secret %s will never exist and the pod will never start", svc, e.Name, e.BucketRef.Name, deploy.BucketCredentialSecretName(e.BucketRef.Name)))
+	}
+	if e.KeyValueStoreRef != nil && !r.stores[e.KeyValueStoreRef.Name] {
+		errs = append(errs, fmt.Errorf("%s: env var %s references a key-value store the env does not declare (keyValueStoreRef %q names no ManagedKeyValueStore) — "+
+			"its credential Secret %s will never exist and the pod will never start", svc, e.Name, e.KeyValueStoreRef.Name, deploy.KeyValueStoreCredentialSecretName(e.KeyValueStoreRef.Name)))
+	}
+	if e.EmailRef != nil {
+		switch m, ok := r.emails[e.EmailRef.Name]; {
+		case !ok:
+			errs = append(errs, fmt.Errorf("%s: env var %s references a mail sender the env does not declare (emailRef %q names no ManagedEmail) — "+
+				"its credential Secret %s will never exist and the pod will never start", svc, e.Name, e.EmailRef.Name, deploy.EmailCredentialSecretName(e.EmailRef.Name)))
+		case m.Domain == "":
+			errs = append(errs, fmt.Errorf("%s: env var %s reads emailRef %q, a ManagedEmail with no domain — app mail needs a From domain of your own "+
+				"(set domain on the forge.Email)", svc, e.Name, e.EmailRef.Name))
+		}
+	}
+	return errs
 }
 
 // hostedReferenceErrors refuses the cross-workload references the control
@@ -1331,15 +1451,15 @@ func hostedArtifactOf(name string, w *HostedWorkload) string {
 //   - an emailRef naming no ManagedEmail reads a "forge-email-<name>"
 //     Secret nothing will ever write, the same way; and one naming a
 //     ManagedEmail with no domain has no From to send app mail as;
+//   - a keyValueStoreRef naming no ManagedKeyValueStore reads a
+//     "forge-kvs-<name>" Secret nothing will ever write, the same way;
 //   - a workloadURL naming a workload the env does not publish, or a
 //     Workload that exposes no port, has no URL the control plane can
 //     allocate — its resolver refuses such a target permanently, and the
 //     referring workload waits on it forever.
 func hostedReferenceErrors(group ServiceGroup) []error {
-	databases := map[string]bool{}
-	pooled := map[string]bool{} // database → it declares a pooler
-	buckets := map[string]bool{}
-	emails := map[string]*v1alpha1.ManagedEmailSpec{}
+	res := hostedResources{databases: map[string]bool{}, pooled: map[string]bool{}, buckets: map[string]bool{},
+		stores: map[string]bool{}, emails: map[string]*v1alpha1.ManagedEmailSpec{}}
 	urls := map[string]string{} // workload → "" (has a URL) or why it has none
 	for _, svc := range group.Services {
 		w := svc.Hosted
@@ -1348,12 +1468,14 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 		}
 		switch {
 		case w.Tier == HostedTierDatabase:
-			databases[svc.Name] = true
-			pooled[svc.Name] = w.Database != nil && w.Database.Pooler != nil
+			res.databases[svc.Name] = true
+			res.pooled[svc.Name] = w.Database != nil && w.Database.Pooler != nil
 		case w.Tier == HostedTierBucket:
-			buckets[svc.Name] = true
+			res.buckets[svc.Name] = true
 		case w.Tier == HostedTierEmail && w.Email != nil:
-			emails[svc.Name] = w.Email
+			res.emails[svc.Name] = w.Email
+		case w.Tier == HostedTierKeyValueStore:
+			res.stores[svc.Name] = true
 		case w.Tier == HostedTierStatic:
 			urls[svc.Name] = ""
 		case w.Tier == HostedTierWorkload && w.Workload != nil:
@@ -1383,29 +1505,7 @@ func hostedReferenceErrors(group ServiceGroup) []error {
 		}
 		if w.Workload != nil {
 			for _, e := range w.Workload.Env {
-				if e.DatabaseRef != nil && !databases[e.DatabaseRef.Name] {
-					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q, but this env declares no ManagedDatabase of that name — "+
-						"its credential Secret will never exist and the pod will never start", svc.Name, e.Name, e.DatabaseRef.Name))
-				}
-				if e.DatabaseRef != nil && e.DatabaseRef.Pooled && databases[e.DatabaseRef.Name] && !pooled[e.DatabaseRef.Name] {
-					errs = append(errs, fmt.Errorf("%s: env var %s reads databaseRef %q pooled, but that ManagedDatabase declares no pooler — "+
-						"its pooled credential Secret %s will never exist and the pod will never start; "+
-						"declare `pooler = {}` in its spec, or drop pooled", svc.Name, e.Name, e.DatabaseRef.Name, deploy.DatabasePoolerCredentialSecretName(e.DatabaseRef.Name)))
-				}
-				if e.BucketRef != nil && !buckets[e.BucketRef.Name] {
-					errs = append(errs, fmt.Errorf("%s: env var %s references a bucket the env does not declare (bucketRef %q names no ManagedBucket) — "+
-						"its credential Secret %s will never exist and the pod will never start", svc.Name, e.Name, e.BucketRef.Name, deploy.BucketCredentialSecretName(e.BucketRef.Name)))
-				}
-				if e.EmailRef != nil {
-					switch m, ok := emails[e.EmailRef.Name]; {
-					case !ok:
-						errs = append(errs, fmt.Errorf("%s: env var %s references a mail sender the env does not declare (emailRef %q names no ManagedEmail) — "+
-							"its credential Secret %s will never exist and the pod will never start", svc.Name, e.Name, e.EmailRef.Name, deploy.EmailCredentialSecretName(e.EmailRef.Name)))
-					case m.Domain == "":
-						errs = append(errs, fmt.Errorf("%s: env var %s reads emailRef %q, a ManagedEmail with no domain — app mail needs a From domain of your own "+
-							"(set domain on the forge.Email)", svc.Name, e.Name, e.EmailRef.Name))
-					}
-				}
+				errs = append(errs, res.envRefErrors(svc.Name, e)...)
 				if e.WorkloadURL != nil {
 					if err := urlRef(svc.Name, "env var "+e.Name, e.WorkloadURL.Name); err != nil {
 						errs = append(errs, err)
@@ -1484,6 +1584,8 @@ type HostedPreflightItem struct {
 	Bucket   *v1alpha1.ManagedBucketSpec
 	Email    *v1alpha1.ManagedEmailSpec
 	Static   *v1alpha1.StaticSiteSpec
+	// KeyValueStore is a hosted key-value store's spec, defaulted.
+	KeyValueStore *v1alpha1.ManagedKeyValueStoreSpec
 }
 
 // preflightDigest and preflightRegistry stand in for what a promotion
@@ -1524,6 +1626,8 @@ func PreflightHosted(group ServiceGroup) ([]HostedPreflightItem, error) {
 			p.Bucket = &spec
 		case v1alpha1.ManagedEmailSpec:
 			p.Email = &spec
+		case v1alpha1.ManagedKeyValueStoreSpec:
+			p.KeyValueStore = &spec
 		case v1alpha1.StaticSiteSpec:
 			p.Static = &spec
 		}
@@ -1653,6 +1757,18 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	if err := checkManagedEmailsDelivered(ctx, c, plan); err != nil {
 		return err
 	}
+	// Likewise for a workload sending through its own SMTP server: a
+	// control plane that does not open that egress would prune the field
+	// and start it with no route to the server.
+	if err := checkSMTPSubmissionEgressOpened(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a hosted key-value store: a control plane that does not
+	// run them would refuse the kind, or start its readers with their
+	// connection settings empty.
+	if err := checkKeyValueStoresRun(ctx, c, plan); err != nil {
+		return err
+	}
 	// Likewise for a managed database's optional features (retention,
 	// autogrow, pooler, synchronous replication) and pooled references: an
 	// older control plane's CRD would prune them.
@@ -1721,13 +1837,13 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	return p.wait(ctx, c, group.Env, envID, promotionID, bundleDigest, observedItems(plan))
 }
 
-// reportNotWaited records every published ManagedBucket and ManagedEmail as
-// not waited, and says so. The control plane reports no status for either,
-// so this deploy cannot prove a bucket provisioned, credentialed or allowed
-// CORS, nor a sender credentialed: a workload reading one proves the Secret
-// exists when it turns ready, and nothing proves it for one no workload
-// reads. Reporting it as absent would let a bucket-only env read as fully
-// observed.
+// reportNotWaited records every published ManagedBucket, ManagedEmail and
+// ManagedKeyValueStore as not waited, and says so. The control plane reports
+// no deployment status for any of them, so this deploy cannot prove a bucket
+// provisioned, credentialed or allowed CORS, a sender credentialed, nor a
+// store running: a workload reading one proves the Secret exists when it
+// turns ready, and nothing proves it for one no workload reads. Reporting it
+// as absent would let a bucket-only env read as fully observed.
 func (p HostedProvider) reportNotWaited(plan []hostedPlanItem) {
 	for _, item := range plan {
 		var kind string
@@ -1738,6 +1854,9 @@ func (p HostedProvider) reportNotWaited(plan []hostedPlanItem) {
 		case HostedTierEmail:
 			kind = "ManagedEmail"
 			fmt.Printf("  email %s: published; its credential and sending domain are not observed by this deploy (a workload reading it starts once its Secret exists)\n", item.Name)
+		case HostedTierKeyValueStore:
+			kind = "ManagedKeyValueStore"
+			fmt.Printf("  key-value store %s: published; its Valkey is not observed by this deploy (a workload reading it starts once its credential Secret exists)\n", item.Name)
 		default:
 			continue
 		}
@@ -1748,13 +1867,14 @@ func (p HostedProvider) reportNotWaited(plan []hostedPlanItem) {
 }
 
 // observedItems is the plan less what the control plane keeps no deployment
-// row for: a ManagedBucket or a ManagedEmail. Waiting on one would wait for a
-// status that is never reported; a workload reading one is held until its
-// Secret exists, so its readiness is observed through that workload.
+// row for: a ManagedBucket, a ManagedEmail or a ManagedKeyValueStore.
+// Waiting on one would wait for a status that is never reported; a workload
+// reading one is held until its Secret exists, so its readiness is observed
+// through that workload.
 func observedItems(plan []hostedPlanItem) []hostedPlanItem {
 	out := make([]hostedPlanItem, 0, len(plan))
 	for _, item := range plan {
-		if item.Tier != HostedTierBucket && item.Tier != HostedTierEmail {
+		if item.Tier != HostedTierBucket && item.Tier != HostedTierEmail && item.Tier != HostedTierKeyValueStore {
 			out = append(out, item)
 		}
 	}

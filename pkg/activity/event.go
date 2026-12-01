@@ -64,7 +64,9 @@ type Target struct {
 
 // Event is one entry in the activity stream.
 type Event struct {
-	// ID is assigned by the store on write; set on events List returns.
+	// ID is set on events List returns. Leave it empty on write and the store
+	// assigns one; set it (a uuid) to make the write idempotent, so a retried
+	// write records the event once ([Store.Write]).
 	ID string
 	// OccurredAt is when the action happened. Zero is "now" at write.
 	OccurredAt time.Time

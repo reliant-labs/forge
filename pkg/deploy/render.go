@@ -134,7 +134,8 @@ type DatabaseBackup struct {
 
 	// RetentionPolicy is a barman retention window ("30d"). Empty keeps
 	// backups forever, which is a cost decision rather than a safe default,
-	// so environments set it.
+	// so environments set it. It is the environment's default: a database
+	// that declares spec.backup.retentionDays gets its own window instead.
 	RetentionPolicy string
 
 	// ServerName overrides the WAL stream this database archives under,
@@ -573,10 +574,13 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	if p := ctx.DatabasePlacement; p != nil {
 		applyDatabasePlacement(name, clusterSpec, *p)
 	}
+	if y := spec.Synchronous; y != nil {
+		clusterSpec["postgresql"] = map[string]any{"synchronous": synchronousReplication(*y)}
+	}
 
 	objs := []*unstructured.Unstructured{}
 	if b := ctx.DatabaseBackup; b != nil {
-		store, err := renderObjectStore(name, ctx, *b)
+		store, err := renderObjectStore(name, ctx, *b, spec.Backup)
 		if err != nil {
 			return nil, err
 		}
@@ -659,6 +663,33 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 	return objs, nil
 }
 
+// synchronousReplication is the Cluster's spec.postgresql.synchronous stanza
+// for a declared spec.synchronous (already defaulted): quorum-based (method
+// any) over ONE standby, with the declared dataDurability.
+//
+// ONE STANDBY, ANY OF THEM. The spec promises that a commit waits for a
+// standby, not for every one: number 1 with method any (a quorum, Postgres's
+// ANY 1) lets the fastest standby's acknowledgement set the commit latency,
+// where method first would single out one standby by its position in
+// synchronous_standby_names. With instances 3 one standby can fail without
+// blocking writes, even under required.
+//
+// standbyNamesPre/Post are never set: CNPG accepts dataDurability preferred
+// only while both are empty.
+//
+// The stanza is rendered only when declared, so a database that declares
+// nothing renders exactly as before; it is the same on every binding (CNPG
+// itself applies it), which is why a cluster you run renders it too.
+// Validate already holds instances >= 2 (>= 3 for required), the condition
+// under which CNPG accepts number 1.
+func synchronousReplication(y v1alpha1.DatabaseSynchronous) map[string]any {
+	return map[string]any{
+		"method":         "any",
+		"number":         int64(1),
+		"dataDurability": string(y.DataDurability),
+	}
+}
+
 // barmanPluginName is the CNPG-I plugin the Barman Cloud operator registers.
 const barmanPluginName = "barman-cloud.cloudnative-pg.io"
 
@@ -706,13 +737,25 @@ func databaseDestinationPath(b DatabaseBackup, database string) string {
 // THE PREFIX IS THE ISOLATION BOUNDARY. It is composed from the environment's
 // bucket and the database's name, both of which the platform controls — a
 // hosted user cannot name a path, so they cannot name anyone else's.
-func renderObjectStore(name string, ctx Context, b DatabaseBackup) (*unstructured.Unstructured, error) {
+//
+// Its retention window is the database's own when it declares one
+// (spec.backup.retentionDays, already defaulted), else the target's
+// (DatabaseBackup.RetentionPolicy), else none. The DATABASE WINS because the
+// target's value is the environment's default, and the spec is the one place
+// an author says this database needs longer; a nil backup leaves the render
+// exactly as it was before the field existed. Which bucket it lands in stays
+// the target's alone.
+func renderObjectStore(name string, ctx Context, b DatabaseBackup, backup *v1alpha1.DatabaseBackupSpec) (*unstructured.Unstructured, error) {
 	store, err := objectStore(name, name, name, ctx, b)
 	if err != nil {
 		return nil, err
 	}
-	if b.RetentionPolicy != "" {
-		if err := unstructured.SetNestedField(store.Object, b.RetentionPolicy, "spec", "retentionPolicy"); err != nil {
+	retention := b.RetentionPolicy
+	if backup != nil {
+		retention = fmt.Sprintf("%dd", backup.RetentionDays)
+	}
+	if retention != "" {
+		if err := unstructured.SetNestedField(store.Object, retention, "spec", "retentionPolicy"); err != nil {
 			return nil, err
 		}
 	}

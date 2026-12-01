@@ -857,8 +857,10 @@ func TestRestrictedRefusesFullOnly(t *testing.T) {
 	rule := []v1alpha1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}}
 	for name, mutate := range map[string]func(*v1alpha1.WorkloadSpec){
 		"namespacedRBAC": func(s *v1alpha1.WorkloadSpec) { s.NamespacedRBAC = rule },
-		"sidecars": func(s *v1alpha1.WorkloadSpec) {
-			s.Sidecars = []v1alpha1.Container{{Name: "x", Image: "ghcr.io/a/b:v1"}}
+		// Sidecars run under Restricted, but not with what is Full-only
+		// inside one (TestRestrictedRendersSidecars).
+		"sidecars[x].env[X].secretRef": func(s *v1alpha1.WorkloadSpec) {
+			s.Sidecars = []v1alpha1.Container{{Name: "x", Image: "ghcr.io/a/b:v1", Env: []v1alpha1.EnvVar{{Name: "X", SecretRef: &v1alpha1.SecretKeyRef{Name: "a", Key: "b"}}}}}
 		},
 		"volumes": func(s *v1alpha1.WorkloadSpec) {
 			s.Volumes = []v1alpha1.Volume{{Name: "v", MountPath: "/v", Source: v1alpha1.VolumeSource{EmptyDir: &v1alpha1.EmptyDirVolumeSource{}}}}
@@ -1248,6 +1250,57 @@ func TestRenderManagedDatabaseBackup(t *testing.T) {
 	}
 	if get(c, "spec", "backup") != nil {
 		t.Error("spec.backup rendered: the deprecated in-tree stanza must not be used")
+	}
+}
+
+// TestRenderManagedDatabaseBackupRetention pins the retention precedence: a
+// database's declared backup.retentionDays wins over the target's window,
+// an empty block takes the platform default (7d), and an undeclared block
+// leaves the target's window, or none, exactly as before the field existed.
+// The read side of a restore never carries a window, declared or not.
+//
+// MUTATION VERIFIED RED: ignoring the spec in renderObjectStore fails the
+// "declared" rows.
+func TestRenderManagedDatabaseBackupRetention(t *testing.T) {
+	noWindow := backupCtx
+	noWindow.DatabaseBackup = &DatabaseBackup{Bucket: backupCtx.DatabaseBackup.Bucket}
+	for name, c := range map[string]struct {
+		backup *v1alpha1.DatabaseBackupSpec
+		ctx    Context
+		want   any
+	}{
+		"declared beats the target":      {&v1alpha1.DatabaseBackupSpec{RetentionDays: 14}, backupCtx, "14d"},
+		"declared, the ceiling":          {&v1alpha1.DatabaseBackupSpec{RetentionDays: 35}, backupCtx, "35d"},
+		"declared with no target window": {&v1alpha1.DatabaseBackupSpec{RetentionDays: 3}, noWindow, "3d"},
+		"declared empty takes 7d":        {&v1alpha1.DatabaseBackupSpec{}, backupCtx, "7d"},
+		"undeclared keeps the target":    {nil, backupCtx, "30d"},
+		"undeclared, no target window":   {nil, noWindow, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objs, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{Backup: c.backup}, c.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := get(objects(t, objs)["ObjectStore/order-db"], "spec", "retentionPolicy"); got != c.want {
+				t.Errorf("retentionPolicy = %v, want %v", got, c.want)
+			}
+		})
+	}
+
+	spec := v1alpha1.ManagedDatabaseSpec{
+		Backup:  &v1alpha1.DatabaseBackupSpec{RetentionDays: 14},
+		Restore: &v1alpha1.DatabaseRestore{SourceDatabase: "order-db"},
+	}
+	objs, err := RenderManagedDatabase("order-db-pitr", spec, backupCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := objects(t, objs)
+	if got := get(all["ObjectStore/order-db-pitr"], "spec", "retentionPolicy"); got != "14d" {
+		t.Errorf("restored database's own store retentionPolicy = %v, want 14d", got)
+	}
+	if got := get(all["ObjectStore/"+restoreSourceStoreName("order-db-pitr")], "spec", "retentionPolicy"); got != nil {
+		t.Errorf("restore-source store carries retentionPolicy %v; a declared window belongs to the archiving store only", got)
 	}
 }
 
@@ -2609,5 +2662,40 @@ func TestCronScheduleFieldsRender(t *testing.T) {
 				t.Errorf("CronJob/%s jobTemplate label %s = %v, want %q", name, k, got, want)
 			}
 		}
+	}
+}
+
+// TestRenderManagedDatabaseSynchronous pins the synchronous stanza: absent
+// unless declared (so an undeclared database renders as before), quorum over
+// one standby with the declared durability when it is, and a declaration
+// Validate refuses never rendered.
+func TestRenderManagedDatabaseSynchronous(t *testing.T) {
+	for name, c := range map[string]struct {
+		spec v1alpha1.ManagedDatabaseSpec
+		want any
+	}{
+		"undeclared":         {v1alpha1.ManagedDatabaseSpec{Instances: 3}, nil},
+		"declared empty":     {v1alpha1.ManagedDatabaseSpec{Instances: 2, Synchronous: &v1alpha1.DatabaseSynchronous{}}, map[string]any{"method": "any", "number": float64(1), "dataDurability": "preferred"}},
+		"declared required":  {v1alpha1.ManagedDatabaseSpec{Instances: 3, Synchronous: &v1alpha1.DatabaseSynchronous{DataDurability: v1alpha1.DatabaseDurabilityRequired}}, map[string]any{"method": "any", "number": float64(1), "dataDurability": "required"}},
+		"declared preferred": {v1alpha1.ManagedDatabaseSpec{Instances: 3, Synchronous: &v1alpha1.DatabaseSynchronous{DataDurability: v1alpha1.DatabaseDurabilityPreferred}}, map[string]any{"method": "any", "number": float64(1), "dataDurability": "preferred"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objs, err := RenderManagedDatabase("order-db", c.spec, ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c2 := objects(t, objs)["Cluster/order-db"]
+			got := get(c2, "spec", "postgresql", "synchronous")
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("spec.postgresql.synchronous = %#v, want %#v", got, c.want)
+			}
+			if c.want == nil && get(c2, "spec", "postgresql") != nil {
+				t.Error("a database declaring no synchronous block rendered spec.postgresql")
+			}
+		})
+	}
+
+	if _, err := RenderManagedDatabase("order-db", v1alpha1.ManagedDatabaseSpec{Synchronous: &v1alpha1.DatabaseSynchronous{}}, ctx); err == nil {
+		t.Error("synchronous on one instance rendered; it has no standby to wait for and must be refused")
 	}
 }

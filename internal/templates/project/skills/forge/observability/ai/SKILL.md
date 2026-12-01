@@ -140,7 +140,11 @@ promotion, spans only (no content, no scores), with three findings that
 | `ai_tool_errors` | one tool's error rate rose by more than `ai_tool_max_error_rate_increase` (0.1); names the tool |
 
 A service or tool needs `ai_min_calls` (50) calls in both windows; a thinner
-one is listed under `not_evaluated` with the `ai:` prefix. On a hosted env the
+one is listed under `not_evaluated` with the `ai:` prefix. A thin service, or
+AI calls that could not be read, keeps the release from passing
+(INCONCLUSIVE, `reason_code` `ai_not_evaluated`); a thin tool (its calls still
+count in its service's error rate) and a service that made no AI call at all
+are listed only. On a hosted env the
 after window counts only the judged release's own `service.version`. The
 thresholds are `--threshold` overrides (`--threshold ai_min_calls=20`); the
 JSON's `ai` array holds each service's figures. `ai_cost` comes later.

@@ -106,8 +106,9 @@ func destinationKindsOf(e *KCLEntities) []string {
 // platformObjectsOf renders the admitted hosted items into the Kubernetes
 // objects the platform runs for them, as one JSON list: the Workloads as ONE
 // set through pkg/deploy.RenderWorkloads under ProfileRestricted (the call
-// the control plane's Workload operator makes), and each ManagedDatabase
-// through pkg/deploy.Render.
+// the control plane's Workload operator makes), and each ManagedDatabase and
+// ManagedKeyValueStore through pkg/deploy.Render (the render the control
+// plane's operators decorate).
 //
 // workloadURL env vars are resolved to a placeholder first, exactly as the
 // operator resolves them before it renders. PreflightHosted already proved
@@ -138,6 +139,17 @@ func platformObjectsOf(items []deploytarget.HostedPreflightItem) ([]byte, error)
 			db := &v1alpha1.ManagedDatabase{Spec: *it.Database}
 			db.Name = it.Name
 			rendered, err := deploy.Render(db, deploy.Context{Namespace: deploytarget.HostedPreflightNamespace})
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("%s: %v", it.Name, err))
+				continue
+			}
+			for _, r := range rendered {
+				objs = append(objs, r.Object)
+			}
+		case it.KeyValueStore != nil:
+			kv := &v1alpha1.ManagedKeyValueStore{Spec: *it.KeyValueStore}
+			kv.Name = it.Name
+			rendered, err := deploy.Render(kv, deploy.Context{Namespace: deploytarget.HostedPreflightNamespace})
 			if err != nil {
 				errs = append(errs, fmt.Sprintf("%s: %v", it.Name, err))
 				continue

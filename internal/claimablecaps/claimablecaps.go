@@ -27,6 +27,10 @@ type Limits struct {
 	DatabaseMaxConnections     int
 
 	MaxStaticSites int
+
+	MaxKeyValueStores               int
+	KeyValueStoreMemoryBytes        int64
+	KeyValueStoreDeclaredStorageGiB int32
 }
 
 // Fallback is the claimable plan's caps as of control-plane 2026-10-29, for
@@ -39,5 +43,9 @@ func Fallback() Limits {
 		DatabaseCPUMillicores: 125, DatabaseMemoryBytes: 128 << 20,
 		DatabaseStorageBytes: 256 << 20, DatabaseMaxConnections: 10,
 		MaxStaticSites: 1,
+		// The claimable key-value store (managed Valkey design, owner
+		// 2026-11-26): one, at the smallest memory tier, with a 1 GiB volume
+		// when durable.
+		MaxKeyValueStores: 1, KeyValueStoreMemoryBytes: 128 << 20, KeyValueStoreDeclaredStorageGiB: 1,
 	}
 }

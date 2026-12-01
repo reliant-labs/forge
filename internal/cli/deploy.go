@@ -4841,6 +4841,9 @@ func secretSupplyForPreflight(entities *KCLEntities) []cluster.SecretSupply {
 					Kind: cluster.SupplyGenerated,
 				})
 			}
+			// The credential Secret of each key-value store whose password
+			// forge mints (applyKeyValueStoreSecretsTo).
+			out = append(out, keyValueStoreSecretSupply(entities)...)
 		}
 	}
 	return out
@@ -5322,6 +5325,8 @@ type secretPlacement struct {
 	// declared is true for Bundle.rendered_secrets / RenderedSecrets, false
 	// for a provider's secret_ref projection; it only selects the wording.
 	declared bool
+	// createOnly protects startup credentials from ordinary apply updates.
+	createOnly bool
 }
 
 // secretSink is what happens to a validated placement. The deploy's own sink
@@ -5352,6 +5357,9 @@ func applySecretsWithKubectl(ctx context.Context, p secretPlacement) error {
 	// first (idempotent; the later full apply re-applies it with labels).
 	if err := cluster.EnsureNamespace(ctx, p.cluster, p.namespace); err != nil {
 		return fmt.Errorf("ensure namespace %q in %q before secrets: %w", p.namespace, p.cluster, err)
+	}
+	if p.createOnly {
+		return createKeyValueStoreSecrets(ctx, p, cluster.KubectlSecretValueGetter{}, createSecretWithKubectl)
 	}
 	fmt.Printf("Applying %d %s into %s/%s...\n", len(p.mans), what, p.cluster, p.namespace)
 	if err := cluster.KubectlApply(ctx, p.cluster, p.stream); err != nil {
@@ -5409,6 +5417,12 @@ func applyK8sSecretsFromProviderTo(ctx context.Context, entities *KCLEntities, g
 					"Use secret_provider = forge.ExternalSecrets {} (Secrets provisioned out-of-band) for remote clusters",
 				prov.Kind(), g.Cluster)
 		}
+	}
+
+	// A forge.OnCluster key-value store whose password forge mints: its
+	// credential Secret, before the Valkey that reads it rolls out.
+	if err := applyKeyValueStoreSecretsTo(ctx, envName, entities, prov, dryRun, target); err != nil {
+		return err
 	}
 
 	// One render + apply per destination: every (cluster, namespace) whose

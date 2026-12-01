@@ -305,6 +305,20 @@ func installStamp(dir string) string {
 	return filepath.Join(dir, "node_modules", ".forge-install-ok")
 }
 
+// MarkStale makes the installed tree of the frontend at dir stale, so Stale
+// reports true and the next Ensure installs again, whatever the lockfile's
+// mtime. It is for a tree an install elsewhere resolved — the dev bridge's
+// root install, torn down since — which this frontend's own lockfile never
+// produced. Reports whether there was a node_modules to mark.
+func MarkStale(dir string) bool {
+	nm := filepath.Join(dir, "node_modules")
+	if _, err := os.Stat(nm); err != nil {
+		return false
+	}
+	_ = os.Remove(installStamp(dir))
+	return os.Chtimes(nm, time.Unix(0, 0), time.Unix(0, 0)) == nil
+}
+
 // markInstallOK records a completed install. Best-effort: a tree that
 // cannot be stamped just falls back to the mtime heuristic next time.
 func markInstallOK(dir string) {

@@ -81,13 +81,15 @@ func TestObsCheckHostedJudgesTheAICalls(t *testing.T) {
 	}
 }
 
-// Empty AI windows and failed reads are explicit uncertainty, never findings.
+// Empty AI windows are listed and hold no verdict: a service that makes no
+// AI call has no AI evidence to judge (forge bug 8f41ab95). A failed read is
+// uncertainty, never a finding, and says so in its reason_code.
 func TestObsCheckAIReadsNothingOrFails(t *testing.T) {
 	reply := healthReply("RELEASE_VERDICT_PASS", true, "", "")
 	caller := &seqCaller{replies: map[string][]string{procHealth: {reply}, procAIPanel: {`{"rows":[]}`}}}
 	out, _, err := newObsCheckHarness().run(t, cloudFacts(), caller, nil, "check", "prod", "--json")
 	doc := decode(t, out)
-	if exitCodeForError(err) != 2 || doc["verdict"] != "INCONCLUSIVE" || doc["ai"] != nil {
+	if exitCodeForError(err) != 0 || doc["verdict"] != "PASS" || doc["ai"] != nil {
 		t.Errorf("no AI calls: exit %d, verdict %v, ai %v", exitCodeForError(err), doc["verdict"], doc["ai"])
 	}
 	if !strings.Contains(fmt.Sprint(doc["not_evaluated"]), releasehealth.NotEvaluatedAI+" 1 service(s) have no AI calls in either window: api") {
@@ -99,6 +101,9 @@ func TestObsCheckAIReadsNothingOrFails(t *testing.T) {
 	doc = decode(t, out)
 	if exitCodeForError(err) != 2 || doc["verdict"] != "INCONCLUSIVE" || !strings.Contains(fmt.Sprint(doc["not_evaluated"]), releasehealth.NotEvaluatedAI+" the AI calls could not be read") {
 		t.Errorf("a failed read: exit %d, verdict %v, not_evaluated %v", exitCodeForError(err), doc["verdict"], doc["not_evaluated"])
+	}
+	if doc["reason_code"] != releasehealth.ReasonAINotEvaluated {
+		t.Errorf("a failed read: reason_code %v, want %s", doc["reason_code"], releasehealth.ReasonAINotEvaluated)
 	}
 }
 

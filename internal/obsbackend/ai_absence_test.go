@@ -7,7 +7,11 @@ import (
 	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
-func TestEmptyAIWindowsDoNotProveHealthyRelease(t *testing.T) {
+// Empty AI windows (a read that succeeded and found no GenAI span) mean the
+// service makes no AI call: it is named in not_evaluated, and holds no
+// verdict (forge bug 8f41ab95). A read that fails is Undetermined, never
+// empty, and still holds it (obs_check_ai.go).
+func TestEmptyAIWindowsAreListedNotHeld(t *testing.T) {
 	thresholds, err := releasehealth.Resolve(releasehealth.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -26,13 +30,13 @@ func TestEmptyAIWindowsDoNotProveHealthyRelease(t *testing.T) {
 	}
 	before, after := AIResult{}, AIResult{}
 	r := releasehealth.WithAI(base, JoinAIHealth(before.Services, after.Services, ""), nil)
-	if r.Verdict != releasehealth.Inconclusive || len(r.Findings) != 0 {
-		t.Fatalf("empty AI windows must not prove a release good: %+v", r)
+	if r.Verdict != releasehealth.Pass || len(r.Findings) != 0 || len(r.AIHeld()) != 0 {
+		t.Fatalf("empty AI windows must not hold a healthy release: %+v", r)
 	}
 	for _, entry := range r.NotEvaluated {
 		if strings.HasPrefix(entry, releasehealth.NotEvaluatedAI) && strings.Contains(entry, "agent") {
 			return
 		}
 	}
-	t.Fatalf("missing named AI uncertainty: %v", r.NotEvaluated)
+	t.Fatalf("missing named AI entry: %v", r.NotEvaluated)
 }

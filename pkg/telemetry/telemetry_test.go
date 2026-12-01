@@ -303,6 +303,7 @@ func TestNetworkPolicyIsTriState(t *testing.T) {
 		{AttachManifests, nil, false},       // auto: forge cannot know the pods' policies
 		{AttachObservability, nil, false},   // auto: same
 		{AttachManagedDatabase, nil, false}, // auto: a policy on the instances would deny Postgres
+		{AttachKeyValueStore, nil, false},   // auto: a policy on the pod would deny the store's clients
 		{AttachManifests, &yes, true},
 		{AttachWorkload, &no, false},
 	} {
@@ -345,6 +346,31 @@ func TestManagedDatabaseAttachment(t *testing.T) {
 	}
 	if w := Warnings(Normalize([]Target{cluster})); len(w) != 0 {
 		t.Errorf("warnings = %+v", w)
+	}
+}
+
+// A KeyValueStore target is valid the same way, on both runtimes a store's
+// pod renders on, and gets no network_policy note either.
+func TestKeyValueStoreAttachment(t *testing.T) {
+	kv := Target{ServiceName: "queue-valkey", Source: "keyvaluestore:queue", Attachment: AttachKeyValueStore, Origin: OriginDefault,
+		Selector: map[string]string{"app.kubernetes.io/name": "queue"}, Ports: map[string]int{"metrics": 9121, "valkey": 6379},
+		Metrics: []MetricsScrape{{PortName: "metrics", Allow: "redis_up"}}, Checks: []HealthCheck{{PortName: "valkey"}}}
+	cluster := kv
+	cluster.Runtime, cluster.Cluster, cluster.Namespaces = RuntimeCluster, "k3d-shop", []string{"shop"}
+	hosted := kv
+	hosted.Runtime = RuntimeHosted
+	for _, tg := range []Target{cluster, hosted} {
+		if err := Validate(Normalize([]Target{tg}), Options{Env: "prod", Clusters: []string{"k3d-shop"}}); err != nil {
+			t.Errorf("%s: %v", tg.Runtime, err)
+		}
+	}
+	if w := Warnings(Normalize([]Target{cluster})); len(w) != 0 {
+		t.Errorf("warnings = %+v", w)
+	}
+	bad := cluster
+	bad.Attachment = "keyvalue"
+	if err := Validate(Normalize([]Target{bad}), Options{Env: "prod", Clusters: []string{"k3d-shop"}}); err == nil || !strings.Contains(err.Error(), "keyvaluestore") {
+		t.Errorf("an unknown attachment: %v, want the list naming keyvaluestore", err)
 	}
 }
 

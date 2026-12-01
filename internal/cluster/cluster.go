@@ -1071,8 +1071,7 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	// What the render holds for this cluster, before the hub's units are taken
 	// out: the prunes below compare the cluster against THIS, never against
 	// what this apply chose to send.
-	desired := manifests
-	manifests = dropHubUnits(opts, manifests)
+	desired, manifests := manifests, dropHubUnits(opts, manifests)
 
 	// The WHOLE scoped stream, checked once before any pass is sent: an object
 	// still stamped for another cluster here would otherwise be refused only
@@ -1141,6 +1140,9 @@ func applyRenderedNoWait(ctx context.Context, opts ApplyOpts, manifests string) 
 	if opts.DryRun {
 		printDryRunManifests(manifests, renderedCharts, opts.DryRunFramed)
 		return nil, nil
+	}
+	if err := guardLivePoolerNames(ctx, opts.Context, desired); err != nil {
+		return nil, err
 	}
 
 	// Apply the platform deps FIRST: a `--target=<platform>` apply must
@@ -1781,8 +1783,11 @@ func (g *workloadGroup) unitOf(app string) string {
 //     NetworkPolicy bundle (network) rides every group, because each group
 //     is a namespace the env deploys into; the group's image-pull Secrets
 //     (pullSecrets, from its Cluster runtimes) ride its own call.
-//   - ManagedDatabase / StaticSite records render one at a time through
-//     deploy.Render, in place.
+//   - ManagedDatabase / ManagedKeyValueStore / StaticSite records render one
+//     at a time through deploy.Render, in place. A key-value store's
+//     credential Secret is not among them: the env supplies it (its secret
+//     provider, or a declared ExternalSecret), because a render is pure and
+//     cannot mint a password.
 //
 // This is how a Cluster-bound workload reaches the cluster: the KCL layer
 // emits the declaration (the same forge.dev/v1alpha1 object the hosted path
@@ -1956,9 +1961,9 @@ func checkDatabaseIdentityNames(items []any, groups map[workloadGroupKey]*worklo
 	return nil
 }
 
-// expandTierRecord renders one ManagedDatabase / StaticSite record in place,
-// copying the record's labels (managed set, env stamp, cluster route) onto
-// every rendered object.
+// expandTierRecord renders one ManagedDatabase / ManagedKeyValueStore /
+// StaticSite record in place, copying the record's labels (managed set, env
+// stamp, cluster route) onto every rendered object.
 func expandTierRecord(i int, m map[string]any) ([]any, error) {
 	var obj runtime.Object
 	switch m["kind"] {
@@ -1966,8 +1971,10 @@ func expandTierRecord(i int, m map[string]any) ([]any, error) {
 		obj = &deployv1alpha1.StaticSite{}
 	case "ManagedDatabase":
 		obj = &deployv1alpha1.ManagedDatabase{}
+	case "ManagedKeyValueStore":
+		obj = &deployv1alpha1.ManagedKeyValueStore{}
 	default:
-		return nil, fmt.Errorf("manifest item %d: %s is not a forge.dev deploy kind (Workload, ManagedDatabase, StaticSite)", i, describeManifest(m))
+		return nil, fmt.Errorf("manifest item %d: %s is not a forge.dev deploy kind (Workload, ManagedDatabase, ManagedKeyValueStore, StaticSite)", i, describeManifest(m))
 	}
 	if err := decodeStrict(m, obj); err != nil {
 		return nil, fmt.Errorf("manifest item %d: %w", i, err)

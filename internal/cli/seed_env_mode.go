@@ -34,7 +34,13 @@ import (
 // envModeReading is what the dev classifier read and concluded. Source says
 // where the verdict came from, in words a refusal can print.
 type envModeReading struct {
-	Dev    bool
+	Dev bool
+	// E2E is true when every MODE finding names the end-to-end test
+	// environment (isE2EMode). It never makes an env dev: seeding stays
+	// dev-only. It admits the one dev affordance a local e2e stack needs too,
+	// creating the databases its workloads dial on this machine
+	// (ensureDevDatabase).
+	E2E    bool
 	Source string
 }
 
@@ -77,6 +83,7 @@ func classifySeedEnv(projectDir, env string) envModeReading {
 		}
 		return envModeReading{
 			Dev:    isDevMode(mode),
+			E2E:    isE2EMode(mode),
 			Source: fmt.Sprintf("%s sets environment = %q (read as text, because %s)", rel, mode, why),
 		}
 	}
@@ -93,15 +100,18 @@ func envModeVerdict(rel string, findings []envModeFinding) envModeReading {
 	if len(findings) == 0 {
 		return envModeReading{Source: fmt.Sprintf("%s (evaluated) sets no runtime MODE: no field annotated role: CONFIG_FIELD_ROLE_MODE, and no field named `environment` with a value", rel)}
 	}
-	dev := true
+	dev, e2e := true, true
 	parts := make([]string, 0, len(findings))
 	for _, f := range findings {
 		if !isDevMode(f.Value) {
 			dev = false
 		}
+		if !isE2EMode(f.Value) {
+			e2e = false
+		}
 		parts = append(parts, fmt.Sprintf("%s = %q", f.Path, f.Value))
 	}
-	return envModeReading{Dev: dev, Source: fmt.Sprintf("%s (evaluated) sets %s", rel, strings.Join(parts, ", "))}
+	return envModeReading{Dev: dev, E2E: e2e, Source: fmt.Sprintf("%s (evaluated) sets %s", rel, strings.Join(parts, ", "))}
 }
 
 // envModeFindings locates the MODE in evaluated config instances (instance

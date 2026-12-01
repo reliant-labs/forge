@@ -109,7 +109,7 @@ func snapshotHostedPins(s release.Snapshot, group deploytarget.ServiceGroup) (ma
 	digests := map[string]string{}
 	bound := map[string]release.SnapshotArtifact{}
 	for _, svc := range group.Services {
-		if svc.Hosted == nil || svc.Hosted.Tier == deploytarget.HostedTierDatabase || svc.Hosted.Tier == deploytarget.HostedTierBucket || svc.Hosted.Tier == deploytarget.HostedTierEmail {
+		if svc.Hosted == nil || svc.Hosted.Tier == deploytarget.HostedTierDatabase || svc.Hosted.Tier == deploytarget.HostedTierBucket || svc.Hosted.Tier == deploytarget.HostedTierEmail || svc.Hosted.Tier == deploytarget.HostedTierKeyValueStore {
 			continue
 		}
 		slot := "container:" + svc.Name

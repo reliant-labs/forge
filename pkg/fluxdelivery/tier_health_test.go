@@ -83,7 +83,7 @@ func TestForgeTierHealthExprs_AStoppedTierIsSettled(t *testing.T) {
 		}
 		kinds[e.Kind] = true
 	}
-	for _, k := range []string{"Workload", "ManagedDatabase", "StaticSite"} {
+	for _, k := range []string{"Workload", "ManagedDatabase", "ManagedKeyValueStore", "StaticSite"} {
 		if !kinds[k] {
 			t.Fatalf("no tier health expression for %s", k)
 		}

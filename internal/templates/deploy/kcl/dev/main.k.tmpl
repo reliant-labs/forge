@@ -155,7 +155,16 @@ _secret_store = forge.FileSecrets {path = "secrets/{{.EnvName}}.yaml"}
 #
 # Everything the declaration controls (signals, sampling, retention) is on
 # `forge.Observability` below; see the `observability` skill.
+{{- if .NoObservability}}
+#
+# OFF here because forge.yaml's `observability` feature is off, so
+# docker-compose.yml was scaffolded without these services. To turn it on,
+# unpin the feature, add the lines `forge project upgrade --check
+# docker-compose.yml` prints, and set this to True.
+_observability = False
+{{- else}}
 _observability = True
+{{- end}}
 _destination = None
 
 # The ports compose publishes on loopback and host processes export to.
@@ -210,6 +219,11 @@ _ttl = forge.observability_ttl(_observability_decl) if _observability_decl else 
 # then give a workload the connection in deploy/kcl/workloads.k:
 #
 #     env = forge.bucket_env("UPLOADS", "uploads")
+#
+# docker-compose.yml carries the `minio` service once deploy/kcl declares a
+# bucket, so a project scaffolded with none has no MinIO there: after the first
+# bucket, `forge project upgrade --check docker-compose.yml` prints the lines
+# that add it (`--force docker-compose.yml` takes them, if you never edited it).
 #
 # Every env a workload runs in must declare the buckets it references
 # (staging and prod on forge.BucketOnS3). `forge skill load storage/blobstore`

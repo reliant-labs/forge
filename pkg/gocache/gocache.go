@@ -58,6 +58,14 @@ const (
 	// space back.
 	PressureFloor = 15 * time.Minute
 
+	// DefaultSoftPressureFreePercent is the default soft pressure line as a
+	// share of the cache's volume: while the volume has less than this share
+	// free, a trim of a cache over its LowWater mark reaches inside Floor
+	// down to MinFloor, but never past a running build's entries. A share, so
+	// the line sits well before full on any disk size. Only the hard line
+	// (the disk nearly full) reaches down to PressureFloor.
+	DefaultSoftPressureFreePercent = 35
+
 	// DefaultUnused is the age rule: an entry unused this long is removed
 	// whatever the cache's size. A day, so a machine that builds many
 	// branches does not keep days of entries nothing will read again; a

@@ -160,12 +160,16 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 | Provides | Refuses (bind to a cluster you operate) |
 |---|---|
 | kinds `service`, `worker`, `job`, `cron` (`deploy/hosting/cron`); `replicas`, `resources`, `command`/`args`, `probes`, `storageGiB`, `activeDeadlineSeconds`, `strategy`, `preStopSeconds` | `operator`, `namespacedRBAC`, `clusterRBAC`, `crds`, ServiceAccount fields: no Kubernetes API on shared nodes |
-| `ports` (the `expose = True` one is routed) | `sidecars`, `volumes`, `securityContext`, `terminationGracePeriodSeconds`, `podAnnotations`: the platform composes the pod |
+| `ports` (the `expose = True` one is routed) | `volumes`, `securityContext`, `terminationGracePeriodSeconds`, `podAnnotations`: the platform composes the pod |
+| `sidecars`, plain or `native` (see below) | |
 | env from a literal, `forge.ManagedSecret`, `forge.DatabaseRef`, `forge.WorkloadURL`; a config-projected `forge.SecretRef` lowers to a ManagedSecret | `nodeSelector`, `tolerations`, `priorityClassName`: the platform decides placement |
 | a managed Postgres (`forge.ManagedDatabase`) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
 | static frontends on hosted static hosting (static export only) | |
 
 A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
+
+**Sidecars** run hosted; load `deploy/hosting/sidecars` for their pod contract,
+resource accounting, native job/cron lifecycle and claimable-plan restriction.
 
 `preStopSeconds` is newer than the other fields: a control plane still on an
 older forge refuses it as an unknown field when you deploy (it decodes the

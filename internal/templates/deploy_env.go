@@ -40,6 +40,11 @@ type EnvTemplateData struct {
 	// frontend with no backend).
 	// Negative so the zero value keeps every caller's existing render.
 	NoIdentity bool
+	// NoObservability scaffolds the dev env's local telemetry switched off
+	// (`_observability = False`): forge.yaml's `observability` feature is
+	// off, so docker-compose.yml carries no ClickStack for it to bind. The
+	// dev template only. Negative so the zero value keeps every render.
+	NoObservability bool
 	// DatabaseDisabled omits database infrastructure in a database-free project.
 	DatabaseDisabled bool
 	// DatabaseName is the cloud env's ManagedDatabase name. withDefaults

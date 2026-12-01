@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -239,11 +241,39 @@ var domainClient = func(ctx context.Context, envName, token string) (cloudCaller
 		return nil, fmt.Errorf("--env is required: it names which control plane to talk to, from that env's forge.ControlPlane declaration\n" +
 			"fix: re-run with `--env <env>` (the environments under deploy/kcl/)")
 	}
-	ep, cred, err := resolveCloudTarget(ctx, envName, token)
+	decl, err := domainControlPlane(ctx, envName, os.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	ep, cred, err := resolveCloudTargetFor(envName, decl, token)
 	if err != nil {
 		return nil, err
 	}
 	return cloud.NewClient(ep, cred), nil
+}
+
+// domainControlPlane is env's control-plane declaration for a domain command.
+//
+// A domain command needs only the endpoint (and the project name, which is
+// forge.yaml's), not the env's workloads, so a KCL compile error elsewhere in
+// the env (an unrelated frontend's runtime_config, say) must not stop it:
+// `domain show` is a read, and a rollback `domain bind` is the one command an
+// operator needs most while the tree is broken. When the render fails, the
+// endpoint the env last rendered to on this machine is used instead, with a
+// warning on warn naming both the endpoint and the render failure. With no
+// recorded endpoint the render error stands.
+func domainControlPlane(ctx context.Context, envName string, warn io.Writer) (*cloud.Declaration, error) {
+	decl, err := controlPlaneDeclaration(ctx, envName)
+	if err == nil {
+		return decl, nil
+	}
+	recorded, at, ok := recordedControlPlane(projectDirForKCL(), envName)
+	if !ok {
+		return nil, err
+	}
+	fmt.Fprintf(warn, "warning: env %q does not render, so this uses the control plane it last rendered to on this machine (%s, recorded %s):\n  %v\n",
+		envName, recorded.Endpoint, at.UTC().Format(time.RFC3339), err)
+	return recorded, nil
 }
 
 // lookupDomain resolves a hostname to the domain the org holds, so every

@@ -402,7 +402,7 @@ func runFakeKubectl(statePath string, args []string, stdin io.Reader, stdout, st
 		items := []map[string]any{}
 		for _, o := range state.Objects {
 			labels := strMap(strMap(o["metadata"])["labels"])
-			match := len(sel) > 0 && ofResource(o)
+			match := ofResource(o)
 			for k, v := range sel {
 				if labels[k] != v {
 					match = false

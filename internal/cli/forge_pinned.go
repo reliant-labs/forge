@@ -66,7 +66,7 @@ type pinnedForgeDocument struct {
 	Command []string `json:"command"`
 	// Version is the version Path reports.
 	Version string `json:"version"`
-	// Source is where Path came from: self, tools, cache or built.
+	// Source is where Path came from: self, tools, cache, downloaded or built.
 	Source string `json:"source"`
 	// Pin is forge.yaml's forge_version.
 	Pin string `json:"pin,omitempty"`

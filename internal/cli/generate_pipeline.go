@@ -1826,9 +1826,10 @@ func stepDescriptorGenerate(ctx *pipelineContext) error {
 
 // stepOpenAPIGenerate is the api.openapi: true projection. Runs
 // protoc-gen-connect-openapi over each proto/services/<svc>/ to emit
-// `openapi/<service>.yaml`. The project opted in via forge.yaml, so a
-// plugin forge cannot provision, or a service whose spec is not written,
-// fails the step rather than warning past it.
+// `openapi/<service>.yaml` — or over each api.openapi_specs entry's path,
+// to emit `openapi/<name>.yaml`, when the project declares them. The
+// project opted in via forge.yaml, so a plugin forge cannot provision, or
+// a spec that is not written, fails the step rather than warning past it.
 func stepOpenAPIGenerate(ctx *pipelineContext) error {
 	if err := runOpenAPIGenerate(ctx.ProjectDir, ctx.Cfg); err != nil {
 		return fmt.Errorf("openapi generation: %w", err)
@@ -2018,6 +2019,13 @@ func parseDeclaredServicesAndModule(ctx *pipelineContext) (services, declared []
 	}
 	services = codegen.ManagedServices(declared)
 	announceUnmanagedServices(codegen.UnmanagedServices(declared))
+	// Two services in different proto packages with one short name
+	// (reliant.v1.RunService, reliant.engine.v1.RunService) would share a
+	// handler package and accessor; refuse them by name before any
+	// emitter scaffolds one into the other's directory.
+	if err := codegen.CheckServiceNameCollisions(services); err != nil {
+		return nil, nil, "", err
+	}
 	// Catch a proto service name that generates a Go identifier
 	// incompatible with the one forge's own bootstrap wiring derives
 	// from the proto/services/<dir>/ directory name — BEFORE any
@@ -2542,6 +2550,7 @@ func stepInternalAppComposition(ctx *pipelineContext) error {
 		DatabaseDriver:  dbDriver,
 		ORMEnabled:      ormEnabled,
 		WebhookServices: webhookServices,
+		SignIn:          ctx.Cfg == nil || ctx.Cfg.Features.SignInEnabled(),
 	})
 	if err != nil {
 		return fmt.Errorf("internal/app composition generation failed: %w", err)

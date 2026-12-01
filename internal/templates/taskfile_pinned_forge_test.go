@@ -41,8 +41,12 @@ func TestTaskfilesRunThePinnedForge(t *testing.T) {
 				t.Fatal(err)
 			}
 			forge, _ := doc.Vars["FORGE"].(string)
-			if !strings.Contains(forge, "go run github.com/reliant-labs/forge/cmd/forge@") || !strings.Contains(forge, "forge_version") {
-				t.Errorf("FORGE must run forge.yaml's forge_version with go run; got %q", forge)
+			// The pin runs through scripts/forge.sh (its signed release
+			// binary), never a compile of forge; Windows, which has no sh,
+			// keeps `go run` of the pin.
+			if !strings.Contains(forge, "forge_version") || !strings.Contains(forge, `{{else}}sh "{{.ROOT_DIR}}/scripts/forge.sh"{{end}}`) ||
+				!strings.Contains(forge, `{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}`) {
+				t.Errorf("FORGE must run forge.yaml's forge_version through scripts/forge.sh (go run on Windows); got %q", forge)
 			}
 			slot, _ := doc.Vars["SLOT"].(map[string]any)
 			slotSh, _ := slot["sh"].(string)
@@ -54,7 +58,7 @@ func TestTaskfilesRunThePinnedForge(t *testing.T) {
 			}
 			capture, _ := tasks.Tasks["test:short"].Vars["CAPTURE"].(map[string]any)
 			captureSh, _ := capture["sh"].(string)
-			if captureSh == "" || !strings.Contains(captureSh, `case "{{.FORGE}}" in "go run "*)`) {
+			if captureSh == "" || !strings.Contains(captureSh, `f={{.FORGE | shellQuote}}; case "$f" in "go run "*)`) {
 				t.Errorf("test:short's CAPTURE must fall back to the forge on PATH only in place of a `go run` FORGE; got %q", captureSh)
 			}
 			for _, snippet := range taskfileShellSnippets(t, rendered) {
@@ -89,7 +93,7 @@ func TestServiceTaskfileFrontendsAreDiscovered(t *testing.T) {
 }
 
 // TestServiceTaskfileRunsUnderTask runs the rendered service Taskfile with the
-// real `task` binary: FORGE resolves to `go run …@<pin>` (or FORGE_BIN), and
+// real `task` binary: FORGE resolves to `sh scripts/forge.sh` (or FORGE_BIN), and
 // test:frontend runs npm in every directory forge reports — including one
 // outside frontends/.
 func TestServiceTaskfileRunsUnderTask(t *testing.T) {
@@ -147,21 +151,21 @@ esac
 		return string(out)
 	}
 
-	if out := run(nil, "--dry", "ci"); !strings.Contains(out, "go run github.com/reliant-labs/forge/cmd/forge@"+pin+" ci gate all") {
+	if out := run(nil, "--dry", "ci"); !strings.Contains(out, `sh "`+filepath.Join(dir, "scripts/forge.sh")+`" ci gate all`) {
 		t.Errorf("task ci does not run the pinned forge:\n%s", out)
 	}
 
 	// test:short prints its run through `test capture --no-record`: the
-	// pinned forge's, unless the forge on PATH has the flag (it is spared the
-	// `go run`), and FORGE_BIN's whenever it is set.
+	// pinned forge's (the forge on PATH stands in only for a `go run` FORGE,
+	// which this is not), and FORGE_BIN's whenever it is set.
 	const shortCmd = " test capture --no-record -- go test -short -json -timeout 60s ./..."
 	for _, tc := range []struct {
 		name, pathForge string
 		env             []string
 		want            string
 	}{
-		{"PATH forge lacks the flag", "exit 1", nil, "go run github.com/reliant-labs/forge/cmd/forge@" + pin + shortCmd},
-		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, "forge" + shortCmd},
+		{"PATH forge lacks the flag", "exit 1", nil, `sh "` + filepath.Join(dir, "scripts/forge.sh") + `"` + shortCmd},
+		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, `sh "` + filepath.Join(dir, "scripts/forge.sh") + `"` + shortCmd},
 		{"FORGE_BIN", "exit 0", []string{"FORGE_BIN=" + filepath.Join(bin, "pinned-forge")}, filepath.Join(bin, "pinned-forge") + shortCmd},
 	} {
 		fake("forge", tc.pathForge+"\n")
@@ -215,7 +219,7 @@ func TestTaskfileRunsTheBridgedForgeWhenLinked(t *testing.T) {
 		{"bridged", `{"Path": "github.com/reliant-labs/forge", "Main": true, "Dir": "/src/forge"}`,
 			"go run github.com/reliant-labs/forge/cmd/forge ci gate all", "forge/cmd/forge@"},
 		{"not bridged", `{"Path": "github.com/reliant-labs/forge", "Version": "` + pin + `"}`,
-			"go run github.com/reliant-labs/forge/cmd/forge@" + pin + " ci gate all", ""},
+			"sh scripts/forge.sh ci gate all", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, bin := t.TempDir(), t.TempDir()
@@ -238,12 +242,100 @@ func TestTaskfileRunsTheBridgedForgeWhenLinked(t *testing.T) {
 			if err != nil {
 				t.Fatalf("task --dry ci: %v\n%s", err, out)
 			}
-			if !strings.Contains(string(out), tc.want) {
-				t.Errorf("want %q in:\n%s", tc.want, out)
+			want := strings.ReplaceAll(tc.want, "sh scripts/forge.sh", `sh "`+filepath.Join(dir, "scripts/forge.sh")+`"`)
+			if !strings.Contains(string(out), want) {
+				t.Errorf("want %q in:\n%s", want, out)
 			}
 			if tc.notWant != "" && strings.Contains(string(out), tc.notWant) {
 				t.Errorf("a bridged project must not run the pinned release (%q):\n%s", tc.notWant, out)
 			}
 		})
 	}
+}
+
+// TestTaskfileRunsTheReleaseThroughForgeSh runs each rendered Taskfile with
+// the real `task` and the real scripts/forge.sh: a released pin runs that
+// release's binary, fetched and verified by the script (from a release laid
+// out on disk), never a compile of forge.
+func TestTaskfileRunsTheReleaseThroughForgeSh(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs the task binary; runs in task test")
+	}
+	taskBin, err := exec.LookPath("task")
+	if err != nil {
+		t.Skip("task is not installed")
+	}
+	for _, name := range taskfileTemplates {
+		t.Run(name, func(t *testing.T) {
+			f := newForgeShFixture(t, "v9.9.9")
+			f.publish(true)
+			f.write(filepath.Join(f.project, "Taskfile.yml"), renderProject(t, name, projectData()), 0o644)
+			f.fake("go", "case \"$1\" in install|run|build) echo \"go $1 must not run\" >&2; exit 9 ;; esac\nexec \""+mustLookPath(t, "go")+"\" \"$@\"\n")
+			cmd := exec.Command(taskBin, "ci")
+			cmd.Dir = f.project
+			cmd.Env = append(os.Environ(),
+				"PATH="+f.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"FORGE_BIN=", "FORGE_PINNED_CACHE="+f.cache,
+				"FORGE_RELEASE_BASE_URL=file://"+f.releases,
+				"FORGE_NPM_REGISTRY=file://"+f.registry)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("task ci: %v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), "release forge ci gate all") {
+				t.Fatalf("task ci did not run the pinned release:\n%s", out)
+			}
+			if _, err := os.Stat(f.cached()); err != nil {
+				t.Fatalf("the release is not cached: %v", err)
+			}
+		})
+	}
+}
+
+// Execute CAPTURE, not just a dry run: quotes must survive both shells.
+func TestTaskfileShortInPathWithSpaces(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs task; runs in task test")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the launcher fixture is a POSIX shell script")
+	}
+	taskBin := mustLookPath(t, "task")
+	for _, name := range taskfileTemplates {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "my project")
+			if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string][]byte{
+				"Taskfile.yml": renderProject(t, name, projectData()),
+				"forge.yaml":   []byte("name: demo\nforge_version: v1.14.0\n"),
+				"scripts/forge.sh": []byte(`#!/bin/sh
+[ "$*" = "test capture --no-record -- go test -short -json -timeout 60s ./..." ] || exit 9
+printf 'capture reached launcher\n'
+`),
+			}
+			for path, body := range files {
+				if err := os.WriteFile(filepath.Join(dir, path), body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(taskBin, "test:short", "SLOT=")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "FORGE_BIN=")
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "capture reached launcher") {
+				t.Fatalf("task test:short in a path with spaces: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func mustLookPath(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s is not installed", name)
+	}
+	return p
 }

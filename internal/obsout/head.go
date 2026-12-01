@@ -65,7 +65,13 @@ type ScopeInstance struct {
 // head and the commands that fix it. It is what --json prints on a refusal.
 type Failure struct {
 	Head
-	Suggested []string `json:"suggested,omitempty"`
+	// ReasonCode names a refused read (quota_exhausted, rate_limited,
+	// too_much_data), so a caller branches on it rather than on the message.
+	// Absent for any other failure.
+	ReasonCode string `json:"reason_code,omitempty"`
+	// RetryAt is when another read can succeed, when the refusal said.
+	RetryAt   *time.Time `json:"retry_at,omitempty"`
+	Suggested []string   `json:"suggested,omitempty"`
 }
 
 // Failed builds the failure document for err.

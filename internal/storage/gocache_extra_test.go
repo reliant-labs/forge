@@ -58,6 +58,30 @@ func TestLoadReadsTheOldGoCacheDefaultAsTheNewOne(t *testing.T) {
 	}
 }
 
+// TestLoadKeepsASavedImageUnused: image_unused's default is two days only for
+// a policy that does not set it. A saved value, the old default "168h"
+// included, is the machine's setting and loads unchanged.
+func TestLoadKeepsASavedImageUnused(t *testing.T) {
+	dir := t.TempDir()
+	for doc, want := range map[string]string{
+		`{"image_unused": "168h"}`: "168h",
+		`{"image_unused": "72h"}`:  "72h",
+		`{}`:                       "48h",
+	} {
+		path := filepath.Join(dir, "storage.json")
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.ImageUnused != want {
+			t.Errorf("%s: image_unused = %q, want %q", doc, p.ImageUnused, want)
+		}
+	}
+}
+
 func TestValidateRefusesARelativeGoCache(t *testing.T) {
 	p := DefaultPolicy()
 	p.GoCaches = []string{"cache/go-build"}

@@ -155,6 +155,10 @@ case " $* " in
       *'--for=condition=failed'*) [ "$FAKE_JOB_OUTCOME" = failed ] && exit 0 ;;
     esac
     exec sleep 30 ;;
+  *' get services,serviceaccounts,deployments.apps '*)
+    rm -f "$in"
+    echo '{"items":[]}'
+    exit 0 ;;
   *' get deployments '*)
     rm -f "$in"
     for d in $FAKE_DEPLOYMENTS; do echo "$d"; done

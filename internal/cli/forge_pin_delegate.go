@@ -108,6 +108,9 @@ import (
 //   - env ps, env devstack: they list, and allocate ports for, the stacks on
 //     this machine across projects, from ownership markers and the block
 //     registry, never from one project's KCL.
+//   - dev air-build: the build step of every air rebuild
+//     (pinIndependentCommands says why). Handed to an older pinned forge,
+//     which has no such command, every build would fail.
 //
 // `env down` is NOT here. It used to be, beside `env ps`, and so it ran a
 // stale PATH forge against the project `env up` had handed to its pin: that
@@ -119,7 +122,7 @@ import (
 var handOffExempt = []string{
 	"", "version", "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd,
 	"project upgrade", "project new", "report-bug", "telemetry", "storage", "slot", "cache", "mcp",
-	"env ps", "env devstack", "test begin", "test capture",
+	"env ps", "env devstack", "test begin", "test capture", "dev air-build",
 }
 
 // handOffMode is how a command meets the forge its project pins.
@@ -635,6 +638,8 @@ func handOffNotice(t delegateTarget, res forgedelegate.Result) string {
 		from = "the cached build"
 	case forgedelegate.KindBuilt:
 		from = "just built"
+	case forgedelegate.KindDownloaded:
+		from = "just downloaded"
 	}
 	return fmt.Sprintf("forge: running forge_version %s, which forge.yaml pins (%s — %s)\n", t.pin, from, tail)
 }
@@ -688,7 +693,7 @@ func (t delegateTarget) pinIsNewer() bool {
 // PinnedForge is the forge a project pins, resolved and ready to run. It is
 // pkg/forgepin's Forge, the leaf type a host passes around without linking
 // this package. Source is PinnedSourceSelf, or forgedelegate's KindTools,
-// KindCache or KindBuilt.
+// KindCache, KindDownloaded or KindBuilt.
 type PinnedForge = forgepin.Forge
 
 // init answers pkg/forgepin.Resolve with ResolvePinnedForge whenever the CLI

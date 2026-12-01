@@ -18,7 +18,8 @@ func TestCompositionProjectImageBindsCompiledGoConsumers(t *testing.T) {
 	b := a
 	b.Name = "workspace-controller"
 	entities := &KCLEntities{Workloads: []WorkloadEntity{a, b}}
-	output := buildResult{kind: "docker", image: "control-plane", repository: repo, digest: "sha256:" + strings.Repeat("a", 64), goTargets: goBuildTargetsFromKCL(entities)}
+	// What the build records: the project image's targets, trimmed (buildParallel).
+	output := buildResult{kind: "docker", image: "control-plane", repository: repo, digest: "sha256:" + strings.Repeat("a", 64), goTargets: withTrimpath(goBuildTargetsFromKCL(entities))}
 	source := release.Source{Repo: "github.com/acme/platform", Commit: strings.Repeat("b", 40)}
 	for _, w := range entities.Workloads {
 		ref, receipt, gotSource, err := compositionPrimaryOutput(context.Background(), w, "container:"+w.Name, buildOptions{}, []buildResult{output}, source)
@@ -55,6 +56,30 @@ func TestCompositionProjectImageBindsCompiledGoConsumers(t *testing.T) {
 	conflict.digest = "sha256:" + strings.Repeat("c", 64)
 	if _, _, _, err := compositionPrimaryOutput(context.Background(), a, "container:"+a.Name, buildOptions{}, []buildResult{output, conflict}, source); err == nil {
 		t.Fatal("accepted ambiguous immutable outputs")
+	}
+}
+
+// The project image is compiled from withTrimpath(goBuildTargetsFromKCL(env))
+// (buildParallel/buildSequential), so its recorded recipes carry
+// trimpath=true. The consumer's expected recipe must be that same recipe: a
+// composition of a project whose Go workloads build into the project image
+// refused every one of them ("lacks this invocation's immutable output"),
+// which turned control-plane's RC set v1.48.0-rc.2 red at its first snapshot cut.
+func TestCompositionProjectImageBindsTrimpathBuiltRecipe(t *testing.T) {
+	const repo = "registry.example/platform/control-plane"
+	w := WorkloadEntity{Name: "admin-server", Image: repo, Build: BuildConfigEntity{Type: "go", Go: &GoBuild{Cmd: "./cmd/control-plane", OutputName: "control-plane", Flags: []string{"-trimpath"}}}}
+	entities := &KCLEntities{Workloads: []WorkloadEntity{w}}
+	built := withTrimpath(goBuildTargetsFromKCL(entities))
+	output := buildResult{kind: "docker", image: "control-plane", repository: repo, digest: "sha256:" + strings.Repeat("a", 64), goTargets: built}
+	ref, _, _, err := compositionPrimaryOutput(context.Background(), w, "container:"+w.Name, buildOptions{}, []buildResult{output}, release.Source{})
+	if err != nil || ref != repo+"@"+output.digest {
+		t.Fatalf("the project image's trimpath-built recipe did not bind its consumer: ref=%s err=%v", ref, err)
+	}
+	// The recipe is still compared: a different compiled package is refused.
+	foreign := output
+	foreign.goTargets = withTrimpath([]goBuildTarget{{cmd: "./cmd/foreign", outputName: "control-plane", flags: []string{"-trimpath"}}})
+	if _, _, _, err := compositionPrimaryOutput(context.Background(), w, "container:"+w.Name, buildOptions{}, []buildResult{foreign}, release.Source{}); err == nil {
+		t.Fatal("accepted a trimpath-built image of another recipe")
 	}
 }
 

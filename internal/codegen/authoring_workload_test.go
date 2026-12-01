@@ -22,6 +22,12 @@ import (
 // makes the restatement safe. Every WorkloadSpec JSON field must be a field
 // of `schema Workload` in kcl/workload.k, and the authoring-only fields must
 // not collide with a spec field.
+// derivedSpecFields are WorkloadSpec fields forge fills from other
+// declarations, so no author sets them and fw.Workload does not carry them:
+// smtpServers is the SMTP egress a hosted workload's forge.EmailOnSMTP
+// references need (kcl/render.k _smtp_servers).
+var derivedSpecFields = map[string]bool{"smtpServers": true}
+
 func TestAuthoringWorkloadCoversSpec(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join(forgeRepoRoot(t), "kcl", "workload.k"))
 	if err != nil {
@@ -41,6 +47,12 @@ func TestAuthoringWorkloadCoversSpec(t *testing.T) {
 	for i := 0; i < typ.NumField(); i++ {
 		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
 		spec[name] = true
+		if derivedSpecFields[name] {
+			if authoring[name] {
+				t.Errorf("fw.Workload declares %q, which forge derives (kcl/render.k _spec): an author must not be able to set it", name)
+			}
+			continue
+		}
 		if !authoring[name] {
 			missing = append(missing, name)
 		}

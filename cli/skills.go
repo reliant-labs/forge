@@ -11,6 +11,10 @@ import (
 //
 // Deprecated: use [skills.Skill] from github.com/reliant-labs/forge/pkg/skills,
 // which serves skills without linking the whole forge CLI.
+// Moving off this package can unlink the forge CLI: a binary that also calls
+// pkg/forgepin.Resolve, and imported forge/cli only for skills, must keep
+// `import _ "github.com/reliant-labs/forge/cli"` in its main package, or
+// Resolve returns forgepin.ErrNotEmbedded.
 type Skill struct {
 	// Path is the skill identifier (e.g. "db", "frontend/state").
 	Path string
@@ -79,6 +83,10 @@ type Skill struct {
 // Deprecated: use [skills.ListSkills]. Importing this package links the whole
 // forge CLI (about 2,150 packages) into every binary above the import;
 // pkg/skills links only the skill catalog.
+// Moving off this package can unlink the forge CLI: a binary that also calls
+// pkg/forgepin.Resolve, and imported forge/cli only for skills, must keep
+// `import _ "github.com/reliant-labs/forge/cli"` in its main package, or
+// Resolve returns forgepin.ErrNotEmbedded.
 func ListSkills(projectRoot string) ([]Skill, error) {
 	return ListSkillsWithOptions(projectRoot, ListSkillsOptions{})
 }

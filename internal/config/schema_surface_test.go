@@ -64,12 +64,15 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 			want: []string{"verify"},
 		},
 		{
-			// Every feature; orm also has //forge:no-orm.
+			// Every feature; orm also has //forge:no-orm. sign_in: read by
+			// `forge generate`'s internal/app step (login broker, Sessions)
+			// and `forge project new` (identity, broker fields, idp-steps).
 			name: "FeaturesConfig",
 			typ:  reflect.TypeFor[FeaturesConfig](),
 			want: []string{
 				"build", "ci", "codegen", "contracts", "deploy", "frontend",
 				"hot_reload", "ingress", "migrations", "observability", "operators", "orm",
+				"sign_in",
 			},
 		},
 		{
@@ -233,9 +236,16 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 		{
 			// proto_package: read by generator.ResolveServiceProtoPackage,
 			// the package a scaffolded service declares.
+			// openapi_specs: read by runOpenAPIGenerate
+			// (internal/cli/generate_openapi.go), the specs it writes.
 			name: "APIConfig",
 			typ:  reflect.TypeFor[APIConfig](),
-			want: []string{"openapi", "proto_package", "rest"},
+			want: []string{"openapi", "openapi_specs", "proto_package", "rest"},
+		},
+		{
+			name: "OpenAPISpec",
+			typ:  reflect.TypeFor[OpenAPISpec](),
+			want: []string{"name", "path"},
 		},
 		{
 			// hooks: read by the "generate hooks (forge.yaml)" pipeline

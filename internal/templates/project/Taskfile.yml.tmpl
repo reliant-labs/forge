@@ -41,8 +41,13 @@ vars:
   # whatever `forge` is first on PATH — that is routinely another version (a
   # bundled forge, a months-old `go install`), and an older forge rejects a
   # newer forge.yaml ("unknown key") or lints, gates and generates with
-  # templates the project did not pin. `go run module@version` builds the
-  # pinned forge once and then reuses the cached executable.
+  # templates the project did not pin.
+  #
+  # scripts/forge.sh runs the pin's signed release binary, downloaded and
+  # verified once per machine (about 60 MB), and builds the pin from source
+  # only when no release serves it (a pseudo-version). Windows has no sh, so
+  # there FORGE is `go run module@version`, which builds the pinned forge once
+  # (about 1.5 GB of modules) and then reuses the cached executable.
   #
   # Overrides, for forge developers and pins no proxy serves:
   #   FORGE_BIN=/path/to/forge task lint   (environment), or
@@ -63,7 +68,7 @@ vars:
   # Windows too.
   FORGE_BRIDGED:
     sh: "go list -m -json github.com/reliant-labs/forge 2>/dev/null || true"
-  FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{end}}`}}'
+  FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh "{{.ROOT_DIR}}/scripts/forge.sh"{{end}}`}}'
   # GOTESTRACE is a TOP-LEVEL var on purpose: only global vars can be
   # overridden from the command line (`task test GOTESTRACE=`), which is how
   # the generated CI workflow passes through forge.yaml's `ci.test.race`.
@@ -215,7 +220,8 @@ tasks:
       # hands off to the pin, so which one prints the run changes nothing but
       # what the inner loop waits for.
       CAPTURE:
-        sh: '{{`case "{{.FORGE}}" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || echo "{{.FORGE}}";; *) echo "{{.FORGE}}";; esac`}}'
+        sh: >-
+          {{`f={{.FORGE | shellQuote}}; case "$f" in "go run "*) forge test capture --no-record --help >/dev/null 2>&1 && echo forge || printf "%s\n" "$f";; *) printf "%s\n" "$f";; esac`}}
     cmds:
       - '{{`{{.CAPTURE}}`}} test capture --no-record{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test -short {{`{{if not (regexMatch "(^|[[:space:]])--?json(=true)?([[:space:]]|$)" .CLI_ARGS)}}`}}-json {{`{{end}}`}}-timeout 60s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
 

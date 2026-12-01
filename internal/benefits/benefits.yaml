@@ -4333,6 +4333,44 @@ benefits:
       - external: control-plane:internal/operators/manageddatabase/doc.go
       - external: control-plane:internal/operators/manageddatabase/controller.go
 
+  - id: key-value-store
+    category: host
+    title: A key-value store per env
+    claim: >-
+      A `forge.KeyValueStore` is one Valkey declaration bound per env (the dev
+      compose Valkey, a store you buy, or a cluster you run) that workloads read
+      under the same `REDIS_URL` everywhere, durable by default so a queue never
+      loses a job to eviction.
+    availability: forge
+    use: >-
+      `key_value_stores = [forge.KeyValueStore {name = "queue", runtime = ...}]`,
+      then `env = forge.key_value_store_env("REDIS", "queue")` on the workload.
+    why: >-
+      Sidekiq, BullMQ and Celery need a store that persists every write and
+      refuses rather than evicts when full; that is `mode = "durable"`, and
+      `mode = "cache"` is the evicting one. The sizing table is one Go function,
+      so forge, the platform and the bill agree.
+    evidence:
+      - skill: deploy/key-value-store
+      - path: kcl/schema.k
+      - path: pkg/deploy/render_keyvaluestore.go
+      - path: pkg/deploy/v1alpha1/managedkeyvaluestore_types.go
+
+  - id: managed-key-value-store
+    category: host
+    title: Managed Valkey on hosting
+    claim: >-
+      A key-value store on `forge.OnHosted` runs as its own Valkey pod and
+      volume in the env's namespace, reached only by the env's hosted
+      workloads and billed on the workload meters, wherever the control plane
+      advertises `manages-key-value-stores`.
+    status: in-progress
+    availability: hosted
+    evidence:
+      - skill: deploy/key-value-store
+      - path: pkg/release/bundle_features.go
+      - path: pkg/deploy/render_keyvaluestore.go
+
   - id: static-hosting-cdn
     category: host
     title: Static hosting with a CDN
@@ -4491,9 +4529,9 @@ benefits:
     claim: >-
       Services, workers and gating jobs run hosted under a restricted profile
       (read-only root filesystem, no service-account token, restricted pod
-      security, quota and egress containment), and so do cron jobs where the
-      env's control plane has switched them on, each run its own pod billed
-      per second; operators need a cluster you run.
+      security, quota and egress containment), sidecars included, and so do
+      cron jobs where the env's control plane has switched them on, each run
+      its own pod billed per second; operators need a cluster you run.
     availability: hosted
     evidence:
       - external: control-plane:internal/operators/workload/doc.go
@@ -5138,6 +5176,25 @@ benefits:
       - path: kcl/schema.k
       - library: pkg/observe
 
+  - id: key-value-store-telemetry
+    category: run
+    title: Key-value stores watched by default
+    claim: >-
+      A key-value store forge or the platform runs gets its Valkey's metrics,
+      logs, a check, a dashboard and alerts with no line of config, including a
+      critical alert before a durable store fills and starts refusing writes.
+    availability: forge
+    why: >-
+      A durable store never evicts, so at its memory limit every write fails,
+      and in a job queue that is a job never enqueued. The default pages at 90%
+      of maxmemory, on refused writes and on a failing AOF or snapshot save;
+      `telemetry` on the store replaces it, `default_telemetry = False` turns
+      it off.
+    evidence:
+      - path: kcl/key_value_store_telemetry.k
+      - path: kcl/render.k
+      - path: pkg/deploy/render_keyvaluestore.go
+
   - id: node-telemetry
     category: run
     title: Telemetry for any Node process
@@ -5631,6 +5688,17 @@ limits:
     evidence:
       - skill: deploy/hosting/sleep
       - path: docs/proposals/autoscaling.md
+  - id: key-value-store-no-backups
+    title: Key-value stores are not backed up
+    claim: >-
+      A durable key-value store keeps its data on its volume across restarts,
+      but nothing copies that volume elsewhere: there are no backups, no
+      point-in-time restore and no replicas yet.
+    instead: >-
+      keep data you cannot rebuild in Postgres, or bind the store to
+      `forge.KeyValueStoreExternal` (a store you buy, with its own backups).
+    evidence:
+      - skill: deploy/key-value-store
   - id: hosted-cron-per-env
     title: Hosted cron is per env
     claim: >-

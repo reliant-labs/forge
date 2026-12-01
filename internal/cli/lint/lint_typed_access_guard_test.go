@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -201,5 +202,40 @@ func TestTypedAccessGuardRefusesUnconfiguredConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("golangci-lint was invoked against a config that does not configure the guardrail")
+	}
+}
+
+// The guardrail reports env reads in the product only. An example app stands
+// in for a user's program, tools/ is build tooling and testdata/ fixtures:
+// ranger's examples/kvcache, a client reading its environment as any would,
+// was reported as typed-config debt. The same read in internal/ still is.
+func TestTypedAccessGuardSkipsExamplesToolsAndTestdata(t *testing.T) {
+	if testing.Short() {
+		t.Skip("drives a fake golangci-lint through shell subprocesses; runs in task test")
+	}
+	rc := testRunCtx(t, false)
+	abs := filepath.Join(rc.cwd, "examples", "abs", "main.go")
+	fakeGolangciLint(t, `cat <<'OUT'
+examples/kvcache/main.go:12:9: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+tools/gen/main.go:3:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+internal/x/testdata/fx/fx.go:5:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+`+abs+`:7:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+internal/x/x.go:8:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+internal/examples/e.go:4:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+2 issues:
+* forbidigo: 2
+OUT
+exit 0`)
+
+	fs, gated, err := collectTypedAccessGuardJSON(rc)
+	if err != nil || gated {
+		t.Fatalf("gated=%v err=%v", gated, err)
+	}
+	var files []string
+	for _, f := range fs {
+		files = append(files, f.File)
+	}
+	if want := []string{"internal/x/x.go", "internal/examples/e.go"}; !slices.Equal(files, want) {
+		t.Errorf("guardrail findings in %q, want only the product's %q", files, want)
 	}
 }

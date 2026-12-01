@@ -34,10 +34,15 @@ func TestWriteTemplate(t *testing.T) {
 	})
 }
 
+// airTemplateData supplies the name and capability predicate the air template needs.
+type airTemplateData struct{ Name string }
+
+func (airTemplateData) ForgeAtLeast(string) bool { return true }
+
 func TestWriteTemplateWithData(t *testing.T) {
 	t.Run("renders the template data into the file", func(t *testing.T) {
 		dest := filepath.Join(t.TempDir(), "sub", "air.toml")
-		data := struct{ Name string }{Name: "my-svc"}
+		data := airTemplateData{Name: "my-svc"}
 		if err := WriteTemplateWithData("air.toml.tmpl", dest, data); err != nil {
 			t.Fatalf("WriteTemplateWithData: %v", err)
 		}

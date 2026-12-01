@@ -96,6 +96,12 @@ func runsBuiltinCommand(w codegen.DeclaredWorkload, projectName string) bool {
 	return codegen.ProjectBinaryRuns(projectName, w.BuildCmd) && codegen.RunsBuiltinSubcommand(w.Args)
 }
 
+// runsBinaryCommand reports whether w runs a command the project binary
+// declares (codegen.BinaryCommandWords): its first arg is one of commands.
+func runsBinaryCommand(w codegen.DeclaredWorkload, projectName string, commands map[string]bool) bool {
+	return len(w.Args) > 0 && commands[w.Args[0]] && codegen.ProjectBinaryRuns(projectName, w.BuildCmd)
+}
+
 // servesAnyOf reports whether w's `serves` names a component the code has. A
 // workload running several components through one subcommand is named for
 // the process (`admin-api`), not for any one component, so it matches none
@@ -138,7 +144,9 @@ func runsOwnSubcommandOfAny(w codegen.DeclaredWorkload, projectName string, comp
 // orphan. Nor, in a project that runs a kind of component in processes it
 // composes itself (codegen.ComposedProcesses — control-plane's `public-api`),
 // is a component of that kind undeclared or such a process an orphan: that
-// is the reading that makes `forge scaffold` declare nothing for it.
+// is the reading that makes `forge scaffold` declare nothing for it. And a
+// workload that runs a command the project binary really has (ranger's
+// hand-written `extproc`) declares that command; it is not an orphan.
 func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]componentDriftFinding, error) {
 	if cfg == nil {
 		return nil, nil
@@ -209,6 +217,12 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 	// forge.yaml and deploy/kcl/, no go.mod) has no component for ANY entry
 	// to match, so every workload read as an orphan (report e623e539). There
 	// is no drift to report between Go and KCL when one side does not exist.
+	//
+	// A workload of the project binary whose first arg is a command the
+	// binary really has (a hand-written cobra command in commands.go —
+	// ranger's `extproc`) is that command's declaration, not an orphan:
+	// the no-command check below reads the same words and finds it.
+	commands := codegen.BinaryCommandWords(projectDir, cfg.Name)
 	var orphans []string
 	for name := range declared {
 		if cfg.ModulePath == "" && !hasGoModule(projectDir) {
@@ -220,7 +234,8 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 		if composedBy[name] {
 			continue
 		}
-		if w, ok := runs[name]; ok && (runsBuiltinCommand(w, cfg.Name) || servesAnyOf(w, inCode) || runsOwnSubcommandOfAny(w, cfg.Name, components)) {
+		if w, ok := runs[name]; ok && (runsBuiltinCommand(w, cfg.Name) || servesAnyOf(w, inCode) ||
+			runsOwnSubcommandOfAny(w, cfg.Name, components) || runsBinaryCommand(w, cfg.Name, commands)) {
 			continue
 		}
 		orphans = append(orphans, name)
@@ -234,7 +249,7 @@ func collectComponentDrift(projectDir string, cfg *config.ProjectConfig) ([]comp
 	// binary has. Only a project composed with the graph is judged, and
 	// only once its cmd tree is on disk: its commands are its roots, the
 	// built-ins and its own (commands.go), all literal cobra `Use:` fields.
-	if commands := codegen.BinaryCommandWords(projectDir, cfg.Name); len(commands) > 0 && codegen.GraphComposition(projectDir) {
+	if len(commands) > 0 && codegen.GraphComposition(projectDir) {
 		names := make([]string, 0, len(runs))
 		for name := range runs {
 			names = append(names, name)

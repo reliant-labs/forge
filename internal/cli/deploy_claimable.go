@@ -539,6 +539,10 @@ type claimableLimitsJSON struct {
 	DatabaseDeclaredStorageGiB int32 `json:"database_declared_storage_gib"`
 	DatabaseMaxConnections     int   `json:"database_max_connections"`
 	MaxStaticSites             int   `json:"max_static_sites"`
+
+	MaxKeyValueStores               int   `json:"max_key_value_stores"`
+	KeyValueStoreMemoryMiB          int64 `json:"key_value_store_memory_mib"`
+	KeyValueStoreDeclaredStorageGiB int32 `json:"key_value_store_declared_storage_gib"`
 }
 
 func limitsJSON(l deploy.ClaimableLimits) claimableLimitsJSON {
@@ -548,7 +552,9 @@ func limitsJSON(l deploy.ClaimableLimits) claimableLimitsJSON {
 		MaxDatabases: l.MaxDatabases, DatabaseCPUMillicores: l.DatabaseCPUMillicores,
 		DatabaseMemoryMiB: l.DatabaseMemoryBytes >> 20, DatabaseStorageMiB: l.DatabaseStorageBytes >> 20,
 		DatabaseDeclaredStorageGiB: l.DatabaseDeclaredStorageGiB, DatabaseMaxConnections: l.DatabaseMaxConnections,
-		MaxStaticSites: l.MaxStaticSites,
+		MaxStaticSites:    l.MaxStaticSites,
+		MaxKeyValueStores: l.MaxKeyValueStores, KeyValueStoreMemoryMiB: l.KeyValueStoreMemoryBytes >> 20,
+		KeyValueStoreDeclaredStorageGiB: l.KeyValueStoreDeclaredStorageGiB,
 	}
 }
 
@@ -745,6 +751,10 @@ func claimableIneligibility(e *KCLEntities, caps deploy.ClaimableLimits) []strin
 		if w.Spec.StorageGiB > 0 {
 			out = append(out, fmt.Sprintf("workload %q asks for a %d GiB persistent volume (use the database)", w.Name, w.Spec.StorageGiB))
 		}
+		if n := len(w.Spec.Sidecars); n > 0 {
+			// The control plane's computegate refuses the same (LimitSidecars).
+			out = append(out, fmt.Sprintf("workload %q runs %d sidecar(s) (one container is allowed)", w.Name, n))
+		}
 		if w.Build.Type == "remote" {
 			out = append(out, fmt.Sprintf("workload %q uses a remote build (build and push the image from this machine)", w.Name))
 		}
@@ -785,6 +795,7 @@ func claimableIneligibility(e *KCLEntities, caps deploy.ClaimableLimits) []strin
 			sites++
 		}
 	}
+	out = append(out, claimableKeyValueStoreReasons(e, caps)...)
 	if dbs > caps.MaxDatabases {
 		out = append(out, fmt.Sprintf("%d databases (%d is allowed)", dbs, caps.MaxDatabases))
 	}
@@ -1549,4 +1560,36 @@ func runClaimableStatus(ctx context.Context, env string, jsonOut bool) error {
 	}
 	printClaimBlock(os.Stdout, env, doc)
 	return nil
+}
+
+// claimableKeyValueStoreReasons is what of the env's hosted key-value stores
+// an unclaimed deploy may not run: more stores than the plan's count, a
+// store with more memory than its cap, or a durable store declaring a larger
+// volume. A store's resources are its tier's (deployv1alpha1
+// ManagedKeyValueStoreSpec.Sizing), so memory and volume are all there is to
+// judge.
+func claimableKeyValueStoreReasons(e *KCLEntities, caps deploy.ClaimableLimits) []string {
+	var out []string
+	var stores int
+	for _, s := range e.KeyValueStores {
+		if !s.Hosted() {
+			continue
+		}
+		stores++
+		spec := s.Spec.WithDefaults()
+		if int64(spec.MemoryMiB)<<20 > caps.KeyValueStoreMemoryBytes {
+			out = append(out, fmt.Sprintf("key-value store %q asks for %d MiB of memory (at most %d MiB)\n"+
+				"      fix: give it, in deploy/kcl/<env>/main.k: memory_mib = %d",
+				s.Name, spec.MemoryMiB, caps.KeyValueStoreMemoryBytes>>20, caps.KeyValueStoreMemoryBytes>>20))
+		}
+		if spec.Mode == v1alpha1.KeyValueStoreModeDurable && spec.StorageGiB > caps.KeyValueStoreDeclaredStorageGiB {
+			out = append(out, fmt.Sprintf("key-value store %q asks for a %d GiB volume (at most %d GiB)\n"+
+				"      fix: give it, in deploy/kcl/<env>/main.k: storage_gib = %d",
+				s.Name, spec.StorageGiB, caps.KeyValueStoreDeclaredStorageGiB, caps.KeyValueStoreDeclaredStorageGiB))
+		}
+	}
+	if stores > caps.MaxKeyValueStores {
+		out = append(out, fmt.Sprintf("%d key-value stores (%d is allowed)", stores, caps.MaxKeyValueStores))
+	}
+	return out
 }

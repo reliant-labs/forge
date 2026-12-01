@@ -1911,6 +1911,7 @@ type FeaturesConfig struct {
 	Deploy        *bool `yaml:"deploy,omitempty"`
 	Ingress       *bool `yaml:"ingress,omitempty"`
 	Operators     *bool `yaml:"operators,omitempty"`
+	SignIn        *bool `yaml:"sign_in,omitempty"`
 
 	// derived is the loader-resolved state of every feature. nil (zero value)
 	// falls back to the historical "absent = enabled" semantics.
@@ -1946,6 +1947,8 @@ func (f FeaturesConfig) pinned(name FeatureName) (on, ok bool) {
 		p = f.Ingress
 	case FeatureOperators:
 		p = f.Operators
+	case FeatureSignIn:
+		p = f.SignIn
 	}
 	if p == nil {
 		return false, false
@@ -1983,6 +1986,8 @@ func (f FeaturesConfig) Pin(name FeatureName, on bool) (_ FeaturesConfig, ok boo
 		f.Ingress = &v
 	case FeatureOperators:
 		f.Operators = &v
+	case FeatureSignIn:
+		f.SignIn = &v
 	default:
 		return f, false
 	}
@@ -2133,6 +2138,22 @@ func (f FeaturesConfig) IngressEnabled() bool { return f.resolve(FeatureIngress)
 // silently and `forge scaffold operator` errors.
 func (f FeaturesConfig) OperatorsEnabled() bool { return f.resolve(FeatureOperators) }
 
+// SignInEnabled reports whether forge's browser sign-in stack is wired
+// (`features.sign_in`): the managed identity and dev IdP a new project with a
+// frontend is born with, and the server half every project with the sign-in
+// config fields gets — internal/app/login_broker.go, the Sessions provider in
+// providers.go, its auth_sessions migration, and idp-steps.yaml. It derives
+// on exactly when the project declares users (deploy/kcl/identity.k) or its
+// config proto declares the broker's fields (SignInConfigFields).
+//
+// Pinned off, `forge project new` scaffolds none of it and `forge generate`
+// never births it, whatever the tree says: the opt-out of a project whose
+// frontend signs in through someone else (Clerk, Auth0, a hosted page), or
+// whose API is called only with bearer tokens and API keys. It removes
+// nothing: the API's own authentication (internal/app/auth.go, the
+// fail-closed interceptor, JWT and API-key validation) is not this feature.
+func (f FeaturesConfig) SignInEnabled() bool { return f.resolve(FeatureSignIn) }
+
 // DisabledFeatureError returns the canonical user-facing error for a
 // disabled feature. Centralised so every gate site emits the same
 // wording — sub-agents and humans grepping for the string find one
@@ -2175,13 +2196,14 @@ const (
 	FeatureDeploy        FeatureName = "deploy"
 	FeatureIngress       FeatureName = "ingress"
 	FeatureOperators     FeatureName = "operators"
+	FeatureSignIn        FeatureName = "sign_in"
 )
 
 // allFeatureNames lists every feature in display order.
 var allFeatureNames = []FeatureName{
 	FeatureCodegen, FeatureORM, FeatureMigrations, FeatureContracts,
 	FeatureFrontend, FeatureObservability, FeatureHotReload, FeatureCI,
-	FeatureBuild, FeatureDeploy, FeatureIngress, FeatureOperators,
+	FeatureBuild, FeatureDeploy, FeatureIngress, FeatureOperators, FeatureSignIn,
 }
 
 // FeatureNames returns every feature name in display order.
@@ -2208,9 +2230,10 @@ func (f FeaturesConfig) EffectiveFeatures() map[string]bool {
 // emits standard REST-shaped annotations on Get/List/Create/Update/Delete
 // RPCs so the default CRUD surface gains REST URLs without hand-editing.
 //
-// OpenAPI=true is owned by a sibling agent and emits an OpenAPI spec
-// alongside the proto compile step. The two fields compose: with both
-// on, the generated spec reflects the REST URLs.
+// OpenAPI=true emits an OpenAPI spec alongside the proto compile step: one
+// per proto/services/<svc>/, or one per OpenAPISpecs entry when the project
+// declares them. The two fields compose: with both on, the generated spec
+// reflects the REST URLs.
 type APIConfig struct {
 	REST    bool `yaml:"rest,omitempty"`
 	OpenAPI bool `yaml:"openapi,omitempty"`
@@ -2230,6 +2253,27 @@ type APIConfig struct {
 	// affected — every service keeps its own gen/services/<svc>/v1 Go
 	// package whatever its wire package.
 	ProtoPackage string `yaml:"proto_package,omitempty"`
+
+	// OpenAPISpecs declares the specs `openapi: true` writes, for a project
+	// whose protos do not live under proto/services/<svc>/. Each entry runs
+	// protoc-gen-connect-openapi scoped to Path (a proto directory or file,
+	// relative to the project root, as buf's --path takes it) and writes
+	// openapi/<Name>.yaml. Absent is the normal case: forge then writes one
+	// spec per proto/services/<svc>/ directory. Set, it is the complete
+	// list — a proto/services/ directory it does not name gets no spec.
+	// Read only when openapi is true.
+	OpenAPISpecs []OpenAPISpec `yaml:"openapi_specs,omitempty"`
+}
+
+// OpenAPISpec is one api.openapi_specs entry: the spec openapi/<Name>.yaml,
+// projected from the protos under Path.
+type OpenAPISpec struct {
+	// Name is the spec's file name under openapi/, without the .yaml
+	// extension ("engine" → openapi/engine.yaml).
+	Name string `yaml:"name"`
+	// Path is the proto directory (or one .proto file) the spec covers,
+	// relative to the project root: "proto/reliant/engine/v1".
+	Path string `yaml:"path"`
 }
 
 // ProtoPackageServicePlaceholder is the token in api.proto_package that

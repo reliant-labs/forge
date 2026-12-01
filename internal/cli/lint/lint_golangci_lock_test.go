@@ -21,6 +21,7 @@ package lint
 import (
 	"context"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -77,10 +78,11 @@ func TestGolangciLanesQueueForTheMachineLock(t *testing.T) {
 // the stub cannot see. --allow-parallel-runners would ALSO get past a
 // contended lock, by not taking it at all — and two full golangci-lint runs at
 // once can exhaust a small machine's memory, which is why the lock exists.
-// Only a heavy slot of this process's own bounds that, so only there may the
-// lock go: inside one, keeping it serialized every lint on the machine while
-// each waiter held a slot it could not use.
-func TestGolangciRunArgsKeepTheLockOutsideAnOwnSlot(t *testing.T) {
+// Only a heavy slot — this process's own, or one a parent holds for it —
+// bounds that, so only there may the lock go: inside one, keeping it
+// serialized every lint on the machine while each waiter held a slot it could
+// not use.
+func TestGolangciRunArgsKeepTheLockOutsideASlot(t *testing.T) {
 	t.Setenv(hostslot.EnvDir, t.TempDir())
 	t.Setenv(hostslot.EnvHeld, "")
 	t.Setenv(hostslot.SlotsEnv(hostslot.Heavy), "2")
@@ -110,5 +112,28 @@ func TestGolangciRunArgsKeepTheLockOutsideAnOwnSlot(t *testing.T) {
 	}
 	if after := argv(); !strings.Contains(after, "--allow-serial-runners") {
 		t.Errorf("after the slot is released the argv must wait for the lock again: %q", after)
+	}
+
+	// A slot a parent holds bounds the run as well as one of its own: under
+	// Reliant the shell tool takes the slot for `forge lint`, so forge only
+	// ever inherits one, and keeping the lock there queued every agent's
+	// golangci-lint on the machine behind one another.
+	parent, err := hostslot.Acquire(context.Background(), hostslot.Heavy, hostslot.Options{Env: os.Environ()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = parent.Release() }()
+	for _, kv := range parent.Env() {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	release, err = cmdutil.HoldHeavySlot(context.Background(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inherited := argv()
+	release()
+	if !strings.Contains(inherited, "--allow-parallel-runners") || strings.Contains(inherited, "--allow-serial-runners") {
+		t.Errorf("inside a slot its parent holds the argv must drop golangci-lint's lock: %q", inherited)
 	}
 }

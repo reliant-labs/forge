@@ -313,6 +313,25 @@ func TestCIWorkflows_ClusterOnlyProjectIsUnchanged(t *testing.T) {
 	}
 }
 
+// A project that deploys nowhere — dev alone (`forge project new --envs
+// dev`, or staging and prod deleted) — gets no deploy.yml: with no env it
+// renders no trigger and no job, which GitHub rejects on every push. Nor a
+// per-commit image build, which has no registry to push to.
+func TestCIWorkflows_DevOnlyProjectGetsNoDeployWorkflow(t *testing.T) {
+	testkit.Slow(t, "execs go")
+	root := t.TempDir()
+	writeEnvMain(t, root, "dev")
+	dests := ciDests(CIWorkflowsFor(root, serviceCfg(), CIInputs{}))
+	for _, absent := range []string{".github/workflows/deploy.yml", ".github/workflows/build-images.yml", ".github/workflows/release.yml"} {
+		if dests[absent] {
+			t.Errorf("a dev-only project planned %s: %v", absent, dests)
+		}
+	}
+	if !dests[".github/workflows/ci.yml"] {
+		t.Errorf("a dev-only project lost ci.yml: %v", dests)
+	}
+}
+
 // Every env hosted: release.yml + the action carry the whole deploy path,
 // deploy.yml is NOT emitted (it would render no trigger and no job, which
 // GitHub rejects), and the per-commit image build stays — its signing and

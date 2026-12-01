@@ -84,6 +84,15 @@ type ClaimableLimits struct {
 	DatabaseMaxConnections     int
 
 	MaxStaticSites int
+
+	// MaxKeyValueStores is how many hosted key-value stores
+	// (ManagedKeyValueStore) one deploy may run. KeyValueStoreMemoryBytes
+	// caps each store's memoryMiB, and KeyValueStoreDeclaredStorageGiB a
+	// durable store's storageGiB. A control plane that publishes none of
+	// them runs none: zero admits none.
+	MaxKeyValueStores               int
+	KeyValueStoreMemoryBytes        int64
+	KeyValueStoreDeclaredStorageGiB int32
 }
 
 // ClaimableLimitsFallback is forge's compiled-in copy of the claimable plan's
@@ -182,6 +191,76 @@ func CheckHostedResourcesWithin(plan HostedPlan, claimable ClaimableLimits, r v1
 		return &ResourcesRefusal{Plan: plan, Reason: err.Error(), Want: bandFix(r)}
 	}
 	return nil
+}
+
+// CheckHostedWorkloadResourcesWithin is CheckHostedResourcesWithin over the
+// workload's whole POD: its main container and every sidecar.
+//
+//   - The standard plan's shape band judges the pod's total request
+//     (PodResources), because hosted quota and admission ceilings reserve the
+//     pod, and the control plane judges the same total. Without sidecars this
+//     is CheckShapeBand of the main container exactly. The refusal's Want is
+//     the main container's block that puts the pod back on the band with its
+//     sidecars as declared.
+//   - The claimable plan runs one container, so a sidecar is refused, and the
+//     main container is held to the caps.
+func CheckHostedWorkloadResourcesWithin(plan HostedPlan, claimable ClaimableLimits, s v1alpha1.WorkloadSpec) error {
+	if len(s.Sidecars) == 0 {
+		return CheckHostedResourcesWithin(plan, claimable, s.Resources)
+	}
+	if plan == HostedPlanClaimable {
+		if err := claimable.CheckResources(s.Resources); err != nil {
+			return err
+		}
+		return fmt.Errorf("runs %d sidecar(s); an anonymous deploy runs one container: drop the sidecars, or sign up", len(s.Sidecars))
+	}
+	pod := PodResources(s)
+	if err := CheckShapeBand(pod); err != nil {
+		return &ResourcesRefusal{
+			Plan:   plan,
+			Reason: fmt.Sprintf("the pod's total request (the main container plus %d sidecar(s)): %v", len(s.Sidecars), err),
+			Want:   podBandFix(s),
+		}
+	}
+	return nil
+}
+
+// PodResources is one pod's defaulted resources: the main container's plus
+// every sidecar's, requests and limits each summed. Both a plain sidecar and
+// a native one run for the pod's whole life, so Kubernetes reserves (and the
+// hosted meter bills) their sum; a gating job's initContainer is not part of
+// the spec and never adds to it.
+func PodResources(s v1alpha1.WorkloadSpec) v1alpha1.Resources {
+	r := s.Resources.WithDefaults()
+	for _, c := range s.Sidecars {
+		sc := c.Resources.WithDefaults()
+		r.CPURequestMillicores += sc.CPURequestMillicores
+		r.CPULimitMillicores += sc.CPULimitMillicores
+		r.MemoryRequestBytes += sc.MemoryRequestBytes
+		r.MemoryLimitBytes += sc.MemoryLimitBytes
+	}
+	return r
+}
+
+// podBandFix is the main container's block that puts the pod on the band
+// with its sidecars unchanged: the smallest on-band pod at least as large as
+// the declared one on both axes, minus what the sidecars request.
+func podBandFix(s v1alpha1.WorkloadSpec) v1alpha1.Resources {
+	main := s.Resources.WithDefaults()
+	pod := PodResources(s)
+	sideCPU, sideMem := pod.CPURequestMillicores-main.CPURequestMillicores, pod.MemoryRequestBytes-main.MemoryRequestBytes
+	cpu, _ := RatioFloor(pod.CPURequestMillicores, pod.MemoryRequestBytes)
+	if rem := cpu % BandGranularityMillicores; rem != 0 {
+		cpu += BandGranularityMillicores - rem
+	}
+	want := v1alpha1.Resources{CPURequestMillicores: cpu - sideCPU, MemoryRequestBytes: BandMemoryBytes(cpu) - sideMem}
+	if s.Resources.CPULimitMillicores > 0 {
+		want.CPULimitMillicores = max(s.Resources.CPULimitMillicores, want.CPURequestMillicores)
+	}
+	if s.Resources.MemoryLimitBytes > 0 {
+		want.MemoryLimitBytes = max(s.Resources.MemoryLimitBytes, want.MemoryRequestBytes)
+	}
+	return want
 }
 
 // CheckResources holds one workload's resources to the claimable caps.

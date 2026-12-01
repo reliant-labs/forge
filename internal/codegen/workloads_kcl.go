@@ -22,7 +22,8 @@ import (
 const WorkloadsKCLRelPath = "deploy/kcl/workloads.k"
 
 // IdentityKCLRelPath is the one ManagedIdentity declaration every env imports.
-const IdentityKCLRelPath = "deploy/kcl/identity.k"
+// It is also features.sign_in's evidence, so the path lives in config.
+const IdentityKCLRelPath = config.IdentityKCLRelPath
 
 // WorkloadsKCLExists reports whether the project already declares its
 // workloads. Callers use it to decide between scaffolding the file and

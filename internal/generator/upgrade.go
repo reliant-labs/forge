@@ -215,6 +215,13 @@ func enabledForObservability(cfg *config.ProjectConfig) bool {
 	return cfgIsService(cfg) && cfg != nil && cfg.Features.ObservabilityEnabled()
 }
 
+// enabledForSignIn gates a file on the project being service-kind AND having
+// forge's browser sign-in (features.sign_in: identity.k, or the broker's
+// config fields, or a pin).
+func enabledForSignIn(cfg *config.ProjectConfig) bool {
+	return cfgIsService(cfg) && (cfg == nil || cfg.Features.SignInEnabled())
+}
+
 // fileEnabledByFeatures reports whether a managed file should be included
 // given the current feature flags AND project kind. The decision now lives
 // on the manifest entry's enabledFor predicate; a nil predicate means the
@@ -433,9 +440,14 @@ func managedFilesForKindBinary(kind, binary, binName string) []managedFile {
 
 		// Templated config files
 		{templateName: taskfileTmpl, destPath: "Taskfile.yml", templated: true, tier: Tier2, since: "v0.0.2"},
+		// scripts/forge.sh runs the pinned forge from its signed release
+		// binary; the Taskfile's FORGE calls it (every kind's Taskfile).
+		{templateName: "forge.sh", destPath: "scripts/forge.sh", templated: false, tier: Tier2, since: "v1.15.0"},
 		{templateName: "Dockerfile.tmpl", destPath: "Dockerfile", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
 		{templateName: "docker-compose.yml.tmpl", destPath: "docker-compose.yml", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
-		{templateName: "idp-steps.yaml.tmpl", destPath: "idp-steps.yaml", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.4"},
+		// idp-steps.yaml is the dev IdP's declared state: a project without
+		// forge's browser sign-in (features.sign_in off) has no dev IdP.
+		{templateName: "idp-steps.yaml.tmpl", destPath: "idp-steps.yaml", templated: true, tier: Tier2, enabledFor: enabledForSignIn, since: "v0.0.4"},
 
 		// Static config files
 		{templateName: "golangci.yml.tmpl", destPath: ".golangci.yml", templated: true, tier: Tier2, since: "v0.0.2"},

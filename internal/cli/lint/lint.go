@@ -1284,18 +1284,21 @@ func describeHiddenRules(byRule map[string]int) string {
 // so every lane that shells golangci-lint takes golangci-lint's machine-global
 // lock ($TMPDIR/golangci-lint.lock) the same way.
 //
-// Inside a heavy slot of its own (cmdutil.HoldsOwnHeavySlot; `forge lint`
-// takes one) it passes --allow-parallel-runners, which drops the lock. The
-// lock exists because two full golangci-lint runs at once can exhaust a small
-// machine's memory, and the slot already bounds that: slots are sized at
-// GiBPerSlot of memory each (pkg/hostslot). Keeping the lock as well made
-// every golangci-lint on the machine run one at a time while each queued run
-// held a slot it could not use — measured on a 16-CPU Mac, three scoped lints
-// started together finished in 5s, 10s and 13s under the lock and in 4s each
-// without it.
+// Inside a heavy slot (cmdutil.RunsInsideHeavySlot: one `forge lint` took
+// itself, or one it inherited from whatever ran it — the Reliant shell tool
+// takes a slot for every heavy command) it passes --allow-parallel-runners,
+// which drops the lock. The lock exists because two full golangci-lint runs
+// at once can exhaust a small machine's memory, and the slot already bounds
+// that: slots are sized at GiBPerSlot of memory each (pkg/hostslot). Keeping
+// the lock as well made every golangci-lint on the machine run one at a time
+// while each queued run held a slot it could not use — measured on a 16-CPU
+// Mac, three scoped lints started together finished in 5s, 10s and 13s under
+// the lock and in 4s each without it. Keying this to a slot of forge's OWN
+// left the lock on under Reliant, where the slot is always inherited: scoped
+// lints took 15-53 minutes on a loaded shared host, golangci-lint idle at
+// 0.3% CPU behind other agents' runs.
 //
-// Outside a slot (the limit is off, the slot was inherited from a parent that
-// may run several children in it, or the limiter is broken) it passes
+// Outside any slot (the limit is off, or the limiter is broken) it passes
 // --allow-serial-runners: keep the lock and drop only its deadline. Without
 // either flag golangci-lint gives the lock five seconds and then exits 3 with
 // "parallel golangci-lint is running", which on a shared box fails `forge
@@ -1307,7 +1310,7 @@ func describeHiddenRules(byRule map[string]int) string {
 // before the serial flag.
 func golangciRunArgs(extra []string, paths []string) []string {
 	lock := "--allow-serial-runners"
-	if cmdutil.HoldsOwnHeavySlot() {
+	if cmdutil.RunsInsideHeavySlot() {
 		lock = "--allow-parallel-runners"
 	}
 	args := append([]string{"run", lock}, extra...)
@@ -1330,7 +1333,7 @@ func golangciGateArgs(_ *lintRunCtx, pkgs []string) []string {
 // invocation that never reported.
 //
 // It no longer leads with golangci-lint's machine-global lock. forge passes
-// --allow-serial-runners or, inside its own heavy slot, --allow-parallel-runners
+// --allow-serial-runners or, inside a heavy slot, --allow-parallel-runners
 // on every invocation (golangciRunArgs), so a contended lock never fails the
 // run after five seconds. What is
 // left is a golangci-lint that could not start at all — most often an old
@@ -1339,34 +1342,44 @@ func golangciGateArgs(_ *lintRunCtx, pkgs []string) []string {
 const typedAccessGuardUnavailableHint = "read the golangci-lint output above — it exited before reporting. The usual " +
 	"causes are a golangci-lint too old for this project's .golangci.yml (the version CI pins is in " +
 	".github/workflows) or a config it cannot load. A lock held by another golangci-lint on this machine is " +
-	"NOT the cause: forge runs it with --allow-serial-runners (or --allow-parallel-runners inside its own heavy slot), so a " +
+	"NOT the cause: forge runs it with --allow-serial-runners (or --allow-parallel-runners inside a heavy slot), so a " +
 	"contended lock waits its turn instead of failing"
 
 // bufMissingReason completes "buf lint did NOT run: …".
 const bufMissingReason = "buf is not on PATH, so the buf lint lane cannot run"
 
 // lintBufBinary is the buf the buf lint and proto-format lanes run: the buf
-// the project pins, resolved as `forge generate` and `forge ci gate` resolve it
-// (pinBuf, cigate.BufTool). A project whose go.mod declares buf runs that
-// release — PATH's buf when it is that version, else a build in forge's tool
-// cache — so a local lint and CI format and lint the protos with the same
-// buf (two buf releases format multi-line option literals differently, each
-// rewriting the other's output). A project that declares none runs PATH's buf,
-// else forge's pin built into the tool cache, so a fresh machine's lint runs
-// the lanes instead of failing them. ok is false only when no buf is
-// available at all.
+// the project pins, resolved as `forge ci gate` resolves it (cigate.BufTool)
+// — go.mod's pin when the project declares one, forge's own
+// (templates.BufVersion) when it does not. Either way that release runs:
+// PATH's buf when it is that version, else a build in forge's tool cache. So
+// a local lint and CI format and lint the protos with the same buf (two buf
+// releases format multi-line option literals differently, each rewriting the
+// other's output). An undeclared project used to run whatever buf PATH had:
+// on a machine with buf 1.71 the lane demanded on one line the one-element
+// list literal buf 1.50 — forge's pin, which the gate and the scaffolded CI
+// run — spreads over two. ok is false only when no buf is available at all.
 //
-// When the declared pin cannot be installed (offline, say) and PATH has some
-// other buf, buf lint still runs PATH's, with a note that its verdict may
-// differ from CI's. The proto-format lane refuses instead (resolveLintBuf's
+// When the pin cannot be installed (offline, say) and PATH has some other
+// buf, buf lint still runs PATH's, with a note that its verdict may differ
+// from CI's. The proto-format lane refuses instead (resolveLintBuf's
 // standIn): another release's formatting is not a finding about the protos.
 func lintBufBinary(ctx context.Context) (string, bool) {
 	b, ok := resolveLintBuf(ctx, ".")
 	if ok && b.standIn != nil {
-		fmt.Fprintf(os.Stderr, "⚠️  buf lint: buf %s, which go.mod pins, could not be installed (%v); running %s instead, whose verdict may differ from CI's\n",
-			b.pin.Bare(), b.standIn, b.bin)
+		fmt.Fprintf(os.Stderr, "⚠️  buf lint: buf %s, which %s, could not be installed (%v); running %s instead, whose verdict may differ from CI's\n",
+			b.pin.Bare(), bufPinOrigin(b.pin), b.standIn, b.bin)
 	}
 	return b.bin, ok
+}
+
+// bufPinOrigin names who pins the release ("which go.mod pins"): go.mod, or
+// forge for a project that declares no buf.
+func bufPinOrigin(pin toolpin.Buf) string {
+	if pin.Declared() {
+		return "go.mod pins"
+	}
+	return "forge pins"
 }
 
 // lintBuf is the buf a buf lane runs, and whether it is the project's pin.
@@ -1374,9 +1387,9 @@ type lintBuf struct {
 	bin string
 	// pin is the buf the project runs (go.mod's, else forge's).
 	pin toolpin.Buf
-	// standIn is set when bin is PATH's buf running in place of a pin go.mod
-	// declares that could not be installed: why the pin could not be had.
-	// nil when bin is the pin, or the project declares none.
+	// standIn is set when bin is PATH's buf running in place of the pin,
+	// which could not be installed: why the pin could not be had. nil when
+	// bin is the pin.
 	standIn error
 }
 
@@ -1385,9 +1398,6 @@ type lintBuf struct {
 func resolveLintBuf(ctx context.Context, root string) (lintBuf, bool) {
 	pin := lintBufPin(root)
 	pathBuf, pathErr := lintBufLookPath("buf")
-	if pathErr == nil && !pin.Declared() {
-		return lintBuf{bin: pathBuf, pin: pin}, true
-	}
 	dir, err := lintBufEnsure(ctx, root, pin)
 	switch {
 	case err == nil && dir == "" && pathErr == nil:

@@ -75,6 +75,40 @@ func TestEnvModeFindingsReadsNestedAndRoleFields(t *testing.T) {
 	}
 }
 
+// An e2e env is not dev (seeding stays dev-only) but is read as e2e, the
+// reading ensureDevDatabase creates an e2e stack's local databases on. Every
+// finding must say so, as for dev.
+func TestEnvModeVerdictE2E(t *testing.T) {
+	cases := []struct {
+		name      string
+		instances map[string]map[string]any
+		wantE2E   bool
+	}{
+		{"every finding e2e", map[string]map[string]any{
+			"app_config":     {"environment": "e2e"},
+			"reliant_config": {"runtime": map[string]any{"environment": "E2E"}},
+		}, true},
+		{"e2e beside production fails closed", map[string]map[string]any{
+			"app_config":    {"environment": "e2e"},
+			"worker_config": {"environment": "production"},
+		}, false},
+		{"development is not e2e", map[string]map[string]any{
+			"app_config": {"environment": "development"},
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := envModeVerdict("deploy/kcl/e2e/config.k", envModeFindings(tc.instances, nil))
+			if got.E2E != tc.wantE2E {
+				t.Errorf("E2E = %v, want %v (source: %s)", got.E2E, tc.wantE2E, got.Source)
+			}
+			if got.E2E && got.Dev {
+				t.Errorf("an e2e env must never read as dev (source: %s)", got.Source)
+			}
+		})
+	}
+}
+
 // modeRolePaths reads role=CONFIG_FIELD_ROLE_MODE off the descriptor: a root
 // field by its name, a composed block's leaf as <block>.<field>.
 func TestModeRolePathsFromDescriptor(t *testing.T) {

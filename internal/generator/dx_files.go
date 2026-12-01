@@ -1196,7 +1196,7 @@ benchstat old.txt new.txt
 // so they run under ` + "`" + `go test -bench` + "`" + ` / ` + "`" + `task bench` + "`" + ` without special flags.
 //
 // Benchmarks live in their own package so they can evolve independently
-// of unit tests in pkg/middleware — no risk of accidentally sharing
+// of the middleware package's unit tests — no risk of accidentally sharing
 // state or setup across the two.
 
 import (

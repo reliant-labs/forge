@@ -998,8 +998,8 @@ type MethodOptions struct {
 	AuthRequired *bool `protobuf:"varint,1,opt,name=auth_required,json=authRequired,proto3,oneof" json:"auth_required,omitempty"`
 	// Whether this method is idempotent (safe to retry without side effects).
 	Idempotent bool `protobuf:"varint,3,opt,name=idempotent,proto3" json:"idempotent,omitempty"`
-	// Server-side deadline for this method. forge projects it into
-	// pkg/middleware/procedures_gen.go (ProcedureDeadlines), which the
+	// Server-side deadline for this method. forge projects it into the
+	// project's middleware package's procedures_gen.go (ProcedureDeadlines), which the
 	// scaffolded chain hands its Deadline slot; that slot runs ahead of
 	// authentication, so the deadline bounds the credential lookup too. Unset
 	// or zero is the slot's default (serverkit.DefaultUnaryDeadline for a unary
@@ -1346,7 +1346,7 @@ type ConfigFieldOptions struct {
 	// CLI flag name, without leading dashes (e.g., "database-url").
 	Flag string `protobuf:"bytes,2,opt,name=flag,proto3" json:"flag,omitempty"`
 	// Default value as a string: what the SOURCE says. A build can override
-	// it — the generated pkg/config.BuildDefaults, stamped with -ldflags -X in
+	// it — the generated config package's BuildDefaults, stamped with -ldflags -X in
 	// URL query form keyed by env_var ("SERVER_URL=https://api&REGION=eu") —
 	// and the config file, env var and flag override both:
 	//   default_value < build default < config file < env var < flag.

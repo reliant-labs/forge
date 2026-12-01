@@ -302,8 +302,8 @@ type ReportSource interface {
 	Ledger ledger.Service
 `)
 	mustReplaceInFile(t, filepath.Join(projectDir, "internal", "handlers", "api", "service.go"),
-		"\t\"example.com/cpforge/pkg/config\"",
-		"\t\"example.com/cpforge/internal/ledger\"\n\t\"example.com/cpforge/pkg/config\"")
+		"\t\"example.com/cpforge/internal/config\"",
+		"\t\"example.com/cpforge/internal/config\"\n\t\"example.com/cpforge/internal/ledger\"")
 
 	// ── 1. THE REFUSAL ────────────────────────────────────────────────
 	// No node satisfies ledger.Repository or reporting.ReportSource yet. forge must REFUSE rather than emit a nil that passes
@@ -319,8 +319,8 @@ type ReportSource interface {
 	// One provider's CONCRETE value resolves both consumer-local
 	// interfaces. Its type only has to be assignable to each dep type.
 	mustReplaceInFile(t, filepath.Join(projectDir, "internal", "app", "providers.go"),
-		"\t\"example.com/cpforge/pkg/config\"",
-		"\t\"example.com/cpforge/internal/pgstore\"\n\t\"example.com/cpforge/pkg/config\"")
+		"\t\"example.com/cpforge/internal/config\"",
+		"\t\"example.com/cpforge/internal/config\"\n\t\"example.com/cpforge/internal/pgstore\"")
 	appendCorpusFile(t, filepath.Join(projectDir, "internal", "app", "providers.go"), `
 // LedgerRepoDeps is empty: the store needs nothing from the graph.
 type LedgerRepoDeps struct{}

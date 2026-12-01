@@ -14,14 +14,15 @@ package cli
 // (never overwritten, so it is stable across deploys and never rotated by
 // accident), and the Secret is rendered from it with
 // deploy.KeyValueStoreCredentialSecret, so the URL a client reads and the
-// password the store checks can never disagree. It rides the same placement
-// sink as every other provider-rendered Secret: kubectl on a direct deploy,
-// the Flux sync on a Flux one.
+// password the store checks can never disagree. Its placement is marked
+// create-only: an existing credential must match, and kubectl create (never
+// apply) arbitrates concurrent deploys without overwriting the winner.
 
 import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/secrets"
@@ -120,7 +121,7 @@ func keyValueStoreSecretPlacements(e *KCLEntities, prov secrets.Provider) ([]sec
 		if err != nil {
 			return nil, fmt.Errorf("render key-value store secrets: %w", err)
 		}
-		out = append(out, secretPlacement{cluster: k.cluster, namespace: k.namespace, mans: mans, stream: stream, declared: true})
+		out = append(out, secretPlacement{cluster: k.cluster, namespace: k.namespace, mans: mans, stream: stream, declared: true, createOnly: true})
 	}
 	return out, nil
 }
@@ -132,9 +133,24 @@ func applyKeyValueStoreSecretsTo(ctx context.Context, envName string, e *KCLEnti
 	if len(mintedKeyValueStores(e)) == 0 {
 		return nil
 	}
-	prov, err := ensureKeyValueStorePasswords(envName, e, prov)
-	if err != nil {
-		return err
+	if dryRun {
+		// Preview must never mint into the persistent file, even when it exists.
+		values := make(map[string]string)
+		for k, v := range prov.All() {
+			values[k] = v
+		}
+		for _, name := range keyValueStorePasswordNames(e) {
+			if values[name] == "" {
+				values[name] = "dry-run-placeholder"
+			}
+		}
+		prov = keyValueStorePreviewProvider{values}
+	} else {
+		var err error
+		prov, err = ensureKeyValueStorePasswords(envName, e, prov)
+		if err != nil {
+			return err
+		}
 	}
 	placements, err := keyValueStoreSecretPlacements(e, prov)
 	if err != nil {
@@ -150,6 +166,66 @@ func applyKeyValueStoreSecretsTo(ctx context.Context, envName string, e *KCLEnti
 		if err := target.sink(ctx, p); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// keyValueStorePreviewProvider holds preview-only material, never a file store.
+type keyValueStorePreviewProvider struct{ values map[string]string }
+
+func (p keyValueStorePreviewProvider) Kind() string           { return "file" }
+func (p keyValueStorePreviewProvider) All() map[string]string { return p.values }
+func (p keyValueStorePreviewProvider) Resolve(name string) (string, bool) {
+	v, ok := p.values[name]
+	return v, ok
+}
+
+// createKeyValueStoreSecrets never updates an existing startup credential.
+// A concurrent creator wins atomically; reread after a failed create so that
+// neither a race nor a lost local file can rotate a running store's password.
+func createKeyValueStoreSecrets(ctx context.Context, p secretPlacement, getter cluster.SecretValueGetter, create func(context.Context, secretPlacement) error) error {
+	for _, m := range p.mans {
+		name := m["metadata"].(map[string]any)["name"].(string)
+		matches := func() (bool, error) {
+			values, exists, err := getter.GetSecretValues(ctx, p.cluster, p.namespace, name)
+			if err != nil || !exists {
+				return false, err
+			}
+			for key, value := range m["stringData"].(map[string]any) {
+				if string(values[key]) != value.(string) {
+					return false, fmt.Errorf("key-value store credential %s/%s differs from local material (key %s); refusing to rotate a running store: restore the original local secret file", p.namespace, name, key)
+				}
+			}
+			return true, nil
+		}
+		if exists, err := matches(); err != nil {
+			return err
+		} else if exists {
+			continue
+		}
+		stream, err := marshalManifestStream([]map[string]any{m})
+		if err != nil {
+			return err
+		}
+		one := p
+		one.mans, one.stream = []map[string]any{m}, stream
+		if err := create(ctx, one); err != nil {
+			if exists, readErr := matches(); readErr != nil {
+				return readErr
+			} else if !exists {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func createSecretWithKubectl(ctx context.Context, p secretPlacement) error {
+	cmd := cluster.KubectlCommand(ctx, cluster.KubectlArgs(p.cluster, "create", "-n", p.namespace, "-f", "-")...)
+	cmd.Stdin = strings.NewReader(p.stream)
+	if _, err := cmd.CombinedOutput(); err != nil {
+		// Do not echo kubectl output: it may include the credential body.
+		return fmt.Errorf("create key-value store credential in %s/%s: %w", p.cluster, p.namespace, err)
 	}
 	return nil
 }

@@ -6481,7 +6481,11 @@ key_value_store_secret = lambda name: str, namespace: str, store: HostedStore | 
     `forge-kvs-<name>` in the store's namespace, which the store's Valkey
     reads its password from and every forge.KeyValueStoreRef reads.
 
-        required_secrets = [forge.key_value_store_secret("queue", "acme-prod", forge.OpenBaoStore {})]
+        required_secrets = [forge.key_value_store_secret("queue", "acme-prod", forge.HostedStore {org = "<org>", env_id = "<env>"})]
+
+    Generated OpenBao credentials are currently refused: provision the value
+    yourself and declare an ExternalSecret with StoreSource.data/templates
+    and no generate until create-only OpenBao generation is supported.
 
     A random password is generated INTO the store once (create-only, never
     overwritten), pinned to version 1 and `immutable`, so nothing rotates it
@@ -6494,6 +6498,7 @@ key_value_store_secret = lambda name: str, namespace: str, store: HostedStore | 
     `namespace` override. An env on forge.FileSecrets (a cluster forge
     creates) needs none of this: forge mints the password into the env's
     secret file and writes the Secret itself."""
+    assert store.type != "openbao", "key_value_store_secret: generated OpenBao credentials are not supported until create-only generation is wired into the converge hook. Provision the password in OpenBao yourself and declare an ExternalSecret with StoreSource.data/templates and no generate, or use a HostedStore"
     _pw = _kvs_password_secret(name)
     _host = "${name}.${namespace}.svc"
     ExternalSecret {

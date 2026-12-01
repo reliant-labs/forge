@@ -1,6 +1,10 @@
 package cli
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -130,6 +134,138 @@ func TestKeyValueStoreSecretPlacementsRefuse(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "FORGE_KVS_JOBS_PASSWORD has no value") || !strings.Contains(err.Error(), "forge secret ensure") {
 		t.Errorf("missing password: err = %v, want it named with its fix", err)
 	}
+}
+
+func TestKeyValueStoreCredentialsStayInTheirNamespace(t *testing.T) {
+	e := mintedStoreEntities("k3d-acme")
+	e.KeyValueStores = append(e.KeyValueStores, KeyValueStoreEntity{
+		Name: "isolated", Runtime: RuntimeCluster, Cluster: "k3d-other", Namespace: "other-data", PasswordSecret: "OTHER_PASSWORD",
+	})
+	ps, err := keyValueStoreSecretPlacements(e, valuesProvider{"FORGE_KVS_JOBS_PASSWORD": "jobs-only", "OTHER_PASSWORD": "other-only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 2 {
+		t.Fatalf("placements = %d", len(ps))
+	}
+	for _, p := range ps {
+		want := "jobs-only"
+		if p.namespace == "other-data" {
+			want = "other-only"
+			if p.cluster != "k3d-other" {
+				t.Fatal("wrong cluster")
+			}
+		} else if p.namespace != "acme-dev" || p.cluster != "k3d-acme" {
+			t.Fatal("wrong placement")
+		}
+		if len(p.mans) != 1 {
+			t.Fatal("credentials crossed namespaces")
+		}
+		m := p.mans[0]
+		if m["metadata"].(map[string]any)["namespace"] != p.namespace || m["stringData"].(map[string]any)["password"] != want {
+			t.Fatal("credential crossed namespaces")
+		}
+	}
+}
+
+func TestKeyValueStoreDryRunDoesNotWrite(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprint(existing), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "secrets.yaml")
+			original := "OTHER: keep-me\n"
+			if existing {
+				if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := mintedStoreEntities("k3d-acme")
+			e.SecretProvider.Path = path
+			err := applyKeyValueStoreSecretsTo(context.Background(), "dev", e, valuesProvider{}, true, secretTarget{sink: func(context.Context, secretPlacement) error {
+				t.Fatal("dry-run reached sink")
+				return nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := os.ReadFile(path)
+			if existing {
+				if err != nil || string(body) != original {
+					t.Fatalf("dry-run changed file: %v", err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("dry-run created file: %v", err)
+			}
+		})
+	}
+}
+
+type kvsCredentialGetter struct{ values map[string][]byte }
+
+func (g kvsCredentialGetter) GetSecretValues(_ context.Context, cluster, namespace, name string) (map[string][]byte, bool, error) {
+	if cluster != "k3d-acme" || namespace != "acme-dev" || name != "forge-kvs-jobs" {
+		return nil, false, fmt.Errorf("wrong placement")
+	}
+	return g.values, g.values != nil, nil
+}
+
+func TestKeyValueStoreCredentialCreateOnly(t *testing.T) {
+	ps, err := keyValueStoreSecretPlacements(mintedStoreEntities("k3d-acme"), valuesProvider{"FORGE_KVS_JOBS_PASSWORD": "new-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ps[0].createOnly {
+		t.Fatal("placement permits ordinary apply")
+	}
+	values := map[string][]byte{}
+	for k, v := range ps[0].mans[0]["stringData"].(map[string]any) {
+		values[k] = []byte(v.(string))
+	}
+	for _, scenario := range []string{"same", "different", "missing-key", "absent", "race"} {
+		t.Run(scenario, func(t *testing.T) {
+			stored := map[string][]byte{}
+			for k, v := range values {
+				stored[k] = v
+			}
+			switch scenario {
+			case "different":
+				stored["password"] = []byte("original-password")
+			case "missing-key":
+				delete(stored, "url")
+			case "absent", "race":
+				stored = nil
+			}
+			calls := 0
+			getter := &kvsMutableGetter{values: stored}
+			err := createKeyValueStoreSecrets(context.Background(), ps[0], getter, func(context.Context, secretPlacement) error {
+				calls++
+				if scenario == "race" {
+					getter.values = map[string][]byte{"password": []byte("original-password")}
+					return fmt.Errorf("AlreadyExists")
+				}
+				return nil
+			})
+			wantError := scenario == "different" || scenario == "missing-key" || scenario == "race"
+			if (err != nil) != wantError {
+				t.Fatalf("error = %v", err)
+			}
+			wantCalls := 0
+			if scenario == "absent" || scenario == "race" {
+				wantCalls = 1
+			}
+			if calls != wantCalls {
+				t.Fatalf("creates = %d, want %d", calls, wantCalls)
+			}
+			if scenario == "different" && string(stored["password"]) != "original-password" {
+				t.Fatal("existing password changed")
+			}
+		})
+	}
+}
+
+type kvsMutableGetter struct{ values map[string][]byte }
+
+func (g *kvsMutableGetter) GetSecretValues(ctx context.Context, cluster, namespace, name string) (map[string][]byte, bool, error) {
+	return (kvsCredentialGetter{g.values}).GetSecretValues(ctx, cluster, namespace, name)
 }
 
 // The hosted group publishes a hosted key-value store as its own tier beside

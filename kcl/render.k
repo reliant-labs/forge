@@ -3516,6 +3516,7 @@ _namespaces = lambda b: Bundle, entities: [any] -> [any] {
     _pt = _primary_target(b)
     _pairs = ([[_pt.cluster, _pt.namespace]] if _pt else []) \
         + [[e.runtime.cluster, e.runtime.namespace] for e in entities if e.runtime.type == "cluster"] \
+        + [[s.runtime.target.cluster, _kvs_namespace(s)] for s in b.key_value_stores if s.runtime.type == "cluster"] \
         + ([[_openbao(b).cluster, _openbao(b).namespace]] if b.openbao else [])
     _uniq = {"${p[0]}/${p[1]}": p for p in _pairs}
     [_with_preview_meta(_render_namespace(p[1], p[0], _pt), b) for _, p in _uniq]

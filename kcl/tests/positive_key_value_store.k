@@ -83,12 +83,13 @@ assert_dev_no_record = "key_value_stores" not in _dev and not [m for m in _dev.m
 _dev_durable = forge.valkey_workload(forge.KeyValueStore {name = "jobs", runtime = forge.KeyValueStoreOnCompose {service = "jobs-valkey", port = 16380, password = "jobs-dev-pw"}})
 assert_valkey_durable_env = _dev_durable.name == "jobs-valkey" and _dev_durable.runtime.env.VALKEY_MAXMEMORY == "153mb" and _dev_durable.runtime.env.VALKEY_MAXMEMORY_POLICY == "noeviction" and _dev_durable.runtime.env.VALKEY_APPENDONLY == "yes" and _dev_durable.runtime.env.VALKEY_SAVE == "3600 1 300 100 60 10000" and _dev_durable.runtime.env.VALKEY_PASSWORD == "jobs-dev-pw"
 
-# 3. A cluster you run, the credential generated into OpenBao.
+# 3. A cluster you run, the credential generated into the hosted store.
 _hub = forge.ClusterTarget {cluster = "gke_acme_us-central1_prod", namespace = "acme-prod", platform = "amd64", connected_cluster = "hub"}
-_kvs_secret = forge.key_value_store_secret("jobs", "acme-data", forge.OpenBaoStore {})
+_kvs_secret = forge.key_value_store_secret("jobs", "acme-data", forge.HostedStore {org = "acme", env_id = "prod"})
 _cluster = forge.render(forge.Bundle {
     project = "acme"
     env = "prod"
+    control_plane = forge.ControlPlane {endpoint = "https://api.example.com"}
     cluster_target = _hub
     openbao = forge.OpenBao {}
     external_secrets_operators = [forge.ExternalSecretsOperator {cluster = _hub}]
@@ -112,6 +113,19 @@ assert_secret_name_keys = _kvs_secret.name == "forge-kvs-jobs" and _kvs_secret.n
 assert_secret_generated_once = _kvs_secret.source.generate["FORGE_KVS_JOBS_PASSWORD"].kind == "random" and _kvs_secret.source.generate["FORGE_KVS_JOBS_PASSWORD"].encoding == "hex" and _kvs_secret.source.immutable == ["FORGE_KVS_JOBS_PASSWORD"] and _kvs_secret.source.pin["FORGE_KVS_JOBS_PASSWORD"] == 1
 assert_secret_url_template = _kvs_secret.source.templates == {url = "redis://default:{{ .password }}@jobs.acme-data.svc:6379/0", host = "jobs.acme-data.svc", port = "6379", username = "default"}
 assert_secret_rendered = len(_cluster_es) == 1
+
+# A store-only namespace is created even without a workload targeting it.
+_store_only = forge.render(forge.Bundle {
+    project = "acme"
+    env = "prod"
+    control_plane = forge.ControlPlane {endpoint = "https://api.example.com"}
+    cluster_target = _hub
+    external_secrets_operators = [forge.ExternalSecretsOperator {cluster = _hub}]
+    required_secrets = [_kvs_secret]
+    key_value_stores = [forge.KeyValueStore {name = "jobs", namespace = "acme-data", runtime = forge.OnCluster {target = _hub}}]
+})
+assert_store_only_namespace = len([m for m in _store_only.manifests if m.kind == "Namespace" and m.metadata.name == "acme-data" and m.metadata.labels["forge.dev/cluster"] == _hub.cluster]) == 1
+assert_store_only_secret = len([m for m in _store_only.manifests if m.kind == "ExternalSecret" and m.metadata.namespace == "acme-data"]) == 1
 
 # 3b. A cluster forge creates: forge mints the password into the secret file.
 _local = forge.render(forge.Bundle {

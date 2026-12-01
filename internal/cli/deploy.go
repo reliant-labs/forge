@@ -5325,6 +5325,8 @@ type secretPlacement struct {
 	// declared is true for Bundle.rendered_secrets / RenderedSecrets, false
 	// for a provider's secret_ref projection; it only selects the wording.
 	declared bool
+	// createOnly protects startup credentials from ordinary apply updates.
+	createOnly bool
 }
 
 // secretSink is what happens to a validated placement. The deploy's own sink
@@ -5355,6 +5357,9 @@ func applySecretsWithKubectl(ctx context.Context, p secretPlacement) error {
 	// first (idempotent; the later full apply re-applies it with labels).
 	if err := cluster.EnsureNamespace(ctx, p.cluster, p.namespace); err != nil {
 		return fmt.Errorf("ensure namespace %q in %q before secrets: %w", p.namespace, p.cluster, err)
+	}
+	if p.createOnly {
+		return createKeyValueStoreSecrets(ctx, p, cluster.KubectlSecretValueGetter{}, createSecretWithKubectl)
 	}
 	fmt.Printf("Applying %d %s into %s/%s...\n", len(p.mans), what, p.cluster, p.namespace)
 	if err := cluster.KubectlApply(ctx, p.cluster, p.stream); err != nil {

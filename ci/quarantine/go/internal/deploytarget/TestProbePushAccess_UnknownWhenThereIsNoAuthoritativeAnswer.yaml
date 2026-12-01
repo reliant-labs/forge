@@ -1,0 +1,12 @@
+# Quarantined by the Tests flake sweep. Delete this file in the pull request
+# that deletes the test or rewrites it as a deterministic test.
+lang: go
+package: github.com/reliant-labs/forge/internal/deploytarget
+test: TestProbePushAccess_UnknownWhenThereIsNoAuthoritativeAnswer
+issue: https://github.com/reliant-labs/forge/issues/3296
+reason: failed, then passed on the same tree
+signature: 0251d813b20d7922
+quarantined_at: 2026-12-01T09:17:06Z
+expires_at: 2026-12-03T09:17:06Z
+commit: 63cb91ffa85288662d8fcdb993ebb5de664be593
+run: https://github.com/reliant-labs/forge/actions/runs/46610083159/attempts/1

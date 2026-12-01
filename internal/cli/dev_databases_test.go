@@ -174,6 +174,57 @@ func TestDevDatabaseDSNs_FollowsRenderedSecretLiteral(t *testing.T) {
 	}
 }
 
+func TestDeclaredDatabaseURLs_ScopesRenderedSecrets(t *testing.T) {
+	secret := func(cluster, namespace, database string) RenderedSecretEntity {
+		return RenderedSecretEntity{
+			Name: "db-credentials", Cluster: cluster, Namespace: namespace,
+			Keys: map[string]RenderedSecretKeyEntity{
+				"database-url": {From: "literal", Value: "postgres://u:p@localhost:5434/" + database},
+			},
+		}
+	}
+	workload := func(name, cluster, namespace string) WorkloadEntity {
+		return clusterWL(name, cluster, namespace, withSecretRef("DATABASE_URL", "db-credentials", "database-url"))
+	}
+	for _, provider := range []bool{false, true} {
+		t.Run(map[bool]string{false: "bundle", true: "provider"}[provider], func(t *testing.T) {
+			entries := []RenderedSecretEntity{
+				secret("k3d-other", "other", "unrelated"),
+				secret("k3d-a", "one", "first"),
+				secret("k3d-a", "two", "second"),
+				secret("k3d-b", "one", "third"),
+				secret("k3d-a", "", "default"),
+			}
+			entities := &KCLEntities{
+				ClusterTarget: &ClusterTargetEntity{Cluster: "k3d-a", Namespace: "default"},
+				Workloads: []WorkloadEntity{
+					workload("first", "k3d-a", "one"),
+					workload("second", "k3d-a", "two"),
+					workload("third", "k3d-b", "one"),
+					workload("default", "k3d-a", ""),
+					workload("external", "k3d-b", "two"),
+					hostWL("host", withSecretRef("DATABASE_URL", "db-credentials", "database-url")),
+				},
+				RenderedSecrets: entries,
+			}
+			if provider {
+				entities.RenderedSecrets = nil
+				entities.SecretProvider = &SecretProviderEntity{Type: "rendered", Secrets: entries}
+			}
+			got := declaredDatabaseURLs(entities)
+			want := []string{
+				"postgres://u:p@localhost:5434/first",
+				"postgres://u:p@localhost:5434/second",
+				"postgres://u:p@localhost:5434/third",
+				"postgres://u:p@localhost:5434/default",
+			}
+			if strings.Join(got, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("declaredDatabaseURLs = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // With no primary (an e2e env), only the declared databases are returned:
 // no empty entry for a primary that does not exist.
 func TestDevDatabaseDSNs_NoPrimary(t *testing.T) {

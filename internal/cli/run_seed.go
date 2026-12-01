@@ -10,6 +10,7 @@ import (
 	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/database"
+	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/devpg"
 	"github.com/reliant-labs/forge/internal/hostinfra"
 	"github.com/reliant-labs/forge/internal/projectstore"
@@ -196,7 +197,7 @@ func declaredDatabaseURLs(entities *KCLEntities) []string {
 			}
 			dsn := v.Value
 			if v.SecretRef != "" {
-				dsn = renderedSecretLiteral(entities, v.SecretRef, v.SecretKey)
+				dsn = renderedSecretLiteral(entities, w, v.SecretRef, v.SecretKey)
 			}
 			if dsn != "" {
 				out = append(out, dsn)
@@ -208,15 +209,35 @@ func declaredDatabaseURLs(entities *KCLEntities) []string {
 }
 
 // renderedSecretLiteral is the inline value of key in the Secret named name
-// that the env renders itself, or "" when it renders no such Secret or the
-// key is not a literal.
-func renderedSecretLiteral(entities *KCLEntities, name, key string) string {
-	for _, s := range declaredSecretEntities(entities) {
-		if s.Name != name {
+// that the env renders in the consuming workload's cluster and namespace, or
+// "" when it renders no such Secret or the key is not a literal.
+func renderedSecretLiteral(entities *KCLEntities, w WorkloadEntity, name, key string) string {
+	if !w.OnRuntime(RuntimeCluster) || w.Runtime.Cluster == nil {
+		return ""
+	}
+	c := w.Runtime.Cluster
+	namespace := c.Namespace
+	fallbackNamespace := k8sClusterFieldFromEntities(entities, "namespace")
+	if namespace == "" {
+		namespace = fallbackNamespace
+	}
+	// Reuse deployment's placement rules, including provider entries inferred
+	// into each consumer's group. Do not read providers or external Secrets.
+	group := deploytarget.ServiceGroup{
+		ProviderID: "k8s-cluster", Cluster: c.Cluster, Namespace: namespace,
+		Services: []deploytarget.ResolvedService{{Name: w.Name}},
+	}
+	for _, p := range placeDeclaredSecrets(entities, []deploytarget.ServiceGroup{group}, fallbackNamespace) {
+		if p.cluster != c.Cluster || p.namespace != namespace {
 			continue
 		}
-		if k, ok := s.Keys[key]; ok && strings.EqualFold(strings.TrimSpace(k.From), "literal") {
-			return k.Value
+		for _, s := range p.secrets {
+			if s.Name != name {
+				continue
+			}
+			if k, ok := s.Keys[key]; ok && strings.EqualFold(strings.TrimSpace(k.From), "literal") {
+				return k.Value
+			}
 		}
 	}
 	return ""

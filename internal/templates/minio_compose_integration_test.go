@@ -18,6 +18,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/internal/testdocker"
 )
 
@@ -43,6 +44,24 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 	}
 
 	root := scaffoldForRender(t, "shop", []string{"orders"}, "")
+	// The scaffold declares no forge.Bucket, so its compose file carries no
+	// `minio` (#3257). Render the one a project that declares a bucket is
+	// handed: the same template, with object storage on.
+	rendered, err := templates.ProjectTemplates().Render("docker-compose.yml.tmpl", struct {
+		ProjectName     string
+		HasFrontend     bool
+		NoIdentity      bool
+		NoObservability bool
+		NoObjectStorage bool
+		NoKeyValueStore bool
+		NoMailCatcher   bool
+	}{ProjectName: "shop", NoIdentity: true, NoKeyValueStore: true, NoMailCatcher: true})
+	if err != nil {
+		t.Fatalf("render docker-compose.yml.tmpl: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docker-compose.yml"), rendered, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

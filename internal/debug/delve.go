@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-delve/delve/service/api"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
-var defaultLoadConfig = api.LoadConfig{
+var defaultLoadConfig = dlvapi.LoadConfig{
 	FollowPointers:     true,
 	MaxVariableRecurse: 1,
 	MaxStringLen:       256,
@@ -385,11 +385,11 @@ func (d *DelveDebugger) SetLineBreakpoint(files []string, locExpr string, line i
 			return false
 		}
 		for _, f := range files {
-			if f != "" && try(createBreakpointIn{Breakpoint: api.Breakpoint{File: f, Line: line, Cond: condition}}) {
+			if f != "" && try(createBreakpointIn{Breakpoint: dlvapi.Breakpoint{File: f, Line: line, Cond: condition}}) {
 				return nil
 			}
 		}
-		if locExpr != "" && try(createBreakpointIn{Breakpoint: api.Breakpoint{Cond: condition}, LocExpr: fmt.Sprintf("%s:%d", locExpr, line)}) {
+		if locExpr != "" && try(createBreakpointIn{Breakpoint: dlvapi.Breakpoint{Cond: condition}, LocExpr: fmt.Sprintf("%s:%d", locExpr, line)}) {
 			return nil
 		}
 		return first
@@ -401,7 +401,7 @@ func (d *DelveDebugger) SetLineBreakpoint(files []string, locExpr string, line i
 func (d *DelveDebugger) SetFunctionBreakpoint(funcName string, condition string) (*BreakpointInfo, error) {
 	var out *BreakpointInfo
 	err := d.withHalted(func() error {
-		bp, err := d.client.CreateBreakpoint(&api.Breakpoint{FunctionName: funcName, Cond: condition})
+		bp, err := d.client.CreateBreakpoint(&dlvapi.Breakpoint{FunctionName: funcName, Cond: condition})
 		if err != nil {
 			return err
 		}
@@ -512,7 +512,7 @@ func (d *DelveDebugger) waitForStop(timeout time.Duration, resumed bool) (*StopS
 	}
 	for {
 		var (
-			state *api.DebuggerState
+			state *dlvapi.DebuggerState
 			err   error
 		)
 		if running {
@@ -606,7 +606,7 @@ func (d *DelveDebugger) CurrentStop() (*StopState, error) {
 
 // stopBreakpoints reports whether any thread stopped on a breakpoint, and
 // whether every such breakpoint is a tracepoint.
-func stopBreakpoints(state *api.DebuggerState) (bp, tracepointOnly bool) {
+func stopBreakpoints(state *dlvapi.DebuggerState) (bp, tracepointOnly bool) {
 	tracepointOnly = true
 	for i := range state.Threads {
 		if b := state.Threads[i].Breakpoint; b != nil {
@@ -663,7 +663,7 @@ func (d *DelveDebugger) StepOut() (*StopState, error) {
 
 // Eval evaluates an expression in the current goroutine's scope.
 func (d *DelveDebugger) Eval(expr string) (*Variable, error) {
-	scope := api.EvalScope{GoroutineID: -1}
+	scope := dlvapi.EvalScope{GoroutineID: -1}
 	v, err := d.client.EvalVariable(scope, expr, defaultLoadConfig)
 	if err != nil {
 		return nil, err
@@ -703,7 +703,7 @@ func (d *DelveDebugger) Stacktrace(depth int) ([]StackFrame, error) {
 	if err := d.ensureHalted(); err != nil {
 		return nil, err
 	}
-	frames, err := d.client.Stacktrace(-1, depth, 0, api.StacktraceOptions(0), &defaultLoadConfig)
+	frames, err := d.client.Stacktrace(-1, depth, 0, &defaultLoadConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -876,22 +876,22 @@ func (d *DelveDebugger) ensureHalted() error {
 }
 
 // currentScope returns an EvalScope for the currently selected goroutine.
-func (d *DelveDebugger) currentScope() (api.EvalScope, error) {
+func (d *DelveDebugger) currentScope() (dlvapi.EvalScope, error) {
 	if err := d.ensureHalted(); err != nil {
-		return api.EvalScope{}, err
+		return dlvapi.EvalScope{}, err
 	}
 	state, err := d.client.GetState()
 	if err != nil {
-		return api.EvalScope{}, err
+		return dlvapi.EvalScope{}, err
 	}
 	goroutineID := int64(-1)
 	if state.SelectedGoroutine != nil {
 		goroutineID = state.SelectedGoroutine.ID
 	}
-	return api.EvalScope{GoroutineID: goroutineID}, nil
+	return dlvapi.EvalScope{GoroutineID: goroutineID}, nil
 }
 
-func stateToStopState(state *api.DebuggerState) *StopState {
+func stateToStopState(state *dlvapi.DebuggerState) *StopState {
 	ss := &StopState{}
 
 	if state.CurrentThread != nil {
@@ -916,7 +916,7 @@ func stateToStopState(state *api.DebuggerState) *StopState {
 	return ss
 }
 
-func apiBreakpointToInfo(bp *api.Breakpoint) *BreakpointInfo {
+func apiBreakpointToInfo(bp *dlvapi.Breakpoint) *BreakpointInfo {
 	return &BreakpointInfo{
 		ID:           bp.ID,
 		File:         bp.File,
@@ -927,7 +927,7 @@ func apiBreakpointToInfo(bp *api.Breakpoint) *BreakpointInfo {
 	}
 }
 
-func apiVarToVariable(v *api.Variable) Variable {
+func apiVarToVariable(v *dlvapi.Variable) Variable {
 	out := Variable{
 		Name:  v.Name,
 		Type:  v.Type,
@@ -942,7 +942,7 @@ func apiVarToVariable(v *api.Variable) Variable {
 	return out
 }
 
-func apiVarsToVariables(vars []api.Variable) []Variable {
+func apiVarsToVariables(vars []dlvapi.Variable) []Variable {
 	if len(vars) == 0 {
 		return nil
 	}
@@ -953,7 +953,7 @@ func apiVarsToVariables(vars []api.Variable) []Variable {
 	return out
 }
 
-func funcName(fn *api.Function) string {
+func funcName(fn *dlvapi.Function) string {
 	if fn == nil {
 		return ""
 	}

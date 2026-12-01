@@ -39,8 +39,8 @@ type Forge struct {
 	// Want says which forge the project wants, for a message.
 	Want string
 	// Source says where Path came from: SourceSelf (this forge is the
-	// project's), or the project's tools directory, the build cache, or a
-	// build made just now.
+	// project's), or the project's tools directory, the build cache, a
+	// release binary downloaded just now, or a build made just now.
 	Source string
 	// Args are the arguments that come before forge's own when running Path:
 	// ["forge"] when Path is this forge's executable and forge is embedded

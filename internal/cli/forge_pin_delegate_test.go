@@ -38,7 +38,8 @@ func armDelegation(t *testing.T) (*handoff, *[]string) {
 	t.Setenv(forgedelegate.CacheDirEnv, t.TempDir())
 	pinDelegateResolver = func(w io.Writer) *forgedelegate.Resolver {
 		return &forgedelegate.Resolver{
-			Log: w,
+			Fetch: noPinRelease,
+			Log:   w,
 			Install: func(_ context.Context, pkg, gobin string) error {
 				installs = append(installs, pkg)
 				return atomicfile.WriteFile(filepath.Join(gobin, forgeExeName()), []byte("#!/bin/sh\n"), 0o755)
@@ -239,12 +240,18 @@ func TestDelegation_UnavailablePinFailsAndRunsNothing(t *testing.T) {
 	}
 }
 
+// noPinRelease is a Resolver's Fetch when no release serves the pin, so the
+// resolver goes on to Install, as it does for a pseudo-version: a test never
+// downloads a real forge release.
+func noPinRelease(context.Context, string, string) error { return forgedelegate.ErrNoRelease }
+
 // unobtainablePin makes every build of a pinned forge fail as it does offline.
 func unobtainablePin(t *testing.T) {
 	t.Helper()
 	pinDelegateResolver = func(w io.Writer) *forgedelegate.Resolver {
 		return &forgedelegate.Resolver{
-			Log: w,
+			Fetch: noPinRelease,
+			Log:   w,
 			Install: func(_ context.Context, _, _ string) error {
 				return errors.New("dial tcp: lookup proxy.golang.org: no such host")
 			},

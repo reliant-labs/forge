@@ -451,6 +451,16 @@ func appDeletionError(err error, t appTarget, verb, rpc string) error {
 			"With no terminal, that run exits %d after the code is sent, and the re-run takes it as `--code-stdin`. "+
 			"Each protected environment of the app needs its own step-up too.\nNothing was changed",
 			verb, t.Project, appCallMessage(err), exitNeedsHuman)
+	case hostedErrorHasCode(err, cloud.CodePermissionDenied) && personLoginRefusal(err) && daemonBoundRefusal(err):
+		return fmt.Errorf("the control plane refused to %s app %q: %s\n"+
+			"why: this forge signs in with the session of the Reliant machine (daemon) it runs on, which an agent's forge always uses, "+
+			"even after `reliant auth login`. A deleted app is purged with everything that names it once its 7-day grace window ends, "+
+			"which cannot be undone, so scheduling or cancelling that takes a person's own sign-in as an org owner or admin, confirmed by a code emailed to them. "+
+			"Re-running this here is refused the same way.\n"+
+			"fix: the person runs `reliant forge app delete` (or `--cancel`) in their own terminal, signed in with `reliant auth login` "+
+			"(`forge login` for standalone forge), or deletes the app in the Reliant web app. "+
+			"From here, `forge app teardown` deletes every env and stops all billing while keeping the app's name and releases.\nNothing was changed",
+			verb, t.Project, appCallMessage(err))
 	case hostedErrorHasCode(err, cloud.CodePermissionDenied) && personLoginRefusal(err):
 		older := ""
 		if !hostedErrorHasReason(err, reasonAppDeletionPersonLoginRequired) {
@@ -502,6 +512,15 @@ func personLoginRefusal(err error) bool {
 	// Not every "machine credential" refusal: one that lacks deploy:write
 	// is a scope to grant, not a sign-in to make.
 	return strings.Contains(msg, "bound to") || strings.Contains(msg, "machine credentials cannot")
+}
+
+// daemonBoundRefusal reports a person-login refusal of a token bound to a
+// daemon's session: the credential an agent's forge runs with under Reliant,
+// which keeps answering however the person signs in (agent report 0d322fce),
+// so the fix is a different place to run, not a sign-in here. The control
+// plane names the binding in its message under either reason or none.
+func daemonBoundRefusal(err error) bool {
+	return strings.Contains(strings.ToLower(appCallMessage(err)), "daemon")
 }
 
 // hostedErrorHasReason reports a control-plane refusal carrying reason.
@@ -949,7 +968,9 @@ To keep the app's name and releases and still stop every charge, use
 
 Deleting an app, and cancelling that, needs an org owner or admin acting as
 themselves — your own sign-in (` + "`reliant auth login`" + `, or ` + "`forge login`" + ` for
-standalone forge), not an org automation token — and a step-up: proof that a
+standalone forge), not an org automation token, and not the session of a
+Reliant machine (daemon), which an agent's forge always signs in with, so an
+agent cannot run it — and a step-up: proof that a
 person is at the keyboard. When the control plane asks for one, forge has it
 email you a one-time code and asks for the code here. With no terminal (or
 CI=1) that run says where the code went and exits 9; re-run with it:

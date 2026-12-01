@@ -441,7 +441,13 @@ func appendUpTimings(path string, rec upTimingsRecord) error {
 // before the build row ends is the pre-warm doing its job.
 func printUpTimings(w io.Writer, rec upTimingsRecord, recordPath string) {
 	_, _ = fmt.Fprintf(w, "\n[up] timings — %s in %s (record: %s)\n", rec.Status, fmtUpDuration(rec.TotalMS), recordPath)
-	phases := upPhasesTreeOrder(rec.Phases)
+	printTimingsRows(w, rec.Phases)
+}
+
+// printTimingsRows is the table's body, shared by `forge env up` and
+// `forge env build` (build_timings.go).
+func printTimingsRows(w io.Writer, phases []upPhaseRecord) {
+	phases = upPhasesTreeOrder(phases)
 	depth := map[string]int{}
 	width := 0
 	labels := make([]string, len(phases))

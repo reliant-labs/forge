@@ -161,7 +161,7 @@ func TestTaskfileTemplatesShipShortTier(t *testing.T) {
 			probe, _ := capture["sh"].(string)
 			// A `go run` of the pin costs ~1s a call; the forge on PATH is
 			// used instead when it has the flag, and FORGE otherwise.
-			if !strings.Contains(probe, "forge test capture --no-record --help") || !strings.Contains(probe, `echo "{{.FORGE}}"`) {
+			if !strings.Contains(probe, "forge test capture --no-record --help") || !strings.Contains(probe, `f={{.FORGE | shellQuote}}`) || !strings.Contains(probe, `printf "%s\n" "$f"`) {
 				t.Errorf("test:short's CAPTURE var does not pick the forge on PATH over a `go run` of FORGE: %q", probe)
 			}
 

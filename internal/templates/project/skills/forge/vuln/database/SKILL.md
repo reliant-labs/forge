@@ -80,6 +80,15 @@ checked). A platform with no published binary (grype has no windows/arm64 build)
 falls back to `go install` when Go is on PATH, and otherwise the tool is
 unavailable: the cut records "not scanned", never a clean result.
 
+The same cache holds **libkcl**, KCL's native runtime. A forge built from source
+embeds it; forge's release archives do not, and fetch it (about 8 MB, verified the
+same way) on the first command that evaluates KCL (`forge env render`, `env up`,
+`env deploy`), never on one that does not. `forge tools install libkcl` fetches it
+ahead of time; with no network at all, set `FORGE_LIBKCL` to the library file
+(`libkcl.so`, `libkcl.dylib` or `kcl.dll`) extracted from kcl-lang/kcl's
+`kcl-lib-<version>-<os>-<arch>` release archive, which forge checks against the
+same pin.
+
 **The cache must be private.** forge refuses a tool cache another user could write,
 since they could swap the binary between the check and the exec. On Unix every
 directory from `/` down must be owned by you or root and writable by nobody else

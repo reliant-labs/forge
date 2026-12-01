@@ -92,7 +92,12 @@ build_one() {
   name="forge_${goos}_${goarch}.tar.gz"
   dir="$STAGE/$goos-$goarch"
   mkdir -p "$dir" || return
-  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
+  # -tags no_libembed: the archive does not carry KCL's ~19 MB native
+  # runtime (kcl-lang.io/lib/go/lib embeds it otherwise). forge fetches the
+  # pinned, sha256-verified library on the first command that evaluates KCL
+  # (internal/libkcl), from kcl-lang/kcl's release; a source build
+  # (`go install`, `go run`, `task build`) still embeds it.
+  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -tags no_libembed \
     -ldflags "-s -w -X main.Version=$VERSION -X main.GitCommit=$COMMIT -X main.BuildDate=$DATE -X main.TelemetryEndpoint=$TELEMETRY_ENDPOINT" \
     -o "$dir/$bin" ./cmd/forge || return
   cp LICENSE NOTICE "$dir/" || return

@@ -1,7 +1,9 @@
 // Package toolfetch installs non-Go tools forge pins — syft (SBOM
 // generation) and grype (vulnerability scanning), which forge runs for
 // itself, and the KCL CLI, which `forge tools install kcl` installs on
-// request — as pinned upstream release binaries, each archive verified
+// request — and libkcl, KCL's native runtime, which a forge built without
+// the embedded copy loads (internal/libkcl) — as pinned upstream release
+// binaries, each archive verified
 // against a sha256 compiled into forge before a byte of it is extracted.
 //
 // # Using it
@@ -218,6 +220,12 @@ type Tool struct {
 	// value, so nothing written to the cache (the manifest included) can
 	// vouch for a binary.
 	BinaryChecksums map[string]string
+	// Files maps a GOOS to the file its archive installs, when that is not
+	// an executable named after the tool: libkcl's archives hold a shared
+	// library (libkcl.so, libkcl.dylib, kcl.dll). An absent GOOS installs
+	// Name (plus .exe on Windows). The file is installed and verified
+	// exactly as an executable is.
+	Files map[string]string
 }
 
 // Asset is the release archive name for goos/goarch: AssetPattern rendered,
@@ -228,8 +236,12 @@ func (t Tool) Asset(goos, goarch string) string {
 	return toolpins.Tool{Name: t.Name, Version: t.Version, ArchivePattern: t.AssetPattern}.ArchiveName(goos, goarch)
 }
 
-// Binary is the executable's file name on goos.
+// Binary is the installed file's name on goos: the executable's, or the
+// one Files names.
 func (t Tool) Binary(goos string) string {
+	if f, ok := t.Files[goos]; ok {
+		return f
+	}
 	if goos == "windows" {
 		return t.Name + ".exe"
 	}
@@ -550,7 +562,11 @@ func hashFile(path string) (string, error) {
 
 // validate rejects unsafe path and URL components before any cache access.
 func (f *Fetcher) validate(t Tool) error {
-	for _, value := range []string{t.Name, t.Version, f.goos(), f.goarch(), t.Asset(f.goos(), f.goarch())} {
+	for _, value := range []string{t.Name, t.Version, f.goos(), f.goarch(), t.Asset(f.goos(), f.goarch()), t.Binary(f.goos())} {
+		if value == manifestName {
+			// The installed file would overwrite the entry's bookkeeping.
+			return fmt.Errorf("toolfetch: unsafe file name %q", value)
+		}
 		if value == "" || value == "." || value == ".." || strings.ContainsAny(value, `/\\:?#%<>|"*`+"\x00\r\n\t") || strings.TrimSpace(value) != value || strings.HasSuffix(value, ".") {
 			return fmt.Errorf("toolfetch: unsafe path component %q", value)
 		}

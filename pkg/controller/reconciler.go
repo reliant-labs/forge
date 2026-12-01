@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
 // ReconcileFunc is the user-supplied domain-logic callback invoked by
@@ -306,6 +307,15 @@ type SetupOptions struct {
 	// than the primary CR (owner references can't cross namespaces) or
 	// when a label/annotation is the only link back to the parent.
 	Watches []WatchSpec
+
+	// RawSources are event sources that are not a watch on a cluster
+	// object — typically a source.Channel of GenericEvents, so code
+	// outside the cluster (an idle sweeper, a webhook, a timer) can
+	// enqueue a reconcile of T. Each is passed to the builder's
+	// WatchesRawSource. Like controller-runtime's own, they do not see
+	// ExtraPredicates or SkipDeletion: filter inside the source or its
+	// handler.
+	RawSources []source.Source
 }
 
 // WatchSpec describes a secondary-resource watch to register on the
@@ -355,6 +365,9 @@ func (r *Reconciler[T]) SetupWithManager(
 	}
 	for _, w := range opts.Watches {
 		b = b.Watches(w.Object, w.Handler)
+	}
+	for _, src := range opts.RawSources {
+		b = b.WatchesRawSource(src)
 	}
 	return b.Complete(rec)
 }

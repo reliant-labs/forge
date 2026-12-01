@@ -109,8 +109,8 @@ func readJSONE2E(t *testing.T, path string, into any) {
 	}
 }
 
-// TestE2EScaffoldedTaskTestRecordsRun: `task test` in a fresh project of each
-// Go kind exits 0 and leaves exactly one run with the unit lane's results and
+// TestE2EScaffoldedTaskTestRecordsRun: `task test GOTESTRACE=` in a fresh
+// project of each Go kind exits 0 and leaves exactly one run with the unit lane's results and
 // coverage, which `forge test report --json` then summarises. No frontend
 // lane is asserted: it needs a package-manager install per fixture, and the
 // capture it adds is a vitest-only wrapper that is unit-tested in the
@@ -132,8 +132,11 @@ func TestE2EScaffoldedTaskTestRecordsRun(t *testing.T) {
 			t.Parallel()
 			projectDir, env := newCaptureProjectE2E(t, forgeBin, "cap"+kind.name, kind.args...)
 
-			if out, code := runCaptureE2E(t, projectDir, env, "task", "test"); code != 0 {
-				t.Fatalf("`task test` exited %d on a fresh %s project:\n%s", code, kind.name, out)
+			// Coverage is recorded only with the race detector off (#3314:
+			// -race with atomic coverage slows CPU-bound tests tenfold), so
+			// this is the documented coverage run, `task test GOTESTRACE=`.
+			if out, code := runCaptureE2E(t, projectDir, env, "task", "test", "GOTESTRACE="); code != 0 {
+				t.Fatalf("`task test GOTESTRACE=` exited %d on a fresh %s project:\n%s", code, kind.name, out)
 			}
 
 			runs := captureRunDirsE2E(t, projectDir)

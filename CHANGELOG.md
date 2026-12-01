@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.18.1] - 2026-12-01
+
+### Changed
+
+- **cli:** remove flaky TestE2ERouteTrafficHealthCheckExpects401 (skips on a failed GitHub CRD download) ([#3305](https://github.com/reliant-labs/forge/pull/3305))
+
+### Fixed
+
+- **hostinfra:** host-run dev Zitadel says it listens on all interfaces and names the loopback-only path ([#3284](https://github.com/reliant-labs/forge/pull/3284))
+- **release:** a snapshot composition binds Go consumers to the trimpath-built project image ([#3304](https://github.com/reliant-labs/forge/pull/3304))
+
 ## [v1.18.0] - 2026-12-01
 
 ### Added
@@ -10088,7 +10099,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.18.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.18.1...HEAD
+[v1.18.1]: https://github.com/reliant-labs/forge/compare/v1.18.0...v1.18.1
 [v1.18.0]: https://github.com/reliant-labs/forge/compare/v1.17.0...v1.18.0
 [v1.17.0]: https://github.com/reliant-labs/forge/compare/v1.16.0...v1.17.0
 [v1.16.0]: https://github.com/reliant-labs/forge/compare/v1.15.0...v1.16.0

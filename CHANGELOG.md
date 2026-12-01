@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.21.0] - 2026-12-01
+
+### Added
+
+- **generate:** emit a project's generated config and middleware packages under internal/ ([#3289](https://github.com/reliant-labs/forge/pull/3289))
+
+### Changed
+
+- **debug:** speak dlv's JSON-RPC directly instead of linking delve ([#3253](https://github.com/reliant-labs/forge/pull/3253))
+- **e2e:** stub pnpm in TestE2EFrontendOnlyLifecycle so it never runs a real registry install ([#3319](https://github.com/reliant-labs/forge/pull/3319))
+- perf(debug): speak dlv's JSON-RPC directly instead of linking delve (#3253) ([#3322](https://github.com/reliant-labs/forge/pull/3322))
+- **codemod:** skip TestInternalPackages_ModesAreKept on windows ([#3324](https://github.com/reliant-labs/forge/pull/3324))
+- **observability:** document the Kubernetes inventory events watch stall on quiet GKE clusters ([#3317](https://github.com/reliant-labs/forge/pull/3317))
+
+### Fixed
+
+- **lint:** typed-config guardrail skips \_test.go files ([#3312](https://github.com/reliant-labs/forge/pull/3312))
+- **lint:** forgeconv-list-filter-optional reads message-level buf.validate rules ([#3267](https://github.com/reliant-labs/forge/pull/3267))
+- **cli:** env build --plan runs snapshot composition's binding and seal checks, without a ledger ([#3321](https://github.com/reliant-labs/forge/pull/3321))
+- **templates:** the CLI and library Taskfiles are prettier-clean, so tests-capture writes lines the pre-commit hook keeps ([#3313](https://github.com/reliant-labs/forge/pull/3313))
+
 ## [v1.20.0] - 2026-12-01
 
 ### Added
@@ -10132,7 +10153,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.20.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.21.0...HEAD
+[v1.21.0]: https://github.com/reliant-labs/forge/compare/v1.20.0...v1.21.0
 [v1.20.0]: https://github.com/reliant-labs/forge/compare/v1.19.0...v1.20.0
 [v1.19.0]: https://github.com/reliant-labs/forge/compare/v1.18.1...v1.19.0
 [v1.18.1]: https://github.com/reliant-labs/forge/compare/v1.18.0...v1.18.1

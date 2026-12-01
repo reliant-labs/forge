@@ -1019,23 +1019,25 @@ func RegenerateInfraFilesTracked(projectDir string, cfg *config.ProjectConfig, c
 	return nil
 }
 
-// hasLegacyMiddlewareLayout reports whether the project's
-// middleware package (pkg/middleware on the legacy layout) still has the pre-library-split shape: legacy
-// mechanism files present (auth.go / claims.go are the sentinels —
-// every old scaffold had both) and no thin middleware.go yet. Upgrade
-// must not emit the thin policy pair into such a package — the symbol
-// sets collide.
-func hasLegacyMiddlewareLayout(projectDir string) bool {
-	mwDir := config.GoLayoutFor(projectDir).MiddlewarePath(projectDir)
+// preLibrarySplitMiddleware returns the project-relative, slash-terminated
+// directory of the project's middleware package ("pkg/middleware/" on the
+// legacy layout) when it still has the pre-library-split shape — legacy
+// mechanism files present (auth.go / claims.go are the sentinels — every old
+// scaffold had both) and no thin middleware.go yet — and "" otherwise.
+// Upgrade must not emit the thin policy pair into such a package — the
+// symbol sets collide.
+func preLibrarySplitMiddleware(projectDir string) string {
+	layout := config.GoLayoutFor(projectDir)
+	mwDir := layout.MiddlewarePath(projectDir)
 	if _, err := os.Stat(filepath.Join(mwDir, "middleware.go")); err == nil {
-		return false // already on the thin layout
+		return "" // already on the thin layout
 	}
 	for _, sentinel := range []string{"auth.go", "claims.go"} {
 		if _, err := os.Stat(filepath.Join(mwDir, sentinel)); err == nil {
-			return true
+			return layout.MiddlewareDir + "/"
 		}
 	}
-	return false
+	return ""
 }
 
 // Upgrade checks all managed (frozen) files against the current templates
@@ -1116,7 +1118,6 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 		return nil, fmt.Errorf("load checksums: %w", err)
 	}
 
-	layout := config.GoLayoutFor(projectDir)
 	files := filterManagedFiles(managedFilesForDir(cfg, projectDir), cfg)
 	deleted := deletedInGit(projectDir, absentScaffoldCandidates(projectDir, files, cs))
 
@@ -1129,11 +1130,10 @@ func UpgradeWith(projectDir string, cfg *config.ProjectConfig, opts UpgradeOptio
 	// the package compiling. Their copies are user-owned and keep
 	// working; converging on the library is a user-driven hand-migration,
 	// never an upgrade side effect.
-	legacyMiddleware := hasLegacyMiddlewareLayout(projectDir)
-	middlewarePrefix := filepath.ToSlash(layout.MiddlewareDir) + "/"
+	legacyMiddleware := preLibrarySplitMiddleware(projectDir)
 
 	for _, f := range files {
-		if legacyMiddleware && strings.HasPrefix(filepath.ToSlash(f.destPath), middlewarePrefix) {
+		if legacyMiddleware != "" && strings.HasPrefix(filepath.ToSlash(f.destPath), legacyMiddleware) {
 			results = append(results, UpgradeResult{
 				Path:   f.destPath,
 				Status: UpgradeSkipped,

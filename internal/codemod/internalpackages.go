@@ -156,7 +156,6 @@ type ipRun struct {
 	mentions    []string
 	outsiders   map[string]*ipOutsider // nested module dir → importer
 	modCache    map[string]string      // dir → owning module path
-	stateEdits  int
 }
 
 func runInternalPackages(dir string, opts Options) (Report, error) {
@@ -220,9 +219,7 @@ func runInternalPackages(dir string, opts Options) (Report, error) {
 			return rep, err
 		}
 	}
-	for _, m := range r.mentions {
-		rep.Next = append(rep.Next, m)
-	}
+	rep.Next = append(rep.Next, r.mentions...)
 	rep.Next = append(rep.Next, "other modules and repositories that import "+module+"/pkg/config or /pkg/middleware cannot import internal/ — "+
 		"give them a package of your own under pkg/ that re-exports what they use (type Config = cfg.Config, var Load = cfg.Load); "+
 		"forge treats a pkg/ package that imports internal/<name> as that re-export")
@@ -664,13 +661,12 @@ func (r *ipRun) transformGo(rel string, src []byte, owner string) []byte {
 		r.listGoMentions(rel, src)
 		return src
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), rel, src, parser.ImportsOnly|parser.ParseComments)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.ImportsOnly|parser.ParseComments)
 	if err != nil {
 		r.mentions = appendCapped(r.mentions, rel+": does not parse, so its imports of pkg/ were not checked — fix it, then re-run")
 		return src
 	}
-	fset := token.NewFileSet()
-	f, _ = parser.ParseFile(fset, rel, src, parser.ImportsOnly|parser.ParseComments)
 	var edits []txEdit
 	hit := map[string]ipPackage{}
 	for _, spec := range f.Imports {

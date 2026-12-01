@@ -278,8 +278,7 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 	// internal/<name>/ holds a contract — a contract.go or a
 	// `//forge:contract` type — which is what both the bootstrap codegen and
 	// every reporter discover it from.
-	layout := config.GoLayoutFor(root)
-	if err := refuseGeneratedPackageName(layout, name); err != nil {
+	if err := refuseGeneratedPackageName(config.GoLayoutFor(root), name); err != nil {
 		return err
 	}
 	pkgDir := filepath.Join(root, "internal", filepath.FromSlash(name))
@@ -341,7 +340,7 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 		Module:       cfg.ModulePath,
 		Flavor:       flavor,
 		HasConfig:    codegen.ProjectHasTypedConfig(root),
-		ConfigImport: layout.ConfigImport(cfg.ModulePath),
+		ConfigImport: config.GoLayoutFor(root).ConfigImport(cfg.ModulePath),
 		// Seed the owned observe_chain.go seam's success-log level from the
 		// project's observability config (default: slog.LevelDebug).
 		LogLevel: cfg.Observability.SlogLevelExpr(),

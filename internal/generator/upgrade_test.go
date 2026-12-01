@@ -649,7 +649,7 @@ func TestUpgrade_SkipsThinMiddlewareInLegacyLayout(t *testing.T) {
 		}
 	}
 
-	if !hasLegacyMiddlewareLayout(dir) {
+	if preLibrarySplitMiddleware(dir) == "" {
 		t.Fatal("legacy mechanism files present without middleware.go must be detected")
 	}
 
@@ -669,7 +669,7 @@ func TestUpgrade_SkipsThinMiddlewareInLegacyLayout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(mwDir, "middleware.go"), []byte("package middleware\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if hasLegacyMiddlewareLayout(dir) {
+	if preLibrarySplitMiddleware(dir) != "" {
 		t.Fatal("a project with middleware.go is on the thin layout even if old files linger")
 	}
 }

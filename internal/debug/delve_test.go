@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/reliant-labs/forge/internal/debug/dlvapi"
+	"github.com/go-delve/delve/service/api"
 )
 
 // TestDlvServerArgs pins the shape of every forge-launched dlv server: it
@@ -21,18 +21,18 @@ func TestDlvServerArgs(t *testing.T) {
 
 func TestStopBreakpoints(t *testing.T) {
 	t.Parallel()
-	bp := &dlvapi.Breakpoint{ID: 1}
-	trace := &dlvapi.Breakpoint{ID: 2, Tracepoint: true}
+	bp := &api.Breakpoint{ID: 1}
+	trace := &api.Breakpoint{ID: 2, Tracepoint: true}
 	cases := []struct {
 		name               string
-		state              dlvapi.DebuggerState
+		state              api.DebuggerState
 		wantBP, wantTraceO bool
 	}{
-		{"manual halt", dlvapi.DebuggerState{Threads: []*dlvapi.Thread{{}}}, false, false},
-		{"breakpoint", dlvapi.DebuggerState{Threads: []*dlvapi.Thread{{Breakpoint: bp}}}, true, false},
-		{"tracepoint only", dlvapi.DebuggerState{Threads: []*dlvapi.Thread{{Breakpoint: trace}}}, true, true},
-		{"tracepoint and breakpoint", dlvapi.DebuggerState{Threads: []*dlvapi.Thread{{Breakpoint: trace}, {Breakpoint: bp}}}, true, false},
-		{"current thread only", dlvapi.DebuggerState{CurrentThread: &dlvapi.Thread{Breakpoint: bp}}, true, false},
+		{"manual halt", api.DebuggerState{Threads: []*api.Thread{{}}}, false, false},
+		{"breakpoint", api.DebuggerState{Threads: []*api.Thread{{Breakpoint: bp}}}, true, false},
+		{"tracepoint only", api.DebuggerState{Threads: []*api.Thread{{Breakpoint: trace}}}, true, true},
+		{"tracepoint and breakpoint", api.DebuggerState{Threads: []*api.Thread{{Breakpoint: trace}, {Breakpoint: bp}}}, true, false},
+		{"current thread only", api.DebuggerState{CurrentThread: &api.Thread{Breakpoint: bp}}, true, false},
 	}
 	for _, tc := range cases {
 		gotBP, gotTrace := stopBreakpoints(&tc.state)

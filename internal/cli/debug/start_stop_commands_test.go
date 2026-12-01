@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-delve/delve/service/api"
+
 	"github.com/reliant-labs/forge/internal/cli/factory"
 	dbgsvc "github.com/reliant-labs/forge/internal/debug"
-	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -613,10 +614,10 @@ func TestStop_ConnectedSessionReleasesOnlyItsBreakpoints(t *testing.T) {
 	})
 }
 
-func bpsWithIDs(ids ...int) []*dlvapi.Breakpoint {
-	out := make([]*dlvapi.Breakpoint, len(ids))
+func bpsWithIDs(ids ...int) []*api.Breakpoint {
+	out := make([]*api.Breakpoint, len(ids))
 	for i, id := range ids {
-		out[i] = &dlvapi.Breakpoint{ID: id}
+		out[i] = &api.Breakpoint{ID: id}
 	}
 	return out
 }

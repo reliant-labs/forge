@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/reliant-labs/forge/internal/debug/dlvapi"
+	"github.com/go-delve/delve/service/api"
 )
 
 func shrinkStopSettle(t *testing.T) {
@@ -92,7 +92,7 @@ func TestResolvePID(t *testing.T) {
 		if err != nil || pid != 31 {
 			t.Fatalf("ResolvePID = (%d, %v), want 31", pid, err)
 		}
-		if got := f.waitForCommands(t, 2); !slices.Equal(got, []string{dlvapi.Halt, dlvapi.Continue}) {
+		if got := f.waitForCommands(t, 2); !slices.Equal(got, []string{api.Halt, api.Continue}) {
 			t.Errorf("commands = %v, want halt then continue", got)
 		}
 		if d.PID() != 31 {
@@ -112,7 +112,7 @@ func TestResolvePID(t *testing.T) {
 	})
 
 	t.Run("a halt failure is reported", func(t *testing.T) {
-		f := &scriptDlv{state: runningState(), errs: map[string]string{"Command:" + dlvapi.Halt: "cannot halt"}}
+		f := &scriptDlv{state: runningState(), errs: map[string]string{"Command:" + api.Halt: "cannot halt"}}
 		d := serveScript(t, f)
 		_, err := d.ResolvePID()
 		if err == nil || !strings.Contains(err.Error(), "halting target") || !strings.Contains(err.Error(), "cannot halt") {
@@ -123,7 +123,7 @@ func TestResolvePID(t *testing.T) {
 
 func TestSetLineBreakpoint(t *testing.T) {
 	t.Run("maps the created breakpoint and sends file, line and condition", func(t *testing.T) {
-		f := &scriptDlv{createFunc: func(in FakeCreateIn) (dlvapi.Breakpoint, error) {
+		f := &scriptDlv{createFunc: func(in FakeCreateIn) (api.Breakpoint, error) {
 			bp := in.Breakpoint
 			bp.ID, bp.FunctionName, bp.TotalHitCount = 3, "main.compute", 5
 			return bp, nil
@@ -143,9 +143,9 @@ func TestSetLineBreakpoint(t *testing.T) {
 	})
 
 	t.Run("falls through spellings until one resolves", func(t *testing.T) {
-		f := &scriptDlv{createFunc: func(in FakeCreateIn) (dlvapi.Breakpoint, error) {
+		f := &scriptDlv{createFunc: func(in FakeCreateIn) (api.Breakpoint, error) {
 			if in.Breakpoint.File != "mod/main.go" {
-				return dlvapi.Breakpoint{}, errString("could not find " + in.Breakpoint.File)
+				return api.Breakpoint{}, errString("could not find " + in.Breakpoint.File)
 			}
 			bp := in.Breakpoint
 			bp.ID = 8
@@ -166,11 +166,11 @@ func TestSetLineBreakpoint(t *testing.T) {
 	})
 
 	t.Run("a location expression is the last resort", func(t *testing.T) {
-		f := &scriptDlv{createFunc: func(in FakeCreateIn) (dlvapi.Breakpoint, error) {
+		f := &scriptDlv{createFunc: func(in FakeCreateIn) (api.Breakpoint, error) {
 			if in.LocExpr == "" {
-				return dlvapi.Breakpoint{}, errString("no such file")
+				return api.Breakpoint{}, errString("no such file")
 			}
-			return dlvapi.Breakpoint{ID: 2, File: "/resolved/x.go", Line: 42}, nil
+			return api.Breakpoint{ID: 2, File: "/resolved/x.go", Line: 42}, nil
 		}}
 		d := serveScript(t, f)
 		got, err := d.SetLineBreakpoint([]string{"/a.go"}, "pkg/x.go", 42, "c")
@@ -184,8 +184,8 @@ func TestSetLineBreakpoint(t *testing.T) {
 	})
 
 	t.Run("when every spelling fails the first error is returned", func(t *testing.T) {
-		f := &scriptDlv{createFunc: func(in FakeCreateIn) (dlvapi.Breakpoint, error) {
-			return dlvapi.Breakpoint{}, errString("bad: " + in.Breakpoint.File + in.LocExpr)
+		f := &scriptDlv{createFunc: func(in FakeCreateIn) (api.Breakpoint, error) {
+			return api.Breakpoint{}, errString("bad: " + in.Breakpoint.File + in.LocExpr)
 		}}
 		d := serveScript(t, f)
 		_, err := d.SetLineBreakpoint([]string{"/first.go", "/second.go"}, "loc.go", 1, "")
@@ -200,7 +200,7 @@ func TestSetLineBreakpoint(t *testing.T) {
 		if _, err := d.SetBreakpoint("a.go", 1, ""); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.waitForCommands(t, 2); !slices.Equal(got, []string{dlvapi.Halt, dlvapi.Continue}) {
+		if got := f.waitForCommands(t, 2); !slices.Equal(got, []string{api.Halt, api.Continue}) {
 			t.Errorf("commands = %v, want halt then continue", got)
 		}
 	})
@@ -240,7 +240,7 @@ func TestSetFunctionBreakpoint(t *testing.T) {
 }
 
 func TestListAndClearBreakpoints(t *testing.T) {
-	f := &scriptDlv{bps: []*dlvapi.Breakpoint{
+	f := &scriptDlv{bps: []*api.Breakpoint{
 		{ID: 1, File: "a.go", Line: 3, TotalHitCount: 2},
 		{ID: 2, FunctionName: "main.f", Cond: "x"},
 	}}
@@ -289,7 +289,7 @@ func TestResume(t *testing.T) {
 		if err := d.Resume(); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{dlvapi.Continue}) {
+		if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{api.Continue}) {
 			t.Errorf("commands = %v", got)
 		}
 	})
@@ -321,7 +321,7 @@ func TestState(t *testing.T) {
 	}{
 		{"halted", &scriptDlv{}, TargetHalted, "", true},
 		{"running", &scriptDlv{state: runningState()}, TargetRunning, "", true},
-		{"exited by state", &scriptDlv{state: dlvapi.DebuggerState{Exited: true, ExitStatus: 3}}, TargetExited, "exited with status 3", false},
+		{"exited by state", &scriptDlv{state: api.DebuggerState{Exited: true, ExitStatus: 3}}, TargetExited, "exited with status 3", false},
 		{"delve says the process exited", &scriptDlv{errs: map[string]string{"State": "Process 12 has exited with status 0"}}, TargetExited, "has exited", false},
 		{"any other error leaves the state halted", &scriptDlv{errs: map[string]string{"State": "broken pipe"}}, TargetHalted, "broken pipe", false},
 	}
@@ -347,7 +347,7 @@ func TestState(t *testing.T) {
 func TestCurrentStop(t *testing.T) {
 	st := haltedAtBreakpoint()
 	st.CurrentThread.File, st.CurrentThread.Line = "main.go", 14
-	st.SelectedGoroutine = &dlvapi.Goroutine{ID: 5}
+	st.SelectedGoroutine = &api.Goroutine{ID: 5}
 	d := serveScript(t, &scriptDlv{state: st})
 	got, err := d.CurrentStop()
 	if err != nil {
@@ -364,22 +364,22 @@ func TestCurrentStop(t *testing.T) {
 }
 
 func TestStateToStopState_NoThread(t *testing.T) {
-	got := stateToStopState(&dlvapi.DebuggerState{})
+	got := stateToStopState(&api.DebuggerState{})
 	if got.Reason != "step" || got.File != "" || got.GoroutineID != 0 {
 		t.Errorf("stateToStopState of an empty state = %+v, want a bare step stop", got)
 	}
 }
 
 func TestStepCommands(t *testing.T) {
-	stepped := dlvapi.DebuggerState{CurrentThread: &dlvapi.Thread{File: "main.go", Line: 20, Function: &dlvapi.Function{Name_: "main.compute"}}}
+	stepped := api.DebuggerState{CurrentThread: &api.Thread{File: "main.go", Line: 20, Function: &api.Function{Name_: "main.compute"}}}
 	tests := []struct {
 		name string
 		op   func(*DelveDebugger) (*StopState, error)
 		cmd  string
 	}{
-		{"StepOver", (*DelveDebugger).StepOver, dlvapi.Next},
-		{"StepInto", (*DelveDebugger).StepInto, dlvapi.Step},
-		{"StepOut", (*DelveDebugger).StepOut, dlvapi.StepOut},
+		{"StepOver", (*DelveDebugger).StepOver, api.Next},
+		{"StepInto", (*DelveDebugger).StepInto, api.Step},
+		{"StepOut", (*DelveDebugger).StepOut, api.StepOut},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -400,7 +400,7 @@ func TestStepCommands(t *testing.T) {
 			if _, err := tt.op(serveScript(t, f)); err != nil {
 				t.Fatal(err)
 			}
-			if cmds := f.sentCommands(); !slices.Equal(cmds, []string{dlvapi.Halt, tt.cmd}) {
+			if cmds := f.sentCommands(); !slices.Equal(cmds, []string{api.Halt, tt.cmd}) {
 				t.Errorf("commands = %v, want halt then %s", cmds, tt.cmd)
 			}
 		})
@@ -417,7 +417,7 @@ func TestStepCommands(t *testing.T) {
 			}
 		})
 		t.Run(tt.name+" fails when the target cannot be halted", func(t *testing.T) {
-			f := &scriptDlv{state: runningState(), errs: map[string]string{"Command:" + dlvapi.Halt: "stuck"}}
+			f := &scriptDlv{state: runningState(), errs: map[string]string{"Command:" + api.Halt: "stuck"}}
 			if _, err := tt.op(serveScript(t, f)); err == nil || !strings.Contains(err.Error(), "halting target") {
 				t.Errorf("err = %v, want the halt failure", err)
 			}
@@ -426,9 +426,9 @@ func TestStepCommands(t *testing.T) {
 }
 
 func TestEval(t *testing.T) {
-	f := &scriptDlv{evalOut: &dlvapi.Variable{
+	f := &scriptDlv{evalOut: &api.Variable{
 		Name: "p", Type: "main.Point", Value: "{...}",
-		Children: []dlvapi.Variable{{Name: "X", Type: "int", Value: "1"}, {Name: "Y", Type: "int", Value: "2"}},
+		Children: []api.Variable{{Name: "X", Type: "int", Value: "1"}, {Name: "Y", Type: "int", Value: "2"}},
 	}}
 	d := serveScript(t, f)
 	got, err := d.Eval("p")
@@ -452,7 +452,7 @@ func TestEval(t *testing.T) {
 }
 
 func TestLocalsAndArgs(t *testing.T) {
-	vars := []dlvapi.Variable{{Name: "a", Type: "int", Value: "4"}, {Name: "b", Type: "int", Value: "11"}}
+	vars := []api.Variable{{Name: "a", Type: "int", Value: "4"}, {Name: "b", Type: "int", Value: "11"}}
 	wantVars := []Variable{{Name: "a", Type: "int", Value: "4"}, {Name: "b", Type: "int", Value: "11"}}
 	for _, tt := range []struct {
 		name string
@@ -465,7 +465,7 @@ func TestLocalsAndArgs(t *testing.T) {
 	} {
 		t.Run(tt.name+" uses the selected goroutine", func(t *testing.T) {
 			st := haltedAtBreakpoint()
-			st.SelectedGoroutine = &dlvapi.Goroutine{ID: 7}
+			st.SelectedGoroutine = &api.Goroutine{ID: 7}
 			f := &scriptDlv{state: st}
 			tt.set(f)
 			got, err := tt.op(serveScript(t, f))
@@ -511,13 +511,13 @@ func TestLocalsAndArgs(t *testing.T) {
 }
 
 func TestStacktrace(t *testing.T) {
-	f := &scriptDlv{frames: []dlvapi.Stackframe{
+	f := &scriptDlv{frames: []api.Stackframe{
 		{
-			Location:  dlvapi.Location{File: "main.go", Line: 9, Function: &dlvapi.Function{Name_: "main.compute"}},
-			Arguments: []dlvapi.Variable{{Name: "i", Type: "int", Value: "3"}},
-			Locals:    []dlvapi.Variable{{Name: "a", Type: "int", Value: "6"}},
+			Location:  api.Location{File: "main.go", Line: 9, Function: &api.Function{Name_: "main.compute"}},
+			Arguments: []api.Variable{{Name: "i", Type: "int", Value: "3"}},
+			Locals:    []api.Variable{{Name: "a", Type: "int", Value: "6"}},
 		},
-		{Location: dlvapi.Location{File: "main.go", Line: 21}},
+		{Location: api.Location{File: "main.go", Line: 21}},
 	}}
 	d := serveScript(t, f)
 	got, err := d.Stacktrace(5)
@@ -546,9 +546,9 @@ func TestStacktrace(t *testing.T) {
 }
 
 func TestGoroutines(t *testing.T) {
-	f := &scriptDlv{goroutines: []*dlvapi.Goroutine{
-		{ID: 1, Status: 2, UserCurrentLoc: dlvapi.Location{File: "main.go", Line: 30, Function: &dlvapi.Function{Name_: "main.main"}}},
-		{ID: 2, Status: 4, CurrentLoc: dlvapi.Location{File: "runtime/proc.go", Line: 400, Function: &dlvapi.Function{Name_: "runtime.gopark"}}},
+	f := &scriptDlv{goroutines: []*api.Goroutine{
+		{ID: 1, Status: 2, UserCurrentLoc: api.Location{File: "main.go", Line: 30, Function: &api.Function{Name_: "main.main"}}},
+		{ID: 2, Status: 4, CurrentLoc: api.Location{File: "runtime/proc.go", Line: 400, Function: &api.Function{Name_: "runtime.gopark"}}},
 		{ID: 3, Status: 99},
 	}}
 	d := serveScript(t, f)
@@ -570,7 +570,7 @@ func TestGoroutines(t *testing.T) {
 	if _, err := serveScript(t, fr).Goroutines(); err != nil {
 		t.Fatal(err)
 	}
-	if cmds := fr.sentCommands(); !slices.Equal(cmds, []string{dlvapi.Halt}) {
+	if cmds := fr.sentCommands(); !slices.Equal(cmds, []string{api.Halt}) {
 		t.Errorf("commands = %v, want a halt before listing", cmds)
 	}
 
@@ -598,14 +598,14 @@ func TestFuncName(t *testing.T) {
 	if got := funcName(nil); got != "" {
 		t.Errorf("funcName(nil) = %q, want \"\"", got)
 	}
-	if got := funcName(&dlvapi.Function{Name_: "main.f"}); got != "main.f" {
+	if got := funcName(&api.Function{Name_: "main.f"}); got != "main.f" {
 		t.Errorf("funcName = %q", got)
 	}
 }
 
 func TestApiVarToVariable_NestedChildren(t *testing.T) {
-	in := &dlvapi.Variable{Name: "root", Type: "T", Value: "v", Children: []dlvapi.Variable{
-		{Name: "a", Children: []dlvapi.Variable{{Name: "a1", Value: "deep"}}},
+	in := &api.Variable{Name: "root", Type: "T", Value: "v", Children: []api.Variable{
+		{Name: "a", Children: []api.Variable{{Name: "a1", Value: "deep"}}},
 		{Name: "b"},
 	}}
 	want := Variable{Name: "root", Type: "T", Value: "v", Children: []Variable{
@@ -655,7 +655,7 @@ func TestStopAndDetach_KillFlagAndLifecycle(t *testing.T) {
 		if err := d.Stop(); err != nil {
 			t.Fatal(err)
 		}
-		if cmds := f.sentCommands(); !slices.Equal(cmds, []string{dlvapi.Halt}) {
+		if cmds := f.sentCommands(); !slices.Equal(cmds, []string{api.Halt}) {
 			t.Errorf("commands = %v, want a halt before detach", cmds)
 		}
 	})
@@ -672,7 +672,7 @@ func TestStopAndDetach_KillFlagAndLifecycle(t *testing.T) {
 	})
 
 	t.Run("a halt failure aborts the detach and drops the client", func(t *testing.T) {
-		f := &scriptDlv{state: runningState(), errs: map[string]string{"Command:" + dlvapi.Halt: "stuck"}}
+		f := &scriptDlv{state: runningState(), errs: map[string]string{"Command:" + api.Halt: "stuck"}}
 		d := serveScript(t, f)
 		err := d.Detach()
 		if err == nil || !strings.Contains(err.Error(), "halting target") {
@@ -697,13 +697,13 @@ func TestRelease_Errors(t *testing.T) {
 	}
 
 	t.Run("a clear failure names the breakpoint and does not resume", func(t *testing.T) {
-		f := &scriptDlv{bps: []*dlvapi.Breakpoint{{ID: 4}}, errs: map[string]string{"ClearBreakpoint": "locked"}}
+		f := &scriptDlv{bps: []*api.Breakpoint{{ID: 4}}, errs: map[string]string{"ClearBreakpoint": "locked"}}
 		d := serveScript(t, f)
 		err := d.Release([]int{4})
 		if err == nil || !strings.Contains(err.Error(), "clearing breakpoint 4") {
 			t.Fatalf("Release = %v", err)
 		}
-		if slices.Contains(f.sentCommands(), dlvapi.Continue) {
+		if slices.Contains(f.sentCommands(), api.Continue) {
 			t.Error("a target forge could not clean up must not be resumed")
 		}
 		if d.client != nil {
@@ -724,7 +724,7 @@ func TestRelease_Errors(t *testing.T) {
 		if err := d.Release(nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{dlvapi.Continue}) {
+		if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{api.Continue}) {
 			t.Errorf("commands = %v, want one continue", got)
 		}
 	})
@@ -745,7 +745,7 @@ func TestRPCClientDisconnectContinue(t *testing.T) {
 	if err := d.client.Disconnect(true); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{dlvapi.Continue}) {
+	if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{api.Continue}) {
 		t.Errorf("commands = %v, want the async continue", got)
 	}
 }
@@ -765,14 +765,14 @@ func TestRPCClientProcessPidIgnoresErrors(t *testing.T) {
 func TestWaitForStop_Paths(t *testing.T) {
 	shrinkStopSettle(t)
 	bpStop := haltedAtBreakpoint()
-	tracepoint := func() dlvapi.DebuggerState {
-		th := &dlvapi.Thread{Breakpoint: &dlvapi.Breakpoint{ID: 5, Tracepoint: true}}
-		return dlvapi.DebuggerState{CurrentThread: th, Threads: []*dlvapi.Thread{th}}
+	tracepoint := func() api.DebuggerState {
+		th := &api.Thread{ID: 1, Breakpoint: &api.Breakpoint{ID: 5, Tracepoint: true}}
+		return api.DebuggerState{CurrentThread: th, Threads: []*api.Thread{th}}
 	}
-	manualHalt := dlvapi.DebuggerState{CurrentThread: &dlvapi.Thread{File: "x.go", Line: 3}}
+	manualHalt := api.DebuggerState{CurrentThread: &api.Thread{File: "x.go", Line: 3}}
 
 	t.Run("an exited process is an error naming the status", func(t *testing.T) {
-		f := &scriptDlv{contQueue: []dlvapi.DebuggerState{{Exited: true, ExitStatus: 2}}}
+		f := &scriptDlv{contQueue: []api.DebuggerState{{Exited: true, ExitStatus: 2}}}
 		d := serveScript(t, f)
 		d.pid = 88
 		_, err := d.ContinueFor(time.Second)
@@ -782,7 +782,7 @@ func TestWaitForStop_Paths(t *testing.T) {
 	})
 
 	t.Run("tracepoints log and continue until a real breakpoint", func(t *testing.T) {
-		f := &scriptDlv{contQueue: []dlvapi.DebuggerState{tracepoint(), bpStop}}
+		f := &scriptDlv{contQueue: []api.DebuggerState{tracepoint(), bpStop}}
 		d := serveScript(t, f)
 		stop, err := d.Continue()
 		if err != nil {
@@ -791,13 +791,13 @@ func TestWaitForStop_Paths(t *testing.T) {
 		if stop.Reason != "breakpoint" || stop.Function != "main.tick" {
 			t.Errorf("stop = %+v", stop)
 		}
-		if cmds := f.sentCommands(); !slices.Equal(cmds, []string{dlvapi.Continue, dlvapi.Continue}) {
+		if cmds := f.sentCommands(); !slices.Equal(cmds, []string{api.Continue, api.Continue}) {
 			t.Errorf("commands = %v, want the tracepoint stop continued past", cmds)
 		}
 	})
 
 	t.Run("a settled manual halt is reported as halted", func(t *testing.T) {
-		f := &scriptDlv{contQueue: []dlvapi.DebuggerState{manualHalt}}
+		f := &scriptDlv{contQueue: []api.DebuggerState{manualHalt}}
 		d := serveScript(t, f)
 		stop, err := d.ContinueFor(5 * time.Second)
 		if err != nil {
@@ -811,8 +811,8 @@ func TestWaitForStop_Paths(t *testing.T) {
 	t.Run("a halt that was only another client's halt-act-resume keeps waiting", func(t *testing.T) {
 		f := &scriptDlv{
 			state:      bpStop,
-			stateQueue: []dlvapi.DebuggerState{{}, {Running: true}},
-			contQueue:  []dlvapi.DebuggerState{manualHalt},
+			stateQueue: []api.DebuggerState{{}, {Running: true}},
+			contQueue:  []api.DebuggerState{manualHalt},
 		}
 		d := serveScript(t, f)
 		stop, err := d.ContinueFor(5 * time.Second)
@@ -826,7 +826,7 @@ func TestWaitForStop_Paths(t *testing.T) {
 
 	t.Run("a target that never stops times out as still running", func(t *testing.T) {
 		// 1st State: the non-blocking probe (running). 2nd: the blocking wait, which never answers.
-		f := &scriptDlv{stateQueue: []dlvapi.DebuggerState{runningState()}, hangStateAt: 2}
+		f := &scriptDlv{stateQueue: []api.DebuggerState{runningState()}, hangStateAt: 2}
 		d := serveScript(t, f)
 		start := time.Now()
 		_, err := d.ContinueFor(150 * time.Millisecond)
@@ -836,13 +836,13 @@ func TestWaitForStop_Paths(t *testing.T) {
 		if time.Since(start) > 5*time.Second {
 			t.Error("the wait must end at the deadline")
 		}
-		if slices.Contains(f.sentCommands(), dlvapi.Continue) {
+		if slices.Contains(f.sentCommands(), api.Continue) {
 			t.Error("a running target must be waited on, never resumed again")
 		}
 	})
 
 	t.Run("a failing continue is returned", func(t *testing.T) {
-		f := &scriptDlv{errs: map[string]string{"Command:" + dlvapi.Continue: "cannot continue"}}
+		f := &scriptDlv{errs: map[string]string{"Command:" + api.Continue: "cannot continue"}}
 		if _, err := serveScript(t, f).Continue(); err == nil || !strings.Contains(err.Error(), "cannot continue") {
 			t.Errorf("err = %v", err)
 		}

@@ -20,6 +20,14 @@ type Report struct {
 	// (Capacity.ShareFor beside the current holders), and ShareSource why.
 	Share       int
 	ShareSource string
+	// Pressure is the class's CPU pressure admission (pressure.go), CPU
+	// the machine's CPU pressure now (some avg10, percent; CPUKnown false
+	// without PSI), and Held the bulk waiters it holds back, oldest first.
+	// A waiter held for pressure has no place in Waiting yet.
+	Pressure Pressure
+	CPU      float64
+	CPUKnown bool
+	Held     []Holder
 }
 
 // Status reads a class's state. It takes no slot: each slot file is probed
@@ -58,6 +66,12 @@ func Status(class string, opt Options) (Report, error) {
 	for _, w := range (queue{dir: filepath.Join(dir, "queue")}).live("") {
 		w.Lane = LaneBulk
 		rep.Waiting = append(rep.Waiting, w)
+	}
+	rep.Pressure = PressureFor(class, opt)
+	rep.CPU, rep.CPUKnown = readCPUPressure()
+	for _, w := range (queue{dir: filepath.Join(dir, pressureQueueDir)}).live("") {
+		w.Lane = LaneBulk
+		rep.Held = append(rep.Held, w)
 	}
 	return rep, nil
 }

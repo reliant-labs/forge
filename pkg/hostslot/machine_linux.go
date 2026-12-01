@@ -45,3 +45,7 @@ func delegationBoundary(dir string) bool {
 	}
 	return false
 }
+
+func platformPriorityWeight() (int, bool) {
+	return cgroupPriorityWeight("/sys/fs/cgroup", "/proc/self/cgroup", delegationBoundary)
+}

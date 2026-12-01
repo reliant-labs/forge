@@ -197,45 +197,22 @@ services:
   # binary, and a dev loop whose own code runs on the host should not need a
   # container runtime for its dependencies either.
   #
-  # To use this instead, change that one declaration:
-  #
-  #     deploy = forge.Compose {
-  #         service = "idp"
-  #         env = {"IDP_PORT": str(_idp_port)}
-  #     }
-  #
-  # Everything else is unchanged — same steps file, same port, same
-  # provisioning job — because all of it reads the same `_idp_port`.
+  # This is a standalone IdP, not a replacement for the managed dev IdP.
+  # `forge env up` converges local `forge.ManagedIdentity` only through
+  # `forge.IdentityOnHost`, which requires a `forge.HostInfra` entry with
+  # `engine = "zitadel"`. Starting this Compose service does not register
+  # the app, configure Google/GitHub, or publish identity outputs to the app.
+  # Keep the default host binding for managed identity, or manage this issuer
+  # and the app's identity configuration yourself (see `auth/external-provider`).
   #
   # It is scaffolded HERE because this project declares a frontend. A
   # project with no browser (API-key auth, a worker, a CLI) never gets
   # this service written at all, so it never pays for a second web server
   # it would not call.
   #
-  # The instance is DECLARED, not provisioned by hand. `idp-steps.yaml`
-  # next to this file describes the instance, the organization, the admin
-  # user and the service account, and Zitadel converges to it on first
-  # boot — including writing the service account's personal access token to
-  # ./.forge/idp/pat.txt.
-  #
-  # The app's identity env stays EMPTY by default rather than defaulting to
-  # these URLs, and that is deliberate: a configured-but-unreachable JWKS
-  # endpoint makes the server REFUSE TO START (pkg/auth fetches keys at
-  # boot). The values are converged into deploy/kcl/dev/config.k once the
-  # application is registered — see below. Empty means "no key material" —
-  # closed, and bootable.
-  #
-  # One value CANNOT be declared: an OIDC client's `client_id` is generated
-  # by the server when the application is registered, so the browser cannot
-  # be told what to send until it exists. Zitadel's FirstInstance schema has
-  # no Project/Application section, so there is nowhere in THIS file to put
-  # it. forge converges it instead: bringing the environment up registers
-  # the application over the IdP's own API (using the PAT above) and writes
-  # the client id — plus the issuer/JWKS/audience both halves must agree on
-  # — into the env's KCL config. It adopts an existing
-  # registration rather than creating a second one, so it is a no-op once
-  # correct — and bringing the environment up is the only thing that runs
-  # it, so there is no second path to forget.
+  # At first boot, `idp-steps.yaml` bootstraps the instance, organization,
+  # admin and service account. Zitadel writes the bootstrap personal access
+  # token to ./.forge/idp/pat.txt.
   #
   # Pinned MINOR.PATCH, never `latest`: an IdP that silently changes
   # version under a dev stack turns "login broke today" into an
@@ -294,10 +271,8 @@ services:
       # at `http://idp:8080` — see the `auth/dev-loop` skill.
       ZITADEL_EXTERNALDOMAIN: localhost
       ZITADEL_EXTERNALPORT: ${IDP_PORT:-8080}
-      # The declarative boot writes the service account's PAT here, which
-      # is what lets forge register the application
-      # without a console visit or a seeded secret read out of the IdP's
-      # own database.
+      # The declarative boot writes the bootstrap service account's PAT here.
+      # Forge does not use the Compose PAT to converge a managed identity.
       ZITADEL_FIRSTINSTANCE_PATPATH: /pat/pat.txt
       # Serve the BUILT-IN (v1) sign-in pages. Zitadel v4 defaults this to
       # `true`, which routes /oauth/v2/authorize at a login UI that ships
@@ -336,11 +311,7 @@ services:
       # declarations pointing nowhere. Override it with IDP_PORT when it
       # collides, and move the declared issuer with it.
       #
-      # The FRONTEND's port is a different matter and is NOT pinned: the
-      # app registered here runs in dev mode, where Zitadel matches
-      # redirect URIs as globs, so `forge env up` (which converges the env's
-      # forge.ManagedIdentity) registers http://localhost:*/auth/callback and the
-      # frontend keeps whatever port the kernel gives it.
+      # Register the app's redirect URIs in this issuer separately.
       #
       # Zitadel needs ONE port — its console, APIs and OIDC endpoints are
       # all served here.

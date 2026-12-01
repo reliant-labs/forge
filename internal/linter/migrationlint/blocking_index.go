@@ -69,6 +69,13 @@ var (
 	addForeignKeyRe = regexp.MustCompile(`(?is)^\s*alter\s+table\s+(?:only\s+)?(` + indexRelationPattern + `)\s+add\s+constraint\s+` + indexIdentifierPattern +
 		`\s+foreign\s+key\s*\([^()]*\)\s*references\s+` + indexRelationPattern + `\s*(?:\([^()]*\))?` +
 		`(?:\s*(?:match\s+(?:full|simple|partial)|on\s+(?:delete|update)\s+(?:cascade|restrict|no\s+action|set\s+null|set\s+default)(?:\s*\([^()]*\))?|not\s+deferrable|deferrable|initially\s+(?:deferred|immediate)|not\s+valid))*\s*$`)
+	// CREATE SEQUENCE and ALTER SEQUENCE: a table with a sequence-backed
+	// column is born as CREATE SEQUENCE s; CREATE TABLE t (… DEFAULT
+	// nextval('s')); ALTER SEQUENCE s OWNED BY t.c (obs 7ec73da7). Neither
+	// statement reads or writes a table row, and every option either takes
+	// is a constant (AS accepts only smallint, integer or bigint), so neither
+	// can run user SQL.
+	sequenceDDLRe = regexp.MustCompile(`(?is)^\s*(?:create\s+(?:(?:temporary|temp|unlogged)\s+)?sequence|alter\s+sequence)\s`)
 )
 
 // A differently qualified name is not proof of the same relation: without
@@ -131,7 +138,9 @@ func indexIsSafe(proof tableProof, ifNotExists bool) bool {
 }
 
 // preservesEmptyTables recognizes the small set of statements that leave a
-// fresh-table proof intact. Unknown DDL is not harmless by default: for
+// fresh-table proof intact: COMMENT, GRANT, REVOKE, sequence DDL, a bare
+// nullable ADD COLUMN or a plain foreign key on a fresh table, and a CREATE
+// INDEX the proof already covers. Unknown DDL is not harmless by default: for
 // example CREATE EXTENSION runs SQL and ATTACH PARTITION can expose existing
 // rows. An index on a relation not already known empty may evaluate arbitrary
 // index expressions, so it does not preserve proofs for other tables either.
@@ -139,6 +148,9 @@ func preservesEmptyTables(stmt string, emptyTables map[indexRelation]tableProof)
 	head := strings.TrimSpace(stmt)
 	if end := strings.IndexAny(head, " \t\r\n"); end >= 0 {
 		head = head[:end]
+	}
+	if sequenceDDLRe.MatchString(stmt) {
+		return true
 	}
 	switch strings.ToLower(head) {
 	case "comment", "grant", "revoke":

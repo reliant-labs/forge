@@ -423,6 +423,8 @@ func (g *ProjectGenerator) Generate() error { //nolint:gocognit,funlen // the sc
 		dest     string
 	}{
 		{taskfileTmpl, "Taskfile.yml"},
+		// The pinned-forge launcher the Taskfile's FORGE runs.
+		{"forge.sh", "scripts/forge.sh"},
 		{".gitignore", ".gitignore"},
 		{".gitattributes", ".gitattributes"},
 		{readmeTmpl, "README.md"},

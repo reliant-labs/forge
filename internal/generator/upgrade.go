@@ -433,6 +433,9 @@ func managedFilesForKindBinary(kind, binary, binName string) []managedFile {
 
 		// Templated config files
 		{templateName: taskfileTmpl, destPath: "Taskfile.yml", templated: true, tier: Tier2, since: "v0.0.2"},
+		// scripts/forge.sh runs the pinned forge from its signed release
+		// binary; the Taskfile's FORGE calls it (every kind's Taskfile).
+		{templateName: "forge.sh", destPath: "scripts/forge.sh", templated: false, tier: Tier2, since: "v1.15.0"},
 		{templateName: "Dockerfile.tmpl", destPath: "Dockerfile", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
 		{templateName: "docker-compose.yml.tmpl", destPath: "docker-compose.yml", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.2"},
 		{templateName: "idp-steps.yaml.tmpl", destPath: "idp-steps.yaml", templated: true, tier: Tier2, enabledFor: enabledForService, since: "v0.0.4"},

@@ -41,8 +41,12 @@ func TestTaskfilesRunThePinnedForge(t *testing.T) {
 				t.Fatal(err)
 			}
 			forge, _ := doc.Vars["FORGE"].(string)
-			if !strings.Contains(forge, "go run github.com/reliant-labs/forge/cmd/forge@") || !strings.Contains(forge, "forge_version") {
-				t.Errorf("FORGE must run forge.yaml's forge_version with go run; got %q", forge)
+			// The pin runs through scripts/forge.sh (its signed release
+			// binary), never a compile of forge; Windows, which has no sh,
+			// keeps `go run` of the pin.
+			if !strings.Contains(forge, "forge_version") || !strings.Contains(forge, "{{else}}sh scripts/forge.sh{{end}}") ||
+				!strings.Contains(forge, `{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}`) {
+				t.Errorf("FORGE must run forge.yaml's forge_version through scripts/forge.sh (go run on Windows); got %q", forge)
 			}
 			slot, _ := doc.Vars["SLOT"].(map[string]any)
 			slotSh, _ := slot["sh"].(string)
@@ -89,7 +93,7 @@ func TestServiceTaskfileFrontendsAreDiscovered(t *testing.T) {
 }
 
 // TestServiceTaskfileRunsUnderTask runs the rendered service Taskfile with the
-// real `task` binary: FORGE resolves to `go run …@<pin>` (or FORGE_BIN), and
+// real `task` binary: FORGE resolves to `sh scripts/forge.sh` (or FORGE_BIN), and
 // test:frontend runs npm in every directory forge reports — including one
 // outside frontends/.
 func TestServiceTaskfileRunsUnderTask(t *testing.T) {
@@ -147,21 +151,21 @@ esac
 		return string(out)
 	}
 
-	if out := run(nil, "--dry", "ci"); !strings.Contains(out, "go run github.com/reliant-labs/forge/cmd/forge@"+pin+" ci gate all") {
+	if out := run(nil, "--dry", "ci"); !strings.Contains(out, "sh scripts/forge.sh ci gate all") {
 		t.Errorf("task ci does not run the pinned forge:\n%s", out)
 	}
 
 	// test:short prints its run through `test capture --no-record`: the
-	// pinned forge's, unless the forge on PATH has the flag (it is spared the
-	// `go run`), and FORGE_BIN's whenever it is set.
+	// pinned forge's (the forge on PATH stands in only for a `go run` FORGE,
+	// which this is not), and FORGE_BIN's whenever it is set.
 	const shortCmd = " test capture --no-record -- go test -short -json -timeout 60s ./..."
 	for _, tc := range []struct {
 		name, pathForge string
 		env             []string
 		want            string
 	}{
-		{"PATH forge lacks the flag", "exit 1", nil, "go run github.com/reliant-labs/forge/cmd/forge@" + pin + shortCmd},
-		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, "forge" + shortCmd},
+		{"PATH forge lacks the flag", "exit 1", nil, "sh scripts/forge.sh" + shortCmd},
+		{"PATH forge has the flag", `[ "$*" = "test capture --no-record --help" ]`, nil, "sh scripts/forge.sh" + shortCmd},
 		{"FORGE_BIN", "exit 0", []string{"FORGE_BIN=" + filepath.Join(bin, "pinned-forge")}, filepath.Join(bin, "pinned-forge") + shortCmd},
 	} {
 		fake("forge", tc.pathForge+"\n")
@@ -215,7 +219,7 @@ func TestTaskfileRunsTheBridgedForgeWhenLinked(t *testing.T) {
 		{"bridged", `{"Path": "github.com/reliant-labs/forge", "Main": true, "Dir": "/src/forge"}`,
 			"go run github.com/reliant-labs/forge/cmd/forge ci gate all", "forge/cmd/forge@"},
 		{"not bridged", `{"Path": "github.com/reliant-labs/forge", "Version": "` + pin + `"}`,
-			"go run github.com/reliant-labs/forge/cmd/forge@" + pin + " ci gate all", ""},
+			"sh scripts/forge.sh ci gate all", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, bin := t.TempDir(), t.TempDir()
@@ -246,4 +250,52 @@ func TestTaskfileRunsTheBridgedForgeWhenLinked(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTaskfileRunsTheReleaseThroughForgeSh runs each rendered Taskfile with
+// the real `task` and the real scripts/forge.sh: a released pin runs that
+// release's binary, fetched and verified by the script (from a release laid
+// out on disk), never a compile of forge.
+func TestTaskfileRunsTheReleaseThroughForgeSh(t *testing.T) {
+	if testing.Short() {
+		t.Skip("execs the task binary; runs in task test")
+	}
+	taskBin, err := exec.LookPath("task")
+	if err != nil {
+		t.Skip("task is not installed")
+	}
+	for _, name := range taskfileTemplates {
+		t.Run(name, func(t *testing.T) {
+			f := newForgeShFixture(t, "v9.9.9")
+			f.publish(true)
+			f.write(filepath.Join(f.project, "Taskfile.yml"), renderProject(t, name, projectData()), 0o644)
+			f.fake("go", "case \"$1\" in install|run|build) echo \"go $1 must not run\" >&2; exit 9 ;; esac\nexec \""+mustLookPath(t, "go")+"\" \"$@\"\n")
+			cmd := exec.Command(taskBin, "ci")
+			cmd.Dir = f.project
+			cmd.Env = append(os.Environ(),
+				"PATH="+f.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"FORGE_BIN=", "FORGE_PINNED_CACHE="+f.cache,
+				"FORGE_RELEASE_BASE_URL=file://"+f.releases,
+				"FORGE_NPM_REGISTRY=file://"+f.registry)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("task ci: %v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), "release forge ci gate all") {
+				t.Fatalf("task ci did not run the pinned release:\n%s", out)
+			}
+			if _, err := os.Stat(f.cached()); err != nil {
+				t.Fatalf("the release is not cached: %v", err)
+			}
+		})
+	}
+}
+
+func mustLookPath(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s is not installed", name)
+	}
+	return p
 }

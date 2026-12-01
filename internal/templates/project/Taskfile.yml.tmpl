@@ -41,8 +41,13 @@ vars:
   # whatever `forge` is first on PATH — that is routinely another version (a
   # bundled forge, a months-old `go install`), and an older forge rejects a
   # newer forge.yaml ("unknown key") or lints, gates and generates with
-  # templates the project did not pin. `go run module@version` builds the
-  # pinned forge once and then reuses the cached executable.
+  # templates the project did not pin.
+  #
+  # scripts/forge.sh runs the pin's signed release binary, downloaded and
+  # verified once per machine (about 60 MB), and builds the pin from source
+  # only when no release serves it (a pseudo-version). Windows has no sh, so
+  # there FORGE is `go run module@version`, which builds the pinned forge once
+  # (about 1.5 GB of modules) and then reuses the cached executable.
   #
   # Overrides, for forge developers and pins no proxy serves:
   #   FORGE_BIN=/path/to/forge task lint   (environment), or
@@ -63,7 +68,7 @@ vars:
   # Windows too.
   FORGE_BRIDGED:
     sh: "go list -m -json github.com/reliant-labs/forge 2>/dev/null || true"
-  FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{end}}`}}'
+  FORGE: '{{`{{$pin := index (fromYaml .FORGE_YAML) "forge_version" | default "" | toString}}{{if .FORGE_BIN}}{{.FORGE_BIN}}{{else if contains "Main\": true" .FORGE_BRIDGED}}go run github.com/reliant-labs/forge/cmd/forge{{else if or (eq $pin "") (eq $pin "dev") (contains "+" $pin)}}forge{{else if eq OS "windows"}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{else}}sh scripts/forge.sh{{end}}`}}'
   # GOTESTRACE is a TOP-LEVEL var on purpose: only global vars can be
   # overridden from the command line (`task test GOTESTRACE=`), which is how
   # the generated CI workflow passes through forge.yaml's `ci.test.race`.

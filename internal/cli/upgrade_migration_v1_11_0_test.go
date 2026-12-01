@@ -238,21 +238,30 @@ func TestBuildImagesVulnScan_RewritesAnUneditedScaffold(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := buildImagesFixture(t, "v1.10.0")
-			before := old(t, dir)
+			// As such a project has it: installing forge with the `go
+			// install` every workflow ran before v1.15.0.
+			before := legacyForgeInstall(t, old(t, dir))
 			if !buildImagesHasPreVulnSteps(before) {
 				t.Fatalf("the old render runs neither action:\n%s", before)
 			}
 			writeBuildImages(t, dir, before)
 			_, _, want := buildImagesRow(t, dir, "v1.10.0")
 
-			if rep := runBuildImagesCodemod(t, dir, false); len(rep.Rewrites) != 1 || len(rep.Next) != 0 {
-				t.Fatalf("dry run = %+v, want one rewrite", rep)
+			// The workflow, and the scripts/forge.sh today's render runs.
+			if rep := runBuildImagesCodemod(t, dir, false); len(rep.Rewrites) != 2 || len(rep.Next) != 0 {
+				t.Fatalf("dry run = %+v, want two rewrites", rep)
 			}
 			if !bytes.Equal(readBuildImages(t, dir), before) {
 				t.Fatal("the dry run wrote the file")
 			}
-			if rep := runBuildImagesCodemod(t, dir, true); len(rep.Rewrites) != 1 {
-				t.Fatalf("run = %+v, want one rewrite", rep)
+			if _, err := os.Stat(filepath.Join(dir, "scripts", "forge.sh")); !os.IsNotExist(err) {
+				t.Fatal("the dry run wrote scripts/forge.sh")
+			}
+			if rep := runBuildImagesCodemod(t, dir, true); len(rep.Rewrites) != 2 {
+				t.Fatalf("run = %+v, want two rewrites", rep)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "scripts", "forge.sh")); err != nil {
+				t.Fatalf("the rewritten workflow runs scripts/forge.sh, which was not added: %v", err)
 			}
 			got := readBuildImages(t, dir)
 			if !bytes.Equal(got, want) {
@@ -372,4 +381,20 @@ func TestUpgradeConverge_ForceAdoptsTheTargetPinsBuildImages(t *testing.T) {
 	if got := readBuildImages(t, dir); !bytes.Equal(got, want) {
 		t.Fatalf("--force adopted something other than the v1.10.0 render:\n%s", got)
 	}
+}
+
+// legacyForgeInstall turns a render's forge install back into the `go
+// install` line it was before v1.15.0.
+func legacyForgeInstall(t *testing.T, render []byte) []byte {
+	t.Helper()
+	const indent = "          "
+	lines := strings.Split(strings.TrimSuffix(templates.InstallForgeRelease, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = indent + l
+	}
+	release := strings.Join(lines, "\n") + "\n"
+	if !bytes.Contains(render, []byte(release)) {
+		t.Fatalf("the render does not install forge through scripts/forge.sh:\n%s", render)
+	}
+	return bytes.ReplaceAll(render, []byte(release), []byte(indent+templates.InstallForgeLegacyLine+"\n"))
 }

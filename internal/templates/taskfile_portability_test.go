@@ -93,8 +93,8 @@ func externalCommands(t *testing.T, snippet string) []string {
 	// is a command PREFIX (`forge slot run --`, or nothing), so the command
 	// after it is the one to check: it neutralises to nothing.
 	text := strings.ReplaceAll(snippet, "{{.SLOT}}", "")
-	// {{.FORGE}} is the pinned forge, `go run …/cmd/forge@<pin>`: go is what
-	// the shell runs. {{.SCRIPT}} is the npm command line the `frontends`
+	// {{.FORGE}} is the pinned forge: `sh scripts/forge.sh`, and on Windows
+	// `go run …/cmd/forge@<pin>`, where go is what the shell runs. {{.SCRIPT}} is the npm command line the `frontends`
 	// task runs in each frontend. {{.CAPTURE}} is test:short's forge: FORGE,
 	// or the forge on PATH when that one has `test capture --no-record`
 	// (its own probe, checked below like SLOT's).

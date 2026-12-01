@@ -364,6 +364,13 @@ func isDevMode(mode string) bool {
 	return false
 }
 
+// isE2EMode reports whether a runtime MODE string names the end-to-end test
+// environment: the one non-dev env forge's literal-secret gate also admits
+// (secrets.envAllowsLiteral). Trimmed + case-insensitive.
+func isE2EMode(mode string) bool {
+	return strings.EqualFold(strings.TrimSpace(mode), "e2e")
+}
+
 // kclConfigModeRE extracts the `environment = "value"` MODE assignment from a
 // per-env config.k AppConfig instance. KCL uses `=`; the `:` form is accepted
 // defensively. Matches the config field NAME the loader/gate assume for the

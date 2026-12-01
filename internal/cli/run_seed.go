@@ -27,14 +27,26 @@ import (
 // with `FATAL: database "<project>" does not exist` before AUTO_MIGRATE could
 // apply the schema.
 //
-// Dev-only (seedTargetIsDev — the same fail-closed classifier the auto-seed
-// gate reads) and only when a DSN is actually resolved. The maintenance
+// Dev (seedTargetReading — the same fail-closed classifier the auto-seed
+// gate reads; e2e below) and only when a DSN is actually resolved. The maintenance
 // connection failing is a HARD error: the app cannot boot without the DB
 // server, so `forge env up` says so loudly here rather than let the app fail
 // later with an opaque connect error.
+//
+// An e2e env (runtime MODE "e2e") gets the declared half of this too, and only
+// that: every database its workloads declare on THIS machine
+// (ensureDeclaredLocalDatabases). Its stack dials those databases exactly as
+// a dev stack does, and nothing else creates them; the shell's DATABASE_URL
+// and the project config, which resolveSeedDSN also reads, are dev's.
 func ensureDevDatabase(cfg *config.ProjectConfig, entities *KCLEntities, env string) error {
-	dev, err := seedTargetIsDev(env)
-	if err != nil || !dev {
+	reading, err := seedTargetReading(env)
+	if err != nil {
+		return nil
+	}
+	if !reading.Dev {
+		if reading.E2E {
+			return ensureDeclaredLocalDatabases(entities)
+		}
 		return nil
 	}
 	primary := resolveSeedDSN(entities, cfg, env)
@@ -88,8 +100,9 @@ func ensureDevDatabase(cfg *config.ProjectConfig, entities *KCLEntities, env str
 // (where this hook never fires) and a `forge env up --no-deploy`. Both are
 // idempotent, so the second is a no-op.
 //
-// nil under --dry-run (a preview creates nothing) and for an env that is not
-// dev (ensureDevDatabase's own fail-closed classifier still applies).
+// nil under --dry-run (a preview creates nothing); for an env that is neither
+// dev nor e2e it does nothing (ensureDevDatabase's own fail-closed classifier
+// still applies).
 func ensureDevDatabaseHook(cfg *config.ProjectConfig, entities *KCLEntities, env string, dryRun bool) func(context.Context) error {
 	if dryRun {
 		return nil
@@ -117,10 +130,15 @@ func ensureDevDatabaseHook(cfg *config.ProjectConfig, entities *KCLEntities, env
 // per-worktree name, nothing on disk had ever created it. Ensuring every
 // declared DSN closes that by construction.
 //
-// Ordering is deterministic: the primary first, then declaration order.
+// Ordering is deterministic: the primary first (when there is one), then
+// declaration order.
 func devDatabaseDSNs(entities *KCLEntities, primary string) []string {
-	out := []string{primary}
-	seen := map[string]bool{devDatabaseKey(primary): true}
+	var out []string
+	seen := map[string]bool{}
+	if primary != "" {
+		out = append(out, primary)
+		seen[devDatabaseKey(primary)] = true
+	}
 	for _, dsn := range declaredDatabaseURLs(entities) {
 		reachable := hostReachableDSN(dsn)
 		if reachable == "" {
@@ -136,23 +154,72 @@ func devDatabaseDSNs(entities *KCLEntities, primary string) []string {
 	return out
 }
 
+// ensureDeclaredLocalDatabases creates every database the env's workloads
+// declare on a server on this machine (devDatabaseDSNs with no primary), after
+// reconciling the first against the port compose publishes, as
+// ensureDevDatabase does for dev's primary.
+func ensureDeclaredLocalDatabases(entities *KCLEntities) error {
+	dsns := devDatabaseDSNs(entities, "")
+	if len(dsns) == 0 {
+		return nil
+	}
+	if err := reconcileDevDatabasePort(dsns[0], entities); err != nil {
+		return err
+	}
+	for _, dsn := range dsns {
+		if err := pgtest.EnsureDatabase(dsn); err != nil {
+			return fmt.Errorf("ensure database %q: %w", devpg.DatabaseOf(dsn), err)
+		}
+	}
+	return nil
+}
+
 // declaredDatabaseURLs returns every DATABASE_URL declared across the env's
 // workloads, in declaration order, including duplicates — the caller
 // de-duplicates.
+//
+// A DATABASE_URL read from a Secret counts when the env renders that Secret
+// itself with the value inline: a `from = "literal"` key of a RenderedSecret
+// (Bundle.rendered_secrets, or a RenderedSecrets provider). That is how an
+// in-cluster workload carries a local DSN (control-plane's e2e declares its
+// databases only there), and the literal is already in the KCL output. A key
+// from the secret store or from outside the env is not read here.
 func declaredDatabaseURLs(entities *KCLEntities) []string {
 	if entities == nil {
 		return nil
 	}
 	var out []string
-	add := func(vars []KCLEnvVar) {
-		if v := envVarValue(vars, "DATABASE_URL"); v != "" {
-			out = append(out, v)
+	for _, w := range entities.Workloads {
+		for _, v := range w.EnvVars() {
+			if v.Name != "DATABASE_URL" {
+				continue
+			}
+			dsn := v.Value
+			if v.SecretRef != "" {
+				dsn = renderedSecretLiteral(entities, v.SecretRef, v.SecretKey)
+			}
+			if dsn != "" {
+				out = append(out, dsn)
+			}
+			break
 		}
 	}
-	for _, w := range entities.Workloads {
-		add(w.EnvVars())
-	}
 	return out
+}
+
+// renderedSecretLiteral is the inline value of key in the Secret named name
+// that the env renders itself, or "" when it renders no such Secret or the
+// key is not a literal.
+func renderedSecretLiteral(entities *KCLEntities, name, key string) string {
+	for _, s := range declaredSecretEntities(entities) {
+		if s.Name != name {
+			continue
+		}
+		if k, ok := s.Keys[key]; ok && strings.EqualFold(strings.TrimSpace(k.From), "literal") {
+			return k.Value
+		}
+	}
+	return ""
 }
 
 // hostReachableDSN rewrites a DSN into one forge can dial FROM THE HOST, or

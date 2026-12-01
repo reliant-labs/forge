@@ -52,6 +52,7 @@ schema Workload:
     serviceAccount?: str
     serviceAccountAnnotations?: {str:str}
     sidecars?: [Container]
+    smtpServers?: [SMTPServer]
     startingDeadlineSeconds?: int
     storageGiB?: int
     strategy?: str
@@ -96,6 +97,7 @@ schema Workload:
         serviceAccount == Undefined or len(serviceAccount) <= 253, "Workload.serviceAccount must be at most 253 characters"
         serviceAccountAnnotations == Undefined or len(serviceAccountAnnotations) <= 32, "Workload.serviceAccountAnnotations allows at most 32 entries"
         sidecars == Undefined or len(sidecars) <= 8, "Workload.sidecars allows at most 8 entries"
+        smtpServers == Undefined or len(smtpServers) <= 8, "Workload.smtpServers allows at most 8 entries"
         startingDeadlineSeconds == Undefined or startingDeadlineSeconds >= 10, "Workload.startingDeadlineSeconds must be at least 10"
         startingDeadlineSeconds == Undefined or startingDeadlineSeconds <= 86400, "Workload.startingDeadlineSeconds must be at most 86400"
         storageGiB == Undefined or storageGiB >= 0, "Workload.storageGiB must be at least 0"
@@ -144,6 +146,7 @@ workload_json = lambda v: Workload -> {str:} {
         "serviceAccount": v.serviceAccount
         "serviceAccountAnnotations": v.serviceAccountAnnotations
         "sidecars": [container_json(_i) for _i in v.sidecars] if v.sidecars else Undefined
+        "smtpServers": [smtp_server_json(_i) for _i in v.smtpServers] if v.smtpServers else Undefined
         "startingDeadlineSeconds": v.startingDeadlineSeconds
         "storageGiB": v.storageGiB
         "strategy": v.strategy
@@ -847,6 +850,25 @@ runtime_config_value_json = lambda v: RuntimeConfigValue -> {str:} {
     _d = {
         "value": v.value
         "workloadURL": workload_url_ref_json(v.workloadURL) if v.workloadURL else Undefined
+    }
+    {k: _v for k, _v in _d if _v != Undefined and _v != None}
+}
+
+schema SMTPServer:
+    """SMTPServer is one SMTP submission server a workload sends mail through (WorkloadSpec.SMTPServers): a host and a port, nothing else, so what it can open is one TCP port to the named host."""
+    host: str
+    port: int
+
+    check:
+        host == Undefined or len(host) >= 1, "SMTPServer.host must be at least 1 characters"
+        host == Undefined or len(host) <= 253, "SMTPServer.host must be at most 253 characters"
+        port == Undefined or port >= 1, "SMTPServer.port must be at least 1"
+        port == Undefined or port <= 65535, "SMTPServer.port must be at most 65535"
+
+smtp_server_json = lambda v: SMTPServer -> {str:} {
+    _d = {
+        "host": v.host
+        "port": v.port
     }
     {k: _v for k, _v in _d if _v != Undefined and _v != None}
 }

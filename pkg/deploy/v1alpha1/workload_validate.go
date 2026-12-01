@@ -275,6 +275,9 @@ func (s WorkloadSpec) Validate(p Profile) error {
 		seenEnv[e.Name] = true
 	}
 
+	// --- SMTP servers ---
+	errs = append(errs, validateSMTPServers(s.SMTPServers)...)
+
 	// --- resources ---
 	if err := s.Resources.Validate(); err != nil {
 		errs = append(errs, err)
@@ -371,8 +374,60 @@ func (s WorkloadSpec) Validate(p Profile) error {
 	errs = append(errs, profileViolations(s, p)...)
 	if p == ProfileRestricted {
 		errs = append(errs, restrictedSidecarErrors(s)...)
+		errs = append(errs, restrictedSMTPServerErrors(s.SMTPServers)...)
 	}
 	return errors.Join(errs...)
+}
+
+// MaxSMTPServers bounds WorkloadSpec.SMTPServers.
+const MaxSMTPServers = 8
+
+// SMTPSubmissionPorts are the ports the Restricted profile admits in
+// WorkloadSpec.SMTPServers: message submission over STARTTLS (587) and over
+// implicit TLS (465). Port 25 is relay between mail servers, never
+// submission, and is never opened from a hosted workload.
+var SMTPSubmissionPorts = []int32{587, 465}
+
+// smtpHostRE is an SMTPServer host: a DNS name or an IPv4 address, or a
+// bracketed IPv6 literal, with no scheme, user info, port or path (the
+// kcl/schema.k EmailOnSMTP.host rule).
+var smtpHostRE = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]+\])$`)
+
+// validateSMTPServers checks the structural rules every profile shares: a
+// host and a port in range, at most MaxSMTPServers, no server twice.
+func validateSMTPServers(servers []SMTPServer) []error {
+	var errs []error
+	if len(servers) > MaxSMTPServers {
+		errs = append(errs, fmt.Errorf("smtpServers lists %d servers, at most %d", len(servers), MaxSMTPServers))
+	}
+	seen := map[SMTPServer]bool{}
+	for _, srv := range servers {
+		if srv.Host == "" || len(srv.Host) > 253 || !smtpHostRE.MatchString(srv.Host) {
+			errs = append(errs, fmt.Errorf("smtpServers host %q must be a host name or an IP address, with no scheme, port or path", srv.Host))
+		}
+		if srv.Port < 1 || srv.Port > 65535 {
+			errs = append(errs, fmt.Errorf("smtpServers %s: port %d must be 1-65535", srv.Host, srv.Port))
+		}
+		if seen[srv] {
+			errs = append(errs, fmt.Errorf("smtpServers lists %s:%d twice", srv.Host, srv.Port))
+		}
+		seen[srv] = true
+	}
+	return errs
+}
+
+// restrictedSMTPServerErrors is what the Restricted profile adds for an SMTP
+// server: a submission port only. The platform opens exactly that port, and
+// port 25 (or any other) would turn a hosted workload into an open mail
+// sender on the platform's addresses.
+func restrictedSMTPServerErrors(servers []SMTPServer) []error {
+	var errs []error
+	for _, srv := range servers {
+		if !slices.Contains(SMTPSubmissionPorts, srv.Port) {
+			errs = append(errs, fmt.Errorf("smtpServers %s: port %d is not allowed under the restricted profile: a hosted workload sends mail only by submission, on 587 (STARTTLS) or 465 (implicit TLS), never 25", srv.Host, srv.Port))
+		}
+	}
+	return errs
 }
 
 // restrictedSidecarErrors is what the Restricted profile adds for a sidecar

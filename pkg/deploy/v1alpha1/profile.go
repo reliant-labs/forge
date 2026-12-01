@@ -120,6 +120,16 @@ var FieldProfiles = map[string]Profile{
 	"env.emailRef.name": ProfileRestricted,
 	"env.emailRef.key":  ProfileRestricted,
 
+	// smtpServers opens one TCP port to a named mail server: the hosted
+	// platform's egress allow for a forge.EmailOnSMTP the workload reads
+	// (forge fills it). Restricted admits the submission ports only
+	// (restrictedSMTPServerErrors), never 25, and a control plane that does
+	// not open that egress yet is refused at deploy
+	// (release.CapabilityOpensSMTPSubmissionEgress), not here.
+	"smtpServers":      ProfileRestricted,
+	"smtpServers.host": ProfileRestricted,
+	"smtpServers.port": ProfileRestricted,
+
 	"ports":          ProfileRestricted,
 	"ports.name":     ProfileRestricted,
 	"ports.port":     ProfileRestricted,

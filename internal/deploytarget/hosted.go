@@ -754,6 +754,28 @@ func checkManagedEmailsDelivered(ctx context.Context, c HostedCaller, plan []hos
 	return reader.CheckManagedEmails(emails)
 }
 
+// checkSMTPSubmissionEgressOpened refuses the plan's workloads that send
+// through their own SMTP server (WorkloadSpec.SMTPServers, filled from a
+// forge.EmailOnSMTP they read) unless the control plane opens that egress
+// (release.CapabilityOpensSMTPSubmissionEgress). It asks the control plane
+// only when a workload declares one, so every other deploy costs no call.
+func checkSMTPSubmissionEgressOpened(ctx context.Context, c HostedCaller, plan []hostedPlanItem) error {
+	var senders []string
+	for _, item := range plan {
+		if spec, ok := item.Spec.(v1alpha1.WorkloadSpec); ok && len(spec.SMTPServers) > 0 {
+			senders = append(senders, item.Name)
+		}
+	}
+	if len(senders) == 0 {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckSMTPSubmissionEgress(senders)
+}
+
 // checkKeyValueStoresRun refuses the plan's hosted key-value stores unless
 // the control plane runs them (release.CapabilityManagesKeyValueStores). A
 // reader of one names it through keyValueStoreRef, which the plan already
@@ -1723,6 +1745,12 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	// hosted mail would refuse the kind, or start its readers with their
 	// mail settings empty.
 	if err := checkManagedEmailsDelivered(ctx, c, plan); err != nil {
+		return err
+	}
+	// Likewise for a workload sending through its own SMTP server: a
+	// control plane that does not open that egress would prune the field
+	// and start it with no route to the server.
+	if err := checkSMTPSubmissionEgressOpened(ctx, c, plan); err != nil {
 		return err
 	}
 	// Likewise for a hosted key-value store: a control plane that does not

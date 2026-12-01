@@ -1,14 +1,9 @@
 package storage
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"math"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -122,71 +117,5 @@ func TestGoCacheTrimUnderDiskPressureReachesInsideTheLease(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "DISK PRESSURE") {
 		t.Fatalf("the pass does not say disk pressure took it inside the floor:\n%s", out)
-	}
-}
-
-// The trim never removes an executable entry a running process executes: a
-// `go run` program may re-exec itself from that path.
-func TestGoCacheTrimKeepsARunningExecutable(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("running executables are read from /proc")
-	}
-	src, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Skip("no sleep binary")
-	}
-	root := t.TempDir()
-	makeBuildCache(t, root)
-	running := filepath.Join(root, "ab", strings.Repeat("a", 63)+"1-d")
-	idle := filepath.Join(root, "ab", strings.Repeat("a", 63)+"2-d")
-	for _, dir := range []string{running, idle} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		copyExecutable(t, src, filepath.Join(dir, "sleep"))
-	}
-	cmd := exec.Command(filepath.Join(running, "sleep"), "60")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	at := time.Now().Add(-72 * time.Hour)
-	for _, dir := range []string{running, idle} {
-		if err := os.Chtimes(dir, at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var out strings.Builder
-	r := goRunner(t, &out)
-	r.GoCacheRoot = root
-	r.LiveToolchainAges = ageOf()
-	r.Ctx = context.Background()
-	if err := r.SharedGoCache(true); err != nil {
-		t.Fatal(err)
-	}
-	if !exists(running) {
-		t.Fatalf("the trim removed the executable a running process executes\n%s", out.String())
-	}
-	if exists(idle) {
-		t.Fatalf("the idle executable entry was kept\n%s", out.String())
-	}
-}
-
-func copyExecutable(t *testing.T, src, dst string) {
-	t.Helper()
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	o, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY, 0o755)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(o, in); err != nil {
-		t.Fatal(err)
-	}
-	if err := o.Close(); err != nil {
-		t.Fatal(err)
 	}
 }

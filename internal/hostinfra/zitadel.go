@@ -700,11 +700,17 @@ func extractZitadelFor(archive, dest, goos string) error {
 // Zitadel binds ":<port>" unconditionally — cmd/start/start.go's listen() has
 // no address setting through v4.20.5 and on main — so nothing forge passes can
 // narrow it, and a networked host exposes this dev instance to its network.
-// The Compose idp service publishes on 127.0.0.1 only, so it is the path for
-// a loopback-only identity until Zitadel can bind an address.
+// The Compose idp service publishes on 127.0.0.1 only, but is a standalone
+// issuer, not a drop-in replacement for managed host identity.
 const zitadelAllInterfacesNotice = "listening on all interfaces, not only loopback (Zitadel has no listen-address setting)\n" +
-	"    for a loopback-only dev identity, run it as the Compose idp service (published on 127.0.0.1) — in deploy/kcl/dev/main.k:\n" +
-	"      deploy = forge.Compose {service = \"idp\", env = {\"IDP_PORT\": str(_idp_port)}}"
+	"    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:\n" +
+	"      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.\n" +
+	"      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with\n" +
+	"         runtime = forge.OnCompose {service = \"idp\", env = {\"IDP_PORT\": str(_idp_port)}} (not a deploy field).\n" +
+	"      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.\n" +
+	"         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;\n" +
+	"         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.\n" +
+	"         See `forge skill load auth/external-provider` before restarting with `forge env up dev`."
 
 // zitadelEnv is the process environment for the IdP — the SAME variables
 // the compose service set, with the same values, so the container path and

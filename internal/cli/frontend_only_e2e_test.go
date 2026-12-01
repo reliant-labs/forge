@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/templates"
 )
 
 // Drives the public scaffold -> rebind -> render -> up lifecycle with no
@@ -42,8 +44,17 @@ func TestE2EFrontendOnlyLifecycle(t *testing.T) {
 	// Installs are not under test; dev executes a real HTTP process from the
 	// frontend path so starting npm in the project root cannot falsely pass.
 	writeFileE2E(t, filepath.Join(tools, "npm"), "#!/bin/sh\nif [ \"$1\" = install ]; then exit 0; fi\nexec node forge-dev-fixture.cjs\n")
-	if err := os.Chmod(filepath.Join(tools, "npm"), 0755); err != nil {
-		t.Fatal(err)
+	// A scaffolded frontend pins pnpm, so pnpm is the manager forge installs
+	// and runs dev with. A real install downloads Next from the registry and,
+	// on a loaded runner, outlasted the 3m command budget below (forge#3312's
+	// main run). The stub answers the pin probe, accepts every install shape
+	// (`install`, `--dir <root> install`, `install --lockfile-only`) and runs
+	// the fixture for anything else.
+	writeFileE2E(t, filepath.Join(tools, "pnpm"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo "+templates.PnpmVersion+"; exit 0; fi\nfor a in \"$@\"; do if [ \"$a\" = install ]; then exit 0; fi; done\nexec node forge-dev-fixture.cjs\n")
+	for _, name := range []string{"npm", "pnpm"} {
+		if err := os.Chmod(filepath.Join(tools, name), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	env := append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	run := func(dir string, args ...string) (string, error) {

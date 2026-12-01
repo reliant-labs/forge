@@ -6,15 +6,15 @@ package controller
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/controller/controllertest"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -34,11 +34,7 @@ func TestSetupWithManager_RawSources(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts kube-apiserver and etcd; runs in task test")
 	}
-	assets := os.Getenv("KUBEBUILDER_ASSETS")
-	if assets == "" {
-		t.Skip("KUBEBUILDER_ASSETS not set (setup-envtest use)")
-	}
-	env := &envtest.Environment{BinaryAssetsDirectory: assets}
+	env := controllertest.New(t)
 	cfg, err := env.Start()
 	if err != nil {
 		t.Fatalf("envtest start: %v", err)

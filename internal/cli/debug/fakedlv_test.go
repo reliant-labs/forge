@@ -19,9 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-delve/delve/service/api"
-
 	dbgsvc "github.com/reliant-labs/forge/internal/debug"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
 // This file holds a scripted Delve rpc2 server and the stand-ins for the
@@ -38,59 +37,53 @@ import (
 type (
 	FEmpty    struct{}
 	FStateIn  struct{ NonBlocking bool }
-	FStateOut struct{ State *api.DebuggerState }
-	FCmdOut   struct{ State api.DebuggerState }
+	FStateOut struct{ State *dlvapi.DebuggerState }
+	FCmdOut   struct{ State dlvapi.DebuggerState }
 	FPidOut   struct{ Pid int }
 	FDetachIn struct{ Kill bool }
 	FCreateIn struct {
-		Breakpoint          api.Breakpoint
+		Breakpoint          dlvapi.Breakpoint
 		LocExpr             string
 		SubstitutePathRules [][2]string
 		Suspended           bool
 	}
-	FCreateOut struct{ Breakpoint api.Breakpoint }
+	FCreateOut struct{ Breakpoint dlvapi.Breakpoint }
 	FClearIn   struct {
 		Id   int //nolint:revive // delve's wire name
 		Name string
 	}
-	FClearOut  struct{ Breakpoint *api.Breakpoint }
+	FClearOut  struct{ Breakpoint *dlvapi.Breakpoint }
 	FListBPIn  struct{ All bool }
-	FListBPOut struct{ Breakpoints []*api.Breakpoint }
+	FListBPOut struct{ Breakpoints []*dlvapi.Breakpoint }
 	FStackIn   struct {
 		Id     int64 //nolint:revive // delve's wire name
 		Depth  int
 		Full   bool
 		Defers bool
-		Opts   api.StacktraceOptions
-		Cfg    *api.LoadConfig
+		Cfg    *dlvapi.LoadConfig
 		Skip   int
 	}
-	FStackOut struct{ Locations []api.Stackframe }
+	FStackOut struct{ Locations []dlvapi.Stackframe }
 	FGoIn     struct {
-		Start   int
-		Count   int
-		Filters []api.ListGoroutinesFilter
-		api.GoroutineGroupingOptions
-		EvalScope *api.EvalScope
+		Start int
+		Count int
 	}
 	FGoOut struct {
-		Goroutines    []*api.Goroutine
-		Nextg         int
-		Groups        []api.GoroutineGroup
-		TooManyGroups bool
+		Goroutines []*dlvapi.Goroutine
+		Nextg      int
 	}
 	FVarsIn struct {
-		Scope api.EvalScope
-		Cfg   api.LoadConfig
+		Scope dlvapi.EvalScope
+		Cfg   dlvapi.LoadConfig
 	}
-	FLocalsOut struct{ Variables []api.Variable }
-	FArgsOut   struct{ Args []api.Variable }
+	FLocalsOut struct{ Variables []dlvapi.Variable }
+	FArgsOut   struct{ Args []dlvapi.Variable }
 	FEvalIn    struct {
-		Scope api.EvalScope
+		Scope dlvapi.EvalScope
 		Expr  string
-		Cfg   *api.LoadConfig
+		Cfg   *dlvapi.LoadConfig
 	}
-	FEvalOut struct{ Variable *api.Variable }
+	FEvalOut struct{ Variable *dlvapi.Variable }
 )
 
 // fakeDlvServer is a scripted RPCServer. Its exported-by-net/rpc methods are
@@ -98,28 +91,28 @@ type (
 type fakeDlvServer struct {
 	mu sync.Mutex
 
-	state      api.DebuggerState // what State answers
-	stateErr   string            // State fails with this
-	afterCmd   api.DebuggerState // what continue / next / step / stepout answer
-	cmdErr     string            // those commands fail with this
+	state      dlvapi.DebuggerState // what State answers
+	stateErr   string               // State fails with this
+	afterCmd   dlvapi.DebuggerState // what continue / next / step / stepout answer
+	cmdErr     string               // those commands fail with this
 	pid        int
-	bps        []*api.Breakpoint
+	bps        []*dlvapi.Breakpoint
 	failFiles  map[string]bool // CreateBreakpoint on these File values fails
 	createErr  string          // CreateBreakpoint always fails with this
 	listErr    string
 	clearErr   string
-	stack      []api.Stackframe
-	goroutines []*api.Goroutine
-	locals     []api.Variable
-	args       []api.Variable
-	eval       *api.Variable
+	stack      []dlvapi.Stackframe
+	goroutines []*dlvapi.Goroutine
+	locals     []dlvapi.Variable
+	args       []dlvapi.Variable
+	eval       *dlvapi.Variable
 	evalErr    string
 
 	commands []string
 	created  []FCreateIn
 	cleared  []int
 	detaches []bool
-	scopes   []api.EvalScope
+	scopes   []dlvapi.EvalScope
 	depths   []int
 	exprs    []string
 
@@ -129,7 +122,7 @@ type fakeDlvServer struct {
 	hang chan struct{}
 }
 
-func (f *fakeDlvServer) SetApiVersion(_ api.SetAPIVersionIn, _ *api.SetAPIVersionOut) error { //nolint:revive // delve's method name
+func (f *fakeDlvServer) SetApiVersion(_ dlvapi.SetAPIVersionIn, _ *dlvapi.SetAPIVersionOut) error { //nolint:revive // delve's method name
 	return nil
 }
 
@@ -148,11 +141,11 @@ func (f *fakeDlvServer) State(in FStateIn, out *FStateOut) error {
 	return nil
 }
 
-func (f *fakeDlvServer) Command(cmd api.DebuggerCommand, out *FCmdOut) error {
+func (f *fakeDlvServer) Command(cmd dlvapi.DebuggerCommand, out *FCmdOut) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, cmd.Name)
-	if cmd.Name == api.Halt {
+	if cmd.Name == dlvapi.Halt {
 		f.state.Running = false
 		out.State = f.state
 		return nil
@@ -198,8 +191,8 @@ func (f *fakeDlvServer) ClearBreakpoint(in FClearIn, out *FClearOut) error {
 		return fmt.Errorf("%s", f.clearErr)
 	}
 	f.cleared = append(f.cleared, in.Id)
-	f.bps = slices.DeleteFunc(f.bps, func(b *api.Breakpoint) bool { return b.ID == in.Id })
-	out.Breakpoint = &api.Breakpoint{ID: in.Id}
+	f.bps = slices.DeleteFunc(f.bps, func(b *dlvapi.Breakpoint) bool { return b.ID == in.Id })
+	out.Breakpoint = &dlvapi.Breakpoint{ID: in.Id}
 	return nil
 }
 
@@ -325,27 +318,27 @@ func closedAddr(t *testing.T) string {
 
 // ---- states and variables --------------------------------------------------
 
-func stoppedAt(file string, line int, fn string, bp *api.Breakpoint) api.DebuggerState {
-	th := &api.Thread{ID: 1, File: file, Line: line, Function: &api.Function{Name_: fn}, Breakpoint: bp}
-	return api.DebuggerState{
+func stoppedAt(file string, line int, fn string, bp *dlvapi.Breakpoint) dlvapi.DebuggerState {
+	th := &dlvapi.Thread{File: file, Line: line, Function: &dlvapi.Function{Name_: fn}, Breakpoint: bp}
+	return dlvapi.DebuggerState{
 		CurrentThread:     th,
-		SelectedGoroutine: &api.Goroutine{ID: 7},
-		Threads:           []*api.Thread{th},
+		SelectedGoroutine: &dlvapi.Goroutine{ID: 7},
+		Threads:           []*dlvapi.Thread{th},
 	}
 }
 
-func atBreakpoint(file string, line int, fn string) api.DebuggerState {
-	return stoppedAt(file, line, fn, &api.Breakpoint{ID: 1, FunctionName: fn})
+func atBreakpoint(file string, line int, fn string) dlvapi.DebuggerState {
+	return stoppedAt(file, line, fn, &dlvapi.Breakpoint{ID: 1, FunctionName: fn})
 }
 
-func runningState() api.DebuggerState { return api.DebuggerState{Running: true} }
+func runningState() dlvapi.DebuggerState { return dlvapi.DebuggerState{Running: true} }
 
-func exitedState(code int) api.DebuggerState {
-	return api.DebuggerState{Exited: true, ExitStatus: code}
+func exitedState(code int) dlvapi.DebuggerState {
+	return dlvapi.DebuggerState{Exited: true, ExitStatus: code}
 }
 
-func intVar(name, value string) api.Variable {
-	return api.Variable{Name: name, Type: "int", Value: value}
+func intVar(name, value string) dlvapi.Variable {
+	return dlvapi.Variable{Name: name, Type: "int", Value: value}
 }
 
 // ---- sessions ---------------------------------------------------------------

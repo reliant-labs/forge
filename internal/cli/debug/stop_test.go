@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -115,7 +116,8 @@ func buildTarget(t *testing.T) string {
 // in the target, which died of SIGTRAP on the next hit. Also: no orphan dlv
 // remains and the session file is cleared.
 //
-// Skips when dlv is not installed (CI images without delve) or on non-unix.
+// Skips when dlv is not installed (CI images without delve), on non-unix, or
+// where the kernel forbids attaching to a process dlv did not start.
 func TestAttachStopLeavesTargetAlive(t *testing.T) {
 	if testing.Short() {
 		t.Skip("drives a real delve debugger against a built target; runs in task test")
@@ -126,6 +128,7 @@ func TestAttachStopLeavesTargetAlive(t *testing.T) {
 	if _, err := exec.LookPath("dlv"); err != nil {
 		t.Skip("dlv not installed; skipping live attach/stop e2e")
 	}
+	skipUnlessPtraceAttachAllowed(t)
 
 	bin := buildTarget(t)
 	out := &lockedBuffer{}
@@ -300,5 +303,24 @@ func TestCarriedBreakpoints(t *testing.T) {
 	}
 	if got := carriedBreakpoints(nil, 41); got != nil {
 		t.Fatalf("first connect: carried %v, want none", got)
+	}
+}
+
+// skipUnlessPtraceAttachAllowed skips a test that attaches dlv to a process
+// it did not start on a host whose Yama policy (kernel.yama.ptrace_scope 1 or
+// more) refuses that to a non-root user: the host lacks the capability, the
+// code under test is not at fault.
+func skipUnlessPtraceAttachAllowed(t *testing.T) {
+	t.Helper()
+	b, err := os.ReadFile("/proc/sys/kernel/yama/ptrace_scope")
+	if err != nil || os.Geteuid() == 0 {
+		return
+	}
+	scope, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatalf("parse kernel.yama.ptrace_scope: %v", err)
+	}
+	if scope > 0 {
+		t.Skipf("kernel.yama.ptrace_scope is %d and the test is not root: dlv cannot attach to a process it did not start", scope)
 	}
 }

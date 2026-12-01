@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-delve/delve/service/api"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
 // fakeDlv is a scripted Delve rpc2 server: just enough of RPCServer for the
@@ -17,11 +17,11 @@ import (
 // the target in exactly the state a race would leave it in, deterministically.
 type fakeDlv struct {
 	mu         sync.Mutex
-	state      api.DebuggerState // what State answers
-	stateHangs bool              // State never answers (a wedged dlv)
-	listHangs  bool              // ListBreakpoints never answers
-	clearHangs bool              // ClearBreakpoint never answers
-	bps        []*api.Breakpoint
+	state      dlvapi.DebuggerState // what State answers
+	stateHangs bool                 // State never answers (a wedged dlv)
+	listHangs  bool                 // ListBreakpoints never answers
+	clearHangs bool                 // ClearBreakpoint never answers
+	bps        []*dlvapi.Breakpoint
 	commands   []string
 	cleared    []int
 	hang       chan struct{}
@@ -31,20 +31,20 @@ type fakeDlv struct {
 // unexported ones in rpcclient.go.
 type (
 	FakeStateIn  struct{ NonBlocking bool }
-	FakeStateOut struct{ State *api.DebuggerState }
-	FakeCmdOut   struct{ State api.DebuggerState }
+	FakeStateOut struct{ State *dlvapi.DebuggerState }
+	FakeCmdOut   struct{ State dlvapi.DebuggerState }
 	FakeListIn   struct{ All bool }
-	FakeListOut  struct{ Breakpoints []*api.Breakpoint }
+	FakeListOut  struct{ Breakpoints []*dlvapi.Breakpoint }
 	FakeClearIn  struct {
 		Id   int //nolint:revive // delve's wire name
 		Name string
 	}
-	FakeClearOut struct{ Breakpoint *api.Breakpoint }
+	FakeClearOut struct{ Breakpoint *dlvapi.Breakpoint }
 	FakeDetachIn struct{ Kill bool }
 	FakeEmpty    struct{}
 )
 
-func (f *fakeDlv) SetApiVersion(_ api.SetAPIVersionIn, _ *api.SetAPIVersionOut) error { //nolint:revive // delve's method name
+func (f *fakeDlv) SetApiVersion(_ dlvapi.SetAPIVersionIn, _ *dlvapi.SetAPIVersionOut) error { //nolint:revive // delve's method name
 	return nil
 }
 
@@ -60,7 +60,7 @@ func (f *fakeDlv) State(_ FakeStateIn, out *FakeStateOut) error {
 	return nil
 }
 
-func (f *fakeDlv) Command(cmd api.DebuggerCommand, out *FakeCmdOut) error {
+func (f *fakeDlv) Command(cmd dlvapi.DebuggerCommand, out *FakeCmdOut) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, cmd.Name)
@@ -92,7 +92,7 @@ func (f *fakeDlv) ClearBreakpoint(in FakeClearIn, out *FakeClearOut) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cleared = append(f.cleared, in.Id)
-	out.Breakpoint = &api.Breakpoint{ID: in.Id}
+	out.Breakpoint = &dlvapi.Breakpoint{ID: in.Id}
 	return nil
 }
 
@@ -140,10 +140,10 @@ func serveFake(t *testing.T, f *fakeDlv) *DelveDebugger {
 }
 
 // haltedAtBreakpoint is a target stopped on user breakpoint 1.
-func haltedAtBreakpoint() api.DebuggerState {
-	bp := &api.Breakpoint{ID: 1, FunctionName: "main.tick"}
-	th := &api.Thread{ID: 1, Function: &api.Function{Name_: "main.tick"}, Breakpoint: bp}
-	return api.DebuggerState{CurrentThread: th, Threads: []*api.Thread{th}}
+func haltedAtBreakpoint() dlvapi.DebuggerState {
+	bp := &dlvapi.Breakpoint{ID: 1, FunctionName: "main.tick"}
+	th := &dlvapi.Thread{Function: &dlvapi.Function{Name_: "main.tick"}, Breakpoint: bp}
+	return dlvapi.DebuggerState{CurrentThread: th, Threads: []*dlvapi.Thread{th}}
 }
 
 // shrinkRPCTimeout bounds lifecycle RPCs to d for one test.
@@ -189,8 +189,8 @@ func TestStopAndDetachBoundedWhenStateNeverAnswers(t *testing.T) {
 func TestReleaseBoundedWhenCleanupStalls(t *testing.T) {
 	shrinkRPCTimeout(t, 200*time.Millisecond)
 	for name, f := range map[string]*fakeDlv{
-		"ListBreakpoints": {listHangs: true, bps: []*api.Breakpoint{{ID: 1}}},
-		"ClearBreakpoint": {clearHangs: true, bps: []*api.Breakpoint{{ID: 1}}},
+		"ListBreakpoints": {listHangs: true, bps: []*dlvapi.Breakpoint{{ID: 1}}},
+		"ClearBreakpoint": {clearHangs: true, bps: []*dlvapi.Breakpoint{{ID: 1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := serveFake(t, f)
@@ -204,7 +204,7 @@ func TestReleaseBoundedWhenCleanupStalls(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatalf("Release hung on a dlv whose %s never answers", name)
 			}
-			if cmds, _ := f.recorded(); slices.Contains(cmds, api.Continue) {
+			if cmds, _ := f.recorded(); slices.Contains(cmds, dlvapi.Continue) {
 				t.Fatalf("Release resumed the target after a failed cleanup: %v", cmds)
 			}
 		})
@@ -232,7 +232,7 @@ func TestWaitForStopNeverResumesAHaltedTarget(t *testing.T) {
 	if _, err := d.ContinueFor(5 * time.Second); err != nil {
 		t.Fatalf("ContinueFor: %v", err)
 	}
-	if cmds, _ := f.recorded(); !slices.Equal(cmds, []string{api.Continue}) {
+	if cmds, _ := f.recorded(); !slices.Equal(cmds, []string{dlvapi.Continue}) {
 		t.Fatalf("ContinueFor of a halted target sent %v, want one continue", cmds)
 	}
 }
@@ -242,7 +242,7 @@ func TestWaitForStopNeverResumesAHaltedTarget(t *testing.T) {
 // other one — set before forge connected, or by another client — and
 // Delve's own (negative IDs).
 func TestReleaseClearsOnlySessionBreakpoints(t *testing.T) {
-	f := &fakeDlv{bps: []*api.Breakpoint{{ID: -1}, {ID: 1}, {ID: 2}, {ID: 3}}}
+	f := &fakeDlv{bps: []*dlvapi.Breakpoint{{ID: -1}, {ID: 1}, {ID: 2}, {ID: 3}}}
 	d := serveFake(t, f)
 	if err := d.Release([]int{2, 7}); err != nil {
 		t.Fatalf("Release: %v", err)

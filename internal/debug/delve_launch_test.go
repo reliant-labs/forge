@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-delve/delve/service/api"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
 // The test binary doubles as a fake `dlv`: launchTestDlv copies it to
@@ -301,7 +301,7 @@ func TestAfterSpawn_ResumesUnlessStopOnStart(t *testing.T) {
 			}
 			continue
 		}
-		if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{api.Continue}) {
+		if got := f.waitForCommands(t, 1); !slices.Equal(got, []string{dlvapi.Continue}) {
 			t.Errorf("commands = %v, want the resume", got)
 		}
 	}

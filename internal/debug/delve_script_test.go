@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-delve/delve/service/api"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
 // scriptDlv is a scriptable Delve rpc2 server covering the whole surface
@@ -20,19 +20,19 @@ import (
 type scriptDlv struct {
 	mu sync.Mutex
 
-	state      api.DebuggerState   // what State answers once stateQueue is empty
-	stateQueue []api.DebuggerState // consumed one per State call, in order
-	contQueue  []api.DebuggerState // consumed one per Continue command, in order
+	state      dlvapi.DebuggerState   // what State answers once stateQueue is empty
+	stateQueue []dlvapi.DebuggerState // consumed one per State call, in order
+	contQueue  []dlvapi.DebuggerState // consumed one per Continue command, in order
 	pid        int
 	apiErr     string // SetApiVersion fails with this message
 
-	bps        []*api.Breakpoint
-	createFunc func(in FakeCreateIn) (api.Breakpoint, error)
-	locals     []api.Variable
-	args       []api.Variable
-	evalOut    *api.Variable
-	frames     []api.Stackframe
-	goroutines []*api.Goroutine
+	bps        []*dlvapi.Breakpoint
+	createFunc func(in FakeCreateIn) (dlvapi.Breakpoint, error)
+	locals     []dlvapi.Variable
+	args       []dlvapi.Variable
+	evalOut    *dlvapi.Variable
+	frames     []dlvapi.Stackframe
+	goroutines []*dlvapi.Goroutine
 
 	errs  map[string]string   // method (or "Command:<name>") -> error message
 	hangs map[string]struct{} // methods that never answer
@@ -46,7 +46,7 @@ type scriptDlv struct {
 
 	commands  []string
 	creates   []FakeCreateIn
-	scopes    []api.EvalScope
+	scopes    []dlvapi.EvalScope
 	exprs     []string
 	stackIn   []FakeStackIn
 	detaches  []bool
@@ -55,27 +55,27 @@ type scriptDlv struct {
 
 type (
 	FakeCreateIn struct {
-		Breakpoint api.Breakpoint
+		Breakpoint dlvapi.Breakpoint
 		LocExpr    string
 	}
-	FakeCreateOut struct{ Breakpoint api.Breakpoint }
-	FakeVarsIn    struct{ Scope api.EvalScope }
-	FakeLocalsOut struct{ Variables []api.Variable }
-	FakeArgsOut   struct{ Args []api.Variable }
+	FakeCreateOut struct{ Breakpoint dlvapi.Breakpoint }
+	FakeVarsIn    struct{ Scope dlvapi.EvalScope }
+	FakeLocalsOut struct{ Variables []dlvapi.Variable }
+	FakeArgsOut   struct{ Args []dlvapi.Variable }
 	FakeEvalIn    struct {
-		Scope api.EvalScope
+		Scope dlvapi.EvalScope
 		Expr  string
 	}
-	FakeEvalOut struct{ Variable *api.Variable }
+	FakeEvalOut struct{ Variable *dlvapi.Variable }
 	FakeStackIn struct {
 		Id    int64 //nolint:revive // delve's wire name
 		Depth int
 		Skip  int
 	}
-	FakeStackOut struct{ Locations []api.Stackframe }
+	FakeStackOut struct{ Locations []dlvapi.Stackframe }
 	FakeGoIn     struct{ Start, Count int }
 	FakeGoOut    struct {
-		Goroutines []*api.Goroutine
+		Goroutines []*dlvapi.Goroutine
 		Nextg      int
 	}
 	FakePidOut struct{ Pid int }
@@ -96,7 +96,7 @@ func (f *scriptDlv) gate(method string) error {
 	return nil
 }
 
-func (f *scriptDlv) SetApiVersion(_ api.SetAPIVersionIn, _ *api.SetAPIVersionOut) error { //nolint:revive // delve's method name
+func (f *scriptDlv) SetApiVersion(_ dlvapi.SetAPIVersionIn, _ *dlvapi.SetAPIVersionOut) error { //nolint:revive // delve's method name
 	if f.apiErr != "" {
 		return errors.New(f.apiErr)
 	}
@@ -124,7 +124,7 @@ func (f *scriptDlv) State(_ FakeStateIn, out *FakeStateOut) error {
 	return nil
 }
 
-func (f *scriptDlv) Command(cmd api.DebuggerCommand, out *FakeCmdOut) error {
+func (f *scriptDlv) Command(cmd dlvapi.DebuggerCommand, out *FakeCmdOut) error {
 	f.mu.Lock()
 	f.commands = append(f.commands, cmd.Name)
 	if f.commandChanged != nil {
@@ -145,9 +145,9 @@ func (f *scriptDlv) Command(cmd api.DebuggerCommand, out *FakeCmdOut) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
-	case cmd.Name == api.Halt:
+	case cmd.Name == dlvapi.Halt:
 		f.state.Running = false
-	case cmd.Name == api.Continue && len(f.contQueue) > 0:
+	case cmd.Name == dlvapi.Continue && len(f.contQueue) > 0:
 		out.State, f.contQueue = f.contQueue[0], f.contQueue[1:]
 		return nil
 	}
@@ -189,7 +189,7 @@ func (f *scriptDlv) ClearBreakpoint(in FakeClearIn, out *FakeClearOut) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out.Breakpoint = &api.Breakpoint{ID: in.Id}
+	out.Breakpoint = &dlvapi.Breakpoint{ID: in.Id}
 	return nil
 }
 
@@ -345,4 +345,4 @@ func serveScript(t *testing.T, f *scriptDlv) *DelveDebugger {
 	return &DelveDebugger{client: c, addr: l.Addr().String()}
 }
 
-func runningState() api.DebuggerState { return api.DebuggerState{Running: true} }
+func runningState() dlvapi.DebuggerState { return dlvapi.DebuggerState{Running: true} }

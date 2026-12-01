@@ -43,6 +43,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -233,11 +234,22 @@ func runForgeFluxE2E(t *testing.T, projectDir, forgeBin, ledgerHome string, args
 	))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		// A registry pull rate limit (Docker Hub answering 429 for
+		// registry:2) is the host's missing resource, not forge's failure:
+		// skip, naming it, rather than fail (the repo's host-failure rule).
+		if registryRateLimitRe.Match(out) {
+			t.Skipf("forge %s: image registry pull rate limit (429 Too Many Requests) on this host; "+
+				"the cluster needs images it cannot pull:\n%s", strings.Join(args, " "), out)
+		}
 		t.Fatalf("forge %s failed: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	t.Logf("forge %s:\n%s", strings.Join(args, " "), out)
 	return string(out)
 }
+
+// registryRateLimitRe matches an image registry refusing a pull for rate
+// limiting, as docker and k3d print it.
+var registryRateLimitRe = regexp.MustCompile(`(?i)toomanyrequests|429 too many requests`)
 
 // assertFluxInstalled checks that `forge cluster up` put the reconciler in,
 // and put in ONLY the two controllers this path uses.

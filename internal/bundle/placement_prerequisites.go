@@ -421,6 +421,17 @@ func snapshotPlacements(s release.Snapshot, declarations []PlacementDeclaration)
 		byName[d.Workload] = d
 	}
 	var servers []string
+	// A build-only artifact has no runtime placement, so it is no
+	// prerequisite of anything: a runtime consumer's dependency on one is a
+	// compatibility cohort (both are selected, built and carried together),
+	// never an order, as the deploy's own stage graph treats it
+	// (internal/cli/placement_prerequisites.go).
+	buildOnly := map[string]bool{}
+	for _, c := range s.Consumers {
+		if slices.Equal(c.Slots, []string{"build-only"}) {
+			buildOnly[c.Key.Workload] = true
+		}
+	}
 	for _, c := range s.Consumers {
 		for _, slot := range c.Slots {
 			if slot != "frontend" && slot != "build-only" {
@@ -433,7 +444,7 @@ func snapshotPlacements(s release.Snapshot, declarations []PlacementDeclaration)
 	for _, c := range s.Consumers {
 		// A build-only artifact has no runtime placement: it stays in the
 		// snapshot's artifacts and is no prerequisite item.
-		if slices.Equal(c.Slots, []string{"build-only"}) {
+		if buildOnly[c.Key.Workload] {
 			continue
 		}
 		d, ok := byName[c.Key.Workload]
@@ -445,14 +456,46 @@ func snapshotPlacements(s release.Snapshot, declarations []PlacementDeclaration)
 		for _, slot := range c.Slots {
 			frontend = frontend || slot == "frontend"
 		}
+		// The deploy orders a dependency only ACROSS placements: a peer in
+		// the same runtime (cluster with cluster) is a compatibility claim,
+		// not an order, and a build-only peer has no placement at all
+		// (internal/cli/placement_prerequisites.go, #1600). A checkout's
+		// declarations already carry only those edges; the frozen ones are
+		// filtered the same way, or a mutual claim (a gateway and the worker
+		// that talks to it) seals as a dependency cycle.
+		orders := func(peer string) bool {
+			p, ok := byName[peer]
+			return !buildOnly[peer] && (!ok || p.Runtime != d.Runtime)
+		}
 		if frontend && !c.DependenciesDeclared {
-			d.Dependencies = append(d.Dependencies, servers...)
+			for _, peer := range servers {
+				if orders(peer) {
+					d.Dependencies = append(d.Dependencies, peer)
+				}
+			}
 		} else {
 			for _, peer := range c.DependsOn {
-				d.Dependencies = append(d.Dependencies, peer.Consumer.Workload)
+				if orders(peer.Consumer.Workload) {
+					d.Dependencies = append(d.Dependencies, peer.Consumer.Workload)
+				}
 			}
 		}
 		out = append(out, d)
+	}
+	// Every other declaration is a placement owner no consumer carries: a
+	// named forge.Manifests group with no release_inputs (#1679), a hosted
+	// database. Nothing of it is frozen in the snapshot, and its objects are
+	// still sealed under its name, so it stays declared as the checkout
+	// declares it. Dropping it refused every snapshot whose env has one
+	// ("sealed object ClusterRole/x has undeclared placement owner").
+	consumers := map[string]bool{}
+	for _, c := range s.Consumers {
+		consumers[c.Key.Workload] = true
+	}
+	for _, d := range declarations {
+		if !consumers[d.Workload] {
+			out = append(out, d)
+		}
 	}
 	return out, nil
 }

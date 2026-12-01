@@ -264,6 +264,71 @@ func TestPlacementPrerequisitesSnapshotSkipsBuildOnly(t *testing.T) {
 	}
 }
 
+// A runtime consumer's declared dependency on a build-only consumer is a
+// compatibility cohort, not an order: the build-only artifact has no
+// placement to wait for. control-plane prod's reliant-temporal-worker and
+// daemon-gateway declare one on workspace-base, and every snapshot seal
+// refused "placement reliant-temporal-worker has missing predecessor
+// \"workspace-base\"".
+func TestPlacementPrerequisitesSnapshotDependencyOnBuildOnlyIsNoPredecessor(t *testing.T) {
+	declarations := []PlacementDeclaration{{Workload: "api", Runtime: "cluster", Actuator: "forge"}, {Workload: "worker", Runtime: "hosted", Actuator: "platform"}}
+	base := release.ConsumerKey{Cluster: "build-only", Workload: "workspace-base"}
+	s := release.Snapshot{Consumers: []release.Consumer{
+		{Key: release.ConsumerKey{Cluster: "prod", Workload: "api"}, Slots: []string{"container:api"}, DependenciesDeclared: true},
+		{Key: base, Slots: []string{"build-only"}, DependenciesDeclared: true},
+		{Key: release.ConsumerKey{Cluster: "hosted", Workload: "worker"}, Slots: []string{"container:worker"}, DependenciesDeclared: true,
+			DependsOn: []release.ConsumerDependency{{Consumer: release.ConsumerKey{Cluster: "prod", Workload: "api"}, Contract: "api/v1"}, {Consumer: base, Contract: "tools/v1"}}},
+	}}
+	got, err := snapshotPlacements(s, declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].Workload != "worker" || !slices.Equal(got[1].Dependencies, []string{"api"}) {
+		t.Fatalf("placements = %+v, want worker after api only (workspace-base is build-only)", got)
+	}
+}
+
+// A placement owner no snapshot consumer carries (a named forge.Manifests
+// group with no release_inputs, #1679) stays declared under a snapshot: its
+// objects are sealed under its name. control-plane prod's
+// prod-daemon-cluster group refused every seal with "sealed object
+// ClusterRole/cp-daemon-scheduler has undeclared placement owner".
+func TestPlacementPrerequisitesSnapshotKeepsNonConsumerOwners(t *testing.T) {
+	declarations := []PlacementDeclaration{{Workload: "api", Runtime: "cluster", Actuator: "forge"}, {Workload: "cluster-rbac", Runtime: "cluster", Actuator: "forge"}}
+	s := release.Snapshot{Consumers: []release.Consumer{
+		{Key: release.ConsumerKey{Cluster: "prod", Workload: "api"}, Slots: []string{"container:api"}, DependenciesDeclared: true},
+	}}
+	got, err := snapshotPlacements(s, declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].Workload != "cluster-rbac" {
+		t.Fatalf("placements = %+v, want api and the manifest group cluster-rbac", got)
+	}
+}
+
+// A frozen dependency between two placements in the same runtime is a
+// compatibility claim, not an order, as it is in a checkout's declarations
+// (#1600). control-plane prod's daemon-gateway and reliant-temporal-worker
+// each declare the other, and every seal refused "placement dependency
+// cycle".
+func TestPlacementPrerequisitesSnapshotSameRuntimeDependencyIsNoOrder(t *testing.T) {
+	declarations := []PlacementDeclaration{{Workload: "gateway", Runtime: "cluster", Actuator: "forge"}, {Workload: "worker", Runtime: "cluster", Actuator: "forge"}, {Workload: "web", Runtime: "hosted", Actuator: "platform"}}
+	gw, wk := release.ConsumerKey{Cluster: "prod", Workload: "gateway"}, release.ConsumerKey{Cluster: "prod", Workload: "worker"}
+	s := release.Snapshot{Consumers: []release.Consumer{
+		{Key: gw, Slots: []string{"container:gateway"}, DependenciesDeclared: true, DependsOn: []release.ConsumerDependency{{Consumer: wk, Contract: "nats/v1"}}},
+		{Key: wk, Slots: []string{"container:worker"}, DependenciesDeclared: true, DependsOn: []release.ConsumerDependency{{Consumer: gw, Contract: "nats/v1"}}},
+		{Key: release.ConsumerKey{Cluster: "frontend", Workload: "web"}, Slots: []string{"frontend"}, DependenciesDeclared: true, DependsOn: []release.ConsumerDependency{{Consumer: gw, Contract: "api/v1"}}},
+	}}
+	got, err := snapshotPlacements(s, declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || len(got[0].Dependencies) != 0 || len(got[1].Dependencies) != 0 || !slices.Equal(got[2].Dependencies, []string{"gateway"}) {
+		t.Fatalf("placements = %+v, want no cluster->cluster order and web after gateway", got)
+	}
+}
+
 func TestPlacementPrerequisitesIndependentAndPure(t *testing.T) {
 	in := placementBuildInput()
 	in.Placements[1].Dependencies = []string{}

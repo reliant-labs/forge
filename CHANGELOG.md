@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.16.0] - 2026-12-01
+
+### Added
+
+- **scaffold:** forge project new --envs picks the environments a service project is born with ([#3260](https://github.com/reliant-labs/forge/pull/3260))
+- **storage:** soft Go cache pressure line at 35% of the volume that never crosses a live build; image_unused 48h for new policies ([#3244](https://github.com/reliant-labs/forge/pull/3244))
+- **scaffold:** backend-only projects are born without browser sign-in; --disable sign_in ([#3251](https://github.com/reliant-labs/forge/pull/3251))
+- **scaffold:** docker-compose.yml carries only the dev services the project uses ([#3257](https://github.com/reliant-labs/forge/pull/3257))
+- **serverkit:** Edge.NoCORS and Server.NoCORS let a listener with no browser clients run in development without a CORS layer ([#3271](https://github.com/reliant-labs/forge/pull/3271))
+- **hostslot:** hold bulk heavy waiters while the machine's CPU pressure (PSI) is high ([#3261](https://github.com/reliant-labs/forge/pull/3261))
+- **observability:** default telemetry for forge.KeyValueStore ([#3243](https://github.com/reliant-labs/forge/pull/3243))
+
+### Changed
+
+- **skills:** publishing a forge project's Go SDK (gen/ module tag, pin, release) ([#3252](https://github.com/reliant-labs/forge/pull/3252))
+- **cli:** pinned-forge hand-off downloads the signed release binary instead of compiling it ([#3262](https://github.com/reliant-labs/forge/pull/3262))
+- **templates:** MinIO ACL integration test renders the compose file a bucket-declaring project gets ([#3277](https://github.com/reliant-labs/forge/pull/3277))
+- **cli:** sign-in e2e tests grow browser sign-in on their backend-only project ([#3291](https://github.com/reliant-labs/forge/pull/3291))
+- **deploytarget:** unreachable push probe fails in-process instead of dialing a closed port ([#3293](https://github.com/reliant-labs/forge/pull/3293))
+- **cli:** drop TestHostedDeployRefusals/off-band's flaky refusal-message assertion (#3226) ([#3269](https://github.com/reliant-labs/forge/pull/3269))
+- tier-2 testing names the tests for internal/cli, whose full lane outruns 45m on a shared host ([#3275](https://github.com/reliant-labs/forge/pull/3275))
+- **forgepin:** moving skill calls to pkg/skills can unlink the forge CLI that forgepin.Resolve needs ([#3280](https://github.com/reliant-labs/forge/pull/3280))
+- **skills:** proto-breaking describes the workflow and buf categories as they are ([#3282](https://github.com/reliant-labs/forge/pull/3282))
+
+### Fixed
+
+- **lint:** workload drift accepts a workload that runs a command of the project binary ([#3250](https://github.com/reliant-labs/forge/pull/3250))
+- **lint:** key the MCP rollout rows to v1.15.0, the release that ships them ([#3263](https://github.com/reliant-labs/forge/pull/3263))
+- **releasehealth:** a service with no AI calls or a thin tool no longer holds every release INCONCLUSIVE as low_traffic ([#3290](https://github.com/reliant-labs/forge/pull/3290))
+- **lint:** golangci-lint drops its machine-wide lock inside an inherited heavy slot too ([#3265](https://github.com/reliant-labs/forge/pull/3265))
+- **domain:** domain commands fall back to the env's recorded control plane when its KCL does not render ([#3279](https://github.com/reliant-labs/forge/pull/3279))
+- **obs:** a refused obs read names the limit that refused it, with reason_code and retry_at in the failure document ([#3281](https://github.com/reliant-labs/forge/pull/3281))
+- **generate:** a go.work link to a forge checkout never rewrites the committed forge_version, and its web-runtime bridge goes when the link goes ([#3286](https://github.com/reliant-labs/forge/pull/3286))
+- **vuln:** a hosted finding's occurrences are each artifact's own paths ([#3287](https://github.com/reliant-labs/forge/pull/3287))
+- **codegen:** import an rpc's message from its compiled go_package, not a path derived from its proto directory ([#3270](https://github.com/reliant-labs/forge/pull/3270))
+- **generate:** refuse same-named services in different proto packages by name, before any emitter writes ([#3273](https://github.com/reliant-labs/forge/pull/3273))
+- **lint:** migration-safety keeps a fresh table's emptiness proof across sequence DDL ([#3266](https://github.com/reliant-labs/forge/pull/3266))
+- **cli:** forge fix narrow-deps writes the mock and leaves middleware_gen.go in place ([#3272](https://github.com/reliant-labs/forge/pull/3272))
+- **activity:** Store.Write honours a caller-set Event.ID, so a retried write records the event once ([#3283](https://github.com/reliant-labs/forge/pull/3283))
+
 ## [v1.15.0] - 2026-12-01
 
 ### Added
@@ -10030,7 +10070,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.16.0...HEAD
+[v1.16.0]: https://github.com/reliant-labs/forge/compare/v1.15.0...v1.16.0
 [v1.15.0]: https://github.com/reliant-labs/forge/compare/v1.14.0...v1.15.0
 [v1.14.0]: https://github.com/reliant-labs/forge/compare/v1.13.0...v1.14.0
 [v1.13.0]: https://github.com/reliant-labs/forge/compare/v1.12.0...v1.13.0

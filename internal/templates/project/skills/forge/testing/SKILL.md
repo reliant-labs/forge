@@ -142,7 +142,7 @@ task coverage                              # coverage.out + coverage.html
 task test:report                           # summarise the last recorded run
 ```
 
-`task test` records each lane and its coverage under `.forge/tests/runs/`; `task test:report` reads it back and CI uploads it (`ci/test-report`).
+`task test` records each lane under `.forge/tests/runs/`, and its coverage when the race detector is off (`task test GOTESTRACE=`: -race with coverage slows CPU-bound tests over tenfold); `task test:report` reads it back and CI uploads it (`ci/test-report`).
 
 Everything after `--` replaces the default `./...`, so it takes both package
 patterns and `go test` flags. A scoped run skips the frontend lane — a Go

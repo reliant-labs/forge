@@ -37,7 +37,7 @@ func TestUpgradeWindow_TooOldProjectGetsTheStagedUpgradeMessage(t *testing.T) {
 	t.Logf("staged-upgrade message:\n%s", msg)
 
 	// The intermediate release is the far edge of the window: v0.1 + 2 = v0.3.
-	wantStaged := fmt.Sprintf("--to v%s", minorPlus(oldPin, supportedUpgradeWindowMinors))
+	wantStaged := fmt.Sprintf("--to v%s.0", minorPlus(oldPin, supportedUpgradeWindowMinors))
 	for _, want := range []string{
 		"5 minor releases behind",
 		fmt.Sprintf("at most %d minors back", supportedUpgradeWindowMinors),

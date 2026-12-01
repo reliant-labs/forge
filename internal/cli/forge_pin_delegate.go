@@ -86,7 +86,8 @@ import (
 //     TO, and must work when the old pin cannot be built. Its reporting
 //     subcommands (upgradeReportCommands), and a run that would move the
 //     pin to this forge (implicitTargetFlags), are handed to a pin NEWER
-//     than this forge.
+//     than this forge; one whose --to names another forge is handed to that
+//     forge (forge_pin_upgrade_target.go).
 //   - project new: the project it writes is not the one around the cwd.
 //   - report-bug: reports a defect in this forge, and must work offline.
 //   - telemetry: this machine's usage-event choice, the same for every forge.
@@ -320,7 +321,7 @@ func HandOffToPinned(ctx context.Context, args []string, stderr io.Writer) (hand
 		return false, err
 	}
 	inv := parseInvocation(args)
-	if handOffModeOf(inv.rel, inv.machineWide, inv.implicitTarget) == runHere {
+	if handOffModeOf(inv.rel, inv.machineWide, inv.implicitTarget) == runHere && inv.to == "" {
 		return false, nil
 	}
 	root, err := projectRootFrom(inv.projectDir)
@@ -381,6 +382,10 @@ type invocation struct {
 	// implicitTarget is a pin-moving run whose target is this forge
 	// (implicitTargetRun: `project upgrade` without --to).
 	implicitTarget bool
+	// to is the target a pin-moving run names (explicitTarget: `project
+	// upgrade --to <version>`), run under that forge when it is not this one
+	// (forge_pin_upgrade_target.go).
+	to string
 	// projectDir is -C / --project-dir.
 	projectDir string
 	// quiet is the command's --quiet (quietRun): the run asked for its
@@ -411,6 +416,7 @@ func parseInvocation(args []string) invocation {
 	inv.allow, _ = cmd.Flags().GetBool(allowVersionSkewFlag)
 	inv.machineWide = machineWideRun(inv.rel, cmd.Flags())
 	inv.implicitTarget = implicitTargetRun(inv.rel, cmd.Flags())
+	inv.to = explicitTarget(inv.rel, cmd.Flags())
 	inv.projectDir, _ = cmd.Flags().GetString("project-dir")
 	inv.quiet = quietRun(cmd.Flags(), rest)
 	if cmd.HasSubCommands() {
@@ -551,6 +557,9 @@ func projectRootFrom(dir string) (string, error) {
 // arguments of this invocation (inv.projectDir is not read: projectRoot is
 // its answer).
 func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot string, args []string) (handed bool, err error) {
+	if t, ok := upgradeTargetOf(inv, projectRoot); ok {
+		return handOffToUpgradeTarget(ctx, w, inv, projectRoot, t, args)
+	}
 	rel, implicitTarget := inv.rel, inv.implicitTarget
 	mode := handOffModeOf(rel, inv.machineWide, implicitTarget)
 	if mode == runHere {

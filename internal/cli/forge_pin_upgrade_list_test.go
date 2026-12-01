@@ -74,16 +74,88 @@ func TestUpgrade_OlderForgeHandsAnImplicitTargetToThePin(t *testing.T) {
 	}
 }
 
-// --to names the target, so the run is the user's explicit choice: it stays
-// this forge's, as `project upgrade` always was.
-func TestUpgrade_ExplicitTargetIsNeverHandedOff(t *testing.T) {
+// --to names the target, and the target forge runs the upgrade: not the pin,
+// and not this forge, whose templates and codemods are not the target's.
+// Run by this forge, `project upgrade --to <stage>` wrote the stage's pin
+// with this forge's templates, then its own generate refused the project and
+// left the tree half upgraded (ranger, forge report 9bd4f006).
+func TestUpgrade_ExplicitTargetRunsUnderThatForge(t *testing.T) {
 	skewedProject(t)
 	t.Setenv(forgedelegate.MarkerEnv, "")
-	h, installs := armDelegation(t)
 
-	_, _ = runCheck(t, "project", "upgrade", "--check", "--to", skewTestPin)
-	if h.path != "" || len(*installs) != 0 {
-		t.Fatalf("project upgrade --to was handed to the pin (built %v)", *installs)
+	for _, tc := range []struct {
+		args     []string
+		want     string // the forge built
+		wantArgs string // what it runs
+	}{
+		{[]string{"project", "upgrade", "--check", "--to", skewTestPin}, skewTestPin, "project upgrade --check --to " + skewTestPin},
+		// A staged --to without a patch is that minor's .0, and the target
+		// forge is told so, so it writes that pin and knows it is the target.
+		{[]string{"project", "upgrade", "--to", "v1.12", "--allow-dirty"}, "v1.12.0", "project upgrade --to v1.12.0 --allow-dirty"},
+		{[]string{"project", "upgrade", "--to=1.12.0"}, "v1.12.0", "project upgrade --to=v1.12.0"},
+	} {
+		h, installs := armDelegation(t)
+		out, err := runCheck(t, tc.args...)
+		if err != nil {
+			t.Fatalf("%v: refused: %v", tc.args, err)
+		}
+		if want := "github.com/reliant-labs/forge/cmd/forge@" + tc.want; len(*installs) != 1 || (*installs)[0] != want {
+			t.Errorf("%v: built %v, want [%s]", tc.args, *installs, want)
+		}
+		if got := strings.Join(h.args, " "); got != tc.wantArgs {
+			t.Errorf("%v: ran %q, want %q", tc.args, got, tc.wantArgs)
+		}
+		if !strings.Contains(out, "runs under forge "+tc.want) {
+			t.Errorf("%v: the notice does not say which forge runs it:\n%s", tc.args, out)
+		}
+	}
+
+	// The entrypoint's decision is the same.
+	h, installs := armDelegation(t)
+	if handed, _, err := handOffForTest(t, "project", "upgrade", "--to", "v1.12.0"); !handed || err != nil || len(*installs) != 1 {
+		t.Fatalf("HandOffToPinned: handed=%v err=%v built %v", handed, err, *installs)
+	}
+	if got := strings.Join(h.args, " "); got != "project upgrade --to v1.12.0" {
+		t.Errorf("HandOffToPinned ran %q", got)
+	}
+}
+
+// --to naming this forge, --to that is not a version, and an override run
+// here, as before.
+func TestUpgrade_ExplicitTargetStaysHere(t *testing.T) {
+	skewedProject(t)
+	t.Setenv(forgedelegate.MarkerEnv, "")
+	for _, args := range [][]string{
+		{"project", "upgrade", "--check", "--to", skewTestBinary},
+		{"project", "upgrade", "--check", "--to", "dev"},
+		{"project", "upgrade", "--check", "--to", "v1.12.0", "--" + allowVersionSkewFlag},
+	} {
+		h, installs := armDelegation(t)
+		_, _ = runCheck(t, args...)
+		if h.path != "" || len(*installs) != 0 {
+			t.Errorf("%v was handed over (built %v)", args, *installs)
+		}
+	}
+}
+
+// When the target forge cannot be had, nothing runs, and the error names the
+// command to run with it.
+func TestUpgrade_UnobtainableTargetChangesNothing(t *testing.T) {
+	skewedProject(t)
+	t.Setenv(forgedelegate.MarkerEnv, "")
+	h, _ := armDelegation(t)
+	unobtainablePin(t)
+	_, err := runCheck(t, "project", "upgrade", "--to", "v1.12")
+	if err == nil {
+		t.Fatal("the upgrade ran although its target forge could not be had")
+	}
+	for _, want := range []string{"no such host", "Nothing ran", "go run github.com/reliant-labs/forge/cmd/forge@v1.12.0 project upgrade --to v1.12.0", "--allow-version-skew"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the failure does not mention %q:\n%v", want, err)
+		}
+	}
+	if h.path != "" {
+		t.Error("handed over a forge that was never built")
 	}
 }
 

@@ -128,6 +128,9 @@ func findReleaseBundle(ctx context.Context, projectDir, env, version string, led
 			// A snapshot bundle is recorded with its manifests layer inline
 			// (an env deploy's evidence snapshot, env_build_evidence.go).
 			blobs.ManifestsLayer = fetched.Manifests
+			// And its snapshot layer, when it carries the snapshot by
+			// layer reference (nil otherwise).
+			blobs.SnapshotLayer = fetched.SnapshotLayer
 		}
 		return releaseBundle{
 			Digest: fetched.Digest, Reference: repo + "@" + fetched.Digest, Pushed: true,

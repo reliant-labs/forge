@@ -468,6 +468,9 @@ func placeAndRecordBundle(ctx context.Context, projectDir, env string, ledger en
 	if seal != nil {
 		record.Snapshot, record.SnapshotDigest = &seal.Snapshot, seal.Digest
 		blobs.ManifestsLayer = seal.Layer
+		// Non-nil only when the snapshot did not fit in the config and
+		// the control plane reads it by layer reference.
+		blobs.SnapshotLayer, _ = built.Layer(release.BundleSnapshotLayer)
 	}
 	out, err := recordWrittenBundle(ctx, projectDir, env, ledger, record, blobs, placed, in)
 	out.Sealed = err == nil && seal != nil && out.Recorded

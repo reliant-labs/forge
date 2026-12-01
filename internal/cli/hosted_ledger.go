@@ -262,18 +262,23 @@ type wireGate struct {
 }
 
 type wirePromotion struct {
-	Snapshot          *release.Snapshot     `json:"snapshot,omitempty"`
-	SnapshotDigest    string                `json:"snapshotDigest,omitempty"`
-	BundleID          string                `json:"bundleId,omitempty"`
-	BundleDigest      string                `json:"bundleDigest,omitempty"`
-	ID                string                `json:"id"`
-	EnvironmentID     string                `json:"environmentId"`
-	ReleaseID         string                `json:"releaseId"`
-	ReleaseVersion    string                `json:"releaseVersion"`
-	Kind              string                `json:"kind"`
-	FromEnvironmentID string                `json:"fromEnvironmentId,omitempty"`
-	ResolvedArtifacts map[string]string     `json:"resolvedArtifacts,omitempty"`
-	ResolvedSources   map[string]wireSource `json:"resolvedSources,omitempty"`
+	Snapshot       *release.Snapshot `json:"snapshot,omitempty"`
+	SnapshotDigest string            `json:"snapshotDigest,omitempty"`
+	// LayeredSnapshot and LayeredSnapshotDigest are wireBundle's: the
+	// packed snapshot a promotion froze from a bundle that carries its
+	// snapshot by layer reference, in place of Snapshot/SnapshotDigest.
+	LayeredSnapshot       *release.Snapshot     `json:"layeredSnapshot,omitempty"`
+	LayeredSnapshotDigest string                `json:"layeredSnapshotDigest,omitempty"`
+	BundleID              string                `json:"bundleId,omitempty"`
+	BundleDigest          string                `json:"bundleDigest,omitempty"`
+	ID                    string                `json:"id"`
+	EnvironmentID         string                `json:"environmentId"`
+	ReleaseID             string                `json:"releaseId"`
+	ReleaseVersion        string                `json:"releaseVersion"`
+	Kind                  string                `json:"kind"`
+	FromEnvironmentID     string                `json:"fromEnvironmentId,omitempty"`
+	ResolvedArtifacts     map[string]string     `json:"resolvedArtifacts,omitempty"`
+	ResolvedSources       map[string]wireSource `json:"resolvedSources,omitempty"`
 	// Targets is DeployPromotion.targets (tag 26): the components a scoped
 	// deploy moved; empty for a whole-release promotion.
 	Targets          []string   `json:"targets,omitempty"`
@@ -900,13 +905,14 @@ func (s *hostedStore) promotionFromWire(env string, w wirePromotion) (release.Pr
 		// path stays auditable even when the name is unknown.
 		p.FromEnv = w.FromEnvironmentID
 	}
-	p.Snapshot = w.Snapshot
-	p.SnapshotDigest = w.SnapshotDigest
 	p.BundleID = w.BundleID
 	p.BundleDigest = w.BundleDigest
+	if p.Snapshot, p.SnapshotDigest, p.SnapshotLayered, err = frozenSnapshotFromWire(
+		w.Snapshot, w.SnapshotDigest, w.LayeredSnapshot, w.LayeredSnapshotDigest); err != nil {
+		return release.Promotion{}, fmt.Errorf("invalid frozen promotion snapshot: %w", err)
+	}
 	if p.Snapshot != nil {
-		digest, err := p.Snapshot.Digest()
-		if err != nil || digest != p.SnapshotDigest || !release.ValidDigest(p.BundleDigest) || p.BundleID == "" {
+		if !release.ValidDigest(p.BundleDigest) || p.BundleID == "" {
 			return release.Promotion{}, fmt.Errorf("invalid frozen promotion snapshot")
 		}
 		if p.Snapshot.Environment != env {

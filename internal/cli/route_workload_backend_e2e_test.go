@@ -568,8 +568,8 @@ func installEnvoyGateway(ctx context.Context, t *testing.T, kubeconfig string) {
 	// 1. Pinned standard-channel Gateway API CRDs (forge applies these
 	//    explicitly so the CRD surface matches the cloud install).
 	runE2E(ctx, t, "", env, "kubectl", "apply", "--server-side", "-f",
-		"https://github.com/kubernetes-sigs/gateway-api/releases/download/"+
-			e2eGatewayAPIVersion+"/standard-install.yaml")
+		downloadOrSkip(ctx, t, "https://github.com/kubernetes-sigs/gateway-api/releases/download/"+
+			e2eGatewayAPIVersion+"/standard-install.yaml"))
 	runE2E(ctx, t, "", env, "kubectl", "wait", "--for=condition=Established",
 		"crd/gateways.gateway.networking.k8s.io",
 		"crd/httproutes.gateway.networking.k8s.io", "--timeout=120s")
@@ -608,6 +608,35 @@ metadata:
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller
 `)
+}
+
+// downloadOrSkip fetches url into a temp file and returns its path. The
+// download is the host's network, not forge: when it fails (GitHub answered
+// a 618 on a CI runner) the test skips, naming the resource it could not get.
+func downloadOrSkip(ctx context.Context, t *testing.T, url string) string {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatalf("request %s: %v", url, err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Skipf("skip: cannot download %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Skipf("skip: cannot download %s: %v", url, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Skipf("skip: cannot download %s: status %d", url, resp.StatusCode)
+	}
+	path := filepath.Join(t.TempDir(), filepath.Base(url))
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+	return path
 }
 
 func installEnvoyGatewayCRDs(ctx context.Context, t *testing.T, env []string) {

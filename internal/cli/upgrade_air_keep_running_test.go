@@ -12,10 +12,19 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
+// pinnedAirTemplateData renders a scaffolded air config for a project pinned
+// to ForgeVersion, as the generator does.
+type pinnedAirTemplateData struct{ Name, ForgeVersion string }
+
+// ForgeAtLeast reports whether ForgeVersion has everything release has.
+func (d pinnedAirTemplateData) ForgeAtLeast(release string) bool {
+	return templates.ForgeAtLeast(d.ForgeVersion, release)
+}
+
 // renderAirConfig renders a scaffolded air config for a project pinned to pin.
 func renderAirConfig(t *testing.T, tmpl, name, pin string) string {
 	t.Helper()
-	b, err := templates.ProjectTemplates().Render(tmpl, airTemplateData{Name: name, ForgeVersion: pin})
+	b, err := templates.ProjectTemplates().Render(tmpl, pinnedAirTemplateData{Name: name, ForgeVersion: pin})
 	if err != nil {
 		t.Fatalf("render %s: %v", tmpl, err)
 	}

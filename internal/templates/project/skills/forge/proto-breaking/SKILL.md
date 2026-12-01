@@ -122,11 +122,9 @@ version: v2
 breaking:
   use:
     - FILE
-  except:
-    - RPC_SAME_IDEMPOTENCY_LEVEL
 ```
 
-The one exception is `RPC_SAME_IDEMPOTENCY_LEVEL`. `forge lint` asks every read rpc to declare `option idempotency_level = NO_SIDE_EFFECTS;`, and adding it to a shipped rpc breaks no client: older clients keep POSTing, and the server accepts a GET as well. buf cannot tell that from the breaking direction (dropping the option from a read), which the same lint fails. An older `buf.yaml` gets the exception from `forge fix buf-breaking-idempotency`.
+Keep `RPC_SAME_IDEMPOTENCY_LEVEL` enabled. The scaffolded proto-breaking workflow compares against the base branch and filters only UNKNOWN-to-NO_SIDE_EFFECTS or UNKNOWN-to-IDEMPOTENT findings: older clients keep POSTing, while the server gains a guarantee. Removing or changing a shipped guarantee still fails, including RPCs such as Health that name-based lint does not classify. Other findings and tool errors also fail closed. `forge fix buf-breaking-idempotency` updates an older scaffolded workflow; customized workflows need manual integration. Direct `buf breaking` remains conservative and reports even additive declarations.
 
 A clean exit means the change is non-breaking. A non-empty output lists each rule violation with file/line — fix or deprecate-then-rev each one.
 

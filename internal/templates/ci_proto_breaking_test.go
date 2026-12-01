@@ -55,8 +55,17 @@ func TestProtoBreakingWorkflow_BreakingOnly(t *testing.T) {
 	if buf == nil {
 		t.Fatal("no bufbuild/buf-action step")
 	}
+	var directional *protoBreakingStep
+	for i := range steps {
+		if steps[i].Name == "Check directional proto compatibility" {
+			directional = &steps[i]
+		}
+	}
+	if directional == nil || directional.If != buf.If || !strings.Contains(directional.Run, "buf breaking --against") {
+		t.Fatal("buf-action must be followed by a baseline-aware compatibility gate with the same condition")
+	}
 	for input, want := range map[string]string{
-		"breaking":   "true",
+		"breaking":   "false",
 		"lint":       "false",
 		"format":     "false",
 		"push":       "false",
@@ -72,6 +81,63 @@ func TestProtoBreakingWorkflow_BreakingOnly(t *testing.T) {
 	}
 	if buf.If == "" {
 		t.Error("buf-action runs unconditionally, so the first PR that introduces protos fails with `had no .proto files`")
+	}
+}
+
+// Exercise the rendered gate with real buf findings, not name-based lint.
+func TestProtoBreakingWorkflow_DirectionalIdempotency(t *testing.T) {
+	if testing.Short() {
+		t.Skip("executes buf against temporary modules")
+	}
+	for _, tool := range []string{"buf", "jq", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not on PATH")
+		}
+	}
+	var script string
+	for _, step := range renderProtoBreakingSteps(t) {
+		if step.Name == "Check directional proto compatibility" {
+			script = step.Run
+		}
+	}
+	if script == "" {
+		t.Fatal("missing directional compatibility check")
+	}
+	for _, tc := range []struct {
+		name, before, after string
+		pass                bool
+	}{
+		{"Health gains GET", "", "NO_SIDE_EFFECTS", true},
+		{"Health loses GET", "NO_SIDE_EFFECTS", "", false},
+		{"Health loses idempotency", "IDEMPOTENT", "", false},
+		{"Health changes guarantee", "IDEMPOTENT", "NO_SIDE_EFFECTS", false},
+		{"Health gains idempotency", "", "IDEMPOTENT", true},
+		{"Health unchanged", "NO_SIDE_EFFECTS", "NO_SIDE_EFFECTS", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			module := func(level string) string {
+				dir := t.TempDir()
+				option := ""
+				if level != "" {
+					option = "option idempotency_level = " + level + ";"
+				}
+				proto := "syntax = \"proto3\"; package test.v1; message Request {} message Response {} service Service { rpc Health(Request) returns (Response) { " + option + " } }"
+				for path, text := range map[string]string{"buf.yaml": "version: v2\nmodules:\n  - path: .\nbreaking:\n  use:\n    - FILE\n", "service.proto": proto} {
+					if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return dir
+			}
+			before, after := module(tc.before), module(tc.after)
+			run := strings.ReplaceAll(script, ".git#branch=origin/${BASE_REF}", before)
+			cmd := exec.Command("bash", "-c", run)
+			cmd.Dir = after
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.pass {
+				t.Fatalf("pass=%v, error=%v\n%s", tc.pass, err, out)
+			}
+		})
 	}
 }
 

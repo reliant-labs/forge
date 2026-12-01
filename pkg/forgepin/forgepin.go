@@ -11,7 +11,9 @@
 //	import _ "github.com/reliant-labs/forge/cli" // in the host's main, which embeds forge anyway
 //
 // Without it there is no embedded forge to compare a pin against, and Resolve
-// returns ErrNotEmbedded.
+// returns ErrNotEmbedded. Neither this package nor pkg/skills links the CLI, so
+// a host that drops its last forge/cli import (moving skill calls to
+// pkg/skills, say) must add the blank import above.
 package forgepin
 
 import (
@@ -57,7 +59,7 @@ type Forge struct {
 
 // ErrNotEmbedded is Resolve's error when the binary does not link forge's CLI
 // (github.com/reliant-labs/forge/cli), so no forge is embedded to decide.
-var ErrNotEmbedded = errors.New("forgepin: the forge CLI is not linked into this binary (import github.com/reliant-labs/forge/cli)")
+var ErrNotEmbedded = errors.New(`forgepin: the forge CLI is not linked into this binary — add import _ "github.com/reliant-labs/forge/cli" to its main package (pkg/forgepin and pkg/skills do not link it)`)
 
 // Resolve makes the embedded forge's hand-off decision for the forge command
 // command ("skill load", "skill list") in projectRoot, and resolves the

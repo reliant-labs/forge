@@ -1,6 +1,14 @@
 {
   "output": {
     "applier": null,
+    "cluster_target": {
+      "cluster": "k3d-acme",
+      "connected_cluster": null,
+      "domain": null,
+      "image_pull_secrets": [],
+      "namespace": "acme-dev",
+      "platform": null
+    },
     "clusters": [],
     "config_maps": [],
     "connected_clusters": null,
@@ -33,12 +41,105 @@
           "memoryMiB": 256,
           "mode": "cache"
         }
+      },
+      {
+        "cluster": "k3d-acme",
+        "name": "jobs",
+        "namespace": "acme-dev",
+        "password_secret": "FORGE_KVS_JOBS_PASSWORD",
+        "runtime": "cluster",
+        "spec": {
+          "deletionPolicy": "retain",
+          "engine": "valkey",
+          "memoryMiB": 512,
+          "mode": "durable",
+          "storageGiB": 1
+        }
       }
     ],
     "kubeconfig_secrets": [],
     "lifecycle": null,
     "manifest_owners": [],
-    "manifests": [],
+    "manifests": [
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/managed-by": "forge",
+            "forge.dev/cluster": "k3d-acme",
+            "forge.dev/env": "dev",
+            "pod-security.kubernetes.io/audit": "restricted",
+            "pod-security.kubernetes.io/enforce": "restricted",
+            "pod-security.kubernetes.io/warn": "restricted"
+          },
+          "name": "acme-dev"
+        }
+      },
+      {
+        "apiVersion": "forge.dev/v1alpha1",
+        "kind": "Workload",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/managed-by": "forge",
+            "app.kubernetes.io/name": "worker",
+            "app.kubernetes.io/part-of": "acme",
+            "forge.dev/cluster": "k3d-acme",
+            "forge.dev/env": "dev"
+          },
+          "name": "worker",
+          "namespace": "acme-dev"
+        },
+        "spec": {
+          "env": [
+            {
+              "keyValueStoreRef": {
+                "key": "url",
+                "name": "jobs"
+              },
+              "name": "REDIS_URL"
+            },
+            {
+              "name": "OTEL_SERVICE_NAME",
+              "value": "worker"
+            },
+            {
+              "name": "OTEL_RESOURCE_ATTRIBUTES",
+              "value": "deployment.environment.name=dev,service.namespace=acme"
+            }
+          ],
+          "image": "localhost:5051/acme-worker:latest",
+          "kind": "worker",
+          "replicas": 1,
+          "resources": {
+            "cpuRequestMillicores": 250,
+            "memoryRequestBytes": 1073741824
+          }
+        }
+      },
+      {
+        "apiVersion": "forge.dev/v1alpha1",
+        "kind": "ManagedKeyValueStore",
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/managed-by": "forge",
+            "app.kubernetes.io/name": "jobs",
+            "app.kubernetes.io/part-of": "acme",
+            "forge.dev/cluster": "k3d-acme",
+            "forge.dev/env": "dev"
+          },
+          "name": "jobs",
+          "namespace": "acme-dev"
+        },
+        "spec": {
+          "deletionPolicy": "retain",
+          "engine": "valkey",
+          "memoryMiB": 512,
+          "mode": "durable",
+          "storageGiB": 1
+        }
+      }
+    ],
     "network_policy": null,
     "overrides": {},
     "project": "acme",
@@ -47,6 +148,16 @@
     "required_dns": [],
     "required_secrets": [],
     "runtime_classes": [],
+    "secret_provider": {
+      "generate": {
+        "FORGE_KVS_JOBS_PASSWORD": {
+          "bytes": 24,
+          "encoding": "hex"
+        }
+      },
+      "path": "secrets/dev.yaml",
+      "type": "file"
+    },
     "workloads": [
       {
         "build": {
@@ -258,6 +369,49 @@
             "startupPath": "/readyz",
             "timeoutSeconds": 3
           },
+          "replicas": 1,
+          "resources": {
+            "cpuRequestMillicores": 250,
+            "memoryRequestBytes": 1073741824
+          }
+        }
+      },
+      {
+        "build": null,
+        "build_image": null,
+        "image": "",
+        "kind": "worker",
+        "name": "worker",
+        "release_inputs": {},
+        "runtime": {
+          "cluster": "k3d-acme",
+          "connected_cluster": null,
+          "domain": null,
+          "image_pull_secrets": [],
+          "namespace": "acme-dev",
+          "platform": null,
+          "type": "cluster"
+        },
+        "spec": {
+          "env": [
+            {
+              "keyValueStoreRef": {
+                "key": "url",
+                "name": "jobs"
+              },
+              "name": "REDIS_URL"
+            },
+            {
+              "name": "OTEL_SERVICE_NAME",
+              "value": "worker"
+            },
+            {
+              "name": "OTEL_RESOURCE_ATTRIBUTES",
+              "value": "deployment.environment.name=dev,service.namespace=acme"
+            }
+          ],
+          "image": "localhost:5051/acme-worker:latest",
+          "kind": "worker",
           "replicas": 1,
           "resources": {
             "cpuRequestMillicores": 250,

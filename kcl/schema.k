@@ -1762,10 +1762,16 @@ schema KeyValueStore:
         renders nothing for it and hands the referrer its `redis://` URL, a
         reference (forge.ManagedSecret / forge.SecretRef), never a literal.
         Only the `url` key is known.
-      * `forge.OnCluster {target}` — reserved for cluster provisioning;
-        render refuses it until manifest extraction supports
-        ManagedKeyValueStore. Use forge.KeyValueStoreExternal for a store
-        you operate in the meantime.
+      * `forge.OnCluster {target}` — a Valkey on a cluster you run, in the
+        target's namespace (or `namespace`): a forge.dev ManagedKeyValueStore
+        record that forge expands into plain objects (a one-pod StatefulSet,
+        its Services and its config); the cluster needs nothing installed.
+        A pod in that namespace reaches it. Its password is the Secret
+        `forge-kvs-<name>`, which the env must supply: on forge.FileSecrets (a
+        cluster forge creates) forge mints it into the env's secret file and
+        writes the Secret, and anywhere else declare
+        `forge.key_value_store_secret(name, namespace, store)` in
+        `required_secrets`.
       * `forge.OnHosted {}` — Reliant hosting runs it, one dedicated Valkey
         with its own volume in the env's namespace, published as a
         ManagedKeyValueStore. Only a hosted workload can reach it; `namespace`
@@ -1849,6 +1855,43 @@ schema KeyValueStoreExternal:
     """
     type: "external" = "external"
     url: SecretRef | ManagedSecret
+
+# The namespace a store on forge.OnCluster lands in: its own override, else
+# its target's.
+_kvs_namespace = lambda s: KeyValueStore -> str {
+    s.namespace or s.runtime.target.namespace
+}
+
+# The credential Secret of a store forge renders or the platform runs
+# (deploy.KeyValueStoreCredentialSecretName).
+_kvs_secret_name = lambda name: str -> str {
+    "forge-kvs-${name}"
+}
+
+# The secret-store name a store's password is kept under: by a
+# forge.FileSecrets env (forge mints it into the file) and by
+# forge.key_value_store_secret (generated into the store).
+_kvs_password_secret = lambda name: str -> str {
+    "FORGE_KVS_${name.upper().replace('-', '_')}_PASSWORD"
+}
+
+# Does a required_secrets entry supply store `s`'s credential Secret: its
+# name, in the store's namespace, carrying every key a reference reads?
+_kvs_required_supplies = lambda s: KeyValueStore, required: [any] -> bool {
+    any r in required { r.name == _kvs_secret_name(s.name) and r.namespace == _kvs_namespace(s) and all k in KEY_VALUE_STORE_REF_KEYS { k in r.keys } }
+}
+
+# Does forge mint store `s`'s password itself: a cluster store in an env on
+# forge.FileSecrets (a cluster forge creates) whose credential no
+# required_secrets entry supplies.
+_kvs_minted = lambda s: KeyValueStore, provider: any, required: [any] -> bool {
+    s.runtime.type == "cluster" and provider and provider.type == "file" and not _kvs_required_supplies(s, required)
+}
+
+# The stores on forge.OnCluster whose credential Secret nothing supplies.
+_kvs_unsupplied = lambda stores: [KeyValueStore], provider: any, required: [any] -> [str] {
+    [s.name for s in stores if s.runtime.type == "cluster" and not _kvs_required_supplies(s, required) and not (provider and provider.type == "file")]
+}
 
 # The stores on a cluster or on hosting that share a name with a workload of
 # the env (each is a Service of its name in the env's namespace).
@@ -6433,6 +6476,52 @@ database_read_only_secret = lambda database: str, namespace: str, store: HostedS
     }
 }
 
+key_value_store_secret = lambda name: str, namespace: str, store: HostedStore | OpenBaoStore -> ExternalSecret {
+    """The credential Secret of a forge.KeyValueStore on forge.OnCluster:
+    `forge-kvs-<name>` in the store's namespace, which the store's Valkey
+    reads its password from and every forge.KeyValueStoreRef reads.
+
+        required_secrets = [forge.key_value_store_secret("queue", "acme-prod", forge.HostedStore {org = "<org>", env_id = "<env>"})]
+
+    Generated OpenBao credentials are currently refused: provision the value
+    yourself and declare an ExternalSecret with StoreSource.data/templates
+    and no generate until create-only OpenBao generation is supported.
+
+    A random password is generated INTO the store once (create-only, never
+    overwritten), pinned to version 1 and `immutable`, so nothing rotates it
+    by accident, and ESO syncs it with the other four keys a reference reads
+    (url, host, port, username) templated from it, so a client's URL and the
+    password the store checks always agree. The password is hex, so it needs
+    no escaping in the URL.
+
+    `namespace` is the store's own: its OnCluster target's namespace, or its
+    `namespace` override. An env on forge.FileSecrets (a cluster forge
+    creates) needs none of this: forge mints the password into the env's
+    secret file and writes the Secret itself."""
+    assert store.type != "openbao", "key_value_store_secret: generated OpenBao credentials are not supported until create-only generation is wired into the converge hook. Provision the password in OpenBao yourself and declare an ExternalSecret with StoreSource.data/templates and no generate, or use a HostedStore"
+    _pw = _kvs_password_secret(name)
+    _host = "${name}.${namespace}.svc"
+    ExternalSecret {
+        name = _kvs_secret_name(name)
+        namespace = namespace
+        keys = KEY_VALUE_STORE_REF_KEYS
+        reason = "credential of key-value store ${name} (its Valkey's password, and what a forge.KeyValueStoreRef reads)"
+        source = StoreSource {
+            store = store
+            data = {"password" = _pw}
+            templates = {
+                "url" = "redis://default:{{ .password }}@${_host}:${_VALKEY_CONTAINER_PORT}/0"
+                "host" = _host
+                "port" = str(_VALKEY_CONTAINER_PORT)
+                "username" = "default"
+            }
+            generate = {"${_pw}" = GeneratedSecret {kind = "random", bytes = 24, encoding = "hex"}}
+            pin = {"${_pw}" = 1}
+            immutable = [_pw]
+        }
+    }
+}
+
 # --- Bootstrap -------------------------------------------------------------
 
 schema GCPSecretManager:
@@ -10335,6 +10424,11 @@ schema Bundle:
             "Bundle.key_value_stores ${[s.name for s in key_value_stores if s.runtime.type == 'compose' and s.runtime.service not in [w.name for w in workloads]]} are on a forge.KeyValueStoreOnCompose that no workload runs: add `forge.valkey_workload(<the KeyValueStore>)` to Bundle.workloads (it binds docker-compose.yml's `valkey` service)"
         len(_duplicates([s.runtime.service for s in key_value_stores if s.runtime.type == "compose"])) == 0, \
             "Bundle.key_value_stores: compose service ${_duplicates([s.runtime.service for s in key_value_stores if s.runtime.type == 'compose'])} runs more than one store: one Valkey runs one store (its mode and memory are the store's), so give each its own compose service (`service` on the KeyValueStoreOnCompose, a copy of docker-compose.yml's `valkey` service under that name)"
+        # A cluster store's Valkey reads its password from forge-kvs-<name>,
+        # so something in the env must supply that Secret, or the pod never
+        # starts.
+        len(_kvs_unsupplied(key_value_stores, secret_provider, required_secrets)) == 0, \
+            "Bundle.key_value_stores ${_kvs_unsupplied(key_value_stores, secret_provider, required_secrets)} are on forge.OnCluster, whose Valkey reads its password from the Secret forge-kvs-<name> (keys ${KEY_VALUE_STORE_REF_KEYS}) in its namespace, and nothing in this env supplies it. On a cluster forge creates, declare `secret_provider = forge.FileSecrets {}` and forge mints the password into the env's secret file; otherwise add `forge.key_value_store_secret(\"<name>\", \"<namespace>\", forge.OpenBaoStore {})` (or a forge.HostedStore) to required_secrets, or a forge.ExternalSecret of that name, namespace and keys you provision yourself"
         # A forge.EmailRef names an Email, so the name is unique.
         len(_duplicates([e.name for e in emails])) == 0, \
             "Bundle.emails: an email name is declared twice: ${_duplicates([e.name for e in emails])}. forge.EmailRef names one"

@@ -294,7 +294,7 @@ func HealthAPIVersion(kind string) (string, bool) {
 		return "batch/v1", true
 	case "ExternalSecret":
 		return "external-secrets.io/v1", true
-	case "Workload", "ManagedDatabase", "StaticSite":
+	case "Workload", "ManagedDatabase", "ManagedKeyValueStore", "StaticSite":
 		return forgeTierAPIVersion, true
 	}
 	return "", false
@@ -337,7 +337,7 @@ status.conditions.exists(c, c.type == 'Suspended' && c.status == 'True' &&
 // ForgeTierHealthExprs is one expression per forge.dev tier kind, for an
 // applier that waits on every object it applies (Wait).
 func ForgeTierHealthExprs() []HealthCheckExpr {
-	kinds := []string{"Workload", "ManagedDatabase", "StaticSite"}
+	kinds := []string{"Workload", "ManagedDatabase", "ManagedKeyValueStore", "StaticSite"}
 	out := make([]HealthCheckExpr, 0, len(kinds))
 	for _, kind := range kinds {
 		out = append(out, HealthCheckExpr{

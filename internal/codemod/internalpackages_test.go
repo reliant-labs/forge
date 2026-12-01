@@ -266,6 +266,52 @@ func TestInternalPackages_BlockedByTheProjectsOwnPackage(t *testing.T) {
 	}
 }
 
+func TestInternalPackages_PreservesUnverifiedDestinations(t *testing.T) {
+	for _, name := range []string{"config_gen.go", "roots_gen.go"} {
+		for _, kind := range []string{"modified", "disowned", "other generator", "unstamped forge"} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				rel := "internal/config/" + name
+				body := ipStamped(t, rel, ipConfigGen)
+				switch kind {
+				case "modified":
+					body += "\nconst Custom = 1\n"
+				case "other generator":
+					body = strings.Replace(ipConfigGen, "by forge", "by another-tool", 1)
+				case "unstamped forge":
+					body = ipConfigGen
+				}
+				dir := writeTree(t, ipProject(map[string]string{rel: body}))
+				if kind == "disowned" {
+					cs, err := checksums.Load(dir)
+					if err != nil {
+						t.Fatal(err)
+					}
+					cs.Disowned[rel] = checksums.DisownedEntry{Reason: "project-owned"}
+					if err := checksums.Save(dir, cs); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before := snapshot(t, dir)
+				for _, write := range []bool{false, true} {
+					rep := runIP(t, dir, write)
+					if len(rep.Blocked) == 0 || !strings.Contains(strings.Join(rep.Blocked, "\n"), rel) || rep.Changed() {
+						t.Fatalf("write=%v: report = %+v", write, rep)
+					}
+					after := snapshot(t, dir)
+					if len(after) != len(before) {
+						t.Fatal("blocked move added or removed files")
+					}
+					for path, want := range before {
+						if after[path] != want {
+							t.Errorf("blocked move changed %s", path)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestInternalPackages_HalfFinishedMoveIsReplaced(t *testing.T) {
 	// Unedited forge renders (their forge:hash verifies) are disposable.
 	dir := writeTree(t, ipProject(map[string]string{

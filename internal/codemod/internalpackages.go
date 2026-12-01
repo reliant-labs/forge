@@ -25,7 +25,7 @@ import (
 // internalpackages.go — `forge fix internal-packages`, the opt-in move of a
 // project's generated config and middleware packages from pkg/ to internal/.
 //
-// Before v1.15.0 forge emitted them at <module>/pkg/config and
+// Before v1.19.0 forge emitted them at <module>/pkg/config and
 // <module>/pkg/middleware, which published plumbing as the module's semver
 // API. A project scaffolded since gets internal/config and internal/middleware.
 // An older project keeps generating at pkg/ with no change (the layout is read
@@ -49,12 +49,12 @@ import (
 func init() {
 	register(Codemod{
 		Name:    projconfig.InternalPackagesCodemod,
-		Version: "v1.15.0",
-		Short:   "Move the generated config and middleware packages from pkg/ to internal/ (new projects get internal/ since v1.15.0)",
+		Version: "v1.19.0",
+		Short:   "Move the generated config and middleware packages from pkg/ to internal/ (new projects get internal/ since v1.19.0)",
 		Long: `Move the project's generated config and middleware packages out of the module's
 public API.
 
-Until v1.15.0 forge emitted <module>/pkg/config (config_gen.go, roots_gen.go)
+Until v1.19.0 forge emitted <module>/pkg/config (config_gen.go, roots_gen.go)
 and <module>/pkg/middleware (middleware.go, procedures_gen.go, the MCP tool
 table) — plumbing that a module at v1 then owed its importers semver for. A
 project scaffolded since gets internal/config and internal/middleware. An

@@ -18,7 +18,7 @@ import (
 // They are implementation plumbing, so a project scaffolded today gets them
 // under internal/ — internal/config and internal/middleware — where Go keeps
 // them out of the project's public, semver-bound API. Projects scaffolded
-// before v1.15.0 have them at pkg/config and pkg/middleware, and keep them
+// before v1.19.0 have them at pkg/config and pkg/middleware, and keep them
 // there with no change: the layout is DERIVED from the tree, so a project
 // whose pkg/config already holds forge's config package stays on pkg/ until
 // `forge fix internal-packages` moves it. A project that wants either
@@ -45,13 +45,13 @@ import (
 // Each is the package's directory relative to the project root, which is
 // also its import path relative to the module path.
 const (
-	// ConfigPackageInternal is where a project scaffolded since v1.15.0
+	// ConfigPackageInternal is where a project scaffolded since v1.19.0
 	// gets its generated config package.
 	ConfigPackageInternal = "internal/config"
 	// ConfigPackageLegacy is where earlier projects have it.
 	ConfigPackageLegacy = "pkg/config"
 	// MiddlewarePackageInternal is where a project scaffolded since
-	// v1.15.0 gets its middleware package.
+	// v1.19.0 gets its middleware package.
 	MiddlewarePackageInternal = "internal/middleware"
 	// MiddlewarePackageLegacy is where earlier projects have it.
 	MiddlewarePackageLegacy = "pkg/middleware"
@@ -90,12 +90,12 @@ type GoLayout struct {
 	MiddlewareDir string
 }
 
-// DefaultGoLayout is the layout of a project scaffolded since v1.15.0.
+// DefaultGoLayout is the layout of a project scaffolded since v1.19.0.
 func DefaultGoLayout() GoLayout {
 	return GoLayout{ConfigDir: ConfigPackageInternal, MiddlewareDir: MiddlewarePackageInternal}
 }
 
-// LegacyGoLayout is the layout of a project scaffolded before v1.15.0.
+// LegacyGoLayout is the layout of a project scaffolded before v1.19.0.
 func LegacyGoLayout() GoLayout {
 	return GoLayout{ConfigDir: ConfigPackageLegacy, MiddlewareDir: MiddlewarePackageLegacy}
 }
@@ -324,7 +324,7 @@ func validateLayout(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 		line, col := findNodePos(root, []string{"layout", key})
 		out = append(out, validationIssue{line: line, column: col,
 			msg: fmt.Sprintf("layout.%s value %q is invalid", key, raw),
-			fix: fmt.Sprintf("use %s (the default for a new project) or %s (the layout of a project scaffolded before v1.15.0), or drop the key to derive it from the tree.", internal, legacy)})
+			fix: fmt.Sprintf("use %s (the default for a new project) or %s (the layout of a project scaffolded before v1.19.0), or drop the key to derive it from the tree.", internal, legacy)})
 	}
 	check("config_package", cfg.Layout.ConfigPackage, ConfigPackageLegacy, ConfigPackageInternal)
 	check("middleware_package", cfg.Layout.MiddlewarePackage, MiddlewarePackageLegacy, MiddlewarePackageInternal)

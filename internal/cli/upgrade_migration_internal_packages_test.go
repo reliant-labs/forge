@@ -2,7 +2,7 @@ package cli
 
 import "testing"
 
-// The v1.15.0 internal-packages playbook is offered where the project's
+// The v1.19.0 internal-packages playbook is offered where the project's
 // generated config or middleware package is still at pkg/ because the tree
 // says so, and not where it moved, re-exports, or was pinned by hand.
 func TestV1150InternalPackagesPlaybook_DetectionReadsTheTree(t *testing.T) {
@@ -12,14 +12,14 @@ func TestV1150InternalPackagesPlaybook_DetectionReadsTheTree(t *testing.T) {
 	}
 	var m migrationMeta
 	for _, meta := range metas {
-		if meta.ID == "v1.15.0/internal-packages" {
+		if meta.ID == "v1.19.0/internal-packages" {
 			m = meta
 		}
 	}
 	if m.ID == "" {
-		t.Fatal("no shipped playbook v1.15.0/internal-packages")
+		t.Fatal("no shipped playbook v1.19.0/internal-packages")
 	}
-	if m.Version != "v1.15.0" || m.SkillPath != "migrations/v1.15.0/internal-packages" || m.Detection != "forge-detect internal-packages" {
+	if m.Version != "v1.19.0" || m.SkillPath != "migrations/v1.19.0/internal-packages" || m.Detection != "forge-detect internal-packages" {
 		t.Errorf("meta = %+v", m)
 	}
 	if len(m.Automation) != 0 {

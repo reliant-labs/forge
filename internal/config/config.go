@@ -187,7 +187,7 @@ type ProjectConfig struct {
 	// Layout pins where forge emits the project's generated config and
 	// middleware packages. Absent, both are derived from the tree (see
 	// golayout.go): internal/ for a new project, pkg/ for one scaffolded
-	// before v1.15.0. Resolve through [ProjectConfig.GoLayout].
+	// before v1.19.0. Resolve through [ProjectConfig.GoLayout].
 	Layout LayoutConfig `yaml:"layout,omitempty"`
 	// NOTE: there is intentionally NO `auth:` block. Authentication is owned
 	// code — internal/app/auth.go's SetupAuth picks the validator, and

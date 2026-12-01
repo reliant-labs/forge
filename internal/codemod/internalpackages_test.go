@@ -47,7 +47,7 @@ func TestInternalPackages_Registration(t *testing.T) {
 	if !ok {
 		t.Fatal("not registered")
 	}
-	if c.Version != "v1.15.0" || c.Upgrade || !c.OptIn || !c.CleanTree || c.Scoped || c.Short == "" || c.Long == "" {
+	if c.Version != "v1.19.0" || c.Upgrade || !c.OptIn || !c.CleanTree || c.Scoped || c.Short == "" || c.Long == "" {
 		t.Errorf("registration = %+v", c)
 	}
 }

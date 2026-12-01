@@ -7,7 +7,7 @@ description: Authentication — managed identity as the default (forge.ManagedId
 
 Authentication is a **middleware, nothing more**: an interceptor validates the request's credential — a bearer token, or an API key — and puts `*Claims` on the context, **fail-closed** — no credential, or an invalid one, is rejected before any handler runs. Forge scaffolds the validator choice in OWNED code (`internal/app/auth.go`) and wires the interceptor.
 
-**Which RPCs are callable without credentials is declared in the proto**, per rpc, with `option (forge.v1.method) = { auth_required: false }` — projected into `internal/middleware/procedures_gen.go`, which the interceptor reads. No second list to keep in step. (Before v1.15.0 the package was `pkg/middleware`; a project not yet moved by `forge fix internal-packages` still has it there.)
+**Which RPCs are callable without credentials is declared in the proto**, per rpc, with `option (forge.v1.method) = { auth_required: false }` — projected into `internal/middleware/procedures_gen.go`, which the interceptor reads. No second list to keep in step. (Before v1.19.0 the package was `pkg/middleware`; a project not yet moved by `forge fix internal-packages` still has it there.)
 
 Everything downstream reads the context: `middleware.GetUser(ctx)` answers **who the caller is**. What that caller may DO, and which rows they may see, is application policy no annotation can express.
 

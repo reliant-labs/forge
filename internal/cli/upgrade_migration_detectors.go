@@ -68,7 +68,7 @@ func migrationDetector(name string) (func(projectRoot string) bool, bool) {
 	return nil, false
 }
 
-// projectOnLegacyGoLayout is the v1.15.0 internal-packages playbook's
+// projectOnLegacyGoLayout is the v1.19.0 internal-packages playbook's
 // detection (`forge-detect internal-packages`): whether the project's
 // generated config or middleware package is still at pkg/config or
 // pkg/middleware, as the tree shows it (config.GoLayoutFor, the resolver

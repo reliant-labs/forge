@@ -31,7 +31,7 @@ func middlewareDests(files []managedFile) []string {
 	return out
 }
 
-// A project scaffolded before v1.15.0 keeps its middleware package at
+// A project scaffolded before v1.19.0 keeps its middleware package at
 // pkg/middleware: upgrade follows the resolved layout, and a new project
 // gets internal/middleware.
 func TestManagedFilesForDir_FollowsResolvedMiddlewareLayout(t *testing.T) {

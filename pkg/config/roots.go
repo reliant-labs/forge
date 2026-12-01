@@ -13,7 +13,7 @@ import (
 // validation its process runs at boot.
 //
 // A project's generated roots_gen.go (in its config package: internal/config,
-// or pkg/config on the pre-v1.15.0 layout) returns one Root per root
+// or pkg/config on the pre-v1.19.0 layout) returns one Root per root
 // (Roots, RootNamed, ValidateRootEnv): the command that runs it, every
 // environment variable it reaches and the configs its process loads. It is
 // the same reach deploy/kcl/config_gen.k's ROOTS projects, as Go another

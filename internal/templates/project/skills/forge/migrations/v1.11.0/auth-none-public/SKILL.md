@@ -42,7 +42,7 @@ rewrite them; this playbook is the edit.
    trust stays `true`; say so above it with
    `// forge:lint-disable-next-line forge-auth-required-no-sign-in: <who calls it>`.
    Then run `forge generate`: `procedures_gen.go` in your middleware package (`pkg/middleware`, or
-   `internal/middleware` since v1.15.0) follows the
+   `internal/middleware` since v1.19.0) follows the
    proto.
 2. **Stop the frontend asking for a session.** In each frontend under
    `frontends/`:

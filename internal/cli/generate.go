@@ -94,7 +94,7 @@ What it writes, in order:
     file per .proto, so independent proto changes merge cleanly)
   - each frontend's TypeScript stubs, hooks, CRUD pages, nav and mocks
   - internal/config/ from proto/<project>/config/v1/, the typed config loader
-    (pkg/config/ in a project scaffolded before v1.15.0)
+    (pkg/config/ in a project scaffolded before v1.19.0)
   - internal/handlers/<svc>/: a stub for every rpc no handler implements yet,
     and the CRUD wiring of every entity (an entity is a table in the APPLIED
     schema that a service's CRUD rpcs name; the schema comes from running
@@ -105,7 +105,7 @@ What it writes, in order:
     the components and Deps keys reconciled into compose.go); cmd/<bin>/
     commands and roots
   - internal/middleware/procedures_gen.go, the per-rpc auth and deadline table
-    (pkg/middleware/ in a project scaffolded before v1.15.0)
+    (pkg/middleware/ in a project scaffolded before v1.19.0)
   - deploy/: KCL config, observability dashboards and alert defaults, CI
     workflows, seed data
 then go mod tidy, goimports, and a validating go build of the whole tree.

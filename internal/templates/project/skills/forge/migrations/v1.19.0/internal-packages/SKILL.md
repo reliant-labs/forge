@@ -1,26 +1,26 @@
 ---
-name: migrations/v1.15.0/internal-packages
-description: A new project's generated config and middleware packages live at internal/config and internal/middleware (forge v1.15.0), no longer pkg/config and pkg/middleware, so they stop being public semver API of the module. Nothing changes for an existing project: forge reads the layout from the tree, and a project whose pkg/config or pkg/middleware holds forge's package keeps generating there. It is opt-in. `forge fix internal-packages` moves both packages, rewrites every import across the module (tests, examples, e2e, cmd, nested modules), the path mentions in yaml, Taskfile and .golangci.yml, and drops a forge.yaml `layout:` pin that holds the project on pkg/; it lists prose mentions and importers outside the module as follow-ups. A module that other modules import re-exports what they need from a pkg/ package of its own. Use when `forge project upgrade list` offers this playbook, when you want the config and middleware packages out of your public API, or when `forge generate` reports a half-finished pkg/ to internal/ move.
-version: v1.15.0
+name: migrations/v1.19.0/internal-packages
+description: A new project's generated config and middleware packages live at internal/config and internal/middleware (forge v1.19.0), no longer pkg/config and pkg/middleware, so they stop being public semver API of the module. Nothing changes for an existing project: forge reads the layout from the tree, and a project whose pkg/config or pkg/middleware holds forge's package keeps generating there. It is opt-in. `forge fix internal-packages` moves both packages, rewrites every import across the module (tests, examples, e2e, cmd, nested modules), the path mentions in yaml, Taskfile and .golangci.yml, and drops a forge.yaml `layout:` pin that holds the project on pkg/; it lists prose mentions and importers outside the module as follow-ups. A module that other modules import re-exports what they need from a pkg/ package of its own. Use when `forge project upgrade list` offers this playbook, when you want the config and middleware packages out of your public API, or when `forge generate` reports a half-finished pkg/ to internal/ move.
+version: v1.19.0
 detection: forge-detect internal-packages
 ---
 
-# Config and middleware move under internal/ (v1.15.0)
+# Config and middleware move under internal/ (v1.19.0)
 
 `forge generate` writes two Go packages into every service project that are
 plumbing, not API: the typed config loader (`config_gen.go`, and `roots_gen.go`
 in a graph project) and the middleware package (the auth interceptor,
-`procedures_gen.go`, the MCP tool table). Until v1.15.0 they were emitted at
+`procedures_gen.go`, the MCP tool table). Until v1.19.0 they were emitted at
 `<module>/pkg/config` and `<module>/pkg/middleware`. In Go, `pkg/` is the
 convention for what a module promises to other modules, and a module at v1 or
 later owes its importers semver for everything they can import, so a loader
 nobody outside the project should depend on was a promise the project never
-meant to make. From v1.15.0 a new project gets `internal/config` and
+meant to make. From v1.19.0 a new project gets `internal/config` and
 `internal/middleware`, which Go lets only the module's own code import.
 
 ## Who this applies to
 
-A project scaffolded before v1.15.0 whose `pkg/config` holds `config_gen.go` or
+A project scaffolded before v1.19.0 whose `pkg/config` holds `config_gen.go` or
 `roots_gen.go`, or whose `pkg/middleware` holds forge's middleware package.
 (`forge project upgrade list` offers the playbook exactly there.) A project
 scaffolded since has nothing to do. A library or CLI that never had either
@@ -28,7 +28,7 @@ package has nothing to do.
 
 ## It is opt-in; nothing breaks if you stay
 
-Moving `forge_version` to v1.15.0 changes none of your files. forge decides each
+Moving `forge_version` to v1.19.0 changes none of your files. forge decides each
 package's home from the tree: a `pkg/config` that holds forge's config package
 stays the config package, a `pkg/middleware` that holds forge's middleware stays
 the middleware package, and every generator, lint rule and checksum follows. The

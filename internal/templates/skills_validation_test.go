@@ -352,13 +352,13 @@ var forgeOwnedDirs = map[string]struct {
 	// internal/config/config_gen.go is generated from the proto/config
 	// annotations (stepGenerateConfig), roots_gen.go from a graph project's
 	// roots. config.go is the CLI-kind hand-owned stub. pkg/config is the
-	// same package on the layout of a project scaffolded before v1.15.0,
+	// same package on the layout of a project scaffolded before v1.19.0,
 	// which skills still name for those projects (config.GoLayout).
 	"internal/config": {policy: filesFixed, files: map[string]bool{"config_gen.go": true, "roots_gen.go": true, "config.go": true}},
 	"pkg/config":      {policy: filesFixed, files: map[string]bool{"config_gen.go": true, "roots_gen.go": true, "config.go": true}},
 	// internal/middleware ships two scaffold-once files the user owns from
 	// line one and grows — the directory is a claim, its contents are not.
-	// pkg/middleware is its pre-v1.15.0 home.
+	// pkg/middleware is its pre-v1.19.0 home.
 	"internal/middleware": {policy: filesMixed},
 	"pkg/middleware":      {policy: filesMixed},
 	// internal/app is the composition layer `forge generate` writes, which

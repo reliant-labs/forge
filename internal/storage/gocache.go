@@ -636,13 +636,17 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 	cutoff, estTotal := goCacheCutoff(sample, len(shards), now, unused, budget)
 	heldBack := ""
 	var liveBuild time.Duration
-	if bound, oldest, ok := r.liveBuildBound(ctx, now); ok && bound.Before(cutoff) {
-		cutoff, liveBuild = bound, oldest
-		heldBack = fmt.Sprintf("; held back by a running Go build %s old (anything it resolved has a last-use time after its start minus %s)", oldest.Round(time.Second), liveBuildMargin)
+	var lease time.Time
+	if bound, oldest, ok := r.liveBuildBound(ctx, now); ok {
+		lease = bound
+		if bound.Before(cutoff) {
+			cutoff, liveBuild = bound, oldest
+			heldBack = fmt.Sprintf("; held back by a running Go build %s old (anything it resolved has a last-use time after its start minus %s)", oldest.Round(time.Second), liveBuildMargin)
+		}
 	}
-	pressure := ""
-	if pc, why, ok := r.goCachePressureCutoff(root, sample, len(shards), now, budget, estTotal); ok && pc.After(cutoff) {
-		cutoff, pressure = pc, why
+	pressure, hardPressure := "", false
+	if pc, why, hard, ok := r.goCachePressureCutoff(root, sample, len(shards), now, budget, estTotal, lease); ok && pc.After(cutoff) {
+		cutoff, pressure, hardPressure = pc, why, hard
 	}
 	overBudget := ""
 	if estTotal > budget {
@@ -685,7 +689,7 @@ func (r Runner) trimGoBuildCache(label, root string, budgetGiB uint64, apply boo
 			EstimatedBytes: estTotal, BudgetBytes: budget, YoungBytes: young,
 			Cutoff: cutoff, Removed: pass.removed, FreedBytes: pass.freed,
 			ShardsCovered: pass.shardsCovered, ShardsTotal: pass.shardsTotal, Finished: pass.finished,
-			OldestLiveBuild: liveBuild, Pressure: pressure != "",
+			OldestLiveBuild: liveBuild, Pressure: pressure != "", HardPressure: hardPressure,
 		})
 	}
 	// A walk the deadline stopped is a cut-off. streamTrimGoCache records
@@ -780,69 +784,107 @@ type GoCacheTrim struct {
 	// OldestLiveBuild is the age of the oldest running Go build that held the
 	// cutoff back past the floor (gocache_livebuild.go); zero when none did.
 	OldestLiveBuild time.Duration `json:"oldest_live_build_ns,omitempty"`
-	// Pressure is true when the volume's free space was under the pressure
-	// line (go_cache_pressure_free_gib) and the trim reached inside the
-	// safety floor and any live-build lease (goCachePressureCutoff).
+	// Pressure is true when the volume's free space was under a pressure
+	// line and the trim reached inside the safety floor
+	// (goCachePressureCutoff): under the soft line down to the minimum floor,
+	// never past a live-build lease; under the hard line (HardPressure) past
+	// any lease too, down to the pressure floor.
 	Pressure bool `json:"pressure,omitempty"`
+	// HardPressure is true when the free space was under the hard line
+	// (go_cache_pressure_free_gib, or twice host_reserve_gib) and the trim
+	// reached past any live-build lease.
+	HardPressure bool `json:"hard_pressure,omitempty"`
 }
 
-// goCachePressureDisk reads the free space the pressure line is judged on;
+// goCachePressureDisk reads the free space the pressure lines are judged on;
 // nil is DiskSpace (none under test). Tests set it.
 var goCachePressureDisk func(string) (Disk, error)
 
-// goCachePressureFreeGiB is the pressure line: go_cache_pressure_free_gib, or
-// twice host_reserve_gib.
-func (r Runner) goCachePressureFreeGiB() uint64 {
+// defaultGoCacheSoftPressureFreePercent is GoCacheSoftPressureFreePercent's
+// default.
+const defaultGoCacheSoftPressureFreePercent = gocache.DefaultSoftPressureFreePercent
+
+// goCachePressureLines are the two pressure lines, in bytes, on a volume of
+// capacity bytes. hard is go_cache_pressure_free_gib, or twice
+// host_reserve_gib: the disk nearly full. soft is
+// go_cache_soft_pressure_free_percent of the volume (default 35%), never
+// under hard. A capacity of zero (unknown) puts soft at hard.
+func (r Runner) goCachePressureLines(capacity uint64) (soft, hard uint64) {
 	if r.Policy.GoCachePressureFreeGiB > 0 {
-		return r.Policy.GoCachePressureFreeGiB
+		hard = saturatingMul(r.Policy.GoCachePressureFreeGiB, GiB)
+	} else {
+		hard = saturatingMul(saturatingMul(2, r.Policy.HostReserveGiB), GiB)
 	}
-	return saturatingMul(2, r.Policy.HostReserveGiB)
+	pct := r.Policy.GoCacheSoftPressureFreePercent
+	if pct <= 0 || pct >= 100 {
+		pct = defaultGoCacheSoftPressureFreePercent
+	}
+	return max(hard, capacity/100*uint64(pct)), hard
 }
 
-// goCachePressureCutoff is the cutoff a cache over its budget is trimmed to
-// when its volume is running out of space: past every safety floor and live
-// build lease, down to gocache.PressureFloor, least recently used first, and
-// only as much as brings the volume's free space back to a quarter above the
-// pressure line, or the cache to its low-water mark, whichever is less. ok is
-// false when there is no pressure: the volume cannot be read, is above the
-// line, or the cache is under its low-water mark (then something else fills
-// the disk, and taking this cache's young entries would only fail builds).
+// goCachePressureCutoff is the cutoff a cache over its low-water mark is
+// trimmed to when its volume is short of space, least recently used first,
+// and only as much as brings the volume's free space back to a quarter above
+// the line it is under, or the cache to its low-water mark, whichever is
+// less. lease is the live-build bound (liveBuildBound), zero when no build
+// runs.
 //
-// Why a disk-pressure rule reaches where the size rule never does (the floor
+//   - Under the soft line the trim reaches inside the 2h floor down to the
+//     minimum floor (the size rule's own limit), and NEVER past lease: the
+//     disk is filling but not full, so no running build may lose an entry.
+//   - Under the hard line it reaches past lease too, down to
+//     gocache.PressureFloor (hard is true).
+//
+// ok is false when there is no pressure: the volume cannot be read, is above
+// both lines, or the cache is under its low-water mark (then something else
+// fills the disk, and taking this cache's young entries would only fail
+// builds).
+//
+// Why the hard line reaches where the size rule never does (the floor
 // history above, #1191): the size rule's remedy for a fill it cannot reach is
 // a slower fill or a larger budget, and a disk that fills first stops every
 // build, the daemon and the databases on it. A build that loses an entry it
-// resolved fails with "could not load export data" and succeeds on a rerun;
-// that is the price, paid only while the disk is under the line.
-func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64) (cutoff time.Time, why string, ok bool) {
-	line := saturatingMul(r.goCachePressureFreeGiB(), GiB)
-	if line == 0 || sample.shards == 0 {
-		return time.Time{}, "", false
+// resolved fails with "could not import ... no such file or directory" and
+// succeeds on a rerun; that is the price, paid only while the disk is nearly
+// full. Why that is only the hard line's: a line at 40% of an 878 GiB build
+// box (2026-12-01) held the disk under it for hours, so every pass took
+// entries running builds were reading and failed them.
+func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards int, now time.Time, budget, estTotal uint64, lease time.Time) (cutoff time.Time, why string, hard, ok bool) {
+	if sample.shards == 0 {
+		return time.Time{}, "", false, false
 	}
 	read := goCachePressureDisk
 	if read == nil {
 		if testing.Testing() {
 			// A test's temp volume says nothing about pressure: only a test
 			// that sets goCachePressureDisk sees any.
-			return time.Time{}, "", false
+			return time.Time{}, "", false, false
 		}
 		read = DiskSpace
 	}
 	disk, err := read(root)
-	if err != nil || disk.Capacity == 0 || disk.Available >= line {
-		return time.Time{}, "", false
+	if err != nil || disk.Capacity == 0 {
+		return time.Time{}, "", false, false
+	}
+	soft, hardLine := r.goCachePressureLines(disk.Capacity)
+	line, floor := soft, goCacheMinFloor
+	if disk.Available < hardLine {
+		line, floor, hard = hardLine, gocache.PressureFloor, true
+	}
+	if line == 0 || disk.Available >= line {
+		return time.Time{}, "", false, false
 	}
 	low := uint64(float64(budget) * goCacheLowWater)
 	if estTotal <= low {
-		return time.Time{}, "", false
+		return time.Time{}, "", false, false
 	}
 	// target >= line > disk.Available, so the deficit never underflows: the
 	// addition saturates rather than wrapping for an absurdly large line.
 	target := saturatingAdd(line, line/4)
 	need := min(target-disk.Available, estTotal-low)
 	scale := float64(nShards) / float64(sample.shards)
-	floorCut := now.Add(-gocache.PressureFloor)
-	cutoff = floorCut // the sample cannot cover the need: take everything past the pressure floor
+	floorCut := now.Add(-floor)
+	cutoff = floorCut // the sample cannot cover the need: take everything past the floor
 	var acc float64
 	for _, e := range sample.entries {
 		acc += float64(e.size) * scale
@@ -854,9 +896,18 @@ func (r Runner) goCachePressureCutoff(root string, sample goCacheSample, nShards
 	if cutoff.After(floorCut) {
 		cutoff = floorCut
 	}
-	why = fmt.Sprintf("; DISK PRESSURE: %.1f GiB free under the %.1f GiB line, so entries used since %s are taken too (pressure floor %s, ~%.1f GiB)",
-		float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), gocache.PressureFloor, float64(need)/float64(GiB))
-	return cutoff, why, true
+	if hard {
+		why = fmt.Sprintf("; DISK PRESSURE (hard line): %.1f GiB free under the %.1f GiB hard line (go_cache_pressure_free_gib, or twice host_reserve_gib), so entries used since %s are taken too, past any running Go build (pressure floor %s, ~%.1f GiB)",
+			float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), floor, float64(need)/float64(GiB))
+		return cutoff, why, true, true
+	}
+	held := ""
+	if !lease.IsZero() && lease.Before(cutoff) {
+		cutoff, held = lease, ", held back by a running Go build"
+	}
+	why = fmt.Sprintf("; DISK PRESSURE (soft line): %.1f GiB free under the %.1f GiB soft line (go_cache_soft_pressure_free_percent of the volume), so entries used since %s are taken too, down to %s and never a running Go build's%s (~%.1f GiB)",
+		float64(disk.Available)/float64(GiB), float64(line)/float64(GiB), cutoff.Format(time.RFC3339), floor, held, float64(need)/float64(GiB))
+	return cutoff, why, false, true
 }
 
 // saturatingMul is a*b, or math.MaxUint64 when the product would overflow.

@@ -19,6 +19,24 @@ import (
 // (deploy/kcl/cloud/main.k.tmpl).
 func hostedEnvNames() []string { return []string{"staging", "prod"} }
 
+// scaffoldedHostedEnvs is the hostedEnvNames this scaffold writes:
+// g.DeployedEnvs when set, every one when nil.
+func (g *ProjectGenerator) scaffoldedHostedEnvs() []string {
+	if g.DeployedEnvs == nil {
+		return hostedEnvNames()
+	}
+	var envs []string
+	for _, env := range hostedEnvNames() {
+		for _, want := range g.DeployedEnvs {
+			if want == env {
+				envs = append(envs, env)
+				break
+			}
+		}
+	}
+	return envs
+}
+
 func (g *ProjectGenerator) generateKCLDeploy() error {
 	deployDir := filepath.Join(g.Path, "deploy", "kcl")
 
@@ -77,7 +95,7 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 	hasBackend := len(born) > 0 || g.Features.MigrationsEnabled()
 	hasDatabase := g.scaffoldsDatabase()
 	envs := []struct{ env, template string }{{codegen.DevEnvName, "kcl/dev/main.k.tmpl"}}
-	for _, env := range hostedEnvNames() {
+	for _, env := range g.scaffoldedHostedEnvs() {
 		envs = append(envs, struct{ env, template string }{env, "kcl/cloud/main.k.tmpl"})
 	}
 	wroteBase := false
@@ -172,8 +190,14 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 		}{
 			{"kcl/ingress.k.tmpl", "ingress.k"},
 			{"kcl/dev/ingress.k.tmpl", "dev/ingress.k"},
-			{"kcl/staging/ingress.k.tmpl", "staging/ingress.k"},
-			{"kcl/prod/ingress.k.tmpl", "prod/ingress.k"},
+		}
+		// Only beside an env this scaffold writes: an ingress.k alone would
+		// make deploy/kcl/<env>/ look like an env with no main.k.
+		for _, env := range g.scaffoldedHostedEnvs() {
+			ingressFiles = append(ingressFiles, struct {
+				templateName string
+				dest         string
+			}{"kcl/" + env + "/ingress.k.tmpl", env + "/ingress.k"})
 		}
 		for _, f := range ingressFiles {
 			content, err := templates.DeployTemplates().Render(f.templateName, templateData)

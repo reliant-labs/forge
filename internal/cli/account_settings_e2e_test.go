@@ -55,6 +55,8 @@ func TestE2EAccountSettingsAgainstZitadel(t *testing.T) {
 	runCmd(t, dir, forgeBin, "project", "new", "acctapp", "--mod", "example.com/acctapp", "--service", "widgets")
 	projectDir := filepath.Join(dir, "acctapp")
 	addCorpusForgePkgReplace(t, projectDir)
+	// Born with no frontend, so with no browser sign-in: grow it.
+	growBrowserSignInE2E(t, forgeBin, projectDir, "acctapp")
 	protoPath := filepath.Join(projectDir, "proto", "services", "widgets", "v1", "widgets.proto")
 	proto := readFileE2E(t, protoPath) + `
 // forge:entity

@@ -237,7 +237,7 @@ with what to fill in shown in a comment:
 ```kcl
 _cluster = forge.ClusterTarget {          # was: _cluster = None
     cluster = "gke_acme_us-central1_prod" # its kubectl context
-    connected_cluster = "acme-prod"       # forge cluster connect acme-prod --context <ctx> --env prod
+    connected_cluster = "acme-prod"       # forge cloud cluster connect acme-prod --context <ctx> --env prod
     namespace = "acme-prod"
     platform = "amd64"
 }
@@ -248,7 +248,7 @@ _workloads = [
 ```
 
 The env still has a control plane, which deploys to the cluster too, so the
-cluster is registered once (`forge cluster connect`) and named in
+cluster is registered once (`forge cloud cluster connect`) and named in
 `connected_cluster`; the render refuses an unconnected one, naming the
 command. An `_on_cluster` workload pulls the image workloads.k declares (push
 it: `forge env build <env> --push`), gets the env's capacity floor, and reads

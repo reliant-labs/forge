@@ -852,7 +852,7 @@ type ControlPlaneSecretEntity struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
 	// Cluster is the kube context it lands in; ConnectedCluster is the name
-	// `forge cluster connect` registered, the credential it is delivered with.
+	// `forge cloud cluster connect` registered, the credential it is delivered with.
 	Cluster          string `json:"cluster"`
 	ConnectedCluster string `json:"connected_cluster,omitempty"`
 	// Kind says what the control plane mints into it ("telemetry_token",
@@ -2141,7 +2141,7 @@ type ClusterTargetEntity struct {
 	Domain    string `json:"domain,omitempty"`
 	Platform  string `json:"platform,omitempty"`
 	// ConnectedCluster is the control-plane cluster this target names, by
-	// the name `forge cluster connect` registered. Empty for a k3d cluster,
+	// the name `forge cloud cluster connect` registered. Empty for a k3d cluster,
 	// which forge applies to directly.
 	ConnectedCluster string `json:"connected_cluster,omitempty"`
 	// ImagePullSecrets are the pull Secrets the target declares. Each cluster

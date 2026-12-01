@@ -74,7 +74,7 @@ _hosted = lambda w: fw.Workload -> fw.Workload {
 #
 #     _cluster = forge.ClusterTarget {
 #         cluster = "gke_acme_us-central1_prod"   # its kubectl context
-#         connected_cluster = "shop-prod"     # `forge cluster connect`
+#         connected_cluster = "shop-prod"     # `forge cloud cluster connect`
 #         namespace = "shop-" + option("env")
 #         platform = "amd64"                       # the nodes' arch
 #     }

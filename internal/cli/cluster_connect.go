@@ -1,6 +1,6 @@
 package cli
 
-// `forge cluster connect` / `forge cluster disconnect` — registering a
+// `forge cloud cluster connect` / `forge cluster disconnect` — registering a
 // Kubernetes cluster the control plane may deploy INTO, as one env's binding.
 //
 // THE SIBLING COMMANDS IN THIS NAMESPACE ARE LOCAL k3d LIFECYCLE. These two
@@ -80,11 +80,11 @@ type wireConnectClusterResponse struct {
 const clusterConnectLong = `Register a cluster you operate, by address, and grant ONE env's binding exactly
 what the control plane applies there.
 
-  forge cluster connect prod-us --context gke_acme_us-central1_prod --env prod
-  forge cluster connect prod-us --context ... --env prod --apply-scope namespace:acme-prod,acme-jobs
-  forge cluster connect hub --context ... --env prod --apply-scope cluster
-  forge cluster connect prod-us --context ... --env prod --address https://203.0.113.10:6443 --ca-file ca.pem
-  forge cluster connect prod-us --context ... --env prod --dry-run
+  forge cloud cluster connect prod-us --context gke_acme_us-central1_prod --env prod
+  forge cloud cluster connect prod-us --context ... --env prod --apply-scope namespace:acme-prod,acme-jobs
+  forge cloud cluster connect hub --context ... --env prod --apply-scope cluster
+  forge cloud cluster connect prod-us --context ... --env prod --address https://203.0.113.10:6443 --ca-file ca.pem
+  forge cloud cluster connect prod-us --context ... --env prod --dry-run
   forge cluster disconnect prod-us --env prod --context ...
 
 HOW IT AUTHENTICATES — one way, on any Kubernetes cluster. Your own kube context
@@ -148,7 +148,7 @@ SECRET DELIVERY — opt-in, off unless named. A Secret the control plane supplie
 and renews (forge.ControlPlaneSecret) needs write access to exactly that
 Secret and no other. Name each one:
 
-  forge cluster connect prod-us --context ... --env prod \
+  forge cloud cluster connect prod-us --context ... --env prod \
     --delivery-secret control-plane-prod/reliant-otel-auth
 
 forge then applies, per namespace, a Role limited by resourceNames to get,

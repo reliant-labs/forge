@@ -1,7 +1,7 @@
 package cli
 
 // `forge cluster list` / `forge cluster show <name>` — read what the control
-// plane holds for the clusters connected with `forge cluster connect`.
+// plane holds for the clusters connected with `forge cloud cluster connect`.
 //
 // Same client as connect and disconnect (clusterConnectClient), same two RPCs
 // (ListClusters, GetCluster). Read-only, and nothing credential-shaped is ever
@@ -89,7 +89,7 @@ issuer registration, the environments bound to it, and created/updated times.
 
 State is the control plane's own: CONNECTED (it holds usable connection
 material), WAITING (it holds nothing to try with) or STALE (the token's expiry
-has passed). Use it to verify a 'forge cluster connect'.
+has passed). Use it to verify a 'forge cloud cluster connect'.
 
 --json prints one document, schema ` + schemaClusterList + `. A member the control plane did not
 report is null. No token or certificate is ever printed.
@@ -148,7 +148,7 @@ func runClusterList(ctx context.Context, envName, token string, asJSON bool, out
 		return writeClusterJSON(out, clusterListDoc{Schema: schemaClusterList, Env: envName, Clusters: views})
 	}
 	if len(views) == 0 {
-		fmt.Fprintln(out, "no connected clusters: connect one with `forge cluster connect <name> --context <ctx> --env "+envName+"`")
+		fmt.Fprintln(out, "no connected clusters: connect one with `forge cloud cluster connect <name> --context <ctx> --env "+envName+"`")
 		return nil
 	}
 	for i, v := range views {

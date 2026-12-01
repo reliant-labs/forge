@@ -483,7 +483,7 @@ var removals = []removal{
 					// their Kubernetes RBAC doc comments (PolicyRule, NamespacedRBAC,
 					// ClusterRBAC) verbatim. Kubernetes manifests only.
 					"schema/env.v1.schema.json",
-					// `forge cluster connect` applies a ClusterRole/ClusterRoleBinding to the
+					// `forge cloud cluster connect` applies a ClusterRole/ClusterRoleBinding to the
 					// owner's cluster, and its skill documents it. Kubernetes manifests only;
 					// the files carry an `rbac` local naming that bootstrap-manifest struct.
 					"internal/cli/cluster_connect*.go",

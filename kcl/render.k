@@ -1041,7 +1041,7 @@ _cps_unbound = lambda workloads: [any], o: any, declared: [ControlPlaneSecret], 
 _cps_unbound_msg = lambda workloads: [any], o: any, declared: [ControlPlaneSecret], cluster_target: any, connected_clusters: {str:str} -> str {
     _bad = _cps_unbound(workloads, o, declared, cluster_target, connected_clusters)
     _ctxs = sorted({s.cluster.cluster: 0 for s in _bad})
-    "Bundle.control_plane_secrets ${[s.name for s in _bad]} target cluster ${_ctxs}, which names no connected cluster. The control plane can only write a Secret into a cluster it holds a credential for, so there is nothing to deliver it with. Register the cluster once with `forge cluster connect <name> --context ${_ctxs[0] if len(_ctxs) > 0 else '<context>'} --env ${option('env') or '<env>'}`, then name it on the target (`forge.ClusterTarget {connected_cluster = \"<name>\"}`) or at cluster level (`connected_clusters = {\"${_ctxs[0] if len(_ctxs) > 0 else '<context>'}\": \"<name>\"}` on the Bundle). A k3d cluster is not exempt: delivery needs the control plane to reach the cluster"
+    "Bundle.control_plane_secrets ${[s.name for s in _bad]} target cluster ${_ctxs}, which names no connected cluster. The control plane can only write a Secret into a cluster it holds a credential for, so there is nothing to deliver it with. Register the cluster once with `forge cloud cluster connect <name> --context ${_ctxs[0] if len(_ctxs) > 0 else '<context>'} --env ${option('env') or '<env>'}`, then name it on the target (`forge.ClusterTarget {connected_cluster = \"<name>\"}`) or at cluster level (`connected_clusters = {\"${_ctxs[0] if len(_ctxs) > 0 else '<context>'}\": \"<name>\"}` on the Bundle). A k3d cluster is not exempt: delivery needs the control plane to reach the cluster"
 }
 
 _cps_duplicates = lambda workloads: [any], o: any, declared: [ControlPlaneSecret] -> [str] {
@@ -5158,7 +5158,7 @@ _render_generated = lambda g: GeneratedSecret -> any {
 }
 
 # The ESO installs, as the shape records them. `connected_cluster` is the name
-# `forge cluster connect` registered, when the cluster has one.
+# `forge cloud cluster connect` registered, when the cluster has one.
 _render_bootstrap_source = lambda src: any -> any {
     {"type": src.type, if src.type == "gcpsm": "project": src.project}
 }

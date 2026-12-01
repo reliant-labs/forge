@@ -424,7 +424,7 @@ func forUpgrade(cfg *config.ProjectConfig, projectDir string) projectTemplateDat
 		// projects gain the guardrail without a flag-day; an explicit
 		// off/error is honored.
 		TypedAccessGuard: guardTemplateMode(cfg.Config),
-		LoaderPackage:    cfg.Config.EffectiveLoaderPackage(),
+		LoaderPackage:    cfg.EffectiveLoaderPackage(),
 		// Re-scan the cmd/ tree so the Dockerfile builds EVERY entrypoint
 		// the project has grown (server + every `forge scaffold binary`), each
 		// into /app/<bin> in the single image.

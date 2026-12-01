@@ -345,12 +345,15 @@ func TestConfigGuardConfig_EffectiveEnforceTypedAccess(t *testing.T) {
 	}
 }
 
-func TestConfigGuardConfig_EffectiveLoaderPackage(t *testing.T) {
-	if got := (ConfigGuardConfig{}).EffectiveLoaderPackage(); got != DefaultLoaderPackage {
+func TestProjectConfig_EffectiveLoaderPackage(t *testing.T) {
+	if got := (&ProjectConfig{}).EffectiveLoaderPackage(); got != DefaultLoaderPackage {
 		t.Errorf("absent loader_package = %q, want %q", got, DefaultLoaderPackage)
 	}
-	if got := (ConfigGuardConfig{LoaderPackage: "internal/cfg"}).EffectiveLoaderPackage(); got != "internal/cfg" {
+	if got := (&ProjectConfig{Config: ConfigGuardConfig{LoaderPackage: "internal/cfg"}}).EffectiveLoaderPackage(); got != "internal/cfg" {
 		t.Errorf("explicit loader_package = %q, want internal/cfg", got)
+	}
+	if got := (&ProjectConfig{Layout: LayoutConfig{ConfigPackage: ConfigPackageLegacy}}).EffectiveLoaderPackage(); got != ConfigPackageLegacy {
+		t.Errorf("loader_package on a pinned legacy layout = %q, want %q", got, ConfigPackageLegacy)
 	}
 }
 

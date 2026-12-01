@@ -184,6 +184,11 @@ type ProjectConfig struct {
 	// [ConfigGuardConfig] for the enforce_typed_access / loader_package
 	// semantics and the absent-key default (warn).
 	Config ConfigGuardConfig `yaml:"config,omitempty"`
+	// Layout pins where forge emits the project's generated config and
+	// middleware packages. Absent, both are derived from the tree (see
+	// golayout.go): internal/ for a new project, pkg/ for one scaffolded
+	// before v1.15.0. Resolve through [ProjectConfig.GoLayout].
+	Layout LayoutConfig `yaml:"layout,omitempty"`
 	// NOTE: there is intentionally NO `auth:` block. Authentication is owned
 	// code — internal/app/auth.go's SetupAuth picks the validator, and
 	// issuer/audience/JWKS are per-deployment values that live in env vars
@@ -1520,12 +1525,14 @@ const (
 )
 
 // DefaultLoaderPackage is the package path forge's config-loader codegen
-// emits into a consuming project (generated from
+// emits into a project scaffolded today (generated from
 // proto/<project>/config/v1/config.proto via the (forge.v1.config) annotation). It is
 // the ONE package allowed to read the environment directly; the typed-access
 // guardrail allowlists it so the generated loader can legitimately call
-// os.Getenv / os.LookupEnv.
-const DefaultLoaderPackage = "pkg/config"
+// os.Getenv / os.LookupEnv. A project on the legacy layout has it at
+// pkg/config: resolve a loaded project's through
+// [ProjectConfig.EffectiveLoaderPackage].
+const DefaultLoaderPackage = ConfigPackageInternal
 
 // ConfigGuardConfig is the `config:` section of forge.yaml. It steers
 // humans and LLMs away from reading the environment directly and toward
@@ -1558,8 +1565,9 @@ type ConfigGuardConfig struct {
 	EnforceTypedAccess string `yaml:"enforce_typed_access,omitempty"`
 	// LoaderPackage is the allowlisted package path that may read the
 	// environment directly — the home of forge's generated config loader.
-	// Empty resolves to [DefaultLoaderPackage] ("pkg/config"); use
-	// [ConfigGuardConfig.EffectiveLoaderPackage].
+	// Empty resolves to the project's generated config package
+	// (internal/config, or pkg/config on the legacy layout); use
+	// [ProjectConfig.EffectiveLoaderPackage].
 	LoaderPackage string `yaml:"loader_package,omitempty"`
 }
 
@@ -1580,13 +1588,16 @@ func (c ConfigGuardConfig) EffectiveEnforceTypedAccess() string {
 	}
 }
 
-// EffectiveLoaderPackage returns the allowlisted loader package path,
-// defaulting an absent/empty value to [DefaultLoaderPackage].
-func (c ConfigGuardConfig) EffectiveLoaderPackage() string {
-	if p := strings.TrimSpace(c.LoaderPackage); p != "" {
-		return p
+// EffectiveLoaderPackage returns the allowlisted loader package path:
+// config.loader_package when set, else the project's generated config
+// package as its layout resolves (see [ProjectConfig.GoLayout]).
+func (c *ProjectConfig) EffectiveLoaderPackage() string {
+	if c != nil {
+		if p := strings.TrimSpace(c.Config.LoaderPackage); p != "" {
+			return p
+		}
 	}
-	return DefaultLoaderPackage
+	return c.GoLayout().ConfigDir
 }
 
 // TypedAccessGuardEnabled reports whether the env-access guardrail should be

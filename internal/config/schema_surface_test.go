@@ -43,11 +43,14 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 			// chokepoint (scaffold.exclude).
 			// vuln: read where the release cut attaches an OCI artifact's
 			// SBOM as a referrer (VulnConfig.AttachSBOMEnabled).
+			// layout: read by ProjectConfig.GoLayout / ResolveGoLayout,
+			// which every emitter of the generated config and middleware
+			// packages resolves its directory through.
 			want: []string{
 				"api", "binary", "ci", "config", "contracts", "database",
 				"deploy", "dev_stack", "docker", "envs", "features",
 				"forge_version", "generate", "git", "harness", "k8s",
-				"lint", "module_path", "monitoring", "name", "observability", "scaffold", "tests", "upgrade",
+				"layout", "lint", "module_path", "monitoring", "name", "observability", "scaffold", "tests", "upgrade",
 				"vuln",
 			},
 		},

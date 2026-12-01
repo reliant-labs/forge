@@ -120,7 +120,7 @@ func TestLoadProject_ConfigGuard_AbsentDefaultsToWarn(t *testing.T) {
 	if got := cfg.Config.EffectiveEnforceTypedAccess(); got != EnforceTypedAccessWarn {
 		t.Errorf("absent config: block → %q, want warn", got)
 	}
-	if got := cfg.Config.EffectiveLoaderPackage(); got != DefaultLoaderPackage {
+	if got := cfg.EffectiveLoaderPackage(); got != DefaultLoaderPackage {
 		t.Errorf("absent loader_package → %q, want %q", got, DefaultLoaderPackage)
 	}
 }

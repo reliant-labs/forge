@@ -65,6 +65,13 @@ func TestBlockingIndexBuild(t *testing.T) {
 		// rows can run a user-defined equality operator that writes to the
 		// fresh table, so it ends that table's proof too.
 		{"a foreign key on an IF NOT EXISTS table ends another fresh table's proof", "CREATE TABLE fresh (id text);\nCREATE TABLE IF NOT EXISTS old (id text, project_id text);\nALTER TABLE old ADD CONSTRAINT f FOREIGN KEY (project_id) REFERENCES projects (id);\nCREATE INDEX i ON fresh (id);", 1},
+		// A sequence-backed column (obs 7ec73da7): the sequence is created
+		// before the table and owned by its column after; neither statement
+		// touches a row.
+		{"sequence created, table, sequence owned, then indexed", "CREATE SEQUENCE machine_pool_waiters_seq AS bigint;\nCREATE TABLE machine_pool_waiters (id text PRIMARY KEY, seq bigint NOT NULL DEFAULT nextval('machine_pool_waiters_seq'));\nALTER SEQUENCE machine_pool_waiters_seq OWNED BY machine_pool_waiters.seq;\nCREATE INDEX a ON machine_pool_waiters (seq);\nCREATE INDEX b ON machine_pool_waiters (id, seq);", 0},
+		{"a sequence created after the table keeps the proof", "CREATE TABLE t (id int);\nCREATE TEMP SEQUENCE IF NOT EXISTS s;\nALTER SEQUENCE IF EXISTS s RESTART WITH 10;\nCREATE INDEX i ON t (id);", 0},
+		{"a sequence does not prove an existing table empty", "CREATE SEQUENCE s;\nALTER SEQUENCE s OWNED BY products.seq;\nCREATE INDEX i ON products (seq);", 1},
+		{"setval is DML, not sequence DDL", "CREATE TABLE t (id int);\nSELECT setval('s', 10);\nCREATE INDEX i ON t (id);", 1},
 		{"a generated column is not CREATE TABLE AS", "CREATE TABLE products (id text, n int GENERATED ALWAYS AS (1) STORED);\nCREATE INDEX i ON products (id);", 0},
 	}
 	for _, tc := range cases {

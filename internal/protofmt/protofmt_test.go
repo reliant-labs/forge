@@ -5,9 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/assets"
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -68,5 +70,25 @@ func TestSessionFormatsCreatedProtosButNotVendoredCopies(t *testing.T) {
 	}
 	if got := read(t, root, assets.ForgeProtoVendorRelPath); got != unformatted {
 		t.Errorf("the vendored copy was rewritten:\n%s", got)
+	}
+}
+
+// End to end, with whatever buf this machine has on PATH: a project that
+// declares no buf formats with exactly forge's pin. Run against a PATH buf of
+// another release (1.71 against the 1.50 pin), the old resolution formatted a
+// one-element list literal in an option value one way and the hook's pinned
+// buf the other.
+func TestResolveBinIsForgesPinnedReleaseForAnUndeclaredProject(t *testing.T) {
+	testkit.Slow(t, "execs buf, and may build forge's pinned buf into the tool cache")
+	bin, err := resolveBin(context.Background(), t.TempDir())
+	if err != nil {
+		t.Skipf("forge's pinned buf is not available here (offline?): %v", err)
+	}
+	out, err := exec.CommandContext(context.Background(), bin, "--version").Output()
+	if err != nil {
+		t.Fatalf("%s --version: %v", bin, err)
+	}
+	if got := strings.TrimPrefix(strings.TrimSpace(string(out)), "v"); got != templates.BufVersion {
+		t.Errorf("resolveBin = %s, which is buf %s; want forge's pin %s", bin, got, templates.BufVersion)
 	}
 }

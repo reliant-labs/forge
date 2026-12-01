@@ -671,23 +671,41 @@ func (f *Fetcher) installRelease(ctx context.Context, t Tool, stage string) erro
 
 // download writes url's body to dest and returns its sha256.
 func (f *Fetcher) download(ctx context.Context, url, dest string) (string, error) {
+	sum, err := Download(ctx, f.client(), url, dest)
+	var status *StatusError
+	if errors.As(err, &status) && f.baseURL() != DefaultBaseURL {
+		return "", fmt.Errorf("%w (from the mirror %s=%s)", err, EnvMirror, f.baseURL())
+	}
+	return sum, err
+}
+
+// StatusError is Download's error for a response that is not 200 OK.
+type StatusError struct {
+	URL  string
+	Code int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("download %s: HTTP %d", e.URL, e.Code) }
+
+// Download writes url's body, fetched with client, to dest (which must not
+// exist yet; it is created 0600) and returns the body's sha256. The body is
+// bounded at 1 GiB: a response that keeps going is not a release archive. It
+// verifies nothing: the caller compares the sum to the one it trusts before
+// using a byte of dest.
+func Download(ctx context.Context, client *http.Client, url, dest string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("build request for %s: %w", url, err)
 	}
-	resp, err := f.client().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("download %s: %w", url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		hint := ""
-		if f.baseURL() != DefaultBaseURL {
-			hint = fmt.Sprintf(" (from the mirror %s=%s)", EnvMirror, f.baseURL())
-		}
-		return "", fmt.Errorf("download %s: HTTP %d%s", url, resp.StatusCode, hint)
+		return "", &StatusError{URL: url, Code: resp.StatusCode}
 	}
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a staging path forge chose
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a staging path the caller chose
 	if err != nil {
 		return "", err
 	}

@@ -1323,7 +1323,7 @@ func collectTypedAccessGuardJSON(rc *lintRunCtx) ([]lintJSONFinding, bool, error
 		out = append(out, externalLinesToFindings(run.combined(), ruleTypedAccessGuardUnavailable, lintSevInfo)...)
 		return out, false, nil
 	}
-	fs := anchoredFindings(externalLinesToFindings(run.combined(), ruleTypedAccessGuard, lintSevWarning))
+	fs := typedAccessGuardProductFindings(rc.moduleDir(), anchoredFindings(externalLinesToFindings(run.combined(), ruleTypedAccessGuard, lintSevWarning)))
 	return fs, false, nil
 }
 

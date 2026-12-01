@@ -1911,6 +1911,7 @@ type FeaturesConfig struct {
 	Deploy        *bool `yaml:"deploy,omitempty"`
 	Ingress       *bool `yaml:"ingress,omitempty"`
 	Operators     *bool `yaml:"operators,omitempty"`
+	SignIn        *bool `yaml:"sign_in,omitempty"`
 
 	// derived is the loader-resolved state of every feature. nil (zero value)
 	// falls back to the historical "absent = enabled" semantics.
@@ -1946,6 +1947,8 @@ func (f FeaturesConfig) pinned(name FeatureName) (on, ok bool) {
 		p = f.Ingress
 	case FeatureOperators:
 		p = f.Operators
+	case FeatureSignIn:
+		p = f.SignIn
 	}
 	if p == nil {
 		return false, false
@@ -1983,6 +1986,8 @@ func (f FeaturesConfig) Pin(name FeatureName, on bool) (_ FeaturesConfig, ok boo
 		f.Ingress = &v
 	case FeatureOperators:
 		f.Operators = &v
+	case FeatureSignIn:
+		f.SignIn = &v
 	default:
 		return f, false
 	}
@@ -2133,6 +2138,22 @@ func (f FeaturesConfig) IngressEnabled() bool { return f.resolve(FeatureIngress)
 // silently and `forge scaffold operator` errors.
 func (f FeaturesConfig) OperatorsEnabled() bool { return f.resolve(FeatureOperators) }
 
+// SignInEnabled reports whether forge's browser sign-in stack is wired
+// (`features.sign_in`): the managed identity and dev IdP a new project with a
+// frontend is born with, and the server half every project with the sign-in
+// config fields gets — internal/app/login_broker.go, the Sessions provider in
+// providers.go, its auth_sessions migration, and idp-steps.yaml. It derives
+// on exactly when the project declares users (deploy/kcl/identity.k) or its
+// config proto declares the broker's fields (SignInConfigFields).
+//
+// Pinned off, `forge project new` scaffolds none of it and `forge generate`
+// never births it, whatever the tree says: the opt-out of a project whose
+// frontend signs in through someone else (Clerk, Auth0, a hosted page), or
+// whose API is called only with bearer tokens and API keys. It removes
+// nothing: the API's own authentication (internal/app/auth.go, the
+// fail-closed interceptor, JWT and API-key validation) is not this feature.
+func (f FeaturesConfig) SignInEnabled() bool { return f.resolve(FeatureSignIn) }
+
 // DisabledFeatureError returns the canonical user-facing error for a
 // disabled feature. Centralised so every gate site emits the same
 // wording — sub-agents and humans grepping for the string find one
@@ -2175,13 +2196,14 @@ const (
 	FeatureDeploy        FeatureName = "deploy"
 	FeatureIngress       FeatureName = "ingress"
 	FeatureOperators     FeatureName = "operators"
+	FeatureSignIn        FeatureName = "sign_in"
 )
 
 // allFeatureNames lists every feature in display order.
 var allFeatureNames = []FeatureName{
 	FeatureCodegen, FeatureORM, FeatureMigrations, FeatureContracts,
 	FeatureFrontend, FeatureObservability, FeatureHotReload, FeatureCI,
-	FeatureBuild, FeatureDeploy, FeatureIngress, FeatureOperators,
+	FeatureBuild, FeatureDeploy, FeatureIngress, FeatureOperators, FeatureSignIn,
 }
 
 // FeatureNames returns every feature name in display order.

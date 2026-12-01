@@ -1049,11 +1049,12 @@ func runUp(ctx context.Context, opts upOptions) (err error) { //nolint:funlen //
 	if err != nil {
 		return err
 	}
-	// No Docker daemon: drop what the env declares optional (local
-	// observability) and say so once, or fail naming Docker if something
+	// A compose service the env binds and the compose file does not define,
+	// or no Docker daemon: drop what the env declares optional (local
+	// observability) and say so once, or fail naming the fix if something
 	// required needs it. Before the plan, the pre-flights and every phase
 	// below, so they all see the env that will actually run.
-	if err := degradeWithoutDocker(ctx, entities, opts.env, opts.targets, os.Stdout); err != nil {
+	if err := preflightComposeServices(ctx, entities, projectDir, opts.env, opts.targets, os.Stdout); err != nil {
 		return err
 	}
 	// --target: the optional infra (local observability) runs only when a

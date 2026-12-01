@@ -84,6 +84,15 @@ type ClaimableLimits struct {
 	DatabaseMaxConnections     int
 
 	MaxStaticSites int
+
+	// MaxKeyValueStores is how many hosted key-value stores
+	// (ManagedKeyValueStore) one deploy may run. KeyValueStoreMemoryBytes
+	// caps each store's memoryMiB, and KeyValueStoreDeclaredStorageGiB a
+	// durable store's storageGiB. A control plane that publishes none of
+	// them runs none: zero admits none.
+	MaxKeyValueStores               int
+	KeyValueStoreMemoryBytes        int64
+	KeyValueStoreDeclaredStorageGiB int32
 }
 
 // ClaimableLimitsFallback is forge's compiled-in copy of the claimable plan's

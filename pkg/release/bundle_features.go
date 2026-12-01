@@ -837,6 +837,23 @@ func (r *BundleReader) CheckManagedEmails(emails []string) error {
 		strings.Join(emails, ", "), CapabilityManagesEmail)
 }
 
+// CheckKeyValueStores refuses hosted key-value stores (stores names them) to
+// a reader that does not run them: one that does not advertise
+// [CapabilityManagesKeyValueStores] would refuse the ManagedKeyValueStore
+// kind, or prune a keyValueStoreRef and start every workload reading one with
+// its connection settings empty. No such store, and the nil reader (this
+// forge's own machine ledger), always pass. Callers run it before anything is
+// written.
+func (r *BundleReader) CheckKeyValueStores(stores []string) error {
+	if len(stores) == 0 || r.Supports(CapabilityManagesKeyValueStores) {
+		return nil
+	}
+	return fmt.Errorf("forge.KeyValueStore %s is on forge.OnHosted, and this control plane does not run hosted key-value stores yet "+
+		"(it does not advertise %q). Upgrade the control plane, or until it is, bind the store in this env to "+
+		"forge.KeyValueStoreExternal {url = forge.ManagedSecret {name = ...}} (a store you buy)",
+		strings.Join(stores, ", "), CapabilityManagesKeyValueStores)
+}
+
 // identityOutputLoginPolicy is the identity output the sign-in feature added.
 const identityOutputLoginPolicy = "login_policy"
 

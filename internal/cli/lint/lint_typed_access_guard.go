@@ -28,6 +28,16 @@
 // under each issue. Every non-blank line used to become a warning, so a
 // clean run reported "typed-config guardrail — 1 warning" over the single
 // line "0 issues.". A finding is now a file-anchored issue and nothing else.
+//
+// ── And where? Only in the product. ─────────────────────────────────────
+//
+// The guardrail is about the project's own code reading configuration
+// through its typed config. An example app under examples/ stands in for a
+// user's program (ranger's examples/kvcache reads its environment like any
+// client would), a tools/ package is build tooling, and testdata/ is fixtures
+// Go itself leaves out of ./...; none of them has the project's typed config
+// to read through. Their env reads are not findings
+// (typedAccessGuardProductFindings).
 
 package lint
 
@@ -36,6 +46,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -150,4 +161,46 @@ func anchoredFindings(fs []lintJSONFinding) []lintJSONFinding {
 		}
 	}
 	return out
+}
+
+// typedAccessGuardOutsideProduct are the top-level directories whose
+// packages stand in for code outside the product (see the file comment).
+// testdata is skipped at any depth, as Go skips it.
+var typedAccessGuardOutsideProduct = map[string]bool{"examples": true, "tools": true}
+
+// typedAccessGuardProductFindings drops the findings in a file outside the
+// product: under a top-level examples/ or tools/, or any testdata/. root is
+// the module directory golangci-lint ran in, which its relative paths are
+// relative to.
+func typedAccessGuardProductFindings(root string, fs []lintJSONFinding) []lintJSONFinding {
+	var out []lintJSONFinding
+	for _, f := range fs {
+		if !typedAccessGuardOutside(root, f.File) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func typedAccessGuardOutside(root, file string) bool {
+	if filepath.IsAbs(file) {
+		rel, err := filepath.Rel(root, file)
+		if err != nil {
+			return false
+		}
+		file = rel
+	}
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(file)), "/")
+	if len(parts) < 2 || parts[0] == ".." {
+		return false
+	}
+	if typedAccessGuardOutsideProduct[parts[0]] {
+		return true
+	}
+	for _, dir := range parts[:len(parts)-1] {
+		if dir == "testdata" {
+			return true
+		}
+	}
+	return false
 }

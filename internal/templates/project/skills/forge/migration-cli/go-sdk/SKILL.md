@@ -1,9 +1,14 @@
 ---
 name: go-sdk
-description: Publish a Go SDK in a forge project: release the nested gen module first, pin its published version in the SDK's go.mod, and verify from a clean consumer module with GOWORK=off.
+description: Release a forge project as a Go library or SDK (any kind, service projects included): tag the nested gen module (gen/vX.Y.Z) on the commit with the generated sources, pin it in the root go.mod (the replace => ./gen is ignored downstream), then tag vX.Y.Z, and verify from a clean consumer module with GOWORK=off.
 ---
 
 # Publishing a Go SDK
+
+This applies to every forge project that other Go modules import, a service
+project as much as a CLI or library: consumers that import only the generated
+clients (`<module>/gen/...`) need just the `gen/` tag, and consumers of a
+root-module package need both tags.
 
 Put a Go SDK in a public package such as `pkg/client`. Callers can import
 that package without importing your handler or database packages. Usually

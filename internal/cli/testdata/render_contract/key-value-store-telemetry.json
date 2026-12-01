@@ -66,7 +66,7 @@
         "routes": [],
         "rules": [
           {
-            "alert": "JobQueueValkeyDown",
+            "alert": "Job_queueValkeyDown",
             "annotations": {
               "description": "redis_up has been 0 for 5 minutes on {{ $labels.instance }}. Every client of the store fails until Valkey is back: check the pod's events and the valkey container's logs.",
               "summary": "Key-value store job-queue is down: its exporter reaches no Valkey"
@@ -82,13 +82,13 @@
             }
           },
           {
-            "alert": "JobQueueValkeyRejectingConnections",
+            "alert": "Job_queueValkeyRejectingConnections",
             "annotations": {
               "description": "Valkey is at maxclients. A client leaking connections (a pool per request, a worker that never closes one) is the usual cause.",
               "summary": "Key-value store job-queue refused {{ $value }} connections in 10 minutes"
             },
             "enabled": true,
-            "expr": "WITH s AS (\n    SELECT ResourceAttributes['service.instance.id'] AS instance, TimeUnix AS t, Value AS v\n    FROM otel_metrics_sum\n    WHERE ServiceName = 'job-queue-valkey'\n      AND MetricName = 'redis_rejected_connections_total'\n      AND TimeUnix \u003e= now() - INTERVAL 70 MINUTE\n      AND ResourceAttributes['deployment.environment.name'] = 'prod'\n)\nSELECT instance, now_v - if(before_v \u003e now_v, 0, before_v) AS value\nFROM (\n    SELECT instance,\n           argMaxIf(v, t, t \u003e= now() - INTERVAL 10 MINUTE) AS now_v,\n           argMaxIf(v, t, t \u003c now() - INTERVAL 10 MINUTE) AS before_v\n    FROM s\n    GROUP BY instance\n    HAVING countIf(t \u003e= now() - INTERVAL 10 MINUTE) \u003e 0\n)\nWHERE value \u003e 0\nORDER BY instance",
+            "expr": "WITH s AS (\n    SELECT ResourceAttributes['service.instance.id'] AS instance, TimeUnix AS t, Value AS v\n    FROM otel_metrics_sum\n    WHERE ServiceName = 'job-queue-valkey'\n      AND MetricName = 'redis_rejected_connections_total'\n      AND TimeUnix \u003e= now() - INTERVAL 70 MINUTE\n      AND ResourceAttributes['deployment.environment.name'] = 'prod'\n)\nSELECT instance, sum(if(v \u003e= prev_v, v - prev_v, v)) AS value\nFROM (\n    SELECT instance, t, v,\n           lagInFrame(v, 1, 0) OVER (PARTITION BY instance ORDER BY t\n               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS prev_v\n    FROM s\n)\nWHERE t \u003e= now() - INTERVAL 10 MINUTE\nGROUP BY instance\nHAVING value \u003e 0\nORDER BY instance",
             "for": "1m",
             "interval": "1m",
             "keep_firing_for": null,
@@ -98,7 +98,7 @@
             }
           },
           {
-            "alert": "JobQueueValkeyMemoryNearMax",
+            "alert": "Job_queueValkeyMemoryNearMax",
             "annotations": {
               "description": "A durable store never evicts: when memory reaches maxmemory, Valkey refuses every write (OOM), and a queue stops taking jobs. Drain or expire keys, or raise memory_mib.",
               "summary": "Key-value store job-queue is at {{ printf \"%.0f\" (mulf $value 100) }}% of its maxmemory"
@@ -114,13 +114,13 @@
             }
           },
           {
-            "alert": "JobQueueValkeyWritesRefused",
+            "alert": "Job_queueValkeyWritesRefused",
             "annotations": {
               "description": "The store is at maxmemory and, being durable, refuses writes rather than evict a key: each refusal is a write the app saw fail. Drain or expire keys, or raise memory_mib.",
               "summary": "Key-value store job-queue refused {{ $value }} writes (OOM) in 10 minutes"
             },
             "enabled": true,
-            "expr": "WITH s AS (\n    SELECT ResourceAttributes['service.instance.id'] AS instance, TimeUnix AS t, Value AS v\n    FROM otel_metrics_sum\n    WHERE ServiceName = 'job-queue-valkey'\n      AND MetricName = 'redis_errors_total'\n      AND Attributes['err'] = 'OOM'\n      AND TimeUnix \u003e= now() - INTERVAL 70 MINUTE\n      AND ResourceAttributes['deployment.environment.name'] = 'prod'\n)\nSELECT instance, now_v - if(before_v \u003e now_v, 0, before_v) AS value\nFROM (\n    SELECT instance,\n           argMaxIf(v, t, t \u003e= now() - INTERVAL 10 MINUTE) AS now_v,\n           argMaxIf(v, t, t \u003c now() - INTERVAL 10 MINUTE) AS before_v\n    FROM s\n    GROUP BY instance\n    HAVING countIf(t \u003e= now() - INTERVAL 10 MINUTE) \u003e 0\n)\nWHERE value \u003e 0\nORDER BY instance",
+            "expr": "WITH s AS (\n    SELECT ResourceAttributes['service.instance.id'] AS instance, TimeUnix AS t, Value AS v\n    FROM otel_metrics_sum\n    WHERE ServiceName = 'job-queue-valkey'\n      AND MetricName = 'redis_errors_total'\n      AND Attributes['err'] = 'OOM'\n      AND TimeUnix \u003e= now() - INTERVAL 70 MINUTE\n      AND ResourceAttributes['deployment.environment.name'] = 'prod'\n)\nSELECT instance, sum(if(v \u003e= prev_v, v - prev_v, v)) AS value\nFROM (\n    SELECT instance, t, v,\n           lagInFrame(v, 1, 0) OVER (PARTITION BY instance ORDER BY t\n               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS prev_v\n    FROM s\n)\nWHERE t \u003e= now() - INTERVAL 10 MINUTE\nGROUP BY instance\nHAVING value \u003e 0\nORDER BY instance",
             "for": "1m",
             "interval": "1m",
             "keep_firing_for": null,
@@ -130,7 +130,7 @@
             }
           },
           {
-            "alert": "JobQueueValkeyPersistenceFailing",
+            "alert": "Job_queueValkeyPersistenceFailing",
             "annotations": {
               "description": "The last AOF write, AOF rewrite or RDB snapshot failed, so writes since may not survive a restart, and Valkey refuses writes while a save keeps failing. A full volume is the usual cause: raise storage_gib, and read the valkey container's logs.",
               "summary": "Key-value store job-queue: {{ $labels.metric }} reports a failure"
@@ -168,7 +168,7 @@
               "summary": "Key-value store sessions refused {{ $value }} connections in 10 minutes"
             },
             "enabled": true,
-            "expr": "WITH s AS (\n    SELECT ResourceAttributes['service.instance.id'] AS instance, TimeUnix AS t, Value AS v\n    FROM otel_metrics_sum\n    WHERE ServiceName = 'sessions-valkey'\n      AND MetricName = 'redis_rejected_connections_total'\n      AND TimeUnix \u003e= now() - INTERVAL 70 MINUTE\n      AND ResourceAttributes['deployment.environment.name'] = 'prod'\n)\nSELECT instance, now_v - if(before_v \u003e now_v, 0, before_v) AS value\nFROM (\n    SELECT instance,\n           argMaxIf(v, t, t \u003e= now() - INTERVAL 10 MINUTE) AS now_v,\n           argMaxIf(v, t, t \u003c now() - INTERVAL 10 MINUTE) AS before_v\n    FROM s\n    GROUP BY instance\n    HAVING countIf(t \u003e= now() - INTERVAL 10 MINUTE) \u003e 0\n)\nWHERE value \u003e 0\nORDER BY instance",
+            "expr": "WITH s AS (\n    SELECT ResourceAttributes['service.instance.id'] AS instance, TimeUnix AS t, Value AS v\n    FROM otel_metrics_sum\n    WHERE ServiceName = 'sessions-valkey'\n      AND MetricName = 'redis_rejected_connections_total'\n      AND TimeUnix \u003e= now() - INTERVAL 70 MINUTE\n      AND ResourceAttributes['deployment.environment.name'] = 'prod'\n)\nSELECT instance, sum(if(v \u003e= prev_v, v - prev_v, v)) AS value\nFROM (\n    SELECT instance, t, v,\n           lagInFrame(v, 1, 0) OVER (PARTITION BY instance ORDER BY t\n               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS prev_v\n    FROM s\n)\nWHERE t \u003e= now() - INTERVAL 10 MINUTE\nGROUP BY instance\nHAVING value \u003e 0\nORDER BY instance",
             "for": "1m",
             "interval": "1m",
             "keep_firing_for": null,

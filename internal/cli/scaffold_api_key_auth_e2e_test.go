@@ -79,6 +79,10 @@ message Widget {
 		t.Fatalf("providers.go's UserAuth must install APIKeyValidator over the serving pool on the authenticator:\n%s", providers)
 	}
 
+	// A project with no frontend is born without forge's browser sign-in:
+	// the keys and bearer tokens below are its whole authentication.
+	assertNoBrowserSignInE2E(t, projectDir)
+
 	// The project's own policy tests: credential precedence, key + bearer
 	// through the real interceptor.
 	runCmd(t, projectDir, "go", "test", "-count=1", "./pkg/middleware/")

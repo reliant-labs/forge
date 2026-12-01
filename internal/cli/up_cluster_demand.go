@@ -52,6 +52,11 @@ func envClusterDemand(e *KCLEntities) []string {
 			add("ManagedDatabase/" + d.Name)
 		}
 	}
+	for _, s := range e.KeyValueStores {
+		if s.Runtime == RuntimeCluster {
+			add("ManagedKeyValueStore/" + s.Name)
+		}
+	}
 	for _, r := range e.HTTPRoutes {
 		add("HTTPRoute/" + r.Name)
 	}

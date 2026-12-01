@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/templates"
+	"github.com/reliant-labs/forge/internal/toolcache"
 )
 
 const (
@@ -275,19 +278,55 @@ func TestFileExistsIsFalseForDirectories(t *testing.T) {
 	}
 }
 
-// A project that does not pin buf in go.mod formats with the buf on PATH.
-func TestResolveBinPrefersBufOnPathWhenProjectDoesNotPinIt(t *testing.T) {
+// A project that does not pin buf in go.mod formats with forge's pin, never
+// whatever buf PATH has: buf 1.71 on PATH wrote one-element list literals on
+// one line that forge's pinned 1.50 (the gate's, the scaffolded CI's) spreads
+// over two, and the proto-format lane then refused forge's own edit.
+func TestResolveBinRunsForgesPinWhenProjectDoesNotPinIt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("writes an executable shell stub")
 	}
-	bin := t.TempDir()
-	stub := filepath.Join(bin, "buf")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\n"), 0o755); err != nil { //nolint:gosec // a test stub must be executable
-		t.Fatal(err)
+	stubBuf := func(t *testing.T, version string) string {
+		t.Helper()
+		bin := t.TempDir()
+		stub := filepath.Join(bin, "buf")
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\necho "+version+"\n"), 0o755); err != nil { //nolint:gosec // a test stub must be executable
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin)
+		return stub
 	}
-	t.Setenv("PATH", bin)
-	got, err := resolveBin(context.Background(), t.TempDir())
-	if err != nil || got != stub {
-		t.Errorf("resolveBin = %q, %v; want %q", got, err, stub)
-	}
+
+	t.Run("PATH's buf is forge's pin: PATH's runs", func(t *testing.T) {
+		stub := stubBuf(t, templates.BufVersion)
+		t.Setenv(toolcache.EnvRoot, t.TempDir())
+		// The real resolver: it verifies PATH's buf by its --version and
+		// builds nothing when it is the pin.
+		got, err := resolveBin(context.Background(), t.TempDir())
+		if err != nil || got != stub {
+			t.Errorf("resolveBin = %q, %v; want %q", got, err, stub)
+		}
+	})
+
+	t.Run("PATH's buf is another release: the pin from the tool cache", func(t *testing.T) {
+		stubBuf(t, "1.71.0")
+		cached := t.TempDir()
+		old := ensureBuf
+		ensureBuf = func(context.Context, string) (string, error) { return cached, nil }
+		t.Cleanup(func() { ensureBuf = old })
+		got, err := resolveBin(context.Background(), t.TempDir())
+		if want := filepath.Join(cached, "buf"); err != nil || got != want {
+			t.Errorf("resolveBin = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("the pin cannot be had: an error, not PATH's release", func(t *testing.T) {
+		stubBuf(t, "1.71.0")
+		old := ensureBuf
+		ensureBuf = func(context.Context, string) (string, error) { return "", errors.New("offline") }
+		t.Cleanup(func() { ensureBuf = old })
+		if got, err := resolveBin(context.Background(), t.TempDir()); err == nil {
+			t.Errorf("resolveBin = %q, nil; want the install error", got)
+		}
+	})
 }

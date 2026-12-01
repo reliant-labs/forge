@@ -2426,6 +2426,17 @@ func projectDeclaresDevIDP(root string) bool {
 	return devIdentityProviderRE.Match(b)
 }
 
+// brokerOnDisk reports whether the project's server serves native sign-in's
+// /auth/* routes: internal/app/login_broker.go exists, or the config declares
+// the fields `forge generate` births it from. A project created without
+// --frontend has neither.
+func brokerOnDisk(root string) bool {
+	if _, err := os.Stat(filepath.Join(root, "internal", "app", "login_broker.go")); err == nil {
+		return true
+	}
+	return config.DeclaresSignInConfigFields(root)
+}
+
 // resolveFrontendAuthMode picks the sign-in mode a newly scaffolded frontend
 // gets when --auth-mode was not passed.
 //
@@ -2445,6 +2456,11 @@ func resolveFrontendAuthMode(root, requested string) string {
 	if requested != "" {
 		if requested == authModeNative && !projectDeclaresDevIDP(root) {
 			fmt.Println("⚠️  --auth-mode native: deploy/kcl/dev/main.k declares no identity provider, so the sign-in gate has no issuer to sign in against until you configure one (`forge skill load auth/dev-loop`).")
+		}
+		if requested == authModeNative && !brokerOnDisk(root) {
+			// A project born without a frontend has no server half either:
+			// the form would post to /auth/* routes nothing serves.
+			fmt.Println("⚠️  --auth-mode native: this project has no login broker (internal/app/login_broker.go), so nothing serves the /auth/* routes the sign-in form posts to. Declaring the sign-in config fields and running `forge generate` births it (`forge skill load auth/no-sign-in`).")
 		}
 		return requested
 	}

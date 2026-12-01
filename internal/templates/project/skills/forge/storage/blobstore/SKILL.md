@@ -36,9 +36,9 @@ _buckets: [forge.Bucket] = [forge.Bucket {name = "uploads", runtime = _minio}]
 `forge env up dev` then starts docker-compose.yml's `minio` service (the
 `forge.minio_workload` the template adds), creates every declared bucket, and
 reports it healthy only once they exist. The data persists in the
-`minio_data` volume. A project scaffolded before this existed has no `minio`
-service: copy it, and its `minio_data` volume, from a fresh
-`forge project new` scaffold's docker-compose.yml.
+`minio_data` volume. A project scaffolded with no bucket has no `minio`
+service: `forge project upgrade --check docker-compose.yml` prints the lines
+that add it.
 
 ### No docker: MinIO as a host process
 

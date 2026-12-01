@@ -20,8 +20,8 @@ func testBufPin(declared bool) toolpin.Buf {
 	return toolpin.ForgeBuf()
 }
 
-// lintBufBinary runs the buf the project pins, as forge generate and the gate
-// do. It used to take PATH's buf first, so a local `forge lint --proto-format`
+// lintBufBinary runs the buf the project pins (go.mod's, else forge's), as
+// the gate does. It used to take PATH's buf first, so a local `forge lint --proto-format`
 // with buf 1.71 passed a tree that CI's go.mod-pinned buf 1.57 rejected.
 func TestLintBufBinary_RunsTheProjectsPin(t *testing.T) {
 	cached := filepath.Join(t.TempDir(), "buf@v1.57.0")
@@ -41,9 +41,13 @@ func TestLintBufBinary_RunsTheProjectsPin(t *testing.T) {
 		"declared pin differs from PATH: the cached pin":     {onPath: true, declared: true, ensureDir: cached, want: cachedBin, wantOK: true, ensured: true},
 		"declared pin is PATH's buf: PATH":                   {onPath: true, declared: true, ensureDir: "", want: "/usr/bin/buf", wantOK: true, ensured: true},
 		"declared pin cannot be built: PATH, with a warning": {onPath: true, declared: true, ensureErr: errors.New("offline"), want: "/usr/bin/buf", wantOK: true, ensured: true},
-		"no declaration: PATH's buf, no build":               {onPath: true, declared: false, want: "/usr/bin/buf", wantOK: true},
-		"no buf on PATH: forge's pin from the tool cache":    {onPath: false, declared: false, ensureDir: cached, want: cachedBin, wantOK: true, ensured: true},
-		"no buf on PATH and the pin cannot be built: no buf": {onPath: false, declared: true, ensureErr: errors.New("offline"), wantOK: false, ensured: true},
+		// forge's pin is a pin: an undeclared project used to run PATH's
+		// buf unchecked, so buf 1.71 failed protos forge's 1.50 formatted.
+		"no declaration, PATH has another release: forge's pin from the tool cache": {onPath: true, declared: false, ensureDir: cached, want: cachedBin, wantOK: true, ensured: true},
+		"no declaration, PATH's buf is forge's pin: PATH":                           {onPath: true, declared: false, ensureDir: "", want: "/usr/bin/buf", wantOK: true, ensured: true},
+		"no declaration, forge's pin cannot be built: PATH, with a warning":         {onPath: true, declared: false, ensureErr: errors.New("offline"), want: "/usr/bin/buf", wantOK: true, ensured: true},
+		"no buf on PATH: forge's pin from the tool cache":                           {onPath: false, declared: false, ensureDir: cached, want: cachedBin, wantOK: true, ensured: true},
+		"no buf on PATH and the pin cannot be built: no buf":                        {onPath: false, declared: true, ensureErr: errors.New("offline"), wantOK: false, ensured: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ensured := false

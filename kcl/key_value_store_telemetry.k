@@ -33,7 +33,7 @@ scrape; a store on the dev compose Valkey or on forge.KeyValueStoreExternal
 gets no default.
 
 The default alerts (labelled service = `<name>-valkey`, named for the store
-in UpperCamelCase, so store `job-queue` raises `JobQueueValkeyDown`):
+with hyphens encoded as underscores (`job-queue` raises `Job_queueValkeyDown`):
 
     <Store>ValkeyDown                 critical  the exporter reaches no Valkey
                                                 (redis_up 0) for 5m
@@ -97,10 +97,10 @@ key_value_store_service_name = lambda name: str -> str {
     "${name}-valkey"
 }
 
-# The prefix of a store's default alert names: the store name in
-# UpperCamelCase, then Valkey ("job-queue" -> "JobQueueValkey").
+# Encode each hyphen as an underscore (not allowed in store names), retaining
+# every separator and digit so distinct RFC-1123 names cannot collide.
 _kvs_alert_prefix = lambda name: str -> str {
-    "".join([p[:1].upper() + p[1:] for p in name.split("-")]) + "Valkey"
+    name[:1].upper() + name[1:].replace("-", "_") + "Valkey"
 }
 
 _kvs_env_filter = lambda -> [dashspec.Filter] {
@@ -193,9 +193,9 @@ ORDER BY instance, metric"""
 }
 
 # How much counter `metric` grew in the last 10 minutes, per instance: its
-# newest value less its newest before the window. A series first seen in
-# the window counts from 0 (Valkey reports an error type only once it
-# occurred), and a counter that went down (the pod restarted) counts from 0.
+# successive positive deltas, counting each post-reset value from 0. A series
+# first seen in the window counts from 0 (Valkey reports an error type only
+# once it occurred). Pre-window samples establish the baseline only.
 _kvs_increase_sql = lambda svc: str, env: str, metric: str, cond: str -> str {
     _env = _kvs_env_cond(env).replace("\n", "\n    ")
     """WITH s AS (
@@ -205,16 +205,16 @@ _kvs_increase_sql = lambda svc: str, env: str, metric: str, cond: str -> str {
       AND MetricName = '${metric}'${cond}
       AND TimeUnix >= now() - INTERVAL 70 MINUTE${_env}
 )
-SELECT instance, now_v - if(before_v > now_v, 0, before_v) AS value
+SELECT instance, sum(if(v >= prev_v, v - prev_v, v)) AS value
 FROM (
-    SELECT instance,
-           argMaxIf(v, t, t >= now() - INTERVAL 10 MINUTE) AS now_v,
-           argMaxIf(v, t, t < now() - INTERVAL 10 MINUTE) AS before_v
+    SELECT instance, t, v,
+           lagInFrame(v, 1, 0) OVER (PARTITION BY instance ORDER BY t
+               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS prev_v
     FROM s
-    GROUP BY instance
-    HAVING countIf(t >= now() - INTERVAL 10 MINUTE) > 0
 )
-WHERE value > 0
+WHERE t >= now() - INTERVAL 10 MINUTE
+GROUP BY instance
+HAVING value > 0
 ORDER BY instance"""
 }
 

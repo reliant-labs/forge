@@ -12,10 +12,11 @@ import (
 // ci.workflows switches single workflows off. A switched-off workflow is gone
 // from every writer's list; the gate still plans from ci.yml's data.
 func TestCIWorkflows_SwitchedOffWorkflowsAreNotScaffolded(t *testing.T) {
-	root := t.TempDir()
+	// Envs on a cluster: deploy.yml is planned only with an env to deploy.
+	root := hostedRoot(t)
 	cfg := serviceCfg()
 	if ciFile(CIWorkflowsFor(root, cfg, CIInputs{}), ".github/workflows/deploy.yml") == nil {
-		t.Fatal("precondition: a service project has deploy.yml")
+		t.Fatal("precondition: a service project with cluster envs has deploy.yml")
 	}
 	cfg.CI.Workflows = map[string]bool{"deploy": false, "build-images": false, "ci": false, "dependabot": true}
 	files := CIWorkflowsFor(root, cfg, CIInputs{})

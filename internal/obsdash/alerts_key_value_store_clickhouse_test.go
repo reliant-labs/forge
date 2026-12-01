@@ -102,15 +102,28 @@ func TestKeyValueStoreAlertsOnClickHouse(t *testing.T) {
 	counter("prod", s, "redis_rejected_connections_total", "s-0:9121", "", 2, 3)
 	counter("prod", s, "redis_rejected_connections_total", "s-1:9121", "", 30, 7)
 	counter("prod", s, "redis_rejected_connections_total", "s-1:9121", "", 2, 7)
+	// Resets inside the window must count even when the final value has
+	// caught up with (or exceeded) the baseline. Exercise both alert queries.
+	for _, tc := range []struct {
+		svc, metric, inst, attrs string
+		final                    float64
+	}{
+		{q, "redis_errors_total", "q-1:9121", "'err','OOM'", 4},
+		{s, "redis_rejected_connections_total", "s-2:9121", "", 6},
+	} {
+		counter("prod", tc.svc, tc.metric, tc.inst, tc.attrs, 30, 4)
+		counter("prod", tc.svc, tc.metric, tc.inst, tc.attrs, 8, 0)
+		counter("prod", tc.svc, tc.metric, tc.inst, tc.attrs, 2, tc.final)
+	}
 
 	want := map[string]string{
-		"JobQueueValkeyDown":                 "",
-		"JobQueueValkeyMemoryNearMax":        "q-0:9121\t0.95",
-		"JobQueueValkeyWritesRefused":        "q-0:9121\t4",
-		"JobQueueValkeyPersistenceFailing":   "q-0:9121\tredis_aof_last_bgrewrite_status\t0",
-		"JobQueueValkeyRejectingConnections": "",
-		"SessionsValkeyDown":                 "s-0:9121\tredis_up\t0",
-		"SessionsValkeyRejectingConnections": "s-0:9121\t3",
+		"Job_queueValkeyDown":                 "",
+		"Job_queueValkeyMemoryNearMax":        "q-0:9121\t0.95",
+		"Job_queueValkeyWritesRefused":        "q-0:9121\t4\nq-1:9121\t4",
+		"Job_queueValkeyPersistenceFailing":   "q-0:9121\tredis_aof_last_bgrewrite_status\t0",
+		"Job_queueValkeyRejectingConnections": "",
+		"SessionsValkeyDown":                  "s-0:9121\tredis_up\t0",
+		"SessionsValkeyRejectingConnections":  "s-0:9121\t3\ns-2:9121\t6",
 	}
 	seen := 0
 	for _, r := range doc.Output.Observability.Alerts.Rules {

@@ -308,7 +308,8 @@ func TestEnvDown_PropagatesTheDelegatesFailure(t *testing.T) {
 		// is a program that runs and exits 3, as a failing `env down` would.
 		pinDelegateResolver = func(w io.Writer) *forgedelegate.Resolver {
 			return &forgedelegate.Resolver{
-				Log: w,
+				Fetch: noPinRelease,
+				Log:   w,
 				Install: func(_ context.Context, _, gobin string) error {
 					script := "#!/bin/sh\ntouch '" + ran + "'\necho 'pinned env down: stop failed' >&2\nexit 3\n"
 					return atomicfile.WriteFile(filepath.Join(gobin, forgeExeName()), []byte(script), 0o755)

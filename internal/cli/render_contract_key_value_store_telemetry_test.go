@@ -107,14 +107,14 @@ func TestRenderContract_KeyValueStoreAlertsByDefault(t *testing.T) {
 		}
 	}
 	want := []string{
-		"JobQueueValkeyDown", "JobQueueValkeyMemoryNearMax", "JobQueueValkeyPersistenceFailing", "JobQueueValkeyRejectingConnections",
-		"JobQueueValkeyWritesRefused", "SessionsValkeyDown", "SessionsValkeyRejectingConnections",
+		"Job_queueValkeyDown", "Job_queueValkeyMemoryNearMax", "Job_queueValkeyPersistenceFailing", "Job_queueValkeyRejectingConnections",
+		"Job_queueValkeyWritesRefused", "SessionsValkeyDown", "SessionsValkeyRejectingConnections",
 	}
 	if !slices.Equal(stores, want) {
 		t.Errorf("store alerts = %v, want %v", stores, want)
 	}
 	for _, a := range alerts {
-		if a.Alert == "JobQueueValkeyMemoryNearMax" && a.Labels["severity"] != "critical" {
+		if a.Alert == "Job_queueValkeyMemoryNearMax" && a.Labels["severity"] != "critical" {
 			t.Errorf("a durable store near maxmemory is about to refuse writes: severity %q, want critical", a.Labels["severity"])
 		}
 	}

@@ -2543,6 +2543,7 @@ func stepInternalAppComposition(ctx *pipelineContext) error {
 		DatabaseDriver:  dbDriver,
 		ORMEnabled:      ormEnabled,
 		WebhookServices: webhookServices,
+		SignIn:          ctx.Cfg == nil || ctx.Cfg.Features.SignInEnabled(),
 	})
 	if err != nil {
 		return fmt.Errorf("internal/app composition generation failed: %w", err)

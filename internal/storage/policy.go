@@ -75,14 +75,23 @@ type Policy struct {
 	// on a 1 TB laptop: the budget is the smaller of go_cache_gib and this
 	// share. Zero means the default (15); 100 leaves go_cache_gib alone.
 	GoCacheVolumePercent int `json:"go_cache_volume_percent,omitempty"`
-	// GoCachePressureFreeGiB is the disk-pressure line of every Go build
-	// cache's trim: when the free space of the volume a cache over its budget
-	// lives on falls under it, the trim reaches inside the safety floor and
-	// the live-build lease, down to gocache.PressureFloor, oldest first,
-	// until the free space is back a quarter above the line (or the cache at
-	// its budget). Zero means twice host_reserve_gib, so the trim acts while
-	// builds are still admitted.
+	// GoCachePressureFreeGiB is the hard disk-pressure line of every Go
+	// build cache's trim: when the free space of the volume a cache over its
+	// low-water mark lives on falls under it, the trim reaches inside the
+	// safety floor and the live-build lease, down to gocache.PressureFloor,
+	// oldest first, until the free space is back a quarter above the line
+	// (or the cache at its low-water mark). A build that loses an entry then
+	// fails, so this line is for a disk nearly full. Zero means twice
+	// host_reserve_gib, so the trim acts while builds are still admitted.
 	GoCachePressureFreeGiB uint64 `json:"go_cache_pressure_free_gib,omitempty"`
+	// GoCacheSoftPressureFreePercent is the soft disk-pressure line, as a
+	// share of the volume the cache lives on (never under the hard line):
+	// under it the trim of a cache over its low-water mark reaches inside the
+	// 2h floor down to the minimum floor (1h05), but never past the
+	// live-build lease, so no running build loses an entry. A share, so one
+	// default holds a laptop and a build box alike well before full. Zero
+	// means the default (gocache.DefaultSoftPressureFreePercent, 35); 1-99.
+	GoCacheSoftPressureFreePercent int `json:"go_cache_soft_pressure_free_percent,omitempty"`
 	// GolangciCacheGiB is the size the golangci-lint cache is trimmed down
 	// to, least recently used first, like go_cache_gib for the build cache
 	// and capped the same way. Its own budget because its entries are tiny
@@ -183,10 +192,17 @@ var defaultGoCacheUnused = strconv.Itoa(int(gocache.DefaultUnused/time.Hour)) + 
 // two days on purpose, write it another way ("48h0m0s").
 const legacyGoCacheUnused = "48h"
 
+// defaultImageUnused is image_unused's default: the age at which kubelet
+// removes an image no container on a k3d node uses. Two days, so a cluster
+// that deploys many builds a day does not hold a week of them; a re-pull from
+// the local registry is seconds. A saved policy keeps the value it holds
+// (an older forge saved "168h"): lowering it there is the machine's choice.
+const defaultImageUnused = "48h"
+
 // DefaultPolicy returns conservative local development budgets. The Go build
 // cache rules are forge/pkg/gocache's, the one copy the Reliant daemon reads too.
 func DefaultPolicy() Policy {
-	return Policy{LogBudgetGiB: 1, HostReserveGiB: 20, BuildCacheGiB: 20, BuildCacheUnused: "168h", GoCacheUnused: defaultGoCacheUnused, GoCacheGiB: gocache.DefaultBudgetGiB, GolangciCacheGiB: gocache.DefaultGolangciBudgetGiB, ImageUnused: "168h", SourceCacheUnused: "168h", SourceCacheKeep: 2, SourceCacheGiB: 6, SourceCacheSlimAfter: "24h", RegistryDays: 14, RegistryKeep: 5, Builders: []string{"default"},
+	return Policy{LogBudgetGiB: 1, HostReserveGiB: 20, BuildCacheGiB: 20, BuildCacheUnused: "168h", GoCacheUnused: defaultGoCacheUnused, GoCacheGiB: gocache.DefaultBudgetGiB, GolangciCacheGiB: gocache.DefaultGolangciBudgetGiB, ImageUnused: defaultImageUnused, SourceCacheUnused: "168h", SourceCacheKeep: 2, SourceCacheGiB: 6, SourceCacheSlimAfter: "24h", RegistryDays: 14, RegistryKeep: 5, Builders: []string{"default"},
 		MaxDeletesPerPass: defaultMaxDeletesPerPass, DeleteRatePerSec: defaultDeleteRatePerSec,
 		AnonymousVolumeUnused: "336h", MaxDockerRemovalsPerPass: defaultMaxDockerRemovalsPerPass}
 }
@@ -285,6 +301,9 @@ func (p Policy) Validate() error {
 	}
 	if p.GoCacheVolumePercent < 0 || p.GoCacheVolumePercent > 100 {
 		return fmt.Errorf("storage: go_cache_volume_percent must be 1-100 (0 means the default %d), got %d", defaultGoCacheVolumePercent, p.GoCacheVolumePercent)
+	}
+	if p.GoCacheSoftPressureFreePercent < 0 || p.GoCacheSoftPressureFreePercent >= 100 {
+		return fmt.Errorf("storage: go_cache_soft_pressure_free_percent must be 1-99 (0 means the default %d), got %d", defaultGoCacheSoftPressureFreePercent, p.GoCacheSoftPressureFreePercent)
 	}
 	if p.MaxDeletesPerPass < 0 || p.DeleteRatePerSec < 0 || p.MaxDockerRemovalsPerPass < 0 {
 		return fmt.Errorf("storage: max_deletes_per_pass, delete_rate_per_sec and max_docker_removals_per_pass must be positive (0 means the default), got %d, %d and %d", p.MaxDeletesPerPass, p.DeleteRatePerSec, p.MaxDockerRemovalsPerPass)

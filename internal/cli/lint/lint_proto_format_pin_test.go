@@ -128,6 +128,27 @@ func TestProtoFormatLane_RunsThePinnedBuf(t *testing.T) {
 		}
 	})
 
+	t.Run("no pin declared, PATH has another release and forge's pin cannot be installed: one refusal", func(t *testing.T) {
+		root, tmp := newRoot(t), t.TempDir()
+		pathDir := filepath.Join(tmp, "path")
+		writeFakeBuf(t, pathDir, "1.71.0", protoFormatPinProtos)
+		stub(t, pathDir, func(context.Context, string, toolpin.Buf) (string, error) {
+			return "", errors.New("offline")
+		})
+		lintBufPin = func(string) toolpin.Buf { return toolpin.ForgeBuf() }
+
+		fs, gated, err := collectProtoFormatJSON(ctx, root, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gated || len(fs) != 1 || fs[0].Rule != ruleBufLintUnavailable {
+			t.Fatalf("want one %s gap instead of PATH's release's diffs, got gated=%v %+v", ruleBufLintUnavailable, gated, fs)
+		}
+		if want := "forge pins buf " + toolpin.ForgeBuf().Bare(); !strings.Contains(fs[0].Message, want) {
+			t.Errorf("message does not say %q:\n%s", want, fs[0].Message)
+		}
+	})
+
 	t.Run("PATH's buf is the pin: PATH's runs", func(t *testing.T) {
 		root, tmp := newRoot(t), t.TempDir()
 		pathDir := filepath.Join(tmp, "path")

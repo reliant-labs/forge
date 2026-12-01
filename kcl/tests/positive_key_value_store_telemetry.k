@@ -71,18 +71,18 @@ assert_no_log_garbage = not regex.match("random text", forge.key_value_store_tel
 
 # 2: the default alerts, scoped to the env and named for the store.
 _durable = _alerts([forge.KeyValueStore {name = "job-queue", runtime = forge.OnHosted {}}], _obs)
-_durable_want = ["JobQueueValkeyDown", "JobQueueValkeyMemoryNearMax", "JobQueueValkeyPersistenceFailing", "JobQueueValkeyRejectingConnections", "JobQueueValkeyWritesRefused"]
-assert_durable_alerts = sorted([a for a in _durable if a.startswith("JobQueueValkey")]) == _durable_want
-assert_memory_critical = _durable["JobQueueValkeyMemoryNearMax"].labels.severity == "critical" \
-    and "redis_memory_max_bytes" in _durable["JobQueueValkeyMemoryNearMax"].expr \
-    and "used / maxmemory > 0.9" in _durable["JobQueueValkeyMemoryNearMax"].expr
-assert_env_scoped = all a in _durable { not a.startswith("JobQueueValkey") or "deployment.environment.name'] = 'prod'" in _durable[a].expr } \
-    and all a in _durable { not a.startswith("JobQueueValkey") or "ServiceName = 'job-queue-valkey'" in _durable[a].expr }
-assert_oom = "Attributes['err'] = 'OOM'" in _durable["JobQueueValkeyWritesRefused"].expr \
-    and _durable["JobQueueValkeyWritesRefused"].labels.severity == "critical"
-assert_persistence = "redis_aof_last_bgrewrite_status" in _durable["JobQueueValkeyPersistenceFailing"].expr \
-    and "redis_rdb_last_bgsave_status" in _durable["JobQueueValkeyPersistenceFailing"].expr
-assert_service_label = _durable["JobQueueValkeyDown"].labels.service == "job-queue-valkey"
+_durable_want = ["Job_queueValkeyDown", "Job_queueValkeyMemoryNearMax", "Job_queueValkeyPersistenceFailing", "Job_queueValkeyRejectingConnections", "Job_queueValkeyWritesRefused"]
+assert_durable_alerts = sorted([a for a in _durable if a.startswith("Job_queueValkey")]) == _durable_want
+assert_memory_critical = _durable["Job_queueValkeyMemoryNearMax"].labels.severity == "critical" \
+    and "redis_memory_max_bytes" in _durable["Job_queueValkeyMemoryNearMax"].expr \
+    and "used / maxmemory > 0.9" in _durable["Job_queueValkeyMemoryNearMax"].expr
+assert_env_scoped = all a in _durable { not a.startswith("Job_queueValkey") or "deployment.environment.name'] = 'prod'" in _durable[a].expr } \
+    and all a in _durable { not a.startswith("Job_queueValkey") or "ServiceName = 'job-queue-valkey'" in _durable[a].expr }
+assert_oom = "Attributes['err'] = 'OOM'" in _durable["Job_queueValkeyWritesRefused"].expr \
+    and _durable["Job_queueValkeyWritesRefused"].labels.severity == "critical"
+assert_persistence = "redis_aof_last_bgrewrite_status" in _durable["Job_queueValkeyPersistenceFailing"].expr \
+    and "redis_rdb_last_bgsave_status" in _durable["Job_queueValkeyPersistenceFailing"].expr
+assert_service_label = _durable["Job_queueValkeyDown"].labels.service == "job-queue-valkey"
 _cache = _alerts([forge.KeyValueStore {name = "sessions", mode = "cache", runtime = forge.OnHosted {}}], _obs)
 assert_cache_alerts = sorted([a for a in _cache if a.startswith("SessionsValkey")]) == ["SessionsValkeyDown", "SessionsValkeyRejectingConnections"]
 
@@ -123,6 +123,22 @@ _nologs = _t([forge.KeyValueStore {name = "queue", runtime = forge.OnHosted {}}]
     signals = forge.ObservabilitySignals {logs = False}
 })
 assert_no_logs_default = not _nologs["queue-valkey"].logs and len(_nologs["queue-valkey"].metrics) == 1
+_none = forge.Observability {
+    local_port = 4318
+    signals = forge.ObservabilitySignals {metrics = False, logs = False}
+}
+assert_no_signals_no_default = _t([forge.KeyValueStore {name = "queue", runtime = forge.OnHosted {}}], _none) == {}
+# Explicit checks are independent of metrics/log collection and must survive.
+_explicit = _t([forge.KeyValueStore {name = "queue", runtime = forge.OnHosted {}, telemetry = _mine}], _none)
+assert_no_signals_keeps_explicit = len(_explicit["queue-valkey"].checks) == 1 and "origin" not in _explicit["queue-valkey"]
+
+# Distinct valid names with the same CamelCase spelling must render together.
+_collisions = _alerts([
+    forge.KeyValueStore {name = "foo-bar", runtime = forge.OnHosted {}}
+    forge.KeyValueStore {name = "foo--bar", runtime = forge.OnHosted {}}
+], _obs)
+assert_distinct_alert_names = len([a for a in _collisions if a.startswith("Foo_barValkey")]) == 5 \
+    and len([a for a in _collisions if a.startswith("Foo__barValkey")]) == 5
 
 # 7: every series the dashboard and the alerts read is one the scrape keeps.
 _read = [

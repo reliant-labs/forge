@@ -122,7 +122,8 @@ var hostedProjectName = func() string {
 //     ManagedDatabase, an OnHosted frontend) → PERSISTENT: the platform
 //     runs it, and its secrets are write-only.
 //   - nothing hosted, something on a cluster the author operates (a
-//     workload bound to OnCluster, or a cluster ManagedDatabase), or a
+//     workload bound to OnCluster, a cluster ManagedDatabase or key-value
+//     store), or a
 //     workload bound to OnExternal → SELF_MANAGED: the control plane keeps
 //     its ledger, forge's CLI applies it (kubectl, or the author's own
 //     deploy hooks), and its secrets are write-only.
@@ -165,13 +166,19 @@ func appliedThroughExternalHooks(e *KCLEntities) bool {
 }
 
 // runsOnOwnCluster reports whether anything in the env runs on a cluster the
-// author operates: a cluster-bound workload or a cluster ManagedDatabase.
+// author operates: a cluster-bound workload, a cluster ManagedDatabase or a
+// cluster key-value store.
 func runsOnOwnCluster(e *KCLEntities) bool {
 	if len(e.WorkloadsOn(RuntimeCluster)) > 0 {
 		return true
 	}
 	for _, d := range e.Databases {
 		if !d.Hosted() {
+			return true
+		}
+	}
+	for _, s := range e.KeyValueStores {
+		if s.Runtime == RuntimeCluster {
 			return true
 		}
 	}

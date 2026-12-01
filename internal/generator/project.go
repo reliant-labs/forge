@@ -69,6 +69,13 @@ type ProjectGenerator struct {
 	// scaffold deploys with no account and no edits.
 	Claimable bool
 
+	// DeployedEnvs are the deployed envs to scaffold beside dev (`forge
+	// project new --envs`), a subset of hostedEnvNames in promotion order.
+	// nil scaffolds every one, which is what `project new` has always done;
+	// empty scaffolds dev alone, a project that deploys nowhere yet. Each is
+	// born hosted; `forge env new` adds one later, bound where it says.
+	DeployedEnvs []string
+
 	// AuthNone scaffolds a project nobody signs in to (`forge project new
 	// --auth-mode none`): no deploy/kcl/identity.k, no dev identity provider
 	// or mail catcher in any env, no IdP in docker-compose.yml, and a public
@@ -885,6 +892,10 @@ func (g *ProjectGenerator) createConfigProto() error {
 	destPath := filepath.Join(g.Path, filepath.FromSlash(layout.RootPath()))
 	data := layout.TemplateData(g.ModulePath)
 	data.DatabaseOptional = !g.scaffoldsDatabase()
+	// The browser sign-in fields are declared only for a project with users
+	// to sign in; without them the login broker, its Sessions provider and
+	// the auth_sessions migration are never born.
+	data.NoSignIn = !g.declaresIdentity()
 	return assets.WriteTemplateWithData("config.proto.tmpl", destPath, data)
 }
 

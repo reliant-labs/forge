@@ -45,6 +45,12 @@
 // taken; ShareEnv, FORGE_<CLASS>_SHARE, fixes it or switches it off) to
 // every child whose environment does not set its own.
 //
+// CPU pressure. A slot counts jobs, not CPU, so a class can also hold bulk
+// waiters back while the machine's CPUs are saturated (Linux PSI): off unless
+// CPUPressureEnv or the class's PressureFile configures it, never for express
+// or priority (cgroup cpu.weight above 100) waiters, and bounded. See
+// pressure.go.
+//
 // Re-entrancy. A process that already runs inside a slot must not take
 // another: a gate step holding a slot that runs `forge generate`, which wants
 // a slot of its own, would otherwise deadlock as soon as every slot is held by
@@ -190,6 +196,12 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 	}
 
 	start := time.Now()
+	// CPU pressure admission (pressure.go): a bulk waiter on a saturated
+	// machine waits here, before it files a slot ticket, bounded.
+	pressureWait, err := waitForPressure(ctx, dir, PressureFor(class, opt), opt, lane)
+	if err != nil {
+		return nil, err
+	}
 	bulkQ, expressQ := queue{dir: filepath.Join(dir, "queue")}, queue{dir: filepath.Join(dir, expressQueueDir)}
 	own, reach := bulkQ, capy.bulkSlots()
 	if lane == LaneExpress {
@@ -235,6 +247,7 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 			return nil, err
 		}
 		if ok {
+			s.waited = pressureWait
 			s.setShare(dir)
 			return s, nil
 		}

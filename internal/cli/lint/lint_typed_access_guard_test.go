@@ -206,10 +206,11 @@ func TestTypedAccessGuardRefusesUnconfiguredConfig(t *testing.T) {
 }
 
 // The guardrail reports env reads in the product only. An example app stands
-// in for a user's program, tools/ is build tooling and testdata/ fixtures:
+// in for a user's program, tools/ is build tooling, testdata/ fixtures and a
+// _test.go file the harness (ranger's tests read RANGER_LEASESIM_SEEDS):
 // ranger's examples/kvcache, a client reading its environment as any would,
 // was reported as typed-config debt. The same read in internal/ still is.
-func TestTypedAccessGuardSkipsExamplesToolsAndTestdata(t *testing.T) {
+func TestTypedAccessGuardSkipsTestsExamplesToolsAndTestdata(t *testing.T) {
 	if testing.Short() {
 		t.Skip("drives a fake golangci-lint through shell subprocesses; runs in task test")
 	}
@@ -221,6 +222,8 @@ tools/gen/main.go:3:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.G
 internal/x/testdata/fx/fx.go:5:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
 `+abs+`:7:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
 internal/x/x.go:8:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+internal/x/x_test.go:9:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
+x_test.go:3:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
 internal/examples/e.go:4:2: use of `+"`os.Getenv`"+` forbidden by pattern `+"`^os\\.Getenv$`"+` (forbidigo)
 2 issues:
 * forbidigo: 2

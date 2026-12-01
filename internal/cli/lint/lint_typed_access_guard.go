@@ -36,7 +36,10 @@
 // user's program (ranger's examples/kvcache reads its environment like any
 // client would), a tools/ package is build tooling, and testdata/ is fixtures
 // Go itself leaves out of ./...; none of them has the project's typed config
-// to read through. Their env reads are not findings
+// to read through. Nor is a _test.go file: a test sets and reads the
+// environment it runs under (ranger's lease simulation reads
+// RANGER_LEASESIM_SEEDS to widen a sweep), which is the harness's input, not
+// the product's configuration. Their env reads are not findings
 // (typedAccessGuardProductFindings).
 
 package lint
@@ -169,7 +172,8 @@ func anchoredFindings(fs []lintJSONFinding) []lintJSONFinding {
 var typedAccessGuardOutsideProduct = map[string]bool{"examples": true, "tools": true}
 
 // typedAccessGuardProductFindings drops the findings in a file outside the
-// product: under a top-level examples/ or tools/, or any testdata/. root is
+// product: a _test.go file, or one under a top-level examples/ or tools/, or
+// any testdata/. root is
 // the module directory golangci-lint ran in, which its relative paths are
 // relative to.
 func typedAccessGuardProductFindings(root string, fs []lintJSONFinding) []lintJSONFinding {
@@ -183,6 +187,9 @@ func typedAccessGuardProductFindings(root string, fs []lintJSONFinding) []lintJS
 }
 
 func typedAccessGuardOutside(root, file string) bool {
+	if strings.HasSuffix(file, "_test.go") {
+		return true
+	}
 	if filepath.IsAbs(file) {
 		rel, err := filepath.Rel(root, file)
 		if err != nil {

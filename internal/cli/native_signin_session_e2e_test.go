@@ -51,6 +51,7 @@ func TestE2ENativeSignInSessionAuthenticatesRPCs(t *testing.T) {
 	runCmd(t, dir, forgeBin, "project", "new", "cookieapp", "--mod", "example.com/cookieapp", "--service", "widgets")
 	projectDir := filepath.Join(dir, "cookieapp")
 	addCorpusForgePkgReplace(t, projectDir)
+	growBrowserSignInE2E(t, forgeBin, projectDir, "cookieapp")
 
 	protoPath := filepath.Join(projectDir, "proto", "services", "widgets", "v1", "widgets.proto")
 	proto := readFileE2E(t, protoPath) + `

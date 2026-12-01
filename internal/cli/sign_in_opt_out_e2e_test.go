@@ -58,6 +58,35 @@ func signInFieldsBlockE2E(t *testing.T) string {
 	return s[start:end]
 }
 
+// growBrowserSignInE2E grows forge's browser sign-in into projectDir, a
+// project named projectName that was born with none (`project new` with no
+// --frontend, #3251): it declares the broker's config fields the way the auth
+// skill says, runs `forge generate` (which births internal/app/login_broker.go)
+// and rescaffolds internal/app/providers.go, which writes the Sessions
+// provider, the broker's mount and the auth_sessions migration. The e2e tests
+// that drive sign-in against a backend-only project call it right after
+// `project new`; TestE2EBackendOnlyGrowsSignIn proves each step.
+func growBrowserSignInE2E(t *testing.T, forgeBin, projectDir, projectName string) {
+	t.Helper()
+	protoPath := filepath.Join(projectDir, filepath.FromSlash(configproto.For(projectName).RootPath()))
+	proto := readFileE2E(t, protoPath)
+	const anchor = "  // ── Roles and key fallback"
+	if !strings.Contains(proto, anchor) {
+		t.Fatalf("the scaffolded config proto has no %q to declare the sign-in fields at:\n%s", anchor, proto)
+	}
+	proto = strings.Replace(proto, anchor, signInFieldsBlockE2E(t)+anchor, 1)
+	if err := os.WriteFile(protoPath, []byte(proto), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runCmdTimeout(t, projectDir, 10*time.Minute, forgeBin, "generate")
+
+	// providers.go was born without the mount; rescaffolding it writes it.
+	if err := os.Remove(filepath.Join(projectDir, "internal", "app", "providers.go")); err != nil {
+		t.Fatal(err)
+	}
+	runCmdTimeout(t, projectDir, 10*time.Minute, forgeBin, "project", "rescaffold", filepath.Join("internal", "app", "providers.go"))
+}
+
 // TestE2EBackendOnlyGrowsSignIn is a project born with no frontend: it has
 // none of forge's browser sign-in, says so in `forge project features`, and
 // can still grow it — declaring the broker's config fields makes the next

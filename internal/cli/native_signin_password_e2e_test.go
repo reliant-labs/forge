@@ -75,6 +75,7 @@ func TestE2ENativeSignInPasswordPolicyAndResetAgainstZitadel(t *testing.T) {
 	runCmd(t, dir, forgeBin, "project", "new", "pwapp", "--mod", "example.com/pwapp", "--service", "widgets")
 	projectDir := filepath.Join(dir, "pwapp")
 	addCorpusForgePkgReplace(t, projectDir)
+	growBrowserSignInE2E(t, forgeBin, projectDir, "pwapp")
 
 	protoPath := filepath.Join(projectDir, "proto", "services", "widgets", "v1", "widgets.proto")
 	proto := readFileE2E(t, protoPath) + `

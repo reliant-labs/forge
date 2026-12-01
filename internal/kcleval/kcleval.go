@@ -115,7 +115,7 @@ var ErrNoSuchField = errors.New("no such field")
 // about:
 //
 //   - A relative `lib.*` import resolves from the file's own kcl.mod package,
-//     because that is how kpm resolves a package — not from the cwd. The
+//     because that is how KCL resolves a package — not from the cwd. The
 //     scripts' `cd deploy/kcl` was never what made their imports work.
 //   - A `file.read("deploy/...")` resolves from the project root, because the
 //     KCL runtime reads relative paths against the process cwd. THAT is what

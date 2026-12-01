@@ -411,12 +411,13 @@ func MigrateKclMod(path string) (Result, error) {
 // binary's module (observed: `attribute 'Bundle' not found in module
 // 'forge'`).
 //
-// The lock is REWRITTEN, not deleted. kpm writes a kcl.mod.lock on every
-// run — an empty one for a package with no dependencies — so deleting it
-// would leave a tracked file that reappears (empty) at the next render: a
-// diff produced by rendering, which `forge ci verify-generated` rightly
-// fails. Stripping the forge entry leaves exactly the file kpm itself
-// would write, so the state is stable. Entries for other packages are kept.
+// The lock is REWRITTEN, not deleted. kpm (now the `kcl` CLI forge resolves
+// remote dependencies with, internal/kclmod) writes a kcl.mod.lock whenever
+// it resolves — an empty one for a package with no dependencies — so deleting
+// it would leave a tracked file that can reappear (empty): a diff produced by
+// tooling, which `forge ci verify-generated` rightly fails. Stripping the
+// forge entry leaves exactly the file kpm itself would write, so the state is
+// stable. Entries for other packages are kept.
 func dropForgeLock(kclModPath string) error {
 	lockPath := filepath.Join(filepath.Dir(kclModPath), "kcl.mod.lock")
 	data, err := os.ReadFile(lockPath)

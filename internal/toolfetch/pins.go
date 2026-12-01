@@ -11,10 +11,12 @@ var Syft = fromPin(toolpins.Syft())
 var Grype = fromPin(toolpins.Grype())
 
 // KCL is the KCL CLI forge pins (toolpins.KCL), the release of the KCL
-// runtime forge embeds. forge never runs it: it renders through that
-// runtime. `forge tools install kcl` installs it for whatever shells out to
-// `kcl` (a CI step, a script), from the verified release only: kcl has no
-// GoPackage, so a platform it does not publish is MethodUnavailable.
+// runtime forge embeds. forge renders through that runtime, and runs the CLI
+// only to resolve a kcl.mod's git, OCI or registry dependencies
+// (internal/kclmod), fetching it on that first use. `forge tools install kcl`
+// installs it for whatever else shells out to `kcl` (a CI step, a script),
+// from the verified release only: kcl has no GoPackage, so a platform it does
+// not publish is MethodUnavailable.
 var KCL = fromPin(toolpins.KCL())
 
 // Tools is every tool this package pins, in the order `forge tools install`
@@ -22,8 +24,8 @@ var KCL = fromPin(toolpins.KCL())
 func Tools() []Tool { return []Tool{Syft, Grype, KCL} }
 
 // FirstUseTools are the tools forge itself runs, and so fetches on first use:
-// syft and grype. `forge doctor` reports these; kcl, which forge never runs,
-// has its own PATH check there.
+// syft and grype. `forge doctor` reports these; kcl, which forge runs only
+// for a kcl.mod with remote dependencies, has its own PATH check there.
 func FirstUseTools() []Tool { return []Tool{Syft, Grype} }
 
 // fromPin is the Tool for a public pin: pkg/toolpins is the one copy of the

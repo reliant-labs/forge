@@ -275,11 +275,11 @@ func projectEnvShape(ctx context.Context, errOut io.Writer, envName string) (env
 	// phantom write.
 	//
 	// Two paths qualify. The resolve_port store is the one `forge env
-	// render` already pins. kcl.mod.lock is written by kpm — which forge
-	// invokes to resolve the KCL module, and which writes the lock on
-	// every resolve — so it appears on the FIRST render of any project and
-	// would make this command refuse every env it had not already
-	// rendered once. It is derived state by forge's own account
+	// render` already pins. kcl.mod.lock is written by the KCL CLI when
+	// forge resolves a git/OCI/registry dependency with it (and by forge
+	// v1.14 and earlier, which linked kpm, on the first render of any
+	// project) — a write that would make this command refuse an env for
+	// forge's own tooling. It is derived state by forge's own account
 	// (kcl/embed.go), and a declaration's reproducibility does not turn on
 	// it.
 	//

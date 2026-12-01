@@ -28,8 +28,8 @@
 // the forge KCL module, so pointing ListOptions at one WITHOUT resolving
 // kcl.mod returns nothing at all.
 //
-// So discovery resolves the env's dependencies through kpm first (the same
-// resolution the render path performs) and hands them over as external
+// So discovery resolves the env's dependencies first (internal/kclmod, the
+// same resolution the render path performs) and hands them over as external
 // packages. With them, a real env package reports its options; without them,
 // zero. Because that failure is indistinguishable from "declares nothing" by
 // the option list alone, [Discover] returns a separate discoverable flag
@@ -37,6 +37,7 @@
 package kcloptions
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,10 +46,8 @@ import (
 
 	kcl "kcl-lang.io/kcl-go"
 	"kcl-lang.io/kcl-go/pkg/spec/gpyrpc"
-	"kcl-lang.io/kpm/pkg/client"
-	"kcl-lang.io/kpm/pkg/env"
-	kclpkg "kcl-lang.io/kpm/pkg/package"
 
+	"github.com/reliant-labs/forge/internal/kclmod"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclprojects"
 	"github.com/reliant-labs/forge/internal/kclvendor"
@@ -127,8 +126,8 @@ func Discover(projectDir, envName string) ([]Option, bool, error) {
 		return nil, false, fmt.Errorf("materialize the forge KCL module: %w", err)
 	}
 
-	// The kpm client inside externalPkgs can initialize the native KCL
-	// client; the plugin bridge must already be installed. See kclplugin.Register.
+	// ListOptions below initializes the native KCL client; the plugin bridge
+	// must already be installed. See kclplugin.Register.
 	if err := kclplugin.Ready(); err != nil {
 		return nil, false, err
 	}
@@ -221,69 +220,29 @@ func unquote(s string) string {
 	return s
 }
 
-// externalPkgs resolves the env package's kcl.mod dependencies through kpm and
-// returns them in the shape ListOptions wants. Mirrors what kpm's own Run path
-// does before evaluating (ResolveDepsIntoMap + absolutising against the kpm
-// home), so discovery sees exactly the module set the render does.
+// externalPkgs resolves the env package's kcl.mod dependencies and returns
+// them in the shape ListOptions wants: the same resolution the render path
+// performs (internal/kclmod, via internal/kclrender), so discovery sees exactly
+// the module set the render does.
 //
 // A project with no kcl.mod resolves to no external packages, which is fine:
 // nothing to import means nothing to fail resolving.
 func externalPkgs(kclDir string) ([]*gpyrpc.ExternalPkg, error) {
-	modRoot := findModuleRoot(kclDir)
+	modRoot := kclmod.FindRoot(kclDir)
 	if modRoot == "" {
 		return nil, nil
 	}
-	kp, err := kclpkg.LoadKclPkgWithOpts(kclpkg.WithPath(modRoot))
-	if err != nil {
+	if _, err := kclmod.Load(modRoot); err != nil {
 		return nil, fmt.Errorf("load kcl package %s: %w", modRoot, err)
 	}
-	c, err := client.NewKpmClient()
-	if err != nil {
-		return nil, fmt.Errorf("kpm client: %w", err)
-	}
-	c.SetLogWriter(os.Stderr) // kpm defaults to stdout; stdout carries values
-	depMap, err := c.ResolveDepsIntoMap(kp)
+	// Dependency progress goes to stderr; stdout carries values.
+	deps, err := kclmod.ResolveDeps(context.Background(), modRoot, os.Stderr)
 	if err != nil {
 		return nil, fmt.Errorf("resolve kcl deps for %s: %w", modRoot, err)
 	}
-
-	// Registry/git deps come back relative to the kpm home; path deps are
-	// already absolute. Resolve the former the way kpm's Run path does.
-	var home string
-	names := make([]string, 0, len(depMap))
-	for name := range depMap {
-		names = append(names, name)
-	}
-	sort.Strings(names) // deterministic order for stable output/tests
-
-	out := make([]*gpyrpc.ExternalPkg, 0, len(depMap))
-	for _, name := range names {
-		path := depMap[name]
-		if !filepath.IsAbs(path) {
-			if home == "" {
-				if home, err = env.GetAbsPkgPath(); err != nil {
-					return nil, fmt.Errorf("resolve kpm home: %w", err)
-				}
-			}
-			path = filepath.Join(home, path)
-		}
-		out = append(out, &gpyrpc.ExternalPkg{PkgName: name, PkgPath: path})
+	out := make([]*gpyrpc.ExternalPkg, 0, len(deps))
+	for _, d := range deps {
+		out = append(out, &gpyrpc.ExternalPkg{PkgName: d.Name, PkgPath: d.Path})
 	}
 	return out, nil
-}
-
-// findModuleRoot walks up from dir looking for the kcl.mod that owns it. An
-// env package (deploy/kcl/<env>/) usually has no kcl.mod of its own — the
-// module is declared once at deploy/kcl/. Returns "" when there is none.
-func findModuleRoot(dir string) string {
-	for cur := dir; ; {
-		if _, err := os.Stat(filepath.Join(cur, "kcl.mod")); err == nil {
-			return cur
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return ""
-		}
-		cur = parent
-	}
 }

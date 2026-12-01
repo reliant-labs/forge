@@ -189,8 +189,8 @@ Examples:
 
 // runKCLEval evaluates the file and writes the selection to stdout.
 //
-// STDOUT CARRIES ONLY THE VALUE. Every diagnostic — the devstack banner, kpm's
-// progress, a declined write — goes to stderr, because the documented use is
+// STDOUT CARRIES ONLY THE VALUE. Every diagnostic — the devstack banner, a
+// dependency fetch's progress, a declined write — goes to stderr, because the documented use is
 // `V="$(forge kcl eval … --format raw)"` and one stray line of prose there
 // becomes part of V. `env render` learned this the hard way when a `Note:` on
 // stdout became the first YAML document of a stream piped to kubectl.

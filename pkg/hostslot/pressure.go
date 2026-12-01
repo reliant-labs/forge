@@ -263,8 +263,11 @@ func cgroupPriorityWeight(root, selfCgroup string, delegated func(dir string) bo
 
 // waitForPressure holds a bulk waiter while the machine's CPU pressure is
 // above the class's threshold (see the comment at the top of this file). It
-// returns how long it held, and ctx's error if ctx ended first.
-func waitForPressure(ctx context.Context, dir string, p Pressure, opt Options, lane string) (time.Duration, error) {
+// returns how long it held, and ctx's error if ctx ended first. The setting
+// is read again on every poll, so an operator's `forge machine slot pressure
+// off` (or a new threshold or bound) reaches waiters already held.
+func waitForPressure(ctx context.Context, dir, class string, opt Options, lane string) (time.Duration, error) {
+	p := PressureFor(class, opt)
 	if !p.On() || lane != LaneBulk {
 		return 0, nil
 	}
@@ -286,7 +289,12 @@ func waitForPressure(ctx context.Context, dir string, p Pressure, opt Options, l
 	for {
 		cur, ok := readCPUPressure()
 		waited := time.Since(start)
+		if waited > 0 {
+			p = PressureFor(class, opt)
+		}
 		switch {
+		case !p.On():
+			return waited, nil // turned off while this waiter was held
 		case !ok:
 			return waited, nil // no PSI: nothing to judge by
 		case waited >= p.MaxWait:

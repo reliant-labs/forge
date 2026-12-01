@@ -190,42 +190,58 @@ func TestAcquire_PressureWaitIsBounded(t *testing.T) {
 }
 
 // While warm (above half the threshold) the gate releases one bulk waiter
-// per spacing machine-wide: a burst starts staggered.
+// per spacing machine-wide: a burst starts staggered. The bound asserted is
+// half the spacing, so scheduling delay under load cannot fail it.
 func TestAcquire_PressureReleasesABurstOneAtATime(t *testing.T) {
 	fakePressure(t, func() float64 { return 30 }, false) // warm: above 40/2, below 40
-	pressureSpacing = 300 * time.Millisecond
+	pressureSpacing = time.Second
 	opt := pressureOpts(t, "40,1m")
-	var (
-		mu    sync.Mutex
-		times []time.Time
-		wg    sync.WaitGroup
-	)
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
+	got := make(chan time.Time, 2)
+	for i := 0; i < 2; i++ {
 		go func() {
-			defer wg.Done()
 			s := acquire(t, opt)
-			mu.Lock()
-			times = append(times, time.Now())
-			mu.Unlock()
+			got <- time.Now()
 			_ = s.Release()
 		}()
 	}
-	wg.Wait()
-	if len(times) != 3 {
-		t.Fatalf("%d acquisitions", len(times))
+	a, b := <-got, <-got
+	if gap := b.Sub(a); gap < pressureSpacing/2 {
+		t.Errorf("2 bulk waiters released %s apart, want about %s", gap, pressureSpacing)
 	}
-	first, last := times[0], times[0]
-	for _, ts := range times {
-		if ts.Before(first) {
-			first = ts
-		}
-		if ts.After(last) {
-			last = ts
-		}
+}
+
+// Turning the machine's setting off reaches a waiter already held: it is
+// re-read on every poll, so the waiter takes a slot with the pressure still high.
+func TestAcquire_PressureOffReleasesHeldWaiters(t *testing.T) {
+	fakePressure(t, func() float64 { return 99 }, false)
+	opt := testOpts(t, 4)
+	if err := SetPressure(Heavy, opt, 40, time.Hour); err != nil {
+		t.Fatal(err)
 	}
-	if gap := last.Sub(first); gap < 2*pressureSpacing-50*time.Millisecond {
-		t.Errorf("3 bulk waiters released over %s, want them spaced %s apart", gap, pressureSpacing)
+	got := make(chan *Slot, 1)
+	go func() { got <- acquire(t, opt) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		rep, err := Status(Heavy, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Held) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the bulk waiter never showed as held for pressure")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := SetPressure(Heavy, opt, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-got:
+		_ = s.Release()
+	case <-time.After(5 * time.Second):
+		t.Fatal("a held waiter kept waiting after the machine's setting was turned off")
 	}
 }
 

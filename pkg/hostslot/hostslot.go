@@ -198,7 +198,7 @@ func Acquire(ctx context.Context, class string, opt Options) (*Slot, error) {
 	start := time.Now()
 	// CPU pressure admission (pressure.go): a bulk waiter on a saturated
 	// machine waits here, before it files a slot ticket, bounded.
-	pressureWait, err := waitForPressure(ctx, dir, PressureFor(class, opt), opt, lane)
+	pressureWait, err := waitForPressure(ctx, dir, class, opt, lane)
 	if err != nil {
 		return nil, err
 	}

@@ -1840,7 +1840,9 @@ func persistImageBuildStates(opts buildOptions, succeeded []buildResult) {
 // pushed is every image repository the build pushed (cutPushedRepositories):
 // the cut journal is written only when it names each of them.
 func finishReleaseArtifacts(ctx context.Context, opts buildOptions, entities *KCLEntities, pushed []string) error {
-	if err := finishHostedStaticSites(ctx, opts, entities); err != nil {
+	if err := timedStep(ctx, "static-sites", func(ctx context.Context) error {
+		return finishHostedStaticSites(ctx, opts, entities)
+	}); err != nil {
 		return err
 	}
 	if opts.release == "" && !opts.plan {
@@ -1858,8 +1860,13 @@ func finishReleaseArtifacts(ctx context.Context, opts buildOptions, entities *KC
 		}
 		// Every image is pushed and the record is next: from here on an
 		// interrupted cut can be resumed instead of burning the version.
-		writeCutJournal(ctx, opts, pushed)
-		if err := writeReleaseLedger(ctx, opts, entities); err != nil {
+		_ = timedStep(ctx, "cut-journal", func(ctx context.Context) error {
+			writeCutJournal(ctx, opts, pushed)
+			return nil
+		})
+		if err := timedStep(ctx, "cut", func(ctx context.Context) error {
+			return writeReleaseLedger(ctx, opts, entities)
+		}); err != nil {
 			return err
 		}
 	}
@@ -2017,13 +2024,15 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// pushed them). Record each declared image so the release covers what
 	// the hosted deploy ships — keyed by the address under the platform's
 	// push base, which needs the org the credential acts for.
-	if err := requireOrg(ctx, entities); err != nil {
-		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
-	}
-	if err := harvestHostedBackendArtifacts(ctx, env, entities, artifacts); err != nil {
-		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
-	}
-	if err := checkHostedArtifactPlatforms(ctx, os.Stdout, entities, artifacts, env, version); err != nil {
+	if err := timedStep(ctx, "hosted-artifacts", func(ctx context.Context) error {
+		if err := requireOrg(ctx, entities); err != nil {
+			return err
+		}
+		if err := harvestHostedBackendArtifacts(ctx, env, entities, artifacts); err != nil {
+			return err
+		}
+		return checkHostedArtifactPlatforms(ctx, os.Stdout, entities, artifacts, env, version)
+	}); err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
@@ -2093,8 +2102,11 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// applied history over the checkouts the build state RECORDS — the same
 	// sources checkRecordedReleaseSources held to the pins (release_migrations.go).
 	recordedUses, _ := recordedShellSources(projectDir, env, entities)
-	migrations, err := releaseMigrationGuard(ctx, os.Stdout, releaseRef{projectDir, env, version}, prov, recordedUses, ledger, opts)
-	if err != nil {
+	var migrations *release.MigrationManifest
+	if err := timedStep(ctx, "migrations", func(ctx context.Context) (err error) {
+		migrations, err = releaseMigrationGuard(ctx, os.Stdout, releaseRef{projectDir, env, version}, prov, recordedUses, ledger, opts)
+		return err
+	}); err != nil {
 		return releaseCutOutcome{}, err
 	}
 	rel.Migrations = migrations
@@ -2104,24 +2116,15 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// The source history this release adds, while the checkout is at its
 	// commit — see release_commits.go.
 	rel.Commits = captureReleaseCommits(ctx, projectDir, rel, ledger.Releases, os.Stderr)
-	// LAST before the record, after every check that can refuse the cut:
-	// an SBOM costs seconds per artifact, and a refused cut should not pay
-	// for them. Never fails the cut (build_sbom.go).
-	generateReleaseSBOMs(ctx, sbomCut{
+	vulns := recordCutEvidence(ctx, sbomCut{
 		ProjectDir: projectDir, Env: env, Version: version, OutputDir: outputDir,
 		Entities: entities, Built: built, NoSBOM: opts.noSBOM, CreatedAt: rel.CreatedAt,
-	}, rel.Artifacts, os.Stderr)
-	// The commit's test report, on a ledger forge fills it on (the machine
-	// ledger; a control plane binds its own). Never fails the cut
-	// (release_tests_evidence.go).
-	rel.Tests = captureReleaseTests(ctx, projectDir, rel, ledger.Releases, os.Stderr)
-	// The advisory verdict on those SBOMs, printed under the release line.
-	// Never fails the cut (vuln_gate.go).
-	vulns := scanReleaseAtCut(ctx, cutVulnInput{
-		ProjectDir: projectDir, Env: env, Entities: entities, Release: &rel, Hosted: ledger.Hosted, Log: os.Stderr,
-		NoDBPull: cutDBPullDisabled(opts.noVulnDBPull, os.Getenv),
+	}, &rel, ledger, opts.noVulnDBPull)
+	var created bool
+	err = timedStep(ctx, "ledger", func(ctx context.Context) (err error) {
+		created, err = ledger.Releases.Cut(ctx, rel)
+		return err
 	})
-	created, err := ledger.Releases.Cut(ctx, rel)
 	if err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: record the release in %s: %w", version, ledger.Releases.Location(), err)
 	}
@@ -2132,6 +2135,37 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 		Release: rel, Created: created, Ledger: ledger.Releases.Location(),
 		Images: images, Packages: packages, Files: files, Vulns: vulns,
 	}, nil
+}
+
+// recordCutEvidence attaches a cut's evidence to rel, each step its own timed
+// stage: the artifacts' SBOMs, the commit's test report and the advisory vuln
+// scan of those SBOMs, whose verdict it returns. None of them fails the cut.
+// Extracted to hold cutReleaseFromBuildState under its statement budget.
+func recordCutEvidence(ctx context.Context, cut sbomCut, rel *release.Release, ledger envLedger, noVulnDBPull bool) *cutVulnVerdict {
+	// LAST before the record, after every check that can refuse the cut:
+	// an SBOM costs seconds per artifact, and a refused cut should not pay
+	// for them (build_sbom.go).
+	_ = timedStep(ctx, "sbom", func(ctx context.Context) error {
+		generateReleaseSBOMs(ctx, cut, rel.Artifacts, os.Stderr)
+		return nil
+	})
+	// The commit's test report, on a ledger forge fills it on (the machine
+	// ledger; a control plane binds its own) (release_tests_evidence.go).
+	_ = timedStep(ctx, "tests", func(ctx context.Context) error {
+		rel.Tests = captureReleaseTests(ctx, cut.ProjectDir, *rel, ledger.Releases, os.Stderr)
+		return nil
+	})
+	// The advisory verdict on those SBOMs, printed under the release line
+	// (vuln_gate.go).
+	var vulns *cutVulnVerdict
+	_ = timedStep(ctx, "vuln-scan", func(ctx context.Context) error {
+		vulns = scanReleaseAtCut(ctx, cutVulnInput{
+			ProjectDir: cut.ProjectDir, Env: cut.Env, Entities: cut.Entities, Release: rel, Hosted: ledger.Hosted, Log: os.Stderr,
+			NoDBPull: cutDBPullDisabled(noVulnDBPull, os.Getenv),
+		})
+		return nil
+	})
+	return vulns
 }
 
 // buildPlan carries the resolved inputs shared by buildParallel and

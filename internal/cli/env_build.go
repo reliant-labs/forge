@@ -107,7 +107,7 @@ Examples:
 		// not usage errors; a cobra flag dump after one buries the message
 		// that says what to do.
 		SilenceUsage: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			if err := validateBuildEnvArg(args[0]); err != nil {
 				return err
 			}
@@ -157,12 +157,19 @@ Examples:
 			}
 			opts.parallelSet = cmd.Flags().Changed("parallel")
 
-			if err := recordDeclarationBeforeBuild(cmd.Context(), opts, noBuild, composing); err != nil {
+			// Every stage from here is timed, and the table printed to
+			// stderr when the build ends (build_timings.go).
+			ctx, finishTimings := withEnvBuildTimings(cmd.Context(), opts.plan, cmd.ErrOrStderr())
+			defer func() { finishTimings(err) }()
+
+			if err := timedStep(ctx, "declaration", func(ctx context.Context) error {
+				return recordDeclarationBeforeBuild(ctx, opts, noBuild, composing)
+			}); err != nil {
 				return err
 			}
 
 			if noBuild {
-				return runEnvBuildCutOnly(cmd.Context(), opts)
+				return runEnvBuildCutOnly(ctx, opts)
 			}
 			if opts.planJSON {
 				if !opts.plan || opts.composition == nil {
@@ -175,7 +182,7 @@ Examples:
 				fmt.Fprintln(cmd.OutOrStdout(), string(opts.composition.PlanDocument))
 				return nil
 			}
-			return runBuild(cmd.Context(), opts)
+			return runBuild(ctx, opts)
 		},
 	}
 
@@ -395,7 +402,10 @@ func runEnvBuildCutOnly(ctx context.Context, opts buildOptions) error {
 	if err := preflightPlacementBuild(ctx, entities, opts); err != nil {
 		return err
 	}
-	if _, err := cutReleaseFromBuildStateFn(ctx, projectDir, opts.env, opts.release, opts.outputDir, entities, opts); err != nil {
+	if err := timedStep(ctx, "cut", func(ctx context.Context) error {
+		_, err := cutReleaseFromBuildStateFn(ctx, projectDir, opts.env, opts.release, opts.outputDir, entities, opts)
+		return err
+	}); err != nil {
 		return err
 	}
 	// The cut-only job writes the bundle too. It is the half of a split
@@ -405,7 +415,7 @@ func runEnvBuildCutOnly(ctx context.Context, opts buildOptions) error {
 	// earlier --push job pushed the images, so this build's pins resolve
 	// and the bundle can name the registry it pushed to.
 	opts.push = true
-	return writeBuildBundle(ctx, opts)
+	return timedStep(ctx, "bundle", func(ctx context.Context) error { return writeBuildBundle(ctx, opts) })
 }
 
 // registerReleaseCutFlags declares `forge env build`'s release-cut flags:

@@ -316,7 +316,7 @@ func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, 
 	case <-ctx.Done():
 		sig = os.Interrupt
 	case <-done:
-		cleanupErr := finishBuild(cmd)
+		cleanupErr := finishBuild(cmd, stderr)
 		reapBuild(cmd)
 		return exitStatus(cmd.ProcessState), false, errors.Join(waitErr, cleanupErr)
 	}
@@ -334,7 +334,7 @@ func execute(ctx context.Context, argv, env []string, stdout, stderr io.Writer, 
 		}
 		timer.Stop()
 	}
-	cleanupErr := finishBuild(cmd)
+	cleanupErr := finishBuild(cmd, stderr)
 	<-done
 	reapBuild(cmd)
 	code := exitStatus(cmd.ProcessState)

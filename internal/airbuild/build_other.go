@@ -4,6 +4,7 @@ package airbuild
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 )
@@ -25,7 +26,7 @@ func waitBuild(cmd *exec.Cmd) error {
 
 func reapBuild(*exec.Cmd) {}
 
-func finishBuild(cmd *exec.Cmd) error {
+func finishBuild(cmd *exec.Cmd, _ io.Writer) error {
 	err := cmd.Process.Kill()
 	if errors.Is(err, os.ErrProcessDone) {
 		return nil

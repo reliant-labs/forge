@@ -34,7 +34,7 @@ func TestExitedBuildLeaderPinsGroupUntilCleanup(t *testing.T) {
 	if err := signalBuild(cmd, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	if err := finishBuild(cmd); err != nil {
+	if err := finishBuild(cmd, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	alive, err := buildGroupAlive(cmd.Process.Pid)

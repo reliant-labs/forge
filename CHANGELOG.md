@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.18.0] - 2026-12-01
+
+### Added
+
+- **controller:** SetupOptions.RawSources registers raw sources such as source.Channel ([#3278](https://github.com/reliant-labs/forge/pull/3278))
+
 ## [v1.17.0] - 2026-12-01
 
 ### Added
@@ -10082,7 +10088,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.17.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.18.0...HEAD
+[v1.18.0]: https://github.com/reliant-labs/forge/compare/v1.17.0...v1.18.0
 [v1.17.0]: https://github.com/reliant-labs/forge/compare/v1.16.0...v1.17.0
 [v1.16.0]: https://github.com/reliant-labs/forge/compare/v1.15.0...v1.16.0
 [v1.15.0]: https://github.com/reliant-labs/forge/compare/v1.14.0...v1.15.0

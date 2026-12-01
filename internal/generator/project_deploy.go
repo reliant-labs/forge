@@ -447,13 +447,19 @@ func (g *ProjectGenerator) generateDockerCompose() error {
 	if err := atomicfile.WriteFile(destPath, content, 0644); err != nil {
 		return err
 	}
+	if !g.declaresIdentity() {
+		// No users, so no dev IdP to converge: the steps file would be
+		// read by nothing.
+		return nil
+	}
 	return g.generateIDPSteps()
 }
 
 // generateIDPSteps writes the dev IdP's declared state, which the `idp`
-// compose service mounts as its setup steps. It rides alongside the
-// compose file because the two are one artifact: the service is
-// meaningless without the file it converges to.
+// compose service and the dev env's zitadel HostInfra read as their setup
+// steps. It rides alongside the compose file because the two are one
+// artifact: the IdP is meaningless without the file it converges to, and a
+// project that declares no identity gets neither.
 func (g *ProjectGenerator) generateIDPSteps() error {
 	data := struct {
 		ProjectName string
@@ -471,13 +477,14 @@ func (g *ProjectGenerator) generateIDPSteps() error {
 // deploy/kcl/identity.k ManagedIdentity, and with it the dev identity
 // provider, the sign-in pages and the route guard. A project has users to
 // sign in only when it ships a browser AND has a backend to sign them in to,
-// and only when it was not created with --auth-mode none.
+// and only when it was not created with --auth-mode none or --disable sign_in
+// (features.sign_in pinned off: the frontend signs in through someone else).
 //
 // It is the scaffold lane's answer. Once identity.k is written (or not), the
 // file IS the answer, and the regenerate lane reads it back
 // (projectDeclaresIdentity), so nothing has to record the choice.
 func (g *ProjectGenerator) declaresIdentity() bool {
-	if g.FrontendName == "" || g.AuthNone {
+	if g.FrontendName == "" || g.AuthNone || !g.Features.SignInEnabled() {
 		return false
 	}
 	return len(g.bornComponents()) > 0 || g.Features.MigrationsEnabled()

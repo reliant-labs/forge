@@ -885,6 +885,10 @@ func (g *ProjectGenerator) createConfigProto() error {
 	destPath := filepath.Join(g.Path, filepath.FromSlash(layout.RootPath()))
 	data := layout.TemplateData(g.ModulePath)
 	data.DatabaseOptional = !g.scaffoldsDatabase()
+	// The browser sign-in fields are declared only for a project with users
+	// to sign in; without them the login broker, its Sessions provider and
+	// the auth_sessions migration are never born.
+	data.NoSignIn = !g.declaresIdentity()
 	return assets.WriteTemplateWithData("config.proto.tmpl", destPath, data)
 }
 

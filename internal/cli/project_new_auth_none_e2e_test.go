@@ -63,6 +63,8 @@ func TestE2EProjectNewAuthModeNone(t *testing.T) {
 	if strings.Contains(readFileE2E(t, filepath.Join(projectDir, "frontends", "web", "src", "app", "providers.tsx")), "<RouteGuard") {
 		t.Error("the public frontend mounts the RouteGuard")
 	}
+	// Nor does the server get forge's browser sign-in.
+	assertNoBrowserSignInE2E(t, projectDir)
 
 	// An entity (its CRUD rpcs are born auth_required: false), one rpc the
 	// proto publishes and one that declares no posture.

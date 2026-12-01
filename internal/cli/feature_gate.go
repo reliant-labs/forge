@@ -65,6 +65,7 @@ var featureChecks = map[string]featureCheck{
 	config.FeatureDeploy:        func(f config.FeaturesConfig) bool { return f.DeployEnabled() },
 	config.FeatureIngress:       func(f config.FeaturesConfig) bool { return f.IngressEnabled() },
 	config.FeatureOperators:     func(f config.FeaturesConfig) bool { return f.OperatorsEnabled() },
+	config.FeatureSignIn:        func(f config.FeaturesConfig) bool { return f.SignInEnabled() },
 }
 
 // featureReader is the narrow slice of the project store the feature-gate

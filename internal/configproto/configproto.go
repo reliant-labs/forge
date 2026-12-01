@@ -152,6 +152,14 @@ type TemplateData struct {
 	// required: a project scaffolded with no database must start without
 	// one. False (the zero value) keeps it required.
 	DatabaseOptional bool
+	// NoSignIn leaves config.proto.tmpl's browser sign-in fields out: the
+	// oidc_*, idp_*, trusted_proxy_hops, auth_self_signup and
+	// handoff_redirects fields only the login broker reads. A project that
+	// declares no users (no frontend, --auth-mode none, --disable sign_in)
+	// is born without them, so the broker, its Sessions provider and the
+	// auth_sessions migration — each keyed on those fields being declared —
+	// are never born either. False (the zero value) keeps them.
+	NoSignIn bool
 }
 
 // TemplateData returns the render input naming the layout's package.

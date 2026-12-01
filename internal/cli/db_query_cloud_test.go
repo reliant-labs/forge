@@ -432,7 +432,18 @@ func TestDBQueryHostedRetriesWhileTheDatabaseWakes(t *testing.T) {
 // A database that does not wake inside the budget is the control plane's own
 // answer, exit 2 (forge could not look), with its reason.
 func TestDBQueryHostedGivesUpOnAWakeThatOutlastsTheBudget(t *testing.T) {
-	fastWake(t, 20*time.Millisecond)
+	fastWake(t, 5*time.Millisecond)
+	start := time.Unix(0, 0)
+	now := start
+	prevNow, prevAfter := dbQueryWakeNow, dbQueryWakeAfter
+	dbQueryWakeNow = func() time.Time { return now }
+	dbQueryWakeAfter = func(wait time.Duration) <-chan time.Time {
+		now = now.Add(wait)
+		ready := make(chan time.Time, 1)
+		ready <- now
+		return ready
+	}
+	t.Cleanup(func() { dbQueryWakeNow, dbQueryWakeAfter = prevNow, prevAfter })
 	caller := &wakingCaller{waking: 1 << 30}
 	_, _, _, err := queryDatabaseHosted(context.Background(), caller, "env-prod-1",
 		dbQueryOptions{env: "prod"}, "select 1")
@@ -443,8 +454,13 @@ func TestDBQueryHostedGivesUpOnAWakeThatOutlastsTheBudget(t *testing.T) {
 	if !strings.Contains(err.Error(), "waking") {
 		t.Fatalf("message %q does not say the database is waking", err.Error())
 	}
-	if caller.calls < 2 {
-		t.Fatalf("calls = %d, want retries before giving up", caller.calls)
+	// Wait 1ms, then 2ms twice (including a retry exactly at the budget).
+	// A further 2ms wait would exceed the budget, so the fourth call is last.
+	if caller.calls != 4 {
+		t.Fatalf("calls = %d, want 4", caller.calls)
+	}
+	if elapsed := now.Sub(start); elapsed != dbQueryWakeBudget {
+		t.Fatalf("elapsed = %s, want budget %s", elapsed, dbQueryWakeBudget)
 	}
 }
 

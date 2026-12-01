@@ -179,6 +179,8 @@ const reasonDatabaseWaking = "database_waking"
 var (
 	dbQueryWakeBudget  = 90 * time.Second
 	dbQueryWakeBackoff = []time.Duration{5 * time.Second, 10 * time.Second, 15 * time.Second}
+	dbQueryWakeNow     = time.Now
+	dbQueryWakeAfter   = time.After
 )
 
 // callWhileWaking calls QueryDatabase, and while the control plane answers
@@ -187,7 +189,7 @@ var (
 // plane admits and audits like the first, and nothing ran in the ones it
 // refused. Any other answer, or the budget spent, is returned as it is.
 func callWhileWaking(ctx context.Context, caller dbQueryCaller, body map[string]any, out any, progress io.Writer) error {
-	deadline := time.Now().Add(dbQueryWakeBudget)
+	deadline := dbQueryWakeNow().Add(dbQueryWakeBudget)
 	for attempt := 0; ; attempt++ {
 		err := caller.Call(ctx, procQueryDatabase, body, out)
 		var ce *cloud.Error
@@ -195,7 +197,7 @@ func callWhileWaking(ctx context.Context, caller dbQueryCaller, body map[string]
 			return err
 		}
 		wait := dbQueryWakeBackoff[min(attempt, len(dbQueryWakeBackoff)-1)]
-		if time.Now().Add(wait).After(deadline) {
+		if dbQueryWakeNow().Add(wait).After(deadline) {
 			return err
 		}
 		if progress != nil {
@@ -208,7 +210,7 @@ func callWhileWaking(ctx context.Context, caller dbQueryCaller, body map[string]
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(wait):
+		case <-dbQueryWakeAfter(wait):
 		}
 	}
 }

@@ -672,6 +672,33 @@ type wireVulnFinding struct {
 	// scope environment's vuln_gate blocks it, whatever the gate's mode.
 	// Judged only when the request named an environment.
 	Blocking bool `json:"blocking"`
+	// Occurrences are each (artifact, path) the finding was found at, by
+	// that artifact's own scan. Package.Location is only the path of the
+	// scan the finding is shown from. Empty from a control plane that
+	// predates the field.
+	Occurrences []wireVulnFindingOccurrence `json:"occurrences"`
+}
+
+// wireVulnFindingOccurrence is VulnerabilityFindingOccurrence.
+type wireVulnFindingOccurrence struct {
+	ArtifactName string `json:"artifactName"`
+	Location     string `json:"location"`
+}
+
+// locationsByArtifact is where each artifact's own scan found w: nil when the
+// control plane sent no occurrences, so the caller keeps Package.Location.
+func (w wireVulnFinding) locationsByArtifact() map[string][]string {
+	if len(w.Occurrences) == 0 {
+		return nil
+	}
+	// An artifact whose scan named no path has no entry: no location.
+	out := map[string][]string{}
+	for _, o := range w.Occurrences {
+		if o.Location != "" {
+			out[o.ArtifactName] = append(out[o.ArtifactName], o.Location)
+		}
+	}
+	return out
 }
 
 // wireReleaseArtifactSBOM is ReleaseArtifactSBOM.
@@ -916,9 +943,19 @@ func hostedArtifactScans(rv wireReleaseVulns) (scans []vulnscan.ArtifactScan, re
 			release = append(release, vulnscan.ReleaseFinding{Finding: f, FirstSeen: w.FirstSeenAt})
 			continue
 		}
+		// Each artifact carries the paths its OWN scan reported. Spreading
+		// Package.Location (one scan's path) onto every artifact named a
+		// binary another artifact does not contain, and hid the ones it
+		// does (control-plane prod: x/crypto "at /usr/local/bin/grype" in
+		// workspace images that have no grype).
+		locs := w.locationsByArtifact()
 		for _, name := range carried {
 			i := byName[name]
-			scans[i].Latest.Findings = append(scans[i].Latest.Findings, f)
+			af := f
+			if locs != nil {
+				af.Locations = locs[name]
+			}
+			scans[i].Latest.Findings = append(scans[i].Latest.Findings, af)
 			if !w.FirstSeenAt.IsZero() {
 				if scans[i].FirstSeen == nil {
 					scans[i].FirstSeen = map[string]time.Time{}

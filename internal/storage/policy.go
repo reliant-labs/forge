@@ -198,14 +198,9 @@ const legacyGoCacheUnused = "48h"
 // defaultImageUnused is image_unused's default: the age at which kubelet
 // removes an image no container on a k3d node uses. Two days, so a cluster
 // that deploys many builds a day does not hold a week of them; a re-pull from
-// the local registry is seconds.
+// the local registry is seconds. A saved policy keeps the value it holds
+// (an older forge saved "168h"): lowering it there is the machine's choice.
 const defaultImageUnused = "48h"
-
-// legacyImageUnused is image_unused's default before it was lowered to two
-// days. Like legacyGoCacheUnused, every policy an older forge saved carries
-// it (Save writes every field), so Load reads it as the current default. To
-// keep a week on purpose, write it another way ("168h0m0s").
-const legacyImageUnused = "168h"
 
 // DefaultPolicy returns conservative local development budgets. The Go build
 // cache rules are forge/pkg/gocache's, the one copy the Reliant daemon reads too.
@@ -242,9 +237,6 @@ func Load(path string) (Policy, error) {
 	}
 	if p.GoCacheUnused == legacyGoCacheUnused {
 		p.GoCacheUnused = defaultGoCacheUnused
-	}
-	if p.ImageUnused == legacyImageUnused {
-		p.ImageUnused = defaultImageUnused
 	}
 	warnUnknownPolicyKeys(path, b)
 	return p, p.Validate()

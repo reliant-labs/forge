@@ -128,7 +128,7 @@ func TestGoCachePressureLine(t *testing.T) {
 // With no explicit line, a 1000 GiB volume with 300 GiB free (70% used) is
 // under the default 35% line, and the same volume with 400 GiB free is not.
 func TestGoCachePressureCutoffDefaultsToAShareOfTheVolume(t *testing.T) {
-	now := time.Now()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	sample := goCacheSample{shards: 1, bytes: 10 * GiB, entries: []goCacheEntry{{size: int64(10 * GiB), mtime: now.Add(-5 * time.Hour)}}}
 	r := Runner{Policy: Policy{HostReserveGiB: 20}}
 	disk := func(avail uint64) {

@@ -170,6 +170,16 @@ func runBuildImagesVulnScan(dir string, opts codemod.Options) (codemod.Report, e
 		checksums.MarkWrittenThisRun(rel)
 	}
 	rep.Rewrites = append(rep.Rewrites, fmt.Sprintf("%s: anchore/sbom-action and trivy-action → `forge vuln scan` with a cached grype database (forge's render for forge_version %s; the file was unedited)", rel, cfg.ForgeVersion))
+	// Today's render installs forge through scripts/forge.sh.
+	if bytes.Contains(want, []byte(codemod.ForgeScriptPath)) {
+		note, err := codemod.EnsureForgeScript(dir, opts.Write)
+		if err != nil {
+			return rep, err
+		}
+		if note != "" {
+			rep.Rewrites = append(rep.Rewrites, note)
+		}
+	}
 	return rep, nil
 }
 
@@ -187,6 +197,12 @@ func buildImagesData(row *generator.CIWorkflowFile) (templates.BuildImagesWorkfl
 // trailing blank lines aside, what a pre-v1.10.0 pin got scaffolded from
 // either template: v1.6.0–v1.9.0's, or this forge's own older-pin form.
 func buildImagesIsUnedited(existing []byte, row generator.CIWorkflowFile, data templates.BuildImagesWorkflowData) bool {
+	// Both renders below install forge as today's template does; a workflow
+	// from before v1.15.0 still has the line that compiled it (`forge fix
+	// ci-forge-release-binary` moves it), which is no edit of the user's.
+	if upgraded, ok := templates.UpgradeForgeInstall(existing); ok {
+		existing = upgraded
+	}
 	got := checksums.BodyHash(existing)
 	if old, err := templates.RenderFromFS(buildImagesV190, "upgrade_renders", "build-images.yml.v1.9.0.tmpl", data); err == nil && checksums.BodyHash(old) == got {
 		return true

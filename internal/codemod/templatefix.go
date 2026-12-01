@@ -61,6 +61,11 @@ type templateFix struct {
 	// says src has the old shape in a form rewrite cannot place, and the
 	// edit to make by hand.
 	rewrite func(rel string, src []byte) (out []byte, note, next string)
+	// companions are project-relative paths of project templates the new
+	// shape runs (the Taskfile's FORGE runs scripts/forge.sh). A run that
+	// rewrites a candidate writes each one the project lacks, so the fix
+	// never leaves a reference to a missing file.
+	companions []string
 }
 
 // registerTemplateFix registers f as an Upgrade, Advise, Scoped codemod.
@@ -132,6 +137,11 @@ func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 			if err := atomicfile.WriteFile(abs, out, info.Mode().Perm()); err != nil {
 				return rep, err
 			}
+		}
+	}
+	if rep.Changed() && len(f.companions) > 0 {
+		if err := ensureCompanions(root, opts, f.companions, &rep); err != nil {
+			return rep, err
 		}
 	}
 	return rep, nil

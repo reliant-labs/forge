@@ -129,6 +129,8 @@ var serviceDrivenCodegenPrefixes = []string{
 	"internal/handlers/",
 	"internal/db/",
 	"pkg/app/",
+	"internal/middleware/",
+	"internal/config/",
 	"pkg/middleware/",
 	"pkg/config/",
 	"cmd/",

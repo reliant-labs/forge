@@ -7,7 +7,7 @@
 // used to collapse the Go half silently: BuildConfigTemplateData skips
 // binary-bound messages when collecting root fields, so data.Fields came back
 // empty, and GenerateConfigLoader early-returned on that. Forge emitted the
-// per-binary KCL and left pkg/config/config_gen.go STALE — the old content
+// per-binary KCL and left internal/config/config_gen.go STALE — the old content
 // from before the migration, or nothing at all.
 //
 // Silence is the worst outcome forge can produce, so these tests pin the
@@ -49,14 +49,14 @@ func TestBuildConfigTemplateData_AllBinaryAnnotated_HasNoRootButHasBinaries(t *t
 	}
 }
 
-// The bug itself: forge must not leave pkg/config/config_gen.go stale when
+// The bug itself: forge must not leave internal/config/config_gen.go stale when
 // every config message is binary-bound.
 func TestGenerateConfigLoader_AllBinaryAnnotated_EmitsPerBinarySurface(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/proj\n\ngo 1.24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	genPath := filepath.Join(dir, "pkg", "config", "config_gen.go")
+	genPath := filepath.Join(dir, "internal", "config", "config_gen.go")
 	if err := os.MkdirAll(filepath.Dir(genPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGenerateConfigLoader_AllBinaryAnnotated_EmitsPerBinarySurface(t *testin
 	src := string(got)
 
 	if strings.Contains(src, "stale: pre-migration root surface") {
-		t.Fatal("SILENT STALE FILE: forge left the pre-migration pkg/config/config_gen.go untouched " +
+		t.Fatal("SILENT STALE FILE: forge left the pre-migration internal/config/config_gen.go untouched " +
 			"while emitting per-binary KCL — the Go half of the project has no valid config surface")
 	}
 
@@ -138,7 +138,7 @@ func TestGenerateConfigLoader_AllBinaryAnnotated_PrimaryBinaryGetsConfigAlias(t 
 		t.Fatalf("GenerateConfigLoader: %v", err)
 	}
 
-	got, err := os.ReadFile(filepath.Join(dir, "pkg", "config", "config_gen.go"))
+	got, err := os.ReadFile(filepath.Join(dir, "internal", "config", "config_gen.go"))
 	if err != nil {
 		t.Fatalf("read config_gen.go: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestGenerateConfigLoader_NoMessages_StaysNoOp(t *testing.T) {
 	if err := GenerateConfigLoader(nil, dir, nil); err != nil {
 		t.Fatalf("GenerateConfigLoader: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "pkg", "config", "config_gen.go")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "internal", "config", "config_gen.go")); !os.IsNotExist(err) {
 		t.Errorf("a project with no config messages must not get a config_gen.go (stat err = %v)", err)
 	}
 }

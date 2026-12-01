@@ -86,7 +86,7 @@ Every auth `fetch` takes its credentials from `apiCredentials(url)` (`src/lib/ap
 The same holds for every RPC after sign-in, on both sides:
 
 - **The transport** (`src/lib/connect.ts`) builds every real Connect transport on `fetchWithSession`, a fetch that sends credentials, against the base `src/lib/api-base.ts` chooses. Without it the session cookie never reaches an API on another origin.
-- **The server's auth interceptor** (`pkg/middleware/middleware.go`, `credentialFrom`) reads an `Authorization: Bearer` header when one is sent — a service, a CLI, a test — and otherwise the session cookie, `SessionCookieName`. That constant is declared there and `internal/app/login_broker.go` sets the cookie under it, so the name the broker writes and the name the interceptor reads are one value. An interceptor that read only the header answered every RPC after a successful sign-in with 401 "missing Authorization header".
+- **The server's auth interceptor** (`internal/middleware/middleware.go`, `credentialFrom`) reads an `Authorization: Bearer` header when one is sent — a service, a CLI, a test — and otherwise the session cookie, `SessionCookieName`. That constant is declared there and `internal/app/login_broker.go` sets the cookie under it, so the name the broker writes and the name the interceptor reads are one value. An interceptor that read only the header answered every RPC after a successful sign-in with 401 "missing Authorization header".
 
 ## Why this rather than the browser-side PKCE flow it replaced
 

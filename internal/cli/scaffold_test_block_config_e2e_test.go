@@ -19,7 +19,7 @@ import (
 //
 // The fixture composes a TraderConfig block onto AppConfig, converts the
 // scaffolded ledger service to take it, drops ledger's Config key from
-// compose.go, and runs the real generate. Then: pkg/config declares
+// compose.go, and runs the real generate. Then: internal/config declares
 // DefaultsTraderConfig, compose.go fills the key with the block by type, the
 // project builds, and a test INSIDE the project constructs ledger through the
 // harness and reads the block's defaults through WithConfig's type.
@@ -78,8 +78,8 @@ message TraderConfig {
 
 	runCmd(t, projectDir, forgeBin, "generate")
 
-	if cfg := readFileE2E(t, filepath.Join(projectDir, "pkg", "config", "config_gen.go")); !strings.Contains(cfg, "func DefaultsTraderConfig() *TraderConfig {") {
-		t.Fatalf("pkg/config must declare DefaultsTraderConfig beside the block's alias:\n%s", cfg)
+	if cfg := readFileE2E(t, filepath.Join(projectDir, "internal", "config", "config_gen.go")); !strings.Contains(cfg, "func DefaultsTraderConfig() *TraderConfig {") {
+		t.Fatalf("internal/config must declare DefaultsTraderConfig beside the block's alias:\n%s", cfg)
 	}
 	if got := readFileE2E(t, composePath); !strings.Contains(got, "Config: g.Cfg.GetTrader(),") {
 		t.Fatalf("compose.go must hand ledger its block by type:\n%s", got)
@@ -99,7 +99,7 @@ message TraderConfig {
 import (
 	"testing"
 
-	"example.com/blockapp/pkg/config"
+	"example.com/blockapp/internal/config"
 )
 
 func TestHarnessBlockConfig(t *testing.T) {

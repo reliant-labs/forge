@@ -27,7 +27,7 @@
 //
 //   - The AUTHENTICATED set comes from gen/forge_descriptor/ —
 //     protoc-gen-forge's own projection of (forge.v1.method).auth_required,
-//     the same field that drives pkg/middleware/procedures_gen.go and the
+//     the same field that drives the middleware package's procedures_gen.go and the
 //     interceptor's fail-closed set. Reading it through
 //     codegen.ParseServicesFromProtos means this category and the
 //     interceptor can never disagree about which RPCs are authenticated.

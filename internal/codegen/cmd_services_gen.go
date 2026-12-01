@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/templates"
@@ -37,6 +38,10 @@ var reservedSubcommandNames = map[string]bool{
 type CmdGroupItem struct {
 	// Module is the project module path (for the import lines).
 	Module string
+
+	// ConfigImport is the import path of the project's config package
+	// (config.GoLayout.ConfigImport).
+	ConfigImport string
 
 	// Bin is the primary binary name — the cmd/<bin>/cmd import path segment
 	// the group file imports for the shared Deps/Serve helpers.
@@ -166,7 +171,7 @@ func CmdServiceCommand(name string) (runtime, ctor string, ok bool) {
 // method, so it isn't collision-renamed. When mountOverride is nil or lacks an
 // entry for a name, MountFieldName == FieldName (the no-collision common case
 // and disk-less unit fixtures).
-func cmdServiceItemsFromNames(module, bin string, names []string, mountOverride map[string]string) ([]CmdGroupItem, []string) {
+func cmdServiceItemsFromNames(module, configImport, bin string, names []string, mountOverride map[string]string) ([]CmdGroupItem, []string) {
 	var items []CmdGroupItem
 	var skipped []string
 	for _, name := range names {
@@ -182,7 +187,7 @@ func cmdServiceItemsFromNames(module, bin string, names []string, mountOverride 
 				mountField = override
 			}
 		}
-		items = append(items, CmdGroupItem{Module: module, Bin: bin, Name: runtime, FieldName: field, MountFieldName: mountField})
+		items = append(items, CmdGroupItem{Module: module, ConfigImport: configImport, Bin: bin, Name: runtime, FieldName: field, MountFieldName: mountField})
 	}
 	return items, skipped
 }
@@ -277,7 +282,7 @@ func GenerateCmdGroups(in CmdServiceGroupInput, targetDir string, cs *checksums.
 	// unrelated package is added. Splitting them is what lets the command be
 	// owned without stranding the mount reference at whatever name it had on
 	// the day the service was born.
-	svcItems, skipped := cmdServiceItemsFromNames(modulePath, in.Bin, in.Services, mountOverride)
+	svcItems, skipped := cmdServiceItemsFromNames(modulePath, config.GoLayoutFor(targetDir).ConfigImport(modulePath), in.Bin, in.Services, mountOverride)
 	markMissingMounts(targetDir, svcItems)
 	v2 := GenContext{ProjectDir: targetDir, ConnectMajor: in.ConnectMajor}.connectV2()
 	for _, item := range svcItems {
@@ -409,7 +414,7 @@ func scaffoldComponentCmd(targetDir, bin, name, group, tmpl string) (bool, error
 		return false, fmt.Errorf("read module path: %w", err)
 	}
 	fieldName := naming.ToPascalCase(name)
-	item := CmdGroupItem{Module: modulePath, Bin: bin, Name: name, FieldName: fieldName, MountFieldName: fieldName}
+	item := CmdGroupItem{Module: modulePath, ConfigImport: config.GoLayoutFor(targetDir).ConfigImport(modulePath), Bin: bin, Name: name, FieldName: fieldName, MountFieldName: fieldName}
 	content, err := templates.ProjectTemplates().Render(tmpl, item)
 	if err != nil {
 		return false, fmt.Errorf("render %s (%s): %w", tmpl, name, err)

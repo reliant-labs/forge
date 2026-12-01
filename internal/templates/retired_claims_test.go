@@ -119,7 +119,7 @@ var retiredClaims = []retiredClaim{
 				"|informational metadata[^\\n]{0,80}auth_required" +
 				"|auth_required`? annotation\\*\\*\\s*→\\s*informational"),
 		truth: "auth_required is enforced fail-closed by the auth interceptor; `auth_required: false` publishes " +
-			"that one rpc (projected into pkg/middleware/procedures_gen.go)",
+			"that one rpc (projected into the middleware package's procedures_gen.go)",
 		see:  "forge/auth",
 		bad:  "- `(forge.v1.method)` may carry informational metadata (timeouts, error codes, `auth_required`); it gates nothing at runtime.",
 		good: "- `auth_required` is enforced, fail-closed and per-rpc: unset or `true` needs a valid token",

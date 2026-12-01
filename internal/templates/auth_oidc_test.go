@@ -561,10 +561,11 @@ func parseSetupAuth(t *testing.T) (*ast.FuncDecl, string) {
 	t.Helper()
 	out, err := ProjectTemplates().Render("app-auth.go.tmpl", struct {
 		Module             string
+		ConfigImport       string
 		Graph, HasDatabase bool
 		NoJWTConfig        bool
 		AuthConfigType     string
-	}{Module: "example.com/proj"})
+	}{Module: "example.com/proj", ConfigImport: "example.com/proj/internal/config"})
 	if err != nil {
 		t.Fatalf("render app-auth.go.tmpl: %v", err)
 	}

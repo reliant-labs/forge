@@ -40,7 +40,7 @@ func TestProjectGeneratorGenerateCreatesMigrationFirstLayout(t *testing.T) {
 
 	// The thin auth-policy middleware file should always be generated
 	// (mechanisms live in forge/pkg/{authn,middleware}).
-	assertPathExists(t, filepath.Join(root, "pkg", "middleware", "middleware.go"))
+	assertPathExists(t, filepath.Join(root, "internal", "middleware", "middleware.go"))
 
 	// CORS must be wired even without a frontend. serve.go is scaffold-once
 	// (written by the codegen pipeline, not this lane), so this asserts the
@@ -263,7 +263,7 @@ func TestProjectGeneratorGenerateWritesScaffoldThatBuildsCleanlyByDefault(t *tes
 	// policy; logging/recovery/CORS mechanisms come from the forge
 	// libraries (pkg/observe, pkg/middleware) and are not photocopied
 	// into the scaffold anymore.
-	thinMiddleware := readFile(t, filepath.Join(root, "pkg", "middleware", "middleware.go"))
+	thinMiddleware := readFile(t, filepath.Join(root, "internal", "middleware", "middleware.go"))
 	if !strings.Contains(thinMiddleware, "forge/pkg/authn") {
 		t.Fatalf("middleware/middleware.go should delegate to forge/pkg/authn, got:\n%s", thinMiddleware)
 	}
@@ -278,8 +278,8 @@ func TestProjectGeneratorGenerateWritesScaffoldThatBuildsCleanlyByDefault(t *tes
 		t.Fatalf("middleware/middleware.go must declare %s, got:\n%s", want, thinMiddleware)
 	}
 	for _, retired := range []string{"logging.go", "recovery.go", "cors.go"} {
-		if _, err := os.Stat(filepath.Join(root, "pkg", "middleware", retired)); !os.IsNotExist(err) {
-			t.Fatalf("pkg/middleware/%s should no longer be scaffolded (library-fied), err=%v", retired, err)
+		if _, err := os.Stat(filepath.Join(root, "internal", "middleware", retired)); !os.IsNotExist(err) {
+			t.Fatalf("internal/middleware/%s should no longer be scaffolded (library-fied), err=%v", retired, err)
 		}
 	}
 
@@ -316,7 +316,7 @@ func TestProjectGeneratorGenerateZeroServiceCLIOnly(t *testing.T) {
 	// and there is no longer a project-wide pkg/app/testing.go standing in
 	// for it (that file put package `testing` in the production binary).
 	assertPathNotExists(t, filepath.Join(root, "pkg", "app", "testing.go"))
-	assertPathExists(t, filepath.Join(root, "pkg", "middleware", "middleware.go"))
+	assertPathExists(t, filepath.Join(root, "internal", "middleware", "middleware.go"))
 	assertPathExists(t, filepath.Join(root, "forge.yaml"))
 	// The retired name-matched DI unit AND the dead pkg/app substrate must
 	// NOT be scaffolded. The LIVE DI is internal/app (OpenInfra → NewComponents).
@@ -379,7 +379,7 @@ func TestProjectGeneratorKindCLIScaffold(t *testing.T) {
 		// NOT config_gen.go: a CLI project runs no codegen, so this is the
 		// hand-owned Config{} stub generateCLIConfigStub writes, and it keeps
 		// the plain name precisely because nothing regenerates it.
-		filepath.Join(root, "pkg", "config", "config.go"),
+		filepath.Join(root, "internal", "config", "config.go"),
 	}
 	for _, p := range mustExist {
 		if _, err := os.Stat(p); err != nil {
@@ -392,7 +392,7 @@ func TestProjectGeneratorKindCLIScaffold(t *testing.T) {
 		filepath.Join(root, "internal", "cli", "serve.go"),
 		filepath.Join(root, "internal", "cli", "server.go"),
 		filepath.Join(root, "cmd", "main.go"), // service-shaped main.go at cmd/ root
-		filepath.Join(root, "pkg", "middleware"),
+		filepath.Join(root, "internal", "middleware"),
 		filepath.Join(root, "pkg", "app", "bootstrap.go"),
 		filepath.Join(root, "internal", "handlers"),
 		filepath.Join(root, "deploy"),
@@ -467,7 +467,7 @@ func TestProjectGeneratorKindLibraryScaffold(t *testing.T) {
 
 	mustNotExist := []string{
 		filepath.Join(root, "cmd"),
-		filepath.Join(root, "pkg", "middleware"),
+		filepath.Join(root, "internal", "middleware"),
 		filepath.Join(root, "pkg", "app"),
 		filepath.Join(root, "internal", "handlers"),
 		filepath.Join(root, "deploy"),
@@ -515,7 +515,7 @@ func TestProjectGeneratorKindServiceDefault(t *testing.T) {
 	// not in the list — see assertCompositionRootDeferred below.)
 	mustExist := []string{
 		filepath.Join(root, "cmd", "mysvc", "cmd", "version.go"),
-		filepath.Join(root, "pkg", "middleware", "middleware.go"),
+		filepath.Join(root, "internal", "middleware", "middleware.go"),
 		filepath.Join(root, "Dockerfile"),
 		filepath.Join(root, "docker-compose.yml"),
 	}
@@ -685,7 +685,9 @@ func renderServeFor(t *testing.T, g *ProjectGenerator) string {
 		ConfigFields     map[string]bool
 		RESTEnabled      bool
 		DevSessionCookie bool
-	}{Module: g.ModulePath, ConfigFields: fields})
+		ConfigImport     string
+		MiddlewareImport string
+	}{Module: g.ModulePath, ConfigFields: fields, ConfigImport: g.goLayout().ConfigImport(g.ModulePath), MiddlewareImport: g.goLayout().MiddlewareImport(g.ModulePath)})
 	if err != nil {
 		t.Fatalf("render cmd-tree-serve.go.tmpl: %v", err)
 	}

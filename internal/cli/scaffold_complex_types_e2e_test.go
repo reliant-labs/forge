@@ -25,11 +25,11 @@ func TestE2EScaffoldConfigNaming(t *testing.T) {
 	projectDir := filepath.Join(dir, "cfgtest")
 	addCorpusForgePkgReplace(t, projectDir)
 
-	// Generate code (produces pkg/config/config.go from config.proto)
+	// Generate code (produces internal/config/config.go from config.proto)
 	runCmd(t, projectDir, forgeBin, "generate")
 
 	// Read the generated config and all templates that reference config fields.
-	configGo := readFileE2E(t, filepath.Join(projectDir, "pkg", "config", "config_gen.go"))
+	configGo := readFileE2E(t, filepath.Join(projectDir, "internal", "config", "config_gen.go"))
 
 	// Find all config field names referenced in cmd/ files.
 	cmdFiles := []string{"cmd/server.go", "cmd/db.go"}
@@ -46,7 +46,7 @@ func TestE2EScaffoldConfigNaming(t *testing.T) {
 		// the mismatch with a clear error message before build.
 		for _, field := range extractConfigFieldRefs(cmdContent) {
 			if !strings.Contains(configGo, field) {
-				t.Errorf("%s references cfg.%s but pkg/config/config.go does not define it.\n"+
+				t.Errorf("%s references cfg.%s but internal/config/config.go does not define it.\n"+
 					"This is likely a naming mismatch between the template and the config generator.\n"+
 					"Config struct fields:\n%s",
 					rel, field, extractStructFields(configGo, "Config"))
@@ -60,7 +60,7 @@ func TestE2EScaffoldConfigNaming(t *testing.T) {
 		setupContent := readFileE2E(t, setupPath)
 		for _, field := range extractConfigFieldRefs(setupContent) {
 			if !strings.Contains(configGo, field) {
-				t.Errorf("pkg/app/setup.go references cfg.%s but pkg/config/config.go does not define it",
+				t.Errorf("pkg/app/setup.go references cfg.%s but internal/config/config.go does not define it",
 					field)
 			}
 		}

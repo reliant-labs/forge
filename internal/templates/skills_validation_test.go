@@ -349,12 +349,18 @@ var forgeOwnedDirs = map[string]struct {
 }{
 	// forge owns pkg/app: scaffolded files plus `forge generate` outputs.
 	"pkg/app": {policy: filesFixed, files: knownCodegenPkgAppFiles},
-	// pkg/config/config_gen.go is generated from the proto/config annotations
-	// (stepGenerateConfig). config.go is the CLI-kind hand-owned stub.
-	"pkg/config": {policy: filesFixed, files: map[string]bool{"config_gen.go": true, "config.go": true}},
-	// pkg/middleware ships two scaffold-once files the user owns from line
-	// one and grows — the directory is a claim, its contents are not.
-	"pkg/middleware": {policy: filesMixed},
+	// internal/config/config_gen.go is generated from the proto/config
+	// annotations (stepGenerateConfig), roots_gen.go from a graph project's
+	// roots. config.go is the CLI-kind hand-owned stub. pkg/config is the
+	// same package on the layout of a project scaffolded before v1.15.0,
+	// which skills still name for those projects (config.GoLayout).
+	"internal/config": {policy: filesFixed, files: map[string]bool{"config_gen.go": true, "roots_gen.go": true, "config.go": true}},
+	"pkg/config":      {policy: filesFixed, files: map[string]bool{"config_gen.go": true, "roots_gen.go": true, "config.go": true}},
+	// internal/middleware ships two scaffold-once files the user owns from
+	// line one and grows — the directory is a claim, its contents are not.
+	// pkg/middleware is its pre-v1.15.0 home.
+	"internal/middleware": {policy: filesMixed},
+	"pkg/middleware":      {policy: filesMixed},
 	// internal/app is the composition layer `forge generate` writes, which
 	// is why none of it appears in a bare scaffold tree.
 	"internal/app": {policy: filesFixed, files: knownCodegenInternalAppFiles},
@@ -1102,9 +1108,10 @@ func TestSkillsValidatorsCatchKnownBadClaims(t *testing.T) {
 		"internal/handlers/users/handlers_gen.go",
 		// The composition layer is forge's; testing.go lives in pkg/app.
 		"internal/app/testing.go",
-		// Wrong-home claims: the real homes are pkg/config, pkg/middleware.
-		"internal/config/config.go",
-		"internal/middleware/middleware.go",
+		// The generated config package holds config_gen.go and
+		// roots_gen.go (plus a CLI's config.go stub), at either home.
+		"internal/config/loader_gen.go",
+		"pkg/config/loader_gen.go",
 	} {
 		if reason := validatePathRef(tree, bad); reason == "" {
 			t.Errorf("validatePathRef accepted %q, which forge never produces", bad)
@@ -1118,6 +1125,9 @@ func TestSkillsValidatorsCatchKnownBadClaims(t *testing.T) {
 		"pkg/app/testing.go",
 		"pkg/config/config_gen.go",
 		"pkg/middleware/middleware.go",
+		"internal/config/config_gen.go",
+		"internal/config/roots_gen.go",
+		"internal/middleware/middleware.go",
 		"internal/app/compose.go",
 		"internal/app/providers.go",
 		"internal/db/user_orm_gen.go",
@@ -1497,10 +1507,11 @@ func TestSkillsAuthSymbolReferencesExist(t *testing.T) {
 func TestAuthSkillsProviderClaimsMatchTheScaffold(t *testing.T) {
 	authGo, err := templates.ProjectTemplates().Render("app-auth.go.tmpl", struct {
 		Module             string
+		ConfigImport       string
 		Graph, HasDatabase bool
 		NoJWTConfig        bool
 		AuthConfigType     string
-	}{Module: "example.com/demo"})
+	}{Module: "example.com/demo", ConfigImport: "example.com/demo/internal/config"})
 	if err != nil {
 		t.Fatalf("render app-auth.go.tmpl: %v", err)
 	}

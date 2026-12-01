@@ -36,11 +36,13 @@ func TestWorkerTemplatesRenderDefault(t *testing.T) {
 		OrmEnabled     bool
 		Schedule       string
 		HasConfig      bool
+		ConfigImport   string
 	}{
-		HasConfig: true,
-		Name:      "processor",
-		Package:   "processor",
-		Module:    "example.com/myapp",
+		HasConfig:    true,
+		ConfigImport: "example.com/myapp/internal/config",
+		Name:         "processor",
+		Package:      "processor",
+		Module:       "example.com/myapp",
 	}
 
 	content, err := WorkerTemplates().Render("worker.go.tmpl", data)
@@ -95,11 +97,13 @@ func TestWorkerTemplatesRenderTest(t *testing.T) {
 		OrmEnabled     bool
 		Schedule       string
 		HasConfig      bool
+		ConfigImport   string
 	}{
-		HasConfig: true,
-		Name:      "processor",
-		Package:   "processor",
-		Module:    "example.com/myapp",
+		HasConfig:    true,
+		ConfigImport: "example.com/myapp/internal/config",
+		Name:         "processor",
+		Package:      "processor",
+		Module:       "example.com/myapp",
 	}
 
 	content, err := WorkerTemplates().Render("worker_test.go.tmpl", data)
@@ -143,13 +147,15 @@ func TestWorkerCronTemplatesRender(t *testing.T) {
 				OrmEnabled     bool
 				Schedule       string
 				HasConfig      bool
+				ConfigImport   string
 			}{
-				HasConfig:   true,
-				HasDatabase: hasDB,
-				Name:        "cleanup",
-				Package:     "cleanup",
-				Module:      "example.com/myapp",
-				Schedule:    "0 * * * *",
+				HasConfig:    true,
+				ConfigImport: "example.com/myapp/internal/config",
+				HasDatabase:  hasDB,
+				Name:         "cleanup",
+				Package:      "cleanup",
+				Module:       "example.com/myapp",
+				Schedule:     "0 * * * *",
 			}
 
 			content, err := WorkerCronTemplates().Render("worker.go.tmpl", data)
@@ -216,12 +222,14 @@ func TestWorkerCronTemplatesRenderTest(t *testing.T) {
 		OrmEnabled     bool
 		Schedule       string
 		HasConfig      bool
+		ConfigImport   string
 	}{
-		HasConfig: true,
-		Name:      "cleanup",
-		Package:   "cleanup",
-		Module:    "example.com/myapp",
-		Schedule:  "0 * * * *",
+		HasConfig:    true,
+		ConfigImport: "example.com/myapp/internal/config",
+		Name:         "cleanup",
+		Package:      "cleanup",
+		Module:       "example.com/myapp",
+		Schedule:     "0 * * * *",
 	}
 
 	content, err := WorkerCronTemplates().Render("worker_test.go.tmpl", data)

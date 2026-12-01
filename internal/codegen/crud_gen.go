@@ -56,6 +56,15 @@ var crudDelegatedCapabilities = []crudCapability{
 	{Label: "update masks", Symbol: "UpdateMasked"},
 }
 
+// middlewareImportPath is the import path of the middleware package the
+// shim's auth seam lives in.
+func (d CRUDTemplateData) middlewareImportPath() string {
+	if d.MiddlewareImport != "" {
+		return d.MiddlewareImport
+	}
+	return config.DefaultGoLayout().MiddlewareImport(d.Module)
+}
+
 // crudAuthSeamPkg / crudAuthSeamFunc name the app-owned function a
 // handler calls to demand a principal. forge scaffolds it once into
 // every project (pkg/middleware); nothing in pkg/crud can stand in for
@@ -155,9 +164,13 @@ func (d CRUDTemplateData) DBImportLine() string {
 
 // CRUDTemplateData holds all data needed to render the CRUD handlers template.
 type CRUDTemplateData struct {
-	Package      string // Go package name, e.g. "patients"
-	Module       string // Go module path, e.g. "github.com/demo-project"
-	ProtoPackage string // e.g. "proto/services/patients"
+	Package string // Go package name, e.g. "patients"
+	Module  string // Go module path, e.g. "github.com/demo-project"
+	// MiddlewareImport is the import path of the project's middleware
+	// package, the auth seam the scoped shim calls (config.GoLayout). Empty
+	// reads as internal/middleware under Module.
+	MiddlewareImport string
+	ProtoPackage     string // e.g. "proto/services/patients"
 	// ConnectV2 is whether the project builds against connect-go v2; it is
 	// copied onto every CRUDMethods entry, which the shim template renders.
 	ConnectV2 bool
@@ -825,6 +838,7 @@ func GenerateCRUDHandlers(svc ServiceDef, crudMethods []CRUDMethod, modulePath s
 		return CRUDResult{}, err
 	}
 	data.Package = pkg
+	data.MiddlewareImport = config.GoLayoutFor(projectDir).MiddlewareImport(modulePath)
 	data.orm = ProjectORMPackage(projectDir)
 	data.pkgDecls = handWrittenDecls(targetDir, pkg)
 	opsBinding := ChooseORMBinding(modulePath, data.orm, func(name string) bool {
@@ -946,7 +960,8 @@ func crudShimHeader(data CRUDTemplateData) string {
 	for _, c := range crudDelegatedCapabilities {
 		labels = append(labels, c.Label)
 	}
-	middlewarePkg := data.Module + "/pkg/" + crudAuthSeamPkg
+	middlewarePkg := data.middlewareImportPath()
+	middlewareDir := strings.TrimPrefix(middlewarePkg, data.Module+"/")
 	anyScoped := false
 	for _, m := range data.CRUDMethods {
 		if m.Scoped {
@@ -960,7 +975,7 @@ func crudShimHeader(data CRUDTemplateData) string {
 		"Each method delegates to " + crudLibImport + " (" + strings.Join(labels, ", ") + "); the " +
 			"per-entity wiring is regenerated in handlers_crud_ops_gen.go.",
 		"pkg/crud never reads the caller on its own. The interceptor already turned away anyone without a valid " +
-			"token (unless the rpc declares auth_required: false; pkg/" + crudAuthSeamPkg + "/procedures_gen.go). " +
+			"token (unless the rpc declares auth_required: false; " + middlewareDir + "/procedures_gen.go). " +
 			"For a table whose migration declares `forge:owner=`, the generated op asks your crud.OwnerResolver " +
 			"(Deps.Owners) who the caller is and scopes every read and write to their rows. For every other table, " +
 			"WHO MAY DO WHAT and WHICH ROWS THEY MAY SEE are yours: import \"" + middlewarePkg +
@@ -1170,7 +1185,7 @@ func crudShimImports(data CRUDTemplateData) []string {
 	}
 	if usesSeam {
 		// The GetUser call the scoping scaffold opens with.
-		imports = append(imports, data.Module+"/pkg/"+crudAuthSeamPkg)
+		imports = append(imports, data.middlewareImportPath())
 	}
 	seenOwnerImport := map[string]bool{}
 	for _, imp := range ownerImports {
@@ -1320,11 +1335,12 @@ func ensureCRUDShimFile(projectDir, relDir string, data CRUDTemplateData, unshim
 	warnCustomReadShapeStubs(missing, shimRel, previouslyImplemented)
 	content := string(existing)
 	for _, imp := range crudShimImports(CRUDTemplateData{
-		Module:       data.Module,
-		ProtoPackage: data.ProtoPackage,
-		DBImport:     binding.Spec,
-		ConnectV2:    data.ConnectV2,
-		CRUDMethods:  missing,
+		Module:           data.Module,
+		MiddlewareImport: data.MiddlewareImport,
+		ProtoPackage:     data.ProtoPackage,
+		DBImport:         binding.Spec,
+		ConnectV2:        data.ConnectV2,
+		CRUDMethods:      missing,
 	}) {
 		content = ensureImportLine(content, imp)
 	}
@@ -2086,11 +2102,14 @@ type CRUDTestTemplateData struct {
 	// harness cannot construct a required Deps field, the lifecycle test
 	// passes WithPlaceholderDeps() so it constructs as written.
 	UnfilledDeps []string
-	Package      string                   // Go package name, e.g. "patients"
-	Module       string                   // Go module path, e.g. "github.com/demo-project"
-	ProtoPackage string                   // e.g. "proto/services/patients"
-	Entities     []CRUDTestEntityData     // Grouped per-entity test data
-	CRUDMethods  []CRUDMethodTemplateData // All CRUD methods (for individual error tests)
+	Package      string // Go package name, e.g. "patients"
+	Module       string // Go module path, e.g. "github.com/demo-project"
+	// MiddlewareImport is the import path of the project's middleware
+	// package, whose claims context the lifecycle test signs in with.
+	MiddlewareImport string
+	ProtoPackage     string                   // e.g. "proto/services/patients"
+	Entities         []CRUDTestEntityData     // Grouped per-entity test data
+	CRUDMethods      []CRUDMethodTemplateData // All CRUD methods (for individual error tests)
 	// NeedsFieldMask gates the fieldmaskpb import: true when at least one
 	// entity's lifecycle test emits the AIP-134 masked-update block.
 	NeedsFieldMask bool
@@ -2551,13 +2570,14 @@ func buildCRUDTestTemplateData(svc ServiceDef, crudMethods []CRUDMethod, moduleP
 	}
 
 	return CRUDTestTemplateData{
-		Package:        pkg,
-		Module:         modulePath,
-		ProtoPackage:   protoPackage,
-		Entities:       entities,
-		CRUDMethods:    allMethods,
-		NeedsFieldMask: needsFieldMask,
-		TestHelperName: ComputeTestHelperName(pkg, projectDir),
+		Package:          pkg,
+		Module:           modulePath,
+		MiddlewareImport: config.GoLayoutFor(projectDir).MiddlewareImport(modulePath),
+		ProtoPackage:     protoPackage,
+		Entities:         entities,
+		CRUDMethods:      allMethods,
+		NeedsFieldMask:   needsFieldMask,
+		TestHelperName:   ComputeTestHelperName(pkg, projectDir),
 
 		MigrationsDir:     migDir,
 		MigrationsDirArgs: quotedPathElems(migDir),

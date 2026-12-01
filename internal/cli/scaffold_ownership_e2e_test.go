@@ -162,7 +162,7 @@ import (
 
 	pb "example.com/ownapp/gen/services/notes/v1"
 	notes "example.com/ownapp/internal/handlers/notes"
-	"example.com/ownapp/pkg/middleware"
+	"example.com/ownapp/internal/middleware"
 )
 
 // ownersFromCtx is the app's crud.OwnerResolver, keyed on the request's claims.

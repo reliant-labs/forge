@@ -93,7 +93,8 @@ What it writes, in order:
     the services, rpcs and config messages extracted from the protos (one
     file per .proto, so independent proto changes merge cleanly)
   - each frontend's TypeScript stubs, hooks, CRUD pages, nav and mocks
-  - pkg/config/ from proto/<project>/config/v1/, the typed config loader
+  - internal/config/ from proto/<project>/config/v1/, the typed config loader
+    (pkg/config/ in a project scaffolded before v1.15.0)
   - internal/handlers/<svc>/: a stub for every rpc no handler implements yet,
     and the CRUD wiring of every entity (an entity is a table in the APPLIED
     schema that a service's CRUD rpcs name; the schema comes from running
@@ -103,7 +104,8 @@ What it writes, in order:
   - internal/app/: the composition graph (graph_gen.go, routes_gen.go, and
     the components and Deps keys reconciled into compose.go); cmd/<bin>/
     commands and roots
-  - pkg/middleware/procedures_gen.go, the per-rpc auth and deadline table
+  - internal/middleware/procedures_gen.go, the per-rpc auth and deadline table
+    (pkg/middleware/ in a project scaffolded before v1.15.0)
   - deploy/: KCL config, observability dashboards and alert defaults, CI
     workflows, seed data
 then go mod tidy, goimports, and a validating go build of the whole tree.
@@ -1943,16 +1945,17 @@ func validateTestFiles(projectDir string, diags []string) (validateCaveats, erro
 
 // missingHarnessSeam names the project seam a generated test harness
 // failed on, or "" when the errors are not that. The harness authenticates
-// its test caller through the project's pkg/middleware.ContextWithClaims —
-// the setter forge scaffolds with pkg/middleware. A project adopted in
-// place keeps its own pkg/middleware and auth package, and has no such
+// its test caller through the project's middleware.ContextWithClaims —
+// the setter forge scaffolds with the middleware package (internal/middleware;
+// pkg/middleware on the legacy layout). A project adopted in
+// place keeps its own middleware package and auth package, and has no such
 // function; that is the project lacking a seam, not forge emitting broken
 // code, and the fix is one function in the project.
 func missingHarnessSeam(errs []string) string {
 	for _, e := range errs {
 		if strings.Contains(e, "_gen_test.go") && strings.Contains(e, "undefined: middleware.ContextWithClaims") {
-			return "the generated test harness installs its caller through pkg/middleware.ContextWithClaims, which this " +
-				"project's pkg/middleware does not declare. Add `func ContextWithClaims(ctx context.Context, c *auth.Claims) " +
+			return "the generated test harness installs its caller through middleware.ContextWithClaims, which this " +
+				"project's middleware package does not declare. Add `func ContextWithClaims(ctx context.Context, c *auth.Claims) " +
 				"context.Context` (auth is github.com/reliant-labs/forge/pkg/auth) that puts the principal where your own " +
 				"auth reads it, so tests run as a signed-in caller the way your interceptor makes one"
 		}
@@ -2013,7 +2016,7 @@ func contractDerivedSource(file string) string {
 //     the project's go.mod pin). The fix is mechanical: bump the
 //     forge/pkg pin in both root and gen/ and re-tidy.
 //
-//  2. `undefined:` against the project's own `pkg/config` package —
+//  2. `undefined:` against the project's own config package (internal/config) —
 //     proto/<project>/config/v1/ likely has no annotated config fields yet.
 //
 //  3. Any other error with a coordinate — name the first one and who owns
@@ -2047,7 +2050,7 @@ func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSource
 		// forge/pkg module instead, which makes every forge/pkg/* import ambiguous.
 		return "forge/pkg pin is older than the codegen plugin (orm.Type* not exported). Run `go get github.com/reliant-labs/forge@latest && go mod tidy` in BOTH the project root and gen/ to bump the pin, then re-run 'forge generate'."
 	}
-	if strings.Contains(errOutput, "pkg/config") {
+	if strings.Contains(errOutput, config.ConfigPackageInternal) || strings.Contains(errOutput, config.ConfigPackageLegacy) {
 		return "ensure proto/<project>/config/v1/ has annotated config fields and re-run 'forge generate'"
 	}
 	if m := aggregateStoreAsInterfaceRE.FindStringSubmatch(errOutput); m != nil {

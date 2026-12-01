@@ -95,7 +95,7 @@ pass it in the step's `env:`: the secret, if set, overrides OIDC.
 {{.Name}}/
 ├── cmd/{{.Name}}/    # Cobra root + subcommands (each in its own file)
 ├── internal/         # Application packages (forge scaffold package <name>)
-├── pkg/config/       # Configuration types (extend as needed)
+├── internal/config/  # Configuration types (extend as needed)
 ├── .reliant/         # Forge conventions, skills, project metadata
 ├── forge.yaml        # Forge project manifest (kind: cli)
 ├── go.mod

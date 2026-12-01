@@ -232,6 +232,16 @@ func TestRequireContract_ORMProjectionPackageSkipped(t *testing.T) {
 	analysistest.Run(t, testdata, contract.RequireContractAnalyzer, "internal/requireorm", "internal/requirenotorm")
 }
 
+// forge's generated config and middleware packages (internal/config,
+// internal/middleware) are plumbing, not services: each holds a forge-written
+// *_gen.go beside hand-written code with exported methods and no contract.go,
+// and the rule must stay quiet on both.
+func TestRequireContract_GeneratedSupportPackagesSkipped(t *testing.T) {
+	testkit.Slow(t, "execs go")
+	testdata := analysistest.TestData()
+	analysistest.Run(t, testdata, contract.RequireContractAnalyzer, "internal/config", "internal/middleware")
+}
+
 // Regression: proto-service handler packages (internal/handlers/<svc>) are thin
 // Connect handlers whose exported methods are the proto RPC surface. Their
 // contract is the proto service, not a Go contract.go, so the require-contract

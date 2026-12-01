@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/configproto"
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/templates"
@@ -88,6 +89,11 @@ type ConfigTemplateBlockField struct {
 
 // ConfigTemplateData is the top-level data passed to the config.go template.
 type ConfigTemplateData struct {
+	// ConfigPackageImport is the import path of the package config.go.tmpl
+	// renders into (config.GoLayout.ConfigImport), named in the -ldflags
+	// example for BuildDefaults. Not ConfigImport, which is the generated
+	// proto package.
+	ConfigPackageImport string
 	// Graph is a composition-graph project: the loader gains LoadReach, the
 	// load each root's process runs (cmd/<bin>/cmd/roots_gen.go).
 	Graph bool
@@ -687,6 +693,10 @@ func configTemplateField(f ConfigField, goPath string) ConfigTemplateField {
 // auth-provider field is threaded here.
 type CmdServerTemplateData struct {
 	Module string
+	// ConfigImport and MiddlewareImport are the import paths of the
+	// project's config and middleware packages; filled from the project's
+	// layout (config.GoLayoutFor) beside Module.
+	ConfigImport, MiddlewareImport string
 	// DevSessionCookie: the project's middleware.AuthDeps has
 	// DevSessionCookie, so serve.go sets it from cfg.Environment.
 	DevSessionCookie bool
@@ -777,6 +787,8 @@ func generateCmdServerData(data CmdServerTemplateData, major connectmajor.Major,
 		return fmt.Errorf("read module path: %w", err)
 	}
 	data.Module = modulePath
+	layout := config.GoLayoutFor(targetDir)
+	data.ConfigImport, data.MiddlewareImport = layout.ConfigImport(modulePath), layout.MiddlewareImport(modulePath)
 	data.RESTEnabled = projectAPIRESTEnabled(targetDir)
 	data.DevSessionCookie = projectMiddlewareDeclares(targetDir, projectDevSessionCookieDecl) && data.ConfigFields["Environment"]
 	// The command tree below is scaffold-once: it is BORN at the major the
@@ -912,10 +924,10 @@ func isMajorVersionSuffix(s string) bool {
 
 // configGoImport is the one Go package every config message generates
 // into, read off the compiled protos (each message's go_package), or
-// fallback when the descriptor predates GoImportPath. pkg/config names
+// fallback when the descriptor predates GoImportPath. The project's config package names
 // every config message through a single import, so messages spread over
 // two Go packages cannot be shimmed: that is refused here, naming both,
-// rather than emitted as a pkg/config that does not compile.
+// rather than emitted as a config package that does not compile.
 func configGoImport(messages []ConfigMessage, fallback string) (string, error) {
 	got := ""
 	var first ConfigMessage
@@ -929,7 +941,7 @@ func configGoImport(messages []ConfigMessage, fallback string) (string, error) {
 		}
 		if m.GoImportPath != got {
 			return "", fmt.Errorf("config messages generate into two Go packages: %s (%s) is in %s, %s (%s) is in %s; "+
-				"pkg/config imports one config package, so declare every config message in %s with that directory's package and go_package",
+				"the project's config package imports one generated config package, so declare every config message in %s with that directory's package and go_package",
 				first.Name, first.ProtoFile, got, m.Name, m.ProtoFile, m.GoImportPath, path.Dir("proto/"+first.ProtoFile))
 		}
 	}
@@ -976,10 +988,11 @@ func validateConfigPathEnvs(data ConfigTemplateData) error {
 		strings.Join(problems, "\n  - "))
 }
 
-// GenerateConfigLoader generates pkg/config/config.go from parsed config messages.
+// GenerateConfigLoader generates config_gen.go in the project's config package
+// (internal/config; pkg/config on the legacy layout) from parsed config messages.
 //
 // cs is the project's checksum tracker. Passing it ensures the generated
-// pkg/config/config.go is recorded so `forge project audit` doesn't flag it as an
+// config_gen.go is recorded so `forge project audit` doesn't flag it as an
 // orphan. A nil cs is tolerated (file is still written).
 func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checksums.FileChecksums) error {
 	// Partition messages into root fields + component config blocks.
@@ -1000,7 +1013,7 @@ func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checks
 	// per-binary surface to emit.
 	//
 	// Early-returning on len(Fields)==0 therefore emitted the per-binary
-	// KCL while leaving pkg/config/config_gen.go STALE: the Go half kept
+	// KCL while leaving config_gen.go STALE: the Go half kept
 	// whatever it said before the migration, with no error and no warning.
 	// A project had to keep a deliberately unannotated AppConfig to work
 	// around it.
@@ -1044,7 +1057,7 @@ func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checks
 			// config.Config unconditionally — there is nothing to alias
 			// it to, and that is a real gap the templates cannot paper
 			// over. Reject loudly at generate time rather than emit a
-			// pkg/config/config_gen.go with no Config symbol and let 20
+			// config_gen.go with no Config symbol and let 20
 			// files fail to compile with no explanation of why.
 			if data.PrimaryConfigMessage == "" {
 				return fmt.Errorf(
@@ -1073,6 +1086,8 @@ func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checks
 		return fmt.Errorf("read module path: %w", err)
 	}
 	data.Module = modulePath
+	goLayout := config.GoLayoutFor(targetDir)
+	data.ConfigPackageImport = goLayout.ConfigImport(modulePath)
 	layout := configproto.ForProject(targetDir)
 	data.ConfigDir = layout.Dir()
 	if data.ConfigImport, err = configGoImport(messages, layout.GoImportPath(modulePath)); err != nil {
@@ -1099,9 +1114,9 @@ func GenerateConfigLoader(messages []ConfigMessage, targetDir string, cs *checks
 	// pkg/config/config.go is a path every Go developer expects to own, and
 	// its old spelling invited exactly the hand-edit that hash-guarding then
 	// punished as permanent drift.
-	RetireRenamedGenerated(targetDir, filepath.Join("pkg", "config", "config.go"), cs)
-	if err := writeForgeOwned(targetDir, filepath.Join("pkg", "config", "config_gen.go"), content, cs); err != nil {
-		return fmt.Errorf("write pkg/config/config_gen.go: %w", err)
+	RetireRenamedGenerated(targetDir, goLayout.ConfigFile("config.go"), cs)
+	if err := writeForgeOwned(targetDir, goLayout.ConfigFile("config_gen.go"), content, cs); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.ToSlash(goLayout.ConfigFile("config_gen.go")), err)
 	}
 	return nil
 }

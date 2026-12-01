@@ -59,7 +59,7 @@ so no process ever builds both. A `//forge:root` without `adopt` stays inert
 beside the legacy composition, as before.
 
 Not yet projected for adopted roots: `deploy/kcl`'s `ROOTS` and
-`pkg/config/roots_gen.go`, so a workload keeps the legacy env until the project
+`roots_gen.go` in your config package (`pkg/config`, or `internal/config` since v1.15.0), so a workload keeps the legacy env until the project
 is in graph mode. When every process is a root, run the codemod: it asks for
 graph_compose.go's methods to move into compose.go, which it rewrites.
 

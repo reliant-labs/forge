@@ -20,7 +20,7 @@ func TestGraphGen_PlanIsBuildOrderWithLifecycles(t *testing.T) {
 	worker := graphRoot{Name: "worker", TypeName: "Worker", Fields: []graphRootField{{Name: "Tick", Node: tick}}}
 	sv, wv := rootView(&server, edges), rootView(&worker, edges)
 	sv.ServesProbes = true
-	gv := graphGenViewOf("example.com/demo", nodes, []graphRootView{sv, wv}, nil, nil)
+	gv := graphGenViewOf("example.com/demo", "example.com/demo/internal/config", nodes, []graphRootView{sv, wv}, nil, nil)
 
 	var got []string
 	for _, n := range gv.Roots[0].PlanNodes {

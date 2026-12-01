@@ -49,7 +49,7 @@ func TestForgeGeneratedPathPattern(t *testing.T) {
 		"frontends/web/src/gen/services/item/v1/item_pb.ts",
 		"cmd/demo/cmd/services/item_mount_gen.go",
 		"internal/handlers/item/helpers_gen_test.go",
-		"pkg/config/config_gen.go",
+		"internal/config/config_gen.go",
 		"deploy/kcl/config_gen.k",
 		"deploy/kcl/frontend_config_gen.k",
 		"frontends/web/public/config.js",

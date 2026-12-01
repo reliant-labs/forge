@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// configLinkMain imports BOTH projects' generated pkg/config and names each
-// root config message. Linking them runs every generated .pb.go's init, which
+// configLinkMain imports BOTH projects' generated config protos (their gen/
+// modules: a project's internal/config is private to its own module) and names
+// each root config message. Linking them runs every generated .pb.go's init, which
 // registers its proto file in protobuf's one process-wide registry; on the old
 // shared layout (config/v1/config.proto, package config.v1) the second
 // registration panicked — "file config/v1/config.proto is already registered"
@@ -19,13 +20,13 @@ const configLinkMain = `package main
 import (
 	"fmt"
 
-	alphaconfig "github.com/test/alpha/pkg/config"
-	betaconfig "github.com/test/beta-svc/pkg/config"
+	alphaconfig "github.com/test/alpha/gen/alpha/config/v1"
+	betaconfig "github.com/test/beta-svc/gen/beta_svc/config/v1"
 )
 
 func main() {
-	a := (&alphaconfig.Config{}).ProtoReflect().Descriptor()
-	b := (&betaconfig.Config{}).ProtoReflect().Descriptor()
+	a := (&alphaconfig.AppConfig{}).ProtoReflect().Descriptor()
+	b := (&betaconfig.AppConfig{}).ProtoReflect().Descriptor()
 	fmt.Println(a.ParentFile().Path(), a.FullName())
 	fmt.Println(b.ParentFile().Path(), b.FullName())
 }
@@ -33,9 +34,9 @@ func main() {
 
 // TestE2ETwoProjectsConfigLinkIntoOneBinary is the regression for the
 // cross-project registration panic: two forge projects' generated config
-// packages, linked into one binary, must start — the use roots_gen.go
-// documents (another repo imports a project's pkg/config at a pin and checks a
-// rendered env with Roots()/ValidateRootEnv). Each project's config proto is
+// protos, linked into one binary, must start (a tool linking several projects'
+// generated code, which is what a project re-exporting its config from pkg/
+// does too). Each project's config proto is
 // at proto/<project>/config/v1 in package <project>.config.v1, so the two
 // register disjoint paths and names.
 func TestE2ETwoProjectsConfigLinkIntoOneBinary(t *testing.T) {

@@ -57,7 +57,7 @@ func TestE2EOneCommandPerRoot(t *testing.T) {
 	// component with settings takes a config block of its own).
 	tickPath := filepath.Join(projectDir, "internal", "workers", "tick", "worker.go")
 	mustReplaceInFile(t, tickPath, "\tConfig *config.Config\n", "")
-	mustReplaceInFile(t, tickPath, "\n\t\"github.com/test/roots/pkg/config\"\n", "\n")
+	mustReplaceInFile(t, tickPath, "\n\t\"github.com/test/roots/internal/config\"\n", "\n")
 
 	rootsGo := `package app
 
@@ -163,7 +163,7 @@ import (
 	"testing"
 
 	"github.com/test/roots/internal/app"
-	"github.com/test/roots/pkg/config"
+	"github.com/test/roots/internal/config"
 )
 
 func TestPlanIsWhatBuildConstructs(t *testing.T) {

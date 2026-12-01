@@ -18,9 +18,9 @@ func TestLoginBrokerScaffoldServesThePasswordRoutes(t *testing.T) {
 		name string
 		data map[string]any
 	}{
-		{"current middleware", map[string]any{"Module": "example.com/app", "Name": "app", "MiddlewareDeclaresSessionCookie": true}},
-		{"legacy middleware", map[string]any{"Module": "example.com/app", "Name": "app", "MiddlewareDeclaresSessionCookie": false}},
-		{"command config", map[string]any{"Module": "example.com/app", "Name": "app", "MiddlewareDeclaresSessionCookie": true, "ConfigType": "ServerConfig"}},
+		{"current middleware", map[string]any{"Module": "example.com/app", "ConfigImport": "example.com/app/internal/config", "MiddlewareImport": "example.com/app/internal/middleware", "Name": "app", "MiddlewareDeclaresSessionCookie": true}},
+		{"legacy middleware", map[string]any{"Module": "example.com/app", "ConfigImport": "example.com/app/internal/config", "MiddlewareImport": "example.com/app/internal/middleware", "Name": "app", "MiddlewareDeclaresSessionCookie": false}},
+		{"command config", map[string]any{"Module": "example.com/app", "ConfigImport": "example.com/app/internal/config", "MiddlewareImport": "example.com/app/internal/middleware", "Name": "app", "MiddlewareDeclaresSessionCookie": true, "ConfigType": "ServerConfig"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := ProjectTemplates().Render("app-login-broker.go.tmpl", tc.data)

@@ -659,3 +659,59 @@ func indent(s, prefix string) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// inPlaceLayoutPins decides where an in-place scaffold puts the generated
+// config and middleware packages, and which of them forge.yaml must pin.
+//
+// A new project gets them at internal/config and internal/middleware. A repo
+// that already has its own Go package at one of those paths cannot share the
+// directory with forge's files, so that package is generated at pkg/ instead
+// and pinned there (layout.config_package / layout.middleware_package); the
+// notes say why, one line per pin. A repo whose pkg/ already holds the
+// package (or an existing forge project) keeps what its tree resolves to,
+// pinned the same way so the scaffold and the generate that follows agree.
+func inPlaceLayoutPins(target string) (config.LayoutConfig, []string) {
+	var pin config.LayoutConfig
+	var notes []string
+	hasForgeYAML := fileExists(filepath.Join(target, config.ProjectConfigFile))
+	resolved := config.GoLayoutFor(target)
+	def := config.DefaultGoLayout()
+
+	pick := func(internalDir, legacyDir, resolvedDir string, isGenerated func(string) bool) string {
+		if resolvedDir == legacyDir {
+			return legacyDir
+		}
+		if !hasForgeYAML && holdsForeignGoPackage(filepath.Join(target, filepath.FromSlash(internalDir)), isGenerated) {
+			notes = append(notes, fmt.Sprintf("%s already holds this repo's own Go package, so forge generates its package into %s instead (pinned in forge.yaml's layout:).", internalDir, legacyDir))
+			return legacyDir
+		}
+		return ""
+	}
+	pin.ConfigPackage = pick(def.ConfigDir, config.ConfigPackageLegacy, resolved.ConfigDir, func(n string) bool {
+		return n == "config_gen.go" || n == "roots_gen.go"
+	})
+	pin.MiddlewarePackage = pick(def.MiddlewareDir, config.MiddlewarePackageLegacy, resolved.MiddlewareDir, func(n string) bool {
+		return strings.HasSuffix(n, "_gen.go")
+	})
+	return pin, notes
+}
+
+// holdsForeignGoPackage reports whether dir holds Go files and none of them
+// is forge's (isGenerated): a package somebody else wrote.
+func holdsForeignGoPackage(dir string, isGenerated func(name string) bool) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	goFiles := false
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		if isGenerated(e.Name()) {
+			return false
+		}
+		goFiles = true
+	}
+	return goFiles
+}

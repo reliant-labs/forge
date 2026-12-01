@@ -23,9 +23,9 @@ import (
 	"github.com/reliant-labs/forge/pkg/observe"
 	"github.com/reliant-labs/forge/pkg/session"
 
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- if .MiddlewareDeclaresSessionCookie}}
-	"{{.Module}}/pkg/middleware"
+	"{{.MiddlewareImport}}"
 {{- end}}
 )
 
@@ -102,7 +102,7 @@ const (
 //
 {{- if .MiddlewareDeclaresSessionCookie}}
 //
-// Declared in pkg/middleware, whose auth interceptor reads it on every RPC:
+// Declared in the middleware package, whose auth interceptor reads it on every RPC:
 // the cookie this file sets and the cookie the server accepts are one name,
 // so they cannot drift apart into a sign-in that succeeds and an API that
 // still answers 401.
@@ -111,11 +111,11 @@ const SessionCookieName = middleware.SessionCookieName
 
 // SecureSessionCookieName is the name the cookie has when it is Secure: the
 // __Host- prefix keeps a sibling site from planting or overwriting it (see
-// pkg/middleware). The interceptor reads it first.
+// the middleware package). The interceptor reads it first.
 const SecureSessionCookieName = middleware.SecureSessionCookieName
 {{- else}}
 
-// Your pkg/middleware reads only the plain name, so the cookie keeps it even
+// Your middleware package reads only the plain name, so the cookie keeps it even
 // when Secure. Declare `SecureSessionCookieName = "__Host-" + SessionCookieName`
 // there and read it first, then point this at it: until then a sibling site under a shared parent
 // domain can plant a session cookie.
@@ -123,7 +123,7 @@ const SecureSessionCookieName = SessionCookieName
 {{- end}}
 {{- else}}
 //
-// Your pkg/middleware predates the session-cookie channel, so its auth
+// Your middleware package predates the session-cookie channel, so its auth
 // interceptor reads only the Authorization header and every RPC after
 // sign-in answers 401. Declare this name there and read it (`forge upgrade
 // list` names the playbook), then point this constant at it.
@@ -131,7 +131,7 @@ const SessionCookieName = "{{.Name}}_session"
 
 // SecureSessionCookieName is the name the cookie has when it is Secure: the
 // __Host- prefix keeps a sibling site from planting or overwriting it. It is
-// the pair pkg/middleware declares in every current scaffold; read both
+// the pair the middleware package declares in every current scaffold; read both
 // there, secure name first.
 const SecureSessionCookieName = "__Host-" + SessionCookieName
 {{- end}}

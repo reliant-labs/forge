@@ -20,7 +20,7 @@ forge project new <name>-next --kind cli --mod github.com/<owner>/<name>-next
 ```
 cmd/<name>-next/main.go    # Cobra root command
 internal/                  # DEFAULT HOME for your packages
-pkg/config/                # typed config — generated from proto config blocks
+internal/config/           # typed config — generated from proto config blocks
 internal/app/              # composition (providers.go + compose.go, both yours)
 forge.yaml                 # Project config (strictly top-level)
 go.work + go.mod           # Workspace + module

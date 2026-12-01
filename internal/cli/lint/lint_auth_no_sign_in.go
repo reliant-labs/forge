@@ -20,7 +20,7 @@
 // `// forge:lint-disable-next-line` above the rpc.
 //
 // It reads the same projection of auth_required the generated open-procedure
-// set (pkg/middleware/procedures_gen.go) is built from, so what it reports is
+// set (the middleware package's procedures_gen.go) is built from, so what it reports is
 // exactly what the interceptor will refuse.
 package lint
 

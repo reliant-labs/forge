@@ -39,6 +39,7 @@ import (
 // db/migrations/ holds any SQL.
 type cmdTreeData struct {
 	Module        string
+	ConfigImport  string
 	Name          string
 	ConfigFields  map[string]bool
 	HasMigrations bool
@@ -69,6 +70,7 @@ func renderCmdTree(t *testing.T, tmpl string, d cmdTreeData) string {
 func TestCmdTreeHasNoGeneratedFile(t *testing.T) {
 	d := cmdTreeData{
 		Module:        "example.com/demo",
+		ConfigImport:  "example.com/demo/internal/config",
 		Name:          "demo",
 		ConfigFields:  map[string]bool{"AutoMigrate": true},
 		HasMigrations: true,
@@ -106,6 +108,7 @@ func TestCmdTreeHasNoGeneratedFile(t *testing.T) {
 func TestCmdTreeDBSelfRegisters(t *testing.T) {
 	d := cmdTreeData{
 		Module:        "example.com/demo",
+		ConfigImport:  "example.com/demo/internal/config",
 		Name:          "demo",
 		ConfigFields:  map[string]bool{"AutoMigrate": true},
 		HasMigrations: true,
@@ -176,12 +179,14 @@ func TestScaffoldOnceCmdTreeFilesDoNotVaryWithInput(t *testing.T) {
 	// branch that will freeze.
 	a := cmdTreeData{
 		Module:        "example.com/demo",
+		ConfigImport:  "example.com/demo/internal/config",
 		Name:          "demo",
 		ConfigFields:  map[string]bool{"AutoMigrate": true, "DatabaseUrl": true, "Port": true},
 		HasMigrations: true,
 	}
 	b := cmdTreeData{
-		Module: "example.com/demo",
+		Module:       "example.com/demo",
+		ConfigImport: "example.com/demo/internal/config",
 		// Name is held EQUAL to a's on purpose. The property under test is
 		// that no STATEMENT appears or disappears with the inputs — a frozen
 		// branch is what a scaffold-once file cannot survive. Substituting a

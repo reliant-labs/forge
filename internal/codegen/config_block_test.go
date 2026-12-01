@@ -150,7 +150,7 @@ func TestGenerateConfigLoader_ComponentBlock(t *testing.T) {
 		t.Fatalf("GenerateConfigLoader: %v", err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, "pkg", "config", "config_gen.go"))
+	data, err := os.ReadFile(filepath.Join(dir, "internal", "config", "config_gen.go"))
 	if err != nil {
 		t.Fatalf("read config.go: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestConfigBlock_RegenerateIdempotent(t *testing.T) {
 		if err := GenerateConfigLoader(traderConfigMessages(), projectDir, nil); err != nil {
 			t.Fatalf("GenerateConfigLoader: %v", err)
 		}
-		cfgGo, err := os.ReadFile(filepath.Join(projectDir, "pkg", "config", "config_gen.go"))
+		cfgGo, err := os.ReadFile(filepath.Join(projectDir, "internal", "config", "config_gen.go"))
 		if err != nil {
 			t.Fatal(err)
 		}

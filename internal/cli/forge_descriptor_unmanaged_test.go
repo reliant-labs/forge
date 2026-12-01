@@ -262,7 +262,7 @@ func TestStepAuthProcedures_CoversUnmanagedServices(t *testing.T) {
 	if err := stepAuthProcedures(ctx); err != nil {
 		t.Fatalf("stepAuthProcedures: %v", err)
 	}
-	got, err := os.ReadFile(filepath.Join(dir, "pkg", "middleware", "procedures_gen.go"))
+	got, err := os.ReadFile(filepath.Join(dir, "internal", "middleware", "procedures_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

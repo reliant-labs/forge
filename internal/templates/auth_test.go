@@ -89,10 +89,11 @@ func checkReExportsAuthMethod(t *testing.T, tmpl string) {
 func TestRenderAppAuthTemplate(t *testing.T) {
 	data := struct {
 		Module             string
+		ConfigImport       string
 		Graph, HasDatabase bool
 		NoJWTConfig        bool
 		AuthConfigType     string
-	}{Module: "example.com/myproject"}
+	}{Module: "example.com/myproject", ConfigImport: "example.com/myproject/internal/config"}
 
 	content, err := ProjectTemplates().Render("app-auth.go.tmpl", data)
 	if err != nil {
@@ -129,7 +130,7 @@ func TestRenderAppAuthTemplate(t *testing.T) {
 		{"APIKeyFormat seam", "func APIKeyFormat() apikey.Format {\n\treturn apikey.Format{}\n}", true},
 		{"SetupAuth installs the key format", "authenticator.UseKeyFormat(APIKeyFormat())", true},
 		{"key lookup recipe reads the format", "APIKeyFormat().LookupPrefix(key)", true},
-		{"module config import", "example.com/myproject/pkg/config", true},
+		{"module config import", "example.com/myproject/internal/config", true},
 		{"forge auth import", "github.com/reliant-labs/forge/pkg/auth", true},
 		{"default JWT validator", `Provider: "jwt"`, true},
 		// All five per-deployment JWT values arrive on the typed config, the
@@ -233,12 +234,16 @@ func protoFieldBlock(t *testing.T, proto, decl string) string {
 func TestCmdServeTemplate_CallsSetupAuth(t *testing.T) {
 	data := struct {
 		Module           string
+		ConfigImport     string
+		MiddlewareImport string
 		ConfigFields     map[string]bool
 		RESTEnabled      bool
 		DevSessionCookie bool
 	}{
-		Module:       "example.com/myproject",
-		ConfigFields: map[string]bool{},
+		Module:           "example.com/myproject",
+		ConfigImport:     "example.com/myproject/internal/config",
+		MiddlewareImport: "example.com/myproject/internal/middleware",
+		ConfigFields:     map[string]bool{},
 	}
 
 	content, err := ProjectTemplates().Render("cmd-tree-serve.go.tmpl", data)
@@ -286,10 +291,12 @@ func TestCmdServeTemplate_InstallsAPIKeyValidatorAfterOpenInfra(t *testing.T) {
 	for _, fields := range []map[string]bool{{}, {"DatabaseUrl": true, "AutoMigrate": true}} {
 		content, err := ProjectTemplates().Render("cmd-tree-serve.go.tmpl", struct {
 			Module           string
+			ConfigImport     string
+			MiddlewareImport string
 			ConfigFields     map[string]bool
 			RESTEnabled      bool
 			DevSessionCookie bool
-		}{Module: "example.com/myproject", ConfigFields: fields})
+		}{Module: "example.com/myproject", ConfigImport: "example.com/myproject/internal/config", MiddlewareImport: "example.com/myproject/internal/middleware", ConfigFields: fields})
 		if err != nil {
 			t.Fatalf("render cmd-tree-serve.go.tmpl: %v", err)
 		}
@@ -472,19 +479,22 @@ func TestAPIKeysSkillDescribesTheScaffold(t *testing.T) {
 		return string(out)
 	}
 	files := map[string]string{
-		"pkg/middleware/middleware.go": render("middleware.go.tmpl", struct{ Name string }{Name: "demo"}),
+		"internal/middleware/middleware.go": render("middleware.go.tmpl", struct{ Name string }{Name: "demo"}),
 		"internal/app/auth.go": render("app-auth.go.tmpl", struct {
 			Module             string
+			ConfigImport       string
 			Graph, HasDatabase bool
 			NoJWTConfig        bool
 			AuthConfigType     string
-		}{Module: "example.com/demo"}),
+		}{Module: "example.com/demo", ConfigImport: "example.com/demo/internal/config"}),
 		"cmd/<bin>/cmd/serve.go": render("cmd-tree-serve.go.tmpl", struct {
 			Module           string
+			ConfigImport     string
+			MiddlewareImport string
 			ConfigFields     map[string]bool
 			RESTEnabled      bool
 			DevSessionCookie bool
-		}{Module: "example.com/demo", ConfigFields: map[string]bool{}}),
+		}{Module: "example.com/demo", ConfigImport: "example.com/demo/internal/config", MiddlewareImport: "example.com/demo/internal/middleware", ConfigFields: map[string]bool{}}),
 	}
 
 	section := string(skill)

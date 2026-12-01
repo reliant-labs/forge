@@ -53,8 +53,8 @@ import (
 	forgedb "{{.Module}}/db"
 {{- end}}
 	"{{.Module}}/internal/app"
-	"{{.Module}}/pkg/config"
-	"{{.Module}}/pkg/middleware"
+	"{{.ConfigImport}}"
+	"{{.MiddlewareImport}}"
 {{- if index .ConfigFields "AutoMigrate"}}
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" sql driver for DATABASE_URL
 {{- end}}
@@ -445,7 +445,7 @@ func Serve(ctx context.Context, deps Deps, spec ServeSpec) error {
 
 // serverkitConfig projects this project's typed *config.Config onto the
 // vendor-neutral serverkit.Config, so serverkit needs no compile-time
-// dependency on pkg/config.
+// dependency on the config package.
 func serverkitConfig(cfg *config.Config) (serverkit.Config, error) {
 	skCfg := serverkit.Config{
 {{- if index .ConfigFields "Port"}}

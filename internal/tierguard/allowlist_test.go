@@ -36,10 +36,10 @@ type allowEntry struct {
 // in each case the honest fix was to make the fixtures exercise the
 // input, or to change the file's tier:
 //
-//   - pkg/middleware/procedures_gen.go looked constant until fixture B
+//   - internal/middleware/procedures_gen.go looked constant until fixture B
 //     declared an RPC with `auth_required: false`. It is now genuinely
 //     Derived. An exemption would have hidden a real, testable property.
-//   - pkg/config/config_gen.go looked like a mis-tier: constant across
+//   - internal/config/config_gen.go looked like a mis-tier: constant across
 //     A/B, and varying only with the module path, which reads as "embeds
 //     the user's import paths but no declaration of theirs". The earlier
 //     experiment that moved a COMPONENT config block confirmed the

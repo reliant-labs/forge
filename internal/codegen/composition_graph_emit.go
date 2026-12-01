@@ -140,11 +140,13 @@ type graphOperatorsView struct {
 }
 
 type graphGenView struct {
-	Module    string
-	Imports   []graphImport
-	Nodes     []graphNodeView
-	Roots     []graphRootView
-	Operators *graphOperatorsView
+	Module string
+	// ConfigImport is the import path of the project's config package.
+	ConfigImport string
+	Imports      []graphImport
+	Nodes        []graphNodeView
+	Roots        []graphRootView
+	Operators    *graphOperatorsView
 	// ProbeListener is true when some root serves no g.Probes of its own,
 	// so graph_gen.go carries the probe listener Run<Root> adds for it.
 	ProbeListener bool
@@ -204,7 +206,8 @@ func GenerateGraph(in GraphGenInput) error {
 	}
 
 	// graph_gen.go
-	gv := graphGenViewOf(in.ModulePath, m.built(), m.rootViews, m.opsView, m.opNodes)
+	layout := config.GoLayoutFor(in.ProjectDir)
+	gv := graphGenViewOf(in.ModulePath, layout.ConfigImport(in.ModulePath), m.built(), m.rootViews, m.opsView, m.opNodes)
 	gv.ConfigInputs = m.configs.inputViews()
 	graphSrc, err := renderGoTemplate("graph_gen.go.tmpl", gv)
 	if err != nil {
@@ -387,6 +390,7 @@ func assembleGraph(in GraphGenInput) (*graphModel, error) {
 
 	resolver := &graphResolver{
 		module:       in.ModulePath,
+		layout:       config.GoLayoutFor(in.ProjectDir),
 		nodes:        m.nodes,
 		byName:       m.byName,
 		u:            m.u,
@@ -534,7 +538,7 @@ func graphRootViews(roots []graphRoot, nodes []*graphNode, u *graphUniverse, edg
 
 // graphGenViewOf is graph_gen.go's view: every node, the roots, the
 // operators, and the imports their types need.
-func graphGenViewOf(module string, nodes []*graphNode, rootViews []graphRootView, opsView *graphOperatorsView, opNodes []*graphNode) graphGenView {
+func graphGenViewOf(module, configImport string, nodes []*graphNode, rootViews []graphRootView, opsView *graphOperatorsView, opNodes []*graphNode) graphGenView {
 	byName := make(map[string]*graphNode, len(nodes))
 	for _, n := range nodes {
 		byName[n.Name] = n
@@ -544,7 +548,7 @@ func graphGenViewOf(module string, nodes []*graphNode, rootViews []graphRootView
 	if byName["Operators"] == nil {
 		opsView = nil
 	}
-	gv := graphGenView{Module: module, Roots: make([]graphRootView, len(rootViews)), Operators: opsView}
+	gv := graphGenView{Module: module, ConfigImport: configImport, Roots: make([]graphRootView, len(rootViews)), Operators: opsView}
 	for i, rv := range rootViews {
 		if !rv.ServesProbes {
 			gv.ProbeListener = true
@@ -566,7 +570,7 @@ func graphGenViewOf(module string, nodes []*graphNode, rootViews []graphRootView
 	}
 	gv.Imports = sortedImports(nodeImports, "context", "fmt", "log/slog", "strings", "github.com/reliant-labs/forge/pkg/appkit/operatorkit",
 		"github.com/reliant-labs/forge/pkg/graphkit", "github.com/reliant-labs/forge/pkg/lifecyclekit",
-		"github.com/reliant-labs/forge/pkg/serverkit", module+"/pkg/config")
+		"github.com/reliant-labs/forge/pkg/serverkit", configImport)
 	return gv
 }
 
@@ -1053,18 +1057,21 @@ func sortedImports(m map[string]string, fixed ...string) []graphImport {
 
 // providersGraphData is providers-graph.go.tmpl's input.
 type providersGraphData struct {
-	Module                   string
-	HasDatabase, RESTEnabled bool
-	ConfigFields             map[string]bool
-	// AuthConfigType and BrokerConfigType are the pkg/config types auth.go
+	Module string
+	// ConfigImport and MiddlewareImport are the import paths of the
+	// project's config and middleware packages.
+	ConfigImport, MiddlewareImport string
+	HasDatabase, RESTEnabled       bool
+	ConfigFields                   map[string]bool
+	// AuthConfigType and BrokerConfigType are the config-package types auth.go
 	// and login_broker.go read (configDeclaring; "" is Config), and
 	// NoBrokerConfig is true when no config declares the broker's fields.
 	AuthConfigType, BrokerConfigType string
 	NoBrokerConfig                   bool
-	// NoProjectAuthInterceptor: the project's pkg/middleware declares no
+	// NoProjectAuthInterceptor: the project's middleware package declares no
 	// NewAuthInterceptor (projectDeclaresAuthInterceptor).
 	NoProjectAuthInterceptor bool
-	// ClaimsEnricher: the project's pkg/middleware declares the
+	// ClaimsEnricher: the project's middleware package declares the
 	// ClaimsEnricher seam (and AuthDeps.Enrich beside it), so UserAuthDeps
 	// can take an enricher component. A middleware.go scaffolded before the
 	// seam existed has neither, and naming them would not compile.
@@ -1110,18 +1117,18 @@ func configTypeDeclares(messages []ConfigMessage, typeName string, rootFields ma
 var projectDevSessionCookieDecl = regexp.MustCompile(`(?m)^\s*DevSessionCookie\s+bool\b`)
 
 // projectAuthInterceptorDecl matches the auth interceptor the scaffolded
-// pkg/middleware/middleware.go declares; projectAuthInterceptorV2Decl its
+// middleware.go in the project's middleware package declares; projectAuthInterceptorV2Decl its
 // connect-go v2 form.
 var (
 	projectAuthInterceptorDecl   = regexp.MustCompile(`(?m)^func NewAuthInterceptor\(`)
 	projectAuthInterceptorV2Decl = regexp.MustCompile(`(?m)^func NewAuthInterceptorV2\(`)
 )
 
-// projectDeclaresAuthInterceptor reports whether the project's pkg/middleware
+// projectDeclaresAuthInterceptor reports whether the project's middleware package
 // declares NewAuthInterceptor — forge's scaffold does, a project with a
 // middleware package of its own may not, and providers.go's UserAuth then
 // builds forge's authn interceptor instead of calling a function that is not
-// there. A project with no pkg/middleware yet is about to get forge's.
+// there. A project with no middleware package yet is about to get forge's.
 func projectDeclaresAuthInterceptor(projectDir string) bool {
 	return projectMiddlewareDeclares(projectDir, projectAuthInterceptorDecl)
 }
@@ -1138,20 +1145,20 @@ func projectDeclaresAuthInterceptorFor(projectDir string, v2 bool) bool {
 }
 
 // projectClaimsEnricherDecl matches the enricher seam the scaffolded
-// pkg/middleware/middleware.go declares.
+// middleware.go in the project's middleware package declares.
 var projectClaimsEnricherDecl = regexp.MustCompile(`(?m)^type ClaimsEnricher interface\b`)
 
-// projectDeclaresClaimsEnricher reports whether the project's pkg/middleware
+// projectDeclaresClaimsEnricher reports whether the project's middleware package
 // declares the ClaimsEnricher seam; like projectDeclaresAuthInterceptor, a
-// project with no pkg/middleware yet is about to get forge's, which does.
+// project with no middleware package yet is about to get forge's, which does.
 func projectDeclaresClaimsEnricher(projectDir string) bool {
 	return projectMiddlewareDeclares(projectDir, projectClaimsEnricherDecl)
 }
 
 // projectMiddlewareDeclares reports whether a non-generated file of the
-// project's pkg/middleware matches decl, or the package is not scaffolded yet.
+// project's middleware package matches decl, or the package is not scaffolded yet.
 func projectMiddlewareDeclares(projectDir string, decl *regexp.Regexp) bool {
-	dir := filepath.Join(projectDir, "pkg", "middleware")
+	dir := config.GoLayoutFor(projectDir).MiddlewarePath(projectDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return true
@@ -1200,7 +1207,8 @@ func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major
 	if err == nil && len(msgs) > 0 {
 		configFields = RootConfigFieldNames(msgs, projectDir)
 	}
-	data := providersGraphData{Module: modulePath, HasDatabase: hasDB, RESTEnabled: projectAPIRESTEnabled(projectDir), ConfigFields: configFields,
+	layout := config.GoLayoutFor(projectDir)
+	data := providersGraphData{Module: modulePath, ConfigImport: layout.ConfigImport(modulePath), MiddlewareImport: layout.MiddlewareImport(modulePath), HasDatabase: hasDB, RESTEnabled: projectAPIRESTEnabled(projectDir), ConfigFields: configFields,
 		AuthConfigType: authConfig, BrokerConfigType: brokerConfig, NoBrokerConfig: !hasBroker,
 		NoProjectAuthInterceptor: !projectDeclaresAuthInterceptorFor(projectDir, v2), ClaimsEnricher: projectDeclaresClaimsEnricher(projectDir),
 		DevSessionCookie: projectMiddlewareDeclares(projectDir, projectDevSessionCookieDecl) && configTypeDeclares(msgs, authConfig, configFields, "Environment"),

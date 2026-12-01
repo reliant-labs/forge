@@ -70,9 +70,9 @@ message Widget {
 	runCmd(t, projectDir, forgeBin, "scaffold")
 
 	// ── 1. The scaffold carries the wiring ──────────────────────────────
-	mw := readFileE2E(t, filepath.Join(projectDir, "pkg", "middleware", "middleware.go"))
+	mw := readFileE2E(t, filepath.Join(projectDir, "internal", "middleware", "middleware.go"))
 	if !strings.Contains(mw, `const APIKeyHeader = "X-API-Key"`) || !strings.Contains(mw, "h.Get(APIKeyHeader)") {
-		t.Fatalf("pkg/middleware/middleware.go must declare APIKeyHeader and read it in credentialFrom:\n%s", mw)
+		t.Fatalf("internal/middleware/middleware.go must declare APIKeyHeader and read it in credentialFrom:\n%s", mw)
 	}
 	providers := readFileE2E(t, filepath.Join(projectDir, "internal", "app", "providers.go"))
 	if !strings.Contains(providers, "authenticator.UseKeyValidator(APIKeyValidator(d.DB))") {
@@ -85,7 +85,7 @@ message Widget {
 
 	// The project's own policy tests: credential precedence, key + bearer
 	// through the real interceptor.
-	runCmd(t, projectDir, "go", "test", "-count=1", "./pkg/middleware/")
+	runCmd(t, projectDir, "go", "test", "-count=1", "./internal/middleware/")
 
 	// ── 2. Own the table and fill in the seam, as the skill says ────────
 	runCmd(t, projectDir, forgeBin, "db", "migration", "new", "add_api_keys")

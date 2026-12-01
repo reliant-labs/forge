@@ -24,7 +24,7 @@
 //
 // The two K3 rules are newer and land as PR 5's did. no-getenv is a warning
 // (an error under --strict): a fresh scaffold reads no environment outside
-// pkg/config. deps-root-config is reported only under --strict, and only as
+// the project's config package. deps-root-config is reported only under --strict, and only as
 // a warning, because the scaffold still hands every service, worker and
 // package the root config: a finding every fresh project carries is one
 // nobody reads. It becomes a default finding, then an error, once the
@@ -130,7 +130,7 @@ func leastKnowledgeFindings(p *depsurface.Package, strict bool) []Finding {
 		out = append(out, Finding{
 			Rule: RuleNoGetenv, Severity: sev(false), File: e.File, Line: e.Line,
 			Message:     fmt.Sprintf("%s in a component package — configuration the composition never handed it, which its root's config reach (and so its workload's env) cannot see", e.Call),
-			Remediation: "declare the setting in proto/<project>/config/v1 (a field, or a field of this component's block) and take it through Deps; pkg/config reads the environment, once, for every root",
+			Remediation: "declare the setting in proto/<project>/config/v1 (a field, or a field of this component's block) and take it through Deps; the project's config package reads the environment, once, for every root",
 		})
 	}
 	for _, d := range p.Downcasts {

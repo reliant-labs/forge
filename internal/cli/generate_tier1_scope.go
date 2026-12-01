@@ -116,6 +116,7 @@ var tier1OwnerRegistry = []tier1OwnerEntry{
 
 	// Only per-service tool declarations are Tier 1. The constant registry
 	// beside them is scaffold-once, not a drift-guarded generated file.
+	{glob: "internal/middleware/mcp_tools_*_gen.go", gate: gateCodegenHasServices},
 	{glob: "pkg/middleware/mcp_tools_*_gen.go", gate: gateCodegenHasServices},
 
 	// pkg/app/app_gen.go (the minimal *App carrier) is emitted by

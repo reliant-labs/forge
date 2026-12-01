@@ -139,13 +139,13 @@ func TestE2EBinaryConfigRootsReachTheirOwnConfig(t *testing.T) {
 	mustReplaceInFile(t, itemPath, "\tConfig *config.Config\n", "\tConfig    *config.Config\n\tAPI       *config.ApiConfig\n\tAuditSink string\n")
 	tickPath := filepath.Join(projectDir, "internal", "workers", "tick", "worker.go")
 	mustReplaceInFile(t, tickPath, "\tConfig *config.Config\n", "\tEvery  string\n\tRegion string\n")
-	mustReplaceInFile(t, tickPath, "\n\t\"github.com/test/rbc/pkg/config\"\n", "\n")
+	mustReplaceInFile(t, tickPath, "\n\t\"github.com/test/rbc/internal/config\"\n", "\n")
 	mustReplaceInFile(t, tickPath, `w.deps.Logger.InfoContext(ctx, "worker started", "worker", w.Name())`,
 		`w.deps.Logger.InfoContext(ctx, "worker started", "worker", w.Name(), "every", w.deps.Every, "region", w.deps.Region)`)
 	tickTest := filepath.Join(projectDir, "internal", "workers", "tick", "worker_test.go")
 	if src, err := os.ReadFile(tickTest); err == nil {
 		out := strings.ReplaceAll(string(src), "\t\tConfig: &config.Config{},\n", "")
-		out = strings.Replace(out, "\t\"github.com/test/rbc/pkg/config\"\n", "", 1)
+		out = strings.Replace(out, "\t\"github.com/test/rbc/internal/config\"\n", "", 1)
 		writeFileE2E(t, tickTest, out)
 	}
 	composePath := filepath.Join(projectDir, "internal", "app", "compose.go")
@@ -268,16 +268,16 @@ worker_env = sorted([_k for _k in config_gen.workloadEnvMap(appcfg.rbc_process, 
 		}
 	}
 
-	// ── pkg/config.Roots: ROOTS as Go, and the boot load over an env ─────
+	// ── internal/config.Roots: ROOTS as Go, and the boot load over an env ─────
 	// The data is ROOTS exactly; ValidateRootEnv accepts a correct env and
 	// names a missing required var, a misspelt family entry, a value the
 	// process refuses, and a variable the root never reads.
 	rootsProbe := filepath.Join(projectDir, "deploy", "kcl", "roots_dump.k")
 	writeFileE2E(t, rootsProbe, "import config_gen\n\nroots = config_gen.ROOTS\n")
-	writeFileE2E(t, filepath.Join(projectDir, "pkg", "config", "testdata", "roots.json"),
+	writeFileE2E(t, filepath.Join(projectDir, "internal", "config", "testdata", "roots.json"),
 		runCmdStdout(t, projectDir, forgeBin, "kcl", "eval", rootsProbe, "-S", "roots", "--format", "json"))
-	writeFileE2E(t, filepath.Join(projectDir, "pkg", "config", "roots_e2e_test.go"), rootsValidateTest)
-	runCmd(t, projectDir, "go", "test", "-count=1", "-run", "TestRoots", "./pkg/config/")
+	writeFileE2E(t, filepath.Join(projectDir, "internal", "config", "roots_e2e_test.go"), rootsValidateTest)
+	runCmd(t, projectDir, "go", "test", "-count=1", "-run", "TestRoots", "./internal/config/")
 
 	// ── Boot ─────────────────────────────────────────────────────────────
 	bin := filepath.Join(projectDir, "rbc-bin")
@@ -330,7 +330,7 @@ worker_env = sorted([_k for _k in config_gen.workloadEnvMap(appcfg.rbc_process, 
 	}
 }
 
-// rootsValidateTest is the scaffolded project's own test of pkg/config's
+// rootsValidateTest is the scaffolded project's own test of internal/config's
 // Roots, the way a deployment repo importing it would test its envs.
 const rootsValidateTest = `package config_test
 
@@ -344,7 +344,7 @@ import (
 
 	forgeconfig "github.com/reliant-labs/forge/pkg/config"
 
-	"github.com/test/rbc/pkg/config"
+	"github.com/test/rbc/internal/config"
 )
 
 func TestRootsAreROOTS(t *testing.T) {

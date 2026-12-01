@@ -17,7 +17,7 @@ import (
 
 // ConfigRootMessage is the config message a scaffolded component's block is
 // composed on: the project-global config every scaffold declares in
-// proto/<project>/config/v1/config.proto, which pkg/config's `Config` aliases and
+// proto/<project>/config/v1/config.proto, which the project's config package's `Config` aliases and
 // internal/app/compose.go reads blocks off (infra.Cfg).
 const ConfigRootMessage = "AppConfig"
 

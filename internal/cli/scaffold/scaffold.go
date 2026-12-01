@@ -377,7 +377,7 @@ func runPostScaffoldGenerate(f *factory.Factory, root, name string, noGenerate b
 	// pkg/app/{bootstrap,testing,migrate}.go and nothing else. The full
 	// pipeline would also rewrite every Tier-1 file in its catalog
 	// (.github/workflows/ci.yml, cmd/server.go, frontend mocks,
-	// pkg/config/config.go) — friction reported by the cp-forge
+	// internal/config/config.go) — friction reported by the cp-forge
 	// port-workers round where `forge scaffold worker` × 7 rewrote 5
 	// unrelated Tier-1 files per invocation. The step preset's allowed
 	// step set lives in stepPresetAllowlist["bootstrap-only"]

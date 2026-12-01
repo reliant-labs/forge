@@ -19,7 +19,7 @@ var cfgFieldRE = regexp.MustCompile(`(?m)^\t+Cfg[: ]`)
 // resolves by type — and its test points base_url at the stub through it.
 func TestAdapterTemplates_TakeTheConfigBlock(t *testing.T) {
 	data := observePkgData{
-		Name: "stripe", ImportPath: "stripe", Module: "example.com/proj", Flavor: "adapter",
+		Name: "stripe", ImportPath: "stripe", Module: "example.com/proj", Flavor: "adapter", ConfigImport: "example.com/proj/internal/config",
 		ConfigBlock: "StripeConfig", ConfigEnvVar: "STRIPE_BASE_URL",
 	}
 	render := func(name string) string {
@@ -36,7 +36,7 @@ func TestAdapterTemplates_TakeTheConfigBlock(t *testing.T) {
 
 	adapter := render("adapter.go.tmpl")
 	for _, want := range []string{
-		`"example.com/proj/pkg/config"`,
+		`"example.com/proj/internal/config"`,
 		"Cfg *config.StripeConfig",
 		"s.deps.Cfg.GetBaseUrl()",
 		"STRIPE_BASE_URL",
@@ -61,7 +61,7 @@ func TestAdapterTemplates_TakeTheConfigBlock(t *testing.T) {
 // An adapter scaffolded with --base-url uses its config block, with no legacy
 // scalar fallback.
 func TestAdapterTemplates_NoScalarFallback(t *testing.T) {
-	data := observePkgData{Name: "stripe", ImportPath: "stripe", Module: "example.com/proj", Flavor: "adapter", ConfigBlock: "StripeConfig", ConfigEnvVar: "STRIPE_BASE_URL"}
+	data := observePkgData{Name: "stripe", ImportPath: "stripe", Module: "example.com/proj", Flavor: "adapter", ConfigImport: "example.com/proj/internal/config", ConfigBlock: "StripeConfig", ConfigEnvVar: "STRIPE_BASE_URL"}
 	for _, name := range []string{"adapter.go.tmpl", "adapter_test.go.tmpl"} {
 		out, err := InternalPkgKindTemplates("adapter").Render(name, data)
 		if err != nil {
@@ -81,7 +81,7 @@ func TestAdapterTemplates_NoScalarFallback(t *testing.T) {
 
 // TestAdapterTemplates_WithoutABaseURL pins the default shape: an adapter's
 // downstream is not assumed to be one HTTP API, so with no config block the
-// templates import no pkg/config, declare no Cfg, read no base URL, and
+// templates import no config package, declare no Cfg, read no base URL, and
 // HealthCheck fails until a probe is written instead of reporting healthy
 // while probing nothing.
 func TestAdapterTemplates_WithoutABaseURL(t *testing.T) {
@@ -98,7 +98,7 @@ func TestAdapterTemplates_WithoutABaseURL(t *testing.T) {
 		if string(formatted) != string(out) {
 			t.Errorf("rendered %s is not gofmt-clean:\n%s", name, out)
 		}
-		unwanted := []string{`/pkg/config"`, "BASE_URL", "GetBaseUrl"}
+		unwanted := []string{`/pkg/config"`, `/internal/config"`, "BASE_URL", "GetBaseUrl"}
 		if name == "adapter_test.go.tmpl" {
 			unwanted = append(unwanted, "httptest") // a stub needs a base URL to point at
 		}

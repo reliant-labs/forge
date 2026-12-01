@@ -14,6 +14,7 @@ type observePkgData struct {
 	Module       string
 	Flavor       string
 	HasConfig    bool
+	ConfigImport string
 	ConfigBlock  string
 	ConfigEnvVar string
 }
@@ -117,20 +118,23 @@ func TestProvidersTemplate_DefaultClient(t *testing.T) {
 		data any
 	}{
 		{"no-db", struct {
-			Module      string
-			HasDatabase bool
-			OrmEnabled  bool
-		}{Module: "example.com/proj"}},
+			Module       string
+			ConfigImport string
+			HasDatabase  bool
+			OrmEnabled   bool
+		}{Module: "example.com/proj", ConfigImport: "example.com/proj/internal/config"}},
 		{"db", struct {
-			Module      string
-			HasDatabase bool
-			OrmEnabled  bool
-		}{Module: "example.com/proj", HasDatabase: true}},
+			Module       string
+			ConfigImport string
+			HasDatabase  bool
+			OrmEnabled   bool
+		}{Module: "example.com/proj", ConfigImport: "example.com/proj/internal/config", HasDatabase: true}},
 		{"db-orm", struct {
-			Module      string
-			HasDatabase bool
-			OrmEnabled  bool
-		}{Module: "example.com/proj", HasDatabase: true, OrmEnabled: true}},
+			Module       string
+			ConfigImport string
+			HasDatabase  bool
+			OrmEnabled   bool
+		}{Module: "example.com/proj", ConfigImport: "example.com/proj/internal/config", HasDatabase: true, OrmEnabled: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := ProjectTemplates().Render("providers.go.tmpl", tc.data)
@@ -165,7 +169,7 @@ func TestProvidersTemplate_DefaultClient(t *testing.T) {
 // client scaffold's hardcoded bare &http.Client{}: both outbound scaffolds
 // must accept Deps.HTTPClient with a nil fallback, and render gofmt-valid.
 func TestAdapterAndClientTemplates_InjectableHTTPClient(t *testing.T) {
-	data := observePkgData{Name: "stripe", ImportPath: "stripe", Module: "example.com/proj", Flavor: "client"}
+	data := observePkgData{Name: "stripe", ImportPath: "stripe", Module: "example.com/proj", Flavor: "client", ConfigImport: "example.com/proj/internal/config"}
 
 	clientOut, err := InternalPkgKindTemplates("client").Render("client.go.tmpl", data)
 	if err != nil {
@@ -208,10 +212,11 @@ func TestAdapterAndClientTemplates_InjectableHTTPClient(t *testing.T) {
 // attempt whose failure was fatal.
 func TestScaffold_DatabaseStartupRetries(t *testing.T) {
 	providers, err := ProjectTemplates().Render("providers.go.tmpl", struct {
-		Module      string
-		HasDatabase bool
-		OrmEnabled  bool
-	}{Module: "example.com/proj", HasDatabase: true})
+		Module       string
+		ConfigImport string
+		HasDatabase  bool
+		OrmEnabled   bool
+	}{Module: "example.com/proj", ConfigImport: "example.com/proj/internal/config", HasDatabase: true})
 	if err != nil {
 		t.Fatalf("render providers.go.tmpl: %v", err)
 	}

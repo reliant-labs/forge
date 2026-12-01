@@ -104,7 +104,7 @@ func TestE2EScaffoldMultiServiceProject(t *testing.T) {
 	// Verify the thin auth-policy middleware file is generated (CORS and
 	// the other mechanisms come from forge/pkg/middleware, wired in
 	// cmd/server.go).
-	assertPathExistsE2E(t, filepath.Join(projectDir, "pkg", "middleware", "middleware.go"))
+	assertPathExistsE2E(t, filepath.Join(projectDir, "internal", "middleware", "middleware.go"))
 
 	// Generate code
 	runCmd(t, projectDir, forgeBin, "generate")

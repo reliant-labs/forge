@@ -130,7 +130,7 @@ message PurgePostsResponse {}
 	// The allow-list follows the proto: the public rpcs (the born CRUD and
 	// CountPosts) are in it, and PurgePosts, which declares no posture, fails
 	// closed.
-	procedures := readFileE2E(t, filepath.Join(projectDir, "pkg", "middleware", "procedures_gen.go"))
+	procedures := readFileE2E(t, filepath.Join(projectDir, "internal", "middleware", "procedures_gen.go"))
 	for _, rpc := range []string{"/CountPosts", "/CreatePost", "/ListPosts", "/DeletePost"} {
 		if !strings.Contains(procedures, rpc) {
 			t.Errorf("procedures_gen.go does not publish %s, declared auth_required: false:\n%s", rpc, procedures)

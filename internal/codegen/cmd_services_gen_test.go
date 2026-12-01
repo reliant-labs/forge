@@ -25,7 +25,7 @@ func writeTestGoMod(t *testing.T, dir, module string) {
 // suffixes, and the reserved-name filter.
 func TestCmdServiceItemsFromNames(t *testing.T) {
 	const module = "github.com/example/proj"
-	items, skipped := cmdServiceItemsFromNames(module, "proj", []string{
+	items, skipped := cmdServiceItemsFromNames(module, module+"/internal/config", "proj", []string{
 		"AdminServerService", // proto spelling
 		"billing",            // forge.yaml spelling
 		"db",                 // reserved: collides with the db command
@@ -33,8 +33,8 @@ func TestCmdServiceItemsFromNames(t *testing.T) {
 	}, nil)
 
 	wantItems := []CmdGroupItem{
-		{Module: module, Bin: "proj", Name: "admin-server", FieldName: "AdminServer", MountFieldName: "AdminServer"},
-		{Module: module, Bin: "proj", Name: "billing", FieldName: "Billing", MountFieldName: "Billing"},
+		{Module: module, ConfigImport: module + "/internal/config", Bin: "proj", Name: "admin-server", FieldName: "AdminServer", MountFieldName: "AdminServer"},
+		{Module: module, ConfigImport: module + "/internal/config", Bin: "proj", Name: "billing", FieldName: "Billing", MountFieldName: "Billing"},
 	}
 	if !reflect.DeepEqual(items, wantItems) {
 		t.Errorf("items = %+v, want %+v", items, wantItems)

@@ -244,7 +244,8 @@ func (g *ProjectGenerator) generateExamplesReadme() error {
 }
 
 // generatePkgMiddleware scaffolds the project's thin auth-policy file
-// (pkg/middleware/middleware.go) plus its policy-wiring test.
+// (internal/middleware/middleware.go; pkg/middleware on the legacy layout)
+// plus its policy-wiring test.
 //
 // The middleware MECHANISMS live in the forge libraries
 // (pkg/authn, pkg/middleware, pkg/observe) — versioned with forge so
@@ -261,6 +262,10 @@ func (g *ProjectGenerator) generatePkgMiddleware() error {
 	// middleware.go is RENDERED: it declares the native sign-in session
 	// cookie's project-scoped name (SessionCookieName), which the broker in
 	// internal/app sets and the interceptor here reads.
+	layout := g.goLayout()
+	if err := os.MkdirAll(layout.MiddlewarePath(g.Path), 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", layout.MiddlewareDir, err)
+	}
 	middlewareFiles := []struct {
 		templateName string
 		destName     string
@@ -276,7 +281,7 @@ func (g *ProjectGenerator) generatePkgMiddleware() error {
 	}
 
 	for _, f := range middlewareFiles {
-		destPath := filepath.Join(g.Path, "pkg", "middleware", f.destName)
+		destPath := layout.MiddlewarePath(g.Path, f.destName)
 		if _, err := os.Stat(destPath); err == nil {
 			continue // user-owned — never clobber an existing copy
 		}
@@ -305,7 +310,7 @@ func (g *ProjectGenerator) generatePkgMiddleware() error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(filepath.Join(g.Path, "pkg", "middleware", "procedures_gen.go"), procedures, 0644); err != nil {
+	if err := atomicfile.WriteFile(layout.MiddlewarePath(g.Path, "procedures_gen.go"), procedures, 0644); err != nil {
 		return fmt.Errorf("write procedures_gen.go: %w", err)
 	}
 	return nil

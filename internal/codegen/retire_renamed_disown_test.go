@@ -212,7 +212,7 @@ func TestRename_DisownedFileDeleted_ReadoptsUnderNewName(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/proj\n\ngo 1.24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oldRel := filepath.Join("pkg", "config", "config.go")
+	oldRel := filepath.Join("internal", "config", "config.go")
 	cs := disownedProject(t, dir, oldRel, "package config\n")
 	// The re-adoption gesture: delete the file, keep the record.
 	if err := os.Remove(filepath.Join(dir, oldRel)); err != nil {
@@ -223,7 +223,7 @@ func TestRename_DisownedFileDeleted_ReadoptsUnderNewName(t *testing.T) {
 		t.Fatalf("GenerateConfigLoader: %v", err)
 	}
 
-	if !fileExists(t, filepath.Join(dir, "pkg", "config", "config_gen.go")) {
+	if !fileExists(t, filepath.Join(dir, "internal", "config", "config_gen.go")) {
 		t.Error("forge must re-adopt and emit the new name after the user deleted their disowned copy")
 	}
 	if cs.IsDisowned(filepath.ToSlash(oldRel)) {

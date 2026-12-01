@@ -344,7 +344,7 @@ func TestGenerateConfigLoader_PrimaryAliasIgnoresCommandConfigs(t *testing.T) {
 		if err := GenerateConfigLoader(ordered, dir, nil); err != nil {
 			t.Fatalf("GenerateConfigLoader: %v", err)
 		}
-		src, err := os.ReadFile(filepath.Join(dir, "pkg", "config", "config_gen.go"))
+		src, err := os.ReadFile(filepath.Join(dir, "internal", "config", "config_gen.go"))
 		if err != nil {
 			t.Fatal(err)
 		}

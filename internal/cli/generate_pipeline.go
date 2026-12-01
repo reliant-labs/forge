@@ -515,9 +515,9 @@ func generateSteps() []GenStep {
 		// Auth is owned code now (internal/app/auth.go's SetupAuth),
 		// scaffolded alongside providers.go in the internal/app composition
 		// step below — there is no auth-config codegen step.
-		{Name: "open-procedure set (pkg/middleware)", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepAuthProcedures, Tag: "codegen"},
+		{Name: "open-procedure set (middleware package)", Gate: gateCodegenHasServices, GateReason: "no Connect services defined or features.codegen=false", Run: stepAuthProcedures, Tag: "codegen"},
 		// providers.go always references the registry, including in zero-service projects.
-		{Name: "MCP tool table (pkg/middleware)", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasGoModule), GateReason: "features.codegen=false, or " + noGoModuleReason, Run: stepMCPTools, Tag: "codegen"},
+		{Name: "MCP tool table (middleware package)", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasGoModule), GateReason: "features.codegen=false, or " + noGoModuleReason, Run: stepMCPTools, Tag: "codegen"},
 		{Name: "webhook routes", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasForgeYAML), GateReason: "no forge.yaml or features.codegen=false", Run: stepWebhookRoutes, Tag: "codegen"},
 		{Name: "go mod tidy (pre-composition)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepGoModTidyPreComposition, Tag: "tools", Writes: writesBothTidies},
 		{Name: "internal/app composition (hybrid DI)", Gate: feature(config.FeaturesConfig.CodegenEnabled), GateReason: "features.codegen=false", Run: stepInternalAppComposition, Tag: "codegen"},
@@ -526,7 +526,7 @@ func generateSteps() []GenStep {
 		// rootCommands.
 		{Name: "root commands without a composition graph", Gate: and(gateCodegenDisabled, hasGoModule), GateReason: "features.codegen=true (the composition step projects the roots), or " + noGoModuleReason, Run: stepRootCommandsWithoutGraph, Tag: "codegen"},
 		// AFTER composition: it projects the roots composition just read.
-		{Name: "root env schema (pkg/config/roots_gen.go)", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasConfig), GateReason: "no proto/<project>/config/v1/ directory or features.codegen=false", Run: stepRootsEnvSchema, Tag: "codegen"},
+		{Name: "root env schema (config package roots_gen.go)", Gate: and(feature(config.FeaturesConfig.CodegenEnabled), hasConfig), GateReason: "no proto/<project>/config/v1/ directory or features.codegen=false", Run: stepRootsEnvSchema, Tag: "codegen"},
 		{Name: "go mod tidy (pre-wiring)", Gate: gateCodegenHasAnyEntrypoint, GateReason: "no services/workers/operators or features.codegen=false", Run: stepGoModTidyPreWiring, Tag: "tools", Writes: writesBothTidies},
 		{Name: "cmd/commands.go (user extension point)", Gate: gateCodegenHasAnyEntrypoint, GateReason: "no services/workers/operators or features.codegen=false", Run: stepCmdCommands, Tag: "codegen"},
 		{Name: "per-service test helpers", Gate: gateCodegenHasAnyEntrypoint, GateReason: "no services/workers/operators or features.codegen=false", Run: stepBootstrapTesting, Tag: "codegen"},
@@ -1241,6 +1241,14 @@ func stepLoadConfig(ctx *pipelineContext) error {
 	ctx.Store = store
 	ctx.Cfg = store.Config()
 
+	// A move of the config or middleware package from pkg/ to internal/ that
+	// stopped half way would make every step below write into one half and
+	// every import point at the other. Say so here, once, rather than let
+	// the build fail on it.
+	if _, err := config.ResolveGoLayout(ctx.ProjectDir); err != nil {
+		return err
+	}
+
 	// Loud-by-default config ↔ filesystem cross-check. Failures here are
 	// hard errors so the user fixes the asymmetry at load time, not at a
 	// confusing downstream "missing import" failure. See
@@ -1633,7 +1641,7 @@ func stepLegacyConfigProto(ctx *pipelineContext) error {
 func renamedConfigProtoErr(now, old configproto.Layout, module string) error {
 	name := cmdutil.Name()
 	return cliutil.UserErr("forge generate",
-		fmt.Sprintf("forge.yaml's name is now %q, but the config proto is still at %s (package %s): its path and package follow forge.yaml's name, so generating on would drop pkg/config", now.Slug, old.RootPath(), old.Package()),
+		fmt.Sprintf("forge.yaml's name is now %q, but the config proto is still at %s (package %s): its path and package follow forge.yaml's name, so generating on would drop the generated config package", now.Slug, old.RootPath(), old.Package()),
 		old.Dir(),
 		fmt.Sprintf("forge.yaml's name also names the server binary's directory (cmd/<name>), the hosted app every hosted env deploys to (a new name is a NEW hosted app; the old one and its envs keep running) and the hosted registry path of its release images (<org>/<name>/<workload>). "+
 			"To keep the old identity, put `name:` back. To finish the rename: `git mv %s %s`, then in each file there change `package %s;` to `package %s;` and go_package's %s to %s; "+
@@ -2404,7 +2412,8 @@ func stepInternalContracts(ctx *pipelineContext) error {
 // stepWebhookRoutes — was Step 5e.
 // Emit webhook router from any webhook annotations in the descriptor.
 // No-op when no webhooks are declared.
-// stepAuthProcedures emits pkg/middleware/procedures_gen.go: the set of RPCs
+// stepAuthProcedures emits procedures_gen.go in the project's middleware
+// package (internal/middleware; pkg/middleware on the legacy layout): the set of RPCs
 // the project declared callable without credentials, derived from
 // `(forge.v1.method).auth_required = false`. The interceptor runs fail-closed
 // against it, so this is the projection of the declaration that actually gates
@@ -2421,7 +2430,7 @@ func stepAuthProcedures(ctx *pipelineContext) error {
 	if err != nil {
 		return err
 	}
-	relPath := filepath.Join("pkg", "middleware", "procedures_gen.go")
+	relPath := config.GoLayoutFor(ctx.ProjectDir).MiddlewareFile("procedures_gen.go")
 	if _, err := generator.WriteGeneratedFileTier1(ctx.ProjectDir, relPath, content, ctx.Checksums, true); err != nil {
 		return fmt.Errorf("write %s: %w", relPath, err)
 	}
@@ -2552,7 +2561,7 @@ func stepInternalAppComposition(ctx *pipelineContext) error {
 	return nil
 }
 
-// stepRootsEnvSchema writes pkg/config/roots_gen.go: each root's config reach
+// stepRootsEnvSchema writes roots_gen.go in the project's config package: each root's config reach
 // as Go another module imports (codegen.GenerateRootsGo) — the reach
 // config_gen.k's ROOTS projects, for a project with or without deploy envs.
 func stepRootsEnvSchema(ctx *pipelineContext) error {

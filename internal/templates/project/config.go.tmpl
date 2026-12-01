@@ -89,7 +89,7 @@ type Config = configv1.{{.PrimaryConfigMessage}}
 // environment and flags. A release stamps it with -ldflags, in URL query form
 // keyed by each field's env_var:
 //
-//	go build -ldflags "-X '{{.Module}}/pkg/config.BuildDefaults=SERVER_URL=https://api.example.com&REGION=eu'"
+//	go build -ldflags "-X '{{.ConfigPackageImport}}.BuildDefaults=SERVER_URL=https://api.example.com&REGION=eu'"
 //
 // Empty (an unstamped `go build` / `go install`) leaves the proto defaults.
 // A key naming no config field, a sensitive field, or a value that does not

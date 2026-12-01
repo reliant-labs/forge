@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/config"
 )
 
 // A failed `go mod tidy` used to end generate with "fix go.mod or go.sum",
@@ -77,8 +79,8 @@ func tidyFailureCause(output, modulePath string) string {
 func localImportHint(pkg, modulePath string) string {
 	rel := strings.TrimPrefix(strings.TrimPrefix(pkg, modulePath), "/")
 	switch {
-	case rel == "pkg/config":
-		return " — typed config: add config protos under proto/<project>/config/v1 (forge generates pkg/config from them), or declare `type Config` in pkg/config yourself"
+	case rel == config.ConfigPackageInternal || rel == config.ConfigPackageLegacy:
+		return " — typed config: add config protos under proto/<project>/config/v1 (forge generates " + rel + " from them), or declare `type Config` in " + rel + " yourself"
 	case strings.HasPrefix(rel, "gen/"):
 		return " — generated stubs: check that buf.gen.yaml writes this proto's Go output to " + rel + " inside this module"
 	}

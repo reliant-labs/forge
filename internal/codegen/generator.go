@@ -10,6 +10,7 @@ import (
 	"text/template"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/naming"
 
@@ -84,6 +85,7 @@ type ServiceTemplateData struct {
 	// directory name, which may legally differ from the package clause.
 	ServiceImportPath   string
 	Module              string               // e.g. "github.com/demo-project"
+	ConfigImport        string               // import path of the project's config package, e.g. "github.com/demo-project/internal/config"
 	ProtoImportPath     string               // e.g. "proto/services/echo" (without /v1)
 	ProtoPackage        string               // same as ProtoImportPath for handlers.go.tmpl
 	ProtoConnectPackage string               // e.g. "echov1connect"
@@ -104,7 +106,7 @@ type ServiceTemplateData struct {
 	// ServiceName so the call site stays in sync with the actual factory.
 	TestHelperName string
 	// HasConfig is whether the project has typed config
-	// (ProjectHasTypedConfig): service.go imports <module>/pkg/config and
+	// (ProjectHasTypedConfig): service.go imports the project's config package and
 	// declares Deps.Config only then.
 	HasConfig bool
 	// ConnectV2 is whether the project builds against connect-go v2 (the
@@ -307,12 +309,18 @@ func mapServiceDefToTemplateData(svc ServiceDef, projectDir ...string) ServiceTe
 	// — see GenerateMissingHandlerStubs's applyDiskIdentity.
 	pkgName := naming.ServicePackage(svc.Name)
 	v2 := connectV2For(svc, pd)
+	// With no project to look at, the layout a new project gets.
+	layout := config.DefaultGoLayout()
+	if pd != "" {
+		layout = config.GoLayoutFor(pd)
+	}
 
 	return ServiceTemplateData{
 		ServiceName:         pkgName,
 		ServicePackage:      pkgName,
 		ServiceImportPath:   pkgName,
 		Module:              svc.ModulePath,
+		ConfigImport:        layout.ConfigImport(svc.ModulePath),
 		ProtoImportPath:     importPath,
 		ProtoPackage:        importPath,
 		ProtoConnectPackage: connectPkg,

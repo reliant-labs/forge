@@ -123,8 +123,8 @@ func TestManagedFiles(t *testing.T) {
 		// The thin auth-policy pair is the ONLY middleware the project
 		// keeps; the mechanism files (cors/auth/claims/…) moved to
 		// forge/pkg/{authn,middleware} and must NOT be managed.
-		"pkg/middleware/middleware.go":      true,
-		"pkg/middleware/middleware_test.go": true,
+		"internal/middleware/middleware.go":      true,
+		"internal/middleware/middleware_test.go": true,
 	}
 
 	found := make(map[string]bool)
@@ -217,7 +217,7 @@ func TestGolangciTypedAccessGuard_Variants(t *testing.T) {
 		t.Errorf("warn mode must keep forbidigo OUT of linters.enable, got enable block:\n%s", enableBlock)
 	}
 	for _, want := range []string{"forbidigo:", `os\.Getenv`, `os\.LookupEnv`, `os\.Environ`,
-		"(forge.v1.config) annotation", "//nolint:forbidigo", "path: ^pkg/config/"} {
+		"(forge.v1.config) annotation", "//nolint:forbidigo", "path: ^internal/config/"} {
 		if !strings.Contains(warn, want) {
 			t.Errorf("warn mode missing %q in:\n%s", want, warn)
 		}
@@ -229,7 +229,7 @@ func TestGolangciTypedAccessGuard_Variants(t *testing.T) {
 	if !strings.Contains(errEnable, "forbidigo") {
 		t.Errorf("error mode must enable forbidigo (gating), got enable block:\n%s", errEnable)
 	}
-	if !strings.Contains(errMode, "path: ^pkg/config/") {
+	if !strings.Contains(errMode, "path: ^internal/config/") {
 		t.Errorf("error mode must allowlist the loader package, got:\n%s", errMode)
 	}
 

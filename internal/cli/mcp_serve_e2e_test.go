@@ -28,7 +28,7 @@ func TestE2EMCPOptedInRPCBuilds(t *testing.T) {
 	if !strings.Contains(strings.Join(strings.Fields(providers), " "), "Tools: middleware.MCPTools(),") {
 		t.Fatalf("providers.go does not hand the API listener the MCP table:\n%s", providers)
 	}
-	middlewareDir := filepath.Join(projectDir, "pkg", "middleware")
+	middlewareDir := filepath.Join(projectDir, "internal", "middleware")
 	if table := readFileE2E(t, filepath.Join(middlewareDir, "mcp_tools.go")); strings.Contains(table, "Procedure:") {
 		t.Errorf("a project with no opted-in rpc has a non-empty table:\n%s", table)
 	}
@@ -74,7 +74,7 @@ func TestE2EMCPOptedInRPCBuilds(t *testing.T) {
 import (
 	"fmt"
 
-	"example.com/mcpapp/pkg/middleware"
+	"example.com/mcpapp/internal/middleware"
 )
 
 func main() {

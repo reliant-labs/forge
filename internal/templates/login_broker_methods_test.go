@@ -33,7 +33,7 @@ func renderBroker(t *testing.T, data map[string]any) string {
 }
 
 func brokerData(extra map[string]any) map[string]any {
-	d := map[string]any{"Module": "example.com/app", "Name": "app", "MiddlewareDeclaresSessionCookie": true, "SelfSignupField": true}
+	d := map[string]any{"Module": "example.com/app", "ConfigImport": "example.com/app/internal/config", "MiddlewareImport": "example.com/app/internal/middleware", "Name": "app", "MiddlewareDeclaresSessionCookie": true, "SelfSignupField": true}
 	for k, v := range extra {
 		d[k] = v
 	}
@@ -156,7 +156,7 @@ func TestLoginBrokerScaffoldCompilesAndMountsPerPolicy(t *testing.T) {
 	if err := scratchmod.Write(root, dir, "example.com/app"); err != nil {
 		t.Fatal(err)
 	}
-	write("pkg/config/config.go", `package config
+	write("internal/config/config.go", `package config
 
 type Config struct {
 	Environment, IdpBase, IdpHost, IdpBrokerToken, IdpBrokerTokenFile string
@@ -166,7 +166,7 @@ type Config struct {
 	TrustedProxyHops int32
 }
 `)
-	write("pkg/middleware/middleware.go", "package middleware\n\nconst SessionCookieName = \"app_session\"\n\nconst SecureSessionCookieName = \"__Host-\" + SessionCookieName\n")
+	write("internal/middleware/middleware.go", "package middleware\n\nconst SessionCookieName = \"app_session\"\n\nconst SecureSessionCookieName = \"__Host-\" + SessionCookieName\n")
 	write("internal/app/login_broker.go", renderBroker(t, brokerData(map[string]any{"LoginPolicyField": true, "AudienceField": true, "TrustedProxyHopsField": true,
 		"MiddlewareDeclaresSecureSessionCookie": true})))
 	write("internal/app/login_broker_mount_test.go", `package app
@@ -180,7 +180,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/app/pkg/config"
+	"example.com/app/internal/config"
 )
 
 func mounted(t *testing.T, policy string) (*http.ServeMux, map[string]any) {
@@ -358,7 +358,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/app/pkg/config"
+	"example.com/app/internal/config"
 )
 
 // GET /auth/session fills the name, address and picture an access token

@@ -108,6 +108,9 @@ func (g *ProjectGenerator) generateBootstrapTesting() error {
 			ProtoConnectPkg        string
 			MountMethod            string
 
+			// MiddlewareImport is the project's middleware package, which
+			// a service's harness builds claims through.
+			MiddlewareImport  string
 			ConfigImport      string
 			ConfigImportAlias string
 			ConfigType        string
@@ -153,12 +156,13 @@ func (g *ProjectGenerator) generateBootstrapTesting() error {
 			MountMethod:            svc.MountMethod,
 
 			// The config the scaffolded service.go's Deps takes
-			// (`Config *config.Config`, from the project's pkg/config).
+			// (`Config *config.Config`, from the project's config package).
 			// forge generate reads the same field back from the source
 			// (codegen.DetectDepsConfig), so the two renders agree.
-			ConfigImport: g.ModulePath + "/pkg/config",
-			ConfigType:   "Config",
-			// That pkg/config is generated from the scaffolded
+			ConfigImport:     g.goLayout().ConfigImport(g.ModulePath),
+			MiddlewareImport: g.goLayout().MiddlewareImport(g.ModulePath),
+			ConfigType:       "Config",
+			// That config package is generated from the scaffolded
 			// proto/<project>/config/v1 (an AppConfig root), so it declares Defaults():
 			// the harness builds the config production loads with nothing
 			// set, not an empty one. forge generate reads it back

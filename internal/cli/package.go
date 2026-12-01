@@ -13,6 +13,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/configproto"
 	"github.com/reliant-labs/forge/internal/contractsrc"
 	"github.com/reliant-labs/forge/internal/generator"
@@ -203,6 +204,22 @@ func packageTypeForCommand(cmd *cobra.Command) (string, error) {
 	return "", fmt.Errorf("invalid package type %q: valid types are %s", pkgType, strings.Join(valid, ", "))
 }
 
+// refuseGeneratedPackageName rejects a package whose directory is one forge
+// generates into: internal/config and internal/middleware hold the typed
+// config loader and the auth policy, not a component package, so scaffolding
+// a contract there would put two owners in one directory.
+func refuseGeneratedPackageName(l config.GoLayout, name string) error {
+	for _, g := range []struct{ dir, what string }{
+		{l.ConfigDir, "the project's generated config package (the typed config loader)"},
+		{l.MiddlewareDir, "the project's generated middleware package (the auth policy)"},
+	} {
+		if g.dir == "internal/"+name {
+			return fmt.Errorf("cannot scaffold package %q: %s is %s, which forge generates into. Pick another name (e.g. %q), or pin the generated package elsewhere with `layout:` in forge.yaml", name, g.dir, g.what, name+"s")
+		}
+	}
+	return nil
+}
+
 func runPackageNew(cmd *cobra.Command, args []string) error {
 	// name is the module-relative path under internal/ ("cache", or
 	// "credentials/vault" for a nested package); leaf is the Go package name.
@@ -261,6 +278,10 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 	// internal/<name>/ holds a contract — a contract.go or a
 	// `//forge:contract` type — which is what both the bootstrap codegen and
 	// every reporter discover it from.
+	layout := config.GoLayoutFor(root)
+	if err := refuseGeneratedPackageName(layout, name); err != nil {
+		return err
+	}
 	pkgDir := filepath.Join(root, "internal", filepath.FromSlash(name))
 	if dirExists(pkgDir) {
 		if pkgType == "adapter" && fileExists(filepath.Join(pkgDir, "adapter.go")) && codegen.HasOutboundIODirective(pkgDir) {
@@ -300,9 +321,13 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 		Flavor     string
 		LogLevel   string
 		// HasConfig: the package's Deps takes Config, and its files import
-		// <module>/pkg/config, only when the project has typed config — the
-		// rule service.go follows. A project adopted in place has none.
+		// the project's config package, only when the project has typed
+		// config — the rule service.go follows. A project adopted in place
+		// has none.
 		HasConfig bool
+		// ConfigImport is that package's import path (internal/config by
+		// default; pkg/config on the legacy layout).
+		ConfigImport string
 		// ConfigBlock is the adapter's config block message (AlpacaConfig)
 		// when one is composed on AppConfig — the adapter then takes it as
 		// `Cfg *config.<ConfigBlock>` — and empty when the project has no
@@ -311,11 +336,12 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 		ConfigBlock  string
 		ConfigEnvVar string
 	}{
-		Name:       leaf,
-		ImportPath: name,
-		Module:     cfg.ModulePath,
-		Flavor:     flavor,
-		HasConfig:  codegen.ProjectHasTypedConfig(root),
+		Name:         leaf,
+		ImportPath:   name,
+		Module:       cfg.ModulePath,
+		Flavor:       flavor,
+		HasConfig:    codegen.ProjectHasTypedConfig(root),
+		ConfigImport: layout.ConfigImport(cfg.ModulePath),
 		// Seed the owned observe_chain.go seam's success-log level from the
 		// project's observability config (default: slog.LevelDebug).
 		LogLevel: cfg.Observability.SlogLevelExpr(),

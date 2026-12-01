@@ -20,7 +20,7 @@ import (
 
 	pb "example.com/v2app/gen/services/items/v1"
 	items "example.com/v2app/internal/handlers/items"
-	"example.com/v2app/pkg/middleware"
+	"example.com/v2app/internal/middleware"
 )
 
 // findMigrationsDir walks up from the test's working directory (the package

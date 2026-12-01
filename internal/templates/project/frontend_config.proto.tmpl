@@ -25,7 +25,7 @@ option go_package = "{{.ConfigGoPackage}}";
 //   - buf's STANDARD lint enforces PACKAGE_DIRECTORY_MATCH, so a proto's
 //     package must match its directory. Putting this file in a directory
 //     of its own would therefore force its own PACKAGE, which forces its
-//     own Go package — and pkg/config/config_gen.go imports exactly ONE
+//     own Go package — and internal/config/config_gen.go imports exactly ONE
 //     generated config package and refers to every config message through
 //     it. A per-consumer directory breaks that shim's compilation, not just
 //     its tidiness.

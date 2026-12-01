@@ -78,7 +78,7 @@ func TestRunGoModTidyRoot_ErrorNamesTheMissingPackage(t *testing.T) {
 
 func TestMissingHarnessSeam(t *testing.T) {
 	errs := []string{"/p/internal/handlers/q/helpers_gen_test.go:152:72: undefined: middleware.ContextWithClaims"}
-	if got := missingHarnessSeam(errs); !strings.Contains(got, "pkg/middleware.ContextWithClaims") || strings.Contains(got, "forge codegen bug") {
+	if got := missingHarnessSeam(errs); !strings.Contains(got, "middleware.ContextWithClaims") || strings.Contains(got, "forge codegen bug") {
 		t.Errorf("a missing ContextWithClaims is the project's seam, got %q", got)
 	}
 	if missingHarnessSeam([]string{"/p/x_gen_test.go:1:1: undefined: foo"}) != "" {

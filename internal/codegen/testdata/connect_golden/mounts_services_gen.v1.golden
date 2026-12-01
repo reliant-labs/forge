@@ -47,8 +47,8 @@ import (
 	// Aliased: a user service named `inventory` would otherwise bind the
 	// same identifier as this package and the file would not compile.
 	mountinv "github.com/reliant-labs/forge/pkg/mountkit/inventory"
-	"example.com/shop/pkg/config"
-	"example.com/shop/pkg/middleware"
+	"example.com/shop/internal/config"
+	"example.com/shop/internal/middleware"
 	"example.com/shop/gen/services/billing/v1/billingv1connect"
 	"example.com/shop/gen/services/orders/v1/ordersv1connect"
 )

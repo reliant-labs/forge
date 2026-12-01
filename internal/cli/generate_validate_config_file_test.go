@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The generated config loader is pkg/config/config_gen.go.
+// The generated config loader is internal/config/config_gen.go.
 //
 // It was called config.go until the tier rename made the "_gen" suffix state
 // that forge owns and rewrites the file (codegen.GenerateConfigLoader writes
@@ -15,7 +15,7 @@ import (
 // looking for the pre-rename spelling, so it fired on EVERY healthy project:
 //
 //	⚠️  Post-generation warnings:
-//	  • cmd/<bin>/cmd/serve.go imports pkg/config but pkg/config/config.go
+//	  • cmd/<bin>/cmd/serve.go imports internal/config but internal/config/config.go
 //	    was not generated. Check your proto/config/ annotations.
 //
 // A warning that is always on is worse than no warning. It tells a user to
@@ -26,8 +26,8 @@ func TestValidateGeneratedProject_GeneratedConfigLoaderStaysSilent(t *testing.T)
 	projectDir := writeConfigCheckFixture(t, "config_gen.go")
 
 	for _, w := range validateGeneratedProject(projectDir, nil, nil, nil) {
-		if strings.Contains(w, "pkg/config") {
-			t.Errorf("pkg/config/config_gen.go exists, so the loader WAS generated; "+
+		if strings.Contains(w, "internal/config") {
+			t.Errorf("internal/config/config_gen.go exists, so the loader WAS generated; "+
 				"validateGeneratedProject must not warn. got: %q", w)
 		}
 	}
@@ -40,12 +40,12 @@ func TestValidateGeneratedProject_MissingConfigLoaderWarns(t *testing.T) {
 
 	var found string
 	for _, w := range validateGeneratedProject(projectDir, nil, nil, nil) {
-		if strings.Contains(w, "pkg/config") {
+		if strings.Contains(w, "internal/config") {
 			found = w
 		}
 	}
 	if found == "" {
-		t.Fatal("serve.go imports pkg/config and no loader was generated; expected a warning")
+		t.Fatal("serve.go imports internal/config and no loader was generated; expected a warning")
 	}
 	if !strings.Contains(found, "config_gen.go") {
 		t.Errorf("warning should name the file forge actually generates (config_gen.go); got: %q", found)
@@ -53,7 +53,7 @@ func TestValidateGeneratedProject_MissingConfigLoaderWarns(t *testing.T) {
 }
 
 // writeConfigCheckFixture lays out the minimum this check reads: a serve.go
-// that imports pkg/config, plus optionally the generated loader named by
+// that imports internal/config, plus optionally the generated loader named by
 // loaderFile ("" writes none).
 func writeConfigCheckFixture(t *testing.T, loaderFile string) string {
 	t.Helper()
@@ -66,13 +66,13 @@ func writeConfigCheckFixture(t *testing.T, loaderFile string) string {
 	if err := os.MkdirAll(serveDir, 0o755); err != nil {
 		t.Fatalf("mkdir serve dir: %v", err)
 	}
-	serve := "package cmd\n\nimport (\n\t\"example.com/demo/pkg/config\"\n)\n\nvar _ = config.Load\n"
+	serve := "package cmd\n\nimport (\n\t\"example.com/demo/internal/config\"\n)\n\nvar _ = config.Load\n"
 	if err := os.WriteFile(filepath.Join(serveDir, "serve.go"), []byte(serve), 0o644); err != nil {
 		t.Fatalf("write serve.go: %v", err)
 	}
 
 	if loaderFile != "" {
-		configDir := filepath.Join(projectDir, "pkg", "config")
+		configDir := filepath.Join(projectDir, "internal", "config")
 		if err := os.MkdirAll(configDir, 0o755); err != nil {
 			t.Fatalf("mkdir config dir: %v", err)
 		}

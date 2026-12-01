@@ -81,15 +81,15 @@ func TestGenerateStepsPlanStable(t *testing.T) {
 		"frontend hooks",
 		"service mocks",
 		"internal package contracts",
-		"open-procedure set (pkg/middleware)",
-		"MCP tool table (pkg/middleware)",
+		"open-procedure set (middleware package)",
+		"MCP tool table (middleware package)",
 		"webhook routes",
 		"go mod tidy (pre-composition)",
 		"internal/app composition (hybrid DI)",
 		// Its features.codegen=false twin: no graph, so no roots — but the
 		// command tree's root.go still calls rootCommands.
 		"root commands without a composition graph",
-		"root env schema (pkg/config/roots_gen.go)",
+		"root env schema (config package roots_gen.go)",
 		"go mod tidy (pre-wiring)",
 		"cmd/commands.go (user extension point)",
 		"per-service test helpers",

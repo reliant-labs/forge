@@ -224,7 +224,7 @@ linters:
             Read configuration from the injected forge config object, not the
             environment directly. Declare new settings in
             proto/<project>/config/v1/*.proto with the (forge.v1.config) annotation, then
-            run `forge generate` — forge produces a typed loader (pkg/config),
+            run `forge generate` — forge produces a typed loader ({{.LoaderPackage}}),
             fails fast when a required value is missing, and wires secrets
             automatically. To opt out: add //nolint:forbidigo on this line, or
             set config.enforce_typed_access to warn/off in forge.yaml.
@@ -233,7 +233,7 @@ linters:
             Read configuration from the injected forge config object, not the
             environment directly. Declare new settings in
             proto/<project>/config/v1/*.proto with the (forge.v1.config) annotation, then
-            run `forge generate` — forge produces a typed loader (pkg/config),
+            run `forge generate` — forge produces a typed loader ({{.LoaderPackage}}),
             fails fast when a required value is missing, and wires secrets
             automatically. To opt out: add //nolint:forbidigo on this line, or
             set config.enforce_typed_access to warn/off in forge.yaml.
@@ -242,7 +242,7 @@ linters:
             Read configuration from the injected forge config object, not the
             environment directly. Declare new settings in
             proto/<project>/config/v1/*.proto with the (forge.v1.config) annotation, then
-            run `forge generate` — forge produces a typed loader (pkg/config),
+            run `forge generate` — forge produces a typed loader ({{.LoaderPackage}}),
             fails fast when a required value is missing, and wires secrets
             automatically. To opt out: add //nolint:forbidigo on this line, or
             set config.enforce_typed_access to warn/off in forge.yaml.

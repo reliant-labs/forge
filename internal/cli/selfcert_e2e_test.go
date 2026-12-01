@@ -102,7 +102,7 @@ func initGitRepoE2E(t *testing.T, dir, msg string) {
 //	                    nor the binary name, so it is usable verbatim, and
 //	                    it is git-TRACKED: the clone case reproduces a
 //	                    project from committed state, so a scaffold the
-//	                    .gitignore drops (pkg/middleware/*_gen.go) is not
+//	                    .gitignore drops (internal/middleware/*_gen.go) is not
 //	                    there to assert against.
 //
 // All three are asserted to still BE self-certified (assertSelfCertifiedE2E)
@@ -231,7 +231,7 @@ func TestE2ESelfCertCloneReproduces(t *testing.T) {
 	// pristine ones included. Each name below is a file that EXISTS and is
 	// stamped — a false-positive check against a file forge no longer
 	// writes proves nothing.
-	for _, pristine := range []string{tier1SelfCertGoAlt, "pkg/config/config_gen.go", tier1SelfCertOther} {
+	for _, pristine := range []string{tier1SelfCertGoAlt, "internal/config/config_gen.go", tier1SelfCertOther} {
 		assertSelfCertifiedE2E(t, clone, pristine)
 	}
 	assertTier1DriftIsExactly(t, out, editedRel)

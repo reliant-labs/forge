@@ -20,14 +20,14 @@ func TestLoginBrokerScaffoldServesSignUpOnlyWhenOptedIn(t *testing.T) {
 	}{
 		{
 			name:       "config declares auth_self_signup",
-			data:       map[string]any{"Module": "example.com/app", "Name": "app", "MiddlewareDeclaresSessionCookie": true, "SelfSignupField": true},
+			data:       map[string]any{"Module": "example.com/app", "ConfigImport": "example.com/app/internal/config", "MiddlewareImport": "example.com/app/internal/middleware", "Name": "app", "MiddlewareDeclaresSessionCookie": true, "SelfSignupField": true},
 			selfSignup: `legacySelfSignup: cfg.Environment == "development" || cfg.AuthSelfSignup,`,
 		},
 		{
 			// An older config with no such field must still compile, and must
 			// not serve sign-up anywhere but development.
 			name:       "config predates auth_self_signup",
-			data:       map[string]any{"Module": "example.com/app", "Name": "app", "MiddlewareDeclaresSessionCookie": true},
+			data:       map[string]any{"Module": "example.com/app", "ConfigImport": "example.com/app/internal/config", "MiddlewareImport": "example.com/app/internal/middleware", "Name": "app", "MiddlewareDeclaresSessionCookie": true},
 			selfSignup: `legacySelfSignup: cfg.Environment == "development",`,
 		},
 	} {

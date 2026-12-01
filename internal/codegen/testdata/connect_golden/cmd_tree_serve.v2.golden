@@ -35,8 +35,8 @@ import (
 	"github.com/reliant-labs/forge/pkg/serverkit"
 	forgedb "example.com/shop/db"
 	"example.com/shop/internal/app"
-	"example.com/shop/pkg/config"
-	"example.com/shop/pkg/middleware"
+	"example.com/shop/internal/config"
+	"example.com/shop/internal/middleware"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" sql driver for DATABASE_URL
 )
 
@@ -357,7 +357,7 @@ func Serve(ctx context.Context, deps Deps, spec ServeSpec) error {
 
 // serverkitConfig projects this project's typed *config.Config onto the
 // vendor-neutral serverkit.Config, so serverkit needs no compile-time
-// dependency on pkg/config.
+// dependency on the config package.
 func serverkitConfig(cfg *config.Config) (serverkit.Config, error) {
 	skCfg := serverkit.Config{
 		Addr: fmt.Sprintf(":%d", cfg.Port),

@@ -16,7 +16,7 @@ import (
 	pb "{{.Module}}/gen/{{.ProtoImportPath}}/v1"
 	{{.ProtoConnectPackage}} "{{.Module}}/gen/{{.ProtoImportPath}}/v1/{{.ProtoConnectPackage}}"
 {{- if .HasConfig}}
-	"{{.Module}}/pkg/config"
+	"{{.ConfigImport}}"
 {{- end}}
 )
 

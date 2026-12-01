@@ -40,7 +40,7 @@ func TestGeneratePkgMiddleware_FollowsTheConnectMajor(t *testing.T) {
 	} {
 		t.Run(tt.major.String(), func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(dir, "pkg", "middleware"), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Join(dir, "internal", "middleware"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			g := NewProjectGenerator("app", dir, "example.com/app")
@@ -48,7 +48,7 @@ func TestGeneratePkgMiddleware_FollowsTheConnectMajor(t *testing.T) {
 			if err := g.generatePkgMiddleware(); err != nil {
 				t.Fatal(err)
 			}
-			src := readFile(t, filepath.Join(dir, "pkg", "middleware", "middleware.go"))
+			src := readFile(t, filepath.Join(dir, "internal", "middleware", "middleware.go"))
 			for _, w := range tt.want {
 				if !strings.Contains(src, w) {
 					t.Errorf("middleware.go lacks %q", w)
@@ -59,7 +59,7 @@ func TestGeneratePkgMiddleware_FollowsTheConnectMajor(t *testing.T) {
 					t.Errorf("middleware.go has %q", n)
 				}
 			}
-			test := readFile(t, filepath.Join(dir, "pkg", "middleware", "middleware_test.go"))
+			test := readFile(t, filepath.Join(dir, "internal", "middleware", "middleware_test.go"))
 			if !strings.Contains(test, tt.testWant) || strings.Contains(test, tt.testNot) {
 				t.Errorf("middleware_test.go is not the %s policy test:\n%s", tt.major, test)
 			}
@@ -163,8 +163,8 @@ func TestProjectGeneratorGenerate_ConnectV2(t *testing.T) {
 		"gen/go.mod":                                   "\tconnectrpc.com/connect/v2 v2.0.2\n",
 		"tools/tools.go":                               "_ \"connectrpc.com/connect/v2/cmd/protoc-gen-connect-go\"",
 		"internal/handlers/orders/service.go":          "func (s *Service) RegisterV2(server *connect.Server) {",
-		"pkg/middleware/middleware.go":                 "func NewAuthInterceptorV2(deps AuthDeps) (connect.ServerInterceptor, error) {",
-		"pkg/middleware/middleware_test.go":            "NewAuthInterceptorV2(AuthDeps{",
+		"internal/middleware/middleware.go":            "func NewAuthInterceptorV2(deps AuthDeps) (connect.ServerInterceptor, error) {",
+		"internal/middleware/middleware_test.go":       "NewAuthInterceptorV2(AuthDeps{",
 		"internal/handlers/orders/helpers_gen_test.go": "testkit.NewConnectClientV2(t, svc.RegisterV2, ordersv1connect.NewOrdersServiceClient, interceptors...)",
 	} {
 		if got := readFile(t, filepath.Join(root, path)); !strings.Contains(got, want) {

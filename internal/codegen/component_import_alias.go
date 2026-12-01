@@ -223,8 +223,9 @@ var graphTemplateIdentifiers = sync.OnceValue(func() map[string]bool {
 	opAlias, _ := placeholder("operators")
 	svcRow := routesServiceView{InventoryServiceData: InventoryServiceData{Name: "a", FieldName: "A", ConnectPkg: "x", ProtoServiceName: "A", HasWebhooks: true}, Type: "*" + svcAlias + ".Service"}
 	graphGen := graphGenView{
-		Module:  module,
-		Imports: []graphImport{{Alias: svcAlias, Path: module + "/" + svcPath}},
+		Module:       module,
+		ConfigImport: module + "/internal/config",
+		Imports:      []graphImport{{Alias: svcAlias, Path: module + "/" + svcPath}},
 		Nodes: []graphNodeView{
 			{Name: "A", LogName: "a", Type: "*" + svcAlias + ".Service", Doc: "a"},
 			{Name: "B", LogName: "b", Type: "*" + svcAlias + ".Service", Doc: "b", HasLifecycle: true, NilGuard: true, NodeFields: "Run: c.Run"},

@@ -164,7 +164,7 @@ func TestOwnerColumn_ScopedShimImportsWhatItUses(t *testing.T) {
 	shim := generateOwnerShim(t, true, true)
 	for _, want := range []string{
 		`"github.com/reliant-labs/forge/pkg/orm"`,
-		`"example.com/test/pkg/middleware"`,
+		`"example.com/test/internal/middleware"`,
 		`"example.com/test/internal/db"`,
 	} {
 		if !contains(shim, want) {

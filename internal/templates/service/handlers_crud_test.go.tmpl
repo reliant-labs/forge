@@ -50,7 +50,7 @@ import (
 	     ordinary import, while never reaching the production binary. */ -}}
 	{{.Package}} "{{.Module}}/internal/handlers/{{.ServiceImportPath}}"
 {{- if $ctxHelper}}
-	"{{.Module}}/pkg/middleware"
+	"{{.MiddlewareImport}}"
 {{- end}}
 )
 {{- if $dbWrapper}}

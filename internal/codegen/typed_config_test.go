@@ -30,7 +30,7 @@ func TestProjectHasTypedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if HasConfigProtos(none) || ProjectHasTypedConfig(none) {
-		t.Error("no config protos and no pkg/config: no typed config")
+		t.Error("no config protos and no config package: no typed config")
 	}
 
 	protos := t.TempDir()
@@ -40,9 +40,15 @@ func TestProjectHasTypedConfig(t *testing.T) {
 	}
 
 	stub := t.TempDir()
-	writeTypedConfigFile(t, stub, "pkg/config/config.go", "package config\n\ntype Config struct{}\n")
+	writeTypedConfigFile(t, stub, "internal/config/config.go", "package config\n\ntype Config struct{}\n")
 	if HasConfigProtos(stub) || !ProjectHasTypedConfig(stub) {
-		t.Error("a pkg/config declaring Config is typed config, without being config protos")
+		t.Error("an internal/config declaring Config is typed config, without being config protos")
+	}
+
+	legacyStub := t.TempDir()
+	writeTypedConfigFile(t, legacyStub, "pkg/config/config.go", "package config\n\ntype Config struct{}\n")
+	if HasConfigProtos(legacyStub) || !ProjectHasTypedConfig(legacyStub) {
+		t.Error("a pkg/config declaring Config is typed config on the legacy layout")
 	}
 }
 
@@ -69,7 +75,7 @@ func TestServiceTemplate_ConfigOnlyWithTypedConfig(t *testing.T) {
 	}
 
 	without := render(t.TempDir())
-	for _, banned := range []string{"pkg/config", "Config *config.Config", "Deps.Config"} {
+	for _, banned := range []string{"/internal/config", "pkg/config", "Config *config.Config", "Deps.Config"} {
 		if strings.Contains(without, banned) {
 			t.Errorf("a project without typed config must not get %q:\n%s", banned, without)
 		}
@@ -78,9 +84,18 @@ func TestServiceTemplate_ConfigOnlyWithTypedConfig(t *testing.T) {
 	with := t.TempDir()
 	writeTypedConfigFile(t, with, configproto.ForProject(with).RootPath(), "syntax = \"proto3\";\n")
 	got := render(with)
-	for _, want := range []string{`"example.com/app/pkg/config"`, "Config *config.Config", "Deps.Config is required"} {
+	for _, want := range []string{`"example.com/app/internal/config"`, "Config *config.Config", "Deps.Config is required"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("a project with typed config must get %q:\n%s", want, got)
 		}
+	}
+
+	// A project whose config package is still at pkg/config keeps it.
+	legacy := t.TempDir()
+	writeTypedConfigFile(t, legacy, configproto.ForProject(legacy).RootPath(), "syntax = \"proto3\";\n")
+	writeTypedConfigFile(t, legacy, "pkg/config/config_gen.go", "package config\n\ntype Config struct{}\n")
+	got = render(legacy)
+	if !strings.Contains(got, `"example.com/app/pkg/config"`) || strings.Contains(got, "internal/config") {
+		t.Errorf("a legacy-layout project must keep importing pkg/config:\n%s", got)
 	}
 }

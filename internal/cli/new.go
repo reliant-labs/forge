@@ -551,6 +551,17 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	if adopting {
 		fmt.Println("Adopting an existing project: forge.yaml starts the typed-config guardrail advisory (config.enforce_typed_access: warn), so `forge lint` reports the env reads already here instead of failing on them. Set it to error once they all read the typed config.")
 	}
+	// An in-place target that already has its own Go package where forge would
+	// generate the config or middleware package keeps it: forge generates
+	// into pkg/ instead, and forge.yaml's `layout:` records that.
+	var layoutPin config.LayoutConfig
+	if inPlace {
+		var notes []string
+		layoutPin, notes = inPlaceLayoutPins(targetPath)
+		for _, n := range notes {
+			fmt.Println(n)
+		}
+	}
 	modulePath, defaulted := defaultModulePath(modulePath, projectName)
 	if defaulted {
 		fmt.Printf("Go module path: %s (no --mod given; pass --mod github.com/<you>/%s to set the path you will publish under)\n", modulePath, projectName)
@@ -601,6 +612,7 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 			forgePin:           forgePin,
 			genInRootModule:    genInRootModule,
 			adopting:           adopting,
+			layout:             layoutPin,
 		},
 		bufPlugins: bufPluginsNormalized,
 		inPlace:    inPlace,
@@ -977,6 +989,10 @@ type newGeneratorConfig struct {
 	// adopting reports an in-place target that already holds a project
 	// (dirHoldsProject; generator.ProjectGenerator.Adopting).
 	adopting bool
+	// layout pins the generated config/middleware package to pkg/ where the
+	// adopted repo already owns that name under internal/ (inPlaceLayoutPins;
+	// generator.ProjectGenerator.Layout).
+	layout config.LayoutConfig
 	// connectMajor is the connect-go major writeScaffoldFiles resolved
 	// against the real target (resolveScaffoldConnectMajor), carried into
 	// a generator that may be rendering into a staging directory. Zero
@@ -1009,6 +1025,7 @@ func configureProjectGenerator(c newGeneratorConfig) (*generator.ProjectGenerato
 	gen.ForgePin = c.forgePin
 	gen.GenInRootModule = c.genInRootModule
 	gen.Adopting = c.adopting
+	gen.Layout = c.layout
 	gen.Claimable = newClaimable
 	gen.DeployedEnvs = newDeployedEnvs
 	gen.AuthNone = newAuthMode == authModeNone

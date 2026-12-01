@@ -38,6 +38,7 @@ var generatedPaths = []string{
 	"gen/config/v1/config.pb.go",
 	"internal/handlers/api/handlers_crud_ops_gen.go",
 	"handlers/api/handlers_gen.go",
+	"internal/middleware/procedures_gen.go",
 	"pkg/middleware/procedures_gen.go",
 	"internal/app/mounts_services_gen.go",
 	"mocks/api_service_mock_gen.go",

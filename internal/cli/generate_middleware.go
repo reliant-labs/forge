@@ -781,7 +781,7 @@ func generateConfigLoader(projectDir string, features config.FeaturesConfig, maj
 		return nil, fmt.Errorf("failed to generate config loader: %w", err)
 	}
 
-	fmt.Println("  ✅ Generated pkg/config/config.go")
+	fmt.Println("  ✅ Generated " + config.GoLayoutFor(projectDir).ConfigFile("config_gen.go"))
 
 	// Build the config field map and strip migration-related fields when
 	// migrations are disabled. The server template conditionally includes

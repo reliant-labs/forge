@@ -442,8 +442,8 @@ var _ = (*pb.RegisterV2Request)(nil)
 import "example.com/v2app/internal/handlers/items"
 type Components struct { Items *items.Service }
 `)
-			mod.Write(t, "pkg/config/config.go", "package config\ntype Config struct{}\n")
-			mod.Write(t, "pkg/middleware/middleware.go", `package middleware
+			mod.Write(t, "internal/config/config.go", "package config\ntype Config struct{}\n")
+			mod.Write(t, "internal/middleware/middleware.go", `package middleware
 import "github.com/reliant-labs/forge/pkg/authn"
 var ClaimsFromContext = authn.ClaimsFromContext
 `)

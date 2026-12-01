@@ -23,7 +23,7 @@ func genConfigGo(t *testing.T, messages []ConfigMessage) string {
 	if err := GenerateConfigLoader(messages, dir, nil); err != nil {
 		t.Fatalf("GenerateConfigLoader() error = %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "pkg", "config", "config_gen.go"))
+	data, err := os.ReadFile(filepath.Join(dir, "internal", "config", "config_gen.go"))
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -111,7 +111,7 @@ func TestGenerateConfigLoader_EmptyMessages(t *testing.T) {
 	if err := GenerateConfigLoader(nil, targetDir, nil); err != nil {
 		t.Fatalf("GenerateConfigLoader() error = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(targetDir, "pkg", "config", "config.go")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(targetDir, "internal", "config", "config.go")); !os.IsNotExist(err) {
 		t.Error("GenerateConfigLoader with empty messages should not create config.go")
 	}
 }

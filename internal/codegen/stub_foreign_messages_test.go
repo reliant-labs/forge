@@ -141,3 +141,77 @@ func TestGenerateMissingHandlerStubs_MessagesFromAnImportedProtoFile(t *testing.
 		})
 	}
 }
+
+// A message from an imported proto whose go_package lies outside the
+// project's gen/ tree — google.api.HttpBody, vendored as
+// proto/google/api/httpbody.proto with go_package
+// google.golang.org/genproto/googleapis/api/httpbody — is imported from that
+// go_package. Before, the stub derived <module>/gen/google/api from the
+// proto file's directory, a package that does not exist, so go mod tidy
+// failed on the scaffolded handler.
+func TestGenerateMissingHandlerStubs_ImportedMessageUsesItsGoPackage(t *testing.T) {
+	const httpbody = "google.golang.org/genproto/googleapis/api/httpbody"
+	svc := ServiceDef{
+		Name:       "RunService",
+		Package:    "acme.engine.v1",
+		GoPackage:  "github.com/test/acme/gen/acme/engine/v1",
+		PkgName:    "enginev1",
+		ProtoFile:  "acme/engine/v1/run.proto",
+		ModulePath: "github.com/test/acme",
+		Methods: []Method{{
+			Name: "StreamRunEvents", InputType: "StreamRunEventsRequest", OutputType: "HttpBody",
+			InputProtoFile: "acme/engine/v1/run.proto", OutputProtoFile: "google/api/httpbody.proto",
+			InputGoImportPath: "github.com/test/acme/gen/acme/engine/v1", OutputGoImportPath: httpbody,
+			ServerStreaming: true,
+		}},
+	}
+	for _, v2 := range []bool{false, true} {
+		t.Run(map[bool]string{false: "connect-v1", true: "connect-v2"}[v2], func(t *testing.T) {
+			project := t.TempDir()
+			if v2 {
+				writeConnectV2GoMod(t, project)
+			}
+			dir := filepath.Join(project, "internal", "handlers", "run")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "service.go"), []byte("package run\n\ntype Service struct{}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := GenerateMissingHandlerStubs(svc, project, dir, nil, nil); err != nil {
+				t.Fatalf("GenerateMissingHandlerStubs: %v", err)
+			}
+			body := readFile(t, filepath.Join(dir, RPCHandlerFileName("StreamRunEvents")))
+			if strings.Contains(body, "gen/google/api") {
+				t.Errorf("stub imports a package derived from the proto directory, which does not exist:\n%s", body)
+			}
+			// A v2 server-streaming signature names only the request; the
+			// response rides the per-rpc stream type.
+			if !v2 && !strings.Contains(body, `"`+httpbody+`"`) {
+				t.Errorf("stub does not import HttpBody from its go_package %s:\n%s", httpbody, body)
+			}
+			if _, unused, undefined := importsAndUses(t, filepath.Join(dir, RPCHandlerFileName("StreamRunEvents"))); len(unused) > 0 || len(undefined) > 0 {
+				t.Errorf("unused imports %v, undefined qualifiers %v:\n%s", unused, undefined, body)
+			}
+		})
+	}
+}
+
+// The mock resolves an imported message the same way: by its go_package
+// when the descriptor carries one, by the proto directory only for a
+// descriptor written by an older forge.
+func TestMockTypeResolver_PrefersCompiledGoPackage(t *testing.T) {
+	svc := ServiceDef{GoPackage: "github.com/test/acme/gen/acme/engine/v1", ProtoFile: "acme/engine/v1/run.proto", ModulePath: "github.com/test/acme"}
+	r := newMockTypeResolver(svc)
+	ref, imp := r.qualifyWithImport("HttpBody", "google/api/httpbody.proto", "google.golang.org/genproto/googleapis/api/httpbody")
+	if imp.Path != "google.golang.org/genproto/googleapis/api/httpbody" || ref != imp.Alias+".HttpBody" {
+		t.Errorf("with a go_package: got %q importing %+v", ref, imp)
+	}
+	_, legacy := newMockTypeResolver(svc).qualifyWithImport("HttpBody", "google/api/httpbody.proto", "")
+	if legacy.Path != "github.com/test/acme/gen/google/api" {
+		t.Errorf("without a go_package: got %+v, want the proto-directory fallback", legacy)
+	}
+	if ref, imp := newMockTypeResolver(svc).qualifyWithImport("Req", "acme/engine/v1/other.proto", svc.GoPackage); ref != "pb.Req" || imp != (GoImport{}) {
+		t.Errorf("a message in the service's own go_package: got %q importing %+v, want pb", ref, imp)
+	}
+}

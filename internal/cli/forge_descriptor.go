@@ -383,6 +383,12 @@ func extractService(file *protogen.File, svc *protogen.Service) codegen.ServiceD
 			Idempotency:     m.Desc.Options().(*descriptorpb.MethodOptions).GetIdempotencyLevel().String(),
 		}
 
+		// The messages' own go_package, so a stub imports a message from
+		// an imported proto (google.api.HttpBody) where protoc-gen-go puts
+		// it rather than under <module>/gen/<its proto directory>.
+		method.InputGoImportPath = string(m.Input.GoIdent.GoImportPath)
+		method.OutputGoImportPath = string(m.Output.GoIdent.GoImportPath)
+
 		// Read method-level options
 		if methodOpts := m.Desc.Options(); methodOpts != nil {
 			ext := proto.GetExtension(methodOpts, forgev1.E_Method)

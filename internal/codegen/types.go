@@ -166,6 +166,16 @@ type Method struct {
 	// referenced as an unresolved identifier.
 	InputProtoFile  string
 	OutputProtoFile string
+	// InputGoImportPath / OutputGoImportPath are the Go packages the
+	// input/output messages generate into: their declaring file's
+	// go_package, read off the compiled proto. A message from an imported
+	// proto outside the project's gen/ tree (google.api.HttpBody's
+	// google.golang.org/genproto/googleapis/api/httpbody) is imported from
+	// there, not from a path derived from its proto file's directory. Empty
+	// on descriptors written by older forge binaries; consumers then fall
+	// back to GoPackageForProtoFile.
+	InputGoImportPath  string `json:",omitempty"`
+	OutputGoImportPath string `json:",omitempty"`
 	// Activity is the rpc's activity declaration as forge/pkg/activity
 	// resolves it from the compiled descriptor — the same Resolve the
 	// runtime interceptor calls, so forgeconv-activity-declared judges

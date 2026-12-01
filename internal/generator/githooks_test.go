@@ -1,11 +1,13 @@
 package generator
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -286,10 +288,14 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hook := func(path, forgeBin string) (string, string, error) {
+	hookIn := func(path, forgeBin, stdin string) (string, string, error) {
 		t.Helper()
 		_ = os.Remove(log)
-		cmd := exec.Command(sh, "-c", PrePushHook, "pre-push", "origin", "https://example.com/r.git")
+		// Bounded: a hook whose dispatcher calls itself must fail the test,
+		// not hang it.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, sh, "-c", PrePushHook, "pre-push", "origin", "https://example.com/r.git")
 		cmd.Dir = repo
 		cmd.Env = append(os.Environ(), "PATH="+path+string(os.PathListSeparator)+tools, "FORGE_PRE_PUSH_FULL=", "FORGE_BIN="+forgeBin)
 		cmd.Stdin = strings.NewReader(stdin)
@@ -297,6 +303,7 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 		ran, _ := os.ReadFile(log)
 		return strings.TrimSpace(string(ran)), string(out), err
 	}
+	hook := func(path, forgeBin string) (string, string, error) { return hookIn(path, forgeBin, stdin) }
 	const lint = "lint --quiet --scope a.go"
 
 	both := t.TempDir()
@@ -317,6 +324,28 @@ func TestPrePushHook_FindsForge(t *testing.T) {
 	}
 	if ran, out, err := hook(t.TempDir(), ""); err == nil || ran != "" || !strings.Contains(out, "no forge to lint with") {
 		t.Errorf("no forge anywhere: ran %q (err=%v), want a refusal naming the fix\n%s", ran, err, out)
+	}
+
+	// FORGE_BIN naming the forge on PATH — bare, or with flags — runs that
+	// forge once. A dispatcher named forge called itself here, forever.
+	if ran, out, err := hook(both, "forge"); err != nil || ran != "forge "+lint {
+		t.Errorf("FORGE_BIN=forge: ran %q (err=%v), want exactly one PATH forge lint\n%s", ran, err, out)
+	}
+	if ran, out, err := hook(both, "forge --verbose"); err != nil || ran != "forge --verbose "+lint {
+		t.Errorf("FORGE_BIN='forge --verbose': ran %q (err=%v), want exactly one PATH forge lint with the flag\n%s", ran, err, out)
+	}
+
+	// A push with nothing to lint needs no forge: a ref deletion, and a
+	// tag on a commit the destination already has.
+	noForge := t.TempDir()
+	zero := strings.Repeat("0", 40)
+	if ran, out, err := hookIn(noForge, "", "(delete) "+zero+" refs/heads/old "+run("rev-parse", "HEAD")+"\n"); err != nil || ran != "" {
+		t.Errorf("a ref deletion with no forge: ran %q (err=%v), want it let through\n%s", ran, err, out)
+	}
+	run("update-ref", "refs/remotes/origin/main", "HEAD")
+	run("tag", "v1.0.0")
+	if ran, out, err := hookIn(noForge, "", "refs/tags/v1.0.0 "+run("rev-parse", "v1.0.0")+" refs/tags/v1.0.0 "+zero+"\n"); err != nil || ran != "" {
+		t.Errorf("a tag on a pushed commit with no forge: ran %q (err=%v), want it let through\n%s", ran, err, out)
 	}
 }
 

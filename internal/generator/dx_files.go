@@ -716,7 +716,9 @@ fi
 // The forge that lints is $FORGE_BIN when set (word-split, as the Taskfile's
 // FORGE_BIN is), else `forge` on PATH, else Reliant's `reliant forge`; with
 // none of them the push is refused with what to install, never let through
-// unlinted.
+// unlinted. It is resolved only when a lint runs (run_forge), so a push that
+// lints nothing — a ref deletion, a tag on a pushed commit — needs no forge.
+// The dispatcher is not named forge: FORGE_BIN=forge would call itself.
 //
 // Paths are read NUL-separated (-z), so a name git would quote (non-ASCII,
 // a space) reaches --scope as it is on disk. A path containing a newline
@@ -739,23 +741,26 @@ const PrePushHook = `#!/bin/sh
 # FORGE_PRE_PUSH_FULL=1 runs them here instead. Bypass with ` + "`git push --no-verify`" + `.
 set -e
 
-# The forge to lint with: $FORGE_BIN (as the Taskfile reads it), else forge
-# on PATH, else Reliant's.
-if [ -n "${FORGE_BIN:-}" ]; then
-	forge() { $FORGE_BIN "$@"; }
-elif command -v forge >/dev/null 2>&1; then
-	:
-elif command -v reliant >/dev/null 2>&1; then
-	forge() { reliant forge "$@"; }
-else
-	echo "pre-push: no forge to lint with: set FORGE_BIN, or put forge (or reliant) on PATH." >&2
-	echo "pre-push: bypass with git push --no-verify." >&2
-	exit 1
-fi
+# run_forge runs the forge to lint with: $FORGE_BIN (as the Taskfile reads
+# it), else forge on PATH, else Reliant's. Resolved only when a lint runs, so
+# a push with nothing to lint needs no forge.
+run_forge() {
+	if [ -n "${FORGE_BIN:-}" ]; then
+		$FORGE_BIN "$@"
+	elif command -v forge >/dev/null 2>&1; then
+		forge "$@"
+	elif command -v reliant >/dev/null 2>&1; then
+		reliant forge "$@"
+	else
+		echo "pre-push: no forge to lint with: set FORGE_BIN, or put forge (or reliant) on PATH." >&2
+		echo "pre-push: bypass with git push --no-verify." >&2
+		exit 1
+	fi
+}
 
 if [ -n "${FORGE_PRE_PUSH_FULL:-}" ]; then
-	forge lint
-	forge project audit
+	run_forge lint
+	run_forge project audit
 	exit
 fi
 
@@ -812,7 +817,7 @@ if [ $# -eq 0 ]; then
 	echo "pre-push: no changed file to lint"
 	exit 0
 fi
-forge lint --quiet "$@"
+run_forge lint --quiet "$@"
 `
 
 // forgeManagedHookHeader starts the second line (the one after the shebang)

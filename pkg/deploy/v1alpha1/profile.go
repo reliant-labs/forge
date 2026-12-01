@@ -176,26 +176,8 @@ var FieldProfiles = map[string]Profile{
 	"sidecars.args":    ProfileRestricted,
 	"sidecars.native":  ProfileRestricted,
 
-	"sidecars.env":                        ProfileRestricted,
-	"sidecars.env.name":                   ProfileRestricted,
-	"sidecars.env.value":                  ProfileRestricted,
-	"sidecars.env.managedSecret":          ProfileRestricted,
-	"sidecars.env.managedSecret.name":     ProfileRestricted,
-	"sidecars.env.managedSecret.optional": ProfileRestricted,
-	"sidecars.env.databaseRef":            ProfileRestricted,
-	"sidecars.env.databaseRef.name":       ProfileRestricted,
-	"sidecars.env.databaseRef.key":        ProfileRestricted,
-	"sidecars.env.bucketRef":              ProfileRestricted,
-	"sidecars.env.bucketRef.name":         ProfileRestricted,
-	"sidecars.env.bucketRef.key":          ProfileRestricted,
-	"sidecars.env.keyValueStoreRef":       ProfileRestricted,
-	"sidecars.env.keyValueStoreRef.name":  ProfileRestricted,
-	"sidecars.env.keyValueStoreRef.key":   ProfileRestricted,
-	"sidecars.env.workloadURL":            ProfileRestricted,
-	"sidecars.env.workloadURL.name":       ProfileRestricted,
-	"sidecars.env.secretRef":              ProfileFull,
-	"sidecars.env.configMapRef":           ProfileFull,
-	"sidecars.env.fieldRef":               ProfileFull,
+	// sidecars.env and its children inherit the main container's env
+	// classifications in init, since both use the same EnvVar type.
 
 	// A sidecar's ports are container ports only: Validate refuses expose,
 	// domains and allowedSourceCIDRs on one under every profile, and the
@@ -283,9 +265,6 @@ var fullOnlyReasons = map[string]string{
 	"version":                       "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"leaderElection":                "operators need cluster-scoped Kubernetes API access, which shared hosted nodes cannot grant until each hosted user runs in an isolated cluster (vcluster)",
 	"serviceAccountAnnotations":     "hosted workloads run under a platform-owned ServiceAccount; cloud workload identity is bound by the platform, never by the workload's author",
-	"sidecars.env.secretRef":        "a raw Secret name in a shared hosted namespace can address platform-owned Secrets; use managedSecret, which names a value in your environment's secret store",
-	"sidecars.env.configMapRef":     "a ConfigMap reference reads a namespace object you did not write; use value, or managedSecret for a credential",
-	"sidecars.env.fieldRef":         "the Downward API exposes pod and node placement, which the hosted platform owns",
 	"volumes":                       "a Secret, ConfigMap or PVC volume reads namespace objects you did not write; use storageGiB for a persistent disk, and env for configuration",
 	"serviceAccount":                "hosted workloads run under a platform-owned ServiceAccount; naming another one would borrow its identity",
 	"nodeSelector":                  "hosted placement (the isolation pool) is decided by the platform, never by the workload's author",
@@ -295,6 +274,21 @@ var fullOnlyReasons = map[string]string{
 	"podAnnotations":                "pod annotations drive platform integrations (mesh injection, runtime class, autoscalers) that the hosted platform owns",
 	"terminationGracePeriodSeconds": "the hosted platform sets the grace period, because it holds shared node capacity past SIGTERM; tune PRE_STOP_DELAY and SHUTDOWN_TIMEOUT, which it derives from",
 	"securityContext":               "the hosted platform owns the pod identity (uid, gid, filesystem) its isolation depends on",
+}
+
+func init() {
+	// Container.Env and WorkloadSpec.Env share EnvVar and the same security
+	// boundary. Keep their masks in lockstep when a new env channel is added.
+	for path, profile := range FieldProfiles {
+		if path == "env" || strings.HasPrefix(path, "env.") {
+			FieldProfiles["sidecars."+path] = profile
+		}
+	}
+	for path, reason := range fullOnlyReasons {
+		if strings.HasPrefix(path, "env.") {
+			fullOnlyReasons["sidecars."+path] = reason
+		}
+	}
 }
 
 // KindProfiles is the kind mask: the most restrictive profile each kind is

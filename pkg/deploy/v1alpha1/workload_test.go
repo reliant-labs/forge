@@ -186,6 +186,21 @@ func TestWorkloadValidateRestrictedProfile(t *testing.T) {
 	}
 }
 
+func TestSidecarEnvProfilesMatchMainContainer(t *testing.T) {
+	for path, profile := range FieldProfiles {
+		if path != "env" && !strings.HasPrefix(path, "env.") {
+			continue
+		}
+		sidecarPath := "sidecars." + path
+		if got, ok := FieldProfiles[sidecarPath]; !ok || got != profile {
+			t.Errorf("%s profile = %v (present %v), want %v", sidecarPath, got, ok, profile)
+		}
+		if got := FullOnlyReason(sidecarPath); got != FullOnlyReason(path) {
+			t.Errorf("%s reason = %q, want %q", sidecarPath, got, FullOnlyReason(path))
+		}
+	}
+}
+
 // TestFieldProfilesClassifyEverySpecField is the DEFAULT-DENY guarantee. It
 // walks WorkloadSpec by reflection, descending into every field some
 // restricted profile allows (so the EnvVar channels and Port/Probes fields

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.22.0] - 2026-12-01
+
+### Added
+
+- **releasehealth:** judge an endpoint's latency against its baseline when its before window is thin ([#3325](https://github.com/reliant-labs/forge/pull/3325))
+- **deploy:** key-value stores may burst to a full vCPU ([#3328](https://github.com/reliant-labs/forge/pull/3328))
+- **deploy:** render a CloudNativePG Pooler and lower pooled database refs ([#3241](https://github.com/reliant-labs/forge/pull/3241))
+
+### Fixed
+
+- **app:** say why an agent's daemon-bound session cannot delete an app, and where to run it instead ([#3326](https://github.com/reliant-labs/forge/pull/3326))
+- **scaffold:** buf breaking accepts the NO_SIDE_EFFECTS option forge lint asks reads to declare ([#3315](https://github.com/reliant-labs/forge/pull/3315))
+- **upgrade:** project upgrade --to <version> runs under that forge, so a staged upgrade works from a newer forge ([#3316](https://github.com/reliant-labs/forge/pull/3316))
+
 ## [v1.21.0] - 2026-12-01
 
 ### Added
@@ -10153,7 +10167,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.21.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.22.0...HEAD
+[v1.22.0]: https://github.com/reliant-labs/forge/compare/v1.21.0...v1.22.0
 [v1.21.0]: https://github.com/reliant-labs/forge/compare/v1.20.0...v1.21.0
 [v1.20.0]: https://github.com/reliant-labs/forge/compare/v1.19.0...v1.20.0
 [v1.19.0]: https://github.com/reliant-labs/forge/compare/v1.18.1...v1.19.0

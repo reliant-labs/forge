@@ -1942,7 +1942,7 @@ func runFrontendBufTS(ctx *pipelineContext) error {
 }
 
 // stepConfigLoader — was Step 3b.
-// Generate `pkg/config/config.go` from proto/<project>/config/v1 annotations.
+// Generate the config package's config_gen.go from proto/<project>/config/v1 annotations.
 // Populates ctx.ConfigFields so the bootstrap step (6) can wire env-
 // var loading without re-parsing the descriptor.
 func stepConfigLoader(ctx *pipelineContext) error {

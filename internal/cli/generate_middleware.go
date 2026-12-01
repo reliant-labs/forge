@@ -724,7 +724,7 @@ func packageHasTwoResultNew(dir string) bool {
 }
 
 // generateConfigLoader parses proto/<project>/config/v1/ for config protos with
-// ConfigFieldOptions annotations and generates pkg/config/config.go.
+// ConfigFieldOptions annotations and generates the config package's config_gen.go.
 // The features parameter controls which config fields make it into
 // cmd/server.go — when migrations are disabled, migration-related
 // fields (AutoMigrate, DatabaseUrl, pool tuning) are excluded from

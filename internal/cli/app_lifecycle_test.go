@@ -515,7 +515,7 @@ func TestAppDelete_StepUpRefusals(t *testing.T) {
 			[]string{"cannot send a step-up code", "verified email address"}},
 		{"bound token refused at the step-up", []string{"app", "delete"}, "shop\n",
 			map[string]error{"BeginAppStepUp": personLoginRequired("is bound to a daemon session")},
-			[]string{"refused to step up for the deletion of app \"shop\"", "bound to a daemon session", "Run `reliant auth login` in your own terminal"}},
+			[]string{"refused to step up for the deletion of app \"shop\"", "bound to a daemon session", "runs `reliant forge app delete` (or `--cancel`) in their own terminal"}},
 		{"too soon without a terminal", []string{"app", "delete", "--yes"}, "",
 			map[string]error{"BeginAppStepUp": &cloud.Error{Code: cloud.CodeResourceExhausted, Message: "a step-up code was sent a moment ago"}},
 			[]string{"less than a minute ago", "`forge app delete --yes --code-stdin`"}},
@@ -658,9 +658,13 @@ func TestAppDelete_PermissionDeniedNamesTheFix(t *testing.T) {
 		notWant []string
 	}{
 		// control-plane#4025's refusals, verbatim.
+		// An agent's forge under Reliant: its daemon's session answers
+		// whatever the person signs in with (0d322fce), so the refusal says
+		// why and where to run it instead, never to sign in and retry here.
 		{"bound token", personLoginRequired("is bound to a daemon session"),
-			[]string{"this token is bound to a daemon session", "Run `reliant auth login` in your own terminal", "`forge login` for standalone forge"},
-			[]string{"predates", "below admin"}},
+			[]string{"this token is bound to a daemon session", "even after `reliant auth login`", "7-day grace window",
+				"cannot be undone", "in their own terminal", "`forge login` for standalone forge", "Reliant web app", "`forge app teardown`"},
+			[]string{"predates", "below admin", "then re-run this"}},
 		{"automation token", personLoginRequired("is an org automation token, which acts as no one"),
 			[]string{"which acts as no one", "Run `reliant auth login` in your own terminal"}, []string{"predates"}},
 		{"mcp token", personLoginRequired("was issued to an MCP client"),
@@ -678,7 +682,7 @@ func TestAppDelete_PermissionDeniedNamesTheFix(t *testing.T) {
 		// A control plane that predates the reasons.
 		{"bound token, older control plane", &cloud.Error{Code: cloud.CodePermissionDenied,
 			Message: "a token bound to a daemon cannot delete an app"},
-			[]string{"Run `reliant auth login` in your own terminal", "predates"}, nil},
+			[]string{"a token bound to a daemon", "in their own terminal", "`forge app teardown`"}, []string{"then re-run this"}},
 		{"machine credential, older control plane", &cloud.Error{Code: cloud.CodePermissionDenied,
 			Message: "deleting an app needs a signed-in org owner or admin; machine credentials cannot schedule or cancel it"},
 			[]string{"machine credentials cannot", "Run `reliant auth login` in your own terminal", "predates"}, []string{"ask one"}},

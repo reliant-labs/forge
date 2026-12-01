@@ -77,6 +77,8 @@ func newNewCmd() *cobra.Command { //nolint:funlen // one cobra command: its flag
 		// connectFlag is --connect: the connect-go major a new service
 		// project's Go code targets (v1, the default, or v2).
 		connectFlag string
+		// envs is --envs: the environments a service project is born with.
+		envs []string
 	)
 
 	cmd := &cobra.Command{
@@ -223,6 +225,11 @@ checkout stop being the same source; drop the bridge with
 			defer func() { explicitForgeRoot, linkForgeDeclined = "", false }()
 			newClaimable = claimable
 			defer func() { newClaimable = false }()
+			newDeployedEnvs, err = resolveNewEnvs(cmd.Flags().Changed("envs"), envs, kindFlag, claimable)
+			if err != nil {
+				return err
+			}
+			defer func() { newDeployedEnvs = nil }()
 			newAuthMode, err = resolveNewAuthMode(cmd.Flags().Changed("auth-mode"), authMode, kindFlag, frontendNames)
 			if err != nil {
 				return err
@@ -264,6 +271,7 @@ checkout stop being the same source; drop the bridge with
 	cmd.Flags().BoolVar(&verify, "verify", false, "Compile the scaffold before returning: the bootstrap generate then ends with its go build check and a render of every deploy env (adds ~1s warm, ~40s on a cold build cache, and saturates the CPU while it runs). Off by default: the scaffold is deterministic and forge's own e2e corpus compiles it, and your first go build or forge generate pays for the same compile")
 	cmd.Flags().BoolVar(&claimable, "claimable", false, "Scaffold prod for an ANONYMOUS deploy: forge env deploy prod --claimable then publishes with no account and prints a claim link. prod declares control_plane = forge.ControlPlane {claimable = True} and sizes its hosted services and jobs to the claimable plan ("+deploy.ClaimableLimitsFallback().WorkloadShape()+", request and limit) instead of the billed shape band. A static site needs nothing extra")
 	cmd.Flags().StringVar(&connectFlag, "connect", "", "connect-go major of a service project: v2 (default; connectrpc.com/connect/v2) or v1 (connectrpc.com/connect). Chooses what go.mod requires; from then on forge generate reads the major from go.mod (a direct require of connectrpc.com/connect/v2 is v2). With --in-place and no --connect, the existing go.mod's major is kept")
+	cmd.Flags().StringSliceVar(&envs, "envs", nil, "Environments a service project is born with (comma-separated): dev, plus any of staging and prod, each hosted on Reliant (forge.OnHosted). Default: dev,staging,prod. --envs dev scaffolds the local loop alone, for a project that deploys nowhere yet or deploys with its own tooling (a Helm chart, its own CI): no hosted bindings, and no deploy workflow with nothing to deploy. 'forge env new <name> --from dev' adds an env later")
 	cmd.Flags().StringVar(&authMode, "auth-mode", "", "Sign-in system of a service project with a --frontend: native (default — managed identity, the dev IdP, sign-in pages and a route guard) or none (no sign-in at all: no identity, no dev IdP, a public frontend; forge scaffold births entity rpcs auth_required: false). Either way the API fails closed: an rpc answers anonymous callers only when its proto declares auth_required: false")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream every step's raw output — the package manager's install, the bootstrap generate, go mod tidy, git — instead of one line per step with the output kept in .forge/logs/project-new.log (also: git's explanation when the initial commit is skipped for want of a git identity)")
 
@@ -983,6 +991,7 @@ func configureProjectGenerator(c newGeneratorConfig) (*generator.ProjectGenerato
 	gen.GenInRootModule = c.genInRootModule
 	gen.Adopting = c.adopting
 	gen.Claimable = newClaimable
+	gen.DeployedEnvs = newDeployedEnvs
 	gen.AuthNone = newAuthMode == authModeNone
 	gen.ConnectMajor = c.connectMajor
 	if gen.ConnectMajor == 0 {
@@ -1598,6 +1607,63 @@ func autoLinkForge(kind string, link bool, adopted *adoptedForge) bool {
 // newClaimable is --claimable for the `project new` run in progress
 // (generator.ProjectGenerator.Claimable).
 var newClaimable bool
+
+// newDeployedEnvs is --envs for the `project new` run in progress, without
+// dev (generator.ProjectGenerator.DeployedEnvs): nil when not passed, so the
+// scaffold keeps every env it has always written.
+var newDeployedEnvs []string
+
+// newScaffoldEnvs are the environments `project new --envs` accepts, in
+// promotion order: the local loop, then the hosted envs the scaffold has a
+// template for. Any other env is `forge env new`'s.
+var newScaffoldEnvs = []string{"dev", "staging", "prod"}
+
+// resolveNewEnvs validates --envs. It returns nil when the flag was not
+// passed (every env, as before the flag existed), else the deployed envs
+// asked for in promotion order — empty for dev alone.
+//
+// dev is required: it is the env `forge env up` runs, and the scaffold's
+// frontend config, ports and seed data are all written against it.
+func resolveNewEnvs(changed bool, values []string, kindFlag string, claimable bool) ([]string, error) {
+	if !changed {
+		return nil, nil
+	}
+	if kind := strings.ToLower(strings.TrimSpace(kindFlag)); kind != "" && kind != config.ProjectKindService {
+		return nil, cliutil.UserErr("forge project new",
+			fmt.Sprintf("--envs picks the environments of a service project; --kind %s scaffolds dev, staging and prod", kind), "",
+			"drop --envs, and delete deploy/kcl/<env>/ for an env the project should not have")
+	}
+	asked := map[string]bool{}
+	for _, v := range values {
+		name := strings.ToLower(strings.TrimSpace(v))
+		if name == "" {
+			continue
+		}
+		if !slices.Contains(newScaffoldEnvs, name) {
+			return nil, cliutil.UserErr("forge project new",
+				fmt.Sprintf("--envs %q: project new scaffolds %s", v, strings.Join(newScaffoldEnvs, ", ")), "",
+				"name a subset of those (dev included); any other env is added after the scaffold with 'forge env new <name> --from <env>'")
+		}
+		asked[name] = true
+	}
+	if !asked["dev"] {
+		return nil, cliutil.UserErr("forge project new",
+			"--envs must include dev: it is the local loop `forge env up` runs, and the scaffold's ports, frontend config and seed data are written against it", "",
+			"add dev, e.g. --envs dev,prod")
+	}
+	deployed := []string{}
+	for _, name := range newScaffoldEnvs[1:] {
+		if asked[name] {
+			deployed = append(deployed, name)
+		}
+	}
+	if claimable && !asked["prod"] {
+		return nil, cliutil.UserErr("forge project new",
+			"--claimable scaffolds prod for an anonymous deploy, and --envs leaves prod out", "",
+			"add prod to --envs, or drop --claimable")
+	}
+	return deployed, nil
+}
 
 // newConnectMajor is --connect for the `project new` run in progress: zero
 // when not passed (the target's go.mod decides — newProjectConnectMajor for a

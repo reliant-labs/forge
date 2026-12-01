@@ -10,6 +10,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/codegen"
+	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -348,5 +349,40 @@ func assertDependantFixInactive(t *testing.T, fix, path, old string) {
 	tfWrite(t, dir, path, old)
 	if rep := runFix(t, dir, fix, true); rep.Changed() || len(rep.Next) != 0 || tfRead(t, dir, path) != old {
 		t.Fatalf("%s should be inactive in a binary that lacks the scaffold change: %+v", fix, rep)
+	}
+}
+
+// The hook forge wrote from v1.0.16 to v1.14 becomes today's hook, byte for
+// byte; an edited forge hook is listed, and a project's own hook is left
+// alone.
+func TestTemplateFix_PrePushPushedRefs(t *testing.T) {
+	t.Parallel()
+	old, err := os.ReadFile(filepath.Join("testdata", "githooks", "pre-push.v1.0.16"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rel = ".githooks/pre-push"
+	assertConverges(t, "pre-push-pushed-refs", rel, string(old), generator.PrePushHook)
+
+	for name, tc := range map[string]struct {
+		src      string
+		wantNext bool
+	}{
+		"an edited forge hook is listed": {src: strings.Replace(string(old), "set -e\n", "set -e\necho mine\n", 1), wantNext: true},
+		"the project's own hook is left": {src: "#!/bin/sh\n# our pre-push, which runs forge lint\nexec make lint\n"},
+		"today's hook is left":           {src: generator.PrePushHook},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			tfWrite(t, dir, rel, tc.src)
+			rep := runFix(t, dir, "pre-push-pushed-refs", true)
+			if rep.Changed() || tfRead(t, dir, rel) != tc.src {
+				t.Fatalf("must not rewrite, got %+v", rep)
+			}
+			if got := len(rep.Next) > 0; got != tc.wantNext {
+				t.Fatalf("listed = %v, want %v: %+v", got, tc.wantNext, rep.Next)
+			}
+		})
 	}
 }

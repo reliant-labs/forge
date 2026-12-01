@@ -61,12 +61,20 @@ func upgradeTargetOf(inv invocation, projectRoot string) (t delegateTarget, ok b
 	if inv.allow || forgecompat.SkewOverridden() || childOfThisForge() {
 		return delegateTarget{}, false
 	}
-	to := semver.Canonical(semverKey(inv.to))
+	version := "v" + strings.TrimPrefix(strings.TrimSpace(inv.to), "v")
+	to := semver.Canonical(version)
 	if to == "" {
 		return delegateTarget{}, false
 	}
+	// Canonical expands abbreviated versions but drops build metadata. Keep
+	// that identity: a +dirty target must never resolve to its clean release.
+	to += semver.Build(version)
 	binary := buildinfo.Version()
-	if skewed, known := pinSkew(to, binary, buildinfo.Current().Commit); !known || !skewed {
+	if forgecompat.DirtyVersion(to) {
+		if to == binary {
+			return delegateTarget{}, false
+		}
+	} else if skewed, known := pinSkew(to, binary, buildinfo.Current().Commit); !known || !skewed {
 		return delegateTarget{}, false
 	}
 	return delegateTarget{pin: to, binary: binary}, true

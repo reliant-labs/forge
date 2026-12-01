@@ -268,3 +268,23 @@ func TestNpmShim(t *testing.T) {
 		t.Fatalf("npm shim tests failed: %v\n%s", err, out)
 	}
 }
+
+// The release archives leave KCL's native runtime out (-tags no_libembed);
+// forge fetches the pinned library on first KCL use (internal/libkcl).
+// Dropping the tag would silently put ~19 MB back into every archive.
+func TestReleaseBuildLeavesOutTheEmbeddedLibKCL(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(repoFile(t, "scripts/build-release-assets.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, "go build") && strings.Contains(line, "./cmd/forge") || strings.Contains(line, "go build -trimpath") {
+			if !strings.Contains(line, "-tags no_libembed") {
+				t.Errorf("the release build does not pass -tags no_libembed: %s", strings.TrimSpace(line))
+			}
+			return
+		}
+	}
+	t.Fatal("found no go build line in scripts/build-release-assets.sh")
+}

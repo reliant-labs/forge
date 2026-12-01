@@ -105,6 +105,16 @@ On first render forge extracts KCL's native library (`libkcl.so`/`.dylib`, or
 loads it from there. Set `KCL_LIB_HOME` to use another directory, which is the
 fix when antivirus quarantines the DLL or `%TEMP%` is locked down.
 
+A source build like these embeds that library. The release archives (install.sh,
+install.ps1, npm, Homebrew) do not, which keeps them about 7 MB smaller: forge
+downloads the library once, on the first command that evaluates KCL, from
+kcl-lang/kcl's `kcl-lib-<version>-<os>-<arch>` release asset, verifies it against a
+sha256 compiled into forge, and keeps it in its tool cache (`$FORGE_TOOLS_CACHE`).
+Commands that never evaluate KCL never download it. On a machine about to go
+offline run `forge tools install libkcl`; `FORGE_TOOLS_MIRROR` serves it from a
+mirror of github.com; and with no network at all, set `FORGE_LIBKCL` to the
+library file extracted from that archive (checked against the same sha256).
+
 ### Repository layout
 
 ```

@@ -80,6 +80,8 @@ func kclPluginFailureEvidence(err error) string {
 		"          (antivirus quarantine, a read-only or redirected temp dir, or a bad KCL_LIB_HOME)",
 		"fix:      allow the library through antivirus, or point KCL_LIB_HOME at a writable directory",
 		"          forge may load native code from, then re-run `forge doctor`",
+		"          a release forge downloads the library on first use: offline, run",
+		"          `forge tools install libkcl` where there is network, or set FORGE_LIBKCL to the file",
 	}, "\n")
 }
 

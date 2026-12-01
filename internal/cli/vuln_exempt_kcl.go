@@ -66,6 +66,7 @@ import (
 	"kcl-lang.io/kcl-go/pkg/kcl"
 	"kcl-lang.io/kcl-go/pkg/spec/gpyrpc"
 
+	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -131,7 +132,12 @@ type kclAST struct {
 }
 
 func parseKCLForEdit(src string) (*kclAST, error) {
-	resp, err := kcl.Service().ParseFile(&gpyrpc.ParseFileArgs{Path: "main.k", Source: src})
+	// Through Serialized, the one entry into the native runtime: it loads
+	// the runtime with forge's plugin bridge (a release build fetches it
+	// first) and keeps this call off any concurrent evaluation.
+	resp, err := kclplugin.Serialized(func() (*gpyrpc.ParseFileResult, error) {
+		return kcl.Service().ParseFile(&gpyrpc.ParseFileArgs{Path: "main.k", Source: src})
+	})
 	if err != nil {
 		return nil, err
 	}

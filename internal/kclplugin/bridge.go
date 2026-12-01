@@ -1,6 +1,7 @@
 package kclplugin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"runtime"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/ebitengine/purego"
 	"kcl-lang.io/lib/go/native"
+
+	"github.com/reliant-labs/forge/internal/libkcl"
 )
 
 // methodArgs is the decoded argument list of one kcl_plugin.forge.* call.
@@ -178,6 +181,15 @@ func install() {
 			installErr = err
 			return
 		}
+		// A release build does not embed libkcl (-tags no_libembed): fetch
+		// the pinned, verified library before the loader looks for it. Free
+		// when it is embedded. Only this path reaches the native runtime, so
+		// no command that never evaluates KCL downloads it.
+		if _, err := libkcl.Provide(context.Background()); err != nil {
+			installErr = fmt.Errorf("load the KCL runtime: %w", err)
+			return
+		}
+		defer libkcl.Release()
 		native.NewNativeServiceClientWithPluginAgent(uint64(purego.NewCallback(proxy)))
 	})
 }

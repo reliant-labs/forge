@@ -19,7 +19,7 @@ import (
 func TestEveryArchivePinHasABinaryPin(t *testing.T) {
 	t.Parallel()
 	hexSum := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	for _, tool := range Tools() {
+	for _, tool := range append(Tools(), Libraries()...) {
 		if err := New().validate(tool); err != nil {
 			t.Errorf("%s: %v", tool.Name, err)
 		}
@@ -81,7 +81,7 @@ func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
 	}
 	f := New()
 	f.Client = http.DefaultClient
-	for _, tool := range Tools() {
+	for _, tool := range append(Tools(), Libraries()...) {
 		for asset, want := range tool.Checksums {
 			t.Run(asset, func(t *testing.T) {
 				dir := t.TempDir()
@@ -94,10 +94,7 @@ func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
 				if got != want {
 					t.Fatalf("archive sha256 %s, pinned %s", got, want)
 				}
-				bin := tool.Name
-				if strings.HasSuffix(asset, ".zip") {
-					bin += ".exe"
-				}
+				bin := tool.Binary(assetGOOS(t, tool, asset))
 				out := filepath.Join(dir, "bin")
 				if err := extractMember(path, asset, bin, out, 0o755); err != nil {
 					t.Fatal(err)
@@ -106,6 +103,96 @@ func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
 					t.Errorf("executable sha256 %s (%v), pinned %s", got, err, tool.BinaryChecksums[asset])
 				}
 			})
+		}
+	}
+}
+
+// assetGOOS is the GOOS whose archive of tool is asset.
+func assetGOOS(t *testing.T, tool Tool, asset string) string {
+	t.Helper()
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		for _, goarch := range []string{"amd64", "arm64", "ppc64le", "riscv64", "s390x"} {
+			if tool.Asset(goos, goarch) == asset {
+				return goos
+			}
+		}
+	}
+	t.Fatalf("%s: no platform names the archive %s", tool.Name, asset)
+	return ""
+}
+
+// libkcl's archives hold a shared library, not an executable named after
+// the tool: Files names the member per GOOS, and it installs and verifies
+// exactly as an executable does. A Files entry that would overwrite the
+// entry's manifest is refused before anything is fetched.
+func TestEnsureInstallsANamedLibrary(t *testing.T) {
+	t.Parallel()
+	const lib = "\x7fELF fake shared library"
+	archive := tarGz(t, "./libkcl.so", lib)
+	tool := Tool{Name: "libkcl", Version: "v1.2.3", Repo: "acme/kcl", AssetPattern: "kcl-lib-{version}-{goos}-{goarch}.{format}",
+		Files:     map[string]string{"linux": "libkcl.so", "windows": "kcl.dll"},
+		Checksums: map[string]string{}, BinaryChecksums: map[string]string{}}
+	asset := tool.Asset("linux", "amd64")
+	if asset != "kcl-lib-v1.2.3-linux-amd64.tar.gz" || tool.Binary("linux") != "libkcl.so" || tool.Binary("windows") != "kcl.dll" || tool.Binary("darwin") != "libkcl" {
+		t.Fatalf("asset %s, files %s/%s/%s", asset, tool.Binary("linux"), tool.Binary("windows"), tool.Binary("darwin"))
+	}
+	tool.Checksums[asset] = sum(archive)
+	tool.BinaryChecksums[asset] = sum([]byte(lib))
+	rel := newRelease(t)
+	rel.serve(tool, "linux", "amd64", archive)
+	f := rel.fetcher(t, "linux")
+	in, err := f.Ensure(context.Background(), tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(in.Path) != "libkcl.so" {
+		t.Errorf("installed %s, want libkcl.so", in.Path)
+	}
+	if got, err := os.ReadFile(in.Path); err != nil || string(got) != lib {
+		t.Errorf("library = %q, %v", got, err)
+	}
+	hits := rel.hits.Load()
+	if again, ok := f.Find(tool); !ok || again.Path != in.Path || rel.hits.Load() != hits {
+		t.Errorf("second lookup = %+v, %v (downloads %d -> %d), want a cache hit", again, ok, hits, rel.hits.Load())
+	}
+
+	bad := tool
+	bad.Files = map[string]string{"linux": manifestName}
+	if _, err := f.Ensure(context.Background(), bad); err == nil || !strings.Contains(err.Error(), "unsafe file name") {
+		t.Errorf("a file named like the manifest was accepted: %v", err)
+	}
+}
+
+// The real libkcl pin resolves to kcl-lang/kcl's kcl-lib archives, for every
+// platform kcl-lang.io/lib embeds a shared library for, at the KCL version
+// forge's other KCL pins name.
+func TestLibKCLPinResolves(t *testing.T) {
+	t.Parallel()
+	if LibKCL.Version != KCL.Version || LibKCL.Repo != "kcl-lang/kcl" || LibKCL.GoPackage != "" {
+		t.Fatalf("LibKCL = %+v", LibKCL)
+	}
+	files := map[string]string{"linux": "libkcl.so", "darwin": "libkcl.dylib", "windows": "kcl.dll"}
+	for _, p := range [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}, {"windows", "amd64"}, {"windows", "arm64"}} {
+		f := testFetcher(t.TempDir(), "https://github.com", p[0])
+		f.GOARCH = p[1]
+		if m := f.Method(LibKCL); m != MethodRelease {
+			t.Errorf("%s/%s: Method = %s, want release", p[0], p[1], m)
+		}
+		ext := ".tar.gz"
+		if p[0] == "windows" {
+			ext = ".zip"
+		}
+		want := "https://github.com/kcl-lang/kcl/releases/download/" + LibKCL.Version + "/kcl-lib-" + LibKCL.Version + "-" + p[0] + "-" + p[1] + ext
+		if got := f.URL(LibKCL); got != want {
+			t.Errorf("%s/%s: URL = %s, want %s", p[0], p[1], got, want)
+		}
+		if got := LibKCL.Binary(p[0]); got != files[p[0]] {
+			t.Errorf("%s: file %s, want %s", p[0], got, files[p[0]])
+		}
+	}
+	for _, tool := range append(Tools(), FirstUseTools()...) {
+		if tool.Name == LibKCL.Name {
+			t.Errorf("libkcl is listed as a tool; it is a library (Libraries)")
 		}
 	}
 }

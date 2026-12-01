@@ -7,6 +7,12 @@
 // packages) into every binary and test binary above the import. This package
 // links the embedded skill files and the code that renders them, and nothing
 // heavier; TestImportsStayLight holds that line.
+//
+// That includes the forge CLI's pinned-forge decision: pkg/forgepin.Resolve
+// answers only in a binary that links forge/cli, and returns
+// forgepin.ErrNotEmbedded otherwise. A host that moves its skill calls here
+// from forge/cli, and resolves pinned forges too, keeps
+// `import _ "github.com/reliant-labs/forge/cli"` in its main package.
 package skills
 
 import (

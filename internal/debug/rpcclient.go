@@ -7,16 +7,16 @@ import (
 	"net/rpc/jsonrpc"
 	"time"
 
-	"github.com/go-delve/delve/service/api"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
-// rpcClient is a minimal Delve JSON-RPC client. It deliberately avoids
-// importing delve's service/rpc2, which transitively pulls in
-// service/debugger and pkg/proc/native — a package that does not build on
-// windows/arm64 even though dlv itself runs there. Only service/api (pure
-// types) is imported. The wire types below mirror the In/Out structs in
-// delve v1.27.2 service/rpc2/server.go; the method names and call
-// sequences mirror service/rpc2/client.go.
+// rpcClient is a minimal Delve JSON-RPC client. It imports no delve
+// package: delve's service/rpc2 pulls in service/debugger and
+// pkg/proc/native (which does not build on windows/arm64), and even its
+// service/api links pkg/proc, so the wire shapes forge uses are declared in
+// dlvapi. The wire types below mirror the In/Out structs in delve v1.27.2
+// service/rpc2/server.go, with only the fields forge sends or reads; the
+// method names and call sequences mirror service/rpc2/client.go.
 type rpcClient struct {
 	client *rpc.Client
 }
@@ -28,7 +28,7 @@ func newRPCClient(addr string) (*rpcClient, error) {
 		return nil, fmt.Errorf("dialing delve at %s: %w", addr, err)
 	}
 	c := &rpcClient{client: conn}
-	if err := c.call("SetApiVersion", api.SetAPIVersionIn{APIVersion: 2}, &api.SetAPIVersionOut{}); err != nil {
+	if err := c.call("SetApiVersion", dlvapi.SetAPIVersionIn{APIVersion: 2}, &dlvapi.SetAPIVersionOut{}); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("negotiating delve API version: %w", err)
 	}
@@ -50,75 +50,69 @@ type (
 	detachIn struct{ Kill bool }        // DetachIn, :56
 	stateIn  struct{ NonBlocking bool } // StateIn, :105
 	stateOut struct {                   // StateOut, :110
-		State *api.DebuggerState `json:"State"`
+		State *dlvapi.DebuggerState `json:"State"`
 	}
 	commandOut struct { // CommandOut, :127
-		State api.DebuggerState
+		State dlvapi.DebuggerState
 	}
 	stacktraceIn struct { // StacktraceIn, :194
 		Id     int64 `json:"Id"` //nolint:revive // delve's wire name; ID would not decode
 		Depth  int
 		Full   bool
 		Defers bool
-		Opts   api.StacktraceOptions
-		Cfg    *api.LoadConfig
+		Cfg    *dlvapi.LoadConfig
 		Skip   int
 	}
 	stacktraceOut struct {
-		Locations []api.Stackframe `json:"Locations"`
+		Locations []dlvapi.Stackframe `json:"Locations"`
 	} // StacktraceOut, :204
 	listBreakpointsIn  struct{ All bool } // :253
 	listBreakpointsOut struct {
-		Breakpoints []*api.Breakpoint `json:"Breakpoints"`
+		Breakpoints []*dlvapi.Breakpoint `json:"Breakpoints"`
 	}
 	createBreakpointIn struct { // :267
-		Breakpoint          api.Breakpoint
+		Breakpoint          dlvapi.Breakpoint
 		LocExpr             string
 		SubstitutePathRules [][2]string
 		Suspended           bool
 	}
-	createBreakpointOut struct{ Breakpoint api.Breakpoint } // :275
-	clearBreakpointIn   struct {                            // :332
+	createBreakpointOut struct{ Breakpoint dlvapi.Breakpoint } // :275
+	clearBreakpointIn   struct {                               // :332
 		Id   int `json:"Id"` //nolint:revive // delve's wire name; ID would not decode
 		Name string
 	}
 	clearBreakpointOut struct {
-		Breakpoint *api.Breakpoint `json:"Breakpoint"`
+		Breakpoint *dlvapi.Breakpoint `json:"Breakpoint"`
 	} // :337
 	listLocalVarsIn struct { // :530
-		Scope api.EvalScope
-		Cfg   api.LoadConfig
+		Scope dlvapi.EvalScope
+		Cfg   dlvapi.LoadConfig
 	}
 	listLocalVarsOut struct {
-		Variables []api.Variable `json:"Variables"`
+		Variables []dlvapi.Variable `json:"Variables"`
 	}
 	listFunctionArgsIn struct { // :549
-		Scope api.EvalScope
-		Cfg   api.LoadConfig
+		Scope dlvapi.EvalScope
+		Cfg   dlvapi.LoadConfig
 	}
 	listFunctionArgsOut struct {
-		Args []api.Variable `json:"Args"`
+		Args []dlvapi.Variable `json:"Args"`
 	}
 	evalIn struct { // :568
-		Scope api.EvalScope
+		Scope dlvapi.EvalScope
 		Expr  string
-		Cfg   *api.LoadConfig
+		Cfg   *dlvapi.LoadConfig
 	}
 	evalOut struct {
-		Variable *api.Variable `json:"Variable"`
+		Variable *dlvapi.Variable `json:"Variable"`
 	}
 	listGoroutinesIn struct { // :667
-		Start   int
-		Count   int
-		Filters []api.ListGoroutinesFilter
-		api.GoroutineGroupingOptions
-		EvalScope *api.EvalScope
+		Start int
+		Count int
 	}
 	listGoroutinesOut struct { // :677
-		Goroutines    []*api.Goroutine `json:"Goroutines"`
-		Nextg         int              `json:"Nextg"`
-		Groups        []api.GoroutineGroup
-		TooManyGroups bool
+		Goroutines []*dlvapi.Goroutine `json:"Goroutines"`
+		Nextg      int                 `json:"Nextg"`
 	}
 )
 
@@ -168,7 +162,7 @@ func (c *rpcClient) detachTimeout(kill bool, d time.Duration) error {
 // stateNonBlockingTimeout is GetStateNonBlocking with a bound. NonBlocking
 // only spares the wait for Delve's target lock; the transport still waits for
 // a reply, which a wedged server never sends.
-func (c *rpcClient) stateNonBlockingTimeout(d time.Duration) (*api.DebuggerState, error) {
+func (c *rpcClient) stateNonBlockingTimeout(d time.Duration) (*dlvapi.DebuggerState, error) {
 	var out stateOut
 	if err := c.callTimeout("State", stateIn{NonBlocking: true}, &out, d); err != nil {
 		// A timed-out call may still write out later: never read it.
@@ -178,15 +172,15 @@ func (c *rpcClient) stateNonBlockingTimeout(d time.Duration) (*api.DebuggerState
 }
 
 // haltTimeout stops a running target; it returns once the target is halted.
-func (c *rpcClient) haltTimeout(d time.Duration) (*api.DebuggerState, error) {
+func (c *rpcClient) haltTimeout(d time.Duration) (*dlvapi.DebuggerState, error) {
 	var out commandOut
-	err := c.callTimeout("Command", api.DebuggerCommand{Name: api.Halt}, &out, d)
+	err := c.callTimeout("Command", dlvapi.DebuggerCommand{Name: dlvapi.Halt}, &out, d)
 	return &out.State, err
 }
 
 // listBreakpointsTimeout is ListBreakpoints with a bound: release's cleanup
 // must not hang on a server that answered State and then stalled.
-func (c *rpcClient) listBreakpointsTimeout(d time.Duration) ([]*api.Breakpoint, error) {
+func (c *rpcClient) listBreakpointsTimeout(d time.Duration) ([]*dlvapi.Breakpoint, error) {
 	var out listBreakpointsOut
 	if err := c.callTimeout("ListBreakpoints", listBreakpointsIn{false}, &out, d); err != nil {
 		// A timed-out call may still write out later: never read it.
@@ -204,7 +198,7 @@ func (c *rpcClient) clearBreakpointTimeout(id int, d time.Duration) error {
 // written before Go returns, and a multi-client dlv keeps running the target
 // after this connection closes (dlv's own --continue does the same).
 func (c *rpcClient) resume() error {
-	call := c.client.Go("RPCServer.Command", &api.DebuggerCommand{Name: api.Continue}, new(commandOut), make(chan *rpc.Call, 1))
+	call := c.client.Go("RPCServer.Command", &dlvapi.DebuggerCommand{Name: dlvapi.Continue}, new(commandOut), make(chan *rpc.Call, 1))
 	select {
 	case <-call.Done:
 		// Only a send failure completes this fast; a real Continue returns
@@ -216,9 +210,9 @@ func (c *rpcClient) resume() error {
 }
 
 // continueCmd resumes the target and waits, until deadline, for it to stop.
-func (c *rpcClient) continueCmd(deadline <-chan time.Time) (*api.DebuggerState, error) {
+func (c *rpcClient) continueCmd(deadline <-chan time.Time) (*dlvapi.DebuggerState, error) {
 	var out commandOut
-	if err := await(c.client.Go("RPCServer.Command", &api.DebuggerCommand{Name: api.Continue}, &out, nil), deadline); err != nil {
+	if err := await(c.client.Go("RPCServer.Command", &dlvapi.DebuggerCommand{Name: dlvapi.Continue}, &out, nil), deadline); err != nil {
 		return nil, err
 	}
 	return &out.State, nil
@@ -226,7 +220,7 @@ func (c *rpcClient) continueCmd(deadline <-chan time.Time) (*api.DebuggerState, 
 
 // waitState waits, until deadline, for a running target to stop: a blocking
 // State call returns only once Delve's target lock is free.
-func (c *rpcClient) waitState(deadline <-chan time.Time) (*api.DebuggerState, error) {
+func (c *rpcClient) waitState(deadline <-chan time.Time) (*dlvapi.DebuggerState, error) {
 	var out stateOut
 	if err := await(c.client.Go("RPCServer.State", stateIn{NonBlocking: false}, &out, nil), deadline); err != nil {
 		return nil, err
@@ -241,82 +235,82 @@ func (c *rpcClient) waitState(deadline <-chan time.Time) (*api.DebuggerState, er
 func (c *rpcClient) Disconnect(cont bool) error {
 	if cont {
 		out := new(commandOut)
-		c.client.Go("RPCServer.Command", &api.DebuggerCommand{Name: api.Continue}, out, nil)
+		c.client.Go("RPCServer.Command", &dlvapi.DebuggerCommand{Name: dlvapi.Continue}, out, nil)
 	}
 	return c.client.Close()
 }
 
-func (c *rpcClient) GetState() (*api.DebuggerState, error) {
+func (c *rpcClient) GetState() (*dlvapi.DebuggerState, error) {
 	var out stateOut
 	err := c.call("State", stateIn{NonBlocking: false}, &out)
 	return out.State, err
 }
 
-func (c *rpcClient) GetStateNonBlocking() (*api.DebuggerState, error) {
+func (c *rpcClient) GetStateNonBlocking() (*dlvapi.DebuggerState, error) {
 	var out stateOut
 	err := c.call("State", stateIn{NonBlocking: true}, &out)
 	return out.State, err
 }
 
-func (c *rpcClient) command(name string) (*api.DebuggerState, error) {
+func (c *rpcClient) command(name string) (*dlvapi.DebuggerState, error) {
 	var out commandOut
-	err := c.call("Command", api.DebuggerCommand{Name: name}, &out)
+	err := c.call("Command", dlvapi.DebuggerCommand{Name: name}, &out)
 	return &out.State, err
 }
 
-func (c *rpcClient) Next() (*api.DebuggerState, error)    { return c.command(api.Next) }
-func (c *rpcClient) Step() (*api.DebuggerState, error)    { return c.command(api.Step) }
-func (c *rpcClient) StepOut() (*api.DebuggerState, error) { return c.command(api.StepOut) }
+func (c *rpcClient) Next() (*dlvapi.DebuggerState, error)    { return c.command(dlvapi.Next) }
+func (c *rpcClient) Step() (*dlvapi.DebuggerState, error)    { return c.command(dlvapi.Step) }
+func (c *rpcClient) StepOut() (*dlvapi.DebuggerState, error) { return c.command(dlvapi.StepOut) }
 
-func (c *rpcClient) CreateBreakpoint(bp *api.Breakpoint) (*api.Breakpoint, error) {
+func (c *rpcClient) CreateBreakpoint(bp *dlvapi.Breakpoint) (*dlvapi.Breakpoint, error) {
 	return c.createBreakpoint(createBreakpointIn{Breakpoint: *bp})
 }
 
 // createBreakpoint is CreateBreakpoint with the full request: LocExpr lets
 // Delve resolve a location expression (`file.go:42` by path suffix).
-func (c *rpcClient) createBreakpoint(in createBreakpointIn) (*api.Breakpoint, error) {
+func (c *rpcClient) createBreakpoint(in createBreakpointIn) (*dlvapi.Breakpoint, error) {
 	var out createBreakpointOut
 	err := c.call("CreateBreakpoint", in, &out)
 	return &out.Breakpoint, err
 }
 
-func (c *rpcClient) ClearBreakpoint(id int) (*api.Breakpoint, error) {
+func (c *rpcClient) ClearBreakpoint(id int) (*dlvapi.Breakpoint, error) {
 	var out clearBreakpointOut
 	err := c.call("ClearBreakpoint", clearBreakpointIn{Id: id}, &out)
 	return out.Breakpoint, err
 }
 
-func (c *rpcClient) ListBreakpoints(all bool) ([]*api.Breakpoint, error) {
+func (c *rpcClient) ListBreakpoints(all bool) ([]*dlvapi.Breakpoint, error) {
 	var out listBreakpointsOut
 	err := c.call("ListBreakpoints", listBreakpointsIn{all}, &out)
 	return out.Breakpoints, err
 }
 
-func (c *rpcClient) Stacktrace(goroutineID int64, depth, skip int, opts api.StacktraceOptions, cfg *api.LoadConfig) ([]api.Stackframe, error) {
+func (c *rpcClient) Stacktrace(goroutineID int64, depth, skip int, cfg *dlvapi.LoadConfig) ([]dlvapi.Stackframe, error) {
 	var out stacktraceOut
-	err := c.call("Stacktrace", stacktraceIn{Id: goroutineID, Depth: depth, Opts: opts, Cfg: cfg, Skip: skip}, &out)
+	err := c.call("Stacktrace", stacktraceIn{Id: goroutineID, Depth: depth, Cfg: cfg, Skip: skip}, &out)
 	return out.Locations, err
 }
 
-func (c *rpcClient) ListGoroutines(start, count int) ([]*api.Goroutine, int, error) {
+func (c *rpcClient) ListGoroutines(start, count int) ([]*dlvapi.Goroutine, int, error) {
 	var out listGoroutinesOut
 	err := c.call("ListGoroutines", listGoroutinesIn{Start: start, Count: count}, &out)
 	return out.Goroutines, out.Nextg, err
 }
 
-func (c *rpcClient) ListLocalVariables(scope api.EvalScope, cfg api.LoadConfig) ([]api.Variable, error) {
+func (c *rpcClient) ListLocalVariables(scope dlvapi.EvalScope, cfg dlvapi.LoadConfig) ([]dlvapi.Variable, error) {
 	var out listLocalVarsOut
 	err := c.call("ListLocalVars", listLocalVarsIn{scope, cfg}, &out)
 	return out.Variables, err
 }
 
-func (c *rpcClient) ListFunctionArgs(scope api.EvalScope, cfg api.LoadConfig) ([]api.Variable, error) {
+func (c *rpcClient) ListFunctionArgs(scope dlvapi.EvalScope, cfg dlvapi.LoadConfig) ([]dlvapi.Variable, error) {
 	var out listFunctionArgsOut
 	err := c.call("ListFunctionArgs", listFunctionArgsIn{scope, cfg}, &out)
 	return out.Args, err
 }
 
-func (c *rpcClient) EvalVariable(scope api.EvalScope, expr string, cfg api.LoadConfig) (*api.Variable, error) {
+func (c *rpcClient) EvalVariable(scope dlvapi.EvalScope, expr string, cfg dlvapi.LoadConfig) (*dlvapi.Variable, error) {
 	var out evalOut
 	err := c.call("Eval", evalIn{scope, expr, &cfg}, &out)
 	return out.Variable, err

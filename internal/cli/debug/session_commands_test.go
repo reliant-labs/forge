@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-delve/delve/service/api"
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/cli/factory"
 	dbgsvc "github.com/reliant-labs/forge/internal/debug"
+	"github.com/reliant-labs/forge/internal/debug/dlvapi"
 )
 
 // runCmd executes a subcommand with args and returns what it printed.
@@ -325,7 +325,7 @@ func TestContinue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cmds, _, _, _ := f.snapshot(); !slices.Equal(cmds, []string{api.Continue}) {
+		if cmds, _, _, _ := f.snapshot(); !slices.Equal(cmds, []string{dlvapi.Continue}) {
 			t.Errorf("commands = %v, want one continue", cmds)
 		}
 		var st dbgsvc.StopState
@@ -342,7 +342,7 @@ func TestContinue(t *testing.T) {
 		if err != nil || !strings.Contains(out, "Target resumed (running)") {
 			t.Fatalf("out=%q err=%v", out, err)
 		}
-		waitFor(t, "the continue to reach dlv", func() bool { cmds, _, _, _ := f.snapshot(); return slices.Contains(cmds, api.Continue) })
+		waitFor(t, "the continue to reach dlv", func() bool { cmds, _, _, _ := f.snapshot(); return slices.Contains(cmds, dlvapi.Continue) })
 		if !loadTestSession(t).Resumed {
 			t.Error("--no-wait must mark the session resumed")
 		}
@@ -426,9 +426,9 @@ func TestSteps(t *testing.T) {
 		command string
 		errWrap string
 	}{
-		{"step over", newStepCmd, api.Next, "stepping over"},
-		{"step in", newStepInCmd, api.Step, "stepping in"},
-		{"step out", newStepOutCmd, api.StepOut, "stepping out"},
+		{"step over", newStepCmd, dlvapi.Next, "stepping over"},
+		{"step in", newStepInCmd, dlvapi.Step, "stepping in"},
+		{"step out", newStepOutCmd, dlvapi.StepOut, "stepping out"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -472,7 +472,7 @@ func TestSteps(t *testing.T) {
 		if _, _, err := runCmd(t, newStepCmd(noFactory)); err != nil {
 			t.Fatal(err)
 		}
-		if cmds, _, _, _ := f.snapshot(); !slices.Equal(cmds, []string{api.Halt, api.Next}) {
+		if cmds, _, _, _ := f.snapshot(); !slices.Equal(cmds, []string{dlvapi.Halt, dlvapi.Next}) {
 			t.Errorf("commands = %v, want halt then next", cmds)
 		}
 	})
@@ -491,16 +491,16 @@ func TestInspection(t *testing.T) {
 	newFake := func() *fakeDlvServer {
 		return &fakeDlvServer{
 			state:  stoppedAt("/app/h.go", 30, "app.h", nil),
-			locals: []api.Variable{intVar("n", "3"), {Name: "req", Type: "*Req", Value: "0xc0", Children: []api.Variable{intVar("ID", "9")}}},
-			args:   []api.Variable{{Name: "ctx", Type: "context.Context", Value: "ctx"}},
-			eval:   &api.Variable{Name: "len(items)", Type: "int", Value: "4"},
-			stack: []api.Stackframe{
-				{Location: api.Location{File: "/app/h.go", Line: 30, Function: &api.Function{Name_: "app.h"}}, Arguments: []api.Variable{intVar("a", "1")}},
-				{Location: api.Location{File: "/app/main.go", Line: 8, Function: &api.Function{Name_: "main.main"}}},
+			locals: []dlvapi.Variable{intVar("n", "3"), {Name: "req", Type: "*Req", Value: "0xc0", Children: []dlvapi.Variable{intVar("ID", "9")}}},
+			args:   []dlvapi.Variable{{Name: "ctx", Type: "context.Context", Value: "ctx"}},
+			eval:   &dlvapi.Variable{Name: "len(items)", Type: "int", Value: "4"},
+			stack: []dlvapi.Stackframe{
+				{Location: dlvapi.Location{File: "/app/h.go", Line: 30, Function: &dlvapi.Function{Name_: "app.h"}}, Arguments: []dlvapi.Variable{intVar("a", "1")}},
+				{Location: dlvapi.Location{File: "/app/main.go", Line: 8, Function: &dlvapi.Function{Name_: "main.main"}}},
 			},
-			goroutines: []*api.Goroutine{
-				{ID: 1, Status: 4, CurrentLoc: api.Location{File: "/rt/proc.go", Line: 1, Function: &api.Function{Name_: "runtime.gopark"}}},
-				{ID: 2, Status: 2, UserCurrentLoc: api.Location{File: "/app/w.go", Line: 12, Function: &api.Function{Name_: "app.work"}}, CurrentLoc: api.Location{File: "/rt/x.go", Line: 1}},
+			goroutines: []*dlvapi.Goroutine{
+				{ID: 1, Status: 4, CurrentLoc: dlvapi.Location{File: "/rt/proc.go", Line: 1, Function: &dlvapi.Function{Name_: "runtime.gopark"}}},
+				{ID: 2, Status: 2, UserCurrentLoc: dlvapi.Location{File: "/app/w.go", Line: 12, Function: &dlvapi.Function{Name_: "app.work"}}, CurrentLoc: dlvapi.Location{File: "/rt/x.go", Line: 1}},
 				{ID: 3, Status: 99},
 			},
 		}
@@ -642,7 +642,7 @@ func TestInspection(t *testing.T) {
 		if _, _, err := runCmd(t, newStackCmd(noFactory)); err != nil {
 			t.Fatal(err)
 		}
-		if cmds, _, _, _ := f.snapshot(); !slices.Equal(cmds, []string{api.Halt}) {
+		if cmds, _, _, _ := f.snapshot(); !slices.Equal(cmds, []string{dlvapi.Halt}) {
 			t.Errorf("commands = %v, want a halt", cmds)
 		}
 	})

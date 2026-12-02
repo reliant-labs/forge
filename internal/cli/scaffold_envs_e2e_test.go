@@ -55,7 +55,7 @@ func TestE2EScaffoldDevOnlyProject(t *testing.T) {
 	// new` renders the deployed shape `project new` gives prod — not a copy
 	// of dev's local lifecycle and host processes — with the API and the
 	// migration job bound to a cluster you operate.
-	runCmd(t, projectDir, forgeBin, "env", "new", "prod", "--from", "dev", "--bind", "api=cluster", "--bind", "migrate=cluster")
+	runCmd(t, projectDir, forgeBin, "env", "new", "prod", "--from", "dev", "--shape", "deployed", "--bind", "api=cluster", "--bind", "migrate=cluster")
 	prod := readFileE2E(t, filepath.Join(projectDir, "deploy", "kcl", "prod", "main.k"))
 	for _, want := range []string{"_on_cluster(_api)", "_on_cluster(wl.migrate)", "import ..base.env as envbase"} {
 		if !strings.Contains(prod, want) {

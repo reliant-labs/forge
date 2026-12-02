@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"github.com/reliant-labs/forge/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,10 +43,10 @@ func TestNewEnv_FromLocalEnvRendersTheDeployedShape(t *testing.T) {
 	root := devOnlyProject(t)
 	withCwd(t, root, func() {
 		// No --from: dev is the only env to derive from.
-		if err := runNewEnvShaped(context.Background(), "staging", "", "", false, false, nil); err != nil {
+		if err := runNewEnvShaped(context.Background(), "staging", "", envShapeDeployed, false, false, nil); err != nil {
 			t.Fatalf("env new (auto-picked dev): %v", err)
 		}
-		if err := runNewEnvShaped(context.Background(), "prod", "dev", "", false, false, []string{"migrate=cluster"}); err != nil {
+		if err := runNewEnvShaped(context.Background(), "prod", "dev", envShapeDeployed, false, false, []string{"migrate=cluster"}); err != nil {
 			t.Fatalf("env new: %v", err)
 		}
 	})
@@ -82,7 +84,7 @@ func TestNewEnv_DeployedShapeKeepsTheProjectsBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	withCwd(t, root, func() {
-		if err := runNewEnvShaped(context.Background(), "prod", "dev", "", false, false, nil); err != nil {
+		if err := runNewEnvShaped(context.Background(), "prod", "dev", envShapeDeployed, false, false, nil); err != nil {
 			t.Fatalf("env new: %v", err)
 		}
 	})
@@ -119,6 +121,51 @@ func TestNewEnv_DeployableSourceStillCopies(t *testing.T) {
 	}
 	if auto, copied := render(""), render(envShapeCopy); auto != copied {
 		t.Errorf("unnamed --shape from a deployable env is no longer the copy:\n--- auto\n%s\n--- copy\n%s", auto, copied)
+	}
+}
+
+func TestNewEnv_DefaultCopiesLocalSource(t *testing.T) {
+	for _, site := range []bool{false, true} {
+		t.Run(fmt.Sprintf("site=%v", site), func(t *testing.T) {
+			root := writeProjectFixture(t, "dev")
+			if site {
+				if err := generator.WriteSiteScaffold(root, "landing", generator.HarnessNone, generator.SiteFrontend{Name: "web", Type: "vite", PublicDir: "dist"}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				path := filepath.Join(root, "deploy", "kcl", "dev", "main.k")
+				if err := os.WriteFile(path, []byte("lifecycle = \"local\"\ncustom = \"keep me\"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			withCwd(t, root, func() {
+				if err := runNewEnv(context.Background(), "preview", "dev", false, false); err != nil {
+					t.Fatal(err)
+				}
+			})
+			got := readEnvFile(t, root, "preview/main.k")
+			if !generator.LocalEnvLifecycle(got) {
+				t.Fatal("default invocation lost the local lifecycle")
+			}
+			for _, want := range []string{`custom = "keep me"`} {
+				if site {
+					want = `path = "."`
+				}
+				if !strings.Contains(got, want) {
+					t.Fatalf("copy lost %q:\n%s", want, got)
+				}
+			}
+		})
+	}
+}
+
+func TestDeployedFrontendTopology(t *testing.T) {
+	got := deployedFrontendTopology([]FrontendEntity{
+		{Name: "web", Path: "apps/client", Type: "vite", PublicDir: "build/site"},
+		{Name: "docs", Type: "nextjs", PublicDir: "out", Source: &config.GitSource{Repo: "github.com/acme/docs", Ref: "v1", Subdir: "site"}},
+	})
+	if len(got) != 2 || got[0].Path != "apps/client" || got[0].Type != "vite" || got[0].PublicDir != "build/site" || got[1].SourceRef != "v1" || got[1].SourceSubdir != "site" || got[1].Path != "" {
+		t.Fatalf("lost frontend topology: %+v", got)
 	}
 }
 

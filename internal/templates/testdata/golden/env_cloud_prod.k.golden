@@ -147,6 +147,7 @@ _web_frontend = forge.Frontend {
     public_dir = "out"
 }
 
+
 _bundle = forge.Bundle {
     project = "shop"
     # Continuous profiles ON: the platform stores them, and `forge pgo pull

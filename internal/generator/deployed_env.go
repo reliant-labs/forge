@@ -95,7 +95,7 @@ func (s envShape) data(env string) templates.EnvTemplateData {
 
 // envShapeFromTree derives an existing project's envShape from its tree and
 // forge.yaml, with the scaffold's own rules (generateKCLDeploy).
-func envShapeFromTree(projectDir string, cfg *config.ProjectConfig) envShape {
+func envShapeFromTree(projectDir string, cfg *config.ProjectConfig, frontends ...templates.EnvFrontend) envShape {
 	s := envShape{
 		Name:          cfg.Name,
 		Module:        cfg.ModulePath,
@@ -104,11 +104,10 @@ func envShapeFromTree(projectDir string, cfg *config.ProjectConfig) envShape {
 		Roots:         codegen.GraphComposition(projectDir),
 		Observability: cfg.Features.ObservabilityEnabled(),
 	}
-	if len(cfg.Frontends) > 0 {
-		s.FrontendName = cfg.Frontends[0].Name
-		s.FrontendRoutes = slices.Clone(cfg.Frontends[0].Routes)
+	if len(frontends) > 0 {
+		s.FrontendName = frontends[0].Name
 	}
-	hasFrontend := s.FrontendName != ""
+	hasFrontend := len(frontends) > 0
 	s.HasDatabase = s.Migrations || cfg.Features.ORMEnabled() || (len(s.Born) > 0 && hasFrontend)
 	s.Identity = hasFrontend && s.hasBackend() && codegen.ProjectDeclaresIdentity(projectDir)
 	return s
@@ -133,12 +132,13 @@ type EnvFile struct {
 // It is how `forge env new` makes a deployed env from a local one (a project
 // born with `forge project new --envs dev`): a copy of dev would carry its
 // local lifecycle, its k3d cluster and its host-process infrastructure.
-func RenderDeployedEnv(projectDir string, cfg *config.ProjectConfig, env string) ([]EnvFile, error) {
+func RenderDeployedEnv(projectDir string, cfg *config.ProjectConfig, env string, frontends ...templates.EnvFrontend) ([]EnvFile, error) {
 	if env == codegen.DevEnvName {
 		return nil, fmt.Errorf("%s is the local loop, not a deployed env", env)
 	}
-	s := envShapeFromTree(projectDir, cfg)
+	s := envShapeFromTree(projectDir, cfg, frontends...)
 	data := s.data(env)
+	data.Frontends = frontends
 	tmpl := s.template(env)
 	main, err := templates.DeployTemplates().Render(tmpl, data)
 	if err != nil {

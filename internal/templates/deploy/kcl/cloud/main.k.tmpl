@@ -183,14 +183,27 @@ _on_bucket = lambda f: forge.Frontend -> forge.Frontend {
 # and opts the env in to replay ingestion; False stops both. DNT/GPC and the
 # app's consent gate still win.
 _session_replay = True
-_{{.FrontendIdent}}_frontend = forge.Frontend {
+{{if .Frontends}}{{range .Frontends}}_{{.Ident}}_frontend = forge.Frontend {
+    name = {{printf "%q" .Name}}
+{{if .SourceRepo}}    source = forge.GitSource {
+        repo = {{printf "%q" .SourceRepo}}
+        ref = {{printf "%q" .SourceRef}}
+{{if .SourceSubdir}}        subdir = {{printf "%q" .SourceSubdir}}
+{{end}}    }
+{{else}}    path = {{printf "%q" .Path}}
+{{end}}{{if ne .Type "nextjs"}}    type = {{printf "%q" .Type}}
+{{end}}    telemetry = forge.BrowserTelemetry {replay = _session_replay}
+{{if .Routes}}    routes = [{{range .Routes}}{{printf "%q" .}}, {{end}}]
+{{end}}    public_dir = {{printf "%q" .PublicDir}}
+}
+{{end}}{{else}}_{{.FrontendIdent}}_frontend = forge.Frontend {
     name = "{{.FrontendName}}"
     path = "frontends/{{.FrontendName}}"
     telemetry = forge.BrowserTelemetry {replay = _session_replay}
 {{if .FrontendRoutes}}    routes = [{{range .FrontendRoutes}}{{printf "%q" .}}, {{end}}]
 {{end}}    public_dir = "out"
 }
-{{- end}}
+{{end}}{{- end}}
 
 _bundle = forge.Bundle {
     project = "{{.ProjectName}}"
@@ -236,8 +249,9 @@ _bundle = forge.Bundle {
     # line, or as an env is created: `forge env new <name> --bind
     # {{.FrontendName}}=bucket`.
     frontends = [
-        _hosted_frontend(_{{.FrontendIdent}}_frontend)
-    ]
+{{if .Frontends}}{{range .Frontends}}        _hosted_frontend(_{{.Ident}}_frontend)
+{{end}}{{else}}        _hosted_frontend(_{{.FrontendIdent}}_frontend)
+{{end}}    ]
 {{- end}}
     # SECRET VALUES live in the control plane's store; forge never sees one.
     # A `sensitive` config field a hosted workload reads is a managedSecret

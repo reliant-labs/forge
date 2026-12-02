@@ -14,7 +14,16 @@ import (
 // per-env value; this carries only what they cannot know — including
 // Bindings, the one line per workload the generator derives from the
 // project's components.
+// EnvFrontend is deployment topology read from the source environment, never
+// from the code-generation inventory. Source and Path are mutually exclusive.
+type EnvFrontend struct {
+	Name, Ident, Path, Type, PublicDir  string
+	SourceRepo, SourceRef, SourceSubdir string
+	Routes                              []string
+}
+
 type EnvTemplateData struct {
+	Frontends []EnvFrontend
 	// Roots is a composition-graph project: a workload's config env comes
 	// from config_gen.workloadEnvMap, which gives one bound to a root
 	// (`root = "server"`) exactly what the root reaches.

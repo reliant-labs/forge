@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -45,7 +47,11 @@ func TestRenderDeployedEnvIsWhatProjectNewWrites(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files, err := RenderDeployedEnv(devOnly, cfg, "prod")
+			var frontends []templates.EnvFrontend
+			if tc.frontend != "" {
+				frontends = []templates.EnvFrontend{{Name: tc.frontend, Ident: tc.frontend, Path: "frontends/" + tc.frontend, Type: "nextjs", PublicDir: "out"}}
+			}
+			files, err := RenderDeployedEnv(devOnly, cfg, "prod", frontends...)
 			if err != nil {
 				t.Fatalf("RenderDeployedEnv: %v", err)
 			}
@@ -76,6 +82,27 @@ func TestRenderDeployedEnvIsWhatProjectNewWrites(t *testing.T) {
 				t.Error("the scaffolded dev env no longer declares lifecycle = \"local\", which env new keys on")
 			}
 		})
+	}
+}
+
+func TestRenderDeployedEnvPreservesFrontendTopology(t *testing.T) {
+	root := t.TempDir()
+	cfg := &config.ProjectConfig{Name: "shop", ModulePath: "example.com/shop"}
+	files, err := RenderDeployedEnv(root, cfg, "prod",
+		templates.EnvFrontend{Name: "web", Ident: "web", Path: "apps/client", Type: "vite", PublicDir: "build/site", Routes: []string{"none"}},
+		templates.EnvFrontend{Name: "docs", Ident: "docs", Type: "nextjs", PublicDir: "export", SourceRepo: "github.com/acme/docs", SourceRef: "v1", SourceSubdir: "site"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := string(files[0].Content)
+	for _, want := range []string{`path = "apps/client"`, `type = "vite"`, `public_dir = "build/site"`, `public_dir = "export"`, `source = forge.GitSource`, `repo = "github.com/acme/docs"`, `ref = "v1"`, `subdir = "site"`, `_hosted_frontend(_web_frontend)`, `_hosted_frontend(_docs_frontend)`} {
+		if !strings.Contains(main, want) {
+			t.Errorf("render lost %q:\n%s", want, main)
+		}
+	}
+	if strings.Contains(main, `path = "frontends/`) {
+		t.Fatal("invented frontend path")
 	}
 }
 

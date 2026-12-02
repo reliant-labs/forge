@@ -184,6 +184,7 @@ _web_frontend = forge.Frontend {
     public_dir = "out"
 }
 
+
 _bundle = forge.Bundle {
     project = "shop"
     observability = forge.Observability {}

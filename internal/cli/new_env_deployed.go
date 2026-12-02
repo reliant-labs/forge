@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
+	"github.com/reliant-labs/forge/internal/naming"
+	"github.com/reliant-labs/forge/internal/templates"
 )
 
 // The --shape values of `forge env new`.
@@ -27,30 +30,16 @@ func validateEnvShape(shape string) error {
 		"--shape deployed (the shape 'forge project new' gives staging and prod) or --shape copy (a copy of the --from env)")
 }
 
-// deployedEnvShape decides how the new env is made: rendered in the deployed
-// shape `forge project new` gives staging and prod, or copied from the env it
-// derives from. --shape names it; unnamed, it follows the source env's own
-// declaration — a local one (lifecycle = "local") is rendered, anything
-// else is copied, exactly as before --shape existed. why says which, for the
-// summary.
-func deployedEnvShape(srcDir, template, shape string) (why string, deployed bool) {
-	switch shape {
-	case envShapeDeployed:
-		return "--shape deployed", true
-	case envShapeCopy:
-		return "", false
-	}
-	body, err := os.ReadFile(filepath.Join(srcDir, "main.k"))
-	if err != nil || !generator.LocalEnvLifecycle(string(body)) {
-		return "", false
-	}
-	return fmt.Sprintf("%s runs locally (lifecycle = \"local\"), so it is no template for a deployed env; --shape copy copies it instead", template), true
+// deployedEnvShape keeps the existing copy contract unless rendering a new
+// deployed shape was explicitly requested.
+func deployedEnvShape(shape string) (why string, deployed bool) {
+	return "--shape deployed", shape == envShapeDeployed
 }
 
 // scaffoldDeployedEnv writes a new deployed env rendered from the project's
 // tree (generator.RenderDeployedEnv), applies --bind to its bindings, and
 // prints what to do next.
-func scaffoldDeployedEnv(projectDir, kclDir, envDir, name, why string, binds []string) error {
+func scaffoldDeployedEnv(ctx context.Context, projectDir, kclDir, envDir, from, name, why string, binds []string) error {
 	cfg, err := loadProjectConfigFrom(filepath.Join(projectDir, defaultProjectConfigFile))
 	if err != nil {
 		return cliutil.WrapUserErr("forge env new", "read forge.yaml", "", "", err)
@@ -60,7 +49,12 @@ func scaffoldDeployedEnv(projectDir, kclDir, envDir, name, why string, binds []s
 			fmt.Sprintf("the deployed env shape is a service project's; this project is --kind %s", kind), "",
 			"pass --shape copy and --from an env to copy")
 	}
-	files, err := generator.RenderDeployedEnv(projectDir, cfg, name)
+	entities, _, err := renderKCLPure(ctx, projectDir, from)
+	if err != nil {
+		return cliutil.WrapUserErr("forge env new", "read source environment's frontend topology", "", "", err)
+	}
+	frontends := deployedFrontendTopology(entities.Frontends)
+	files, err := generator.RenderDeployedEnv(projectDir, cfg, name, frontends...)
 	if err != nil {
 		return cliutil.WrapUserErr("forge env new", fmt.Sprintf("render env %s", name), "", "", err)
 	}
@@ -122,6 +116,23 @@ func scaffoldDeployedEnv(projectDir, kclDir, envDir, name, why string, binds []s
 	fmt.Printf("  %d. Run '%s generate' to scaffold deploy/kcl/%s/config.k and the CI that deploys it.\n", step, n, name)
 	fmt.Printf("  %d. Run '%s env render %s', then '%s env new %s --check'.\n", step+1, n, name, n, name)
 	return nil
+}
+
+// deployedFrontendTopology preserves the source env's build declarations while
+// leaving runtime selection to the new environment's binders.
+func deployedFrontendTopology(frontends []FrontendEntity) []templates.EnvFrontend {
+	out := make([]templates.EnvFrontend, 0, len(frontends))
+	for _, f := range frontends {
+		fe := templates.EnvFrontend{
+			Name: f.Name, Ident: naming.KCLIdentifier(f.Name), Path: f.Path,
+			Type: f.Type, PublicDir: f.PublicDir, Routes: f.Routes,
+		}
+		if f.Source != nil {
+			fe.SourceRepo, fe.SourceRef, fe.SourceSubdir = f.Source.Repo, f.Source.Ref, f.Source.Subdir
+		}
+		out = append(out, fe)
+	}
+	return out
 }
 
 // printHostedLeftovers names the hosted declarations an env with --bind still

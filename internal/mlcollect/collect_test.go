@@ -307,7 +307,7 @@ func TestCollectPaginates(t *testing.T) {
 		}
 		return true, l, nil
 	})
-	s, err := Collect(context.Background(), f.clients(), Options{Now: fixedNow, PageSize: 2, ConfigRefs: noRefs})
+	s, err := collect(context.Background(), f.clients(), Options{Now: fixedNow, ConfigRefs: noRefs}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -125,8 +125,15 @@ func Rules() []Rule {
 
 // Evaluate runs every rule over a snapshot and its inventory. It is pure and
 // deterministic: findings are sorted by severity, then ID, then evidence, and
-// dismissed findings last.
+// dismissed findings last. A decision has expired when its date is before
+// the snapshot's CollectedAt.
 func Evaluate(s *mldiscover.Snapshot, inv *mldiscover.Inventory, opts Options) []Finding {
+	return evaluate(s, inv, opts, s.CollectedAt)
+}
+
+// evaluate is Evaluate with the clock that decides whether a decision has
+// expired.
+func evaluate(s *mldiscover.Snapshot, inv *mldiscover.Inventory, opts Options, now time.Time) []Finding {
 	c := newEvalCtx(s, inv)
 	out := []Finding{}
 	for _, r := range rules {
@@ -146,10 +153,6 @@ func Evaluate(s *mldiscover.Snapshot, inv *mldiscover.Inventory, opts Options) [
 			}
 			out = append(out, f)
 		}
-	}
-	now := opts.Now
-	if now.IsZero() {
-		now = s.CollectedAt
 	}
 	for i := range out {
 		out[i].Dismissed = dismissal(out[i].ID, opts.Decisions, now)

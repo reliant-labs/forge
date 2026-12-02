@@ -39,7 +39,7 @@ and the deploy needs it:
 
 ```
 Error: deploy to prod is QUEUED, not failed: release 20261006.101500-abc is recorded and waits on billing.
-  why   this runs hosted compute (1 workload, 1 database) and the organization has no active hosting billing agreement
+  why   this runs compute on Reliant Cloud (1 workload, 1 database) and the organization has no active Reliant Cloud billing agreement
   do    … in Reliant → Settings → Billing (an org admin can). …
   open  https://forge.reliantlabs.io/forge/env/prod?forgeProject=acme
   then  nothing to re-run: it deploys on its own once that is done. To block until it is live: forge env status prod --wait
@@ -47,9 +47,11 @@ Error: deploy to prod is QUEUED, not failed: release 20261006.101500-abc is reco
 ```
 
 The `why` and `do` lines are the control plane's own words, printed as sent;
-the wire code is still `NO_COMPUTE_PLAN`, and some control planes still word the
-fix as "a Reliant Compute plan". Whatever the wording, it means Reliant Cloud
-billing, not a machine plan.
+the wire code is still `NO_COMPUTE_PLAN`. Older control planes print the
+earlier wording ("this runs hosted compute … no active hosting billing
+agreement", "monthly hosting budget"), and some word the fix as "a Reliant
+Compute plan": the same refusal with the same fix. Whatever the wording, it
+means Reliant Cloud billing, not a machine plan.
 
 - it goes live **by itself** once billing is set up — the billing webhook wakes
   the control plane; nothing is re-run. A newer deploy to the env replaces a
@@ -68,7 +70,7 @@ exits 7 with the same block rather than reporting drift.
 |---|---|---|
 | `NO_COMPUTE_PLAN` | The deploy runs compute — a workload, job, managed database or image build — and the org has no Reliant Cloud billing (the code's name predates pay-as-you-go hosting; a machine plan does not clear it). A deploy of static sites alone does not get it, unless the control plane cannot inspect the bundle (then it assumes one workload). **Queued** (above) on a current control plane; refused by one that predates queueing | Enable pay-as-you-go hosting in billing settings |
 | `STATIC_FREE_TIER_EXCEEDED` | No Reliant Cloud billing, static sites only, and the org is not its founder's free hosting organization: free static hosting covers one organization per person, with no limit on the sites in it. **Queued** like `NO_COMPUTE_PLAN` | Move the free hosting organization to this one in organization settings, or enable pay-as-you-go hosting |
-| `EXCEEDS_CEILING` | The demand is above the org's hosting ceiling (CPU/memory/storage), or its monthly hosting budget is reached | Reduce resources, or raise the budget or ceiling |
+| `EXCEEDS_CEILING` | The demand is above the org's hosting ceiling (CPU/memory/storage), or its monthly Reliant Cloud budget is reached | Reduce resources, or raise the budget or ceiling |
 | `STATIC_SITE_LIMIT_REACHED` | The org has billing and the deploy would take it past its live static-site limit: 100 by default, every environment's site counting as one. A soft cap. Refused, never queued | Delete a site or environment you no longer need, or ask support for a higher limit (the fix line says how) |
 | `SPEND_CAP_REACHED` | The org's spend cap is reached | Raise the cap |
 | `PLAN_UNKNOWN` | The org's Reliant Cloud billing could not be determined | Retry; it is never read as "no billing" |

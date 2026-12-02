@@ -76,11 +76,16 @@ _manifests = [
                     {name = "cpu", nominalQuota = "16"}, {name = "memory", nominalQuota = "64Gi"}, {name = "nvidia.com/gpu", nominalQuota = "4"}]}]}]
             }}
             {apiVersion = "kueue.x-k8s.io/v1beta2", kind = "LocalQueue", metadata = {name = "team-a"}, spec = {clusterQueue = "training"}}
+            {apiVersion = "v1", kind = "PersistentVolumeClaim", metadata = {name = "training-checkpoints"}, spec = {
+                accessModes = ["ReadWriteMany"], storageClassName = "nfs-rwx"
+                resources = {requests = {storage = "100Gi"}}
+            }}
             # torchrun; the backend (nccl, or gloo on CPU) is the training script's choice.
             {apiVersion = "trainer.kubeflow.org/v1alpha1", kind = "ClusterTrainingRuntime", metadata = {name = "torch-distributed", labels = {"trainer.kubeflow.org/framework" = "torch"}}, spec = {
                 mlPolicy = {numNodes = 1, torch = {}}
                 template = {spec = {replicatedJobs = [{name = "node", template = {metadata = {labels = {"trainer.kubeflow.org/trainjob-ancestor-step" = "trainer"}}, spec = {template = {spec = {
-                    containers = [{name = "node", image = "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime"}]}}}}}]}}
+                    volumes = [{name = "checkpoints", persistentVolumeClaim = {claimName = "training-checkpoints"}}]
+                    containers = [{name = "node", image = "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime", volumeMounts = [{name = "checkpoints", mountPath = "/ckpt"}]}]}}}}}]}}
             }}
         ]
     }
@@ -99,7 +104,7 @@ _manifests = [
                         # Run = the JobSet (its uid); attempt = JobSet restart + 1.
                         {name = "FORGE_RUN", valueFrom = {fieldRef = {fieldPath = "metadata.labels['jobset.sigs.k8s.io/jobset-uid']"}}}
                         {name = "FORGE_RESTART_ATTEMPT", valueFrom = {fieldRef = {fieldPath = "metadata.labels['jobset.sigs.k8s.io/restart-attempt']"}}}
-                        {name = "FORGE_CHECKPOINT_ROOT", value = "/ckpt"}   # a shared (RWX) mount every attempt sees
+                        {name = "FORGE_CHECKPOINT_ROOT", value = "/ckpt/$(FORGE_RUN)"}   # same run directory across attempts
                         {name = "OTEL_SERVICE_NAME", value = "llama-ft"}
                         {name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}
                         {name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = forge.otlp_value("endpoint", _obs, "k3d-gpu")}
@@ -112,6 +117,16 @@ _manifests = [
 ]
 ```
 
+- **Storage prerequisite:** replace `nfs-rwx` with your cluster's installed RWX
+  StorageClass (for example, an NFS CSI provisioner backed by durable storage).
+  The shared filesystem must support POSIX advisory locks, exclusive creates,
+  rename and fsync across nodes; local-path / RWO storage is not sufficient.
+  The PVC lives in `ml`; every TrainJob using this runtime must run in a
+  namespace with that claim. The runtime mounts it into every `node` container,
+  including replacement pods. Kubernetes expands `$(FORGE_RUN)` from the earlier
+  env entry, isolating each JobSet UID while preserving its directory across
+  restart attempts. Retain the PVC and its backing storage for recovery; do not
+  delete them with a completed run. A new JobSet UID starts a new directory.
 - forge injects no env into a raw object: the `OTEL_*` env above is yours, and
   `forge.otlp_value` resolves the cluster's collector (`observability/third-party`).
   `stamp_release` stamps the TrainJob itself, not its pods: put the release in

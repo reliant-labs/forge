@@ -108,10 +108,15 @@ _out = forge.render(forge.Bundle {
                         {name = "cpu", nominalQuota = "16"}, {name = "memory", nominalQuota = "64Gi"}, {name = "nvidia.com/gpu", nominalQuota = "4"}]}]}]
                 }}
                 {apiVersion = "kueue.x-k8s.io/v1beta2", kind = "LocalQueue", metadata = {name = "team-a"}, spec = {clusterQueue = "training"}}
+                {apiVersion = "v1", kind = "PersistentVolumeClaim", metadata = {name = "training-checkpoints"}, spec = {
+                    accessModes = ["ReadWriteMany"], storageClassName = "nfs-rwx"
+                    resources = {requests = {storage = "100Gi"}}
+                }}
                 {apiVersion = "trainer.kubeflow.org/v1alpha1", kind = "ClusterTrainingRuntime", metadata = {name = "torch-distributed", labels = {"trainer.kubeflow.org/framework" = "torch"}}, spec = {
                     mlPolicy = {numNodes = 1, torch = {}}
                     template = {spec = {replicatedJobs = [{name = "node", template = {metadata = {labels = {"trainer.kubeflow.org/trainjob-ancestor-step" = "trainer"}}, spec = {template = {spec = {
-                        containers = [{name = "node", image = "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime"}]}}}}}]}}
+                        volumes = [{name = "checkpoints", persistentVolumeClaim = {claimName = "training-checkpoints"}}]
+                        containers = [{name = "node", image = "pytorch/pytorch:2.15.0-cuda13.4-cudnn9-runtime", volumeMounts = [{name = "checkpoints", mountPath = "/ckpt"}]}]}}}}}]}}
                 }}
             ]
         }
@@ -131,7 +136,7 @@ _out = forge.render(forge.Bundle {
                         env = [
                             {name = "FORGE_RUN", valueFrom = {fieldRef = {fieldPath = "metadata.labels['jobset.sigs.k8s.io/jobset-uid']"}}}
                             {name = "FORGE_RESTART_ATTEMPT", valueFrom = {fieldRef = {fieldPath = "metadata.labels['jobset.sigs.k8s.io/restart-attempt']"}}}
-                            {name = "FORGE_CHECKPOINT_ROOT", value = "/ckpt"}
+                            {name = "FORGE_CHECKPOINT_ROOT", value = "/ckpt/$(FORGE_RUN)"}
                             {name = "OTEL_SERVICE_NAME", value = "llama-ft"}
                             {name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}
                             {name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = forge.otlp_value("endpoint", _obs, "k3d-gpu")}
@@ -162,6 +167,14 @@ assert_trainjob_otel_env = _env["OTEL_EXPORTER_OTLP_ENDPOINT"].value.startswith(
 
 assert_cluster_scoped_unnamespaced = all k in ["ResourceFlavor", "ClusterQueue", "ClusterTrainingRuntime"] { not _obj(k).metadata.namespace }
 assert_local_queue_namespaced = _obj("LocalQueue").metadata.namespace == "ml"
+
+_pvc = _obj("PersistentVolumeClaim")
+_pod = _obj("ClusterTrainingRuntime").spec.template.spec.replicatedJobs[0].template.spec.template.spec
+assert_checkpoint_claim_placed = _pvc.metadata.namespace == _tj.metadata.namespace and _pvc.metadata.labels["forge.dev/cluster"] == "k3d-gpu"
+assert_checkpoint_claim_rwx = _pvc.spec.accessModes == ["ReadWriteMany"] and _pvc.spec.storageClassName == "nfs-rwx" and _pvc.spec.resources.requests.storage == "100Gi"
+assert_checkpoint_volume_kept = _pod.volumes == [{name = "checkpoints", persistentVolumeClaim = {claimName = _pvc.metadata.name}}]
+assert_checkpoint_mount_kept = _pod.containers[0].name == "node" and _pod.containers[0].volumeMounts == [{name = "checkpoints", mountPath = "/ckpt"}]
+assert_checkpoint_run_directory = _env["FORGE_CHECKPOINT_ROOT"].value == "/ckpt/$(FORGE_RUN)" and _tj.spec.trainer.env[0].name == "FORGE_RUN"
 
 _inv = [m for m in _out.manifests if m.kind == "ObservabilityAgent"][0].spec.kubernetesInventory
 assert_inventory_objects = [o.resource for o in _inv.objects] == ["workloads", "jobsets", "trainjobs", "jobs", "pods"]

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.28.1] - 2026-12-02
+
+### Fixed
+
+- **lease:** closing a session no longer races an in-flight query into a nil-connection panic ([#3368](https://github.com/reliant-labs/forge/pull/3368))
+- **build:** a serving-only project with only models builds a release ([#3367](https://github.com/reliant-labs/forge/pull/3367))
+- **releasehealth:** say why inference_kv_cache was not evaluated when its read fails ([#3371](https://github.com/reliant-labs/forge/pull/3371))
+- **release:** a snapshot cut generates the modelcar's SBOM so model-only releases pass enforced gates ([#3369](https://github.com/reliant-labs/forge/pull/3369))
+
 ## [v1.28.0] - 2026-12-02
 
 ### Added
@@ -10262,7 +10271,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.28.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.28.1...HEAD
+[v1.28.1]: https://github.com/reliant-labs/forge/compare/v1.28.0...v1.28.1
 [v1.28.0]: https://github.com/reliant-labs/forge/compare/v1.27.0...v1.28.0
 [v1.27.0]: https://github.com/reliant-labs/forge/compare/v1.26.0...v1.27.0
 [v1.26.0]: https://github.com/reliant-labs/forge/compare/v1.25.0...v1.26.0

@@ -97,11 +97,9 @@ func fixtureFile2(t *testing.T, root, name, content string) {
 
 func runGateTools(t *testing.T, root, path string, args []string, env ...string) (int, string) {
 	t.Helper()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("bash is not installed")
-	}
-	cmd := exec.Command(bash, append([]string{filepath.Join(root, "scripts", "gate-tools.sh")}, args...)...)
+	// gateToolsFixture already requires bash; a launch failure here is fatal,
+	// while the script's exit status is part of the contract under test.
+	cmd := exec.Command("bash", append([]string{filepath.Join(root, "scripts", "gate-tools.sh")}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append([]string{"PATH=" + path, "FIXTURE_ROOT=" + root, "HOME=" + root, "TMPDIR=" + root}, env...)
 	out, err := cmd.CombinedOutput()

@@ -428,7 +428,6 @@ forge has not taken over yet.
 7. **Cross-service proto imports** — Hoist shared messages into `proto/shared/v1/types.proto`.
 8. **Declaring schema in proto** — There is no entity *annotation*; the `// forge:entity` marker is a birth instruction, not a schema declaration. Columns come from `db/migrations/`; if a CRUD RPC has no matching table, nothing is generated. Mark the message and run `forge scaffold` (or write the migration) first.
 9. **`min_len == max_len` on a fixed-length code** — `buf lint` rejects it (exit 100). A fixed length takes `string.len = N` (ISO currency 3, country 2, NPI 10), which still projects to `CHECK (char_length(col) = N)` at birth; a single fixed literal takes `string.const = "X"`, which is wire-only. Reserve `min_len`/`max_len` for a genuine range.
-10. **Two services, one short name** (`acme.v1.RunService`, `acme.engine.v1.RunService`) — set `codegen_name` on all but one: `proto/codegen-name`.
 
 ## Rules
 

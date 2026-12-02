@@ -37,8 +37,8 @@ import (
 {{- end}}
 )
 
-// {{.MockName}}Mock is a mock implementation for testing
-type {{.MockName}}Mock struct {
+// {{.ServiceName}}Mock is a mock implementation for testing
+type {{.ServiceName}}Mock struct {
 	{{.PkgName}}connect.Unimplemented{{.ServiceName}}Handler
 
 	// Function fields for each RPC method
@@ -50,7 +50,7 @@ type {{.MockName}}Mock struct {
 {{- if eq .MountMethod "RegisterV2"}}
 // RegisterV2 registers this mock's Connect handlers on server
 // (mountkit.RegistrarV2).
-func (m *{{.MockName}}Mock) RegisterV2(server *connect.Server) {
+func (m *{{.ServiceName}}Mock) RegisterV2(server *connect.Server) {
 	{{.PkgName}}connect.Register{{.ServiceName}}Handler(server, m)
 }
 {{- else}}
@@ -59,13 +59,13 @@ func (m *{{.MockName}}Mock) RegisterV2(server *connect.Server) {
 // NOT named RegisterV2: this service declares an RPC called RegisterV2, and
 // the mount helper and the RPC method cannot share one name on one type.
 // The RPC wins, because it is the service's own API.
-func (m *{{.MockName}}Mock) {{.MountMethod}}(server *connect.Server) {
+func (m *{{.ServiceName}}Mock) {{.MountMethod}}(server *connect.Server) {
 	{{.PkgName}}connect.Register{{.ServiceName}}Handler(server, m)
 }
 {{- end}}
 {{- else if eq .MountMethod "Register"}}
 // Register implements forge.Service
-func (m *{{.MockName}}Mock) Register(mux *http.ServeMux, opts ...connect.HandlerOption) {
+func (m *{{.ServiceName}}Mock) Register(mux *http.ServeMux, opts ...connect.HandlerOption) {
 	path, handler := {{.PkgName}}connect.New{{.ServiceName}}Handler(m, opts...)
 	mux.Handle(path, handler)
 }
@@ -76,20 +76,20 @@ func (m *{{.MockName}}Mock) Register(mux *http.ServeMux, opts ...connect.Handler
 // mount helper and the RPC method cannot share one name on one type. The RPC
 // wins, because it is the service's own API — mountkit.Service is satisfied
 // by a small adapter instead, which is the cheaper of the two collisions.
-func (m *{{.MockName}}Mock) {{.MountMethod}}(mux *http.ServeMux, opts ...connect.HandlerOption) {
+func (m *{{.ServiceName}}Mock) {{.MountMethod}}(mux *http.ServeMux, opts ...connect.HandlerOption) {
 	path, handler := {{.PkgName}}connect.New{{.ServiceName}}Handler(m, opts...)
 	mux.Handle(path, handler)
 }
 {{- end}}
 
 // Name implements forge.Service
-func (m *{{.MockName}}Mock) Name() string {
-	return "{{.MockName}}Mock"
+func (m *{{.ServiceName}}Mock) Name() string {
+	return "{{.ServiceName}}Mock"
 }
 
 {{range .Methods}}
 // {{.Name}} delegates to {{.Name}}Func if set
-func (m *{{$.MockName}}Mock) {{.Name}}({{.Signature}}) {{.ReturnType}} {
+func (m *{{$.ServiceName}}Mock) {{.Name}}({{.Signature}}) {{.ReturnType}} {
 	if m.{{.Name}}Func != nil {
 		return m.{{.Name}}Func({{.CallArgs}})
 	}

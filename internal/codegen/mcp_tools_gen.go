@@ -150,7 +150,7 @@ type mcpServiceTemplateData struct {
 // tools are (the service name in snake case, `Service` dropped).
 // RenderMCPToolsFor rejects distinct services that map to the same file.
 func MCPToolsServicePathFor(l config.GoLayout, svc ServiceDef) string {
-	return filepath.ToSlash(l.MiddlewareFile("mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.GenName(), "Service")) + "_gen.go"))
+	return filepath.ToSlash(l.MiddlewareFile("mcp_tools_" + naming.ToSnakeCase(strings.TrimSuffix(svc.Name, "Service")) + "_gen.go"))
 }
 
 // MCPToolsServicePath is [MCPToolsServicePathFor] on the legacy layout.

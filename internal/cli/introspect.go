@@ -130,7 +130,7 @@ func runIntrospectHandlers(w io.Writer, protoDir, format string) error {
 	}
 	var served []codegen.ServiceDef
 	for _, d := range defs {
-		if reg.registered(d.GenName()) {
+		if reg.registered(d.Name) {
 			served = append(served, d)
 		}
 	}

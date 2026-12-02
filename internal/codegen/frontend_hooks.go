@@ -318,7 +318,7 @@ func ProtoFileToTSImportPath(protoFile string) string {
 func ServiceDefToHookData(svc ServiceDef) FrontendHookTemplateData {
 	data := FrontendHookTemplateData{
 		ServiceName:      svc.Name,
-		ServiceNameCamel: toCamelCaseFromPascal(svc.GenName()),
+		ServiceNameCamel: toCamelCaseFromPascal(svc.Name),
 		ImportPath:       ProtoFileToTSImportPath(svc.ProtoFile),
 	}
 

@@ -101,7 +101,7 @@ func pendingStubsForScan(projectDir string, scan *codegen.RawProtoScan) pendingS
 	if scan == nil || scan.ServiceName == "" {
 		return pendingStubs{}
 	}
-	comp, err := codegen.ResolveServiceComponent(projectDir, scan.ServiceGenName(scan.ServiceName))
+	comp, err := codegen.ResolveServiceComponent(projectDir, scan.ServiceName)
 	if err != nil || !comp.FromDisk {
 		return pendingStubs{}
 	}

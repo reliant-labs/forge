@@ -182,7 +182,7 @@ func checkMCP(rootDir string, protoFiles []string) map[string][]Finding {
 				continue
 			}
 			// forgeconv-mcp-shape: name collision.
-			name := codegen.MCPToolName(svc.GenName(), m.Name)
+			name := codegen.MCPToolName(svc.Name, m.Name)
 			if prev, ok := byName[name]; ok {
 				at(ruleMCPShape, SeverityError,
 					fmt.Sprintf("rpc %s projects to MCP tool name %q, already %s's; `forge generate` refuses two tools with one name", rpc, name, prev),

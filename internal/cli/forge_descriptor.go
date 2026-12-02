@@ -323,18 +323,6 @@ func serviceAudience(svc *protogen.Service) string {
 	return "user"
 }
 
-// serviceCodegenName reads `(forge.v1.service).codegen_name` as written;
-// codegen.ServiceDef.GenName normalizes it and CheckServiceNameCollisions
-// validates it.
-func serviceCodegenName(svc *protogen.Service) string {
-	if opts := svc.Desc.Options(); opts != nil {
-		if so, ok := proto.GetExtension(opts, forgev1.E_Service).(*forgev1.ServiceOptions); ok {
-			return so.GetCodegenName()
-		}
-	}
-	return ""
-}
-
 // extractService builds a codegen.ServiceDef from a protogen.Service.
 // goPkgName derives the short Go package name from a protogen.File.
 // For a go_package like "github.com/example/gen/services/api/v1;apiv1" it
@@ -364,8 +352,6 @@ func extractService(file *protogen.File, svc *protogen.Service) codegen.ServiceD
 		Messages:  make(map[string][]codegen.MessageFieldDef),
 		Unmanaged: codegen.CommentMarksUnmanaged(serviceMarkerComments(svc)),
 		Audience:  serviceAudience(svc),
-
-		CodegenName: serviceCodegenName(svc),
 	}
 
 	svcMCP := serviceMCP(svc)

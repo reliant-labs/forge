@@ -263,10 +263,6 @@ type RawProtoService struct {
 	// ServiceDef.Unmanaged, for passes that run before or without the
 	// compiled descriptor.
 	Unmanaged bool
-	// CodegenName is the service's `(forge.v1.service).codegen_name` as
-	// written in its body — the raw-source reading of
-	// ServiceDef.CodegenName. Read it through GenName.
-	CodegenName string
 	// BodyOpen / BodyClose are byte offsets into File: just after the
 	// opening `{`, and at the matching `}`. Zero when the body was not
 	// found (a single-line `service X {}` still records both).
@@ -366,42 +362,6 @@ func (s *RawProtoScan) MessageByName(name string) (RawProtoMessage, bool) {
 		}
 	}
 	return RawProtoMessage{}, false
-}
-
-// GenName is the raw-source reading of ServiceDef.GenName: the name
-// forge derives the service's generated names from.
-func (s RawProtoService) GenName() string {
-	return ServiceDef{Name: s.Name, CodegenName: s.CodegenName}.GenName()
-}
-
-// ServiceGenName is the GenName of the named service, or name itself for a
-// service the scan did not find.
-func (s *RawProtoScan) ServiceGenName(name string) string {
-	for _, svc := range s.Services {
-		if svc.Name == name {
-			return svc.GenName()
-		}
-	}
-	return name
-}
-
-// rawCodegenNameRE matches a `codegen_name: "X"` entry in a service body's
-// `option (forge.v1.service) = {...}` literal. ServiceOptions is the only
-// forge option message with that field, so a match inside a service body
-// is the service's.
-var rawCodegenNameRE = regexp.MustCompile(`\bcodegen_name\s*:\s*"([^"]*)"`)
-
-// rawCodegenName returns the codegen_name a service body declares, skipping
-// any that sits in a `//` comment.
-func rawCodegenName(body string) string {
-	for _, loc := range rawCodegenNameRE.FindAllStringSubmatchIndex(body, -1) {
-		lineStart := strings.LastIndexByte(body[:loc[0]], '\n') + 1
-		if strings.Contains(body[lineStart:loc[0]], "//") {
-			continue
-		}
-		return body[loc[2]:loc[3]]
-	}
-	return ""
 }
 
 // ServiceUnmanaged reports whether the named service carries a
@@ -1009,12 +969,6 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 					ReplacedBy: hit.ReplacedBy,
 				})
 				break
-			}
-		}
-
-		for i := svcStartIdx; i < len(scan.Services); i++ {
-			if svc := &scan.Services[i]; svc.BodyClose > svc.BodyOpen {
-				svc.CodegenName = rawCodegenName(content[svc.BodyOpen:svc.BodyClose])
 			}
 		}
 

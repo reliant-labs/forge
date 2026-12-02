@@ -307,7 +307,7 @@ func mapServiceDefToTemplateData(svc ServiceDef, projectDir ...string) ServiceTe
 	// name. Callers that re-render into an EXISTING dir must override
 	// ServicePackage / ServiceImportPath / TestHelperName from disk truth
 	// — see GenerateMissingHandlerStubs's applyDiskIdentity.
-	pkgName := naming.ServicePackage(svc.GenName())
+	pkgName := naming.ServicePackage(svc.Name)
 	v2 := connectV2For(svc, pd)
 	// With no project to look at, the layout a new project gets.
 	layout := config.DefaultGoLayout()
@@ -347,7 +347,7 @@ func GenerateMock(svc ServiceDef, projectDir, mockDir string, cs *checksums.File
 	v2 := connectV2For(svc, projectDir)
 	data := prepareServiceData(svc, v2)
 	if v2 && projectDir != "" {
-		res, err := ResolveServiceComponent(projectDir, svc.GenName())
+		res, err := ResolveServiceComponent(projectDir, svc.Name)
 		if err != nil {
 			return MockResult{}, err
 		}
@@ -379,7 +379,7 @@ func GenerateMock(svc ServiceDef, projectDir, mockDir string, cs *checksums.File
 	// the file a developer would reach for and edit.
 	relPath := MockRelPath(svc)
 	if projectDir != "" {
-		RetireRenamedGenerated(projectDir, filepath.Join("internal", "handlers", "mocks", naming.ServicePackage(svc.GenName())+"_mock.go"), cs)
+		RetireRenamedGenerated(projectDir, filepath.Join("internal", "handlers", "mocks", naming.ServicePackage(svc.Name)+"_mock.go"), cs)
 		out, err := checksums.WriteGeneratedFileOutcome(projectDir, relPath, buf.Bytes(), cs, true)
 		if err != nil || out.Wrote {
 			return MockResult{Wrote: out.Wrote, Changed: out.Changed}, err
@@ -417,7 +417,7 @@ type MockResult struct {
 // the log can never name a file the run did not write (it said
 // <svc>_mock.go after the file became <svc>_mock_gen.go).
 func MockRelPath(svc ServiceDef) string {
-	return filepath.ToSlash(filepath.Join("internal", "handlers", "mocks", naming.ServicePackage(svc.GenName())+"_mock_gen.go"))
+	return filepath.ToSlash(filepath.Join("internal", "handlers", "mocks", naming.ServicePackage(svc.Name)+"_mock_gen.go"))
 }
 
 // ServiceRowPrefix is the name prefix of the generated per-service row
@@ -613,21 +613,17 @@ func prepareServiceData(svc ServiceDef, connectV2 bool) map[string]any {
 		// is named by connect-go's base for the service.
 		"ServiceName":      svc.GoName(),
 		"ProtoServiceName": svc.Name,
-		// The mock TYPE lives in the shared mocks package, so it is named
-		// by GenName: two same-named services with a codegen_name on one
-		// get two distinct mock types.
-		"MockName":       naming.ConnectServiceGoName(svc.GenName()),
-		"ServicePackage": naming.ServicePackage(svc.GenName()),
-		"GoPackage":      svc.GoPackage,
-		"PkgName":        svc.PkgName,
-		"ModulePath":     svc.ModulePath,
-		"Methods":        methods,
-		"HasMethods":     len(svc.Methods) > 0,
-		"MountMethod":    mountMethod,
-		"NeedsEmptypb":   res.needsEmp,
-		"NeedsPb":        res.needsPb,
-		"ForeignImports": res.imports,
-		"ConnectV2":      connectV2,
+		"ServicePackage":   naming.ServicePackage(svc.Name),
+		"GoPackage":        svc.GoPackage,
+		"PkgName":          svc.PkgName,
+		"ModulePath":       svc.ModulePath,
+		"Methods":          methods,
+		"HasMethods":       len(svc.Methods) > 0,
+		"MountMethod":      mountMethod,
+		"NeedsEmptypb":     res.needsEmp,
+		"NeedsPb":          res.needsPb,
+		"ForeignImports":   res.imports,
+		"ConnectV2":        connectV2,
 	}
 }
 

@@ -59,7 +59,7 @@ func auditUnhandledRPCs(f *factory.Factory, projectDir string) audittype.Categor
 		if len(svc.Methods) == 0 {
 			continue
 		}
-		res, rerr := codegen.ResolveServiceComponent(projectDir, svc.GenName())
+		res, rerr := codegen.ResolveServiceComponent(projectDir, svc.Name)
 		if rerr != nil {
 			unresolved = append(unresolved, svc.Name)
 			continue

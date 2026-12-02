@@ -729,7 +729,7 @@ func GenerateBootstrapTesting(in BootstrapTestingGenInput) error {
 	resolved := make([]ResolvedComponent, len(services))
 	handlerDirs := make([]string, len(services))
 	for i, svc := range services {
-		res, resErr := ResolveServiceComponent(projectDir, svc.GenName())
+		res, resErr := ResolveServiceComponent(projectDir, svc.Name)
 		if resErr != nil {
 			return resErr
 		}

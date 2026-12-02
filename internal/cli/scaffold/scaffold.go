@@ -181,7 +181,7 @@ func refuseUnmanagedService(ctxLabel, root, svc string) error {
 	}
 	want := naming.ServicePackage(svc)
 	for _, d := range codegen.UnmanagedServices(declared) {
-		if naming.ServicePackage(d.GenName()) != want {
+		if naming.ServicePackage(d.Name) != want {
 			continue
 		}
 		return cliutil.UserErr(ctxLabel,

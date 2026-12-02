@@ -1060,7 +1060,7 @@ func ExtractCRUDEntities(svc ServiceDef) []PageTemplateData { //nolint:gocognit,
 		}
 	}
 
-	hooksFile := strings.TrimSuffix(naming.ServiceHookFile(svc.GenName()), ".ts")
+	hooksFile := strings.TrimSuffix(naming.ServiceHookFile(svc.Name), ".ts")
 	importPath := ProtoFileToTSImportPath(svc.ProtoFile)
 
 	var pages []PageTemplateData
@@ -1084,7 +1084,7 @@ func ExtractCRUDEntities(svc ServiceDef) []PageTemplateData { //nolint:gocognit,
 			EntityNamePlural:   plural,
 			EntitySlug:         slug,
 			ServiceName:        svc.Name,
-			ServiceNameCamel:   toCamelCaseFromPascal(svc.GenName()),
+			ServiceNameCamel:   toCamelCaseFromPascal(svc.Name),
 			HooksImportPath:    "@/hooks/" + hooksFile,
 			TypesImportPath:    "@/gen/" + importPath,
 			ListRPC:            em.listRPC,

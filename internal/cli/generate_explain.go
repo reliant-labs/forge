@@ -60,7 +60,7 @@ func printExplainLog(projectDir string, preChecksums map[string]string) error {
 	if desc != nil {
 		for _, s := range desc.Services {
 			svcByName[s.Name] = s
-			svcByName[naming.ServicePackage(s.GenName())] = s
+			svcByName[naming.ServicePackage(s.Name)] = s
 		}
 	}
 

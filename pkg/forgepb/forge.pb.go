@@ -840,20 +840,7 @@ type ServiceOptions struct {
 	// endpoint: the default for (forge.v1.method).mcp. Streaming rpcs are
 	// skipped. Each mutating rpc still needs (forge.v1.method).mcp_mutating to
 	// be served.
-	Mcp *bool `protobuf:"varint,8,opt,name=mcp,proto3,oneof" json:"mcp,omitempty"`
-	// The name forge derives every per-service generated name from, in place
-	// of the service's own proto name: the handler package and directory
-	// (internal/handlers/<pkg>/), its mock, the composition field and
-	// accessor, the runtime component name, the frontend hooks file, the
-	// observability dashboard and the MCP tool names. A PascalCase identifier,
-	// with or without the "Service" suffix ("EngineRun" and
-	// "EngineRunService" mean the same). Set it to let two services that share
-	// a short name in different proto packages (acme.v1.RunService,
-	// acme.engine.v1.RunService) coexist. The wire contract is untouched: the
-	// proto service name, its procedures and the generated Connect and
-	// protobuf-es identifiers keep the proto name. Unset, everything derives
-	// from the proto name.
-	CodegenName   string `protobuf:"bytes,9,opt,name=codegen_name,json=codegenName,proto3" json:"codegen_name,omitempty"`
+	Mcp           *bool `protobuf:"varint,8,opt,name=mcp,proto3,oneof" json:"mcp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -942,13 +929,6 @@ func (x *ServiceOptions) GetMcp() bool {
 		return *x.Mcp
 	}
 	return false
-}
-
-func (x *ServiceOptions) GetCodegenName() string {
-	if x != nil {
-		return x.CodegenName
-	}
-	return ""
 }
 
 // AuthConfig defines service-wide authentication defaults.
@@ -2274,7 +2254,7 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\x03min\x18\x06 \x01(\x01R\x03min\x12\x10\n" +
 	"\x03max\x18\a \x01(\x01R\x03max\x12%\n" +
 	"\x0eallowed_values\x18\b \x03(\tR\rallowedValues\x12\x16\n" +
-	"\x06custom\x18\t \x01(\tR\x06custom\"\xc9\x02\n" +
+	"\x06custom\x18\t \x01(\tR\x06custom\"\xa6\x02\n" +
 	"\x0eServiceOptions\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12 \n" +
@@ -2285,8 +2265,7 @@ const file_forge_v1_forge_proto_rawDesc = "" +
 	"\fdependencies\x18\x05 \x03(\tR\fdependencies\x12(\n" +
 	"\x04auth\x18\x06 \x01(\v2\x14.forge.v1.AuthConfigR\x04auth\x12\x1a\n" +
 	"\baudience\x18\a \x01(\tR\baudience\x12\x15\n" +
-	"\x03mcp\x18\b \x01(\bH\x00R\x03mcp\x88\x01\x01\x12!\n" +
-	"\fcodegen_name\x18\t \x01(\tR\vcodegenNameB\x06\n" +
+	"\x03mcp\x18\b \x01(\bH\x00R\x03mcp\x88\x01\x01B\x06\n" +
 	"\x04_mcp\"V\n" +
 	"\n" +
 	"AuthConfig\x12#\n" +

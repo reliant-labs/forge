@@ -26,11 +26,11 @@ message Customer {
 }
 ```
 
-Declare fields in the message, not CLI grammar: enums, `optional` (nullable),
-`buf.validate`, `forge:read-only` / `forge:secret` / `forge:append-only`,
-`forge:generated <sql expr>` (same-row derived column),
-`// forge:unique namespace,name` (above the message), and foreign keys.
-Full vocabulary: `forge project annotations`.
+There is no CLI field grammar — enums, `optional` (nullable), `buf.validate`
+rules, `forge:read-only` / `forge:secret` / `forge:append-only`, a same-row
+derived column (`forge:generated <sql expr>`), a table key
+(`// forge:unique namespace,name` above the message) and foreign-key
+references are all spelled in the message. Full vocabulary: `forge project annotations`.
 Which marker keeps clients off a column your code owns (`forge:read-only`,
 `forge:computed`, `forge:generated`, `forge:guards`, `forge:immutable`): the
 decision table in `db/write-policy`.
@@ -55,11 +55,12 @@ service EstimateService {
 `internal/handlers/<svc>/rpc_<name>.go`. For one rpc, use
 `forge scaffold rpc <svc> <Name>`; it prints a proto snippet if undeclared.
 
-**CRUD uses exact names.** Unary `Create<E>`, `Get<E>`, `Update<E>`,
-`Delete<E>` or `List<Es>` gets CRUD wiring if `<E>` has a table and proto message.
-Others get a stub, no page; their mutation hooks invalidate the whole service,
-not just the entity. Use domain names, not names chosen to dodge CRUD.
-Override a CRUD name explicitly:
+**CRUD is decided by exact name.** Unary `Create<E>`, `Get<E>`, `Update<E>`,
+`Delete<E>` or `List<Es>` gets CRUD wiring when `<E>` has both a table and a
+matching proto message. Others (`UpdateJobStatus`, `CreateInvoiceFromEstimate`,
+`ListJobsByCrew`) get a stub, no page; their mutation hooks invalidate the whole
+service, versus only the entity for CRUD. Use domain names, not names chosen to
+dodge CRUD. Override a CRUD name explicitly:
 
 ```protobuf
 // forge:custom — creating a task also wires its dependencies.
@@ -94,12 +95,6 @@ COMMENT ON CONSTRAINT estimates_customer_id_fkey ON estimates IS
 `authoritative` is usually right: the record states its own subject and the
 longer route is a back-reference. Depth, and the cases forge resolves silently:
 `db/seeding`.
-
-### 4. Disambiguate duplicate service names
-
-For same-named services in different proto packages, set
-`option (forge.v1.service) = { codegen_name: "EngineRun" };` on all but one.
-Generated names change; wire names do not. Depth: `proto`.
 
 ## The shape, in four lines
 

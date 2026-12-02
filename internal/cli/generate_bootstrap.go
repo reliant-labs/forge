@@ -215,7 +215,7 @@ func generateCmdGroupsFor(services []codegen.ServiceDef, projectDir string, majo
 	}
 	names := make([]string, 0, len(services))
 	for _, svc := range services {
-		names = append(names, svc.GenName())
+		names = append(names, svc.Name)
 	}
 	// Pass internal packages so the cmd-group generator can derive the SAME
 	// collision-aware mount FieldName inventory_gen does (a handler service

@@ -76,6 +76,11 @@ const (
 	// commit, not bytes that ship. A site built from it is its own artifact,
 	// with its own SBOM (of the source's lockfile).
 	SBOMNotApplicableGitSource = "a git source pin names a commit, not bytes that ship"
+	// SBOMNotApplicableModel is a model's ModelPack or modelcar entry
+	// ([IsModelArtifactName]): weights, tokenizer and config files, no
+	// packages. The modelcar is the same files on a minimal base the
+	// customer's pipeline builds; forge neither builds nor runs code from it.
+	SBOMNotApplicableModel = "a model's weights and config are data, not packages: no SBOM describes them"
 )
 
 // SBOMApplicable reports whether an SBOM describes the artifact: whether it
@@ -93,6 +98,9 @@ func SBOMApplicable(name string, a Artifact) bool {
 func SBOMNotApplicable(name string, a Artifact) (reason string, ok bool) {
 	if _, maps := SourcemapsFrontend(name); maps {
 		return SBOMNotApplicableSourcemaps, true
+	}
+	if IsModelArtifactName(name) && a.Kind == KindOCI && a.Mode == ModeVariant {
+		return SBOMNotApplicableModel, true
 	}
 	switch a.Kind {
 	case KindOCI, KindFile, KindNPM, KindGoModule:

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/reliant-labs/forge/internal/vulnscan"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -143,5 +145,48 @@ func TestObsStatusShowsModelsOfReleaseInForce(t *testing.T) {
 	}
 	if !strings.Contains(text, "models:\n  support-assistant  "+testModelRepo+"@"+testModelDigest) {
 		t.Fatalf("text lacks the models line:\n%s", text)
+	}
+}
+
+// TestModelArtifactsAreExemptAtBothEvidenceGates pins the one predicate
+// (release.SBOMNotApplicable) both promote gates share: under enforce for
+// provenance_sbom and vuln_gate, a release whose model and modelcar entries
+// carry no SBOM still promotes, and only the image is judged.
+func TestModelArtifactsAreExemptAtBothEvidenceGates(t *testing.T) {
+	rel := sbomRelease(true)
+	n, a := release.ModelArtifact(testModelRepo, release.ModelVariant("opt"), testModelDigest, nil)
+	rel.Artifacts[n] = a
+	n, a = release.ModelArtifact(testCarRepo, release.ModelcarVariant("opt"), testCarDigest, []string{"linux/amd64"})
+	rel.Artifacts[n] = a
+	pol := enforcePolicy()
+	pol.ProvenanceSBOM.Mode = release.DeliveryEnforce
+	src := fakeVulnSource{scans: []vulnscan.ArtifactScan{{Artifact: "api", SBOMDigest: "sha256:x", Latest: scanWith(vulnTestNow.Add(-time.Hour))}}}
+	gates, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: rel, Grades: pinnedVulnGrades(gatingPin, nil)}, src)
+	if err != nil {
+		t.Fatalf("a model release is refused at an evidence gate: %v", err)
+	}
+	if len(gates) < 2 {
+		t.Fatalf("both gates must judge the release: %+v", gates)
+	}
+	for _, g := range gates {
+		if g.Status != release.GateStatusPassed {
+			t.Errorf("gate %s = %s: %s", g.Name, g.Status, g.Summary)
+		}
+	}
+	if ships := shippingArtifacts(rel); len(ships) != 1 || ships[0] != "api" {
+		t.Fatalf("evidence-gated artifacts = %v, want only the image", ships)
+	}
+	if ref, ok := release.NotApplicableSBOMRef(n, a); !ok || ref.Reason != release.SBOMNotApplicableModel {
+		t.Fatalf("the cut must record why a model has no SBOM: %+v", ref)
+	}
+}
+
+func TestServingOnlyEnvPushesNothingInsteadOfRefusing(t *testing.T) {
+	plan, err := resolvePushPlan(buildOptions{env: "dev", push: true}, modelEntities())
+	if err != nil || plan.push || len(plan.destinations) != 0 {
+		t.Fatalf("a models-only env must push nothing, not refuse: %+v %v", plan, err)
+	}
+	if _, err := resolvePushPlan(buildOptions{env: "dev", push: true}, &KCLEntities{}); err == nil {
+		t.Fatal("an env with neither workloads nor models must still refuse --push")
 	}
 }

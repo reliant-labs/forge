@@ -146,3 +146,10 @@ func releaseModelsOf(ctx context.Context, env, version string) ([]release.ModelR
 	}
 	return nil, nil
 }
+
+// envReleasesOnlyModels reports whether the env's release content is its
+// declared models alone: no workload or frontend, at least one forge.Model.
+// Such an env builds and pushes nothing, and its cut records the models.
+func envReleasesOnlyModels(e *KCLEntities) bool {
+	return e != nil && len(e.Models) > 0 && len(e.Workloads) == 0 && len(e.Frontends) == 0
+}

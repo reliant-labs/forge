@@ -236,11 +236,13 @@ tasks:
       - go test {{.GO_TEST_VET}} -tags e2e -count=1 -timeout 60m -run '^TestE2E' ./internal/cli/ {{.CLI_ARGS}}
 
   gate:
-    # THE FULL LINUX SUITE, as one command: the test stage of the Reliant
-    # merge queue's gate (.reliant/pipeline.yaml), and what main's push CI runs
-    # on Linux, on one machine. The unit and internal/cli lanes under -race,
-    # the guards, the e2e corpus and E2E Scaffold, concurrently, in one table
-    # (scripts/gate.sh says what each lane runs and what it leaves out).
+    # THE FULL LINUX SUITE, as one command: what forge main's gate
+    # (control-plane's main-gate workflow, on our own runners) runs on every
+    # push to main, and what main's push CI runs on Linux, on one machine. The
+    # unit and internal/cli lanes under -race, the guards, the e2e corpus and
+    # E2E Scaffold, concurrently, in one table, after provisioning every tool
+    # they need at forge's pins (scripts/gate.sh says what each lane runs and
+    # what it leaves out; scripts/gate-tools.sh, what it provisions).
     #
     # Exit 0 pass, 1 a lane failed, 2 unproven: no lane failed, but one could
     # not run or failed only on the host (no docker daemon, a missing tool, a

@@ -121,6 +121,17 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   `PR=<n> task ci` also reads the pull request's labels for the pkg/ API gate. It is not a
   pre-merge ritual for contributors (the `pr` workflow's check gates every PR): verify your
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.
+- **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
+  `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
+  through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus and E2E Scaffold, then main's Lint job exactly
+  (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`; `GATE_FORGE_LINT=1` adds `forge lint`), and
+  the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
+  push to main. Before a lane, `scripts/gate-tools.sh` provisions what the lanes need at forge's own pins into
+  `.forge/tools/bin` (`GATE_TOOLS_BIN`), first on PATH: kcl, pre-commit, golangci-lint, buf, task, dlv and migrate
+  through `scripts/ci-tools.sh`'s machine-wide cache, forge built from the checkout and its codegen tools. The host's
+  own tools (node, pnpm, docker, k3d, kubectl, helm) are checked up front; a missing one, or a failed provisioning,
+  exits 2 (UNPROVEN), never 1. `internal/ciguard` holds the tool list to e2e-suite.yml's and the pins to the
+  workflows'.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge

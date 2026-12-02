@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.28.0] - 2026-12-02
+
+### Added
+
+- **ml:** models as oci release artifacts — forge.Model, forge ml model push, ledger and display ([#3351](https://github.com/reliant-labs/forge/pull/3351))
+
+### Changed
+
+- **ml:** e2e a model release on k3d (KServe Standard, CPU vLLM modelcar, promotion, eval gate) ([#3362](https://github.com/reliant-labs/forge/pull/3362))
+
+### Fixed
+
+- **releasehealth:** read the KV-cache window average with an aggregation older control planes accept ([#3365](https://github.com/reliant-labs/forge/pull/3365))
+
 ## [v1.27.0] - 2026-12-02
 
 ### Added
@@ -10248,7 +10262,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.27.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.28.0...HEAD
+[v1.28.0]: https://github.com/reliant-labs/forge/compare/v1.27.0...v1.28.0
 [v1.27.0]: https://github.com/reliant-labs/forge/compare/v1.26.0...v1.27.0
 [v1.26.0]: https://github.com/reliant-labs/forge/compare/v1.25.0...v1.26.0
 [v1.25.0]: https://github.com/reliant-labs/forge/compare/v1.24.0...v1.25.0

@@ -3,7 +3,9 @@
 Layout under the root (``FORGE_CHECKPOINT_ROOT``)::
 
     EPOCH                               highest attempt that has started; only increases
+    EPOCH.lock                          stable cross-host advisory-lock inode
     attempt-<n>/step-<k>/
+      shard-<rank>.reserved               exclusive, permanent save reservation
       shard-<rank>.pt  shard-<rank>.done   .done = {"sha256", "bytes"}, written after the shard is fsynced
       manifest.json                        written LAST by rank 0 once every .done exists
     published/step-<k>.json             {"attempt", "step", "manifest", "manifest_digest"}
@@ -220,14 +222,20 @@ class CheckpointStore:
     def raise_epoch(self) -> int:
         """Raise EPOCH to this attempt, never lowering it. Returns the EPOCH
         after the call; a value above this attempt means it is already stale."""
-        for _ in range(5):
-            cur = self.epoch()
-            if cur >= self.attempt:
-                return cur
-            _atomic_write(self._epoch_path, f"{self.attempt}\n".encode())
-            # A concurrent, newer attempt may have replaced it in between:
-            # re-read and, if it went backwards, put the larger value back.
-        return self.epoch()
+        import fcntl
+
+        # Lock a stable inode, not EPOCH itself (atomic writes replace it).
+        # The shared POSIX filesystem must support cross-host advisory locks.
+        with open(self.root / "EPOCH.lock", "a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                cur = self.epoch()
+                if cur >= self.attempt:
+                    return cur
+                _atomic_write(self._epoch_path, f"{self.attempt}\n".encode())
+                return self.attempt
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
     # -- save ----------------------------------------------------------------
 
@@ -241,7 +249,9 @@ class CheckpointStore:
 
         Rank 0 waits for every rank's ``.done`` (a torch.distributed barrier
         when a process group is initialised, else polling for
-        ``barrier_timeout``) before writing the manifest."""
+        ``barrier_timeout``) before writing the manifest. Each rank may save a
+        step only once per attempt, even if that save fails: a durable exclusive
+        reservation prevents retries from overwriting published contents."""
         ident = self._run.identity
         rank, world = ident.rank, ident.world_size
         d = self.step_dir(step)
@@ -251,6 +261,28 @@ class CheckpointStore:
         start = time.perf_counter()
         attrs = self._run._span_attrs({A.ML_CHECKPOINT_STEP: step})
         with tracer.start_as_current_span(A.SPAN_CHECKPOINT_SAVE, attributes=attrs) as span:
+            # Reserve before touching any shard. Never remove the reservation:
+            # even an interrupted save must not let a retry replace files that
+            # rank 0 may already have included in a published manifest.
+            try:
+                if (self.published_dir / f"step-{step}.json").exists():
+                    raise FileExistsError
+                fd = os.open(d / f"shard-{rank}.reserved", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            except FileExistsError:
+                reason = f"checkpoint step {step} is already saved or reserved for rank {rank}"
+                span.set_attribute(A.ML_CHECKPOINT_PUBLISHED, False)
+                span.set_attribute(A.ML_CHECKPOINT_FENCED, True)
+                span.set_status(Status(StatusCode.ERROR, reason))
+                if self.on_stale == "raise":
+                    raise StaleAttemptError(reason)
+                _log.warning("%s", reason)
+                return SaveResult(step, d, 0, False, True)
+            else:
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                _fsync_dir(d)
             buf = io.BytesIO()
             fmt = _serialize(state, buf)
             data = buf.getvalue()

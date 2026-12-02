@@ -262,6 +262,92 @@ def test_epoch_fencing_between_attempts(tel, tmp_path):
     assert (tmp_path / "EPOCH").read_text().strip() == "2"
 
 
+def test_epoch_read_maximum_write_is_serialized(tel, tmp_path, monkeypatch):
+    import fcntl
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from reliant_forge.train._checkpoint import CheckpointStore
+
+    older = tel.init(attempt=1, checkpoint_root=tmp_path).checkpoints
+    newer = tel.init(attempt=2, checkpoint_root=tmp_path).checkpoints
+    (tmp_path / "EPOCH").write_text("0\n")
+    read_started, contender_started, release_read = Event(), Event(), Event()
+    epoch, flock = CheckpointStore.epoch, fcntl.flock
+
+    def paused_epoch(store):
+        cur = epoch(store)
+        if store is older:
+            read_started.set()
+            assert release_read.wait(5)
+        return cur
+
+    def observed_flock(file, operation):
+        if operation == fcntl.LOCK_EX and read_started.is_set() and not release_read.is_set():
+            # The older reader must hold the filesystem lock while paused.
+            with pytest.raises(BlockingIOError):
+                flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            contender_started.set()
+        return flock(file, operation)
+
+    monkeypatch.setattr(CheckpointStore, "epoch", paused_epoch)
+    monkeypatch.setattr(fcntl, "flock", observed_flock)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(older.raise_epoch)
+        try:
+            assert read_started.wait(5)
+            second = pool.submit(newer.raise_epoch)
+            assert contender_started.wait(5)
+        finally:
+            release_read.set()
+        assert first.result(timeout=5) == 1
+        assert second.result(timeout=5) == 2
+    assert older.raise_epoch() == 2
+    assert epoch(older) == 2
+
+
+@pytest.mark.parametrize("on_stale", ["raise", "log"])
+@pytest.mark.parametrize("world", [1, 2])
+def test_duplicate_save_preserves_published_contents(tel, tmp_path, on_stale, world):
+    runs = [tel.init(attempt=1, rank=r, world_size=world, checkpoint_root=tmp_path,
+                     on_stale=on_stale) for r in range(world)]
+    for run in reversed(runs):
+        run.checkpoints.save(1, f"original-{run.identity.rank}".encode())
+    original = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    for run in runs:
+        if on_stale == "raise":
+            with pytest.raises(train.StaleAttemptError):
+                run.checkpoints.save(1, b"replacement")
+        else:
+            assert run.checkpoints.save(1, b"replacement").fenced
+        assert run.checkpoints.load() == f"original-{run.identity.rank}".encode()
+    assert {p: p.read_bytes() for p in original} == original
+
+
+def test_concurrent_duplicate_save_cannot_replace_reserved_shard(tel, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    run = tel.init(checkpoint_root=tmp_path)
+    writing, release = Event(), Event()
+
+    def writer(file):
+        writing.set()
+        assert release.wait(5)
+        file.write(b"original")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(run.checkpoints.save, 1, writer)
+        try:
+            assert writing.wait(5)
+            with pytest.raises(train.StaleAttemptError):
+                run.checkpoints.save(1, b"replacement")
+        finally:
+            release.set()
+        assert first.result(timeout=5).published
+    assert run.checkpoints.load() == b"original"
+
+
 def test_stale_can_be_logged_instead_of_raised(tel, tmp_path):
     a1 = tel.init(attempt=1, checkpoint_root=tmp_path, on_stale="log")
     tel.init(attempt=2, checkpoint_root=tmp_path)

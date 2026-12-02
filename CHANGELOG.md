@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.29.0] - 2026-12-02
+
+### Added
+
+- **sdk:** reliant_forge.train — run/attempt/rank tagging, step metrics, fenced checkpoints, HF callback ([#3373](https://github.com/reliant-labs/forge/pull/3373))
+
+### Changed
+
+- the Linux gate provisions its own pinned tools, and its lint stage is main's Lint job ([#3379](https://github.com/reliant-labs/forge/pull/3379))
+- **proposals:** self-hosted metrics read path for forge obs check ([#3372](https://github.com/reliant-labs/forge/pull/3372))
+
+### Fixed
+
+- **e2e:** pre-pull k3d images with retries and skip on a registry outage instead of failing ([#3380](https://github.com/reliant-labs/forge/pull/3380))
+
 ## [v1.28.2] - 2026-12-02
 
 ### Changed
@@ -10277,7 +10292,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.28.2...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.29.0...HEAD
+[v1.29.0]: https://github.com/reliant-labs/forge/compare/v1.28.2...v1.29.0
 [v1.28.2]: https://github.com/reliant-labs/forge/compare/v1.28.1...v1.28.2
 [v1.28.1]: https://github.com/reliant-labs/forge/compare/v1.28.0...v1.28.1
 [v1.28.0]: https://github.com/reliant-labs/forge/compare/v1.27.0...v1.28.0

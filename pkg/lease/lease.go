@@ -387,6 +387,9 @@ type session struct {
 func (s *session) scan(ctx context.Context, dest []any, query string, args ...any) error {
 	s.qmu.Lock()
 	defer s.qmu.Unlock()
+	if s.isLost() {
+		return fmt.Errorf("lease: session lost: %w", sql.ErrConnDone)
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	return s.conn.QueryRowContext(ctx, query, args...).Scan(dest...)
@@ -438,6 +441,13 @@ func (s *session) fail(err error) {
 		s.failure = err
 		s.mu.Unlock()
 		close(s.lost)
+		// Close under qmu, never beside a query: database/sql's Conn checks
+		// that it is open and then takes its lock, so a Close landing between
+		// the two hands the query a nil driver connection and it panics. A
+		// query in flight would hold Conn.Close back anyway; queued ones see
+		// s.lost and return without touching conn.
+		s.qmu.Lock()
+		defer s.qmu.Unlock()
 		// sql.Conn.Close only returns the connection to the pool, where it
 		// would keep holding the advisory locks. Reporting it bad makes
 		// database/sql close the underlying server session instead.

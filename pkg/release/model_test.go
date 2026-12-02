@@ -82,3 +82,36 @@ func TestModelsSkipsOrphanModelcarAndOtherVariants(t *testing.T) {
 		t.Fatalf("a modelcar or cover build alone is not a model: %+v", got)
 	}
 }
+
+// TestOnlyTheModelPackIsData pins the evidence rule (review B1 of
+// forge#3351): a ModelPack is data no SBOM describes, while a modelcar is a
+// runnable image an SBOM describes, read from its registry by its digest.
+func TestOnlyTheModelPackIsData(t *testing.T) {
+	r := modelTestRelease()
+	pack := VariantArtifactName("registry.example/acme/models/support-assistant", ModelVariant("support-assistant"))
+	car := VariantArtifactName("registry.example/acme/modelcars/support-assistant", ModelcarVariant("support-assistant"))
+	if !IsModelPackArtifactName(pack) || IsModelPackArtifactName(car) || IsModelPackArtifactName("registry.example/acme/api") {
+		t.Fatal("IsModelPackArtifactName must name the ModelPack entry alone")
+	}
+	if !IsModelArtifactName(pack) || !IsModelArtifactName(car) {
+		t.Fatal("IsModelArtifactName still names both model entries")
+	}
+	if reason, na := SBOMNotApplicable(pack, r.Artifacts[pack]); !na || reason != SBOMNotApplicableModel {
+		t.Fatalf("a ModelPack is not applicable (%q, %v)", reason, na)
+	}
+	if !SBOMApplicable(car, r.Artifacts[car]) {
+		t.Fatal("a modelcar is an image that runs: an SBOM applies to it")
+	}
+	repo, digest, ok := ModelcarImage(car, r.Artifacts[car])
+	if !ok || repo != "registry.example/acme/modelcars/support-assistant" || digest != "sha256:"+strings.Repeat("b", 64) {
+		t.Fatalf("ModelcarImage = %q %q %v", repo, digest, ok)
+	}
+	if _, _, ok := ModelcarImage(pack, r.Artifacts[pack]); ok {
+		t.Fatal("a ModelPack is not a modelcar image")
+	}
+	two := r.Artifacts[car]
+	two.Digests = map[string]string{ModelcarVariant("support-assistant"): digest, "other": digest}
+	if _, _, ok := ModelcarImage(car, two); ok {
+		t.Fatal("a modelcar entry holds exactly its one digest")
+	}
+}

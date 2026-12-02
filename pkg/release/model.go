@@ -11,11 +11,18 @@ package release
 //	<modelcar repository>#modelcar:<name>   digest under "modelcar:<name>"  the image KServe runs
 //
 // Variant mode keeps both out of [Release.SharedDigests]: a model digest is
-// never pinned onto a workload. ModelPack data is exempt from SBOM and
-// vulnerability gates; runnable modelcar images are scanned and gated. A control
-// plane tells a model from any other OCI artifact by the variant key alone
-// (`kind = 'oci' AND mode = 'variant' AND variant LIKE 'model:%'`), a column
-// it already stores.
+// never pinned onto a workload.
+//
+// The two differ as evidence. The ModelPack is data (weights, tokenizer and
+// config files): no SBOM describes it ([IsModelPackArtifactName],
+// [SBOMNotApplicable]). The modelcar is a runnable image whatever it was
+// built from, so it is code that ships: the cut reads its SBOM from its
+// registry ([ModelcarImage]) and both evidence gates judge it like any
+// image.
+//
+// A control plane tells a model from any other OCI artifact by the variant
+// key alone (`kind = 'oci' AND mode = 'variant' AND variant LIKE 'model:%'`),
+// a column it already stores.
 
 import (
 	"sort"
@@ -88,4 +95,25 @@ func (r Release) Models() []ModelRecord {
 func IsModelArtifactName(name string) bool {
 	_, variant, ok := SplitVariantArtifactName(name)
 	return ok && (strings.HasPrefix(variant, ModelVariantPrefix) || strings.HasPrefix(variant, ModelcarVariantPrefix))
+}
+
+// IsModelPackArtifactName reports whether name is a model's ModelPack entry
+// (`<repository>#model:<name>`): data, which no SBOM describes. A modelcar
+// entry is not one.
+func IsModelPackArtifactName(name string) bool {
+	_, variant, ok := SplitVariantArtifactName(name)
+	return ok && strings.HasPrefix(variant, ModelVariantPrefix)
+}
+
+// ModelcarImage is the image a model's modelcar entry names, as the
+// repository and digest a registry serves it by. ok is false for any other
+// artifact, and for a modelcar entry that does not hold exactly its one
+// digest.
+func ModelcarImage(name string, a Artifact) (repository, digest string, ok bool) {
+	repository, variant, ok := SplitVariantArtifactName(name)
+	if !ok || !strings.HasPrefix(variant, ModelcarVariantPrefix) || a.Kind != KindOCI || a.Mode != ModeVariant || len(a.Digests) != 1 {
+		return "", "", false
+	}
+	digest = a.Digests[variant]
+	return repository, digest, digest != ""
 }

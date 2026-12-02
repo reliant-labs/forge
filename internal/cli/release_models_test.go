@@ -213,6 +213,26 @@ func TestModelcarSBOMTargetUsesRegistryImage(t *testing.T) {
 	}
 }
 
+// TestSealRecordsModelcarSBOMEvidence: a snapshot seal records evidence for
+// a model's entries as a legacy cut does. Under the unit tests' "no syft",
+// the modelcar records why it has no SBOM (so provenance_sbom judges it),
+// and the ModelPack records not applicable.
+func TestSealRecordsModelcarSBOMEvidence(t *testing.T) {
+	stubModelRegistry(t, testModelDigest, testCarDigest)
+	got, err := sealedModelArtifacts(context.Background(), modelEntities(), buildOptions{env: "dev", release: "v2"}, vulnTestNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	car := got[release.VariantArtifactName(testCarRepo, release.ModelcarVariant("support-assistant"))]
+	pack := got[release.VariantArtifactName(testModelRepo, release.ModelVariant("support-assistant"))]
+	if car.SBOM == nil || car.SBOM.Status != release.SBOMStatusUnavailable || car.SBOM.Reason == "" {
+		t.Fatalf("the seal recorded no SBOM evidence for the modelcar: %+v", car.SBOM)
+	}
+	if !pack.SBOM.NotApplicable() || pack.SBOM.Reason != release.SBOMNotApplicableModel {
+		t.Fatalf("the ModelPack must record not applicable: %+v", pack.SBOM)
+	}
+}
+
 func TestServingOnlyEnvPushesNothingInsteadOfRefusing(t *testing.T) {
 	plan, err := resolvePushPlan(buildOptions{env: "dev", push: true}, modelEntities())
 	if err != nil || plan.push || len(plan.destinations) != 0 {

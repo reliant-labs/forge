@@ -2,8 +2,8 @@ package obsquery
 
 import "slices"
 
-// Inference SLIs (pkg/releasehealth inference.go): what an inference server
-// reports about the requests it served, read from its own Prometheus metrics
+// InferenceSLI identifies what an inference server reports about the requests
+// it served (pkg/releasehealth inference.go), read from its own Prometheus metrics
 // as a forge.Telemetry scrape stores them. The scrape's resource carries
 // service.name (the Telemetry target's service) and service.version (the
 // pod's app.kubernetes.io/version label, which the release stamp sets), so

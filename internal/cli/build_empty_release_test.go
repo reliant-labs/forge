@@ -90,6 +90,49 @@ func TestBuild_ReleaseOfAnEnvThatPinsNothingIsRefusedBeforeAnyBuild(t *testing.T
 	}
 }
 
+// TestBuild_ServingOnlyEnvCutsAReleaseOfItsModels is review risk RC-10 of
+// forge#3351: an env that declares only manifests and a forge.Model (a
+// serving-only project: no workload image, no frontend) must reach the cut,
+// which records the model by digest, instead of being refused up front as an
+// env that pins nothing.
+//
+// Mutation that fails it: drop the entities.Models check from
+// releaseCapturesNothing, and runBuild refuses with "declares nothing a
+// release can pin" before harvestModelArtifacts runs.
+func TestBuild_ServingOnlyEnvCutsAReleaseOfItsModels(t *testing.T) {
+	if testing.Short() {
+		t.Skip("evaluates a KCL project natively; runs in task test")
+	}
+	dir := emptyReleaseProject(t)
+	stubModelRegistry(t, testModelDigest, testCarDigest)
+	servingOnly := `{"output":{"workloads":[{"name":"operator","kind":"service","runtime":{"type":"cluster","cluster":"c","namespace":"n"},"spec":{"kind":"service"}}],` +
+		`"models":[{"name":"support-assistant","ref":"` + testModelRepo + "@" + testModelDigest + `","modelcar":"` + testCarRepo + "@" + testCarDigest + `"}]}}`
+	t.Setenv("FORGE_KCL_RENDER_FIXTURE", writeKCLFixture(t, servingOnly))
+
+	const version = "20261202.101500-5e4c1f0a9d21"
+	err := runBuild(context.Background(), buildOptions{
+		env: "sc7r", buildTarget: "all", outputDir: "bin", buildDocker: true,
+		pushIfDeclared: true, capacityChecked: true, release: version, skipGenerate: true,
+	})
+	if err != nil && strings.Contains(err.Error(), "declares nothing a release can pin") {
+		t.Fatalf("a serving-only env was refused before the cut recorded its model: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("the cut of a serving-only env failed: %v", err)
+	}
+	l, err := machineLedger(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := l.Releases.Get(context.Background(), version)
+	if err != nil || rel == nil {
+		t.Fatalf("release %s was not recorded (%v)", version, err)
+	}
+	if m := rel.Models(); len(m) != 1 || m[0].Digest != testModelDigest || m[0].ModelcarDigest != testCarDigest {
+		t.Fatalf("release %s records models %+v, want support-assistant by its ModelPack and modelcar digests", version, m)
+	}
+}
+
 // TestReleaseCapturesNothing_IsOneSided pins that the early refusal never
 // pre-empts a cut that could succeed: every source the cut harvests keeps the
 // build going.
@@ -121,6 +164,13 @@ func TestReleaseCapturesNothing_IsOneSided(t *testing.T) {
 		fx := `{"output":{"workloads":[{"name":"a","kind":"service","image":"r.example/a","build":{"type":"go","cmd":"./cmd/a","output_name":"a"},"runtime":{"type":"cluster","cluster":"c","namespace":"n"},"spec":{"kind":"service"}}]}}`
 		if _, empty := releaseCapturesNothing(t.TempDir(), ents(t, fx), buildTargetSet{}, opts); empty {
 			t.Fatal("an image with a build is capturable")
+		}
+	})
+	t.Run("a declared model: a serving-only env", func(t *testing.T) {
+		e := ents(t, manifestsOnlyFixture)
+		e.Models = modelEntities().Models
+		if why, empty := releaseCapturesNothing(t.TempDir(), e, buildTargetSet{}, opts); empty {
+			t.Fatalf("the cut records a declared model by digest, yet the env was refused: %s", why)
 		}
 	})
 	t.Run("a publishable npm package", func(t *testing.T) {

@@ -44,6 +44,11 @@ func releaseCapturesNothing(projectDir string, entities *KCLEntities, targets bu
 			return "", false
 		}
 	}
+	if len(entities.Models) > 0 {
+		// Declared models: the cut records each by digest
+		// (harvestModelArtifacts), a serving-only env included.
+		return "", false
+	}
 	for _, fe := range entities.Frontends {
 		if frontendIsHosted(fe) || (fe.Source != nil && fe.Source.Repo != "") {
 			return "", false
@@ -69,7 +74,7 @@ func releaseCapturesNothing(projectDir string, entities *KCLEntities, targets bu
 			return "", false
 		}
 	}
-	return fmt.Sprintf("env %q declares nothing a release can pin: no workload with an image forge builds, no ShellBuild, no hosted workload or static site, no source-pinned frontend, no build-only binary, no declared build output, and no publishable package in the project", opts.env), true
+	return fmt.Sprintf("env %q declares nothing a release can pin: no workload with an image forge builds, no ShellBuild, no hosted workload or static site, no source-pinned frontend, no build-only binary, no declared build output, no forge.Model, and no publishable package in the project", opts.env), true
 }
 
 // errEmptyRelease is the refusal. It names the cause and the way out, and says

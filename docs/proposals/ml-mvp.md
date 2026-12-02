@@ -237,12 +237,14 @@ ml_stacks = [forge.MLStack {
     accelerators = [forge.Accelerators {vendor = "nvidia", metrics = forge.Adopt {kind = "dcgm-exporter"}}]
 
     # 1. Serving, first. KServe needs cert-manager: Adopt it when present.
+    # KServe ships two charts: its CRDs, then the controller and its config.
     serving = [
         forge.Adopt {kind = "cert-manager"}
         forge.Install {kind = "kserve-crd", chart = forge.HelmChart {name = "kserve-crd", oci = "oci://ghcr.io/kserve/charts/kserve-crd", version = "v0.21.0", namespace = "kserve"}}
         forge.Install {kind = "kserve", chart = forge.HelmChart {
-            name = "kserve", oci = "oci://ghcr.io/kserve/charts/kserve", version = "v0.21.0", namespace = "kserve"
-            values = {"kserve": {"controller": {"deploymentMode": "Standard"}}}   # forge's tested settings, written by discover
+            name = "kserve", oci = "oci://ghcr.io/kserve/charts/kserve-resources", version = "v0.21.0", namespace = "kserve"
+            # forge's tested settings, written by discover: the chart defaults to Knative mode
+            values = {"kserve": {"controller": {"deploymentMode": "Standard"}, "storage": {"enableModelcar": True}}}
         }}
     ]
 
@@ -256,8 +258,10 @@ ml_stacks = [forge.MLStack {
 }]
 ```
 
-The chart names, value keys and the KServe chart split above are a sketch;
-the exact keys come from the pinned charts (see the verification list).
+The KServe chart names and value keys above are those of KServe v0.21.0's
+`kserve-crd` and `kserve-resources` charts (`helm show values`), and match what
+forge's serving e2e (forge#3362) installs. The Kueue and Trainer values are a sketch; their
+exact keys come from the pinned charts (see the verification list).
 
 **What forge contributes without a type.** Three things the typed components
 were meant to carry, each kept as data the customer owns:
@@ -277,12 +281,12 @@ were meant to carry, each kept as data the customer owns:
 
 What discover and the scaffold write for each add-on:
 
-| Add-on           | Chart (pinned, `delivery = "bootstrap"`: it has CRDs)                                                                         | Values written, and why                                                                                                                                                                                                                                                                           | The add-on's own resources                                                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| KServe           | `oci://ghcr.io/kserve/charts`: the CRD chart, then the resources chart                                                        | **Standard** deployment mode (no Knative or Istio; the upstream default is still Serverless) and **OCI model support** on (`enableOciModelSupport`, `ociModelMode = "modelcar"`; the raw ConfigMap defaults both off, the Helm values turn modelcar on). Needs cert-manager, adopted or installed | A `ServingRuntime` per runtime (vLLM first) and the InferenceServices, as objects in `forge.Manifests` ([section 2.3](#23-declaring-the-inferenceservice)) |
-| Kueue            | `oci://registry.k8s.io/kueue/charts/kueue`                                                                                    | The integrations the stack uses (TrainJob, RayJob, RayCluster, plain Job), `waitForPodsReady` for gang admission, the metrics endpoint. cert-manager optional                                                                                                                                     | `ResourceFlavor`, `ClusterQueue` and `LocalQueue` objects in `forge.Manifests`; the priority classes spares need (reliant-for-ml decision 29)              |
-| Kubeflow Trainer | `oci://ghcr.io/kubeflow/charts/kubeflow-trainer` (manages its own certificates)                                               | Nothing beyond the defaults                                                                                                                                                                                                                                                                       | A `ClusterTrainingRuntime` for the torch runtime the templates use, in `forge.Manifests`; TrainJobs per run ([section 3.2](#32-what-a-run-renders))        |
-| KubeRay          | `https://ray-project.github.io/kuberay-helm/`, `kuberay-operator`; **adopt-only by policy**: Install needs a `reason` (#2887) | Webhooks off by default (they would need cert-manager)                                                                                                                                                                                                                                            | Later: RayJob for distributed Python, RayService for independently scaled inference stages, each admitted by Kueue when both are present                   |
+| Add-on           | Chart (pinned, `delivery = "bootstrap"`: it has CRDs)                                                                         | Values written, and why                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The add-on's own resources                                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| KServe           | `oci://ghcr.io/kserve/charts/kserve-crd`, then `oci://ghcr.io/kserve/charts/kserve-resources`                                 | **Standard** deployment mode, `kserve.controller.deploymentMode = "Standard"` (no Knative or Istio; the chart's default is `Knative`, the renamed Serverless) and **modelcar** OCI model loading on, `kserve.storage.enableModelcar = true` (already the chart's default, written so it is explicit; the chart has no key for the raw ConfigMap's newer `enableOciModelSupport`, off, or `ociModelMode`, which defaults to `modelcar`). Needs cert-manager, adopted or installed | A `ServingRuntime` per runtime (vLLM first) and the InferenceServices, as objects in `forge.Manifests` ([section 2.3](#23-declaring-the-inferenceservice)) |
+| Kueue            | `oci://registry.k8s.io/kueue/charts/kueue`                                                                                    | The integrations the stack uses (TrainJob, RayJob, RayCluster, plain Job), `waitForPodsReady` for gang admission, the metrics endpoint. cert-manager optional                                                                                                                                                                                                                                                                                                                    | `ResourceFlavor`, `ClusterQueue` and `LocalQueue` objects in `forge.Manifests`; the priority classes spares need (reliant-for-ml decision 29)              |
+| Kubeflow Trainer | `oci://ghcr.io/kubeflow/charts/kubeflow-trainer` (manages its own certificates)                                               | Nothing beyond the defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                      | A `ClusterTrainingRuntime` for the torch runtime the templates use, in `forge.Manifests`; TrainJobs per run ([section 3.2](#32-what-a-run-renders))        |
+| KubeRay          | `https://ray-project.github.io/kuberay-helm/`, `kuberay-operator`; **adopt-only by policy**: Install needs a `reason` (#2887) | Webhooks off by default (they would need cert-manager)                                                                                                                                                                                                                                                                                                                                                                                                                           | Later: RayJob for distributed Python, RayService for independently scaled inference stages, each admitted by Kueue when both are present                   |
 
 Chart locations, versions and the cert-manager needs above are as read from the
 projects' repositories at their latest tags on 2026-11-26 (KServe v0.21.0, Kueue
@@ -1008,9 +1012,12 @@ Upstream claims marked "(verify)" above, to check against the pinned versions
 before they become rendered configuration or user-facing copy. Read from the
 projects' repositories at their latest tags on 2026-11-26:
 
-- **Verified:** KServe's OCI model support is a config switch (`enableModelcar`,
-  newer `enableOciModelSupport`, `ociModelMode`), off in the raw ConfigMap and on
-  for modelcar in the Helm values; its default mode is still Serverless; Standard
+- **Verified:** KServe v0.21.0 ships two charts, `kserve-crd` and
+  `kserve-resources` (there is no `kserve` chart at that tag). Its OCI model
+  support is a config switch (`enableModelcar`, newer `enableOciModelSupport`,
+  `ociModelMode`), off in the raw ConfigMap and on for modelcar in the Helm
+  values (`kserve.storage.enableModelcar`); the chart's default mode is still
+  Serverless, spelled `Knative` (`kserve.controller.deploymentMode`); Standard
   mode installs without Knative or Istio but needs cert-manager, and has no canary;
   `kserve-huggingfaceserver` uses vLLM when the model supports it;
   `LLMInferenceService` exists at v1alpha1/v1alpha2. Kueue's MultiKueue is beta
@@ -1027,7 +1034,7 @@ projects' repositories at their latest tags on 2026-11-26:
   can pin the reference an InferenceService's `storageUri` uses (it pins image
   references today); that KServe propagates the InferenceService's labels to the
   predictor pods, so the release stamp reaches their telemetry; the exact
-  value keys of the KServe, Kueue and Trainer charts that discover writes.
+  value keys of the Kueue and Trainer charts that discover writes.
 - **OTel names (checked 2026-11-26):** `hw.gpu.*`, `hw.*`, `host.*` and every
   `gen_ai.*` name are at development stability; the GenAI conventions moved to
   `open-telemetry/semantic-conventions-genai`. `k8s.*.name` and

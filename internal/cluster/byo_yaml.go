@@ -42,6 +42,9 @@ var clusterScopedKinds = map[string]bool{
 	"MutatingWebhookConfiguration": true, "ValidatingWebhookConfiguration": true,
 	"APIService": true, "PersistentVolume": true, "GatewayClass": true,
 	"IngressClass": true, "CSIDriver": true, "Node": true,
+	// Kueue and Kubeflow Trainer.
+	"ClusterQueue": true, "ResourceFlavor": true, "Cohort": true, "WorkloadPriorityClass": true,
+	"AdmissionCheck": true, "Topology": true, "ClusterTrainingRuntime": true,
 }
 
 // byoPrimary is the env's primary placement, the default for a source that

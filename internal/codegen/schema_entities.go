@@ -442,6 +442,9 @@ type UnmatchedCRUDRPC struct {
 	Service, RPC, Entity string
 	GoName               string   // the rpc's *Service method name
 	Looked               []string // the table names it looked for
+	// GenService is the service's ServiceDef.GenName, which names its
+	// handler package; empty means Service.
+	GenService string
 }
 
 // UnmatchedCRUDRPCs lists every unary, unmarked CRUD-named rpc on a managed
@@ -472,7 +475,7 @@ func UnmatchedCRUDRPCs(tables []schemadef.Table, services []ServiceDef) []Unmatc
 			if _, ok := idx.lookup(name); ok || !declaresWireMessage(svc, name) {
 				continue
 			}
-			out = append(out, UnmatchedCRUDRPC{Service: svc.Name, RPC: m.Name, Entity: name, GoName: m.GoName(), Looked: EntityTableCandidates(name)})
+			out = append(out, UnmatchedCRUDRPC{Service: svc.Name, GenService: svc.GenName(), RPC: m.Name, Entity: name, GoName: m.GoName(), Looked: EntityTableCandidates(name)})
 		}
 	}
 	return out
@@ -509,7 +512,7 @@ func RawUnmatchedCRUDRPCs(tables []schemadef.Table, born []string, scans []*RawP
 			if rs.Unmanaged {
 				continue
 			}
-			sd := ServiceDef{Name: rs.Name, Package: scan.Package, Messages: messages}
+			sd := ServiceDef{Name: rs.Name, CodegenName: rs.CodegenName, Package: scan.Package, Messages: messages}
 			for _, r := range scan.RPCs {
 				if r.Service == rs.Name {
 					sd.Methods = append(sd.Methods, Method{Name: r.Name, Custom: r.Custom, ClientStreaming: r.Streaming})
@@ -532,9 +535,13 @@ func WithoutHandImplemented(projectDir string, unmatched []UnmatchedCRUDRPC) []U
 	dirs := map[string]scan{}
 	var out []UnmatchedCRUDRPC
 	for _, u := range unmatched {
-		sc, ok := dirs[u.Service]
+		gen := u.GenService
+		if gen == "" {
+			gen = u.Service
+		}
+		sc, ok := dirs[gen]
 		if !ok {
-			if res, err := ResolveServiceComponent(projectDir, u.Service); err == nil {
+			if res, err := ResolveServiceComponent(projectDir, gen); err == nil {
 				if existing, err := ScanExistingMethods(res.Dir, false); err == nil {
 					for name := range ScanHandlersCrudMethods(res.Dir) {
 						existing[name] = true
@@ -542,7 +549,7 @@ func WithoutHandImplemented(projectDir string, unmatched []UnmatchedCRUDRPC) []U
 					sc = scan{existing: existing, stubs: ScanUnwiredStubMethods(res.Dir)}
 				}
 			}
-			dirs[u.Service] = sc
+			dirs[gen] = sc
 		}
 		if sc.existing[u.GoName] && !sc.stubs[u.GoName] {
 			continue

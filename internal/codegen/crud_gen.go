@@ -760,7 +760,7 @@ func GenerateCRUDHandlers(svc ServiceDef, crudMethods []CRUDMethod, modulePath s
 	// dir and must declare that dir's real package clause. Re-synthesizing
 	// the path from the proto name is how the historical
 	// handlers/adminserver-vs-admin_server duplicate-dir bug was created.
-	res, resErr := ResolveServiceComponent(projectDir, svc.Name)
+	res, resErr := ResolveServiceComponent(projectDir, svc.GenName())
 	if resErr != nil {
 		return CRUDResult{}, resErr
 	}
@@ -1936,7 +1936,7 @@ func buildCRUDTemplateData(svc ServiceDef, crudMethods []CRUDMethod, helperEntit
 	// Synthesized Package is a placeholder only: GenerateCRUDHandlers
 	// overrides it with the disk-resolved package clause before rendering
 	// (the file lands inside an EXISTING handler dir).
-	pkg := naming.ServicePackage(svc.Name)
+	pkg := naming.ServicePackage(svc.GenName())
 
 	// Build ProtoPackage path (same logic as mapServiceDefToTemplateData)
 	protoPackage := protoImportPath(svc)
@@ -2216,7 +2216,7 @@ func GenerateCRUDTests(svc ServiceDef, crudMethods []CRUDMethod, modulePath stri
 	// Disk-first: same handler-dir + package-clause resolution as
 	// GenerateCRUDHandlers (the two MUST land in the same directory and
 	// declare the same package).
-	res, resErr := ResolveServiceComponent(projectDir, svc.Name)
+	res, resErr := ResolveServiceComponent(projectDir, svc.GenName())
 	if resErr != nil {
 		return CRUDResult{}, resErr
 	}
@@ -2363,7 +2363,7 @@ func buildCRUDTestTemplateData(svc ServiceDef, crudMethods []CRUDMethod, moduleP
 	// Synthesized Package/TestHelperName are placeholders only:
 	// GenerateCRUDTests overrides both with disk-resolved values before
 	// rendering — see the call site for the rationale.
-	pkg := naming.ServicePackage(svc.Name)
+	pkg := naming.ServicePackage(svc.GenName())
 
 	// Build ProtoPackage path (same logic as buildCRUDTemplateData)
 	protoPackage := protoImportPath(svc)

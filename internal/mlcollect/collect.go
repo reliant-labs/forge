@@ -127,8 +127,6 @@ type Options struct {
 	Context string
 	// Now stamps CollectedAt; nil is time.Now.
 	Now func() time.Time
-	// PageSize overrides PageSize (tests).
-	PageSize int64
 	// ConfigRefs names the ConfigMaps the second phase GETs, from the first
 	// phase's snapshot; nil is mldiscover.ConfigRefs.
 	ConfigRefs func(*mldiscover.Snapshot) []mldiscover.ObjectRef
@@ -138,16 +136,18 @@ type Options struct {
 // server cannot be reached (wrapping ErrUnreachable); every other failure is
 // a ReadErrors entry.
 func Collect(ctx context.Context, c Clients, opts Options) (*mldiscover.Snapshot, error) {
+	return collect(ctx, c, opts, PageSize)
+}
+
+// collect is Collect with the Limit of every list.
+func collect(ctx context.Context, c Clients, opts Options, page int64) (*mldiscover.Snapshot, error) {
 	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
-	r := &reader{c: c, page: opts.PageSize,
+	r := &reader{c: c, page: page,
 		s:         &mldiscover.Snapshot{Schema: mldiscover.SnapshotSchema, Context: opts.Context},
 		preferred: map[string]string{}, servedAt: map[string][]string{}, crds: map[string]bool{}}
-	if r.page <= 0 {
-		r.page = PageSize
-	}
 	v, err := c.Kube.Discovery().ServerVersion()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)

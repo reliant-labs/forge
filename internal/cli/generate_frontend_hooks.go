@@ -97,7 +97,7 @@ func serviceHookData(svc codegen.ServiceDef, projectDir string) (codegen.Fronten
 	if err != nil {
 		return data, err
 	}
-	applyUnwiredStubs(&data, projectDir, svc.Name)
+	applyUnwiredStubs(&data, projectDir, svc.GenName())
 	return data, nil
 }
 
@@ -252,14 +252,14 @@ func generateFrontendHooks(cfg *config.ProjectConfig, services []codegen.Service
 				return fmt.Errorf("render hooks for %s: %w", svc.Name, err)
 			}
 
-			fileName := naming.ServiceHookFile(svc.Name)
+			fileName := naming.ServiceHookFile(svc.GenName())
 			hookFiles = append(hookFiles, hookFileEntry{
 				fileName: fileName,
 				// nsAlias is the namespace we re-export the file as when a
 				// collision forces namespacing. Derived from the service
 				// name so it stays stable and readable: UserService ->
 				// userService.
-				nsAlias: codegen.ToCamelCaseFromPascalExport(svc.Name),
+				nsAlias: codegen.ToCamelCaseFromPascalExport(svc.GenName()),
 				symbols: hookFileExportedSymbols(data),
 			})
 
@@ -496,10 +496,10 @@ func generateFrontendHooksWorkspace(cfg *config.ProjectConfig, services []codege
 			return fmt.Errorf("render workspace hooks for %s: %w", svc.Name, err)
 		}
 
-		fileName := naming.ServiceHookFile(svc.Name)
+		fileName := naming.ServiceHookFile(svc.GenName())
 		hookFiles = append(hookFiles, hookFileEntry{
 			fileName: fileName,
-			nsAlias:  codegen.ToCamelCaseFromPascalExport(svc.Name),
+			nsAlias:  codegen.ToCamelCaseFromPascalExport(svc.GenName()),
 			symbols:  hookFileExportedSymbols(data),
 		})
 

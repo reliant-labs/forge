@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.26.0] - 2026-12-02
+
+### Added
+
+- **changes:** declare where a change's variants render with preview_url ([#3358](https://github.com/reliant-labs/forge/pull/3358))
+
+### Changed
+
+- **skills:** compact the general-agent skill to what the spawn tool does not say ([#3353](https://github.com/reliant-labs/forge/pull/3353))
+
+### Fixed
+
+- **upgrade:** template-fix codemods are keyed to the release they ship in, so upgrades past it still run them ([#3339](https://github.com/reliant-labs/forge/pull/3339))
+
 ## [v1.25.0] - 2026-12-02
 
 ### Added
@@ -10217,7 +10231,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.25.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.26.0...HEAD
+[v1.26.0]: https://github.com/reliant-labs/forge/compare/v1.25.0...v1.26.0
 [v1.25.0]: https://github.com/reliant-labs/forge/compare/v1.24.0...v1.25.0
 [v1.24.0]: https://github.com/reliant-labs/forge/compare/v1.23.0...v1.24.0
 [v1.23.0]: https://github.com/reliant-labs/forge/compare/v1.22.0...v1.23.0

@@ -94,17 +94,19 @@ func LintOneRPCPerFile(rootDir string) (Result, error) {
 		}
 	}
 
-	// service → its custom rpcs.
+	// service (by GenName, which names its handler package) → its custom
+	// rpcs.
 	custom := map[string]map[string]bool{}
 	for _, s := range scans {
 		for _, r := range s.RPCs {
 			if r.Service == "" || s.ServiceUnmanaged(r.Service) || isCRUDRPC(r, messages[s.Package]) {
 				continue
 			}
-			if custom[r.Service] == nil {
-				custom[r.Service] = map[string]bool{}
+			gen := s.ServiceGenName(r.Service)
+			if custom[gen] == nil {
+				custom[gen] = map[string]bool{}
 			}
-			custom[r.Service][r.Name] = true
+			custom[gen][r.Name] = true
 		}
 	}
 

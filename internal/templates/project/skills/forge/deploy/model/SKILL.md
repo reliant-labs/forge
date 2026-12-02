@@ -116,6 +116,13 @@ forge env new cloud --from prod --bind item=cluster         # item on your clust
 forge env new cloud --check                                 # no placeholder left, renders, admissible
 ```
 
+A local env (`lifecycle = "local"`, the scaffolded `dev`) is no template for a
+deployed one, so deriving from it renders the deployed shape `forge project new`
+gives staging and prod instead (hosted, with the cluster binders beside it). That
+is how a project born with `forge project new --envs dev` gets its first deployed
+env: `forge env new prod --from dev --bind api=cluster`. `--shape copy|deployed`
+names the choice instead of deriving it.
+
 `lifecycle` (`"local"`/`"ephemeral"`), `applier = "forge"` and `hub_converges` declare
 WHO APPLIES an env: scratch clusters (scaffolded `dev`), a real env forge applies for
 now, and the delivery units the hub has taken over, so a real env moves onto Flux one

@@ -5,6 +5,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -13,8 +14,9 @@ import (
 // a complete project through the commands that read the env set: `forge
 // generate` writes CI with no deploy pipeline (no deploy.yml with nothing to
 // deploy, no release.yml, no image build with no registry), `forge lint`
-// passes, and `forge env new` adds an env later, after which generate births
-// the deploy workflow that env needs.
+// passes, and `forge env new` adds a deployed env later — rendered in the
+// shape `project new` gives prod, since dev is local — after which generate
+// births the release workflow, lint passes and the env renders deployable.
 func TestE2EScaffoldDevOnlyProject(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "golangci-lint")
@@ -49,13 +51,44 @@ func TestE2EScaffoldDevOnlyProject(t *testing.T) {
 	}
 	runCmd(t, projectDir, forgeBin, "lint", "--quiet", "--no-fix")
 
-	// The first deployed env, added later, brings its deploy workflow.
-	runCmd(t, projectDir, forgeBin, "env", "new", "staging", "--from", "dev")
-	if !exists("deploy/kcl/staging/main.k") {
-		t.Fatal("forge env new staging --from dev wrote no deploy/kcl/staging/main.k")
+	// The first deployed env, added later. dev runs locally, so `forge env
+	// new` renders the deployed shape `project new` gives prod — not a copy
+	// of dev's local lifecycle and host processes — with the API and the
+	// migration job bound to a cluster you operate.
+	runCmd(t, projectDir, forgeBin, "env", "new", "prod", "--from", "dev", "--bind", "api=cluster", "--bind", "migrate=cluster")
+	prod := readFileE2E(t, filepath.Join(projectDir, "deploy", "kcl", "prod", "main.k"))
+	for _, want := range []string{"_on_cluster(_api)", "_on_cluster(wl.migrate)", "import ..base.env as envbase"} {
+		if !strings.Contains(prod, want) {
+			t.Errorf("deploy/kcl/prod/main.k lacks %q:\n%s", want, prod)
+		}
+	}
+	if strings.Contains(prod, `lifecycle = "local"`) || strings.Contains(prod, "forge.HostInfra {") {
+		t.Errorf("deploy/kcl/prod/main.k carries dev's local shape:\n%s", prod)
 	}
 	runCmd(t, projectDir, forgeBin, "generate")
-	if !exists(".github/workflows/deploy.yml") {
-		t.Error("deploy.yml was not generated once the project declared an env to deploy")
+	// prod publishes its managed database to the control plane and runs its
+	// workloads on the cluster: one env, released through release.yml.
+	if !exists(".github/workflows/release.yml") {
+		t.Error("release.yml was not generated once the project declared a deployed env")
+	}
+	runCmd(t, projectDir, forgeBin, "lint", "--quiet", "--no-fix")
+	render := runCmdKeep(t, projectDir, forgeBin, "env", "render", "prod")
+	for _, want := range []string{"kind: Deployment", "forge.dev/env: prod", "REPLACE_ME_NAMESPACE"} {
+		if !strings.Contains(render, want) {
+			t.Errorf("forge env render prod lacks %q: not a deployed env on the cluster:\n%s", want, render)
+		}
+	}
+
+	// From a deployable env, env new still copies: unnamed, it writes what
+	// --shape copy writes.
+	preview := filepath.Join(projectDir, "deploy", "kcl", "preview", "main.k")
+	runCmd(t, projectDir, forgeBin, "env", "new", "preview", "--from", "prod")
+	derived := readFileE2E(t, preview)
+	runCmd(t, projectDir, forgeBin, "env", "new", "preview", "--from", "prod", "--shape", "copy", "--force")
+	if copied := readFileE2E(t, preview); derived != copied {
+		t.Errorf("env new --from prod is no longer the copy:\n--- unnamed\n%s\n--- --shape copy\n%s", derived, copied)
+	}
+	if !strings.Contains(derived, "_on_cluster(_api)") {
+		t.Errorf("preview did not copy prod's bindings:\n%s", derived)
 	}
 }

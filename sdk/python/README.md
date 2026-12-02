@@ -127,12 +127,12 @@ run.close()
 
 ### Identity
 
-| Value | From (first wins) |
-| --- | --- |
-| `ml.run.id` | `init(run_id=)`, `FORGE_RUN` (the JobSet uid), else a generated id with a warning (an untracked run cannot be joined to its JobSet) |
-| `ml.attempt` (1-based) | `init(attempt=)`, `FORGE_ATTEMPT`, `FORGE_RESTART_ATTEMPT` + 1 (JobSet's 0-based restart attempt), else 1 |
-| rank, world size | `init(rank=, world_size=)`, torch.distributed when initialised, `RANK` / `WORLD_SIZE` (and `LOCAL_RANK`), else 0 of 1 |
-| checkpoint root | `init(checkpoint_root=)`, `FORGE_CHECKPOINT_ROOT`; `FORGE_CHECKPOINT_DIR` overrides the attempt's own directory, `FORGE_RESUME_FROM` the checkpoint to resume |
+| Value                  | From (first wins)                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ml.run.id`            | `init(run_id=)`, `FORGE_RUN` (the JobSet uid), else a generated id with a warning (an untracked run cannot be joined to its JobSet)                           |
+| `ml.attempt` (1-based) | `init(attempt=)`, `FORGE_ATTEMPT`, `FORGE_RESTART_ATTEMPT` + 1 (JobSet's 0-based restart attempt), else 1                                                     |
+| rank, world size       | `init(rank=, world_size=)`, torch.distributed when initialised, `RANK` / `WORLD_SIZE` (and `LOCAL_RANK`), else 0 of 1                                         |
+| checkpoint root        | `init(checkpoint_root=)`, `FORGE_CHECKPOINT_ROOT`; `FORGE_CHECKPOINT_DIR` overrides the attempt's own directory, `FORGE_RESUME_FROM` the checkpoint to resume |
 
 With `configure=True` (the default) and no global provider set, `init` builds a
 tracer, meter and logger provider from the standard `OTEL_*` env (OTLP/HTTP with the
@@ -146,22 +146,22 @@ with the run. `ml.rank` is always a point, span or log attribute, never a resour
 
 ### What it emits
 
-| Signal | Name | Attributes |
-| --- | --- | --- |
-| gauge `{step}` | `ml.train.step` | `ml.rank` |
-| gauge `{step}` | `ml.train.steps.total` | — |
-| histogram `s` | `ml.train.step.duration` | `ml.step.phase` (data_wait, forward, backward, optimizer, comm_exposed, checkpoint, eval, other); the whole step has none |
-| histogram `s` | `ml.train.rank.step.duration` | `ml.rank` |
-| counters | `ml.train.tokens` `{token}`, `ml.train.samples` `{sample}` | — |
-| histogram `s` | `ml.checkpoint.duration` | `ml.checkpoint.op` (save, load, publish) |
-| counter `By` | `ml.checkpoint.bytes` | `ml.checkpoint.op` |
-| gauge `{step}` | `ml.checkpoint.step` | — (the last published step) |
-| span | `ml.train.step` | the first step of the attempt, then every `step_span_every`-th (100) |
-| span | `ml.attempt.init` | `ml.attempt.init.backend` |
-| span | `ml.checkpoint.save` | `ml.checkpoint.step`, `.bytes`, `.published`, `.fenced`, `.manifest_digest` |
-| span | `ml.checkpoint.load` | `ml.checkpoint.step`, `.attempt` (the writer), `.bytes` |
-| log record | `ml.train.step` | `ml.train.step`, `ml.rank`; body `{name: float}` from `run.log`, on `log_rank` (0) only |
-| log record | `ml.run.params` | `ml.rank`; body: params, world size, framework versions, `mesh.<dim>` sizes and `mesh.coord.<dim>` coordinates |
+| Signal         | Name                                                       | Attributes                                                                                                                |
+| -------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| gauge `{step}` | `ml.train.step`                                            | `ml.rank`                                                                                                                 |
+| gauge `{step}` | `ml.train.steps.total`                                     | —                                                                                                                         |
+| histogram `s`  | `ml.train.step.duration`                                   | `ml.step.phase` (data_wait, forward, backward, optimizer, comm_exposed, checkpoint, eval, other); the whole step has none |
+| histogram `s`  | `ml.train.rank.step.duration`                              | `ml.rank`                                                                                                                 |
+| counters       | `ml.train.tokens` `{token}`, `ml.train.samples` `{sample}` | —                                                                                                                         |
+| histogram `s`  | `ml.checkpoint.duration`                                   | `ml.checkpoint.op` (save, load, publish)                                                                                  |
+| counter `By`   | `ml.checkpoint.bytes`                                      | `ml.checkpoint.op`                                                                                                        |
+| gauge `{step}` | `ml.checkpoint.step`                                       | — (the last published step)                                                                                               |
+| span           | `ml.train.step`                                            | the first step of the attempt, then every `step_span_every`-th (100)                                                      |
+| span           | `ml.attempt.init`                                          | `ml.attempt.init.backend`                                                                                                 |
+| span           | `ml.checkpoint.save`                                       | `ml.checkpoint.step`, `.bytes`, `.published`, `.fenced`, `.manifest_digest`                                               |
+| span           | `ml.checkpoint.load`                                       | `ml.checkpoint.step`, `.attempt` (the writer), `.bytes`                                                                   |
+| log record     | `ml.train.step`                                            | `ml.train.step`, `ml.rank`; body `{name: float}` from `run.log`, on `log_rank` (0) only                                   |
+| log record     | `ml.run.params`                                            | `ml.rank`; body: params, world size, framework versions, `mesh.<dim>` sizes and `mesh.coord.<dim>` coordinates            |
 
 Every span carries `ml.rank`. The SDK reports no goodput number: the control plane
 computes time-based goodput from these inputs. `run.goodput()` is a local,

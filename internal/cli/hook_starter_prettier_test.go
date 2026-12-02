@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -139,6 +140,7 @@ func TestHookStarterTest_PrettierClean(t *testing.T) {
 	cmd := exec.Command(npx, args...)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
+		skipOnUpstreamFetchFailure(t, string(out))
 		var diffs strings.Builder
 		for _, p := range paths {
 			formatted, ferr := exec.Command(npx, "-y", "prettier@"+scaffoldedFrontendPrettierVersion,
@@ -245,6 +247,50 @@ func requireNpxForPrettier(t *testing.T) string {
 		t.Fatalf("npx (node) not on PATH under CI: install node in the job so the prettier check actually runs")
 	}
 	return npx
+}
+
+// upstreamFetchFailureRE matches a tool's report that a public registry
+// (npm, ghcr.io, Docker Hub, quay.io) could not be reached: the network
+// failed, not the code under test. A local registry's failure never matches.
+var upstreamFetchFailureRE = regexp.MustCompile(
+	`npm error (code|errno) (EIDLETIMEOUT|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN)\b` +
+		`|npm error Invalid response body while trying to fetch https://registry\.npmjs\.org/` +
+		`|failed to resolve reference \\?"(ghcr\.io|docker\.io|registry-1\.docker\.io|quay\.io)/[^"\\]*\\?": failed to do request`)
+
+// skipOnUpstreamFetchFailure skips a test whose external command failed only
+// because a public registry was unreachable (main-red control-plane#4636: an
+// npm idle timeout and a ghcr.io EOF failed two tests the commit never
+// touched). Call it on a command's output after the command failed; any
+// other failure falls through to the caller's assertion.
+func skipOnUpstreamFetchFailure(t *testing.T, out string) {
+	t.Helper()
+	if m := upstreamFetchFailureRE.FindString(out); m != "" {
+		t.Skipf("a public registry was unreachable, so this run proves nothing: %s", m)
+	}
+}
+
+// TestUpstreamFetchFailureRE pins the matcher to the lines CI printed, and
+// keeps a local registry's or the code's own failure out of it.
+func TestUpstreamFetchFailureRE(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		"npm error code EIDLETIMEOUT",
+		"npm error Invalid response body while trying to fetch https://registry.npmjs.org/prettier: Idle timeout reached",
+		`docker failed to pull the image 'ghcr.io/k3d-io/k3d-tools:5.8.3': Error response from daemon: failed to resolve reference "ghcr.io/k3d-io/k3d-tools:5.8.3": failed to do request: Head "https://ghcr.io/v2/k3d-io/k3d-tools/manifests/5.8.3": EOF`,
+	} {
+		if !upstreamFetchFailureRE.MatchString(line) {
+			t.Errorf("not recognised as a registry outage: %s", line)
+		}
+	}
+	for _, line := range []string{
+		"[warn] api-service-hooks.test.tsx",
+		"npm error code E404",
+		`failed to resolve reference "k3d-app-registry:5000/api:dev": failed to do request: EOF`,
+	} {
+		if upstreamFetchFailureRE.MatchString(line) {
+			t.Errorf("a real failure would be skipped: %s", line)
+		}
+	}
 }
 
 // scaffoldedFrontendPrettierVersion is the prettier the scaffolded

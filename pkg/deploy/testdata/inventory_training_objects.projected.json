@@ -225,7 +225,6 @@
             "spec": {
               "containers": [
                 {
-                  "image": null,
                   "name": "node"
                 }
               ]

@@ -83,8 +83,13 @@ func TestClusterCollectorConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(noEvents, "events") {
-		t.Errorf("events = false still watches events:\n%s", noEvents)
+	if err := yaml.Unmarshal([]byte(noEvents), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range cfg["receivers"].(map[string]any)["k8sobjects"].(map[string]any)["objects"].([]any) {
+		if o.(map[string]any)["name"] == "events" {
+			t.Errorf("events = false still watches events:\n%s", noEvents)
+		}
 	}
 	c.NodeInterval = "sixty"
 	if _, err := s.ClusterCollectorConfig(c); err == nil {
@@ -289,8 +294,13 @@ func TestClusterCollectorDropsCredentialsInTheCollector(t *testing.T) {
 	// filelog stands in for k8sobjects: it parses each line into a map
 	// body, the shape k8sobjects emits.
 	cfg := collectorDoc{Receivers: map[string]map[string]any{"filelog": {
-		"include":   []string{"/in/*.log"},
-		"operators": []any{map[string]any{"type": "json_parser", "parse_to": "body", "on_error": "send_quiet"}},
+		"include": []string{"/in/*.log"},
+		"operators": []any{
+			map[string]any{"type": "json_parser", "parse_to": "body", "on_error": "send_quiet"},
+			// The fixture's only watch record is an Event. k8sobjects
+			// identifies its resource independently of the body shape.
+			map[string]any{"type": "add", "field": `attributes["k8s.resource.name"]`, "value": "events"},
+		},
 	}}}
 	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: doc.Processors[inventoryProcessor]}, []string{inventoryProcessor}, in, "/in", "BackOff")
 	if n, want := strings.Count(raw, `"observedTimeUnixNano"`), len(inventoryFixtures()); n != want {

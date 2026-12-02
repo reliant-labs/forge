@@ -72,6 +72,7 @@ type fluxDeliveryE2E struct {
 func TestE2EFluxDeliverySelfHosted(t *testing.T) {
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	t.Parallel() // its own uniquely-named cluster, registry, kubeconfig and t.TempDir
+	requireK3dImages(t)
 
 	e := &fluxDeliveryE2E{
 		t:            t,

@@ -2939,7 +2939,7 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 }
 
 // hostedStaticFrontends are the frontends some environment binds to Reliant
-// hosting, in first-declared order: the CDN in front of each writes the edge
+// Cloud, in first-declared order: the CDN in front of each writes the edge
 // request logs the frontend dashboard's Traffic and Bots & agents groups read.
 func hostedStaticFrontends(rendered []renderedEnvFrontend) []string {
 	var out []string

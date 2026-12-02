@@ -28,7 +28,7 @@
 // Redirects are never followed implicitly: a 3xx is recorded as the page's
 // status, and a same-site Location is crawled as a page of its own.
 //
-// [DirHandler] serves a build directory the way Reliant hosted static
+// [DirHandler] serves a build directory the way Reliant Cloud static
 // hosting does (the control plane's staticorigin): a 404.html declares real
 // 404s, else a route-shaped path falls back to the mount's index.html with
 // 200; /x is x, x.html or x/index.html; /x/ redirects to /x when only x.html

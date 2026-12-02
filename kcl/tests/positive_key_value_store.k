@@ -136,7 +136,7 @@ _local = forge.render(forge.Bundle {
 assert_minted_entry = _local.key_value_stores[0].password_secret == "FORGE_KVS_CACHE_STORE_PASSWORD"
 assert_minted_generate = _local.secret_provider.generate["FORGE_KVS_CACHE_STORE_PASSWORD"] == {bytes = 24, encoding = "hex"}
 
-# 4 + 5 + 6. Reliant hosting, beside a store you buy.
+# 4 + 5 + 6. Reliant Cloud, beside a store you buy.
 _hosted = forge.render(forge.Bundle {
     project = "acme"
     control_plane = forge.ControlPlane {endpoint = "https://api.example.com"}

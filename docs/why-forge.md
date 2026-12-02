@@ -23,7 +23,7 @@ tools on that one model. The reasons below are what that buys you.
 Each reason names the benefits that back it. Those live in
 [benefits.md](benefits.md), where a test resolves every piece of evidence
 against the forge binary and this repository, so a reason cannot claim
-what forge does not ship. A reason marked "Reliant hosting" needs a
+what forge does not ship. A reason marked "Reliant Cloud" needs a
 project deployed there; every other one is open-source Forge on any
 infrastructure, and a cited benefit that needs more says so beside it.
 `forge why` prints the same list in a terminal, and what Forge does not do
@@ -42,7 +42,7 @@ is [at the end](#limits).
 9. [Tests against a real Postgres that still run in the fast tier](#real-fast-tests)
 10. [Production from the first commit, with the whole stack on your laptop](#prod-from-day-0)
 11. [Adopt it piece by piece in any repo, and keep the tools you already run](#start-anywhere)
-12. [Reliant hosting wires Postgres, secrets, telemetry and domains from your declarations](#hosting-knows-your-app)
+12. [Reliant Cloud wires Postgres, secrets, telemetry and domains from your declarations](#hosting-knows-your-app)
 13. [What Forge does not do](#limits)
 
 ---
@@ -99,7 +99,7 @@ Hand instrumentation is the work that gets skipped, and the RPC that pages you i
 
 ## Each release judged by its own telemetry and tied to the errors it causes
 
-Most deploy tools stop at "the pods are healthy"; whether the release made errors or latency worse is a dashboard someone has to remember to open. Forge records every promotion, compares the window after it with the equal window before it, per service, against a policy declared in the env, and ties error issues to the release that introduced them. Every env gets default alerts for error rate, latency, regressed releases and more. On Reliant hosting the control plane judges every promotion on its own, and a declared health gate refuses a prod promote until staging holds a PASS.
+Most deploy tools stop at "the pods are healthy"; whether the release made errors or latency worse is a dashboard someone has to remember to open. Forge records every promotion, compares the window after it with the equal window before it, per service, against a policy declared in the env, and ties error issues to the release that introduced them. Every env gets default alerts for error rate, latency, regressed releases and more. On Reliant Cloud the control plane judges every promotion on its own, and a declared health gate refuses a prod promote until staging holds a PASS.
 
 **How:** Because forge both cuts the release and owns its telemetry, it can mark releases on dashboards, judge each promotion with the env's declared policy, and resolve an issue in the next release so that a later event from an older one counts as a regression.
 
@@ -326,15 +326,15 @@ A framework that demands a rewrite only ever gets adopted on a new project. Forg
 
 <a id="hosting-knows-your-app"></a>
 
-## Reliant hosting wires Postgres, secrets, telemetry and domains from your declarations
+## Reliant Cloud wires Postgres, secrets, telemetry and domains from your declarations
 
-On a stitched stack each hosted piece needs an account, a key and a config file, and none of it knows the app. Reliant hosting reads the declarations forge renders: a declared database becomes a managed Postgres in your own namespace with backups, a bucket gets its credentials and CORS, secrets are write-only per env, telemetry flows with no token to paste, and a hostname gets HTTPS. With the Reliant harness, a paging alert becomes an investigated GitHub issue, every pull request gets code and security review, and agents deploy through the same planned path.
+On a stitched stack each hosted piece needs an account, a key and a config file, and none of it knows the app. Reliant Cloud reads the declarations forge renders: a declared database becomes a managed Postgres in your own namespace with backups, a bucket gets its credentials and CORS, secrets are write-only per env, telemetry flows with no token to paste, and a hostname gets HTTPS. With the Reliant harness, a paging alert becomes an investigated GitHub issue, every pull request gets code and security review, and agents deploy through the same planned path.
 
 **How:** Because the platform reads the same declarations forge renders, it can provision and wire each resource with no keys to copy, and because Reliant's agents use forge's own tools, they act within its plans.
 
 **See it:** `forge env status prod`
 
-**Needs:** Reliant hosting
+**Needs:** Reliant Cloud
 
 **Backed by:**
 
@@ -360,8 +360,8 @@ On a stitched stack each hosted piece needs an account, a key and a config file,
 The trade-offs, checked like the benefits. `forge skill load compare` puts
 them beside Vercel, Supabase and Render.
 
-- **No hosted operators.** Hosting runs services, workers, jobs and cron jobs, not Kubernetes operators. Instead: bind an operator to a cluster you run and keep the rest hosted.
-- **Free env sleep requires rollout enablement.** Sleep is still rolling out on Reliant hosting; free envs keep running unless the env's control plane has enabled the sleep switch. Only where enabled, the services and workers of a free env (an unclaimed `--claimable` deploy, or an org with no paid plan) scale to zero after 15 minutes with no request and start again on the next one, which waits up to 25 seconds for the app, then gets a page that retries. Uptime and release-health probes neither wake nor count as traffic. Paid envs do not sleep. Instead: where sleep is enabled, expect a slow first request after a quiet spell, or move the env to a paid plan, or keep it warm by serving real traffic (a probe does not count).
+- **No hosted operators.** Reliant Cloud runs services, workers, jobs and cron jobs, not Kubernetes operators. Instead: bind an operator to a cluster you run and keep the rest hosted.
+- **Free env sleep requires rollout enablement.** Sleep is still rolling out on Reliant Cloud; free envs keep running unless the env's control plane has enabled the sleep switch. Only where enabled, the services and workers of a free env (an unclaimed `--claimable` deploy, or an org with no paid plan) scale to zero after 15 minutes with no request and start again on the next one, which waits up to 25 seconds for the app, then gets a page that retries. Uptime and release-health probes neither wake nor count as traffic. Paid envs do not sleep. Instead: where sleep is enabled, expect a slow first request after a quiet spell, or move the env to a paid plan, or keep it warm by serving real traffic (a probe does not count).
 - **Key-value stores are not backed up.** A durable key-value store keeps its data on its volume across restarts, but nothing copies that volume elsewhere: there are no backups, no point-in-time restore and no replicas yet. Instead: keep data you cannot rebuild in Postgres, or bind the store to `forge.KeyValueStoreExternal` (a store you buy, with its own backups).
 - **Hosted cron is per env.** A `kind = "cron"` workload runs hosted only where the env's control plane has switched hosted cron on, which Reliant's production hosting has not done yet (a deploy with one is refused there, naming the reason, before anything is applied); where it runs, its schedule is read in UTC unless it sets `timeZone`, it fires at most once a minute and never overlaps a run still going, and each run is limited to 1 hour by default and 24 hours at most. Instead: a worker that runs its own schedule (`forge scaffold worker <name> --kind cron`) runs hosted everywhere; or bind the cron job to a cluster you run and keep the rest hosted.
 - **Generated backends are Go.** The typed API, ORM, handlers and tests forge generates are Go over Connect RPC, with TypeScript clients; a backend in another language deploys from its Dockerfile with environments, releases, hosting and OpenTelemetry monitoring, but none of the generated code.

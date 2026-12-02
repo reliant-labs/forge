@@ -189,7 +189,7 @@ forge env kcl	group	allow-version-skew:bool project-dir/C:string
 forge env kcl eval	cmd	allow-version-skew:bool format:string materialize:bool option/D:stringArray process-rooted:bool project-dir/C:string render-active-options:string render-active:bool render-context:string render-env:string render-preview-report:string select/S:stringArray
 forge env kcl imports	cmd	allow-version-skew:bool json:bool project-dir/C:string refresh:bool
 forge env list	cmd	allow-version-skew:bool endpoint:string orphaned:bool project-dir/C:string token:string
-forge env new	cmd	allow-version-skew:bool bind:stringArray check:bool force:bool from:string project-dir/C:string
+forge env new	cmd	allow-version-skew:bool bind:stringArray check:bool force:bool from:string project-dir/C:string shape:string
 forge env options	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge env preview	group	allow-version-skew:bool project-dir/C:string
 forge env preview create	cmd	allow-version-skew:bool branch:string from:string json:bool name-template:string pr:int project-dir/C:string ttl:string

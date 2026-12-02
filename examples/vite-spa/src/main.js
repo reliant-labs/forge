@@ -1,4 +1,4 @@
-// A single-page app with client-side routing. Hosted static hosting serves
+// A single-page app with client-side routing. Reliant Cloud static hosting serves
 // index.html for any unknown extension-less path, so /about works on reload.
 const routes = {
   "/": "<h1>Hello from a Vite SPA</h1><p><a href='/about'>About</a></p>",

@@ -153,7 +153,7 @@ directory you are in: deploy the app already here with no account
 Render: what it replaces, its limits and what hosting costs.
 
 A landing page, docs site, SPA or PWA with no backend is a complete forge
-project: one static frontend on hosted static hosting, no server to run.
+project: one static frontend on Reliant Cloud static hosting, no server to run.
 Adopt an existing Vite or Next.js app with
 'forge project new --in-place --kind site' ('forge skill load
 deploy/static-site').

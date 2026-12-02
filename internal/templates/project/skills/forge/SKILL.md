@@ -23,7 +23,7 @@ pnpm: `frontend/pnpm`.
 docs site, SPA or PWA — is a **static site**, and it is a complete forge
 project, not a stripped-down one. It gets dev/staging/prod envs from day 0,
 `forge env up dev` with no database or cluster, build-once releases promoted by
-digest, hosted static hosting (the platform owns the bucket, the CDN and the hostname;
+digest, Reliant Cloud static hosting (the platform owns the bucket, the CDN and the hostname;
 free static hosting covers one organization per person, with no limit on its
 sites, and each env's site is one), custom domains, per-env runtime config without a
 rebuild, and the component library. Adopt an existing Vite or Next.js app in
@@ -54,7 +54,7 @@ one. Before showing any of it to a user, load `frontend/design` — it asks for 
 brief first and will not invent an aesthetic without one.
 
 A Next.js frontend builds as a **static export** (`output: static`, into
-`out/`), the only shape hosted static hosting serves. So every route is
+`out/`), the only shape Reliant Cloud static hosting serves. So every route is
 static: detail and edit are `/<entity>/view?id=…` and `/<entity>/edit?id=…`
 (`src/lib/entity-routes.ts`). A hand-written `[id]` segment fails
 `npm run build`. Depth: `frontend/serving`, which also converts pages that still use `[id]`.

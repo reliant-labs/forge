@@ -17,7 +17,7 @@
 // A missing, unreachable or malformed snapshot is an empty store: every
 // change evaluates as `unknown` and every call site gets its own default.
 //
-// An app not on Reliant hosting serves that file itself, from a server that
+// An app not on Reliant Cloud serves that file itself, from a server that
 // fetches it from the control plane (`./changes-server`); server rendering
 // can hand loadChanges the same fetch as its `source`.
 //
@@ -59,7 +59,7 @@ export interface LoadChangesOptions {
   /**
    * Where the snapshot document comes from, instead of fetching `url`: a
    * function resolving to its JSON text, or to null or "" for none. For
-   * server rendering an app not on Reliant hosting, pass one that calls
+   * server rendering an app not on Reliant Cloud, pass one that calls
    * `fetchChangesSnapshot` from `@reliantlabs/forge-web-runtime/changes-server`
    * — on the server only, since it holds the control plane token. A
    * rejection is an empty store, like an unreachable url.

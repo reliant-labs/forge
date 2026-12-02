@@ -11,7 +11,7 @@ rules: how latency and error rate are compared, and which findings are the relea
 
 ## Signals: spans, plus the browser
 
-Each service's requests, error rate and p95 come from its own OpenTelemetry server spans. A service that sent none in either window is not judged on its requests today: the ingress figures Reliant hosting records (per-workload request counts, 5xx share and time to headers) are not yet passed to the judgement, so a static site or an app without OpenTelemetry gets `no_request_telemetry` unless its pages send browser telemetry. Load the pages in a real browser (curl and uptime probes send none) for a static site to be judged. A frontend that sends forge's browser telemetry is judged on it too, beside either or alone: `browser_errors` (JavaScript errors per page view), `browser_failed_requests` (its fetch/XHR requests that got a 5xx or no answer) and `browser_page_load` (p95 page load), against `max_error_rate_increase` and `max_p95_ratio`, and judged once it has `min_requests` page views in both windows (a thinner before window is no baseline; `require_baseline`, `observability/check`). Page views can prove a release good only when no service saw a request in the after window (a frontend alone): beside a backend or site with requests too few to judge, the verdict stays INCONCLUSIVE (`low_traffic`). They fail a release by default, as `error_rate` does; `warn_on = ["browser_page_load"]` in `release_health` demotes one to a warning without restating `fail_on` (an explicit `fail_on` that leaves them out also keeps them warnings). Each service in the document says which it was judged on (`signal`: `spans` or `browser`; `ingress` is reserved for when ingress figures are judged; its browser figures are under `browser`).
+Each service's requests, error rate and p95 come from its own OpenTelemetry server spans. A service that sent none in either window is not judged on its requests today: the ingress figures Reliant Cloud records (per-workload request counts, 5xx share and time to headers) are not yet passed to the judgement, so a static site or an app without OpenTelemetry gets `no_request_telemetry` unless its pages send browser telemetry. Load the pages in a real browser (curl and uptime probes send none) for a static site to be judged. A frontend that sends forge's browser telemetry is judged on it too, beside either or alone: `browser_errors` (JavaScript errors per page view), `browser_failed_requests` (its fetch/XHR requests that got a 5xx or no answer) and `browser_page_load` (p95 page load), against `max_error_rate_increase` and `max_p95_ratio`, and judged once it has `min_requests` page views in both windows (a thinner before window is no baseline; `require_baseline`, `observability/check`). Page views can prove a release good only when no service saw a request in the after window (a frontend alone): beside a backend or site with requests too few to judge, the verdict stays INCONCLUSIVE (`low_traffic`). They fail a release by default, as `error_rate` does; `warn_on = ["browser_page_load"]` in `release_health` demotes one to a warning without restating `fail_on` (an explicit `fail_on` that leaves them out also keeps them warnings). Each service in the document says which it was judged on (`signal`: `spans` or `browser`; `ingress` is reserved for when ingress figures are judged; its browser figures are under `browser`).
 
 ## Latency, per endpoint
 
@@ -61,7 +61,7 @@ A service-wide rate hides a regression in one op on a busy service. So the
 check also judges each op (`observability/query/ops`) the release's commits
 changed, before vs after, on that op's own spans. Which ops changed:
 
-- on hosting: the commits the release recorded, mapped in this checkout;
+- on Reliant Cloud: the commits the release recorded, mapped in this checkout;
 - locally: the commits since `--since`, plus uncommitted changes.
 
 | Finding | Fires when |
@@ -88,6 +88,10 @@ lists every changed op with both windows and its commits.
 When the mapping cannot run (no checkout, the release's commits not in it, a
 backend that cannot rank ops), `not_evaluated` says why and the check goes
 on: changed ops never fail a check by being unreadable.
+
+## Inference servers: `inference_*`
+
+Inference metrics warn by default; `fail_on` opts in to gating and makes unjudged inference evidence inconclusive. For the metrics, thresholds and version windows, load `observability/release-health/inference`.
 
 ## The stored verdict
 

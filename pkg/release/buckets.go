@@ -22,7 +22,7 @@ const (
 	// the JSON API rather than an HMAC key. Bucket is its name; Endpoint is
 	// empty for storage.googleapis.com.
 	BucketRuntimeGCS = "gcs"
-	// BucketRuntimeHosted is a bucket Reliant hosting provisions
+	// BucketRuntimeHosted is a bucket Reliant Cloud provisions
 	// (forge.OnHosted). It records neither a cloud name nor an endpoint: the
 	// platform derives the cloud bucket, and a reader resolves it from the
 	// ManagedBucket's status, never by re-deriving it.

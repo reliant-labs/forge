@@ -10,7 +10,7 @@ import (
 // to find, renames the env where the file names it, and names the hosted
 // parts left behind.
 func TestEnvNew_ClusterBindFromHostedTemplate(t *testing.T) {
-	template := "\"\"\"\nThe `prod` environment of shop, hosted on Reliant.\n`forge env deploy prod`, `forge secret set --env prod KEY`.\n\"\"\"\n" +
+	template := "\"\"\"\nThe `prod` environment of shop, hosted on Reliant Cloud.\n`forge env deploy prod`, `forge secret set --env prod KEY`.\n\"\"\"\n" +
 		"_db = forge.ManagedDatabase {\n    name = \"shop\"\n    runtime = forge.OnHosted {}\n}\n" +
 		"_cluster = None\n" +
 		"_on_cluster = lambda w: fw.Workload -> fw.Workload {\n    envbase.on_cluster(w, appcfg.app_config, _cluster, \"prod\", _r, _n)\n}\n" +

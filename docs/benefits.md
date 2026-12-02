@@ -38,8 +38,8 @@ yet. "In progress" means designed but not shipped. The page uses these
 words deliberately, because a catalog that blurs them is marketing.
 
 **Availability.** "Forge" means open-source forge on any infrastructure.
-"Reliant hosting" means the benefit needs a project deployed to Reliant
-hosting. "Reliant harness" means it needs the Reliant agent harness.
+"Reliant Cloud" means the benefit needs a project deployed to Reliant
+Cloud. "Reliant harness" means it needs the Reliant agent harness.
 
 **Scope.** "Works in any repo" means the benefit needs no forge.yaml:
 it works in an existing app in any language, and the entry says how to
@@ -661,7 +661,7 @@ _Enforced · Forge, on any infrastructure_
 
 A hosted database is built for continuous WAL archiving and a daily base backup to object storage, and restoring is a declaration: a new `ManagedDatabase` with `restore = {sourceDatabase, pointInTime}` boots from the source's backups replayed to that moment.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge.ManagedDatabase { spec.restore = forge.DatabaseRestore { sourceDatabase = "db", pointInTime = "2026-11-10T14:05:00Z" } }`, then `forge env deploy <env>`.
 
@@ -831,7 +831,7 @@ _Enforced · Forge, on any infrastructure_
 
 A declared `forge.Bucket` becomes a platform-owned bucket in hosted envs (MinIO in dev), with credentials and CORS origins managed for you.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -844,7 +844,7 @@ _Enforced · Reliant hosting_
 
 An automated drill takes a real backup, destroys the cluster and volumes, restores to a timestamp, and asserts rows before it came back and rows after it did not.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Why:** The first drill attempt failed ("Expected empty archive") because a restored cluster archived into its source's stream; each restore now gets its own stream (TestSecondRestoreGetsItsOwnStream).
 
@@ -2357,7 +2357,7 @@ _Enforced · Forge, on any infrastructure_
 
 `forge cloud identity` lists, invites, resets, locks, re-roles, signs out, exports and deletes a hosted environment's users, and shows the state of its identity instance.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge cloud identity users|invite|reset|lock|unlock|set-roles|revoke-sessions|export|delete`
 
@@ -2548,7 +2548,7 @@ _Enforced · Forge, on any infrastructure_
 
 Hosted secrets are stored in an OpenBao-backed store, write-only (set once, never read back), scoped to one (org, env), with per-workflow access grants.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge secret set --env <env> <KEY>`; `forge secret allow|deny|access`
 
@@ -2702,7 +2702,7 @@ _Enforced · Forge, on any infrastructure_
 
 Delivery bundles are signed with the org's key and the cluster applies a digest only if the signature verifies.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -2715,7 +2715,7 @@ _Enforced · Reliant hosting_
 
 Hosted workloads run on an isolated-pool runtime with per-(org, env) namespaces, and a cross-tenant acceptance suite proves no query, secret or network path crosses tenants.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -2729,7 +2729,7 @@ _Enforced · Reliant hosting_
 
 A hosted database gets a namespace default-deny, ingress only from your own workloads, and no internet egress (only its backup store and the API server), so a data-only environment is never left open.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -2742,7 +2742,7 @@ _Enforced · Reliant hosting_
 
 The database owner credential is generated in-cluster and published to your workloads; the control plane holds no credential that can open a tenant database.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -2783,7 +2783,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Deploy anywhere, declare once
 
-A `fw.Workload` is declared once in `workloads.k` and each env binds it to host processes, Docker Compose, a Kubernetes cluster you run, Reliant hosting, your own deploy tooling or build-only, so no env file restates a command or build that could drift.
+A `fw.Workload` is declared once in `workloads.k` and each env binds it to host processes, Docker Compose, a Kubernetes cluster you run, Reliant Cloud, your own deploy tooling or build-only, so no env file restates a command or build that could drift.
 
 _Enforced · Forge, on any infrastructure_
 
@@ -3015,9 +3015,9 @@ _Enforced · Forge, on any infrastructure_
 
 ### Server-side deploy plan
 
-On Reliant hosting the plan is computed from the bundle last applied, not from the declared shape, with unknown fields refused, so the diff you approve is the change that happens.
+On Reliant Cloud the plan is computed from the bundle last applied, not from the declared shape, with unknown fields refused, so the diff you approve is the change that happens.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3200,7 +3200,7 @@ _Enforced · Forge, on any infrastructure_
 
 A declared `HealthGate` makes the control plane refuse a prod promote until staging holds a PASS for that release, inside the promotion's transaction, with an audited override for incidents.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `delivery_policy = forge.DeliveryPolicy { health_gate = forge.HealthGate { after = ["staging"] } }`
 
@@ -3465,15 +3465,15 @@ _Enforced · Forge, on any infrastructure_
 
 ## Host
 
-Optional Reliant hosting runs what forge builds: services, workers and jobs, managed Postgres, static sites behind a CDN and custom domains, with no cluster of your own. Rebinding an environment to a cluster you run is a one-line change.
+Optional Reliant Cloud runs what forge builds: services, workers and jobs, managed Postgres, static sites behind a CDN and custom domains, with no cluster of your own. Rebinding an environment to a cluster you run is a one-line change.
 
 <a id="managed-postgres"></a>
 
 ### Managed Postgres
 
-An environment on Reliant hosting gets Postgres the platform provisions and operates, each database its own server in your (org, environment) namespace, so no other tenant shares it and staging can never get a credential for prod's data.
+An environment on Reliant Cloud gets Postgres the platform provisions and operates, each database its own server in your (org, environment) namespace, so no other tenant shares it and staging can never get a credential for prod's data.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge.ManagedDatabase { spec = { instances = 1..3, storageGiB = 1..500 } }`, then `forge env deploy <env>`.
 
@@ -3507,11 +3507,11 @@ _Enforced · Forge, on any infrastructure_
 
 <a id="managed-key-value-store"></a>
 
-### Managed Valkey on hosting
+### Managed Valkey on Reliant Cloud
 
 A key-value store on `forge.OnHosted` runs as its own Valkey pod and volume in the env's namespace, reached only by the env's hosted workloads and billed on the workload meters, wherever the control plane advertises `manages-key-value-stores`.
 
-_In progress · Reliant hosting_
+_In progress · Reliant Cloud_
 
 **Evidence:**
 
@@ -3525,7 +3525,7 @@ _In progress · Reliant hosting_
 
 A static site is served from a platform-owned bucket behind a CDN, invalidated on release, with per-env runtime config without a rebuild and old releases retained.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3540,7 +3540,7 @@ _Enforced · Reliant hosting_
 
 Claim a hostname, publish the DNS records forge prints, and the platform verifies it, issues and renews the certificate and serves it, with bind and rebind between envs and no spec edit.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge domain add|bind|verify|ls|show|unbind|rm`
 
@@ -3559,9 +3559,9 @@ _Enforced · Reliant hosting_
 
 ### Staging and prod hosted by default
 
-A new project's staging and prod are bound to Reliant hosting (managed Postgres, the API as a workload, the frontend on a CDN, per-env secrets and custom domains) and rebinding to your own cluster is a one-line change.
+A new project's staging and prod are bound to Reliant Cloud (managed Postgres, the API as a workload, the frontend on a CDN, per-env secrets and custom domains) and rebinding to your own cluster is a one-line change.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge env deploy staging`, then `forge env deploy prod --from staging`.
 
@@ -3579,7 +3579,7 @@ _Enforced · Reliant hosting_
 
 `forge env deploy <env> --claimable` publishes one static site, or one service with one database, with no signup and prints a live URL plus a claim link valid 72 hours.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge env deploy <env> --claimable`
 
@@ -3598,9 +3598,9 @@ _Enforced · Reliant hosting_
 
 ### Free static hosting in one organization
 
-Static hosting is free in one organization per person (one they founded), with no limit on the number of sites there (each env's site is one): 1 GiB stored per site, 10 GiB stored and 10 GiB of transfer a month in total. Static sites in the person's other organizations, and any backend or database, need hosting billing.
+Static hosting is free in one organization per person (one they founded), with no limit on the number of sites there (each env's site is one): 1 GiB stored per site, 10 GiB stored and 10 GiB of transfer a month in total. Static sites in the person's other organizations, and any backend or database, need Reliant Cloud billing.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Why:** The allowance is per person, not per org, because a per-org allowance would multiply free hosting (owner decisions, 2026-10-26 and 2026-11-20).
 
@@ -3613,9 +3613,9 @@ _Enforced · Reliant hosting_
 
 ### Posted pay-as-you-go hosting rates
 
-Reliant hosting's posted rates are $0.0455 per vCPU-hour, $0.01375 per GiB-hour of memory and $0.18 per GiB-month of storage, on what each pod requests. No CPU, memory or storage is included, on any plan, so a workload is billed from its first vCPU-hour and GiB-hour: about $18.34 a month for an always-on service at the 0.25 vCPU and 1 GiB a scaffolded service requests ($9.17 at 0.125 vCPU and 512 MiB, the smallest shape hosting admits), and $20.14 for managed Postgres at 0.25 vCPU, 1 GiB and 10 GiB. A $5 invoice minimum applies, and static-site egress is included to 10 GiB a month, then $0.10 per GiB.
+Reliant Cloud's posted rates are $0.0455 per vCPU-hour, $0.01375 per GiB-hour of memory and $0.18 per GiB-month of storage, on what each pod requests. No CPU, memory or storage is included, on any plan, so a workload is billed from its first vCPU-hour and GiB-hour: about $18.34 a month for an always-on service at the 0.25 vCPU and 1 GiB a scaffolded service requests ($9.17 at 0.125 vCPU and 512 MiB, the smallest shape hosting admits), and $20.14 for managed Postgres at 0.25 vCPU, 1 GiB and 10 GiB. A $5 invoice minimum applies, and static-site egress is included to 10 GiB a month, then $0.10 per GiB.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge env shape <env>` prints what each workload requests. Current terms, and what is billed today: https://reliantlabs.io/pricing.
 
@@ -3633,7 +3633,7 @@ _Enforced · Reliant hosting_
 
 The posted observability allowance is 10 GiB of stored logs, traces, metrics and profiles per organization a month, with or without a plan, and the posted rate above it is $0.10 per GiB.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** What is billed today, and what happens past the allowance: https://reliantlabs.io/pricing.
 
@@ -3650,7 +3650,7 @@ _Enforced · Reliant hosting_
 
 Every hosted app and site gets its own platform hostname the moment it deploys.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3663,7 +3663,7 @@ _Enforced · Reliant hosting_
 
 Services, workers and gating jobs run hosted under a restricted profile (read-only root filesystem, no service-account token, restricted pod security, quota and egress containment), sidecars included, and so do cron jobs where the env's control plane has switched them on, each run its own pod billed per second; operators need a cluster you run.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3678,7 +3678,7 @@ _Enforced · Reliant hosting_
 
 Hosted envs push to a per-org registry subtree authenticated by your Reliant token, so there is no registry account to create and the platform admits only your own images.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3693,7 +3693,7 @@ _Enforced · Reliant hosting_
 
 A workload with no ready replica past its limit is scaled to zero and marked failed instead of crash-looping forever.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3705,7 +3705,7 @@ _Enforced · Reliant hosting_
 
 A deploy that needs billing is recorded and queued (exit 7) with the link to fix it, and proceeds on its own when the hold clears.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge env deploy <env> --wait` blocks until it is live.
 
@@ -3724,7 +3724,7 @@ _Enforced · Reliant hosting_
 
 `forge env stop`, `start` and `delete` operate a hosted env (delete shows what goes and refuses while a custom domain is bound), and `forge env list --orphaned` finds hosted envs the project no longer declares.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3741,7 +3741,7 @@ _Enforced · Reliant hosting_
 
 Declare `forge.LLM { runtime = forge.OnHosted {} }` and give a workload `forge.llm_env()`, and the platform puts a per-env, capped, billed key in the pod for the official OpenAI and Anthropic SDKs, unmodified, so the app never holds a provider key.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Why:** Reliant's gateway speaks both wire formats, streaming and image generation included, so `anthropic.NewClient()` reads `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` unmodified; dev and a cluster you run use `forge.LLMEndpoint`, including a local Ollama.
 
@@ -3758,7 +3758,7 @@ _Enforced · Reliant hosting_
 
 Database instances are placed on non-scale-to-zero nodes so the autoscaler never reclaims a node holding your data.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -3783,7 +3783,7 @@ _Enforced · Reliant harness_
 
 The web console browses an environment's database and its buckets read-only, scoped to owned, ready resources of your org.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -4013,7 +4013,7 @@ _Enforced · Forge, on any infrastructure_
 
 Browser and server errors are grouped into issues with triage verbs, and minified browser stacks are symbolicated from source maps that are never served publicly.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -4102,7 +4102,7 @@ _Enforced · Forge, on any infrastructure_
 
 For an env on a control plane, every promotion is judged when its window closes, with the env's declared policy and no client overrides, and a FAIL raises `ReleaseRegressed` naming the findings, the release and its commit range.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge obs check <env> --release <v>` reproduces the verdict.
 
@@ -4119,7 +4119,7 @@ _Enforced · Reliant hosting_
 
 The platform probes a hosted env's public frontends and routes from outside on a schedule with no declaration, and alerts on failing checks and on certificates expiring within 14 and 3 days.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge.UptimeCheck` adds checks beyond the derived ones.
 
@@ -4156,7 +4156,7 @@ _Enforced · Forge, on any infrastructure_
 
 A hosted app gets Product overview, Users, Product and Acquisition dashboards and the Overview's Traffic and Users sections with no code: visitors, channels, sign-ups and their attribution, active and new users, retention, goals and funnels.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Use:** `forge.Analytics` adds goals, an activation event and channel rules; a `<project>-users.json` replaces a dashboard; `dashboards = False` drops them.
 
@@ -4174,7 +4174,7 @@ _Enforced · Reliant hosting_
 
 Beta: one change ships new app behavior to everyone, as a gradual rollout, or as a comparison of versions, with stable cohorts by user, account, or visitor.
 
-_In progress · Reliant hosting_
+_In progress · Reliant Cloud_
 
 **Use:** Declare a change's default and variants in changes.yaml, then choose who gets it: everyone (remote config), a gradual rollout to a stable percentage, or compare versions (an A/B test measured against your own product events). The same user, account, or visitor keeps the same outcome, and ramping up only adds people. The Experiments screen and Reliant agents use the same permissions and audit trail; apps still implement both behaviors.
 
@@ -4206,7 +4206,7 @@ _In progress · Reliant hosting_
 
 A hosted app's model calls, agent turns, tool calls and workflow runs get dashboards with no code: runs and their success and duration, tokens, latency, errors and retries by workflow, node, agent, model, provider, user and tool, read from OpenTelemetry GenAI spans.
 
-_In progress · Reliant hosting_
+_In progress · Reliant Cloud_
 
 **Use:** Wrap model calls in `pkg/observe/genai` spans (`StartChat`, and `StartWorkflow` / `StartAgent` / `StartTool` for agentic work); AI spans are never sampled away. A `<project>-ai-models.json` replaces a dashboard.
 
@@ -4319,7 +4319,7 @@ _Enforced · Forge, on any infrastructure_
 
 The platform injects the OTLP endpoint and a per-env telemetry token into every hosted pod, so logs, traces and metrics flow with nothing to configure.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -4332,7 +4332,7 @@ _Enforced · Reliant hosting_
 
 An app forge never built — any language, any CI, any infrastructure — sends its traces, logs and metrics to Reliant with the standard `OTEL_*` variables, and `forge obs` reads its issues, logs and release health.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Works in any repo** (no forge.yaml). **Start:** `forge login`, then `forge obs init prod`, and set the `OTEL_*` variables it prints in the app's environment. **Agent time:** ~15 min.
 
@@ -4356,7 +4356,7 @@ _Enforced · Reliant hosting_
 
 Hosted envs store logs, traces, metrics and profiles in the org's own ClickHouse scope, queried by the same `forge obs` verbs and console as local ClickStack, with quota and opt-out enforced at the source.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -4372,7 +4372,7 @@ _Enforced · Reliant hosting_
 
 Deploy status reports base-backup age, WAL archiving and the oldest restorable point separately, and a built-in alert pages when a database's backups are on and failing.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -4385,7 +4385,7 @@ _Enforced · Reliant hosting_
 
 Opt a managed database into dashboards and the console runs live panels as a read-only role that sees only what your migrations GRANT it.
 
-_Enforced · Reliant hosting_
+_Enforced · Reliant Cloud_
 
 **Evidence:**
 
@@ -4417,7 +4417,7 @@ _Enforced · Forge, on any infrastructure_
 
 Change-failure rate and time to restore are computed from the release ledger and alert history, not hand-reported.
 
-_Recorded · Reliant hosting_
+_Recorded · Reliant Cloud_
 
 **Evidence:**
 

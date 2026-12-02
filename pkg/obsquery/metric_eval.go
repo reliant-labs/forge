@@ -143,6 +143,8 @@ func PanelSeriesAgg(ps PanelSeries) (Agg, float64, error) {
 		return AggSum, 0, nil
 	case "avg":
 		return AggAvg, 0, nil
+	case "avg_over_time":
+		return AggAvgOverTime, 0, nil
 	case "min":
 		return AggMin, 0, nil
 	case "max":

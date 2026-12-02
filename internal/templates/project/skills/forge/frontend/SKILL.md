@@ -14,7 +14,7 @@ No backend needed: with no services it is a static site (`deploy/static-site`) a
 ## Build & serving shapes
 
 `next.config.ts` picks the production shape: `static` (the default, a
-static export into `out/` that hosted static hosting serves), `standalone` (a
+static export into `out/` that Reliant Cloud static hosting serves), `standalone` (a
 Node server), or `server`. **Every route must be static**: detail and edit are
 `/<entity>/view?id=…` and `/<entity>/edit?id=…` (`src/lib/entity-routes.ts`),
 never `[id]` (`frontend/pages`). `base_path: /admin` mounts under a URL

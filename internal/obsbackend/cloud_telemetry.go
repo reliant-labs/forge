@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -804,7 +805,7 @@ func (c Cloud) queryMetricPanel(ctx context.Context, req MetricsQueryRequest) (M
 		// One entry per (group, column): a column is a panel series, in order.
 		for ci, col := range r.Columns {
 			for _, row := range r.Rows {
-				if ci >= len(row.Values) {
+				if ci >= len(row.Values) || slices.Contains(row.MissingValueIndexes, ci) {
 					continue
 				}
 				v := finite(row.Values[ci])

@@ -20,8 +20,8 @@ func TestExpandTierDeclarationsRefusesSelfManagedDatabaseFeatures(t *testing.T) 
 		spec map[string]any
 		want string
 	}{
-		"backup":          {map[string]any{"backup": map[string]any{"retentionDays": 14}}, `managed database "orders": backup.retentionDays applies to Reliant hosting; on a cluster you run, forge renders no backups`},
-		"storageAutogrow": {map[string]any{"storageAutogrow": map[string]any{"maxGiB": 50}}, `managed database "orders": storageAutogrow applies to Reliant hosting`},
+		"backup":          {map[string]any{"backup": map[string]any{"retentionDays": 14}}, `managed database "orders": backup.retentionDays applies to Reliant Cloud; on a cluster you run, forge renders no backups`},
+		"storageAutogrow": {map[string]any{"storageAutogrow": map[string]any{"maxGiB": 50}}, `managed database "orders": storageAutogrow applies to Reliant Cloud`},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -99,7 +99,7 @@ func TestExpandTierDeclarationsRefusesAPooledDatabaseRef(t *testing.T) {
 	spec := w["spec"].(map[string]any)
 	spec["env"] = []any{map[string]any{"name": "DATABASE_URL", "databaseRef": map[string]any{"name": "orders", "pooled": true}}}
 	_, err := expandTierDeclarations([]any{w}, nil, nil)
-	want := `workload "api" env var DATABASE_URL: a pooled databaseRef needs Reliant hosting for now`
+	want := `workload "api" env var DATABASE_URL: a pooled databaseRef needs Reliant Cloud for now`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("expand = %v, want it to contain %q", err, want)
 	}

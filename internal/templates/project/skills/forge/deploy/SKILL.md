@@ -5,7 +5,7 @@ description: Ship anything with Reliant Forge — static sites, SPAs, services, 
 
 # Ship It
 
-**New projects ship to Reliant hosting by default** — `staging` and `prod` bind
+**New projects ship to Reliant Cloud by default** — `staging` and `prod` bind
 everything to it, and `forge env deploy prod` is the whole procedure. What it
 provides, what it refuses, and the gates (billing, unset secrets):
 `deploy/hosting`. A cluster you operate is the secondary path, below.
@@ -31,7 +31,7 @@ tool, driven by forge: `deploy/external`) — and states only its own values; on
 env may mix runtimes, and a workload with no runtime is a render error.
 `output = forge.render(bundle)` is the ONE entrypoint, so always go through
 `forge env render` / `forge env deploy`. The scaffolded `dev` runs on the
-host; `staging` and `prod` are hosted on Reliant, and hosting elsewhere is a
+host; `staging` and `prod` are hosted on Reliant Cloud, and hosting elsewhere is a
 one-line rebind. Runtimes, binders, `forge env new --from`, what forge writes
 into every spec, the restricted profile, per-env config: load `deploy/model`.
 
@@ -138,7 +138,7 @@ tool.
 | an existing app in any language, deployed from its own Dockerfile (templates, then tiers) | `adopt/deploy` |
 | keep Helm / Fly.io / Cloud Run / ECS / Argo CD and let forge drive it; prove parity first with `forge env verify` | `deploy/external` |
 | the local loop: `forge env up` flags, host runners, `--target` | `dev` |
-| Reliant hosting: what it wires, refuses, bills; `--claimable` | `deploy/hosting`, `deploy/hosted-capacity`, `deploy/hosted-registry`, `deploy/lifecycle` |
+| Reliant Cloud: what it wires, refuses, bills; `--claimable` | `deploy/hosting`, `deploy/hosted-capacity`, `deploy/hosted-registry`, `deploy/lifecycle` |
 | stop, start or delete a hosted env; list or purge kept databases (`forge env retained`); stop, tear down or delete the whole app (`forge app stop\|teardown\|delete`) | `deploy/lifecycle` |
 | a frontend's runtime (`OnHost`, `OnHosted`, `OnBucket`, `OnFirebase`), runtime config; a site alone | `deploy/frontends`, `deploy/static-site` |
 | a custom hostname | `deploy/domains` |

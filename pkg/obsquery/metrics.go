@@ -99,6 +99,9 @@ const (
 	AggP99
 	AggQuantile
 	AggLast
+	// AggAvgOverTime averages all gauge samples in the window, rather
+	// than averaging the last value of each underlying series.
+	AggAvgOverTime
 )
 
 func (a Agg) quantile() (float64, bool) {
@@ -147,6 +150,9 @@ func ResolveAgg(info MetricInfo, a Agg) (Agg, error) {
 			return AggP95, nil
 		}
 		return AggAvg, nil
+	}
+	if a == AggAvgOverTime && t != MetricGauge {
+		return 0, invalid("avg_over_time applies to gauges only")
 	}
 	if a.isQuantile() && t != MetricHistogram && t != MetricExpHistogram && t != MetricSummary {
 		return 0, invalid("percentile aggregations apply to histogram and summary metrics only")
@@ -553,6 +559,10 @@ func (q MetricQuery) Compile() (Stmt, error) {
 	var sql string
 	switch fam {
 	case famLevel:
+		if agg == AggAvgOverTime {
+			sql = "SELECT " + bucket + " AS bucket, " + labels + " AS labels, toFloat64(avg(Value)) AS value, " + total + " AS series_total FROM (SELECT *" + gSelList + " FROM " + from + " " + where(conds) + ")" + tail
+			break
+		}
 		var lvl, across string
 		switch {
 		case q.Info.Type == MetricGauge && agg == AggCount:

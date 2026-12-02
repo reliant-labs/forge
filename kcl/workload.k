@@ -207,7 +207,7 @@ schema LLMRef:
 LLM_REF_KEYS: [str] = ["base_url", "openai_base_url", "api_key"]
 
 # The canonical variables of forge.llm_env(), each with the fact it holds. On
-# Reliant hosting these NAMES are the contract: the platform fills each one a
+# Reliant Cloud these NAMES are the contract: the platform fills each one a
 # hosted workload declares blank, so an LLMRef on OnHosted is legal only here.
 LLM_ENV_KEYS: {str:str} = {
     RELIANT_LLM_BASE_URL = "base_url"

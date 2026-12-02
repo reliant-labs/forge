@@ -624,7 +624,7 @@ type Shape struct {
 	// ([BundleFeatureExternalDatabases]).
 	ExternalDatabases []ShapeExternalDatabase `json:"external_databases,omitempty"`
 	// Telemetry is the env's declared telemetry targets (forge.Telemetry)
-	// that run on Reliant hosting, normalized: what the platform collects,
+	// that run on Reliant Cloud, normalized: what the platform collects,
 	// since forge runs no collector there. Sorted by service name. Omitted
 	// when the env declares no hosted target, so every shape recorded before
 	// the field encodes and hashes exactly as it did. A control plane that

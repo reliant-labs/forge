@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Sidecars run on the Restricted profile (Reliant hosting): the hosted pod
+// Sidecars run on the Restricted profile (Reliant Cloud): the hosted pod
 // contract is per pod, so a sidecar is classified field by field like the main
 // container, and what is Full-only there is Full-only inside a sidecar too.
 func TestSidecarsOnTheRestrictedProfile(t *testing.T) {

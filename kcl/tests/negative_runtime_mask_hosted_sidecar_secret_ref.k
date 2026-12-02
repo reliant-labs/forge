@@ -2,7 +2,7 @@
 Negative test — a HOSTED sidecar is refused what stays Full-only (ADR 0002 §3,
 Restricted profile).
 
-Hosting runs sidecars: the pod contract (VM boundary, egress, image admission,
+Reliant Cloud runs sidecars: the pod contract (VM boundary, egress, image admission,
 the hardened securityContext, size band and meter) is per pod, so a sidecar is
 classified field by field like the main container. A raw secretRef is
 Full-only there, because a Secret name in a shared hosted namespace can address

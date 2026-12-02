@@ -3,11 +3,11 @@
 Deploy what your coding agent built, and let it prove the release works. Deploys need no account.
 
 Forge is an open-source framework and CLI that puts guardrails on any app and
-deploys it with no account: `npx -y @reliantlabs/forge@1.23.0 env deploy prod --claimable`.
+deploys it with no account: `npx -y @reliantlabs/forge@1.25.0 env deploy prod --claimable`.
 
 This plugin gives your agent two things:
 
-- **The Forge MCP server** (`npx -y @reliantlabs/forge@1.23.0 mcp`): `deploy_claimable`,
+- **The Forge MCP server** (`npx -y @reliantlabs/forge@1.25.0 mcp`): `deploy_claimable`,
   `deploy_status` and `explain_error`, plus tools that introspect a Forge
   project, read the skill catalog, and run `lint` and `generate`. Every tool:
   [docs/mcp.md](../../docs/mcp.md).
@@ -50,7 +50,7 @@ Node.js 18 or newer is the only requirement.
   work in. `generate` can download the code generators the project pins, as
   `forge generate` does in a terminal.
 - **A deploy** (`deploy_claimable`, or `env deploy`) builds your app on your
-  machine and uploads the build to Reliant hosting through the Reliant control
+  machine and uploads the build to Reliant Cloud through the Reliant control
   plane (admin.reliantapi.com). A no-account deploy sends no credentials; a
   deploy to an account uses the login that `forge login` stored on your
   machine. Monitoring and release tools read from the same control plane, and

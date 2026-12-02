@@ -197,10 +197,10 @@ type deployClaimJSON struct {
 // (control-plane internal/claimable: the deploy's org becomes theirs, the
 // agent's claimable token is revoked, the org follows the normal plan rules:
 // free static hosting covers one organization per person, with no limit on
-// its sites, and anything else needs hosting billing).
+// its sites, and anything else needs Reliant Cloud billing).
 func afterClaimNote(env string) string {
 	return fmt.Sprintf("Once claimed it is theirs, in their own Reliant account (free to sign up): free static hosting "+
-		"covers one organization per person, with no limit on its sites, and a backend or database needs hosting billing on their account. "+
+		"covers one organization per person, with no limit on its sites, and a backend or database needs Reliant Cloud billing on their account. "+
 		"This machine's claimable credential stops working at the claim; to redeploy as them: %s login, then %s env deploy %s",
 		Name(), Name(), env)
 }
@@ -1475,7 +1475,7 @@ func printAfterClaim(w io.Writer, env, consoleURL string) {
 		fmt.Fprintf(w, "  Its releases, logs and dashboards: %s (signed in)\n", consoleURL)
 	}
 	fmt.Fprintf(w, "  Free static hosting covers one organization per person, with no limit on its sites;\n")
-	fmt.Fprintf(w, "  a backend or database needs hosting billing on their account.\n")
+	fmt.Fprintf(w, "  a backend or database needs Reliant Cloud billing on their account.\n")
 	fmt.Fprintf(w, "  The claim revokes this machine's claimable credential. To redeploy as them:\n")
 	fmt.Fprintf(w, "  %s login, then %s env deploy %s\n", Name(), Name(), env)
 }

@@ -146,6 +146,46 @@
       "source": "default"
     },
     {
+      "name": "inference_min_requests",
+      "value": "50",
+      "source": "default"
+    },
+    {
+      "name": "inference_max_ttft_p95_ratio",
+      "value": "1.5",
+      "source": "default"
+    },
+    {
+      "name": "inference_max_itl_p95_ratio",
+      "value": "1.5",
+      "source": "default"
+    },
+    {
+      "name": "inference_max_e2e_p95_ratio",
+      "value": "1.5",
+      "source": "default"
+    },
+    {
+      "name": "inference_max_error_rate_increase",
+      "value": "0.05",
+      "source": "default"
+    },
+    {
+      "name": "inference_min_errors",
+      "value": "5",
+      "source": "default"
+    },
+    {
+      "name": "inference_max_throughput_drop",
+      "value": "0.3",
+      "source": "default"
+    },
+    {
+      "name": "inference_max_kv_cache_usage",
+      "value": "0.9",
+      "source": "default"
+    },
+    {
       "name": "fail_on",
       "value": "error_rate,new_issue",
       "source": "release_shape"

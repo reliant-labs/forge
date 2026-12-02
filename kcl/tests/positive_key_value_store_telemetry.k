@@ -49,7 +49,7 @@ _alerts = lambda stores: [forge.KeyValueStore], obs: any -> {str:} {
     {r.alert: r for r in _out.observability.alerts.rules} if _out.observability and _out.observability.alerts else {}
 }
 
-# 1: the default on hosting.
+# 1: the default on Reliant Cloud.
 _h = _t([forge.KeyValueStore {name = "job-queue", runtime = forge.OnHosted {}}], Undefined)
 _q = _h["job-queue-valkey"]
 assert_placement = len(_h) == 1 and _q.attachment == "keyvaluestore" and _q.source == "keyvaluestore:job-queue" \

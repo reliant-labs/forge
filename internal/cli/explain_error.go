@@ -162,7 +162,7 @@ func explainByText(text string, c explainCtx) (forgeErrorExplanation, bool) {
 	case strings.Contains(t, "forge.yaml not found"), strings.Contains(t, "no forge.yaml"):
 		return forgeErrorExplanation{"This directory is not a forge project. deploy_claimable adopts a Vite or Next.js app, or an app with its own Dockerfile, in place; otherwise start a site.", []string{fmt.Sprintf("%s project new --in-place --kind site", Name()), fmt.Sprintf("%s project new --in-place --kind app", Name()), fmt.Sprintf("%s project new <name> --kind site", Name())}, "no"}, true
 	case strings.Contains(t, "declares no hosted control plane"):
-		return forgeErrorExplanation{"The env does not deploy to Reliant hosting: its KCL Bundle has no control_plane. Add `control_plane = forge.ControlPlane {}` to deploy/kcl/" + c.env + "/main.k, then deploy.", []string{c.deploy}, "no"}, true
+		return forgeErrorExplanation{"The env does not deploy to Reliant Cloud: its KCL Bundle has no control_plane. Add `control_plane = forge.ControlPlane {}` to deploy/kcl/" + c.env + "/main.k, then deploy.", []string{c.deploy}, "no"}, true
 	case strings.Contains(t, "executable file not found"), strings.Contains(t, "command not found"):
 		return forgeErrorExplanation{"A tool the build needs is not installed (the error names it). Install it, then run the same command.", []string{c.deploy}, "no"}, true
 	}

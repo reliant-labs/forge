@@ -12,7 +12,7 @@ import (
 // tables edge_requests (one row per request the CDN logged, sampled under a
 // quota, so every count is sum(SampleWeight)) and edge_requests_1d (its daily
 // rollup, Requests = sum(SampleWeight)). The control plane writes them for an
-// env bound to Reliant hosting; a local stack has neither, so a local backend
+// env bound to Reliant Cloud; a local stack has neither, so a local backend
 // never runs these statements.
 //
 // Every statement here is ONE read-only SELECT in the sql-panel form

@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting/cron
-description: Hosted cron jobs on Reliant hosting — a `kind = "cron"` workload as a CronJob in the env's namespace, billed per second of each run, the bounds the control plane holds it to (UTC default, no overlapping runs, run time limit 1h default / 24h max, at most one run a minute), and the per-env switch it needs.
+description: Hosted cron jobs on Reliant Cloud — a `kind = "cron"` workload as a CronJob in the env's namespace, billed per second of each run, the bounds the control plane holds it to (UTC default, no overlapping runs, run time limit 1h default / 24h max, at most one run a minute), and the per-env switch it needs.
 ---
 
 # Hosted cron jobs
@@ -12,7 +12,7 @@ rates, and nothing between runs. The env binds it `_hosted(wl.<name>)` like any
 other kind; dev runs it on the local k3d cluster (`_on_k3d`). forge renders the
 CronJob from your declaration; the control plane holds it to these bounds:
 
-| Field | Unset on hosting | Bound |
+| Field | Unset on Reliant Cloud | Bound |
 |---|---|---|
 | `schedule` | (required) | five-field cron or a macro (`@hourly`, `@daily`, …): at most one run a minute |
 | `timeZone` | `Etc/UTC` | any IANA zone, never `Local` |
@@ -22,7 +22,7 @@ CronJob from your declaration; the control plane holds it to these bounds:
 | `successfulJobsHistoryLimit` / `failedJobsHistoryLimit` | 3 / 2 | at least 3 / 2 |
 | `ttlSecondsAfterFinished` | none | at least 600 |
 
-These are hosting's bounds only: on a cluster you operate (`_on_cluster`,
+These are Reliant Cloud's bounds only: on a cluster you operate (`_on_cluster`,
 `_on_k3d`) forge renders exactly what you declared, and Kubernetes' own
 defaults apply to the rest.
 

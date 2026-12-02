@@ -1297,7 +1297,7 @@ schema ManagedDatabase(Database):
             synchronous = {}                      # dataDurability preferred
         }
 
-      * `backup` and `storageAutogrow` apply to Reliant hosting only: on a
+      * `backup` and `storageAutogrow` apply to Reliant Cloud only: on a
         cluster you run forge renders no backups and runs no controller to
         grow a volume, so a cluster deploy refuses them.
       * `pooler` runs PgBouncer in front of the database (a CloudNativePG
@@ -1515,7 +1515,7 @@ schema Bucket:
         operate or buy (AWS S3, Cloudflare R2, GCS with an HMAC key, a MinIO
         of your own). forge renders the connection and never creates,
         configures or deletes the bucket.
-      * `forge.OnHosted {}` — Reliant hosting provisions it: one bucket per
+      * `forge.OnHosted {}` — Reliant Cloud provisions it: one bucket per
         env, with a credential that reaches that bucket alone, published as
         a forge.dev ManagedBucket. A hosted workload's BucketRef reads the
         Secret the platform writes for it (`forge-bucket-<name>`), and the
@@ -1733,7 +1733,7 @@ schema KeyValueStore:
 
     `name` is how a forge.KeyValueStoreRef names it: an RFC-1123 label of at
     most 40 characters starting with a letter, unique in the Bundle. On a
-    cluster or on hosting it also names the store's Service, so no workload in
+    cluster or on Reliant Cloud it also names the store's Service, so no workload in
     the env may share it.
 
     `mode` is what the store is for. "durable" (the default) persists every
@@ -1777,7 +1777,7 @@ schema KeyValueStore:
         writes the Secret, and anywhere else declare
         `forge.key_value_store_secret(name, namespace, store)` in
         `required_secrets`.
-      * `forge.OnHosted {}` — Reliant hosting runs it, one dedicated Valkey
+      * `forge.OnHosted {}` — Reliant Cloud runs it, one dedicated Valkey
         with its own volume in the env's namespace, published as a
         ManagedKeyValueStore. Only a hosted workload can reach it; `namespace`
         is refused.
@@ -1916,7 +1916,7 @@ _kvs_unsupplied = lambda stores: [KeyValueStore], provider: any, required: [any]
     [s.name for s in stores if s.runtime.type == "cluster" and not _kvs_required_supplies(s, required) and not (provider and provider.type == "file")]
 }
 
-# The stores on a cluster or on hosting that share a name with a workload of
+# The stores on a cluster or on Reliant Cloud that share a name with a workload of
 # the env (each is a Service of its name in the env's namespace).
 _kvs_workload_name_clashes = lambda stores: [KeyValueStore], workloads: [any] -> [str] {
     [s.name for s in stores if s.runtime.type in ["cluster", "hosted"] and s.name in [w.name for w in workloads]]
@@ -1965,7 +1965,7 @@ valkey_workload = lambda store: KeyValueStore -> Workload {
     `port` on loopback, with the store's password, memory and mode. The
     compose service (forge's scaffolded docker-compose.yml `valkey`) reads
     all of it from the env below. One server runs one store, as on a cluster
-    or on hosting: a second compose store needs a compose service of its own.
+    or on Reliant Cloud: a second compose store needs a compose service of its own.
 
         _queue = forge.KeyValueStore {name = "queue", runtime = forge.KeyValueStoreOnCompose {port = plugin.resolve_port("acme-dev-valkey", 6379)}}
         workloads = _workloads + [forge.valkey_workload(_queue)]
@@ -2153,7 +2153,7 @@ schema Email:
         message lands in its web UI and nothing leaves the machine. It binds
         loopback, so only a host process (forge.OnHost) reaches it.
       * `forge.OnHosted {}` (also what an Email that binds no runtime means)
-        — Reliant hosting delivers it: the Email is published as a forge.dev
+        — Reliant Cloud delivers it: the Email is published as a forge.dev
         ManagedEmail, the platform mints a submission credential for it,
         and a hosted workload's forge.EmailRef reads that credential. Only a
         hosted workload can read it, and `domain` must be one of your org's
@@ -4670,7 +4670,7 @@ schema OnBucket:
     forge uploads the build's `asset_dir` as
     `public, max-age=31536000, immutable` (a new build emits new names)
     and everything else — the entry documents, config.js, version.json —
-    as `no-cache`: the same policy OnFirebase and hosted static hosting
+    as `no-cache`: the same policy OnFirebase and Reliant Cloud static hosting
     serve. Without an explicit header GCS serves a public object as
     `max-age=3600`, which would keep a deploy, or a promotion that changed
     only config.js, invisible in browsers for an hour after the CDN purge.
@@ -7911,12 +7911,12 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
 }
 
 # The release-health finding codes (pkg/release Health*).
-_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors"]
+_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache"]
 
 # The finding codes ReleaseHealthService.skip may name (pkg/release
 # ServiceSkippableFindings): the comparisons judged from one service's own
 # figures. Issues, alerts, restarts and probes are judged for every service.
-_RELEASE_HEALTH_SERVICE_FINDINGS = ["error_rate", "latency", "browser_errors", "browser_failed_requests", "browser_page_load", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors"]
+_RELEASE_HEALTH_SERVICE_FINDINGS = ["error_rate", "latency", "browser_errors", "browser_failed_requests", "browser_page_load", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache"]
 
 # A release-health window ("15m", "2h", "90s") in seconds; 0 when malformed.
 _release_health_seconds = lambda w: str -> int {
@@ -8010,7 +8010,14 @@ schema ReleaseHealth:
     ai_latency (the model calls' p95 grew by more than ai_max_p95_ratio,
     1.5) and ai_tool_errors (one tool's error rate rose by more than
     ai_tool_max_error_rate_increase, 0.1, with as many calls and errors);
-    all three warn unless listed in `fail_on`.
+    all three warn unless listed in `fail_on`. For an inference server whose
+    vLLM metrics a forge.Telemetry scrapes, each compared only with at least
+    `--threshold inference_min_requests` (50) requests in both windows:
+    inference_ttft, inference_itl and inference_e2e_latency (a p95 grew by
+    more than 1.5x), inference_error_rate, inference_throughput and
+    inference_kv_cache. All six warn, and change no verdict, unless one is
+    listed in `fail_on`; then inference figures that could not be judged
+    hold a pass inconclusive.
 
     `services` declares, per service, the findings not judged for it
     (ReleaseHealthService). Keyed by the service name release health reports
@@ -8409,7 +8416,7 @@ schema ObservabilitySignals:
     # observability data and billed as ingest. `False` renders
     # `edgeLogs: false` into each hosted site's StaticSite spec and the
     # platform drops the env's edge rows before they leave it.
-    # `Observability {enabled = False}` turns it off too. Reliant hosting only:
+    # `Observability {enabled = False}` turns it off too. Reliant Cloud only:
     # no other runtime has an edge forge can read.
     edge: bool = True
     # The env's default for which process and host resource metrics every Go
@@ -9085,6 +9092,17 @@ schema Manifests:
     # Slot keys are exact container:NAME, init:NAME, input:NAME or build-only.
     release_inputs: {str: str} = {}
     release_dependencies?: {str: str}
+    # Release-stamp every object of the group, as forge stamps its own
+    # workloads, so any CRD (a KServe InferenceService, a RayService) is
+    # attributable to the release it shipped in. On a release-named render
+    # (Bundle.release) each object gets the label app.kubernetes.io/version
+    # and the annotation forge.dev/release = the release, plus the annotation
+    # forge.dev/release-inputs: a JSON {slot: "sha256:<hex>"} of the
+    # release_inputs whose ref (as the release binds it) is digest-pinned.
+    # A key the object already sets wins. Pod templates are NOT stamped, and
+    # no OTel env is injected: forge cannot know an arbitrary CRD's pod
+    # template, so set OTEL_RESOURCE_ATTRIBUTES service.version yourself.
+    stamp_release: bool = False
     # How the systems these objects run are observed (see forge.Telemetry).
     # forge cannot see into raw objects, so each entry names its pods by
     # `selector` (or a fixed `address`) and its ports by number. The cluster
@@ -10336,6 +10354,10 @@ schema Bundle:
     # one is an Observability.telemetry entry. `forge ml discover` proposes
     # it. Empty renders nothing.
     ml_stacks: [MLStack] = []
+    # The env's eval suites (forge.EvalSuite, kcl/eval.k): display-only
+    # until `delivery_policy.required_gates` names `eval:<suite>`. Empty
+    # renders nothing; a suite adds output.evals[] and nothing to a cluster.
+    evals: [EvalSuite] = []
     _agent_workloads = _obs_workloads(workloads, ml_stacks, observability)
     # Where the values the secret store needs BEFORE it can serve a read live
     # (its unseal key, its database password, its recovery escrow): outside
@@ -10356,6 +10378,7 @@ schema Bundle:
         # pointing at the declaration rather than a "target not found" from
         # the Go apply — which would read as "forge rendered no such object"
         # when the real fault is the key's shape.
+        isunique([e.name for e in evals]), "Bundle.evals names a suite twice: ${[e.name for e in evals]}"
         all k, _p in overrides { regex.match(k, _OVERRIDE_KEY_RE) }, \
             "Bundle.overrides keys ${[k for k, _p in overrides if not regex.match(k, _OVERRIDE_KEY_RE)]} are not override keys. The grammar is `Kind/name`, `Kind/namespace/name`, either with an optional `@<cluster>`: e.g. `Deployment/api`, `Deployment/acme-dev/api`, `Deployment/api@k3d-cp`. Kind is UpperCamelCase; name and namespace are RFC-1123 labels"
         # A patch is a MAP. A scalar or a list at the top would have no field

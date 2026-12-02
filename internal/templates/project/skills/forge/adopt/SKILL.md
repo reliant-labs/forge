@@ -92,7 +92,7 @@ to trust, and the user can stop after any of them.
 | **Several repositories** | a shared envs repo imported by git pin, or one deploy repo building N app repos' Dockerfiles; no monorepo, no Go | a forge project per repo, or one deploy repo | ~1 hour, +15 min per further repo / ~10 min | `deploy/polyrepo` |
 | **Envs: base, previews, gates** | one shared env base; a preview env per PR that expires; promotions refused without passing checks or an approval | forge envs | base ~10, previews ~30, gates ~15 min / ~5 min | `deploy/model`, `deploy/preview`, `deploy/delivery-policy` |
 | **Secrets** | a reference per env; values never in config | a forge env (`adopt/deploy` Tier 1) | ~10 min + 2 per secret / 1 min per secret | `secrets` |
-| **Hosting** | Reliant hosting, domains, managed Postgres | a forge env | inside `adopt/deploy` | `deploy/hosting` |
+| **Hosting** | Reliant Cloud, domains, managed Postgres | a forge env | inside `adopt/deploy` | `deploy/hosting` |
 | **Codegen** | forge's whole Go stack | a port, per service | a few hours per service | `migration`, `greenfield` |
 | **CI** | forge's lanes beside their own jobs | nothing | ~15 min / ~5 min | `adopt/linters`, `ci` |
 
@@ -186,7 +186,7 @@ yours into theirs.
 Rules: sum only the steps the user chose; round to 5 minutes; give a range when
 two modifiers are uncertain. Never
 say "free" beyond static sites in the person's one free hosting organization:
-a static site elsewhere, or a hosted workload or database, needs hosting
+a static site elsewhere, or a hosted workload or database, needs Reliant Cloud
 billing (the deploy queues, exits 7 and prints the link). If the survey breaks
 an assumption (no Dockerfile, migrations outside `db/migrations`, a polyrepo),
 say so and revise the number out loud. **When the honest estimate is long, say

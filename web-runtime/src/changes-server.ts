@@ -1,6 +1,6 @@
 // Part of @reliantlabs/forge-web-runtime — the web twin of forge/pkg.
 //
-// Forge Changes for an app NOT on Reliant hosting, on the SERVER side: fetch
+// Forge Changes for an app NOT on Reliant Cloud, on the SERVER side: fetch
 // the environment's snapshot from the control plane with an access token
 // carrying `changes:read`. The twin of forge/pkg/changes's OpenControlPlane.
 //

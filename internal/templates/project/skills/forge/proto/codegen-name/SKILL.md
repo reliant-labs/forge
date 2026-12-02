@@ -8,13 +8,13 @@ description: Let two services that share a short name in different proto package
 forge names everything it generates for a service from its short proto name,
 not its proto package: `internal/handlers/<pkg>/`, the mock, the composition
 accessor (`g.Run()`), the runtime component name, the frontend hooks file and
-query keys, the dashboard and the MCP tools. So `acme.v1.RunService` and
-`acme.engine.v1.RunService` would both claim `internal/handlers/run/`, and
+query keys, the dashboard and the MCP tools. So `services.run.v1.RunService` and
+`services.engine.v1.RunService` would both claim `internal/handlers/run/`, and
 `forge generate` refuses the pair, naming both protos. Give all but one a
 distinct generated name:
 
 ```proto
-package acme.engine.v1;
+package services.engine.v1;
 
 service RunService {
   option (forge.v1.service) = { codegen_name: "EngineRun" };

@@ -51,7 +51,7 @@ proposes the env's ml.k: the accelerators, the ML components already running
 (adopted, never reinstalled), the optional slots still empty, and the
 recommendations, worst first. It needs no control plane and no forge project.`,
 	}
-	cmd.AddCommand(newMLDiscoverCmd(), newMLEvalCmd())
+	cmd.AddCommand(newMLDiscoverCmd(), newMLModelCmd(), newMLEvalCmd())
 	return cmdutil.StrictGroup(cmd)
 }
 

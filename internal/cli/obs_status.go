@@ -29,6 +29,7 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/obsquery"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 const schemaObsStatus = "forge.obs.status/v1"
@@ -55,6 +56,8 @@ var obsStatusSchema = obsout.Schema{
 		"telemetry.deliveries.last_verified_at", "telemetry.deliveries.last_error", "telemetry.deliveries.consecutive_failures",
 		"current_release", "current_release.version", "current_release.promotion_id", "current_release.promoted_at",
 		"current_release.direction", "current_release.actor", "current_release.via", "current_release.unsettled",
+		"current_release.models", "current_release.models.name", "current_release.models.repository", "current_release.models.digest",
+		"current_release.models.modelcar_repository", "current_release.models.modelcar_digest",
 		"changes", "changes.kind", "changes.at", "changes.summary", "changes.version", "changes.promotion_id",
 		"changes.direction", "changes.verb", "changes.target", "changes.actor", "changes.via",
 		"unread", "not_evaluated", "warnings", "suggested",
@@ -117,6 +120,9 @@ type obsStatusRelease struct {
 	Via         string    `json:"via,omitempty"`
 	// Unsettled says the rollout had not been reported finished.
 	Unsettled bool `json:"unsettled,omitempty"`
+	// Models are the models the release records (forge.Model), by digest.
+	// Absent when it records none, or its ledger could not be read.
+	Models []release.ModelRecord `json:"models,omitempty"`
 }
 
 // obsStatusDoc is the document. A section that was read is present, as an
@@ -258,6 +264,7 @@ func runObsStatus(ctx context.Context, d obsDeps, env string, o obsStatusOpts) e
 		}
 		read++
 	}
+	statusReleaseModels(ctx, d, env, &doc)
 	if read == 0 {
 		return fail(obsbackend.Undetermined("nothing about %s could be read", env).Cause(first).With(obsbackend.SuggestedOf(first)...))
 	}
@@ -558,6 +565,10 @@ func writeStatusText(w io.Writer, now time.Time, doc obsStatusDoc) {
 			line += " (rollout not reported finished)"
 		}
 		fmt.Fprintln(w, line)
+		if len(r.Models) > 0 {
+			fmt.Fprintln(w, "models:")
+			renderModelRecords(w, "  ", r.Models)
+		}
 	} else if doc.Changes != nil {
 		fmt.Fprintln(w, "no promotion on record")
 	}

@@ -76,6 +76,9 @@ type envDocumentWire struct {
 	// tools (forge ml discover, the control plane); what they lower to is in
 	// bundled_charts and telemetry.
 	MLStacks []MLStackOutput `json:"ml_stacks,omitempty"`
+	// Models are the env's declared models (forge.Model), each recorded in
+	// every release cut by its ModelPack and modelcar digests.
+	Models []ModelOutput `json:"models,omitempty"`
 	// Manifests is the applyable stream: Kubernetes objects, including one
 	// forge.dev/v1alpha1 Workload record per cluster-bound workload.
 	Manifests []map[string]any `json:"manifests,omitempty"`

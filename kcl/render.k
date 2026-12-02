@@ -3717,7 +3717,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + [_render_managed_key_value_store_record(_render_key_value_store(kv, b), _project) for kv in b.key_value_stores if kv.runtime.type == "cluster"] \
         + ([_openbao(b).record] if b.openbao else []) \
         + [_place_on_primary(item, _pt) for item in _ingress(b, _ns)] \
-        + [item for g in b.manifests for item in _raw_manifests(g, _pt, _project, b.release)] \
+        + [item for g in b.manifests for item in _raw_manifests(_manifest_group_resolved(g, b.models), _pt, _project, b.release)] \
         + es_lib.manifests(b, _pt),
         b.env,
     )
@@ -3788,7 +3788,7 @@ render = lambda bundle: Bundle -> any {
         "release_manifest_consumers": [{
             "name": g.name
             "cluster": g.cluster or (_pt.cluster if _pt else "")
-            "release_inputs": g.release_inputs
+            "release_inputs": _manifest_group_resolved(g, bundle.models).release_inputs
             if g.release_dependencies is not Undefined:
                 "release_dependencies": g.release_dependencies
         } for g in bundle.manifests if _manifests_owner(g) and g.release_inputs]
@@ -3830,6 +3830,10 @@ render = lambda bundle: Bundle -> any {
         # Absent when none is declared, so an env without renders as before.
         if bundle.ml_stacks:
             "ml_stacks": _ml_render(bundle.ml_stacks, _obs_on(bundle))
+        # The declared models (kcl/ml.k Model), which every release cut
+        # records by digest. Absent when none, so an env without renders as before.
+        if bundle.models:
+            "models": _ml_models_render(bundle.models)
         # The declared eval suites (kcl/eval.k), for `forge ml eval`. Absent
         # when none is declared, so an env without renders as before.
         if bundle.evals:

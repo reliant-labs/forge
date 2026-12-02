@@ -582,27 +582,14 @@ func countOCIArtifacts(r release.Release) int {
 		if _, maps := release.SourcemapsFrontend(name); maps {
 			continue // a frontend's source maps are an OCI artifact, not an image
 		}
+		if release.IsModelArtifactName(name) {
+			continue // a model's digests are counted as models (release_models.go)
+		}
 		if art.Kind == release.KindOCI {
 			n++
 		}
 	}
 	return n
-}
-
-// releaseArtifactKinds returns the sorted distinct kinds present in a release,
-// for error messages that name what a release actually holds rather than what
-// it lacks.
-func releaseArtifactKinds(r release.Release) []string {
-	seen := map[string]bool{}
-	for _, art := range r.Artifacts {
-		seen[string(art.Kind)] = true
-	}
-	kinds := make([]string, 0, len(seen))
-	for k := range seen {
-		kinds = append(kinds, k)
-	}
-	sort.Strings(kinds)
-	return kinds
 }
 
 // releaseImageNames returns the sorted image names in a release, for legible
@@ -619,6 +606,11 @@ func releaseImageNames(r release.Release) []string {
 // can't pin anything is a bug, not a silent fall-through.
 func resolveReleaseDigests(r release.Release) (map[string]string, error) {
 	out := r.SharedDigests()
+	if len(out) == 0 && releaseOnlyModels(r) {
+		// A model-only release (a serving env: forge.Manifests + forge.Model)
+		// pins no workload image; its Manifests carry the model digests.
+		return out, nil
+	}
 	if len(out) == 0 {
 		// A release that pins nothing is a dead end for promote/deploy: the
 		// whole point is to advance content-addressed digests by reference.
@@ -645,9 +637,9 @@ func resolveReleaseDigests(r release.Release) (map[string]string, error) {
 		// release ships no images at all.
 		if n := countOCIArtifacts(r); n == 0 {
 			return nil, fmt.Errorf(
-				"release %q contains no container images to deploy — it has %d artifact(s), all non-OCI (%s). "+
-					"A release of only packages or files can be verified with `forge release verify`, but there is nothing for an environment to run",
-				r.Version, len(r.Artifacts), strings.Join(releaseArtifactKinds(r), ", "))
+				"release %q contains no container images to deploy — it has %d artifact(s), none a workload image (%s). "+
+					"A release of only packages, files or models beside them can be verified with `forge release verify`, but there is nothing for an environment to run",
+				r.Version, len(r.Artifacts), strings.Join(releaseArtifactSummary(r), ", "))
 		}
 		return nil, fmt.Errorf("release %q carries only variant-mode artifacts; shared image digests are required to promote/deploy (variant promotion is not yet supported)", r.Version)
 	}

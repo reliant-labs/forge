@@ -609,3 +609,86 @@ _ml_render = lambda stacks: [any], obs_on: bool -> [any] {
         "decisions": [{"id": d.id, "decision": d.decision, "reason": d.reason, "expires": d.expires} for d in s.decisions]
     } for s in stacks]
 }
+
+# A digest-pinned OCI reference with no tag: `repository@sha256:<64 hex>`.
+# A tag, even one that looks like a digest, is mutable and refused.
+_ML_PINNED_REF_RE: str = r"^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+@sha256:[a-f0-9]{64}$"
+
+# The prefix of a release_inputs VALUE that names a declared model.
+ML_MODEL_INPUT_PREFIX: str = "model:"
+
+schema Model:
+    """A model the env serves, recorded in every release as an `oci`
+    artifact by digest (docs/proposals/ml-mvp.md §2.1–2.3): on `Bundle.models`.
+
+        models = [forge.Model {
+            name = "support-assistant"
+            ref = "registry.example/acme/models/support-assistant@sha256:…"        # the ModelPack
+            modelcar = "registry.example/acme/modelcars/support-assistant@sha256:…" # its runnable image
+            contract = "openai-chat"
+        }]
+
+    `ref` is the ModelPack `forge ml model push` printed: the model's
+    identity. `modelcar` is the image KServe's modelcar runs (the
+    InferenceService's storageUri), built from the same files. Both are
+    digest-pinned with no tag; a tag is refused, never resolved.
+
+    A `forge.Manifests` group names the model as a release input with the
+    value `model:<name>`, which resolves to the model's `modelcar`:
+
+        release_inputs = {"input:support-assistant": "model:support-assistant"}
+
+    Every release cut records the ModelPack digest and the modelcar digest
+    in the release ledger (artifacts `<repo>#model:<name>` and
+    `<repo>#modelcar:<name>`, oci, mode variant); the cut verifies both are
+    in their registries. Promotion moves them by digest with the release.
+    `contract` names the model's input/output contract (`openai-chat`,
+    `openai-completions`, or a file in the repo); forge records nothing
+    from it yet.
+    """
+    name: str
+    ref: str
+    modelcar?: str
+    contract?: str
+
+    check:
+        regex.match(name, _ML_KIND_RE) and len(name) <= 63, "Model.name '${name}' must be an RFC-1123 label"
+        regex.match(ref, _ML_PINNED_REF_RE), \
+            "Model '${name}': ref '${ref}' must be a digest-pinned OCI reference with no tag (repository@sha256:<64 hex>): a tag is mutable, so a release never records one"
+        not modelcar or regex.match(modelcar, _ML_PINNED_REF_RE), \
+            "Model '${name}': modelcar '${modelcar}' must be a digest-pinned image reference with no tag (repository@sha256:<64 hex>): a tag is mutable, so a release never records one"
+        not contract or len(contract) <= 256, "Model '${name}': contract is at most 256 characters"
+
+# A release_inputs value with any `model:<name>` of a declared model replaced
+# by that model's modelcar reference; every other value is kept as written.
+# A named model with no modelcar keeps the value (Bundle's check refuses it).
+_ml_model_input = lambda models: [any], v: str -> str {
+    _name = v[len(ML_MODEL_INPUT_PREFIX):] if v.startswith(ML_MODEL_INPUT_PREFIX) else ""
+    _hits = [m.modelcar for m in models if _name and m.name == _name and m.modelcar]
+    _hits[0] if _hits else v
+}
+
+# The release_inputs values naming a declared model that has no modelcar.
+_ml_inputs_without_modelcar = lambda models: [any], groups: [any] -> [str] {
+    [v for g in groups for _, v in g.release_inputs if v.startswith(ML_MODEL_INPUT_PREFIX) and any m in models {m.name == v[len(ML_MODEL_INPUT_PREFIX):] and not m.modelcar}]
+}
+
+# output.models (see Model).
+_ml_models_render = lambda models: [any] -> [any] {
+    [{
+        "name": m.name
+        "ref": m.ref
+        if m.modelcar:
+            "modelcar": m.modelcar
+        if m.contract:
+            "contract": m.contract
+    } for m in models]
+}
+
+# A forge.Manifests group with every `model:<name>` release input resolved
+# to that model's modelcar reference: the ONE view every reader of a group's
+# release_inputs uses (the release consumer entity and the raw-manifest
+# path). With no models the group is returned as is, so renders are unchanged.
+_manifest_group_resolved = lambda g: any, models: [any] -> any {
+    g | {release_inputs = {k: _ml_model_input(models, v) for k, v in g.release_inputs}} if models else g
+}

@@ -10354,6 +10354,10 @@ schema Bundle:
     # one is an Observability.telemetry entry. `forge ml discover` proposes
     # it. Empty renders nothing.
     ml_stacks: [MLStack] = []
+    # The models the env serves (forge.Model, kcl/ml.k): each is recorded in
+    # every release by digest, and a forge.Manifests release_inputs value
+    # `model:<name>` resolves to its modelcar image. Empty renders nothing.
+    models: [Model] = []
     # The env's eval suites (forge.EvalSuite, kcl/eval.k): display-only
     # until `delivery_policy.required_gates` names `eval:<suite>`. Empty
     # renders nothing; a suite adds output.evals[] and nothing to a cluster.
@@ -10631,6 +10635,10 @@ schema Bundle:
             "Bundle.control_plane_secrets: ${_cps_also_provided(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets), required_secrets, rendered_secrets, cluster_target)} also declared as a required_secrets ExternalSecret or a rendered_secrets entry. One Secret has one provider: the control plane delivers it, so drop the other declaration"
         # SECRETS (forge.OpenBao, forge.ExternalSecretsOperator, StoreSource).
         # The structural rules live on the schemas; these need the Bundle.
+        len(_duplicates([m.name for m in models])) == 0, \
+            "Bundle.models declares model ${_duplicates([m.name for m in models])} twice: a model name is unique in the env"
+        len(_ml_inputs_without_modelcar(models, manifests)) == 0, \
+            "Bundle.manifests release_inputs ${_ml_inputs_without_modelcar(models, manifests)} name a model with no modelcar: the release input is the runnable modelcar image, never the ModelPack digest or a tag. Set forge.Model.modelcar to its digest-pinned image"
         len(_duplicates([s.cluster.cluster for s in ml_stacks])) == 0, \
             "Bundle.ml_stacks declares two stacks on cluster ${_duplicates([s.cluster.cluster for s in ml_stacks])}: one forge.MLStack per cluster context. Merge them into one"
         len(_duplicates([x.svc for x in _ml_scrapes(ml_stacks)])) == 0, \

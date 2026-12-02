@@ -351,7 +351,14 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 		return err
 	}
 	composed, built, doc, digest := seal.composed, seal.built, seal.doc, seal.digest
+	models, err := harvestModelArtifacts(ctx, entities)
+	if err != nil {
+		return err
+	}
 	rel := release.Release{Version: opts.release, Project: cfg.Name, CreatedAt: now, Catalog: composed.Artifacts, SnapshotIntents: map[string]string{opts.env: digest}}
+	if len(models) > 0 {
+		rel.Artifacts = models
+	}
 	rel.SetProvenance(doc.Provenance)
 	if _, err := run.Ledger.Releases.Cut(ctx, rel); err != nil {
 		return err

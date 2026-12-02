@@ -2,7 +2,7 @@
   "mcpServers": {
     "forge": {
       "command": "npx",
-      "args": ["-y", "@reliantlabs/forge@1.29.0", "mcp"]
+      "args": ["-y", "@reliantlabs/forge@1.29.1", "mcp"]
     }
   }
 }

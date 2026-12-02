@@ -130,8 +130,11 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   `.forge/tools/bin` (`GATE_TOOLS_BIN`), first on PATH: kcl, pre-commit, golangci-lint, buf, task, dlv and migrate
   through `scripts/ci-tools.sh`'s machine-wide cache, forge built from the checkout and its codegen tools. The host's
   own tools (node, pnpm, docker, k3d, kubectl, helm) are checked up front; a missing one, or a failed provisioning,
-  exits 2 (UNPROVEN), never 1. `internal/ciguard` holds the tool list to e2e-suite.yml's and the pins to the
-  workflows'.
+  exits 2 (UNPROVEN), never 1, as does a `kernel.yama.ptrace_scope` other than 0 when the e2e lane runs. Each lane
+  sees the tools of the Actions job it stands for and no more (the unit, cli and guards lanes: buf, migrate, task; a
+  test that needs another tool skips there, as on Actions), runs with `CI=true`, and the shards' hang detector is 60m
+  per test binary, twice CI's, for a shared host. `internal/ciguard` holds the tool lists to e2e-suite.yml's and
+  ci.yml's and the pins to the workflows'.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge

@@ -64,3 +64,56 @@ def test_two_process_gloo_checkpoint(tmp_path):
     manifest = json.loads((root / "attempt-1" / "step-1" / "manifest.json").read_text())
     assert [s["rank"] for s in manifest["shards"]] == [0, 1]
     assert all(s["format"] == "torch" for s in manifest["shards"])
+
+
+def _reservation_worker(rank: int, port: int, root: str, on_stale: str) -> None:
+    from datetime import timedelta
+
+    from reliant_forge.train import StaleAttemptError
+
+    from .train_helpers import Telemetry
+
+    os.environ.update(
+        {"MASTER_ADDR": "127.0.0.1", "MASTER_PORT": str(port), "RANK": str(rank), "WORLD_SIZE": "2",
+         "FORGE_RUN": "gloo-reservation", "FORGE_RESTART_ATTEMPT": "0"}
+    )
+    tel = Telemetry()
+    run = tel.init(run_id=None, checkpoint_root=root, on_stale=on_stale)
+    run.init_process_group(backend="gloo", timeout=timedelta(seconds=10))
+    try:
+        def writer(f):
+            pytest.fail("a collectively rejected save must not serialize any shard")
+
+        if on_stale == "raise":
+            with pytest.raises(StaleAttemptError, match="already saved or reserved for rank 0"):
+                run.checkpoints.save(1, writer)
+        else:
+            result = run.checkpoints.save(1, writer)
+            assert result.published is False
+            assert result.fenced is True
+            assert result.bytes == 0
+        (span,) = tel.ended("ml.checkpoint.save")
+        assert span.attributes["ml.checkpoint.published"] is False
+        assert span.attributes["ml.checkpoint.fenced"] is True
+        # Both ranks returned from save and can still use the process group.
+        dist.barrier()
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.parametrize("on_stale", ["raise", "log"])
+def test_two_process_gloo_partial_reservation(tmp_path, on_stale):
+    import torch.multiprocessing as mp
+
+    root = tmp_path / "ckpt"
+    step = root / "attempt-1" / "step-1"
+    step.mkdir(parents=True)
+    # An interrupted save left only rank 0's reservation, with no shards.
+    reservation = step / "shard-0.reserved"
+    reservation.touch()
+    mp.spawn(_reservation_worker, args=(_free_port(), str(root), on_stale), nprocs=2, join=True)
+    assert reservation.exists()
+    assert not list(step.glob("*.pt"))
+    assert not list(step.glob("*.done"))
+    assert not (step / "manifest.json").exists()
+    assert not list((root / "published").iterdir())

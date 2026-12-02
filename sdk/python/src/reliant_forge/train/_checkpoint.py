@@ -264,12 +264,33 @@ class CheckpointStore:
             # Reserve before touching any shard. Never remove the reservation:
             # even an interrupted save must not let a retry replace files that
             # rank 0 may already have included in a published manifest.
+            rejected_rank = world
             try:
                 if (self.published_dir / f"step-{step}.json").exists():
                     raise FileExistsError
                 fd = os.open(d / f"shard-{rank}.reserved", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
             except FileExistsError:
-                reason = f"checkpoint step {step} is already saved or reserved for rank {rank}"
+                rejected_rank = rank
+            else:
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                _fsync_dir(d)
+            dist = dist_if_initialized()
+            if dist is not None:
+                import torch
+
+                # Every rank must accept its reservation before any rank can
+                # exit or write a shard and enter the completion barrier.
+                device = "cpu"
+                if str(dist.get_backend()) == "nccl":  # pragma: no cover - needs GPUs
+                    device = f"cuda:{torch.cuda.current_device()}"
+                rejected = torch.tensor([rejected_rank], dtype=torch.int64, device=device)
+                dist.all_reduce(rejected, op=dist.ReduceOp.MIN)
+                rejected_rank = int(rejected.item())
+            if rejected_rank != world:
+                reason = f"checkpoint step {step} is already saved or reserved for rank {rejected_rank}"
                 span.set_attribute(A.ML_CHECKPOINT_PUBLISHED, False)
                 span.set_attribute(A.ML_CHECKPOINT_FENCED, True)
                 span.set_status(Status(StatusCode.ERROR, reason))
@@ -277,12 +298,6 @@ class CheckpointStore:
                     raise StaleAttemptError(reason)
                 _log.warning("%s", reason)
                 return SaveResult(step, d, 0, False, True)
-            else:
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-                _fsync_dir(d)
             buf = io.BytesIO()
             fmt = _serialize(state, buf)
             data = buf.getvalue()
@@ -293,7 +308,6 @@ class CheckpointStore:
             inst.ckpt_bytes.add(len(data), self._run._point_attrs({A.ML_CHECKPOINT_OP: "save"}))
             span.set_attribute(A.ML_CHECKPOINT_BYTES, len(data))
 
-            dist = dist_if_initialized()
             if dist is not None:
                 dist.barrier()  # every rank's .done exists past this point
             inst.ckpt_duration.record(

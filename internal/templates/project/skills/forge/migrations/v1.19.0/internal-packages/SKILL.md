@@ -82,10 +82,11 @@ publish the module for others to import and do not want these in it.
    generate` keeps refusing to overwrite it until you `--force` it or disown
    it, as it would before the move.
 
-5. **Read what it left to you.** The codemod lists, with file and line, the
-   prose it will not rewrite (a README or doc that says `pkg/config`) and any
-   importer it cannot reach. Edit the prose by hand; the importers are the next
-   section.
+5. **Read what it left to you.** The codemod rewrites the comments forge
+   wrote into your config proto, and lists, with file and line, the prose it
+   will not rewrite (a README, a doc comment or a proto comment of your own
+   that says `pkg/config`, a TypeScript file) and any importer it cannot
+   reach. Edit the prose by hand; the importers are the next section.
 
 ## If another module imports the old packages
 

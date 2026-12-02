@@ -53,9 +53,12 @@ func TestInferencePanelIsAValidTablePanel(t *testing.T) {
 		labels = append(labels, s.Label)
 	}
 	want := []string{InferenceSeriesTTFTP95, InferenceSeriesITLP95, InferenceSeriesE2EP95, InferenceSeriesE2EAvg, InferenceSeriesRequests,
-		InferenceSeriesFinished, InferenceSeriesErrors, InferenceSeriesGenTokens}
+		InferenceSeriesFinished, InferenceSeriesErrors, InferenceSeriesGenTokens, InferenceSeriesKVCache}
 	if !reflect.DeepEqual(labels, want) {
 		t.Errorf("series = %v, want %v", labels, want)
+	}
+	if s := p.Series[len(p.Series)-1]; s.Label != InferenceSeriesKVCache || s.Agg != "avg_over_time" {
+		t.Errorf("existing exported panel must retain the exact KV-cache average: %+v", s)
 	}
 	if len(p.Where) != 1 || p.Where[0].Value != "v7" || !reflect.DeepEqual(p.GroupBy, []string{"service.name"}) {
 		t.Errorf("version scope / grouping: %+v %v", p.Where, p.GroupBy)
@@ -111,7 +114,7 @@ func TestInferencePanelsUseOnlyWhatOlderControlPlanesAccept(t *testing.T) {
 	kinds := []string{"table", "line"}
 	all := ResolveInferenceMetrics([]string{"vllm:time_to_first_token_seconds", "vllm:inter_token_latency_seconds", "vllm:e2e_request_latency_seconds",
 		"vllm:request_success_total", "vllm:generation_tokens_total", "vllm:kv_cache_usage_perc"})
-	for _, p := range []*Panel{InferencePanel(all, "v7"), InferenceKVCachePanel(all, "v7")} {
+	for _, p := range []*Panel{InferenceTablePanel(all, "v7"), InferenceKVCachePanel(all, "v7")} {
 		if !slices.Contains(kinds, p.Kind) {
 			t.Errorf("panel %s: kind %q is not one an older control plane accepts", p.ID, p.Kind)
 		}

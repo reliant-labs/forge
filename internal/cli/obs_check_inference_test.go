@@ -27,8 +27,8 @@ func infReport(failOn ...string) releasehealth.Report {
 }
 
 // vllmBackend answers the catalog with vLLM V1's names, the inference panel
-// with one service's figures per window and the KV-cache line with its
-// points: ttftAfter is the after window's TTFT p95 in seconds.
+// with one service's figures per window and the exact KV-cache average:
+// ttftAfter is the after window's TTFT p95 in seconds.
 func vllmBackend(ttftAfter float64) (*obsbackend.MockBackend, *[]obsquery.Panel) {
 	var panels []obsquery.Panel
 	f := func(v float64) *float64 { return &v }
@@ -46,20 +46,12 @@ func vllmBackend(ttftAfter float64) (*obsbackend.MockBackend, *[]obsquery.Panel)
 		},
 		MetricsQueryFunc: func(_ context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
 			panels = append(panels, req.Panel)
-			if req.Panel.Kind == "line" {
-				if req.StepSeconds != obsquery.InferenceKVCacheStepSeconds {
-					return obsbackend.MetricsQueryResult{}, errors.New("the KV-cache line is read at the finest step")
+			if req.Panel.ID == "inference_kv_cache_average" {
+				if req.Panel.Kind != "table" || req.Panel.Series[0].Agg != "avg_over_time" {
+					return obsbackend.MetricsQueryResult{}, errors.New("KV-cache requires the exact window average")
 				}
-				// Half full but for the last scrape, then a bucket with no
-				// scrape: the average is over the non-null points, 0.4.
-				t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-				var pts []obsbackend.MetricPoint
-				for i, v := range []float64{0.5, 0.5, 0.5, 0.1} {
-					pts = append(pts, obsbackend.MetricPoint{Time: t0.Add(time.Duration(i) * 15 * time.Second), Value: v})
-				}
-				pts = append(pts, obsbackend.MetricPoint{Time: t0.Add(time.Minute), Null: true})
 				return obsbackend.MetricsQueryResult{Series: []obsbackend.MetricSeries{{Label: obsquery.InferenceSeriesKVCache,
-					Labels: map[string]string{"service.name": "llm"}, Points: pts}}}, nil
+					Labels: map[string]string{"service.name": "llm"}, Reduced: f(0.4)}}}, nil
 			}
 			ttft := 0.1
 			if len(req.Panel.Where) > 0 {
@@ -99,7 +91,7 @@ func TestCheckInferenceReadsAndWarnsByDefault(t *testing.T) {
 		t.Errorf("KV-cache present: %v / %v", h.Before.Present, h.After.Present)
 	}
 	if len(*panels) != 4 || (*panels)[0].Where != nil || (*panels)[1].Where != nil || (*panels)[2].Where[0].Value != "v2" || (*panels)[3].Where[0].Value != "v2" ||
-		(*panels)[0].Kind != "table" || (*panels)[1].Kind != "line" {
+		(*panels)[0].Kind != "table" || (*panels)[1].Kind != "table" {
 		t.Errorf("the before window whole, the after at the release's version, each a table and a KV-cache line: %+v", *panels)
 	}
 
@@ -162,18 +154,16 @@ func TestCheckInferenceCloudMissingTTFT(t *testing.T) {
 	}
 }
 
-// A KV-cache line with no sample in any bucket is an absent figure, not an
-// idle cache: opted in, it holds the release.
-func TestCheckInferenceKVCacheLineWithoutSamples(t *testing.T) {
+// A KV-cache average without samples is absent, not an idle cache:
+// opted in, it holds the release.
+func TestCheckInferenceKVCacheAverageWithoutSamples(t *testing.T) {
 	b, _ := vllmBackend(.1)
 	read := b.MetricsQueryFunc
 	b.MetricsQueryFunc = func(ctx context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
 		res, err := read(ctx, req)
-		if req.Panel.Kind == "line" {
+		if req.Panel.ID == "inference_kv_cache_average" {
 			for i := range res.Series {
-				for j := range res.Series[i].Points {
-					res.Series[i].Points[j] = obsbackend.MetricPoint{Time: res.Series[i].Points[j].Time, Null: true}
-				}
+				res.Series[i].Reduced = nil
 			}
 		}
 		return res, err
@@ -182,6 +172,28 @@ func TestCheckInferenceKVCacheLineWithoutSamples(t *testing.T) {
 	if r.Verdict != releasehealth.Inconclusive || len(r.Inference) != 1 || r.Inference[0].After.KVCacheUsage != nil ||
 		r.Inference[0].After.Present[release.HealthInferenceKVCache] {
 		t.Errorf("KV-cache line without samples: %s %+v %v", r.Verdict, r.Inference, r.NotEvaluated)
+	}
+}
+
+func TestCheckInferenceOlderValidatorKeepsOtherFigures(t *testing.T) {
+	for _, code := range []string{release.HealthInferenceTTFT, release.HealthInferenceKVCache} {
+		b, _ := vllmBackend(.1)
+		read := b.MetricsQueryFunc
+		b.MetricsQueryFunc = func(ctx context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
+			if req.Panel.ID == "inference_kv_cache_average" {
+				return obsbackend.MetricsQueryResult{}, errors.New("invalid_argument: unsupported aggregation avg_over_time")
+			}
+			return read(ctx, req)
+		}
+		r := (&checkInference{b: b}).apply(context.Background(), infReport(code), nil)
+		want := releasehealth.Pass
+		if code == release.HealthInferenceKVCache {
+			want = releasehealth.Inconclusive
+		}
+		if r.Verdict != want || len(r.Inference) != 1 || r.Inference[0].After.Requests != 200 ||
+			r.Inference[0].After.TTFTP95Ms != 100 || r.Inference[0].After.KVCacheUsage != nil {
+			t.Errorf("%s: refused exact KV-cache read must preserve other evidence: %+v", code, r)
+		}
 	}
 }
 

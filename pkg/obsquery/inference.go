@@ -99,17 +99,25 @@ const (
 	InferenceSeriesKVCache   = "kv_cache"
 )
 
-// InferencePanel is the one table panel that reads a window's inference
-// figures per service.name (each series reduced over the range): the p95s of
-// TTFT, ITL and e2e latency (seconds), the mean e2e latency, the requests
-// (e2e observations), finished and errored requests, and generated tokens.
-// names is ResolveInferenceMetrics's answer; an absent SLI's series are left
-// out, and with no e2e histogram there is no request count, so nil is
-// returned. version, when set, keeps only that service.version's series (the
-// judged release's after window). The KV-cache usage is not here: a gauge
-// reduced over the range is each series' last sample, not its average
-// (InferenceKVCachePanel).
+// InferencePanel reads a window's inference figures per service.name,
+// including the sample-weighted average KV-cache usage (0..1). An absent
+// SLI's series is left out; without an e2e histogram it returns nil.
+// version, when set, keeps only that service.version's samples.
 func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
+	p := InferenceTablePanel(names, version)
+	if p != nil {
+		if n, ok := names[InferenceKVCache]; ok {
+			p.Series = append(p.Series, PanelSeries{Label: InferenceSeriesKVCache, Agg: "avg_over_time", Field: n, MetricType: "gauge"})
+		}
+	}
+	return p
+}
+
+// InferenceTablePanel reads InferencePanel's figures except KV-cache, using
+// only aggregations older validators accept. Read KV-cache separately with
+// InferenceKVCacheAveragePanel so an unsupported aggregation does not discard
+// the other figures.
+func InferenceTablePanel(names map[InferenceSLI]string, version string) *Panel {
 	e2e, ok := names[InferenceE2E]
 	if !ok {
 		return nil
@@ -133,15 +141,23 @@ func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
 	return &p
 }
 
-// InferenceKVCachePanel is the line panel that reads a window's KV-cache
-// usage (0..1) per service.name, nil when names has no KV-cache gauge. Its
-// window average is the mean of the panel's non-null points
-// (InferenceWindowAverage): each bucket is the service's pods' average of
-// their last sample in it, so read at the finest step the metric allows (a
-// requested step of 1s is raised to its export interval) the mean weighs
-// every scrape of the window alike, where a reduced gauge would be each
-// pod's last scrape alone and read a cache saturated all window but idle at
-// its end as idle. version is InferencePanel's.
+// InferenceKVCacheAveragePanel reads the exact sample-weighted window
+// average per service. Older validators may refuse avg_over_time; callers
+// must treat that as unavailable evidence, never substitute bucket averages.
+func InferenceKVCacheAveragePanel(names map[InferenceSLI]string, version string) *Panel {
+	n, ok := names[InferenceKVCache]
+	if !ok {
+		return nil
+	}
+	p := inferencePanel("inference_kv_cache_average", "table", version)
+	p.Series = []PanelSeries{{Label: InferenceSeriesKVCache, Agg: "avg_over_time", Field: n, MetricType: "gauge"}}
+	return &p
+}
+
+// InferenceKVCachePanel reads bucketed KV-cache usage (0..1) per service,
+// nil without a KV-cache gauge. Each bucket averages pods' last samples,
+// not all scrapes: averaging these points is NOT a window average when pod
+// populations or scrape counts differ. version is InferencePanel's.
 func InferenceKVCachePanel(names map[InferenceSLI]string, version string) *Panel {
 	n, ok := names[InferenceKVCache]
 	if !ok {

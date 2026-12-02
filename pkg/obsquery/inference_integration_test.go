@@ -35,22 +35,12 @@ func TestInferenceKVCacheIsAWindowAverage(t *testing.T) {
 		name, ts(from.Add(-time.Hour)), ts(from), every, scrapes))
 	names := map[obsquery.InferenceSLI]string{obsquery.InferenceKVCache: name}
 
-	res := eval(t, c, scope(from, to), *obsquery.InferenceKVCachePanel(names, "v2"), obsquery.EvalOptions{StepSeconds: obsquery.InferenceKVCacheStepSeconds})
+	res := eval(t, c, scope(from, to), *obsquery.InferenceKVCacheAveragePanel(names, "v2"), obsquery.EvalOptions{})
 	if len(res.Series) != 1 || res.Series[0].Labels["service.name"] != "llm" {
 		t.Fatalf("series: %+v", res.Series)
 	}
-	if res.StepSeconds != every {
-		t.Errorf("step %ds, want the export interval %ds", res.StepSeconds, every)
-	}
-	var vals []float64
-	for _, p := range res.Series[0].Points {
-		if !p.Null {
-			vals = append(vals, p.Value)
-		}
-	}
-	avg, ok := obsquery.InferenceWindowAverage(vals)
-	if want := 0.9 * (scrapes - 1) / scrapes; !ok || math.Abs(avg-want) > 1e-9 {
-		t.Errorf("window average %v (%d points), want %v", avg, len(vals), want)
+	if want := 0.9 * (scrapes - 1) / scrapes; res.Series[0].Reduced == nil || math.Abs(*res.Series[0].Reduced-want) > 1e-9 {
+		t.Errorf("window average %+v, want %v", res.Series[0], want)
 	}
 
 	// What a reduced gauge reads: each pod's last scrape, averaged.
@@ -59,5 +49,19 @@ func TestInferenceKVCacheIsAWindowAverage(t *testing.T) {
 		Series: []obsquery.PanelSeries{{Label: "kv", Agg: "avg", Field: name, MetricType: "gauge"}}}
 	if r := eval(t, c, scope(from, to), table, obsquery.EvalOptions{}); len(r.Series) != 1 || r.Series[0].Reduced == nil || *r.Series[0].Reduced != 0 {
 		t.Errorf("the reduced read this test guards against: %+v", r.Series)
+	}
+
+	// Unequal populations AND scrape counts: one pod reports 1 once in
+	// the first bucket, ten new pods report 0 twice in the next bucket.
+	// The actual-sample mean is 1/21, not the bucket mean 1/2 or the
+	// population-weighted mean of last samples 1/11.
+	chExec(t, c, "TRUNCATE TABLE otel_metrics_gauge")
+	chExec(t, c, fmt.Sprintf(`INSERT INTO otel_metrics_gauge SELECT map('service.name','llm','service.version','v2','k8s.pod.name','first'), 'llm', '%s', '1', map(), %s, %s, 1`, name, ts(from.Add(-time.Hour)), ts(from)))
+	for i := range 10 {
+		chExec(t, c, fmt.Sprintf(`INSERT INTO otel_metrics_gauge SELECT map('service.name','llm','service.version','v2','k8s.pod.name','new%d'), 'llm', '%s', '1', map(), %s, %s + 15 + number, 0 FROM numbers(2)`, i, name, ts(from.Add(-time.Hour)), ts(from)))
+	}
+	changed := eval(t, c, scope(from, to), *obsquery.InferenceKVCacheAveragePanel(names, "v2"), obsquery.EvalOptions{})
+	if len(changed.Series) != 1 || changed.Series[0].Reduced == nil || math.Abs(*changed.Series[0].Reduced-1.0/21) > 1e-9 {
+		t.Fatalf("sample-weighted average with changing pods: %+v, want 1/21", changed.Series)
 	}
 }

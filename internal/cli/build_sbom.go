@@ -472,6 +472,13 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 				add(name, sbom.Target{Kind: sbom.KindLockfile, Ref: lock})
 				continue
 			}
+			// A modelcar has one variant digest, but is still a runnable
+			// registry image. Scan its repository, not its ledger key.
+			if repo, variant, ok := release.SplitVariantArtifactName(name); ok && art.Mode == release.ModeVariant && strings.HasPrefix(variant, release.ModelcarVariantPrefix) && art.Digests[variant] != "" {
+				digest := art.Digests[variant]
+				add(name, sbom.Target{Kind: sbom.KindRegistry, Ref: repo + "@" + digest, Subject: digest, Platform: sbomPlatform(art.Platforms)})
+				continue
+			}
 			digest, ok := art.SharedDigest()
 			if !ok {
 				unavailable(name, "", "a variant image has one digest per variant, and forge records one SBOM per artifact")

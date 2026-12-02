@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/sbom"
 	"github.com/reliant-labs/forge/internal/vulnscan"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -148,19 +149,20 @@ func TestObsStatusShowsModelsOfReleaseInForce(t *testing.T) {
 	}
 }
 
-// TestModelArtifactsAreExemptAtBothEvidenceGates pins the one predicate
-// (release.SBOMNotApplicable) both promote gates share: under enforce for
-// provenance_sbom and vuln_gate, a release whose model and modelcar entries
-// carry no SBOM still promotes, and only the image is judged.
-func TestModelArtifactsAreExemptAtBothEvidenceGates(t *testing.T) {
+// ModelPack data is exempt, but modelcar images need clean evidence at both gates.
+func TestModelArtifactsAtBothEvidenceGates(t *testing.T) {
 	rel := sbomRelease(true)
 	n, a := release.ModelArtifact(testModelRepo, release.ModelVariant("opt"), testModelDigest, nil)
 	rel.Artifacts[n] = a
 	n, a = release.ModelArtifact(testCarRepo, release.ModelcarVariant("opt"), testCarDigest, []string{"linux/amd64"})
+	a.SBOM = rel.Artifacts["api"].SBOM
 	rel.Artifacts[n] = a
 	pol := enforcePolicy()
 	pol.ProvenanceSBOM.Mode = release.DeliveryEnforce
-	src := fakeVulnSource{scans: []vulnscan.ArtifactScan{{Artifact: "api", SBOMDigest: "sha256:x", Latest: scanWith(vulnTestNow.Add(-time.Hour))}}}
+	src := fakeVulnSource{scans: []vulnscan.ArtifactScan{
+		{Artifact: "api", SBOMDigest: "sha256:x", Latest: scanWith(vulnTestNow.Add(-time.Hour))},
+		{Artifact: n, SBOMDigest: a.SBOM.Digest, Latest: scanWith(vulnTestNow.Add(-time.Hour))},
+	}}
 	gates, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: rel, Grades: pinnedVulnGrades(gatingPin, nil)}, src)
 	if err != nil {
 		t.Fatalf("a model release is refused at an evidence gate: %v", err)
@@ -173,11 +175,41 @@ func TestModelArtifactsAreExemptAtBothEvidenceGates(t *testing.T) {
 			t.Errorf("gate %s = %s: %s", g.Name, g.Status, g.Summary)
 		}
 	}
-	if ships := shippingArtifacts(rel); len(ships) != 1 || ships[0] != "api" {
-		t.Fatalf("evidence-gated artifacts = %v, want only the image", ships)
+	if ships := shippingArtifacts(rel); len(ships) != 2 {
+		t.Fatalf("evidence-gated artifacts = %v, want api and modelcar", ships)
 	}
-	if ref, ok := release.NotApplicableSBOMRef(n, a); !ok || ref.Reason != release.SBOMNotApplicableModel {
-		t.Fatalf("the cut must record why a model has no SBOM: %+v", ref)
+	if _, ok := release.NotApplicableSBOMRef(n, a); ok {
+		t.Fatal("a modelcar must not be exempt")
+	}
+	missing := fakeVulnSource{scans: []vulnscan.ArtifactScan{src.scans[0], {Artifact: n, Reason: "no findings"}}}
+	if _, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: rel, Grades: pinnedVulnGrades(gatingPin, nil)}, missing); vulnRefusalReason(t, err) != reasonVulnGateUnscanned {
+		t.Fatalf("a modelcar without scan evidence must refuse promotion: %v", err)
+	}
+	src.scans[1].Latest = scanWith(vulnTestNow.Add(-time.Hour), criticalFinding())
+	if _, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: rel, Grades: pinnedVulnGrades(gatingPin, nil)}, src); vulnRefusalReason(t, err) != reasonVulnGateBlocked {
+		t.Fatalf("a vulnerable modelcar must refuse promotion: %v", err)
+	}
+	// Even a forged not_applicable ref cannot bypass the provenance gate.
+	a.SBOM = &release.SBOMRef{Status: release.SBOMStatusNotApplicable, Reason: release.SBOMNotApplicableModel}
+	rel.Artifacts[n] = a
+	if _, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: rel, Grades: pinnedVulnGrades(gatingPin, nil)}, src); err == nil {
+		t.Fatal("a modelcar without SBOM evidence must refuse promotion")
+	}
+}
+
+func TestModelcarSBOMTargetUsesRegistryImage(t *testing.T) {
+	packName, pack := release.ModelArtifact(testModelRepo, release.ModelVariant("opt"), testModelDigest, nil)
+	carName, car := release.ModelArtifact(testCarRepo, release.ModelcarVariant("opt"), testCarDigest, []string{"linux/amd64"})
+	targets, refused := planReleaseSBOMTargets(context.Background(), sbomCut{ProjectDir: t.TempDir()}, map[string]release.Artifact{packName: pack, carName: car})
+	if len(refused) != 0 || len(targets) != 1 {
+		t.Fatalf("want only a modelcar scan, got %+v, refused %+v", targets, refused)
+	}
+	got := targets[0]
+	if got.name != carName || got.target.Kind != sbom.KindRegistry || got.target.Ref != testCarRepo+"@"+testCarDigest || got.target.Subject != testCarDigest || got.target.Platform != "linux/amd64" {
+		t.Fatalf("wrong modelcar target: %+v", got)
+	}
+	if ref, ok := release.NotApplicableSBOMRef(packName, pack); !ok || ref.Reason != release.SBOMNotApplicableModel {
+		t.Fatalf("ModelPack must remain data: %+v", ref)
 	}
 }
 
@@ -191,12 +223,12 @@ func TestServingOnlyEnvPushesNothingInsteadOfRefusing(t *testing.T) {
 	}
 }
 
-// A model-only release has nothing to scan: both gates pass under enforce,
+// A ModelPack-only release has nothing to scan: both gates pass under enforce,
 // while a release naming no artifact at all stays "could not determine".
 func TestModelOnlyReleasePassesEvidenceGatesVersionOnlyDoesNot(t *testing.T) {
 	modern := &release.Provenance{ForgeVersion: "v1.20.0"}
 	rel := &release.Release{Version: "v1.7.0", Provenance: modern, Artifacts: map[string]release.Artifact{}}
-	for _, m := range []struct{ repo, variant, digest string }{{testModelRepo, release.ModelVariant("opt"), testModelDigest}, {testCarRepo, release.ModelcarVariant("opt"), testCarDigest}} {
+	for _, m := range []struct{ repo, variant, digest string }{{testModelRepo, release.ModelVariant("opt"), testModelDigest}} {
 		n, a := release.ModelArtifact(m.repo, m.variant, m.digest, nil)
 		ref, _ := release.NotApplicableSBOMRef(n, a)
 		a.SBOM = &ref

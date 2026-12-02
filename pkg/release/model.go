@@ -11,7 +11,8 @@ package release
 //	<modelcar repository>#modelcar:<name>   digest under "modelcar:<name>"  the image KServe runs
 //
 // Variant mode keeps both out of [Release.SharedDigests]: a model digest is
-// never pinned onto a workload, scanned as an image or vuln-gated. A control
+// never pinned onto a workload. ModelPack data is exempt from SBOM and
+// vulnerability gates; runnable modelcar images are scanned and gated. A control
 // plane tells a model from any other OCI artifact by the variant key alone
 // (`kind = 'oci' AND mode = 'variant' AND variant LIKE 'model:%'`), a column
 // it already stores.

@@ -32,6 +32,9 @@ const (
 const (
 	procListGatesCheck = "controlplane.v1.DeployService/ListGates"
 	procGetIssueCheck  = "controlplane.v1.IssuesService/GetIssue"
+	// procListMetricsCheck is the inference read's catalog listing
+	// (obs_check_inference.go): which vLLM metric names the env stores.
+	procListMetricsCheck = "controlplane.v1.ObservabilityService/ListMetrics"
 )
 
 func cloudFacts() obsbackend.Facts {
@@ -261,7 +264,7 @@ func TestObsCheckCloudRequestShapeAndDocument(t *testing.T) {
 		t.Fatalf("calls = %+v", caller.calls)
 	}
 	for _, c := range caller.calls[1:] {
-		if c.procedure != procListGatesCheck && c.procedure != procGetIssueCheck {
+		if c.procedure != procListGatesCheck && c.procedure != procGetIssueCheck && c.procedure != procListMetricsCheck {
 			t.Errorf("unexpected call %s", c.procedure)
 		}
 	}

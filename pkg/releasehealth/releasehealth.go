@@ -288,7 +288,9 @@ type Options struct {
 var OverrideNames = []string{ThresholdMaxErrorRateIncrease, ThresholdMaxP95Ratio, ThresholdMinRequests, ThresholdNewIssueMinEvents, ThresholdRegressedIssueMinEvents, ThresholdRequireBaseline,
 	ThresholdErrorRateMinErrors, ThresholdBaselineWindow, ThresholdAlertBaselineMinFirings,
 	ThresholdChangedOpMinCalls, ThresholdChangedOpMaxErrorRateIncrease, ThresholdChangedOpMinErrors, ThresholdChangedOpMaxP95Ratio,
-	ThresholdAIMinCalls, ThresholdAIMaxErrorRateIncrease, ThresholdAIMinErrors, ThresholdAIMaxP95Ratio, ThresholdAIToolMaxErrorRateIncrease}
+	ThresholdAIMinCalls, ThresholdAIMaxErrorRateIncrease, ThresholdAIMinErrors, ThresholdAIMaxP95Ratio, ThresholdAIToolMaxErrorRateIncrease,
+	ThresholdInferenceMinRequests, ThresholdInferenceMaxTTFTP95Ratio, ThresholdInferenceMaxITLP95Ratio, ThresholdInferenceMaxE2EP95Ratio,
+	ThresholdInferenceMaxErrorRateIncrease, ThresholdInferenceMinErrors, ThresholdInferenceMaxThroughputDrop, ThresholdInferenceMaxKVCacheUsage}
 
 // ParseOverrides reads --threshold name=value pairs.
 func ParseOverrides(pairs []string) (map[string]string, error) {
@@ -378,6 +380,13 @@ func Resolve(o Options) (Thresholds, error) {
 			// value is refused before anything is read.
 			if !ValidAIThreshold(k, v) {
 				return Thresholds{}, invalid("threshold %s=%q is out of range (counts at least 1, increases in (0, 1], ratios above 1)", k, v)
+			}
+			continue
+		}
+		if slices.Contains(InferenceThresholds, k) {
+			// Judged by WithInference, likewise.
+			if !ValidInferenceThreshold(k, v) {
+				return Thresholds{}, invalid("threshold %s=%q is out of range (counts at least 1, ratios above 1, the error-rate increase and kv-cache usage in (0, 1], the throughput drop in (0, 1))", k, v)
 			}
 			continue
 		}
@@ -910,11 +919,14 @@ type Report struct {
 	ChangedOps []OpHealth `json:"changed_ops,omitempty"`
 	// AI are the per-service figures of the GenAI spans, as judged (ai.go):
 	// the thin ones too, which are named in NotEvaluated rather than judged.
-	AI           []AIHealth  `json:"ai,omitempty"`
-	Verdict      Verdict     `json:"verdict"`
-	Findings     []Finding   `json:"findings"`
-	Thresholds   []Threshold `json:"thresholds"`
-	NotEvaluated []string    `json:"not_evaluated,omitempty"`
+	AI []AIHealth `json:"ai,omitempty"`
+	// Inference are the per-service figures of the inference servers'
+	// scraped metrics, as judged (inference.go): the thin ones too.
+	Inference    []InferenceHealth `json:"inference,omitempty"`
+	Verdict      Verdict           `json:"verdict"`
+	Findings     []Finding         `json:"findings"`
+	Thresholds   []Threshold       `json:"thresholds"`
+	NotEvaluated []string          `json:"not_evaluated,omitempty"`
 	// VersionShare is the judged release's share (0..1) of the after
 	// window's traffic, over the services whose share was measured; nil when
 	// none was.
@@ -1081,7 +1093,7 @@ func Evaluate(in Input) Report {
 // that it barely served.
 func (r Report) unproven() bool {
 	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != "" ||
-		slices.ContainsFunc(r.NotEvaluated, AIHolds)
+		slices.ContainsFunc(r.NotEvaluated, AIHolds) || slices.ContainsFunc(r.NotEvaluated, InferenceHolds)
 }
 
 // requestsProve reports whether r's request and browser evidence alone, with
@@ -1415,6 +1427,12 @@ const (
 	// AI calls that exist could not be judged (unread, below ai_min_calls,
 	// or not the judged release's version); see AIHolds.
 	ReasonAINotEvaluated = "ai_not_evaluated"
+	// ReasonInferenceNotEvaluated: the requests would prove the release
+	// good, but the env's fail_on names an inference finding and inference
+	// figures that exist could not be judged (unread, below
+	// inference_min_requests, or not the judged release's version); see
+	// InferenceHolds.
+	ReasonInferenceNotEvaluated = "inference_not_evaluated"
 )
 
 // NoRequestTelemetry reports whether not one service sent a request in
@@ -1456,6 +1474,8 @@ func InconclusiveCode(r Report) string {
 		return ReasonWindowOpen
 	case len(r.AIHeld()) > 0 && r.requestsProve():
 		return ReasonAINotEvaluated
+	case len(r.InferenceHeld()) > 0 && r.requestsProve():
+		return ReasonInferenceNotEvaluated
 	case r.NoRequestTelemetry():
 		return ReasonNoRequestTelemetry
 	case r.hasThinBaseline():
@@ -1493,6 +1513,13 @@ func InconclusiveWhy(r Report) string {
 			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedAI))
 		}
 		return "the requests would pass the release, but its AI calls could not be judged: " + strings.Join(notes, "; ")
+	}
+	if held := r.InferenceHeld(); len(held) > 0 && r.requestsProve() {
+		notes := make([]string, len(held))
+		for i, e := range held {
+			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedInference))
+		}
+		return "the requests would pass the release, but its inference figures could not be judged: " + strings.Join(notes, "; ")
 	}
 	if r.NoRequestTelemetry() {
 		return noRequestTelemetryWhy(r)

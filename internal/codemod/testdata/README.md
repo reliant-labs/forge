@@ -12,3 +12,9 @@ or @tanstack/react-router), `*.after.tsx` is today's. `forge fix
 entity-type-alias` must turn each before into its after, byte for byte, and
 internal/codegen's TestListPage_RendersWhatTheEntityTypeAliasCodemodWrites holds
 the afters equal to what the templates render.
+
+`internalpackages/ranger-config.proto.txt` is ranger's
+`proto/ranger/config/v1/config.proto` as forge v1.10–v1.18 scaffolded it (the
+commit before ranger moved to internal/), so `forge fix internal-packages` is
+tested against the comment lines forge really wrote. It is `.txt` so no buf
+module in this repository reads it as a proto.

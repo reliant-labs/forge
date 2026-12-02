@@ -183,7 +183,7 @@ func inventoryRows(in InventoryGenInput) ([]InventoryServiceData, []string, erro
 	// the same collision counts (services + packages + workers + operators).
 	svcResolved := make([]ResolvedComponent, 0, len(in.Services))
 	for _, svc := range in.Services {
-		res, err := ResolveServiceComponent(in.ProjectDir, svc.Name)
+		res, err := ResolveServiceComponent(in.ProjectDir, svc.GenName())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -202,18 +202,18 @@ func inventoryRows(in InventoryGenInput) ([]InventoryServiceData, []string, erro
 	for i, svc := range in.Services {
 		res := svcResolved[i]
 		pkg := res.PackageName
-		fallbackField := naming.ToPascalCase(strings.TrimSuffix(svc.Name, "Service"))
+		fallbackField := naming.ToPascalCase(strings.TrimSuffix(svc.GenName(), "Service"))
 		if fallbackField == "" {
-			fallbackField = naming.ToPascalCase(svc.Name)
+			fallbackField = naming.ToPascalCase(svc.GenName())
 		}
 		// The alias half is discarded: this file no longer imports the handler
 		// packages (see mounts_services_gen.go.tmpl). FieldName still has to
 		// come from the same resolver so it keys the *Components fields
 		// identically to compose.go / inject_gen.
 		_, fieldName := ResolveCollisionNaming(pkg, fallbackField, "svc", counts)
-		runtimeName := naming.ToKebabCase(strings.TrimSuffix(svc.Name, "Service"))
+		runtimeName := naming.ToKebabCase(strings.TrimSuffix(svc.GenName(), "Service"))
 		if runtimeName == "" {
-			runtimeName = naming.ToKebabCase(svc.Name)
+			runtimeName = naming.ToKebabCase(svc.GenName())
 		}
 
 		var connectPkg, connectImport string
@@ -258,7 +258,7 @@ func inventoryRows(in InventoryGenInput) ([]InventoryServiceData, []string, erro
 			ProtoServiceName: protoServiceName,
 			BaseService:      runtimeName,
 			Version:          protoVersion,
-			HasWebhooks:      in.WebhookServices[naming.ServicePackage(svc.Name)],
+			HasWebhooks:      in.WebhookServices[naming.ServicePackage(svc.GenName())],
 			Audience:         serviceAudienceOrUser(svc.Audience),
 		})
 	}

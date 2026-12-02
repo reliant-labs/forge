@@ -51,30 +51,21 @@ func ProxyFetch(kube kubernetes.Interface) Fetch {
 	}
 }
 
-// ProbeOptions tunes Probe.
-type ProbeOptions struct {
-	// Timeout and MaxBytes override ProbeTimeout and ProbeMaxBytes (tests).
-	Timeout  time.Duration
-	MaxBytes int64
+// Probe reads each target with fetch and returns one MetricsProbe per target,
+// in target order, each bounded by ProbeTimeout and ProbeMaxBytes.
+func Probe(ctx context.Context, fetch Fetch, targets []mldiscover.ProbeTarget) []mldiscover.MetricsProbe {
+	return probe(ctx, fetch, targets, ProbeMaxBytes)
 }
 
-// Probe reads each target with fetch and returns one MetricsProbe per target,
-// in target order.
-func Probe(ctx context.Context, fetch Fetch, targets []mldiscover.ProbeTarget, opts ProbeOptions) []mldiscover.MetricsProbe {
-	timeout, limit := opts.Timeout, opts.MaxBytes
-	if timeout <= 0 {
-		timeout = ProbeTimeout
-	}
-	if limit <= 0 {
-		limit = ProbeMaxBytes
-	}
+// probe is Probe with its body limit.
+func probe(ctx context.Context, fetch Fetch, targets []mldiscover.ProbeTarget, limit int64) []mldiscover.MetricsProbe {
 	out := make([]mldiscover.MetricsProbe, 0, len(targets))
 	for _, t := range targets {
 		p := mldiscover.MetricsProbe{Kind: t.Kind, Namespace: t.Namespace, Pod: t.Pod, Node: t.Node, Port: t.Port, Path: t.Path}
 		if p.Path == "" {
 			p.Path = "/metrics"
 		}
-		p.Families, p.LabelKeys, p.Error = probeOne(ctx, fetch, t, timeout, limit)
+		p.Families, p.LabelKeys, p.Error = probeOne(ctx, fetch, t, ProbeTimeout, limit)
 		out = append(out, p)
 	}
 	return out

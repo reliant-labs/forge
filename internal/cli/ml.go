@@ -108,7 +108,7 @@ var (
 		if err != nil {
 			return nil, err
 		}
-		return mlcollect.Probe(ctx, mlcollect.ProxyFetch(clients.Kube), targets, mlcollect.ProbeOptions{}), nil
+		return mlcollect.Probe(ctx, mlcollect.ProxyFetch(clients.Kube), targets), nil
 	}
 	mlEnvRender = func(ctx context.Context, projectDir, env string) ([]byte, error) {
 		return renderKCLRawHook(ctx, projectDir, env)

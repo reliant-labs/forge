@@ -51,6 +51,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
                               when there is one
     ml_stacks[]               the declared ML stacks (kcl/ml.k MLStack),
                               present only when declared
+    evals[]                   the declared eval suites (kcl/eval.k EvalSuite),
+                              present only when declared
     manifests[]               the applyable stream: RuntimeClasses,
                               Namespaces, ConfigMaps, one `forge.dev/v1alpha1
                               Workload` record per CLUSTER-bound workload
@@ -3832,6 +3834,10 @@ render = lambda bundle: Bundle -> any {
         # records by digest. Absent when none, so an env without renders as before.
         if bundle.models:
             "models": _ml_models_render(bundle.models)
+        # The declared eval suites (kcl/eval.k), for `forge ml eval`. Absent
+        # when none is declared, so an env without renders as before.
+        if bundle.evals:
+            "evals": _eval_render(bundle.evals)
         # The env's own collector, which pulls its cluster targets instead of
         # forge's node agent: the peer the targets' NetworkPolicy rules admit
         # (internal/cluster/telemetry.go). Only beside declared telemetry.

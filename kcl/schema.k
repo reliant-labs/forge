@@ -10351,6 +10351,10 @@ schema Bundle:
     # every release by digest, and a forge.Manifests release_inputs value
     # `model:<name>` resolves to its modelcar image. Empty renders nothing.
     models: [Model] = []
+    # The env's eval suites (forge.EvalSuite, kcl/eval.k): display-only
+    # until `delivery_policy.required_gates` names `eval:<suite>`. Empty
+    # renders nothing; a suite adds output.evals[] and nothing to a cluster.
+    evals: [EvalSuite] = []
     _agent_workloads = _obs_workloads(workloads, ml_stacks, observability)
     # Where the values the secret store needs BEFORE it can serve a read live
     # (its unseal key, its database password, its recovery escrow): outside
@@ -10371,6 +10375,7 @@ schema Bundle:
         # pointing at the declaration rather than a "target not found" from
         # the Go apply — which would read as "forge rendered no such object"
         # when the real fault is the key's shape.
+        isunique([e.name for e in evals]), "Bundle.evals names a suite twice: ${[e.name for e in evals]}"
         all k, _p in overrides { regex.match(k, _OVERRIDE_KEY_RE) }, \
             "Bundle.overrides keys ${[k for k, _p in overrides if not regex.match(k, _OVERRIDE_KEY_RE)]} are not override keys. The grammar is `Kind/name`, `Kind/namespace/name`, either with an optional `@<cluster>`: e.g. `Deployment/api`, `Deployment/acme-dev/api`, `Deployment/api@k3d-cp`. Kind is UpperCamelCase; name and namespace are RFC-1123 labels"
         # A patch is a MAP. A scalar or a list at the top would have no field

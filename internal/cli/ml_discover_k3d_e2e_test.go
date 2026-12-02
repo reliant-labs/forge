@@ -146,6 +146,10 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	kubectl("label", "node", node, "run.ai/simulated-gpu-node-pool=default")
 	kubectl("create", "namespace", "gpu-operator")
 	kubectl("label", "namespace", "gpu-operator", "pod-security.kubernetes.io/enforce=privileged")
+	// k3s ships its own RuntimeClass "nvidia" (its packaged runtimes
+	// manifest), which the chart also creates; helm refuses to adopt an
+	// object it does not own, so remove k3s's copy and let the chart own it.
+	kubectl("delete", "runtimeclass", "nvidia", "--ignore-not-found")
 	runCluster(ctx, t, nil, "helm", "upgrade", "-i", "gpu-operator", fakeGPUOperatorChart,
 		"--kube-context", kctx, "--namespace", "gpu-operator", "--version", fakeGPUOperatorVersion,
 		"--wait", "--timeout", "8m")

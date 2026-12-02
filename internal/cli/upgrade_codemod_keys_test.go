@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -264,7 +265,8 @@ func TestUpgradeCodemods_ReplaceRangersTrackedPrePushHook(t *testing.T) {
 	if string(got) != generator.PrePushHook {
 		t.Errorf(".githooks/pre-push is not today's hook:\n%s", got)
 	}
-	if st, err := os.Stat(filepath.Join(dir, ".githooks", "pre-push")); err != nil || st.Mode().Perm()&0o100 == 0 {
+	// Windows has no executable bit: os.Stat reports 0o666 for every file.
+	if st, err := os.Stat(filepath.Join(dir, ".githooks", "pre-push")); runtime.GOOS != "windows" && (err != nil || st.Mode().Perm()&0o100 == 0) {
 		t.Errorf(".githooks/pre-push lost its executable bit: %v %v", st.Mode(), err)
 	}
 	for _, name := range []string{"pre-commit", "commit-msg"} {

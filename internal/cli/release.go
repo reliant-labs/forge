@@ -592,22 +592,6 @@ func countOCIArtifacts(r release.Release) int {
 	return n
 }
 
-// releaseArtifactKinds returns the sorted distinct kinds present in a release,
-// for error messages that name what a release actually holds rather than what
-// it lacks.
-func releaseArtifactKinds(r release.Release) []string {
-	seen := map[string]bool{}
-	for _, art := range r.Artifacts {
-		seen[string(art.Kind)] = true
-	}
-	kinds := make([]string, 0, len(seen))
-	for k := range seen {
-		kinds = append(kinds, k)
-	}
-	sort.Strings(kinds)
-	return kinds
-}
-
 // releaseImageNames returns the sorted image names in a release, for legible
 // summary/log output.
 func releaseImageNames(r release.Release) []string {

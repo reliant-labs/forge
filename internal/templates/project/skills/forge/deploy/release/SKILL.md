@@ -117,6 +117,15 @@ every other binding carries forward from the base, keeping its origin release. `
 status <env>` print each model's digests (`models` in `--json`). Not yet
 verified: that the modelcar image's files match the ModelPack.
 
+Serving it on KServe (from the k3d end-to-end run):
+
+- KServe's modelcar pods do not meet forge's default `restricted` Pod Security
+  level on the env namespace. Set that namespace to `baseline` through
+  `overrides` (its `pod-security.kubernetes.io/enforce` label), or the
+  predictor pod is never admitted.
+- vLLM on CPU needs `--enforce-eager`. Without it, torch.compile adds about 10
+  minutes to startup and the rollout wait times out.
+
 ## How each workload ships, and the preflight
 
 Each workload deploys through its runtime: cluster workloads are applied to

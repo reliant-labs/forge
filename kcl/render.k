@@ -3681,7 +3681,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + [_render_managed_key_value_store_record(_render_key_value_store(kv, b), _project) for kv in b.key_value_stores if kv.runtime.type == "cluster"] \
         + ([_openbao(b).record] if b.openbao else []) \
         + [_place_on_primary(item, _pt) for item in _ingress(b, _ns)] \
-        + [item for g in b.manifests for item in _raw_manifests(g, _pt, _project)] \
+        + [item for g in b.manifests for item in _raw_manifests(_manifest_group_resolved(g, b.models), _pt, _project)] \
         + es_lib.manifests(b, _pt),
         b.env,
     )
@@ -3752,7 +3752,7 @@ render = lambda bundle: Bundle -> any {
         "release_manifest_consumers": [{
             "name": g.name
             "cluster": g.cluster or (_pt.cluster if _pt else "")
-            "release_inputs": {k: _ml_model_input(bundle.models, v) for k, v in g.release_inputs} if bundle.models else g.release_inputs
+            "release_inputs": _manifest_group_resolved(g, bundle.models).release_inputs
             if g.release_dependencies is not Undefined:
                 "release_dependencies": g.release_dependencies
         } for g in bundle.manifests if _manifests_owner(g) and g.release_inputs]

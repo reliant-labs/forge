@@ -684,3 +684,11 @@ _ml_models_render = lambda models: [any] -> [any] {
             "contract": m.contract
     } for m in models]
 }
+
+# A forge.Manifests group with every `model:<name>` release input resolved
+# to that model's modelcar reference: the ONE view every reader of a group's
+# release_inputs uses (the release consumer entity and the raw-manifest
+# path). With no models the group is returned as is, so renders are unchanged.
+_manifest_group_resolved = lambda g: any, models: [any] -> any {
+    g | {release_inputs = {k: _ml_model_input(models, v) for k, v in g.release_inputs}} if models else g
+}

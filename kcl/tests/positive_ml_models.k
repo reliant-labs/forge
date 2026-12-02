@@ -38,3 +38,8 @@ assert_unresolved_without_models = _without.release_manifest_consumers[0].releas
 assert_resolves_to_modelcar = _with.release_manifest_consumers[0].release_inputs["input:support-assistant"] == "registry.example/acme/modelcars/support-assistant@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 assert_undeclared_name_kept = _with.release_manifest_consumers[0].release_inputs["container:other"] == "model:latest"
 assert_models_projected = _with.models == [{"name": "support-assistant", "ref": "registry.example/acme/models/support-assistant@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "modelcar": "registry.example/acme/modelcars/support-assistant@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "contract": "openai-chat"}]
+
+# One definition (_manifest_group_resolved) feeds the release entity and the
+# raw-manifest path; with models the objects are unchanged (S1's stamp reads
+# the resolved inputs), and without them the whole render is byte-identical.
+assert_entity_resolved_once = all k, v in _with.release_manifest_consumers[0].release_inputs { not v.startswith("model:support") }

@@ -407,7 +407,9 @@ jobs:
             exit 1
           fi
           printf '%s\n' "${pkgs[@]}"
-          go vet -tags e2e "${pkgs[@]}"
+          # ml_serving_e2e adds the opt-in tests e2e-suite.yml never compiles
+          # (internal/cli/ml_serving_k3d_e2e_test.go), so they keep compiling.
+          go vet -tags e2e,ml_serving_e2e "${pkgs[@]}"
 
   # ── The pull-request test tier: -short, the guards, the flake gate ──────
   #

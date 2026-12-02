@@ -13,17 +13,23 @@ package cli
 // release in the subject, the after window is read at that release's
 // service.version; the before window is read whole. The KV-cache gauge's
 // exact sample-weighted average is read separately. A successful read proves
-// the backend supports avg_over_time; refusal leaves only KV-cache unavailable
-// (and an opted-in KV-cache check inconclusive), preserving the other SLIs.
+// the backend supports avg_over_time; a refused, timed-out or failed read
+// leaves only KV-cache unavailable, never approximated from bucket means,
+// preserving the other SLIs: each window's services carry the reason
+// (InferenceWindow.Unread), which a not_evaluated entry reports ("inference:
+// inference_kv_cache: not evaluated (<reason>)"), holding an opted-in
+// KV-cache check inconclusive.
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"slices"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/obsquery"
@@ -67,13 +73,26 @@ func readInferenceHealth(ctx context.Context, b obsbackend.Backend, r releasehea
 			return nil, err
 		}
 		var kv []obsbackend.MetricSeries
+		unread := ""
 		if p := obsquery.InferenceKVCacheAveragePanel(names, version); p != nil {
 			average, err := b.MetricsQuery(ctx, obsbackend.MetricsQueryRequest{Narrow: narrow, Panel: *p})
-			if err == nil && !average.Truncated {
+			switch {
+			case err != nil:
+				unread = kvCacheUnreadReason(err)
+			case average.Truncated:
+				unread = "the read was truncated: more services than one read returns"
+			default:
 				kv = average.Series
 			}
 		}
-		return inferenceWindows(res.Series, kv), nil
+		ws := inferenceWindows(res.Series, kv)
+		if unread != "" {
+			for svc, w := range ws {
+				w.Unread = map[string]string{release.HealthInferenceKVCache: unread}
+				ws[svc] = w
+			}
+		}
+		return ws, nil
 	}
 	before, err := read(r.Before, "")
 	if err == nil {
@@ -83,6 +102,33 @@ func readInferenceHealth(ctx context.Context, b obsbackend.Backend, r releasehea
 		}
 	}
 	return nil, fmt.Sprintf("%s the inference metrics could not be read: %v", releasehealth.NotEvaluatedInference, err)
+}
+
+// kvCacheUnreadReason says why the exact KV-cache average could not be read,
+// by its failure's class: never the backend's own text.
+func kvCacheUnreadReason(err error) string {
+	f := obsbackend.FailureOf(err)
+	switch f.Class {
+	case obsbackend.ClassTimeout:
+		return "the read timed out"
+	case obsbackend.ClassInvalid:
+		return "the control plane refused the avg_over_time read (" + cloud.CodeInvalidArgument + "); it needs a newer control plane"
+	case obsbackend.ClassUnsupported:
+		return "the control plane does not serve the read (" + cloud.CodeUnimplemented + "); it needs a newer control plane"
+	case obsbackend.ClassQuota, obsbackend.ClassRateLimited, obsbackend.ClassInFlight, obsbackend.ClassTooMuchData:
+		code, _, _ := obsbackend.Refusal(err, time.Now())
+		return "the control plane refused the read (" + code + ")"
+	}
+	var ce *cloud.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "the read was cancelled"
+	case !errors.As(err, &ce) && f.Class == obsbackend.ClassUnreachable:
+		// FailureOf calls every failure that is not the control plane's
+		// answer unreachable, a local store's refusal included.
+		return "the read failed"
+	}
+	return "the read failed (" + string(f.Class) + ")"
 }
 
 // inferenceWindows folds the table and exact KV-cache average's reduced

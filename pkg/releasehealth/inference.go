@@ -37,6 +37,12 @@ package releasehealth
 // ([ReasonInferenceNotEvaluated]), so a quiet env is "not proven", exit 2.
 // They never prove a release good on their own.
 //
+// A finding whose series a window could not read (the read was refused,
+// timed out or failed: [InferenceWindow.Unread]) is not evaluated, and one
+// entry per reason says why ("inference: inference_kv_cache: not evaluated
+// (the read timed out)"): a note in a warn-only env, holding while fail_on
+// gates that finding.
+//
 // Like the AI figures, the after figures are version-scoped: when the
 // subject names a release, a service is judged only on after-window series
 // of that release's service.version ([InferenceHealth.AfterVersion]).
@@ -95,11 +101,23 @@ const NotEvaluatedInference = "inference:"
 // no verdict.
 const inferenceWarnOnly = " (warn-only: fail_on names no inference finding)"
 
+// inferenceNotGated marks an inference not_evaluated entry about one finding
+// that an opted-in env's fail_on does not gate (it names other inference
+// findings, or skips this one for the services concerned): listed for the
+// record, holding no verdict.
+func inferenceNotGated(code string) string {
+	return " (warn-only: fail_on does not gate " + code + ")"
+}
+
 // InferenceHolds reports whether not_evaluated entry e is inference evidence
 // that keeps a release from being proven good: an "inference:" entry written
-// while the env opted in (its fail_on names an inference finding).
+// while the env opted in (its fail_on names an inference finding), unless it
+// is about one finding fail_on does not gate.
 func InferenceHolds(e string) bool {
-	return strings.HasPrefix(e, NotEvaluatedInference) && !strings.HasSuffix(e, inferenceWarnOnly)
+	if !strings.HasPrefix(e, NotEvaluatedInference) || strings.HasSuffix(e, inferenceWarnOnly) {
+		return false
+	}
+	return !slices.ContainsFunc(release.InferenceFindings, func(c string) bool { return strings.HasSuffix(e, inferenceNotGated(c)) })
 }
 
 // InferenceHeld is r's not_evaluated entries that hold its verdict
@@ -134,6 +152,11 @@ type InferenceWindow struct {
 	TokensPerSecond float64 `json:"tokens_per_second"`
 	// KVCacheUsage is the average KV-cache usage, 0..1; nil when absent.
 	KVCacheUsage *float64 `json:"kv_cache_usage,omitempty"`
+	// Unread names, by finding code, why that finding's series could not be
+	// read in this window (the read was refused, timed out or failed): the
+	// finding is not evaluated, and a not_evaluated entry gives the reason.
+	// Nil when every read succeeded.
+	Unread map[string]string `json:"unread,omitempty"`
 }
 
 func (w InferenceWindow) hasEvidence(code string) bool {
@@ -294,12 +317,14 @@ func WithInference(r Report, hs []InferenceHealth, note string, overrides map[st
 				name string
 				w    InferenceWindow
 			}{{"before", h.Before}, {"after", h.After}} {
-				if !window.w.hasEvidence(code) {
+				// An unread series is named once, with its reason, below.
+				if !window.w.hasEvidence(code) && window.w.Unread[code] == "" {
 					entries = append(entries, fmt.Sprintf("%s %s: %s missing %s-window evidence", NotEvaluatedInference, h.Service, code, window.name))
 				}
 			}
 		}
 	}
+	entries = append(entries, inferenceUnreadEntries(hs, failOn, skipsOf(ths), optedIn)...)
 	if note != "" && optedIn {
 		entries = append(entries, NotEvaluatedInference+" "+strings.TrimSpace(strings.TrimPrefix(note, NotEvaluatedInference)))
 	} else if len(hs) == 0 && optedIn {
@@ -328,6 +353,42 @@ func WithInference(r Report, hs []InferenceHealth, note string, overrides map[st
 		return out
 	}
 	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	return out
+}
+
+// inferenceUnreadEntries names each finding whose series a window could not
+// read ([InferenceWindow.Unread]), once per reason: "inference:
+// inference_kv_cache: not evaluated (<reason>)". In an opted-in env the entry
+// holds while fail_on gates the finding for a service the reason concerns,
+// and is marked not gated otherwise (in a warn-only env the caller marks
+// every entry).
+func inferenceUnreadEntries(hs []InferenceHealth, failOn []string, skips map[string][]string, optedIn bool) []string {
+	var out []string
+	for _, code := range release.InferenceFindings {
+		var reasons []string
+		gated := map[string]bool{}
+		for _, h := range hs {
+			for _, w := range []InferenceWindow{h.Before, h.After} {
+				reason := w.Unread[code]
+				if reason == "" {
+					continue
+				}
+				if !slices.Contains(reasons, reason) {
+					reasons = append(reasons, reason)
+				}
+				if slices.Contains(failOn, code) && !skipped(skips, Finding{Code: code, Service: h.Service}) {
+					gated[reason] = true
+				}
+			}
+		}
+		for _, reason := range reasons {
+			e := fmt.Sprintf("%s %s: not evaluated (%s)", NotEvaluatedInference, code, reason)
+			if optedIn && !gated[reason] {
+				e += inferenceNotGated(code)
+			}
+			out = append(out, e)
+		}
+	}
 	return out
 }
 

@@ -187,6 +187,69 @@ func TestWithInferenceThresholdsAndIdempotence(t *testing.T) {
 	}
 }
 
+// A finding whose series could not be read is named once, with the reason,
+// in place of each service's missing-evidence entry: a note while warn-only
+// or ungated, holding while fail_on gates it.
+func TestWithInferenceUnreadFindingSaysWhy(t *testing.T) {
+	const reason = "the read timed out"
+	entry := NotEvaluatedInference + " " + release.HealthInferenceKVCache + ": not evaluated (" + reason + ")"
+	unread := func(w InferenceWindow) InferenceWindow {
+		w.KVCacheUsage = nil
+		w.Unread = map[string]string{release.HealthInferenceKVCache: reason}
+		return w
+	}
+	hs := []InferenceHealth{infSvc(infWin(), unread(infWin())), {Service: "llm-2", Before: unread(infWin()), After: unread(infWin()), AfterVersion: "v2"}}
+	judged := func(failOn []string, skip map[string][]string) Report {
+		in := input(t, true, svc("llm", 1000, 1000, 0, 0, 100, 100))
+		if failOn != nil {
+			in.Thresholds.FailOn = normalizeCodes(failOn)
+		}
+		in.Thresholds.Skip = skip
+		return WithInference(Evaluate(in), hs, "", nil)
+	}
+	for _, tt := range []struct {
+		name   string
+		failOn []string
+		skip   map[string][]string
+		want   Verdict
+		entry  string
+	}{
+		{"warn-only", nil, nil, Pass, entry + inferenceWarnOnly},
+		{"other findings gated", []string{release.HealthInferenceTTFT}, nil, Pass, entry + inferenceNotGated(release.HealthInferenceKVCache)},
+		{"gated", []string{release.HealthInferenceKVCache}, nil, Inconclusive, entry},
+		{"gated, one service skipped", []string{release.HealthInferenceKVCache}, map[string][]string{"llm": {release.HealthInferenceKVCache}}, Inconclusive, entry},
+		{"gated, every service skipped", []string{release.HealthInferenceKVCache},
+			map[string][]string{"llm": {release.HealthInferenceKVCache}, "llm-2": {release.HealthInferenceKVCache}}, Pass,
+			entry + inferenceNotGated(release.HealthInferenceKVCache)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := judged(tt.failOn, tt.skip)
+			inf := slices.DeleteFunc(slices.Clone(r.NotEvaluated), func(e string) bool { return !strings.HasPrefix(e, NotEvaluatedInference) })
+			if r.Verdict != tt.want || !slices.Equal(inf, []string{tt.entry}) {
+				t.Fatalf("verdict %s, not_evaluated %q; want %s, [%q]", r.Verdict, r.NotEvaluated, tt.want, tt.entry)
+			}
+			if held := r.InferenceHeld(); (tt.want == Inconclusive) != (len(held) == 1) {
+				t.Errorf("held %q", held)
+			}
+			again := WithInference(r, nil, "", nil)
+			if !slices.Equal(again.NotEvaluated, r.NotEvaluated) || again.Verdict != r.Verdict {
+				t.Errorf("re-judging the report's own figures: %s %q", again.Verdict, again.NotEvaluated)
+			}
+			b, _ := json.Marshal(r)
+			if !strings.Contains(string(b), `"unread":{"inference_kv_cache":"the read timed out"}`) {
+				t.Errorf("json lacks the window's reason: %s", b)
+			}
+		})
+	}
+	// A finding with evidence missing and no reason still names each window.
+	hs[1].After.Unread = nil
+	r := judged([]string{release.HealthInferenceKVCache}, nil)
+	if !slices.Equal(r.NotEvaluated, []string{entry, NotEvaluatedInference + " llm-2: inference_kv_cache missing after-window evidence"}) &&
+		!slices.Equal(r.NotEvaluated, []string{NotEvaluatedInference + " llm-2: inference_kv_cache missing after-window evidence", entry}) {
+		t.Errorf("unread and missing evidence: %q", r.NotEvaluated)
+	}
+}
+
 func TestWithInferenceUnreadNote(t *testing.T) {
 	const note = "inference: the metrics could not be read: boom"
 	base := Evaluate(input(t, true, svc("llm", 1000, 1000, 0, 0, 100, 100)))

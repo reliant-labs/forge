@@ -91,6 +91,12 @@ lifecycle, a single-cluster Flux applier and control-plane credential delivery
 all apply to it. Until then
 the fields above are the released behaviour; do not tell a user they do not exist.
 
+## Training runs
+
+Kueue + Kubeflow Trainer from forge's tested charts, queues, a runtime and a
+TrainJob as raw objects, and the inventory that makes runs visible:
+`deploy/training`.
+
 ## Not built — do not promise
 
 - A discovery command that inventories a cluster and proposes the ml.k

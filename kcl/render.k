@@ -2489,6 +2489,9 @@ _CLUSTER_SCOPED: [str] = [
     "ClusterIssuer", "StorageClass", "PriorityClass", "RuntimeClass",
     "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "APIService",
     "PersistentVolume", "GatewayClass", "IngressClass", "CSIDriver", "Node",
+    # Kueue and Kubeflow Trainer (forge.MLStack queue / training add-ons).
+    "ClusterQueue", "ResourceFlavor", "Cohort", "WorkloadPriorityClass", "AdmissionCheck",
+    "Topology", "ClusterTrainingRuntime",
 ]
 
 _default_namespace = lambda m: any, ns: str -> any {

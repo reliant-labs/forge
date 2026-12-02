@@ -76,7 +76,7 @@ func checkCustomRPCsDelegate(services []codegen.ServiceDef, projectDir string) e
 		if len(custom) == 0 {
 			continue
 		}
-		res, err := codegen.ResolveServiceComponent(projectDir, svc.Name)
+		res, err := codegen.ResolveServiceComponent(projectDir, svc.GenName())
 		if err != nil {
 			return err
 		}
@@ -175,7 +175,7 @@ func webhookOnlyServiceNames(services []codegen.ServiceDef, projectDir string, c
 		// service's handler dir (naming.ServicePackage(svc.Name) is the dir
 		// leaf), not a declared config list. No webhook files → not a
 		// webhook-only service.
-		handlerDir := filepath.Join(projectDir, "internal", "handlers", naming.ServicePackage(svc.Name))
+		handlerDir := filepath.Join(projectDir, "internal", "handlers", naming.ServicePackage(svc.GenName()))
 		if !codegen.ServiceHasWebhooks(handlerDir) {
 			continue
 		}
@@ -254,7 +254,7 @@ func generateServiceStubs(cfg *config.ProjectConfig, services []codegen.ServiceD
 		// handlers/adminserver — the duplicate-dir bug class. The fallback
 		// (no dir yet) is the compact form, matching
 		// generator.ServicePackageName so scaffold + generate agree.
-		res, err := codegen.ResolveServiceComponent(projectDir, svc.Name)
+		res, err := codegen.ResolveServiceComponent(projectDir, svc.GenName())
 		if err != nil {
 			return err
 		}
@@ -350,7 +350,7 @@ func generateCRUDHandlers(services []codegen.ServiceDef, modulePath string, proj
 			continue
 		}
 
-		pkg := naming.ServicePackage(svc.Name)
+		pkg := naming.ServicePackage(svc.GenName())
 		// Each line reports what the call DID (codegen.CRUDResult), never
 		// what was asked of it: these used to print "✅ Generated" after
 		// calls that wrote nothing, naming files that did not exist.

@@ -94,6 +94,31 @@ type ServiceDef struct {
 	// ParseServicesFromProtos leaves such services out; ParseDeclaredServices
 	// keeps them, for the consumers that project the wire contract itself.
 	Unmanaged bool `json:",omitempty"`
+
+	// CodegenName is `option (forge.v1.service) = {codegen_name: "..."}`
+	// as written: the name forge derives this service's generated names
+	// from in place of Name. Empty when the service sets none. Read it
+	// through GenName, never directly.
+	CodegenName string `json:",omitempty"`
+}
+
+// GenName is the name every per-service generated artifact derives from:
+// the handler package and directory, the mock, the composition field and
+// accessor, the runtime component name, the frontend hooks file, the
+// dashboard and the MCP tools. It is Name unless the service sets
+// (forge.v1.service).codegen_name, which it normalizes to the "Service"
+// suffix Name carries ("EngineRun" → "EngineRunService"), so every naming
+// helper derives from it exactly as it would from a proto name. Name stays
+// the wire identity: the proto service, its procedures and the Connect
+// and protobuf-es identifiers generated for it.
+func (s ServiceDef) GenName() string {
+	if s.CodegenName == "" {
+		return s.Name
+	}
+	if strings.HasSuffix(s.CodegenName, "Service") {
+		return s.CodegenName
+	}
+	return s.CodegenName + "Service"
 }
 
 // EnumGoRef locates a generated Go enum type.

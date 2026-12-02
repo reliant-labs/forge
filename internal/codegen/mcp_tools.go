@@ -74,7 +74,7 @@ func MCPTools(services []ServiceDef) ([]MCPToolDef, error) {
 			if m.MCP.Mutating && !m.MCP.MutatingAck {
 				continue
 			}
-			name := MCPToolName(svc.Name, m.Name)
+			name := MCPToolName(svc.GenName(), m.Name)
 			if len(name) > MCPToolNameMax || !mcpToolNameRE.MatchString(name) {
 				errs = append(errs, fmt.Sprintf("%s: MCP tool name %q is not 1-%d characters of [a-z0-9_]", where, name, MCPToolNameMax))
 				continue

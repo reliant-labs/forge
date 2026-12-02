@@ -138,7 +138,7 @@ func checkActivityDeclared(rootDir string, protoFiles []string) map[string][]Fin
 				msg = fmt.Sprintf("rpc %s.%s mutates (its name is not a read verb and it is not NO_SIDE_EFFECTS) but declares no activity event", svc.Name, m.Name)
 				fix = activityRemediation
 				if stubs.dir == "" {
-					stubs = resolveUnwiredStubs(projectDir, svc.Name)
+					stubs = resolveUnwiredStubs(projectDir, svc.GenName())
 				}
 				if stubs.methods[m.Name] {
 					sev = SeverityWarning

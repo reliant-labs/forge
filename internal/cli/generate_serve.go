@@ -196,7 +196,7 @@ func (ctx *pipelineContext) serviceRegistry() (*serviceRegistry, error) {
 // REGISTERED ∪ UNLISTED) and the tombstoned set (types-only).
 func splitServiceDefs(reg *serviceRegistry, services []codegen.ServiceDef) (rows, tombstoned []codegen.ServiceDef) {
 	for _, svc := range services {
-		if reg.state(svc.Name) == registrationTombstoned {
+		if reg.state(svc.GenName()) == registrationTombstoned {
 			tombstoned = append(tombstoned, svc)
 		} else {
 			rows = append(rows, svc)
@@ -231,7 +231,7 @@ func (ctx *pipelineContext) registeredServiceDefs() ([]codegen.ServiceDef, error
 	}
 	var out []codegen.ServiceDef
 	for _, svc := range ctx.Services {
-		if reg.registered(svc.Name) {
+		if reg.registered(svc.GenName()) {
 			out = append(out, svc)
 		}
 	}
@@ -244,9 +244,9 @@ func (ctx *pipelineContext) registeredServiceDefs() ([]codegen.ServiceDef, error
 func allServiceRuntimeNames(services []codegen.ServiceDef) []string {
 	var out []string
 	for _, svc := range services {
-		name := naming.ToKebabCase(strings.TrimSuffix(svc.Name, "Service"))
+		name := naming.ToKebabCase(strings.TrimSuffix(svc.GenName(), "Service"))
 		if name == "" {
-			name = naming.ToKebabCase(svc.Name)
+			name = naming.ToKebabCase(svc.GenName())
 		}
 		out = append(out, name)
 	}

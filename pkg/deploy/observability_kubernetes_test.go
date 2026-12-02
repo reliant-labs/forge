@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -247,7 +248,7 @@ func TestClusterCollectorProjectsBeforeExport(t *testing.T) {
 	if got := strings.Join(doc.Service.Pipelines["logs"].Processors, ","); got != "memory_limiter,"+inventoryProcessor+",resource,batch" {
 		t.Errorf("logs processors = %s: the projection must run on every row before export", got)
 	}
-	st := inventoryStatements()
+	st := inventoryStatements(nil)
 	if st[0] != `set(log.cache["raw"], log.body)` || st[1] != "set(log.body, {})" {
 		t.Errorf("the projection must wipe the body before copying anything back, starts %v", st[:2])
 	}
@@ -383,7 +384,7 @@ func TestKubernetesInventoryDecodesTheRenderedRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := KubernetesInventory{Cluster: "gpu", NodeInterval: "60s", WorkloadInterval: "300s", Events: true}
-	if s.KubernetesInventory == nil || *s.KubernetesInventory != want {
+	if s.KubernetesInventory == nil || !reflect.DeepEqual(*s.KubernetesInventory, want) {
 		t.Errorf("decoded %+v, want %+v", s.KubernetesInventory, want)
 	}
 }

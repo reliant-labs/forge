@@ -2677,6 +2677,24 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
         "nodeInterval": _k.node_interval
         "workloadInterval": _k.workload_interval
         "events": _k.events
+        if _k.objects:
+            "objects": [{
+                "group": o.group
+                "resource": o.resource
+                "mode": o.mode
+                if o.mode == "pull":
+                    "interval": o.interval
+                if o.namespaces:
+                    "namespaces": o.namespaces
+                if o.label_selector:
+                    "labelSelector": o.label_selector
+                if o.fields:
+                    "fields": o.fields
+                if o.labels:
+                    "labels": o.labels
+                if o.lists:
+                    "lists": [{"path": l.path, "fields": l.fields, "max": l.max} for l in o.lists]
+            } for o in _k.objects]
     }} if _k and _k.enabled else {}
 }
 

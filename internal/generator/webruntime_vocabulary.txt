@@ -54,6 +54,7 @@ environment
 fallback
 filter
 fixtures
+from
 frontend
 getTracer
 handlers

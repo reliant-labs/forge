@@ -102,20 +102,19 @@ const (
 // InferencePanel is the one table panel that reads a window's inference
 // figures per service.name (each series reduced over the range): the p95s of
 // TTFT, ITL and e2e latency (seconds), the mean e2e latency, the requests
-// (e2e observations), finished and errored requests, generated tokens, and
-// the average KV-cache usage (0..1). names is ResolveInferenceMetrics's
-// answer; an absent SLI's series are left out, and with no e2e histogram
-// there is no request count, so nil is returned. version, when set, keeps
-// only that service.version's series (the judged release's after window).
+// (e2e observations), finished and errored requests, and generated tokens.
+// names is ResolveInferenceMetrics's answer; an absent SLI's series are left
+// out, and with no e2e histogram there is no request count, so nil is
+// returned. version, when set, keeps only that service.version's series (the
+// judged release's after window). The KV-cache usage is not here: a gauge
+// reduced over the range is each series' last sample, not its average
+// (InferenceKVCachePanel).
 func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
 	e2e, ok := names[InferenceE2E]
 	if !ok {
 		return nil
 	}
-	p := Panel{ID: "inference", Kind: "table", Signal: "metrics", GroupBy: []string{"service.name"}, Limit: 200}
-	if version != "" {
-		p.Where = []PanelPredicate{{Field: "resource.attr.service.version", Op: "eq", Value: version}}
-	}
+	p := inferencePanel("inference", "table", version)
 	add := func(label string, sli InferenceSLI, typ, agg string, q float64, where ...PanelPredicate) {
 		if n, ok := names[sli]; ok {
 			p.Series = append(p.Series, PanelSeries{Label: label, Agg: agg, Quantile: q, Field: n, MetricType: typ, Where: where})
@@ -131,6 +130,57 @@ func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
 	add(InferenceSeriesErrors, InferenceFinished, "sum", "increase", 0,
 		PanelPredicate{Field: "metric.attr." + InferenceFinishedReason, Op: "eq", Value: InferenceErrorReason})
 	add(InferenceSeriesGenTokens, InferenceGenTokens, "sum", "increase", 0)
-	add(InferenceSeriesKVCache, InferenceKVCache, "gauge", "avg_over_time", 0)
 	return &p
+}
+
+// InferenceKVCachePanel is the line panel that reads a window's KV-cache
+// usage (0..1) per service.name, nil when names has no KV-cache gauge. Its
+// window average is the mean of the panel's non-null points
+// (InferenceWindowAverage): each bucket is the service's pods' average of
+// their last sample in it, so read at the finest step the metric allows (a
+// requested step of 1s is raised to its export interval) the mean weighs
+// every scrape of the window alike, where a reduced gauge would be each
+// pod's last scrape alone and read a cache saturated all window but idle at
+// its end as idle. version is InferencePanel's.
+func InferenceKVCachePanel(names map[InferenceSLI]string, version string) *Panel {
+	n, ok := names[InferenceKVCache]
+	if !ok {
+		return nil
+	}
+	p := inferencePanel("inference_kv_cache", "line", version)
+	p.Series = []PanelSeries{{Label: InferenceSeriesKVCache, Agg: "avg", Field: n, MetricType: "gauge"}}
+	return &p
+}
+
+// InferenceKVCacheStepSeconds is the step InferenceKVCachePanel is read at:
+// the finest, raised by the evaluator to the window's floor (the metric's
+// export interval, or the width that keeps a series within
+// MaxPointsPerSeries).
+const InferenceKVCacheStepSeconds = 1
+
+// InferenceWindowAverage is the mean of values, the non-null points of one
+// InferenceKVCachePanel series; ok is false when there are none.
+func InferenceWindowAverage(values []float64) (avg float64, ok bool) {
+	if len(values) == 0 {
+		return 0, false
+	}
+	var sum float64
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values)), true
+}
+
+// inferencePanel is an empty metrics panel grouped by service.name (a table
+// keeps 200 of them, a line MaxMetricSeries), kept to service.version
+// version when set.
+func inferencePanel(id, kind, version string) Panel {
+	p := Panel{ID: id, Kind: kind, Signal: "metrics", GroupBy: []string{"service.name"}}
+	if kind == "table" {
+		p.Limit = 200
+	}
+	if version != "" {
+		p.Where = []PanelPredicate{{Field: "resource.attr.service.version", Op: "eq", Value: version}}
+	}
+	return p
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -25,9 +26,9 @@ func infReport(failOn ...string) releasehealth.Report {
 		Services: []releasehealth.ServiceHealth{{Service: "llm", Before: releasehealth.WindowStats{Requests: 1000}, After: releasehealth.WindowStats{Requests: 1000}}}}
 }
 
-// vllmBackend answers the catalog with vLLM V1's names and the inference
-// panel with one service's figures per window: ttftAfter is the after
-// window's TTFT p95 in seconds.
+// vllmBackend answers the catalog with vLLM V1's names, the inference panel
+// with one service's figures per window and the KV-cache line with its
+// points: ttftAfter is the after window's TTFT p95 in seconds.
 func vllmBackend(ttftAfter float64) (*obsbackend.MockBackend, *[]obsquery.Panel) {
 	var panels []obsquery.Panel
 	f := func(v float64) *float64 { return &v }
@@ -45,13 +46,28 @@ func vllmBackend(ttftAfter float64) (*obsbackend.MockBackend, *[]obsquery.Panel)
 		},
 		MetricsQueryFunc: func(_ context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
 			panels = append(panels, req.Panel)
+			if req.Panel.Kind == "line" {
+				if req.StepSeconds != obsquery.InferenceKVCacheStepSeconds {
+					return obsbackend.MetricsQueryResult{}, errors.New("the KV-cache line is read at the finest step")
+				}
+				// Half full but for the last scrape, then a bucket with no
+				// scrape: the average is over the non-null points, 0.4.
+				t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+				var pts []obsbackend.MetricPoint
+				for i, v := range []float64{0.5, 0.5, 0.5, 0.1} {
+					pts = append(pts, obsbackend.MetricPoint{Time: t0.Add(time.Duration(i) * 15 * time.Second), Value: v})
+				}
+				pts = append(pts, obsbackend.MetricPoint{Time: t0.Add(time.Minute), Null: true})
+				return obsbackend.MetricsQueryResult{Series: []obsbackend.MetricSeries{{Label: obsquery.InferenceSeriesKVCache,
+					Labels: map[string]string{"service.name": "llm"}, Points: pts}}}, nil
+			}
 			ttft := 0.1
 			if len(req.Panel.Where) > 0 {
 				ttft = ttftAfter
 			}
 			vals := map[string]float64{obsquery.InferenceSeriesTTFTP95: ttft, obsquery.InferenceSeriesITLP95: 0.02, obsquery.InferenceSeriesE2EP95: 1,
 				obsquery.InferenceSeriesE2EAvg: 0.5, obsquery.InferenceSeriesRequests: 200, obsquery.InferenceSeriesFinished: 200,
-				obsquery.InferenceSeriesErrors: 1, obsquery.InferenceSeriesGenTokens: 6000, obsquery.InferenceSeriesKVCache: 0.4}
+				obsquery.InferenceSeriesErrors: 1, obsquery.InferenceSeriesGenTokens: 6000}
 			var out []obsbackend.MetricSeries
 			for _, s := range req.Panel.Series {
 				out = append(out, obsbackend.MetricSeries{Label: s.Label, Labels: map[string]string{"service.name": "llm"}, Reduced: f(vals[s.Label])})
@@ -76,11 +92,15 @@ func TestCheckInferenceReadsAndWarnsByDefault(t *testing.T) {
 	}
 	h := r.Inference[0]
 	if h.Service != "llm" || h.AfterVersion != "v2" || h.Before.TTFTP95Ms != 100 || h.After.TTFTP95Ms != 400 ||
-		h.After.Requests != 200 || h.After.TokensPerSecond != 60 || h.After.KVCacheUsage == nil || *h.After.KVCacheUsage != 0.4 {
+		h.After.Requests != 200 || h.After.TokensPerSecond != 60 || h.After.KVCacheUsage == nil || math.Abs(*h.After.KVCacheUsage-0.4) > 1e-9 {
 		t.Errorf("figures: %+v", h)
 	}
-	if len(*panels) != 2 || (*panels)[0].Where != nil || (*panels)[1].Where[0].Value != "v2" {
-		t.Errorf("the before window whole, the after at the release's version: %+v", *panels)
+	if !h.Before.Present[release.HealthInferenceKVCache] || !h.After.Present[release.HealthInferenceKVCache] {
+		t.Errorf("KV-cache present: %v / %v", h.Before.Present, h.After.Present)
+	}
+	if len(*panels) != 4 || (*panels)[0].Where != nil || (*panels)[1].Where != nil || (*panels)[2].Where[0].Value != "v2" || (*panels)[3].Where[0].Value != "v2" ||
+		(*panels)[0].Kind != "table" || (*panels)[1].Kind != "line" {
+		t.Errorf("the before window whole, the after at the release's version, each a table and a KV-cache line: %+v", *panels)
 	}
 
 	var buf bytes.Buffer
@@ -139,6 +159,29 @@ func TestCheckInferenceCloudMissingTTFT(t *testing.T) {
 				t.Fatalf("reason %s, want missing inference evidence", releasehealth.InconclusiveCode(r))
 			}
 		})
+	}
+}
+
+// A KV-cache line with no sample in any bucket is an absent figure, not an
+// idle cache: opted in, it holds the release.
+func TestCheckInferenceKVCacheLineWithoutSamples(t *testing.T) {
+	b, _ := vllmBackend(.1)
+	read := b.MetricsQueryFunc
+	b.MetricsQueryFunc = func(ctx context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
+		res, err := read(ctx, req)
+		if req.Panel.Kind == "line" {
+			for i := range res.Series {
+				for j := range res.Series[i].Points {
+					res.Series[i].Points[j] = obsbackend.MetricPoint{Time: res.Series[i].Points[j].Time, Null: true}
+				}
+			}
+		}
+		return res, err
+	}
+	r := (&checkInference{b: b}).apply(context.Background(), infReport(release.HealthInferenceKVCache), nil)
+	if r.Verdict != releasehealth.Inconclusive || len(r.Inference) != 1 || r.Inference[0].After.KVCacheUsage != nil ||
+		r.Inference[0].After.Present[release.HealthInferenceKVCache] {
+		t.Errorf("KV-cache line without samples: %s %+v %v", r.Verdict, r.Inference, r.NotEvaluated)
 	}
 }
 

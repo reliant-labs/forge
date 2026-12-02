@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestResolveInferenceMetricsPrefersTheFirstStoredAlias(t *testing.T) {
@@ -39,23 +38,6 @@ func TestResolveInferenceMetricsPrefersTheFirstStoredAlias(t *testing.T) {
 	}
 }
 
-func TestInferenceKVCacheCompilesWindowAverage(t *testing.T) {
-	p := InferencePanel(map[InferenceSLI]string{InferenceE2E: "e2e", InferenceKVCache: "cache"}, "")
-	s := p.Series[len(p.Series)-1]
-	agg, _, err := PanelSeriesAgg(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := MetricQuery{Scope: Scope{Database: "default", Local: true, Start: time.Unix(1000, 0), End: time.Unix(1600, 0)}, Name: s.Field, Info: MetricInfo{Type: MetricGauge}, Agg: agg, Reduce: true, GroupBy: []string{"service.name"}}
-	st, err := q.Compile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(st.SQL, "avg(Value)") || strings.Contains(st.SQL, "argMax(Value") {
-		t.Fatalf("cache must average the window's samples: %s", st.SQL)
-	}
-}
-
 func TestInferencePanelIsAValidTablePanel(t *testing.T) {
 	all := ResolveInferenceMetrics([]string{"vllm:time_to_first_token_seconds", "vllm:inter_token_latency_seconds", "vllm:e2e_request_latency_seconds",
 		"vllm:request_success_total", "vllm:generation_tokens_total", "vllm:kv_cache_usage_perc"})
@@ -71,7 +53,7 @@ func TestInferencePanelIsAValidTablePanel(t *testing.T) {
 		labels = append(labels, s.Label)
 	}
 	want := []string{InferenceSeriesTTFTP95, InferenceSeriesITLP95, InferenceSeriesE2EP95, InferenceSeriesE2EAvg, InferenceSeriesRequests,
-		InferenceSeriesFinished, InferenceSeriesErrors, InferenceSeriesGenTokens, InferenceSeriesKVCache}
+		InferenceSeriesFinished, InferenceSeriesErrors, InferenceSeriesGenTokens}
 	if !reflect.DeepEqual(labels, want) {
 		t.Errorf("series = %v, want %v", labels, want)
 	}
@@ -87,6 +69,57 @@ func TestInferencePanelIsAValidTablePanel(t *testing.T) {
 	}
 	if p := InferencePanel(map[InferenceSLI]string{InferenceTTFT: "vllm:time_to_first_token_seconds"}, ""); p != nil {
 		t.Errorf("no e2e histogram counts no requests: want nil, got %+v", p)
+	}
+}
+
+// The KV-cache gauge is read as a line, never reduced: a reduced gauge is
+// each series' last sample (TestInferenceKVCacheIsAWindowAverage, the query
+// itself, runs against ClickHouse).
+func TestInferenceKVCachePanelIsAValidLinePanel(t *testing.T) {
+	p := InferenceKVCachePanel(map[InferenceSLI]string{InferenceKVCache: "vllm:kv_cache_usage_perc"}, "v7")
+	if p == nil {
+		t.Fatal("no panel")
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("panel: %v", err)
+	}
+	want := []PanelSeries{{Label: InferenceSeriesKVCache, Agg: "avg", Field: "vllm:kv_cache_usage_perc", MetricType: "gauge"}}
+	if p.Kind != "line" || !reflect.DeepEqual(p.Series, want) || len(p.Where) != 1 || p.Where[0].Value != "v7" ||
+		!reflect.DeepEqual(p.GroupBy, []string{"service.name"}) {
+		t.Errorf("panel: %+v", p)
+	}
+	if p := InferenceKVCachePanel(map[InferenceSLI]string{InferenceE2E: "vllm:e2e_request_latency_seconds"}, ""); p != nil {
+		t.Errorf("no KV-cache gauge: want nil, got %+v", p)
+	}
+	if avg, ok := InferenceWindowAverage([]float64{1, 1, 1, 0}); !ok || avg != 0.75 {
+		t.Errorf("average = %v %v", avg, ok)
+	}
+	if _, ok := InferenceWindowAverage(nil); ok {
+		t.Error("no points, no average")
+	}
+}
+
+// On a hosted env the inference panels are sent to the control plane's
+// ObservabilityService/QueryPanel, which validates them with the forge its
+// go.mod pins (Panel.Validate), not this one, and refuses an aggregation it
+// does not know: the whole inference read would fail. So the panels use
+// only the aggregations and kinds Validate accepted before the inference
+// rule (the forge control-plane pinned when it landed, d93d4ae0b5eb); a new
+// word must wait until every control plane runs a forge that accepts it.
+func TestInferencePanelsUseOnlyWhatOlderControlPlanesAccept(t *testing.T) {
+	aggs := []string{"count", "count_distinct", "sum", "avg", "max", "quantile", "last", "rate", "increase", "min"}
+	kinds := []string{"table", "line"}
+	all := ResolveInferenceMetrics([]string{"vllm:time_to_first_token_seconds", "vllm:inter_token_latency_seconds", "vllm:e2e_request_latency_seconds",
+		"vllm:request_success_total", "vllm:generation_tokens_total", "vllm:kv_cache_usage_perc"})
+	for _, p := range []*Panel{InferencePanel(all, "v7"), InferenceKVCachePanel(all, "v7")} {
+		if !slices.Contains(kinds, p.Kind) {
+			t.Errorf("panel %s: kind %q is not one an older control plane accepts", p.ID, p.Kind)
+		}
+		for _, s := range p.Series {
+			if !slices.Contains(aggs, s.Agg) {
+				t.Errorf("panel %s series %s: aggregation %q is not one an older control plane accepts", p.ID, s.Label, s.Agg)
+			}
+		}
 	}
 }
 

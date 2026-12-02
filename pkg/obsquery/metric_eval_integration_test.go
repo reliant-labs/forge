@@ -100,14 +100,14 @@ func pointValues(s obsquery.MetricSeriesResult) []float64 {
 	return out
 }
 
-func TestInferenceKVCacheWindowAverage(t *testing.T) {
+func TestAvgOverTimeIsAGaugeWindowAverage(t *testing.T) {
 	c := startClickHouse(t)
 	chExec(t, c, strings.Split(metricTables, ";\n")...)
 	// Nine saturated samples followed by an idle last scrape must not read
-	// as an idle window. Keep ordinary avg's last-per-series semantics too.
+	// as an idle window, where avg reads the series' last sample.
 	chExec(t, c, fmt.Sprintf(`INSERT INTO otel_metrics_gauge SELECT map('service.name','api'), 'api', 'vllm:kv_cache_usage_perc', '', map(), %s, %s + number*60, if(number < 9, 1., 0.) FROM numbers(10)`, ts(base), ts(base)))
-	p := obsquery.InferencePanel(map[obsquery.InferenceSLI]string{obsquery.InferenceE2E: "unused", obsquery.InferenceKVCache: "vllm:kv_cache_usage_perc"}, "")
-	p.Series = p.Series[len(p.Series)-1:]
+	p := &obsquery.Panel{ID: "cache", Kind: "table", Signal: "metrics", GroupBy: []string{"service.name"}, Limit: 10,
+		Series: []obsquery.PanelSeries{{Label: "cache", Agg: "avg_over_time", Field: "vllm:kv_cache_usage_perc", MetricType: "gauge"}}}
 	r := eval(t, c, scope(base, base.Add(10*time.Minute)), *p, obsquery.EvalOptions{})
 	if len(r.Series) != 1 || r.Series[0].Reduced == nil || !near(*r.Series[0].Reduced, .9) {
 		t.Fatalf("window average: %+v", r)

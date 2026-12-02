@@ -15,10 +15,10 @@ import (
 // templatefix_forgesh.go — the fixes that stop a project compiling forge
 // from source to run its pin.
 //
-// Until v1.15.0 the Taskfile's FORGE was `go run …/cmd/forge@<pin>` and each
+// Until v1.20.0 the Taskfile's FORGE was `go run …/cmd/forge@<pin>` and each
 // scaffolded workflow ran `go install …/cmd/forge@<version>`: on a fresh
 // machine or runner that downloads about 1.5 GB of modules and links a
-// 250 MB forge. Since v1.15.0 both run scripts/forge.sh, which fetches the
+// 250 MB forge. Since v1.20.0 both run scripts/forge.sh, which fetches the
 // pin's signed release binary (about 60 MB), verifies it and caches it, and
 // builds from source only a version no release serves. Both files are the
 // project's (the Taskfile a Tier-2 starter, the workflows scaffold-once), so
@@ -34,13 +34,13 @@ const forgeScriptTemplate = "forge.sh"
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "taskfile-forge-release-binary",
-		version: "v1.15.0",
+		version: "v1.24.0",
 		short:   "Make the Taskfile's FORGE run the pinned forge's signed release binary through scripts/forge.sh instead of compiling forge with go run",
 		long: `Point an edited Taskfile.yml's FORGE at scripts/forge.sh.
 
-Until v1.15.0 FORGE ran 'go run github.com/reliant-labs/forge/cmd/forge@<pin>',
+Until v1.20.0 FORGE ran 'go run github.com/reliant-labs/forge/cmd/forge@<pin>',
 which on a fresh machine downloads about 1.5 GB of modules and compiles a
-250 MB forge before the first task runs. Since v1.15.0 it runs
+250 MB forge before the first task runs. Since v1.20.0 it runs
 'sh scripts/forge.sh', which downloads the pin's signed release binary (about
 60 MB), verifies it against the checksums signed for that release, caches it
 where forge keeps pinned forges, and builds from source only a version no
@@ -58,13 +58,13 @@ edited past that shape is listed, not rewritten.`,
 	})
 	registerTemplateFix(templateFix{
 		name:    "ci-forge-release-binary",
-		version: "v1.15.0",
+		version: "v1.24.0",
 		short:   "Make the scaffolded workflows install forge's signed release binary through scripts/forge.sh instead of compiling it with go install",
 		long: `Replace the workflows' 'go install "$forge/cmd/forge@${v}"'.
 
 Every scaffolded workflow that runs forge (ci.yml, deploy.yml, release.yml,
 build-images.yml, e2e.yml, pgo-refresh.yml) installed the version it chose by
-compiling it, about 1.5 GB of modules per cold runner. Since v1.15.0 it runs
+compiling it, about 1.5 GB of modules per cold runner. Since v1.20.0 it runs
 scripts/forge.sh, which downloads that version's signed release binary (about
 60 MB), verifies it, and builds from source only a version no release serves,
 then copies it to where 'go install' put forge.
@@ -78,7 +78,7 @@ and writes scripts/forge.sh when the project has none.`,
 	})
 }
 
-// The FORGE var's last branch before and after v1.15.0, as all three
+// The FORGE var's last branch before and after v1.20.0, as all three
 // Taskfile templates (service, cli, library) render it.
 const (
 	taskfileForgeGoRun   = `{{else}}go run github.com/reliant-labs/forge/cmd/forge@{{$pin}}{{end}}'`
@@ -96,7 +96,7 @@ const taskfileForgeNote = `  #
 `
 
 // taskfileForgeComments maps the comment lines each Taskfile template ended
-// its FORGE paragraph with before v1.15.0 (the service template wraps them
+// its FORGE paragraph with before v1.20.0 (the service template wraps them
 // differently from the cli and library ones) to what replaces them.
 var taskfileForgeComments = [][2]string{
 	{

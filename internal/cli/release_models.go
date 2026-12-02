@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -167,4 +168,39 @@ func allArtifactsNotApplicable(rel *release.Release) bool {
 		}
 	}
 	return true
+}
+
+// releaseOnlyModels reports whether every artifact r names is a model's
+// ledger entry (and it names at least one).
+func releaseOnlyModels(r release.Release) bool {
+	if len(r.Artifacts) == 0 {
+		return false
+	}
+	for name := range r.Artifacts {
+		if !release.IsModelArtifactName(name) {
+			return false
+		}
+	}
+	return true
+}
+
+// releaseArtifactSummary names what a release holds, counting model entries
+// apart from other artifacts of their kind ("npm", "oci model").
+func releaseArtifactSummary(r release.Release) []string {
+	seen := map[string]bool{}
+	for name, a := range r.Artifacts {
+		k := string(a.Kind)
+		if release.IsModelArtifactName(name) {
+			k = "model"
+		} else if _, maps := release.SourcemapsFrontend(name); maps {
+			k = "source maps"
+		}
+		seen[k] = true
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

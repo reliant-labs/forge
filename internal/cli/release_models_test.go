@@ -218,3 +218,18 @@ func TestModelOnlyReleasePassesEvidenceGatesVersionOnlyDoesNot(t *testing.T) {
 		t.Fatalf("a release naming nothing must stay unscanned: %v", err)
 	}
 }
+
+func TestModelOnlyReleasePromotesWithNoImagePins(t *testing.T) {
+	r := release.Release{Version: "v1", Artifacts: map[string]release.Artifact{}}
+	n, a := release.ModelArtifact(testModelRepo, release.ModelVariant("opt"), testModelDigest, nil)
+	r.Artifacts[n] = a
+	pins, err := promoteTargetPins(t.TempDir(), "dev", r)
+	if err != nil || len(pins) != 0 {
+		t.Fatalf("a model-only release must promote with no image pins: %v %v", pins, err)
+	}
+	r.Artifacts["left-pad"] = release.Artifact{Kind: release.KindNPM, Mode: release.ModeShared, Version: "1.0.0"}
+	_, err = resolveReleaseDigests(r)
+	if err == nil || strings.Contains(err.Error(), "non-OCI (oci)") || !strings.Contains(err.Error(), "model, npm") {
+		t.Fatalf("models beside packages must still refuse, naming what it holds: %v", err)
+	}
+}

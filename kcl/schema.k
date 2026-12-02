@@ -7911,12 +7911,12 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
 }
 
 # The release-health finding codes (pkg/release Health*).
-_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors"]
+_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache"]
 
 # The finding codes ReleaseHealthService.skip may name (pkg/release
 # ServiceSkippableFindings): the comparisons judged from one service's own
 # figures. Issues, alerts, restarts and probes are judged for every service.
-_RELEASE_HEALTH_SERVICE_FINDINGS = ["error_rate", "latency", "browser_errors", "browser_failed_requests", "browser_page_load", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors"]
+_RELEASE_HEALTH_SERVICE_FINDINGS = ["error_rate", "latency", "browser_errors", "browser_failed_requests", "browser_page_load", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache"]
 
 # A release-health window ("15m", "2h", "90s") in seconds; 0 when malformed.
 _release_health_seconds = lambda w: str -> int {
@@ -8010,7 +8010,14 @@ schema ReleaseHealth:
     ai_latency (the model calls' p95 grew by more than ai_max_p95_ratio,
     1.5) and ai_tool_errors (one tool's error rate rose by more than
     ai_tool_max_error_rate_increase, 0.1, with as many calls and errors);
-    all three warn unless listed in `fail_on`.
+    all three warn unless listed in `fail_on`. For an inference server whose
+    vLLM metrics a forge.Telemetry scrapes, each compared only with at least
+    `--threshold inference_min_requests` (50) requests in both windows:
+    inference_ttft, inference_itl and inference_e2e_latency (a p95 grew by
+    more than 1.5x), inference_error_rate, inference_throughput and
+    inference_kv_cache. All six warn, and change no verdict, unless one is
+    listed in `fail_on`; then inference figures that could not be judged
+    hold a pass inconclusive.
 
     `services` declares, per service, the findings not judged for it
     (ReleaseHealthService). Keyed by the service name release health reports

@@ -89,6 +89,23 @@ When the mapping cannot run (no checkout, the release's commits not in it, a
 backend that cannot rank ops), `not_evaluated` says why and the check goes
 on: changed ops never fail a check by being unreadable.
 
+## Inference servers: `inference_*`, warn-only unless `fail_on` names one
+
+A model server scraped by a `forge.Telemetry` (vLLM's Prometheus `/metrics`) is judged on its own metrics, per `service.name`, the after window at the release's `service.version` against the before window (the previous release in the same env):
+
+| finding | judged | threshold (default) |
+|---|---|---|
+| `inference_ttft` | time-to-first-token p95 ratio | `inference_max_ttft_p95_ratio` (1.5) |
+| `inference_itl` | inter-token latency p95 ratio | `inference_max_itl_p95_ratio` (1.5) |
+| `inference_e2e_latency` | end-to-end latency p95 ratio | `inference_max_e2e_p95_ratio` (1.5) |
+| `inference_error_rate` | `finished_reason="error"` share rose | `inference_max_error_rate_increase` (0.05), `inference_min_errors` (5) |
+| `inference_throughput` | generated tokens per second of request time dropped | `inference_max_throughput_drop` (0.3) |
+| `inference_kv_cache` | average KV-cache usage crossed the limit | `inference_max_kv_cache_usage` (0.9) |
+
+A service needs `inference_min_requests` (50) requests in both windows. The thresholds are request-only (`--threshold inference_min_requests=20`). Metrics read: `vllm:time_to_first_token_seconds`, `vllm:inter_token_latency_seconds` (older: `vllm:time_per_output_token_seconds`), `vllm:e2e_request_latency_seconds`, `vllm:request_success_total`, `vllm:generation_tokens_total`, `vllm:kv_cache_usage_perc` (older: `vllm:gpu_cache_usage_perc`); `--json` carries the figures under `inference`.
+
+They warn by default and nothing about inference changes the exit code. List any of them in `fail_on` to opt in: a listed finding fails the release, and inference evidence that exists but was not judged (too few requests, another version, unreadable) makes a PASS INCONCLUSIVE, `reason_code` `inference_not_evaluated`, exit 2: a quiet env is not proven good.
+
 ## The stored verdict
 
 For an env on a control plane, its release-health evaluator judges every promotion once the after window closes and settles (~2m), with the same rule and the env's declared policy (no `--threshold`/`--fail-on` overrides), and stores it once per promotion, append-only: `pass`, `fail` or `inconclusive` — the verdicts `obs check` reports as 0, 1 and 2. A FAIL raises `ReleaseRegressed`. That stored verdict, not the CLI's exit code, is what the **promotion health gate** reads: an env declaring `delivery_policy.health_gate.after = ["staging"]` refuses a release until staging's verdict for it is `pass` (`deploy/delivery-policy`). So in a staging → prod pipeline, `forge obs check staging --release <v> --wait` is how to wait for the evidence prod's promotion needs; its exit code tells you what the gate will see, and loosening it with `--threshold` or `--allow-inconclusive` changes nothing on the server.

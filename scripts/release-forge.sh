@@ -191,9 +191,8 @@ fi
 # Never the local checkout's HEAD and never a commit this run makes: the tag
 # names a commit the merge queue already landed, so nothing here has to push
 # to the branch. Without --commit, the newest commit of the branch's
-# first-parent history whose full tests are proven green (check-release-tests.sh:
-# the main gate's note on refs/notes/ci-full, else main's full CI run; the
-# same proof step 6 requires) is released; a local remote has no CI, so its
+# first-parent history whose main gate passed (check-release-tests.sh reads
+# its note on refs/notes/ci-full; the same proof step 6 requires) is released; a local remote has no CI, so its
 # tip is.
 if ! git fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"; then
   echo "error: cannot fetch $BRANCH from origin; the release names a commit on origin/$BRANCH" >&2
@@ -219,7 +218,7 @@ else
   done
   if [ -z "$COMMIT" ]; then
     echo "error: none of the newest $GREEN_DEPTH commits of origin/$BRANCH has green full tests, so there is nothing to release" >&2
-    echo "hint: wait for forge main's gate (a passing note on refs/notes/ci-full) or main's CI (scripts/check-release-tests.sh $RELEASE_REPO <sha> says why a commit is not green)," >&2
+    echo "hint: wait for forge main's gate to publish a passing note on refs/notes/ci-full (scripts/check-release-tests.sh $RELEASE_REPO <sha> says why a commit is not green)," >&2
     echo "      or pass --commit <sha> for an older green commit." >&2
     exit 1
   fi

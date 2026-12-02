@@ -20,7 +20,7 @@ import (
 // ci.yml step runs, and why. pkg/obsquery's sat on a list like this one without
 // anyone writing it down, and one of its tests was red on main for days
 // (forge#1870). Adding a package to a lane is a runner-budget call (the org
-// runs 20 jobs at once), so a new one either joins a push-to-main step or
+// runs 20 jobs at once), so a new one either joins a slow-tier step or
 // says here why not.
 var integrationNotInCI = map[string]string{
 	"./pkg/observe": "its headers-file smoke did not compile (an import cycle through pkg/deploy) until forge#2053; it then joins the container step with RUN_HEADERS_FILE_SMOKE=1 (boots two collector containers)",
@@ -49,7 +49,8 @@ type stepsJob struct {
 }
 
 // TestIntegrationPackagesRunOnMain proves every package with
-// `integration`-tagged tests is run by a ci.yml step in the push-to-main tier,
+// `integration`-tagged tests is run by a ci.yml step in the slow tier (on our
+// runners by control-plane's main-gate, here by manual dispatch),
 // or is named in integrationNotInCI with a reason; and that no such step runs
 // on a pull request or a merge-queue entry, whose five-minute budget a
 // container-backed test does not fit. A step that narrows its run with -run
@@ -74,9 +75,8 @@ func TestIntegrationPackagesRunOnMain(t *testing.T) {
 			if !integrationTags.MatchString(s.Run) {
 				continue
 			}
-			if !strings.Contains(j.If, "github.event_name == 'push'") ||
-				strings.Contains(j.If, "pull_request") || strings.Contains(j.If, "merge_group") {
-				t.Errorf("job %s step %q runs integration tests but the job is not push-to-main only (if: %q): they do not fit the pull-request tier's budget", name, s.Name, j.If)
+			if strings.TrimSpace(j.If) != slowTier {
+				t.Errorf("job %s step %q runs integration tests but the job is not in the slow tier (if: %q, want %q): they do not fit the pull-request tier's budget", name, s.Name, j.If, slowTier)
 			}
 			step := integrationStep{name: s.Name}
 			fields := strings.Fields(s.Run)

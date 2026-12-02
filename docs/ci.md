@@ -23,7 +23,7 @@ Rules that keep the tiers honest:
 - e2e tests that boot servers must allocate ports with `freePortE2E(t)` (`internal/cli/scaffold_e2e_test.go`) — never hard-code a port; the corpus runs in parallel.
 - e2e tests must keep all state inside their own `t.TempDir()` project; no `t.Setenv`/`t.Chdir` in parallel tests (Go panics on the combo).
 - **Flaky = delete immediately; rewrite as a new deterministic test if it's worth having** (owner, 2026-11-01: "a flaky test is a broken test, and is less useful than if we just deleted that test"). The flake gate keeps a NEW flaky test out (each added or edited test runs three times). An EXISTING test that fails intermittently is deleted, not root-caused — the test, or just its flaky assertion — in the same PR that finds it, with an issue labelled `flake:removed` holding the test body and the failure signature. A failure the host causes (inotify or fd budget, disk, a registry download) makes the test `t.Skip` with a message naming the missing resource, never fail. Never re-run Actions to green: the `Flake report` workflow on main reruns a failed run's tests once and files a `flake:suspected` issue for each that then passes, without turning anything red.
-- Never set a private `GOMODCACHE` either. A pull request's CI runs the `-short` tier (no `-race`); a push to main runs the full non-short suite with `-race`. So tier 2 before committing is how a gated test of yours gets exercised before it merges.
+- Never set a private `GOMODCACHE` either. A pull request's check runs the `-short` tier (no `-race`); main's gate runs the full non-short suite with `-race` after the merge. So tier 2 before committing is how a gated test of yours gets exercised before it merges.
 
 See the comment block at the top of `internal/cli/fixture_corpus_e2e_test.go` for the same tiers from the e2e corpus's point of view.
 
@@ -34,12 +34,20 @@ PR check). A forge PR is landed by control-plane's **`pr` workflow** (`.reliant/
 control-plane `docs/pr-pipeline.md`, "How a change lands"): `scripts/pr/check.sh` runs on the PR head **merged
 onto current main**, the exact head is reviewed, a fixer repairs a failure (3 rounds), and on a pass the Reliant
 bot squash-merges it directly. forge's `main` ruleset requires only the `Reliant review` check (plus linear history
-and no force-push). Then a **push to main** runs the slow tier after the merge; a red there
-opens a `main-red: forge` issue that stops the line (only a trusted fix or revert merges until it closes) and is
-fixed or reverted automatically, and a release never ships a forge commit whose full tests are not green. Each
-workflow's header says why its lanes are shaped the way they are; read it before moving a check between lanes.
-`ci.yml`'s `CI gate` job prints every job's wall time and the critical path on each run on main: watch it when you
-add a test.
+and no force-push).
+
+**Main is judged on our own runners, not on GitHub Actions** (2026-12-02). Every push to main runs control-plane's
+**`main-gate` workflow** (`.reliant/workflows/main-gate.yaml`, `scripts/main-gate/main-gate.sh run forge`), which runs
+forge's `task gate` (`scripts/gate.sh test`: the unit, cli, guards, e2e and scaffold lanes), `task gate:lint` and
+`task gate:build` at the pushed commit, coalescing a burst to the newest push. Its verdict is a git note on
+`refs/notes/ci-full` of github.com/reliant-labs/forge (`ci-full-note/v1`: `sha`, `result` `pass`/`fail`, the steps
+and their failures; read one with `git fetch origin refs/notes/ci-full:refs/notes/ci-full && git notes
+--ref=refs/notes/ci-full show <sha>`). A host that could not judge publishes no note. A failing note opens a
+`main-red: forge` issue that stops the line (only a trusted fix or revert merges until it closes) and is fixed or
+reverted automatically; a release needs a passing note on the exact commit (`scripts/check-release-tests.sh`).
+On GitHub Actions a push to main runs **only `ci.yml`'s `windows` job** (no runner of ours runs Windows); the rest of
+the old push-to-main tier below, `CI gate` included, runs on Actions only by `workflow_dispatch`. Each workflow's
+header says why its lanes are shaped the way they are; read it before moving a check between lanes.
 
 **What the PR check runs for forge** (the header of control-plane's `scripts/pr/check.sh` is the list): `gofmt` and
 `goimports` over the changed files; the repo-wide guard tests (`internal/removalguard`, `writeguard`, `modguard`,
@@ -49,7 +57,7 @@ input changed; and `go test -short` over `scripts/ci-changed-packages.sh` (the c
 The tiers below are the shape of forge's own CI as it stands in `ci.yml`; the "merge tier" is the fast tier those
 jobs make up. It no longer runs on a merge group (none exists), and the pieces `check.sh` does not call (the Windows
 changed-packages job, the flake gate, the KCL render tests, the license allowlists) run only where `ci.yml` still
-triggers them: on `ci:run` pull requests, on push to main, and nightly.
+triggers them: on `ci:run` pull requests, on `workflow_dispatch`, and nightly.
 
 **The rule for the fast tier: a check that cannot fit the budget is not on it** (a
 five-minute median, ten at worst). A slow test skips under `-short` and runs on main; a
@@ -164,7 +172,8 @@ reliant-labs/forge -- <gh args>` (or `reliant github token --as app --repo
 reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01`: its
   ruleset bypass is the owner's alone.
 
-**Push to main** (and `workflow_dispatch` on any branch) adds:
+**The slow tier** (on our runners by control-plane's `main-gate` for every push to main; on Actions by
+`workflow_dispatch` on any branch, except **Windows**, which Actions runs on every push to main):
 
 - **Unit** — `ci.yml` Test: `go test -race -count=1` over `scripts/ci-test-packages.sh unit`
   (every package except `internal/cli` and the guards), full mode.
@@ -189,7 +198,7 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   fails them, `testdocker.Unavailable`, except in a Reliant gate, `RELIANT_GATE=1`,
   where they skip as `skip: docker unavailable (gate)` and the gate counts the skip). A step that narrows with `-run` must select
   every integration test of the packages it names. `internal/ciguard` fails a
-  package with integration-tagged tests that no push-to-main step runs, unless
+  package with integration-tagged tests that no slow-tier step runs, unless
   `integrationNotInCI` says why.
 - **Windows** — native: build, vet, the `-short` tier of Unit + internal/cli, and a
   scaffold+render smoke. (The merge tier does not cross-compile for Windows.)
@@ -197,7 +206,8 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   plugins once and plans 4 shards by recorded duration (`.github/e2e-timings.json`,
   `internal/e2eshard`); the shards run only `TestE2E*` tests, minus `TestE2ENightly*`; a
   coverage ledger proves they ran every selected test. **E2E Scaffold** (`e2e-scaffold.yml`)
-  likewise. Label a pull request `ci:e2e` to run both on it before merging.
+  likewise. On Actions both run nightly, by dispatch, and on a pull request labelled `ci:e2e`;
+  main's gate runs the same lanes (`e2e`, `scaffold`) for every push.
 - **Nightly** — `nightly.yml` (schedule + dispatch): the full windows/arm64 `go vet`, the
   whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold. A red nightly
   on main opens, or comments on, the "Nightly CI is red" issue; the next green one closes it.
@@ -239,7 +249,8 @@ never vets `pkg/`. Locally `GO_TEST_VET=-vet=off task test` does the same after 
 with `-s -w`.
 
 Build caches: a merge-tier job restores main's cache and never saves one; only pushes to main
-save (`ci.yml`'s "Build-cache note"). A PR's cache is visible to that PR alone, and PR
+save (`ci.yml`'s "Build-cache note"). Since 2026-12-02 a push to main runs only Windows on Actions, so only
+the `windows` scope is still refreshed there; the Linux scopes age until a cleanup decides their fate. A PR's cache is visible to that PR alone, and PR
 saves were evicting main's entries from the repository's 10 GB budget. Main saves four
 build scopes, each from one job: `short` and `tools` (what a pull request restores) on
 every push, `test` and `windows` (plus e2e-prepare and the canary) once per UTC day

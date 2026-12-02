@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The full Linux suite, as one command: what forge main's gate (control-plane's
-# main-gate workflow, on our own runners) runs on every push to main, and what
-# main's push CI runs on Linux today, on one machine.
+# main-gate workflow, on our own runners) runs on every push to main, and
+# publishes as a note on refs/notes/ci-full.
 #
 #   scripts/gate.sh [test]   the test stage (`task gate`): every lane below,
 #                            concurrently, one table
@@ -40,7 +40,7 @@
 #              e2e-scaffold.yml)
 #
 # The Windows tier is not here: a Linux machine cannot run it. ci.yml's
-# `windows` job runs it on GitHub Actions.
+# `windows` job runs it on GitHub Actions on every push to main.
 #
 # CI is set for every lane, as on a runner: a test that needs docker, a tool or
 # an image fails rather than skipping green (testdocker.Unavailable,

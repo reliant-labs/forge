@@ -10,9 +10,11 @@
 # golangci-lint, which is configured with no build tags. They were invisible to
 # every gate forge had.
 #
-# WHEN IT RUNS. Every push to main, nightly (nightly.yml, `select: all`), on
-# demand (workflow_dispatch), and on a pull request that carries the `ci:e2e`
-# label (informational, never part of `CI gate`). It used to run on every pull
+# WHEN IT RUNS. Nightly (nightly.yml, `select: all`), on demand
+# (workflow_dispatch), and on a pull request that carries the `ci:e2e` label
+# (informational, never part of `CI gate`). Not on a push to main since
+# 2026-12-02: control-plane's main-gate runs forge's e2e lane on our runners
+# for every push (ci.yml, "HOW MAIN IS JUDGED"). It used to run on every pull
 # request, and at 7-12 minutes a shard (20 on average, 42 at worst, for the
 # workflow) it was half of a pull request's wall time. A pull request's budget
 # is about five minutes (ci.yml, "TWO TIERS"), so the suite moved to main,
@@ -63,7 +65,7 @@
 # ones a second time, after ci.yml's Test (internal/cli) job had already run
 # them under -race.
 #
-# A push to main (and a labelled pull request) runs `-select pr`: every e2e test but
+# A labelled pull request (and a dispatch with `select: pr`) runs `-select pr`: every e2e test but
 # the TestE2ENightly* ones. nightly.yml calls this workflow with
 # `select: all`, which runs those too. Moving a test to nightly is a rename,
 # and its doc comment says why.
@@ -97,8 +99,6 @@
 name: E2E Suite
 
 on:
-  push:
-    branches: [main]
   # Gated on the `ci:e2e` label (see WHEN IT RUNS): `labeled` so that adding
   # the label starts a run without another push.
   pull_request:

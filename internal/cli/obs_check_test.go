@@ -143,6 +143,9 @@ type obsCheckHarness struct {
 	// wrapLocal replaces the local backend, to give it another OpsReader
 	// or none (obs_check_changed_ops_test.go).
 	wrapLocal func(obsbackend.Local) obsbackend.Backend
+	// releaseModels answers the models of the release in force; nil
+	// answers none, so no test reads this checkout's ledger.
+	releaseModels func(ctx context.Context, env, version string) ([]release.ModelRecord, error)
 }
 
 func (e *obsCheckHarness) run(t *testing.T, facts obsbackend.Facts, caller obsbackend.Caller, local obsbackend.Runner, args ...string) (string, string, error) {
@@ -169,8 +172,12 @@ func (e *obsCheckHarness) run(t *testing.T, facts obsbackend.Facts, caller obsba
 		Cloud: func(_ context.Context, env string) (obsbackend.Cloud, error) {
 			return obsbackend.Cloud{Env: env, EnvID: "env-prod", OrgID: "org-1", Caller: caller}, nil
 		},
-		Now:       func() time.Time { return e.now },
-		OpChanges: e.opChanges,
+		Now:           func() time.Time { return e.now },
+		OpChanges:     e.opChanges,
+		ReleaseModels: e.releaseModels,
+	}
+	if e.releaseModels == nil {
+		obsDepsOverride.ReleaseModels = func(context.Context, string, string) ([]release.ModelRecord, error) { return nil, nil }
 	}
 	if e.opChanges == nil {
 		obsDepsOverride.OpChanges = func(context.Context, string, releasehealth.Subject) opChanges { return opChanges{} }

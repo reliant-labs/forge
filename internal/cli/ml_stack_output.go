@@ -155,3 +155,17 @@ func mlScrapeDeprecations(entities *KCLEntities) []string {
 	}
 	return out
 }
+
+// ModelOutput is one `output.models` entry: a declared forge.Model
+// (kcl/ml.k), which every release cut records by digest. Keys are only
+// ever added; Modelcar and Contract are omitted when unset.
+type ModelOutput struct {
+	// Name is the model's name, unique in the env.
+	Name string `json:"name"`
+	// Ref is the digest-pinned ModelPack reference: the model's identity.
+	Ref string `json:"ref"`
+	// Modelcar is the digest-pinned modelcar image built from the same files.
+	Modelcar string `json:"modelcar,omitempty"`
+	// Contract names the model's input/output contract.
+	Contract string `json:"contract,omitempty"`
+}

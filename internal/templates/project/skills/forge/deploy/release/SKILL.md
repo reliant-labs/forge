@@ -82,6 +82,41 @@ is deployed: the release names its bytes, and a cut whose declared output
 matched no file is refused. `forge env releases show <env> <v>` lists a
 release's files; publishing them is your build's or CI's job.
 
+### Models
+
+A model is a release artifact too, by digest. Push its directory as a
+ModelPack (one OCI layer per file; pickle formats warn, prefer safetensors)
+and declare the printed reference:
+
+```bash
+forge ml model push ./out/support-assistant --name support-assistant \
+  --repository registry.example/acme/models/support-assistant   # prints ...@sha256:<digest>
+```
+
+```kcl
+models = [forge.Model {
+    name = "support-assistant"
+    ref = "registry.example/acme/models/support-assistant@sha256:<digest>"       # the ModelPack: identity
+    modelcar = "registry.example/acme/modelcars/support-assistant@sha256:<digest>" # the image KServe runs
+}]
+manifests = [forge.Manifests {
+    name = "support-assistant"
+    release_inputs = {"input:support-assistant": "model:support-assistant"}       # resolves to the modelcar
+    objects = [_inference_service]                                                # your own InferenceService YAML
+}]
+```
+
+Both references must be `repository@sha256:…` with no tag: a tag is refused,
+never resolved. Every cut verifies both digests in their registries and
+records them as `oci` artifacts `<repo>#model:<name>` and
+`<repo>#modelcar:<name>` (variant entries, so a model is never pinned onto a
+workload image); promotion moves them with the release. A release whose only
+change is the model is a snapshot cut of just that group (`forge env build
+<env> --release <v> --base-promotion <id> --target support-assistant`):
+every other binding carries forward from the base, keeping its origin release. `forge env releases show <env> <v>` and `forge obs
+status <env>` print each model's digests (`models` in `--json`). Not yet
+verified: that the modelcar image's files match the ModelPack.
+
 ## How each workload ships, and the preflight
 
 Each workload deploys through its runtime: cluster workloads are applied to

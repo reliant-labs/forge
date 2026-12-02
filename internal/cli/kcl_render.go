@@ -254,6 +254,9 @@ type KCLEntities struct {
 	// the render's deprecation warnings (mlScrapeDeprecations). The env
 	// document schema describes the key through envDocumentWire.
 	MLStacks []MLStackOutput `json:"-"`
+	// Models are the env's declared models (output.models), which a release
+	// cut records by digest (release_models.go).
+	Models []ModelOutput `json:"-"`
 	// UncollectedTelemetry is output.uncollected_telemetry: each cluster
 	// telemetry target no node agent collects, read for the render's
 	// warning (uncollectedTelemetryWarnings). Nil when there is none.
@@ -2418,11 +2421,13 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	// (envDocumentWire, which embeds kclRenderRaw) keeps describing it once.
 	var ml struct {
 		MLStacks []MLStackOutput `json:"ml_stacks"`
+		Models   []ModelOutput   `json:"models"`
 	}
 	if err := json.Unmarshal(data, &ml); err != nil {
 		return nil, fmt.Errorf("parse kcl json: ml_stacks: %w", err)
 	}
 	out.MLStacks = ml.MLStacks
+	out.Models = ml.Models
 	out.UncollectedTelemetry = raw.UncollectedTelemetry
 	out.NodeAgents = raw.NodeAgents
 	out.NoopNodeAgents = raw.NoopNodeAgents

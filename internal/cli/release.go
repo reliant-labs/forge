@@ -582,6 +582,9 @@ func countOCIArtifacts(r release.Release) int {
 		if _, maps := release.SourcemapsFrontend(name); maps {
 			continue // a frontend's source maps are an OCI artifact, not an image
 		}
+		if release.IsModelArtifactName(name) {
+			continue // a model's digests are counted as models (release_models.go)
+		}
 		if art.Kind == release.KindOCI {
 			n++
 		}

@@ -3752,7 +3752,7 @@ render = lambda bundle: Bundle -> any {
         "release_manifest_consumers": [{
             "name": g.name
             "cluster": g.cluster or (_pt.cluster if _pt else "")
-            "release_inputs": g.release_inputs
+            "release_inputs": {k: _ml_model_input(bundle.models, v) for k, v in g.release_inputs} if bundle.models else g.release_inputs
             if g.release_dependencies is not Undefined:
                 "release_dependencies": g.release_dependencies
         } for g in bundle.manifests if _manifests_owner(g) and g.release_inputs]
@@ -3794,6 +3794,10 @@ render = lambda bundle: Bundle -> any {
         # Absent when none is declared, so an env without renders as before.
         if bundle.ml_stacks:
             "ml_stacks": _ml_render(bundle.ml_stacks, _obs_on(bundle))
+        # The declared models (kcl/ml.k Model), which every release cut
+        # records by digest. Absent when none, so an env without renders as before.
+        if bundle.models:
+            "models": _ml_models_render(bundle.models)
         # The env's own collector, which pulls its cluster targets instead of
         # forge's node agent: the peer the targets' NetworkPolicy rules admit
         # (internal/cluster/telemetry.go). Only beside declared telemetry.

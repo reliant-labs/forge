@@ -2035,6 +2035,12 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	}); err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
+	// The env's declared models, by digest (release_models.go).
+	models, err := harvestModelArtifacts(ctx, entities)
+	if err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
+	mergeReleaseArtifacts(artifacts, models)
 	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+

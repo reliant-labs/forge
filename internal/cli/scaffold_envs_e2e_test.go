@@ -14,9 +14,10 @@ import (
 // a complete project through the commands that read the env set: `forge
 // generate` writes CI with no deploy pipeline (no deploy.yml with nothing to
 // deploy, no release.yml, no image build with no registry), `forge lint`
-// passes, and `forge env new` adds a deployed env later — rendered in the
-// shape `project new` gives prod, since dev is local — after which generate
-// births the release workflow, lint passes and the env renders deployable.
+// passes, and `forge env new --shape deployed` adds a deployed env later —
+// rendered in the shape `project new` gives prod rather than copied from the
+// local dev env — after which generate births the release workflow, lint
+// passes and the env renders deployable.
 func TestE2EScaffoldDevOnlyProject(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "golangci-lint")
@@ -51,11 +52,11 @@ func TestE2EScaffoldDevOnlyProject(t *testing.T) {
 	}
 	runCmd(t, projectDir, forgeBin, "lint", "--quiet", "--no-fix")
 
-	// The first deployed env, added later. dev runs locally, so `forge env
-	// new` renders the deployed shape `project new` gives prod — not a copy
-	// of dev's local lifecycle and host processes — with the API and the
-	// migration job bound to a cluster you operate.
-	runCmd(t, projectDir, forgeBin, "env", "new", "prod", "--from", "dev", "--bind", "api=cluster", "--bind", "migrate=cluster")
+	// The first deployed env, added later: --shape deployed renders the shape
+	// `project new` gives prod — not a copy of dev's local lifecycle and host
+	// processes — with the API and the migration job bound to a cluster you
+	// operate.
+	runCmd(t, projectDir, forgeBin, "env", "new", "prod", "--from", "dev", "--shape", "deployed", "--bind", "api=cluster", "--bind", "migrate=cluster")
 	prod := readFileE2E(t, filepath.Join(projectDir, "deploy", "kcl", "prod", "main.k"))
 	for _, want := range []string{"_on_cluster(_api)", "_on_cluster(wl.migrate)", "import ..base.env as envbase"} {
 		if !strings.Contains(prod, want) {
@@ -79,8 +80,16 @@ func TestE2EScaffoldDevOnlyProject(t *testing.T) {
 		}
 	}
 
-	// From a deployable env, env new still copies: unnamed, it writes what
-	// --shape copy writes.
+	// Without --shape, env new copies, as it always has: from a deployable
+	// env, unnamed writes what --shape copy writes; from the local dev env
+	// it copies dev and hints (stderr, not failing) at --shape deployed.
+	local := runCmdKeep(t, projectDir, forgeBin, "env", "new", "dev2", "--from", "dev")
+	if !strings.Contains(readFileE2E(t, filepath.Join(projectDir, "deploy", "kcl", "dev2", "main.k")), `lifecycle = "local"`) {
+		t.Error("env new dev2 --from dev no longer copies dev")
+	}
+	if !strings.Contains(local, "copied a local env; for a deployable env use --shape deployed") {
+		t.Errorf("env new --from dev printed no --shape deployed hint:\n%s", local)
+	}
 	preview := filepath.Join(projectDir, "deploy", "kcl", "preview", "main.k")
 	runCmd(t, projectDir, forgeBin, "env", "new", "preview", "--from", "prod")
 	derived := readFileE2E(t, preview)

@@ -94,21 +94,21 @@ env is created with --bind <name>=<binder>. A frontend binds the same way
                           static hosting (it owns the bucket)
   --bind web=bucket       publish the web frontend to your own bucket
 
-A LOCAL env is no template for a deployed one. When the env to derive from
-declares lifecycle = "local" (the scaffolded dev env: forge applies it to
-the k3d cluster on this machine, and runs postgres and the IdP as host
-processes), the new env is rendered instead in the shape 'forge project new'
-gives staging and prod — every workload hosted, a managed database, managed
-secrets, the cluster binders declared beside them, unused — derived from the
-project's own workloads. That is how a project born with
-'forge project new --envs dev' gets its first deployed env. --bind applies
-to it the same way. --shape names the choice instead of deriving it:
+A LOCAL env (lifecycle = "local", the scaffolded dev env: forge applies it
+to the k3d cluster on this machine, and runs postgres and the IdP as host
+processes) copies as another local env. For a DEPLOYED env from it — a
+project born with 'forge project new --envs dev' has no other env to derive
+from — pass --shape deployed: the new env is rendered in the shape
+'forge project new' gives staging and prod (every workload hosted, a managed
+database, managed secrets, the cluster binders declared beside them, unused),
+derived from the project's own workloads, and --bind applies to it the same
+way:
 
+  --shape copy            copy the --from env (the default)
   --shape deployed        render the deployed shape, whatever --from is
-  --shape copy            copy the --from env, local or not
 
 Examples:
-  forge env new prod --from dev --bind api=cluster   # a dev-only project's first deployed env
+  forge env new prod --from dev --shape deployed --bind api=cluster   # a dev-only project's first deployed env
   forge env new preview                 # derive from an auto-picked cloud sibling
   forge env new cloud --from prod --bind api=hosted --bind migrate=hosted --bind web=hosted
   forge env new preview --from staging  # derive explicitly from staging
@@ -137,7 +137,7 @@ Examples:
 
 	cmd.Flags().StringVar(&fromEnv, "from", "", "Existing env to derive the new env from (default: auto-pick a cloud-shaped sibling)")
 	cmd.Flags().BoolVar(&check, "check", false, "Don't scaffold; verify the existing env has no REPLACE_ME_* placeholders left and KCL-compiles (CI gate)")
-	cmd.Flags().StringVar(&shape, "shape", "", "How the new env is made: deployed (the shape 'forge project new' gives staging and prod, derived from this project) or copy (the --from env, with its per-env knobs as placeholders). Default: deployed when the env it derives from is local (lifecycle = \"local\"), copy otherwise")
+	cmd.Flags().StringVar(&shape, "shape", "", "How the new env is made: deployed (the shape 'forge project new' gives staging and prod, derived from this project) or copy (the --from env, with its per-env knobs as placeholders). Default: copy")
 	cmd.Flags().BoolVar(&force, "force", false, "Overwrite deploy/kcl/<name>/ if it already exists")
 
 	return cmd
@@ -211,8 +211,8 @@ func runNewEnvShaped(ctx context.Context, name, fromEnv, shape string, check, fo
 	}
 
 	srcDir := filepath.Join(kclDir, template)
-	if why, deployed := deployedEnvShape(srcDir, template, shape); deployed {
-		return scaffoldDeployedEnv(projectDir, kclDir, envDir, name, why, binds)
+	if shape == envShapeDeployed {
+		return scaffoldDeployedEnv(ctx, projectDir, kclDir, srcDir, envDir, template, name, binds)
 	}
 	written, err := scaffoldEnvFromTemplateBinds(projectDir, srcDir, envDir, template, name, binds)
 	if err != nil {
@@ -247,6 +247,9 @@ func runNewEnvShaped(ctx context.Context, name, fromEnv, shape string, check, fo
 	fmt.Printf("  2. Run '%s generate' to scaffold deploy/kcl/%s/config.k (the per-env app config) alongside the shared config schema + projection, then edit the values.\n", n, name)
 	fmt.Printf("  3. Run '%s env new %s --check' to confirm no placeholder remains and the env KCL-compiles.\n", n, name)
 
+	if shape == "" && sourceIsLocal(srcDir) && deployedShapeApplies(projectDir) {
+		hintLocalCopy(envNewHintOut, name, template)
+	}
 	return nil
 }
 

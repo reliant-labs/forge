@@ -22,12 +22,13 @@ import (
 func TestRenderDeployedEnvIsWhatProjectNewWrites(t *testing.T) {
 	testkit.Slow(t, "scaffolds four projects")
 	for _, tc := range []struct {
-		name     string
-		service  string
-		frontend string
+		name      string
+		service   string
+		frontend  string
+		frontends []DeployedFrontend
 	}{
-		{"migrations only", "", ""},
-		{"frontend with sign-in", "", "web"},
+		{"migrations only", "", "", nil},
+		{"frontend with sign-in", "", "web", []DeployedFrontend{{Name: "web"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			scaffold := func(deployed []string) string {
@@ -45,7 +46,7 @@ func TestRenderDeployedEnvIsWhatProjectNewWrites(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files, err := RenderDeployedEnv(devOnly, cfg, "prod")
+			files, err := RenderDeployedEnv(devOnly, cfg, "prod", tc.frontends)
 			if err != nil {
 				t.Fatalf("RenderDeployedEnv: %v", err)
 			}
@@ -80,7 +81,15 @@ func TestRenderDeployedEnvIsWhatProjectNewWrites(t *testing.T) {
 }
 
 func TestRenderDeployedEnvRefusesDev(t *testing.T) {
-	if _, err := RenderDeployedEnv(t.TempDir(), nil, "dev"); err == nil || !strings.Contains(err.Error(), "local loop") {
+	if _, err := RenderDeployedEnv(t.TempDir(), nil, "dev", nil); err == nil || !strings.Contains(err.Error(), "local loop") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The template declares one frontend; a second is refused, never dropped.
+func TestRenderDeployedEnvRefusesSeveralFrontends(t *testing.T) {
+	_, err := RenderDeployedEnv(t.TempDir(), nil, "prod", []DeployedFrontend{{Name: "web"}, {Name: "admin"}})
+	if err == nil || !strings.Contains(err.Error(), "one frontend") {
 		t.Fatalf("err = %v", err)
 	}
 }

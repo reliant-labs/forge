@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cliutil"
+	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/generator"
+	"github.com/reliant-labs/forge/internal/kclrender"
 )
 
 // The --shape values of `forge env new`.
@@ -27,40 +31,78 @@ func validateEnvShape(shape string) error {
 		"--shape deployed (the shape 'forge project new' gives staging and prod) or --shape copy (a copy of the --from env)")
 }
 
-// deployedEnvShape decides how the new env is made: rendered in the deployed
-// shape `forge project new` gives staging and prod, or copied from the env it
-// derives from. --shape names it; unnamed, it follows the source env's own
-// declaration — a local one (lifecycle = "local") is rendered, anything
-// else is copied, exactly as before --shape existed. why says which, for the
-// summary.
-func deployedEnvShape(srcDir, template, shape string) (why string, deployed bool) {
-	switch shape {
-	case envShapeDeployed:
-		return "--shape deployed", true
-	case envShapeCopy:
-		return "", false
-	}
+// sourceIsLocal reports whether the env at srcDir declares itself the local
+// loop (lifecycle = "local").
+func sourceIsLocal(srcDir string) bool {
 	body, err := os.ReadFile(filepath.Join(srcDir, "main.k"))
-	if err != nil || !generator.LocalEnvLifecycle(string(body)) {
-		return "", false
+	return err == nil && generator.LocalEnvLifecycle(string(body))
+}
+
+// envNewHintOut is where `forge env new` writes its non-failing hints.
+var envNewHintOut io.Writer = os.Stderr
+
+// deployedShapeApplies reports whether --shape deployed can render this
+// project's envs: a Go service project's (deployedShapeRefusal).
+func deployedShapeApplies(projectDir string) bool {
+	cfg, err := loadProjectConfigFrom(filepath.Join(projectDir, defaultProjectConfigFile))
+	return err == nil && deployedShapeRefusal(cfg) == ""
+}
+
+// deployedShapeRefusal is why --shape deployed cannot render cfg's project,
+// or "" when it can. The deployed shape is a Go service project's: its API,
+// built from ./cmd/<bin>, its database and its frontend. A static site or an
+// app adopted in place (`forge project new --kind site|app`) declares a
+// deploy tree, so it loads as service-kind, but has no Go module; its envs
+// are copied, which is the whole story for it.
+func deployedShapeRefusal(cfg *config.ProjectConfig) string {
+	switch {
+	case cfg.EffectiveKind() != config.ProjectKindService:
+		return "this project is --kind " + cfg.EffectiveKind()
+	case !cfg.HasGoModule():
+		return "this project has no Go module (a static site, or an app adopted in place)"
 	}
-	return fmt.Sprintf("%s runs locally (lifecycle = \"local\"), so it is no template for a deployed env; --shape copy copies it instead", template), true
+	return ""
+}
+
+// hintLocalCopy says, once and without failing, that the env just written is
+// a copy of a local one: another env on this machine's k3d cluster with its
+// infrastructure as host processes. That is right for a second local env and
+// almost never for a staging or a prod, which is what --shape deployed is for.
+func hintLocalCopy(w io.Writer, name, template string) {
+	fmt.Fprintf(w, "\nhint: copied a local env; for a deployable env use --shape deployed.\n"+
+		"  %s declares lifecycle = \"local\", so %s runs on this machine like it. To deploy %s instead:\n"+
+		"    %s env new %s --from %s --shape deployed --force [--bind <workload>=hosted|cluster]\n"+
+		"  (--shape copy keeps this copy and silences this hint.)\n", template, name, name, Name(), name, template)
 }
 
 // scaffoldDeployedEnv writes a new deployed env rendered from the project's
-// tree (generator.RenderDeployedEnv), applies --bind to its bindings, and
-// prints what to do next.
-func scaffoldDeployedEnv(projectDir, kclDir, envDir, name, why string, binds []string) error {
+// tree (generator.RenderDeployedEnv), with the frontend the source env
+// declares, applies --bind to its bindings, and prints what to do next.
+func scaffoldDeployedEnv(ctx context.Context, projectDir, kclDir, srcDir, envDir, template, name string, binds []string) error {
 	cfg, err := loadProjectConfigFrom(filepath.Join(projectDir, defaultProjectConfigFile))
 	if err != nil {
 		return cliutil.WrapUserErr("forge env new", "read forge.yaml", "", "", err)
 	}
-	if kind := cfg.EffectiveKind(); kind != config.ProjectKindService {
+	if why := deployedShapeRefusal(cfg); why != "" {
 		return cliutil.UserErr("forge env new",
-			fmt.Sprintf("the deployed env shape is a service project's; this project is --kind %s", kind), "",
-			"pass --shape copy and --from an env to copy")
+			"--shape deployed renders the deployed env of a Go service project (its API, database and frontend); "+why, "",
+			fmt.Sprintf("drop --shape deployed: 'forge env new %s --from <env>' copies an env of this project, with its per-env knobs as placeholders", name))
 	}
-	files, err := generator.RenderDeployedEnv(projectDir, cfg, name)
+	if name == codegen.DevEnvName {
+		return cliutil.UserErr("forge env new", "--shape deployed renders a deployed env, and dev is the local loop", "",
+			"name the deployed env something else (staging, prod, preview)")
+	}
+	srcFrontends, err := sourceEnvFrontends(ctx, projectDir, srcDir, template)
+	if err != nil {
+		return cliutil.WrapUserErr("forge env new",
+			fmt.Sprintf("--shape deployed reads the frontends %s declares, and deploy/kcl/%s does not render", template, template), "",
+			fmt.Sprintf("fix '%s env render %s' first (run '%s generate' if config.k is missing)", Name(), template, Name()), err)
+	}
+	frontends, err := deployedFrontends(template, srcFrontends)
+	if err != nil {
+		return err
+	}
+	files, err := generator.RenderDeployedEnv(projectDir, cfg, name, frontends)
 	if err != nil {
 		return cliutil.WrapUserErr("forge env new", fmt.Sprintf("render env %s", name), "", "", err)
 	}
@@ -95,7 +137,7 @@ func scaffoldDeployedEnv(projectDir, kclDir, envDir, name, why string, binds []s
 	}
 
 	rel := func(p string) string { r, _ := filepath.Rel(projectDir, p); return r }
-	fmt.Printf("Scaffolded environment %q in the deployed shape 'forge project new' gives staging and prod (%s):\n", name, why)
+	fmt.Printf("Scaffolded environment %q in the deployed shape 'forge project new' gives staging and prod (--shape deployed; its workloads and frontend are %s's):\n", name, template)
 	for _, f := range written {
 		fmt.Printf("  %s\n", rel(f))
 	}
@@ -138,4 +180,57 @@ func printHostedLeftovers(envDir, name, origin string) {
 			"  Remove them from deploy/kcl/%s/main.k unless you keep them on purpose.\n",
 			name, origin, strings.Join(left, "; "), name)
 	}
+}
+
+// sourceEnvFrontends renders the env at srcDir and returns the frontends it
+// declares. A seam so unit tests need not render a full project.
+var sourceEnvFrontends = func(_ context.Context, projectDir, srcDir, env string) ([]FrontendEntity, error) {
+	raw, err := kclrender.Run(projectDir, srcDir, []string{"env=" + env})
+	if err != nil {
+		return nil, err
+	}
+	e, err := parseKCLEntities(raw)
+	if err != nil {
+		return nil, err
+	}
+	return e.Frontends, nil
+}
+
+// deployedFrontends is the source env's frontends as the deployed env
+// template declares them, or a refusal naming what the template cannot
+// carry. The template declares at most one frontend, the scaffold's own:
+// a static Next.js export at frontends/<name>, published from out/, at the
+// site root, from this repository. Anything else would be silently dropped
+// or published from the wrong directory, so it is refused rather than
+// guessed at; copying a deployed env that already declares it keeps it.
+func deployedFrontends(template string, src []FrontendEntity) ([]generator.DeployedFrontend, error) {
+	refuse := func(what string) error {
+		return cliutil.UserErr("forge env new",
+			fmt.Sprintf("--shape deployed renders the scaffold's one-frontend shape (a static Next.js export at frontends/<name>, published from out/), and %s %s", template, what), "",
+			"copy an env that already deploys these frontends ('forge env new <name> --from <env>'), or declare the deployed env by hand ('forge skill load deploy/model')")
+	}
+	if len(src) > 1 {
+		names := make([]string, 0, len(src))
+		for _, f := range src {
+			names = append(names, f.Name)
+		}
+		return nil, refuse(fmt.Sprintf("declares %d frontends (%s)", len(src), strings.Join(names, ", ")))
+	}
+	var out []generator.DeployedFrontend
+	for _, f := range src {
+		switch {
+		case f.Source != nil:
+			return nil, refuse(fmt.Sprintf("pins frontend %s to another repository (source)", f.Name))
+		case f.Type != "" && f.Type != "nextjs":
+			return nil, refuse(fmt.Sprintf("declares frontend %s as type %q", f.Name, f.Type))
+		case filepath.ToSlash(filepath.Clean(f.Path)) != "frontends/"+f.Name:
+			return nil, refuse(fmt.Sprintf("declares frontend %s at path %q", f.Name, f.Path))
+		case f.PublicDir != "" && f.PublicDir != "out":
+			return nil, refuse(fmt.Sprintf("publishes frontend %s from %q", f.Name, f.PublicDir))
+		case f.BasePath != "":
+			return nil, refuse(fmt.Sprintf("mounts frontend %s under %q", f.Name, f.BasePath))
+		}
+		out = append(out, generator.DeployedFrontend{Name: f.Name, Routes: f.Routes})
+	}
+	return out, nil
 }

@@ -93,9 +93,21 @@ func (s envShape) data(env string) templates.EnvTemplateData {
 	}
 }
 
+// DeployedFrontend is a frontend the deployed env template can declare: the
+// scaffold's own shape — a static Next.js export at frontends/<Name>,
+// published from out/ — named and routed as the env it is derived from
+// declares it. The caller reads it off that env and refuses what this shape
+// cannot carry (another path, type or public_dir, a source pin).
+type DeployedFrontend struct {
+	Name   string
+	Routes []string
+}
+
 // envShapeFromTree derives an existing project's envShape from its tree and
-// forge.yaml, with the scaffold's own rules (generateKCLDeploy).
-func envShapeFromTree(projectDir string, cfg *config.ProjectConfig) envShape {
+// forge.yaml, with the scaffold's own rules (generateKCLDeploy). The frontend
+// is the one the env it derives from declares, not forge.yaml's inventory,
+// which is codegen's view of the frontends rather than where they deploy.
+func envShapeFromTree(projectDir string, cfg *config.ProjectConfig, frontends []DeployedFrontend) envShape {
 	s := envShape{
 		Name:          cfg.Name,
 		Module:        cfg.ModulePath,
@@ -104,9 +116,9 @@ func envShapeFromTree(projectDir string, cfg *config.ProjectConfig) envShape {
 		Roots:         codegen.GraphComposition(projectDir),
 		Observability: cfg.Features.ObservabilityEnabled(),
 	}
-	if len(cfg.Frontends) > 0 {
-		s.FrontendName = cfg.Frontends[0].Name
-		s.FrontendRoutes = slices.Clone(cfg.Frontends[0].Routes)
+	if len(frontends) > 0 {
+		s.FrontendName = frontends[0].Name
+		s.FrontendRoutes = slices.Clone(frontends[0].Routes)
 	}
 	hasFrontend := s.FrontendName != ""
 	s.HasDatabase = s.Migrations || cfg.Features.ORMEnabled() || (len(s.Born) > 0 && hasFrontend)
@@ -129,15 +141,20 @@ type EnvFile struct {
 // the shared deploy/kcl/base/env.k it binds through — derived from the
 // project's tree rather than copied from a sibling. Every workload binds
 // hosted, as a scaffolded deployed env does; rebinding is a line edit.
+// frontends are the env's frontends (at most one: the template declares one).
 //
-// It is how `forge env new` makes a deployed env from a local one (a project
-// born with `forge project new --envs dev`): a copy of dev would carry its
-// local lifecycle, its k3d cluster and its host-process infrastructure.
-func RenderDeployedEnv(projectDir string, cfg *config.ProjectConfig, env string) ([]EnvFile, error) {
+// It is how `forge env new --shape deployed` makes a deployed env from a
+// local one (a project born with `forge project new --envs dev`): a copy of
+// dev would carry its local lifecycle, its k3d cluster and its host-process
+// infrastructure.
+func RenderDeployedEnv(projectDir string, cfg *config.ProjectConfig, env string, frontends []DeployedFrontend) ([]EnvFile, error) {
 	if env == codegen.DevEnvName {
 		return nil, fmt.Errorf("%s is the local loop, not a deployed env", env)
 	}
-	s := envShapeFromTree(projectDir, cfg)
+	if len(frontends) > 1 {
+		return nil, fmt.Errorf("the deployed env template declares one frontend, and %d were given", len(frontends))
+	}
+	s := envShapeFromTree(projectDir, cfg, frontends)
 	data := s.data(env)
 	tmpl := s.template(env)
 	main, err := templates.DeployTemplates().Render(tmpl, data)

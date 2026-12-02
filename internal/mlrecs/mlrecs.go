@@ -1,7 +1,5 @@
 package mlrecs
 
-import "time"
-
 // Severity values, worst first.
 const (
 	SeverityHigh   = "high"
@@ -102,9 +100,6 @@ type Dismissal struct {
 type Options struct {
 	// Decisions are the env's forge.RecommendationDecisions.
 	Decisions []Decision
-	// Now decides whether a decision has expired. Zero means the
-	// snapshot's CollectedAt.
-	Now time.Time
 	// Propose is what the ml.k each FixKCL diff is taken against was (or
 	// will be) written with: pass the same options to Propose, so
 	// Fix.KCLDiff applies to the file the user has.
@@ -133,9 +128,6 @@ type ProposeOptions struct {
 	// ConnectedCluster is the control-plane cluster name to put on the
 	// ClusterTarget, when the env knows it.
 	ConnectedCluster string
-	// Date stamps the header and observed_at (YYYY-MM-DD). Zero means the
-	// inventory's CollectedAt.
-	Date time.Time
 	// Decisions are the env's forge.RecommendationDecisions, written back
 	// into the stack so a re-proposed ml.k keeps them.
 	Decisions []Decision

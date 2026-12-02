@@ -514,11 +514,10 @@ func TestDecisions(t *testing.T) {
 			}
 		})
 	}
-	// Options.Now overrides the snapshot's clock.
-	fs := Evaluate(s, mldiscover.Discover(s), Options{
+	// A clock past the expiry does not dismiss.
+	fs := evaluate(s, mldiscover.Discover(s), Options{
 		Decisions: []Decision{{ID: "kubelet-tracing-off", Reason: "r", Expires: "2026-12-01"}},
-		Now:       time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
-	})
+	}, time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
 	if f := byID(fs, "kubelet-tracing-off"); len(f) != 1 || f[0].Dismissed != nil {
 		t.Errorf("Now past expiry must not dismiss: %+v", f)
 	}

@@ -294,10 +294,22 @@ func (h *mlServingHarness) teardown() {
 	})
 	out, err := exec.CommandContext(ctx, "k3d", "registry", "delete", "k3d-"+h.cluster+"-registry").CombinedOutput()
 	t.Logf("cleanup: k3d registry delete k3d-%s-registry: err=%v %s", h.cluster, err, out)
-	// k3d can report success while a node container survives: remove what
-	// is left of THIS cluster, by its label.
-	if ids, _ := exec.CommandContext(ctx, "docker", "ps", "-aq", "--filter", "label=k3d.cluster="+h.cluster).Output(); len(strings.Fields(string(ids))) > 0 {
-		_ = exec.CommandContext(ctx, "docker", append([]string{"rm", "-fv"}, strings.Fields(string(ids))...)...).Run()
+	// k3d can report success while a node container survives (docker on a
+	// loaded host fails the kill: "did not receive an exit event"): remove
+	// what is left of THIS cluster, by its label and its registry's name,
+	// retrying.
+	for attempt := 0; attempt < 6; attempt++ {
+		ids, _ := exec.CommandContext(ctx, "docker", "ps", "-aq", "--filter", "label=k3d.cluster="+h.cluster).Output()
+		left := strings.Fields(string(ids))
+		if exec.CommandContext(ctx, "docker", "container", "inspect", "k3d-"+h.cluster+"-registry").Run() == nil {
+			left = append(left, "k3d-"+h.cluster+"-registry")
+		}
+		if len(left) == 0 {
+			break
+		}
+		out, err := exec.CommandContext(ctx, "docker", append([]string{"rm", "-fv"}, left...)...).CombinedOutput()
+		t.Logf("cleanup: docker rm -fv %v: err=%v %s", left, err, out)
+		time.Sleep(5 * time.Second)
 	}
 	_ = exec.CommandContext(ctx, "docker", "volume", "rm", "k3d-"+h.cluster+"-images").Run()
 	_ = exec.CommandContext(ctx, "docker", "network", "rm", "k3d-"+h.cluster).Run()

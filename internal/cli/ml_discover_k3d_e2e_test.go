@@ -64,6 +64,7 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	}
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	requireDockerDaemon(t)
+	requireK3dImages(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()

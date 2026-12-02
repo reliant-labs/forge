@@ -63,6 +63,7 @@ import (
 func TestE2EDirectApplyEnvInstallsNoFlux(t *testing.T) {
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	t.Parallel() // its own uniquely-named cluster, its own t.TempDir
+	requireK3dImages(t)
 
 	forgeBin := buildforgeBinary(t)
 
@@ -500,6 +501,7 @@ func writeFluxE2EFile(t *testing.T, path, content string) {
 func TestE2EClusterUpInstallsADeclaredFluxChart(t *testing.T) {
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	t.Parallel()
+	requireK3dImages(t)
 
 	forgeBin := buildforgeBinary(t)
 	clusterName := fmt.Sprintf("forge-flux-decl-%d-%d", os.Getpid(), time.Now().UnixNano()%100000)
@@ -548,6 +550,7 @@ func TestE2EClusterUpInstallsADeclaredFluxChart(t *testing.T) {
 func TestE2EDirectApplySecretsLandAndStayOutOfTheBundle(t *testing.T) {
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	t.Parallel()
+	requireK3dImages(t)
 
 	forgeBin := buildforgeBinary(t)
 	clusterName := fmt.Sprintf("forge-flux-sec-%d-%d", os.Getpid(), time.Now().UnixNano()%100000)

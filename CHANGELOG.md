@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.24.0] - 2026-12-02
+
+### Added
+
+- **ml:** forge ml discover inventories a GPU cluster and proposes its ml.k ([#2893](https://github.com/reliant-labs/forge/pull/2893))
+
+### Changed
+
+- perf(debug): speak dlv's JSON-RPC directly instead of linking delve (#3253) ([#3323](https://github.com/reliant-labs/forge/pull/3323))
+- **cli:** record the scaffolds coverage run with task test GOTESTRACE= ([#3333](https://github.com/reliant-labs/forge/pull/3333))
+- **skills:** the tests-capture migration says a Go lane records coverage only with the race detector off since v1.23.0 ([#3335](https://github.com/reliant-labs/forge/pull/3335))
+- show forge cloud cluster connect in --help, skills, errors and docs ([#3334](https://github.com/reliant-labs/forge/pull/3334))
+- **ml:** remove k3ss nvidia RuntimeClass before installing fake-gpu-operator ([#3336](https://github.com/reliant-labs/forge/pull/3336))
+
+### Fixed
+
+- **ml:** drop test-only option fields deadcodeguard flags; match a missing snapshot on Windows ([#3341](https://github.com/reliant-labs/forge/pull/3341))
+
 ## [v1.23.0] - 2026-12-01
 
 ### Added
@@ -10177,7 +10195,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.23.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.24.0...HEAD
+[v1.24.0]: https://github.com/reliant-labs/forge/compare/v1.23.0...v1.24.0
 [v1.23.0]: https://github.com/reliant-labs/forge/compare/v1.22.0...v1.23.0
 [v1.22.0]: https://github.com/reliant-labs/forge/compare/v1.21.0...v1.22.0
 [v1.21.0]: https://github.com/reliant-labs/forge/compare/v1.20.0...v1.21.0

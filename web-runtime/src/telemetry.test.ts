@@ -2201,9 +2201,25 @@ describe("page views and the signed-in user", () => {
     await t.initBrowserTelemetry({ serviceName: "web", endpoint: "/_otel" });
     window.history.pushState({}, "", "/orders/1");
 
-    expect(window.history.pushState).toBe(history.pushState);
+    // The route watch runs by default for the routeChange spans (see "route
+    // change spans"), and records no product event.
+    expect(history.pushState).toHaveBeenCalledTimes(1);
     expect(addAction).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves history alone with neither and routeChanges: false", async () => {
+    const history = stubDomWithHistory("/");
+    const { t } = await load();
+    await t.initBrowserTelemetry({
+      serviceName: "web",
+      endpoint: "/_otel",
+      routeChanges: false,
+    });
+    window.history.pushState({}, "", "/orders/1");
+
+    expect(window.history.pushState).toBe(history.pushState);
+    expect(addAction).not.toHaveBeenCalled();
   });
 
   it("records page_viewed per route and stamps the session's subject", async () => {
@@ -2747,6 +2763,150 @@ describe("click spans", () => {
     expect(await started).toBe(false);
     expect(clicks()).toEqual([]);
     expect(dom.listening("click")).toBe(0);
+  });
+});
+
+describe("route change spans", () => {
+  type Recorded = {
+    scope: string;
+    name: string;
+    start?: unknown;
+    end?: unknown;
+    attributes?: Record<string, string>;
+  };
+
+  // A page an SPA router moves with history.pushState, a clock, and a
+  // provider standing in for the SDK's that records every span.
+  async function spaPage(path: string) {
+    const location = { origin: ORIGIN, host: "localhost:3000", pathname: path };
+    const go = (_s: unknown, _u: string, url?: string | URL | null) => {
+      if (url) {
+        location.pathname = new URL(String(url), ORIGIN).pathname;
+      }
+    };
+    const history = { pushState: go, replaceState: go };
+    vi.stubGlobal("window", {
+      location,
+      history,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("document", fakeDocument().doc);
+    let now = 0;
+    vi.stubGlobal("performance", { now: () => now });
+    const spans: Recorded[] = [];
+    const { trace } = await import("@opentelemetry/api");
+    trace.disable();
+    trace.setGlobalTracerProvider({
+      getTracer: (scope: string) => ({
+        startSpan(
+          name: string,
+          opts?: { startTime?: unknown; attributes?: Record<string, string> },
+        ) {
+          const recorded: Recorded = {
+            scope,
+            name,
+            start: opts?.startTime,
+            attributes: opts?.attributes,
+          };
+          spans.push(recorded);
+          return {
+            end(t?: unknown) {
+              recorded.end = t;
+            },
+          };
+        },
+      }),
+    } as never);
+    return {
+      history,
+      navigate: (to: string, at: number) => {
+        now = at;
+        window.history.pushState({}, "", to);
+      },
+      routeChanges: () => spans.filter((s) => s.name === "routeChange"),
+    };
+  }
+
+  it("records one routeChange per client-side navigation to a new route, never the page load, with no URL", async () => {
+    const page = await spaPage("/");
+    const { t } = await load();
+    expect(
+      await t.initBrowserTelemetry({ serviceName: "web", endpoint: "/_otel" }),
+    ).toBe(true);
+    // The page load is documentLoad's: nothing yet.
+    expect(page.routeChanges()).toEqual([]);
+
+    page.navigate("/orders/8812?token=SECRET#x", 100);
+    page.navigate("/orders/8813", 150); // the same route: one view
+    page.navigate("/pricing", 200);
+
+    expect(page.routeChanges()).toEqual([
+      {
+        scope: "@reliantlabs/forge-web-runtime/routes",
+        name: "routeChange",
+        start: 100,
+        end: 100,
+        attributes: {
+          component: "route-change",
+          "forge.route": "/orders/:id",
+          "forge.route.from": "/",
+        },
+      },
+      expect.objectContaining({
+        start: 200,
+        attributes: expect.objectContaining({
+          "forge.route": "/pricing",
+          "forge.route.from": "/orders/:id",
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(page.routeChanges())).not.toContain("SECRET");
+  });
+
+  it("records them without pageViews, in the off analytics tier, and with pageViews' basePath", async () => {
+    const page = await spaPage("/admin");
+    const { t } = await load();
+    await t.initBrowserTelemetry({
+      serviceName: "web",
+      endpoint: "/_otel",
+      analytics: "off",
+      pageViews: { basePath: "/admin" },
+    });
+    page.navigate("/admin/billing", 10);
+
+    expect(page.routeChanges().map((s) => s.attributes)).toEqual([
+      {
+        component: "route-change",
+        "forge.route": "/billing",
+        "forge.route.from": "/",
+      },
+    ]);
+  });
+
+  it("records none, and leaves history alone, with routeChanges: false", async () => {
+    const page = await spaPage("/");
+    const { pushState } = page.history;
+    const { t } = await load();
+    await t.initBrowserTelemetry({
+      serviceName: "web",
+      endpoint: "/_otel",
+      routeChanges: false,
+    });
+    page.navigate("/pricing", 10);
+
+    expect(page.history.pushState).toBe(pushState);
+    expect(page.routeChanges()).toEqual([]);
+  });
+
+  it("stops on disableTelemetry()", async () => {
+    const page = await spaPage("/");
+    const { t, k } = await load();
+    await t.initBrowserTelemetry({ serviceName: "web", endpoint: "/_otel" });
+    k.disableTelemetry();
+    page.navigate("/pricing", 10);
+
+    expect(page.routeChanges()).toEqual([]);
   });
 });
 

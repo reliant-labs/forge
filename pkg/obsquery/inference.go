@@ -99,23 +99,30 @@ const (
 	InferenceSeriesKVCache   = "kv_cache"
 )
 
-// InferencePanel is the one table panel that reads a window's inference
-// figures per service.name (each series reduced over the range): the p95s of
-// TTFT, ITL and e2e latency (seconds), the mean e2e latency, the requests
-// (e2e observations), finished and errored requests, generated tokens, and
-// the average KV-cache usage (0..1). names is ResolveInferenceMetrics's
-// answer; an absent SLI's series are left out, and with no e2e histogram
-// there is no request count, so nil is returned. version, when set, keeps
-// only that service.version's series (the judged release's after window).
+// InferencePanel reads a window's inference figures per service.name,
+// including the sample-weighted average KV-cache usage (0..1). An absent
+// SLI's series is left out; without an e2e histogram it returns nil.
+// version, when set, keeps only that service.version's samples.
 func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
+	p := InferenceTablePanel(names, version)
+	if p != nil {
+		if n, ok := names[InferenceKVCache]; ok {
+			p.Series = append(p.Series, PanelSeries{Label: InferenceSeriesKVCache, Agg: "avg_over_time", Field: n, MetricType: "gauge"})
+		}
+	}
+	return p
+}
+
+// InferenceTablePanel reads InferencePanel's figures except KV-cache, using
+// only aggregations older validators accept. Read KV-cache separately with
+// InferenceKVCacheAveragePanel so an unsupported aggregation does not discard
+// the other figures.
+func InferenceTablePanel(names map[InferenceSLI]string, version string) *Panel {
 	e2e, ok := names[InferenceE2E]
 	if !ok {
 		return nil
 	}
-	p := Panel{ID: "inference", Kind: "table", Signal: "metrics", GroupBy: []string{"service.name"}, Limit: 200}
-	if version != "" {
-		p.Where = []PanelPredicate{{Field: "resource.attr.service.version", Op: "eq", Value: version}}
-	}
+	p := inferencePanel("inference", "table", version)
 	add := func(label string, sli InferenceSLI, typ, agg string, q float64, where ...PanelPredicate) {
 		if n, ok := names[sli]; ok {
 			p.Series = append(p.Series, PanelSeries{Label: label, Agg: agg, Quantile: q, Field: n, MetricType: typ, Where: where})
@@ -131,6 +138,65 @@ func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
 	add(InferenceSeriesErrors, InferenceFinished, "sum", "increase", 0,
 		PanelPredicate{Field: "metric.attr." + InferenceFinishedReason, Op: "eq", Value: InferenceErrorReason})
 	add(InferenceSeriesGenTokens, InferenceGenTokens, "sum", "increase", 0)
-	add(InferenceSeriesKVCache, InferenceKVCache, "gauge", "avg_over_time", 0)
 	return &p
+}
+
+// InferenceKVCacheAveragePanel reads the exact sample-weighted window
+// average per service. Older validators may refuse avg_over_time; callers
+// must treat that as unavailable evidence, never substitute bucket averages.
+func InferenceKVCacheAveragePanel(names map[InferenceSLI]string, version string) *Panel {
+	n, ok := names[InferenceKVCache]
+	if !ok {
+		return nil
+	}
+	p := inferencePanel("inference_kv_cache_average", "table", version)
+	p.Series = []PanelSeries{{Label: InferenceSeriesKVCache, Agg: "avg_over_time", Field: n, MetricType: "gauge"}}
+	return &p
+}
+
+// InferenceKVCachePanel reads bucketed KV-cache usage (0..1) per service,
+// nil without a KV-cache gauge. Each bucket averages pods' last samples,
+// not all scrapes: averaging these points is NOT a window average when pod
+// populations or scrape counts differ. version is InferencePanel's.
+func InferenceKVCachePanel(names map[InferenceSLI]string, version string) *Panel {
+	n, ok := names[InferenceKVCache]
+	if !ok {
+		return nil
+	}
+	p := inferencePanel("inference_kv_cache", "line", version)
+	p.Series = []PanelSeries{{Label: InferenceSeriesKVCache, Agg: "avg", Field: n, MetricType: "gauge"}}
+	return &p
+}
+
+// InferenceKVCacheStepSeconds is the step InferenceKVCachePanel is read at:
+// the finest, raised by the evaluator to the window's floor (the metric's
+// export interval, or the width that keeps a series within
+// MaxPointsPerSeries).
+const InferenceKVCacheStepSeconds = 1
+
+// InferenceWindowAverage is the mean of values, the non-null points of one
+// InferenceKVCachePanel series; ok is false when there are none.
+func InferenceWindowAverage(values []float64) (avg float64, ok bool) {
+	if len(values) == 0 {
+		return 0, false
+	}
+	var sum float64
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values)), true
+}
+
+// inferencePanel is an empty metrics panel grouped by service.name (a table
+// keeps 200 of them, a line MaxMetricSeries), kept to service.version
+// version when set.
+func inferencePanel(id, kind, version string) Panel {
+	p := Panel{ID: id, Kind: kind, Signal: "metrics", GroupBy: []string{"service.name"}}
+	if kind == "table" {
+		p.Limit = 200
+	}
+	if version != "" {
+		p.Where = []PanelPredicate{{Field: "resource.attr.service.version", Op: "eq", Value: version}}
+	}
+	return p
 }

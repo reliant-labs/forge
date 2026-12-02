@@ -11,7 +11,10 @@ package cli
 // The stored metric names are listed first (obsquery.InferenceNamePrefix),
 // so the panel names only the aliases this env's vLLM version stores. With a
 // release in the subject, the after window is read at that release's
-// service.version; the before window is read whole.
+// service.version; the before window is read whole. The KV-cache gauge's
+// exact sample-weighted average is read separately. A successful read proves
+// the backend supports avg_over_time; refusal leaves only KV-cache unavailable
+// (and an opted-in KV-cache check inconclusive), preserving the other SLIs.
 
 import (
 	"context"
@@ -45,7 +48,7 @@ func readInferenceHealth(ctx context.Context, b obsbackend.Backend, r releasehea
 		stored = append(stored, m.Name)
 	}
 	names := obsquery.ResolveInferenceMetrics(stored)
-	if obsquery.InferencePanel(names, "") == nil {
+	if obsquery.InferenceTablePanel(names, "") == nil {
 		return []releasehealth.InferenceHealth{}, "" // no inference server reports here
 	}
 	var metrics []string
@@ -58,12 +61,19 @@ func readInferenceHealth(ctx context.Context, b obsbackend.Backend, r releasehea
 		if w.To.Sub(w.From) < time.Second {
 			return nil, nil
 		}
-		res, err := b.MetricsQuery(ctx, obsbackend.MetricsQueryRequest{Narrow: obsbackend.Narrow{Range: obsbackend.Range{From: w.From, To: w.To}},
-			Panel: *obsquery.InferencePanel(names, version)})
+		narrow := obsbackend.Narrow{Range: obsbackend.Range{From: w.From, To: w.To}}
+		res, err := b.MetricsQuery(ctx, obsbackend.MetricsQueryRequest{Narrow: narrow, Panel: *obsquery.InferenceTablePanel(names, version)})
 		if err != nil {
 			return nil, err
 		}
-		return inferenceWindows(res.Series), nil
+		var kv []obsbackend.MetricSeries
+		if p := obsquery.InferenceKVCacheAveragePanel(names, version); p != nil {
+			average, err := b.MetricsQuery(ctx, obsbackend.MetricsQueryRequest{Narrow: narrow, Panel: *p})
+			if err == nil && !average.Truncated {
+				kv = average.Series
+			}
+		}
+		return inferenceWindows(res.Series, kv), nil
 	}
 	before, err := read(r.Before, "")
 	if err == nil {
@@ -75,12 +85,12 @@ func readInferenceHealth(ctx context.Context, b obsbackend.Backend, r releasehea
 	return nil, fmt.Sprintf("%s the inference metrics could not be read: %v", releasehealth.NotEvaluatedInference, err)
 }
 
-// inferenceWindows folds InferencePanel's reduced series into each
-// service's window: the p95s in milliseconds, the counts rounded, tokens per
-// second of request time.
-func inferenceWindows(series []obsbackend.MetricSeries) map[string]releasehealth.InferenceWindow {
+// inferenceWindows folds the table and exact KV-cache average's reduced
+// series into each service's window: p95s in milliseconds, rounded counts,
+// tokens per second of request time, and sample-weighted KV-cache usage.
+func inferenceWindows(series, kv []obsbackend.MetricSeries) map[string]releasehealth.InferenceWindow {
 	vals := map[string]map[string]float64{}
-	for _, s := range series {
+	for _, s := range append(slices.Clone(series), kv...) {
 		svc := s.Labels["service.name"]
 		if svc == "" || s.Reduced == nil || math.IsNaN(*s.Reduced) || math.IsInf(*s.Reduced, 0) {
 			continue

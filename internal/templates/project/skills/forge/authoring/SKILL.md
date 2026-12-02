@@ -96,6 +96,15 @@ COMMENT ON CONSTRAINT estimates_customer_id_fkey ON estimates IS
 longer route is a back-reference. Depth, and the cases forge resolves silently:
 `db/seeding`.
 
+### 4. Two services sharing a short name need a `codegen_name`
+
+forge derives a service's handler package, accessor, hooks file, dashboard and
+MCP tool names from its short name, so two `RunService`s in different proto
+packages collide and `forge generate` refuses them. Set
+`option (forge.v1.service) = { codegen_name: "EngineRun" };` on all but one:
+its generated names follow `EngineRun`, its wire names keep the proto's.
+Depth: `proto` ("Two services with one short name").
+
 ## The shape, in four lines
 
 - **SQL is the schema truth.** `db/migrations/*.up.sql` is the single source; entity structs, the ORM, CRUD wiring and frontend pages are PROJECTIONS of the applied schema. Do not declare schema in proto.

@@ -344,7 +344,7 @@ var generatedCRUDOpRE = regexp.MustCompile(`(?m)^func\s+\(\s*\w+\s+\*Service\s*\
 func generatedCRUDOps(root string, services []codegen.ServiceDef) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, svc := range services {
-		dir, err := codegen.ResolveComponentDir(root, "internal/handlers", naming.ServicePackage(svc.Name))
+		dir, err := codegen.ResolveComponentDir(root, "internal/handlers", naming.ServicePackage(svc.GenName()))
 		if err != nil {
 			continue
 		}

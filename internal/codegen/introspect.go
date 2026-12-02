@@ -35,7 +35,7 @@ func IntrospectComponents(projectDir string) []config.ComponentConfig {
 		// Canonicalize "BillingService" → "billing" via the SAME transform
 		// the cmd-subcommand / mounts codegen uses, so the introspected name
 		// matches the handler dir and the pkg/app/services.go registration key.
-		name := naming.ServicePackage(d.Name)
+		name := naming.ServicePackage(d.GenName())
 		if name == "" || seen[name] {
 			continue
 		}

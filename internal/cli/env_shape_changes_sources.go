@@ -22,7 +22,7 @@ package cli
 //     (repo@commit:changes.yaml:<line>), then the merged set: one definition
 //     per key and at most release.MaxShapeChanges in all.
 //   - One key, two declarations: identical ones (type, default, variants;
-//     the description aside) are kept once. Different ones are the rule
+//     the description and preview_url aside) are kept once. Different ones are the rule
 //     changes-source-conflict, warn-first (lint.GradeRule): while it warns,
 //     the first declaration ships (the root's, else the first source by
 //     frontend name) and the conflict is printed; when it gates, the shape
@@ -283,7 +283,8 @@ func mergeShapeChanges(errOut io.Writer, grade lint.RuleGrade, decls []changesDe
 }
 
 // changeDifference says how b's definition differs from a's ("" when they
-// are the same change). The description is prose, not the change.
+// are the same change). The description and the preview URL are
+// presentation, not the change, so the first declaration's ship.
 func changeDifference(a, b release.ShapeChange) string {
 	switch {
 	case a.Type != b.Type:

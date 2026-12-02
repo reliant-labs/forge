@@ -46,6 +46,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeaturePromotionChecks:      {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
 	BundleFeaturePreview:              {"shape.preview"},
 	BundleFeatureChanges:              {"shape.changes"},
+	BundleFeatureChangePreviewURL:     {"shape.changes{}.preview_url"},
 	BundleFeatureStatusPage:           {"shape.status_page"},
 	BundleFeatureReleaseURLs:          {"shape.hosted_frontends"},
 	BundleFeatureTelemetry:            {"shape.telemetry"},

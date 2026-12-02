@@ -31,6 +31,7 @@ changes:
   hero.copy:
     type: string
     default: a
+    preview_url: "https://example.com/?hero={variant}" # optional
     variants:
       a: Ship faster
       b: Deploy in one command
@@ -43,6 +44,7 @@ changes:
 | `variants`    | 1 to 32 entries, each named `^[a-z][a-z0-9_-]{0,31}$`. A value is at most 8 KiB of JSON.                             |
 | `default`     | One of the variants. It applies when the change is off, and to every caller its delivery does not select.            |
 | `description` | Optional, at most 500 bytes. It is shown in the console and becomes the accessor's doc comment.                      |
+| `preview_url` | Optional. Where the variants render, with `{variant}` where each variant's name goes ([below](#preview-url)).        |
 
 A project can declare at most 200 changes. The file is optional. Without it, forge
 generates nothing and the release carries no `changes` key, so the release is exactly
@@ -59,6 +61,30 @@ changes.yaml is invalid:
 Two keys whose accessor names would collide (`new-checkout` and `new_checkout` both
 become `NewCheckout`) are refused too.
 
+<a id="preview-url"></a>
+
+### Where the variants render: `preview_url`
+
+The console's Experiments page shows a **View** link for each variant of a change
+that declares `preview_url`, so a person comparing the variants can open each one.
+forge replaces every `{variant}` with the variant's name, escaped as one URL
+component (Go's `release.ChangePreviewURLFor`, JavaScript's `encodeURIComponent`).
+Variant names are already URL-safe, so the name appears as written:
+`https://example.com/?hero={variant}` links variant `b` to
+`https://example.com/?hero=b`. Your app reads the parameter and shows that variant.
+
+`forge generate` and every release build refuse a `preview_url` that is not:
+
+- a string of at most 2048 bytes, holding `{variant}` at least once;
+- free of every other brace: `{variant}` is the only placeholder, so `{name}` or a
+  stray `{` is refused (write a literal brace as `%7B` or `%7D`);
+- with a variant's name in place, an absolute `http` or `https` URL with a host;
+- free of user info (`user:password@`): every member of the organization sees it.
+
+A change with no page to show, such as a backend change, leaves `preview_url` out,
+and the console shows no View link for it. The URL is presentation, not the
+change: two declarations of one key that differ only in it are the same change.
+
 ## What forge does with it
 
 **The release.** Every env's release shape carries the declaration under `changes`,
@@ -71,14 +97,23 @@ keyed by change key:
     "default": "control",
     "variants": { "control": false, "treatment": true },
     "description": "Shorter checkout flow"
+  },
+  "hero.copy": {
+    "type": "string",
+    "default": "a",
+    "variants": { "a": "Ship faster", "b": "Deploy in one command" },
+    "preview_url": "https://example.com/?hero={variant}"
   }
 }
 ```
 
 The control plane uses this to refuse launching or ramping a variant that the env's
 current release does not declare. The field is the `shape-changes` bundle feature, so
-forge sends it only to a control plane that decodes it. `forge env shape <env>` lists
-the declared changes. A deploy whose release no longer declares a variant a running
+forge sends it only to a control plane that decodes it. A change's `preview_url` is
+written only when the change declares one, and is the `shape-change-preview-url`
+feature: a control plane that predates it is sent the changes without it, so the View
+links are missing until it updates, and the deploy goes ahead. `forge env shape <env>`
+lists the declared changes. A deploy whose release no longer declares a variant a running
 change uses stops that change; `forge env deploy`'s plan says so first.
 
 **Frontends built from another repository.** A frontend declared with
@@ -94,8 +129,8 @@ from one. This project generates no accessors for those changes: they belong to 
 source repository's code.
 
 The same key declared twice is kept once when both declarations are the same change
-(type, default and variants; the description is not compared). Two different
-declarations are the rule `changes-source-conflict`. It warns first: in forge
+(type, default and variants; the description and `preview_url` are not compared).
+Two different declarations are the rule `changes-source-conflict`. It warns first: in forge
 v1.12.0 the first declaration ships (this project's, else the first source by
 frontend name) and the conflict is printed. From v1.13.0 the shape and the build are
 refused (opt in early with `lint.rules: {changes-source-conflict: error}`). To fix

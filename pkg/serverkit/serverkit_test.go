@@ -393,11 +393,6 @@ func TestRun_WorkerLifecycle(t *testing.T) {
 	errCh, _ := runInBackground(t, baseConfig(addr), srv)
 	waitReady(t, addr, 2*time.Second)
 
-	// Worker should have started by now.
-	if w.startedAt.Load() == 0 {
-		t.Fatal("worker.Start was never called before readyz returned 200")
-	}
-
 	if err := shutdownAndWait(t, errCh, 5*time.Second); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}

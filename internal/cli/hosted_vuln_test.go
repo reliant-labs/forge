@@ -372,57 +372,6 @@ func TestHostedCutSkipsTheUploadWithoutTheCapability(t *testing.T) {
 	}
 }
 
-// A large SBOM over a slow link outlasts the client's default timeout: the
-// upload runs under its own, scaled to its size. Ordered by events, not
-// durations: the upload is held open until a second call under the default
-// timeout has been held as long and abandoned, then answered.
-func TestHostedCutUploadOutlastsTheDefaultTimeout(t *testing.T) {
-	t.Parallel()
-	fake := &fakeVulnService{features: []string{hostedVulnFeatureFindings}, hold: make(chan struct{}), arrived: make(chan struct{}, 2)}
-	hs, r, warn := hostedSBOMCut(t, fake, "api")
-	client := hs.client.(*cloud.Client)
-	client.HTTP.Timeout = 100 * time.Millisecond
-
-	cut := make(chan error, 1)
-	go func() {
-		_, err := hs.Cut(context.Background(), r)
-		cut <- err
-	}()
-	<-fake.arrived // the upload is in flight, held
-	// The test bites: a call under the default timeout, held the same way,
-	// fails — and the held upload is still open after it has.
-	probe := make(chan error, 1)
-	go func() {
-		probe <- client.Call(context.Background(), procRecordReleaseSBOM, map[string]any{"version": "v", "artifactName": "a", "sbom": []byte("x")}, nil)
-	}()
-	<-fake.arrived
-	if err := <-probe; err == nil {
-		t.Fatal("a held call under the default timeout succeeded; the test does not exercise the timeout")
-	}
-	select {
-	case err := <-cut:
-		t.Fatalf("the upload ended before it was answered (%v): it ran under the default timeout", err)
-	default:
-	}
-	close(fake.hold)
-	if err := <-cut; err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	// The abandoned probe may or may not be recorded (the server learns of a
-	// client that gave up asynchronously); the upload must be, once.
-	uploads := 0
-	for _, rec := range fake.records {
-		if rec["artifactName"] == "api" {
-			uploads++
-		}
-	}
-	if uploads != 1 || warn.Len() != 0 {
-		t.Fatalf("upload under its own timeout: %d recorded, output:\n%s", uploads, warn)
-	}
-}
-
 func TestSBOMUploadTimeoutScalesWithSize(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

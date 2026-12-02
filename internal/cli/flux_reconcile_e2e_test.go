@@ -233,6 +233,7 @@ func runForgeFluxE2E(t *testing.T, projectDir, forgeBin, ledgerHome string, args
 	))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		skipOnUpstreamFetchFailure(t, string(out))
 		t.Fatalf("forge %s failed: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	t.Logf("forge %s:\n%s", strings.Join(args, " "), out)

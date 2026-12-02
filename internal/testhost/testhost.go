@@ -44,7 +44,7 @@ func ModuleDownloadFailed(out []byte) bool {
 func SkipIfModuleDownloadFailed(t testing.TB, out []byte) {
 	t.Helper()
 	if m := moduleTransportFailure.Find(out); m != nil {
-		t.Skipf("the Go module proxy could not be reached (%s…): a host network failure, not a defect; the test needs the module downloads to complete", m)
+		t.Skipf("the Go module proxy could not be reached (%s…): %s; the test needs the module downloads to complete", m, NetworkFailureNote)
 	}
 }
 
@@ -75,6 +75,6 @@ func PostgresDownloadFailed(err error) bool {
 func SkipIfPostgresDownloadFailed(t testing.TB, err error) {
 	t.Helper()
 	if PostgresDownloadFailed(err) {
-		t.Skipf("the embedded postgres archive could not be downloaded: a host network failure, not a defect; set FORGE_TEST_POSTGRES_URL to use a server of your own (%v)", err)
+		t.Skipf("the embedded postgres archive could not be downloaded: %s; set FORGE_TEST_POSTGRES_URL to use a server of your own (%v)", NetworkFailureNote, err)
 	}
 }

@@ -612,6 +612,18 @@ jobs:
       # THIS NUMBER MAY ONLY GO DOWN. Raising it is a decision to cover
       # less, and it has to be made in a diff someone reviews.
       FORGE_E2E_MAX_SKIPS: "0"
+      # ── Host network skips sit outside the ratchet ───────────────────
+      # A test whose download the host could not complete (a registry that
+      # stayed unreachable through internal/testhost's retries: ghcr.io
+      # dropping k3d-tools pulls failed main in run 46923913273) skips with
+      # a message ending in this note, testhost.NetworkFailureNote. The
+      # owner's rule for a failure the host causes is a skip naming the
+      # resource, never a failure, so these skips are listed and warned
+      # below but not counted against FORGE_E2E_MAX_SKIPS. Only a transport
+      # failure earns the note: a missing tool, a dead docker daemon or an
+      # image the registry says does not exist still fails.
+      # internal/testhost's TestLedgerKnowsTheNetworkFailureNote pins the text.
+      HOST_NETWORK_NOTE: "a host network failure, not a defect"
       EXPECTED_SHARDS: ${{ needs.prepare.outputs.count }}
     steps:
       - name: prepare must have run
@@ -656,6 +668,18 @@ jobs:
           failed=$(names fail | wc -l | tr -d ' ')
           skipped_list=$(names skip)
           skipped=$(printf '%s' "$skipped_list" | grep -c . || true)
+          # The skips the host's network caused (see HOST_NETWORK_NOTE).
+          host_skipped_list=""
+          while IFS= read -r test; do
+            [ -n "$test" ] || continue
+            output=$(jq -R -r --arg t "$test" \
+              'fromjson? | select(.Action == "output" and .Test == $t) | .Output' all.json)
+            case "$output" in
+              *"$HOST_NETWORK_NOTE"*) host_skipped_list+="$test"$'\n' ;;
+            esac
+          done <<< "$skipped_list"
+          host_skipped=$(printf '%s' "$host_skipped_list" | grep -c . || true)
+          ratcheted_skips=$(( skipped - host_skipped ))
 
           # Totality: the union of the shards must be the whole selection.
           # Every shard uploaded the plan's selection; they must agree, and
@@ -684,6 +708,7 @@ jobs:
             echo "| passed | $passed |"
             echo "| failed | $failed |"
             echo "| **skipped — did NOT run** | **$skipped** |"
+            echo "| of which: host network failure (outside the ratchet) | $host_skipped |"
             echo "| total reported / selected | $reported_total / $expected_total |"
             echo
             echo "Shard durations are planned from \`.github/e2e-timings.json\`;"
@@ -707,17 +732,21 @@ jobs:
               reason=$(jq -R -r --arg t "$test" \
                 'fromjson? | select(.Action == "output" and .Test == $t) | .Output' all.json \
                 | grep -v '^=== \|^--- ' | head -n 2 | tr -d '\n' | sed 's/  */ /g')
-              echo "- \`$test\` — ${reason:-no reason recorded}" >> "$GITHUB_STEP_SUMMARY"
-              echo "::warning::e2e test skipped (did not run): $test — ${reason:-no reason recorded}"
+              cause=""
+              case $'\n'"$host_skipped_list" in
+                *$'\n'"$test"$'\n'*) cause=" (host network failure, outside the ratchet)" ;;
+              esac
+              echo "- \`$test\`$cause — ${reason:-no reason recorded}" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::e2e test skipped (did not run)$cause: $test — ${reason:-no reason recorded}"
             done <<< "$skipped_list"
             echo >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          echo "skipped=$skipped ceiling=$FORGE_E2E_MAX_SKIPS"
-          if [ "$skipped" -gt "$FORGE_E2E_MAX_SKIPS" ]; then
-            echo "::error::$skipped tests skipped, ceiling is $FORGE_E2E_MAX_SKIPS. A skip is a test that did not run. Fix the skip, or raise FORGE_E2E_MAX_SKIPS in this workflow with a reason — in a diff someone reviews."
+          echo "skipped=$skipped host_network=$host_skipped ratcheted=$ratcheted_skips ceiling=$FORGE_E2E_MAX_SKIPS"
+          if [ "$ratcheted_skips" -gt "$FORGE_E2E_MAX_SKIPS" ]; then
+            echo "::error::$ratcheted_skips tests skipped (not counting $host_skipped host network skips), ceiling is $FORGE_E2E_MAX_SKIPS. A skip is a test that did not run. Fix the skip, or raise FORGE_E2E_MAX_SKIPS in this workflow with a reason — in a diff someone reviews."
             {
-              echo "> **FAILED the skip ratchet:** $skipped skipped, ceiling $FORGE_E2E_MAX_SKIPS."
+              echo "> **FAILED the skip ratchet:** $ratcheted_skips skipped (plus $host_skipped host network skips), ceiling $FORGE_E2E_MAX_SKIPS."
               echo "> A skip is a test that did not run. This job refuses to look greener than it is."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1

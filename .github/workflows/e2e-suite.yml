@@ -659,10 +659,13 @@ jobs:
           fi
 
           cat "${jsons[@]}" > all.json
+          # tr: a native Windows jq ends lines in CRLF, and a name carrying
+          # the \r would match no event below (internal/testhost's
+          # TestLedgerSkipRatchet runs this script on the Windows lane).
           names() {
             jq -R -r --arg a "$1" 'fromjson?
               | select(.Action == $a and has("Test"))
-              | select(.Test | contains("/") | not) | .Test' all.json | sort -u
+              | select(.Test | contains("/") | not) | .Test' all.json | tr -d '\r' | sort -u
           }
           passed=$(names pass | wc -l | tr -d ' ')
           failed=$(names fail | wc -l | tr -d ' ')

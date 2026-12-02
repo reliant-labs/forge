@@ -29,7 +29,7 @@ names, hostnames, paths, URLs or error text. Enforced three ways:
   an email, an IP, a JWT, a bearer token, a provider key, URL userinfo or a
   long opaque run (`observe.LooksLikePII`), with one warning per key that names
   the key and never the value.
-- On Reliant hosting the ingest gateway scrubs `product.*` attributes with the
+- On Reliant Cloud the ingest gateway scrubs `product.*` attributes with the
   same patterns.
 - `forge lint` (`forgeconv-product-event-pii`) flags a property key with an
   `email`, `name`, `ip`, `url`, `path` or `token` part.

@@ -1,6 +1,9 @@
 package release
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // SBOMRef records the software bill of materials forge produced (or was
 // handed) for one artifact. It is EVIDENCE about the artifact, never part of
@@ -76,6 +79,10 @@ const (
 	// commit, not bytes that ship. A site built from it is its own artifact,
 	// with its own SBOM (of the source's lockfile).
 	SBOMNotApplicableGitSource = "a git source pin names a commit, not bytes that ship"
+	// SBOMNotApplicableModel is a model's ModelPack entry: weights,
+	// tokenizer and config files, no packages. A modelcar is a runnable
+	// image and must have its own SBOM, including its base's packages.
+	SBOMNotApplicableModel = "a model's weights and config are data, not packages: no SBOM describes them"
 )
 
 // SBOMApplicable reports whether an SBOM describes the artifact: whether it
@@ -93,6 +100,9 @@ func SBOMApplicable(name string, a Artifact) bool {
 func SBOMNotApplicable(name string, a Artifact) (reason string, ok bool) {
 	if _, maps := SourcemapsFrontend(name); maps {
 		return SBOMNotApplicableSourcemaps, true
+	}
+	if _, variant, variantName := SplitVariantArtifactName(name); variantName && strings.HasPrefix(variant, ModelVariantPrefix) && a.Kind == KindOCI && a.Mode == ModeVariant {
+		return SBOMNotApplicableModel, true
 	}
 	switch a.Kind {
 	case KindOCI, KindFile, KindNPM, KindGoModule:

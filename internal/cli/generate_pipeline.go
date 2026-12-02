@@ -2278,12 +2278,12 @@ func stepServiceStubs(ctx *pipelineContext) error {
 	}
 	rows, tombstoned := splitServiceDefs(reg, ctx.Services)
 	for _, svc := range tombstoned {
-		fmt.Printf("  ⏭️  Skipped handlers/%s/ (types-only — not registered in %s)\n", naming.ServicePackage(svc.Name), serviceRegistryRelPath)
+		fmt.Printf("  ⏭️  Skipped handlers/%s/ (types-only — not registered in %s)\n", naming.ServicePackage(svc.GenName()), serviceRegistryRelPath)
 	}
 	for _, svc := range rows {
-		if reg.state(svc.Name) == registrationUnlisted {
+		if reg.state(svc.GenName()) == registrationUnlisted {
 			fmt.Printf("  📝 %s is generated but NOT served: add `%s(app, cfg, logger, opts...),` to RegisteredServices in %s\n",
-				svc.Name, codegen.ServiceRowFuncName(svc.Name), serviceRegistryRelPath)
+				svc.Name, codegen.ServiceRowFuncName(svc.GenName()), serviceRegistryRelPath)
 		}
 	}
 	// The stub step skips exactly what the CRUD step will implement, under
@@ -2885,7 +2885,7 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 	// database before the first migration exists.
 	in := obsdash.Input{Project: ctx.Cfg.Name, HasDatabase: codegen.ProjectHasSQLMigrations(ctx.AbsPath)}
 	for _, s := range ctx.Services {
-		svc := obsdash.Service{Name: naming.ServicePackage(s.Name), Package: s.Package, ProtoService: s.Name}
+		svc := obsdash.Service{Name: naming.ServicePackage(s.GenName()), Package: s.Package, ProtoService: s.Name}
 		for _, m := range s.Methods {
 			svc.Methods = append(svc.Methods, obsdash.Method{Name: m.Name})
 		}
@@ -2939,7 +2939,7 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 }
 
 // hostedStaticFrontends are the frontends some environment binds to Reliant
-// hosting, in first-declared order: the CDN in front of each writes the edge
+// Cloud, in first-declared order: the CDN in front of each writes the edge
 // request logs the frontend dashboard's Traffic and Bots & agents groups read.
 func hostedStaticFrontends(rendered []renderedEnvFrontend) []string {
 	var out []string
@@ -3140,7 +3140,7 @@ func stepFrontendMocks(ctx *pipelineContext) error {
 func stepFrontendRenamedImports(ctx *pipelineContext) error {
 	var hookFiles []string
 	for _, svc := range ctx.Services {
-		hookFiles = append(hookFiles, naming.ServiceHookFile(svc.Name))
+		hookFiles = append(hookFiles, naming.ServiceHookFile(svc.GenName()))
 	}
 	rewriteRenamedFrontendImports(ctx.Cfg, ctx.ProjectDir, hookModuleRenames(hookFiles))
 	// Same lane, same justification: a user-owned frontend file that forge's

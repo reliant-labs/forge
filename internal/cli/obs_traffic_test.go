@@ -158,7 +158,7 @@ func TestObsTrafficLocalSaysHostedOnly(t *testing.T) {
 		t.Fatalf("exit = %d, want 2: %v", exitCodeForError(err), err)
 	}
 	doc := decode(t, out)
-	if msg, _ := doc["error"].(string); !strings.Contains(msg, "only on Reliant hosting") {
+	if msg, _ := doc["error"].(string); !strings.Contains(msg, "only on Reliant Cloud") {
 		t.Errorf("error = %q", msg)
 	}
 }

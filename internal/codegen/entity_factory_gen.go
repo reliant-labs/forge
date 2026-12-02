@@ -595,7 +595,7 @@ func GenerateEntityFactories(projectDir, modulePath string, services []ServiceDe
 		if len(creates) == 0 || svc.GoPackage == "" {
 			continue
 		}
-		res, err := ResolveServiceComponent(projectDir, svc.Name)
+		res, err := ResolveServiceComponent(projectDir, svc.GenName())
 		if err != nil {
 			continue // not scaffolded yet; no lifecycle test calls these
 		}
@@ -779,7 +779,7 @@ func groupFactorySpecsByService(projectDir string, services []ServiceDef, specs 
 		if len(owned) == 0 {
 			continue
 		}
-		res, err := ResolveServiceComponent(projectDir, svc.Name)
+		res, err := ResolveServiceComponent(projectDir, svc.GenName())
 		if err != nil {
 			// No handler dir on disk (declared but not yet scaffolded).
 			// Skipping matches renderComponentTestHelpers rather than

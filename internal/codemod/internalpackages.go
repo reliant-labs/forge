@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -74,6 +75,9 @@ and rewrites what points at them:
   path mentions    pkg/config and pkg/middleware as project paths (and
                    <module>/pkg/... in ldflags) in YAML, Taskfile, Makefile,
                    Dockerfile, shell, KCL, TOML and ignore files
+  proto comments   the comment lines forge's config proto templates wrote
+                   naming pkg/config ("a typed Go config loader in
+                   pkg/config/config_gen.go", …), as they read since v1.19.0
   forge.yaml       a layout.config_package / layout.middleware_package pin that
                    holds the package at pkg/ is removed (running this is the
                    request to move), and an emptied layout: block with it; the
@@ -100,8 +104,8 @@ module path, and any other repository that imports the old paths, cannot
 import internal/. Give them a package of your own under pkg/ that re-exports
 what they use (type Config = cfg.Config, var Load = cfg.Load); forge reads a
 pkg/ package that imports internal/<name> as that re-export, not as the old
-layout. Prose that still says pkg/config (a README, a doc comment) is listed
-with file:line. Then run forge generate, go build ./... and forge lint.`,
+layout. Prose that still says pkg/config (a README, a doc comment, a proto
+comment you wrote, a TypeScript or JavaScript file) is listed with file:line. Then run forge generate, go build ./... and forge lint.`,
 		Upgrade:   false,
 		OptIn:     true,
 		CleanTree: true,
@@ -632,7 +636,9 @@ func (r *ipRun) planWalk() error {
 		}
 		isGo := strings.HasSuffix(rel, ".go")
 		prose := path.Ext(rel) == ".md" || path.Ext(rel) == ".txt"
-		if !isGo && !prose && !ipTextRewritable(rel) {
+		// rewritable, not ipTextRewritable: a .proto or a TypeScript file is
+		// read too, to rewrite forge's own proto comments and list the rest.
+		if !isGo && !prose && !rewritable(rel) {
 			return nil
 		}
 		info, err := d.Info()
@@ -686,6 +692,15 @@ func (r *ipRun) transform(rel string, src []byte, owner string) ([]byte, error) 
 			r.listMentions(rel, src)
 		}
 		return src, nil
+	case path.Ext(rel) == ".proto":
+		return r.transformProto(rel, src), nil
+	case !ipTextRewritable(rel):
+		// TypeScript and JavaScript name Go package directories only by
+		// accident: listed, never rewritten.
+		if !forgeOwned(src) {
+			r.listMentions(rel, src)
+		}
+		return src, nil
 	}
 	if forgeOwned(src) {
 		return src, nil
@@ -695,6 +710,51 @@ func (r *ipRun) transform(rel string, src []byte, owner string) ([]byte, error) 
 		r.rep.Rewrites = append(r.rep.Rewrites, fmt.Sprintf("%s: %s", rel, r.moveSummary(mentionPackages(src, r.module, r.moving))))
 	}
 	return out, nil
+}
+
+// ipForgeProtoComments are the comment lines forge's config proto templates
+// (config.proto.tmpl, frontend_config.proto.tmpl) wrote from v1.0.0 to v1.18
+// that name a moved package — every one, from their git history. They are
+// forge's text, in a file the project owns from birth: rewritten as the
+// templates render them since v1.19.0. Any other proto mention is the
+// project's own and is listed.
+var ipForgeProtoComments = []string{
+	"// produces a typed Go config loader in pkg/config/config_gen.go.",
+	"// What forge generates per binary: a typed config + Load in pkg/config, a",
+	"//     own Go package — and pkg/config/config_gen.go imports exactly ONE",
+}
+
+// transformProto rewrites the comment lines forge wrote into a proto
+// (ipForgeProtoComments) for the packages moving, and lists every other
+// mention the file still has.
+func (r *ipRun) transformProto(rel string, src []byte) []byte {
+	if forgeOwned(src) {
+		return src
+	}
+	lines := strings.SplitAfter(string(src), "\n")
+	var moved []ipPackage
+	for i, line := range lines {
+		body := strings.TrimRight(line, "\r\n")
+		if !slices.Contains(ipForgeProtoComments, body) {
+			continue
+		}
+		next := body
+		for _, p := range r.moving {
+			if strings.Contains(next, p.legacy) {
+				next = strings.ReplaceAll(next, p.legacy, p.internal)
+				if !slices.ContainsFunc(moved, func(q ipPackage) bool { return q.name == p.name }) {
+					moved = append(moved, p)
+				}
+			}
+		}
+		lines[i] = next + line[len(body):]
+	}
+	out := []byte(strings.Join(lines, ""))
+	if len(moved) > 0 {
+		r.rep.Rewrites = append(r.rep.Rewrites, fmt.Sprintf("%s: forge's comments: %s", rel, r.moveSummary(moved)))
+	}
+	r.listMentions(rel, out)
+	return out
 }
 
 // moveSummary renders "pkg/config → internal/config, …" for the packages named.

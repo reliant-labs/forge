@@ -1,6 +1,6 @@
 ---
 name: deploy-frontends
-description: Bind a frontend per environment to host, hosted static hosting, a bucket or Firebase; declare build facts, runtime config and domains.
+description: Bind a frontend per environment to host, Reliant Cloud static hosting, a bucket or Firebase; declare build facts, runtime config and domains.
 ---
 
 # Frontend deployment

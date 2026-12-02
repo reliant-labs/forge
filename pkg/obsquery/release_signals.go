@@ -84,6 +84,9 @@ func (q Overview) IngressRED() (Stmt, error) {
 // routeChange (a client-side one); an error is a span of the errors or
 // record-exception scope with an error status (a console.error of a plain
 // string has none, and is no error); a request is a fetch or XHR span.
+// routeChange is matched by name alone: forge-web-runtime records it on its
+// own tracer (web-runtime/src/route-changes.ts), since the SDK's interaction
+// instrumentation, which emitted the SDK's, is off.
 const (
 	browserViewExpr    = "SpanName IN ('documentLoad', 'routeChange')"
 	browserLoadExpr    = "SpanName = 'documentLoad'"

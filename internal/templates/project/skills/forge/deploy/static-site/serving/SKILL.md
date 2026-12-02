@@ -1,11 +1,11 @@
 ---
 name: deploy/static-site/serving
-description: How Reliant hosted static hosting serves a site's build — how a path resolves to a file, 404.html versus the SPA fallback, Markdown negotiation of `.md` twins, response headers from `_headers`, path redirects from `_redirects` (Netlify-subset syntax, `:splat`, `!` force, what fails a deploy, unclaimed sites), and the asset cache policy.
+description: How Reliant Cloud static hosting serves a site's build — how a path resolves to a file, 404.html versus the SPA fallback, Markdown negotiation of `.md` twins, response headers from `_headers`, path redirects from `_redirects` (Netlify-subset syntax, `:splat`, `!` force, what fails a deploy, unclaimed sites), and the asset cache policy.
 ---
 
-# How hosted static hosting serves a build
+# How Reliant Cloud static hosting serves a build
 
-## How hosted static hosting resolves a path
+## How Reliant Cloud static hosting resolves a path
 
 A request for `/books/view?id=…` is served `books/view.html`. The export
 writes one `.html` file per route because `trailingSlash` is off, and the
@@ -133,7 +133,7 @@ that serves the URLs but cannot read it (it lacks `shape-release-urls`).
 ## Markdown negotiation
 
 An agent that sends `Accept: text/markdown` can be served a page's Markdown
-twin instead of its HTML. Opt in per frontend, per env, on Reliant hosting
+twin instead of its HTML. Opt in per frontend, per env, on Reliant Cloud
 only:
 
 ```kcl

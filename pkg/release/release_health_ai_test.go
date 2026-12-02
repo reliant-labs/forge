@@ -11,11 +11,11 @@ import (
 // policy fails on none of them (llm-agent-observability decision 9: new
 // findings warn first).
 func TestAICodesAreFindings(t *testing.T) {
-	n := len(HealthFindings)
-	if !reflect.DeepEqual(HealthFindings[n-3:], []string{HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}) || HealthFindings[n-4] != HealthA11yRegressed {
+	n := len(HealthFindings) - len(InferenceFindings) // the inference codes follow the AI ones
+	if !reflect.DeepEqual(HealthFindings[n-3:n], []string{HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}) || HealthFindings[n-4] != HealthA11yRegressed {
 		t.Errorf("HealthFindings = %v: the AI codes must be appended at the end", HealthFindings)
 	}
-	if !reflect.DeepEqual(AIFindings, HealthFindings[n-3:]) {
+	if !reflect.DeepEqual(AIFindings, HealthFindings[n-3:n]) {
 		t.Errorf("AIFindings = %v", AIFindings)
 	}
 	if HealthAIErrorRate != "ai_error_rate" || HealthAILatency != "ai_latency" || HealthAIToolErrors != "ai_tool_errors" {

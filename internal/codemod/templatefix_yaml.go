@@ -14,7 +14,7 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "golangci-append-assign",
-		version: "v1.12.0",
+		version: "v1.24.0",
 		short:   "Stop .golangci.yml flagging the append(buf[:0], src...) buffer-reuse idiom as gocritic appendAssign (forge#2920)",
 		long: `Add the scaffolded .golangci.yml's appendAssign exclusion to an edited copy.
 
@@ -32,7 +32,7 @@ rule under linters.exclusions.rules is listed with the rule to add.`,
 	})
 	registerTemplateFix(templateFix{
 		name:    "taskfile-short-skip-summary",
-		version: "v1.12.0",
+		version: "v1.24.0",
 		short:   "Make task test:short report the tests testkit.Slow skipped, through forge test capture --no-record (forge#2922)",
 		long: `Route an edited Taskfile.yml's test:short through forge test capture.
 

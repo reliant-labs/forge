@@ -47,9 +47,12 @@ type releasesShowDoc struct {
 	// Files are the release's file artifacts — the files its builds declared
 	// as outputs and the build-only binaries it shipped — by artifact name.
 	// Absent when the release records none or its artifacts could not be read.
-	Files     []showFile `json:"files,omitempty"`
-	Warnings  []string   `json:"warnings,omitempty"`
-	Suggested []string   `json:"suggested,omitempty"`
+	Files []showFile `json:"files,omitempty"`
+	// Models are the models the release records (forge.Model): each one's
+	// ModelPack digest and modelcar image digest. Absent when it records none.
+	Models    []release.ModelRecord `json:"models,omitempty"`
+	Warnings  []string              `json:"warnings,omitempty"`
+	Suggested []string              `json:"suggested,omitempty"`
 }
 
 // showFile is one file artifact of the shown release.
@@ -118,6 +121,7 @@ var releasesShowSchema = obsout.Schema{
 		"changes.summaries_missing", "changes_note",
 		"migrations", "migrations.status", "migrations.path",
 		"files", "files.name", "files.path", "files.sha256", "files.size", "files.platforms",
+		"models", "models.name", "models.repository", "models.digest", "models.modelcar_repository", "models.modelcar_digest",
 		"warnings", "suggested",
 	}, prefixed("entry.", entryFields)...),
 }
@@ -292,6 +296,7 @@ func showFilesOf(ctx context.Context, b releasesBackend, doc *releasesShowDoc, v
 		return
 	}
 	doc.Files = releaseFiles(*rel)
+	doc.Models = rel.Models()
 }
 
 // releaseFiles is r's file artifacts in name order.
@@ -489,6 +494,11 @@ func renderReleasesShow(w io.Writer, doc releasesShowDoc) {
 			rows = append(rows, []string{f.Name, humanFileSize(f.Size), emptyDash(strings.Join(f.Platforms, ",")), emptyDash(shortHex(f.SHA256))})
 		}
 		obsout.Table(w, []string{"FILE", "SIZE", "PLATFORM", "SHA256"}, rows, 80)
+	}
+
+	if len(doc.Models) > 0 {
+		fmt.Fprintf(w, "\nmodels\n")
+		renderModelRecords(w, "  ", doc.Models)
 	}
 
 	if doc.Changes != nil {

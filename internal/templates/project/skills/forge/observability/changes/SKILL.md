@@ -21,11 +21,11 @@ recreated or re-instrumented.
 
 **Status: beta.** The evaluation SDK below ships, and so does the declaration
 (`changes.yaml` at the project root, shipped in every release, with generated
-typed accessors: `docs/changes.md`). On Reliant hosting the platform delivers
+typed accessors: `docs/changes.md`). On Reliant Cloud the platform delivers
 each environment's snapshot to its static sites and hosted backends, and the
 console's Experiments page (labelled Beta) steers it and shows whether a
 change's revision has reached the environment's apps. Apps not on Reliant
-hosting cannot fetch a snapshot yet (below). Until a snapshot reaches an app,
+Cloud cannot fetch a snapshot yet (below). Until a snapshot reaches an app,
 every call site gets the default written in code, so it is safe to ship
 evaluation code now.
 
@@ -41,6 +41,12 @@ changes:
     variants: { control: false, treatment: true }
 ```
 
+A change whose variants render on a page may add
+`preview_url: "https://example.com/?checkout={variant}"`: the console's
+Experiments page links each variant to that URL, with `{variant}` replaced by
+its name. It must be an absolute http(s) URL holding `{variant}` and no other
+placeholder. A backend change leaves it out, and no link is shown.
+
 `reliant forge generate` writes one accessor per change
 (`internal/changes/changes_gen.go`, `src/lib/changes_gen.ts`) whose fallback is
 the declared default. The control plane refuses to launch a variant the
@@ -49,7 +55,7 @@ environment's deployed release does not declare.
 ## Evaluate in Go
 
 The app reads the environment's policy snapshot from a file the platform keeps
-current (on Reliant hosting, `FORGE_CHANGES_FILE` names it). Evaluation is
+current (on Reliant Cloud, `FORGE_CHANGES_FILE` names it). Evaluation is
 local: no network call per request.
 
 ```go
@@ -67,7 +73,7 @@ snapshot, so every call site gets the default written in code; a file that
 does not parse keeps the last good snapshot and logs once. The file is re-read
 every 10s. `String`, `Float64` and `Decode` read the other value types.
 
-### Not on Reliant hosting
+### Not on Reliant Cloud
 
 An app on its own cluster or host fetches the same snapshot from the control
 plane, with an access token carrying `changes:read` (it reads one
@@ -87,7 +93,7 @@ control plane on 443, and open the store with
 last good snapshot and backing off on errors. The browser never holds the
 token: serve `/_forge/changes.json` from your server with
 `fetchChangesSnapshot` (`@reliantlabs/forge-web-runtime/changes-server`).
-Details: forge `docs/changes.md`, "Apps not on Reliant hosting".
+Details: forge `docs/changes.md`, "Apps not on Reliant Cloud".
 
 Prefer the OpenFeature API? Register the provider and keep call sites
 vendor-neutral:

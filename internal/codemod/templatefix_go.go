@@ -16,7 +16,7 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "observe-chain-logger",
-		version: "v1.12.0",
+		version: "v1.24.0",
 		short:   "Let each contract package's observe_chain.go log to the component's own Deps.Logger, not slog.Default (forge#2927)",
 		long: `Point each internal package's owned observe_chain.go at the component's own logger.
 
@@ -40,7 +40,7 @@ method on logger itself (logger.Info, ...) is listed, not rewritten: a nil
 	})
 	registerTemplateFix(templateFix{
 		name:    "cmd-server-config",
-		version: "v1.12.0",
+		version: "v1.24.0",
 		short:   "Add the exported cmd.ServerConfig to the command tree's owned serve.go, so a test can boot the server root in-process (forge#2903)",
 		long: `Add ServerConfig to cmd/<bin>/cmd/serve.go.
 

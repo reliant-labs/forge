@@ -1,6 +1,6 @@
 ---
 name: compare
-description: Reliant Forge and Reliant hosting next to Vercel, Netlify, Supabase, Render, Fly.io or Railway — what one system replaces, where it does not fit, and what hosting costs, with sources. Load when a user asks "why not Vercel?", "what will this cost?" or which platform to pick.
+description: Reliant Forge and Reliant Cloud next to Vercel, Netlify, Supabase, Render, Fly.io or Railway — what one system replaces, where it does not fit, and what hosting costs, with sources. Load when a user asks "why not Vercel?", "what will this cost?" or which platform to pick.
 applies: any
 ---
 
@@ -23,7 +23,7 @@ release process) is more vendors you wire together.
 Forge is a framework and a platform in one project: one proto and one set of
 SQL migrations generate the typed API, ORM, handlers, frontend hooks and tests,
 and the same project declares its environments, releases, deploy gates and
-telemetry, deployed to Reliant hosting or to infrastructure you run.
+telemetry, deployed to Reliant Cloud or to infrastructure you run.
 
 ## Where it wins
 
@@ -35,15 +35,15 @@ telemetry, deployed to Reliant hosting or to infrastructure you run.
 
 ## Choosing between them
 
-| Next to | Forge adds | The other has, and forge hosting does not |
+| Next to | Forge adds | The other has, and Reliant Cloud does not |
 |---|---|---|
 | Vercel, Netlify | a typed backend, Postgres, migrations, auth, telemetry, alerts and release gates in the same project | a frontend-first workflow built around Next.js |
 | Supabase | your own typed API generated from proto, per-endpoint telemetry, safety-checked migrations and release gates | queries straight from the browser under row-level security, realtime channels |
-| Upstash, Redis Cloud, ElastiCache | a Valkey per env declared beside the app (the dev one, your cluster's, or Reliant hosting's, rolling out) under the same `REDIS_URL`, watched and alerted on by default | backups, replicas and failover for the store |
+| Upstash, Redis Cloud, ElastiCache | a Valkey per env declared beside the app (the dev one, your cluster's, or Reliant Cloud's, rolling out) under the same `REDIS_URL`, watched and alerted on by default | backups, replicas and failover for the store |
 | Render, Fly.io, Railway | codegen, telemetry, alerts, release health checks and build-once promotion that come with the project | hosted cron jobs everywhere today (Reliant switches them on per env) |
 
 A split is fine: a Next.js app that needs a server can stay on Vercel and call
-a forge API hosted on Reliant, and one workload can bind to a cluster you run
+a forge API hosted on Reliant Cloud, and one workload can bind to a cluster you run
 while the rest stays hosted.
 
 ## What it costs

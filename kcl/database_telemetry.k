@@ -32,7 +32,7 @@ Per database (kcl/schema.k ManagedDatabase):
                                                       of the operator's
 
 The operator default is one target per cluster that holds a defaulted
-database (forge.OnCluster; on hosting the operator is the platform's). It is
+database (forge.OnCluster; on Reliant Cloud the operator is the platform's). It is
 found by the label the CloudNativePG chart and manifest put on it,
 `app.kubernetes.io/name: cloudnative-pg`, in every namespace. Declaring your
 own Telemetry with its service name (`cloudnative-pg`, or

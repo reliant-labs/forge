@@ -42,7 +42,7 @@ What it does for you:
   the batch sent once at exit within 300 ms and dropped on failure. Telemetry
   never slows or fails a command.
 
-**Endpoint.** On Reliant hosting, send to the keyed ingest
+**Endpoint.** On Reliant Cloud, send to the keyed ingest
 `https://ingest.reliantlabs.dev/k/<key>/v1/logs` with a **native** ingest key
 for the project's environment. A native key is public like a browser key (it
 ships in the binary): it admits logs only, needs no Origin, and has stricter

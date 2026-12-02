@@ -30,7 +30,7 @@ Name the workload, never the hostname:
 | **Hosted** (the referrer is a frontend or a workload bound to `forge.OnHosted`) | The control plane: it allocates hostnames and rewrites the document when one moves. | The control plane, after every StaticSite sync (the release carries none). |
 | Everything else (host, compose, cluster, `OnFirebase` / `OnBucket`) | forge, **at render time**: a route to the workload → a custom domain on its exposed port → its host `listen_ports` → a frontend's `port`. | forge: `public/config.js` in dev, per env on a Firebase / bucket deploy. |
 
-Unknown names are refused at load; off hosting, so is a URL forge cannot know at render time (a host service without `listen_ports`).
+Unknown names are refused at load; off Reliant Cloud, so is a URL forge cannot know at render time (a host service without `listen_ports`).
 
 A hosted site's own hostname is not a field: `forge domain add` (see `deploy`).
 
@@ -42,7 +42,7 @@ wl.api | {env = {CORS_ORIGINS = forge.WorkloadURL {workload = "web"}}}
 
 ## A frontend hosted elsewhere, calling a forge API
 
-A frontend you keep on Vercel, Netlify or your own host can call a forge API on Reliant hosting (or any env). forge does not build or serve that frontend, so nothing above resolves its URL: the two halves are literal values.
+A frontend you keep on Vercel, Netlify or your own host can call a forge API on Reliant Cloud (or any env). forge does not build or serve that frontend, so nothing above resolves its URL: the two halves are literal values.
 
 1. **Give the API a hostname on the frontend's own registrable domain.** The session cookie forge's sign-in sets is `SameSite=Lax`, so a browser sends it only to the same *site*. `app.example.com` and `api.example.com` are the same site. `my-app.vercel.app` and the API's platform hostname are not, and there every call after sign-in answers 401. With no sign-in (public RPCs only), any hostname works.
 

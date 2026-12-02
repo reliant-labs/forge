@@ -125,7 +125,7 @@ its tools share one model of the app instead of being glued together:
 9. [Tests against a real Postgres that still run in the fast tier](docs/why-forge.md#real-fast-tests)
 10. [Production from the first commit, with the whole stack on your laptop](docs/why-forge.md#prod-from-day-0)
 11. [Adopt it piece by piece in any repo, and keep the tools you already run](docs/why-forge.md#start-anywhere)
-12. [Reliant hosting wires Postgres, secrets, telemetry and domains from your declarations](docs/why-forge.md#hosting-knows-your-app) _(hosted)_
+12. [Reliant Cloud wires Postgres, secrets, telemetry and domains from your declarations](docs/why-forge.md#hosting-knows-your-app) _(hosted)_
 
 Each reason, how it works and the checked benefits that back it: [docs/why-forge.md](docs/why-forge.md).
 Every benefit: [docs/benefits.md](docs/benefits.md). From a terminal or an agent: `forge why`.
@@ -182,7 +182,7 @@ database is seeded with foreign-key-coherent rows that satisfy every constraint
 your schema declares, so the app boots alive instead of empty.
 
 When you want it online, `forge env deploy staging` builds a release once and
-deploys it. A new project's staging and prod are bound to Reliant hosting; the
+deploys it. A new project's staging and prod are bound to Reliant Cloud; the
 same environments deploy to a Kubernetes cluster you run, or as host processes,
 by changing where each workload is bound. Before you call a change done:
 `forge generate && forge lint && go build ./... && task test`.
@@ -348,7 +348,7 @@ it:
 - A middleware chain in a `serve.go` you own and can reorder.
 - `pkg/` as a library you import, not a framework you live inside.
 - Each workload binds to a host process, Compose, a cluster you operate or
-  Reliant hosting, in the same KCL. It deploys code it never compiled, in any
+  Reliant Cloud, in the same KCL. It deploys code it never compiled, in any
   language: our own control plane builds three services out of a separate
   repository that Forge never compiles.
 

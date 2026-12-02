@@ -197,3 +197,67 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// TestParsePreviewURL: preview_url is optional, kept as written, and carried
+// into the shape; a change without one projects exactly as before.
+func TestParsePreviewURL(t *testing.T) {
+	src := "version: 1\nchanges:\n" +
+		"  hero-copy:\n    type: string\n    default: control\n    preview_url: \"https://reliantlabs.io/?hero={variant}\"\n    variants: {control: Ship faster, bold: Deploy now}\n" +
+		"  ranking:\n    type: bool\n    default: control\n    variants: {control: false, treatment: true}\n"
+	d, err := Parse(FileName, []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Changes[0].PreviewURL; got != "https://reliantlabs.io/?hero={variant}" {
+		t.Errorf("hero-copy preview_url = %q", got)
+	}
+	if got := d.Changes[1].PreviewURL; got != "" {
+		t.Errorf("ranking declares no preview_url, got %q", got)
+	}
+	shape := release.Shape{Kind: release.EnvSelfManaged, Changes: d.Shape()}
+	if err := shape.Validate(); err != nil {
+		t.Fatalf("the projected shape does not validate: %v", err)
+	}
+	if got := shape.Changes["hero-copy"].PreviewURL; got != "https://reliantlabs.io/?hero={variant}" {
+		t.Errorf("shape preview_url = %q", got)
+	}
+	raw, err := json.Marshal(shape.Canonical().Changes["ranking"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "preview_url") {
+		t.Errorf("a change without a preview URL carries the key: %s", raw)
+	}
+}
+
+// TestParseRefusesABadPreviewURL: each refusal names the file, the line of
+// the value and the change, and says how to fix it.
+func TestParseRefusesABadPreviewURL(t *testing.T) {
+	doc := func(value string) string {
+		return "version: 1\nchanges:\n  hero-copy:\n    type: bool\n    default: a\n    preview_url: " + value + "\n    variants: {a: true}\n"
+	}
+	const at = `changes.yaml:6: change "hero-copy": preview_url `
+	for name, tc := range map[string]struct{ value, want string }{
+		"no placeholder": {`https://example.com/?hero=bold`, at + "must contain {variant}, where each variant's name goes (e.g. https://example.com/?hero={variant}); " +
+			"a change with no page to show (a backend change) leaves preview_url out"},
+		"other placeholder": {`"https://example.com/{name}?v={variant}"`, at + `has the placeholder "{name}"`},
+		"stray brace":       {`"https://example.com/{variant}}"`, at + `has a stray "}"`},
+		"javascript":        {`"javascript:alert({variant})"`, at + "must be an absolute http or https URL"},
+		"relative":          {`"/checkout?v={variant}"`, at + "must be an absolute http or https URL"},
+		"user info":         {`"https://bob:pw@example.com/{variant}"`, at + "carries user info"},
+		"too long":          {`"https://example.com/{variant}?` + strings.Repeat("x", release.MaxChangePreviewURL) + `"`, at + "is 2078 bytes (at most 2048)"},
+		"empty":             {`""`, at + "is empty"},
+		"a mapping":         {`{url: x}`, `changes.yaml:6: change "hero-copy": preview_url must be a string`},
+		"a list":            {`[x]`, `changes.yaml:6: change "hero-copy": preview_url must be a string`},
+		"null":              {`~`, `changes.yaml:6: change "hero-copy": preview_url must be a string`},
+	} {
+		_, err := Parse(FileName, []byte(doc(tc.value)))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want an error containing %q", name, err, tc.want)
+		}
+	}
+	if _, err := Parse(FileName, []byte(doc("https://example.com/?v={variant}\n    url: x"))); err == nil ||
+		!strings.Contains(err.Error(), `unknown field "url" (expected description, type, default, variants, preview_url)`) {
+		t.Errorf("an unknown field does not list preview_url: %v", err)
+	}
+}

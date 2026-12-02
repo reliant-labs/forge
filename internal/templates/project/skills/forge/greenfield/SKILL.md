@@ -1,6 +1,6 @@
 ---
 name: greenfield
-description: A Reliant Forge app with an API, from an empty directory to a deployed release — `forge project new` with every service named up front and the flags that matter, evolving the schema with migrations, where business logic goes, running it locally (`forge env up`), and shipping it to Reliant hosting.
+description: A Reliant Forge app with an API, from an empty directory to a deployed release — `forge project new` with every service named up front and the flags that matter, evolving the schema with migrations, where business logic goes, running it locally (`forge env up`), and shipping it to Reliant Cloud.
 ---
 
 # Greenfield: an app with an API, end to end
@@ -104,7 +104,7 @@ env's `<project>-dev-api` port, printed in the launch banner. Depth: `dev`,
 
 ## Ship it
 
-Asked to publish or deploy? **Reliant hosting is the default**: a new project's
+Asked to publish or deploy? **Reliant Cloud is the default**: a new project's
 `staging` and `prod` already bind its services, workers, jobs, managed Postgres
 and static frontend to it:
 
@@ -124,7 +124,7 @@ Free static hosting covers one organization per person, with no limit on its
 sites (each env's site is one; 1 GiB stored per site, 10 GiB stored and 10 GiB
 of transfer a month in total). A static site in another of their
 organizations, or any compute (service, worker, job, managed DB, image build),
-needs hosting billing.
+needs Reliant Cloud billing.
 Without it the deploy is **queued, not refused**: `env deploy` exits **7** with
 the billing link; give it to the user, don't retry. Under Reliant never ask for
 `forge login`. Depth: `deploy`, `deploy/hosting`, `deploy/static-site`.

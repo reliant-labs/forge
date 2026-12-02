@@ -380,7 +380,7 @@ func TestRenderReadmeTable(t *testing.T) {
 		t.Error("a category with no headline entries has a row")
 	}
 	// All-forge headlines need no availability legend.
-	if strings.Contains(got, "Reliant hosting") {
+	if strings.Contains(got, "Reliant Cloud") {
 		t.Error("an all-forge table carries the availability legend")
 	}
 }
@@ -406,7 +406,7 @@ benefits:
 	for _, want := range []string{
 		"[Backups](docs/benefits.md#a) _(hosted)_",
 		"[Review](docs/benefits.md#c) _(Reliant)_",
-		"_(hosted)_ needs Reliant hosting, _(Reliant)_ needs the Reliant harness; everything else",
+		"_(hosted)_ needs Reliant Cloud, _(Reliant)_ needs the Reliant harness; everything else",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("README table lacks %q:\n%s", want, got)

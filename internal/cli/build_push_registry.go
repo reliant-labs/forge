@@ -318,6 +318,12 @@ func resolvePushPlan(opts buildOptions, declared *KCLEntities) (pushPlan, error)
 	if opts.env == "" {
 		return pushPlan{}, errPushNeedsEnv()
 	}
+	if len(dests) == 0 && envReleasesOnlyModels(declared) {
+		// A serving-only env (forge.Manifests + forge.Model): its release
+		// content is model digests already in their registries, so --push
+		// has nothing to push and the cut records the models.
+		return plan, nil
+	}
 	if len(dests) == 0 {
 		return pushPlan{}, noPushableImagesError(fmt.Sprintf("forge env build %s --push", opts.env), opts.env, declared)
 	}

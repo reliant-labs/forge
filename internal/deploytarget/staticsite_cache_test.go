@@ -80,7 +80,7 @@ func uploadTree(t *testing.T, spec StaticSiteSpec, files map[string]string) map[
 }
 
 // TestStaticSiteDefaultCachePolicy pins the OnBucket default when a frontend
-// declares no cache_control: the same policy OnFirebase and hosted static
+// declares no cache_control: the same policy OnFirebase and Reliant Cloud static
 // hosting serve. The entry documents and the runtime config are never
 // uploaded cacheable (GCS would otherwise serve them max-age=3600, so a
 // deploy or a config-only promotion stays invisible for an hour), and the

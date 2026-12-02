@@ -28,6 +28,7 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/observe/metrics"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // obsDeps are the seams a verb reaches the world through. The zero value is
@@ -48,6 +49,9 @@ type obsDeps struct {
 	InstanceRecords instanceRecords
 	// Release looks up the release live in env at a moment.
 	Release func(ctx context.Context, env string, at time.Time) (*liveRelease, error)
+	// ReleaseModels reads the models a release of env records (forge.Model).
+	// nil skips them (the hosted MCP tools have no ledger to read).
+	ReleaseModels func(ctx context.Context, env, version string) ([]release.ModelRecord, error)
 	// Now is the clock.
 	Now func() time.Time
 	// Stdout and Stderr are the verb's writers.
@@ -107,6 +111,7 @@ func defaultObsDeps(cmd *cobra.Command) obsDeps {
 		HostedDev:       openObsHostedDev,
 		InstanceRecords: machineInstanceRecords,
 		Release:         liveReleaseAt,
+		ReleaseModels:   releaseModelsOf,
 		Now:             time.Now,
 		Stdout:          cmd.OutOrStdout(),
 		Stderr:          cmd.ErrOrStderr(),
@@ -132,6 +137,9 @@ func overrideObsDeps(d *obsDeps, o *obsDeps) {
 	}
 	if o.Cloud != nil {
 		d.Cloud = o.Cloud
+	}
+	if o.ReleaseModels != nil {
+		d.ReleaseModels = o.ReleaseModels
 	}
 	if o.HostedDev != nil {
 		d.HostedDev = o.HostedDev

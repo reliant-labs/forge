@@ -15,7 +15,7 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "pre-push-pushed-refs",
-		version: "v1.15.0",
+		version: "v1.24.0",
 		short:   "Let the scaffolded pre-push hook push a ref whose commits the remote already has (a release tag), and find `reliant forge`",
 		long: `Replace an unedited .githooks/pre-push with forge's current hook.
 
@@ -25,7 +25,7 @@ tag on a commit main had already pushed ('git push origin v1.2.0' a commit
 later) failed. It also ran a bare 'forge', which under Reliant is absent or a
 stale 'go install'.
 
-Since v1.15.0 the hook lets through a ref whose commits the destination's
+Since v1.19.0 the hook lets through a ref whose commits the destination's
 remote-tracking refs already have (they were gated when pushed), and lints
 with $FORGE_BIN, else forge on PATH, else 'reliant forge', refusing the push
 when it finds none.

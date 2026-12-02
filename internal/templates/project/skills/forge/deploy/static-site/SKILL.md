@@ -1,6 +1,6 @@
 ---
 name: deploy/static-site
-description: Ship a landing page, marketing/docs site, SPA or PWA with Reliant Forge — no backend needed. When forge is the right call for one, `project new --kind site` (new or adopted), the static export, hosted static hosting (platform owns bucket + CDN; free in one organization per person, with no limit on its sites) or your own bucket, custom domains, and the build-once → promote release flow.
+description: Ship a landing page, marketing/docs site, SPA or PWA with Reliant Forge — no backend needed. When forge is the right call for one, `project new --kind site` (new or adopted), the static export, Reliant Cloud static hosting (platform owns bucket + CDN; free in one organization per person, with no limit on its sites) or your own bucket, custom domains, and the build-once → promote release flow.
 applies: any
 ---
 
@@ -15,7 +15,7 @@ files on a host is the part that is hard to retrofit later:
 
 - **Environments from day 0**: a `staging` that promotes the exact bytes to
   `prod`, not a rebuild that happens to look the same.
-- **Hosted static hosting.** `forge.OnHosted {}` publishes to the control
+- **Reliant Cloud static hosting.** `forge.OnHosted {}` publishes to the control
   plane: the platform owns the bucket, the CDN and the hostname. Every hosted
   site is served through the CDN edge: hashed assets cached at the edge, the
   entry document and `config.js` revalidated on every load, so a deploy is
@@ -117,16 +117,16 @@ A frontend states where it runs in each env's `deploy/kcl/<env>/main.k`:
 | `forge.OnBucket {bucket = ...}` | your own bucket: `releases/<digest>/` + `live/`, the asset dir uploaded immutable and everything else `no-cache` (unless `cache_control` says otherwise), then CDN invalidation |
 | `forge.OnFirebase {project, site}` | `firebase deploy` |
 
-Hosted static hosting accepts only a static export. **Free static hosting
+Reliant Cloud static hosting accepts only a static export. **Free static hosting
 covers one organization per person** (one they founded), with no billing and no
 limit on the number of sites there. Each env's deployed site is one site, so a
-new site's `staging` and `prod`, both bound to hosting, deploy free in that
+new site's `staging` and `prod`, both bound to Reliant Cloud, deploy free in that
 organization. The caps are 1 GiB stored per site, 10 GiB stored in total
 (retained releases included) and 10 GiB of transfer a month. A static site in
-any of the person's other organizations without hosting billing is queued with
+any of the person's other organizations without Reliant Cloud billing is queued with
 `STATIC_FREE_TIER_EXCEEDED` (the fix: move the free hosting organization to it
-in organization settings, or enable hosting billing there), and any hosted
-workload or managed database needs hosting billing too. Either way the deploy
+in organization settings, or enable Reliant Cloud billing there), and any hosted
+workload or managed database needs Reliant Cloud billing too. Either way the deploy
 is queued, not refused, until it is set up (exit 7, with the billing link;
 `deploy/hosting`).
 
@@ -378,7 +378,7 @@ switch `output` to `standalone` and ship the frontend as a workload instead
 
 ## How the hosted origin serves the build
 
-Three files in the build change how hosted static hosting serves it, all at
+Three files in the build change how Reliant Cloud static hosting serves it, all at
 the site's root and all shipped in the release: `404.html` (real 404s
 instead of the SPA fallback), `_headers` (response headers) and
 `_redirects` (path redirects, e.g.

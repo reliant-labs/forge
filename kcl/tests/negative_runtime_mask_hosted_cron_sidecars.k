@@ -1,7 +1,7 @@
 """
 Negative test — a HOSTED cron's sidecar must be native (ADR 0002 §3).
 
-Hosting runs sidecars on every kind it runs, a cron's included, but a Job's pod
+Reliant Cloud runs sidecars on every kind it runs, a cron's included, but a Job's pod
 finishes only when every regular container exits. A plain sidecar runs until
 it is killed, so the run would never complete: it would hold its metered
 reservation to its deadline and, under concurrencyPolicy Forbid, skip every

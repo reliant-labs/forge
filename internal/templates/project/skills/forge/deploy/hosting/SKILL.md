@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting
-description: Reliant hosting for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, free envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
+description: Reliant Cloud for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant Cloud — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, free envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
 ---
 
 # Hosted by default
@@ -144,7 +144,7 @@ client id (`forge-cli-claimable/<project>/<env>`), so it can never pass for a
 
 | Gate | What happens | Clear it |
 |---|---|---|
-| **Billing** — a hosted workload or database, or a static site outside the person's one free hosting organization, and the org has no pay-as-you-go hosting billing (a machine plan is not it) | The deploy is **queued, not refused**: built, recorded, promoted, held (rollout phase `HELD`). `env deploy` prints waiting-on/why/do/link and **exits 7**; `env status` also exits 7; `--json` carries the same facts | Someone who can manage billing for the org enables it in Reliant → Settings → Billing (the printed link goes there). Nothing to re-run: the Stripe webhook releases it. Block with `forge env deploy --wait` or `env status <env> --wait`; then `forge env smoke <env>` |
+| **Billing** — a hosted workload or database, or a static site outside the person's one free hosting organization, and the org has no pay-as-you-go Reliant Cloud billing (a machine plan is not it) | The deploy is **queued, not refused**: built, recorded, promoted, held (rollout phase `HELD`). `env deploy` prints waiting-on/why/do/link and **exits 7**; `env status` also exits 7; `--json` carries the same facts | Someone who can manage billing for the org enables it in Reliant → Settings → Billing (the printed link goes there). Nothing to re-run: the Stripe webhook releases it. Block with `forge env deploy --wait` or `env status <env> --wait`; then `forge env smoke <env>` |
 | **Over the ceiling** or **monthly budget**, **billing unknown**, **spend cap reached** | Refused, not queued (a spend cap is deliberate: it can clear unattended) | Reduce resources, retry, or raise the budget or cap |
 
 Exit 7 is a person's turn, not a failure: relay the link to the user, do not
@@ -164,7 +164,7 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 | `sidecars`, plain or `native` (see below) | |
 | env from a literal, `forge.ManagedSecret`, `forge.DatabaseRef`, `forge.WorkloadURL`; a config-projected `forge.SecretRef` lowers to a ManagedSecret | `nodeSelector`, `tolerations`, `priorityClassName`: the platform decides placement |
 | a managed Postgres (`forge.ManagedDatabase`) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
-| static frontends on hosted static hosting (static export only) | |
+| static frontends on Reliant Cloud static hosting (static export only) | |
 
 A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
 
@@ -304,4 +304,4 @@ cluster keeps binding there.
 ## Adopting hosting in an existing project
 
 A project scaffolded before hosting was the default keeps its `_on_cluster` envs.
-To move one onto hosting, load `deploy/hosting/adopt`.
+To move one onto Reliant Cloud, load `deploy/hosting/adopt`.

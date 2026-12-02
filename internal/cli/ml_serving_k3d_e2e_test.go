@@ -1,4 +1,4 @@
-//go:build e2e
+//go:build e2e && ml_serving_e2e
 
 package cli
 
@@ -33,8 +33,6 @@ const (
 	// The CPU vLLM image, by digest (amd64, AVX2 works with --dtype float32).
 	mlServingVLLMDigestRef = "vllm/vllm-openai-cpu@sha256:b14c3a46a4b08852b32528643e070d57f3731cccb0fa33ef86d4f3b3f8ac36c4"
 	mlServingVLLMTag       = "vllm/vllm-openai-cpu:v0.34.0-x86_64"
-	// The opt-in: the test pulls ~2 GB of images and serves a model on CPU.
-	mlServingE2EEnv = "FORGE_ML_SERVING_E2E"
 	// Optional: a directory holding the model files, instead of downloading.
 	mlServingModelDirEnv = "FORGE_ML_SERVING_MODEL_DIR"
 	// Optional: leave the cluster up after the run, to debug it.
@@ -69,9 +67,13 @@ var mlServingModelFiles = []string{
 //     suite into required_gates and is display-only when it does not, and a
 //     good v3 passes.
 //
-// Opt-in, because it pulls ~2 GB of images and starts vLLM on CPU:
+// Opt-in, because it pulls ~2 GB of images and starts vLLM on CPU. The opt-in
+// is the ml_serving_e2e build tag, not an env var: e2e-suite.yml's shards
+// compile -tags e2e alone, so the test is never selected there, rather than
+// selected and skipped (its coverage ledger allows no skips). ci.yml's
+// `go vet -tags e2e,ml_serving_e2e` keeps it compiling:
 //
-//	FORGE_ML_SERVING_E2E=1 FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 90m -run TestE2EMLServing ./internal/cli/
+//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e,ml_serving_e2e -count=1 -timeout 90m -run TestE2EMLServing ./internal/cli/
 //
 // The cluster and its registry are named uniquely, created through their own
 // kubeconfig file and deleted by exact name. The machine's kubeconfig is
@@ -79,9 +81,6 @@ var mlServingModelFiles = []string{
 func TestE2EMLServingKServeCPU(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster and serves a model on CPU")
-	}
-	if os.Getenv(mlServingE2EEnv) != "1" {
-		t.Skipf("opt-in: set %s=1 (pulls ~2 GB of images, ~30 min on CPU)", mlServingE2EEnv)
 	}
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	requireDockerDaemon(t)

@@ -203,6 +203,20 @@ during the first 10 s of the page and for 5 s after each input, never while the
 page is hidden, and records at most 100 per page. Turn it off with
 `frameStalls: false`.
 
+Client-side navigations count as page views. Release health and the browser
+dashboards count a page view as a `documentLoad` span (a full page load) or a
+`routeChange` span (an in-app navigation). The SDK's own `routeChange` came from
+its interaction instrumentation, which stays off, so the runtime records one
+`routeChange` span itself each time an SPA router moves to a new route
+(`history.pushState`/`replaceState`, back/forward, or the Navigation API). The
+page load itself is left to `documentLoad`, and consecutive identical routes are
+one view. The span carries `forge.route` and `forge.route.from`, named the way
+`page_viewed` names a route: the pathname only, with `pageViews`' `basePath` and
+`routeName` when given, and every id segment as `:id`. It never carries a URL
+or a query string. It is recorded in every analytics tier, as `documentLoad` is,
+and navigations made while the SDK loads are held. Turn it off with
+`routeChanges: false`.
+
 ```ts
 import { initBrowserTelemetry } from "@reliantlabs/forge-web-runtime/telemetry";
 

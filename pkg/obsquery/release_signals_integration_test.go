@@ -161,6 +161,12 @@ func TestReleaseSignalBrowserRED(t *testing.T) {
 		fetch("a000000000000002", "Error", "503"), // failed: 5xx
 		fetch("a000000000000003", "Error", ""),    // failed: no response
 		fetch("a000000000000004", "Unset", "404"), // the page's own business
+		// A client-side navigation as forge-web-runtime records it
+		// (web-runtime/src/route-changes.ts): the SDK's interaction
+		// instrumentation, the source of the capture's routeChange spans, is
+		// off, so the runtime records its own on its own tracer. It is a page
+		// view like the SDK's.
+		runtimeRouteChange("b000000000000001", "/orders/:id", "/"),
 	}, "\n"))
 
 	st, err := obsquery.Overview{Scope: rumScopeOf("br", "env-prod")}.BrowserRED()
@@ -177,10 +183,27 @@ func TestReleaseSignalBrowserRED(t *testing.T) {
 		t.Fatal(err)
 	}
 	web, ok := got["reliant-web"]
-	// The capture: 2 documentLoad + 2 routeChange; 5 error-status spans of the
-	// errors and record-exception scopes (a console.error of a plain string has
-	// none and is no error).
-	if !ok || web.PageViews != 4 || web.PageLoads != 2 || web.JSErrors != 5 || web.Requests != 4 || web.FailedRequests != 2 || web.PageLoadP95Ms <= 0 {
+	// The capture: 2 documentLoad + 2 routeChange, plus the runtime's
+	// routeChange; 5 error-status spans of the errors and record-exception
+	// scopes (a console.error of a plain string has none and is no error).
+	if !ok || web.PageViews != 5 || web.PageLoads != 2 || web.JSErrors != 5 || web.Requests != 4 || web.FailedRequests != 2 || web.PageLoadP95Ms <= 0 {
 		t.Fatalf("browser RED = %+v", got)
 	}
+}
+
+// runtimeRouteChange is one routeChange span as forge-web-runtime records a
+// client-side navigation: on its own tracer, zero duration, the routes as
+// templates, and the page URL only as the SDK stamps it on every span.
+func runtimeRouteChange(id, route, from string) string {
+	b, _ := json.Marshal(map[string]any{
+		"Timestamp": "2026-10-19 10:00:01.000000000", "TraceId": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" + id[:1], "SpanId": id,
+		"SpanName": "routeChange", "SpanKind": "Internal", "ServiceName": "reliant-web", "ScopeName": "@reliantlabs/forge-web-runtime/routes",
+		"StatusCode": "Unset", "Duration": 0,
+		"SpanAttributes": map[string]string{
+			"component": "route-change", "forge.route": route, "forge.route.from": from,
+			"location.href": "https://app.example.com/orders/8812",
+		},
+		"ResourceAttributes": map[string]string{"reliant.env.id": "env-prod", "service.name": "reliant-web"},
+	})
+	return string(b)
 }

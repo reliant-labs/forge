@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -82,8 +83,13 @@ func TestClusterCollectorConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(noEvents, "events") {
-		t.Errorf("events = false still watches events:\n%s", noEvents)
+	if err := yaml.Unmarshal([]byte(noEvents), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range cfg["receivers"].(map[string]any)["k8sobjects"].(map[string]any)["objects"].([]any) {
+		if o.(map[string]any)["name"] == "events" {
+			t.Errorf("events = false still watches events:\n%s", noEvents)
+		}
 	}
 	c.NodeInterval = "sixty"
 	if _, err := s.ClusterCollectorConfig(c); err == nil {
@@ -247,7 +253,7 @@ func TestClusterCollectorProjectsBeforeExport(t *testing.T) {
 	if got := strings.Join(doc.Service.Pipelines["logs"].Processors, ","); got != "memory_limiter,"+inventoryProcessor+",resource,batch" {
 		t.Errorf("logs processors = %s: the projection must run on every row before export", got)
 	}
-	st := inventoryStatements()
+	st := inventoryStatements(nil)
 	if st[0] != `set(log.cache["raw"], log.body)` || st[1] != "set(log.body, {})" {
 		t.Errorf("the projection must wipe the body before copying anything back, starts %v", st[:2])
 	}
@@ -288,8 +294,13 @@ func TestClusterCollectorDropsCredentialsInTheCollector(t *testing.T) {
 	// filelog stands in for k8sobjects: it parses each line into a map
 	// body, the shape k8sobjects emits.
 	cfg := collectorDoc{Receivers: map[string]map[string]any{"filelog": {
-		"include":   []string{"/in/*.log"},
-		"operators": []any{map[string]any{"type": "json_parser", "parse_to": "body", "on_error": "send_quiet"}},
+		"include": []string{"/in/*.log"},
+		"operators": []any{
+			map[string]any{"type": "json_parser", "parse_to": "body", "on_error": "send_quiet"},
+			// The fixture's only watch record is an Event. k8sobjects
+			// identifies its resource independently of the body shape.
+			map[string]any{"type": "add", "field": `attributes["k8s.resource.name"]`, "value": "events"},
+		},
 	}}}
 	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: doc.Processors[inventoryProcessor]}, []string{inventoryProcessor}, in, "/in", "BackOff")
 	if n, want := strings.Count(raw, `"observedTimeUnixNano"`), len(inventoryFixtures()); n != want {
@@ -383,7 +394,7 @@ func TestKubernetesInventoryDecodesTheRenderedRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := KubernetesInventory{Cluster: "gpu", NodeInterval: "60s", WorkloadInterval: "300s", Events: true}
-	if s.KubernetesInventory == nil || *s.KubernetesInventory != want {
+	if s.KubernetesInventory == nil || !reflect.DeepEqual(*s.KubernetesInventory, want) {
 		t.Errorf("decoded %+v, want %+v", s.KubernetesInventory, want)
 	}
 }

@@ -8663,6 +8663,13 @@ schema KubernetesInventory:
         pods), so scraped rows join the inventory's Nodes.
 
     The rows are logs, so the env's `signals.logs` must be on.
+
+    `objects` adds further resources (forge.InventoryObject), any group,
+    CRDs included, each with the fields, labels and lists shipped for its
+    rows only, on top of the allowlist above. The collector fails at
+    startup on a resource the API server does not serve, so declare a
+    CRD-backed object only where its add-on is installed or adopted. The
+    ClusterRole gains get/list/watch on exactly each declared resource.
     """
     # How often Nodes are listed, and DaemonSets and Deployments are.
     node_interval: str = "60s"
@@ -8673,10 +8680,96 @@ schema KubernetesInventory:
     # False renders no inventory where this declaration applies: how a
     # NodeAgent turns the env-wide one off on its cluster.
     enabled: bool = True
+    # Further resources to read. Empty renders exactly the built-in ones.
+    objects: [InventoryObject] = []
 
     check:
         regex.match(node_interval, r"^[0-9]+(ms|s|m|h)$"), "KubernetesInventory.node_interval '${node_interval}' must be a duration like 60s"
         regex.match(workload_interval, r"^[0-9]+(ms|s|m|h)$"), "KubernetesInventory.workload_interval '${workload_interval}' must be a duration like 300s"
+        len({o.resource: None for o in objects}) == len(objects), "KubernetesInventory.objects declares a resource twice: k8s.resource.name is the plural alone, so keep one entry per resource"
+
+# Keys whose values carry credentials or free text: an InventoryObject
+# field or list path through one is refused (pkg/deploy
+# inventoryForbiddenSegments).
+_INVENTORY_FORBIDDEN_SEGMENTS: [str] = ["env", "envFrom", "args", "command", "annotations", "message", "note", "managedFields", "data", "stringData", "binaryData"]
+# Keys that hold a pod template, container specs or one of the above: a
+# field may name a leaf under one, never copy it whole (pkg/deploy
+# inventoryForbiddenLeaves).
+_INVENTORY_FORBIDDEN_LEAVES: [str] = ["metadata", "spec", "status", "template", "labels", "containers", "initContainers", "ephemeralContainers", "volumes", "podSets", "replicatedJobs", "trainer", "initializer", "podTemplateOverrides", "podSpecOverrides", "conditions", "ownerReferences", "jobTemplate", "containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses", "state", "lastState", "terminated", "waiting"]
+_INVENTORY_BUILTIN: [str] = ["nodes", "daemonsets", "deployments", "events"]
+
+# The reason a dotted inventory field path is refused, "" when it is fine.
+_inventory_path_problem = lambda p: str, leaf: bool -> str {
+    _segs = p.split(".")
+    _bad = [s for s in _segs if not regex.match(s, r"^[A-Za-z][A-Za-z0-9_]*$")]
+    _forbidden = [s for s in _segs if s in _INVENTORY_FORBIDDEN_SEGMENTS]
+    "segment '${_bad[0]}' is not an object key (dotted keys like status.phase)" if _bad \
+        else "it goes through '${_forbidden[0]}', which carries credentials or free text and never ships; name the fields you need beside it" if _forbidden \
+        else "it copies '${_segs[-1]}' whole, which can hold a pod template, env or messages; name its leaves or declare it under lists" if leaf and _segs[-1] in _INVENTORY_FORBIDDEN_LEAVES \
+        else ""
+}
+
+schema InventoryObject:
+    """One more resource the cluster collector reads (KubernetesInventory.
+    objects). Its rows carry `k8s.resource.name` = resource; fields,
+    labels and lists ship for those rows only.
+
+        forge.InventoryObject {
+            group = "batch", resource = "jobs"          # group "" is the core group
+            label_selector = "jobset.sigs.k8s.io/jobset-name"
+            fields = ["status.startTime", "status.active"]
+            labels = ["jobset.sigs.k8s.io/restart-attempt"]
+            lists = [forge.InventoryList {path = "metadata.ownerReferences", fields = ["kind", "name", "uid"], max = 4}]
+        }
+
+    Never env values, args, commands, annotations or messages: a path
+    through one of those keys is refused, and so is copying a pod template,
+    a job template, a container list, a container's status or state, or a
+    whole spec/status (name its leaves). A map a field does copy is
+    stripped of those keys at any depth before it ships. Conditions
+    (type, status, reason, lastTransitionTime) already ship for every row.
+    """
+    # The API group; "" is the core group (pods).
+    group: str = ""
+    # The resource plural, e.g. "pods", "workloads".
+    resource: str
+    # "watch" ships every transition and deletion, the object inside the
+    # envelope `{type, object}`; "pull" lists them every `interval`.
+    mode: "watch" | "pull" = "watch"
+    interval: str = "300s"
+    # Empty reads every namespace.
+    namespaces: [str] = []
+    label_selector: str = ""
+    # Dotted paths copied when present ("spec.queueName"). A map named
+    # whole ships flattened to dotted keys, any key through a refused key
+    # dropped however deep (a quantity map ships unchanged); a list never
+    # ships as a field, only declared under lists.
+    fields: [str] = []
+    # metadata.labels keys shipped beside the built-in ones.
+    labels: [str] = []
+    lists: [InventoryList] = []
+
+    check:
+        resource, "InventoryObject.resource is required: the resource plural, e.g. pods (group '${group}')"
+        resource not in _INVENTORY_BUILTIN, "InventoryObject '${resource}' is already collected by KubernetesInventory; remove it from objects"
+        mode == "watch" or regex.match(interval, r"^[0-9]+(ms|s|m|h)$"), "InventoryObject '${resource}': interval '${interval}' must be a duration like 300s"
+        all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryObject '${resource}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
+        all l in labels { l }, "InventoryObject '${resource}': an empty label key"
+        all l in lists { l.path != "status.conditions" and l.path != "spec.template.spec.containers" }, "InventoryObject '${resource}': status.conditions and spec.template.spec.containers already ship for every object; remove that list"
+
+schema InventoryList:
+    """A list of maps an InventoryObject ships element by element: each of
+    the first `max` elements projected onto `fields`, dotted paths into the
+    element ("state.terminated.reason")."""
+    path: str
+    fields: [str]
+    max: int = 8
+
+    check:
+        _inventory_path_problem(path, False) == "", "InventoryList '${path}': ${_inventory_path_problem(path, False)}"
+        fields, "InventoryList '${path}' names no fields"
+        all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryList '${path}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
+        1 <= max <= 64, "InventoryList '${path}': max ${max} must be 1..64"
 
 # Alert durations are one or more <int><unit> groups, unit in s m h ("90s", "5m",
 # "1h30m"): exactly what Go's time.ParseDuration reads, so the evaluator and

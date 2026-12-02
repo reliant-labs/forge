@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -105,7 +106,154 @@ var inventoryLists = []struct {
 	max    int
 }{
 	{[]string{"spec", "template", "spec", "containers"}, []string{"name", "image"}, 8},
-	{[]string{"status", "conditions"}, []string{"type", "status", "reason"}, 16},
+	{[]string{"status", "conditions"}, []string{"type", "status", "reason", "lastTransitionTime"}, 16},
+}
+
+// builtinInventoryResources are the resources the cluster collector always
+// reads (events only with KubernetesInventory.Events); an InventoryObject
+// may not declare one again, or its rows would ship twice.
+var builtinInventoryResources = map[string]bool{"nodes": true, "daemonsets": true, "deployments": true, "events": true}
+
+// inventoryForbiddenSegments are object keys whose values carry
+// credentials or free text: a declared field or list path through one is
+// refused, wherever it sits.
+var inventoryForbiddenSegments = map[string]bool{
+	"env": true, "envFrom": true, "args": true, "command": true, "annotations": true,
+	"message": true, "note": true, "managedFields": true, "data": true, "stringData": true, "binaryData": true,
+}
+
+// inventoryForbiddenLeaves are keys whose whole value holds a pod template,
+// container specs or one of the forbidden keys: a declared field may name
+// a leaf under one, never copy it whole (a declared list path may end in
+// one: only its named fields ship).
+var inventoryForbiddenLeaves = map[string]bool{
+	"metadata": true, "spec": true, "status": true, "template": true, "labels": true,
+	"containers": true, "initContainers": true, "ephemeralContainers": true, "volumes": true,
+	"podSets": true, "replicatedJobs": true, "trainer": true, "initializer": true,
+	"podTemplateOverrides": true, "podSpecOverrides": true, "conditions": true, "ownerReferences": true,
+	"jobTemplate": true, "containerStatuses": true, "initContainerStatuses": true, "ephemeralContainerStatuses": true,
+	"state": true, "lastState": true, "terminated": true, "waiting": true,
+}
+
+// inventoryForbiddenKeyRE matches a flattened key ("a.b.0.c") with a
+// forbidden segment anywhere in it. Validation refuses only what a
+// declaration names, and a CRD's field can hold anything, so a declared
+// field whose value is a map is flattened and every key this matches
+// deleted before it ships, however deep it sat (maps inside lists too).
+var inventoryForbiddenKeyRE = func() string {
+	keys := make([]string, 0, len(inventoryForbiddenSegments))
+	for k := range inventoryForbiddenSegments {
+		keys = append(keys, regexp.QuoteMeta(k))
+	}
+	sort.Strings(keys)
+	return `(^|\.)(` + strings.Join(keys, "|") + `)(\.|$)`
+}()
+
+var inventorySegmentRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+
+// inventoryPath splits a dotted field path ("status.admission.clusterQueue")
+// and refuses one that would ship forbidden data. leaf is false for a
+// declared list's own path, which may end in a container list.
+func inventoryPath(p string, leaf bool) ([]string, error) {
+	segs := strings.Split(p, ".")
+	for _, s := range segs {
+		if !inventorySegmentRE.MatchString(s) {
+			return nil, fmt.Errorf("field path %q: segment %q is not an object key (dotted keys like status.phase)", p, s)
+		}
+		if inventoryForbiddenSegments[s] {
+			return nil, fmt.Errorf("field path %q goes through %q, which carries credentials or free text and never ships; name the fields you need beside it", p, s)
+		}
+	}
+	if last := segs[len(segs)-1]; leaf && inventoryForbiddenLeaves[last] {
+		return nil, fmt.Errorf("field path %q copies %q whole, which can hold a pod template, env or messages; name its leaves (e.g. %s.<field>) or declare it under lists", p, last, p)
+	}
+	return segs, nil
+}
+
+// InventoryObject is one more resource the cluster collector reads, beyond
+// the built-in Nodes, DaemonSets, Deployments and Events (kcl/schema.k
+// InventoryObject). Its rows carry `k8s.resource.name` = Resource, and its
+// Fields, Labels and Lists are projected onto those rows only, on top of
+// the global allowlist.
+type InventoryObject struct {
+	// Group is the API group, "" for the core group.
+	Group    string `json:"group"`
+	Resource string `json:"resource"`
+	// Mode is "watch" (every transition and deletion, inside the envelope
+	// `{type, object}`) or "pull" (a list every Interval).
+	Mode     string `json:"mode"`
+	Interval string `json:"interval,omitempty"`
+	// Namespaces limits the read; empty reads every namespace.
+	Namespaces    []string `json:"namespaces,omitempty"`
+	LabelSelector string   `json:"labelSelector,omitempty"`
+	// Fields are dotted paths ("spec.queueName") copied when present. A
+	// map named whole ships flattened to dotted keys, any key through a
+	// forbidden segment dropped (a quantity map ships unchanged); a list
+	// never ships as a field, only declared under Lists.
+	Fields []string `json:"fields,omitempty"`
+	// Labels are metadata.labels keys shipped beside the global ones.
+	Labels []string        `json:"labels,omitempty"`
+	Lists  []InventoryList `json:"lists,omitempty"`
+}
+
+// InventoryList is a list of maps shipped element by element: each of the
+// first Max elements projected onto Fields (dotted paths into the element,
+// "state.terminated.reason"), each copied as an InventoryObject field is.
+type InventoryList struct {
+	Path   string   `json:"path"`
+	Fields []string `json:"fields"`
+	Max    int      `json:"max"`
+}
+
+const inventoryListMaxCap = 64
+
+func (o InventoryObject) validate(globalLists map[string]bool) error {
+	name := o.Group + "/" + o.Resource
+	if o.Resource == "" {
+		return fmt.Errorf("kubernetes inventory object (group %q): resource is required (the plural, e.g. pods)", o.Group)
+	}
+	if builtinInventoryResources[o.Resource] {
+		return fmt.Errorf("kubernetes inventory object %s: %s is already collected; remove it from objects", name, o.Resource)
+	}
+	switch o.Mode {
+	case "watch":
+	case "pull":
+		if !durationRE.MatchString(o.Interval) {
+			return fmt.Errorf("kubernetes inventory object %s: pull interval %q is not a duration like 300s", name, o.Interval)
+		}
+	default:
+		return fmt.Errorf("kubernetes inventory object %s: mode %q must be watch or pull", name, o.Mode)
+	}
+	for _, f := range o.Fields {
+		if _, err := inventoryPath(f, true); err != nil {
+			return fmt.Errorf("kubernetes inventory object %s: %w", name, err)
+		}
+	}
+	for _, l := range o.Labels {
+		if l == "" {
+			return fmt.Errorf("kubernetes inventory object %s: an empty label key", name)
+		}
+	}
+	for _, l := range o.Lists {
+		if _, err := inventoryPath(l.Path, false); err != nil {
+			return fmt.Errorf("kubernetes inventory object %s: list %w", name, err)
+		}
+		if globalLists[l.Path] {
+			return fmt.Errorf("kubernetes inventory object %s: list %s is already shipped for every object; remove it", name, l.Path)
+		}
+		if l.Max < 1 || l.Max > inventoryListMaxCap {
+			return fmt.Errorf("kubernetes inventory object %s: list %s max %d must be 1..%d", name, l.Path, l.Max, inventoryListMaxCap)
+		}
+		if len(l.Fields) == 0 {
+			return fmt.Errorf("kubernetes inventory object %s: list %s names no fields", name, l.Path)
+		}
+		for _, f := range l.Fields {
+			if _, err := inventoryPath(f, true); err != nil {
+				return fmt.Errorf("kubernetes inventory object %s: list %s: %w", name, l.Path, err)
+			}
+		}
+	}
+	return nil
 }
 
 // ottlPath renders root followed by each key as an OTTL map index.
@@ -126,41 +274,173 @@ func ottlPath(root string, keys ...string) string {
 // type a path does not expect, an index past a list's end) leaves a field
 // out, never the original body in. A pull body is the object; a watch body
 // is the envelope `{type, object}`, whose type is kept and object projected.
-func inventoryStatements() []any {
+//
+// Each declared InventoryObject adds its own fields, labels and lists,
+// applied only to rows whose `k8s.resource.name` attribute (k8sobjects')
+// is that object's resource. objects must have been validated, but what
+// a declared field copies is sanitized whatever was declared.
+func inventoryStatements(objects []InventoryObject) []any {
 	const raw, obj, out = `log.cache["raw"]`, `log.cache["obj"]`, `log.cache["out"]`
-	watch := "IsMap(" + raw + `["object"])`
+	// Only configured watch resources carry envelopes. A pull CRD can have
+	// its own object and type fields; neither makes it a watch event.
+	watchResources := []string{`log.attributes["k8s.resource.name"] == "events"`}
+	for _, o := range objects {
+		if o.Mode == "watch" {
+			watchResources = append(watchResources, `log.attributes["k8s.resource.name"] == `+strconv.Quote(o.Resource))
+		}
+	}
+	watch := "(" + strings.Join(watchResources, " or ") + ") and IsMap(" + raw + `["object"]) and IsString(` + raw + `["type"]) and IsMatch(` + raw + `["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$")`
+	watch = "(" + watch + ")"
 	st := []string{
 		"set(" + raw + ", log.body)",
 		"set(log.body, {})",
 		"set(" + obj + ", " + raw + `["object"]) where ` + watch,
 		"set(" + obj + ", " + raw + ") where not " + watch,
 	}
-	copyField := func(path ...string) {
+	and := func(cond string) string {
+		if cond == "" {
+			return ""
+		}
+		return " and " + cond
+	}
+	copyField := func(cond string, path ...string) {
 		src := ottlPath(obj, path...)
-		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil")
+		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil"+and(cond))
 	}
-	for _, f := range inventoryFields {
-		copyField(f...)
+	// sanitize keeps a declared field's copied value inside the boundary
+	// validation draws only around the paths a declaration names: a map
+	// (a CRD's, or a known one such as a container's state) is flattened
+	// to dotted keys and every key through a forbidden segment deleted,
+	// however deep it sat, maps inside lists included. A flat map (a
+	// quantity map) ships unchanged.
+	sanitize := func(cond, target string) {
+		st = append(st,
+			"flatten("+target+") where IsMap("+target+")"+and(cond),
+			"delete_matching_keys("+target+", "+strconv.Quote(inventoryForbiddenKeyRE)+") where IsMap("+target+")"+and(cond))
 	}
-	for _, l := range inventoryLabels {
-		copyField("metadata", "labels", l)
+	// copyDeclared copies a declared field: never a list (a list ships
+	// element by element, declared under lists), and a map sanitized.
+	copyDeclared := func(cond string, path ...string) {
+		src := ottlPath(obj, path...)
+		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil and not IsList("+src+")"+and(cond))
+		sanitize(cond, ottlPath(out, path...))
 	}
-	for li, l := range inventoryLists {
-		list := ottlPath(obj, l.path...)
+	// copyList copies the first max elements of the list at path, each
+	// projected onto fields: single keys in one map literal, nested paths
+	// set one by one into the element. A declared list's fields are all
+	// set one by one, each as copyDeclared copies a field (a list inside
+	// the literal would fail it, and the element with it).
+	copyList := func(cond, key string, path []string, fields [][]string, max int, declared bool) {
+		list := ottlPath(obj, path...)
 		var items []string
-		for i := range l.max {
-			item := fmt.Sprintf(`log.cache["list%d_%d"]`, li, i)
+		where := ""
+		if cond != "" {
+			where = " where " + cond
+		}
+		for i := range max {
+			item := fmt.Sprintf(`log.cache["%s_%d"]`, key, i)
+			elem := list + "[" + strconv.Itoa(i) + "]"
 			var kv []string
-			for _, f := range l.fields {
-				kv = append(kv, strconv.Quote(f)+": "+list+"["+strconv.Itoa(i)+"]"+ottlPath("", f))
+			var nested [][]string
+			for _, f := range fields {
+				if len(f) == 1 && !declared {
+					kv = append(kv, strconv.Quote(f[0])+": "+elem+ottlPath("", f[0]))
+				} else {
+					nested = append(nested, f)
+				}
 			}
-			st = append(st, "set("+item+", {"+strings.Join(kv, ", ")+"})")
+			st = append(st, "set("+item+", {"+strings.Join(kv, ", ")+"})"+where)
+			for _, f := range nested {
+				src, dst := ottlPath(elem, f...), ottlPath(item, f...)
+				if !declared {
+					st = append(st, "set("+dst+", "+src+") where "+src+" != nil"+and(cond))
+					continue
+				}
+				st = append(st, "set("+dst+", "+src+") where "+src+" != nil and not IsList("+src+")"+and(cond))
+				sanitize(cond, dst)
+			}
 			items = append(items, item)
 			cmp := "=="
-			if i == l.max-1 {
+			if i == max-1 {
 				cmp = ">="
 			}
-			st = append(st, "set("+ottlPath(out, l.path...)+", ["+strings.Join(items, ", ")+"]) where Len("+list+") "+cmp+" "+strconv.Itoa(i+1))
+			st = append(st, "set("+ottlPath(out, path...)+", ["+strings.Join(items, ", ")+"]) where Len("+list+") "+cmp+" "+strconv.Itoa(i+1)+and(cond))
+		}
+	}
+	// Only built-in schemas guarantee the global fields' value types.
+	// Extra resources use the sanitized path even for the global projection.
+	var builtinConditions []string
+	for _, o := range objects {
+		builtinConditions = append(builtinConditions, `log.attributes["k8s.resource.name"] != `+strconv.Quote(o.Resource))
+	}
+	builtinCond := strings.Join(builtinConditions, " and ")
+	for _, f := range inventoryFields {
+		copyField(builtinCond, f...)
+	}
+	for _, l := range inventoryLabels {
+		copyField(builtinCond, "metadata", "labels", l)
+	}
+	for li, l := range inventoryLists {
+		fields := make([][]string, len(l.fields))
+		for i, f := range l.fields {
+			fields[i] = []string{f}
+		}
+		copyList(builtinCond, fmt.Sprintf("list%d", li), l.path, fields, l.max, false)
+	}
+	// The statements never depend on validation for what they copy: a
+	// path through a forbidden segment is skipped (validation refuses it
+	// with the reason), and sanitize strips what a copied value holds.
+	split := func(p string) ([]string, bool) {
+		segs := strings.Split(p, ".")
+		for _, s := range segs {
+			if inventoryForbiddenSegments[s] {
+				return nil, false
+			}
+		}
+		return segs, true
+	}
+	for oi, o := range objects {
+		cond := `log.attributes["k8s.resource.name"] == ` + strconv.Quote(o.Resource)
+		for _, f := range inventoryFields {
+			// Top-level type describes built-in Events, not arbitrary CRDs
+			// or malformed watch envelopes.
+			if len(f) == 1 && f[0] == "type" {
+				continue
+			}
+			copyDeclared(cond, f...)
+		}
+		for _, l := range inventoryLabels {
+			copyDeclared(cond, "metadata", "labels", l)
+		}
+		for li, l := range inventoryLists {
+			fields := make([][]string, len(l.fields))
+			for i, f := range l.fields {
+				fields[i] = []string{f}
+			}
+			copyList(cond, fmt.Sprintf("obj%d_global%d", oi, li), l.path, fields, l.max, true)
+		}
+		for _, f := range o.Fields {
+			if p, ok := split(f); ok {
+				copyDeclared(cond, p...)
+			}
+		}
+		for _, l := range o.Labels {
+			copyDeclared(cond, "metadata", "labels", l)
+		}
+		for li, l := range o.Lists {
+			path, ok := split(l.Path)
+			if !ok {
+				continue
+			}
+			var fields [][]string
+			for _, f := range l.Fields {
+				if p, ok := split(f); ok {
+					fields = append(fields, p)
+				}
+			}
+			if len(fields) > 0 {
+				copyList(cond, fmt.Sprintf("obj%d_list%d", oi, li), path, fields, l.Max, true)
+			}
 		}
 	}
 	st = append(st,
@@ -184,6 +464,9 @@ type KubernetesInventory struct {
 	WorkloadInterval string `json:"workloadInterval"`
 	// Events watches events.k8s.io Events.
 	Events bool `json:"events"`
+	// Objects are further resources to read, each with the fields shipped
+	// for it. Empty renders exactly the built-in inventory.
+	Objects []InventoryObject `json:"objects,omitempty"`
 }
 
 var durationRE = regexp.MustCompile(`^[0-9]+(ms|s|m|h)$`)
@@ -195,6 +478,22 @@ func (c KubernetesInventory) validate() error {
 	for field, v := range map[string]string{"nodeInterval": c.NodeInterval, "workloadInterval": c.WorkloadInterval} {
 		if !durationRE.MatchString(v) {
 			return fmt.Errorf("kubernetes inventory: %s %q is not a duration like 60s", field, v)
+		}
+	}
+	globalLists := map[string]bool{}
+	for _, l := range inventoryLists {
+		globalLists[strings.Join(l.path, ".")] = true
+	}
+	seen := map[string]bool{}
+	for _, o := range c.Objects {
+		// k8s.resource.name is the plural alone, so two groups' same
+		// plural would share one row stream and one projection.
+		if seen[o.Resource] {
+			return fmt.Errorf("kubernetes inventory: resource %q is declared twice in objects", o.Resource)
+		}
+		seen[o.Resource] = true
+		if err := o.validate(globalLists); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -215,6 +514,22 @@ func (s ObservabilityAgentSpec) ClusterCollectorConfig(c KubernetesInventory) (s
 	}
 	if c.Events {
 		objects = append(objects, map[string]any{"name": "events", "group": "events.k8s.io", "mode": "watch"})
+	}
+	for _, o := range c.Objects {
+		m := map[string]any{"name": o.Resource, "mode": o.Mode}
+		if o.Group != "" {
+			m["group"] = o.Group
+		}
+		if o.Mode == "pull" {
+			m["interval"] = o.Interval
+		}
+		if len(o.Namespaces) > 0 {
+			m["namespaces"] = strs(o.Namespaces...)
+		}
+		if o.LabelSelector != "" {
+			m["label_selector"] = o.LabelSelector
+		}
+		objects = append(objects, m)
 	}
 	// No persistent queue: a Deployment has no host directory to keep one
 	// in, and a pull re-reads the whole inventory on its next interval.
@@ -239,7 +554,7 @@ func (s ObservabilityAgentSpec) ClusterCollectorConfig(c KubernetesInventory) (s
 			// out, and the body was wiped first (inventoryStatements).
 			inventoryProcessor: map[string]any{
 				"error_mode":     "silent",
-				"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements()}},
+				"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(c.Objects)}},
 			},
 			"resource": map[string]any{"attributes": []any{
 				map[string]any{"key": ClusterNameAttribute, "value": c.Cluster, "action": "upsert"},
@@ -331,6 +646,10 @@ func renderClusterCollector(s ObservabilityAgentSpec, c KubernetesInventory, ctx
 	}
 	if c.Events {
 		rules = append(rules, rbacv1.PolicyRule{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: read})
+	}
+	// Exactly each declared object, read-only.
+	for _, o := range c.Objects {
+		rules = append(rules, rbacv1.PolicyRule{APIGroups: []string{o.Group}, Resources: []string{o.Resource}, Verbs: read})
 	}
 	role := &rbacv1.ClusterRole{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole"},

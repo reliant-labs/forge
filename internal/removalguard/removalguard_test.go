@@ -1800,6 +1800,8 @@ var removals = []removal{
 					"web-runtime/src/replay-recorder.test.ts",
 					"web-runtime/scripts/browser-telemetry-smoke.mjs",
 					"pkg/deploy/observability_line_resource_test.go",
+					// Kubernetes object snapshots decode the file exporter's OTLP AnyValue too.
+					"pkg/deploy/observability_kubernetes_objects_test.go",
 					// The telemetry translator's collector tests decode the
 					// file exporter's OTLP/JSON the same way.
 					"pkg/telemetry/collector/otelcol_test.go",
@@ -3054,6 +3056,9 @@ func TestExternalProtocolAndReplacementAllowancesStayNarrow(t *testing.T) {
 		{"the raw-curl cut-release CI job and `forge reconcile`", "docs/design/per-workload-placement.md", "DEPLOY_TOKEN", true},
 		{"the seeder's column-name domain heuristics", "pkg/deploy/observability_line_resource_test.go", "stringValue", false},
 		{"the seeder's column-name domain heuristics", "pkg/deploy/observability_line_resource_test.go", "integerLiteral", true},
+		{"the seeder's column-name domain heuristics", "pkg/deploy/observability_kubernetes_objects_test.go", `v["stringValue"]`, false},
+		{"the seeder's column-name domain heuristics", "pkg/deploy/observability_kubernetes_objects_test.go", "integerLiteral", true},
+		{"the seeder's column-name domain heuristics", "pkg/deploy/other_test.go", `v["stringValue"]`, true},
 		{"the seeder's column-name domain heuristics", "web-runtime/src/mock-values.ts", `kind: { case: "stringValue", value: v }`, false},
 		{"the seeder's column-name domain heuristics", "web-runtime/src/mock-values.ts", "function stringValue(col: string) {", true},
 		{"the seeder's column-name domain heuristics", "web-runtime/src/other.ts", `kind: { case: "stringValue", value: v }`, true},

@@ -22,6 +22,28 @@ manifests = [forge.Manifests {
 }]
 ```
 
+**Release-stamping a CRD.** `stamp_release = True` attributes every object of
+the group to the release it shipped in, as forge does its own workloads: the
+label `app.kubernetes.io/version` and the annotation `forge.dev/release` (the
+release), and the annotation `forge.dev/release-inputs`, a JSON
+`{slot: "sha256:<hex>"}` of the `release_inputs` whose ref (as the release
+binds it) is digest-pinned. A key the object already sets wins; default off.
+
+```kcl
+forge.Manifests {
+    name = "support-assistant"
+    namespace = "ml"
+    stamp_release = True
+    release_inputs = {"input:support-assistant": "oci://registry.example.com/models/support@sha256:…"}
+    objects = [_inference_service]    # serving.kserve.io/v1beta1 InferenceService, your YAML
+}
+```
+
+It stamps the objects only, never their pods: forge cannot know an arbitrary
+CRD's pod template, and injects no OTel env. For traces to carry the release,
+set `OTEL_RESOURCE_ATTRIBUTES` with `service.version=<release>` in the
+predictor container's env yourself.
+
 ## 2. Your app's Helm chart: `HelmChart.delivery = "bundle"`
 
 ```kcl

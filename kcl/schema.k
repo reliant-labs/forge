@@ -9085,6 +9085,17 @@ schema Manifests:
     # Slot keys are exact container:NAME, init:NAME, input:NAME or build-only.
     release_inputs: {str: str} = {}
     release_dependencies?: {str: str}
+    # Release-stamp every object of the group, as forge stamps its own
+    # workloads, so any CRD (a KServe InferenceService, a RayService) is
+    # attributable to the release it shipped in. On a release-named render
+    # (Bundle.release) each object gets the label app.kubernetes.io/version
+    # and the annotation forge.dev/release = the release, plus the annotation
+    # forge.dev/release-inputs: a JSON {slot: "sha256:<hex>"} of the
+    # release_inputs whose ref (as the release binds it) is digest-pinned.
+    # A key the object already sets wins. Pod templates are NOT stamped, and
+    # no OTel env is injected: forge cannot know an arbitrary CRD's pod
+    # template, so set OTEL_RESOURCE_ATTRIBUTES service.version yourself.
+    stamp_release: bool = False
     # How the systems these objects run are observed (see forge.Telemetry).
     # forge cannot see into raw objects, so each entry names its pods by
     # `selector` (or a fixed `address`) and its ports by number. The cluster

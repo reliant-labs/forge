@@ -97,9 +97,8 @@ func fixtureFile2(t *testing.T, root, name, content string) {
 
 func runGateTools(t *testing.T, root, path string, args []string, env ...string) (int, string) {
 	t.Helper()
-	// gateToolsFixture already requires bash; a launch failure here is fatal,
-	// while the script's exit status is part of the contract under test.
-	cmd := exec.Command("bash", append([]string{filepath.Join(root, "scripts", "gate-tools.sh")}, args...)...)
+	// The fixture's own bash (gateToolsFixture linked it into sys/).
+	cmd := exec.Command(filepath.Join(root, "sys", "bash"), append([]string{filepath.Join(root, "scripts", "gate-tools.sh")}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append([]string{"PATH=" + path, "FIXTURE_ROOT=" + root, "HOME=" + root, "TMPDIR=" + root}, env...)
 	out, err := cmd.CombinedOutput()
@@ -136,13 +135,25 @@ func TestGateToolsProvisionsOrRefuses(t *testing.T) {
 		{name: "pinned-tool-install-failed", mode: "test", env: []string{"CI_TOOLS_RC=1"}, code: 2, want: "could not provision the pinned tools"},
 		{name: "forge-does-not-build", mode: "test", env: []string{"GO_BUILD_RC=1"}, code: 1, want: "forge does not build"},
 		{name: "codegen-tools-failed", mode: "test", env: []string{"FORGE_TOOLS_RC=1"}, code: 2, want: "forge tools install could not provision"},
+		{name: "ptrace-scope-1", mode: "test", env: []string{"PTRACE=1"}, code: 2, want: "kernel.yama.ptrace_scope is 1", noTools: true},
+		{name: "ptrace-scope-1-without-e2e", mode: "test", env: []string{"PTRACE=1", "GATE_SELECTED_LANES=unit-1 cli-2"}, want: "every tool the lanes need resolves"},
 		{name: "lint", mode: "lint"},
 		{name: "lint-install-failed", mode: "lint", env: []string{"CI_TOOLS_RC=1"}, code: 2, want: "could not provision golangci-lint"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, path := gateToolsFixture(t, tc.without...)
 			bin := filepath.Join(root, ".forge", "tools", "bin")
-			code, out := runGateTools(t, root, path, []string{tc.mode, bin}, tc.env...)
+			scope := filepath.Join(root, "ptrace_scope")
+			ptrace := "0"
+			for _, e := range tc.env {
+				if v, ok := strings.CutPrefix(e, "PTRACE="); ok {
+					ptrace = v
+				}
+			}
+			if err := os.WriteFile(scope, []byte(ptrace+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, out := runGateTools(t, root, path, []string{tc.mode, bin}, append(tc.env, "GATE_PTRACE_SCOPE_FILE="+scope)...)
 			if code != tc.code {
 				t.Fatalf("exit %d, want %d:\n%s", code, tc.code, out)
 			}
@@ -317,9 +328,14 @@ func TestGateShardsTheFullLanesLikeCI(t *testing.T) {
 		t.Errorf("gate.sh's ci_goflags must be ci.yml's workflow-level GOFLAGS (%v), which its test jobs build under", m)
 	}
 	for _, want := range []string{
-		`GOFLAGS=$ci_goflags CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"`,
-		`unit-[1-9]*) shard unit $((${1#unit-} - 1)) "$unit_shards" ;;`,
-		`cli-[1-9]*) shard cli $((${1#cli-} - 1)) "$cli_shards" ;;`,
+		// The shard's whole environment, as one line (not a literal that
+		// starts with the variable: goexec's trimpath guard reads those as a
+		// child environment this test builds).
+		`shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }`,
+		"\nshard_timeout=60m\n",
+		`unit-[1-9]*) PATH=$unit_path shard unit $((${1#unit-} - 1)) "$unit_shards" ;;`,
+		`cli-[1-9]*) PATH=$cli_path shard cli $((${1#cli-} - 1)) "$cli_shards" ;;`,
+		`guards) PATH=$cli_path guards ;;`,
 	} {
 		if !strings.Contains(gate, want) {
 			t.Errorf("gate.sh lacks %q", want)
@@ -327,5 +343,79 @@ func TestGateShardsTheFullLanesLikeCI(t *testing.T) {
 	}
 	if strings.Contains(gate, "go test -race -count=1 -timeout 45m") {
 		t.Error("gate.sh still runs internal/cli unsharded")
+	}
+}
+
+// TestGateLanesSeeTheirActionsJobsTools: gate.sh's unit, cli and guards lanes
+// see exactly the tools their Actions jobs install (ci.yml's test, test-cli
+// and test-short-warm: install-release-tool and install-migrate steps) beside
+// ubuntu-latest's, every other gate-provisioned tool hidden; and job_path
+// really hides them.
+func TestGateLanesSeeTheirActionsJobsTools(t *testing.T) {
+	gate := readText(t, gateScript)
+	ci := readText(t, ciWorkflow)
+	jobTools := func(job string) []string {
+		body := ci[strings.Index(ci, "\n  "+job+":\n")+1:]
+		if end := regexp.MustCompile(`\n  [a-z][a-z-]*:\n`).FindStringIndex(body[1:]); end != nil {
+			body = body[:end[0]+1]
+		}
+		var tools []string
+		for _, m := range regexp.MustCompile(`(?m)^\s+tool: (\S+)$`).FindAllStringSubmatch(body, -1) {
+			tools = append(tools, m[1])
+		}
+		if strings.Contains(body, "uses: ./.github/actions/install-migrate") {
+			tools = append(tools, "migrate")
+		}
+		slices.Sort(tools)
+		return tools
+	}
+	sortedArray := func(name string) []string {
+		a := shellArray(t, gate, name)
+		slices.Sort(a)
+		return a
+	}
+	for _, tc := range []struct{ job, array string }{{"test", "unit_job_tools"}, {"test-cli", "cli_job_tools"}, {"test-short-warm", "cli_job_tools"}} {
+		if got, want := sortedArray(tc.array), jobTools(tc.job); !slices.Equal(got, want) {
+			t.Errorf("gate.sh %s = %q, ci.yml %s installs %q", tc.array, got, tc.job, want)
+		}
+	}
+	hidden := shellArray(t, gate, "gate_only_tools")
+	for _, tool := range []string{"kcl", "pre-commit", "golangci-lint", "buf", "task", "dlv", "migrate", "forge", "protoc-gen-go", "protoc-gen-connect-go", "goimports"} {
+		if !slices.Contains(hidden, tool) {
+			t.Errorf("gate.sh provisions %s but gate_only_tools does not hide it from the lanes whose job lacks it", tool)
+		}
+	}
+
+	// job_path itself: run the function from gate.sh over a PATH of two dirs.
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not installed")
+	}
+	start := strings.Index(gate, "\njob_path() {")
+	end := strings.Index(gate[start+1:], "\n}\n")
+	fn := gate[start : start+1+end+3]
+	tmp := t.TempDir()
+	a, b := filepath.Join(tmp, "a"), filepath.Join(tmp, "b")
+	for dir, names := range map[string][]string{a: {"kcl", "buf", "go"}, b: {"go", "pnpm", "node"}} {
+		for _, n := range names {
+			writeExec(t, filepath.Join(dir, n), "#!/bin/sh\n")
+		}
+	}
+	script := "set -u\nlogs=" + tmp + "\ngate_only_tools=(kcl buf pnpm)\n" + fn + "\njob_path unit buf\n"
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+a+":"+b+":/usr/bin:/bin")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("job_path: %v\n%s", err, out)
+	}
+	dir := strings.TrimSpace(string(out))
+	for name, want := range map[string]string{"buf": filepath.Join(a, "buf"), "go": filepath.Join(a, "go"), "node": filepath.Join(b, "node")} {
+		if got, err := os.Readlink(filepath.Join(dir, name)); err != nil || got != want {
+			t.Errorf("%s -> %q (%v), want %q (first on PATH)", name, got, err, want)
+		}
+	}
+	for _, name := range []string{"kcl", "pnpm"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			t.Errorf("job_path linked %s, which the job does not have", name)
+		}
 	}
 }

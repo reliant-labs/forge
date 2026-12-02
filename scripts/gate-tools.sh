@@ -78,6 +78,15 @@ if [[ ${RELIANT_GATE:-} != 1 ]]; then
   server=$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)
   [[ -n $server ]] || unproven "the docker CLI is present but no daemon answers"
 fi
+# The e2e lane's debugger test (TestE2EDebugEnvUpAttachAndStart) attaches dlv
+# to a process it did not start, which Yama's ptrace_scope 1 refuses;
+# e2e-suite.yml sets it to 0 on its runner. GATE_SELECTED_LANES (gate.sh's
+# lanes) without e2e skips the check.
+ptrace=${GATE_PTRACE_SCOPE_FILE:-/proc/sys/kernel/yama/ptrace_scope}
+if [[ -z ${GATE_SELECTED_LANES:-} || " $GATE_SELECTED_LANES " == *" e2e "* ]] && [[ -r $ptrace ]]; then
+  scope=$(<"$ptrace")
+  [[ $scope == 0 ]] || unproven "kernel.yama.ptrace_scope is $scope, and the e2e lane's debugger test needs 0 (as e2e-suite.yml sets): sudo sysctl -w kernel.yama.ptrace_scope=0, and persist it in /etc/sysctl.d/"
+fi
 
 scripts/ci-tools.sh --only kcl,pre-commit,golangci-lint,buf,task,dlv,migrate "$bin" ||
   unproven "could not provision the pinned tools (scripts/ci-tools.sh above says why)"

@@ -112,17 +112,67 @@ cli_shards=4
 # merge-driver tests (TestEnsureGeneratedMergeDriver_*) expect a -trimpath
 # test binary, as on Actions, and fail in one that knows its checkout.
 ci_goflags=-trimpath
+# The shards' hang detector, per test binary: twice ci.yml's 30m. On Actions
+# each shard has a 4-core runner to itself (Test (internal/cli 3/4) took 1650s
+# on main 46935703966); here nine lanes share one host with whatever else it
+# runs, and cli-3 and cli-4 crossed 30m (1805s) at load ~270 without hanging.
+shard_timeout=60m
 # shard LANE I N: shard I (0-based) of N of LANE, as ci.yml's matrix runs it.
-shard() { GOFLAGS=$ci_goflags CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
+shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
 guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m "${p[@]}"; }
 e2e() { go test -tags e2e -count=1 -timeout 60m -run '^TestE2E' ./internal/cli/; }
 scaffold() { scripts/ci-e2e-scaffold.sh; }
 
-# run_lane NAME: a shard lane (unit-I, cli-I, 1-based) or the function NAME.
+# THE ACTIONS JOB'S TOOLS. A test that needs a tool skips without it, so a
+# lane judges what Actions judges only when it sees the tools that Actions
+# job has, and no more: ubuntu-latest plus what the job installs. ci.yml's
+# `test` job installs buf and migrate; `test-cli` and `test-short-warm` add
+# task. Everything else the gate provisions (for the e2e lane: e2e-suite.yml
+# installs it all) and the host tools ubuntu-latest lacks are hidden from
+# those lanes (internal/ciguard holds these lists to ci.yml). Shown more, they
+# run tests no Actions job runs: kcl, protoc-gen-go and pnpm made the unit and
+# cli lanes red where Actions skipped (forge's own latent failures, found by
+# running them; they belong to forge, not to this gate's verdict on a commit).
+gate_only_tools=(kcl pre-commit golangci-lint buf task dlv migrate forge protoc-gen-go protoc-gen-connect-go goimports k3d pnpm)
+unit_job_tools=(buf migrate)
+cli_job_tools=(buf migrate task)
+
+# job_path NAME TOOL...: a directory holding every executable on PATH (first
+# one wins, as PATH resolves) except the gate_only_tools not named, for a lane
+# to use as its whole PATH. Printed.
+job_path() {
+  local dir=$logs/path-$1 d f name targets
+  shift
+  local -A skip=() seen=()
+  for name in "${gate_only_tools[@]}"; do skip[$name]=1; done
+  for name in "$@"; do unset "skip[$name]"; done
+  mkdir -p "$dir" || return 1
+  IFS=: read -ra dirs <<<"$PATH"
+  for d in "${dirs[@]}"; do
+    [[ -d $d ]] || continue
+    targets=()
+    for f in "$d"/*; do
+      name=${f##*/}
+      [[ -x $f && ! -d $f && -z ${skip[$name]:-} && -z ${seen[$name]:-} ]] || continue
+      seen[$name]=1
+      targets+=("$f")
+    done
+    ((${#targets[@]} == 0)) || ln -s "${targets[@]}" "$dir/" || return 1
+  done
+  echo "$dir"
+}
+
+# run_lane NAME: a shard lane (unit-I, cli-I, 1-based) or the function NAME,
+# in the environment of the Actions job it stands for: CI=true everywhere,
+# that job's tools for unit, cli and guards, FORGE_E2E_REQUIRE_TOOLS=1 only
+# where e2e-suite.yml sets it.
 run_lane() {
+  export CI=true
   case $1 in
-    unit-[1-9]*) shard unit $((${1#unit-} - 1)) "$unit_shards" ;;
-    cli-[1-9]*) shard cli $((${1#cli-} - 1)) "$cli_shards" ;;
+    unit-[1-9]*) PATH=$unit_path shard unit $((${1#unit-} - 1)) "$unit_shards" ;;
+    cli-[1-9]*) PATH=$cli_path shard cli $((${1#cli-} - 1)) "$cli_shards" ;;
+    guards) PATH=$cli_path guards ;;
+    e2e) FORGE_E2E_REQUIRE_TOOLS=1 e2e ;;
     *) "$1" ;;
   esac
 }
@@ -131,7 +181,7 @@ run_lane() {
 lane() {
   local name=$1 t0=$SECONDS rc=0 status
   echo "▶ $name"
-  (export CI=1 FORGE_E2E_REQUIRE_TOOLS=1 && run_lane "$name") >"$logs/$name.log" 2>&1 || rc=$?
+  (run_lane "$name") >"$logs/$name.log" 2>&1 || rc=$?
   if ((rc == 0)); then
     status=PASS
   elif [[ $name == scaffold && $rc == 2 ]] &&
@@ -208,7 +258,13 @@ case $mode in
     fi
     at_once=${GATE_JOBS:-${#selected[@]}}
     [[ "$at_once" =~ ^[1-9][0-9]*$ ]] || { echo "error: GATE_JOBS must be a positive number" >&2; exit 2; }
+    # gate-tools.sh checks the host only for the lanes that run (ptrace: e2e).
+    export GATE_SELECTED_LANES="${selected[*]}"
     provision
+    if ! unit_path=$(job_path unit "${unit_job_tools[@]}") || ! cli_path=$(job_path cli "${cli_job_tools[@]}"); then
+      echo "forge gate (test): UNPROVEN: could not build the lanes' PATH" >&2
+      exit 2
+    fi
     echo "forge gate (test): $(git rev-parse --short HEAD), ${#selected[@]} lane(s), ${at_once} at once, logs in $logs"
     for s in "${selected[@]}"; do
       while (($(jobs -rp | wc -l) >= at_once)); do wait -n; done

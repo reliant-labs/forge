@@ -82,17 +82,50 @@ const (
 	// ai_tool_max_error_rate_increase; the finding names the tool. It warns
 	// by default.
 	HealthAIToolErrors = "ai_tool_errors"
+	// The inference findings (pkg/releasehealth inference.go), judged from
+	// an inference server's scraped Prometheus metrics (vLLM's, through a
+	// forge.Telemetry scrape), each against the previous release in the same
+	// env and only with inference_min_requests requests in both windows.
+	// All warn by default.
+	//
+	// HealthInferenceTTFT: time-to-first-token p95 grew by more than
+	// inference_max_ttft_p95_ratio.
+	HealthInferenceTTFT = "inference_ttft"
+	// HealthInferenceITL: inter-token latency p95 grew by more than
+	// inference_max_itl_p95_ratio.
+	HealthInferenceITL = "inference_itl"
+	// HealthInferenceLatency: end-to-end request latency p95 grew by more
+	// than inference_max_e2e_p95_ratio.
+	HealthInferenceLatency = "inference_e2e_latency"
+	// HealthInferenceErrorRate: the share of finished requests that ended in
+	// error rose by more than inference_max_error_rate_increase, with at
+	// least inference_min_errors after the promotion.
+	HealthInferenceErrorRate = "inference_error_rate"
+	// HealthInferenceThroughput: generated tokens per second of request time
+	// dropped by more than inference_max_throughput_drop (a fraction).
+	HealthInferenceThroughput = "inference_throughput"
+	// HealthInferenceKVCache: the average KV-cache usage crossed
+	// inference_max_kv_cache_usage after the promotion, having been at or
+	// below it before.
+	HealthInferenceKVCache = "inference_kv_cache"
 )
 
 // HealthFindings is every finding code, in a stable order. A code added here
 // is a value a control plane that predates it refuses in a recorded fail_on,
 // so it needs a bundle feature that withholds it (bundle_features.go:
 // BundleFeatureReleaseProbes, BundleFeatureReleaseHealthChangedOps,
-// BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI).
+// BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI,
+// BundleFeatureReleaseHealthInference).
 var HealthFindings = []string{HealthErrorRate, HealthLatency, HealthNewIssue, HealthRegressedIssue, HealthAlertFiring, HealthWorkloadRestarts,
 	HealthBrowserErrors, HealthBrowserFailedRequests, HealthBrowserPageLoad, HealthProbeFailed, HealthProbeLatency,
 	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed,
-	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}
+	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors,
+	HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate, HealthInferenceThroughput, HealthInferenceKVCache}
+
+// InferenceFindings are the codes judged from an inference server's scraped
+// metrics (HealthInferenceTTFT ... HealthInferenceKVCache).
+var InferenceFindings = []string{HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate,
+	HealthInferenceThroughput, HealthInferenceKVCache}
 
 // ChangedOpFindings are the codes judged per op the release changed
 // (HealthChangedOpErrors, HealthChangedOpLatency).
@@ -117,7 +150,8 @@ var AIFindings = []string{HealthAIErrorRate, HealthAILatency, HealthAIToolErrors
 var ServiceSkippableFindings = []string{HealthErrorRate, HealthLatency,
 	HealthBrowserErrors, HealthBrowserFailedRequests, HealthBrowserPageLoad,
 	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed,
-	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}
+	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors,
+	HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate, HealthInferenceThroughput, HealthInferenceKVCache}
 
 // How many services a release needs a baseline for
 // (ShapeReleaseHealth.RequireBaseline). A service's baseline is its before

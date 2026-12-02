@@ -225,6 +225,12 @@ const (
 	// it is sent the policy without them; `forge obs check` judges them
 	// itself either way.
 	BundleFeatureReleaseHealthAI = "shape-release-health-ai"
+	// BundleFeatureReleaseHealthInference is the inference finding codes
+	// (InferenceFindings) in ShapeReleaseHealth.FailOn: a value feature, as
+	// BundleFeatureReleaseHealthAI is. A control plane that predates it is
+	// sent the policy without them; `forge obs check` judges them itself
+	// either way.
+	BundleFeatureReleaseHealthInference = "shape-release-health-inference"
 	// BundleFeatureReleaseHealthSiteAudit is the site-audit finding codes
 	// (HealthSEORegressed, HealthA11yRegressed) in ShapeReleaseHealth.FailOn,
 	// and their thresholds, ShapeReleaseHealth.SEOMaxScoreDrop and
@@ -474,7 +480,8 @@ const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureChangePreviewURL}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL}
+
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -592,6 +599,22 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		}
 		if ai := func(c string) bool { return slices.Contains(AIFindings, c) }; !r.Supports(BundleFeatureReleaseHealthAI) && slices.ContainsFunc(h.FailOn, ai) {
 			h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), ai), true
+		}
+		if inf := func(c string) bool { return slices.Contains(InferenceFindings, c) }; !r.Supports(BundleFeatureReleaseHealthInference) {
+			if slices.ContainsFunc(h.FailOn, inf) {
+				h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), inf), true
+			}
+			services := make(map[string]ShapeReleaseHealthService, len(h.Services))
+			for name, service := range h.Services {
+				if slices.ContainsFunc(service.Skip, inf) {
+					service.Skip = slices.DeleteFunc(slices.Clone(service.Skip), inf)
+					limited = true
+				}
+				services[name] = service
+			}
+			if limited && h.Services != nil {
+				h.Services = services
+			}
 		}
 		if !r.Supports(BundleFeatureReleaseHealthSiteAudit) {
 			if siteAudit := func(c string) bool { return slices.Contains(SiteAuditFindings, c) }; slices.ContainsFunc(h.FailOn, siteAudit) {

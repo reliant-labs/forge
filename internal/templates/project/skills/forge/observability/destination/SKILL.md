@@ -107,39 +107,14 @@ observability = forge.Observability {
 
 On every cluster the agent runs on (a NodeAgent's own `kubernetes_inventory` replaces it on its cluster), that adds:
 
-- **The cluster collector**: a one-replica Deployment `cluster-collector` (with its ConfigMap and ServiceAccount of the same name) in `agent.namespace`, exporting to the agent's destination with the agent's credential. One replica on purpose: two would ship every row twice. Its `k8sobjects` receiver pulls `nodes` every `node_interval` and apps `daemonsets` and `deployments` every `workload_interval`, and watches events.k8s.io `events` (unless `events = False`; on GKE it can stall: `observability/destination/events-stall`). Each object is one log record: k8sobjects' `k8s.resource.name` attribute naming the kind, the resource attribute `k8s.cluster.name` (the cluster's kube context), and as the body the object projected onto an allowlist (an Event inside its watch envelope, `{type, object}`). It sets no `service.name`. A config change rolls the collector (its pod template carries the config's SHA-256).
-- **Only inventory fields leave the cluster.** A whole Deployment carries credentials (env values, args, the last-applied annotation), so the collector wipes each body and copies back only: kind, apiVersion, the object's name, namespace, uid, creation and deletion times and generation; the labels `app.kubernetes.io/{name,instance,version,component,part-of,managed-by}`, `helm.sh/chart` and `forge.dev/component-owner`; container names and images (the first 8); replica and scheduling counts; a Node's capacity, allocatable, `nodeInfo` versions, `unschedulable` and `providerID`; condition `type`/`status`/`reason`/`lastTransitionTime` (the first 16, never `message`); and an Event's type, reason, action, reporting controller, times, counts and `regarding` object. Annotations, env, args, commands, other labels, messages and an Event's `note` never ship.
+- **The cluster collector**: a one-replica Deployment `cluster-collector` (with its ConfigMap and ServiceAccount of the same name) in `agent.namespace`, exporting to the agent's destination with the agent's credential. Its `k8sobjects` receiver pulls `nodes` every `node_interval` and apps `daemonsets` and `deployments` every `workload_interval`, and watches events.k8s.io `events` (unless `events = False`; on GKE it can stall: `observability/destination/events-stall`). Each object is one log record: k8sobjects' `k8s.resource.name` attribute naming the kind, the resource attribute `k8s.cluster.name` (the cluster's kube context), and as the body the object projected onto an allowlist (an Event inside its watch envelope, `{type, object}`). It sets no `service.name`. A config change rolls the collector (its pod template carries the config's SHA-256).
+- **Only inventory fields leave the cluster.** A whole Deployment carries credentials (env values, args, the last-applied annotation), so the collector wipes each body and copies back only: kind, apiVersion, the object's name, namespace, uid, creation and deletion times and generation; the labels `app.kubernetes.io/{name,instance,version,component,part-of,managed-by}`, `helm.sh/chart` and `forge.dev/component-owner`; container names and images (the first 8); replica and scheduling counts; a Node's capacity, allocatable, `nodeInfo` versions, `unschedulable` and `providerID`; condition `type`/`status`/`reason`/transition time (first 16, never `message`); and an Event's type, reason, action, reporting controller, times, counts and `regarding` object. Annotations, env, args, commands, other labels, messages and an Event's `note` never ship.
 - **A read-only ClusterRole** `<agent.namespace>-cluster-collector`: get/list/watch on `nodes`, apps `daemonsets`/`deployments` and, with `events`, events.k8s.io `events`. Never Secrets, never `nodes/proxy`, no write verb.
 - **The cluster and node on scrapes**: each `forge.Telemetry` metrics pipeline the agent pulls gets `k8s.cluster.name` and `k8s.node.name` (the agent pulls only its own node's pods, so that is the scraped pod's node), so a scraped row joins the inventory's Nodes.
 
 The rows are logs, so `signals.logs = False` with `kubernetes_inventory` is refused.
 
-#### More objects: `objects`
-
-Any other resource, CRDs included, is one `forge.InventoryObject` away. Each ships the global allowlist above plus its own `fields` (dotted paths), `labels` and `lists` (each element projected onto its fields, nested paths allowed, the first `max`), on its own rows only (`k8s.resource.name` = its `resource`):
-
-```kcl
-kubernetes_inventory = forge.KubernetesInventory {
-    objects = [
-        forge.InventoryObject {
-            group = "batch", resource = "jobs"            # mode = "watch" (default) or "pull" with interval
-            label_selector = "jobset.sigs.k8s.io/jobset-name"   # optional; namespaces = [...] too
-            fields = ["status.startTime", "status.completionTime", "status.active", "status.failed"]
-            labels = ["jobset.sigs.k8s.io/restart-attempt"]
-            lists = [forge.InventoryList {path = "metadata.ownerReferences", fields = ["kind", "name", "uid"], max = 4}]
-        }
-        forge.InventoryObject {
-            resource = "pods", label_selector = "jobset.sigs.k8s.io/jobset-name"   # group "" = core
-            fields = ["spec.nodeName", "status.phase"]
-            lists = [forge.InventoryList {path = "status.containerStatuses", fields = ["name", "imageID", "state.terminated.reason", "state.terminated.exitCode"]}]
-        }
-    ]
-}
-```
-
-- **Declare a CRD only where it is served.** k8sobjects fails at startup on a resource the API server does not serve, so a CRD-backed object (Kueue `workloads`, JobSet `jobsets`, Trainer `trainjobs`) belongs only on clusters whose add-on is installed or adopted; a `forge.NodeAgent`'s own `kubernetes_inventory` scopes it to one cluster. The training set is in `deploy/ml-stack`.
-- **The ClusterRole grows by exactly each declared group/resource**, get/list/watch only.
-- **Refused, failing closed:** a path through `env`, `envFrom`, `args`, `command`, `annotations`, `message`, `note`, `managedFields` or Secret/ConfigMap `data`; a field copying a whole `spec`, `status`, `metadata`, pod `template`, container list, `labels`, `conditions` or `ownerReferences` (name its leaves, or declare a list); a built-in resource; one resource twice; a pull `interval` that is not a duration. `status.conditions` (with `lastTransitionTime`) already ships for every row.
+More resources, CRDs too: `observability/destination/inventory-objects`.
 
 ## Secrets must resolve
 

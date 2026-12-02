@@ -1,11 +1,11 @@
 ---
 name: deploy/llm
-description: Call an LLM from a forge app — declare forge.LLM per env (forge.OnHosted = Reliant's gateway, OpenAI- and Anthropic-compatible; forge.LLMEndpoint = any compatible endpoint), give a workload forge.llm_env(), then use the stock OpenAI or Anthropic SDK with no configuration in code. The per-env key, spend caps and model tiers on Reliant hosting (claimed and unclaimed claimable deploys), what is refused, and the errors you will see.
+description: Call an LLM from a forge app — declare forge.LLM per env (forge.OnHosted = Reliant's gateway, OpenAI- and Anthropic-compatible; forge.LLMEndpoint = any compatible endpoint), give a workload forge.llm_env(), then use the stock OpenAI or Anthropic SDK with no configuration in code. The per-env key, spend caps and model tiers on Reliant Cloud (claimed and unclaimed claimable deploys), what is refused, and the errors you will see.
 ---
 
 # LLM calls: forge.LLM + forge.llm_env()
 
-An app never holds a provider key. On Reliant hosting it calls **Reliant's
+An app never holds a provider key. On Reliant Cloud it calls **Reliant's
 gateway** with a key the platform mints **per environment**, capped and billed
 to the org. The gateway speaks both wire formats, so the official SDKs work by
 base-URL swap:
@@ -142,7 +142,7 @@ Any other client: base URL `$RELIANT_LLM_BASE_URL/v1` (OpenAI format) or
 Make the model id configuration (an env var or a config field), not a literal
 in code: the tiers below differ between an unclaimed and a claimed deploy.
 
-## 4. Caps, models and who pays (Reliant hosting)
+## 4. Caps, models and who pays (Reliant Cloud)
 
 One key per **environment**, shared by its LLM-declaring workloads, enforced at
 the gateway:
@@ -184,7 +184,7 @@ links to the detailed LLM configuration and verification flow.
 | 429 `insufficient_quota` | the org is out of Reliant credit (claimed) | add credit; not a retry |
 | 400/429 mentioning a budget | the env's spend cap is used up | wait for the window, or raise the cap (claimed) |
 | 401 / 403 naming the model | the model is not in this env's tier | use a model from section 4 |
-| 401 `unauthorized` | the key is missing or revoked | on hosting, check the workload uses `forge.llm_env()` and nothing else sets those names; a key is replaced by rolling the pods, so an old pod can briefly hold a revoked one |
+| 401 `unauthorized` | the key is missing or revoked | on Reliant Cloud, check the workload uses `forge.llm_env()` and nothing else sets those names; a key is replaced by rolling the pods, so an old pod can briefly hold a revoked one |
 | 503 with `Retry-After` | the gateway could not load the key | retry with backoff |
 | connection refused / no such host, unclaimed | the in-cluster route is not enabled yet (section 5) | degrade |
 

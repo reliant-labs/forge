@@ -2244,7 +2244,7 @@ func assembleBuildComponents(in InjectGenInput) ([]BuildComponent, error) {
 	// clause), shared with the collision counts — exactly as wire_gen does.
 	svcResolved := make([]ResolvedComponent, 0, len(in.Services))
 	for _, svc := range in.Services {
-		res, err := ResolveServiceComponent(in.ProjectDir, svc.Name)
+		res, err := ResolveServiceComponent(in.ProjectDir, svc.GenName())
 		if err != nil {
 			return nil, err
 		}
@@ -2274,15 +2274,15 @@ func assembleBuildComponents(in InjectGenInput) ([]BuildComponent, error) {
 	for i, svc := range in.Services {
 		res := svcResolved[i]
 		pkg := res.PackageName
-		fallbackField := naming.ToPascalCase(strings.TrimSuffix(svc.Name, "Service"))
+		fallbackField := naming.ToPascalCase(strings.TrimSuffix(svc.GenName(), "Service"))
 		if fallbackField == "" {
-			fallbackField = naming.ToPascalCase(svc.Name)
+			fallbackField = naming.ToPascalCase(svc.GenName())
 		}
 		alias, fieldName := ResolveCollisionNaming(pkg, fallbackField, "svc", counts)
 		alias = appImportAlias(alias, "svc", taken)
-		runtimeName := naming.ToKebabCase(strings.TrimSuffix(svc.Name, "Service"))
+		runtimeName := naming.ToKebabCase(strings.TrimSuffix(svc.GenName(), "Service"))
 		if runtimeName == "" {
-			runtimeName = naming.ToKebabCase(svc.Name)
+			runtimeName = naming.ToKebabCase(svc.GenName())
 		}
 		deps, _ := ParseServiceDeps(res.Dir)
 		depsKeys, depsFound := DepsLiteralKeys(res.Dir)

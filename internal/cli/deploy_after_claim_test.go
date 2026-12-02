@@ -29,7 +29,7 @@ func TestClaimBlockSaysWhatTheClaimerGets(t *testing.T) {
 		"ONCE CLAIMED it is theirs, in their own Reliant account (free to sign up).",
 		"Its releases, logs and dashboards: https://forge.reliantlabs.io/forge/p/shop?env=prod (signed in)",
 		"Free static hosting covers one organization per person, with no limit on its sites;",
-		"a backend or database needs hosting billing on their account.",
+		"a backend or database needs Reliant Cloud billing on their account.",
 		"revokes this machine's claimable credential",
 		Name() + " login, then " + Name() + " env deploy prod",
 	} {

@@ -1109,7 +1109,7 @@ func descriptorServiceByName(services []codegen.ServiceDef, svcArg string) (code
 // descriptorServiceArg is the CLI spelling of a descriptor service — the
 // same leaf `forge scaffold rpc <svc>` uses.
 func descriptorServiceArg(sd codegen.ServiceDef) string {
-	return naming.ServicePackage(strings.TrimSuffix(sd.Name, "Service"))
+	return naming.ServicePackage(strings.TrimSuffix(sd.GenName(), "Service"))
 }
 
 // projectDirOfMigrations is the project a migrations directory belongs to:

@@ -135,7 +135,7 @@ const OTEL_ENDPOINT = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "http://127.0.0
 // SPA reads the API's URL from the runtime config (config.js), as before.
 //
 // NAMED APIs (KCL Frontend.apis): /_api/@<name>/* -> that workload, with
-// "/_api/@<name>" stripped, exactly as Reliant hosting routes it, so dev URLs
+// "/_api/@<name>" stripped, exactly as Reliant Cloud routes it, so dev URLs
 // equal hosted ones. `forge env up` sets FORGE_DEV_APIS to
 // {"<name>": "<upstream>"}; a name it does not list answers 404 here rather
 // than reaching the default API. Every proxied request loses the client's

@@ -361,7 +361,7 @@ const (
 
 	// ScopeChangesRead reads one environment's Changes snapshot
 	// (control-plane ChangesService.GetChangesSnapshot), and does nothing
-	// else. It is the credential of an app NOT on Reliant hosting, which
+	// else. It is the credential of an app NOT on Reliant Cloud, which
 	// fetches the snapshot its backend evaluates (pkg/changes
 	// OpenControlPlane) instead of reading a mounted file. It acts as no
 	// person and may be bound to one environment, confining a leaked app

@@ -17,7 +17,7 @@ import (
 // deploy/kcl/workloads.k (one workload per Dockerfile or compose service it
 // builds, plus a pre-rollout migration job) and the dev / staging / prod
 // envs (dev runs the compose file, or each workload as a host process;
-// staging and prod run on Reliant hosting with a managed Postgres). Nothing
+// staging and prod run on Reliant Cloud with a managed Postgres). Nothing
 // else: no go.mod, internal/, Taskfile, CI workflow or memory file (a
 // harness's agent files only when --harness asks), and none of the app's
 // files change, except forge's block appended to .gitignore. Like --kind
@@ -133,7 +133,7 @@ func printAppDetection(det *appDetection) {
 	}
 	section("Where it runs:", []string{
 		"dev: " + dev,
-		"staging and prod: Reliant hosting (forge.OnHosted), built once and promoted by digest",
+		"staging and prod: Reliant Cloud (forge.OnHosted), built once and promoted by digest",
 	})
 	section("Assumed (each is a `# check:` line in deploy/kcl; review them):", det.assumed)
 	section("Left out:", det.skipped)

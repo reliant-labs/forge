@@ -59,7 +59,7 @@ tool.
 The init container runs the **same image** and the **same env** as the app, so
 it reads the same `DATABASE_URL` from the same Secret.
 
-## On Reliant hosting: the managed database
+## On Reliant Cloud: the managed database
 
 A hosted env's `migrate` job (`before = [fw.BEFORE_ALL]`) runs against the
 managed Postgres: `DATABASE_URL = forge.DatabaseRef {name = _db.name}` reaches

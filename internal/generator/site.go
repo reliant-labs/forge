@@ -37,7 +37,7 @@ type SiteFrontend struct {
 // WriteSiteScaffold writes a static site's forge files into dir: forge.yaml,
 // deploy/kcl/kcl.mod and the dev / staging / prod envs, each declaring the
 // root frontend (`path = "."`) and binding it — to its dev server in dev, to
-// hosted static hosting (forge.OnHosted) in staging and prod.
+// Reliant Cloud static hosting (forge.OnHosted) in staging and prod.
 //
 // That is the whole project. A site has no Go module, so there is no
 // cmd/, go.mod, proto/, Dockerfile or server to scaffold; every forge

@@ -6,7 +6,7 @@ package cli
 // It runs the same rules the control plane runs after every promotion of a
 // hosted site (pkg/siteaudit), over one of:
 //
-//   - a build directory, served in-process with hosted static hosting's
+//   - a build directory, served in-process with Reliant Cloud static hosting's
 //     rules (internal/sitecrawl.DirHandler): no socket unless --browser
 //     needs one for Chrome;
 //   - the project's own site frontend, by default: its public_dir as the env
@@ -92,7 +92,7 @@ What it audits:
                                 public_dir as the env declares it (--env,
                                 default prod); run 'npm run build' first
   forge site audit out/         a build directory, served in-process the way
-                                Reliant hosting serves it
+                                Reliant Cloud serves it
   forge site audit https://example.com
                                 a live site, fetched over the network: public
                                 addresses only, no redirect followed implicitly,

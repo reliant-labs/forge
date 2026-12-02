@@ -451,7 +451,7 @@ func appDevHostMainK(spec AppSpec) string {
 
 func appHostedMainK(spec AppSpec, env string, claimable bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\"\"\"%s: on Reliant hosting", env)
+	fmt.Fprintf(&b, "\"\"\"%s: on Reliant Cloud", env)
 	if spec.Database != nil {
 		b.WriteString(", with a managed Postgres")
 	}

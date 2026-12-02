@@ -154,7 +154,7 @@ JSON's `ai` array holds each service's figures. `ai_cost` comes later.
 An app instrumented with OpenInference (Arize/Phoenix) or OpenLLMetry
 (Traceloop), or one still on the GenAI names OTel renamed (`gen_ai.system`,
 `gen_ai.usage.prompt_tokens`), needs no change: point its OTLP exporter at the
-env (`reliant forge obs init <env>`). Reliant hosting's gateway normalises at
+env (`reliant forge obs init <env>`). Reliant Cloud's gateway normalises at
 ingest from one forge table, `pkg/observe/genai/conventions`: it ADDS the
 canonical keys above where a span lacks them (`openinference.span.kind=LLM` →
 `gen_ai.operation.name=chat`, `llm.token_count.prompt` →

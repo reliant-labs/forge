@@ -12,3 +12,11 @@ or @tanstack/react-router), `*.after.tsx` is today's. `forge fix
 entity-type-alias` must turn each before into its after, byte for byte, and
 internal/codegen's TestListPage_RendersWhatTheEntityTypeAliasCodemodWrites holds
 the afters equal to what the templates render.
+
+`bufyaml/ranger-before.buf.yaml.txt` is ranger's buf.yaml before it took the
+proto-breaking workflow's directional idempotency check (ranger c8c268c): a
+hand-made `breaking.ignore_only` exception for RPC_SAME_IDEMPOTENCY_LEVEL,
+scoped to two protos, beside an unrelated FIELD_NO_DELETE one.
+`bufyaml/ranger-after.buf.yaml.txt` is the buf.yaml ranger arrived at by hand
+(b6e67dc). `forge fix buf-breaking-idempotency` must turn the first into the
+second byte for byte.

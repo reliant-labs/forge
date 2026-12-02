@@ -25,7 +25,7 @@ import (
 // A site is its frontend and its deploy envs, and nothing else: forge.yaml,
 // deploy/kcl/kcl.mod and the dev / staging / prod envs declaring the app at
 // the project root (`path = "."`), bound to its dev server in dev and to
-// hosted static hosting in staging and prod. No go.mod, cmd/, proto/,
+// Reliant Cloud static hosting in staging and prod. No go.mod, cmd/, proto/,
 // Dockerfile or server. There are two ways in, and they converge on that one
 // shape:
 //
@@ -326,7 +326,7 @@ func printAdoptedSiteNotes(dir string, fe generator.SiteFrontend) {
 	if len(findings) == 0 {
 		return
 	}
-	fmt.Printf("  - static export: hosted static hosting publishes only a static export, and `%s lint --static-export` reports %d finding(s) here:\n", cli, len(findings))
+	fmt.Printf("  - static export: Reliant Cloud static hosting publishes only a static export, and `%s lint --static-export` reports %d finding(s) here:\n", cli, len(findings))
 	for _, f := range findings {
 		loc := f.File
 		if f.Line > 0 {
@@ -581,7 +581,7 @@ func siteNextSteps(cd, feType string) []string {
 		{cli + " env up dev", "the dev server (browser console mirrored to .forge/logs/dev/)"},
 		exportCheck,
 		{cli + " env build prod --release v0.1.0", "build once, push, record the release"},
-		{cli + " env deploy prod v0.1.0", "publish to hosted static hosting (free in one organization per person, every env's site)"},
+		{cli + " env deploy prod v0.1.0", "publish to Reliant Cloud static hosting (free in one organization per person, every env's site)"},
 		{cli + " domain add <host> --env prod", "your own hostname"},
 	}
 	for _, s := range steps {

@@ -80,7 +80,7 @@ that shows it, and the benefits that back it, from forge's benefits registry
 those benefits against this binary, so a reason cannot claim what forge does
 not ship.
 
-A reason tagged hosted needs Reliant hosting; the rest are open-source forge
+A reason tagged hosted needs Reliant Cloud; the rest are open-source forge
 on any infrastructure. Works anywhere: it reads nothing from the directory.
 
   forge why                  every reason: title, mechanism, the command that shows it
@@ -180,7 +180,7 @@ func writeWhy(w io.Writer, rep whyReport, verbose bool) error {
 	var b strings.Builder
 	if len(rep.Reasons) > 1 {
 		fmt.Fprintf(&b, "Why forge: %d reasons, each backed by benefits checked against this binary.\n"+
-			"A reason tagged [hosted] needs Reliant hosting; the rest are open-source forge.\n\n", len(rep.Reasons))
+			"A reason tagged [hosted] needs Reliant Cloud; the rest are open-source forge.\n\n", len(rep.Reasons))
 	}
 	for i, rs := range rep.Reasons {
 		head := fmt.Sprintf("%d. %s", i+1, rs.Title)

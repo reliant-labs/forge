@@ -8,7 +8,7 @@ import (
 )
 
 // The frontend dashboard's edge groups, for a project with a frontend some
-// environment binds to Reliant hosting (Input.HostedStaticFrontends): Traffic
+// environment binds to Reliant Cloud (Input.HostedStaticFrontends): Traffic
 // and Bots & agents, read from the CDN's request logs (the tenant table
 // edge_requests) the control plane writes for a hosted site. Every panel is a
 // sql panel over pkg/obsquery's statements, so the console, `forge obs
@@ -24,7 +24,7 @@ const (
 func edgeSections(in Input) []Section {
 	sites := strings.Join(in.HostedStaticFrontends, ", ")
 	return []Section{
-		{ID: sectionTraffic, Title: "Traffic", Description: fmt.Sprintf("Every request the CDN served for %s, cache hits and agents included, from its request logs (Reliant hosting only).", sites)},
+		{ID: sectionTraffic, Title: "Traffic", Description: fmt.Sprintf("Every request the CDN served for %s, cache hits and agents included, from its request logs (Reliant Cloud only).", sites)},
 		{ID: sectionBots, Title: "Bots & agents", Description: "Which crawlers and AI agents read the site, whether their requests came from the operator's published ranges, and what they fetched."},
 	}
 }

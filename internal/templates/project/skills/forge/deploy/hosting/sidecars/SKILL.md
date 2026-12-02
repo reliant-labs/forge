@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting/sidecars
-description: Sidecars on Reliant hosting — the shared pod security contract, image and environment restrictions, resource accounting, native sidecars for jobs and cron, and the claimable-plan restriction.
+description: Sidecars on Reliant Cloud — the shared pod security contract, image and environment restrictions, resource accounting, native sidecars for jobs and cron, and the claimable-plan restriction.
 ---
 
 # Hosted sidecars

@@ -43,7 +43,7 @@ var statusLabel = map[Status]string{
 
 var availabilityLabel = map[Availability]string{
 	AvailabilityForge:   "Forge, on any infrastructure",
-	AvailabilityHosted:  "Reliant hosting",
+	AvailabilityHosted:  "Reliant Cloud",
 	AvailabilityReliant: "Reliant harness",
 }
 
@@ -79,7 +79,7 @@ func RenderReadmeTable(r *Registry) []byte {
 	writeTable(&buf, rows)
 	var legend []string
 	if tagged[AvailabilityHosted] {
-		legend = append(legend, readmeTag[AvailabilityHosted]+" needs Reliant hosting")
+		legend = append(legend, readmeTag[AvailabilityHosted]+" needs Reliant Cloud")
 	}
 	if tagged[AvailabilityReliant] {
 		legend = append(legend, readmeTag[AvailabilityReliant]+" needs the Reliant harness")
@@ -147,8 +147,8 @@ func RenderMarkdown(r *Registry) []byte {
 		"yet. \"In progress\" means designed but not shipped. The page uses these\n" +
 		"words deliberately, because a catalog that blurs them is marketing.\n\n")
 	p("**Availability.** \"Forge\" means open-source forge on any infrastructure.\n" +
-		"\"Reliant hosting\" means the benefit needs a project deployed to Reliant\n" +
-		"hosting. \"Reliant harness\" means it needs the Reliant agent harness.\n\n")
+		"\"Reliant Cloud\" means the benefit needs a project deployed to Reliant\n" +
+		"Cloud. \"Reliant harness\" means it needs the Reliant agent harness.\n\n")
 
 	p("**Scope.** \"Works in any repo\" means the benefit needs no forge.yaml:\n" +
 		"it works in an existing app in any language, and the entry says how to\n" +

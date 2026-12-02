@@ -1,4 +1,4 @@
-"""staging: on Reliant hosting.
+"""staging: on Reliant Cloud.
 
 Each workload in workloads.k runs on the platform (forge.OnHosted), built
 once and promoted between envs by digest. Credentials come from the

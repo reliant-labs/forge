@@ -258,7 +258,7 @@ const (
 
 // The cron default ids. Both read the Kubernetes events the node agent's
 // cluster collector ships (customer metadata), so they hold wherever that
-// agent runs: Reliant hosting, or a cluster of the author's own that runs it.
+// agent runs: Reliant Cloud, or a cluster of the author's own that runs it.
 const (
 	// CronRunFailed fires while a cron's newest finished run failed: its Job
 	// hit its backoff limit (every retry failed), its active deadline, or its

@@ -124,7 +124,7 @@ func TestCloudTrafficExplainRunsNothing(t *testing.T) {
 func TestLocalTrafficSaysEdgeLogsAreHostedOnly(t *testing.T) {
 	_, err := Local{Env: "dev"}.Traffic(context.Background(), TrafficRequest{Narrow: trafficNarrow()})
 	var be *Error
-	if !errors.As(err, &be) || be.Code != ExitUndetermined || !strings.Contains(be.Msg, "only on Reliant hosting") {
+	if !errors.As(err, &be) || be.Code != ExitUndetermined || !strings.Contains(be.Msg, "only on Reliant Cloud") {
 		t.Errorf("err = %v", err)
 	}
 }

@@ -112,6 +112,9 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 		// test measures discovery, not the host's disk.
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*",
+		// k3s's packaged RuntimeClass "nvidia" collides with the one the
+		// fake-gpu-operator chart creates (see the install below).
+		"--k3s-arg", "--disable=runtimes@server:*",
 		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
@@ -147,8 +150,11 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	kubectl("create", "namespace", "gpu-operator")
 	kubectl("label", "namespace", "gpu-operator", "pod-security.kubernetes.io/enforce=privileged")
 	// k3s ships its own RuntimeClass "nvidia" (its packaged runtimes
-	// manifest), which the chart also creates; helm refuses to adopt an
-	// object it does not own, so remove k3s's copy and let the chart own it.
+	// manifest), which the chart also creates. Deleting it raced k3s's deploy
+	// controller, which re-applies it, and adopting it into the release fails
+	// helm's server-side apply on .handler, a field the controller owns. The
+	// cluster is created with --disable=runtimes, so nothing re-applies it;
+	// remove any copy left from before that took effect and let the chart own it.
 	kubectl("delete", "runtimeclass", "nvidia", "--ignore-not-found")
 	runCluster(ctx, t, nil, "helm", "upgrade", "-i", "gpu-operator", fakeGPUOperatorChart,
 		"--kube-context", kctx, "--namespace", "gpu-operator", "--version", fakeGPUOperatorVersion,

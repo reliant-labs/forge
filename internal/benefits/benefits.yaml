@@ -119,7 +119,7 @@ categories:
   - id: host
     title: Host
     intro: >-
-      Optional Reliant hosting runs what forge builds: services, workers and
+      Optional Reliant Cloud runs what forge builds: services, workers and
       jobs, managed Postgres, static sites behind a CDN and custom domains, with
       no cluster of your own. Rebinding an environment to a cluster you run is a
       one-line change.
@@ -3520,7 +3520,7 @@ benefits:
     claim: >-
       A `fw.Workload` is declared once in `workloads.k` and each env binds it to
       host processes, Docker Compose, a Kubernetes cluster you run, Reliant
-      hosting, your own deploy tooling or build-only, so no env file restates a
+      Cloud, your own deploy tooling or build-only, so no env file restates a
       command or build that could drift.
     availability: forge
     headline: true
@@ -3795,7 +3795,7 @@ benefits:
     category: ship
     title: Server-side deploy plan
     claim: >-
-      On Reliant hosting the plan is computed from the bundle last applied, not
+      On Reliant Cloud the plan is computed from the bundle last applied, not
       from the declared shape, with unknown fields refused, so the diff you
       approve is the change that happens.
     availability: hosted
@@ -4316,7 +4316,7 @@ benefits:
     category: host
     title: Managed Postgres
     claim: >-
-      An environment on Reliant hosting gets Postgres the platform provisions
+      An environment on Reliant Cloud gets Postgres the platform provisions
       and operates, each database its own server in your (org, environment)
       namespace, so no other tenant shares it and staging can never get a
       credential for prod's data.
@@ -4358,7 +4358,7 @@ benefits:
 
   - id: managed-key-value-store
     category: host
-    title: Managed Valkey on hosting
+    title: Managed Valkey on Reliant Cloud
     claim: >-
       A key-value store on `forge.OnHosted` runs as its own Valkey pod and
       volume in the env's namespace, reached only by the env's hosted
@@ -4410,7 +4410,7 @@ benefits:
     category: host
     title: Staging and prod hosted by default
     claim: >-
-      A new project's staging and prod are bound to Reliant hosting (managed
+      A new project's staging and prod are bound to Reliant Cloud (managed
       Postgres, the API as a workload, the frontend on a CDN, per-env secrets
       and custom domains) and rebinding to your own cluster is a one-line
       change.
@@ -4452,7 +4452,7 @@ benefits:
       with no limit on the number of sites there (each env's site is one): 1 GiB
       stored per site, 10 GiB stored and 10 GiB of transfer a month in total.
       Static sites in the person's other organizations, and any backend or
-      database, need hosting billing.
+      database, need Reliant Cloud billing.
     availability: hosted
     why: >-
       The allowance is per person, not per org, because a per-org allowance
@@ -4465,7 +4465,7 @@ benefits:
     category: host
     title: Posted pay-as-you-go hosting rates
     claim: >-
-      Reliant hosting's posted rates are $0.0455 per vCPU-hour, $0.01375 per
+      Reliant Cloud's posted rates are $0.0455 per vCPU-hour, $0.01375 per
       GiB-hour of memory and $0.18 per GiB-month of storage, on what each pod
       requests. No CPU, memory or storage is included, on any plan, so a
       workload is billed from its first vCPU-hour and GiB-hour: about $18.34 a
@@ -5633,7 +5633,7 @@ glance:
     - fact: RPCs require auth unless the proto opts out; unsafe migrations fail lint before they ship
       show: lint --migration-safety
       benefits: [auth-fail-closed, migration-safety]
-    - fact: On Reliant hosting, managed Postgres per env, a live URL, custom domains with HTTPS
+    - fact: On Reliant Cloud, managed Postgres per env, a live URL, custom domains with HTTPS
       show: env deploy prod
       benefits: [managed-postgres, live-hostname, custom-domains-tls]
   site:
@@ -5656,14 +5656,14 @@ glance:
       show: lint --static-export
       benefits: [static-export-lint]
 
-# What forge and Reliant hosting do NOT do. The `compare` skill quotes these
+# What forge and Reliant Cloud do NOT do. The `compare` skill quotes these
 # beside the wins, so an agent can recommend forge where it fits and say
 # plainly where it does not. Same evidence rules as a benefit.
 limits:
   - id: no-hosted-operators
     title: No hosted operators
     claim: >-
-      Hosting runs services, workers, jobs and cron jobs, not Kubernetes
+      Reliant Cloud runs services, workers, jobs and cron jobs, not Kubernetes
       operators.
     instead: >-
       bind an operator to a cluster you run and keep the rest hosted.
@@ -5673,7 +5673,7 @@ limits:
   - id: free-envs-sleep
     title: Free env sleep requires rollout enablement
     claim: >-
-      Sleep is still rolling out on Reliant hosting; free envs keep running
+      Sleep is still rolling out on Reliant Cloud; free envs keep running
       unless the env's control plane has enabled the sleep switch. Only where
       enabled, the services and
       workers of a free env (an unclaimed `--claimable` deploy, or an org with
@@ -5833,7 +5833,7 @@ reasons:
       window before it, per service, against a policy declared in the env, and
       ties error issues to the release that introduced them. Every env gets
       default alerts for error rate, latency, regressed releases and more. On
-      Reliant hosting the control plane judges every promotion on its own, and
+      Reliant Cloud the control plane judges every promotion on its own, and
       a declared health gate refuses a prod promote until staging holds a PASS.
     mechanism: >-
       Because forge both cuts the release and owns its telemetry, it can mark
@@ -6092,10 +6092,10 @@ reasons:
       - monitoring-any-language
 
   - id: hosting-knows-your-app
-    title: Reliant hosting wires Postgres, secrets, telemetry and domains from your declarations
+    title: Reliant Cloud wires Postgres, secrets, telemetry and domains from your declarations
     thesis: >-
       On a stitched stack each hosted piece needs an account, a key and a config
-      file, and none of it knows the app. Reliant hosting reads the declarations
+      file, and none of it knows the app. Reliant Cloud reads the declarations
       forge renders: a declared database becomes a managed Postgres in your own
       namespace with backups, a bucket gets its credentials and CORS, secrets
       are write-only per env, telemetry flows with no token to paste, and a

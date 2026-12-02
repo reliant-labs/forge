@@ -12,7 +12,7 @@ way into forge; load that first if you have not chosen one. An app that
 already exists keeps its language, its framework and every file.
 forge builds it from its own Dockerfile and deploys the image: environments,
 build-once releases promoted by digest, plans, rollout waits, managed Postgres
-and secrets on Reliant hosting work as they do for code forge generated.
+and secrets on Reliant Cloud work as they do for code forge generated.
 
 `forge project new --in-place --kind app` writes the declarations from what it
 reads in the app (Tier 1); the templates below are what it writes, and what
@@ -21,7 +21,7 @@ of them**: each one is complete, and each later one costs more.
 
 | Tier | You get | Cost |
 |---|---|---|
-| 1 Ship it | dev, staging and prod envs; the app on Reliant hosting with managed Postgres and secrets; releases you can redeploy | ~an hour, no app code changed |
+| 1 Ship it | dev, staging and prod envs; the app on Reliant Cloud with managed Postgres and secrets; releases you can redeploy | ~an hour, no app code changed |
 | 2 See it | traces, metrics, dashboards, alerts and real `obs check` verdicts | an OpenTelemetry SDK in the app |
 | 3 Harden it | gated promotion, CI deploys, real health checks | a little config per env |
 | 4 Move in | forge's Go stack (generated API, ORM, typed frontend hooks) | a port; only when it pays |
@@ -179,7 +179,7 @@ output = forge.render(_bundle)
 
 ```python
 # deploy/kcl/staging/main.k
-"""staging: on Reliant hosting, with a managed Postgres."""
+"""staging: on Reliant Cloud, with a managed Postgres."""
 import forge
 import forge.workloads as fw
 import ..workloads as wl
@@ -270,7 +270,7 @@ name): this URL-only map works across bindings. `forge.key_value_store_env`
 emits five fields, including host, port, username and password refs; external
 bindings support only URL refs, so that helper's map cannot be used with them
 (`deploy/key-value-store`).
-On hosting forge copies it into your org's registry at release cut and pins it
+On Reliant Cloud forge copies it into your org's registry at release cut and pins it
 by digest. A one-line `FROM` Dockerfile with a `forge.DockerBuild` works too,
 when you want to change the image.
 

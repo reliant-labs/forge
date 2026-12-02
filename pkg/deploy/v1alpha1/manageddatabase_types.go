@@ -117,7 +117,7 @@ type ManagedDatabaseSpec struct {
 	Dashboards *DatabaseDashboards `json:"dashboards,omitempty"`
 
 	// Backup tunes this database's backups on a target that backs it up
-	// (Reliant hosting). Nil keeps the target's own retention. On a cluster
+	// (Reliant Cloud). Nil keeps the target's own retention. On a cluster
 	// you run forge renders no backups, so declaring it there is refused.
 	// +optional
 	Backup *DatabaseBackupSpec `json:"backup,omitempty"`

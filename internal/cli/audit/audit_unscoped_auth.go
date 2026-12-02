@@ -386,7 +386,7 @@ func auditUnscopedAuth(cfg *config.ProjectConfig, projectDir string) (cat auditt
 		// through naming here — rather than lowercasing the proto name —
 		// is why a multi-word service (AdminServerService →
 		// internal/handlers/admin_server) resolves at all.
-		dir, derr := codegen.ResolveComponentDir(projectDir, "internal/handlers", naming.ServicePackage(svc.Name))
+		dir, derr := codegen.ResolveComponentDir(projectDir, "internal/handlers", naming.ServicePackage(svc.GenName()))
 		if derr != nil || !dirExists(dir.Dir) {
 			// The service declares authenticated RPCs but has no handler
 			// directory on disk yet (pre-scaffold). Nothing to inspect.

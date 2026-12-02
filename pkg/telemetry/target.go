@@ -98,7 +98,7 @@ const (
 	// RuntimeCluster is a Kubernetes cluster forge or the project runs a
 	// collector on.
 	RuntimeCluster Runtime = "cluster"
-	// RuntimeHosted is Reliant hosting (forge.OnHosted): the platform
+	// RuntimeHosted is Reliant Cloud (forge.OnHosted): the platform
 	// collects, under stricter rules (see Validate).
 	RuntimeHosted Runtime = "hosted"
 	// RuntimeExternal is a workload the project's own tooling runs

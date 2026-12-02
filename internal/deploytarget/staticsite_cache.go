@@ -28,7 +28,7 @@ import (
 // cacheRules resolves the rules a deploy applies, first match wins.
 //
 // Declared rules replace the default entirely, as on OnFirebase. With none
-// declared, the default is the one OnFirebase and hosted static hosting
+// declared, the default is the one OnFirebase and Reliant Cloud static hosting
 // serve: the build's asset directory is immutable for a year (a new build
 // emits new names), and everything else, above all the entry documents,
 // config.js and version.json, is no-cache. Without it GCS serves a public

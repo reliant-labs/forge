@@ -82,7 +82,7 @@ _workloads = [
 | Env | Binders | Notes |
 |---|---|---|
 | `dev` | `_on_host` / `_on_host_job` (services, workers, jobs), `_on_k3d` (operators, crons: a host process cannot be one) | host-run postgres (and dev IdP, NATS, a Temporal dev server, Mailpit, MinIO) via `forge.HostInfra` |
-| `staging`, `prod` | `_hosted`, `_hosted_frontend`; `_on_cluster`, `_on_bucket` unused — each delegating to `deploy/kcl/base/env.k` | **hosted on Reliant**: a `forge.ManagedDatabase`, `forge.HostedSecrets` |
+| `staging`, `prod` | `_hosted`, `_hosted_frontend`; `_on_cluster`, `_on_bucket` unused — each delegating to `deploy/kcl/base/env.k` | **hosted on Reliant Cloud**: a `forge.ManagedDatabase`, `forge.HostedSecrets` |
 
 **Hosting elsewhere is a one-line rebind**: declare `_cluster` / `_bucket`
 as the env shows, then edit the line to `_on_cluster(...)` /
@@ -115,6 +115,15 @@ forge env new preview --from staging                        # same bindings as s
 forge env new cloud --from prod --bind item=cluster         # item on your cluster
 forge env new cloud --check                                 # no placeholder left, renders, admissible
 ```
+
+Copying a local env (`lifecycle = "local"`, the scaffolded `dev`) makes another
+local env, and forge hints so. For a deployed env from it, which a project born
+with `forge project new --envs dev` has nothing else to derive from, pass
+`--shape deployed`: the env is rendered in the shape `forge project new` gives
+staging and prod (hosted, with the cluster binders beside it), with the
+source env's frontend. `forge env new prod --from dev --shape deployed --bind
+api=cluster`. It refuses a frontend topology it cannot carry (more than one, a
+non-Next.js type, a custom path, public_dir or base_path, a source pin).
 
 `lifecycle` (`"local"`/`"ephemeral"`), `applier = "forge"` and `hub_converges` declare
 WHO APPLIES an env: scratch clusters (scaffolded `dev`), a real env forge applies for

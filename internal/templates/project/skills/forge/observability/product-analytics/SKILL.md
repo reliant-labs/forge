@@ -5,7 +5,7 @@ description: The built-in product analytics dashboards every hosted forge app ge
 
 # Built-in product analytics
 
-A forge app on Reliant hosting gets product analytics with nothing declared:
+A forge app on Reliant Cloud gets product analytics with nothing declared:
 the Overview's **Traffic** and **Users** sections, and four dashboards in the
 console's Product group, the Product analytics hub's tabs: **Overview** (the
 product on one screen), **Users**, **Product** and **Acquisition**. Every panel

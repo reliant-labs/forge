@@ -159,7 +159,7 @@ const Schedule = "0 */6 * * *"
 
 ### Choosing: a cron worker or a `kind = "cron"` workload
 
-Both run on a schedule, and both run on Reliant hosting. They differ in where
+Both run on a schedule, and both run on Reliant Cloud. They differ in where
 each tick runs:
 
 | | cron worker (`forge scaffold worker --kind cron`) | `kind = "cron"` workload (a Kubernetes CronJob) |
@@ -171,7 +171,7 @@ each tick runs:
 | Best for | frequent, light ticks in an app that already has a server | heavy, infrequent batch work (reports, exports, backfills) |
 
 Declare a CronJob in `deploy/kcl/workloads.k` (`kind = "cron"`, `schedule`,
-and `args` for the command one run executes). On hosting it runs in the env's
+and `args` for the command one run executes). On Reliant Cloud it runs in the env's
 own namespace, with the bounds `deploy/hosting` lists (UTC unless `timeZone`
 says otherwise, runs never overlap, a run limit of 1 hour by default and 24
 hours at most). Hosted cron is switched on per env by the control plane, so

@@ -95,6 +95,7 @@ contracts:
     - "internal/cliutil" # Terminal presentation for the CLI (user errors, heartbeats, the step runner); a concrete StepRunner, so a contract.go would be one-implementation indirection.
     - "internal/cutjournal" # A value type (the cut journal) and its OCI codec; the registry seam is the consumer-side Target / content.Resolver, as for internal/bundle.
     - "internal/database" # Multi-interface contract.go (SchemaIntrospector + MigrationService + ProtoGenerator); used by the forge CLI, not bootstrap codegen.
+    - "internal/mlcollect" # The read-only cluster read behind `forge ml discover`; its seams are the kube clients (Clients, a Fetch func) the tests already fake with client-go's fake clientsets, and Read's one exported method is a spelling of a value, so a one-implementation interface would add indirection and no substitution point.
     - "internal/cigate" # Concrete gate runner; its seams (Exec, Resolver.Probe/Install) are injectable fields, so a one-implementation interface would add indirection and no substitution point.
     - "internal/checksums" # Pure data-record + I/O helpers (FileChecksums struct + Load/Save/Hash); the file-state itself is the API. No behavioural seam to mock.
     - "cmd/forge" # Linker-set version metadata; -X flags require exported package vars.

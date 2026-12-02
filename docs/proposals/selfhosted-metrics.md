@@ -224,9 +224,12 @@ read from the same ledger where it holds them.
 
 ## 4. Mapping each check to each source
 
-**Windows.** `releasehealth.Plan` gives fixed before and after ranges. Each is
-one instant query at `time = To` with a range of `To - From`:
-`increase(x[<To-From>s])`. Two consequences, both stated in the report:
+**Windows.** `releasehealth.Plan` gives fixed before and after ranges. For
+counter and histogram checks, each is one instant query at `time = To` with a
+range of `To - From`: `increase(x[<To-From>s])`. Alert state instead needs range
+sampling and transition reconstruction across both windows (see below), never
+just an instant selector at each window's end. Two consequences for counters,
+both stated in the report:
 `increase` extrapolates at the window edges, so counts compared with
 `min_requests` or `error_rate_min_errors` are estimates (forge compares the
 rounded value); and a window shorter than about two scrape intervals has no
@@ -252,20 +255,25 @@ For other apps the default is OTel semconv `http.server.request.duration`
 (`requests = forge.PrometheusRequestMetric {...}`), because a non-forge app
 names its metrics as it likes.
 
-`$w` is the window's length, `$sel` the declared `selector` plus the service and
-version matchers.
+`$w` is the window's length. `$scope` retains the declared environment and
+service selectors but has no target-version matcher (including in the declared
+`selector`); `$sel` adds the window's version matcher to `$scope`. Version share
+must use `$scope`, not `$sel`: for each service, divide the target version's
+increase in calls by the sum of calls across **all** versions in that scope.
+A zero denominator is no traffic, not 100% share; traffic without a version label
+cannot establish rollout completeness and follows decision 5.
 
 | Check                                                              | Prometheus                                                                                                                                                                                       | Self-hosted ClickHouse                                                                          | Notes                                                                                                                                                                        |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Request rate (`min_requests`, `low_traffic`)                       | `sum by (service_name) (increase(rpc_server_calls_total{$sel}[$w]))`                                                                                                                             | As local: server spans (`obsquery.Overview.RED`)                                                | Estimated count (see Windows).                                                                                                                                               |
 | `error_rate`                                                       | `sum by (service_name) (increase(rpc_server_errors_total{$sel}[$w]))` over the calls; for HTTP, `http_response_status_code=~"5.."` over all                                                      | As local                                                                                        | Per endpoint by `procedure` / `http_route` where the label exists; else service-level, as the local backend falls back (`local_health.go:76-80`).                            |
 | `latency` (p95 ratio)                                              | `histogram_quantile(0.95, sum by (le, service_name) (increase(rpc_server_duration_seconds_bucket{$sel}[$w])))`                                                                                   | As local (`quantilesExactWeighted` of span duration)                                            | Bucket-interpolated, like the hosted ingress histogram; the local span path is exact. Native histograms take the same expression (verify).                                   |
-| Version share, `rollout_incomplete`, `window_not_live`             | `sum by (service_version) (increase(<calls>{$sel}[$w]))`                                                                                                                                         | As local                                                                                        | Needs the version label.                                                                                                                                                     |
+| Version share, `rollout_incomplete`, `window_not_live`             | `sum by (service_name, service_version) (increase(<calls>{$scope}[$w]))`; target / all versions per service                                                                                      | As local                                                                                        | Needs the version label.                                                                                                                                                     |
 | `inference_ttft`, `inference_itl`, `inference_e2e_latency`         | `histogram_quantile(0.95, sum by (le, service_name) (increase(vllm:time_to_first_token_seconds_bucket{$sel}[$w])))`; ITL and e2e the same, over the aliases in `pkg/obsquery/inference.go:61-68` | As local (the existing panels)                                                                  | Requests: `increase(vllm:e2e_request_latency_seconds_count[$w])`, floor `inference_min_requests` in both windows.                                                            |
 | `inference_error_rate`                                             | `increase(vllm:request_success_total{finished_reason="error",$sel}[$w])` over `increase(vllm:request_success_total{$sel}[$w])`                                                                   | As local                                                                                        |                                                                                                                                                                              |
 | `inference_throughput`                                             | `increase(vllm:generation_tokens_total[$w])` over `increase(vllm:e2e_request_latency_seconds_sum[$w])`                                                                                           | As local                                                                                        | Same derivation as `obs_check_inference.go:150-180`: tokens per second of request time.                                                                                      |
 | `inference_kv_cache`                                               | `sum(sum_over_time(vllm:kv_cache_usage_perc{$sel}[$w])) / sum(count_over_time(vllm:kv_cache_usage_perc{$sel}[$w]))`                                                                              | As local (`InferenceKVCacheAveragePanel`)                                                       | Sample-weighted across pods, matching the ClickHouse read; never `avg(avg_over_time)`, which weights each pod equally.                                                       |
-| `alert_firing`                                                     | `ALERTS{alertstate="firing",$sel}` over both windows: opened in `[P, after.To)`, already firing or flapping before P (the alert-baseline rule)                                                   | Not evaluated (no alert state)                                                                  | Only rules that this Prometheus or its ruler evaluates; Alertmanager silences are not seen. `severity="critical"` is the critical convention (verify against Mimir's ruler). |
+| `alert_firing`                                                     | Range samples of `ALERTS{alertstate="firing",$scope}` across both windows; reconstruct opened / already-firing / flapping transitions (below)                                                    | Not evaluated (no alert state)                                                                  | Only rules that this Prometheus or its ruler evaluates; Alertmanager silences are not seen. `severity="critical"` is the critical convention (verify against Mimir's ruler). |
 | `workload_restarts`                                                | `increase(kube_pod_container_status_restarts_total{namespace="<env ns>"}[$w])`, reason from `kube_pod_container_status_last_terminated_reason`                                                   | Not evaluated, unless the customer's collector writes `k8s.container.restarts` (then as hosted) | Needs kube-state-metrics in that Prometheus; absent series is "not evaluated", never zero restarts.                                                                          |
 | `new_issue`                                                        | Not evaluated: no logs                                                                                                                                                                           | As local (`localNewIssuesSQL`)                                                                  |                                                                                                                                                                              |
 | `regressed_issue`                                                  | Not evaluated                                                                                                                                                                                    | Not evaluated (no issue state), as local today                                                  |                                                                                                                                                                              |
@@ -274,6 +282,37 @@ version matchers.
 | `ai_tool_errors`                                                   | Not evaluated: spans only                                                                                                                                                                        | As local                                                                                        |                                                                                                                                                                              |
 | `browser_*`                                                        | Not evaluated: RUM spans                                                                                                                                                                         | As local, if the customer's collector receives browser OTLP                                     | Static-site edge traffic and site audits exist only on Reliant hosting.                                                                                                      |
 | `probe_failed`, `probe_latency`, `seo_regressed`, `a11y_regressed` | Not applicable: control-plane features                                                                                                                                                           | Not applicable                                                                                  |                                                                                                                                                                              |
+
+**Alert history.** Read range samples of `ALERTS` for the full baseline and
+`[P, after.To)`, plus one rule-evaluation interval before the baseline to
+establish its starting state. Preserve source timestamps and rule evaluations:
+use raw range vectors (chunked if necessary), not coarse end-point samples that
+can skip a short-lived firing episode. If using `query_range`, its step must be
+no larger than the rule-evaluation interval and it must preserve evidence of
+every firing evaluation; lookback-carried samples alone cannot establish a
+transition time. Group by stable alert labels (excluding `alertstate` and the
+release version), retain severity, and reconstruct firing starts, continuations,
+resolutions and re-openings. Firing before P and still firing at P is already
+firing; a baseline episode that resolves and re-opens is flapping. Apply the
+alert-baseline rule to those episodes. Any new episode starting in
+`[P, after.To)` is opened even if it resolves before `after.To`.
+
+Absence of an `ALERTS` series means inactive only when rule-evaluation history
+confirms coverage at that time. Probe retention and ruler/evaluation continuity
+for both windows; missing baseline, scrape/evaluation gaps, unknown cadence or
+insufficient retention makes `alert_firing` not evaluated with a fixed missing-
+history reason, never an empty healthy history or a guessed opened/baseline
+classification. Carry that limitation into the inconclusive handling below.
+
+**Required query fixtures (slice 3).** Both the recorded-response tests and the
+real-engine fixture must cover these cases:
+
+| Fixture                                                                                                            | Expected evidence                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| After `[P, P+10m)`: inactive at P, firing at P+2m, resolved at P+3m, inactive at P+10m; complete baseline inactive | An opened alert, not a pass from an empty end selector.                                               |
+| Baseline: firing, resolved, firing again before P, still firing at P                                               | Reconstructed baseline flapping / already-firing evidence, not a newly opened alert.                  |
+| Baseline samples unavailable or evaluation coverage has a gap                                                      | `alert_firing` not evaluated for missing history, never healthy.                                      |
+| Same service/env: old version 60 calls, target version 40 calls in the after window; other env traffic excluded    | Target share 40 / (60 + 40) = 40%; `rollout_incomplete` when policy requires more than 40%, not 100%. |
 
 **Reporting "not evaluated", per check.** forge#3371 established the shape:
 one `not_evaluated` entry per check that could not be judged, prefixed and

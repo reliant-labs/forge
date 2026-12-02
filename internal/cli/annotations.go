@@ -986,6 +986,7 @@ var serviceOptionMeta = map[string]optionMeta{
 	"auth":         {"Service-wide authentication defaults (AuthConfig.auth_required / auth_provider); individual methods override via (forge.v1.method).auth_required.", ""},
 	"audience":     {"The trust domain whose callers the service serves (\"user\", or a project-chosen name such as \"daemon\" or \"operator\"). A serverkit.Listener refuses to start when it mounts a service whose audience differs from its chain's Authenticator.Audience().", "\"user\""},
 	"mcp":          {"Serve every unary rpc of this service as an MCP tool on the app's /mcp endpoint: the default for (forge.v1.method).mcp. Streaming rpcs are skipped. Each mutating rpc still needs (forge.v1.method).mcp_mutating.", "unset (off)"},
+	"codegen_name": {"The PascalCase name (\"EngineRun\" or \"EngineRunService\") every per-service generated name derives from in place of the proto service name: the handler package and directory, its mock, the composition field and accessor, the runtime component name, the frontend hooks file and query keys, the dashboard and the MCP tool names. Set it so two services sharing a short name in different proto packages can coexist; forge generate refuses such a pair until all but one set it. The wire contract (procedures, Connect and protobuf-es identifiers) keeps the proto name.", "unset (the proto service name)"},
 }
 
 func optionSpecsFromDescriptor(fields protoreflect.FieldDescriptors, meta map[string]optionMeta) []OptionSpec {

@@ -208,7 +208,7 @@ type KCLEntities struct {
 	// for the control plane's storage browser. Names only. Unlike Buckets,
 	// which drives provisioning, nothing deploys from it.
 	DeclaredBuckets []release.ShapeBucket `json:"declared_buckets,omitempty"`
-	// Emails are the env's mail senders Reliant hosting delivers (a
+	// Emails are the env's mail senders Reliant Cloud delivers (a
 	// forge.Email on forge.OnHosted), each published as a ManagedEmail. An
 	// Email on an SMTP server or the env's Mailpit is not one: it reaches
 	// its workloads as literals.

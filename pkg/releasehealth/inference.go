@@ -116,6 +116,9 @@ func (r Report) InferenceHeld() []string {
 
 // InferenceWindow is one service's inference figures over one window.
 type InferenceWindow struct {
+	// Present records which finding codes have all required metric series in
+	// this window. Nil supports older reports using their nonzero figures.
+	Present map[string]bool `json:"present,omitempty"`
 	// Requests is how many requests completed (e2e latency observations);
 	// Finished how many the finished counter counted, Errors how many of
 	// those finished in error.
@@ -131,6 +134,27 @@ type InferenceWindow struct {
 	TokensPerSecond float64 `json:"tokens_per_second"`
 	// KVCacheUsage is the average KV-cache usage, 0..1; nil when absent.
 	KVCacheUsage *float64 `json:"kv_cache_usage,omitempty"`
+}
+
+func (w InferenceWindow) hasEvidence(code string) bool {
+	if w.Present != nil {
+		return w.Present[code]
+	}
+	switch code {
+	case release.HealthInferenceTTFT:
+		return w.TTFTP95Ms > 0
+	case release.HealthInferenceITL:
+		return w.ITLP95Ms > 0
+	case release.HealthInferenceLatency:
+		return w.E2EP95Ms > 0
+	case release.HealthInferenceErrorRate:
+		return w.Finished > 0
+	case release.HealthInferenceThroughput:
+		return w.TokensPerSecond > 0
+	case release.HealthInferenceKVCache:
+		return w.KVCacheUsage != nil
+	}
+	return false
 }
 
 // ErrorRate is Errors over Finished, 0 with none finished.
@@ -258,6 +282,24 @@ func WithInference(r Report, hs []InferenceHealth, note string, overrides map[st
 	failOn := failOnOf(ths)
 	optedIn := InferenceOptedIn(failOn)
 	fs, entries := inferenceFindings(hs, l, r.Subject)
+	for _, h := range hs {
+		if (r.Subject.Release != "" && h.AfterVersion != r.Subject.Release) || h.Before.Requests < int64(l.minRequests) || h.After.Requests < int64(l.minRequests) {
+			continue // already recorded as unevaluated
+		}
+		for _, code := range release.InferenceFindings {
+			if !slices.Contains(failOn, code) || skipped(skipsOf(ths), Finding{Code: code, Service: h.Service}) {
+				continue
+			}
+			for _, window := range []struct {
+				name string
+				w    InferenceWindow
+			}{{"before", h.Before}, {"after", h.After}} {
+				if !window.w.hasEvidence(code) {
+					entries = append(entries, fmt.Sprintf("%s %s: %s missing %s-window evidence", NotEvaluatedInference, h.Service, code, window.name))
+				}
+			}
+		}
+	}
 	if note != "" && optedIn {
 		entries = append(entries, NotEvaluatedInference+" "+strings.TrimSpace(strings.TrimPrefix(note, NotEvaluatedInference)))
 	} else if len(hs) == 0 && optedIn {

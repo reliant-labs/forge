@@ -90,6 +90,29 @@ func TestCheckInferenceReadsAndWarnsByDefault(t *testing.T) {
 	}
 }
 
+func TestCheckInferencePartialMetrics(t *testing.T) {
+	for _, code := range release.InferenceFindings {
+		b, _ := vllmBackend(.1)
+		read := b.MetricsQueryFunc
+		b.MetricsQueryFunc = func(ctx context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
+			res, err := read(ctx, req)
+			// Leave the request count and e2e latency, but no other SLIs.
+			res.Series = slices.DeleteFunc(res.Series, func(s obsbackend.MetricSeries) bool {
+				return s.Label != obsquery.InferenceSeriesRequests && s.Label != obsquery.InferenceSeriesE2EP95
+			})
+			return res, err
+		}
+		r := (&checkInference{b: b}).apply(context.Background(), infReport(code), nil)
+		want := releasehealth.Inconclusive
+		if code == release.HealthInferenceLatency {
+			want = releasehealth.Pass
+		}
+		if r.Verdict != want {
+			t.Errorf("%s with partial metrics: %s, want %s (%v)", code, r.Verdict, want, r.NotEvaluated)
+		}
+	}
+}
+
 func TestCheckInferenceOptIn(t *testing.T) {
 	b, _ := vllmBackend(0.4)
 	r := (&checkInference{b: b}).apply(context.Background(), infReport(release.HealthInferenceTTFT), nil)

@@ -26,11 +26,11 @@ forge env deploy <env> v0.1.0             # promote the same bytes to each env i
 
 Browser `console.*` calls, uncaught errors and unhandled rejections land in `.forge/logs/<env>/frontend_<name>.log` as `[browser:<level>]`: `grep '\[browser:error\]' .forge/logs/dev/*.log` before guessing.
 
-`npm run build` must emit plain files (`out/` for Next.js `output: "export"`, `dist/` for Vite); `forge lint --static-export` names what a static export refuses, with file:line. This project's envs are `dev`, `prod`, `staging`. Names don't establish where an env runs, so never assume one is hosted: its `main.k` declares the bindings, and `forge env render <env>` resolves them (`forge.OnHosted` is Reliant hosting). A new env on hosting is `forge env new <name> --from <env> --bind <frontend>=hosted` (`deploy/hosting`). A hosted deploy ships only a recorded release; recovery rolls forward. Build-time config is `env_vars` in each env's `main.k`; per-env config without a rebuild is `runtime_config` (`config.js`). Everything in a static site is public: never put a secret in either.
+`npm run build` must emit plain files (`out/` for Next.js `output: "export"`, `dist/` for Vite); `forge lint --static-export` names what a static export refuses, with file:line. This project's envs are `dev`, `prod`, `staging`. Names don't establish where an env runs, so never assume one is hosted: its `main.k` declares the bindings, and `forge env render <env>` resolves them (`forge.OnHosted` is Reliant Cloud). A new env on Reliant Cloud is `forge env new <name> --from <env> --bind <frontend>=hosted` (`deploy/hosting`). A hosted deploy ships only a recorded release; recovery rolls forward. Build-time config is `env_vars` in each env's `main.k`; per-env config without a rebuild is `runtime_config` (`config.js`). Everything in a static site is public: never put a secret in either.
 
-**Billing.** Free static hosting covers one organization per person (one they founded), with no limit on its sites; each env's site is one, within 1 GiB stored per site (`deploy/hosting`). A site in another organization, or any backend or database, needs hosting billing; until then `env deploy` exits 7 and prints the billing link. Give the user that link; don't retry. Never ask for `forge login` under Reliant.
+**Billing.** Free static hosting covers one organization per person (one they founded), with no limit on its sites; each env's site is one, within 1 GiB stored per site (`deploy/hosting`). A site in another organization, or any backend or database, needs Reliant Cloud billing; until then `env deploy` exits 7 and prints the billing link. Give the user that link; don't retry. Never ask for `forge login` under Reliant.
 
-**Custom domains (on Reliant hosting):** `forge domain add <host> --env <env>`.
+**Custom domains (on Reliant Cloud):** `forge domain add <host> --env <env>`.
 
 ## Design
 

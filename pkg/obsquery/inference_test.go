@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestResolveInferenceMetricsPrefersTheFirstStoredAlias(t *testing.T) {
@@ -35,6 +36,23 @@ func TestResolveInferenceMetricsPrefersTheFirstStoredAlias(t *testing.T) {
 				t.Errorf("alias %s lacks the catalog prefix %s", a, InferenceNamePrefix)
 			}
 		}
+	}
+}
+
+func TestInferenceKVCacheCompilesWindowAverage(t *testing.T) {
+	p := InferencePanel(map[InferenceSLI]string{InferenceE2E: "e2e", InferenceKVCache: "cache"}, "")
+	s := p.Series[len(p.Series)-1]
+	agg, _, err := PanelSeriesAgg(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := MetricQuery{Scope: Scope{Database: "default", Local: true, Start: time.Unix(1000, 0), End: time.Unix(1600, 0)}, Name: s.Field, Info: MetricInfo{Type: MetricGauge}, Agg: agg, Reduce: true, GroupBy: []string{"service.name"}}
+	st, err := q.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(st.SQL, "avg(Value)") || strings.Contains(st.SQL, "argMax(Value") {
+		t.Fatalf("cache must average the window's samples: %s", st.SQL)
 	}
 }
 

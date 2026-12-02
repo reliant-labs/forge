@@ -88,7 +88,7 @@ const interceptors = buildRuntimeInterceptors({
 //
 // apiCredentials (src/lib/api-base.ts) picks the mode per request:
 // "same-origin" when the API is on this page's origin (/_api on Reliant
-// hosting, the dev proxy), "include" when it is on another — a deployed
+// Cloud, the dev proxy), "include" when it is on another — a deployed
 // API_URL naming its own host, or the dev loop with FORGE_DEV_API_PROXY=off,
 // where the browser's default would silently DROP the cookie: the calls go
 // out unauthenticated, the backend answers 401, and nothing in the console

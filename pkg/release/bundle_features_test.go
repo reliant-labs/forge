@@ -13,6 +13,23 @@ import (
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
 
+func TestLimitInferenceServiceSkips(t *testing.T) {
+	s := Shape{ReleaseHealth: &ShapeReleaseHealth{
+		FailOn:   []string{HealthInferenceTTFT},
+		Services: map[string]ShapeReleaseHealthService{"llm": {Skip: []string{HealthInferenceITL, HealthInferenceTTFT, HealthErrorRate}}},
+	}}
+	original, _ := json.Marshal(s)
+	r := &BundleReader{Features: slices.DeleteFunc(BundleDocFeatures(), func(f string) bool { return f == BundleFeatureReleaseHealthInference })}
+	got := r.LimitShape(s)
+	if got.ReleaseHealth == nil || !slices.Equal(got.ReleaseHealth.Services["llm"].Skip, []string{HealthErrorRate}) || len(got.ReleaseHealth.FailOn) != 0 {
+		t.Fatalf("inference policy not downgraded: %+v", got.ReleaseHealth)
+	}
+	after, _ := json.Marshal(s)
+	if string(after) != string(original) {
+		t.Fatal("LimitShape mutated its input")
+	}
+}
+
 // bundleFeatureKeys is the document key paths each optional feature adds.
 var bundleFeatureKeys = map[string][]string{
 	BundleFeaturePlacementPrerequisites:          {"placement_prerequisites"},
@@ -46,6 +63,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeaturePromotionChecks:      {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
 	BundleFeaturePreview:              {"shape.preview"},
 	BundleFeatureChanges:              {"shape.changes"},
+	BundleFeatureChangePreviewURL:     {"shape.changes{}.preview_url"},
 	BundleFeatureStatusPage:           {"shape.status_page"},
 	BundleFeatureReleaseURLs:          {"shape.hosted_frontends"},
 	BundleFeatureTelemetry:            {"shape.telemetry"},

@@ -12,9 +12,14 @@
 //	    description: Shorter checkout flow
 //	    type: bool            # bool | string | number | json
 //	    default: control      # a variant name
+//	    preview_url: https://example.com/checkout?v={variant}  # optional
 //	    variants:
 //	      control: false
 //	      treatment: true
+//
+// preview_url says where the variants render, so the console can link each
+// one to its page; a change with no page to show (a backend change) leaves
+// it out.
 //
 // Two consumers read the parse: the env shape (every env's release carries
 // the declaration, [Decl.Shape]) and `forge generate` (typed Go and
@@ -67,6 +72,9 @@ type Change struct {
 	Default string
 	// Variants are in file order. Each value is compacted JSON of Type.
 	Variants []Variant
+	// PreviewURL is where the variants render, with release.ChangeVariantPlaceholder
+	// where each variant's name goes; "" when the change declares none.
+	PreviewURL string
 	// Line is where the change's key is in the file.
 	Line int
 }
@@ -123,7 +131,7 @@ func (d *Decl) Shape() map[string]release.ShapeChange {
 		for _, v := range c.Variants {
 			vs[v.Name] = v.Value
 		}
-		out[c.Key] = release.ShapeChange{Type: c.Type, Default: c.Default, Variants: vs, Description: c.Description}
+		out[c.Key] = release.ShapeChange{Type: c.Type, Default: c.Default, Variants: vs, Description: c.Description, PreviewURL: c.PreviewURL}
 	}
 	return out
 }
@@ -308,8 +316,16 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 			c.Default, defaultLine = p.str(c.Key, key.Value, value), value.Line
 		case "variants":
 			variants = value
+		case "preview_url":
+			reported := len(p.errs)
+			c.PreviewURL = p.str(c.Key, key.Value, value)
+			if len(p.errs) == reported {
+				if err := release.CheckChangePreviewURL(c.PreviewURL); err != nil {
+					p.errorf(value.Line, "change %q: preview_url %v", c.Key, err)
+				}
+			}
 		default:
-			p.errorf(key.Line, "change %q: unknown field %q (expected description, type, default, variants)", c.Key, key.Value)
+			p.errorf(key.Line, "change %q: unknown field %q (expected description, type, default, variants, preview_url)", c.Key, key.Value)
 		}
 	})
 	switch {

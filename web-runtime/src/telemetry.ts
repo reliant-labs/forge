@@ -194,6 +194,13 @@
 // (click-capture.ts). `clickCapture: false` turns it off; the `off` analytics
 // tier records none.
 //
+// That instrumentation was also the only source of the SDK's `routeChange`
+// spans, which release health and the browser dashboards count as page
+// views beside `documentLoad`. So the runtime records one `routeChange` span
+// per client-side navigation to a new route itself, with the route the way
+// page_viewed names it and never a URL (route-changes.ts), in every analytics
+// tier, as documentLoad is. `routeChanges: false` turns it off.
+//
 // ── Client context ───────────────────────────────────────────────────────
 //
 // The page reports what only it can know about its client — client hints
@@ -230,9 +237,10 @@
 // bounded, what the SDK would have recorded and records it once it runs:
 // uncaught errors, unhandled rejections and failed resource loads
 // (early-errors.ts), errors handed to reportException, clicks
-// (click-capture.ts), and track() calls, page views included (the route watch
-// starts when the page is first visible). Clicks, track() calls and failed
-// resource loads are recorded at the time they happened; a held exception is
+// (click-capture.ts), track() calls, page views included, and route changes
+// (route-changes.ts; the route watch starts when the page is first visible).
+// Clicks, track() calls, route changes and failed resource loads are
+// recorded at the time they happened; a held exception is
 // recorded when the SDK runs, with `forge.error.delay_ms` saying how much
 // earlier it happened. Web vitals, long tasks and the document load need no
 // holding: the SDK reads them from the browser's buffered performance
@@ -288,6 +296,14 @@ import {
 } from "./replay-recorder.js";
 import { type HyperDXClient, loadSdkClient } from "./sdk-client.js";
 import { installPageViews, type PageViewOptions } from "./page-views.js";
+import {
+  holdRouteChanges,
+  ROUTE_CHANGE_SCOPE,
+  ROUTE_CHANGE_SPAN_NAME,
+  type RouteChange,
+  routeChangeAttributes,
+  type RouteChangeWatch,
+} from "./route-changes.js";
 import {
   type IdentifyOptions,
   type SessionIdentity,
@@ -470,6 +486,16 @@ export interface BrowserTelemetryConfig {
    * `off` analytics tier records none.
    */
   clickCapture?: boolean;
+  /**
+   * Record one `routeChange` span per client-side navigation to a new route
+   * (route-changes.ts), so release health and the browser dashboards count
+   * an SPA's in-app navigations as page views beside `documentLoad`. It
+   * carries the route (`forge.route`, `forge.route.from`) as page_viewed
+   * names it: the pathname only, ids as `:id`, with `pageViews`' basePath and
+   * routeName when given. Never the page load itself, which documentLoad
+   * counts. Recorded in every analytics tier. Default true.
+   */
+  routeChanges?: boolean;
   /**
    * When the SDK starts (see "Loading" in the header). "idle" (the default):
    * once the page has loaded, in the browser's first idle period or right
@@ -803,11 +829,22 @@ export function initBrowserTelemetry(
     config.frameStalls === false
       ? null
       : watchFrameStalls(() => !isTelemetryDisabled());
+  const routes =
+    config.routeChanges === false
+      ? null
+      : holdRouteChanges(() => !isTelemetryDisabled());
   const gate = startGate(config.start);
   const visible = firstVisible();
   // What the RPC span stage of the interceptor chain records (rpc-span.ts).
   setRpcTelemetry({ spans: true, forensics: config.rpcForensics !== false });
-  started = start(config, ingest, { clicks, errors, stalls, gate, visible });
+  started = start(config, ingest, {
+    clicks,
+    errors,
+    stalls,
+    routes,
+    gate,
+    visible,
+  });
   // An RPC that waits for telemetry starts it now (telemetry-gate.ts), unless
   // the page has never been visible: no session starts before it has been
   // seen, so the RPC is told not to wait.
@@ -826,6 +863,7 @@ interface EarlyCapture {
   clicks: ClickCapture | null;
   errors: EarlyErrors | null;
   stalls: FrameStallWatch | null;
+  routes: RouteChangeWatch | null;
   gate: StartGate;
   visible: FirstVisible;
 }
@@ -833,7 +871,7 @@ interface EarlyCapture {
 async function start(
   config: BrowserTelemetryConfig,
   ingest: string,
-  { clicks, errors, stalls, gate, visible }: EarlyCapture,
+  { clicks, errors, stalls, routes, gate, visible }: EarlyCapture,
 ): Promise<boolean> {
   // Before the first await: until web-vitals registers in hdx.init, only this
   // watch sees the page hidden (see "Paint vitals" in the header).
@@ -849,6 +887,7 @@ async function start(
     gate.cancel();
     clicks?.stop();
     stalls?.stop();
+    routes?.stop();
     errors?.stop();
     setPendingExceptionHolder(null);
     stopRoutes();
@@ -868,10 +907,12 @@ async function start(
     }
     // Page views from the moment the page is seen, not from when the SDK
     // runs: the views and engaged time of a visitor who moves on, or leaves,
-    // before then are held like any track() call.
-    stopRoutes = startRouteWatch(config, (route, previous) =>
-      identity?.onRoute(route, previous),
-    );
+    // before then are held like any track() call, and so are their route
+    // changes.
+    stopRoutes = startRouteWatch(config, routes !== null, (route, previous) => {
+      routes?.note(route, previous);
+      identity?.onRoute(route, previous);
+    });
     await Promise.race([gate.ready, disabledWhileWaiting]);
     stopWaiting();
     if (isTelemetryDisabled()) {
@@ -1009,6 +1050,7 @@ async function start(
         identity?.stop();
         clicks?.stop();
         stalls?.stop();
+        routes?.stop();
       },
     });
     // What was held is recorded in tasks of its own.
@@ -1019,8 +1061,9 @@ async function start(
     await recordHeldErrors(held, hdx, benign);
     // The clicks held while the SDK loaded, then every later one.
     clicks?.attach(recordClick);
-    // Likewise the frame stalls.
+    // Likewise the frame stalls and the route changes.
     stalls?.attach(recordFrameStall);
+    routes?.attach(recordRouteChange);
     // After the sink, so the user goes straight to the SDK. Off unless the
     // caller asked (otel_gen.ts does).
     identity = startIdentity(config);
@@ -1161,6 +1204,20 @@ function recordFrameStall(stall: FrameStall): void {
   span.end(stall.start + stall.gap);
 }
 
+/**
+ * One client-side navigation as a span, at the moment it happened, named
+ * as the SDK named its own so it counts as a page view. Never made active.
+ */
+function recordRouteChange(change: RouteChange): void {
+  const span = trace
+    .getTracer(ROUTE_CHANGE_SCOPE)
+    .startSpan(ROUTE_CHANGE_SPAN_NAME, {
+      startTime: change.at,
+      attributes: routeChangeAttributes(change),
+    });
+  span.end(change.at);
+}
+
 /** The slice of the SDK's tracer provider flushSdk calls. */
 interface FlushableProvider {
   getDelegate?(): unknown;
@@ -1196,17 +1253,19 @@ function startIdentity(config: BrowserTelemetryConfig): SessionIdentity | null {
   }
 }
 
-// The route watch, when there are page views to record or a session watch
-// (identify) that re-asks on leaving the sign-in screens. Returns its
-// teardown. `onRoute` reaches the session watch once it runs.
+// The route watch, when there are page views or route changes to record or
+// a session watch (identify) that re-asks on leaving the sign-in screens.
+// Returns its teardown. `onRoute` reaches the route-change hold and, once it
+// runs, the session watch.
 function startRouteWatch(
   config: BrowserTelemetryConfig,
+  routeChanges: boolean,
   onRoute: (route: string, previous: string | null) => void,
 ): () => void {
   const pageViews = config.pageViews ?? false;
   const identify = config.identify?.sessionUrl;
   const identity = typeof identify === "string" && identify.trim() !== "";
-  if (pageViews === false && !identity) {
+  if (pageViews === false && !identity && !routeChanges) {
     return () => {};
   }
   const options = typeof pageViews === "object" ? pageViews : {};
@@ -1217,7 +1276,7 @@ function startRouteWatch(
       siteHosts: options.siteHosts,
       pageViews: pageViews !== false,
       engagement: pageViews !== false && options.engagement !== false,
-      onRoute: identity ? onRoute : undefined,
+      onRoute,
     });
   } catch {
     return () => {};

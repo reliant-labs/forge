@@ -32,7 +32,7 @@ type TrafficResult struct {
 
 // errNoEdgeLogsLocally is the local backend's answer: the CDN writes the
 // edge request logs, and a local stack serves the site with none in front.
-const errNoEdgeLogsLocally = "edge request logs exist only on Reliant hosting: the platform's CDN writes them, and `forge env up` serves the site with no CDN in front of it; read a hosted env (forge obs traffic prod)"
+const errNoEdgeLogsLocally = "edge request logs exist only on Reliant Cloud: the platform's CDN writes them, and `forge env up` serves the site with no CDN in front of it; read a hosted env (forge obs traffic prod)"
 
 // Traffic implements TrafficReader. A local ClickStack has no edge tables, so
 // it answers "could not look", with the reason.
@@ -107,7 +107,7 @@ func (r *TrafficResult) read(purpose string, rows obsquery.Rows) error {
 func trafficErr(err error) error {
 	msg := err.Error()
 	if strings.Contains(msg, obsquery.TrafficTable) && (strings.Contains(msg, "UNKNOWN_TABLE") || strings.Contains(strings.ToLower(msg), "unknown table") || strings.Contains(msg, "doesn't exist") || strings.Contains(msg, "does not exist")) {
-		return Undetermined("this org's telemetry has no edge request logs table yet: the control plane writes edge logs for envs on Reliant hosting once it ships them").Cause(err)
+		return Undetermined("this org's telemetry has no edge request logs table yet: the control plane writes edge logs for envs on Reliant Cloud once it ships them").Cause(err)
 	}
 	return err
 }

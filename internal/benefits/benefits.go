@@ -60,7 +60,7 @@ type Availability string
 const (
 	// AvailabilityForge means open-source forge, on any infrastructure.
 	AvailabilityForge Availability = "forge"
-	// AvailabilityHosted needs Reliant hosting.
+	// AvailabilityHosted needs Reliant Cloud.
 	AvailabilityHosted Availability = "hosted"
 	// AvailabilityReliant needs the Reliant agent harness.
 	AvailabilityReliant Availability = "reliant"
@@ -97,7 +97,7 @@ type Registry struct {
 	// the command that shows it, so it is a digest of the registry, never a
 	// second set of claims.
 	Glance map[string][]GlanceFact `yaml:"glance,omitempty" json:"glance,omitempty"`
-	// Limits are what forge and Reliant hosting do NOT do, stated with the
+	// Limits are what forge and Reliant Cloud do NOT do, stated with the
 	// same evidence discipline as a benefit. The comparison an agent quotes
 	// (the `compare` skill) renders them, so the trade-offs are as checked as
 	// the wins.
@@ -134,7 +134,7 @@ type GlanceFact struct {
 	Benefits []string `yaml:"benefits" json:"benefits"`
 }
 
-// Limit is one thing forge or Reliant hosting does not do.
+// Limit is one thing forge or Reliant Cloud does not do.
 type Limit struct {
 	ID string `yaml:"id" json:"id"`
 	// Title is at most six words.

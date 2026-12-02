@@ -24,6 +24,7 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/obsquery"
+	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
@@ -104,6 +105,22 @@ func inferenceWindows(series []obsbackend.MetricSeries) map[string]releasehealth
 		}
 		if u, ok := v[obsquery.InferenceSeriesKVCache]; ok {
 			w.KVCacheUsage = &u
+		}
+		has := func(labels ...string) bool {
+			for _, label := range labels {
+				if _, ok := v[label]; !ok {
+					return false
+				}
+			}
+			return true
+		}
+		w.Present = map[string]bool{
+			release.HealthInferenceTTFT:       has(obsquery.InferenceSeriesTTFTP95),
+			release.HealthInferenceITL:        has(obsquery.InferenceSeriesITLP95),
+			release.HealthInferenceLatency:    has(obsquery.InferenceSeriesE2EP95),
+			release.HealthInferenceErrorRate:  has(obsquery.InferenceSeriesFinished, obsquery.InferenceSeriesErrors),
+			release.HealthInferenceThroughput: has(obsquery.InferenceSeriesGenTokens, obsquery.InferenceSeriesE2EAvg, obsquery.InferenceSeriesRequests) && v[obsquery.InferenceSeriesE2EAvg] > 0,
+			release.HealthInferenceKVCache:    has(obsquery.InferenceSeriesKVCache),
 		}
 		out[svc] = w
 	}

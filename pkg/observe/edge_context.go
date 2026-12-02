@@ -10,7 +10,7 @@ import (
 	"connectrpc.com/connect"
 )
 
-// The edge visitor context. On Reliant hosting every request reaches a
+// The edge visitor context. On Reliant Cloud every request reaches a
 // workload through the platform's proxy, which stamps two headers and, once
 // control-plane #2517 is deployed, strips any copy a client sent:
 //
@@ -37,10 +37,10 @@ const (
 	// AttrVisitorDay is the product-event attribute carrying the hash.
 	AttrVisitorDay = "visitor.day"
 	// EnvTrustedEdge names the edge that fronts this process. "reliant" (Reliant
-	// hosting) makes the edge headers trusted; anything else, or unset, ignores
+	// Cloud) makes the edge headers trusted; anything else, or unset, ignores
 	// them.
 	EnvTrustedEdge = "FORGE_TRUSTED_EDGE"
-	// TrustedEdgeReliant is EnvTrustedEdge's value on Reliant hosting.
+	// TrustedEdgeReliant is EnvTrustedEdge's value on Reliant Cloud.
 	TrustedEdgeReliant = "reliant"
 )
 

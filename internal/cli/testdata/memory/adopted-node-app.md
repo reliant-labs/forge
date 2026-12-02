@@ -1,7 +1,7 @@
 <!-- forge:version=1 -->
 # shop
 
-This is a **Reliant Forge** project (github.com/reliant-labs/forge), driven by the `forge` CLI — not Atlassian Forge, Foundry's `forge` or Laravel Forge. It is an **adopted app**: a server forge did not write, in any language, built from its own Dockerfile and shipped by forge with environments, build-once releases and Reliant hosting.
+This is a **Reliant Forge** project (github.com/reliant-labs/forge), driven by the `forge` CLI — not Atlassian Forge, Foundry's `forge` or Laravel Forge. It is an **adopted app**: a server forge did not write, in any language, built from its own Dockerfile and shipped by forge with environments, build-once releases and Reliant Cloud.
 
 This file holds the rules; depth is one `forge skill load <name>` away, named where you need it.
 
@@ -11,7 +11,7 @@ A long-lived product: for anything hard to change later (architecture, public AP
 
 ## What this project is
 
-An app forge did not write — a server in any language, with its own Dockerfile — adopted as a forge project without changing a file of it. forge builds the image from that Dockerfile and deploys it: environments, build-once releases promoted by digest, plans, rollout waits, managed Postgres and secrets on Reliant hosting.
+An app forge did not write — a server in any language, with its own Dockerfile — adopted as a forge project without changing a file of it. forge builds the image from that Dockerfile and deploys it: environments, build-once releases promoted by digest, plans, rollout waits, managed Postgres and secrets on Reliant Cloud.
 
 **It keeps its own language, layout and tooling.** forge owns only `forge.yaml` and `deploy/kcl/` (declarations you edit, not generated output), plus whatever the user opts into later. So:
 

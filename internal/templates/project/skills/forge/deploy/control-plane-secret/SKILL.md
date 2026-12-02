@@ -5,7 +5,7 @@ description: forge.ControlPlaneSecret, a Secret whose value the env's declared c
 
 # Control-plane secrets
 
-Some Secrets are not yours to provision and not forge's to sync: the **control plane** mints them, writes them into the cluster, and renews them before they expire. The OTLP ingest token a Reliant-hosted collector requires is the first one. `forge.ControlPlaneSecret` declares that such a Secret exists, and where.
+Some Secrets are not yours to provision and not forge's to sync: the **control plane** mints them, writes them into the cluster, and renews them before they expire. The OTLP ingest token a Reliant Cloud collector requires is the first one. `forge.ControlPlaneSecret` declares that such a Secret exists, and where.
 
 ```python
 control_plane = forge.ControlPlane {}

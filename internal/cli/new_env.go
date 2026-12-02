@@ -53,6 +53,7 @@ func newEnvNewCmd() *cobra.Command {
 		binds   []string
 		check   bool
 		force   bool
+		shape   string
 	)
 
 	cmd := &cobra.Command{
@@ -93,13 +94,34 @@ env is created with --bind <name>=<binder>. A frontend binds the same way
                           static hosting (it owns the bucket)
   --bind web=bucket       publish the web frontend to your own bucket
 
+A LOCAL env (lifecycle = "local", the scaffolded dev env: forge applies it
+to the k3d cluster on this machine, and runs postgres and the IdP as host
+processes) copies as another local env. For a DEPLOYED env from it — a
+project born with 'forge project new --envs dev' has no other env to derive
+from — pass --shape deployed: the new env is rendered in the shape
+'forge project new' gives staging and prod (every workload hosted, a managed
+database, managed secrets, the cluster binders declared beside them, unused),
+derived from the project's own workloads, and --bind applies to it the same
+way:
+
+  --shape copy            copy the --from env (the default)
+  --shape deployed        render the deployed shape, whatever --from is
+
 Examples:
+  forge env new prod --from dev --shape deployed --bind api=cluster   # a dev-only project's first deployed env
   forge env new preview                 # derive from an auto-picked cloud sibling
   forge env new cloud --from prod --bind api=hosted --bind migrate=hosted --bind web=hosted
   forge env new preview --from staging  # derive explicitly from staging
   forge env new preview --check         # verify no REPLACE_ME_* remains + it compiles`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if check && shape != "" {
+				return cliutil.UserErr("forge env new", "--shape chooses how an env is scaffolded; --check only verifies", "",
+					"run 'forge env new <name> --shape ...' first, then --check")
+			}
+			if err := validateEnvShape(shape); err != nil {
+				return err
+			}
 			if check && len(binds) > 0 {
 				return cliutil.UserErr("forge env new", "--bind rebinds workloads while scaffolding; --check only verifies", "",
 					"run 'forge env new <name> --bind ...' first, then --check")
@@ -107,7 +129,7 @@ Examples:
 			if err := validateEnvBinds(binds); err != nil {
 				return err
 			}
-			return runNewEnvWithBinds(cmd.Context(), args[0], fromEnv, check, force, binds)
+			return runNewEnvShaped(cmd.Context(), args[0], fromEnv, shape, check, force, binds)
 		},
 	}
 
@@ -115,6 +137,7 @@ Examples:
 
 	cmd.Flags().StringVar(&fromEnv, "from", "", "Existing env to derive the new env from (default: auto-pick a cloud-shaped sibling)")
 	cmd.Flags().BoolVar(&check, "check", false, "Don't scaffold; verify the existing env has no REPLACE_ME_* placeholders left and KCL-compiles (CI gate)")
+	cmd.Flags().StringVar(&shape, "shape", "", "How the new env is made: deployed (the shape 'forge project new' gives staging and prod, derived from this project) or copy (the --from env, with its per-env knobs as placeholders). Default: copy")
 	cmd.Flags().BoolVar(&force, "force", false, "Overwrite deploy/kcl/<name>/ if it already exists")
 
 	return cmd
@@ -136,6 +159,10 @@ func runNewEnv(ctx context.Context, name, fromEnv string, check, force bool) err
 }
 
 func runNewEnvWithBinds(ctx context.Context, name, fromEnv string, check, force bool, binds []string) error {
+	return runNewEnvShaped(ctx, name, fromEnv, "", check, force, binds)
+}
+
+func runNewEnvShaped(ctx context.Context, name, fromEnv, shape string, check, force bool, binds []string) error {
 	projectDir, err := projectRoot()
 	if err != nil {
 		return err
@@ -184,6 +211,9 @@ func runNewEnvWithBinds(ctx context.Context, name, fromEnv string, check, force 
 	}
 
 	srcDir := filepath.Join(kclDir, template)
+	if shape == envShapeDeployed {
+		return scaffoldDeployedEnv(ctx, projectDir, kclDir, srcDir, envDir, template, name, binds)
+	}
 	written, err := scaffoldEnvFromTemplateBinds(projectDir, srcDir, envDir, template, name, binds)
 	if err != nil {
 		return err
@@ -195,15 +225,7 @@ func runNewEnvWithBinds(ctx context.Context, name, fromEnv string, check, force 
 		fmt.Printf("  %s\n", rel)
 	}
 	if len(binds) > 0 {
-		if body, err := os.ReadFile(filepath.Join(envDir, "main.k")); err == nil {
-			if left := hostedLeftovers(string(body)); len(left) > 0 {
-				fmt.Printf("\nnote: %s binds no workload hosted, but still declares the hosted parts copied from %s: %s.\n"+
-					"  They are published (and billed) on the control plane while no cluster workload reads them;\n"+
-					"  a cluster workload reads DATABASE_URL from its namespace's Secret (deploy/kcl/base/env.k on_cluster).\n"+
-					"  Remove them from deploy/kcl/%s/main.k unless you keep them on purpose.\n",
-					name, template, strings.Join(left, "; "), name)
-			}
-		}
+		printHostedLeftovers(envDir, name, "copied from "+template)
 	}
 	// THE SHARED BASE (deploy/kcl/base/): a template env that binds through
 	// it carries only its own values, so the copy just written IS the new
@@ -225,6 +247,9 @@ func runNewEnvWithBinds(ctx context.Context, name, fromEnv string, check, force 
 	fmt.Printf("  2. Run '%s generate' to scaffold deploy/kcl/%s/config.k (the per-env app config) alongside the shared config schema + projection, then edit the values.\n", n, name)
 	fmt.Printf("  3. Run '%s env new %s --check' to confirm no placeholder remains and the env KCL-compiles.\n", n, name)
 
+	if shape == "" && sourceIsLocal(srcDir) && deployedShapeApplies(projectDir) {
+		hintLocalCopy(envNewHintOut, name, template)
+	}
 	return nil
 }
 

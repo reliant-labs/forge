@@ -1,5 +1,5 @@
 """
-The `prod` environment of shop, hosted on Reliant.
+The `prod` environment of shop, hosted on Reliant Cloud.
 
 YOURS. forge scaffolds this file once and never rewrites it.
 

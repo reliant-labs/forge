@@ -326,7 +326,7 @@ available app names. Targeting an operator (e.g. workspace-controller)
 applies just that operator's Deployment + cluster RBAC.
 
 k8s-only deploy: naming only backend apps via --target is itself the
-"k8s without touching the frontend" path — a static frontend (hosted
+"k8s without touching the frontend" path — a static frontend (Reliant Cloud
 static hosting, a bucket or Firebase) isn't in the --target set, so its build+deploy step never runs. To ship the WHOLE
 backend bundle while skipping the frontend (without enumerating every
 service), pass --skip-frontend: the k8s apply runs as normal and the
@@ -407,8 +407,8 @@ func registerDeployApplyFlags(cmd *cobra.Command, f *deployCmdFlags) {
 	flags.BoolVar(&f.noVulnDBPull, "no-vuln-db-pull", false, "When this deploy cuts a release (no version named): scan it only with a vulnerability database this machine already has; never download one (the cut fetches it when missing or stale by default). FORGE_VULN_DB_PULL=never sets this for every cut on the machine. No effect when the deploy promotes an existing release")
 	flags.BoolVar(&f.prune, "prune", false, "Delete forge-managed Deployments in the namespace that the current KCL render no longer produces (opt-in)")
 	flags.StringArrayVar(&f.targets, "target", nil, "Deploy ONLY the named application(s) (service/operator/frontend name; repeatable). Scopes K8sCluster apply to the app's workload + shared resources, and External/Compose dispatch to the named apps. Empty = deploy the whole env bundle (default).")
-	flags.BoolVar(&f.skipFrontend, "skip-frontend", false, "Deploy every backend workload but skip the static frontend build+ship (hosted static hosting, a bucket or Firebase). The backend-only path without enumerating every --target.")
-	flags.BoolVar(&f.frontendsOnly, "frontends-only", false, "Deploy ONLY the env's shippable frontend(s) — build + ship to hosted static hosting, a bucket or Firebase Hosting, skipping every backend workload (Services, Operators, CronJobs, gateways). The inverse of --skip-frontend; the native 'ship just the frontend' path that doesn't touch kubectl. Mutually exclusive with --skip-frontend and --target.")
+	flags.BoolVar(&f.skipFrontend, "skip-frontend", false, "Deploy every backend workload but skip the static frontend build+ship (Reliant Cloud static hosting, a bucket or Firebase). The backend-only path without enumerating every --target.")
+	flags.BoolVar(&f.frontendsOnly, "frontends-only", false, "Deploy ONLY the env's shippable frontend(s) — build + ship to Reliant Cloud static hosting, a bucket or Firebase Hosting, skipping every backend workload (Services, Operators, CronJobs, gateways). The inverse of --skip-frontend; the native 'ship just the frontend' path that doesn't touch kubectl. Mutually exclusive with --skip-frontend and --target.")
 	flags.BoolVar(&f.skipPreflight, "skip-preflight", false, "Skip the deploy preflight (verify referenced Secret keys + container images exist on the live target BEFORE applying). Default-on for remote/cloud clusters; bypass at your own risk.")
 	flags.BoolVar(&f.verbose, "verbose", false, "Stream every build step's output (docker builds, dependency installs, framework builds) as it runs. By default each step prints one line with its duration, the full output goes to .forge/logs/<env>/deploy.log, and a failing step prints its last lines and that path")
 	flags.BoolVar(&f.noDigest, "no-digest", false, "Deploy by the mutable :tag even when the build state captured an immutable image digest. By default forge pins the manifest to <image>@sha256:... so a re-tagged/cached layer can't ship; this escape hatch restores tag-based references.")

@@ -42,14 +42,17 @@ func TestUpgradeCodemods_KeyedByRelease(t *testing.T) {
 	}
 }
 
-func TestUpgradeCodemods_CoverageOffUnderRaceFromV119(t *testing.T) {
+func TestUpgradeCodemods_CoverageOffUnderRaceReachesV123Projects(t *testing.T) {
 	for _, tc := range []struct {
 		from, to string
 		want     bool
 	}{
-		{"v1.19.0", "v1.20.0", true},
-		{"v1.19.0", "v1.19.0", false},
-		{"v1.20.0", "v1.20.0", false},
+		// It first shipped in v1.23.0, keyed v1.20.0, so a project already
+		// past v1.20.0 never ran it; keyed v1.24.0 it reaches them.
+		{"v1.21.0", "v1.24.0", true},
+		{"v1.23.0", "v1.24.0", true},
+		{"v1.23.0", "v1.23.0", false},
+		{"v1.24.0", "v1.24.0", false},
 	} {
 		found := false
 		for _, c := range upgradeCodemods(tc.from, tc.to) {

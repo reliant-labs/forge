@@ -142,7 +142,7 @@ func writeImportedHookFiles(tmpl *template.Template, fe config.FrontendConfig, i
 		if err := os.MkdirAll(subDir, 0o755); err != nil {
 			return n, fmt.Errorf("create hooks directory: %w", err)
 		}
-		fileName := naming.ServiceHookFile(svc.Name)
+		fileName := naming.ServiceHookFile(svc.GenName())
 		outRel := filepath.Join(subRel, fileName)
 		reportHookKindFlips(projectDir, outRel, data)
 		if _, err := checksums.WriteGeneratedFile(projectDir, outRel, buf.Bytes(), cs, true); err != nil {

@@ -83,7 +83,7 @@ else `jwt`; name yours with `observe.Deps{AuthProvider: "auth0"}`. It is one
 of forge's automatic events (`product_events = False` switches it off), and
 costs at most one log record per user per replica per day.
 
-**Server events can carry the visitor's daily hash.** Reliant hosting's proxy
+**Server events can carry the visitor's daily hash.** Reliant Cloud's proxy
 stamps `X-Reliant-Visitor-Day` (and `X-Reliant-Privacy` under GPC/DNT, then no
 hash) on every request it forwards, and strips any copy a client sent once
 control-plane #2517 is deployed. `observe.EdgeContextMiddleware` (on every

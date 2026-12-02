@@ -2430,13 +2430,47 @@ _manifests_owner = lambda g: any -> str {
     g.name if g.name else ""
 }
 
-_raw_manifests = lambda g: any, primary: any, part_of: str -> [any] {
+_raw_manifests = lambda g: any, primary: any, part_of: str, release: str = "" -> [any] {
     _cluster = g.cluster if g.cluster else (primary.cluster if primary else "")
     _ns = g.namespace if g.namespace else (primary.namespace if primary else "")
     _owner = _manifests_owner(g)
+    _stamped = [_stamp_release(m, release, _release_input_digests(g)) for m in g.objects] if g.stamp_release else g.objects
     [_stamp_unit(_stamp_cluster(_default_namespace(_stamp_owner(m, _owner, part_of) if _owner else m, _ns), _cluster) \
         if _cluster else _default_namespace(_stamp_owner(m, _owner, part_of) if _owner else m, _ns), g.delivery_unit) \
-        for m in g.objects]
+        for m in _stamped]
+}
+
+# The digests of a forge.Manifests group's release_inputs, by slot: each
+# slot's ref as the release snapshot binds it (workload_image_digests, the
+# pins workload_image_ref_for reads), else as declared, kept only when it
+# ends in `@sha256:<hex>` (`repo@sha256:…`, `oci://repo@sha256:…`). A ref
+# with no digest is left out, never guessed from a tag.
+_release_input_digests = lambda g: any -> {str: str} {
+    _pins = workload_image_digests()
+    _slots = _pins[g.name] if g.name and g.name in _pins else {}
+    _refs = {k: (_slots[k] if k in _slots else v) for k, v in g.release_inputs}
+    {k: "sha256:" + r.split("@sha256:")[-1] for k, r in _refs if regex.match(r, r"^.+@sha256:[a-f0-9]{64}$")}
+}
+
+# Release-stamp one raw object (Manifests.stamp_release): the release as the
+# app.kubernetes.io/version label (as _workload_record carries it; only when
+# it is a valid label value) and the forge.dev/release annotation, and its
+# input digests as the forge.dev/release-inputs annotation (a digest is not a
+# valid label value). A key the author set on the object wins, like every
+# other stamp here. Nothing is stamped where nothing is known.
+_stamp_release = lambda manifest: any, release: str, digests: {str: str} -> any {
+    _meta = manifest.metadata if manifest.metadata else {}
+    _labels = _meta.labels if _meta.labels else {}
+    _ann = _meta.annotations if _meta.annotations else {}
+    _add_labels = {"app.kubernetes.io/version" = release} \
+        if release and regex.match(release, r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$") else {}
+    _add_ann = ({"forge.dev/release" = release} if release else {}) \
+        | ({"forge.dev/release-inputs" = json.encode(digests, sort_keys=True)} if digests else {})
+    _new_labels = {k: v for k, v in _add_labels if k not in _labels}
+    _new_ann = {k: v for k, v in _add_ann if k not in _ann}
+    manifest if not _new_labels and not _new_ann else manifest | {metadata = _meta \
+        | ({labels = _labels | _new_labels} if _new_labels else {}) \
+        | ({annotations = _ann | _new_ann} if _new_ann else {})}
 }
 
 # Place an object in a delivery unit (forge.DeliveryUnit). A label the author
@@ -3263,7 +3297,7 @@ _db_telemetries = lambda b: Bundle -> [any] {
 }
 
 # A database's target: its CloudNativePG instances, by the label the
-# operator puts on every pod of the Cluster forge renders (on hosting, the
+# operator puts on every pod of the Cluster forge renders (on Reliant Cloud, the
 # platform places the namespace and cluster).
 _tel_managed_database = lambda db: any, t: Telemetry, b: Bundle -> any {
     _p = _render_database(db, b)
@@ -3681,7 +3715,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + [_render_managed_key_value_store_record(_render_key_value_store(kv, b), _project) for kv in b.key_value_stores if kv.runtime.type == "cluster"] \
         + ([_openbao(b).record] if b.openbao else []) \
         + [_place_on_primary(item, _pt) for item in _ingress(b, _ns)] \
-        + [item for g in b.manifests for item in _raw_manifests(g, _pt, _project)] \
+        + [item for g in b.manifests for item in _raw_manifests(g, _pt, _project, b.release)] \
         + es_lib.manifests(b, _pt),
         b.env,
     )
@@ -3851,7 +3885,7 @@ render = lambda bundle: Bundle -> any {
         # never a credential.
         if bundle.buckets:
             "declared_buckets": [_render_declared_bucket(b) for b in bundle.buckets]
-        # The env's mail senders Reliant hosting delivers, as the
+        # The env's mail senders Reliant Cloud delivers, as the
         # ManagedEmail the hosted provider publishes. An Email on an SMTP
         # server or the env's Mailpit reaches its workloads as literals, so
         # neither is an entry.
@@ -4152,7 +4186,7 @@ _frontend_violations = lambda f: Frontend -> [str] {
             if f.image and _t != "hosted" else []) \
         + (["image is REQUIRED on forge.OnHosted: the site release is pushed to a registry, and the registry is part of the reference (e.g. image = \"ghcr.io/<owner>/${f.name}\"). forge appends the platform's own static.v1 layout to it. There is no env-level registry"] \
             if _t == "hosted" and not f.image else []) \
-        + (["markdown_negotiation: only the Reliant hosting origin (forge.OnHosted) varies a page on the Accept header; ${'a bucket serves one object per URL' if _t == 'bucket' else ('Firebase serves one file per URL' if _t == 'firebase' else ('the dev server serves the HTML page' if _host else 'the build is not served here'))}. Bind '${f.name}' to forge.OnHosted in this env, or drop markdown_negotiation (the .md twins are still files at their own URLs)"] \
+        + (["markdown_negotiation: only the Reliant Cloud origin (forge.OnHosted) varies a page on the Accept header; ${'a bucket serves one object per URL' if _t == 'bucket' else ('Firebase serves one file per URL' if _t == 'firebase' else ('the dev server serves the HTML page' if _host else 'the build is not served here'))}. Bind '${f.name}' to forge.OnHosted in this env, or drop markdown_negotiation (the .md twins are still files at their own URLs)"] \
             if f.markdown_negotiation and _t != "hosted" else []) \
         + _not_static_export(f) \
         # A BARE image is accepted on forge.OnHosted, exactly as it is on a

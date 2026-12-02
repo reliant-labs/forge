@@ -48,6 +48,10 @@ type templateFix struct {
 	// candidates lists the project-relative files that may carry the old
 	// shape, in lexical order.
 	candidates func(dir string) ([]string, error)
+	// candidatesFor, when set, replaces candidates for a fix whose files
+	// depend on each other: one may be rewritten only when another is, or
+	// already has been, in THIS run — which opts (its Scope) decides.
+	candidatesFor func(dir string, opts Options) ([]string, error)
 	// ready ties the codemod to the template feature it carries. A fix
 	// registered before its scaffold change is merged cannot yet advise or
 	// rewrite a project's starter, and a future template can retire a fix
@@ -89,7 +93,13 @@ func registerTemplateFix(f templateFix) {
 
 func runTemplateFix(dir string, opts Options, f templateFix) (Report, error) {
 	var rep Report
-	files, err := f.candidates(dir)
+	var files []string
+	var err error
+	if f.candidatesFor != nil {
+		files, err = f.candidatesFor(dir, opts)
+	} else {
+		files, err = f.candidates(dir)
+	}
 	if err != nil {
 		return rep, err
 	}

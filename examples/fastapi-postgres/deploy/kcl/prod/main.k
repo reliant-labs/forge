@@ -1,4 +1,4 @@
-"""prod: on Reliant hosting, with a managed Postgres.
+"""prod: on Reliant Cloud, with a managed Postgres.
 
 Each workload in workloads.k runs on the platform (forge.OnHosted), built
 once and promoted between envs by digest. Credentials come from the

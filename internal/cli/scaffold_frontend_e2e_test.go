@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// assertStaticLinksResolve serves outDir the way hosted static hosting
+// assertStaticLinksResolve serves outDir the way Reliant Cloud static hosting
 // resolves a path — the object itself, then `<path>.html`, then
 // `<path>/index.html`, with NO SPA fallback — and asserts each URL lands on
 // the exported page named for it, byte for byte. A fallback is left out on
@@ -171,7 +171,7 @@ func TestE2EScaffoldFrontendBuilds(t *testing.T) {
 		"pnpm", "run", "build")
 
 	// The export holds one page per generated route, and every URL the
-	// pages link to resolves to its own page — served the way hosted
+	// pages link to resolves to its own page — served the way Reliant Cloud
 	// static hosting resolves a path (<path>, then <path>.html).
 	outDir := filepath.Join(webDir, "out")
 	for _, page := range []string{"items.html", "items/new.html", "items/view.html"} {

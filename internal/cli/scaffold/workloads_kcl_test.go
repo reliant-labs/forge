@@ -69,7 +69,7 @@ func TestBindWorkloadInEnvs_OperatorBindsToClusterAndWarns(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"operator 'reaper' cannot run on Reliant hosting",
+		"operator 'reaper' cannot run on Reliant Cloud",
 		"Kubernetes API",
 		"deploy/kcl/prod/main.k",
 		"deploy/kcl/staging/main.k",
@@ -106,7 +106,7 @@ func TestBindWorkloadInEnvs_CronComponentIsHosted(t *testing.T) {
 	if !strings.Contains(out, "worker 'cleanup' runs in _api, the binary's `server`, now bound: _hosted") {
 		t.Errorf("scaffold output does not say where the worker runs:\n%s", out)
 	}
-	if strings.Contains(out, "cannot run on Reliant hosting") {
+	if strings.Contains(out, "cannot run on Reliant Cloud") {
 		t.Errorf("a hosted-admissible workload drew the refusal warning:\n%s", out)
 	}
 }

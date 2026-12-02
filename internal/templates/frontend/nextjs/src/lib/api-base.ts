@@ -2,7 +2,7 @@
 // Where the browser sends API traffic, for RPCs (connect.ts) and sign-in (native-login.ts) alike.
 // Dev server: this page's own origin at `/_api` (next.config.ts rewrites it), so a preview URL, tunnel or LAN IP
 // works with no CORS and a first-party cookie. A build: the runtime config's API URL (`/_api` on
-// Reliant hosting). FORGE_DEV_API_PROXY=off calls the API directly. Depth: `frontend/serving`.
+// Reliant Cloud). FORGE_DEV_API_PROXY=off calls the API directly. Depth: `frontend/serving`.
 
 import { BASE_PATH } from "./basepath_gen";
 
@@ -57,7 +57,7 @@ export function apiBase(configured: string): string {
 // (`Frontend.apis = {billing = "billing-api"}`), and each is served on this
 // page's own origin too, at `/_api/@<name>`, so the session cookie stays
 // first-party for every one of them. Dev server: proxied like `/_api`. A
-// build: config.js's `apis.<name>` (`/_api/@<name>` on Reliant hosting, the
+// build: config.js's `apis.<name>` (`/_api/@<name>` on Reliant Cloud, the
 // workload's own URL where nothing serves the route). Depth: `frontend/serving`.
 //
 //     createConnectTransport({ baseUrl: apiBaseFor("billing"), credentials: "include" })

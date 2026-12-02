@@ -40,7 +40,7 @@ type mcpAppAPI struct {
 	Project string
 	URL     string
 	// Source says where URL came from: "flag", "host" (a host service
-	// of a stack on this machine), "hosted" (Reliant hosting's status) or
+	// of a stack on this machine), "hosted" (Reliant Cloud's status) or
 	// "ingress" (the env's rendered gateway route).
 	Source string
 	// Services is the selected workload's mounted proto services.
@@ -403,7 +403,7 @@ func resolveRemoteMCPAppAPI(ctx context.Context, env string, e *KCLEntities, wor
 				}
 			}
 		} else if !errors.Is(herr, deploytarget.ErrHostedEnvironmentNotFound) {
-			return fmt.Errorf("read env %s's status from Reliant hosting: %w (or pass --url)", env, herr)
+			return fmt.Errorf("read env %s's status from Reliant Cloud: %w (or pass --url)", env, herr)
 		}
 	}
 	for _, route := range e.HTTPRoutes {

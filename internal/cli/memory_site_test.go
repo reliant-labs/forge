@@ -82,7 +82,7 @@ func TestProjectMemoryForASiteIsFrontendOnly(t *testing.T) {
 }
 
 // A Go project keeps the Go memory, and its billing line is the precise one:
-// a backend without hosting billing queues (exit 7). What is free — static
+// a backend without Reliant Cloud billing queues (exit 7). What is free — static
 // hosting in one organization per person, with no site limit — is the
 // deploy/hosted-capacity skill's, which the line names and
 // TestHostedCapacitySkillCarriesTheFreeTier holds.

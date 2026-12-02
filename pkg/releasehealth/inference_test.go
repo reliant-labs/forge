@@ -36,6 +36,37 @@ func infJudged(t *testing.T, failOn []string, overrides map[string]string, hs ..
 	return WithInference(base, hs, "", overrides)
 }
 
+func TestInferenceMissingEvidenceHolds(t *testing.T) {
+	for _, code := range release.InferenceFindings {
+		for _, before := range []bool{true, false} {
+			t.Run(code+stringBool(before), func(t *testing.T) {
+				b, a := infWin(), infWin()
+				missing := &a
+				if before {
+					missing = &b
+				}
+				missing.Present = map[string]bool{code: false}
+				r := infJudged(t, []string{code}, nil, infSvc(b, a))
+				if r.Verdict != Inconclusive || len(r.InferenceHeld()) == 0 {
+					t.Fatalf("missing %s evidence proved good: %+v", code, r)
+				}
+			})
+		}
+	}
+	w := InferenceWindow{Requests: 200, E2EP95Ms: 900}
+	r := infJudged(t, []string{release.HealthInferenceTTFT}, nil, infSvc(w, w))
+	if r.Verdict != Inconclusive {
+		t.Fatalf("e2e alone proved TTFT: %s", r.Verdict)
+	}
+}
+
+func stringBool(b bool) string {
+	if b {
+		return "/before"
+	}
+	return "/after"
+}
+
 func TestInferenceRule(t *testing.T) {
 	with := func(f func(*InferenceWindow)) InferenceWindow { w := infWin(); f(&w); return w }
 	for _, tc := range []struct {

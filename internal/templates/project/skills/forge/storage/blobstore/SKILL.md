@@ -1,6 +1,6 @@
 ---
 name: storage/blobstore
-description: File uploads and downloads (images, documents, attachments) — declare a forge.Bucket per env, hand a workload its connection with forge.bucket_env, presign an upload in a handler with forge/pkg/blobstore, PUT it straight from the browser, confirm it with Stat. Dev runs MinIO (a host process, or a compose service); Reliant hosting provisions the bucket (forge.OnHosted); anywhere else use any S3-compatible bucket (S3, R2, GCS).
+description: File uploads and downloads (images, documents, attachments) — declare a forge.Bucket per env, hand a workload its connection with forge.bucket_env, presign an upload in a handler with forge/pkg/blobstore, PUT it straight from the browser, confirm it with Stat. Dev runs MinIO (a host process, or a compose service); Reliant Cloud provisions the bucket (forge.OnHosted); anywhere else use any S3-compatible bucket (S3, R2, GCS).
 ---
 
 # File uploads: forge.Bucket + forge/pkg/blobstore
@@ -142,10 +142,10 @@ Runtimes:
   (a Kubernetes Secret on a cluster you operate). GCS: endpoint
   `https://storage.googleapis.com` and an HMAC key of a service account that
   holds only `roles/storage.objectAdmin` on that one bucket.
-- **`forge.OnHosted {}`**: Reliant hosting provisions it. See "On Reliant
-  hosting" below.
+- **`forge.OnHosted {}`**: Reliant Cloud provisions it. See "On Reliant
+  Cloud" below.
 
-### On Reliant hosting
+### On Reliant Cloud
 
 ```kcl
 # deploy/kcl/prod/main.k

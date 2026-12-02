@@ -90,49 +90,16 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 	// Ingress is experimental but the wiring is scaffolded at `forge project
 	// new` so an opt-in needs no rescaffold; the runtime gate reads
 	// IngressEnabled() at call time.
-	born := g.bornComponents()
-	hasFrontend := g.forScaffold().HasFrontend
-	hasBackend := len(born) > 0 || g.Features.MigrationsEnabled()
-	hasDatabase := g.scaffoldsDatabase()
-	envs := []struct{ env, template string }{{codegen.DevEnvName, "kcl/dev/main.k.tmpl"}}
+	shape := g.envShape()
+	hasBackend := shape.hasBackend()
+	envs := []struct{ env, template string }{{codegen.DevEnvName, ""}}
 	for _, env := range g.scaffoldedHostedEnvs() {
-		envs = append(envs, struct{ env, template string }{env, "kcl/cloud/main.k.tmpl"})
+		envs = append(envs, struct{ env, template string }{env, ""})
 	}
 	wroteBase := false
 	for _, e := range envs {
-		var apiSecrets []string
-		data := templates.EnvTemplateData{
-			// A new project composes with the graph, so its API is bound to
-			// the `server` root and its env is what that root reaches.
-			Roots:       true,
-			ProjectName: g.Name,
-			EnvName:     e.env,
-			// The API holds the dev env's `-api` port key in every
-			// project, born with a service or not: the frontend's dev
-			// config reads that key, and `_api` is what serves it.
-			PrimaryWorkload: codegen.APIWorkloadName,
-			IngressEnabled:  true,
-			HasFrontend:     hasFrontend,
-			NoIdentity:      !g.declaresIdentity(),
-			// The dev env's `_observability` follows the feature, as
-			// docker-compose.yml's telemetry services do.
-			NoObservability: !g.Features.ObservabilityEnabled(),
-			SessionReplay:   hasFrontend,
-			FrontendName:    g.FrontendName,
-			FrontendIdent:   naming.KCLIdentifier(g.FrontendName),
-			FrontendRoutes:  g.FrontendRoutes,
-			Bindings:        scaffoldEnvBindings(e.env, born, g.Features.MigrationsEnabled()),
-			APIWorkload:     codegen.APIWorkloadStanzaFor(g.ModulePath, g.Name, hasDatabase, apiSecrets...),
-			// Only prod is the anonymous env: an anonymous deploy is the
-			// project's one public deploy, and staging stays an ordinary
-			// signed-in env.
-			Claimable: g.Claimable && e.env == "prod",
-		}
-		if !hasBackend && !hasDatabase {
-			e.template = "kcl/frontend-only/main.k.tmpl"
-		}
-		data.DatabaseDisabled = !hasDatabase
-		data.IngressEnabled = hasBackend
+		e.template = shape.template(e.env)
+		data := shape.data(e.env)
 		content, err := templates.DeployTemplates().Render(e.template, data)
 		if err != nil {
 			return fmt.Errorf("render deploy template %s for %s: %w", e.template, e.env, err)
@@ -156,15 +123,15 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 			// The cloud template binds `_api`, which runs the project's
 			// own binary (./cmd/<bin>): a Go binary `forge pgo pull` can
 			// profile. The frontend-only one runs none.
-			if e.template == "kcl/cloud/main.k.tmpl" {
+			if e.template == cloudEnvTemplate {
 				g.pgoEnvs = append(g.pgoEnvs, e.env)
 			}
 		}
 		// THE SHARED BASE the deployed envs bind through
 		// (deploy/kcl/base/env.k): written once, with the first env that
 		// imports it, from the same project-wide data.
-		if e.template == "kcl/cloud/main.k.tmpl" && !wroteBase {
-			base, err := templates.DeployTemplates().Render("kcl/base/env.k.tmpl", data)
+		if e.template == cloudEnvTemplate && !wroteBase {
+			base, err := templates.DeployTemplates().Render(envBaseTemplate, data)
 			if err != nil {
 				return fmt.Errorf("render deploy/kcl/base/env.k: %w", err)
 			}
@@ -253,6 +220,24 @@ func (g *ProjectGenerator) generateKCLDeploy() error {
 	}
 
 	return nil
+}
+
+// envShape is the scaffold lane's envShape: what this generator is about to
+// write. A new project composes with the graph.
+func (g *ProjectGenerator) envShape() envShape {
+	return envShape{
+		Name:           g.Name,
+		Module:         g.ModulePath,
+		Born:           g.bornComponents(),
+		Migrations:     g.Features.MigrationsEnabled(),
+		HasDatabase:    g.scaffoldsDatabase(),
+		Roots:          true,
+		FrontendName:   g.FrontendName,
+		FrontendRoutes: g.FrontendRoutes,
+		Identity:       g.declaresIdentity(),
+		Observability:  g.Features.ObservabilityEnabled(),
+		Claimable:      g.Claimable,
+	}
 }
 
 // scaffoldEnvBindings is the body of a scaffolded env's `_workloads` list:

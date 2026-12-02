@@ -308,7 +308,7 @@ function UserDetailRoute() {
 }
 ```
 
-Hand-written pages that take a parameter follow the same rule. An entity nested under another reads two query parameters (`/orders/lines?order=…`), not two segments. A frontend set to `output: standalone` can use dynamic segments, but then it cannot ship on hosted static hosting.
+Hand-written pages that take a parameter follow the same rule. An entity nested under another reads two query parameters (`/orders/lines?order=…`), not two segments. A frontend set to `output: standalone` can use dynamic segments, but then it cannot ship on Reliant Cloud static hosting.
 
 For navigation links, use the project's existing nav component (likely in `src/components/layout/`).
 

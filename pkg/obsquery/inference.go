@@ -131,6 +131,6 @@ func InferencePanel(names map[InferenceSLI]string, version string) *Panel {
 	add(InferenceSeriesErrors, InferenceFinished, "sum", "increase", 0,
 		PanelPredicate{Field: "metric.attr." + InferenceFinishedReason, Op: "eq", Value: InferenceErrorReason})
 	add(InferenceSeriesGenTokens, InferenceGenTokens, "sum", "increase", 0)
-	add(InferenceSeriesKVCache, InferenceKVCache, "gauge", "avg", 0)
+	add(InferenceSeriesKVCache, InferenceKVCache, "gauge", "avg_over_time", 0)
 	return &p
 }

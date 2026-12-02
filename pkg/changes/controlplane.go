@@ -18,7 +18,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/observe"
 )
 
-// The environment variables of an app NOT on Reliant hosting, which fetches
+// The environment variables of an app NOT on Reliant Cloud, which fetches
 // its environment's snapshot from the control plane instead of reading a
 // mounted file. OpenFromEnv reads all three (EnvFile wins when it is set):
 //
@@ -73,7 +73,7 @@ type ControlPlaneSource struct {
 
 // OpenControlPlane returns a Store over the environment's snapshot as the
 // control plane delivers it (ChangesService.GetChangesSnapshot), for an app
-// that is not on Reliant hosting. It fetches once before returning (waiting
+// that is not on Reliant Cloud. It fetches once before returning (waiting
 // at most the source's Timeout), then every PollInterval (default
 // DefaultFetchInterval) until ctx is done or Close is called.
 //
@@ -263,7 +263,7 @@ func statusError(status int, body []byte) error {
 // through getenv (pass os.Getenv; this package never reads the environment
 // itself):
 //
-//   - EnvFile set: OpenFile over that path. Reliant hosting sets it.
+//   - EnvFile set: OpenFile over that path. Reliant Cloud sets it.
 //   - else EnvURL, EnvEnvironmentID and EnvToken all set: OpenControlPlane.
 //   - else none of them: an empty store, where every call site gets the
 //     default written in code.

@@ -239,10 +239,13 @@ var evalNameUnsafe = regexp.MustCompile(`[^a-z0-9-]+`)
 // is a second sample of the endpoint, not a fix), bounded by the harness's
 // timeout, and cleaned up by TTL if run never deletes it.
 func renderEvalJob(env string, s renderedEvalSuite, in evalJobInputs) *batchv1.Job {
-	name := evalNameUnsafe.ReplaceAllString(strings.ToLower("forge-eval-"+s.Name+"-"+in.RunID), "-")
-	if len(name) > 63 {
-		name = strings.TrimRight(name[:63], "-")
+	suffix := "-" + evalNameUnsafe.ReplaceAllString(strings.ToLower(in.RunID), "-")
+	name := evalNameUnsafe.ReplaceAllString(strings.ToLower("forge-eval-"+s.Name), "-")
+	// Keep the entire run ID, including its random suffix, for long suites.
+	if len(name)+len(suffix) > 63 {
+		name = strings.TrimRight(name[:63-len(suffix)], "-")
 	}
+	name += suffix
 	ns := s.Harness.Namespace
 	if ns == "" {
 		ns = "default"

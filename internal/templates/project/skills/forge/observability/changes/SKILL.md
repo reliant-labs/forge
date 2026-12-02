@@ -41,6 +41,12 @@ changes:
     variants: { control: false, treatment: true }
 ```
 
+A change whose variants render on a page may add
+`preview_url: "https://example.com/?checkout={variant}"`: the console's
+Experiments page links each variant to that URL, with `{variant}` replaced by
+its name. It must be an absolute http(s) URL holding `{variant}` and no other
+placeholder. A backend change leaves it out, and no link is shown.
+
 `reliant forge generate` writes one accessor per change
 (`internal/changes/changes_gen.go`, `src/lib/changes_gen.ts`) whose fallback is
 the declared default. The control plane refuses to launch a variant the

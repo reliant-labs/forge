@@ -71,9 +71,20 @@ func ParseResults(r io.Reader) (Results, error) {
 			haveHeader = true
 			continue
 		}
-		var it Item
-		if err := json.Unmarshal([]byte(text), &it); err != nil {
+		var raw struct {
+			ID       string              `json:"item_id"`
+			Segments []string            `json:"segments"`
+			Metrics  map[string]*float64 `json:"metrics"`
+		}
+		if err := json.Unmarshal([]byte(text), &raw); err != nil {
 			return Results{}, fmt.Errorf("line %d: item is not JSON: %v", line, err)
+		}
+		it := Item{ID: raw.ID, Segments: raw.Segments, Metrics: make(map[string]float64, len(raw.Metrics))}
+		for name, value := range raw.Metrics {
+			if value == nil {
+				return Results{}, fmt.Errorf("line %d: metric %q is null: expected a number", line, name)
+			}
+			it.Metrics[name] = *value
 		}
 		if it.ID == "" {
 			return Results{}, fmt.Errorf("line %d: item has no item_id", line)

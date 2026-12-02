@@ -217,12 +217,17 @@ func TestParseResults(t *testing.T) {
 	}
 	h := "{\"schema\":\"forge.eval-results/v1\",\"eval_set_digest\":\"d\"}\n"
 	for name, in := range map[string]string{
-		"empty":     "",
-		"no schema": `{"eval_set_digest":"sha256:a"}`,
-		"no digest": `{"schema":"forge.eval-results/v1"}`,
-		"no id":     h + `{"metrics":{}}`,
-		"dup id":    h + "{\"item_id\":\"a\"}\n{\"item_id\":\"a\"}",
-		"bad item":  h + "nope",
+		"empty":         "",
+		"no schema":     `{"eval_set_digest":"sha256:a"}`,
+		"no digest":     `{"schema":"forge.eval-results/v1"}`,
+		"no id":         h + `{"metrics":{}}`,
+		"dup id":        h + "{\"item_id\":\"a\"}\n{\"item_id\":\"a\"}",
+		"bad item":      h + "nope",
+		"null metric":   h + `{"item_id":"a","metrics":{"acc":null}}`,
+		"string metric": h + `{"item_id":"a","metrics":{"acc":"0"}}`,
+		"bool metric":   h + `{"item_id":"a","metrics":{"acc":false}}`,
+		"object metric": h + `{"item_id":"a","metrics":{"acc":{}}}`,
+		"array metric":  h + `{"item_id":"a","metrics":{"acc":[]}}`,
 	} {
 		if _, err := ParseResults(strings.NewReader(in)); err == nil {
 			t.Errorf("%s: parsed, want an error", name)

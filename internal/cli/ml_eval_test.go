@@ -145,6 +145,42 @@ func TestMLEvalCheckVerdicts(t *testing.T) {
 	}
 }
 
+func TestMLEvalCheckNullMeasurementsCannotPass(t *testing.T) {
+	useEvalRender(t, evalTestRender)
+	for _, nullSide := range []string{"candidate", "baseline"} {
+		t.Run(nullSide, func(t *testing.T) {
+			dir := t.TempDir()
+			base, cand := filepath.Join(dir, "base.jsonl"), filepath.Join(dir, "cand.jsonl")
+			zero := func(int) float64 { return 0 }
+			writeEvalResults(t, base, evalTestDigest, "sha256:base", 100, 30, zero, zero)
+			writeEvalResults(t, cand, evalTestDigest, "sha256:cand", 100, 30, zero, zero)
+			path := cand
+			if nullSide == "baseline" {
+				path = base
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data = bytes.ReplaceAll(data, []byte(`"accuracy":0`), []byte(`"accuracy":null`))
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gate := filepath.Join(dir, "gate.json")
+			doc, code, raw := runEvalCheckJSON(t, dir, mlEvalCheckOptions{candidate: cand, baseline: base, gateJSON: gate})
+			if code != exitUndetermined || !strings.Contains(doc.Error, "null") {
+				t.Fatalf("null %s: exit %d document %+v", nullSide, code, doc)
+			}
+			if g, err := gateFromDocument(raw, ""); err != nil || g.Status != release.GateStatusError {
+				t.Errorf("gate = %+v, %v", g, err)
+			}
+			if g, err := gateFromDocumentFile(gate, ""); err != nil || g.Status != release.GateStatusError {
+				t.Errorf("--gate-json gate = %+v, %v", g, err)
+			}
+		})
+	}
+}
+
 func TestMLEvalCheckBaselineByEnv(t *testing.T) {
 	useEvalRender(t, evalTestRender)
 	dir := t.TempDir()
@@ -226,9 +262,17 @@ func TestRenderEvalJob(t *testing.T) {
 	if c.Image != "ghcr.io/acme/eval:1" || strings.Join(c.Args, " ") != "--n 5" {
 		t.Errorf("container = %+v", c)
 	}
-	long := renderEvalJob("staging", renderedEvalSuite{Suite: mleval.Suite{Name: strings.Repeat("s", 58)}}, evalJobInputs{RunID: "x-y"})
-	if len(long.Name) > 63 || long.Namespace != "default" {
-		t.Errorf("long name %q (%d) ns %q", long.Name, len(long.Name), long.Namespace)
+	longSuite := renderedEvalSuite{Suite: mleval.Suite{Name: strings.Repeat("s", 58)}}
+	var previous string
+	for _, runID := range []string{"20261202t101010-abcdef", "20261202t101010-123456"} {
+		long := renderEvalJob("staging", longSuite, evalJobInputs{RunID: runID})
+		if len(long.Name) > 63 || long.Namespace != "default" {
+			t.Errorf("long name %q (%d) ns %q", long.Name, len(long.Name), long.Namespace)
+		}
+		if !strings.HasSuffix(long.Name, "-"+runID) || long.Name == previous {
+			t.Errorf("long suite lost unique run suffix: %q (previous %q)", long.Name, previous)
+		}
+		previous = long.Name
 	}
 }
 

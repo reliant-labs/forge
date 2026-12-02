@@ -9,7 +9,7 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:       "buf-breaking-idempotency",
-		version:    "v1.20.0",
+		version:    "v1.24.0",
 		short:      "Accept additive idempotency declarations without losing baseline compatibility protection",
 		long:       `Update the scaffolded proto-breaking workflow to filter only UNKNOWN-to-NO_SIDE_EFFECTS or UNKNOWN-to-IDEMPOTENT findings from buf. All other findings and tool errors still fail. Keep RPC_SAME_IDEMPOTENCY_LEVEL enabled in buf.yaml; forge lint checks naming conventions, not compatibility with shipped clients. Customized workflows are listed for manual integration.`,
 		candidates: globCandidates(".github/workflows/proto-breaking.yml"),

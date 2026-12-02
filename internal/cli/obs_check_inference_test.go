@@ -3,13 +3,16 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -193,6 +196,147 @@ func TestCheckInferenceOlderValidatorKeepsOtherFigures(t *testing.T) {
 		if r.Verdict != want || len(r.Inference) != 1 || r.Inference[0].After.Requests != 200 ||
 			r.Inference[0].After.TTFTP95Ms != 100 || r.Inference[0].After.KVCacheUsage != nil {
 			t.Errorf("%s: refused exact KV-cache read must preserve other evidence: %+v", code, r)
+		}
+	}
+}
+
+// kvUnreadEntry is the not_evaluated entry naming why KV-cache was not read.
+func kvUnreadEntry(reason string) string {
+	return releasehealth.NotEvaluatedInference + " " + release.HealthInferenceKVCache + ": not evaluated (" + reason + ")"
+}
+
+// renderCheck is r's `forge obs check` text output and --json document.
+func renderCheck(t *testing.T, r releasehealth.Report) (text, doc string) {
+	t.Helper()
+	var d obsCheckDoc
+	fillCheckDoc(&d, obsbackend.Info{Backend: "cloud"}, "prod", obsbackend.HealthResult{Report: r}, obsCheckOpts{}, "")
+	var buf bytes.Buffer
+	writeCheckText(&buf, d)
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buf.String(), string(raw)
+}
+
+// A control plane that refuses the exact KV-cache average (an older one,
+// before avg_over_time) leaves KV-cache not evaluated, and says why: a note
+// while warn-only or while fail_on gates other findings, holding while
+// fail_on gates inference_kv_cache.
+func TestCheckInferenceKVCacheRefusedSaysWhy(t *testing.T) {
+	const reason = "the control plane refused the avg_over_time read (invalid_argument); it needs a newer control plane"
+	backend := func() obsbackend.Backend {
+		caller := &fakeCloudCaller{
+			replies: map[string]string{
+				procListMetricsCheck: `{"metrics":[{"name":"vllm:time_to_first_token_seconds"},{"name":"vllm:e2e_request_latency_seconds"},{"name":"vllm:kv_cache_usage_perc"}]}`,
+				procPanel:            `{"columns":["ttft_p95","e2e_p95","e2e_avg","requests"],"rows":[{"group":{"service.name":"llm"},"values":[0.1,1,0.5,200]}]}`,
+			},
+			refuse: func(procedure, body string) error {
+				if procedure == procPanel && strings.Contains(body, "avg_over_time") {
+					return &cloud.Error{Code: cloud.CodeInvalidArgument, HTTPStatus: 400, Message: "unsupported aggregation \"avg_over_time\""}
+				}
+				return nil
+			},
+		}
+		return obsbackend.Cloud{Env: "prod", EnvID: "env-prod", OrgID: "org-1", Caller: caller}
+	}
+	for _, tt := range []struct {
+		name   string
+		failOn []string
+		want   releasehealth.Verdict
+		entry  string
+	}{
+		{"warn-only", nil, releasehealth.Pass, kvUnreadEntry(reason) + " (warn-only: fail_on names no inference finding)"},
+		{"fail_on gates other findings", []string{release.HealthInferenceTTFT}, releasehealth.Pass,
+			kvUnreadEntry(reason) + " (warn-only: fail_on does not gate inference_kv_cache)"},
+		{"fail_on gates inference_kv_cache", []string{release.HealthInferenceKVCache}, releasehealth.Inconclusive, kvUnreadEntry(reason)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := (&checkInference{b: backend()}).apply(context.Background(), infReport(tt.failOn...), nil)
+			if r.Verdict != tt.want || !slices.Equal(r.NotEvaluated, []string{tt.entry}) {
+				t.Fatalf("verdict %s, not_evaluated %q; want %s, [%q]", r.Verdict, r.NotEvaluated, tt.want, tt.entry)
+			}
+			if len(r.Inference) != 1 || r.Inference[0].After.Requests != 200 || r.Inference[0].After.TTFTP95Ms != 100 || r.Inference[0].After.KVCacheUsage != nil {
+				t.Fatalf("the refusal must keep the other figures and substitute no KV-cache figure: %+v", r.Inference)
+			}
+			for _, w := range []releasehealth.InferenceWindow{r.Inference[0].Before, r.Inference[0].After} {
+				if w.Unread[release.HealthInferenceKVCache] != reason {
+					t.Errorf("window unread = %v", w.Unread)
+				}
+			}
+			held := r.InferenceHeld()
+			if tt.want == releasehealth.Inconclusive {
+				if !slices.Equal(held, []string{tt.entry}) || releasehealth.InconclusiveCode(r) != releasehealth.ReasonInferenceNotEvaluated {
+					t.Errorf("held %q, reason %s", held, releasehealth.InconclusiveCode(r))
+				}
+			} else if len(held) != 0 {
+				t.Errorf("an ungated note holds: %q", held)
+			}
+			text, doc := renderCheck(t, r)
+			if !strings.Contains(text, "not evaluated: "+tt.entry) {
+				t.Errorf("text output lacks the reason:\n%s", text)
+			}
+			want, _ := json.Marshal(tt.entry)
+			if !strings.Contains(doc, `"not_evaluated":[`+string(want)+`]`) || !strings.Contains(doc, `"unread":{"inference_kv_cache":`) {
+				t.Errorf("--json lacks the reason: %s", doc)
+			}
+		})
+	}
+}
+
+func TestCheckInferenceKVCacheTimeoutSaysWhy(t *testing.T) {
+	b, _ := vllmBackend(.1)
+	read := b.MetricsQueryFunc
+	b.MetricsQueryFunc = func(ctx context.Context, req obsbackend.MetricsQueryRequest) (obsbackend.MetricsQueryResult, error) {
+		if req.Panel.ID == "inference_kv_cache_average" && len(req.Panel.Where) > 0 {
+			return obsbackend.MetricsQueryResult{}, obsbackend.Undetermined("the control plane could not be reached").Cause(
+				fmt.Errorf("post QueryPanel: %w", context.DeadlineExceeded))
+		}
+		return read(ctx, req)
+	}
+	r := (&checkInference{b: b}).apply(context.Background(), infReport(release.HealthInferenceKVCache), nil)
+	entry := kvUnreadEntry("the read timed out")
+	if r.Verdict != releasehealth.Inconclusive || !slices.Equal(r.NotEvaluated, []string{entry}) || !slices.Equal(r.InferenceHeld(), []string{entry}) {
+		t.Fatalf("a timed-out after-window read: %s %q", r.Verdict, r.NotEvaluated)
+	}
+	h := r.Inference[0]
+	if h.Before.KVCacheUsage == nil || h.Before.Unread != nil || h.After.KVCacheUsage != nil || h.After.Unread[release.HealthInferenceKVCache] != "the read timed out" {
+		t.Errorf("only the after window is unread: %+v", h)
+	}
+	if strings.Contains(strings.Join(r.NotEvaluated, " "), "QueryPanel") {
+		t.Errorf("the reason leaks the error text: %q", r.NotEvaluated)
+	}
+}
+
+func TestCheckInferenceKVCacheReadNoNote(t *testing.T) {
+	b, _ := vllmBackend(.1)
+	for _, failOn := range [][]string{nil, {release.HealthInferenceKVCache}} {
+		r := (&checkInference{b: b}).apply(context.Background(), infReport(failOn...), nil)
+		if r.Verdict != releasehealth.Pass || len(r.NotEvaluated) != 0 || r.Inference[0].Before.Unread != nil || r.Inference[0].After.Unread != nil {
+			t.Errorf("fail_on %v: a successful read notes nothing: %s %q %+v", failOn, r.Verdict, r.NotEvaluated, r.Inference)
+		}
+		if _, doc := renderCheck(t, r); strings.Contains(doc, `"unread"`) {
+			t.Errorf("--json carries unread after a successful read: %s", doc)
+		}
+	}
+}
+
+func TestKVCacheUnreadReason(t *testing.T) {
+	for _, tt := range []struct {
+		err  error
+		want string
+	}{
+		{obsbackend.MapCloudError(&cloud.Error{Code: cloud.CodeInvalidArgument, Message: "secret detail"}),
+			"the control plane refused the avg_over_time read (invalid_argument); it needs a newer control plane"},
+		{obsbackend.MapCloudError(&cloud.Error{Code: cloud.CodeDeadlineExceeded}), "the read timed out"},
+		{fmt.Errorf("query: %w", context.DeadlineExceeded), "the read timed out"},
+		{fmt.Errorf("query: %w", context.Canceled), "the read was cancelled"},
+		{obsbackend.MapCloudError(&cloud.Error{Code: cloud.CodeResourceExhausted, Reason: "obs_query_quota"}), "the control plane refused the read (quota_exhausted)"},
+		{obsbackend.MapCloudError(&cloud.Error{Code: "internal", HTTPStatus: 500, Message: "secret detail"}), "the read failed (server)"},
+		{errors.New("clickhouse: secret detail"), "the read failed"},
+	} {
+		if got := kvCacheUnreadReason(tt.err); got != tt.want {
+			t.Errorf("%v: %q, want %q", tt.err, got, tt.want)
 		}
 	}
 }

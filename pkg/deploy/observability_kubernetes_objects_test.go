@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -115,8 +116,17 @@ func TestClusterCollectorReadsDeclaredObjects(t *testing.T) {
 	for _, st := range inventoryStatements(nil) {
 		base[st.(string)] = true
 	}
+	var exclusions []string
+	for _, o := range trainingObjects() {
+		exclusions = append(exclusions, `log.attributes["k8s.resource.name"] != `+strconv.Quote(o.Resource))
+	}
 	for _, st := range inventoryStatements(trainingObjects()) {
-		if s := st.(string); !base[s] && !strings.Contains(s, `log.attributes["k8s.resource.name"] == "`) {
+		s := st.(string)
+		// Global statements now exclude every declared resource; the
+		// unguarded statement must still be exactly a built-in statement.
+		global := strings.TrimSuffix(s, " and "+strings.Join(exclusions, " and "))
+		global = strings.TrimSuffix(global, " where "+strings.Join(exclusions, " and "))
+		if !base[global] && !strings.Contains(s, `log.attributes["k8s.resource.name"] == "`) {
 			t.Errorf("declared-object statement not scoped to its resource: %s", s)
 		}
 	}
@@ -359,6 +369,7 @@ func sanitizeObjects() []InventoryObject {
 			Lists:  []InventoryList{{Path: "status.containerStatuses", Fields: []string{"name", "ports", "state", "lastState.terminated"}, Max: 2}}},
 		{Group: "batch", Resource: "cronjobs", Mode: "pull", Interval: "300s", Fields: []string{"spec.schedule", "spec.jobTemplate"}},
 		{Group: "acme.dev", Resource: "widgets", Mode: "watch", Fields: []string{"status.report"}},
+		{Group: "acme.dev", Resource: "gadgets", Mode: "watch"},
 	}
 }
 
@@ -382,6 +393,10 @@ func TestInventoryObjectsRefuseCompositesHoldingSecrets(t *testing.T) {
 // Every value a declared field copies is flattened and stripped of the
 // forbidden keys, and a declared field never copies a list.
 func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
+	// The global-projection fixture is accepted without any declared fields.
+	if err := sanitizeObjects()[3].validate(nil); err != nil {
+		t.Fatal(err)
+	}
 	var all []string
 	for _, st := range inventoryStatements(sanitizeObjects()) {
 		all = append(all, st.(string))
@@ -390,6 +405,8 @@ func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
 	for _, target := range []string{
 		`log.cache["out"]["status"]["containerStatuses"]`, `log.cache["out"]["spec"]["jobTemplate"]`, `log.cache["out"]["status"]["report"]`,
 		`log.cache["obj0_list0_0"]["state"]`, `log.cache["obj0_list0_1"]["lastState"]["terminated"]`,
+		`log.cache["out"]["status"]["capacity"]`, `log.cache["obj3_global1_0"]["reason"]`,
+		`log.cache["obj3_global1_0"]["status"]`, `log.cache["obj3_global0_0"]["name"]`, `log.cache["obj3_global0_0"]["image"]`,
 	} {
 		for _, want := range []string{"flatten(" + target + ") where IsMap(", "delete_matching_keys(" + target + ", "} {
 			if !strings.Contains(joined, want) {
@@ -452,12 +469,13 @@ func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
 		"error_mode":     "silent",
 		"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(sanitizeObjects())}},
 	}
-	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: proc}, []string{inventoryProcessor}, in, "/in", "widget-last")
-	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != 3 {
-		t.Fatalf("collector exported %d records, want 3:\n%s\ncollector logs:\n%s", n, raw, logs)
+	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: proc}, []string{inventoryProcessor}, in, "/in", "gadget-last")
+	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != 4 {
+		t.Fatalf("collector exported %d records, want 4:\n%s\ncollector logs:\n%s", n, raw, logs)
 	}
 	for _, secret := range []string{"TERMINATED-MESSAGE-SECRET", "LAST-TERMINATED-MESSAGE-SECRET", "LIST-FIELD-MESSAGE-SECRET", "ANNOTATION-SECRET",
-		"COMMAND-SECRET", "ARG-SECRET", "ENV-VALUE-SECRET", "ENVFROM-SECRET", "NOTE-SECRET", "STEP-MESSAGE-SECRET", "DATA-SECRET"} {
+		"COMMAND-SECRET", "ARG-SECRET", "ENV-VALUE-SECRET", "ENVFROM-SECRET", "NOTE-SECRET", "STEP-MESSAGE-SECRET", "DATA-SECRET",
+		"GLOBAL-ENV-SECRET", "GLOBAL-MESSAGE-SECRET", "GLOBAL-DATA-SECRET", "GLOBAL-STATUS-SECRET", "GLOBAL-REASON-SECRET", "GLOBAL-NAME-SECRET", "GLOBAL-IMAGE-SECRET"} {
 		if strings.Contains(raw, secret) {
 			t.Errorf("exported %s", secret)
 		}
@@ -472,6 +490,8 @@ func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
 			`"lastState":{"terminated":{"exitCode":1,"finishedAt":"2026-11-20T09:59:00Z","reason":"Error"}}`},
 		"cronjobs": {`"schedule":"0 3 * * *"`, `"spec.backoffLimit":2`, `"spec.template.spec.containers.0.image":"ghcr.io/acme/eval:1.0"`},
 		"widgets":  {`"report":{"steps.0.name":"fetch","summary.ok":true}`},
+		"gadgets": {`"capacity":{"cpu":"4"}`, `"reason":{"code":"Healthy"}`, `"status":{"value":"True"}`,
+			`"name":{"value":"worker"}`, `"image":{"ref":"acme/worker:v1"}`},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(got[res], want) {

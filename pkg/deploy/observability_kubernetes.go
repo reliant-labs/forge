@@ -358,18 +358,25 @@ func inventoryStatements(objects []InventoryObject) []any {
 			st = append(st, "set("+ottlPath(out, path...)+", ["+strings.Join(items, ", ")+"]) where Len("+list+") "+cmp+" "+strconv.Itoa(i+1)+and(cond))
 		}
 	}
+	// Only built-in schemas guarantee the global fields' value types.
+	// Extra resources use the sanitized path even for the global projection.
+	var builtinConditions []string
+	for _, o := range objects {
+		builtinConditions = append(builtinConditions, `log.attributes["k8s.resource.name"] != `+strconv.Quote(o.Resource))
+	}
+	builtinCond := strings.Join(builtinConditions, " and ")
 	for _, f := range inventoryFields {
-		copyField("", f...)
+		copyField(builtinCond, f...)
 	}
 	for _, l := range inventoryLabels {
-		copyField("", "metadata", "labels", l)
+		copyField(builtinCond, "metadata", "labels", l)
 	}
 	for li, l := range inventoryLists {
 		fields := make([][]string, len(l.fields))
 		for i, f := range l.fields {
 			fields[i] = []string{f}
 		}
-		copyList("", fmt.Sprintf("list%d", li), l.path, fields, l.max, false)
+		copyList(builtinCond, fmt.Sprintf("list%d", li), l.path, fields, l.max, false)
 	}
 	// The statements never depend on validation for what they copy: a
 	// path through a forbidden segment is skipped (validation refuses it
@@ -385,13 +392,26 @@ func inventoryStatements(objects []InventoryObject) []any {
 	}
 	for oi, o := range objects {
 		cond := `log.attributes["k8s.resource.name"] == ` + strconv.Quote(o.Resource)
+		for _, f := range inventoryFields {
+			copyDeclared(cond, f...)
+		}
+		for _, l := range inventoryLabels {
+			copyDeclared(cond, "metadata", "labels", l)
+		}
+		for li, l := range inventoryLists {
+			fields := make([][]string, len(l.fields))
+			for i, f := range l.fields {
+				fields[i] = []string{f}
+			}
+			copyList(cond, fmt.Sprintf("obj%d_global%d", oi, li), l.path, fields, l.max, true)
+		}
 		for _, f := range o.Fields {
 			if p, ok := split(f); ok {
 				copyDeclared(cond, p...)
 			}
 		}
 		for _, l := range o.Labels {
-			copyField(cond, "metadata", "labels", l)
+			copyDeclared(cond, "metadata", "labels", l)
 		}
 		for li, l := range o.Lists {
 			path, ok := split(l.Path)

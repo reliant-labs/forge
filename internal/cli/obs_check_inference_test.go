@@ -113,6 +113,35 @@ func TestCheckInferencePartialMetrics(t *testing.T) {
 	}
 }
 
+func TestCheckInferenceCloudMissingTTFT(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		missing string
+		want    releasehealth.Verdict
+	}{
+		{"missing", `,"missingValueIndexes":[0]`, releasehealth.Inconclusive},
+		{"present zero", "", releasehealth.Pass},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			caller := &fakeCloudCaller{replies: map[string]string{
+				procListMetricsCheck: `{"metrics":[{"name":"vllm:time_to_first_token_seconds"},{"name":"vllm:e2e_request_latency_seconds"}]}`,
+				procPanel:            `{"columns":["ttft_p95","e2e_p95","requests"],"rows":[{"group":{"service.name":"llm"},"values":[0,1,200]` + tt.missing + `}]}`,
+			}}
+			b := obsbackend.Cloud{Env: "prod", EnvID: "env-prod", OrgID: "org-1", Caller: caller}
+			r := (&checkInference{b: b}).apply(context.Background(), infReport(release.HealthInferenceTTFT), nil)
+			if r.Verdict != tt.want {
+				t.Fatalf("verdict %s, want %s: %v", r.Verdict, tt.want, r.NotEvaluated)
+			}
+			if len(r.Inference) != 1 || r.Inference[0].After.Requests != 200 || r.Inference[0].After.E2EP95Ms != 1000 {
+				t.Fatalf("request/e2e evidence lost: %+v", r.Inference)
+			}
+			if tt.want == releasehealth.Inconclusive && releasehealth.InconclusiveCode(r) != releasehealth.ReasonInferenceNotEvaluated {
+				t.Fatalf("reason %s, want missing inference evidence", releasehealth.InconclusiveCode(r))
+			}
+		})
+	}
+}
+
 func TestCheckInferenceOptIn(t *testing.T) {
 	b, _ := vllmBackend(0.4)
 	r := (&checkInference{b: b}).apply(context.Background(), infReport(release.HealthInferenceTTFT), nil)

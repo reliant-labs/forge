@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.25.0] - 2026-12-02
+
+### Added
+
+- **generate:** (forge.v1.service).codegen_name names every per-service generated artifact, so same-named services in different proto packages coexist ([#3337](https://github.com/reliant-labs/forge/pull/3337))
+- **deploy:** forge env new from a local env renders the deployed shape project new gives staging and prod ([#3338](https://github.com/reliant-labs/forge/pull/3338))
+- **manifests:** stamp_release release-stamps a forge.Manifests group's objects ([#3347](https://github.com/reliant-labs/forge/pull/3347))
+
+### Changed
+
+- **ml:** adopt k3ss nvidia RuntimeClass into the fake-gpu-operator release ([#3345](https://github.com/reliant-labs/forge/pull/3345))
+- **ml:** disable k3s packaged runtimes so fake-gpu-operator owns RuntimeClass nvidia ([#3348](https://github.com/reliant-labs/forge/pull/3348))
+- call the managed hosting product Reliant Cloud ([#3346](https://github.com/reliant-labs/forge/pull/3346))
+- shorter agent memory; depth moves to docs/ ([#3352](https://github.com/reliant-labs/forge/pull/3352))
+- regenerate web-runtime vocabulary and fix the codegen-name skills proto package ([#3357](https://github.com/reliant-labs/forge/pull/3357))
+
+### Fixed
+
+- **ml:** forge ml discover proposes DCGM fields in both exporter naming schemes ([#3344](https://github.com/reliant-labs/forge/pull/3344))
+- **codemod:** buf-breaking-idempotency removes a hand-made RPC_SAME_IDEMPOTENCY_LEVEL exception that switches its check off ([#3342](https://github.com/reliant-labs/forge/pull/3342))
+- **web-runtime:** count client-side navigations as page views for release health ([#3350](https://github.com/reliant-labs/forge/pull/3350))
+
 ## [v1.24.0] - 2026-12-02
 
 ### Added
@@ -10195,7 +10217,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.24.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.25.0...HEAD
+[v1.25.0]: https://github.com/reliant-labs/forge/compare/v1.24.0...v1.25.0
 [v1.24.0]: https://github.com/reliant-labs/forge/compare/v1.23.0...v1.24.0
 [v1.23.0]: https://github.com/reliant-labs/forge/compare/v1.22.0...v1.23.0
 [v1.22.0]: https://github.com/reliant-labs/forge/compare/v1.21.0...v1.22.0

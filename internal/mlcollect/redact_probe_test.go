@@ -130,7 +130,7 @@ func TestProbeRecordsTargetResults(t *testing.T) {
 		}
 		return io.NopCloser(strings.NewReader("<html>nope</html>")), nil
 	}
-	got := Probe(context.Background(), fetch, targets, ProbeOptions{MaxBytes: 1000})
+	got := probe(context.Background(), fetch, targets, 1000)
 	if len(got) != 5 {
 		t.Fatalf("probes = %d", len(got))
 	}
@@ -166,7 +166,7 @@ func TestProxyFetchUsesThePodProxy(t *testing.T) {
 	}
 	got := Probe(context.Background(), ProxyFetch(kube), []mldiscover.ProbeTarget{
 		{Kind: "dcgm-exporter", Namespace: "gpu-operator", Pod: "nvidia-dcgm-exporter-x", Port: 9400, Path: "/metrics"},
-	}, ProbeOptions{})
+	})
 	if seen != "GET /api/v1/namespaces/gpu-operator/pods/nvidia-dcgm-exporter-x:9400/proxy/metrics" {
 		t.Errorf("request = %q", seen)
 	}

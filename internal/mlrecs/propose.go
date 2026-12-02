@@ -229,11 +229,7 @@ func propose(inv *mldiscover.Inventory, findings []Finding, opts ProposeOptions,
 }
 
 func (p *proposer) date() string {
-	d := p.opts.Date
-	if d.IsZero() {
-		d = p.inv.CollectedAt
-	}
-	return d.UTC().Format(dateLayout)
+	return p.inv.CollectedAt.UTC().Format(dateLayout)
 }
 
 // line writes s at indent (in 4-space steps), commented when comment is set.

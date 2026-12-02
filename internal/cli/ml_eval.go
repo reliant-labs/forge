@@ -263,17 +263,20 @@ func mlEvalCheck(ctx context.Context, env string, o mlEvalCheckOptions) (evalVer
 	undetermined := func(err error) (evalVerdictDoc, error) {
 		return doc, exitCodeError{code: exitUndetermined, msg: err.Error()}
 	}
+	if o.projectDir == "" {
+		root, err := projectRoot()
+		if err != nil {
+			return undetermined(fmt.Errorf("an eval suite is declared on an env's Bundle: run inside a forge project: %w", err))
+		}
+		o.projectDir = root
+	}
 	suite, err := loadEvalSuite(ctx, o.projectDir, env, o.suite)
 	if err != nil {
 		return undetermined(err)
 	}
 	baselinePath := o.baseline
 	if _, statErr := os.Stat(baselinePath); statErr != nil && !strings.ContainsAny(baselinePath, `/\.`) {
-		root := o.projectDir
-		if root == "" {
-			root, _ = projectRoot()
-		}
-		baselinePath = filepath.Join(evalResultsDir(root, baselinePath, o.suite), "latest.jsonl")
+		baselinePath = filepath.Join(evalResultsDir(o.projectDir, baselinePath, o.suite), "latest.jsonl")
 		if _, err := os.Stat(baselinePath); err != nil {
 			doc.Suggested = []string{fmt.Sprintf("%s ml eval run %s --suite %s --endpoint <baseline endpoint>", Name(), o.baseline, o.suite)}
 			return undetermined(fmt.Errorf("--baseline %s: no results saved for env %s (%s); run the suite against it first, or pass a results file", o.baseline, o.baseline, baselinePath))

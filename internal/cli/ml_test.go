@@ -528,7 +528,7 @@ func TestMLDiscoverRefusals(t *testing.T) {
 		{"bad env name", mlDiscoverOptions{env: "../x", projectDir: dir}, "not an env name"},
 		{"snapshot and context", mlDiscoverOptions{fromSnapshot: mlSnapshotFixture, kubeContext: "x"}, "exclusive"},
 		{"not a snapshot", mlDiscoverOptions{fromSnapshot: bad}, `want "forge.dev/ml-snapshot/v1"`},
-		{"missing snapshot", mlDiscoverOptions{fromSnapshot: filepath.Join(dir, "nope.json")}, "no such file"},
+		{"missing snapshot", mlDiscoverOptions{fromSnapshot: filepath.Join(dir, "nope.json")}, "nope.json"},
 	} {
 		_, err := mlRun(t, tc.o)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

@@ -163,7 +163,7 @@ const (
 	// k3sPublicIssuer is the service-account issuer forge gives every k3d
 	// cluster it creates. Stock k3s signs with
 	// https://kubernetes.default.svc.cluster.local, a `.local` host the control
-	// plane refuses when `forge cluster connect` registers the issuer.
+	// plane refuses when `forge cloud cluster connect` registers the issuer.
 	k3sPublicIssuer = "https://kubernetes.default.svc"
 	// k3sLegacyIssuer is k3s's own default issuer. It stays accepted so tokens
 	// minted by components that still name it keep validating.

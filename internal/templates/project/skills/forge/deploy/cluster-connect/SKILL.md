@@ -5,12 +5,12 @@ description: Connect a Kubernetes cluster you operate to the control plane so en
 
 # Connecting a cluster you operate
 
-`forge cluster connect` registers a cluster **by address**. Nothing is
+`forge cloud cluster connect` registers a cluster **by address**. Nothing is
 installed in it beyond a dedicated ServiceAccount and the RBAC the platform's
 apply needs, and the cluster keeps existing after you disconnect.
 
 ```bash
-forge cluster connect prod-us --context gke_acme_us-central1_prod --env prod
+forge cloud cluster connect prod-us --context gke_acme_us-central1_prod --env prod
 ```
 
 forge reads the API server address and CA (from your kubectl context, or `--address` /
@@ -108,8 +108,8 @@ impersonation of any ServiceAccount.
 ### Review before you widen: `--dry-run`
 
 ```bash
-forge cluster connect prod-us --context ... --env prod --apply-scope cluster --dry-run
-forge cluster connect prod-us --context ... --env prod --dry-run --live-from live.yaml   # offline
+forge cloud cluster connect prod-us --context ... --env prod --apply-scope cluster --dry-run
+forge cloud cluster connect prod-us --context ... --env prod --dry-run --live-from live.yaml   # offline
 ```
 
 `--dry-run` contacts no control plane and writes nothing. It renders the env,
@@ -152,7 +152,7 @@ control plane (a `forge.ControlPlaneSecret`). Connect grants write access to
 exactly those and nothing else, only when you name them:
 
 ```bash
-forge cluster connect prod-us --context ... --env prod \
+forge cloud cluster connect prod-us --context ... --env prod \
   --delivery-secret control-plane-prod/reliant-otel-auth \
   [--delivery-subject user:delivery@acme.iam.gserviceaccount.com]
 ```
@@ -180,8 +180,8 @@ service-account issuer with the control plane (secrets design §2.2). Nothing is
 stored in your cluster and the store never calls back into it.
 
 ```bash
-forge cluster connect prod-us --context ... --env prod                    # --issuer auto
-forge cluster connect k3d-dev --context k3d-dev --env dev --issuer upload  # a cluster the store cannot reach
+forge cloud cluster connect prod-us --context ... --env prod                    # --issuer auto
+forge cloud cluster connect k3d-dev --context k3d-dev --env dev --issuer upload  # a cluster the store cannot reach
 ```
 
 | `--issuer` | What happens |
@@ -234,7 +234,7 @@ targeting a real cluster needs both.
 
 forge sends these as `cluster_bindings` on `EnsureEnvironment`, resolving each
 name to its id. **Unset on a non-k3d cluster in an env that declares a control
-plane is refused at render**, naming `forge cluster connect` — because the
+plane is refused at render**, naming `forge cloud cluster connect` — because the
 alternative is a deploy that is accepted and never lands, surfacing later as a
 Flux credential error two layers from the missing field.
 

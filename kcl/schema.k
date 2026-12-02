@@ -7160,7 +7160,7 @@ schema ESOAdmission:
                         (garbage collection, namespace deletion) are always
                         allowed. Name your apply identity here: a GKE binding's
                         Google service account email, or the ServiceAccount
-                        `forge cluster connect` minted
+                        `forge cloud cluster connect` minted
                         (`system:serviceaccount:<ns>:forge-connect-<cluster>-<env>`).
         eso-store-pin   a SecretStore may use only a `vault` provider that
                         dials one of `servers` with JWT auth on one of
@@ -7311,7 +7311,7 @@ schema ControlPlaneSecret:
 
     REQUIRES A CONNECTED CLUSTER. The control plane can only write into a
     cluster it holds a credential for, so `cluster` must name a connected
-    cluster (`forge cluster connect`), by `ClusterTarget.connected_cluster` or
+    cluster (`forge cloud cluster connect`), by `ClusterTarget.connected_cluster` or
     `Bundle.connected_clusters`. An unbound one is refused at render, naming the
     fix. There is no k3d exemption: delivery needs the control plane to reach
     the cluster, which a developer's k3d cluster is not unless it is connected.

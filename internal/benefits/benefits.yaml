@@ -4250,12 +4250,12 @@ benefits:
     category: ship
     title: Connect a cluster you run
     claim: >-
-      `forge cluster connect` registers a Kubernetes cluster you run as one
+      `forge cloud cluster connect` registers a Kubernetes cluster you run as one
       env's binding, with a ServiceAccount token scoped to exactly what the hub
       applies.
     availability: forge
     evidence:
-      - command: cluster connect
+      - command: cloud cluster connect
       - skill: deploy/cluster-connect
 
   - id: static-site-first-class

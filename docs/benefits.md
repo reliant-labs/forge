@@ -3396,13 +3396,13 @@ _Enforced · Forge, on any infrastructure_
 
 ### Connect a cluster you run
 
-`forge cluster connect` registers a Kubernetes cluster you run as one env's binding, with a ServiceAccount token scoped to exactly what the hub applies.
+`forge cloud cluster connect` registers a Kubernetes cluster you run as one env's binding, with a ServiceAccount token scoped to exactly what the hub applies.
 
 _Enforced · Forge, on any infrastructure_
 
 **Evidence:**
 
-- command `forge cluster connect`
+- command `forge cloud cluster connect`
 - skill `deploy/cluster-connect` (`forge skill load deploy/cluster-connect`)
 
 <a id="static-site-first-class"></a>

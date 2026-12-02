@@ -218,12 +218,12 @@ func declareClusterPlaceholder(content string) string {
 	}
 	if controlPlaneField.MatchString(content) {
 		// A control-plane env deploys to the cluster through the control
-		// plane, which reaches only a cluster `forge cluster connect`
+		// plane, which reaches only a cluster `forge cloud cluster connect`
 		// registered; the render refuses an unconnected target.
 		for _, l := range knobLines("    ", "connected_cluster", `"REPLACE_ME_CONNECTED_CLUSTER"`,
-			"the name `forge cluster connect` registered this cluster under, so the control plane can deploy to it",
+			"the name `forge cloud cluster connect` registered this cluster under, so the control plane can deploy to it",
 			"another env's connected cluster deploys to THAT cluster",
-			"forge cluster connect <name> --context <kubectl context> --env <this env> — then the <name> here") {
+			"forge cloud cluster connect <name> --context <kubectl context> --env <this env> — then the <name> here") {
 			b.WriteString(l + "\n")
 		}
 	}

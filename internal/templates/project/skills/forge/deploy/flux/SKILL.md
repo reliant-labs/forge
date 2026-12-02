@@ -15,7 +15,7 @@ delivered that way.
 
 | the env declares | applied by |
 |---|---|
-| `forge.ControlPlane` and clusters bound to connected clusters (`forge cluster connect`) | the control plane's hub Flux converges the recorded bundle; forge records and waits (`deploy/cluster-connect`) |
+| `forge.ControlPlane` and clusters bound to connected clusters (`forge cloud cluster connect`) | the control plane's hub Flux converges the recorded bundle; forge records and waits (`deploy/cluster-connect`) |
 | `hub_converges = [units]` | the hub converges **those delivery units** from the recorded bundle; forge applies the rest directly. This is how a real env moves onto Flux one unit at a time (`deploy/shape`) |
 | `applier = "forge"` | **forge**, directly, for now: no unit has moved to the hub yet. A transitional state, the same as `hub_converges = []`; every real env ends on the hub (`deploy/shape`) |
 | `applier = "flux"` (no control plane) | a Flux **forge installs in the env's own cluster**, reading the env's bundle; forge never applies the bundle itself (below) |

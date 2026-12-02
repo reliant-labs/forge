@@ -11,7 +11,7 @@ import (
 )
 
 // ShapeTelemetry is one declared telemetry target (forge.Telemetry) of a
-// hosted env: a system on Reliant hosting whose metrics, logs and OTLP the
+// hosted env: a system on Reliant Cloud whose metrics, logs and OTLP the
 // PLATFORM collects, because forge runs no collector there. It is the
 // normalized pkg/telemetry contract every other collector reads, so the
 // control plane interprets a hosted target exactly as forge's own agent

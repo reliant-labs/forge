@@ -1,11 +1,11 @@
 ---
 name: observability/edge
-description: Edge request logs of a hosted static site — every request Reliant hosting's CDN served (cache hits, crawlers and AI agents the browser SDK never sees), in the tenant tables edge_requests and edge_requests_1d. `forge obs traffic` (totals, top pages, --by page|status|agent|referrer|country, --class, --site, --json forge.obs.traffic/v1), the frontend dashboard's Traffic and Bots & agents groups, querying the tables with `forge obs query`, the limits and the opt-out.
+description: Edge request logs of a hosted static site — every request Reliant Cloud's CDN served (cache hits, crawlers and AI agents the browser SDK never sees), in the tenant tables edge_requests and edge_requests_1d. `forge obs traffic` (totals, top pages, --by page|status|agent|referrer|country, --class, --site, --json forge.obs.traffic/v1), the frontend dashboard's Traffic and Bots & agents groups, querying the tables with `forge obs query`, the limits and the opt-out.
 ---
 
 # Edge request logs
 
-A frontend bound to Reliant hosting (`forge.OnHosted`) sits behind the
+A frontend bound to Reliant Cloud (`forge.OnHosted`) sits behind the
 platform's CDN, and the control plane records every request the CDN served,
 cache hits and AI agents included, into the env's telemetry: the tenant tables
 `edge_requests` (one row per request) and `edge_requests_1d` (its daily
@@ -27,7 +27,7 @@ the origin and an agent runs no JavaScript.
   `ContentKind` (page, markdown, llms, robots, sitemap, asset, other),
   `ClientNet` (a /24 or /48, never a full IP) and `Country`.
 
-Limits: edge logs exist only on Reliant hosting; `forge env up` has no CDN, so
+Limits: edge logs exist only on Reliant Cloud; `forge env up` has no CDN, so
 a local env answers "could not look". They carry no visitor identity: unique
 visitors stay the browser SDK's number. An env opts out with
 `forge.Observability { signals = forge.ObservabilitySignals { edge = False } }`

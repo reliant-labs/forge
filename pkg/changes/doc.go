@@ -55,7 +55,7 @@
 //	ec := changes.EvalContext{TargetingKey: userID}
 //	if changes.Bool(store.Evaluate(ctx, "new-checkout", ec), false) { … }
 //
-// An app not on Reliant hosting fetches the same snapshot from the control
+// An app not on Reliant Cloud fetches the same snapshot from the control
 // plane instead (OpenControlPlane), with an access token carrying
 // changes:read. OpenFromEnv picks whichever the environment declares —
 // EnvFile, or EnvURL, EnvEnvironmentID and EnvToken — and is the one call an

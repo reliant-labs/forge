@@ -274,7 +274,7 @@ func collectTargets(e *KCLEntities, projectDir, env string, optIn bool) ([]testc
 		case w.OnRuntime(RuntimeCluster) && w.Runtime.Cluster != nil:
 			t.Cluster = clusterCollectTarget(e, w, env)
 		case w.OnRuntime(RuntimeHosted):
-			t.Unreachable = "runs on Reliant hosting: its pods are the control plane's, so forge cannot reach their debug listener"
+			t.Unreachable = "runs on Reliant Cloud: its pods are the control plane's, so forge cannot reach their debug listener"
 		default:
 			t.Unreachable = fmt.Sprintf("runtime %q: forge does not run it, so it has no process to pull from", w.Runtime.Type)
 		}

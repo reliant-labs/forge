@@ -167,9 +167,11 @@ Edit `changes.yaml` and run `forge generate`, and the accessors follow. Delete t
 and the next run removes them, unless you edited a generated file or took it over with
 `forge project disown`.
 
-## Apps not on Reliant hosting
+<a id="apps-not-on-reliant-hosting"></a>
 
-On Reliant hosting the platform mounts each workload's snapshot as a file
+## Apps not on Reliant Cloud
+
+On Reliant Cloud the platform mounts each workload's snapshot as a file
 (`FORGE_CHANGES_FILE`) and writes a static site's `/_forge/changes.json` for you. An
 app that runs anywhere else (your own cluster, a VM, another host) fetches the same
 snapshot from the control plane instead, with an access token that may read it.
@@ -211,7 +213,7 @@ store, never in the repository:
 
 **3. Open the store from the environment.** `changes.OpenFromEnv` reads the file when
 `FORGE_CHANGES_FILE` is set, and otherwise fetches with the three variables, so the
-same line works on hosting and off it:
+same line works on Reliant Cloud and off it:
 
 ```go
 store := changes.OpenFromEnv(ctx, os.Getenv, changes.Options{})

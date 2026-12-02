@@ -16,7 +16,7 @@ import (
 )
 
 // EnvFile names the environment variable that holds the snapshot file's
-// path. Reliant hosting sets it on every hosted workload
+// path. Reliant Cloud sets it on every hosted workload
 // (FORGE_CHANGES_FILE=/etc/forge/changes/snapshot.json, a mounted file the
 // platform rewrites when a change's delivery moves); in local dev point it at
 // any file, such as .forge/changes/dev.json. This package never reads the

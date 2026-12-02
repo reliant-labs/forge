@@ -1,6 +1,6 @@
 ---
 name: deploy/key-value-store
-description: A Redis-protocol key-value store (Valkey) for a job queue (Sidekiq, BullMQ, Celery), a cache or sessions — declare forge.KeyValueStore once, bind it per env (the dev compose Valkey, a cluster you run, a store you buy, or Reliant hosting), and read its URL with forge.KeyValueStoreRef. Cache vs durable and why durable is the default, the sizing table, what hosting runs and refuses, no backups yet, the default telemetry and alerts, and the errors you will see.
+description: A Redis-protocol key-value store (Valkey) for a job queue (Sidekiq, BullMQ, Celery), a cache or sessions — declare forge.KeyValueStore once, bind it per env (the dev compose Valkey, a cluster you run, a store you buy, or Reliant Cloud), and read its URL with forge.KeyValueStoreRef. Cache vs durable and why durable is the default, the sizing table, what hosting runs and refuses, no backups yet, the default telemetry and alerts, and the errors you will see.
 ---
 
 # Key-value stores: forge.KeyValueStore
@@ -27,7 +27,7 @@ env = {REDIS_URL = forge.KeyValueStoreRef {name = "queue"}}   # key defaults to 
 
 `REDIS_URL` is `redis://default:<password>@<host>:<port>/0`, which most clients
 take whole. `name` is an RFC-1123 label of at most 40 characters. On a cluster
-or on hosting it is also the store's Service name, so no workload in the env
+or on Reliant Cloud it is also the store's Service name, so no workload in the env
 may share it.
 
 ## cache or durable
@@ -108,7 +108,7 @@ The pod also runs a metrics sidecar (redis_exporter, 32 MiB, 10m CPU).
 | `forge.KeyValueStoreOnCompose {port}` | the dev Valkey, the scaffolded docker-compose `valkey` service run by `forge.valkey_workload(store)`, with a committed dev password | host processes on 127.0.0.1, containers of the same compose project at `valkey:6379` |
 | `forge.KeyValueStoreExternal {url}` | nothing: a store you buy or run (Upstash, Memorystore, ElastiCache). `url` is a `forge.ManagedSecret` or `forge.SecretRef`, never a literal | any workload, by the `url` key only |
 | `forge.OnCluster {target}` | renders plain objects into the target namespace (a one-pod StatefulSet, its Services and config); the cluster needs nothing installed | pods in that namespace |
-| `forge.OnHosted {}` | Reliant hosting runs it (below) | hosted workloads of the same env only |
+| `forge.OnHosted {}` | Reliant Cloud runs it (below) | hosted workloads of the same env only |
 
 On `forge.OnCluster` the password lives in the Secret `forge-kvs-<name>`, which
 the env must supply. On `forge.FileSecrets` (a cluster forge creates), forge
@@ -121,7 +121,7 @@ A reference that cannot reach the store is refused at render and the error
 names the fix. Examples are a pod reading the compose Valkey, or a host process
 reading a hosted store.
 
-## On Reliant hosting
+## On Reliant Cloud
 
 Each declaration is **one dedicated Valkey pod with its own volume** in the
 env's namespace, isolated like your workloads. It is not a shared server
@@ -179,7 +179,7 @@ includes these alerts:
 
 ## Grow off
 
-The declaration does not change, only the runtime does. Moving from hosting to
+The declaration does not change, only the runtime does. Moving from Reliant Cloud to
 your own cluster is a binding edit, `forge.OnHosted {}` →
 `forge.OnCluster {target = ...}`, plus a `required_secrets` line. Data is not
 migrated across bindings. Drain a queue before you switch, and let a cache

@@ -104,7 +104,7 @@ Pick a project kind with --kind:
   --kind site               A static site — a landing page, marketing or docs
                             site, SPA — with no backend: the frontend at the
                             project root plus forge.yaml and deploy/kcl
-                            dev/staging/prod envs, bound to hosted static
+                            dev/staging/prod envs, bound to Reliant Cloud static
                             hosting. No Go module, no server. A new site gets
                             a starter app (--frontend-kind nextjs, the default:
                             a static export; or vite-spa); --in-place inside an
@@ -283,7 +283,7 @@ checkout stop being the same source; drop the bridge with
 	cmd.Flags().BoolVar(&verify, "verify", false, "Compile the scaffold before returning: the bootstrap generate then ends with its go build check and a render of every deploy env (adds ~1s warm, ~40s on a cold build cache, and saturates the CPU while it runs). Off by default: the scaffold is deterministic and forge's own e2e corpus compiles it, and your first go build or forge generate pays for the same compile")
 	cmd.Flags().BoolVar(&claimable, "claimable", false, "Scaffold prod for an ANONYMOUS deploy: forge env deploy prod --claimable then publishes with no account and prints a claim link. prod declares control_plane = forge.ControlPlane {claimable = True} and sizes its hosted services and jobs to the claimable plan ("+deploy.ClaimableLimitsFallback().WorkloadShape()+", request and limit) instead of the billed shape band. A static site needs nothing extra")
 	cmd.Flags().StringVar(&connectFlag, "connect", "", "connect-go major of a service project: v2 (default; connectrpc.com/connect/v2) or v1 (connectrpc.com/connect). Chooses what go.mod requires; from then on forge generate reads the major from go.mod (a direct require of connectrpc.com/connect/v2 is v2). With --in-place and no --connect, the existing go.mod's major is kept")
-	cmd.Flags().StringSliceVar(&envs, "envs", nil, "Environments a service project is born with (comma-separated): dev, plus any of staging and prod, each hosted on Reliant (forge.OnHosted). Default: dev,staging,prod. --envs dev scaffolds the local loop alone, for a project that deploys nowhere yet or deploys with its own tooling (a Helm chart, its own CI): no hosted bindings, and no deploy workflow with nothing to deploy. 'forge env new <name> --from dev' adds an env later")
+	cmd.Flags().StringSliceVar(&envs, "envs", nil, "Environments a service project is born with (comma-separated): dev, plus any of staging and prod, each hosted on Reliant Cloud (forge.OnHosted). Default: dev,staging,prod. --envs dev scaffolds the local loop alone, for a project that deploys nowhere yet or deploys with its own tooling (a Helm chart, its own CI): no hosted bindings, and no deploy workflow with nothing to deploy. 'forge env new <name> --from dev' adds an env later")
 	cmd.Flags().StringVar(&authMode, "auth-mode", "", "Sign-in system of a service project with a --frontend: native (default — managed identity, the dev IdP, sign-in pages and a route guard) or none (no sign-in at all: no identity, no dev IdP, a public frontend; forge scaffold births entity rpcs auth_required: false). Either way the API fails closed: an rpc answers anonymous callers only when its proto declares auth_required: false")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream every step's raw output — the package manager's install, the bootstrap generate, go mod tidy, git — instead of one line per step with the output kept in .forge/logs/project-new.log (also: git's explanation when the initial commit is skipped for want of a git identity)")
 
@@ -1364,7 +1364,7 @@ func newNextSteps(projectName string, inPlace bool, kind string, serviceNames []
 			fmt.Sprintf("  %s env up dev", n),
 			"      ↳ the frontend's dev server (and its sign-in), on this machine",
 			fmt.Sprintf("  %s skill load deploy/static-site", n),
-			"      ↳ the dev loop, the static export, hosted static hosting, and deploying it",
+			"      ↳ the dev loop, the static export, Reliant Cloud static hosting, and deploying it",
 			"",
 			"  Need an API or a database too?",
 			fmt.Sprintf("  %s scaffold service item", n),

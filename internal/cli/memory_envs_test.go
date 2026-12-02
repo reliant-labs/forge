@@ -50,7 +50,7 @@ func siteFiles() map[string]string {
 }
 
 // A project whose envs are not staging and prod (reliant: dev, demo,
-// desktop) is not told staging and prod are bound to Reliant hosting: its
+// desktop) is not told staging and prod are bound to Reliant Cloud: its
 // guide names the envs it declares and claims no hosting binding for them.
 func TestMemoryNamesTheProjectsRealEnvs(t *testing.T) {
 	t.Parallel()

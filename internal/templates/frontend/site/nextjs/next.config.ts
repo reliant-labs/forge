@@ -42,7 +42,7 @@ const devOrigins = (): string[] => {
 
 const nextConfig: NextConfig = {
   // Production: a static export into out/ — plain HTML, JS and CSS that
-  // hosted static hosting (or a bucket, or a CDN) serves with no Node runtime.
+  // Reliant Cloud static hosting (or a bucket, or a CDN) serves with no Node runtime.
   // deploy/kcl/<env>/main.k names out/ as the frontend's public_dir.
   //
   // An export can only contain pages it can enumerate at build time, so a

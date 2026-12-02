@@ -58,7 +58,7 @@ put while the count moves; a maximum of 1 renders neither.
 The cluster needs metrics-server (k3d, GKE, EKS and AKS ship it); without it the
 HPA reports unknown metrics and never scales.
 
-## On Reliant hosting: not applied yet
+## On Reliant Cloud: not applied yet
 
 `forge.OnHosted` passes the hosted profile, but `forge env deploy` refuses an
 autoscaled hosted workload until the control plane advertises the

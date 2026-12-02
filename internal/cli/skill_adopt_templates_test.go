@@ -80,7 +80,7 @@ func dropAdoptDB(content string) string {
 // The `adopt` skill's templates are what an agent copies into an app, so
 // they must render as written: dev binds the app and its migration job to
 // host processes beside a host-native Postgres, staging and prod bind them
-// to Reliant hosting with a managed database and a managed secret. The
+// to Reliant Cloud with a managed database and a managed secret. The
 // skill's "no database" edit must leave templates that still render.
 func TestAdoptSkillTemplatesRender(t *testing.T) {
 	testkit.Slow(t, "renders the adopt skill's templates through native KCL, twice per env")

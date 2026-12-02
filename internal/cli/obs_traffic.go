@@ -89,7 +89,7 @@ ai_search, ai_user, tool, monitor, other_bot, unknown) or a group: human, agent,
 crawler, ai (the three ai_ classes), bot (every class but browser and unknown).
 --site narrows to one frontend.
 
-Edge request logs exist only on Reliant hosting, where the platform's CDN
+Edge request logs exist only on Reliant Cloud, where the platform's CDN
 writes them; a local env answers "could not look". Counts are weighted by each
 row's sample weight, so they stay true when ingest is degraded under a quota.
 A range of a week or more reads the daily rollup (whole UTC days) where it

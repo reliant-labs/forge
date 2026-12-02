@@ -164,7 +164,7 @@ const devOtelUpstream = (): Promise<string> => {
 // build reads the API's URL from the runtime config (config.js), as before.
 //
 // NAMED APIs (KCL Frontend.apis): <basePath>/_api/@<name>/* -> that workload,
-// with "/_api/@<name>" stripped, as Reliant hosting routes /_api/@<name>, so
+// with "/_api/@<name>" stripped, as Reliant Cloud routes /_api/@<name>, so
 // dev URLs equal hosted ones. `forge env up` sets FORGE_DEV_APIS to
 // {"<name>": "<upstream>"}. Their rewrites come BEFORE /_api's, which would
 // otherwise match them. (Next's rewrite proxy cannot drop headers, so in dev
@@ -567,7 +567,7 @@ const devOtelUpstream = (): Promise<string> => {
 // build reads the API's URL from the runtime config (config.js), as before.
 //
 // NAMED APIs (KCL Frontend.apis): <basePath>/_api/@<name>/* -> that workload,
-// with "/_api/@<name>" stripped, as Reliant hosting routes /_api/@<name>, so
+// with "/_api/@<name>" stripped, as Reliant Cloud routes /_api/@<name>, so
 // dev URLs equal hosted ones. `forge env up` sets FORGE_DEV_APIS to
 // {"<name>": "<upstream>"}. Their rewrites come BEFORE /_api's, which would
 // otherwise match them. (Next's rewrite proxy cannot drop headers, so in dev
@@ -942,7 +942,7 @@ const devOtelUpstream = (): Promise<string> => {
 // build reads the API's URL from the runtime config (config.js), as before.
 //
 // NAMED APIs (KCL Frontend.apis): <basePath>/_api/@<name>/* -> that workload,
-// with "/_api/@<name>" stripped, as Reliant hosting routes /_api/@<name>, so
+// with "/_api/@<name>" stripped, as Reliant Cloud routes /_api/@<name>, so
 // dev URLs equal hosted ones. `forge env up` sets FORGE_DEV_APIS to
 // {"<name>": "<upstream>"}. Their rewrites come BEFORE /_api's, which would
 // otherwise match them. (Next's rewrite proxy cannot drop headers, so in dev

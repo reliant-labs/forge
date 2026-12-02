@@ -102,7 +102,7 @@ type Input struct {
 	// each from the project and frontend name (naming.FrontendServiceName).
 	FrontendServices []string
 	// HostedStaticFrontends are the frontends some environment binds to
-	// Reliant hosting (forge.OnHosted): the CDN in front of them writes edge
+	// Reliant Cloud (forge.OnHosted): the CDN in front of them writes edge
 	// request logs, so the frontend dashboard gains its Traffic and Bots &
 	// agents groups. Empty generates exactly what it did before.
 	HostedStaticFrontends []string

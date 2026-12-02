@@ -3,10 +3,10 @@
 [![Deploy with Reliant Forge](https://raw.githubusercontent.com/reliant-labs/forge/main/docs/assets/deploy-with-reliant-forge.svg)](https://docs.reliantlabs.io/forge/deploy-without-an-account)
 
 A Vite single-page app with client-side routes (`/` and `/about`), on Reliant
-hosted static hosting. `reliant forge project new --in-place --kind site`
+Reliant Cloud static hosting. `reliant forge project new --in-place --kind site`
 adopted it untouched and wrote `forge.yaml` and `deploy/kcl/`: the frontend
 `web` (type `vite`, built into `dist/`), served by its dev server in dev and by
-hosted static hosting in staging and prod.
+Reliant Cloud static hosting in staging and prod.
 
 Hosting serves `index.html` for any unknown path without a file extension, so a
 reload on `/about` works with no rewrite rule.

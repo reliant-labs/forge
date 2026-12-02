@@ -1297,7 +1297,7 @@ schema ManagedDatabase(Database):
             synchronous = {}                      # dataDurability preferred
         }
 
-      * `backup` and `storageAutogrow` apply to Reliant hosting only: on a
+      * `backup` and `storageAutogrow` apply to Reliant Cloud only: on a
         cluster you run forge renders no backups and runs no controller to
         grow a volume, so a cluster deploy refuses them.
       * `pooler` runs PgBouncer in front of the database (a CloudNativePG
@@ -1515,7 +1515,7 @@ schema Bucket:
         operate or buy (AWS S3, Cloudflare R2, GCS with an HMAC key, a MinIO
         of your own). forge renders the connection and never creates,
         configures or deletes the bucket.
-      * `forge.OnHosted {}` — Reliant hosting provisions it: one bucket per
+      * `forge.OnHosted {}` — Reliant Cloud provisions it: one bucket per
         env, with a credential that reaches that bucket alone, published as
         a forge.dev ManagedBucket. A hosted workload's BucketRef reads the
         Secret the platform writes for it (`forge-bucket-<name>`), and the
@@ -1733,7 +1733,7 @@ schema KeyValueStore:
 
     `name` is how a forge.KeyValueStoreRef names it: an RFC-1123 label of at
     most 40 characters starting with a letter, unique in the Bundle. On a
-    cluster or on hosting it also names the store's Service, so no workload in
+    cluster or on Reliant Cloud it also names the store's Service, so no workload in
     the env may share it.
 
     `mode` is what the store is for. "durable" (the default) persists every
@@ -1777,7 +1777,7 @@ schema KeyValueStore:
         writes the Secret, and anywhere else declare
         `forge.key_value_store_secret(name, namespace, store)` in
         `required_secrets`.
-      * `forge.OnHosted {}` — Reliant hosting runs it, one dedicated Valkey
+      * `forge.OnHosted {}` — Reliant Cloud runs it, one dedicated Valkey
         with its own volume in the env's namespace, published as a
         ManagedKeyValueStore. Only a hosted workload can reach it; `namespace`
         is refused.
@@ -1916,7 +1916,7 @@ _kvs_unsupplied = lambda stores: [KeyValueStore], provider: any, required: [any]
     [s.name for s in stores if s.runtime.type == "cluster" and not _kvs_required_supplies(s, required) and not (provider and provider.type == "file")]
 }
 
-# The stores on a cluster or on hosting that share a name with a workload of
+# The stores on a cluster or on Reliant Cloud that share a name with a workload of
 # the env (each is a Service of its name in the env's namespace).
 _kvs_workload_name_clashes = lambda stores: [KeyValueStore], workloads: [any] -> [str] {
     [s.name for s in stores if s.runtime.type in ["cluster", "hosted"] and s.name in [w.name for w in workloads]]
@@ -1965,7 +1965,7 @@ valkey_workload = lambda store: KeyValueStore -> Workload {
     `port` on loopback, with the store's password, memory and mode. The
     compose service (forge's scaffolded docker-compose.yml `valkey`) reads
     all of it from the env below. One server runs one store, as on a cluster
-    or on hosting: a second compose store needs a compose service of its own.
+    or on Reliant Cloud: a second compose store needs a compose service of its own.
 
         _queue = forge.KeyValueStore {name = "queue", runtime = forge.KeyValueStoreOnCompose {port = plugin.resolve_port("acme-dev-valkey", 6379)}}
         workloads = _workloads + [forge.valkey_workload(_queue)]
@@ -2153,7 +2153,7 @@ schema Email:
         message lands in its web UI and nothing leaves the machine. It binds
         loopback, so only a host process (forge.OnHost) reaches it.
       * `forge.OnHosted {}` (also what an Email that binds no runtime means)
-        — Reliant hosting delivers it: the Email is published as a forge.dev
+        — Reliant Cloud delivers it: the Email is published as a forge.dev
         ManagedEmail, the platform mints a submission credential for it,
         and a hosted workload's forge.EmailRef reads that credential. Only a
         hosted workload can read it, and `domain` must be one of your org's
@@ -4670,7 +4670,7 @@ schema OnBucket:
     forge uploads the build's `asset_dir` as
     `public, max-age=31536000, immutable` (a new build emits new names)
     and everything else — the entry documents, config.js, version.json —
-    as `no-cache`: the same policy OnFirebase and hosted static hosting
+    as `no-cache`: the same policy OnFirebase and Reliant Cloud static hosting
     serve. Without an explicit header GCS serves a public object as
     `max-age=3600`, which would keep a deploy, or a promotion that changed
     only config.js, invisible in browsers for an hour after the CDN purge.
@@ -8409,7 +8409,7 @@ schema ObservabilitySignals:
     # observability data and billed as ingest. `False` renders
     # `edgeLogs: false` into each hosted site's StaticSite spec and the
     # platform drops the env's edge rows before they leave it.
-    # `Observability {enabled = False}` turns it off too. Reliant hosting only:
+    # `Observability {enabled = False}` turns it off too. Reliant Cloud only:
     # no other runtime has an edge forge can read.
     edge: bool = True
     # The env's default for which process and host resource metrics every Go

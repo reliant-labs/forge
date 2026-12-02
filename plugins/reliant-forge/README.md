@@ -50,7 +50,7 @@ Node.js 18 or newer is the only requirement.
   work in. `generate` can download the code generators the project pins, as
   `forge generate` does in a terminal.
 - **A deploy** (`deploy_claimable`, or `env deploy`) builds your app on your
-  machine and uploads the build to Reliant hosting through the Reliant control
+  machine and uploads the build to Reliant Cloud through the Reliant control
   plane (admin.reliantapi.com). A no-account deploy sends no credentials; a
   deploy to an account uses the login that `forge login` stored on your
   machine. Monitoring and release tools read from the same control plane, and

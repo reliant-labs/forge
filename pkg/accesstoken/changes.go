@@ -14,7 +14,7 @@ package accesstoken
 //	Stop (mode off; the kill switch)                 changes:write
 //	Launch a run, ramp, roll out, end a run          changes:launch
 //
-// changes:read is the credential of an app NOT on Reliant hosting: its
+// changes:read is the credential of an app NOT on Reliant Cloud: its
 // backend fetches the snapshot it evaluates (pkg/changes OpenControlPlane)
 // where a hosted workload reads a mounted file. It reads the delivered
 // snapshot only, never a change's draft, history or readout.

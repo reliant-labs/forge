@@ -155,7 +155,7 @@ type StaticSiteSpec struct {
 
 	// CacheControl is the frontend's declared Cache-Control rules (first
 	// match wins). Empty means forge's default, the same one OnFirebase
-	// and hosted static hosting serve: AssetDir immutable, everything
+	// and Reliant Cloud static hosting serve: AssetDir immutable, everything
 	// else no-cache.
 	CacheControl []CacheRuleSpec
 

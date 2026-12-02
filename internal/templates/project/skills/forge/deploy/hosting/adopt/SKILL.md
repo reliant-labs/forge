@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting/adopt
-description: Moving an existing cluster-bound forge project onto Reliant hosting — the Bundle, `_hosted`, `_api` and frontend edits, which cluster-only fields to drop, and how to check the result.
+description: Moving an existing cluster-bound forge project onto Reliant Cloud — the Bundle, `_hosted`, `_api` and frontend edits, which cluster-only fields to drop, and how to check the result.
 ---
 
 # Adopting hosting in an existing project

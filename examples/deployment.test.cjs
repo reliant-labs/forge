@@ -69,7 +69,7 @@ for (const env of ["prod", "staging"]) {
     });
   }
 
-  test(`vite-spa/${env}: static export uses hosted hosting without backend infrastructure`, () => {
+  test(`vite-spa/${env}: static export uses Reliant Cloud without backend infrastructure`, () => {
     const bundle = evaluate("vite-spa", env);
     assert.deepEqual(bundle.workloads, []);
     assert.deepEqual(bundle.databases, []);

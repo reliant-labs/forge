@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting/sleep
-description: Where the control-plane sleep switch is enabled on Reliant hosting, services and workers of a free env (an unclaimed --claimable deploy, or an org with no paid plan) scale to zero after 15 idle minutes and wake on the next request (held up to 25s, then a retry page); what wakes it, what does not (probes), what a deploy does, and what is not offered (paid opt-in minReplicas = 0, queue-scaled workers, database sleep) yet. Still rolling out; otherwise free envs keep running.
+description: Where the control-plane sleep switch is enabled on Reliant Cloud, services and workers of a free env (an unclaimed --claimable deploy, or an org with no paid plan) scale to zero after 15 idle minutes and wake on the next request (held up to 25s, then a retry page); what wakes it, what does not (probes), what a deploy does, and what is not offered (paid opt-in minReplicas = 0, queue-scaled workers, database sleep) yet. Still rolling out; otherwise free envs keep running.
 ---
 
 # Free env sleep (where enabled)
@@ -9,7 +9,7 @@ description: Where the control-plane sleep switch is enabled on Reliant hosting,
 not switched it on keeps free envs running as before. The sleep and wake behavior
 below applies only where that switch is enabled.
 
-Where enabled, a free env on Reliant hosting sleeps after **15 minutes with no
+Where enabled, a free env on Reliant Cloud sleeps after **15 minutes with no
 request** to any host of the env. Its services and workers go to zero replicas
 together, so an idle free env holds no compute. The next request to any of its
 hosts wakes the whole env, so an internal service the front calls is up as well.

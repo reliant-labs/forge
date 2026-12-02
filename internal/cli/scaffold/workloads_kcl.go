@@ -191,7 +191,7 @@ func bindWorkloadInEnvs(root, projectName string, comp config.ComponentConfig) (
 // clusterNeededNotice tells the author that a workload is bound to a cluster
 // the env has not declared, why, and the ways out.
 func clusterNeededNotice(name, kind string, envFiles []string) string {
-	return fmt.Sprintf("\n⚠️  %s '%s' cannot run on Reliant hosting: %s.\n"+
+	return fmt.Sprintf("\n⚠️  %s '%s' cannot run on Reliant Cloud: %s.\n"+
 		"   It is bound to a cluster you operate, `_on_cluster(wl.%s)`, in %s —\n"+
 		"   and `forge env render` refuses those envs until you declare `_cluster` there\n"+
 		"   (its kubectl context, namespace and platform, registered once with\n"+

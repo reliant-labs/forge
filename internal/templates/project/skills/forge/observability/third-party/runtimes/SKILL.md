@@ -1,6 +1,6 @@
 ---
 name: observability/third-party/runtimes
-description: Where a forge.Telemetry declaration is collected, per runtime — forge env up (the local telemetry agent, the .forge/logs/.telemetry includes, the agent log, the upgrade row for older otel-collector.yaml), forge's cluster node agent (no address pulls, mounted Secrets), Reliant hosted (shape-telemetry + collects-telemetry, the 5000/20 caps, allow required, scope platform refused), and your own collector (Observability.telemetry_collector, forge.telemetry_targets and forge.telemetry_collector with the exact call and what to splice), and the default telemetry of a forge.ManagedDatabase (ManagedDatabase.telemetry, default_telemetry, forge.managed_database_telemetry, forge.cnpg_operator_telemetry) and of a forge.KeyValueStore (forge.key_value_store_telemetry).
+description: Where a forge.Telemetry declaration is collected, per runtime — forge env up (the local telemetry agent, the .forge/logs/.telemetry includes, the agent log, the upgrade row for older otel-collector.yaml), forge's cluster node agent (no address pulls, mounted Secrets), Reliant Cloud (shape-telemetry + collects-telemetry, the 5000/20 caps, allow required, scope platform refused), and your own collector (Observability.telemetry_collector, forge.telemetry_targets and forge.telemetry_collector with the exact call and what to splice), and the default telemetry of a forge.ManagedDatabase (ManagedDatabase.telemetry, default_telemetry, forge.managed_database_telemetry, forge.cnpg_operator_telemetry) and of a forge.KeyValueStore (forge.key_value_store_telemetry).
 ---
 
 # Where a Telemetry is collected
@@ -54,7 +54,7 @@ forge.Observability {
 
 Without a destination there is no agent, and a cluster Telemetry that nothing collects is flagged: declare a destination or a `telemetry_collector`.
 
-## Reliant hosted (`forge.OnHosted`)
+## Reliant Cloud (`forge.OnHosted`)
 
 The platform collects what a hosted workload declares, **once the control plane advertises both `shape-telemetry` (it decodes the targets) and `collects-telemetry` (it collects them)**; a forge pin bump alone brings only the first. Until it does, `forge env deploy` warns (`declares telemetry this control plane does not collect yet`), naming the missing capability and each target you declared, and the declaration is withheld from the shape; nothing breaks. A ManagedDatabase's default telemetry (rendered with `origin: "default"`, since you declared nothing) is withheld the same way without a warning. Rules, applied at `forge env render` and `env deploy`:
 
@@ -142,7 +142,7 @@ forge.ManagedDatabase {name = "orders",                          # extend: the d
 
 A declared `telemetry` **replaces** the default. To keep series from your own monitoring queries, write the scrape out with `allow = forge.MANAGED_DATABASE_METRICS_ALLOW + "|cnpg_my_query_.*"`. It targets the database's own instances, so `selector`, `namespaces`, `cluster` and `address` are refused. Ports are `metrics` and `postgres`, by name.
 
-**The operator.** Each cluster holding a database that keeps the default also gets `forge.cnpg_operator_telemetry(cluster)`. That covers its `:8080` controller metrics (`forge.CNPG_OPERATOR_METRICS_ALLOW`), its logs and a dashboard, found by `app.kubernetes.io/name: cloudnative-pg` in every namespace. The service is `cloudnative-pg`, or `cloudnative-pg-<cluster>` when the env's databases span clusters. On hosting the operator is the platform's, so there is no target. Replace it with an `Observability.telemetry` entry of the same service name:
+**The operator.** Each cluster holding a database that keeps the default also gets `forge.cnpg_operator_telemetry(cluster)`. That covers its `:8080` controller metrics (`forge.CNPG_OPERATOR_METRICS_ALLOW`), its logs and a dashboard, found by `app.kubernetes.io/name: cloudnative-pg` in every namespace. The service is `cloudnative-pg`, or `cloudnative-pg-<cluster>` when the env's databases span clusters. On Reliant Cloud the operator is the platform's, so there is no target. Replace it with an `Observability.telemetry` entry of the same service name:
 
 ```kcl
 forge.Observability {telemetry = [forge.cnpg_operator_telemetry("prod-hub") | {namespaces = ["cnpg-system"]}]}

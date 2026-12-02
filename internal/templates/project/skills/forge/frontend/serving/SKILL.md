@@ -15,7 +15,7 @@ values:
 
 | `output:`    | Production shape | Use when |
 | ------------ | ---------------- | -------- |
-| `static`     | Static export (`output: "export"`) into `out/` | **The scaffold default.** Ships to hosted static hosting (`forge.OnHosted {}`), `forge.OnBucket`, any CDN, or the scaffolded nginx image. No Node in prod. |
+| `static`     | Static export (`output: "export"`) into `out/` | **The scaffold default.** Ships to Reliant Cloud static hosting (`forge.OnHosted {}`), `forge.OnBucket`, any CDN, or the scaffolded nginx image. No Node in prod. |
 | `standalone` | Node server (`output: "standalone"`) | The frontend needs a server at request time: server actions, middleware, request-time `redirect()`/`cookies()`/`headers()`, route handlers that answer GET dynamically. Ships as a workload (Dockerfile), never as a static site. |
 | `server`     | Full Next.js (no `output:`) | Custom server, ISR, managed host (Vercel). |
 
@@ -23,7 +23,7 @@ An entry with **no** `output:` is a frontend scaffolded before static became
 the default (forge ≤ v0.1.43). It reads as `standalone`, because that is
 what its `next.config.ts` says.
 
-Reliant hosting serves only `static`: a frontend bound to `forge.OnHosted {}`
+Reliant Cloud serves only `static`: a frontend bound to `forge.OnHosted {}`
 (or `OnBucket`) with another `output:` fails render. Hosted static sites need
 billing like every hosted workload (a deploy that needs it is queued,
 `deploy/hosting`). A `standalone` frontend ships as a workload, not a site.
@@ -73,7 +73,7 @@ CORS, and the session cookie is first-party to the host the page is on.
 - **Production has neither proxy.** A static export has no server. The API
   URL comes from `config.js`, and `<basePath>/_otel` must be routed by the
   ingress.
-- **Reliant hosting keeps the one origin.** The platform writes
+- **Reliant Cloud keeps the one origin.** The platform writes
   `API_URL: "/_api"` into `config.js` for an `API_URL` that references a
   workload, and serves that workload at `/_api/*` on every host of the site
   (at the host root, whatever the basePath; custom domains too). Same path,
@@ -201,7 +201,7 @@ request for `/books/view?id=b-1` is served `books/view.html`, and the page
 reads `id` in the browser. The hosts forge ships to resolve that file as
 follows:
 
-- **Hosted static hosting** (`forge.OnHosted {}`) tries `<path>`, then
+- **Reliant Cloud static hosting** (`forge.OnHosted {}`) tries `<path>`, then
   `<path>.html`, then `<path>/index.html`. A miss is the export's `404.html`
   with status 404 (a site with no `404.html` is treated as a SPA: a
   route-shaped miss gets its `index.html`; `deploy/static-site`).

@@ -244,7 +244,7 @@ func RenderWhy(r *Registry) []byte {
 	p("Each reason names the benefits that back it. Those live in\n" +
 		"[benefits.md](benefits.md), where a test resolves every piece of evidence\n" +
 		"against the forge binary and this repository, so a reason cannot claim\n" +
-		"what forge does not ship. A reason marked \"Reliant hosting\" needs a\n" +
+		"what forge does not ship. A reason marked \"Reliant Cloud\" needs a\n" +
 		"project deployed there; every other one is open-source Forge on any\n" +
 		"infrastructure, and a cited benefit that needs more says so beside it.\n" +
 		"`forge why` prints the same list in a terminal, and what Forge does not do\n" +

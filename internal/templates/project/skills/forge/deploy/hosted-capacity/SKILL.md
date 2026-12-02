@@ -18,15 +18,15 @@ answer arrive in seconds instead of after a build.
 
 A deploy that only needs **billing the org has not set up** is ACCEPTED and
 QUEUED, not refused. Anything hosted that runs compute — a workload, a job, a
-managed database or an image build — needs the org's **hosting billing**:
+managed database or an image build — needs the org's **Reliant Cloud billing**:
 pay-as-you-go hosting, enabled in Reliant → Settings → Billing by accepting its
-rates and a monthly budget. Hosting billing is not a machine plan. The plans
+rates and a monthly budget. Reliant Cloud billing is not a machine plan. The plans
 that pay for Reliant cloud machines (where agents run) include no hosting, and
 hosting needs no machine plan. Static sites run no compute: free static hosting
 covers one organization per person (one they founded), with no limit on its
 sites (each env's site is one), up to 1 GiB stored per site, 10 GiB stored in
 total and 10 GiB of transfer a month. A static site in any of their other
-organizations needs hosting billing too. When the org has no hosting billing
+organizations needs Reliant Cloud billing too. When the org has no Reliant Cloud billing
 and the deploy needs it:
 
 - the pre-flight prints `Capacity: this deploy will be QUEUED on billing — …`
@@ -48,7 +48,7 @@ Error: deploy to prod is QUEUED, not failed: release 20261006.101500-abc is reco
 
 The `why` and `do` lines are the control plane's own words, printed as sent;
 the wire code is still `NO_COMPUTE_PLAN`, and some control planes still word the
-fix as "a Reliant Compute plan". Whatever the wording, it means hosting
+fix as "a Reliant Compute plan". Whatever the wording, it means Reliant Cloud
 billing, not a machine plan.
 
 - it goes live **by itself** once billing is set up — the billing webhook wakes
@@ -66,12 +66,12 @@ exits 7 with the same block rather than reporting drift.
 
 | Code | Meaning | Fix |
 |---|---|---|
-| `NO_COMPUTE_PLAN` | The deploy runs compute — a workload, job, managed database or image build — and the org has no hosting billing (the code's name predates pay-as-you-go hosting; a machine plan does not clear it). A deploy of static sites alone does not get it, unless the control plane cannot inspect the bundle (then it assumes one workload). **Queued** (above) on a current control plane; refused by one that predates queueing | Enable pay-as-you-go hosting in billing settings |
-| `STATIC_FREE_TIER_EXCEEDED` | No hosting billing, static sites only, and the org is not its founder's free hosting organization: free static hosting covers one organization per person, with no limit on the sites in it. **Queued** like `NO_COMPUTE_PLAN` | Move the free hosting organization to this one in organization settings, or enable pay-as-you-go hosting |
+| `NO_COMPUTE_PLAN` | The deploy runs compute — a workload, job, managed database or image build — and the org has no Reliant Cloud billing (the code's name predates pay-as-you-go hosting; a machine plan does not clear it). A deploy of static sites alone does not get it, unless the control plane cannot inspect the bundle (then it assumes one workload). **Queued** (above) on a current control plane; refused by one that predates queueing | Enable pay-as-you-go hosting in billing settings |
+| `STATIC_FREE_TIER_EXCEEDED` | No Reliant Cloud billing, static sites only, and the org is not its founder's free hosting organization: free static hosting covers one organization per person, with no limit on the sites in it. **Queued** like `NO_COMPUTE_PLAN` | Move the free hosting organization to this one in organization settings, or enable pay-as-you-go hosting |
 | `EXCEEDS_CEILING` | The demand is above the org's hosting ceiling (CPU/memory/storage), or its monthly hosting budget is reached | Reduce resources, or raise the budget or ceiling |
 | `STATIC_SITE_LIMIT_REACHED` | The org has billing and the deploy would take it past its live static-site limit: 100 by default, every environment's site counting as one. A soft cap. Refused, never queued | Delete a site or environment you no longer need, or ask support for a higher limit (the fix line says how) |
 | `SPEND_CAP_REACHED` | The org's spend cap is reached | Raise the cap |
-| `PLAN_UNKNOWN` | The org's hosting billing could not be determined | Retry; it is never read as "no billing" |
+| `PLAN_UNKNOWN` | The org's Reliant Cloud billing could not be determined | Retry; it is never read as "no billing" |
 
 A static release has a size cap too, checked when the bundle is recorded or
 promoted (the pre-flight cannot see sizes): 1 GiB stored per free site

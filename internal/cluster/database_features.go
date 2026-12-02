@@ -17,9 +17,9 @@ import (
 // controller on a cluster you run. Pooling and synchronous replication are
 // rendered directly through CloudNativePG.
 var selfManagedDatabaseRefusals = map[deployv1alpha1.DatabaseFeature]string{
-	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays applies to Reliant hosting; on a cluster you run, forge renders no backups. " +
+	deployv1alpha1.DatabaseFeatureBackupRetention: "backup.retentionDays applies to Reliant Cloud; on a cluster you run, forge renders no backups. " +
 		"Remove `backup` from this env's declaration, or bind the database to forge.OnHosted {}",
-	deployv1alpha1.DatabaseFeatureStorageAutogrow: "storageAutogrow applies to Reliant hosting; on a cluster you run, forge runs no controller that could grow the volume. " +
+	deployv1alpha1.DatabaseFeatureStorageAutogrow: "storageAutogrow applies to Reliant Cloud; on a cluster you run, forge runs no controller that could grow the volume. " +
 		"Remove `storageAutogrow` and size storageGiB yourself, or bind the database to forge.OnHosted {}",
 }
 
@@ -49,7 +49,7 @@ func refusePooledDatabaseRefs(w deployv1alpha1.Workload) error {
 	for _, e := range w.Spec.Env {
 		if e.DatabaseRef != nil && e.DatabaseRef.Pooled {
 			db := e.DatabaseRef.Name
-			errs = append(errs, fmt.Errorf("workload %q env var %s: a pooled databaseRef needs Reliant hosting for now: on a cluster you run, forge renders the pooler "+
+			errs = append(errs, fmt.Errorf("workload %q env var %s: a pooled databaseRef needs Reliant Cloud for now: on a cluster you run, forge renders the pooler "+
 				"but does not compose its credential Secret %s. Drop `pooled` and reach the pooler yourself: host %s, port 5432, with the username, password "+
 				"and dbname keys of databaseRef %q (Secret %s); or bind the workload and database to forge.OnHosted {}",
 				w.Name, e.Name, deploy.DatabasePoolerCredentialSecretName(db), deploy.DatabasePoolerName(db), db, deploy.DatabaseCredentialSecretName(db)))

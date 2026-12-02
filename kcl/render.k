@@ -3263,7 +3263,7 @@ _db_telemetries = lambda b: Bundle -> [any] {
 }
 
 # A database's target: its CloudNativePG instances, by the label the
-# operator puts on every pod of the Cluster forge renders (on hosting, the
+# operator puts on every pod of the Cluster forge renders (on Reliant Cloud, the
 # platform places the namespace and cluster).
 _tel_managed_database = lambda db: any, t: Telemetry, b: Bundle -> any {
     _p = _render_database(db, b)
@@ -3851,7 +3851,7 @@ render = lambda bundle: Bundle -> any {
         # never a credential.
         if bundle.buckets:
             "declared_buckets": [_render_declared_bucket(b) for b in bundle.buckets]
-        # The env's mail senders Reliant hosting delivers, as the
+        # The env's mail senders Reliant Cloud delivers, as the
         # ManagedEmail the hosted provider publishes. An Email on an SMTP
         # server or the env's Mailpit reaches its workloads as literals, so
         # neither is an entry.
@@ -4152,7 +4152,7 @@ _frontend_violations = lambda f: Frontend -> [str] {
             if f.image and _t != "hosted" else []) \
         + (["image is REQUIRED on forge.OnHosted: the site release is pushed to a registry, and the registry is part of the reference (e.g. image = \"ghcr.io/<owner>/${f.name}\"). forge appends the platform's own static.v1 layout to it. There is no env-level registry"] \
             if _t == "hosted" and not f.image else []) \
-        + (["markdown_negotiation: only the Reliant hosting origin (forge.OnHosted) varies a page on the Accept header; ${'a bucket serves one object per URL' if _t == 'bucket' else ('Firebase serves one file per URL' if _t == 'firebase' else ('the dev server serves the HTML page' if _host else 'the build is not served here'))}. Bind '${f.name}' to forge.OnHosted in this env, or drop markdown_negotiation (the .md twins are still files at their own URLs)"] \
+        + (["markdown_negotiation: only the Reliant Cloud origin (forge.OnHosted) varies a page on the Accept header; ${'a bucket serves one object per URL' if _t == 'bucket' else ('Firebase serves one file per URL' if _t == 'firebase' else ('the dev server serves the HTML page' if _host else 'the build is not served here'))}. Bind '${f.name}' to forge.OnHosted in this env, or drop markdown_negotiation (the .md twins are still files at their own URLs)"] \
             if f.markdown_negotiation and _t != "hosted" else []) \
         + _not_static_export(f) \
         # A BARE image is accepted on forge.OnHosted, exactly as it is on a

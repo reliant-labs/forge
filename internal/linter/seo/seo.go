@@ -3,7 +3,7 @@
 // static site serves, offline, from the files in the tree:
 //
 //   - the built public_dir when it is there: every .html file, each at the
-//     URL hosted static hosting serves it at (index.html is /, about.html is
+//     URL Reliant Cloud static hosting serves it at (index.html is /, about.html is
 //     /about, docs/index.html is /docs/), error pages (404.html,
 //     _not-found.html) and Search Console verification files aside;
 //   - else the source the export would emit the head of, best effort: a
@@ -142,7 +142,7 @@ type Finding struct {
 	File string
 }
 
-// errorPages are the error pages a build writes beside its pages (hosted
+// errorPages are the error pages a build writes beside its pages (Reliant Cloud
 // static hosting's 404.html; Next.js's _not-found.html and 500.html): never
 // pages a search engine should index, so never judged as one.
 var errorPages = map[string]bool{"404.html": true, "500.html": true, "_not-found.html": true}
@@ -257,7 +257,7 @@ func readInRoot(root *os.Root, rel, display string, warnings *[]string) ([]byte,
 	return nil, false
 }
 
-// routeOfFile is the path (relative to the site's base) hosted static
+// routeOfFile is the path (relative to the site's base) Reliant Cloud static
 // hosting serves a build file at: index.html at its directory, x.html at x.
 func routeOfFile(rel string) string {
 	switch {

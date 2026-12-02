@@ -61,7 +61,7 @@ above the cap, none of them sent upstream), with only its `content-type` and
 A Next.js frontend builds as a **static export** (`output: static`), which has no
 server, so `rewrites` do not exist in the built site; a built Vite SPA is plain
 files. So browser telemetry in a deployed environment is **on by default on
-Reliant hosting** (`forge.OnHosted`), where the platform answers `/_otel`, and
+Reliant Cloud** (`forge.OnHosted`), where the platform answers `/_otel`, and
 **off by default everywhere else**: there the ingress must route
 `<basePath>/_otel/*` to the collector, and until it does, leave the frontend's
 `otel_endpoint` unset and the production bundle sends nothing, rather than

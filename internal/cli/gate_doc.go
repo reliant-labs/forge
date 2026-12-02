@@ -122,6 +122,14 @@ type gateDocument struct {
 	Phase  string `json:"phase,omitempty"`
 	Reason string `json:"reason,omitempty"`
 
+	// `forge ml eval check --json` (forge.eval-verdict/v1): recognised by its
+	// schema and named by its own `gate` (eval:<suite>), the one shape whose
+	// gate name varies per document. Eval is the whole document, decoded
+	// separately (gateFromDocument) only when the schema matches.
+	Schema string          `json:"schema,omitempty"`
+	Gate   string          `json:"gate,omitempty"`
+	Eval   *evalVerdictDoc `json:"-"`
+
 	// `forge ci verify-test-run --gate-json` and the test shape.
 	Totals *struct {
 		Tests   int `json:"tests"`
@@ -217,6 +225,12 @@ func gateFromDocument(data []byte, nameHint string) (release.Gate, error) {
 	}
 	if json.Unmarshal(data, &errProbe) == nil {
 		doc.Error = errProbe.Error
+	}
+	if doc.Schema == schemaEvalVerdict {
+		var ev evalVerdictDoc
+		if json.Unmarshal(data, &ev) == nil {
+			doc.Eval = &ev
+		}
 	}
 
 	// A document that already IS a gate is read as one, not re-derived.
@@ -317,6 +331,10 @@ type documentShape struct {
 	// alone cannot express "checked nothing", and that is precisely the
 	// green-while-blind case §3.3 exists to prevent.
 	status func(doc gateDocument) (release.GateStatus, bool)
+	// nameOf, when set, names the gate from the document itself, for a
+	// verb whose gate name varies per run (eval:<suite>). "" falls back
+	// to name.
+	nameOf func(doc gateDocument) string
 	// verdict supplies the verdict for a document that carries NO §3.A
 	// envelope, because its output contract predates one — smoke states
 	// `summary.ok`, nested. Only such a shape needs it; a document with
@@ -331,6 +349,22 @@ type documentShape struct {
 // that only that verb emits, so the order is a safety net rather than the
 // mechanism.
 var documentShapes = []documentShape{
+	{
+		// `forge ml eval check --json`: the eval verdict. Its exit code is
+		// the verdict (0 pass, 1 regressed, 2 not proven → error), and its
+		// gate is named per suite, eval:<suite>.
+		name: "eval",
+		recognises: func(doc gateDocument) bool {
+			return doc.Schema == schemaEvalVerdict && doc.Eval != nil
+		},
+		nameOf: func(doc gateDocument) string { return doc.Gate },
+		summarise: func(doc gateDocument) string {
+			return evalGateOf(*doc.Eval, nil).Summary
+		},
+		details: func(doc gateDocument) map[string]any {
+			return evalGateDetails(*doc.Eval)
+		},
+	},
 	{
 		// `forge lint --json` / `--gate-json`: the only shape with a
 		// findings array beside an errors/warnings summary.
@@ -481,6 +515,17 @@ var documentShapes = []documentShape{
 	},
 }
 
+// gateName is the gate's name for doc: nameOf's answer when the shape has
+// one and it names something, else the shape's fixed name.
+func (shape documentShape) gateName(doc gateDocument) string {
+	if shape.nameOf != nil {
+		if n := shape.nameOf(doc); n != "" {
+			return n
+		}
+	}
+	return shape.name
+}
+
 // gateFromForgeDocument derives a gate from a forge --json document: the
 // envelope supplies the verdict, the matching shape supplies the name,
 // summary and counts.
@@ -519,7 +564,7 @@ func gateFromForgeDocument(doc gateDocument, nameHint string) (release.Gate, boo
 
 	if matched != nil {
 		shape := *matched
-		gate.Name = shape.name
+		gate.Name = shape.gateName(doc)
 		if shape.summarise != nil {
 			gate.Summary = shape.summarise(doc)
 		}

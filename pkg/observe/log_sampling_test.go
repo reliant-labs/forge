@@ -365,15 +365,16 @@ func TestSuccessSampler_ConcurrentAccounting(t *testing.T) {
 	p := newLogPolicy(slog.LevelInfo, []LogOption{withClock(clock.Now), WithSuccessSampling(testWindow)})
 
 	const workers, perWorker = 16, 250
-	var emitted atomic.Int64
+	var emitted, reported atomic.Int64
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for range perWorker {
-				if _, ok := p.admit(pollProcedure); ok {
+				if suppressed, ok := p.admit(pollProcedure); ok {
 					emitted.Add(1)
+					reported.Add(suppressed)
 				}
 			}
 		}()
@@ -383,10 +384,17 @@ func TestSuccessSampler_ConcurrentAccounting(t *testing.T) {
 		t.Fatalf("one window admitted %d records, want 1", emitted.Load())
 	}
 
+	// A loser that counts itself between the winner's CAS and its Swap is
+	// reported by the winner's own record (see admit), so the total across
+	// both records is the invariant, not the next window's share alone.
 	clock.Advance(testWindow)
 	suppressed, ok := p.admit(pollProcedure)
-	if !ok || suppressed != workers*perWorker-1 {
-		t.Fatalf("next window = (%d, %v), want (%d, true)", suppressed, ok, workers*perWorker-1)
+	if !ok {
+		t.Fatal("next window did not admit a record")
+	}
+	if total := reported.Load() + suppressed; total != workers*perWorker-1 {
+		t.Fatalf("records reported %d suppressed successes (%d in the first, %d in the next), want %d",
+			total, reported.Load(), suppressed, workers*perWorker-1)
 	}
 }
 

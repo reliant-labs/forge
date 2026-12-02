@@ -370,6 +370,8 @@ func sanitizeObjects() []InventoryObject {
 		{Group: "batch", Resource: "cronjobs", Mode: "pull", Interval: "300s", Fields: []string{"spec.schedule", "spec.jobTemplate"}},
 		{Group: "acme.dev", Resource: "widgets", Mode: "watch", Fields: []string{"status.report"}},
 		{Group: "acme.dev", Resource: "gadgets", Mode: "watch"},
+		{Group: "acme.dev", Resource: "envelopes", Mode: "pull", Interval: "60s"},
+		{Group: "acme.dev", Resource: "badwatches", Mode: "watch"},
 	}
 }
 
@@ -470,12 +472,13 @@ func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
 		"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(sanitizeObjects())}},
 	}
 	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: proc}, []string{inventoryProcessor}, in, "/in", "gadget-last")
-	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != 4 {
-		t.Fatalf("collector exported %d records, want 4:\n%s\ncollector logs:\n%s", n, raw, logs)
+	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != 8 {
+		t.Fatalf("collector exported %d records, want 8:\n%s\ncollector logs:\n%s", n, raw, logs)
 	}
 	for _, secret := range []string{"TERMINATED-MESSAGE-SECRET", "LAST-TERMINATED-MESSAGE-SECRET", "LIST-FIELD-MESSAGE-SECRET", "ANNOTATION-SECRET",
 		"COMMAND-SECRET", "ARG-SECRET", "ENV-VALUE-SECRET", "ENVFROM-SECRET", "NOTE-SECRET", "STEP-MESSAGE-SECRET", "DATA-SECRET",
-		"GLOBAL-ENV-SECRET", "GLOBAL-MESSAGE-SECRET", "GLOBAL-DATA-SECRET", "GLOBAL-STATUS-SECRET", "GLOBAL-REASON-SECRET", "GLOBAL-NAME-SECRET", "GLOBAL-IMAGE-SECRET"} {
+		"GLOBAL-ENV-SECRET", "GLOBAL-MESSAGE-SECRET", "GLOBAL-DATA-SECRET", "GLOBAL-STATUS-SECRET", "GLOBAL-REASON-SECRET", "GLOBAL-NAME-SECRET", "GLOBAL-IMAGE-SECRET",
+		"PULL-TYPE-SECRET", "WATCH-TYPE-SECRET", "INVALID-WATCH-TYPE-SECRET"} {
 		if strings.Contains(raw, secret) {
 			t.Errorf("exported %s", secret)
 		}
@@ -483,7 +486,18 @@ func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
 	got := map[string]string{}
 	for _, b := range exportedBodies(t, raw) {
 		j, _ := json.Marshal(b["body"])
-		got[b["resource"].(string)] = string(j)
+		res := b["resource"].(string)
+		if res == "envelopes" {
+			body := b["body"].(map[string]any)
+			if body["type"] != nil || body["object"] != nil || body["kind"] != "Envelope" {
+				t.Errorf("pull CRD was treated as an envelope: %s", j)
+			}
+			name := body["metadata"].(map[string]any)["name"]
+			if name != "pull-envelope" && name != "pull-scalar" {
+				t.Errorf("pull CRD lost its metadata: %s", j)
+			}
+		}
+		got[res] = string(j)
 	}
 	for res, wants := range map[string][]string{
 		"pods": {`"phase":"Failed"`, `"containerStatuses":[{`, `"name":"node"`, `"terminated.reason":"OOMKilled"`,

@@ -55,6 +55,7 @@ func TestE2EClusterConnect_TokenAgainstARealCluster(t *testing.T) {
 	}
 	requireTool(t, "k3d", "kubectl")
 	requireDockerDaemon(t)
+	requireK3dImages(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()

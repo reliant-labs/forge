@@ -3,11 +3,17 @@
 # runs, linked into a checkout-local bin that scripts/ci-premerge.sh (`task ci`)
 # and scripts/ci-golangci-changed.sh put first on PATH. A machine needs none of
 # them installed: on a host without them the gate's validate-kcl, pre-commit and
-# golangci steps used to SKIP, and a SKIP fails the gate.
+# golangci steps used to SKIP, and a SKIP fails the gate. scripts/gate.sh (the
+# full Linux suite, forge main's gate) also takes buf, task, dlv and migrate
+# from here: the rest of what e2e-suite.yml installs.
 #
 #   scripts/ci-tools.sh [--only TOOL[,TOOL...]] [BIN]
-#       BIN defaults to .forge/tools/bin (gitignored). TOOL is kcl, pre-commit
-#       or golangci-lint; with no --only, all three. Exit 2 on bad usage.
+#       BIN defaults to .forge/tools/bin (gitignored). TOOL is kcl, pre-commit,
+#       golangci-lint, buf, task, dlv or migrate; with no --only, the first
+#       three. Exit 2 on bad usage.
+#   scripts/ci-tools.sh --pins
+#       print "TOOL VERSION" for every tool, installing nothing (the guard
+#       tests compare it with the workflows).
 #
 # THE PINS, each read from the one place forge already declares it:
 #   kcl            .github/actions/install-release-tool/action.yml's kcl line
@@ -19,6 +25,13 @@
 #                  job installs.
 #   pre-commit     .pre-commit-config.yaml's minimum_pre_commit_version, which
 #                  pre-commit itself enforces on every run, CI's included.
+#   buf, task      the install-release-tool action's buf and task lines, the
+#                  ones e2e-suite.yml installs.
+#   dlv            e2e-suite.yml's `go install github.com/go-delve/delve/cmd/dlv@`
+#                  line (its Install delve step).
+#   migrate        .github/actions/install-migrate/action.yml's `go install`
+#                  line, which tracks go.mod's golang-migrate/migrate/v4.
+# dlv and migrate are `go install`ed (GOBIN the entry), so they need go.
 # The action pins linux-amd64 assets only. Elsewhere a kcl or golangci-lint
 # already on PATH at the pinned version is used, and none means its step SKIPs,
 # as before (`forge tools install kcl` and `forge tools install golangci-lint`
@@ -70,12 +83,36 @@
 set -uo pipefail
 
 usage() {
-  echo "usage: scripts/ci-tools.sh [--only kcl,pre-commit,golangci-lint] [BIN]" >&2
+  echo "usage: scripts/ci-tools.sh [--only kcl,pre-commit,golangci-lint,buf,task,dlv,migrate] [BIN] | --pins" >&2
   exit 2
 }
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
-tools=(kcl pre-commit golangci-lint)
+tools=(kcl pre-commit golangci-lint buf task dlv migrate)
+default_tools=(kcl pre-commit golangci-lint)
+action=$repo/.github/actions/install-release-tool
+
+# The pins (THE PINS above). release_pin TOOL prints the action's
+# "repo tag asset sha256 member" for TOOL.
+release_pin() {
+  sed -n "s|^ *$1) *set -- \([^ ]*\) \([^ ]*\) \([^ ]*\) \([^ ]*\) \([^ ;]*\) *;;.*|\1 \2 \3 \4 \5|p" "$action/action.yml"
+}
+dlv_pin() { sed -n 's|^ *go install github.com/go-delve/delve/cmd/dlv@\(v[0-9][0-9.]*\) *$|\1|p' "$repo/.github/workflows/e2e-suite.yml" | head -1; }
+migrate_pin() { sed -n 's|^ *run: go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@\(v[0-9][0-9.]*\) *$|\1|p' "$repo/.github/actions/install-migrate/action.yml" | head -1; }
+pre_commit_pin() { sed -n "s/^minimum_pre_commit_version:[[:space:]]*[\"']\{0,1\}\([0-9][0-9.]*\)[\"']\{0,1\}[[:space:]]*$/\1/p" "$repo/.pre-commit-config.yaml" | head -1; }
+
+if [[ ${1:-} == --pins ]]; then
+  (($# == 1)) || usage
+  for t in kcl golangci-lint buf task; do
+    read -r _ tag _ < <(release_pin "$t")
+    echo "$t ${tag:-}"
+  done
+  echo "pre-commit $(pre_commit_pin)"
+  echo "dlv $(dlv_pin)"
+  echo "migrate $(migrate_pin)"
+  exit 0
+fi
+
 only=""
 while (($#)); do
   case $1 in
@@ -104,7 +141,13 @@ if [[ -n $only ]]; then
     [[ " ${tools[*]} " == *" $t "* ]] || { echo "ci-tools: no tool '$t' (one of: ${tools[*]})" >&2; usage; }
   done
 fi
-wanted() { [[ -z $only || ",$only," == *",$1,"* ]]; }
+wanted() {
+  if [[ -z $only ]]; then
+    [[ " ${default_tools[*]} " == *" $1 "* ]]
+  else
+    [[ ",$only," == *",$1,"* ]]
+  fi
+}
 
 bin=${1:-$repo/.forge/tools/bin}
 mkdir -p "$bin" || exit 1
@@ -289,7 +332,6 @@ install_entry() {
 }
 
 failed=""
-action=$repo/.github/actions/install-release-tool
 
 # ── kcl and golangci-lint: release binaries ─────────────────────────────────
 # rel_* is the tool being installed: repo tag asset sha256 member, from the
@@ -300,8 +342,14 @@ build_release() {
   dl=$(mktemp "${TMPDIR:-/tmp}/ci-tools-$rel_tool.XXXXXX") || return 1
   # A member under a directory (golangci-lint's) lands as <dir>/<tool>.
   strip=$(tr -cd / <<<"$rel_member" | wc -c)
-  if ! "$action/fetch-release-asset.sh" "$rel_repo" "$rel_tag" "$rel_asset" "$dl" "$rel_sha" ||
-    ! tar -xzf "$dl" -C "$1" --strip-components="$strip" "$rel_member"; then
+  if ! "$action/fetch-release-asset.sh" "$rel_repo" "$rel_tag" "$rel_asset" "$dl" "$rel_sha"; then
+    rm -f "$dl"
+    return 1
+  fi
+  # A bare binary (buf's) is the asset itself: member "-", as in the action.
+  if [[ $rel_member == - ]]; then
+    install -m 0755 "$dl" "$1/$rel_tool" || { rm -f "$dl"; return 1; }
+  elif ! tar -xzf "$dl" -C "$1" --strip-components="$strip" "$rel_member"; then
     rm -f "$dl"
     return 1
   fi
@@ -312,6 +360,7 @@ build_release() {
 # golangci_at_pin PATH: PATH is the pinned golangci-lint.
 golangci_at_pin() { "$1" version 2>/dev/null | grep -qE "version v?${rel_tag#v}( |$)"; }
 kcl_at_pin() { "$1" --version 2>/dev/null | grep -q "${rel_tag#v}"; }
+version_at_pin() { "$1" --version 2>/dev/null | grep -q "${rel_tag#v}"; }
 
 # release_tool TOOL SPELLING ENTRY_CHECK PATH_CHECK: link the pinned TOOL. Its
 # cache key is TOOL@<tag>-<platform>, the tag without its "v" when SPELLING is
@@ -322,15 +371,14 @@ kcl_at_pin() { "$1" --version 2>/dev/null | grep -q "${rel_tag#v}"; }
 release_tool() {
   local key entry onpath
   rel_tool=$1
-  read -r rel_repo rel_tag rel_asset rel_sha rel_member < <(
-    sed -n "s|^ *$1) *set -- \([^ ]*\) \([^ ]*\) \([^ ]*\) \([^ ]*\) \([^ ;]*\) *;;.*|\1 \2 \3 \4 \5|p" "$action/action.yml"
-  )
+  read -r rel_repo rel_tag rel_asset rel_sha rel_member < <(release_pin "$1")
   if [[ -z ${rel_tag:-} ]]; then
     echo "ci-tools: no $1 pin in $action/action.yml" >&2
     failed+=" $1"
     return
   fi
-  if [[ $rel_asset != *-"$platform".tar.gz ]]; then
+  # The action pins linux-amd64 assets only.
+  if [[ $platform != linux-amd64 ]]; then
     onpath=$(command -v "$1" 2>/dev/null)
     if [[ -n $onpath ]] && "$4" "$onpath"; then
       echo "ci-tools: $1 $rel_tag is pinned for $rel_asset; using the $1 $rel_tag on PATH ($onpath)"
@@ -356,9 +404,50 @@ release_tool() {
 # to ask its version is not free); a golangci-lint is asked, as pr-fix asks it.
 if wanted kcl; then release_tool kcl bare true kcl_at_pin; fi
 if wanted golangci-lint; then release_tool golangci-lint tag golangci_at_pin golangci_at_pin; fi
+if wanted buf; then release_tool buf tag true version_at_pin; fi
+if wanted task; then release_tool task tag true version_at_pin; fi
+
+# ── dlv and migrate: go install at the pin ──────────────────────────────────
+# go_* is the tool being installed: its package, version and build tags.
+go_tool_name="" go_pkg="" go_ver="" go_tags=""
+build_go_tool() {
+  # GOFLAGS and go.work are the caller's module's, not this install's.
+  GOFLAGS="" GOWORK=off GOBIN="$1" go install ${go_tags:+-tags "$go_tags"} "$go_pkg@$go_ver" &&
+    [[ -x $1/$go_tool_name ]]
+}
+
+# go_tool NAME PACKAGE VERSION [TAGS]: link the pinned NAME, `go install`ed
+# into its entry, NAME@VERSION[+TAGS]-<platform>, on a miss.
+go_tool() {
+  local key entry
+  go_tool_name=$1 go_pkg=$2 go_ver=$3 go_tags=${4:-}
+  if [[ -z $go_ver ]]; then
+    echo "ci-tools: no $1 pin (THE PINS in scripts/ci-tools.sh say where it is read from)" >&2
+    failed+=" $1"
+    return
+  fi
+  key=$1@$go_ver${go_tags:++$go_tags}-$platform
+  entry=$(find_entry "$key" "$1")
+  if [[ -z $entry ]]; then
+    if ! command -v go >/dev/null 2>&1; then
+      echo "ci-tools: no go to install $1 $go_ver with" >&2
+      failed+=" $1"
+      return
+    fi
+    ensure "$key" build_go_tool && entry=$wroot/$key
+  fi
+  if [[ -n $entry ]] && link "$entry/$1" "$1"; then
+    echo "ci-tools: $1 $go_ver -> $entry/$1"
+  else
+    echo "ci-tools: could not install $1 $go_ver" >&2
+    failed+=" $1"
+  fi
+}
+if wanted dlv; then go_tool dlv github.com/go-delve/delve/cmd/dlv "$(dlv_pin)"; fi
+if wanted migrate; then go_tool migrate github.com/golang-migrate/migrate/v4/cmd/migrate "$(migrate_pin)" postgres; fi
 
 # ── pre-commit ──────────────────────────────────────────────────────────────
-pc_version=$(sed -n "s/^minimum_pre_commit_version:[[:space:]]*[\"']\{0,1\}\([0-9][0-9.]*\)[\"']\{0,1\}[[:space:]]*$/\1/p" "$repo/.pre-commit-config.yaml" | head -1)
+pc_version=$(pre_commit_pin)
 build_pre_commit() {
   python3 -m venv "$1/venv" &&
     "$1/venv/bin/pip" install --quiet --disable-pip-version-check "pre-commit==$pc_version"

@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 [project]
 name = "reliant-forge"
 dynamic = ["version"]
-description = "forge's Python SDK: OpenTelemetry GenAI span helpers in the shape forge's AI dashboards read."
+description = "forge's Python SDK: OpenTelemetry GenAI span helpers and training-run telemetry in the shape forge's dashboards read."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -30,6 +30,10 @@ dependencies = [
 [project.optional-dependencies]
 # configure()'s default exporter: OTLP/HTTP, the protocol `forge obs init` prints.
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.27,<2"]
+# reliant_forge.train's PyTorch helpers and Hugging Face Trainer callback;
+# the core imports neither.
+torch = ["torch>=2.1"]
+hf = ["transformers>=4.40", "torch>=2.1"]
 test = ["pytest>=8"]
 
 [project.urls]

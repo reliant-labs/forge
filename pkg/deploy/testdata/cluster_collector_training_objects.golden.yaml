@@ -39,8 +39,18 @@ processors:
       statements:
       - set(log.cache["raw"], log.body)
       - set(log.body, {})
-      - set(log.cache["obj"], log.cache["raw"]["object"]) where IsMap(log.cache["raw"]["object"])
-      - set(log.cache["obj"], log.cache["raw"]) where not IsMap(log.cache["raw"]["object"])
+      - set(log.cache["obj"], log.cache["raw"]["object"]) where ((log.attributes["k8s.resource.name"]
+        == "events" or log.attributes["k8s.resource.name"] == "workloads" or log.attributes["k8s.resource.name"]
+        == "jobsets" or log.attributes["k8s.resource.name"] == "trainjobs" or log.attributes["k8s.resource.name"]
+        == "jobs" or log.attributes["k8s.resource.name"] == "pods") and IsMap(log.cache["raw"]["object"])
+        and IsString(log.cache["raw"]["type"]) and IsMatch(log.cache["raw"]["type"],
+        "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
+      - set(log.cache["obj"], log.cache["raw"]) where not ((log.attributes["k8s.resource.name"]
+        == "events" or log.attributes["k8s.resource.name"] == "workloads" or log.attributes["k8s.resource.name"]
+        == "jobsets" or log.attributes["k8s.resource.name"] == "trainjobs" or log.attributes["k8s.resource.name"]
+        == "jobs" or log.attributes["k8s.resource.name"] == "pods") and IsMap(log.cache["raw"]["object"])
+        and IsString(log.cache["raw"]["type"]) and IsMatch(log.cache["raw"]["type"],
+        "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
       - set(log.cache["out"]["kind"], log.cache["obj"]["kind"]) where log.cache["obj"]["kind"]
         != nil and log.attributes["k8s.resource.name"] != "workloads" and log.attributes["k8s.resource.name"]
         != "jobsets" and log.attributes["k8s.resource.name"] != "trainjobs" and log.attributes["k8s.resource.name"]
@@ -884,14 +894,6 @@ processors:
       - delete_matching_keys(log.cache["out"]["status"]["updatedNumberScheduled"],
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where IsMap(log.cache["out"]["status"]["updatedNumberScheduled"]) and log.attributes["k8s.resource.name"]
-        == "workloads"
-      - set(log.cache["out"]["type"], log.cache["obj"]["type"]) where log.cache["obj"]["type"]
-        != nil and not IsList(log.cache["obj"]["type"]) and log.attributes["k8s.resource.name"]
-        == "workloads"
-      - flatten(log.cache["out"]["type"]) where IsMap(log.cache["out"]["type"]) and
-        log.attributes["k8s.resource.name"] == "workloads"
-      - delete_matching_keys(log.cache["out"]["type"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
-        where IsMap(log.cache["out"]["type"]) and log.attributes["k8s.resource.name"]
         == "workloads"
       - set(log.cache["out"]["reason"], log.cache["obj"]["reason"]) where log.cache["obj"]["reason"]
         != nil and not IsList(log.cache["obj"]["reason"]) and log.attributes["k8s.resource.name"]
@@ -3238,14 +3240,6 @@ processors:
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where IsMap(log.cache["out"]["status"]["updatedNumberScheduled"]) and log.attributes["k8s.resource.name"]
         == "jobsets"
-      - set(log.cache["out"]["type"], log.cache["obj"]["type"]) where log.cache["obj"]["type"]
-        != nil and not IsList(log.cache["obj"]["type"]) and log.attributes["k8s.resource.name"]
-        == "jobsets"
-      - flatten(log.cache["out"]["type"]) where IsMap(log.cache["out"]["type"]) and
-        log.attributes["k8s.resource.name"] == "jobsets"
-      - delete_matching_keys(log.cache["out"]["type"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
-        where IsMap(log.cache["out"]["type"]) and log.attributes["k8s.resource.name"]
-        == "jobsets"
       - set(log.cache["out"]["reason"], log.cache["obj"]["reason"]) where log.cache["obj"]["reason"]
         != nil and not IsList(log.cache["obj"]["reason"]) and log.attributes["k8s.resource.name"]
         == "jobsets"
@@ -5281,14 +5275,6 @@ processors:
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where IsMap(log.cache["out"]["status"]["updatedNumberScheduled"]) and log.attributes["k8s.resource.name"]
         == "trainjobs"
-      - set(log.cache["out"]["type"], log.cache["obj"]["type"]) where log.cache["obj"]["type"]
-        != nil and not IsList(log.cache["obj"]["type"]) and log.attributes["k8s.resource.name"]
-        == "trainjobs"
-      - flatten(log.cache["out"]["type"]) where IsMap(log.cache["out"]["type"]) and
-        log.attributes["k8s.resource.name"] == "trainjobs"
-      - delete_matching_keys(log.cache["out"]["type"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
-        where IsMap(log.cache["out"]["type"]) and log.attributes["k8s.resource.name"]
-        == "trainjobs"
       - set(log.cache["out"]["reason"], log.cache["obj"]["reason"]) where log.cache["obj"]["reason"]
         != nil and not IsList(log.cache["obj"]["reason"]) and log.attributes["k8s.resource.name"]
         == "trainjobs"
@@ -7157,14 +7143,6 @@ processors:
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where IsMap(log.cache["out"]["status"]["updatedNumberScheduled"]) and log.attributes["k8s.resource.name"]
         == "jobs"
-      - set(log.cache["out"]["type"], log.cache["obj"]["type"]) where log.cache["obj"]["type"]
-        != nil and not IsList(log.cache["obj"]["type"]) and log.attributes["k8s.resource.name"]
-        == "jobs"
-      - flatten(log.cache["out"]["type"]) where IsMap(log.cache["out"]["type"]) and
-        log.attributes["k8s.resource.name"] == "jobs"
-      - delete_matching_keys(log.cache["out"]["type"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
-        where IsMap(log.cache["out"]["type"]) and log.attributes["k8s.resource.name"]
-        == "jobs"
       - set(log.cache["out"]["reason"], log.cache["obj"]["reason"]) where log.cache["obj"]["reason"]
         != nil and not IsList(log.cache["obj"]["reason"]) and log.attributes["k8s.resource.name"]
         == "jobs"
@@ -8784,14 +8762,6 @@ processors:
       - delete_matching_keys(log.cache["out"]["status"]["updatedNumberScheduled"],
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where IsMap(log.cache["out"]["status"]["updatedNumberScheduled"]) and log.attributes["k8s.resource.name"]
-        == "pods"
-      - set(log.cache["out"]["type"], log.cache["obj"]["type"]) where log.cache["obj"]["type"]
-        != nil and not IsList(log.cache["obj"]["type"]) and log.attributes["k8s.resource.name"]
-        == "pods"
-      - flatten(log.cache["out"]["type"]) where IsMap(log.cache["out"]["type"]) and
-        log.attributes["k8s.resource.name"] == "pods"
-      - delete_matching_keys(log.cache["out"]["type"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
-        where IsMap(log.cache["out"]["type"]) and log.attributes["k8s.resource.name"]
         == "pods"
       - set(log.cache["out"]["reason"], log.cache["obj"]["reason"]) where log.cache["obj"]["reason"]
         != nil and not IsList(log.cache["obj"]["reason"]) and log.attributes["k8s.resource.name"]
@@ -11327,9 +11297,24 @@ processors:
         log.cache["obj4_list1_4"], log.cache["obj4_list1_5"], log.cache["obj4_list1_6"],
         log.cache["obj4_list1_7"]]) where Len(log.cache["obj"]["status"]["containerStatuses"])
         >= 8 and log.attributes["k8s.resource.name"] == "pods"
-      - set(log.body["type"], log.cache["raw"]["type"]) where IsMap(log.cache["raw"]["object"])
-      - set(log.body["object"], log.cache["out"]) where IsMap(log.cache["raw"]["object"])
-      - set(log.body, log.cache["out"]) where not IsMap(log.cache["raw"]["object"])
+      - set(log.body["type"], log.cache["raw"]["type"]) where ((log.attributes["k8s.resource.name"]
+        == "events" or log.attributes["k8s.resource.name"] == "workloads" or log.attributes["k8s.resource.name"]
+        == "jobsets" or log.attributes["k8s.resource.name"] == "trainjobs" or log.attributes["k8s.resource.name"]
+        == "jobs" or log.attributes["k8s.resource.name"] == "pods") and IsMap(log.cache["raw"]["object"])
+        and IsString(log.cache["raw"]["type"]) and IsMatch(log.cache["raw"]["type"],
+        "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
+      - set(log.body["object"], log.cache["out"]) where ((log.attributes["k8s.resource.name"]
+        == "events" or log.attributes["k8s.resource.name"] == "workloads" or log.attributes["k8s.resource.name"]
+        == "jobsets" or log.attributes["k8s.resource.name"] == "trainjobs" or log.attributes["k8s.resource.name"]
+        == "jobs" or log.attributes["k8s.resource.name"] == "pods") and IsMap(log.cache["raw"]["object"])
+        and IsString(log.cache["raw"]["type"]) and IsMatch(log.cache["raw"]["type"],
+        "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
+      - set(log.body, log.cache["out"]) where not ((log.attributes["k8s.resource.name"]
+        == "events" or log.attributes["k8s.resource.name"] == "workloads" or log.attributes["k8s.resource.name"]
+        == "jobsets" or log.attributes["k8s.resource.name"] == "trainjobs" or log.attributes["k8s.resource.name"]
+        == "jobs" or log.attributes["k8s.resource.name"] == "pods") and IsMap(log.cache["raw"]["object"])
+        and IsString(log.cache["raw"]["type"]) and IsMatch(log.cache["raw"]["type"],
+        "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
 receivers:
   k8sobjects:
     auth_type: serviceAccount

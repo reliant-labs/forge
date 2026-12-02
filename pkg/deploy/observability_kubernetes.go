@@ -281,7 +281,16 @@ func ottlPath(root string, keys ...string) string {
 // a declared field copies is sanitized whatever was declared.
 func inventoryStatements(objects []InventoryObject) []any {
 	const raw, obj, out = `log.cache["raw"]`, `log.cache["obj"]`, `log.cache["out"]`
-	watch := "IsMap(" + raw + `["object"])`
+	// Only configured watch resources carry envelopes. A pull CRD can have
+	// its own object and type fields; neither makes it a watch event.
+	watchResources := []string{`log.attributes["k8s.resource.name"] == "events"`}
+	for _, o := range objects {
+		if o.Mode == "watch" {
+			watchResources = append(watchResources, `log.attributes["k8s.resource.name"] == `+strconv.Quote(o.Resource))
+		}
+	}
+	watch := "(" + strings.Join(watchResources, " or ") + ") and IsMap(" + raw + `["object"]) and IsString(` + raw + `["type"]) and IsMatch(` + raw + `["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$")`
+	watch = "(" + watch + ")"
 	st := []string{
 		"set(" + raw + ", log.body)",
 		"set(log.body, {})",
@@ -393,6 +402,11 @@ func inventoryStatements(objects []InventoryObject) []any {
 	for oi, o := range objects {
 		cond := `log.attributes["k8s.resource.name"] == ` + strconv.Quote(o.Resource)
 		for _, f := range inventoryFields {
+			// Top-level type describes built-in Events, not arbitrary CRDs
+			// or malformed watch envelopes.
+			if len(f) == 1 && f[0] == "type" {
+				continue
+			}
 			copyDeclared(cond, f...)
 		}
 		for _, l := range inventoryLabels {

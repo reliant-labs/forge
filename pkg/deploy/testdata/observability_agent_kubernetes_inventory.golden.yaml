@@ -566,8 +566,12 @@ data:
           statements:
           - set(log.cache["raw"], log.body)
           - set(log.body, {})
-          - set(log.cache["obj"], log.cache["raw"]["object"]) where IsMap(log.cache["raw"]["object"])
-          - set(log.cache["obj"], log.cache["raw"]) where not IsMap(log.cache["raw"]["object"])
+          - set(log.cache["obj"], log.cache["raw"]["object"]) where ((log.attributes["k8s.resource.name"]
+            == "events") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+            and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
+          - set(log.cache["obj"], log.cache["raw"]) where not ((log.attributes["k8s.resource.name"]
+            == "events") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+            and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
           - set(log.cache["out"]["kind"], log.cache["obj"]["kind"]) where log.cache["obj"]["kind"]
             != nil
           - set(log.cache["out"]["apiVersion"], log.cache["obj"]["apiVersion"]) where
@@ -857,9 +861,15 @@ data:
             log.cache["list1_10"], log.cache["list1_11"], log.cache["list1_12"], log.cache["list1_13"],
             log.cache["list1_14"], log.cache["list1_15"]]) where Len(log.cache["obj"]["status"]["conditions"])
             >= 16
-          - set(log.body["type"], log.cache["raw"]["type"]) where IsMap(log.cache["raw"]["object"])
-          - set(log.body["object"], log.cache["out"]) where IsMap(log.cache["raw"]["object"])
-          - set(log.body, log.cache["out"]) where not IsMap(log.cache["raw"]["object"])
+          - set(log.body["type"], log.cache["raw"]["type"]) where ((log.attributes["k8s.resource.name"]
+            == "events") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+            and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
+          - set(log.body["object"], log.cache["out"]) where ((log.attributes["k8s.resource.name"]
+            == "events") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+            and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
+          - set(log.body, log.cache["out"]) where not ((log.attributes["k8s.resource.name"]
+            == "events") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+            and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
     receivers:
       k8sobjects:
         auth_type: serviceAccount
@@ -923,7 +933,7 @@ spec:
   template:
     metadata:
       annotations:
-        forge.dev/config-sha256: 89ed495f608d1af2fff5d79ef8f4e8cf14fb610a649a472bbc50fd2b690e4ff6
+        forge.dev/config-sha256: e69601a4e9ce121b67a565b3f3ad73ba087bdd05021882d2b00ccec5ae4e927e
       labels:
         app.kubernetes.io/managed-by: forge
         app.kubernetes.io/name: cluster-collector

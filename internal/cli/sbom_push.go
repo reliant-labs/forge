@@ -554,7 +554,12 @@ func buildSBOMMetadataIndex(store sbomLedger) *sbomMetadataIndex {
 // artifact at another version (a static site's lockfile digest).
 func (m *sbomMetadataIndex) match(name string, art release.Artifact) (*release.SBOMRef, []string) {
 	entries := m.byName[name]
-	if digest, ok := art.SharedDigest(); ok {
+	digest, ok := art.SharedDigest()
+	if !ok {
+		// A model's modelcar is one image by digest, under its variant.
+		_, digest, ok = release.ModelcarImage(name, art)
+	}
+	if ok {
 		for _, e := range entries {
 			if e.version != digest {
 				continue

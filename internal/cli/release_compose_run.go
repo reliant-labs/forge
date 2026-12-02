@@ -351,7 +351,7 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 		return err
 	}
 	composed, built, doc, digest := seal.composed, seal.built, seal.doc, seal.digest
-	models, err := harvestModelArtifacts(ctx, entities)
+	models, err := sealedModelArtifacts(ctx, entities, opts, now)
 	if err != nil {
 		return err
 	}
@@ -362,6 +362,9 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 	rel.SetProvenance(doc.Provenance)
 	if _, err := run.Ledger.Releases.Cut(ctx, rel); err != nil {
 		return err
+	}
+	if len(models) > 0 {
+		writeReleaseSBOMIndex(projectDirForKCL(), rel, os.Stderr)
 	}
 	placed, err := placeBundleBytes(ctx, projectDirForKCL(), opts.env, built, run.Ledger, bundleBuildInputs{Release: opts.release, Pushed: true, Now: now})
 	if err != nil {
@@ -382,6 +385,22 @@ func sealComposition(ctx context.Context, cfg *config.ProjectConfig, entities *K
 	}
 	fmt.Printf("[composition] sealed %s snapshot %s; captured base %s. Promotion requires that exact expected-current basis.\n", opts.release, digest, basePromotionID(run.Base))
 	return nil
+}
+
+// sealedModelArtifacts is the env's models as a seal records them, with their
+// SBOM evidence. A modelcar is an image that ships: its SBOM, read back from
+// its registry, is what provenance_sbom and vuln_gate judge it by, as at a
+// legacy cut (build_sbom.go). The ModelPack records not applicable.
+func sealedModelArtifacts(ctx context.Context, entities *KCLEntities, opts buildOptions, now time.Time) (map[string]release.Artifact, error) {
+	models, err := harvestModelArtifacts(ctx, entities)
+	if err != nil || len(models) == 0 {
+		return models, err
+	}
+	generateReleaseSBOMs(ctx, sbomCut{
+		ProjectDir: projectDirForKCL(), Env: opts.env, Version: opts.release,
+		Entities: entities, CreatedAt: now, NoSBOM: opts.noSBOM,
+	}, models, os.Stderr)
+	return models, nil
 }
 
 // composedSeal is a composition's complete snapshot and the bundle that seals

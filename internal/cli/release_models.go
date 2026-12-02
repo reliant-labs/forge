@@ -157,7 +157,8 @@ func envReleasesOnlyModels(e *KCLEntities) bool {
 
 // allArtifactsNotApplicable reports whether rel names at least one artifact
 // and every one is something no SBOM describes (release.SBOMNotApplicable):
-// a model-only release. A release naming nothing is not one.
+// a release of ModelPacks with no modelcar. A release naming nothing is not
+// one.
 func allArtifactsNotApplicable(rel *release.Release) bool {
 	if rel == nil || len(rel.Artifacts) == 0 {
 		return false

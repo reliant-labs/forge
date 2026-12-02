@@ -110,7 +110,13 @@ Both references must be `repository@sha256:…` with no tag: a tag is refused,
 never resolved. Every cut verifies both digests in their registries and
 records them as `oci` artifacts `<repo>#model:<name>` and
 `<repo>#modelcar:<name>` (variant entries, so a model is never pinned onto a
-workload image); promotion moves them with the release. A release whose only
+workload image); promotion moves them with the release. The ModelPack is
+data, so it records no SBOM (`not_applicable`) and the evidence gates skip it.
+The modelcar is an image that runs, so it is evidence-gated like any image:
+the cut reads its SBOM from its registry, and `provenance_sbom` and
+`vuln_gate` judge it, so under `enforce` a modelcar with no SBOM, never
+scanned, or with a blocking finding is refused. Build it on a minimal base
+(busybox, distroless) with no fixable critical. A release whose only
 change is the model is a snapshot cut of just that group (`forge env build
 <env> --release <v> --base-promotion <id> --target support-assistant`):
 every other binding carries forward from the base, keeping its origin release. `forge env releases show <env> <v>` and `forge obs

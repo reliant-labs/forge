@@ -220,6 +220,7 @@ func notApplicableSummary(reasons []string) string {
 	classes := map[string]class{
 		release.SBOMNotApplicableSourcemaps: {"source maps", "source maps"},
 		release.SBOMNotApplicableGitSource:  {"git source pin", "git source pins"},
+		release.SBOMNotApplicableModel:      {"ModelPack", "ModelPacks"},
 	}
 	counts := map[string]int{}
 	var order []string
@@ -472,10 +473,10 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 				add(name, sbom.Target{Kind: sbom.KindLockfile, Ref: lock})
 				continue
 			}
-			// A modelcar has one variant digest, but is still a runnable
-			// registry image. Scan its repository, not its ledger key.
-			if repo, variant, ok := release.SplitVariantArtifactName(name); ok && art.Mode == release.ModeVariant && strings.HasPrefix(variant, release.ModelcarVariantPrefix) && art.Digests[variant] != "" {
-				digest := art.Digests[variant]
+			if repo, digest, ok := release.ModelcarImage(name, art); ok {
+				// A model's modelcar: a runnable image the customer's
+				// pipeline built, read back from its registry by digest
+				// like any image forge did not build.
 				add(name, sbom.Target{Kind: sbom.KindRegistry, Ref: repo + "@" + digest, Subject: digest, Platform: sbomPlatform(art.Platforms)})
 				continue
 			}

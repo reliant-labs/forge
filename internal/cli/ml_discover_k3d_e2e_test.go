@@ -148,8 +148,23 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	kubectl("label", "namespace", "gpu-operator", "pod-security.kubernetes.io/enforce=privileged")
 	// k3s ships its own RuntimeClass "nvidia" (its packaged runtimes
 	// manifest), which the chart also creates; helm refuses to adopt an
-	// object it does not own, so remove k3s's copy and let the chart own it.
-	kubectl("delete", "runtimeclass", "nvidia", "--ignore-not-found")
+	// object it does not own. k3s's deploy controller applies that manifest
+	// a few seconds after the API server is ready, so deleting it races the
+	// controller (CI saw it recreated before the install). Instead wait for
+	// k3s's copy and mark it as the release's, so helm adopts it.
+	deadline := time.Now().Add(2 * time.Minute)
+	for tryCluster(ctx, "kubectl", "--context", kctx, "get", "runtimeclass", "nvidia") != nil {
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			t.Logf("k3s created no RuntimeClass nvidia within 2m; the chart creates it")
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if tryCluster(ctx, "kubectl", "--context", kctx, "get", "runtimeclass", "nvidia") == nil {
+		kubectl("label", "--overwrite", "runtimeclass", "nvidia", "app.kubernetes.io/managed-by=Helm")
+		kubectl("annotate", "--overwrite", "runtimeclass", "nvidia",
+			"meta.helm.sh/release-name=gpu-operator", "meta.helm.sh/release-namespace=gpu-operator")
+	}
 	runCluster(ctx, t, nil, "helm", "upgrade", "-i", "gpu-operator", fakeGPUOperatorChart,
 		"--kube-context", kctx, "--namespace", "gpu-operator", "--version", fakeGPUOperatorVersion,
 		"--wait", "--timeout", "8m")

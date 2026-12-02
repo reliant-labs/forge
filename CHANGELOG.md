@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.27.0] - 2026-12-02
+
+### Added
+
+- **ml:** eval suites as a required_gates gate — forge.EvalSuite, forge ml eval run/check/record, the eval:<suite> verdict ([#3354](https://github.com/reliant-labs/forge/pull/3354))
+- **releasehealth:** judge inference SLIs from vLLM metrics, warn-only by default ([#3349](https://github.com/reliant-labs/forge/pull/3349))
+
+### Changed
+
+- **upgrade:** skip the pre-push executable-bit assertion on Windows ([#3361](https://github.com/reliant-labs/forge/pull/3361))
+- **ml:** name KServe v0.21.0's kserve-crd and kserve-resources charts and set Standard mode in ml-mvp §1.2 ([#3363](https://github.com/reliant-labs/forge/pull/3363))
+
+### Fixed
+
+- **codemod:** internal-packages rewrites forge's config proto comments and lists every other mention ([#3340](https://github.com/reliant-labs/forge/pull/3340))
+- **cli:** ml eval check resolves the project root on its real path ([#3364](https://github.com/reliant-labs/forge/pull/3364))
+
 ## [v1.26.0] - 2026-12-02
 
 ### Added
@@ -10231,7 +10248,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.26.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.27.0...HEAD
+[v1.27.0]: https://github.com/reliant-labs/forge/compare/v1.26.0...v1.27.0
 [v1.26.0]: https://github.com/reliant-labs/forge/compare/v1.25.0...v1.26.0
 [v1.25.0]: https://github.com/reliant-labs/forge/compare/v1.24.0...v1.25.0
 [v1.24.0]: https://github.com/reliant-labs/forge/compare/v1.23.0...v1.24.0

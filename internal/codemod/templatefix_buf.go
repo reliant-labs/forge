@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -25,9 +26,12 @@ breaking.except entry, or a breaking.ignore_only entry scoped to some protos)
 switches the check off: dropping NO_SIDE_EFFECTS from a shipped read would
 pass. Once the workflow has the check, that exception is removed from
 buf.yaml, with the comment lines directly above it; every other rule and
-entry is kept byte for byte. An exception written in a form this cannot edit
-(a flow-style list) is listed.`,
-		candidates: bufBreakingIdempotencyCandidates,
+entry is kept byte for byte, and the edit is refused unless the result
+decodes to the original less exactly that exception. A run that leaves the
+old workflow as it is (outside --scope, disowned, a symlink, customized)
+leaves the exception too. An exception written in a form this cannot edit
+line by line (a flow-style list, a block or multi-line scalar) is listed.`,
+		candidatesFor: bufBreakingIdempotencyCandidates,
 		rewrite: func(rel string, src []byte) ([]byte, string, string) {
 			if rel == bufYAMLRel {
 				return rewriteBufIdempotencyException(src)
@@ -48,12 +52,14 @@ const (
 )
 
 // bufBreakingIdempotencyCandidates is the workflow, and buf.yaml when the
-// workflow has the directional check, or this fix gives it one (it is not
-// disowned and rewriteBufBreakingIdempotency can place the check). An
+// workflow already has the directional check, or THIS run gives it one. An
 // exception for the rule is what a project WITHOUT the check needs to land a
-// NO_SIDE_EFFECTS declaration, so it is only removed beside the check.
-func bufBreakingIdempotencyCandidates(dir string) ([]string, error) {
-	var out []string
+// NO_SIDE_EFFECTS declaration, so it is only removed beside the check: a run
+// that leaves the old workflow as it is — out of --scope, disowned, a
+// symlink, customized — leaves the exception too. Otherwise `forge fix
+// buf-breaking-idempotency --scope buf.yaml` removed the exception and kept
+// the old workflow, and every additive declaration then failed CI.
+func bufBreakingIdempotencyCandidates(dir string, opts Options) ([]string, error) {
 	wf, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(protoBreakingRel)))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -61,21 +67,45 @@ func bufBreakingIdempotencyCandidates(dir string) ([]string, error) {
 		}
 		return nil, err
 	}
-	out = append(out, protoBreakingRel)
+	out := []string{protoBreakingRel}
 	checked := strings.Contains(string(wf), protoBreakingCheck)
 	if !checked {
-		cs, err := checksums.Load(dir)
+		checked, err = protoBreakingRewrittenThisRun(dir, opts, wf)
 		if err != nil {
-			return nil, fmt.Errorf("read forge's ownership state: %w", err)
-		}
-		if fixed, _, _ := rewriteBufBreakingIdempotency(protoBreakingRel, wf); fixed != nil && !cs.IsDisowned(protoBreakingRel) {
-			checked = true
+			return nil, err
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, bufYAMLRel)); err == nil && checked {
 		out = append(out, bufYAMLRel)
 	}
 	return out, nil
+}
+
+// protoBreakingRewrittenThisRun reports whether runTemplateFix will rewrite
+// the workflow in this run: the same gates it applies to a candidate (in
+// scope, not disowned, a regular file reached through no symlink), and a
+// workflow rewriteBufBreakingIdempotency can place the check in. The workflow
+// sorts before buf.yaml, so with opts.Write it is written first.
+func protoBreakingRewrittenThisRun(dir string, opts Options, wf []byte) (bool, error) {
+	if !opts.Scope.Contains(protoBreakingRel) {
+		return false, nil
+	}
+	cs, err := checksums.Load(dir)
+	if err != nil {
+		return false, fmt.Errorf("read forge's ownership state: %w", err)
+	}
+	if cs.IsDisowned(protoBreakingRel) {
+		return false, nil
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false, err
+	}
+	if _, info, err := templateFixFile(root, protoBreakingRel); err != nil || info == nil {
+		return false, err
+	}
+	fixed, _, _ := rewriteBufBreakingIdempotency(protoBreakingRel, wf)
+	return fixed != nil, nil
 }
 
 func rewriteBufBreakingIdempotency(_ string, src []byte) (out []byte, note, next string) {
@@ -147,6 +177,14 @@ func rewriteBufIdempotencyException(src []byte) (out []byte, note, next string) 
 				if item.Kind != yaml.ScalarNode || item.Value != bufIdempotencyRule {
 					continue
 				}
+				// Only an item written on its own line is deleted line by
+				// line. A block scalar (`- >-` with the rule on the next
+				// line) or a quoted one split over lines spans lines this
+				// does not see: deleting the indicator line made the rule's
+				// text a continuation of the item before it.
+				if item.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || !strings.Contains(lines[item.Line-1], bufIdempotencyRule) {
+					return nil, "", remove
+				}
 				if len(v.Content) == 1 {
 					cut = append(cut, yamlEntryLines(breaking, k, lines))
 				} else {
@@ -171,14 +209,62 @@ func rewriteBufIdempotencyException(src []byte) (out []byte, note, next string) 
 			b.WriteString(l)
 		}
 	}
-	// The edit is proven before it is written: the result parses, and the
-	// rule is no longer excepted.
-	var check yaml.Node
-	if err := yaml.Unmarshal([]byte(b.String()), &check); err != nil {
+	// The edit is proven before it is written: the result decodes to exactly
+	// the original document less the exception — every other rule, entry and
+	// value unchanged.
+	if !bufExceptionRemovedOnly(src, []byte(b.String())) {
 		return nil, "", remove
 	}
 	return []byte(b.String()), "removed the " + bufIdempotencyRule + " exception (breaking." + strings.Join(removed, ", breaking.") +
 		"): the proto-breaking workflow's directional check now judges idempotency changes", ""
+}
+
+// bufExceptionRemovedOnly reports whether after decodes to before with
+// bufIdempotencyRule taken out of breaking.except and breaking.ignore_only
+// (and either removed when that leaves it empty), and nothing else changed.
+func bufExceptionRemovedOnly(before, after []byte) bool {
+	var want, got map[string]any
+	if yaml.Unmarshal(before, &want) != nil || yaml.Unmarshal(after, &got) != nil {
+		return false
+	}
+	if breaking, ok := want["breaking"].(map[string]any); ok {
+		dropBufExceptItem(breaking)
+		dropBufIgnoreOnlyEntry(breaking)
+	}
+	return reflect.DeepEqual(want, got)
+}
+
+// dropBufExceptItem takes bufIdempotencyRule out of a decoded breaking
+// section's except list, and the list when that empties it.
+func dropBufExceptItem(breaking map[string]any) {
+	except, ok := breaking["except"].([]any)
+	if !ok {
+		return
+	}
+	kept := []any{}
+	for _, r := range except {
+		if r != bufIdempotencyRule {
+			kept = append(kept, r)
+		}
+	}
+	if len(kept) == 0 {
+		delete(breaking, "except")
+		return
+	}
+	breaking["except"] = kept
+}
+
+// dropBufIgnoreOnlyEntry takes bufIdempotencyRule's entry out of a decoded
+// breaking section's ignore_only, and ignore_only when that empties it.
+func dropBufIgnoreOnlyEntry(breaking map[string]any) {
+	only, ok := breaking["ignore_only"].(map[string]any)
+	if !ok {
+		return
+	}
+	delete(only, bufIdempotencyRule)
+	if len(only) == 0 {
+		delete(breaking, "ignore_only")
+	}
 }
 
 // yamlChild is m's entry for key (key and value nodes), nils when absent.

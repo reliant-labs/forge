@@ -3,10 +3,13 @@ package release
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -40,7 +43,13 @@ const (
 	MaxChangeValueBytes = 8 << 10
 	// MaxChangeDescription bounds a change's description, in bytes.
 	MaxChangeDescription = 500
+	// MaxChangePreviewURL bounds a change's preview URL template, in bytes.
+	MaxChangePreviewURL = 2048
 )
+
+// ChangeVariantPlaceholder is where a variant's name goes in a change's
+// preview URL ([ShapeChange.PreviewURL]). It is the only placeholder.
+const ChangeVariantPlaceholder = "{variant}"
 
 var (
 	// changeKeyRE is a change key: the snapshot's and the control plane's
@@ -68,6 +77,14 @@ type ShapeChange struct {
 	Variants map[string]json.RawMessage `json:"variants"`
 	// Description says what the change is for, for a person reading a list.
 	Description string `json:"description,omitempty"`
+	// PreviewURL is where the change's variants render, for a person
+	// comparing them: an absolute http(s) URL holding
+	// [ChangeVariantPlaceholder], which each variant's name replaces, URL
+	// escaped ([ChangePreviewURLFor]). The console links every variant to
+	// its page. Optional: a change with no page to show (a backend change)
+	// leaves it out, and no link is shown. Checked by
+	// [CheckChangePreviewURL]. It is [BundleFeatureChangePreviewURL].
+	PreviewURL string `json:"preview_url,omitempty"`
 }
 
 // ValidChangeKey reports whether key is a valid change key:
@@ -153,6 +170,66 @@ func (c ShapeChange) validate(key string) error {
 	}
 	if len(c.Description) > MaxChangeDescription || !utf8.ValidString(c.Description) {
 		return fmt.Errorf("%w: shape change %q description is not UTF-8 of at most %d bytes", ErrInvalid, key, MaxChangeDescription)
+	}
+	if c.PreviewURL != "" {
+		if err := CheckChangePreviewURL(c.PreviewURL); err != nil {
+			return fmt.Errorf("%w: shape change %q preview_url %v", ErrInvalid, key, err)
+		}
+	}
+	return nil
+}
+
+// ChangePreviewURLFor is the page variant renders on: template (a
+// [ShapeChange.PreviewURL]) with every [ChangeVariantPlaceholder] replaced
+// by variant, escaped as a URL component (what JavaScript's
+// encodeURIComponent writes), so it is one path segment or query value
+// wherever the placeholder sits. A valid variant name escapes to itself.
+func ChangePreviewURLFor(template, variant string) string {
+	escaped := strings.ReplaceAll(url.QueryEscape(variant), "+", "%20")
+	return strings.ReplaceAll(template, ChangeVariantPlaceholder, escaped)
+}
+
+// CheckChangePreviewURL reports why u is not a valid preview URL template
+// ([ShapeChange.PreviewURL]), or nil when it is: valid UTF-8 of 1 to
+// [MaxChangePreviewURL] bytes, holding [ChangeVariantPlaceholder] at least
+// once and no other brace, and, with a variant's name in place, an absolute
+// http or https URL with a host and no user info (every member of the org
+// is shown it, so it never carries a credential). An error reads after
+// "preview_url", like [CheckChangeValue]'s after the variant.
+func CheckChangePreviewURL(u string) error {
+	switch {
+	case u == "":
+		return fmt.Errorf("is empty (a change with no page to show leaves preview_url out)")
+	case !utf8.ValidString(u):
+		return fmt.Errorf("is not valid UTF-8")
+	case len(u) > MaxChangePreviewURL:
+		return fmt.Errorf("is %d bytes (at most %d)", len(u), MaxChangePreviewURL)
+	case !strings.Contains(u, ChangeVariantPlaceholder):
+		return fmt.Errorf("must contain %s, where each variant's name goes (e.g. https://example.com/?hero=%s); "+
+			"a change with no page to show (a backend change) leaves preview_url out", ChangeVariantPlaceholder, ChangeVariantPlaceholder)
+	}
+	rest := strings.ReplaceAll(u, ChangeVariantPlaceholder, "")
+	if i := strings.IndexAny(rest, "{}"); i >= 0 {
+		if j := strings.IndexByte(rest[i:], '}'); rest[i] == '{' && j > 0 {
+			return fmt.Errorf("has the placeholder %q, and only %s is replaced (write a literal brace as %%7B or %%7D)", rest[i:i+j+1], ChangeVariantPlaceholder)
+		}
+		return fmt.Errorf("has a stray %q, and only %s is replaced (write a literal brace as %%7B or %%7D)", rest[i:i+1], ChangeVariantPlaceholder)
+	}
+	parsed, err := url.Parse(ChangePreviewURLFor(u, "control"))
+	if err != nil {
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		return fmt.Errorf("is not a URL: %v", err)
+	}
+	switch {
+	case parsed.Scheme != "http" && parsed.Scheme != "https":
+		return fmt.Errorf("must be an absolute http or https URL, like https://example.com/?hero=%s", ChangeVariantPlaceholder)
+	case parsed.Host == "":
+		return fmt.Errorf("has no host (an absolute URL is https://<host>/...)")
+	case parsed.User != nil:
+		return fmt.Errorf("carries user info (a user@ or user:password@ before the host); every member of the org is shown it, so remove it")
 	}
 	return nil
 }

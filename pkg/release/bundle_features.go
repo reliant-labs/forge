@@ -296,6 +296,15 @@ const (
 	// dropped where it would matter. A shape whose frontends all keep the
 	// default carries no key, so it needs nothing of the reader.
 	BundleFeatureReleaseURLs = "shape-release-urls"
+
+	// BundleFeatureChangePreviewURL is ShapeChange.PreviewURL: where a
+	// declared change's variants render, which the console links each
+	// variant to (changes.yaml preview_url). A control plane that predates
+	// it strict-decodes the shape and would refuse it whole, so it is sent
+	// the changes without it. The URL is presentation, not the change, so
+	// stripping it loses only the links: nothing is refused for it. A change
+	// that declares none carries no key, so it needs nothing of the reader.
+	BundleFeatureChangePreviewURL = "shape-change-preview-url"
 )
 
 // CapabilityServesReleaseURLs is advertised beside the bundle features by a
@@ -465,7 +474,7 @@ const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureChangePreviewURL}
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -679,6 +688,8 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	}
 	if !r.Supports(BundleFeatureChanges) {
 		s.Changes = nil
+	} else if !r.Supports(BundleFeatureChangePreviewURL) {
+		s.Changes = withoutChangePreviewURLs(s.Changes)
 	}
 	if !r.Supports(BundleFeatureStatusPage) || !r.Supports(BundleFeatureUptimeChecks) {
 		s.StatusPage = nil
@@ -941,6 +952,26 @@ func withoutProductFunnels(ts []ShapeFrontendTelemetry) []ShapeFrontendTelemetry
 		if !t.IsDefault() {
 			out = append(out, t)
 		}
+	}
+	return out
+}
+
+// withoutChangePreviewURLs returns cs with every change's PreviewURL cleared.
+// A copy when any change declares one: cs is not modified.
+func withoutChangePreviewURLs(cs map[string]ShapeChange) map[string]ShapeChange {
+	var out map[string]ShapeChange
+	for key, c := range cs {
+		if c.PreviewURL == "" {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(cs)
+		}
+		c.PreviewURL = ""
+		out[key] = c
+	}
+	if out == nil {
+		return cs
 	}
 	return out
 }

@@ -8695,7 +8695,7 @@ _INVENTORY_FORBIDDEN_SEGMENTS: [str] = ["env", "envFrom", "args", "command", "an
 # Keys that hold a pod template, container specs or one of the above: a
 # field may name a leaf under one, never copy it whole (pkg/deploy
 # inventoryForbiddenLeaves).
-_INVENTORY_FORBIDDEN_LEAVES: [str] = ["metadata", "spec", "status", "template", "labels", "containers", "initContainers", "ephemeralContainers", "volumes", "podSets", "replicatedJobs", "trainer", "initializer", "podTemplateOverrides", "podSpecOverrides", "conditions", "ownerReferences"]
+_INVENTORY_FORBIDDEN_LEAVES: [str] = ["metadata", "spec", "status", "template", "labels", "containers", "initContainers", "ephemeralContainers", "volumes", "podSets", "replicatedJobs", "trainer", "initializer", "podTemplateOverrides", "podSpecOverrides", "conditions", "ownerReferences", "jobTemplate", "containerStatuses", "initContainerStatuses", "ephemeralContainerStatuses", "state", "lastState", "terminated", "waiting"]
 _INVENTORY_BUILTIN: [str] = ["nodes", "daemonsets", "deployments", "events"]
 
 # The reason a dotted inventory field path is refused, "" when it is fine.
@@ -8724,7 +8724,9 @@ schema InventoryObject:
 
     Never env values, args, commands, annotations or messages: a path
     through one of those keys is refused, and so is copying a pod template,
-    a container list or a whole spec/status (name its leaves). Conditions
+    a job template, a container list, a container's status or state, or a
+    whole spec/status (name its leaves). A map a field does copy is
+    stripped of those keys at any depth before it ships. Conditions
     (type, status, reason, lastTransitionTime) already ship for every row.
     """
     # The API group; "" is the core group (pods).
@@ -8738,8 +8740,10 @@ schema InventoryObject:
     # Empty reads every namespace.
     namespaces: [str] = []
     label_selector: str = ""
-    # Dotted paths copied when present ("spec.queueName"); a map named whole
-    # (a quantity map) is copied whole.
+    # Dotted paths copied when present ("spec.queueName"). A map named
+    # whole ships flattened to dotted keys, any key through a refused key
+    # dropped however deep (a quantity map ships unchanged); a list never
+    # ships as a field, only declared under lists.
     fields: [str] = []
     # metadata.labels keys shipped beside the built-in ones.
     labels: [str] = []

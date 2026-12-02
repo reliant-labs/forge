@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -345,4 +346,142 @@ func otlpValue(v map[string]any) any {
 		return l
 	}
 	return nil
+}
+
+// sanitizeObjects declare what validation refuses (a container's statuses,
+// state and termination state, a CronJob's job template) and a CRD map
+// holding forbidden keys deep inside a list, so the projection alone is
+// what keeps the planted secrets out.
+func sanitizeObjects() []InventoryObject {
+	return []InventoryObject{
+		{Resource: "pods", Mode: "watch",
+			Fields: []string{"status.phase", "status.containerStatuses"},
+			Lists:  []InventoryList{{Path: "status.containerStatuses", Fields: []string{"name", "ports", "state", "lastState.terminated"}, Max: 2}}},
+		{Group: "batch", Resource: "cronjobs", Mode: "pull", Interval: "300s", Fields: []string{"spec.schedule", "spec.jobTemplate"}},
+		{Group: "acme.dev", Resource: "widgets", Mode: "watch", Fields: []string{"status.report"}},
+	}
+}
+
+// Validation refuses each of sanitizeObjects' composite declarations.
+func TestInventoryObjectsRefuseCompositesHoldingSecrets(t *testing.T) {
+	for _, tc := range []struct {
+		o    InventoryObject
+		want string
+	}{
+		{InventoryObject{Resource: "pods", Mode: "watch", Fields: []string{"status.containerStatuses"}}, `"containerStatuses" whole`},
+		{InventoryObject{Resource: "pods", Mode: "watch", Lists: []InventoryList{{Path: "status.containerStatuses", Fields: []string{"state.terminated"}, Max: 1}}}, `"terminated" whole`},
+		{InventoryObject{Resource: "pods", Mode: "watch", Lists: []InventoryList{{Path: "status.containerStatuses", Fields: []string{"state"}, Max: 1}}}, `"state" whole`},
+		{InventoryObject{Group: "batch", Resource: "cronjobs", Mode: "watch", Fields: []string{"spec.jobTemplate"}}, `"jobTemplate" whole`},
+	} {
+		if err := tc.o.validate(nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: err = %v, want one naming %s", tc.o, err, tc.want)
+		}
+	}
+}
+
+// Every value a declared field copies is flattened and stripped of the
+// forbidden keys, and a declared field never copies a list.
+func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
+	var all []string
+	for _, st := range inventoryStatements(sanitizeObjects()) {
+		all = append(all, st.(string))
+	}
+	joined := strings.Join(all, "\n")
+	for _, target := range []string{
+		`log.cache["out"]["status"]["containerStatuses"]`, `log.cache["out"]["spec"]["jobTemplate"]`, `log.cache["out"]["status"]["report"]`,
+		`log.cache["obj0_list0_0"]["state"]`, `log.cache["obj0_list0_1"]["lastState"]["terminated"]`,
+	} {
+		for _, want := range []string{"flatten(" + target + ") where IsMap(", "delete_matching_keys(" + target + ", "} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("no statement %s...", want)
+			}
+		}
+	}
+	if !strings.Contains(joined, `set(log.cache["out"]["spec"]["jobTemplate"], log.cache["obj"]["spec"]["jobTemplate"]) where log.cache["obj"]["spec"]["jobTemplate"] != nil and not IsList(`) {
+		t.Error("a declared field's copy is not guarded against a list")
+	}
+	if !strings.Contains(joined, `set(log.cache["obj0_list0_0"]["ports"], log.cache["obj"]["status"]["containerStatuses"][0]["ports"]) where log.cache["obj"]["status"]["containerStatuses"][0]["ports"] != nil and not IsList(`) {
+		t.Error("a declared list field holding a list is not dropped")
+	}
+	// A path through a forbidden segment copies nothing, validated or not.
+	for _, st := range inventoryStatements([]InventoryObject{{Resource: "pods", Mode: "watch", Fields: []string{"status.message"},
+		Lists: []InventoryList{{Path: "spec.containers.env", Fields: []string{"value"}, Max: 1}, {Path: "spec.containers", Fields: []string{"args"}, Max: 1}}}}) {
+		if s := st.(string); strings.Contains(s, `"message"]`) || strings.Contains(s, `"env"]`) || strings.Contains(s, `"args"]`) {
+			t.Errorf("statement copies through a forbidden segment: %s", s)
+		}
+	}
+	re := regexp.MustCompile(inventoryForbiddenKeyRE)
+	for key, want := range map[string]bool{
+		"message": true, "terminated.message": true, "spec.template.spec.containers.0.env.0.value": true,
+		"steps.0.data.token": true, "summary.note": true, "a.envFrom": true,
+		"terminated.reason": false, "nvidia.com/gpu": false, "messages": false, "spec.template.spec.containers.0.image": false,
+	} {
+		if re.MatchString(key) != want {
+			t.Errorf("forbidden-key match of %q = %v, want %v", key, !want, want)
+		}
+	}
+}
+
+// The projection, run by the pinned collector image over declarations
+// validation would refuse: no planted secret ships, while the safe leaves
+// beside them do (a map flattened to dotted keys).
+func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the pinned collector image in docker; runs in task test")
+	}
+	sample, err := os.ReadFile(filepath.Join("testdata", "inventory_sanitize_objects.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := filepath.Join(t.TempDir(), "in")
+	if err := os.Mkdir(in, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(in, "objects.log"), sample, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := collectorDoc{Receivers: map[string]map[string]any{"filelog": {
+		"include": []string{"/in/*.log"},
+		"operators": []any{
+			map[string]any{"type": "json_parser", "parse_to": "attributes"},
+			map[string]any{"type": "move", "from": "attributes.body", "to": "body"},
+			map[string]any{"type": "move", "from": "attributes.res", "to": `attributes["k8s.resource.name"]`},
+		},
+	}}}
+	proc := map[string]any{
+		"error_mode":     "silent",
+		"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(sanitizeObjects())}},
+	}
+	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: proc}, []string{inventoryProcessor}, in, "/in", "widget-last")
+	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != 3 {
+		t.Fatalf("collector exported %d records, want 3:\n%s\ncollector logs:\n%s", n, raw, logs)
+	}
+	for _, secret := range []string{"TERMINATED-MESSAGE-SECRET", "LAST-TERMINATED-MESSAGE-SECRET", "LIST-FIELD-MESSAGE-SECRET", "ANNOTATION-SECRET",
+		"COMMAND-SECRET", "ARG-SECRET", "ENV-VALUE-SECRET", "ENVFROM-SECRET", "NOTE-SECRET", "STEP-MESSAGE-SECRET", "DATA-SECRET"} {
+		if strings.Contains(raw, secret) {
+			t.Errorf("exported %s", secret)
+		}
+	}
+	got := map[string]string{}
+	for _, b := range exportedBodies(t, raw) {
+		j, _ := json.Marshal(b["body"])
+		got[b["resource"].(string)] = string(j)
+	}
+	for res, wants := range map[string][]string{
+		"pods": {`"phase":"Failed"`, `"containerStatuses":[{`, `"name":"node"`, `"terminated.reason":"OOMKilled"`,
+			`"lastState":{"terminated":{"exitCode":1,"finishedAt":"2026-11-20T09:59:00Z","reason":"Error"}}`},
+		"cronjobs": {`"schedule":"0 3 * * *"`, `"spec.backoffLimit":2`, `"spec.template.spec.containers.0.image":"ghcr.io/acme/eval:1.0"`},
+		"widgets":  {`"report":{"steps.0.name":"fetch","summary.ok":true}`},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(got[res], want) {
+				t.Errorf("%s row %s lacks %s", res, got[res], want)
+			}
+		}
+	}
+	// The pod's containerStatuses field (a list) and its ports list field
+	// never ship: the only containerStatuses is the declared list's.
+	if strings.Contains(got["pods"], `"ports"`) || strings.Count(got["pods"], `"containerStatuses"`) != 1 {
+		t.Errorf("pods row copies a list as a field: %s", got["pods"])
+	}
 }

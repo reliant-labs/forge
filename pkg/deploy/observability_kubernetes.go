@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -130,7 +131,23 @@ var inventoryForbiddenLeaves = map[string]bool{
 	"containers": true, "initContainers": true, "ephemeralContainers": true, "volumes": true,
 	"podSets": true, "replicatedJobs": true, "trainer": true, "initializer": true,
 	"podTemplateOverrides": true, "podSpecOverrides": true, "conditions": true, "ownerReferences": true,
+	"jobTemplate": true, "containerStatuses": true, "initContainerStatuses": true, "ephemeralContainerStatuses": true,
+	"state": true, "lastState": true, "terminated": true, "waiting": true,
 }
+
+// inventoryForbiddenKeyRE matches a flattened key ("a.b.0.c") with a
+// forbidden segment anywhere in it. Validation refuses only what a
+// declaration names, and a CRD's field can hold anything, so a declared
+// field whose value is a map is flattened and every key this matches
+// deleted before it ships, however deep it sat (maps inside lists too).
+var inventoryForbiddenKeyRE = func() string {
+	keys := make([]string, 0, len(inventoryForbiddenSegments))
+	for k := range inventoryForbiddenSegments {
+		keys = append(keys, regexp.QuoteMeta(k))
+	}
+	sort.Strings(keys)
+	return `(^|\.)(` + strings.Join(keys, "|") + `)(\.|$)`
+}()
 
 var inventorySegmentRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
@@ -169,8 +186,10 @@ type InventoryObject struct {
 	// Namespaces limits the read; empty reads every namespace.
 	Namespaces    []string `json:"namespaces,omitempty"`
 	LabelSelector string   `json:"labelSelector,omitempty"`
-	// Fields are dotted paths ("spec.queueName") copied when present; a
-	// map named whole is copied whole.
+	// Fields are dotted paths ("spec.queueName") copied when present. A
+	// map named whole ships flattened to dotted keys, any key through a
+	// forbidden segment dropped (a quantity map ships unchanged); a list
+	// never ships as a field, only declared under Lists.
 	Fields []string `json:"fields,omitempty"`
 	// Labels are metadata.labels keys shipped beside the global ones.
 	Labels []string        `json:"labels,omitempty"`
@@ -179,7 +198,7 @@ type InventoryObject struct {
 
 // InventoryList is a list of maps shipped element by element: each of the
 // first Max elements projected onto Fields (dotted paths into the element,
-// "state.terminated.reason").
+// "state.terminated.reason"), each copied as an InventoryObject field is.
 type InventoryList struct {
 	Path   string   `json:"path"`
 	Fields []string `json:"fields"`
@@ -258,7 +277,8 @@ func ottlPath(root string, keys ...string) string {
 //
 // Each declared InventoryObject adds its own fields, labels and lists,
 // applied only to rows whose `k8s.resource.name` attribute (k8sobjects')
-// is that object's resource. objects must have been validated.
+// is that object's resource. objects must have been validated, but what
+// a declared field copies is sanitized whatever was declared.
 func inventoryStatements(objects []InventoryObject) []any {
 	const raw, obj, out = `log.cache["raw"]`, `log.cache["obj"]`, `log.cache["out"]`
 	watch := "IsMap(" + raw + `["object"])`
@@ -278,10 +298,30 @@ func inventoryStatements(objects []InventoryObject) []any {
 		src := ottlPath(obj, path...)
 		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil"+and(cond))
 	}
+	// sanitize keeps a declared field's copied value inside the boundary
+	// validation draws only around the paths a declaration names: a map
+	// (a CRD's, or a known one such as a container's state) is flattened
+	// to dotted keys and every key through a forbidden segment deleted,
+	// however deep it sat, maps inside lists included. A flat map (a
+	// quantity map) ships unchanged.
+	sanitize := func(cond, target string) {
+		st = append(st,
+			"flatten("+target+") where IsMap("+target+")"+and(cond),
+			"delete_matching_keys("+target+", "+strconv.Quote(inventoryForbiddenKeyRE)+") where IsMap("+target+")"+and(cond))
+	}
+	// copyDeclared copies a declared field: never a list (a list ships
+	// element by element, declared under lists), and a map sanitized.
+	copyDeclared := func(cond string, path ...string) {
+		src := ottlPath(obj, path...)
+		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil and not IsList("+src+")"+and(cond))
+		sanitize(cond, ottlPath(out, path...))
+	}
 	// copyList copies the first max elements of the list at path, each
 	// projected onto fields: single keys in one map literal, nested paths
-	// set one by one into the element.
-	copyList := func(cond, key string, path []string, fields [][]string, max int) {
+	// set one by one into the element. A declared list's fields are all
+	// set one by one, each as copyDeclared copies a field (a list inside
+	// the literal would fail it, and the element with it).
+	copyList := func(cond, key string, path []string, fields [][]string, max int, declared bool) {
 		list := ottlPath(obj, path...)
 		var items []string
 		where := ""
@@ -294,7 +334,7 @@ func inventoryStatements(objects []InventoryObject) []any {
 			var kv []string
 			var nested [][]string
 			for _, f := range fields {
-				if len(f) == 1 {
+				if len(f) == 1 && !declared {
 					kv = append(kv, strconv.Quote(f[0])+": "+elem+ottlPath("", f[0]))
 				} else {
 					nested = append(nested, f)
@@ -302,8 +342,13 @@ func inventoryStatements(objects []InventoryObject) []any {
 			}
 			st = append(st, "set("+item+", {"+strings.Join(kv, ", ")+"})"+where)
 			for _, f := range nested {
-				src := ottlPath(elem, f...)
-				st = append(st, "set("+ottlPath(item, f...)+", "+src+") where "+src+" != nil"+and(cond))
+				src, dst := ottlPath(elem, f...), ottlPath(item, f...)
+				if !declared {
+					st = append(st, "set("+dst+", "+src+") where "+src+" != nil"+and(cond))
+					continue
+				}
+				st = append(st, "set("+dst+", "+src+") where "+src+" != nil and not IsList("+src+")"+and(cond))
+				sanitize(cond, dst)
 			}
 			items = append(items, item)
 			cmp := "=="
@@ -324,25 +369,44 @@ func inventoryStatements(objects []InventoryObject) []any {
 		for i, f := range l.fields {
 			fields[i] = []string{f}
 		}
-		copyList("", fmt.Sprintf("list%d", li), l.path, fields, l.max)
+		copyList("", fmt.Sprintf("list%d", li), l.path, fields, l.max, false)
+	}
+	// The statements never depend on validation for what they copy: a
+	// path through a forbidden segment is skipped (validation refuses it
+	// with the reason), and sanitize strips what a copied value holds.
+	split := func(p string) ([]string, bool) {
+		segs := strings.Split(p, ".")
+		for _, s := range segs {
+			if inventoryForbiddenSegments[s] {
+				return nil, false
+			}
+		}
+		return segs, true
 	}
 	for oi, o := range objects {
 		cond := `log.attributes["k8s.resource.name"] == ` + strconv.Quote(o.Resource)
 		for _, f := range o.Fields {
-			p, _ := inventoryPath(f, true)
-			copyField(cond, p...)
+			if p, ok := split(f); ok {
+				copyDeclared(cond, p...)
+			}
 		}
 		for _, l := range o.Labels {
 			copyField(cond, "metadata", "labels", l)
 		}
 		for li, l := range o.Lists {
-			path, _ := inventoryPath(l.Path, false)
+			path, ok := split(l.Path)
+			if !ok {
+				continue
+			}
 			var fields [][]string
 			for _, f := range l.Fields {
-				p, _ := inventoryPath(f, true)
-				fields = append(fields, p)
+				if p, ok := split(f); ok {
+					fields = append(fields, p)
+				}
 			}
-			copyList(cond, fmt.Sprintf("obj%d_list%d", oi, li), path, fields, l.Max)
+			if len(fields) > 0 {
+				copyList(cond, fmt.Sprintf("obj%d_list%d", oi, li), path, fields, l.Max, true)
+			}
 		}
 	}
 	st = append(st,

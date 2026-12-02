@@ -190,3 +190,31 @@ func TestServingOnlyEnvPushesNothingInsteadOfRefusing(t *testing.T) {
 		t.Fatal("an env with neither workloads nor models must still refuse --push")
 	}
 }
+
+// A model-only release has nothing to scan: both gates pass under enforce,
+// while a release naming no artifact at all stays "could not determine".
+func TestModelOnlyReleasePassesEvidenceGatesVersionOnlyDoesNot(t *testing.T) {
+	modern := &release.Provenance{ForgeVersion: "v1.20.0"}
+	rel := &release.Release{Version: "v1.7.0", Provenance: modern, Artifacts: map[string]release.Artifact{}}
+	for _, m := range []struct{ repo, variant, digest string }{{testModelRepo, release.ModelVariant("opt"), testModelDigest}, {testCarRepo, release.ModelcarVariant("opt"), testCarDigest}} {
+		n, a := release.ModelArtifact(m.repo, m.variant, m.digest, nil)
+		ref, _ := release.NotApplicableSBOMRef(n, a)
+		a.SBOM = &ref
+		rel.Artifacts[n] = a
+	}
+	pol := enforcePolicy()
+	pol.ProvenanceSBOM.Mode = release.DeliveryEnforce
+	gates, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: rel, Grades: pinnedVulnGrades(gatingPin, nil)}, fakeVulnSource{})
+	if err != nil {
+		t.Fatalf("a model-only release is refused: %v", err)
+	}
+	for _, g := range gates {
+		if g.Status != release.GateStatusPassed {
+			t.Errorf("gate %s = %s: %s", g.Name, g.Status, g.Summary)
+		}
+	}
+	empty := &release.Release{Version: "v1.7.0", Provenance: modern, Artifacts: map[string]release.Artifact{}}
+	if _, _, err := judge(t, vulnPromoteInput{Policy: pol, Release: empty, Grades: pinnedVulnGrades(gatingPin, nil)}, fakeVulnSource{}); vulnRefusalReason(t, err) != reasonVulnGateUnscanned {
+		t.Fatalf("a release naming nothing must stay unscanned: %v", err)
+	}
+}

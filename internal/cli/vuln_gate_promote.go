@@ -305,7 +305,13 @@ func judgeVulnGate(ctx context.Context, out io.Writer, in vulnPromoteInput, src 
 		}
 	}
 	scans, notes := found.Scans, found.Notes
-	if len(shippingArtifacts(rel)) == 0 {
+	if len(shippingArtifacts(rel)) == 0 && allArtifactsNotApplicable(rel) {
+		// Every artifact the release names is one no SBOM describes (a
+		// model-only release: its ModelPack and modelcar entries): there
+		// is nothing to scan, and each exemption is recorded with its
+		// reason (NotApplicable below). Judged as 0 of 0, a pass.
+		notes = append(notes, fmt.Sprintf("release %s names only artifacts no SBOM describes (%d): nothing to scan", in.Version, len(rel.Artifacts)))
+	} else if len(shippingArtifacts(rel)) == 0 {
 		// A release with no artifact an SBOM describes (a version-only
 		// record) has nothing scanned, which is "0 of 0 scanned" to the
 		// coverage arithmetic, and a pass. It is not: could not determine

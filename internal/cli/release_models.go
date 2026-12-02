@@ -153,3 +153,18 @@ func releaseModelsOf(ctx context.Context, env, version string) ([]release.ModelR
 func envReleasesOnlyModels(e *KCLEntities) bool {
 	return e != nil && len(e.Models) > 0 && len(e.Workloads) == 0 && len(e.Frontends) == 0
 }
+
+// allArtifactsNotApplicable reports whether rel names at least one artifact
+// and every one is something no SBOM describes (release.SBOMNotApplicable):
+// a model-only release. A release naming nothing is not one.
+func allArtifactsNotApplicable(rel *release.Release) bool {
+	if rel == nil || len(rel.Artifacts) == 0 {
+		return false
+	}
+	for name, a := range rel.Artifacts {
+		if _, na := release.SBOMNotApplicable(name, a); !na {
+			return false
+		}
+	}
+	return true
+}

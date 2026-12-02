@@ -193,7 +193,7 @@ func TestTemplateFix_BufBreakingIdempotencyKeepsTheExceptionWhenTheWorkflowStays
 			t.Fatal(err)
 		}
 		if err := os.Symlink(real, link); err != nil {
-			t.Skipf("symlinks unavailable: %v", err)
+			t.Fatalf("create workflow symlink fixture: %v", err)
 		}
 		if rep := run(t, dir); rep.Changed() {
 			t.Errorf("rewrote %v", rep.Rewrites)

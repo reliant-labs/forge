@@ -249,6 +249,14 @@ func TestGolangciLaneUnderScopeSkipsPatternsWithoutCompiledGo(t *testing.T) {
 		t.Skip("drives a fake golangci-lint through shell subprocesses; runs in task test")
 	}
 	root := noCompiledGoFixture(t)
+	// One pass at a time, so the runs land in the log in pass order: with a
+	// CPU share of 8 or more (a host with that many CPUs) the passes run at
+	// once (golangci_passes.go) and finish in either order, which made "run 0"
+	// the tagged pass on a 48-CPU host. The merge order this test is not
+	// about stays pass order either way.
+	share := golangciShare
+	golangciShare = func() int { return 1 }
+	t.Cleanup(func() { golangciShare = share })
 	for _, tc := range []struct {
 		name  string
 		scope []string

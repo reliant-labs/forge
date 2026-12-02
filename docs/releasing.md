@@ -171,8 +171,11 @@ What it does, in order:
    validates the version shape and that the tag does not already exist, and that
    every lint rollout row names a release that carries its rule (above);
 2. confirms against the module proxy that the version was never published at a
-   **different** commit (see below), then requires the latest full `ci.yml` run
-   at the exact commit being tagged to have succeeded. PR/merge-queue runs do not
+   **different** commit (see below), then requires the commit's full tests to be
+   proven green (`scripts/check-release-tests.sh`): first by forge main's gate, a
+   passing `ci-full-note/v1` note for that exact commit on `refs/notes/ci-full`
+   (control-plane's main-gate workflow writes it); else by the latest full
+   `ci.yml` run at the exact commit being tagged. PR/merge-queue runs do not
    count: every shard of `Test (unit I/N)` and `Test (internal/cli I/N)`, and
    `Test (-short whole tier, then guards)`, must each succeed, even if `CI gate`
    waived an existing red. Missing, queued, failed, or unreadable proof blocks

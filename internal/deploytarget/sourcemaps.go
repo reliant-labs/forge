@@ -208,6 +208,12 @@ func sourceTreeDigest(dir string) (string, error) {
 func extractSourcemaps(plan StagePlan) (int, error) {
 	public := plan.Sourcemaps == SourcemapsPublic
 	sidecar := SourcemapsDir(plan.StagingDir)
+	// The sidecar holds THIS build's maps only. The manifest indexes the
+	// whole directory, so a map an earlier build left there would be filed
+	// under this build id and uploaded again on every deploy after it.
+	if err := os.RemoveAll(sidecar); err != nil {
+		return 0, fmt.Errorf("clear sourcemap sidecar: %w", err)
+	}
 	if err := os.MkdirAll(sidecar, 0o755); err != nil {
 		return 0, fmt.Errorf("create sourcemap sidecar: %w", err)
 	}

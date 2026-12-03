@@ -41,6 +41,8 @@ type fakeClaimableControlPlane struct {
 	claimed bool
 	// token is what Start hands out.
 	token string
+	// claimURL is the claim link Start hands out; empty is a short fixed one.
+	claimURL string
 	// authSeen is the Authorization header of every non-claimable rpc.
 	authSeen []string
 	// startedWithAuth is true if StartClaimableDeploy ever carried a bearer.
@@ -142,7 +144,7 @@ func (f *fakeClaimableControlPlane) ServeHTTP(w http.ResponseWriter, r *http.Req
 			return
 		}
 		f.starts++
-		_, _ = w.Write([]byte(`{"accessToken":"` + f.token + `","orgId":"org-anon","claimUrl":"https://app.reliant.dev/claim#rcl_9f3KQe",` +
+		_, _ = w.Write([]byte(`{"accessToken":"` + f.token + `","orgId":"org-anon","claimUrl":"` + emptyAs(f.claimURL, "https://app.reliant.dev/claim#rcl_9f3KQe") + `",` +
 			`"expiresAt":"2026-10-29T14:02:00Z","purgeAfter":"2026-11-05T14:02:00Z","reused":false}`))
 		return
 	}

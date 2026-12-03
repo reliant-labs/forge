@@ -256,7 +256,11 @@ func unimportedIn(ctx context.Context, held checkoutLedger, projectDir, env stri
 		missing.Promotions++
 	}
 
-	haveReleases, err := ledgerReleaseVersions(ctx, l)
+	want := make(map[string]struct{}, len(held.Releases))
+	for _, r := range held.Releases {
+		want[r.Version] = struct{}{}
+	}
+	haveReleases, err := ledgerReleaseVersions(ctx, l, want)
 	if err != nil {
 		return missing, err
 	}
@@ -298,11 +302,25 @@ func ledgerPromotionIDs(ctx context.Context, env string, l envLedger) (map[strin
 	}
 }
 
-// ledgerReleaseVersions is the set of versions the selected ledger holds.
-func ledgerReleaseVersions(ctx context.Context, l envLedger) (map[string]struct{}, error) {
+// releaseVersionFinder is a release ledger that answers "which of these
+// versions do you hold" without reading every release whole: the hosted
+// ledger pages, and stops once each is found.
+type releaseVersionFinder interface {
+	HeldVersions(ctx context.Context, want map[string]struct{}) (map[string]struct{}, error)
+}
+
+// ledgerReleaseVersions is the subset of want the selected ledger holds.
+func ledgerReleaseVersions(ctx context.Context, l envLedger, want map[string]struct{}) (map[string]struct{}, error) {
 	have := map[string]struct{}{}
-	if l.Releases == nil {
+	if l.Releases == nil || len(want) == 0 {
 		return have, nil
+	}
+	if f, ok := l.Releases.(releaseVersionFinder); ok {
+		held, err := f.HeldVersions(ctx, want)
+		if err != nil {
+			return nil, fmt.Errorf("read releases from %s: %w", l.Releases.Location(), err)
+		}
+		return held, nil
 	}
 	all, err := l.Releases.List(ctx)
 	if err != nil {

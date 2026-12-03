@@ -49,6 +49,47 @@ func TestBeginLogIsPrivate(t *testing.T) {
 	}
 }
 
+// A session appends: a later deploy never erases how an earlier one went.
+// Past MaxLogBytes the log is rotated aside, never truncated.
+func TestBeginAppendsAndRotates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs", "prod", "deploy.log")
+	for _, line := range []string{"first run\n", "second run\n"} {
+		s, err := Begin(path, func() io.Writer { return io.Discard })
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Note(line)
+		if err := s.End(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "first run\nsecond run\n" {
+		t.Fatalf("deploy.log = %q, %v; want both runs", got, err)
+	}
+
+	old := MaxLogBytes
+	MaxLogBytes = 5
+	t.Cleanup(func() { MaxLogBytes = old })
+	for _, line := range []string{"third run\n", "fourth run\n"} {
+		s, err := Begin(path, func() io.Writer { return io.Discard })
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Note(line)
+		_ = s.End()
+	}
+	for file, want := range map[string]string{
+		path:        "fourth run\n",
+		path + ".1": "third run\n",
+		path + ".2": "first run\nsecond run\n",
+	} {
+		if got, _ := os.ReadFile(file); string(got) != want {
+			t.Errorf("%s = %q, want %q", filepath.Base(file), got, want)
+		}
+	}
+}
+
 func TestQuietSession(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".forge", "logs", "prod", "deploy.log")
 	var term bytes.Buffer

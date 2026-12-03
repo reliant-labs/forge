@@ -37,6 +37,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 // upTimingsSchema names the shape of one up-timings.jsonl line.
@@ -53,6 +55,9 @@ const (
 	upSpanFailed     = "failed"
 	upSpanSkipped    = "skipped"
 	upSpanIncomplete = "incomplete"
+	// upSpanRunning is a span still open when a snapshot was taken: a deploy's
+	// --json document is written before its run ends.
+	upSpanRunning = "running"
 )
 
 // upTimingsRecord is one line of .forge/logs/<env>/up-timings.jsonl.
@@ -94,6 +99,17 @@ type upPhaseRecord struct {
 	DurationMS int64  `json:"duration_ms"`
 	Status     string `json:"status"`
 	Error      string `json:"error,omitempty"`
+	// Target is what the phase worked on (a frontend, a tool), when its name
+	// does not say.
+	Target string `json:"target,omitempty"`
+	// Counters are what the phase moved: phasehook's bytes_downloaded,
+	// bytes_pushed, bytes_packed, files, source_maps.
+	Counters map[string]int64 `json:"counters,omitempty"`
+
+	// named is a span named by data (an artifact, a workload) rather than by
+	// forge: its name stays in the local record and is generalized in the
+	// trace sent off the machine (deploy_trace.go).
+	named bool
 }
 
 // upTimings records the spans of one run. Safe for concurrent use: the infra
@@ -108,6 +124,13 @@ type upTimings struct {
 	// failed is the first span that ended in an error: where a failed run
 	// failed, for its RESULT line.
 	failed string
+	// stage is the deploy stage now running (beginStage): a span opened at
+	// the top level nests under it, so a deploy's table reads build, then
+	// promote, then rollout, each with what it did. Nil for `forge env up`.
+	stage *upSpan
+	// onEnd, when set, is told about each span as it ends (a deploy writes
+	// it into deploy.log). Called without the lock held.
+	onEnd func(upPhaseRecord)
 }
 
 // failedStage is the name of the first span that ended in an error, or "".
@@ -131,6 +154,9 @@ type upSpan struct {
 	errMsg      string
 	ended       bool
 	discarded   bool
+	target      string
+	counters    map[string]int64
+	named       bool
 }
 
 func newUpTimings(now func() time.Time) *upTimings {
@@ -154,7 +180,7 @@ func withUpTimings(ctx context.Context, t *upTimings) context.Context {
 	if t == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, upSpanCtxKey{}, upSpanCtx{t: t})
+	return phasehook.With(context.WithValue(ctx, upSpanCtxKey{}, upSpanCtx{t: t}), phaseStarter)
 }
 
 func upSpanFrom(ctx context.Context) (upSpanCtx, bool) {
@@ -178,6 +204,16 @@ func startUpSpan(ctx context.Context, name string) (context.Context, *upSpan) {
 		return ctx, nil
 	}
 	return context.WithValue(ctx, upSpanCtxKey{}, upSpanCtx{t: c.t, parent: s}), s
+}
+
+// phaseStarter is the phasehook.Starter a recorder arms its context with, so
+// a package below cli (deploytarget, toolfetch) opens its spans in this run.
+func phaseStarter(ctx context.Context, name string) (context.Context, *phasehook.Span) {
+	c, s := startUpSpan(ctx, name)
+	if s == nil {
+		return ctx, nil
+	}
+	return c, phasehook.NewSpan(phasehook.Hooks{Add: s.Add, Target: s.Target, End: s.end})
 }
 
 // recordUpSpan records a span that already happened — a build whose start
@@ -239,6 +275,9 @@ func (t *upTimings) begin(parent *upSpan, name string) *upSpan {
 	if t.finished {
 		return nil
 	}
+	if parent == nil && t.stage != nil && !t.stage.ended {
+		parent = t.stage
+	}
 	path, parentPath := spanPath(parent, name)
 	s := &upSpan{t: t, name: path, parent: parentPath, start: t.now()}
 	t.spans = append(t.spans, s)
@@ -247,14 +286,92 @@ func (t *upTimings) begin(parent *upSpan, name string) *upSpan {
 
 func (t *upTimings) record(parent *upSpan, name string, start, end time.Time, status string, err error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.finished {
+		t.mu.Unlock()
 		return
 	}
+	if parent == nil && t.stage != nil && !t.stage.ended {
+		parent = t.stage
+	}
 	path, parentPath := spanPath(parent, name)
-	s := &upSpan{t: t, name: path, parent: parentPath, start: start, stop: end, ended: true}
+	// A recorded span is named by its subject (a build's artifact, a
+	// workload), never by forge.
+	s := &upSpan{t: t, name: path, parent: parentPath, start: start, stop: end, ended: true, named: true}
 	s.status, s.errMsg = spanOutcome(status, err)
 	t.spans = append(t.spans, s)
+	hook, rec := t.onEnd, s.recordLocked(t.origin)
+	t.mu.Unlock()
+	if hook != nil {
+		hook(rec)
+	}
+}
+
+// beginStage starts a deploy stage (plan, build, promote, rollout): it ends
+// the stage before it and opens a top-level span the spans opened at the top
+// level from then on nest under. Entering the stage already running does
+// nothing.
+func (t *upTimings) beginStage(name string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	prev := t.stage
+	if prev != nil && !prev.ended && prev.name == name {
+		t.mu.Unlock()
+		return
+	}
+	t.stage = nil
+	t.mu.Unlock()
+	prev.end(nil)
+	s := t.begin(nil, name)
+	t.mu.Lock()
+	t.stage = s
+	t.mu.Unlock()
+}
+
+// recordLocked is s as a record, its times relative to origin. Called with
+// s.t.mu held.
+func (s *upSpan) recordLocked(origin time.Time) upPhaseRecord {
+	stop, status := s.stop, s.status
+	if !s.ended {
+		stop, status = s.t.now(), upSpanRunning
+	}
+	rec := upPhaseRecord{
+		Name: s.name, Parent: s.parent,
+		StartMS:    s.start.Sub(origin).Milliseconds(),
+		DurationMS: stop.Sub(s.start).Milliseconds(),
+		Status:     status, Error: s.errMsg, Target: s.target, named: s.named,
+	}
+	if len(s.counters) > 0 {
+		rec.Counters = make(map[string]int64, len(s.counters))
+		for k, v := range s.counters {
+			rec.Counters[k] = v
+		}
+	}
+	return rec
+}
+
+// Add accumulates n on the span's counter (phasehook's counters).
+func (s *upSpan) Add(counter string, n int64) {
+	if s == nil {
+		return
+	}
+	s.t.mu.Lock()
+	defer s.t.mu.Unlock()
+	if s.counters == nil {
+		s.counters = map[string]int64{}
+	}
+	s.counters[counter] += n
+}
+
+// Target names what the span worked on.
+func (s *upSpan) Target(name string) {
+	if s == nil {
+		return
+	}
+	s.t.mu.Lock()
+	defer s.t.mu.Unlock()
+	s.target = name
 }
 
 // spanOutcome resolves a span's status: an error always means failed, and an
@@ -279,14 +396,25 @@ func (s *upSpan) endWith(status string, err error) {
 		return
 	}
 	s.t.mu.Lock()
-	defer s.t.mu.Unlock()
 	if s.ended || s.t.finished {
+		s.t.mu.Unlock()
 		return
 	}
 	s.ended, s.stop = true, s.t.now()
 	s.status, s.errMsg = spanOutcome(status, err)
 	if err != nil && s.t.failed == "" {
 		s.t.failed = s.name
+	}
+	hook := s.t.onEnd
+	var rec upPhaseRecord
+	if hook != nil && !s.discarded {
+		rec = s.recordLocked(s.t.origin)
+	} else {
+		hook = nil
+	}
+	s.t.mu.Unlock()
+	if hook != nil {
+		hook(rec)
 	}
 }
 
@@ -325,14 +453,34 @@ func (t *upTimings) finish() (total time.Duration, phases []upPhaseRecord) {
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].start.Before(kept[j].start) })
 	phases = make([]upPhaseRecord, 0, len(kept))
 	for _, s := range kept {
-		phases = append(phases, upPhaseRecord{
-			Name: s.name, Parent: s.parent,
-			StartMS:    s.start.Sub(t.origin).Milliseconds(),
-			DurationMS: s.stop.Sub(s.start).Milliseconds(),
-			Status:     s.status, Error: s.errMsg,
-		})
+		phases = append(phases, s.recordLocked(t.origin))
 	}
 	return end.Sub(t.origin), phases
+}
+
+// snapshot is the spans so far, in start order, without ending the run: a
+// span still open reads as running, timed to now. Nil after finish.
+func (t *upTimings) snapshot() []upPhaseRecord {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.finished {
+		return nil
+	}
+	kept := make([]*upSpan, 0, len(t.spans))
+	for _, s := range t.spans {
+		if !s.discarded {
+			kept = append(kept, s)
+		}
+	}
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].start.Before(kept[j].start) })
+	phases := make([]upPhaseRecord, 0, len(kept))
+	for _, s := range kept {
+		phases = append(phases, s.recordLocked(t.origin))
+	}
+	return phases
 }
 
 // upTimingsRun is everything about the run the record carries besides its
@@ -456,6 +604,9 @@ func printTimingsRows(w io.Writer, phases []upPhaseRecord) {
 		if pd, ok := depth[p.Parent]; ok {
 			d, short = pd+1, strings.TrimPrefix(p.Name, p.Parent+"/")
 		}
+		if p.Target != "" {
+			short += " " + p.Target
+		}
 		depth[p.Name] = d
 		labels[i] = strings.Repeat("  ", d) + short
 		if n := len([]rune(labels[i])); n > width {
@@ -473,6 +624,9 @@ func printTimingsRows(w io.Writer, phases []upPhaseRecord) {
 		status := ""
 		if p.Status != upSpanOK {
 			status = "  " + p.Status
+		}
+		if c := phaseCountersText(p); c != "" {
+			status += "  " + c
 		}
 		_, _ = fmt.Fprintf(w, "  %-*s  @%7s  %8s%s\n", width, label, fmtUpDuration(p.StartMS), fmtUpDuration(p.DurationMS), status)
 	}

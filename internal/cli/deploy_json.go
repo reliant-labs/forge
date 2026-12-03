@@ -837,6 +837,15 @@ type deployJSONReport struct {
 	// explain, which does no work worth timing.
 	DurationMS int64 `json:"duration_ms,omitempty"`
 
+	// AttemptID is this deploy's attempt (deploy_record.go): the id of its
+	// line in .forge/logs/<env>/deploys.jsonl, of its trace, and of its
+	// control-plane attempt. Phases are its timed phases so far, in start
+	// order, each with its duration, status and the bytes or files it moved;
+	// one still running when the document was written says "running".
+	// Absent on a preview, which records none.
+	AttemptID string          `json:"attempt_id,omitempty"`
+	Phases    []upPhaseRecord `json:"phases,omitempty"`
+
 	// OK is true exactly when text mode would exit 0, and ExitCode is
 	// exactly the code text mode would produce. They are computed from the
 	// deploy's own returned error, so the two modes cannot disagree.
@@ -1292,6 +1301,17 @@ func (r *deployReport) setClaim(c *deployClaimJSON) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.doc.Claim = c
+}
+
+// setRun records the deploy run's attempt id and its phases so far.
+func (r *deployReport) setRun(run *deployRun) {
+	if r == nil || run == nil {
+		return
+	}
+	phases := run.phasesForReport()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.doc.AttemptID, r.doc.Phases = run.attemptID(), phases
 }
 
 // document returns a copy of the accumulated report.

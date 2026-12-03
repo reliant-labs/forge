@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/frontenddeps"
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 // This file owns the part of "ship a static frontend" that is the SAME
@@ -267,13 +269,24 @@ func runStagePlan(ctx context.Context, runner commandRunner, plan StagePlan) (St
 	if err := runFrontendBuild(ctx, runner, plan.Name, plan.FrontendDir, plan.InstallCmd, plan.BuildCmd, buildEnv); err != nil {
 		return StageResult{}, err
 	}
-	if err := assembleStaging(plan); err != nil {
+	_, assemble := phasehook.Start(ctx, "assemble")
+	assemble.Target(plan.Name)
+	err = assembleStaging(plan)
+	if err == nil {
+		assemble.Add(phasehook.Files, countFiles(plan.StagingDir))
+	}
+	assemble.End(err)
+	if err != nil {
 		return StageResult{}, fmt.Errorf("%s: assemble: %w", plan.Name, err)
 	}
 	res := StageResult{BuildID: plan.BuildID}
 	// Every mode but off files its maps: publish moves them out of the served
 	// tree, public copies them (and serves the originals).
+	_, extract := phasehook.Start(ctx, "sourcemaps-extract")
+	extract.Target(plan.Name)
 	n, err := extractSourcemaps(plan)
+	extract.Add(phasehook.Maps, int64(n))
+	extract.End(err)
 	if err != nil {
 		return StageResult{}, fmt.Errorf("%s: extract source maps: %w", plan.Name, err)
 	}
@@ -285,6 +298,18 @@ func runStagePlan(ctx context.Context, runner commandRunner, plan StagePlan) (St
 		return StageResult{}, fmt.Errorf("%s: %w", plan.Name, err)
 	}
 	return res, nil
+}
+
+// countFiles is how many regular files are under dir; 0 when it cannot be read.
+func countFiles(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			n++
+		}
+		return nil
+	})
+	return n
 }
 
 // withBuildIdentity records the build id on the plan and returns the env the
@@ -422,10 +447,18 @@ func printStagePlanBuild(w io.Writer, plan StagePlan) {
 // deploy, and build-only — so they can never drift on install command,
 // build command, or env semantics.
 func runFrontendBuild(ctx context.Context, runner commandRunner, name, frontendDir string, installCmd, buildCmd []string, extraEnv map[string]string) error {
-	if err := runInDir(ctx, runner, frontendDir, installEnv(), installCmd); err != nil {
+	installCtx, install := phasehook.Start(ctx, "frontend-install")
+	install.Target(name)
+	err := runInDir(installCtx, runner, frontendDir, installEnv(), installCmd)
+	install.End(err)
+	if err != nil {
 		return fmt.Errorf("frontend %s: install: %w", name, err)
 	}
-	if err := runInDir(ctx, runner, frontendDir, buildTimeEnv(extraEnv), buildCmd); err != nil {
+	buildCtx, build := phasehook.Start(ctx, "frontend-build")
+	build.Target(name)
+	err = runInDir(buildCtx, runner, frontendDir, buildTimeEnv(extraEnv), buildCmd)
+	build.End(err)
+	if err != nil {
 		return fmt.Errorf("frontend %s: build: %w", name, err)
 	}
 	return nil

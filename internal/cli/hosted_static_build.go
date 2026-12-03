@@ -10,6 +10,7 @@ import (
 	"github.com/reliant-labs/forge/internal/buildtarget"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 // hostedStaticPusher builds, packs and pushes one hosted frontend's site and
@@ -20,7 +21,11 @@ var hostedStaticPusher = func(ctx context.Context, projectDir, repository string
 	if err != nil {
 		return "", err
 	}
+	_, pack := startUpSpan(ctx, "pack")
+	pack.Target(fe.Name)
 	layer, err := deploytarget.PackStaticSiteTree(tree)
+	pack.Add(phasehook.BytesPacked, int64(len(layer)))
+	pack.end(err)
 	if err != nil {
 		return "", err
 	}
@@ -30,10 +35,22 @@ var hostedStaticPusher = func(ctx context.Context, projectDir, repository string
 	}
 	// The maps are filed BEFORE the site is pushed: a site that reaches the
 	// registry without its maps filed could be promoted unsymbolicatable.
-	if err := deploytarget.FileStageSourcemaps(ctx, fe.SourcemapPublisher, "build", fe.Project, fe.Name, res); err != nil {
+	fileCtx, file := startUpSpan(ctx, "sourcemaps-file")
+	file.Target(fe.Name)
+	file.Add(phasehook.Maps, int64(res.Sourcemaps))
+	err = deploytarget.FileStageSourcemaps(fileCtx, fe.SourcemapPublisher, "build", fe.Project, fe.Name, res)
+	file.end(err)
+	if err != nil {
 		return "", err
 	}
-	return deploytarget.PushStaticSiteArtifact(ctx, repository, layer)
+	pushCtx, push := startUpSpan(ctx, "push")
+	push.Target(fe.Name)
+	digest, err := deploytarget.PushStaticSiteArtifact(pushCtx, repository, layer)
+	if err == nil {
+		push.Add(phasehook.BytesPushed, int64(len(layer)))
+	}
+	push.end(err)
+	return digest, err
 }
 
 // buildHostedStaticSites is the BUILD half of a hosted frontend: every

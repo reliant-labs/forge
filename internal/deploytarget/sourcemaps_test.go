@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 const testMapJSON = `{"version":3,"sources":["../src/app.ts"],"sourcesContent":["export {}"],"names":[],"mappings":"AAAA"}`
@@ -499,5 +501,38 @@ func TestPlanAssetCarryNeverCarriesMaps(t *testing.T) {
 	}
 	if _, ok := carry["assets/old.js.map"]; ok {
 		t.Error("a source map must not be carried forward")
+	}
+}
+
+// A static build's phases are timed for whatever command records them
+// (phasehook): install and build, then the assembled tree with its file count
+// and the extraction with its map count.
+func TestRunStagePlanTimesItsPhases(t *testing.T) {
+	projectDir, _ := buildFixture(t)
+	plan := fixturePlan(t, projectDir, "")
+	var rec phasehook.Recorder
+	ctx := phasehook.With(context.Background(), rec.Start)
+	if _, err := runStagePlan(ctx, &fakeRunner{}, plan); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range rec.Spans() {
+		names = append(names, s.Name)
+		if !s.Ended || s.Err != nil || s.TargetOf != "web" {
+			t.Errorf("span %+v: want ended ok, target web", s)
+		}
+		switch s.Name {
+		case "assemble":
+			if s.Counters[phasehook.Files] != 9 {
+				t.Errorf("assemble counted %d files, want the 9 the build wrote", s.Counters[phasehook.Files])
+			}
+		case "sourcemaps-extract":
+			if s.Counters[phasehook.Maps] != 3 {
+				t.Errorf("extraction counted %d maps, want 3", s.Counters[phasehook.Maps])
+			}
+		}
+	}
+	if got, want := strings.Join(names, ","), "frontend-install,frontend-build,assemble,sourcemaps-extract"; got != want {
+		t.Errorf("phases = %s, want %s", got, want)
 	}
 }

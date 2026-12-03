@@ -58,17 +58,26 @@ func (s *Session) announce(w io.Writer) {
 
 var active atomic.Pointer[Session]
 
-// Begin starts a quiet session writing every step's full output to path
-// (created, with its directory; truncated). The file is the invoking user's
-// alone (0600): build tools can print credentials, and the log outlives the
-// deploy. out is where the one line per step goes, read at each write so a
-// caller that redirects stdout later is followed. End stops it. A session
-// already running is ended first.
-func Begin(path string, out func() io.Writer) (*Session, error) {
+// MaxLogBytes is the size past which OpenLog rotates a log before appending:
+// path becomes path.1, the old path.1 becomes path.2, and the oldest goes.
+var MaxLogBytes int64 = 32 << 20
+
+// logGenerations is how many rotated files OpenLog keeps beside the live one.
+const logGenerations = 2
+
+// OpenLog opens path for appending (created, with its directory), the
+// invoking user's alone (0600): build tools can print credentials, and the
+// log outlives the run. It never truncates: every run's output is kept, so a
+// later deploy cannot erase how an earlier one went. A file over MaxLogBytes
+// is rotated first.
+func OpenLog(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("build log: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err := RotateIfLarger(path, MaxLogBytes); err != nil {
+		return nil, fmt.Errorf("build log: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("build log: %w", err)
 	}
@@ -77,6 +86,36 @@ func Begin(path string, out func() io.Writer) (*Session, error) {
 	if err := f.Chmod(0o600); err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("build log: %w", err)
+	}
+	return f, nil
+}
+
+// RotateIfLarger moves path aside (path.1, path.2, …, keeping
+// logGenerations) when it is larger than limit. A missing file is no error.
+func RotateIfLarger(path string, limit int64) error {
+	fi, err := os.Stat(path)
+	if err != nil || fi.Size() <= limit {
+		return nil
+	}
+	for i := logGenerations; i > 1; i-- {
+		from := fmt.Sprintf("%s.%d", path, i-1)
+		if _, err := os.Stat(from); err == nil {
+			if err := os.Rename(from, fmt.Sprintf("%s.%d", path, i)); err != nil {
+				return err
+			}
+		}
+	}
+	return os.Rename(path, path+".1")
+}
+
+// Begin starts a quiet session writing every step's full output to path,
+// appended to what earlier runs left there (OpenLog). out is where the one
+// line per step goes, read at each write so a caller that redirects stdout
+// later is followed. End stops it. A session already running is ended first.
+func Begin(path string, out func() io.Writer) (*Session, error) {
+	f, err := OpenLog(path)
+	if err != nil {
+		return nil, err
 	}
 	if out == nil {
 		out = func() io.Writer { return os.Stdout }
@@ -114,6 +153,19 @@ func (s *Session) close() error {
 	err := s.file.Close()
 	s.file = nil
 	return err
+}
+
+// Note appends text to the session's log as it is, one write, so a line is
+// never split by a step writing at the same time. Safe on nil.
+func (s *Session) Note(text string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.file != nil {
+		_, _ = s.file.WriteString(text)
+	}
 }
 
 // Active is the running quiet session, or nil.

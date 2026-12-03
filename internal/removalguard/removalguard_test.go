@@ -1809,6 +1809,8 @@ var removals = []removal{
 					"internal/cli/up_telemetry_slow_test.go",
 					// forge's own CLI events (pkg/observe/cliev) post the same OTLP/JSON.
 					"pkg/observe/cliev/otlp.go",
+					// Deploy traces encode the same protocol-defined OTLP AnyValue field.
+					"internal/cli/deploy_trace.go",
 					// The telemetry translator's tests read the pinned collector's
 					// file exporter, which writes OTLP/JSON.
 					"pkg/telemetry/collector/otelcol_test.go",
@@ -3059,6 +3061,8 @@ func TestExternalProtocolAndReplacementAllowancesStayNarrow(t *testing.T) {
 		{"the seeder's column-name domain heuristics", "pkg/deploy/observability_kubernetes_objects_test.go", `v["stringValue"]`, false},
 		{"the seeder's column-name domain heuristics", "pkg/deploy/observability_kubernetes_objects_test.go", "integerLiteral", true},
 		{"the seeder's column-name domain heuristics", "pkg/deploy/other_test.go", `v["stringValue"]`, true},
+		{"the seeder's column-name domain heuristics", "internal/cli/deploy_trace.go", `StringValue *string ` + "`json:\"stringValue,omitempty\"`", false},
+		{"the seeder's column-name domain heuristics", "internal/cli/deploy_trace.go", "integerLiteral", true},
 		{"the seeder's column-name domain heuristics", "web-runtime/src/mock-values.ts", `kind: { case: "stringValue", value: v }`, false},
 		{"the seeder's column-name domain heuristics", "web-runtime/src/mock-values.ts", "function stringValue(col: string) {", true},
 		{"the seeder's column-name domain heuristics", "web-runtime/src/other.ts", `kind: { case: "stringValue", value: v }`, true},

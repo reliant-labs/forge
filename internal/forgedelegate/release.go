@@ -233,12 +233,16 @@ func (r *Release) Fetch(ctx context.Context, pin, dir string) error {
 	download := base + "/download/" + pin
 	fmt.Fprintf(r.logw(), "forge: downloading forge %s (%s, one time)\n", pin, asset)
 	archive := filepath.Join(dir, asset)
+	started := time.Now()
 	got, err := toolfetch.Download(ctx, client, download+"/"+asset, archive)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return noReleasef("could not download %s/%s: %v", download, asset, err)
+	}
+	if fi, serr := os.Stat(archive); serr == nil {
+		fmt.Fprintf(r.logw(), "forge: downloaded forge %s: %s\n", pin, toolfetch.Throughput(fi.Size(), time.Since(started)))
 	}
 
 	want, source, err := r.digest(ctx, client, pin, registry, download, asset, dir)

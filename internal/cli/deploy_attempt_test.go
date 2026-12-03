@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -285,7 +286,7 @@ func TestDeployAttemptTeeKeepsTheTail(t *testing.T) {
 	defer real.Close()
 	stream := real
 	a := &deployAttempt{}
-	a.tee(&stream, func(p []byte) { a.appendOutput(&a.pending, p, 8) })
+	a.tee(&stream, func(p []byte) { a.appendOutput(&a.pending, p, 8) }, nil)
 	if stream == real {
 		t.Fatal("a non-terminal stream was not captured")
 	}
@@ -319,5 +320,48 @@ func TestDeployAttemptPhaseChangeNudgesAHeartbeat(t *testing.T) {
 	a.finish(ctx, nil)
 	if rep := c.last(procReportDeployAttempt); rep == nil || rep["phase"] != "build" {
 		t.Errorf("heartbeat = %v", rep)
+	}
+}
+
+func TestAttemptLogDiscardsOversizedLines(t *testing.T) {
+	for _, newline := range []bool{false, true} {
+		t.Run(fmt.Sprintf("newline=%v", newline), func(t *testing.T) {
+			a := &deployAttempt{}
+			sink, flush := a.logLines()
+			sink([]byte("before\nAuthorization: Bearer "))
+			// A newline-free progress stream must not accumulate in memory,
+			// nor leave a secret-bearing suffix to upload at flush.
+			chunk := []byte(strings.Repeat("x", 32*1024) + "\r")
+			for i := 0; i < 128; i++ {
+				sink(chunk)
+			}
+			sink([]byte("credential-suffix"))
+			want := "before\n"
+			if newline {
+				sink([]byte("\nafter\nAuthorization: Bearer abcdefghij"))
+				want += "after\nAuthorization: Bearer <redacted>"
+			}
+			flush()
+			if got := a.pending.String(); got != want {
+				t.Errorf("pending = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// The captured log is redacted whole lines at a time: a claim link split
+// across two writes is still caught, and a last line with no newline is
+// redacted when the stream closes.
+func TestAttemptLogRedactsSplitLines(t *testing.T) {
+	a := &deployAttempt{}
+	sink, flush := a.logLines()
+	sink([]byte("  Claim:  https://app.reliant.dev/claim#rcl_Zk3pQ8vN1x"))
+	sink([]byte("T7bW2mR9cY4hL6sD0fJ5gA_uE-oIqKwXz\nAuthorization: Bearer abc"))
+	sink([]byte("defghij"))
+	flush()
+	got := a.pending.String()
+	want := "  Claim:  https://…/claim#<redacted>\nAuthorization: Bearer <redacted>"
+	if got != want {
+		t.Errorf("pending = %q, want %q", got, want)
 	}
 }

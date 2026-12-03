@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -22,6 +24,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/mlcollect"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // fakeGPUOperatorChart is run-ai/fake-gpu-operator's chart: it advertises
@@ -29,9 +32,43 @@ import (
 // GFD-style labels, and runs a DCGM-shaped exporter on :9400 (DaemonSet
 // gpu-operator/nvidia-dcgm-exporter, image .../status-exporter).
 const (
-	fakeGPUOperatorChart   = "oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator"
+	fakeGPUOperatorChart   = "ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator"
 	fakeGPUOperatorVersion = "0.2.1"
 )
+
+// requireFakeGPUOperatorChart pulls the fake-gpu-operator chart into a temp
+// dir before any cluster exists and returns the path of the .tgz to install.
+//
+// helm fetches an oci:// chart once, with no retry, so one i/o timeout from
+// ghcr.io failed this test on main (Actions run 47047131003). The pull goes
+// through testhost.PullImage's bounded retries; a registry that stays
+// unreachable through them skips the test naming it (testhost's rule for a
+// failure the host causes), and any other helm failure still fails.
+func requireFakeGPUOperatorChart(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	pull := func(ctx context.Context, ref string) error {
+		out, err := exec.CommandContext(ctx, "helm", "pull", "oci://"+ref,
+			"--version", fakeGPUOperatorVersion, "--destination", dir).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("helm pull oci://%s --version %s: %w: %s", ref, fakeGPUOperatorVersion, err, bytes.TrimSpace(out))
+		}
+		return nil
+	}
+	err := testhost.PullImage(context.Background(), pull, fakeGPUOperatorChart, testhost.DefaultPullPolicy)
+	var unreachable *testhost.RegistryUnreachableError
+	switch {
+	case errors.As(err, &unreachable):
+		t.Skipf("%v: %s", unreachable, testhost.NetworkFailureNote)
+	case err != nil:
+		t.Fatalf("the fake-gpu-operator chart did not pull: %v", err)
+	}
+	chart := filepath.Join(dir, "fake-gpu-operator-"+fakeGPUOperatorVersion+".tgz")
+	if _, err := os.Stat(chart); err != nil {
+		t.Fatalf("helm pull left no %s: %v", chart, err)
+	}
+	return chart
+}
 
 // TestE2EMLDiscoverAgainstFakeGPUs runs `forge ml discover` against a REAL
 // throwaway k3d cluster whose one node has fake NVIDIA GPUs from
@@ -65,6 +102,7 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	requireTool(t, "k3d", "kubectl", "helm", "docker")
 	requireDockerDaemon(t)
 	requireK3dImages(t)
+	chart := requireFakeGPUOperatorChart(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
@@ -157,8 +195,8 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 	// cluster is created with --disable=runtimes, so nothing re-applies it;
 	// remove any copy left from before that took effect and let the chart own it.
 	kubectl("delete", "runtimeclass", "nvidia", "--ignore-not-found")
-	runCluster(ctx, t, nil, "helm", "upgrade", "-i", "gpu-operator", fakeGPUOperatorChart,
-		"--kube-context", kctx, "--namespace", "gpu-operator", "--version", fakeGPUOperatorVersion,
+	runCluster(ctx, t, nil, "helm", "upgrade", "-i", "gpu-operator", chart,
+		"--kube-context", kctx, "--namespace", "gpu-operator",
 		"--wait", "--timeout", "8m")
 	gpus := mlWaitFor(ctx, t, 5*time.Minute, "nvidia.com/gpu capacity on "+node, func() (string, bool) {
 		out, _ := exec.CommandContext(ctx, "kubectl", "--context", kctx, "get", "node", node,

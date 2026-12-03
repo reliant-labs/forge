@@ -28,6 +28,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/internal/releasetimeline"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/topology"
 )
@@ -80,6 +81,13 @@ const (
 // hostedReleaseListLimit bounds a release listing. The promote plan orders
 // releases to decide a promote's DIRECTION; the server caps a page anyway.
 const hostedReleaseListLimit = 500
+
+// hostedReleasePageSize is how many releases one ListReleases call asks for.
+// A release carries its snapshot and every artifact, so one 500-release answer
+// outgrew the client's 8 MiB read limit and every prod ledger read failed
+// (2026-12-02). A listing pages instead, with next_before_release_id, and a
+// page this size stays far below the limit.
+const hostedReleasePageSize = 100
 
 // ─── Wire shapes (controlplane.v1) ───────────────────────────────────────────
 
@@ -841,6 +849,7 @@ type hostedStore struct {
 // hostedLedger binds both halves of an env's ledger to one client. project
 // and kind are the ledger env's control-plane address (see hostedEnvRefFor).
 func hostedLedger(client cloudCaller, endpoint, project string, kind deploytarget.HostedEnvKind) envLedger {
+	releasetimeline.DeclareListReleasesLimit(client)
 	s := &hostedStore{client: client, resolver: cloudEnvResolver{client: client, project: project}, endpoint: endpoint, project: project, kind: kind}
 	return envLedger{Bindings: s, Releases: s, Hosted: true}
 }
@@ -848,6 +857,7 @@ func hostedLedger(client cloudCaller, endpoint, project string, kind deploytarge
 // hostedLedgerForEnv is hostedLedger opened for one env (ref), so a write that
 // needs the env to exist can ensure it.
 func hostedLedgerForEnv(client cloudCaller, endpoint string, ref deploytarget.HostedEnvRef) envLedger {
+	releasetimeline.DeclareListReleasesLimit(client)
 	s := &hostedStore{client: client, resolver: cloudEnvResolver{client: client, project: ref.Project}, endpoint: endpoint,
 		project: ref.Project, kind: ref.Kind, env: ref.Name}
 	return envLedger{Bindings: s, Releases: s, Hosted: true}
@@ -1351,22 +1361,22 @@ func (s *hostedStore) RecordMigrations(ctx context.Context, version string, m re
 // List calls ListReleases and orders the result the way the file backend
 // does, so promote's direction logic sees one ordering whichever backend
 // answered.
+//
+// It holds the newest hostedReleaseListLimit releases, read a page at a time.
 func (s *hostedStore) List(ctx context.Context) ([]release.Release, error) {
-	var resp struct {
-		Releases []wireRelease `json:"releases"`
-	}
-	// Scoped to this project: promote's direction logic orders this list to
-	// decide whether a promote moves forward or back, and another project's
-	// versions interleaved into it would make that ordering meaningless.
-	req := map[string]any{"limit": hostedReleaseListLimit}
-	if s.project != "" {
-		req["project"] = s.project
-	}
-	if err := s.client.Call(ctx, procListReleases, req, &resp); err != nil {
+	var wires []wireRelease
+	err := s.eachReleasePage(ctx, func(page []wireRelease) bool {
+		wires = append(wires, page...)
+		return len(wires) < hostedReleaseListLimit
+	})
+	if err != nil {
 		return nil, err
 	}
-	out := make([]release.Release, 0, len(resp.Releases))
-	for _, w := range resp.Releases {
+	if len(wires) > hostedReleaseListLimit {
+		wires = wires[:hostedReleaseListLimit]
+	}
+	out := make([]release.Release, 0, len(wires))
+	for _, w := range wires {
 		r, err := releaseFromWire(w)
 		if err != nil {
 			return nil, err
@@ -1375,6 +1385,88 @@ func (s *hostedStore) List(ctx context.Context) ([]release.Release, error) {
 	}
 	topology.SortReleasesNewestFirst(out)
 	return out, nil
+}
+
+// HeldVersions is the subset of want this ledger holds. It pages newest first
+// through the WHOLE ledger, not List's newest 500, and stops as soon as every
+// wanted version has been seen: the unimported-ledger check needs to know a
+// version is there, and the versions it asks about are the oldest ones.
+func (s *hostedStore) HeldVersions(ctx context.Context, want map[string]struct{}) (map[string]struct{}, error) {
+	have := map[string]struct{}{}
+	if len(want) == 0 {
+		return have, nil
+	}
+	err := s.eachReleasePage(ctx, func(page []wireRelease) bool {
+		for _, w := range page {
+			if _, ok := want[w.Version]; ok {
+				have[w.Version] = struct{}{}
+			}
+		}
+		return len(have) < len(want)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return have, nil
+}
+
+// eachReleasePage calls fn with each page of this project's releases, newest
+// first, until fn returns false or the last page.
+//
+// Scoped to this project: promote's direction logic orders this list to
+// decide whether a promote moves forward or back, and another project's
+// versions interleaved into it would make that ordering meaningless.
+func (s *hostedStore) eachReleasePage(ctx context.Context, fn func([]wireRelease) bool) error {
+	before := ""
+	cursors := map[string]bool{}
+	for {
+		page, next, err := s.releasePage(ctx, hostedReleasePageSize, before)
+		if err != nil {
+			return err
+		}
+		// A full first page that names no next page is either a ledger of
+		// exactly one page or a control plane that predates the cursor (it
+		// ignores before_release_id and answers one page). Ask that one for
+		// the most it answers at once, as forge did before it paged.
+		if before == "" && next == "" && len(page) >= hostedReleasePageSize {
+			page, _, err = s.releasePage(ctx, hostedReleaseListLimit, "")
+			if err != nil {
+				return err
+			}
+			fn(page)
+			return nil
+		}
+		if !fn(page) || next == "" {
+			return nil
+		}
+		// A cursor seen before would page forever.
+		if cursors[next] {
+			return fmt.Errorf("the control plane's ListReleases named page %q twice", next)
+		}
+		cursors[next] = true
+		before = next
+	}
+}
+
+// releasePage is one ListReleases call: up to limit releases strictly older
+// than release id before ("" for the newest), and the cursor to the next
+// page, "" on the last.
+func (s *hostedStore) releasePage(ctx context.Context, limit int, before string) ([]wireRelease, string, error) {
+	var resp struct {
+		Releases []wireRelease `json:"releases"`
+		Next     string        `json:"nextBeforeReleaseId"`
+	}
+	req := map[string]any{"limit": limit}
+	if s.project != "" {
+		req["project"] = s.project
+	}
+	if before != "" {
+		req["beforeReleaseId"] = before
+	}
+	if err := s.client.Call(ctx, procListReleases, req, &resp); err != nil {
+		return nil, "", err
+	}
+	return resp.Releases, resp.Next, nil
 }
 
 // artifactsWithoutSize is a copy of artifacts with every Size cleared, for a

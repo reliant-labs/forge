@@ -46,6 +46,24 @@ type Cloud struct {
 	Project string
 }
 
+// MaxListReleasesResponseBytes bounds a ListReleases answer read, in place of
+// the control-plane client's 8 MiB default. Each release carries its snapshot
+// and every artifact: prod's 500 newest measured over 8 MiB (2026-12-02), and
+// every ledger read failed. Readers page well below that; this is the margin
+// for a page of unusually large releases, and stays a bound.
+const MaxListReleasesResponseBytes = 64 << 20
+
+// DeclareListReleasesLimit tells client, when it is a *cloud.Client (or
+// another client that bounds its reads per procedure), that a ListReleases
+// answer may be up to MaxListReleasesResponseBytes.
+func DeclareListReleasesLimit(client any) {
+	if d, ok := client.(interface {
+		DeclareResponseLimit(limit int64, procedures ...string)
+	}); ok {
+		d.DeclareResponseLimit(MaxListReleasesResponseBytes, procListReleases)
+	}
+}
+
 type wireGate struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
@@ -125,6 +143,7 @@ type wireActivity struct {
 // NewCloud reads a control plane's ledger for one forge project ("" for every
 // project's releases).
 func NewCloud(client Caller, project string) Cloud {
+	DeclareListReleasesLimit(client)
 	return Cloud{Client: client, Project: project}
 }
 

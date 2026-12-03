@@ -1602,10 +1602,18 @@ jobs:
       - name: Full Go license inventory (on failure)
         if: ${{ !cancelled() && steps.go-licenses.outcome == 'failure' }}
         run: ./scripts/check-licenses.sh --list
+      # A stalled registry socket (EIDLETIMEOUT after 8 minutes, run
+      # 47039922341) failed the whole job once: stall fast and retry.
       - name: Install web-runtime's npm dependencies
         if: ${{ !cancelled() }}
         working-directory: web-runtime
-        run: npm install --no-audit --no-fund
+        run: |
+          for attempt in 1 2 3; do
+            npm install --no-audit --no-fund --fetch-timeout=60000 && exit 0
+            echo "npm install attempt $attempt failed; retrying"
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: Check npm dependency licenses (web-runtime)
         id: npm-licenses
         if: ${{ !cancelled() }}

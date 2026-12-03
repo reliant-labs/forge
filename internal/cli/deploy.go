@@ -656,7 +656,11 @@ type deployCmdFlags struct {
 func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (err error) {
 	// The deploy attempt (deploy_attempt.go): every writing invocation is
 	// recorded on its env's control plane, best-effort, from here to exit.
+	// The deploy record (deploy_record.go) times every phase and mints the
+	// attempt id the control plane's attempt is opened under.
+	ctx, run := beginDeployRecord(ctx, envName, f)
 	ctx, attempt := beginDeployAttempt(ctx, envName, f)
+	attempt.adoptID(run.attemptID())
 	defer func() { attempt.finish(ctx, err) }()
 	// A preview writes nothing to any cluster, and that is enforced, not
 	// just intended: see cluster.WithWritesFenced and deploy_write_fence.go.
@@ -667,9 +671,15 @@ func dispatchDeployCmd(ctx context.Context, envName string, f deployCmdFlags) (e
 		defer reserveStdoutForJSON()()
 	}
 	// One line per build step, the full output in a file (buildlog).
-	if session := beginDeployBuildLog(envName, f); session != nil {
+	session := beginDeployBuildLog(envName, f)
+	if session != nil {
 		defer func() { _ = session.End() }()
 	}
+	// Each phase's end line and this process's output go to deploy.log too;
+	// the record is written, and the table printed, first thing on the way
+	// out.
+	run.openLog(session)
+	defer func() { run.finish(ctx, err, attempt) }()
 	if err := refuseDeployRenderOptions(envName, f.renderOptions); err != nil {
 		return err
 	}
@@ -1373,6 +1383,7 @@ func runDeployReported(ctx context.Context, envName string, report *deployReport
 	os.Stdout = realStdout
 
 	report.finish(deployErr, time.Since(start))
+	report.setRun(deployRunFrom(ctx))
 	// A failure writing the document must not mask the deploy's own verdict:
 	// the deploy result is what the caller acted on, so it wins.
 	if emitErr := report.emit(); emitErr != nil && deployErr == nil {

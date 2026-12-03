@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 // FrontendConfigJSName is the filename of the runtime config document
@@ -363,7 +364,9 @@ func (p FirebaseProvider) deployOne(ctx context.Context, fe FirebaseFrontend, dr
 	// generated firebase.json + .firebaserc.
 	fmt.Printf("  [firebase] %s: deploying to project=%s site=%s target=%s...\n",
 		plan.Stage.Name, fe.Spec.Project, fe.Spec.Site, fe.Spec.resolvedTarget())
-	if err := runInDir(ctx, runner, plan.DeployWorkdir, nil, plan.DeployCmd); err != nil {
+	if err := phasehook.Run(ctx, "upload", func(ctx context.Context) error {
+		return runInDir(ctx, runner, plan.DeployWorkdir, nil, plan.DeployCmd)
+	}); err != nil {
 		return fmt.Errorf("firebase %s: deploy: %w", plan.Stage.Name, err)
 	}
 	fmt.Printf("  [firebase] %s: deployed.\n", plan.Stage.Name)

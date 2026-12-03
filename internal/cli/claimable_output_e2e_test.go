@@ -87,8 +87,36 @@ func TestClaimableDeploy_OutputIsQuietAndLeavesDockerConfigAlone(t *testing.T) {
 	// depend on test order (a focused run prints it; CI's shard may not).
 	const portNote = "[devstack] env \"prod\" declares no local cluster or host process: allocate_port resolves to its base port and no port block is claimed\n"
 	remaining = strings.Replace(remaining, portNote, "", 1)
+	// Every writing deploy ends with its phase table (deploy_record.go),
+	// asked for by the owner so a slow deploy says where its time went.
+	// Require it, and budget it separately like the origin note: it lists
+	// only phases of a second or more, so it stays a handful of lines.
+	table := deployTimingsBlock(remaining)
+	if table == "" {
+		t.Errorf("the output lacks the deploy's phase table:\n%s", all)
+	} else if len(table) > 800 {
+		t.Errorf("the phase table is %d bytes, over its 800-byte budget:\n%s", len(table), table)
+	}
+	remaining = strings.Replace(remaining, table, "", 1)
 	// 8.5 KB was the output before; it must not creep back.
 	if len(remaining) > 4500 {
 		t.Errorf("the output excluding the origin note is %d bytes, over the 4500-byte budget:\n%s", len(remaining), all)
 	}
+}
+
+// deployTimingsBlock is the "[deploy] timings" table in out: its header and
+// the indented rows under it.
+func deployTimingsBlock(out string) string {
+	start := strings.Index(out, "\n[deploy] timings — ")
+	if start < 0 {
+		return ""
+	}
+	end := start + 1
+	for _, line := range strings.SplitAfter(out[start+1:], "\n") {
+		if end > start+1 && !strings.HasPrefix(line, "  ") {
+			break
+		}
+		end += len(line)
+	}
+	return out[start:end]
 }

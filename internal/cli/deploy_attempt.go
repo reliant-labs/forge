@@ -231,7 +231,9 @@ func attachDeployAttempt(ctx context.Context, env string, l envLedger) {
 		return
 	}
 	a.client = store.client
-	a.id = newAttemptID()
+	if a.id == "" {
+		a.id = newAttemptID()
+	}
 	req := map[string]any{
 		"id":              a.id,
 		"project":         store.project,
@@ -339,8 +341,23 @@ func (a *deployAttempt) progress() (opened bool, phase string) {
 	return a.opened, a.phase
 }
 
+// adoptID opens the attempt, when it opens, under id: the deploy record's
+// (deploy_record.go), so the local record, its trace and the control plane's
+// attempt share one id. Nil-safe; "" keeps a fresh id at open.
+func (a *deployAttempt) adoptID(id string) {
+	if a == nil || id == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.opened {
+		a.id = id
+	}
+}
+
 // noteDeployPhase records that the invocation entered a phase.
 func noteDeployPhase(ctx context.Context, phase string) {
+	beginDeployStage(ctx, phase)
 	deployAttemptFrom(ctx).set(func(a *deployAttempt) { a.phase = phase })
 	deployOutcomeFrom(ctx).set(func(o *deployOutcome) { o.phase = phase })
 }

@@ -62,6 +62,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -582,7 +583,9 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 	// forge. Once the delegate has run, its result is the command's result —
 	// re-running a stop under this forge after the pinned one failed part way
 	// would hide that failure behind a second, incompatible attempt.
+	resolveStarted := time.Now()
 	res, err := resolveTarget(ctx, w, projectRoot, t)
+	resolved := handoffTiming{Started: resolveStarted, Took: time.Since(resolveStarted), Kind: res.Kind, Want: t.String()}
 	if err != nil {
 		if mode == handOffPreferred {
 			// Run this forge; checkForgePinSkew prints the skew warning.
@@ -608,7 +611,7 @@ func handOff(ctx context.Context, w io.Writer, inv invocation, projectRoot strin
 	} else if pinNoticeDue("handoff", projectRoot, t.String(), t.binary, inv.quiet) {
 		_, _ = fmt.Fprint(w, handOffNotice(t, res))
 	}
-	return true, execPinned(t, res, args, rewritten)
+	return true, execPinned(t, res, args, rewritten, resolved)
 }
 
 // localBuildHandOffNotice is handOffNotice for a forge built from a local
@@ -850,10 +853,13 @@ func delegateTargetFor(projectRoot string) (t delegateTarget, ok bool) {
 // delegate's exit status IS this process's, and it returns only when exec(2)
 // itself failed; on Windows it relays the delegate's exit status; a test seam
 // returns the delegate's error. Callers propagate that error unchanged.
-func execPinned(t delegateTarget, res forgedelegate.Result, args []string, respelled bool) error {
+func execPinned(t delegateTarget, res forgedelegate.Result, args []string, respelled bool, resolved handoffTiming) error {
 	env := forgedelegate.Env(t.String())
 	if respelled {
 		env = append(env, noDeprecationWarningsEnv+"=1")
+	}
+	if v := resolved.env(); v != "" {
+		env = append(env, handoffTimingEnv+"="+v)
 	}
 	return pinDelegateExec(res.Path, args, env)
 }

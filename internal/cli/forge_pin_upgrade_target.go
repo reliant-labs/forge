@@ -96,7 +96,7 @@ func handOffToUpgradeTarget(ctx context.Context, w io.Writer, inv invocation, pr
 			t.binary, Name(), t.pin, t.pin, res.Source)
 	}
 	args, rewritten := legacyArgs(args)
-	return true, execPinned(t, res, args, rewritten)
+	return true, execPinned(t, res, args, rewritten, handoffTiming{})
 }
 
 // withUpgradeTarget returns args with --to's value spelled as the canonical

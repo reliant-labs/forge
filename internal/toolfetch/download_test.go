@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 // Download is the package's fetch, exported for a caller that verifies the
@@ -44,6 +47,31 @@ func TestDownloadAndStatusError(t *testing.T) {
 	if _, err := f.download(context.Background(), srv.URL+"/gone", filepath.Join(dir, "gone2")); err == nil ||
 		!strings.HasSuffix(err.Error(), "HTTP 404 (from the mirror "+EnvMirror+"=https://mirror.example)") {
 		t.Errorf("mirror hint: %v", err)
+	}
+}
+
+// A download is a phase of the command that needed it: timed, with its size,
+// whatever command is recording (phasehook).
+func TestDownloadIsTimedWithItsSize(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("twelve bytes"))
+	}))
+	t.Cleanup(srv.Close)
+	var rec phasehook.Recorder
+	ctx := phasehook.With(context.Background(), rec.Start)
+	if _, err := Download(ctx, srv.Client(), srv.URL+"/kcl-v0.11.tar.gz", filepath.Join(t.TempDir(), "a")); err != nil {
+		t.Fatal(err)
+	}
+	spans := rec.Spans()
+	if len(spans) != 1 {
+		t.Fatalf("spans = %+v", spans)
+	}
+	if s := spans[0]; s.Name != "download" || s.TargetOf != "kcl-v0.11.tar.gz" || s.Counters[phasehook.BytesDownloaded] != 12 || !s.Ended || s.Err != nil {
+		t.Errorf("download span = %+v", s)
+	}
+	if got := Throughput(25<<20, 2*time.Second); got != "25.0 MB in 2s (12.5 MB/s)" {
+		t.Errorf("Throughput = %q", got)
 	}
 }
 

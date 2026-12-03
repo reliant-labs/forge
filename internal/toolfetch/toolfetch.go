@@ -156,6 +156,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -164,6 +165,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/goexec"
+	"github.com/reliant-labs/forge/internal/phasehook"
 	"github.com/reliant-labs/forge/internal/toolcache"
 	"github.com/reliant-labs/forge/pkg/toolpins"
 )
@@ -635,7 +637,12 @@ func (f *Fetcher) Ensure(ctx context.Context, t Tool) (Installed, error) {
 	}
 
 	readyFn := func(dir string) bool { _, ok := f.ready(t, dir); return ok }
-	dir, err := toolcache.Ensure(ctx, kindDir, f.key(t), readyFn, build)
+	// A cache miss is a phase of whatever command needed the tool: on a
+	// fresh machine it is often the slowest one (phasehook).
+	installCtx, span := phasehook.Start(ctx, "tool-install")
+	span.Target(t.Name + " " + t.Version)
+	dir, err := toolcache.Ensure(installCtx, kindDir, f.key(t), readyFn, build)
+	span.End(err)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -654,9 +661,13 @@ func (f *Fetcher) installRelease(ctx context.Context, t Tool, stage string) erro
 	fmt.Fprintf(f.log(), "fetching %s %s for %s (%s, verified against forge's pinned sha256)\n", t.Name, t.Version, f.platform(), url)
 
 	archive := filepath.Join(stage, asset)
+	started := time.Now()
 	got, err := f.download(ctx, url, archive)
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", t.Name, t.Version, err)
+	}
+	if fi, serr := os.Stat(archive); serr == nil {
+		fmt.Fprintf(f.log(), "fetched %s %s: %s\n", t.Name, t.Version, Throughput(fi.Size(), time.Since(started)))
 	}
 	if got != want {
 		return fmt.Errorf("%s %s: %w for %s\n  expected %s\n  got      %s\n"+
@@ -708,7 +719,14 @@ func (e *StatusError) Error() string { return fmt.Sprintf("download %s: HTTP %d"
 // bounded at 1 GiB: a response that keeps going is not a release archive. It
 // verifies nothing: the caller compares the sum to the one it trusts before
 // using a byte of dest.
-func Download(ctx context.Context, client *http.Client, url, dest string) (string, error) {
+func Download(ctx context.Context, client *http.Client, url, dest string) (sum string, err error) {
+	_, span := phasehook.Start(ctx, "download")
+	span.Target(path.Base(url))
+	defer func() { span.End(err) }()
+	return download(ctx, client, url, dest, span)
+}
+
+func download(ctx context.Context, client *http.Client, url, dest string, span *phasehook.Span) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("build request for %s: %w", url, err)
@@ -727,6 +745,7 @@ func Download(ctx context.Context, client *http.Client, url, dest string) (strin
 	}
 	hash := sha256.New()
 	n, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(resp.Body, maxArchiveBytes+1))
+	span.Add(phasehook.BytesDownloaded, n)
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
@@ -737,6 +756,17 @@ func Download(ctx context.Context, client *http.Client, url, dest string) (strin
 		return "", fmt.Errorf("download %s: larger than %d bytes, which no pinned archive is", url, maxArchiveBytes)
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// Throughput says how much a transfer moved and how fast: "25.3 MB in 2.1s
+// (12.0 MB/s)".
+func Throughput(n int64, took time.Duration) string {
+	mb := float64(n) / (1 << 20)
+	secs := took.Seconds()
+	if secs <= 0 {
+		return fmt.Sprintf("%.1f MB", mb)
+	}
+	return fmt.Sprintf("%.1f MB in %s (%.1f MB/s)", mb, took.Round(100*time.Millisecond), mb/secs)
 }
 
 // installGo builds t with `go install` into stage.

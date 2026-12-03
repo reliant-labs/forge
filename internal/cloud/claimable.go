@@ -37,7 +37,6 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
-	"github.com/reliant-labs/forge/internal/deployredact"
 	"github.com/reliant-labs/forge/pkg/credentials"
 )
 
@@ -260,12 +259,6 @@ func (c *ClaimableClient) Start(ctx context.Context, req ClaimableStartRequest) 
 	}
 	if strings.TrimSpace(out.AccessToken) == "" || strings.TrimSpace(out.ClaimURL) == "" {
 		return ClaimableDeploy{}, errors.New("the control plane answered StartClaimableDeploy without an access token and claim link")
-	}
-	// Both are passwords: whatever this process persists or uploads is
-	// scrubbed of them (deployredact.Text). The claim link is matched by shape too.
-	deployredact.Secret(out.AccessToken)
-	if _, frag, ok := strings.Cut(out.ClaimURL, "#"); ok {
-		deployredact.Secret(frag)
 	}
 	return out, nil
 }

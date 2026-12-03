@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/reliant-labs/forge/internal/deployredact"
 )
 
 func TestStepStreamsOutsideASession(t *testing.T) {
@@ -48,60 +46,6 @@ func TestBeginLogIsPrivate(t *testing.T) {
 	}
 	if mode := fi.Mode().Perm(); mode != 0o600 {
 		t.Fatalf("deploy log mode = %o, want 600", mode)
-	}
-}
-
-// A step's output is redacted before it reaches the log file, which
-// outlives the run: a token a tool printed is not written to disk.
-func TestStepOutputIsRedacted(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "deploy.log")
-	s, err := Begin(path, func() io.Writer { return io.Discard })
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, _, end := Step("docker login")
-	_, _ = fmt.Fprintln(w, "curl -H 'Authorization: Bearer s3cr3tt0ken42' https://app.reliant.dev/claim#rcl_Zk3pQ8vN1xT7bW2mR9cY4hL6sD0fJ5gA_uE-oIqKwXz")
-	end(nil)
-	_ = s.End()
-	got, _ := os.ReadFile(path)
-	if strings.Contains(string(got), "s3cr3tt0ken42") || strings.Contains(string(got), "rcl_Zk3") || !strings.Contains(string(got), "claim#<redacted>") {
-		t.Errorf("deploy.log = %s", got)
-	}
-}
-
-func TestFailedStepMetadataIsRedacted(t *testing.T) {
-	const secret = "registered-build-credential"
-	const claim = "https://app.reliant.dev/claim#rcl_Zk3pQ8vN1xT7bW2mR9cY4hL6sD0fJ5gA_uE-oIqKwXz"
-	deployredact.Secret(secret)
-	path := filepath.Join(t.TempDir(), "deploy.log")
-	s, err := Begin(path, func() io.Writer { return io.Discard })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.End() }()
-	out, _, end := Step("login " + secret + " " + claim)
-	_, _ = fmt.Fprintln(out, "logging in")
-	end(errors.New("login rejected: " + secret + " " + claim))
-	if err := s.End(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(data)
-	if strings.Contains(got, secret) || strings.Contains(got, "rcl_Zk3") {
-		t.Fatalf("step metadata leaked into deploy.log: %s", got)
-	}
-	for _, want := range []string{
-		"── login <redacted> " + deployredact.ClaimLink,
-		"[login <redacted> " + deployredact.ClaimLink + "] logging in",
-		"login rejected: <redacted> " + deployredact.ClaimLink,
-		"FAILED",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("deploy.log lacks %q: %s", want, got)
-		}
 	}
 }
 

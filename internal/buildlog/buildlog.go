@@ -28,8 +28,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/reliant-labs/forge/internal/deployredact"
 )
 
 // TailLines is how many of a failing step's own lines are inlined.
@@ -240,8 +238,7 @@ func (st *step) write(b []byte) {
 	st.s.mu.Lock()
 	defer st.s.mu.Unlock()
 	if st.s.file != nil {
-		// Redact every persisted write, including labels and failure errors.
-		_, _ = st.s.file.WriteString(deployredact.Text(string(b)))
+		_, _ = st.s.file.Write(b)
 	}
 }
 

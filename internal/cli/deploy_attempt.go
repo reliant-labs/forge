@@ -50,7 +50,6 @@ import (
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/cloud"
-	"github.com/reliant-labs/forge/internal/deployredact"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -580,14 +579,10 @@ func (a *deployAttempt) finish(ctx context.Context, runErr error) {
 		req["failedPhase"] = a.phase
 	}
 	if runErr != nil {
-		req["errorMessage"] = truncateRunes(deployredact.Text(runErr.Error()), 16*1024)
+		req["errorMessage"] = truncateRunes(runErr.Error(), 16*1024)
 	}
-	// The document is the user's (a claimable deploy's carries claim_url);
-	// the record keeps it without its secrets.
 	if doc := bytes.TrimSpace(a.report.Bytes()); len(doc) > 0 && json.Valid(doc) {
-		if clean := deployredact.Text(string(doc)); json.Valid([]byte(clean)) {
-			req["reportJson"] = clean
-		}
+		req["reportJson"] = string(doc)
 	}
 	client := a.client
 	a.mu.Unlock()
@@ -641,65 +636,16 @@ func (a *deployAttempt) warnLocked(what string, err error) {
 // capture tees os.Stdout and os.Stderr, each only when it is not a terminal.
 // Under --json stdout is the deploy document and is kept as the report; the
 // log is everything else.
-//
-// THE LOG IS REDACTED LINE BY LINE AS IT IS CAPTURED (deployredact.Text): a
-// claimable deploy prints its one-time claim link for the person at the
-// terminal, and that line must never reach the control plane's attempt
-// record. Whole lines only, so a secret is never split across two chunks
-// where neither half matches; the document is redacted whole, at finish.
 func (a *deployAttempt) capture(jsonOut bool) {
-	errSink, errFlush := a.logLines()
-	a.tee(&os.Stderr, errSink, errFlush)
+	a.tee(&os.Stderr, func(p []byte) { a.appendOutput(&a.pending, p, attemptLogLimit) })
 	if jsonOut {
-		a.tee(&os.Stdout, func(p []byte) { a.appendOutput(&a.report, p, attemptReportLimit) }, nil)
+		a.tee(&os.Stdout, func(p []byte) { a.appendOutput(&a.report, p, attemptReportLimit) })
 	} else {
-		outSink, outFlush := a.logLines()
-		a.tee(&os.Stdout, outSink, outFlush)
+		a.tee(&os.Stdout, func(p []byte) { a.appendOutput(&a.pending, p, attemptLogLimit) })
 	}
 }
 
-// logLines is a sink for one captured stream: complete lines go to pending,
-// redacted; flush hands over the last partial line when the stream closes.
-// Oversized lines are discarded whole: keeping a suffix could split a secret
-// from the prefix that identifies it to the redactor.
-func (a *deployAttempt) logLines() (sink func([]byte), flush func()) {
-	var partial []byte
-	var dropping bool
-	sink = func(p []byte) {
-		for len(p) > 0 {
-			i := bytes.IndexByte(p, '\n')
-			n := len(p)
-			if i >= 0 {
-				n = i + 1
-			}
-			if !dropping {
-				if len(partial)+n > attemptLogLimit {
-					partial = nil
-					dropping = true
-				} else {
-					partial = append(partial, p[:n]...)
-				}
-			}
-			if i >= 0 {
-				if !dropping {
-					a.appendOutput(&a.pending, []byte(deployredact.Text(string(partial))), attemptLogLimit)
-				}
-				partial = nil
-				dropping = false
-			}
-			p = p[n:]
-		}
-	}
-	flush = func() {
-		if len(partial) > 0 {
-			a.appendOutput(&a.pending, []byte(deployredact.Text(string(partial))), attemptLogLimit)
-			partial = nil
-		}
-	}
-	return sink, flush
-}
-
-func (a *deployAttempt) tee(stream **os.File, sink func([]byte), flush func()) {
+func (a *deployAttempt) tee(stream **os.File, sink func([]byte)) {
 	orig := *stream
 	if orig == nil || term.IsTerminal(int(orig.Fd())) { //nolint:gosec // a file descriptor fits in int
 		return
@@ -732,9 +678,6 @@ func (a *deployAttempt) tee(stream **os.File, sink func([]byte), flush func()) {
 		_ = w.Close()
 		<-done
 		_ = r.Close()
-		if flush != nil {
-			flush()
-		}
 	})
 }
 

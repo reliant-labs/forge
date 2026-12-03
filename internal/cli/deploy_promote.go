@@ -326,7 +326,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			if opts.JSON && errors.As(err, &refusal) {
 				plan.DeliveryGrants = refusal.Missing
 				plan.stamp(err)
-				if emitErr := emitJSONDocument(plan); emitErr != nil {
+				if emitErr := plan.emit(ctx); emitErr != nil {
 					return emitErr
 				}
 			}
@@ -381,7 +381,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			}
 			plan.stamp(nil)
 			if opts.JSON {
-				return emitJSONDocument(plan)
+				return plan.emit(ctx)
 			}
 			return nil
 		}
@@ -488,13 +488,20 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	}
 	plan.stamp(writeErr)
 	if opts.JSON {
-		if err := emitJSONDocument(plan); err != nil {
+		if err := plan.emit(ctx); err != nil {
 			return err
 		}
 		return writeErr
 	}
 	renderPromotePlanText(progressWriter(opts.JSON), plan)
 	return writeErr
+}
+
+// emit snapshots timings at emission, including work after the plan was computed.
+func (p *promotePlan) emit(ctx context.Context) error {
+	run := deployRunFrom(ctx)
+	p.AttemptID, p.Phases = run.attemptID(), run.phasesForReport()
+	return emitJSONDocument(p)
 }
 
 // followRecordedPromotion records every shipped stage even when follow-through

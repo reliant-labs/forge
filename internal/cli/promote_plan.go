@@ -440,6 +440,9 @@ type promotePlanTarget struct {
 // Extensions are ADDITIVE: new fields may be added; no field is renamed or
 // repurposed, so a consumer reading `images[].change` keeps working.
 type promotePlan struct {
+	// AttemptID and Phases identify and time the current writing deploy.
+	AttemptID string          `json:"attempt_id,omitempty"`
+	Phases    []upPhaseRecord `json:"phases,omitempty"`
 	// Env is the environment being promoted.
 	Env string `json:"env"`
 	// Kind is what this entry records. Always "promote" — kept in the

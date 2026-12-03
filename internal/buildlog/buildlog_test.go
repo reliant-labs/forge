@@ -49,6 +49,24 @@ func TestBeginLogIsPrivate(t *testing.T) {
 	}
 }
 
+// A step's output is redacted before it reaches the log file, which
+// outlives the run: a token a tool printed is not written to disk.
+func TestStepOutputIsRedacted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "deploy.log")
+	s, err := Begin(path, func() io.Writer { return io.Discard })
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, end := Step("docker login")
+	_, _ = fmt.Fprintln(w, "curl -H 'Authorization: Bearer s3cr3tt0ken42' https://app.reliant.dev/claim#rcl_Zk3pQ8vN1xT7bW2mR9cY4hL6sD0fJ5gA_uE-oIqKwXz")
+	end(nil)
+	_ = s.End()
+	got, _ := os.ReadFile(path)
+	if strings.Contains(string(got), "s3cr3tt0ken42") || strings.Contains(string(got), "rcl_Zk3") || !strings.Contains(string(got), "claim#<redacted>") {
+		t.Errorf("deploy.log = %s", got)
+	}
+}
+
 func TestQuietSession(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".forge", "logs", "prod", "deploy.log")
 	var term bytes.Buffer

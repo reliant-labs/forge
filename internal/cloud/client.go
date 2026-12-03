@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
+	"github.com/reliant-labs/forge/internal/deployredact"
 	"github.com/reliant-labs/forge/pkg/activity"
 )
 
@@ -262,6 +263,9 @@ func (c *Client) sendOnce(ctx context.Context, procedure string, body []byte, pr
 	// the day that format changed.
 	if token != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+token)
+		// A credential this process sends is never written to a log or a
+		// record it keeps or uploads (deployredact.Text).
+		deployredact.Secret(token)
 	}
 	// Forge-Via names the client to the server's activity stream
 	// (forge/pkg/activity): the same command reads "via CLI" from a

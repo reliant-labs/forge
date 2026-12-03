@@ -28,6 +28,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/deployredact"
 )
 
 // TailLines is how many of a failing step's own lines are inlined.
@@ -177,7 +179,9 @@ func (st *step) line(l string) {
 	if len(st.tail) > TailLines {
 		st.tail = st.tail[len(st.tail)-TailLines:]
 	}
-	st.write([]byte("[" + st.label + "] " + l + "\n"))
+	// The log is a file that outlives the run: no secret a tool printed (a
+	// bearer token, a claim link) is written to it (deployredact.Text).
+	st.write([]byte(deployredact.Text("["+st.label+"] "+l) + "\n"))
 }
 
 func (st *step) write(b []byte) {

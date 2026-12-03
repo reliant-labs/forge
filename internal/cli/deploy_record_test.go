@@ -57,11 +57,16 @@ func runRecordedDeploy(t *testing.T, runErr error) string {
 	push.Add(phasehook.BytesPushed, 3<<20)
 	push.End(nil)
 	fmt.Println("forge says: pushed web")
+	fmt.Println("  Claim:  https://app.reliant.dev/claim#" + recordClaimToken)
 	noteDeployPhase(ctx, "promote")
 	run.finish(ctx, runErr, nil)
 	_ = session.End()
 	return run.attemptID()
 }
+
+// recordClaimToken is a claim token of the real shape: a claimable deploy
+// prints its claim link, and neither deploy.log nor deploys.jsonl may keep it.
+const recordClaimToken = "rcl_Zk3pQ8vN1xT7bW2mR9cY4hL6sD0fJ5gA_uE-oIqKwXz"
 
 func readDeployRecords(t *testing.T) []deployRecord {
 	t.Helper()
@@ -90,7 +95,7 @@ func TestDeployRecordIsAppendOnly(t *testing.T) {
 	_, stderrPath := redirectStdio(t, dir)
 
 	first := runRecordedDeploy(t, nil)
-	second := runRecordedDeploy(t, errors.New("promote refused"))
+	second := runRecordedDeploy(t, errors.New("promote refused; claim it: https://app.reliant.dev/claim#"+recordClaimToken))
 	if first == second || !strings.HasPrefix(first, "att_") {
 		t.Fatalf("attempt ids %q, %q: want two distinct att_ ids", first, second)
 	}
@@ -102,7 +107,7 @@ func TestDeployRecordIsAppendOnly(t *testing.T) {
 	if recs[0].AttemptID != first || recs[1].AttemptID != second {
 		t.Errorf("lines are attempts %q, %q; want %q, %q", recs[0].AttemptID, recs[1].AttemptID, first, second)
 	}
-	if recs[0].Status != "ok" || recs[1].Status != "failed" || recs[1].Error != "promote refused" || recs[1].ExitCode == 0 {
+	if recs[0].Status != "ok" || recs[1].Status != "failed" || recs[1].Error != "promote refused; claim it: https://…/claim#<redacted>" || recs[1].ExitCode == 0 {
 		t.Errorf("outcomes = %+v / %+v", recs[0], recs[1])
 	}
 	r := recs[0]
@@ -130,6 +135,15 @@ func TestDeployRecordIsAppendOnly(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(".forge", "logs", "prod", "deploy.log"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	jsonl, _ := os.ReadFile(filepath.Join(".forge", "logs", "prod", deployRecordFile))
+	for name, b := range map[string][]byte{"deploy.log": log, deployRecordFile: jsonl} {
+		if strings.Contains(string(b), recordClaimToken) {
+			t.Errorf("%s keeps the claim token:\n%s", name, b)
+		}
+	}
+	if !strings.Contains(string(log), "Claim:  https://…/claim#<redacted>") {
+		t.Errorf("deploy.log lacks the redacted claim line:\n%s", log)
 	}
 	for _, want := range []string{
 		"═══ deploy " + first, "═══ deploy " + second,

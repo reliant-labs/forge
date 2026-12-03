@@ -42,6 +42,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/buildlog"
+	"github.com/reliant-labs/forge/internal/deployredact"
 )
 
 const (
@@ -172,7 +173,11 @@ func (w sessionWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// note appends text to deploy.log. A claimable deploy's claim link and any
+// credential this process holds never reach the file (deployredact.Text): the
+// terminal is where the user reads them.
 func (r *deployRun) note(text string) {
+	text = deployredact.Text(text)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.log != nil {
@@ -307,7 +312,10 @@ func (r *deployRun) record(ctx context.Context, runErr error, attempt *deployAtt
 		rec.Phases = []upPhaseRecord{}
 	}
 	if runErr != nil && outcome != attemptOutcomeSucceeded {
-		rec.Error = upTimingsErrLine(runErr.Error())
+		rec.Error = deployredact.Text(upTimingsErrLine(runErr.Error()))
+	}
+	for i := range rec.Phases {
+		rec.Phases[i].Error = deployredact.Text(rec.Phases[i].Error)
 	}
 	if o := deployOutcomeFrom(ctx); o != nil {
 		o.mu.Lock()

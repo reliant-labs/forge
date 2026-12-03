@@ -163,6 +163,8 @@ func (s *Session) Note(text string) {
 	if s == nil {
 		return
 	}
+	// Redacted like every step write: the file outlives the run.
+	text = deployredact.Text(text)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.file != nil {

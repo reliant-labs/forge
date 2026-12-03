@@ -33,7 +33,7 @@ The control plane accepts the exchange only for a repository it can tie to your
 org: the Reliant GitHub App must be installed on the repository's GitHub owner,
 with the repository selected, and an org admin must link that installation to
 the org in the web app's organization settings (Reliant cloud:
-https://forge.reliantlabs.io). Until then the exchange is refused with the
+https://app.reliantlabs.io). Until then the exchange is refused with the
 remedy in its message, and the step prints it on one line and stays green.
 
 A fork's pull request gets no OIDC token, so it skips the upload green. One
@@ -58,7 +58,7 @@ secret and pass it to the step:
 The secret, if set, overrides OIDC. A `deploy:write` token also works, so a CI
 that already deploys needs no new one. A person signed in to the web app mints
 it under Settings → API tokens (Reliant cloud:
-https://forge.reliantlabs.io/settings/tokens), then stores it:
+https://app.reliantlabs.io/settings/tokens), then stores it:
 
 ```bash
 gh secret set FORGE_CONTROL_PLANE_TOKEN

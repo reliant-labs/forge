@@ -382,7 +382,7 @@ deploys from CI instead of a laptop, and probes that mean "ready".
   checksums), runs `forge lint`, `forge env deploy staging --yes` and `forge obs check
   staging --wait`, with `FORGE_CONTROL_PLANE_TOKEN` a token with
   deploy:read,deploy:write that a person mints in the web app
-  (Settings → API tokens, https://forge.reliantlabs.io/settings/tokens). `ci`.
+  (Settings → API tokens, https://app.reliantlabs.io/settings/tokens). `ci`.
 - **Health endpoints.** Serve a readiness path that checks the database and a
   cheap liveness path, then `probes = tiers.Probes {readinessPath = "/readyz",
   livenessPath = "/healthz"}` in `workloads.k`.

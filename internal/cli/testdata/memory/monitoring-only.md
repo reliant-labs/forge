@@ -37,7 +37,7 @@ forge.yaml `envs:` names `prod`, `staging`. forge knows of them but does not dep
 
 ## Monitoring
 
-forge monitors this app in `prod`, `staging`: the app exports OpenTelemetry (traces, logs, metrics) to Reliant with a per-env ingest token, and forge reads it back. It needs a signed-in forge: under Reliant it already is; standalone, `forge login` (or a token in CI). Dashboards: https://forge.reliantlabs.io/forge/p/shop/observability.
+forge monitors this app in `prod`, `staging`: the app exports OpenTelemetry (traces, logs, metrics) to Reliant with a per-env ingest token, and forge reads it back. It needs a signed-in forge: under Reliant it already is; standalone, `forge login` (or a token in CI). Dashboards: https://app.reliantlabs.io/forge/p/shop/observability.
 
 ```bash
 forge obs status <env>          # what is wrong now

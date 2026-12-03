@@ -137,7 +137,7 @@ Reliant, the Reliant session it was minted from lacks it — grant it in Reliant
 (Settings → Access Tokens) or sign in again with `reliant auth login`; standalone,
 re-run `forge login`. If a fresh token still lacks it, your role has no grant —
 ask an org admin, who can mint a token with the scope in the web app (Settings →
-API tokens, https://forge.reliantlabs.io/settings/tokens); export it as the env's
+API tokens, https://app.reliantlabs.io/settings/tokens); export it as the env's
 declared token variable.
 
 ### Scopes for reading what a deployed app is doing
@@ -167,7 +167,7 @@ refuses it on every RPC. It is a whole credential: a token carrying it carries
 no other scope, acts as no person, is bound to nothing, and no wildcard resolves
 to it. Because it cannot ask the control plane for its org, the push names the
 org itself. A person mints the token in the web app (Settings → API tokens,
-https://forge.reliantlabs.io/settings/tokens); `forge cloud token create` does
+https://app.reliantlabs.io/settings/tokens); `forge cloud token create` does
 it from the CLI only on a control plane that admits a CLI login for token
 administration (Reliant cloud refuses one: exit 9, `person_session_required`):
 

@@ -572,7 +572,7 @@ with the same subcommands. That is a rename, not a design change.
 
 - Reads come from the control plane when the project records there, and from
   `.forge/tests/` otherwise. Text output ends with the console link
-  (`https://forge.reliantlabs.io/forge/p/<project>/tests`).
+  (`https://app.reliantlabs.io/forge/p/<project>/tests`).
 - **Exit codes** use the shared table (`internal/cli/exitcodes.go`). Coverage
   never decides one:
 
@@ -642,7 +642,7 @@ project schema <name>`:
   "flakes": [{ "test": "…", "verdict": "confirmed", "signal": "retry_pass" }],
   "upload": {
     "status": "ok",
-    "url": "https://forge.reliantlabs.io/forge/p/shop/tests/runs/01JD…",
+    "url": "https://app.reliantlabs.io/forge/p/shop/tests/runs/01JD…",
   },
   "suggested": [
     "reliant forge test coverage internal/billing --diff origin/main",

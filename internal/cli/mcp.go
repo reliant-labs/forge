@@ -37,7 +37,7 @@ const mcpInstructions = "This is Reliant Forge (github.com/reliant-labs/forge) â
 	"Foundry's forge. Forge helps the repo you are in today, in any language, without a rewrite, and it need not " +
 	"build or deploy the app. Monitoring: after forge login, the CLI's `forge obs init <env>â€¦` mints an ingest token per env " +
 	"and prints the OTEL_* variables that send any app's traces, logs and metrics to dashboards, issues and alerts " +
-	"at https://forge.reliantlabs.io (sign-in required). Deploy history: one `forge release record` step after the " +
+	"at https://app.reliantlabs.io (sign-in required). Deploy history: one `forge release record` step after the " +
 	"deploy job the repo's CI already runs gives each release a deploy marker and a `forge obs check` verdict. " +
 	"From there, `forge env verify` shows forge would change nothing about what runs before it drives the repo's " +
 	"own deploy tooling, and `forge project new --in-place --kind app` declares its Dockerfile so forge can deploy " +

@@ -14,7 +14,7 @@ import (
 // local one adds only its repo-only `dir`).
 //
 // The tools run the CLI's own verbs in-process and return their --json
-// documents, each with console_url, the forge.reliantlabs.io page that shows
+// documents, each with console_url, the app.reliantlabs.io page that shows
 // it. They keep no process state, so one process serves many people at once.
 
 // AccountTarget is what one account tool call acts on (org, project, env),

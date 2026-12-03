@@ -44,7 +44,7 @@ scope, the credential lacks it: under Reliant, grant it to your Reliant session
 (Settings → Access Tokens, or `reliant auth login`); standalone, run `forge login`.
 If a fresh token still lacks it, your role has no grant — an org admin can mint
 a token with `domain:read,domain:write` in the web app (Settings → API tokens,
-https://forge.reliantlabs.io/settings/tokens).
+https://app.reliantlabs.io/settings/tokens).
 
 ## `forge.OnCluster` keeps `Port.domains`
 

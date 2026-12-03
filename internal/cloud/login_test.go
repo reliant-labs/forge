@@ -114,10 +114,10 @@ func TestLoginScopes_PinsTheRequestedSet(t *testing.T) {
 // first-time account is walked through setup. It does so only for a web app
 // forge knows; another control plane's login keeps the plain page.
 func TestLoginSuccessHTML_ContinuesToTheWebApp(t *testing.T) {
-	page := LoginSuccessHTML("https://forge.reliantlabs.io")
+	page := LoginSuccessHTML("https://app.reliantlabs.io")
 	for _, want := range []string{
-		`http-equiv="refresh" content="2;url=https://forge.reliantlabs.io/apps"`,
-		`href="https://forge.reliantlabs.io/apps"`,
+		`http-equiv="refresh" content="2;url=https://app.reliantlabs.io/apps"`,
+		`href="https://app.reliantlabs.io/apps"`,
 		"Your terminal is signed in",
 	} {
 		if !strings.Contains(page, want) {

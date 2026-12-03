@@ -9,7 +9,7 @@ import (
 // DefaultConsoleURL is Reliant's forge console: where the dashboards, issues,
 // releases and alerts of a project on Reliant's control plane are. It is the
 // one place forge spells it; every printed link is built by Console.
-const DefaultConsoleURL = "https://forge.reliantlabs.io"
+const DefaultConsoleURL = "https://app.reliantlabs.io"
 
 // ConsoleURLEnv overrides the console base for every link forge prints (a
 // self-hosted or staging console).

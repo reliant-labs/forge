@@ -50,7 +50,7 @@ you alone, never for commits, issues or public places.
 | size                     | 125m CPU / 128 MiB per workload; Postgres 256 MiB of data               | billed sizes                                                                 |
 | outbound internet        | none: DNS and its own Postgres only (no LLM, payment or webhook calls)  | normal                                                                       |
 | secrets                  | none can be set                                                         | `reliant forge secret set`                                                   |
-| logs, traces, dashboards | none until claimed                                                      | https://forge.reliantlabs.io (signed in)                                     |
+| logs, traces, dashboards | none until claimed                                                      | https://app.reliantlabs.io (signed in)                                       |
 | cost                     | free                                                                    | static sites free in one org per person; a backend or database needs billing |
 
 Signed in already (`reliant forge login`, or inside Reliant)? `--claimable` is

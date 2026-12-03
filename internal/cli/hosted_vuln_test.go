@@ -735,7 +735,7 @@ func TestVulnListReadsTheControlPlane(t *testing.T) {
 	}
 	text, _, _ := h.exec("list", "prod")
 	for _, want := range []string{"vuln_gate (enforce): BLOCK: CVE-2026-1111", "not scanned: web (no SBOM recorded on the control plane)",
-		"→ https://forge.reliantlabs.io/forge/p/acme/vulnerabilities"} {
+		"→ https://app.reliantlabs.io/forge/p/acme/vulnerabilities"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}

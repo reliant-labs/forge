@@ -71,7 +71,7 @@ import (
 // defaultForgeConsole is where the forge console lives for Reliant cloud.
 // FORGE_CONSOLE_URL points the printed links at another one (a staging
 // console in front of a staging control plane).
-const defaultForgeConsole = "https://forge.reliantlabs.io"
+const defaultForgeConsole = "https://app.reliantlabs.io"
 
 // releaseRecordActorCI is the promotion actor a record made inside CI
 // carries: a named automation, as release.Actor documents.

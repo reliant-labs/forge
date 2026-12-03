@@ -23,7 +23,7 @@ deploy it. In an existing app, in any language, the server leads with:
   `OTEL_*` variables. Set them where
   the app runs and any OpenTelemetry SDK sends its traces, logs and metrics to
   dashboards, issues and alerts at
-  `https://forge.reliantlabs.io/forge/p/<project>/observability` (sign-in
+  `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in
   required).
 - **A deploy history from the CI the repo already has.** One
   `forge release record` step after the deploy job records each release, so
@@ -336,7 +336,7 @@ revokes it.
 | `benefits`, `why`, `skill_list`, `skill_search`, `skill_load`, `explain_error`             | as above                                     | no                                  |
 
 Every result is the CLI's `--json` document plus `console_url`, the page at
-https://forge.reliantlabs.io that shows it, as structured content and as text.
+https://app.reliantlabs.io that shows it, as structured content and as text.
 A tool both servers serve has one name and one input schema; the local one adds
 only `dir`. The hosted catalog tools serve the skills built into forge, with
 commands written for `forge`. Repo tools (`lint`, `generate`, `shapes`, `audit`,

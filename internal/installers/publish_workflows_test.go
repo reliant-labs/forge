@@ -30,35 +30,49 @@ func codeLines(body string) []string {
 	return out
 }
 
-// The tap's workflow runs on ubuntu-latest, whose Homebrew is installed but NOT
-// on PATH. A `brew` call before `brew shellenv` is "command not found", the job
-// fails, and no formula PR ever opens — which the first version of this file
-// did. The renderer's output is installed and tested before it reaches a PR.
-func TestTapWorkflowPutsBrewOnPathBeforeUsingIt(t *testing.T) {
-	lines := codeLines(readRepoFile(t, "docs/installers/update-forge-formula.yml"))
-	shellenv := -1
-	for i, line := range lines {
-		s := strings.TrimSpace(line)
-		if strings.Contains(s, "/home/linuxbrew/.linuxbrew/bin/brew shellenv") {
-			if shellenv < 0 {
-				shellenv = i
-			}
-			continue
-		}
-		if strings.HasPrefix(s, "brew ") && (shellenv < 0 || i < shellenv) {
-			t.Errorf("line %q calls brew before `eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"`", s)
-		}
+// docs/installers/update-forge-formula.yml mirrors the tap's formula workflow
+// (homebrew-reliant #142), so copying it into the tap must never bring back the
+// version it replaced: that one opened an approval-only pull request for every
+// release, nothing merged them, and `brew install reliant-labs/reliant/forge`
+// stayed at 1.1.0 for a month while forge reached 1.30.1. This pins the
+// self-publishing path: verify, then push with the tap's deploy key, close the
+// pull requests a newer bump supersedes, and alarm on staleness measured from
+// the first release the tap is missing.
+//
+// It also keeps an older lesson: ubuntu-latest's Homebrew is installed but NOT
+// on PATH, so a bare `brew` step is "command not found" and no formula ever
+// lands. Every brew call goes through the tap's brew-verify.sh, which puts it
+// on PATH first.
+func TestTapWorkflowMirrorPublishesThroughTheGate(t *testing.T) {
+	body := readRepoFile(t, "docs/installers/update-forge-formula.yml")
+	if !strings.Contains(body, "\n# ---- end of forge's header ----\n") {
+		t.Fatal("update-forge-formula.yml lost the line that ends forge's header; the text below it must stay byte-identical to the tap's workflow")
 	}
-	if shellenv < 0 {
-		t.Fatal("update-forge-formula.yml never puts Homebrew on PATH")
-	}
-	body := strings.Join(lines, "\n")
+	lines := codeLines(body)
+	code := strings.Join(lines, "\n")
 	for _, want := range []string{
-		"brew install --formula reliant-labs/reliant/forge",
-		"brew test reliant-labs/reliant/forge",
+		"types: [forge-release-published]", // scripts/release-forge.sh's dispatch
+		"schedule:",                        // the safety net for a lost dispatch
+		".github/scripts/render-forge-formula.sh",
+		".github/scripts/brew-verify.sh formula",
+		"ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}",
+		".github/scripts/publish.sh formula",
+		".github/scripts/supersede.sh formula",
+		".github/scripts/behind-since.sh reliant-labs/forge",
+		".github/scripts/staleness.sh forge",
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("update-forge-formula.yml no longer runs %q before opening the PR", want)
+		if !strings.Contains(code, want) {
+			t.Errorf("update-forge-formula.yml no longer runs %q", want)
+		}
+	}
+	// A pull request is publish.sh's fallback when the deploy key is missing,
+	// never the workflow's own way to publish.
+	if strings.Contains(code, "gh pr create") {
+		t.Errorf("update-forge-formula.yml opens a pull request itself; publishing goes through .github/scripts/publish.sh")
+	}
+	for _, line := range lines {
+		if s := strings.TrimSpace(line); strings.HasPrefix(s, "brew ") {
+			t.Errorf("line %q calls brew directly; go through .github/scripts/brew-verify.sh, which puts Homebrew on PATH", s)
 		}
 	}
 }

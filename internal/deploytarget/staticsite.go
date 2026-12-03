@@ -2,6 +2,8 @@ package deploytarget
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -99,6 +101,13 @@ type StaticSiteFrontend struct {
 
 	// Project is the forge project name (recorded in the source map manifest).
 	Project string
+
+	// Env is the environment this build is for. With the project it keys
+	// the staging dir (staticSiteStagingDir), so two projects, or two envs
+	// of one project, that name a frontend alike never assemble into, or
+	// file source maps from, the same tree. Deploy fills it from the group
+	// when empty.
+	Env string
 
 	// VersionEnvVar is the variable the bundle reads service.version from
 	// (NEXT_PUBLIC_APP_VERSION / VITE_APP_VERSION); forge injects the build id
@@ -298,7 +307,7 @@ type staticSitePlan struct {
 // StageInput. Structurally identical to FirebaseProvider.stageInput —
 // which is the point: both targets consume the same assembled tree.
 func (p StaticSiteProvider) stageInput(fe StaticSiteFrontend) StageInput {
-	staging := filepath.Join(os.TempDir(), "forge-static-site-"+fe.Name)
+	staging := staticSiteStagingDir(p.ProjectDir, fe)
 	return StageInput{
 		Name:               fe.Name,
 		Path:               fe.Path,
@@ -317,6 +326,24 @@ func (p StaticSiteProvider) stageInput(fe StaticSiteFrontend) StageInput {
 	}
 }
 
+// staticSiteStagingDir is where one frontend's tree is assembled:
+// forge-static-site-<frontend>-<key> under the temp dir, the key a hash of
+// the project's directory, its name and the env. Named by the frontend alone,
+// every project with a `web` frontend shared one tree and one source map
+// sidecar, so a deploy could assemble, or file, another project's output.
+func staticSiteStagingDir(projectDir string, fe StaticSiteFrontend) string {
+	dir := projectDir
+	if dir == "" {
+		dir = "."
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s", dir, fe.Project, fe.Env)
+	return filepath.Join(os.TempDir(), "forge-static-site-"+fe.Name+"-"+hex.EncodeToString(h.Sum(nil))[:12])
+}
+
 func (p StaticSiteProvider) buildPlan(fe StaticSiteFrontend) (staticSitePlan, error) {
 	stage, err := buildStagePlan(p.stageInput(fe))
 	if err != nil {
@@ -326,6 +353,9 @@ func (p StaticSiteProvider) buildPlan(fe StaticSiteFrontend) (staticSitePlan, er
 }
 
 func (p StaticSiteProvider) deployOne(ctx context.Context, fe StaticSiteFrontend, env string, dryRun bool) error {
+	if fe.Env == "" {
+		fe.Env = env
+	}
 	plan, err := p.buildPlan(fe)
 	if err != nil {
 		return shippedNothing(err)

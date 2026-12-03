@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -116,6 +117,78 @@ func TestRunStagePlanExtractsMapsIntoSidecar(t *testing.T) {
 	first := m.Files[0]
 	if first.Path != "app/assets/chunk-def.mjs" || first.Map != "app/assets/chunk-def.mjs.map" || len(first.SHA256) != 64 {
 		t.Errorf("manifest entry = %+v", first)
+	}
+}
+
+// Two builds back to back into one staging dir: the second's sidecar and
+// manifest hold only the second build's maps. The sidecar used to survive
+// between runs, so every map any earlier build left there was filed, and
+// uploaded, again under each new build id.
+func TestRunStagePlanSidecarHoldsOnlyThisBuildsMaps(t *testing.T) {
+	projectDir, _ := buildFixture(t)
+	plan := fixturePlan(t, projectDir, "")
+	if _, err := runStagePlan(context.Background(), &fakeRunner{}, plan); err != nil {
+		t.Fatal(err)
+	}
+
+	dist := filepath.Join(projectDir, "web", "dist")
+	if err := os.RemoveAll(dist); err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, dist, map[string]string{
+		"index.html":              "<html>2</html>",
+		"assets/index-xyz.js":     "console.log(2);\n//# sourceMappingURL=index-xyz.js.map\n",
+		"assets/index-xyz.js.map": testMapJSON,
+	})
+	res, err := runStagePlan(context.Background(), &fakeRunner{}, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Sourcemaps != 1 {
+		t.Errorf("second build extracted %d maps, want 1", res.Sourcemaps)
+	}
+	side := readTree(t, SourcemapsDir(plan.StagingDir))
+	want := []string{"app/assets/index-xyz.js.map", SourcemapManifestName}
+	got := make([]string, 0, len(side))
+	for rel := range side {
+		got = append(got, rel)
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("sidecar after second build = %v, want %v", got, want)
+	}
+	var m SourcemapManifest
+	if err := json.Unmarshal([]byte(side[SourcemapManifestName]), &m); err != nil {
+		t.Fatalf("manifest: %v", err)
+	}
+	if len(m.Files) != 1 || m.Files[0].Map != "app/assets/index-xyz.js.map" {
+		t.Errorf("second manifest files = %+v, want only this build's map", m.Files)
+	}
+}
+
+// The static-site staging dir is keyed by project and env as well as the
+// frontend: the same frontend name in another project or env never shares
+// a tree (or a source map sidecar) with this one.
+func TestStaticSiteStagingDirIsPerProjectAndEnv(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	fe := StaticSiteFrontend{Name: "web", Project: "acme", Env: "prod"}
+	base := staticSiteStagingDir(a, fe)
+	if got := staticSiteStagingDir(a, fe); got != base {
+		t.Errorf("not stable across calls: %s vs %s", got, base)
+	}
+	if !strings.HasPrefix(filepath.Base(base), "forge-static-site-web-") {
+		t.Errorf("staging dir %s does not name the frontend", base)
+	}
+	other := []string{
+		staticSiteStagingDir(b, fe),
+		staticSiteStagingDir(a, StaticSiteFrontend{Name: "web", Project: "acme", Env: "staging"}),
+		staticSiteStagingDir(a, StaticSiteFrontend{Name: "web", Project: "other", Env: "prod"}),
+	}
+	for _, o := range other {
+		if o == base {
+			t.Errorf("staging dir %s shared across projects or envs", o)
+		}
 	}
 }
 

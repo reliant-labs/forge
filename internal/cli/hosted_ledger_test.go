@@ -47,8 +47,12 @@ type fakeDeployService struct {
 	envs       map[string]string // name → id
 	releases   map[string]wireRelease
 	promotions map[string][]wirePromotion // env id → oldest first
-	calls      []string
-	auth       []string
+	// listReleasesLimits is the page size of every ListReleases call, in
+	// order; legacyListReleases answers it without a cursor.
+	listReleasesLimits []int
+	legacyListReleases bool
+	calls              []string
+	auth               []string
 
 	// The hosted deploy half (EnsureEnvironment / RecordBundle / GetStatus).
 	// bodies records every request body in order so a test can assert the
@@ -392,11 +396,44 @@ func (f *fakeDeployService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"release": rel, "recorded": true})
 
 	case "/controlplane.v1.DeployService/ListReleases":
-		var out []wireRelease
+		// The server's semantics: newest first by (cut time, id); `limit`
+		// unset or 0 is 50 and at most 500; `beforeReleaseId` is a keyset
+		// cursor (strictly older); nextBeforeReleaseId is empty on the
+		// last page. legacyListReleases answers as a control plane that
+		// predates the cursor: one page, no next.
+		newest := make([]wireRelease, 0, len(f.releases))
 		for _, rel := range f.releases {
-			out = append(out, rel)
+			newest = append(newest, rel)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"releases": out})
+		sort.Slice(newest, func(i, j int) bool {
+			if !newest[i].CreatedAt.Equal(newest[j].CreatedAt) {
+				return newest[i].CreatedAt.After(newest[j].CreatedAt)
+			}
+			return newest[i].ID > newest[j].ID
+		})
+		limit := 50
+		if lim, ok := body["limit"].(float64); ok && lim > 0 {
+			limit = min(int(lim), 500)
+		}
+		f.listReleasesLimits = append(f.listReleasesLimits, limit)
+		start := 0
+		if before := str("beforeReleaseId"); before != "" && !f.legacyListReleases {
+			start = len(newest) // foreign cursor ⇒ empty page
+			for i, rel := range newest {
+				if rel.ID == before {
+					start = i + 1
+					break
+				}
+			}
+		}
+		out, next := newest[start:], ""
+		if len(out) > limit {
+			out = out[:limit]
+			if !f.legacyListReleases {
+				next = out[len(out)-1].ID
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"releases": out, "nextBeforeReleaseId": next})
 
 	case "/controlplane.v1.DeployService/Promote":
 		envID, version := str("environmentId"), str("version")

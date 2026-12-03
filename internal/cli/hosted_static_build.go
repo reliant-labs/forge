@@ -284,6 +284,7 @@ func pushHostedStaticSite(ctx context.Context, projectDir string, entities *KCLE
 	// every env this artifact is promoted to shares, so the artifact stays
 	// environment-agnostic.
 	fe.Release = opts.release
+	fe.Env = opts.env
 	// A record left by an earlier build must not be mistaken for this one's.
 	if err := deploytarget.ClearSourcemapsState(projectDir, opts.env, f.Name); err != nil {
 		return "", "", fmt.Errorf("hosted static site %s: %w", f.Name, err)

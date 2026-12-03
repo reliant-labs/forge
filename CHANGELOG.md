@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.0] - 2026-12-03
+
+### Added
+
+- **deploy:** env deploy reports how long each phase took ([#3393](https://github.com/reliant-labs/forge/pull/3393))
+
 ## [v1.30.3] - 2026-12-03
 
 ### Fixed
@@ -10324,7 +10330,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.30.3...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.0...HEAD
+[v1.31.0]: https://github.com/reliant-labs/forge/compare/v1.30.3...v1.31.0
 [v1.30.3]: https://github.com/reliant-labs/forge/compare/v1.30.2...v1.30.3
 [v1.30.2]: https://github.com/reliant-labs/forge/compare/v1.30.1...v1.30.2
 [v1.30.1]: https://github.com/reliant-labs/forge/compare/v1.30.0...v1.30.1

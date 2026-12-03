@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.30.0] - 2026-12-03
+
+### Added
+
+- **observability:** KubernetesInventory collects declared extra objects, CRDs included, each with its own field allowlist ([#3375](https://github.com/reliant-labs/forge/pull/3375))
+- **ml:** training runs on Kueue and Kubeflow Trainer from forge's tested charts, with a TrainJob template skill ([#3376](https://github.com/reliant-labs/forge/pull/3376))
+
 ## [v1.29.1] - 2026-12-02
 
 ### Fixed
@@ -10298,7 +10305,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.29.1...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.30.0...HEAD
+[v1.30.0]: https://github.com/reliant-labs/forge/compare/v1.29.1...v1.30.0
 [v1.29.1]: https://github.com/reliant-labs/forge/compare/v1.29.0...v1.29.1
 [v1.29.0]: https://github.com/reliant-labs/forge/compare/v1.28.2...v1.29.0
 [v1.28.2]: https://github.com/reliant-labs/forge/compare/v1.28.1...v1.28.2

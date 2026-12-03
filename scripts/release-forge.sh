@@ -1178,9 +1178,11 @@ else
 fi
 
 # ── 9c. Homebrew ────────────────────────────────────────────────────
-# The tap's update-forge-formula.yml regenerates Formula/forge.rb from this
-# release's checksums.txt and opens a PR. Best effort: the release is already
-# out, and the tap can be dispatched by hand (docs/releasing.md, "Installers").
+# The tap's update-forge-formula.yml verifies this release's signature,
+# regenerates Formula/forge.rb from its checksums.txt and publishes it (a PR
+# needing one approval until the tap has its deploy key). Best effort: the
+# release is already out, the tap's 30-minute schedule picks up a lost
+# dispatch, and it can be run by hand (docs/releasing.md, "Installers").
 case "$VERSION" in
   *-*) ;; # a prerelease is not offered through brew
   *)

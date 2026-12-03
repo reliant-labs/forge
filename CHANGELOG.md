@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.1] - 2026-12-03
+
+### Fixed
+
+- **deploy:** the claim link is never written to deploy logs or sent with the attempt record ([#3394](https://github.com/reliant-labs/forge/pull/3394))
+- **deploy:** deploy.log and deploys.jsonl never keep the claim link ([#3396](https://github.com/reliant-labs/forge/pull/3396))
+
 ## [v1.31.0] - 2026-12-03
 
 ### Added
@@ -10330,7 +10337,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.1...HEAD
+[v1.31.1]: https://github.com/reliant-labs/forge/compare/v1.31.0...v1.31.1
 [v1.31.0]: https://github.com/reliant-labs/forge/compare/v1.30.3...v1.31.0
 [v1.30.3]: https://github.com/reliant-labs/forge/compare/v1.30.2...v1.30.3
 [v1.30.2]: https://github.com/reliant-labs/forge/compare/v1.30.1...v1.30.2

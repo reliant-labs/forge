@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.30.1] - 2026-12-03
+
+### Fixed
+
+- **cli:** console links point at app.reliantlabs.io ([#3385](https://github.com/reliant-labs/forge/pull/3385))
+
 ## [v1.30.0] - 2026-12-03
 
 ### Added
@@ -10305,7 +10311,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.30.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.30.1...HEAD
+[v1.30.1]: https://github.com/reliant-labs/forge/compare/v1.30.0...v1.30.1
 [v1.30.0]: https://github.com/reliant-labs/forge/compare/v1.29.1...v1.30.0
 [v1.29.1]: https://github.com/reliant-labs/forge/compare/v1.29.0...v1.29.1
 [v1.29.0]: https://github.com/reliant-labs/forge/compare/v1.28.2...v1.29.0

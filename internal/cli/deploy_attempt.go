@@ -232,7 +232,9 @@ func attachDeployAttempt(ctx context.Context, env string, l envLedger) {
 		return
 	}
 	a.client = store.client
-	a.id = newAttemptID()
+	if a.id == "" {
+		a.id = newAttemptID()
+	}
 	req := map[string]any{
 		"id":              a.id,
 		"project":         store.project,
@@ -340,8 +342,23 @@ func (a *deployAttempt) progress() (opened bool, phase string) {
 	return a.opened, a.phase
 }
 
+// adoptID opens the attempt, when it opens, under id: the deploy record's
+// (deploy_record.go), so the local record, its trace and the control plane's
+// attempt share one id. Nil-safe; "" keeps a fresh id at open.
+func (a *deployAttempt) adoptID(id string) {
+	if a == nil || id == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.opened {
+		a.id = id
+	}
+}
+
 // noteDeployPhase records that the invocation entered a phase.
 func noteDeployPhase(ctx context.Context, phase string) {
+	beginDeployStage(ctx, phase)
 	deployAttemptFrom(ctx).set(func(a *deployAttempt) { a.phase = phase })
 	deployOutcomeFrom(ctx).set(func(o *deployOutcome) { o.phase = phase })
 }
@@ -643,16 +660,35 @@ func (a *deployAttempt) capture(jsonOut bool) {
 
 // logLines is a sink for one captured stream: complete lines go to pending,
 // redacted; flush hands over the last partial line when the stream closes.
+// Oversized lines are discarded whole: keeping a suffix could split a secret
+// from the prefix that identifies it to the redactor.
 func (a *deployAttempt) logLines() (sink func([]byte), flush func()) {
 	var partial []byte
+	var dropping bool
 	sink = func(p []byte) {
-		partial = append(partial, p...)
-		i := bytes.LastIndexByte(partial, '\n')
-		if i < 0 {
-			return
+		for len(p) > 0 {
+			i := bytes.IndexByte(p, '\n')
+			n := len(p)
+			if i >= 0 {
+				n = i + 1
+			}
+			if !dropping {
+				if len(partial)+n > attemptLogLimit {
+					partial = nil
+					dropping = true
+				} else {
+					partial = append(partial, p[:n]...)
+				}
+			}
+			if i >= 0 {
+				if !dropping {
+					a.appendOutput(&a.pending, []byte(deployredact.Text(string(partial))), attemptLogLimit)
+				}
+				partial = nil
+				dropping = false
+			}
+			p = p[n:]
 		}
-		a.appendOutput(&a.pending, []byte(deployredact.Text(string(partial[:i+1]))), attemptLogLimit)
-		partial = append([]byte(nil), partial[i+1:]...)
 	}
 	flush = func() {
 		if len(partial) > 0 {

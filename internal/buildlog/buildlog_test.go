@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/deployredact"
 )
 
 func TestStepStreamsOutsideASession(t *testing.T) {
@@ -64,6 +66,83 @@ func TestStepOutputIsRedacted(t *testing.T) {
 	got, _ := os.ReadFile(path)
 	if strings.Contains(string(got), "s3cr3tt0ken42") || strings.Contains(string(got), "rcl_Zk3") || !strings.Contains(string(got), "claim#<redacted>") {
 		t.Errorf("deploy.log = %s", got)
+	}
+}
+
+func TestFailedStepMetadataIsRedacted(t *testing.T) {
+	const secret = "registered-build-credential"
+	const claim = "https://app.reliant.dev/claim#rcl_Zk3pQ8vN1xT7bW2mR9cY4hL6sD0fJ5gA_uE-oIqKwXz"
+	deployredact.Secret(secret)
+	path := filepath.Join(t.TempDir(), "deploy.log")
+	s, err := Begin(path, func() io.Writer { return io.Discard })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.End() }()
+	out, _, end := Step("login " + secret + " " + claim)
+	_, _ = fmt.Fprintln(out, "logging in")
+	end(errors.New("login rejected: " + secret + " " + claim))
+	if err := s.End(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if strings.Contains(got, secret) || strings.Contains(got, "rcl_Zk3") {
+		t.Fatalf("step metadata leaked into deploy.log: %s", got)
+	}
+	for _, want := range []string{
+		"── login <redacted> " + deployredact.ClaimLink,
+		"[login <redacted> " + deployredact.ClaimLink + "] logging in",
+		"login rejected: <redacted> " + deployredact.ClaimLink,
+		"FAILED",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("deploy.log lacks %q: %s", want, got)
+		}
+	}
+}
+
+// A session appends: a later deploy never erases how an earlier one went.
+// Past MaxLogBytes the log is rotated aside, never truncated.
+func TestBeginAppendsAndRotates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs", "prod", "deploy.log")
+	for _, line := range []string{"first run\n", "second run\n"} {
+		s, err := Begin(path, func() io.Writer { return io.Discard })
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Note(line)
+		if err := s.End(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "first run\nsecond run\n" {
+		t.Fatalf("deploy.log = %q, %v; want both runs", got, err)
+	}
+
+	old := MaxLogBytes
+	MaxLogBytes = 5
+	t.Cleanup(func() { MaxLogBytes = old })
+	for _, line := range []string{"third run\n", "fourth run\n"} {
+		s, err := Begin(path, func() io.Writer { return io.Discard })
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Note(line)
+		_ = s.End()
+	}
+	for file, want := range map[string]string{
+		path:        "fourth run\n",
+		path + ".1": "third run\n",
+		path + ".2": "first run\nsecond run\n",
+	} {
+		if got, _ := os.ReadFile(file); string(got) != want {
+			t.Errorf("%s = %q, want %q", filepath.Base(file), got, want)
+		}
 	}
 }
 

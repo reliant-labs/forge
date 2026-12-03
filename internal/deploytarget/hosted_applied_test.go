@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/cluster"
+	"github.com/reliant-labs/forge/internal/phasehook"
 	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 )
 
@@ -305,5 +306,36 @@ func TestHostedWaitDoesNotJudgeARedeployOnTheOldRevisionsFailure(t *testing.T) {
 	}
 	if strings.Contains(out, "ManagedSecretFailed") {
 		t.Errorf("the previous revision's failure leaked into the output:\n%s", out)
+	}
+}
+
+// A hosted wait is two phases: the platform applying the recorded bundle,
+// then the workloads becoming ready, each timed (phasehook).
+func TestHostedWaitTimesApplyThenReadiness(t *testing.T) {
+	cp := &appliedCP{
+		revisions:        []string{oldBundle, newBundle},
+		staleStatus:      imageRejectedStatus,
+		statusAfterApply: readyStatus(digestA)(0),
+	}
+	cp.fakeCP.status = readyStatus(digestA)
+	var rec phasehook.Recorder
+	p := HostedProvider{Client: cp, PollInterval: time.Millisecond, ApplyBudget: 5 * time.Second,
+		Rollout:      cluster.RolloutPolicy{Mode: cluster.RolloutWait, Timeout: 5 * time.Second},
+		RecordBundle: func(context.Context, string) (string, error) { return newBundle, nil }}
+	var err error
+	_ = captureStdout(t, func() {
+		err = p.Deploy(phasehook.With(context.Background(), rec.Start), hostedGroup("v1", map[string]string{"api": digestA}, v1alpha1.Resources{}))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans := rec.Spans()
+	if len(spans) != 2 || spans[0].Name != "platform-apply" || spans[1].Name != "readiness" {
+		t.Fatalf("spans = %+v, want platform-apply then readiness", spans)
+	}
+	for _, s := range spans {
+		if !s.Ended || s.Err != nil {
+			t.Errorf("span %+v: want ended ok", s)
+		}
 	}
 }

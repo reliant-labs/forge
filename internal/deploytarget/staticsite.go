@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/phasehook"
 )
 
 // StaticSiteProvider publishes a frontend's assembled static tree to an
@@ -405,10 +407,14 @@ func (p StaticSiteProvider) deployOne(ctx context.Context, fe StaticSiteFrontend
 	// or a deploy interrupted between the two steps serves 404s instead of
 	// the previous (still perfectly good) content.
 	fmt.Printf("  [static-site] %s: publishing release %s to %s...\n", fe.Name, digest, fe.Spec.normalizedBucket())
-	if err := uploadRelease(ctx, runner, fe.Spec, plan.Stage.StagingDir, digest); err != nil {
+	if err := phasehook.Run(ctx, "upload", func(ctx context.Context) error {
+		return uploadRelease(ctx, runner, fe.Spec, plan.Stage.StagingDir, digest)
+	}); err != nil {
 		return fmt.Errorf("static-site %s: upload: %w", fe.Name, err)
 	}
-	if err := p.syncToLive(ctx, fe.Spec, fe.Spec.releaseURI(digest)); err != nil {
+	if err := phasehook.Run(ctx, "publish-live", func(ctx context.Context) error {
+		return p.syncToLive(ctx, fe.Spec, fe.Spec.releaseURI(digest))
+	}); err != nil {
 		return fmt.Errorf("static-site %s: %w", fe.Name, err)
 	}
 

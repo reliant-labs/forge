@@ -44,6 +44,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/cluster"
+	"github.com/reliant-labs/forge/internal/phasehook"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	"github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -1908,7 +1909,7 @@ func observedItems(plan []hostedPlanItem) []hostedPlanItem {
 // rolloutPhaseServing). A deploy that waited for the window would be two
 // minutes slower every time, to answer a question `forge env status --wait` is the
 // verb for.
-func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID, promotionID, bundleDigest string, plan []hostedPlanItem) error {
+func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID, promotionID, bundleDigest string, plan []hostedPlanItem) (err error) {
 	policy := p.Rollout.Normalize()
 	if policy.Mode == cluster.RolloutSkip {
 		for _, item := range plan {
@@ -1917,6 +1918,42 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 		fmt.Println("  readiness: not waited (--rollout skip)")
 		return nil
 	}
+	spans := &hostedWaitSpans{ctx: ctx}
+	defer func() { spans.end(err) }()
+	return p.waitTimed(ctx, c, spans, envName, envID, promotionID, bundleDigest, plan)
+}
+
+// hostedWaitSpans times a hosted wait's two halves (phasehook): the
+// platform applying the recorded bundle, then the workloads becoming ready.
+type hostedWaitSpans struct {
+	ctx       context.Context
+	cur       *phasehook.Span
+	readiness bool
+}
+
+func (w *hostedWaitSpans) start(applied bool) {
+	name := "platform-apply"
+	if applied {
+		name, w.readiness = "readiness", true
+	}
+	_, w.cur = phasehook.Start(w.ctx, name)
+}
+
+// landed is the bundle applied: the apply half ends and readiness begins.
+func (w *hostedWaitSpans) landed() {
+	if w.readiness {
+		return
+	}
+	w.cur.End(nil)
+	w.readiness = true
+	_, w.cur = phasehook.Start(w.ctx, "readiness")
+}
+
+func (w *hostedWaitSpans) end(err error) { w.cur.End(err) }
+
+// waitTimed is wait's loop, with its halves timed by spans.
+func (p HostedProvider) waitTimed(ctx context.Context, c HostedCaller, spans *hostedWaitSpans, envName, envID, promotionID, bundleDigest string, plan []hostedPlanItem) error {
+	policy := p.Rollout.Normalize()
 	interval := p.PollInterval
 	if interval <= 0 {
 		interval = 3 * time.Second
@@ -1939,6 +1976,7 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 	// recorded bundle applied, workload status describes the PREVIOUS
 	// revision and must not be judged (or reported) as this deploy's.
 	applied := bundleDigest == ""
+	spans.start(applied)
 	var progress applyProgress
 	// The apply wait has its OWN budget, and readiness gets a fresh one once
 	// the bundle lands. The platform re-observes an env every
@@ -1968,8 +2006,10 @@ func (p HostedProvider) wait(ctx context.Context, c HostedCaller, envName, envID
 			case perr != nil && !state.known:
 				fmt.Printf("  readiness: could not read the platform's applied revision (%v); judging workloads directly\n", perr)
 				applied = true
+				spans.landed()
 			case state.applied:
 				applied = true
+				spans.landed()
 				deadline = time.Now().Add(policy.Timeout)
 			default:
 				progress.announce(state, bundleDigest)

@@ -405,7 +405,7 @@ reliant forge vuln patch <env> [<advisory-id>...] [--ecosystem go|npm|...] [--al
 
 - `list` / `show` read from the control plane when the env records there, and
   from the machine ledger otherwise. The text output ends with the console link
-  (`https://forge.reliantlabs.io/forge/p/<project>/vulnerabilities`).
+  (`https://app.reliantlabs.io/forge/p/<project>/vulnerabilities`).
 - `exempt` writes a `forge.VulnExemption` into the env's `main.k`, or into its
   env document. Exemptions stay declarative and reviewable, and the vocabulary
   is the one `ci.vuln_scan.exemptions` already uses.

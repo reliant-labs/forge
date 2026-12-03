@@ -140,13 +140,13 @@ func TestFinishDeployOutcome(t *testing.T) {
 		}
 	})
 	t.Run("a queued deploy names the action link, not a stage", func(t *testing.T) {
-		q := &deployQueuedError{Env: "prod", Release: "v0.3.0", Holds: []deploytarget.HostedHold{{ActionURL: "https://forge.reliantlabs.io/billing"}}}
+		q := &deployQueuedError{Env: "prod", Release: "v0.3.0", Holds: []deploytarget.HostedHold{{ActionURL: "https://app.reliantlabs.io/billing"}}}
 		err := finishDeployOutcome(ctx, o, deployCmdFlags{}, q, &bytes.Buffer{})
 		if exitcode.Of(err) != exitQueued {
 			t.Fatalf("exit code = %d, want 7", exitcode.Of(err))
 		}
 		last := err.Error()[strings.LastIndex(err.Error(), "\n")+1:]
-		if !strings.HasPrefix(last, "RESULT: queued env=prod release=v0.3.0 action=https://forge.reliantlabs.io/billing") || strings.Contains(last, "stage=") {
+		if !strings.HasPrefix(last, "RESULT: queued env=prod release=v0.3.0 action=https://app.reliantlabs.io/billing") || strings.Contains(last, "stage=") {
 			t.Errorf("last line = %s", last)
 		}
 	})
@@ -202,7 +202,7 @@ func TestDeployFactIDsAreShippedBenefits(t *testing.T) {
 }
 
 func TestDeployFactLines(t *testing.T) {
-	t.Setenv("FORGE_CONSOLE_URL", "https://forge.reliantlabs.io")
+	t.Setenv("FORGE_CONSOLE_URL", "https://app.reliantlabs.io")
 	service := deployFactLines(deployFactsInput{Env: "prod", Release: "v0.3.0", Endpoint: "https://api.example", Project: "shop", Service: true})
 	static := deployFactLines(deployFactsInput{Env: "prod", Release: "v0.3.0", Endpoint: "https://api.example", Project: "shop", Static: true})
 	for name, lines := range map[string][]string{"service": service, "static": static} {
@@ -212,12 +212,12 @@ func TestDeployFactLines(t *testing.T) {
 		}
 	}
 	joined := strings.Join(service, "\n")
-	for _, want := range []string{"Every request traced and measured", "Grouped errors with real stacks", "Dashboards: https://forge.reliantlabs.io/forge/p/shop/observability/dashboards?env=prod"} {
+	for _, want := range []string{"Every request traced and measured", "Grouped errors with real stacks", "Dashboards: https://app.reliantlabs.io/forge/p/shop/observability/dashboards?env=prod"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("service block lacks %q:\n%s", want, joined)
 		}
 	}
-	if joined := strings.Join(static, "\n"); !strings.Contains(joined, "Release: https://forge.reliantlabs.io/forge/p/shop/releases/v0.3.0?env=prod") || strings.Contains(joined, "traced") {
+	if joined := strings.Join(static, "\n"); !strings.Contains(joined, "Release: https://app.reliantlabs.io/forge/p/shop/releases/v0.3.0?env=prod") || strings.Contains(joined, "traced") {
 		t.Errorf("static block names the wrong things:\n%s", joined)
 	}
 	if lines := deployFactLines(deployFactsInput{Env: "prod"}); lines != nil {

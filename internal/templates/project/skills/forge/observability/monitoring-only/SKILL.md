@@ -8,7 +8,7 @@ applies: any
 
 For an app forge did **not** build and does **not** deploy: any language, its own CI, its own infrastructure. Nothing in the app changes except three environment variables, and nothing about how it is built or shipped changes at all. Sign-in is required; there is no anonymous path.
 
-**What the team gets:** its traces, logs and metrics in Reliant (dashboards at `https://forge.reliantlabs.io/forge/p/<project>/observability/dashboards?env=<env>`); error grouping into issues with new/regressed detection; `forge obs status|logs|traces|issues|issue|metrics|query|changes` for people and agents; alert routing to Slack, PagerDuty, email or a webhook; and `forge obs check`, a before/after judgement of each new `service.version`, even when no deploy is recorded.
+**What the team gets:** its traces, logs and metrics in Reliant (dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability/dashboards?env=<env>`); error grouping into issues with new/regressed detection; `forge obs status|logs|traces|issues|issue|metrics|query|changes` for people and agents; alert routing to Slack, PagerDuty, email or a webhook; and `forge obs check`, a before/after judgement of each new `service.version`, even when no deploy is recorded.
 
 **Honest estimate to quote** (one service, an OTel SDK not yet installed): about 30-60 minutes. Sign in and `forge obs init`: 2 minutes. Add the OTel SDK and auto-instrumentation: 10-30 minutes per language (less when the app already uses OpenTelemetry: then it is only the variables). Store the header as a secret in the deploy system and set the variables: 10 minutes. Verify with `forge obs status <env>`: 5 minutes. Each further service in a known language: about 10 minutes.
 

@@ -220,7 +220,7 @@ func TestReleaseRecord_HostedCutsPromotesAndIsIdempotent(t *testing.T) {
 	if !res.ReleaseCreated || !res.Promoted || res.Ledger != "hosted" {
 		t.Errorf("first record: %+v", res)
 	}
-	if want := "https://forge.reliantlabs.io/forge/p/shop/releases/v1.4.0"; res.ConsoleURL != want {
+	if want := "https://app.reliantlabs.io/forge/p/shop/releases/v1.4.0"; res.ConsoleURL != want {
 		t.Errorf("console url = %q, want %q", res.ConsoleURL, want)
 	}
 	if res.Commit != recordCommitA || res.RunURL != "https://github.com/acme/shop/actions/runs/77" {
@@ -505,7 +505,7 @@ func TestRecordCommitAndRun(t *testing.T) {
 func TestReleaseConsoleURL(t *testing.T) {
 	t.Setenv("FORGE_CONSOLE_URL", "")
 	if got := releaseConsoleURL(cloud.DefaultEndpoint, "shop", "v1.4.0+build/7"); got !=
-		"https://forge.reliantlabs.io/forge/p/shop/releases/v1.4.0+build%2F7" {
+		"https://app.reliantlabs.io/forge/p/shop/releases/v1.4.0+build%2F7" {
 		t.Errorf("console url = %q", got)
 	}
 	if got := releaseConsoleURL("https://cp.internal.example", "shop", "v1"); got != "" {

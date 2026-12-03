@@ -29,7 +29,7 @@ That is the whole integration. forge builds nothing and applies nothing.
   extra flag, so vulnerability findings cover what your pipeline shipped
   (below).
 - A **Releases page** in the console —
-  `https://forge.reliantlabs.io/forge/p/<project>/releases/<version>` — showing
+  `https://app.reliantlabs.io/forge/p/<project>/releases/<version>` — showing
   the commit, the run and each workload's digest, labelled "recorded by CI".
   The command prints the link.
 
@@ -38,7 +38,7 @@ That is the whole integration. forge builds nothing and applies nothing.
 | Step | Time |
 |---|---|
 | Name the project and the workloads your pipeline deploys in the env's document, `deploy/envs/prod.yaml` (below; `forge obs init prod` writes its first lines). No forge.yaml needed; one with `name:` works too | 2 min |
-| A token with `deploy:write`, minted by a person in the web app (Settings → API tokens, https://forge.reliantlabs.io/settings/tokens; no deploy/kcl needed), stored as the CI secret `FORGE_CONTROL_PLANE_TOKEN` | 5 min |
+| A token with `deploy:write`, minted by a person in the web app (Settings → API tokens, https://app.reliantlabs.io/settings/tokens; no deploy/kcl needed), stored as the CI secret `FORGE_CONTROL_PLANE_TOKEN` | 5 min |
 | Paste the recipe below after the deploy job | 5 min |
 | Run the pipeline once; `forge obs changes prod` shows the marker | 4 min |
 

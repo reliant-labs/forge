@@ -3768,7 +3768,7 @@ _Enforced · Reliant Cloud_
 
 ### A console for every project
 
-The Forge console (forge.reliantlabs.io, also inside the Reliant web app) covers every project: workloads, releases, observability and dashboards, data, storage, environments, secrets, domains, monitoring and activity.
+The Forge console, in the Reliant web app at app.reliantlabs.io, covers every project: workloads, releases, observability and dashboards, data, storage, environments, secrets, domains, monitoring and activity.
 
 _Enforced · Reliant harness_
 

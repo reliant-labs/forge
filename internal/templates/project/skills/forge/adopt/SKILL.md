@@ -54,7 +54,7 @@ Say these in the user's terms. Each names its entry in forge's benefits registry
 | **Telemetry with no SDK to configure** (Node) | `initNodeTelemetry` ships logs, uncaught errors and spans over OTLP/HTTP | `node-telemetry` |
 | **Playbooks that match the tool** | 180+ skills served by the forge binary, and its MCP tools | `skills-in-the-binary`, `mcp-server` |
 | **A static site or SPA live, with environments** | an existing Vite or Next.js app adopted in place; hosted, free in one organization per person | `static-site-first-class`, `free-static-site`, `claimable-deploys` |
-| **Dashboards, issues and alerts for the app as it runs** | `forge obs init` mints an ingest token; three `OTEL_*` variables send any app's telemetry to dashboards at `https://forge.reliantlabs.io/forge/p/<project>/observability` (sign-in required); forge need not build or deploy it | `monitoring-any-language`, `obs-check` |
+| **Dashboards, issues and alerts for the app as it runs** | `forge obs init` mints an ingest token; three `OTEL_*` variables send any app's telemetry to dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in required); forge need not build or deploy it | `monitoring-any-language`, `obs-check` |
 | **Deploys with a memory** | one `forge release record` step after the user's own deploy job: a deploy marker and an `obs check` verdict per release, a Releases page | `record-deploys`, `release-ledger` |
 | **Proof before forge touches a deploy** | `forge.OnExternal` drives their own Helm, Fly, Cloud Run or script; `forge env verify` shows no diff first and changes nothing | `external-deploy-tooling`, `env-verify-parity` |
 | **Their migration tool, forge's checks** | goose, atlas, flyway, dbmate, golang-migrate or their own command stays; forge lints what it applies | `keep-your-migration-tool` |
@@ -105,7 +105,7 @@ forge login && forge obs init prod staging               # hosted monitoring (`o
                                                          #   mints a token per env, prints its OTEL_* variables: endpoint,
                                                          #   headers (the token, shown once), attributes
 # record deploys: mint the CI secret FORGE_CONTROL_PLANE_TOKEN (scope deploy:write) in the web app, Settings → API tokens
-#   (https://forge.reliantlabs.io/settings/tokens; Reliant cloud refuses `forge cloud token create` under `forge login`),
+#   (https://app.reliantlabs.io/settings/tokens; Reliant cloud refuses `forge cloud token create` under `forge login`),
 #   add the deployed workloads to deploy/envs/prod.yaml (`runtime: {type: external}`), then after the deploy job:
 forge release record --env prod --version "$TAG" --workload api --image "ghcr.io/acme/api@$DIGEST"
 forge obs check prod --release "$TAG" --wait             #   …and its verdict: exit 0 good, 1 regressed, 2 not proven, 8 too early

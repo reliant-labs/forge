@@ -84,7 +84,7 @@ The exchange proves which org a repository belongs to through the GitHub App:
 1. Install the Reliant GitHub App on the GitHub account or organization that
    owns the repository, with the repository in its selection.
 2. As an admin of the Reliant org, link that installation to the org in the
-   org's settings on the web app (Reliant cloud: https://forge.reliantlabs.io).
+   org's settings on the web app (Reliant cloud: https://app.reliantlabs.io).
 
 Until both are done, the exchange is refused with the remedy in its message,
 and the upload is one line on stderr: the job stays green, as it does with no

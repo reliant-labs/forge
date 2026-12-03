@@ -50,7 +50,7 @@ func ValidEnvName(name string) bool {
 //	  enabled: true                                 # default true when the block is present
 //	  endpoint: https://otel.example.com:4318       # a self-hosted OTLP backend instead of Reliant
 //	  control_plane: https://admin.reliantapi.com   # the Reliant control plane (default: Reliant's)
-//	  console_url: https://forge.reliantlabs.io     # where dashboard links point (default: Reliant's console)
+//	  console_url: https://app.reliantlabs.io       # where dashboard links point (default: Reliant's console)
 type MonitoringConfig struct {
 	// Enabled is the switch. A present block with no `enabled:` is on.
 	Enabled bool `yaml:"enabled"`

@@ -22,12 +22,12 @@ func TestClaimBlockSaysWhatTheClaimerGets(t *testing.T) {
 	printClaimBlock(&b, "prod", &deployClaimJSON{
 		State: "live", Published: true, URL: "https://amber-quokka.reliantpreview.dev", ClaimURL: "https://app.reliant.dev/claim#rcl_9f3KQe",
 		ExpiresAt: now.Add(72 * time.Hour), PurgeAfter: now.Add(240 * time.Hour),
-		ConsoleURL: "https://forge.reliantlabs.io/forge/p/shop?env=prod",
+		ConsoleURL: "https://app.reliantlabs.io/forge/p/shop?env=prod",
 	})
 	text := b.String()
 	for _, want := range []string{
 		"ONCE CLAIMED it is theirs, in their own Reliant account (free to sign up).",
-		"Its releases, logs and dashboards: https://forge.reliantlabs.io/forge/p/shop?env=prod (signed in)",
+		"Its releases, logs and dashboards: https://app.reliantlabs.io/forge/p/shop?env=prod (signed in)",
 		"Free static hosting covers one organization per person, with no limit on its sites;",
 		"a backend or database needs Reliant Cloud billing on their account.",
 		"revokes this machine's claimable credential",

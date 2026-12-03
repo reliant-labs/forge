@@ -23,7 +23,7 @@ each takes about two minutes and neither needs the other.
 A tool on both servers is the same tool: the same name and the same inputs,
 except that a local tool also takes `dir` (the repo to act on). Hosted results
 are the CLI's `--json` documents plus `console_url`, the page at
-https://forge.reliantlabs.io that shows the same thing.
+https://app.reliantlabs.io that shows the same thing.
 
 ### The local server lists its core tools: `--tools`
 
@@ -144,7 +144,7 @@ connector is for clients outside Reliant.
   `forge_tools` with `enable: ["catalog"]` and then `benefits`, which answers
   with what forge does for the repo.
 - Hosted: call `envs_list` with your project name (the `<project>` in
-  `https://forge.reliantlabs.io/forge/p/<project>`), then `obs_status` for one
+  `https://app.reliantlabs.io/forge/p/<project>`), then `obs_status` for one
   of its envs. No project yet? `obs_init` registers envs and returns the
   `OTEL_*` variables that send any app's telemetry (`observability/monitoring-only`).
 

@@ -54,7 +54,7 @@ Node.js 18 or newer is the only requirement.
   plane (admin.reliantapi.com). A no-account deploy sends no credentials; a
   deploy to an account uses the login that `forge login` stored on your
   machine. Monitoring and release tools read from the same control plane, and
-  the console is at forge.reliantlabs.io.
+  the console is at app.reliantlabs.io.
 - **Anonymous usage events.** A release of Forge sends two events: the first
   run of an install (its version, OS, architecture and the coding agent running
   it), and a claimable deploy Forge itself refused before reaching the control

@@ -52,7 +52,7 @@ work that implements them.
 2. **Monitoring is the hook, and it requires sign-in** (`forge login` or a
    control-plane token). There is no claimable or anonymous path for
    observability.
-3. **Dashboards live at `https://forge.reliantlabs.io`.** The console routes are
+3. **Dashboards live at `https://app.reliantlabs.io`.** The console routes are
    `/forge/p/<project>/observability`, `/observability/dashboards`, `/releases`,
    `/releases/<version>`, `/environments/<env>`, `/monitoring`,
    `/workloads/<env>/<name>`, `/activity` and `/settings`. forge prints these

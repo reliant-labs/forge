@@ -205,7 +205,7 @@ func TestCloudToken_PersonSessionRequiredPointsAtTheWebApp(t *testing.T) {
 			msg := err.Error()
 			for _, want := range []string{
 				"does not let a CLI login (`forge login`) " + action + " access tokens",
-				action + " tokens in the web app: https://forge.reliantlabs.io/settings/tokens (Settings → API tokens)",
+				action + " tokens in the web app: https://app.reliantlabs.io/settings/tokens (Settings → API tokens)",
 				"signing in again with `forge login` does not help",
 				"server said: Managing access tokens",
 				"reason: person_session_required",
@@ -258,7 +258,7 @@ func TestCITokenMintingTextPointsAtTheWebApp(t *testing.T) {
 		return string(b)
 	}
 	release := read("../templates/ci/github/release.yml.tmpl")
-	if !strings.Contains(release, "Settings → API tokens") || !strings.Contains(release, "https://forge.reliantlabs.io/settings/tokens") {
+	if !strings.Contains(release, "Settings → API tokens") || !strings.Contains(release, "https://app.reliantlabs.io/settings/tokens") {
 		t.Errorf("release.yml.tmpl must send a person to the web app to mint FORGE_CONTROL_PLANE_TOKEN")
 	}
 	if strings.Contains(release, "--json | jq -r .secret") {

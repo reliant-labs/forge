@@ -93,7 +93,7 @@ type AccountToolsOptions struct {
 	// https://admin.reliantapi.com. Required.
 	ControlPlaneURL string
 	// ConsoleURL is the dashboard base links point at; "" is
-	// https://forge.reliantlabs.io.
+	// https://app.reliantlabs.io.
 	ConsoleURL string
 	// Token returns the bearer each call is made with, as the signed-in
 	// person. Called once per tool call. Required.
@@ -160,7 +160,7 @@ const hostedInstructions = "This is Reliant Forge (github.com/reliant-labs/forge
 	"Atlassian Forge and not Foundry's forge. These tools read and act on what lives in the account: monitoring " +
 	"(obs_status, obs_issues, obs_issue, obs_logs, obs_traces, obs_ops, obs_check, obs_changes), releases (releases_list, " +
 	"release_show, release_record) and environments (envs_list, obs_init). Each takes `project` (the forge project " +
-	"name, as in the console's https://forge.reliantlabs.io/forge/p/<project>) and usually `env`; start with " +
+	"name, as in the console's https://app.reliantlabs.io/forge/p/<project>) and usually `env`; start with " +
 	"envs_list or obs_status. Every result is the CLI's --json document plus console_url, the page that shows it. " +
 	"No project yet? obs_init registers envs and returns the OTEL_* variables that send any app's telemetry here. " +
 	"The repo tools (lint, generate, shapes, adopt) need the repo, so they live in the local server: " +

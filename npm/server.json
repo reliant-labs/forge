@@ -9,13 +9,13 @@
     "source": "github",
     "subfolder": "npm"
   },
-  "version": "1.31.9",
+  "version": "1.31.10",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@reliantlabs/forge",
-      "version": "1.31.9",
+      "version": "1.31.10",
       "transport": {
         "type": "stdio"
       },

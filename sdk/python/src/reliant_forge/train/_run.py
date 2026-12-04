@@ -46,7 +46,7 @@ class Run:
         self.step_span_every = max(1, int(step_span_every))
         self._tracer = providers.tracer_provider.get_tracer(_SCOPE, _version())
         self._meter = providers.meter_provider.get_meter(_SCOPE, _version())
-        self._logger = providers.logger_provider.get_logger(_SCOPE, _version())
+        self._logger = providers.logger_provider.get_logger(_SCOPE, version=_version())
         self._instruments = Instruments(self._meter)
         self._run_attrs = {
             A.ML_RUN_ID: identity.run_id,

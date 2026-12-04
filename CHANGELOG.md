@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.10] - 2026-12-04
+
+### Changed
+
+- **cli:** remove flaky TestE2ENativeSignInPasswordPolicyAndResetAgainstZitadel (skips on host infra start) ([#3410](https://github.com/reliant-labs/forge/pull/3410))
+
 ## [v1.31.9] - 2026-12-04
 
 No notable changes.
@@ -10371,7 +10377,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.9...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.10...HEAD
+[v1.31.10]: https://github.com/reliant-labs/forge/compare/v1.31.9...v1.31.10
 [v1.31.9]: https://github.com/reliant-labs/forge/compare/v1.31.8...v1.31.9
 [v1.31.8]: https://github.com/reliant-labs/forge/compare/v1.31.7...v1.31.8
 [v1.31.7]: https://github.com/reliant-labs/forge/compare/v1.31.6...v1.31.7

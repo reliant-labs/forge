@@ -11,10 +11,8 @@ import (
 // TestE2EFrontendAuthPagesBuildAndTest is the frontend gate for the password
 // requirements and reset screens, for both browser kinds.
 //
-// The Go broker is proven against a real identity provider in
-// TestE2ENativeSignInPasswordPolicyAndResetAgainstZitadel. This is the half a
-// Go test cannot see: that the screens it serves TYPE-CHECK, that the Vite ones
-// bundle, and that the
+// This is the half a Go test cannot see: that the screens the broker serves
+// TYPE-CHECK, that the Vite ones bundle, and that the
 // scaffolded vitest suite — including password.test.tsx, which pins the
 // checklist and the rejection mapping — is green.
 func TestE2EFrontendAuthPagesBuildAndTest(t *testing.T) {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.15] - 2026-12-05
+
+### Changed
+
+- chore(deps): bump the go-minor group across 1 directory with 4 updates (#3417) ([#3420](https://github.com/reliant-labs/forge/pull/3420))
+
 ## [v1.31.14] - 2026-12-05
 
 ### Changed
@@ -10402,7 +10408,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.14...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.15...HEAD
+[v1.31.15]: https://github.com/reliant-labs/forge/compare/v1.31.14...v1.31.15
 [v1.31.14]: https://github.com/reliant-labs/forge/compare/v1.31.13...v1.31.14
 [v1.31.13]: https://github.com/reliant-labs/forge/compare/v1.31.12...v1.31.13
 [v1.31.12]: https://github.com/reliant-labs/forge/compare/v1.31.11...v1.31.12

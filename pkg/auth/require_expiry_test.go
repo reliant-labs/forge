@@ -93,8 +93,9 @@ func TestRequireExpiry(t *testing.T) {
 			}{
 				{name: "a future exp", claims: jwt.MapClaims{"sub": "u", "exp": expiryFuture}, required: true, legacy: true},
 				{name: "no exp", claims: jwt.MapClaims{"sub": "u"}, required: false, legacy: true},
-				// exp 0 decodes as no expiry (golang-jwt): refused only when required.
-				{name: "exp 0", claims: jwt.MapClaims{"sub": "u", "exp": 0}, required: false, legacy: true},
+				// golang-jwt v5.4 treats exp 0 as the Unix epoch, not a missing
+				// claim: it is expired even when RequireExpiry is off.
+				{name: "exp 0", claims: jwt.MapClaims{"sub": "u", "exp": 0}, required: false, legacy: false},
 				{name: "a past exp", claims: jwt.MapClaims{"sub": "u", "exp": expiryPast}, required: false, legacy: false},
 				{name: "a non-numeric exp", claims: jwt.MapClaims{"sub": "u", "exp": "2100-01-01"}, required: false, legacy: false},
 				// The bounded leeway: 2s past is inside it, 60s past is not.

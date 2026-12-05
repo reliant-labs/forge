@@ -194,7 +194,8 @@ func TestHostedObsToolsRunTheirVerbOverTheControlPlane(t *testing.T) {
 			doc, _ := res.StructuredContent.(map[string]any)
 			text := res.Content[0].(*mcp.TextContent).Text
 			// The verb answered, with its own failure document: not a protocol error.
-			if res.IsError || doc["ok"] != false || doc["exit_code"] != float64(2) || !strings.Contains(fmt.Sprint(doc["error"]), "not scripted") {
+			// The MCP SDK preserves structured JSON numbers as json.Number.
+			if res.IsError || doc["ok"] != false || doc["exit_code"] != json.Number("2") || !strings.Contains(fmt.Sprint(doc["error"]), "not scripted") {
 				t.Errorf("an unserved verb answers with a could-not-look document naming the server's refusal: isErr=%v doc=%v", res.IsError, doc)
 			}
 			if !strings.HasPrefix(fmt.Sprint(doc["console_url"]), "https://console.example/forge/p/shop") {

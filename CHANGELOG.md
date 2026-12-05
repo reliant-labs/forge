@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.13] - 2026-12-05
+
+### Changed
+
+- **deps:** bump the go-patch group across 1 directory with 5 updates ([#3416](https://github.com/reliant-labs/forge/pull/3416))
+
+### Fixed
+
+- **sdk/python:** pass the logger version by keyword for opentelemetry-sdk 1.46 ([#3415](https://github.com/reliant-labs/forge/pull/3415))
+
 ## [v1.31.12] - 2026-12-04
 
 No notable changes.
@@ -10385,7 +10395,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.12...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.13...HEAD
+[v1.31.13]: https://github.com/reliant-labs/forge/compare/v1.31.12...v1.31.13
 [v1.31.12]: https://github.com/reliant-labs/forge/compare/v1.31.11...v1.31.12
 [v1.31.11]: https://github.com/reliant-labs/forge/compare/v1.31.10...v1.31.11
 [v1.31.10]: https://github.com/reliant-labs/forge/compare/v1.31.9...v1.31.10

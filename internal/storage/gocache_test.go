@@ -279,12 +279,24 @@ func TestGoCacheCutOffPassStillFreesCoveredShards(t *testing.T) {
 func TestGoCacheTrimKeepsAnEntryUsedWhileItsUnlinkWaited(t *testing.T) {
 	root := t.TempDir()
 	fillShards(t, root, 2, 5, func(int, int) time.Duration { return 100 * time.Hour })
-	shards, _ := goCacheShardList(root)
+	shards, err := goCacheShardList(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(shards) == 0 {
+		t.Fatal("no cache shards to exercise")
+	}
 	// The pacing pause is when a build gets in: it looks every entry up.
 	build := func(context.Context, time.Duration) error {
 		now := time.Now()
 		for _, s := range shards {
-			names, _ := os.ReadDir(filepath.Join(root, s))
+			names, err := os.ReadDir(filepath.Join(root, s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(names) == 0 {
+				t.Fatalf("no cache entries in shard %s to exercise", s)
+			}
 			for _, n := range names {
 				if err := os.Chtimes(filepath.Join(root, s, n.Name()), now, now); err != nil {
 					t.Fatal(err)

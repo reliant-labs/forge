@@ -271,6 +271,51 @@ func TestGoCacheCutOffPassStillFreesCoveredShards(t *testing.T) {
 	}
 }
 
+// A build that looks an entry up while the trim waits for its unlink grant
+// (the pacing pause, every worker on the pass's lock) restamps it, and the
+// trim must keep it: cp main red #4701, where a paced trim unlinked entries a
+// starting `go test` had just resolved and every package of three gate lanes
+// failed `could not import … -d: no such file or directory`.
+func TestGoCacheTrimKeepsAnEntryUsedWhileItsUnlinkWaited(t *testing.T) {
+	root := t.TempDir()
+	fillShards(t, root, 2, 5, func(int, int) time.Duration { return 100 * time.Hour })
+	shards, err := goCacheShardList(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(shards) == 0 {
+		t.Fatal("no cache shards to exercise")
+	}
+	// The pacing pause is when a build gets in: it looks every entry up.
+	build := func(context.Context, time.Duration) error {
+		now := time.Now()
+		for _, s := range shards {
+			names, err := os.ReadDir(filepath.Join(root, s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(names) == 0 {
+				t.Fatalf("no cache entries in shard %s to exercise", s)
+			}
+			for _, n := range names {
+				if err := os.Chtimes(filepath.Join(root, s, n.Name()), now, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return nil
+	}
+	d := newDeleter(Policy{DeleteRatePerSec: 1}, nil, build)
+	d.pass.inBatch, d.pass.batchFrom = deleteBatch, time.Now() // the next grant pauses
+	pass := streamTrimGoCache(context.Background(), root, shards, 0, time.Now().Add(-goCacheFloor), true, d)
+	if got := countEntries(root); got != 10 {
+		t.Fatalf("the trim unlinked %d entries a build used while their unlink waited", 10-got)
+	}
+	if pass.removed != 0 || pass.unremovable != 0 || pass.stop != nil {
+		t.Fatalf("kept entries must count neither as removed nor as unremovable: %+v", pass)
+	}
+}
+
 func countEntries(root string) int {
 	n := 0
 	subs, _ := os.ReadDir(root)

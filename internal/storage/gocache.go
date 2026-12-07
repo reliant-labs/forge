@@ -117,12 +117,29 @@ type goCacheEntry struct {
 
 func (e goCacheEntry) path(root string) string { return filepath.Join(root, e.sub, e.name) }
 
-// remove deletes the entry through the pass governor.
-func (e goCacheEntry) remove(ctx context.Context, del deleter, root string) error {
+// errUsedSinceChosen keeps an entry a build used after the trim chose it.
+var errUsedSinceChosen = errors.New("go cache entry used since the trim chose it")
+
+// remove deletes the entry through the pass governor, unless its mtime, read
+// once the unlink is granted, is no longer older than cutoff
+// (errUsedSinceChosen): cmd/go restamps an entry it looks up, and the pacing
+// wait between choosing an entry and unlinking it is long enough for a build
+// to look it up and then fail on the missing file (deleter.unlinkIf).
+func (e goCacheEntry) remove(ctx context.Context, del deleter, root string, cutoff time.Time) error {
 	if e.dir {
 		return del.removeTree(ctx, e.path(root))
 	}
-	return del.unlink(ctx, e.path(root))
+	path := e.path(root)
+	return del.unlinkIf(ctx, path, func() error {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.ModTime().Before(cutoff) {
+			return errUsedSinceChosen
+		}
+		return nil
+	})
 }
 
 // GoCaches trims every Go-toolchain cache. Dry-run unless apply is set.
@@ -1025,10 +1042,12 @@ func streamTrimGoCacheKeeping(ctx context.Context, root string, shards []string,
 	// could not be removed for another reason than its being gone already is
 	// counted, so a cache this user cannot write is never a clean pass.
 	remove := func(e goCacheEntry) (ok, stop bool) {
-		err := e.remove(ctx, del, root)
+		err := e.remove(ctx, del, root, cutoff)
 		switch {
 		case err == nil:
 			return true, false
+		case errors.Is(err, errUsedSinceChosen):
+			return false, false // a build used it meanwhile: kept, and not a failure
 		case stopsPass(err):
 			if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 				halt(err)
@@ -1074,7 +1093,8 @@ func streamTrimGoCacheKeeping(ctx context.Context, root string, shards []string,
 					// The listing is as old as the shard read, and a paced pass
 					// reaches an entry minutes later: a build that used it since
 					// has restamped it (cmd/go markUsed), so the floor never saw
-					// that use. Judge the entry by its mtime now.
+					// that use. Judge the entry by its mtime now, and again once
+					// its unlink is granted (remove): the grant can wait.
 					if info, err := os.Stat(e.path(root)); err != nil || !info.ModTime().Before(cutoff) {
 						continue
 					}

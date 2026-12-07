@@ -348,13 +348,48 @@ func (d deleter) unlink(ctx context.Context, path string) error {
 	})
 }
 
+// unlinkIf is unlink, deciding whether the path still goes only once the
+// unlink is granted: still runs under the pass's lock, after any pacing wait,
+// right before the remove, and an error from it keeps the path and is
+// returned as is (a path gone by then is not an error). A choice made before
+// the grant can be stale by the time it is granted: the pacing pause and the
+// lock wait last seconds, and a Go build that looked an entry up meanwhile
+// restamped it (cp main red #4701: 41013 entries trimmed under a running
+// gate, every package of three lanes `could not import … -d: no such file`).
+// The grant is spent either way, so a kept path slows the pass, never speeds it.
+func (d deleter) unlinkIf(ctx context.Context, path string, still func() error) error {
+	return d.governedIf(ctx, path, still, func() error {
+		err := os.Remove(path)
+		if err != nil && errors.Is(err, fs.ErrPermission) {
+			_ = os.Chmod(path, 0o700)
+			err = os.Remove(path)
+		}
+		return err
+	})
+}
+
 // governed grants one unlink and makes it with rm — or with the pass's
 // remove seam, when a test set one.
 func (d deleter) governed(ctx context.Context, path string, rm func() error) error {
+	return d.governedIf(ctx, path, nil, rm)
+}
+
+// governedIf is governed that, once the unlink is granted, first asks still
+// (when set) whether the path goes: an error from it is returned and nothing
+// is removed.
+func (d deleter) governedIf(ctx context.Context, path string, still, rm func() error) error {
 	d.pass.mu.Lock()
 	defer d.pass.mu.Unlock()
 	if err := d.grantLocked(ctx); err != nil {
 		return err
+	}
+	if still != nil {
+		if err := still(); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
 	}
 	var err error
 	if d.pass.remove != nil {

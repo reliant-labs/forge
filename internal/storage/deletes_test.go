@@ -138,6 +138,35 @@ func TestDeleterBacksOffAtTheFirstDistress(t *testing.T) {
 	}
 }
 
+func TestDeleterConditionDistressBacksOffThePass(t *testing.T) {
+	for _, errno := range []syscall.Errno{syscall.EIO, syscall.EMFILE, syscall.ENFILE, syscall.ENOTCONN} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			removes := 0
+			d := unpacedDeleter(func(string) error {
+				removes++
+				return nil
+			})
+			ctx := context.Background()
+			const path = "/cache/entry"
+			err := d.unlinkIf(ctx, path, func() error {
+				return &fs.PathError{Op: "stat", Path: path, Err: errno}
+			})
+			var backoff *BackedOffError
+			if !errors.As(err, &backoff) || !errors.Is(err, errno) || backoff.Path != path {
+				t.Fatalf("condition distress must back off the pass at %s, got %v", path, err)
+			}
+			for i := 0; i < 3; i++ {
+				if got := d.share(0.5).unlink(ctx, "/other/entry"); got != err {
+					t.Fatalf("subsequent unlink: got %v, want original back-off %v", got, err)
+				}
+			}
+			if removes != 0 {
+				t.Fatalf("%d removes attempted after condition distress, want none", removes)
+			}
+		})
+	}
+}
+
 // boundedPassFixture is a machine with a shared Go cache, a temp sweep entry
 // and a source cache entry, all due for removal, for a NonDisruptiveGC run
 // whose every unlink goes through remove.

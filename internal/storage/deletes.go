@@ -351,7 +351,7 @@ func (d deleter) unlink(ctx context.Context, path string) error {
 // unlinkIf is unlink, deciding whether the path still goes only once the
 // unlink is granted: still runs under the pass's lock, after any pacing wait,
 // right before the remove, and an error from it keeps the path and is
-// returned as is (a path gone by then is not an error). A choice made before
+// observed for pass-wide back-off (a path gone by then is not an error). A choice made before
 // the grant can be stale by the time it is granted: the pacing pause and the
 // lock wait last seconds, and a Go build that looked an entry up meanwhile
 // restamped it (cp main red #4701: 41013 entries trimmed under a running
@@ -388,7 +388,7 @@ func (d deleter) governedIf(ctx context.Context, path string, still, rm func() e
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
-			return err
+			return d.observeLocked(path, err)
 		}
 	}
 	var err error

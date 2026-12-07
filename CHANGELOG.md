@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.16] - 2026-12-07
+
+### Changed
+
+- **proposals:** runbooks, a project wiki that agents keep current ([#3423](https://github.com/reliant-labs/forge/pull/3423))
+
 ## [v1.31.15] - 2026-12-05
 
 ### Changed
@@ -10408,7 +10414,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.15...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.16...HEAD
+[v1.31.16]: https://github.com/reliant-labs/forge/compare/v1.31.15...v1.31.16
 [v1.31.15]: https://github.com/reliant-labs/forge/compare/v1.31.14...v1.31.15
 [v1.31.14]: https://github.com/reliant-labs/forge/compare/v1.31.13...v1.31.14
 [v1.31.13]: https://github.com/reliant-labs/forge/compare/v1.31.12...v1.31.13

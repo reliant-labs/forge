@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.17] - 2026-12-08
+
+### Fixed
+
+- **storage:** the Go cache trim keeps an entry a build used while its unlink waited for the pacer ([#3424](https://github.com/reliant-labs/forge/pull/3424))
+
 ## [v1.31.16] - 2026-12-07
 
 ### Changed
@@ -10414,7 +10420,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.16...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.17...HEAD
+[v1.31.17]: https://github.com/reliant-labs/forge/compare/v1.31.16...v1.31.17
 [v1.31.16]: https://github.com/reliant-labs/forge/compare/v1.31.15...v1.31.16
 [v1.31.15]: https://github.com/reliant-labs/forge/compare/v1.31.14...v1.31.15
 [v1.31.14]: https://github.com/reliant-labs/forge/compare/v1.31.13...v1.31.14

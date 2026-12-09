@@ -65,6 +65,8 @@ type page struct {
 	id       string
 	revs     []map[string]any // oldest first
 	archived bool
+	// archivedAt and note are set by ArchivePage.
+	archivedAt, note string
 }
 
 // New starts a fake control plane, closed when t ends.
@@ -151,6 +153,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		out, ref = s.review(in)
 	case "RevertPage":
 		out, ref = s.revert(in)
+	case "ArchivePage":
+		out, ref = s.archive(in)
 	case "ResolvePages":
 		out = s.resolve(in)
 	case "ListLog":
@@ -384,6 +388,48 @@ func (s *Server) revert(in map[string]any) (map[string]any, *Refusal) {
 	s.newRevision(p, target["content"].(string), str(in, "message"), nil, target)
 	s.appendLog("revert", "revision "+target["id"].(string), name)
 	return map[string]any{"page": s.pageJSON(name, p, true)}, nil
+}
+
+func (s *Server) archive(in map[string]any) (map[string]any, *Refusal) {
+	name := str(in, "name")
+	p, ref := s.live(name)
+	if ref != nil {
+		return nil, ref
+	}
+	s.now = s.now.Add(time.Minute)
+	p.archived, p.archivedAt, p.note = true, s.now.Format(time.RFC3339), str(in, "note")
+	s.appendLog("archive", p.note, name)
+	pj := s.pageJSON(name, p, false)
+	pj["archivedAt"], pj["archiveNote"] = p.archivedAt, p.note
+	return map[string]any{"page": pj}, nil
+}
+
+// Archived reports whether the page name was archived, and its note.
+func (s *Server) Archived(name string) (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.pages[name]
+	if !ok {
+		return false, ""
+	}
+	return p.archived, p.note
+}
+
+// Review marks the page's current revision reviewed, as a member holding
+// runbooks:review would, returning the revision id.
+func (s *Server) Review(t testing.TB, name string) string {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ref := s.live(name)
+	if ref != nil {
+		t.Fatalf("review: %s", ref.Message)
+	}
+	rev := p.revs[len(p.revs)-1]
+	if _, ref := s.review(map[string]any{"revisionId": rev["id"], "contentHash": rev["contentHash"]}); ref != nil {
+		t.Fatalf("review: %s", ref.Message)
+	}
+	return rev["id"].(string)
 }
 
 func (s *Server) resolve(in map[string]any) map[string]any {

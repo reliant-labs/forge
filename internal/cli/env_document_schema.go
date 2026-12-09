@@ -76,6 +76,11 @@ type envDocumentWire struct {
 	// tools (forge ml discover, the control plane); what they lower to is in
 	// bundled_charts and telemetry.
 	MLStacks []MLStackOutput `json:"ml_stacks,omitempty"`
+	// MLRemediation are the declared remediation policies (forge.Remediation
+	// on an MLStack), one forge.dev/ml-remediation/v1 document per stack that
+	// declares one. A policy not "off" is also the ConfigMap
+	// forge-ml-remediation in manifests, which the control plane reads.
+	MLRemediation []MLRemediationOutput `json:"ml_remediation,omitempty"`
 	// Models are the env's declared models (forge.Model), each recorded in
 	// every release cut by its ModelPack and modelcar digests.
 	Models []ModelOutput `json:"models,omitempty"`

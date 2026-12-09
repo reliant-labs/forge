@@ -7,6 +7,8 @@ Forge KCL — the ML stack of a cluster you run
     forge.Install                 a component forge installs, from a pinned chart
     forge.Accelerators            one accelerator vendor on the cluster
     forge.RecommendationDecision  a dismissed recommendation, reasoned and expiring
+    forge.Remediation             opt-in node remediation for the cluster's runs (recommend)
+    forge.RemediationRule         one trigger and the actions it proposes
 
 The policy the types encode: discover, then adopt, then install only what is
 missing. `forge ml discover` reads the cluster with your kube context
@@ -72,6 +74,7 @@ It renders whether forge is handed main.k or the env directory
 raw document; forge reads only `output`.
 """
 
+import json
 import regex
 
 # A component kind: a known component id ("dcgm-exporter", "kueue",
@@ -330,6 +333,214 @@ schema RecommendationDecision:
         regex.match(expires, _DELIVERY_DATE_RE), \
             "RecommendationDecision '${id}'.expires '${expires}' must be a YYYY-MM-DD date: a dismissal is time-boxed, it cannot be open-ended"
 
+# The remediation triggers and actions this release accepts, and the later
+# slices of docs/proposals/ml-remediation.md that own the rest.
+_ML_REMEDIATION_ON: [str] = ["gpu_error", "node_lost"]
+_ML_REMEDIATION_ON_LATER: {str:str} = {"hang": "6", "straggler": "6", "loss_spike": "7"}
+_ML_REMEDIATION_DO: [str] = ["cordon_node", "replace", "resume"]
+_ML_REMEDIATION_DO_LATER: {str:str} = {"restart_workers": "6", "dump": "6", "rewind": "7"}
+# A remediation duration: digits and s, m or h, e.g. "90s", "1h30m".
+_ML_REMEDIATION_DURATION_RE: str = r"^([0-9]+[smh])+$"
+# max_cordoned: a percentage of a pool ("10%") or a node count ("2").
+_ML_REMEDIATION_MAX_CORDONED_RE: str = r"^([0-9]|[1-9][0-9]|100)%$|^[0-9]+$"
+# A notify entry: a receiver NAME, as AlertRoute.receiver (kcl/schema.k).
+_ML_RECEIVER_RE: str = r"^[a-z][a-z0-9_-]{0,62}$"
+
+schema RemediationRule:
+    """What forge remediation proposes when one trigger fires on a node of
+    the stack's cluster.
+
+        forge.RemediationRule {on = "gpu_error", do = ["cordon_node", "replace", "resume"]}
+        forge.RemediationRule {on = "node_lost", do = ["replace", "resume"], after = "5m", approve = True}
+
+    `on` is the trigger: "gpu_error" (a GPU health condition, a lost
+    accelerator, or a control-plane XID finding on the node) or "node_lost"
+    (the node is not Ready). `do` is the actions, in order: "cordon_node",
+    "replace" (the run's pods on the node are rescheduled), "resume" (the
+    run restarts from its last checkpoint). `after` is how long the trigger
+    must hold first ("" = at once); `approve` marks the proposal as one a
+    person approves even once `act` ships. "hang", "straggler",
+    "loss_spike", "restart_workers", "dump" and "rewind" ship in later
+    slices (docs/proposals/ml-remediation.md) and are refused until then.
+    """
+    on: str
+    do: [str]
+    after: str = ""
+    approve: bool = False
+
+    check:
+        on not in _ML_REMEDIATION_ON_LATER, \
+            "RemediationRule on = \"${on}\" ships in slice ${_ML_REMEDIATION_ON_LATER[on] if on in _ML_REMEDIATION_ON_LATER else ''} of docs/proposals/ml-remediation.md; this release accepts on = ${_ML_REMEDIATION_ON}"
+        on in _ML_REMEDIATION_ON or on in _ML_REMEDIATION_ON_LATER, \
+            "RemediationRule on = \"${on}\" is not a trigger: use one of ${_ML_REMEDIATION_ON}"
+        len(do) > 0, \
+            "RemediationRule '${on}' has an empty do: list the actions it proposes, e.g. [\"cordon_node\", \"replace\", \"resume\"], or drop the rule"
+        len([d for d in do if d in _ML_REMEDIATION_DO_LATER]) == 0, \
+            "RemediationRule '${on}' do ${[d + ' (slice ' + _ML_REMEDIATION_DO_LATER[d] + ')' for d in do if d in _ML_REMEDIATION_DO_LATER]} ships in a later slice of docs/proposals/ml-remediation.md; this release accepts do = ${_ML_REMEDIATION_DO}"
+        len([d for d in do if d not in _ML_REMEDIATION_DO and d not in _ML_REMEDIATION_DO_LATER]) == 0, \
+            "RemediationRule '${on}' do names ${[d for d in do if d not in _ML_REMEDIATION_DO and d not in _ML_REMEDIATION_DO_LATER]}, which are not actions: use ${_ML_REMEDIATION_DO}"
+        len(_duplicates(do)) == 0, \
+            "RemediationRule '${on}' lists action ${_duplicates(do)} twice: name each action once"
+        not after or regex.match(after, _ML_REMEDIATION_DURATION_RE), \
+            "RemediationRule '${on}'.after '${after}' must be a duration of s, m or h (e.g. \"5m\"), or empty for at once"
+
+schema Remediation:
+    """Opt-in node remediation for the runs on the stack's cluster
+    (docs/proposals/ml-remediation.md). Set on `MLStack.remediation`.
+
+        remediation = forge.Remediation {
+            namespaces = ["research"]             # the runs it considers; [] = every namespace
+            rules = [
+                forge.RemediationRule {on = "gpu_error", do = ["cordon_node", "replace", "resume"]}
+                forge.RemediationRule {on = "node_lost", do = ["replace", "resume"], approve = True}
+            ]
+            max_actions_per_hour = 6
+            max_cordoned = "10%"
+            notify = ["reliant-inapp", "training-oncall"]   # receiver names (Observability.alerts)
+        }
+
+    `mode` is "recommend" (the default) or "off". In `recommend` forge only
+    proposes: `forge ml remediation plan` reads the cluster and prints each
+    action it would take, with its evidence and the kubectl commands, and
+    changes nothing. "off" keeps the policy declared but proposes nothing.
+    "act" (an executor that applies the actions) ships in slice 4 and is
+    refused until then. This release runs no executor and grants no RBAC:
+    in every mode but "off" it renders one ConfigMap,
+    `forge-ml-remediation` in the stack's ClusterTarget namespace on its
+    cluster (labelled `forge.dev/component: ml-remediation`), whose
+    `policy.json` is the output.ml_remediation entry below. The control
+    plane reads it from the env's recorded bundle. The namespace is
+    rendered (never pruned) only when the env does not already render or
+    declare it, as for a bundle Install.
+
+    Declared with nothing else, the block proposes for every namespace with
+    the default rules (gpu_error: cordon_node, replace, resume; node_lost:
+    replace, resume), at most 6 actions an hour, never cordoning more than
+    10% of a node pool (nor its last schedulable node). `queues` narrows the
+    runs by Kueue queue (`kueue.x-k8s.io/queue-name`). `gpu_conditions` are
+    the node conditions that mean a bad GPU when "True" (a trailing `*` is
+    a prefix); EKS's AcceleratedHardwareReady = "False" counts as well.
+    `signal_max_age` is how old a control-plane finding may be to trigger.
+    `notify` names alert receivers, as AlertRoute.receiver does, never a
+    channel, URL or key.
+
+    Rendered as `output.ml_remediation`, one entry per stack that declares
+    it, the `forge.dev/ml-remediation/v1` policy document (pkg/mlremediate
+    decodes it):
+
+        {
+          "schema": "forge.dev/ml-remediation/v1",
+          "cluster": "<the stack's kube context>",
+          "mode": "off" | "recommend",
+          "namespaces": [...], "queues": [...], "gpu_conditions": [...],
+          "rules": [{"on", "do": [...], "after", "approve"}],
+          "max_actions_per_hour": 6, "max_cordoned": "10%",
+          "signal_max_age": "10m", "notify": [...]
+        }
+
+    Every key is always present (empty when unset); keys are only ever added.
+    """
+    mode: str = "recommend"
+    namespaces: [str] = []
+    queues: [str] = []
+    gpu_conditions: [str] = ["GPUProblem", "NvidiaXid*"]
+    rules: [RemediationRule] = [
+        RemediationRule {on = "gpu_error", do = ["cordon_node", "replace", "resume"]}
+        RemediationRule {on = "node_lost", do = ["replace", "resume"]}
+    ]
+    max_actions_per_hour: int = 6
+    max_cordoned: str = "10%"
+    signal_max_age: str = "10m"
+    notify: [str] = []
+
+    check:
+        mode != "act", \
+            "Remediation mode = \"act\": act ships in slice 4 of docs/proposals/ml-remediation.md; declare recommend"
+        mode in ["off", "recommend", "act"], \
+            "Remediation mode = \"${mode}\" must be \"recommend\" or \"off\""
+        len(_duplicates([r.on for r in rules])) == 0, \
+            "Remediation declares rules for ${_duplicates([r.on for r in rules])} twice: one forge.RemediationRule per trigger. Merge them"
+        max_actions_per_hour >= 0, \
+            "Remediation max_actions_per_hour ${max_actions_per_hour} must be 0 or more (0 proposes nothing)"
+        regex.match(max_cordoned, _ML_REMEDIATION_MAX_CORDONED_RE), \
+            "Remediation max_cordoned '${max_cordoned}' must be a percentage of a node pool (\"10%\") or a node count (\"2\")"
+        regex.match(signal_max_age, _ML_REMEDIATION_DURATION_RE), \
+            "Remediation signal_max_age '${signal_max_age}' must be a duration of s, m or h (e.g. \"10m\")"
+        all n in notify { regex.match(n, _ML_RECEIVER_RE) and not regex.match(n, _ALERT_SECRET_RE) }, \
+            "Remediation notify ${[n for n in notify if not regex.match(n, _ML_RECEIVER_RE) or regex.match(n, _ALERT_SECRET_RE)]} must be receiver NAMES (lowercase letters, digits, '-' and '_'), never a URL, a channel or a key: declare a forge.AlertReceiver and name it; its secret is entered in the control plane console"
+        all n in namespaces { regex.match(n, _ML_KIND_RE) }, \
+            "Remediation namespaces ${[n for n in namespaces if not regex.match(n, _ML_KIND_RE)]} must be namespace names (RFC-1123 labels)"
+        all c in gpu_conditions { c.strip() != "" }, \
+            "Remediation gpu_conditions entries must be non-empty node condition types"
+
+# The stacks whose remediation policy renders a ConfigMap: declared, and
+# not mode "off".
+_ml_remediation_stacks = lambda stacks: [any] -> [any] {
+    [s for s in stacks if s.remediation and s.remediation.mode != "off"]
+}
+
+# The ConfigMap name and component label of a remediation policy.
+ML_REMEDIATION_CONFIG_MAP: str = "forge-ml-remediation"
+ML_REMEDIATION_COMPONENT: str = "ml-remediation"
+
+# One ConfigMap per stack in _ml_remediation_stacks, on the stack's cluster
+# and namespace, carrying its output.ml_remediation entry as policy.json
+# (the control plane reads it from the recorded bundle; R9 of
+# docs/proposals/ml-remediation.md). Labelled as an Install's objects are
+# (the component owner and component) plus forge's managed set.
+_ml_remediation_config_maps = lambda stacks: [any], owner: str, part_of: str -> [any] {
+    [{
+        apiVersion = "v1"
+        kind = "ConfigMap"
+        metadata = {
+            name = ML_REMEDIATION_CONFIG_MAP
+            namespace = s.cluster.namespace
+            labels = {
+                "app.kubernetes.io/name" = ML_REMEDIATION_CONFIG_MAP
+                "app.kubernetes.io/managed-by" = "forge"
+                "app.kubernetes.io/part-of" = part_of
+                "forge.dev/component-owner" = owner
+                "forge.dev/component" = ML_REMEDIATION_COMPONENT
+                "forge.dev/cluster" = s.cluster.cluster
+            }
+        }
+        data = {"policy.json" = _ml_compact_json(_ml_remediation_render([s])[0])}
+    } for s in _ml_remediation_stacks(stacks)]
+}
+
+# A policy document as compact JSON (no whitespace), keys in the document's
+# order: json.encode separates with ", " and ": ". The document is two
+# levels deep (rules[] holds objects), so the encoding is spelled out.
+_ml_compact_list = lambda xs: [any] -> str {
+    "[" + ",".join([json.encode(x) for x in xs]) + "]"
+}
+_ml_compact_obj = lambda o: any -> str {
+    "{" + ",".join([json.encode(k) + ":" + (_ml_compact_list(v) if typeof(v) == "list" else json.encode(v)) for k, v in o]) + "}"
+}
+_ml_compact_json = lambda doc: any -> str {
+    "{" + ",".join([json.encode(k) + ":" + ( \
+        ("[" + ",".join([_ml_compact_obj(r) for r in v]) + "]") if k == "rules" else \
+        (_ml_compact_list(v) if typeof(v) == "list" else json.encode(v))) for k, v in doc]) + "}"
+}
+
+# output.ml_remediation (see Remediation): one policy document per stack
+# that declares remediation.
+_ml_remediation_render = lambda stacks: [any] -> [any] {
+    [{
+        "schema": "forge.dev/ml-remediation/v1"
+        "cluster": s.cluster.cluster
+        "mode": s.remediation.mode
+        "namespaces": s.remediation.namespaces
+        "queues": s.remediation.queues
+        "gpu_conditions": s.remediation.gpu_conditions
+        "rules": [{"on": r.on, "do": r.do, "after": r.after, "approve": r.approve} for r in s.remediation.rules]
+        "max_actions_per_hour": s.remediation.max_actions_per_hour
+        "max_cordoned": s.remediation.max_cordoned
+        "signal_max_age": s.remediation.signal_max_age
+        "notify": s.remediation.notify
+    } for s in stacks if s.remediation]
+}
+
 schema MLStack:
     """The ML components one cluster declares, each adopted or installed.
     Set on `Bundle.ml_stacks`, one per cluster.
@@ -422,6 +633,11 @@ schema MLStack:
 
         Every key is always present (empty when unset), but for
         service_name_declared; keys are only ever added.
+      * each `remediation` not mode "off": the ConfigMap
+        `forge-ml-remediation` in `manifests` (see Remediation);
+      * `output.ml_remediation`, one forge.dev/ml-remediation/v1 policy
+        document per stack that declares `remediation` (see Remediation);
+        absent when none does.
     """
     # Where the stack lives. `cluster` is the kube context.
     cluster: ClusterTarget
@@ -439,6 +655,9 @@ schema MLStack:
     # When that discovery ran, YYYY-MM-DD.
     observed_at?: str
     decisions: [RecommendationDecision] = []
+    # Opt-in node remediation for the cluster's runs (forge.Remediation):
+    # recommend-only in this release, rendered as output.ml_remediation.
+    remediation?: Remediation
 
     check:
         all k in observed { regex.match(k, _ML_KIND_RE) }, \
@@ -537,15 +756,16 @@ _ml_install_charts = lambda stacks: [any] -> [any] {
     } for s in stacks for e in _ml_entries(s) if typeof(e.c) == "Install"]
 }
 
-# The Namespaces the env's bundle Installs need, one per (cluster,
-# namespace): forge creates none for a bundle chart. `rendered` are the
+# The Namespaces the env's bundle Installs and remediation policy
+# ConfigMaps need, one per (cluster, namespace): forge creates none for a bundle chart. `rendered` are the
 # "<cluster>/<namespace>" pairs the env already renders or declares, and
 # Kubernetes' own namespaces are never rendered. Labelled with the component
 # owner and never pruned: a namespace may hold more than the chart, and
 # deleting it deletes everything in it.
 _ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
     _want = {"${_eso_context(x.chart)}/${x.chart.namespace}": [_eso_context(x.chart), x.chart.namespace] \
-        for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"}
+        for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"} \
+        | {"${s.cluster.cluster}/${s.cluster.namespace}": [s.cluster.cluster, s.cluster.namespace] for s in _ml_remediation_stacks(stacks)}
     [{
         apiVersion = "v1"
         kind = "Namespace"
@@ -564,9 +784,11 @@ _ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
 # Namespaces Kubernetes owns: never rendered for an Install.
 _ML_SYSTEM_NAMESPACES: [str] = ["default", "kube-system", "kube-public", "kube-node-lease"]
 
-# The kube contexts the env's Installs apply to: targeted contexts.
+# The kube contexts the env's Installs and remediation policy ConfigMaps
+# apply to: targeted contexts.
 _ml_install_contexts = lambda stacks: [any] -> [str] {
-    [s.cluster.cluster for s in stacks if len([e for e in _ml_entries(s) if typeof(e.c) == "Install"]) > 0]
+    [s.cluster.cluster for s in stacks if len([e for e in _ml_entries(s) if typeof(e.c) == "Install"]) > 0] \
+        + [s.cluster.cluster for s in _ml_remediation_stacks(stacks)]
 }
 
 # One component, as output.ml_stacks[].components[] (see MLStack). svc is

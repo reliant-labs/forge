@@ -166,12 +166,10 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 | a managed Postgres (`forge.ManagedDatabase`) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
 | static frontends on Reliant Cloud static hosting (static export only) | |
 
-Every hosted workload's `resources` (each pod's total, sidecars included) sit on
-the shape band: the CPU request a multiple of 125m and the memory request exactly
-4 GiB per vCPU of it. The smallest is 125m / 512 MiB; omitted, a workload gets
-250m / 1 GiB. An off-band shape (125m / 128 MiB, 300m / 1 GiB) is refused by
-`forge env render` and `forge env deploy`, naming the conformant block. The
-unclaimed (`--claimable`) plan is the exception: its workloads are 125m / 128 MiB.
+Each hosted pod's `resources` (sidecars summed) sit on the shape band: CPU in
+125m steps, memory exactly 4 GiB per vCPU. The smallest is 125m / 512 MiB, the
+default 250m / 1 GiB; an off-band shape (125m / 128 MiB) is refused at render
+and deploy, naming the fix. Unclaimed deploys run 125m / 128 MiB instead.
 
 A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
 
@@ -280,9 +278,8 @@ each run a pod billed per second, bound `_hosted(wl.<name>)` like any kind.
 Hosting holds it to bounds (UTC unless `timeZone`, no overlapping runs, a 1-hour
 run limit by default and 24 hours at most), and the env's control plane must
 have switched hosted cron on (Reliant's production hosting has). Its pod is on
-the shape band like every hosted workload's: at least 125m CPU / 512 MiB
-(the default, `resources` omitted, is 250m / 1 GiB); 125m / 128 MiB is
-refused. Load `deploy/hosting/cron` for the sizes and a minimal example.
+the shape band, at least 125m / 512 MiB. Load `deploy/hosting/cron` for the
+sizes and a minimal example.
 
 ## Free env sleep (where enabled)
 

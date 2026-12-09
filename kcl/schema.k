@@ -8646,7 +8646,8 @@ schema KubernetesInventory:
         `workload_interval`, and watches events.k8s.io Events (unless
         `events = False`). Each object is one log record whose body is the
         object projected onto an allowlist of inventory fields (names,
-        uids, labels naming the component, container names and images,
+        uids, labels naming the component and, on a Node, its pool,
+        machine and accelerators (`node_labels`), container names and images,
         replica and node counts, capacity, condition types and reasons,
         Event reasons; never env values, args, commands, annotations,
         messages or an Event's note), an Event inside its watch envelope
@@ -8682,8 +8683,14 @@ schema KubernetesInventory:
     enabled: bool = True
     # Further resources to read. Empty renders exactly the built-in ones.
     objects: [InventoryObject] = []
+    # Further metadata.labels keys a Node ships. Built in: the pool,
+    # capacity-type, instance-type and topology labels of GKE, EKS,
+    # Karpenter and AKS, GKE's accelerator labels, and every label under
+    # nvidia.com/, amd.com/ and beta.amd.com/ (GPU feature discovery).
+    node_labels: [str] = []
 
     check:
+        all l in node_labels { l }, "KubernetesInventory.node_labels has an empty label key"
         regex.match(node_interval, r"^[0-9]+(ms|s|m|h)$"), "KubernetesInventory.node_interval '${node_interval}' must be a duration like 60s"
         regex.match(workload_interval, r"^[0-9]+(ms|s|m|h)$"), "KubernetesInventory.workload_interval '${workload_interval}' must be a duration like 300s"
         len({o.resource: None for o in objects}) == len(objects), "KubernetesInventory.objects declares a resource twice: k8s.resource.name is the plural alone, so keep one entry per resource"

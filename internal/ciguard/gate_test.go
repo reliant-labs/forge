@@ -54,7 +54,10 @@ func fixtureFile(t *testing.T, root, name, content string) {
 
 func runGateFixture(t *testing.T, root, script string, extra ...string) (int, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// A hang guard, not a speed assertion: on the loaded main-gate host a
+	// stub lane takes about a second, and a serial run of twelve lanes and
+	// the coverage stage overran a 5s bound.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", filepath.Join(root, "scripts", script))
 	cmd.Dir = root

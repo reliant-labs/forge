@@ -21,6 +21,10 @@ ML_CHECKPOINT_BYTES = "ml.checkpoint.bytes"
 ML_CHECKPOINT_PUBLISHED = "ml.checkpoint.published"
 ML_CHECKPOINT_FENCED = "ml.checkpoint.fenced"
 ML_CHECKPOINT_MANIFEST_DIGEST = "ml.checkpoint.manifest_digest"
+# What fenced a save's publish: "ledger", "file" or "none" (no decision).
+ML_CHECKPOINT_FENCE = "ml.checkpoint.fence"
+# The ledger epoch of the incarnation that saved, when the ledger gave one.
+ML_ATTEMPT_EPOCH = "ml.attempt.epoch"
 ML_ATTEMPT_INIT_BACKEND = "ml.attempt.init.backend"
 
 # Instruments: (name, unit).

@@ -117,3 +117,57 @@ def test_two_process_gloo_partial_reservation(tmp_path, on_stale):
     assert not list(step.glob("*.done"))
     assert not (step / "manifest.json").exists()
     assert not list((root / "published").iterdir())
+
+
+def _ledger_worker(rank: int, port: int, root: str, out: str) -> None:
+    os.environ.update(
+        {"MASTER_ADDR": "127.0.0.1", "MASTER_PORT": str(port), "RANK": str(rank), "WORLD_SIZE": "2",
+         "FORGE_RUN": "gloo-ledger", "FORGE_RESTART_ATTEMPT": "0"}
+    )
+    from reliant_forge.train import torch as rt
+
+    from .train_helpers import Telemetry
+
+    tel = Telemetry()
+    run = tel.init(run_id=None, checkpoint_root=root)
+    run.init_process_group(backend="gloo")
+    model = torch.nn.Linear(2, 1)
+    res = run.checkpoints.save(1, rt.state(model, step=1))
+    model2 = torch.nn.Linear(2, 1)
+    start = rt.resume(run, model2)  # every rank resumes from rank 0's choice
+    assert torch.equal(model.weight, model2.weight)
+    with open(os.path.join(out, f"rank-{rank}.json"), "w") as f:
+        json.dump({"published": res.published, "fence": res.fence, "dir": str(res.path), "start": start,
+                   "epoch": run.checkpoints.ledger_epoch}, f)
+    run.close()
+    dist.destroy_process_group()
+
+
+def test_two_process_gloo_checkpoint_with_a_ledger(tmp_path, monkeypatch):
+    """Rank 0 alone begins and publishes; every rank takes its incarnation
+    (one storage prefix) and its resume choice over the process group."""
+    import torch.multiprocessing as mp
+
+    from .ledger_fake import TOKEN, FakeLedger
+
+    fake = FakeLedger()
+    try:
+        tok = tmp_path / "token"
+        tok.write_text(TOKEN)
+        monkeypatch.setenv("FORGE_ML_LEDGER_URL", fake.url)
+        monkeypatch.setenv("FORGE_ML_LEDGER_TOKEN_FILE", str(tok))
+        monkeypatch.delenv("FORGE_INCARNATION", raising=False)
+        root, out = tmp_path / "ckpt", tmp_path / "out"
+        out.mkdir()
+        mp.spawn(_ledger_worker, args=(_free_port(), str(root), str(out)), nprocs=2, join=True)
+        r0 = json.loads((out / "rank-0.json").read_text())
+        r1 = json.loads((out / "rank-1.json").read_text())
+        assert r0["published"] is True and r1["published"] is True
+        assert r0["fence"] == r1["fence"] == "ledger"
+        assert r0["dir"] == r1["dir"] and "/incarnation-" in r0["dir"]
+        assert r0["start"] == r1["start"] == 2
+        assert r0["epoch"] == 1 and r1["epoch"] is None  # only rank 0 talks to the ledger
+        assert fake.calls.count("BeginMlAttempt") == 1 and fake.calls.count("EndMlAttempt") == 1
+        assert {s for (_, s) in fake.ledger.published} == {1}
+    finally:
+        fake.close()

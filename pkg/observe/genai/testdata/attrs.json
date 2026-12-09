@@ -186,6 +186,18 @@
     "emitted": true
   },
   {
+    "go": "AttrToolCallArguments",
+    "name": "ATTR_TOOL_CALL_ARGUMENTS",
+    "value": "gen_ai.tool.call.arguments",
+    "emitted": false
+  },
+  {
+    "go": "AttrToolCallResult",
+    "name": "ATTR_TOOL_CALL_RESULT",
+    "value": "gen_ai.tool.call.result",
+    "emitted": false
+  },
+  {
     "go": "AttrRetries",
     "name": "ATTR_RETRIES",
     "value": "gen_ai.retries",
@@ -315,6 +327,18 @@
     "go": "AttrConvention",
     "name": "ATTR_CONVENTION",
     "value": "forge.ai.convention",
+    "emitted": false
+  },
+  {
+    "go": "AttrContentCaptured",
+    "name": "ATTR_CONTENT_CAPTURED",
+    "value": "forge.ai.content.captured",
+    "emitted": false
+  },
+  {
+    "go": "AttrContentTruncated",
+    "name": "ATTR_CONTENT_TRUNCATED",
+    "value": "forge.ai.content.truncated",
     "emitted": false
   },
   {

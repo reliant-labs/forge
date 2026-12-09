@@ -1,6 +1,6 @@
 ---
 name: observability/llm-migration
-description: Move LLM and agent observability to forge from Langfuse, Helicone, OpenLLMetry/Traceloop or OpenInference/Phoenix — forge obs init and the OTLP endpoint and token, per-source setup, what the ingest conventions table adds (OpenInference, OpenLLMetry, renamed gen_ai names), how to check normalisation is live on your env, what the AI hub, the estimated-cost dashboard and release-health AI findings show, dual-running beside the old tool, and what is not built yet (the Langfuse path alias, langfuse.* and Vercel ai.* mappings, content, scores, prompts, datasets).
+description: Move LLM and agent observability to forge from Langfuse, Helicone, OpenLLMetry/Traceloop or OpenInference/Phoenix — forge obs init and the OTLP endpoint and token, per-source setup, what the ingest conventions table adds (OpenInference, OpenLLMetry, renamed gen_ai names), how to check normalisation is live on your env, what the AI hub, the estimated-cost dashboard and release-health AI findings show, dual-running beside the old tool, opt-in content capture, and what is not built yet (the Langfuse path alias, langfuse.* and Vercel ai.* mappings, scores, prompts, datasets).
 applies: any
 ---
 
@@ -23,7 +23,8 @@ Read this before promising a migration to anyone. It separates what ships in for
 | Release-health AI findings in `forge obs check` | Works, warn-only. |
 | Langfuse's OTLP path (`LANGFUSE_BASE_URL` pointed at forge) | **Not built.** Coming. Do not set it. |
 | `langfuse.*` and Vercel AI SDK `ai.*` attribute mappings | **Not built.** Coming; the table reads three conventions today. |
-| Prompt and completion content, scores, evaluators, datasets, prompt management | **Not built.** forge deliberately captures no content yet. |
+| Prompt and completion content | **Opt-in per env, off by default** (`forge.GenAIContent`; `observability/ai`, "Content capture"). |
+| Scores, evaluators, datasets, prompt management | **Not built.** |
 
 ## Step 1: register the env and mint a token
 
@@ -141,7 +142,7 @@ Point the app at the collector with `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collect
 
 ## Keep content off
 
-forge has no content capture yet: no storage, redaction or access control for prompts and completions, so do not send them. OpenInference and OpenLLMetry put message text on span attributes by default, which is why Step 2 sets `OPENINFERENCE_HIDE_INPUTS`, `OPENINFERENCE_HIDE_OUTPUTS` and `TRACELOOP_TRACE_CONTENT=false`. Turn them off at the source; the message-list attributes (`llm.input_messages.*`, `gen_ai.prompt.*`) are not mapped either. Opt-in capture with its own retention is planned, not built.
+Content capture is opt-in per env and off by default (`forge.Observability.genai_content`, see `observability/ai`, "Content capture"): the hosted gateway strips content an env did not opt in to, and keeps what it did in a separate store, redacted, readable only with `obs:content:read`. Until your env declares capture AND its control plane enforces it, do not send content. OpenInference and OpenLLMetry put message text on span attributes by default, which is why Step 2 sets `OPENINFERENCE_HIDE_INPUTS`, `OPENINFERENCE_HIDE_OUTPUTS` and `TRACELOOP_TRACE_CONTENT=false`. Turn them off at the source; the message-list attributes (`llm.input_messages.*`, `gen_ai.prompt.*`) are never mapped onto canonical keys.
 
 ## What has no equivalent yet
 

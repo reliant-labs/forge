@@ -203,6 +203,12 @@ const (
 	// not delete the env when it expires — `forge env gc` still does — so a
 	// shape carrying it is written only to one that names the feature.
 	BundleFeaturePreview = "shape-preview"
+	// BundleFeatureGenAIContent is ShapeObservabilityPolicy.GenAIContent:
+	// the GenAI content (prompts, completions, tool I/O) the env opted in to
+	// capturing. A control plane that predates it refuses the key, so it is
+	// written only to one that names the feature; stripping it is the safe
+	// downgrade, since an absent declaration captures nothing.
+	BundleFeatureGenAIContent = "shape-genai-content"
 	// BundleFeaturePromotionChecks is ShapeDeliveryPolicy.RequiredGates and
 	// ShapeDeliveryPolicy.ApprovalHook: the gates a promotion must carry as
 	// passed, and the team's approval hook asked before one is written. A
@@ -494,7 +500,7 @@ const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent}
 
 }
 
@@ -747,6 +753,11 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			da.Storage = ""
 			s.DataAccess = &da
 		}
+	}
+	if !r.Supports(BundleFeatureGenAIContent) && s.ObservabilityPolicy != nil && s.ObservabilityPolicy.GenAIContent != nil {
+		pol := *s.ObservabilityPolicy
+		pol.GenAIContent = nil
+		s.ObservabilityPolicy = &pol
 	}
 	if r.Supports(BundleFeatureFrontendTelemetry) {
 		if !r.Supports(BundleFeatureFunnelPerson) {

@@ -123,6 +123,10 @@ export const ATTR_CONVERSATION_ID = "gen_ai.conversation.id";
 export const ATTR_TOOL_NAME = "gen_ai.tool.name";
 export const ATTR_TOOL_CALL_ID = "gen_ai.tool.call.id";
 export const ATTR_TOOL_TYPE = "gen_ai.tool.type";
+/** Tool arguments: content (tool I/O), never emitted by a helper. */
+export const ATTR_TOOL_CALL_ARGUMENTS = "gen_ai.tool.call.arguments";
+/** Tool result: content (tool I/O), never emitted by a helper. */
+export const ATTR_TOOL_CALL_RESULT = "gen_ai.tool.call.result";
 export const ATTR_RETRIES = "gen_ai.retries";
 /** The class of a failure. ERROR_TYPE_CANCELED is a cancellation, never an error. */
 export const ATTR_ERROR_TYPE = "error.type";
@@ -155,6 +159,10 @@ export const ATTR_COST_USD = "forge.ai.cost.usd";
 export const ATTR_COST_USD_RELIANT = "reliant.cost_usd";
 /** The convention a span arrived in, stamped at ingest. Never emitted by a helper. */
 export const ATTR_CONVENTION = "forge.ai.convention";
+/** The span's content was captured, stamped at ingest. Never emitted by a helper. */
+export const ATTR_CONTENT_CAPTURED = "forge.ai.content.captured";
+/** A captured body was cut at max_attribute_bytes, stamped at ingest. Never emitted by a helper. */
+export const ATTR_CONTENT_TRUNCATED = "forge.ai.content.truncated";
 
 // Who a span is for. Opaque ids only, never an email.
 export const ATTR_USER_ID = "user.id";

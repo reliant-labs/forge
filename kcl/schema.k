@@ -8517,6 +8517,43 @@ schema ObservabilityRetention:
         product_events_days >= 1 and product_events_days <= 400, "ObservabilityRetention.product_events_days must be 1..400"
         edge_days == Undefined or edge_days == None or (edge_days >= 1 and edge_days <= 400), "ObservabilityRetention.edge_days must be 1..400 (omit it for the env's info-log retention)"
 
+schema GenAIContent:
+    """Opt-in capture of GenAI CONTENT on the hosted platform: the prompts,
+    system instructions and completions (`messages`) and the tool arguments
+    and results (`tool_io`) an LLM SDK records on its spans. OFF by default:
+    the platform's gateway strips every content attribute
+    (forge.GENAI_CONTENT_*) before storage unless the env turns a switch on
+    here, and still strips it while the org's kill switch is on.
+
+    What is kept is redacted (the platform's secret patterns, then `redact`,
+    each match replaced with "[REDACTED]"), cut at `max_attribute_bytes`, kept
+    for `sample` of traces (by trace id; an errored span always), and moved
+    out of the span into the env's GenAI content store, kept `retention_days`
+    (at most the env's traces retention). Reading it needs the per-env
+    `obs:content:read` grant, which `obs:read` does not imply; every read is
+    audited.
+
+        genai_content = forge.GenAIContent {messages = "on", sample = 0.25, redact = ["(?i)ssn:\\s*\\d{3}-\\d{2}-\\d{4}"]}
+    """
+    # Prompts, system instructions and completions.
+    messages: "on" | "off" = "off"
+    # Tool arguments and results: a second, separate switch.
+    tool_io: "on" | "off" = "off"
+    # The fraction of traces whose content is kept, by trace id: (0, 1].
+    sample: float = 1.0
+    # Each kept body is cut to this many bytes (on a UTF-8 boundary).
+    max_attribute_bytes: int = 65536
+    # How long captured content is kept, in days.
+    retention_days: int = 14
+    # RE2 patterns, each match replaced with "[REDACTED]" before the cut.
+    redact: [str] = []
+
+    check:
+        sample > 0 and sample <= 1, "GenAIContent.sample must be in (0, 1]"
+        max_attribute_bytes >= 1024 and max_attribute_bytes <= 1048576, "GenAIContent.max_attribute_bytes must be 1024..1048576"
+        retention_days >= 1 and retention_days <= 400, "GenAIContent.retention_days must be 1..400"
+        all r in redact { r != "" }, "GenAIContent.redact patterns must be non-empty"
+
 schema ObservabilityAgent:
     """The per-node collector forge renders on cluster runtimes (a
     DaemonSet plus a node-local Service), env-wide. Not rendered for
@@ -9104,6 +9141,8 @@ schema Observability:
     signals: ObservabilitySignals = ObservabilitySignals {}
     sampling: ObservabilitySampling = ObservabilitySampling {}
     retention: ObservabilityRetention = ObservabilityRetention {}
+    # GenAI content capture on the hosted platform: off unless switched on.
+    genai_content: GenAIContent = GenAIContent {}
     agent: ObservabilityAgent = ObservabilityAgent {}
     alerts: Alerts = Alerts {}
     # The project's Events funnels and counts (forge.ProjectAnalytics), drawn

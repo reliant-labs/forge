@@ -1836,7 +1836,11 @@ type ObservabilityEntity struct {
 		// env's info-log retention).
 		EdgeDays int `json:"edge_days,omitempty"`
 	} `json:"retention"`
-	Agent struct {
+	// GenAIContent is Observability.genai_content: opt-in capture of GenAI
+	// content on the hosted platform. Nil from a render that predates the
+	// field, which reads as both switches off.
+	GenAIContent *GenAIContentEntity `json:"genai_content,omitempty"`
+	Agent        struct {
 		Namespace      string `json:"namespace"`
 		Image          string `json:"image"`
 		MemoryLimitMiB int    `json:"memory_limit_mib"`
@@ -1846,6 +1850,17 @@ type ObservabilityEntity struct {
 	// Analytics is Observability.analytics, the project's Events funnels and
 	// counts; nil when none.
 	Analytics *ProjectAnalyticsEntity `json:"analytics,omitempty"`
+}
+
+// GenAIContentEntity is forge.GenAIContent as rendered: the switches are
+// "on" or "off".
+type GenAIContentEntity struct {
+	Messages          string   `json:"messages"`
+	ToolIO            string   `json:"tool_io"`
+	Sample            float64  `json:"sample"`
+	MaxAttributeBytes int      `json:"max_attribute_bytes"`
+	RetentionDays     int      `json:"retention_days"`
+	Redact            []string `json:"redact,omitempty"`
 }
 
 // RetentionOverrideEntity is one forge.RetentionOverride.

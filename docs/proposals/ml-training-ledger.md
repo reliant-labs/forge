@@ -592,7 +592,7 @@ file check. It is not in this rollout.
 
 **Why it is not the primary fence:**
 
-- **Every training pod needs RBAC to update Leases in its namespace,** which
+- **Every training pod needs Kubernetes RBAC to update Leases in its namespace,** which
   is broader than writing its own run: any pod with it can steal any run's
   fence.
 - **It is per cluster,** while the run's identity is not (multi-cluster is on

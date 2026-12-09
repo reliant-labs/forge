@@ -130,8 +130,10 @@ credential is refused, naming the line.
 
 The same query runs where you already look: `forge obs issue <id> <env>` and
 `forge obs alerts check` show a `runbooks` section (`--json`: `runbooks:
-[{name, description, store, path, on}]`) for the issue, its service and the
-alert rule.
+[{name, description, store, path, on, trust}]`) for the issue, its service and
+the alert rule: repo pages first, then hosted ones (`store: "hosted"`, no
+`path`), reviewed before unreviewed. The text view marks an unreviewed hosted
+page `(unreviewed)`. Signed out, the section holds the repo pages alone.
 
 ## Where pages reach
 

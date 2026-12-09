@@ -108,7 +108,16 @@ cancellation as `error.type=canceled` with no error status.
 steps as the console's GenAI lens shows them: workflow → node → agent → model
 call / tool call, each with model, provider, tokens, reported cost, latency, time
 to first token, retries and `error.type`, and the trace's totals; `--json` adds
-the same as `transcript{}`. Metadata only, under the rules above.
+the same as `transcript{}`. Metadata only, under the rules above, unless the
+env captures content: on a hosted env a caller holding the env's
+`obs:content:read` grant also gets each step's captured messages (`--json`:
+`transcript.steps[].messages[]` `{kind, role, index, body, truncated}`; text:
+indented under the step). Every content read is audited. `transcript.content`
+says which case you got: `captured`, `not_captured` (nothing stored for this
+trace, and always locally), `capture_off` (the env does not capture),
+`no_permission` (ask an org admin for the env's `obs:content:read` grant) or
+`unavailable` (the control plane could not serve the read). Content never fails
+the command: the metadata transcript is printed in every case.
 
 ## Emitting it from Python and TypeScript
 

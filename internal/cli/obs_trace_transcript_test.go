@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -402,5 +403,138 @@ func TestObsTraceTranscriptSaysWhenTheReadWasTruncated(t *testing.T) {
 	}
 	if text := out.String(); !strings.Contains(text, "read the first 10,000 spans by start time, up to +2.00s: steps that start after it are not in the transcript") {
 		t.Errorf("text does not say the read was truncated:\n%s", text)
+	}
+}
+
+// contentTraceBackend is genaiTraceBackend on a hosted env that serves
+// content reads.
+type contentTraceBackend struct {
+	genaiTraceBackend
+	res  obsbackend.GenAIContentResult
+	err  error
+	reqs *[]obsbackend.GenAIContentRequest
+}
+
+func (b contentTraceBackend) Info() obsbackend.Info {
+	return obsbackend.Info{Env: "dev", Backend: obsbackend.BackendCloud}
+}
+
+func (b contentTraceBackend) GenAIContent(_ context.Context, req obsbackend.GenAIContentRequest) (obsbackend.GenAIContentResult, error) {
+	*b.reqs = append(*b.reqs, req)
+	return b.res, b.err
+}
+
+func TestObsTraceTranscriptContent(t *testing.T) {
+	start := obsNow.Add(-10 * time.Minute)
+	run := func(be contentTraceBackend, args ...string) string {
+		var out, errb bytes.Buffer
+		old := obsDepsOverride
+		t.Cleanup(func() { obsDepsOverride = old })
+		obsDepsOverride = &obsDeps{
+			Facts:   func(context.Context, io.Writer, string) (obsbackend.Facts, error) { return devFacts(), nil },
+			Local:   func(string) obsbackend.Backend { return be },
+			Now:     func() time.Time { return obsNow },
+			Release: func(context.Context, string, time.Time) (*liveRelease, error) { return nil, nil },
+		}
+		cmd := newTestRootCmd(t)
+		cmd.SetOut(&out)
+		cmd.SetErr(&errb)
+		cmd.SetArgs(append([]string{"obs", "trace", "0af7651916cd43dd8448eb211c80319c", "dev", "--transcript"}, args...))
+		if err := cmd.ExecuteContext(context.Background()); err != nil {
+			t.Fatalf("%v\n%s", err, errb.String())
+		}
+		return out.String()
+	}
+	const secret = "the user's secret prompt"
+	captured := obsbackend.GenAIContentResult{State: obsbackend.GenAIContentCaptured, Truncated: true, Items: []obsbackend.GenAIContentItem{
+		{SpanID: "m", Kind: "message", Role: "assistant", Index: 1, Body: "answer"},
+		{SpanID: "m", Kind: "message", Role: "user", Index: 0, Body: secret + "\nline two"},
+		{SpanID: "t", Kind: "tool_call_arguments", Index: 0, Body: `{"q":"x"}`, Truncated: true},
+		{SpanID: "nope", Kind: "message", Body: "a span no step is"},
+	}}
+
+	var reqs []obsbackend.GenAIContentRequest
+	be := contentTraceBackend{genaiTraceBackend: genaiTraceBackend{start: start}, res: captured, reqs: &reqs}
+	doc := decode(t, run(be, "--json"))
+	if len(reqs) != 1 || strings.Join(reqs[0].SpanIDs, ",") != "a,m,t" || reqs[0].TraceID != "0af7651916cd43dd8448eb211c80319c" {
+		t.Fatalf("content requests %+v", reqs)
+	}
+	tr := doc["transcript"].(map[string]any)
+	if tr["content"] != "captured" || tr["content_truncated"] != true || !strings.Contains(tr["note"].(string), "audited") {
+		t.Errorf("transcript head %v", tr)
+	}
+	agent := tr["steps"].([]any)[0].(map[string]any)
+	if _, ok := agent["messages"]; ok {
+		t.Errorf("the agent step got messages: %v", agent)
+	}
+	kids := agent["children"].([]any)
+	model, tool := kids[0].(map[string]any), kids[1].(map[string]any)
+	// Existing keys are unchanged beside the new one.
+	if model["kind"] != "model" || model["model"] != "claude-sonnet-5" || tool["label"] != "grep" {
+		t.Errorf("steps changed: %v %v", model, tool)
+	}
+	msgs, _ := json.Marshal(model["messages"])
+	if string(msgs) != `[{"body":"`+secret+`\nline two","index":0,"kind":"message","role":"user"},{"body":"answer","index":1,"kind":"message","role":"assistant"}]` {
+		t.Errorf("model messages %s", msgs)
+	}
+	tmsgs, _ := json.Marshal(tool["messages"])
+	if string(tmsgs) != `[{"body":"{\"q\":\"x\"}","index":0,"kind":"tool_call_arguments","truncated":true}]` {
+		t.Errorf("tool messages %s", tmsgs)
+	}
+
+	text := run(be)
+	for _, want := range []string{
+		"every content read is audited",
+		"│ message user:\n",
+		"│   " + secret + "\n",
+		"│   line two\n",
+		"│ tool_call_arguments (truncated):\n",
+		"capped the messages",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q:\n%s", want, text)
+		}
+	}
+
+	for _, tc := range []struct {
+		state obsbackend.GenAIContentState
+		err   error
+		note  string
+	}{
+		{state: obsbackend.GenAIContentNotCaptured, note: "metadata only"},
+		{state: obsbackend.GenAIContentCaptureOff, note: "content capture is off"},
+		{state: obsbackend.GenAIContentNoPermission, note: "obs:content:read grant"},
+		{state: obsbackend.GenAIContentUnavailable, note: "could not be read"},
+		{err: errors.New("boom"), note: "could not be read"},
+	} {
+		want := string(tc.state)
+		if tc.err != nil {
+			want = "unavailable"
+		}
+		t.Run(want, func(t *testing.T) {
+			// Items beside a state that is not captured are never shown.
+			res := captured
+			res.State = tc.state
+			be := contentTraceBackend{genaiTraceBackend: genaiTraceBackend{start: start}, res: res, err: tc.err, reqs: &[]obsbackend.GenAIContentRequest{}}
+			tr := decode(t, run(be, "--json"))["transcript"].(map[string]any)
+			if tr["content"] != want || !strings.Contains(tr["note"].(string), tc.note) {
+				t.Errorf("transcript head %v", tr)
+			}
+			if _, ok := tr["content_truncated"]; ok {
+				t.Errorf("content_truncated when not captured: %v", tr)
+			}
+			for _, out := range []string{run(be, "--json"), run(be)} {
+				if strings.Contains(out, secret) || strings.Contains(out, "messages") || strings.Contains(out, "audited") {
+					t.Errorf("content shown when %s:\n%s", want, out)
+				}
+			}
+		})
+	}
+
+	// No GenAI steps: nothing to read, so no audited read is made.
+	var none []obsbackend.GenAIContentRequest
+	run(contentTraceBackend{genaiTraceBackend: genaiTraceBackend{start: start, plain: true}, res: captured, reqs: &none}, "--json")
+	if len(none) != 0 {
+		t.Errorf("content read for a trace with no GenAI steps: %+v", none)
 	}
 }

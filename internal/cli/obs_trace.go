@@ -35,7 +35,7 @@ var obsTraceSchema = obsout.Schema{
 		"tree.attributes.*", "tree.children",
 		"logs", "logs.time", "logs.severity", "logs.service", "logs.body", "logs.span_id", "logs.attributes.*", "logs_truncated",
 		"statements", "statements.purpose", "statements.sql", "statements.params.*",
-		"transcript", "transcript.conversation_id", "transcript.user_id", "transcript.conventions", "transcript.content", "transcript.note", "transcript.truncated",
+		"transcript", "transcript.conversation_id", "transcript.user_id", "transcript.conventions", "transcript.content", "transcript.note", "transcript.content_truncated", "transcript.truncated",
 		"transcript.totals", "transcript.totals.model_calls", "transcript.totals.tool_calls", "transcript.totals.agent_turns", "transcript.totals.failed",
 		"transcript.totals.tokens", "transcript.totals.tokens.input", "transcript.totals.tokens.output", "transcript.totals.tokens.cache_read",
 		"transcript.totals.tokens.cache_write", "transcript.totals.tokens.reasoning", "transcript.totals.cost_usd", "transcript.totals.cost_source",
@@ -44,6 +44,8 @@ var obsTraceSchema = obsout.Schema{
 		"transcript.steps.tokens", "transcript.steps.tokens.input", "transcript.steps.tokens.output", "transcript.steps.tokens.cache_read",
 		"transcript.steps.tokens.cache_write", "transcript.steps.tokens.reasoning", "transcript.steps.cost_usd", "transcript.steps.cost_source",
 		"transcript.steps.failed", "transcript.steps.error_type", "transcript.steps.retries", "transcript.steps.finish_reasons", "transcript.steps.children",
+		"transcript.steps.messages", "transcript.steps.messages.kind", "transcript.steps.messages.role", "transcript.steps.messages.index",
+		"transcript.steps.messages.body", "transcript.steps.messages.truncated",
 		"suggested",
 	},
 }
@@ -376,6 +378,7 @@ func runObsTrace(ctx context.Context, d obsDeps, traceID, env string, o obsTrace
 	if o.transcript {
 		doc.Transcript = buildTranscript(res.Spans, doc.Start)
 		doc.Transcript.Truncated = res.SpansTruncated
+		attachTranscriptContent(ctx, b, n, res.TraceID, doc.Transcript)
 		if !hasGenAISpans(res.Spans) {
 			doc.Transcript.Note = "no span of this trace carries " + genai.AttrOperationName + ", so it has no GenAI steps (drop --transcript for the span tree); " + doc.Transcript.Note
 			suggested = append([]string{obsout.Command("forge", "obs", "trace", res.TraceID, env)}, suggested...)

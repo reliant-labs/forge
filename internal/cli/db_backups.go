@@ -131,7 +131,11 @@ point-in-time window ` + "`" + Name() + ` db restore` + "`" + ` can reach, as th
 For each database: the recent base backups (when, kind, status, size), the
 next scheduled one, the retention, whether WAL archiving is healthy, the
 earliest and latest restorable time, and the ` + "`" + Name() + ` db restore` + "`" + ` command that declares
-a restore into that window. It reads; it changes nothing.
+a restore into that window. Then the env's restored copies (made in the
+Reliant web app, or by the control plane's RestoreManagedDatabase): each one's
+name, source, state, the moment it was restored to and when it expires
+unadopted, with the ` + "`" + Name() + ` db restore --adopt` + "`" + ` command that makes a ready one part
+of the app. It reads; it changes nothing.
 
   --database  one managed database; default every one of the env on Reliant
               hosting
@@ -149,8 +153,12 @@ databases[{name, phase, message, instances, storage_gib, backups_active,
 backups_activity_unknown, retention_days, earliest_restorable_at, latest_restorable_at,
 latest_restorable_basis, wal_archiving_healthy, last_backup_error,
 last_backup, last_successful_backup_at, next_backup_at, backup_bytes,
-backups[{at, kind, status, size_bytes, error}], restore_command}] and
-skipped[{name, reason, message}]. A field is absent when unset.
+backups[{at, kind, status, size_bytes, error}], restore_command}],
+skipped[{name, reason, message}], and the env's restored copies (of
+--database, when set), newest first: restores[{id, name, source_database,
+state, restored_to, restored_to_latest, requested_at, ready_at, expires_at,
+latest_expires_at, adopted_at, discarded_at, failure_reason, adopt_command}]
+(restores_error when they could not be read). A field is absent when unset.
 
 Exit codes: 0 answered (backups or none); 1 the request is wrong (no such
 managed database, one not on Reliant hosting, an env never deployed, a refusal
@@ -188,6 +196,13 @@ type dbBackupsDocument struct {
 	Databases []*dbBackupsDatabase `json:"databases,omitempty"`
 	// Skipped are the env's databases not listed, and why.
 	Skipped []dbBackupsSkipped `json:"skipped,omitempty"`
+	// Restores are the env's restored copies (db_backups_restores.go),
+	// newest first, of --database when it is set; absent on a control plane
+	// that does not list them, or when the read failed (RestoresError).
+	Restores []dbBackupsRestore `json:"restores,omitempty"`
+	// RestoresError says why the restored copies could not be read; the
+	// backups answer stands without them.
+	RestoresError string `json:"restores_error,omitempty"`
 }
 
 // dbBackupsSkipped is a database of the env the listing leaves out.
@@ -295,9 +310,10 @@ func runDBBackups(ctx context.Context, out io.Writer, projectDir string, opts db
 	if opts.now == nil {
 		opts.now = time.Now
 	}
-	dbs, skipped, err := readDBBackups(ctx, projectDir, opts)
+	dbs, skipped, rs, err := readDBBackups(ctx, projectDir, opts)
 	if opts.jsonOut {
-		doc := dbBackupsDocument{Schema: dbBackupsSchema, Environment: opts.env, Databases: dbs, Skipped: skipped}
+		doc := dbBackupsDocument{Schema: dbBackupsSchema, Environment: opts.env, Databases: dbs, Skipped: skipped,
+			Restores: rs.restores, RestoresError: rs.err}
 		doc.stamp(err)
 		doc.Reason = dbBackupsReason(err)
 		if werr := writeJSONDocument(out, doc); werr != nil {
@@ -309,27 +325,50 @@ func runDBBackups(ctx context.Context, out io.Writer, projectDir string, opts db
 		return err
 	}
 	writeDBBackups(out, opts.env, dbs, skipped, opts.now())
+	writeDBBackupsRestores(out, rs.restores, rs.err, opts.now())
 	return nil
 }
 
+// dbBackupsRestoresRead is the restored copies' read: what it listed, or why
+// it could not.
+type dbBackupsRestoresRead struct {
+	restores []dbBackupsRestore
+	err      string
+}
+
 // readDBBackups selects the env's hosted databases from its render and reads
-// each one's backups from the control plane.
-func readDBBackups(ctx context.Context, projectDir string, opts dbBackupsOptions) ([]*dbBackupsDatabase, []dbBackupsSkipped, error) {
+// each one's backups, and the env's restored copies, from the control plane.
+func readDBBackups(ctx context.Context, projectDir string, opts dbBackupsOptions) ([]*dbBackupsDatabase, []dbBackupsSkipped, dbBackupsRestoresRead, error) {
+	dbs, skipped, r, err := readDBBackupsOnly(ctx, projectDir, opts)
+	if err != nil {
+		return nil, nil, dbBackupsRestoresRead{}, err
+	}
+	var rs dbBackupsRestoresRead
+	restores, _, rerr := r.readRestores(ctx, opts.database)
+	if rerr != nil {
+		rs.err = rerr.Error()
+	} else {
+		rs.restores = restores
+	}
+	return dbs, skipped, rs, nil
+}
+
+func readDBBackupsOnly(ctx context.Context, projectDir string, opts dbBackupsOptions) ([]*dbBackupsDatabase, []dbBackupsSkipped, *hostedDBBackups, error) {
 	env := opts.env
 	if env == "" || strings.ContainsAny(env, `/\`) || strings.HasPrefix(env, ".") {
-		return nil, nil, exitCodeError{code: exitWrong, msg: fmt.Sprintf("%q is not an env name", env)}
+		return nil, nil, nil, exitCodeError{code: exitWrong, msg: fmt.Sprintf("%q is not an env name", env)}
 	}
 	e, err := dbBackupsRender(ctx, projectDir, env)
 	if err != nil {
-		return nil, nil, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("read deploy/kcl/%s/: %v", env, err)}
+		return nil, nil, nil, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("read deploy/kcl/%s/: %v", env, err)}
 	}
 	sel, skipped, err := selectBackupsDatabases(e, env, opts.database)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	r, err := openHostedDBBackups(ctx, env, e)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	several := len(e.Databases) > 1
 	var dbs []*dbBackupsDatabase
@@ -343,7 +382,7 @@ func readDBBackups(ctx context.Context, projectDir string, opts dbBackupsOptions
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if db.LatestRestorableAt != "" {
 			db.RestoreCommand = dbRestoreCommand(env, db.Name, several)
@@ -351,9 +390,9 @@ func readDBBackups(ctx context.Context, projectDir string, opts dbBackupsOptions
 		dbs = append(dbs, db)
 	}
 	if len(dbs) == 0 {
-		return nil, nil, dbBackupsRefusal{reason: dbBackupsNotDeployed, msg: fmt.Sprintf("env %s has none of its managed databases on its control plane yet: deploy it first (%s env deploy %s)", env, Name(), env)}
+		return nil, nil, nil, dbBackupsRefusal{reason: dbBackupsNotDeployed, msg: fmt.Sprintf("env %s has none of its managed databases on its control plane yet: deploy it first (%s env deploy %s)", env, Name(), env)}
 	}
-	return dbs, skipped, nil
+	return dbs, skipped, r, nil
 }
 
 // selectBackupsDatabases picks the databases: --database, or every managed

@@ -8717,18 +8717,22 @@ _inventory_overlap = lambda a: str, b: str -> bool {
 # Why fields and lists declared side by side (an object's, or a list
 # element's) cannot all ship, [] when they can: a path that steps into a
 # list the declaration itself names. A list ships only element by element,
-# so a field inside one, a field naming one or holding one, and a list
-# inside another never ship (pkg/deploy validateInventoryLevel). A field
-# whose value turns out to be a list in the live object is the one case no
-# declaration reveals: it is dropped.
-_inventory_level_problems = lambda fields: [str], lists: [InventoryList], global: [str] -> [str] {
-    _lp = global + [l.path for l in lists]
-    ["field '${f}' lies inside list '${p}', which ships only element by element: declare '${f[len(p) + 1:]}' in that list's fields" for f in fields for p in _lp if f.startswith(p + ".")] \
-        + ["field '${f}' is a list, which never ships as a field: it is declared under lists already, so remove it from fields" for f in fields for p in _lp if f == p] \
-        + ["field '${f}' holds list '${p}', which never ships inside a copied field: name the field's other leaves" for f in fields for p in _lp if p.startswith(f + ".")] \
-        + ["list '${l.path}' overlaps '${g}', which ships for every object; remove it" for l in lists for g in global if _inventory_overlap(l.path, g) and l.path != g] \
-        + ["list '${l.path}' lies inside list '${m.path}': declare it in that list's lists, with the path inside its element ('${l.path[len(m.path) + 1:]}')" for l in lists for m in lists if l.path.startswith(m.path + ".")] \
-        + ["list '${l.path}' is declared twice: merge its fields and lists into one" for i, l in lists for j, m in lists if i < j and l.path == m.path]
+# so a field inside one, a field naming one or holding one, a list inside
+# another and one list path declared twice never ship (pkg/deploy
+# validateInventoryLevel). nested_only keeps only what involves
+# InventoryList.lists, which is new and refused: the same mistake in a
+# declaration that validated before nested lists still renders, and
+# forge env render warns for it (KubernetesInventory.Warnings, semver at
+# major 1). A field whose value turns out to be a list in the live object
+# is the one case no declaration reveals: it is dropped.
+_inventory_level_problems = lambda fields: [str], lists: [InventoryList], global: [str], nested_only: bool -> [str] {
+    ["field '${f}' lies inside list '${p}', which ships only element by element: declare '${f[len(p) + 1:]}' in that list's fields" for f in fields for p in global if not nested_only and f.startswith(p + ".")] \
+        + ["field '${f}' lies inside list '${l.path}', which ships only element by element: declare '${f[len(l.path) + 1:]}' in that list's fields" for f in fields for l in lists if (not nested_only or l.lists) and f.startswith(l.path + ".")] \
+        + ["field '${f}' is a list, which never ships as a field: declare it under lists, or remove it from fields" for f in fields for l in lists if (not nested_only or l.lists) and f == l.path] \
+        + ["field '${f}' holds list '${l.path}', which never ships inside a copied field: name the field's other leaves" for f in fields for l in lists if (not nested_only or l.lists) and l.path.startswith(f + ".")] \
+        + ["list '${l.path}' overlaps '${g}', which ships for every object; remove it" for l in lists for g in global if (not nested_only or l.lists) and _inventory_overlap(l.path, g) and l.path != g] \
+        + ["list '${l.path}' lies inside list '${m.path}': declare it in that list's lists, with the path inside its element ('${l.path[len(m.path) + 1:]}')" for l in lists for m in lists if (not nested_only or l.lists or m.lists) and l.path.startswith(m.path + ".")] \
+        + ["list '${l.path}' is declared twice: merge its fields and lists into one" for i, l in lists for j, m in lists if (not nested_only or l.lists or m.lists) and i < j and l.path == m.path]
 }
 
 # Why an object's lists would ship too many elements, [] when they do not:
@@ -8788,9 +8792,7 @@ schema InventoryObject:
         all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryObject '${resource}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
         all l in labels { l }, "InventoryObject '${resource}': an empty label key"
         all l in lists { l.path != "status.conditions" and l.path != "spec.template.spec.containers" }, "InventoryObject '${resource}': status.conditions and spec.template.spec.containers already ship for every object; remove that list"
-        # Legacy flat declarations may overlap; only nested lists opt into
-        # the new overlap constraints (pkg/deploy validateInventoryLevel).
-        not any l in lists { l.lists } or not _inventory_level_problems(fields, lists, ["status.conditions", "spec.template.spec.containers"]), "InventoryObject '${resource}': ${_inventory_level_problems(fields, lists, ['status.conditions', 'spec.template.spec.containers'])}"
+        not _inventory_level_problems(fields, lists, ["status.conditions", "spec.template.spec.containers"], True), "InventoryObject '${resource}': ${_inventory_level_problems(fields, lists, ['status.conditions', 'spec.template.spec.containers'], True)}"
         not _inventory_cap_problems(lists), "InventoryObject '${resource}': ${_inventory_cap_problems(lists)}"
 
 schema InventoryList:
@@ -8803,7 +8805,9 @@ schema InventoryList:
             forge.InventoryList {path = "resources", fields = ["name", "total", "borrowed"], max = 4}
         ]}
 
-    A list never ships as a field: name it under `lists`. A nested list's
+    A list never ships as a field: name it under `lists`. A field or list
+    path into a declared list ships nothing: refused where a list nests
+    lists, and warned for by forge env render otherwise. A nested list's
     `max` multiplies with the max of every list around it (8 flavors times
     4 resources is 32 elements), and one declared list ships at most 64
     elements in all, nested at most 3 deep.
@@ -8816,7 +8820,7 @@ schema InventoryList:
     check:
         _inventory_path_problem(path, False) == "", "InventoryList '${path}': ${_inventory_path_problem(path, False)}"
         fields or lists, "InventoryList '${path}' names no fields and no lists"
-        not _inventory_level_problems(fields, lists, []), "InventoryList '${path}': ${_inventory_level_problems(fields, lists, [])}"
+        not _inventory_level_problems(fields, lists, [], len(lists) == 0), "InventoryList '${path}': ${_inventory_level_problems(fields, lists, [], len(lists) == 0)}"
         all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryList '${path}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
         1 <= max <= 64, "InventoryList '${path}': max ${max} must be 1..64"
 

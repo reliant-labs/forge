@@ -642,6 +642,20 @@ func lintPipeline() []linterStep {
 			collect: collectTelemetryJSON,
 		},
 
+		// 13d-ter-sexies. Kubernetes inventory — declarations that ship
+		// nothing because they step into a list they name (see
+		// kubernetes_inventory.go). Gates through the warn-first rollout;
+		// a project that declares no KubernetesInventory passes.
+		{
+			name:  "kubernetes inventory lint",
+			gates: true,
+			scope: scopeByFile,
+			shouldRun: func(rc *lintRunCtx) (bool, string) {
+				return rc.cwd != "" && dirExists(filepath.Join(rc.cwd, deployKCLDirFor(rc.cfg))), ""
+			},
+			collect: collectInventoryJSON,
+		},
+
 		// 13d-quater. identity-share-with: a forge.ManagedIdentity share_with
 		// whose owner env is missing, declares no identity, is itself a sharer
 		// or is not hosted. One env's render cannot see another's, so this

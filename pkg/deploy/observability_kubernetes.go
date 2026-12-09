@@ -239,43 +239,59 @@ func inventoryPathOverlap(a, b []string) bool {
 }
 
 // validateInventoryLevel checks what one level declares, relative to it:
-// an object's fields and lists (outer 1, lists the global lists), or a
-// list element's (outer the elements around it). What the render cannot
-// ship is refused here, naming how to declare it: a path through a
-// forbidden segment or a field copying a forbidden leaf whole. Nested
-// declarations also reject paths stepping into a declared or global list,
-// since lists ship only element by element. Legacy flat declarations keep
-// their overlap behavior. A field whose value turns out to be a list in
-// the live object is dropped, as documented.
-func validateInventoryLevel(where string, fields []string, lists []InventoryList, global [][]string, outer, depth int) error {
-	// Flat declarations predate nesting and may overlap (the last list
-	// wins). Keep accepting them; enforce new overlap rules only where
-	// the additive nested-list feature is used.
-	strict := depth > 1
-	for _, l := range lists {
-		strict = strict || len(l.Lists) > 0
-	}
-	var listPaths [][]string
-	if strict {
-		listPaths = append(listPaths, global...)
-		for _, l := range lists {
-			listPaths = append(listPaths, strings.Split(l.Path, "."))
+// an object's fields and lists (outer 1, global the lists every row
+// ships), or a list element's (outer the elements around it). What the
+// render cannot ship is named, with how to declare it: a path through a
+// forbidden segment, a field copying a forbidden leaf whole, and any path
+// that steps into a list the declaration itself names (a field or a list
+// inside a declared or global list, a field naming or holding one, one
+// list path declared twice), since a list ships only element by element.
+//
+// A path into a list is refused only where it involves InventoryList.Lists,
+// which is new: anything inside a list that nests lists, and a list that
+// nests lists among its object's own. The same mistake in a declaration
+// that validated before nested lists still renders, with today's output,
+// and is a warning (KubernetesInventory.Warnings): semver at major 1. A
+// field whose value turns out to be a list in the live object is the one
+// case no declaration reveals: it is dropped, as documented.
+func validateInventoryLevel(where string, fields []string, lists []InventoryList, global [][]string, outer, depth int, warn *[]string) error {
+	// problem is refused when strict (the declaration uses nested lists),
+	// and otherwise a warning.
+	problem := func(strict bool, format string, args ...any) error {
+		err := fmt.Errorf(format, args...)
+		if strict {
+			return err
 		}
+		*warn = append(*warn, err.Error()+"; it ships nothing, and still renders")
+		return nil
 	}
+	nested := depth > 1
 	for _, f := range fields {
 		segs, err := inventoryPath(f, true)
 		if err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
-		for _, lp := range listPaths {
+		check := func(lp []string, strict bool) error {
 			l := strings.Join(lp, ".")
 			switch {
-			case inventoryPathOverlap(segs, lp) && len(segs) > len(lp):
-				return fmt.Errorf("%s: field %q lies inside list %s, which ships only element by element: declare %q in that list's fields", where, f, l, strings.Join(segs[len(lp):], "."))
-			case inventoryPathOverlap(segs, lp) && len(segs) == len(lp):
-				return fmt.Errorf("%s: field %q is a list, which never ships as a field: it is declared under lists already, so remove it from fields", where, f)
-			case inventoryPathOverlap(segs, lp):
-				return fmt.Errorf("%s: field %q holds list %s, which never ships inside a copied field: name %q's other leaves as fields", where, f, l, f)
+			case !inventoryPathOverlap(segs, lp):
+				return nil
+			case len(segs) > len(lp):
+				return problem(strict, "%s: field %q lies inside list %s, which ships only element by element: declare %q in that list's fields", where, f, l, strings.Join(segs[len(lp):], "."))
+			case len(segs) == len(lp):
+				return problem(strict, "%s: field %q is a list, which never ships as a field: declare it under lists, or remove it from fields", where, f)
+			default:
+				return problem(strict, "%s: field %q holds list %s, which never ships inside a copied field: name %q's other leaves as fields", where, f, l, f)
+			}
+		}
+		for _, g := range global {
+			if err := check(g, nested); err != nil {
+				return err
+			}
+		}
+		for _, l := range lists {
+			if err := check(strings.Split(l.Path, "."), nested || len(l.Lists) > 0); err != nil {
+				return err
 			}
 		}
 	}
@@ -285,22 +301,34 @@ func validateInventoryLevel(where string, fields []string, lists []InventoryList
 			return fmt.Errorf("%s: list %w", where, err)
 		}
 		lw := where + ": list " + l.Path
+		strict := nested || len(l.Lists) > 0
 		for _, g := range global {
-			if slices.Equal(segs, g) || (strict && inventoryPathOverlap(segs, g)) {
-				if len(segs) == len(g) {
-					return fmt.Errorf("%s is already shipped for every object; remove it", lw)
-				}
-				return fmt.Errorf("%s overlaps %s, which ships for every object; remove it", lw, strings.Join(g, "."))
+			if !inventoryPathOverlap(segs, g) {
+				continue
+			}
+			// The same path as a global list was refused before nested
+			// lists.
+			if len(segs) == len(g) {
+				return fmt.Errorf("%s is already shipped for every object; remove it", lw)
+			}
+			if err := problem(strict, "%s overlaps %s, which ships for every object; remove it", lw, strings.Join(g, ".")); err != nil {
+				return err
 			}
 		}
 		for j, m := range lists {
-			if strict && j != i && inventoryPathOverlap(segs, strings.Split(m.Path, ".")) {
-				if len(segs) > len(strings.Split(m.Path, ".")) {
-					return fmt.Errorf("%s lies inside list %s: declare it in that list's lists, with the path inside its element (%q)", lw, m.Path, strings.TrimPrefix(l.Path, m.Path+"."))
-				}
-				if len(segs) == len(strings.Split(m.Path, ".")) {
-					return fmt.Errorf("%s is declared twice: merge its fields and lists into one", lw)
-				}
+			mp := strings.Split(m.Path, ".")
+			if j == i || !inventoryPathOverlap(segs, mp) {
+				continue
+			}
+			pair := strict || len(m.Lists) > 0
+			switch {
+			case len(segs) > len(mp):
+				err = problem(pair, "%s lies inside list %s: declare it in that list's lists, with the path inside its element (%q)", lw, m.Path, strings.TrimPrefix(l.Path, m.Path+"."))
+			case len(segs) == len(mp) && j > i:
+				err = problem(pair, "%s is declared twice: merge its fields and lists into one", lw)
+			}
+			if err != nil {
+				return err
 			}
 		}
 		if l.Max < 1 || l.Max > inventoryListMaxCap {
@@ -315,14 +343,16 @@ func validateInventoryLevel(where string, fields []string, lists []InventoryList
 		if len(l.Lists) > 0 && depth >= inventoryListMaxDepth {
 			return fmt.Errorf("%s: lists nest at most %d deep", lw, inventoryListMaxDepth)
 		}
-		if err := validateInventoryLevel(lw, l.Fields, l.Lists, nil, outer*l.Max, depth+1); err != nil {
+		if err := validateInventoryLevel(lw, l.Fields, l.Lists, nil, outer*l.Max, depth+1, warn); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (o InventoryObject) validate() error {
+// validate refuses what the object declares that the render cannot ship,
+// appending to warn what it still renders (validateInventoryLevel).
+func (o InventoryObject) validate(warn *[]string) error {
 	name := o.Group + "/" + o.Resource
 	if o.Resource == "" {
 		return fmt.Errorf("kubernetes inventory object (group %q): resource is required (the plural, e.g. pods)", o.Group)
@@ -344,7 +374,7 @@ func (o InventoryObject) validate() error {
 			return fmt.Errorf("kubernetes inventory object %s: an empty label key", name)
 		}
 	}
-	return validateInventoryLevel("kubernetes inventory object "+name, o.Fields, o.Lists, inventoryGlobalListPaths, 1, 1)
+	return validateInventoryLevel("kubernetes inventory object "+name, o.Fields, o.Lists, inventoryGlobalListPaths, 1, 1, warn)
 }
 
 // ottlPath renders root followed by each key as an OTTL map index.
@@ -751,7 +781,25 @@ type KubernetesInventory struct {
 
 var durationRE = regexp.MustCompile(`^[0-9]+(ms|s|m|h)$`)
 
+// Warnings are what the inventory declares that ships nothing yet still
+// renders, each naming the path and how to declare it: a declaration that
+// validated before InventoryList.Lists and steps into a list it names
+// (validateInventoryLevel). forge env render prints them. Nil when there
+// is none, or when the inventory is refused.
+func (c KubernetesInventory) Warnings() []string {
+	var warn []string
+	if c.validateWarn(&warn) != nil {
+		return nil
+	}
+	return warn
+}
+
 func (c KubernetesInventory) validate() error {
+	var warn []string
+	return c.validateWarn(&warn)
+}
+
+func (c KubernetesInventory) validateWarn(warn *[]string) error {
 	if c.Cluster == "" {
 		return fmt.Errorf("kubernetes inventory: cluster is required")
 	}
@@ -768,7 +816,7 @@ func (c KubernetesInventory) validate() error {
 			return fmt.Errorf("kubernetes inventory: resource %q is declared twice in objects", o.Resource)
 		}
 		seen[o.Resource] = true
-		if err := o.validate(); err != nil {
+		if err := o.validate(warn); err != nil {
 			return err
 		}
 	}

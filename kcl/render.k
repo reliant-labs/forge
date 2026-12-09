@@ -2670,6 +2670,11 @@ _agent_inventory = lambda o: any, cluster: str -> any {
     _na.kubernetes_inventory if _na and _na.kubernetes_inventory else o.agent.kubernetes_inventory
 }
 
+# The `kubernetesInventory` of every agent record (_obs_agent_records).
+_k8s_inventory_records = lambda b: Bundle -> [any] {
+    [r.spec.kubernetesInventory for r in _obs_agent_records(b, "") if "kubernetesInventory" in r.spec]
+}
+
 # A declared InventoryList as the agent record carries it
 # (pkg/deploy.InventoryList), its nested lists included: three levels, the
 # most kcl/schema.k lets lists nest.
@@ -3859,6 +3864,12 @@ render = lambda bundle: Bundle -> any {
         # forge env render warns for. Absent when there is none.
         if _noop_node_agents(bundle):
             "noop_node_agents": _noop_node_agents(bundle)
+        # Each agent cluster's Kubernetes inventory, as its agent record
+        # carries it, which forge env render checks for declarations that
+        # ship nothing (pkg/deploy KubernetesInventory.Warnings). Absent when
+        # no inventory applies, so an env without renders as before.
+        if _k8s_inventory_records(bundle):
+            "kubernetes_inventories": _k8s_inventory_records(bundle)
         # The declared ML stacks (kcl/ml.k MLStack documents the shape), for
         # tools that read the stack and its decisions without parsing KCL.
         # Absent when none is declared, so an env without renders as before.

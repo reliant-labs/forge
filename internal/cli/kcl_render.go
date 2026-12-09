@@ -51,6 +51,7 @@ import (
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/secrets"
+	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/telemetry"
@@ -270,6 +271,10 @@ type KCLEntities struct {
 	// forge.NodeAgents that change nothing, read for the render's warning
 	// (noopNodeAgentWarnings). Nil when there is none.
 	NoopNodeAgents []string `json:"-"`
+	// KubernetesInventories is output.kubernetes_inventories: each agent
+	// cluster's Kubernetes inventory, read for the render's warnings
+	// (kubernetesInventoryWarnings). Nil when none applies.
+	KubernetesInventories []deploy.KubernetesInventory `json:"-"`
 	// Identity is Bundle.identity, resolved by the render: the applications
 	// and consumers derived, the deliveries and reserved managed-secret names
 	// listed. Nil when the env declares none. See release.ShapeIdentity: the
@@ -1968,6 +1973,10 @@ type kclRenderRaw struct {
 	// there) and the NodeAgent overrides nothing. forge env render warns for
 	// each. Absent when there is none.
 	NoopNodeAgents []string `json:"noop_node_agents,omitempty"`
+	// KubernetesInventories is each agent cluster's Kubernetes inventory
+	// record. forge env render warns for what it declares that ships
+	// nothing. Absent when none applies.
+	KubernetesInventories []deploy.KubernetesInventory `json:"kubernetes_inventories,omitempty"`
 	// Manifests is the applyable stream. Parsed loosely: only kind, name
 	// and namespace are read here (see rawManifest).
 	Manifests []rawManifest `json:"manifests,omitempty"`
@@ -2431,6 +2440,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	out.UncollectedTelemetry = raw.UncollectedTelemetry
 	out.NodeAgents = raw.NodeAgents
 	out.NoopNodeAgents = raw.NoopNodeAgents
+	out.KubernetesInventories = raw.KubernetesInventories
 	for _, c := range raw.BundledCharts {
 		out.ClusterWork = append(out.ClusterWork, "HelmChart/"+c.Name)
 	}

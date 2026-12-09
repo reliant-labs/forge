@@ -10,6 +10,7 @@ import (
 // (docs/proposals/llm-agent-observability.md, decision 4): it parses, it is
 // appended last to AllScopes, it implies nothing and nothing implies it (the
 // obs scopes and db:query above all), and it binds to one environment.
+// Every grant here has an acting user: the scope acts as a person.
 func TestObsContentRead_IsItsOwnAuthority(t *testing.T) {
 	got, ok := ParseScope("obs:content:read")
 	if !ok || got != ScopeObsContentRead {
@@ -42,8 +43,8 @@ func TestObsContentRead_IsItsOwnAuthority(t *testing.T) {
 	now := time.Now()
 	env := &Resource{Kind: ResourceEnvironment, ID: "env-prod"}
 	for _, g := range []Grant{
-		{OrgID: "org", Name: "bound", Scopes: SetOf(ScopeObsContentRead), Resource: env},
-		{OrgID: "org", Name: "unbound", Scopes: SetOf(ScopeObsContentRead)},
+		{OrgID: "org", Name: "bound", Scopes: SetOf(ScopeObsContentRead), ActingUserID: "u", Resource: env},
+		{OrgID: "org", Name: "unbound", Scopes: SetOf(ScopeObsContentRead), ActingUserID: "u"},
 	} {
 		if err := g.Validate(now); err != nil {
 			t.Errorf("%s obs:content:read grant refused: %v", g.Name, err)
@@ -80,8 +81,32 @@ func TestObsContentRead_HeldOnlyByAPersonsGrant(t *testing.T) {
 	if NeverOnDaemon(ScopeObsContentRead) || personOnly(ScopeObsContentRead) {
 		t.Error("obs:content:read must ride a daemon acting for a person who holds the grant")
 	}
-	if RequiresActingUser(ScopeObsContentRead) || RegistryOnly(ScopeObsContentRead) {
-		t.Error("obs:content:read is neither person-acting nor registry-only")
+	if !RequiresActingUser(ScopeObsContentRead) {
+		t.Error("obs:content:read must act as a person: content is read by one")
+	}
+	if RegistryOnly(ScopeObsContentRead) {
+		t.Error("obs:content:read is not registry-only")
+	}
+	now := time.Now()
+	env := &Resource{Kind: ResourceEnvironment, ID: "env-prod"}
+	for _, g := range []Grant{
+		{OrgID: "org", Name: "automation", Scopes: SetOf(ScopeObsContentRead)},
+		{OrgID: "org", Name: "automation-env", Scopes: SetOf(ScopeObsContentRead), Resource: env},
+	} {
+		if err := g.Validate(now); err == nil {
+			t.Errorf("%s: an org automation token (no acting user) carried obs:content:read", g.Name)
+		}
+	}
+	for _, g := range []Grant{
+		{OrgID: "org", Name: "person", Scopes: SetOf(ScopeObsContentRead), ActingUserID: "u"},
+		{OrgID: "org", Name: "person-env", Scopes: SetOf(ScopeObsContentRead), ActingUserID: "u", Resource: env},
+	} {
+		if err := g.Validate(now); err != nil {
+			t.Errorf("%s: a person's obs:content:read grant was refused: %v", g.Name, err)
+		}
+	}
+	if (Grant{}).Admissible().Has(ScopeObsContentRead) {
+		t.Error("an org automation wildcard resolved to obs:content:read")
 	}
 	daemon := Grant{ActingUserID: "user", Resource: &Resource{Kind: ResourceDaemon, ID: "d1"}}
 	if !daemon.Admissible().Has(ScopeObsContentRead) {

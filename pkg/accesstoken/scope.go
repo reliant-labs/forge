@@ -447,7 +447,8 @@ const (
 	// person granted prod's content reads no other env's. The control
 	// plane audits every read, and an agent reads content only with a
 	// person's grant: their daemon or personal token spends that person's
-	// grant for that env, never one of its own.
+	// grant for that env, never one of its own. It acts as a person
+	// (RequiresActingUser), so no org automation token can carry it.
 	ScopeObsContentRead Scope = "obs:content:read"
 )
 

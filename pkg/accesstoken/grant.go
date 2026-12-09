@@ -263,6 +263,14 @@ var actingUserScopes = []Scope{
 	// Connections are a person's: their accounts, sealed under their
 	// tenant.
 	ScopeConnectionsManage,
+	// Captured GenAI content is read by a person, so a token carrying it
+	// must act as one: an org automation token (no acting user) can never
+	// carry it. This is what makes "an agent reads content only with a
+	// person's grant" (docs/proposals/llm-agent-observability.md, decision
+	// 4) structural rather than a consumer's handler check. The one acting
+	// scope that is not personal: it stays sensitive, held only by an
+	// admin's grant naming it.
+	ScopeObsContentRead,
 }
 
 // RequiresActingUser reports whether a scope acts as a person.

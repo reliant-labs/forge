@@ -264,7 +264,7 @@ func TestFeedbackLoopScopes_AreTheirOwnAuthority(t *testing.T) {
 // an org automation token carries it without acting as a person; a Reliant
 // agent's daemon-bound session credential can carry all three.
 func TestFeedbackLoopScopes_NeedNoActingUserAndRideADaemon(t *testing.T) {
-	for _, s := range []Scope{ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead, ScopeVulnRead, ScopeTestsRead, ScopeChangesRead, ScopeObsContentRead} {
+	for _, s := range []Scope{ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead, ScopeVulnRead, ScopeTestsRead, ScopeChangesRead} {
 		if RequiresActingUser(s) {
 			t.Errorf("%s must not require an acting user", s)
 		}
@@ -891,7 +891,8 @@ func TestDaemonResume_IsOneDaemonActingAsOnePerson(t *testing.T) {
 func TestEnvironmentBinding(t *testing.T) {
 	now := time.Now()
 	env := &Resource{Kind: ResourceEnvironment, ID: "env-prod"}
-	for _, s := range []Scope{ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead, ScopeVulnRead, ScopeTestsRead, ScopeChangesRead, ScopeObsContentRead} {
+	for _, s := range []Scope{ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead, ScopeVulnRead, ScopeTestsRead, ScopeChangesRead} {
+		// obs:content:read binds the same way but acts as a person: obs_content_test.go.
 		bound := Grant{OrgID: "org", Name: "ci", Scopes: SetOf(s), Resource: env}
 		if err := bound.Validate(now); err != nil {
 			t.Errorf("%s bound to an environment was refused: %v", s, err)

@@ -329,6 +329,14 @@ func TestClasses_MatchWhatConsumersHeld(t *testing.T) {
 		t.Errorf("sensitive = %s\nwant       %s", got, SetOf(sensitive...))
 	}
 	for _, scope := range actingUserScopes {
+		// obs:content:read acts as a person and is sensitive by design: a
+		// person holds it only by an admin's grant (decision 4).
+		if scope == ScopeObsContentRead {
+			if ClassOf(scope) != ClassSensitive {
+				t.Errorf("obs:content:read is class %s, want sensitive", ClassOf(scope))
+			}
+			continue
+		}
 		if ClassOf(scope) != ClassPersonal {
 			t.Errorf("%s acts as a person but is class %s, not personal", scope, ClassOf(scope))
 		}

@@ -21,7 +21,9 @@ import "strings"
 //   - ClassPersonal: a person's authority over their OWN resources (their
 //     daemons, their runs, their inbox, their API). Every signed-in person
 //     holds it implicitly; no org grant names it. Every scope that acts as a
-//     person (RequiresActingUser) is personal.
+//     person (RequiresActingUser) is personal, except obs:content:read: it
+//     acts as a person AND is sensitive, so only a person granted it holds
+//     it, and never an org automation token.
 //   - ClassMember: what every MEMBER of an org holds without a grant (reading
 //     and triaging the org's telemetry, uploading test runs). Never a
 //     sensitive scope, never one a daemon must not carry, never a whole

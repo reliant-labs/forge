@@ -474,13 +474,17 @@ func newRunbookReviewCmd() *cobra.Command {
 		Short: "Mark a hosted page's revision reviewed: the team vouches for exactly this content",
 		Long: `Mark a hosted page's revision reviewed, by you. The review pins the revision's
 content hash, so any later edit is unreviewed again. Read the revision first
-('runbook show <name> --store hosted'); --hash pins the hash you read, so a
-review never vouches for content you did not see.
+('runbook show <name> --store hosted --json'), then supply --revision with the
+revision ID you read or --hash with its content hash. At least one is required,
+so a review never defaults to unseen content.
 
 Reviewing needs a person holding runbooks:review; an agent's credential cannot.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := strings.TrimSuffix(strings.TrimSpace(args[0]), ".md")
+			if strings.TrimSpace(revision) == "" && strings.TrimSpace(hash) == "" {
+				return exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s runbook review %s: supply --revision or --hash from the content you read with 'runbook show %s --store hosted --json'; nothing was reviewed", cmdutil.Name(), name, name)}
+			}
 			ctx, c, err := openHostedForWrite(cmd, "review")
 			if err != nil {
 				return err
@@ -512,7 +516,7 @@ Reviewing needs a person holding runbooks:review; an agent's credential cannot.`
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&revision, "revision", "", "The revision to review (default: the page's current one)")
+	cmd.Flags().StringVar(&revision, "revision", "", "The revision you read (required unless --hash is supplied)")
 	cmd.Flags().StringVar(&hash, "hash", "", "The content hash you read (default: the revision's own)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Output JSON: {page, revision}")
 	return cmd

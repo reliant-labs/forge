@@ -111,7 +111,8 @@ print one `note:` line (`"hosted": {"included": false, "note": …}` in
 forge runbook new --file page.md -m "why" --source-issue 4f2a91   # create; unreviewed
 forge runbook show alerts/error-rate-notes --store hosted > page.md
 forge runbook edit alerts/error-rate-notes --file page.md          # compare-and-set
-forge runbook review alerts/error-rate-notes                       # a person with runbooks:review
+forge runbook show alerts/error-rate-notes --store hosted --json    # read content and its revision ID
+forge runbook review alerts/error-rate-notes --revision <read-id>    # a person with runbooks:review
 forge runbook revert alerts/error-rate-notes --to <revision>
 forge runbook log --page alerts/error-rate-notes
 forge runbook export docs/runbooks                                 # hosted pages as repo files

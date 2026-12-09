@@ -202,6 +202,51 @@ func TestRunbookReadsMergeHosted(t *testing.T) {
 	}
 }
 
+func TestRunbookReviewRequiresReadContent(t *testing.T) {
+	dir := runbookFixture(t)
+	srv := runbookcloudtest.New(t)
+	srv.Seed(t, hostedNotesPage)
+	withHostedRunbooks(t, srv)
+
+	out, _, err := runRunbook(t, dir, "show", "alerts/error-rate-notes", "--store", "hosted", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown struct {
+		Page runbookcloud.Page `json:"page"`
+	}
+	if err := json.Unmarshal([]byte(out), &shown); err != nil {
+		t.Fatal(err)
+	}
+	// Another writer changes the page after the reviewer has read it.
+	file := filepath.Join(t.TempDir(), "changed.md")
+	if err := os.WriteFile(file, []byte(strings.Replace(hostedNotesPage, "Restart", "Stop", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runRunbook(t, dir, "edit", "alerts/error-rate-notes", "--file", file); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runRunbook(t, dir, "review", "alerts/error-rate-notes"); runbookExitCode(t, err) != exitWrong || !strings.Contains(err.Error(), "--revision or --hash") {
+		t.Fatalf("review without read content: %v", err)
+	}
+	if len(srv.Requests("ReviewRevision")) != 0 {
+		t.Fatal("review without read content sent a review request")
+	}
+	if _, _, err := runRunbook(t, dir, "review", "alerts/error-rate-notes", "--hash", shown.Page.Revision.ContentHash); runbookExitCode(t, err) != exitConflict {
+		t.Fatalf("review with stale read hash: %v", err)
+	}
+	if _, _, err := runRunbook(t, dir, "review", "alerts/error-rate-notes", "--revision", shown.Page.Revision.ID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := srv.Client().GetPage(context.Background(), "alerts/error-rate-notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Revision.ID == shown.Page.Revision.ID || current.Trust() != runbookcloud.TrustUnreviewed {
+		t.Fatalf("unseen revision must remain unreviewed: %+v", current)
+	}
+}
+
 func TestRunbookHostedWriteVerbs(t *testing.T) {
 	dir := runbookFixture(t)
 	srv := runbookcloudtest.New(t)
@@ -276,8 +321,12 @@ func TestRunbookHostedWriteVerbs(t *testing.T) {
 		t.Errorf("edit of a repo page: %v", err)
 	}
 
-	// review pins the current revision's hash.
-	out, _, err = runRunbook(t, dir, "review", "alerts/error-rate-notes")
+	// review pins the explicitly selected revision's hash.
+	current, err := srv.Client().GetPage(context.Background(), "alerts/error-rate-notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = runRunbook(t, dir, "review", "alerts/error-rate-notes", "--revision", current.Revision.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

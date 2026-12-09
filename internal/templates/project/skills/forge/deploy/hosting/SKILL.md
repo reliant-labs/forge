@@ -283,11 +283,14 @@ sizes and a minimal example.
 
 ## Free env sleep (where enabled)
 
-Sleep is rolling out behind a control-plane switch; where it is not enabled,
+Sleep is rolling out behind control-plane switches; where it is not enabled,
 free envs keep running. Only where enabled, services and workers of a free env
 (an unclaimed `--claimable` deploy, or an org with no paid plan) scale to zero
 after 15 minutes with no request and wake on the next one (held up to 25
-seconds); paid envs do not sleep. Load `deploy/hosting/sleep`.
+seconds); paid envs do not sleep. A managed database sleeps
+when every app that uses it does (or nothing connected for its idle window),
+keeps its storage and backups, and wakes before its apps in about a minute;
+`forge db query` waits for it. Load `deploy/hosting/sleep`.
 
 ## Kinds hosting refuses
 

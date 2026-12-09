@@ -5722,11 +5722,16 @@ limits:
       no paid plan) scale to zero after 15 minutes with no request and start
       again on the next one, which waits up to 25 seconds for the app, then
       gets a page that retries. Uptime and release-health probes neither wake
-      nor count as traffic. Paid envs do not sleep.
+      nor count as traffic. Paid envs do not sleep. Where
+      database sleep is enabled too, a managed database sleeps when every app
+      that uses it does (or nothing connected for its idle window), keeps its
+      storage (still billed) and backups, and wakes before its apps in about a
+      minute: an API request is held up to 60 seconds, a browser gets the
+      retrying page after 3, and `forge db query` retries for 90 seconds.
     instead: >-
-      where sleep is enabled, expect a slow first request after a quiet spell,
-      or move the env to a paid plan, or keep it warm by serving real traffic
-      (a probe does not count).
+      where sleep is enabled, expect a slow first request after a quiet spell
+      (about a minute when the database slept too), or move the env to a paid
+      plan, or keep it warm by serving real traffic (a probe does not count).
     evidence:
       - skill: deploy/hosting/sleep
       - path: docs/proposals/autoscaling.md

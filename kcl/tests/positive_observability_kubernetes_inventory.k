@@ -54,3 +54,8 @@ assert_tuned = _tuned.spec.kubernetesInventory == {"cluster": "gpu", "nodeInterv
 
 # No destination: no agent, so no inventory either.
 assert_no_destination = len(_agents(_bundle(forge.ObservabilityAgent {kubernetes_inventory = forge.KubernetesInventory {}}, False))) == 0
+
+# Further Node labels ride on the record; none declared, no key.
+_node_labels = _agent(_bundle(forge.ObservabilityAgent {kubernetes_inventory = forge.KubernetesInventory {node_labels = ["acme.io/rack"]}}, True), "gpu")
+assert_node_labels = _node_labels.spec.kubernetesInventory.nodeLabels == ["acme.io/rack"]
+assert_no_node_labels = "nodeLabels" not in _agent(_on, "gpu").spec.kubernetesInventory

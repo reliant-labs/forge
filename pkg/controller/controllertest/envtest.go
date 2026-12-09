@@ -21,6 +21,8 @@ package controllertest
 import (
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -89,8 +91,9 @@ func available() bool {
 }
 
 // cachedAssets returns a directory in setup-envtest's standard cache that
-// holds both kube-apiserver and etcd, or "" when there is none. We don't pin
-// a specific Kubernetes version: the newest complete version directory wins.
+// holds both kube-apiserver and etcd for the current OS and architecture, or
+// "" when there is none. We don't pin a specific Kubernetes version: the newest
+// complete native version directory wins.
 // A cache root alone (an install in progress, or an interrupted one) does
 // not count.
 func cachedAssets() string {
@@ -109,6 +112,9 @@ func cachedAssets() string {
 		}
 		// ReadDir sorts by name; walk it backwards for the newest version.
 		for i := len(entries) - 1; i >= 0; i-- {
+			if !strings.HasSuffix(entries[i].Name(), "-"+goruntime.GOOS+"-"+goruntime.GOARCH) {
+				continue
+			}
 			dir := filepath.Join(root, entries[i].Name())
 			if isFile(filepath.Join(dir, "kube-apiserver")) && isFile(filepath.Join(dir, "etcd")) {
 				return dir

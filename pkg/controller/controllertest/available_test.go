@@ -55,6 +55,36 @@ func TestAvailable(t *testing.T) {
 			if available() {
 				t.Errorf("available() = true with only an empty %s", filepath.Join(c.path...))
 			}
+			foreignArch := "arm64"
+			if runtime.GOARCH == foreignArch {
+				foreignArch = "amd64"
+			}
+			foreignOS := "darwin"
+			if runtime.GOOS == foreignOS {
+				foreignOS = "linux"
+			}
+			// Newer foreign versions sort ahead of the native version below,
+			// so filename ordering cannot accidentally make this test pass.
+			for _, platform := range []string{
+				runtime.GOOS + "-" + foreignArch,
+				foreignOS + "-" + runtime.GOARCH,
+			} {
+				dir := filepath.Join(root, "1.38.0-"+platform)
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for _, bin := range []string{"kube-apiserver", "etcd"} {
+					if err := os.WriteFile(filepath.Join(dir, bin), nil, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if got := cachedAssets(); got != "" {
+				t.Errorf("cachedAssets() = %q with only foreign binaries, want empty", got)
+			}
+			if available() {
+				t.Error("available() = true with only foreign binaries")
+			}
 			dir := filepath.Join(root, "1.37.0-"+runtime.GOOS+"-"+runtime.GOARCH)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)

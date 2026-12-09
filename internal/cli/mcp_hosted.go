@@ -50,6 +50,7 @@ import (
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/releasetimeline"
 	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/runbook"
 )
 
 // hostedVia is what hosted calls name themselves as in the control plane's
@@ -741,7 +742,10 @@ func (h *hostedTools) obsDeps(c hostedCall, stdout, stderr io.Writer) obsDeps {
 			return []obsSuspectDoc{}, "suspect commits need the repository: run `forge obs issue <id> <env>` in it"
 		},
 		OpChanges: noCheckoutOpChanges,
-		Runbooks:  noCheckoutRunbooks,
+		// No checkout, so no repo pages.
+		Runbooks: func(context.Context, io.Writer, runbook.Query) []obsRunbookDoc {
+			return []obsRunbookDoc{}
+		},
 	}
 }
 

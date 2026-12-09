@@ -41,12 +41,6 @@ func checkoutRunbooks(_ context.Context, errOut io.Writer, q runbook.Query) []ob
 	return resolveRunbooksIn(projectDirForKCL(), errOut, q)
 }
 
-// noCheckoutRunbooks is the resolver of a verb with no checkout (the hosted
-// MCP tools): no repo pages.
-func noCheckoutRunbooks(context.Context, io.Writer, runbook.Query) []obsRunbookDoc {
-	return []obsRunbookDoc{}
-}
-
 func resolveRunbooksIn(projectDir string, errOut io.Writer, q runbook.Query) []obsRunbookDoc {
 	out := []obsRunbookDoc{}
 	if q.Empty() {

@@ -153,18 +153,13 @@ func TestCandidateCIGateDoesNotDelegateItsVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	gate := doc.Jobs["gate"]
-	if gate.Permissions == nil || len(gate.Permissions) != 0 || len(gate.Steps) != 3 {
-		t.Fatal("the required gate must have zero permissions, its verdict, and two advisory receipt steps")
+	if gate.Permissions == nil || len(gate.Permissions) != 0 || len(gate.Steps) != 1 {
+		t.Fatal("the required gate must have zero permissions and one step, its verdict")
 	}
 	verdict := gate.Steps[0]
 	if verdict.Name != "Every job passed" || verdict.Uses != "" || verdict.ContinueOnError ||
 		strings.Contains(verdict.Run, "scripts/") || strings.Contains(verdict.Run, "gh api") {
 		t.Fatal("the required verdict must be computed from needs inline, not by candidate scripts or reporting")
-	}
-	for _, step := range gate.Steps[1:] {
-		if !step.ContinueOnError || (step.Uses != "" && !strings.HasPrefix(step.Uses, "actions/upload-artifact@")) {
-			t.Fatalf("receipt step %q cannot alter the verdict or execute an arbitrary action", step.Name)
-		}
 	}
 	if testing.Short() {
 		return
@@ -232,4 +227,20 @@ func TestCandidateCICredentialGuardCatchesRegressions(t *testing.T) {
 // metadataStep is a job body with one compatibility step whose env is env.
 func metadataStep(env string) string {
 	return "\n    steps: [{run: 'go run ./internal/apigate -pr 7', env: {" + env + "}}]"
+}
+
+func requireCICommands(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skipf("needs %s: %v", name, err)
+		}
+	}
+}
+
+func writeCIFixture(t *testing.T, dir, name string, data []byte, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), data, mode); err != nil {
+		t.Fatal(err)
+	}
 }

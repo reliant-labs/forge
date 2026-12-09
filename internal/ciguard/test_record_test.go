@@ -63,7 +63,7 @@ func TestMainRecordingJobsKeepTheirRunsForUpload(t *testing.T) {
 	var recorders []string
 	for name, j := range wf.Jobs {
 		cond := strings.TrimSpace(j.If)
-		if cond != mainTier && cond != notReviewFirst && cond != queueTier {
+		if cond != slowTier && cond != notReviewFirst && cond != queueTier {
 			continue // neither on main nor in the merge queue
 		}
 		records, keeps := false, false

@@ -3736,6 +3736,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         [_render_runtime_class_manifest(rc, _ns, _project) for rc in b.runtime_classes] \
         + _namespaces(b, entities) \
         + _ml_namespaces_of(b, entities) \
+        + (_ml_remediation_config_maps(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \

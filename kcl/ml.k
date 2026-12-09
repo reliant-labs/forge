@@ -74,6 +74,7 @@ It renders whether forge is handed main.k or the env directory
 raw document; forge reads only `output`.
 """
 
+import json
 import regex
 
 # A component kind: a known component id ("dcgm-exporter", "kueue",
@@ -403,8 +404,14 @@ schema Remediation:
     action it would take, with its evidence and the kubectl commands, and
     changes nothing. "off" keeps the policy declared but proposes nothing.
     "act" (an executor that applies the actions) ships in slice 4 and is
-    refused until then. This release renders nothing into the cluster: no
-    executor, no RBAC, no ConfigMap.
+    refused until then. This release runs no executor and grants no RBAC:
+    in every mode but "off" it renders one ConfigMap,
+    `forge-ml-remediation` in the stack's ClusterTarget namespace on its
+    cluster (labelled `forge.dev/component: ml-remediation`), whose
+    `policy.json` is the output.ml_remediation entry below. The control
+    plane reads it from the env's recorded bundle. The namespace is
+    rendered (never pruned) only when the env does not already render or
+    declare it, as for a bundle Install.
 
     Declared with nothing else, the block proposes for every namespace with
     the default rules (gpu_error: cordon_node, replace, resume; node_lost:
@@ -465,6 +472,56 @@ schema Remediation:
             "Remediation namespaces ${[n for n in namespaces if not regex.match(n, _ML_KIND_RE)]} must be namespace names (RFC-1123 labels)"
         all c in gpu_conditions { c.strip() != "" }, \
             "Remediation gpu_conditions entries must be non-empty node condition types"
+
+# The stacks whose remediation policy renders a ConfigMap: declared, and
+# not mode "off".
+_ml_remediation_stacks = lambda stacks: [any] -> [any] {
+    [s for s in stacks if s.remediation and s.remediation.mode != "off"]
+}
+
+# The ConfigMap name and component label of a remediation policy.
+ML_REMEDIATION_CONFIG_MAP: str = "forge-ml-remediation"
+ML_REMEDIATION_COMPONENT: str = "ml-remediation"
+
+# One ConfigMap per stack in _ml_remediation_stacks, on the stack's cluster
+# and namespace, carrying its output.ml_remediation entry as policy.json
+# (the control plane reads it from the recorded bundle; R9 of
+# docs/proposals/ml-remediation.md). Labelled as an Install's objects are
+# (the component owner and component) plus forge's managed set.
+_ml_remediation_config_maps = lambda stacks: [any], owner: str, part_of: str -> [any] {
+    [{
+        apiVersion = "v1"
+        kind = "ConfigMap"
+        metadata = {
+            name = ML_REMEDIATION_CONFIG_MAP
+            namespace = s.cluster.namespace
+            labels = {
+                "app.kubernetes.io/name" = ML_REMEDIATION_CONFIG_MAP
+                "app.kubernetes.io/managed-by" = "forge"
+                "app.kubernetes.io/part-of" = part_of
+                "forge.dev/component-owner" = owner
+                "forge.dev/component" = ML_REMEDIATION_COMPONENT
+                "forge.dev/cluster" = s.cluster.cluster
+            }
+        }
+        data = {"policy.json" = _ml_compact_json(_ml_remediation_render([s])[0])}
+    } for s in _ml_remediation_stacks(stacks)]
+}
+
+# A policy document as compact JSON (no whitespace), keys in the document's
+# order: json.encode separates with ", " and ": ". The document is two
+# levels deep (rules[] holds objects), so the encoding is spelled out.
+_ml_compact_list = lambda xs: [any] -> str {
+    "[" + ",".join([json.encode(x) for x in xs]) + "]"
+}
+_ml_compact_obj = lambda o: any -> str {
+    "{" + ",".join([json.encode(k) + ":" + (_ml_compact_list(v) if typeof(v) == "list" else json.encode(v)) for k, v in o]) + "}"
+}
+_ml_compact_json = lambda doc: any -> str {
+    "{" + ",".join([json.encode(k) + ":" + ( \
+        ("[" + ",".join([_ml_compact_obj(r) for r in v]) + "]") if k == "rules" else \
+        (_ml_compact_list(v) if typeof(v) == "list" else json.encode(v))) for k, v in doc]) + "}"
+}
 
 # output.ml_remediation (see Remediation): one policy document per stack
 # that declares remediation.
@@ -576,6 +633,8 @@ schema MLStack:
 
         Every key is always present (empty when unset), but for
         service_name_declared; keys are only ever added.
+      * each `remediation` not mode "off": the ConfigMap
+        `forge-ml-remediation` in `manifests` (see Remediation);
       * `output.ml_remediation`, one forge.dev/ml-remediation/v1 policy
         document per stack that declares `remediation` (see Remediation);
         absent when none does.
@@ -697,15 +756,16 @@ _ml_install_charts = lambda stacks: [any] -> [any] {
     } for s in stacks for e in _ml_entries(s) if typeof(e.c) == "Install"]
 }
 
-# The Namespaces the env's bundle Installs need, one per (cluster,
-# namespace): forge creates none for a bundle chart. `rendered` are the
+# The Namespaces the env's bundle Installs and remediation policy
+# ConfigMaps need, one per (cluster, namespace): forge creates none for a bundle chart. `rendered` are the
 # "<cluster>/<namespace>" pairs the env already renders or declares, and
 # Kubernetes' own namespaces are never rendered. Labelled with the component
 # owner and never pruned: a namespace may hold more than the chart, and
 # deleting it deletes everything in it.
 _ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
     _want = {"${_eso_context(x.chart)}/${x.chart.namespace}": [_eso_context(x.chart), x.chart.namespace] \
-        for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"}
+        for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"} \
+        | {"${s.cluster.cluster}/${s.cluster.namespace}": [s.cluster.cluster, s.cluster.namespace] for s in _ml_remediation_stacks(stacks)}
     [{
         apiVersion = "v1"
         kind = "Namespace"
@@ -724,9 +784,11 @@ _ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
 # Namespaces Kubernetes owns: never rendered for an Install.
 _ML_SYSTEM_NAMESPACES: [str] = ["default", "kube-system", "kube-public", "kube-node-lease"]
 
-# The kube contexts the env's Installs apply to: targeted contexts.
+# The kube contexts the env's Installs and remediation policy ConfigMaps
+# apply to: targeted contexts.
 _ml_install_contexts = lambda stacks: [any] -> [str] {
-    [s.cluster.cluster for s in stacks if len([e for e in _ml_entries(s) if typeof(e.c) == "Install"]) > 0]
+    [s.cluster.cluster for s in stacks if len([e for e in _ml_entries(s) if typeof(e.c) == "Install"]) > 0] \
+        + [s.cluster.cluster for s in _ml_remediation_stacks(stacks)]
 }
 
 # One component, as output.ml_stacks[].components[] (see MLStack). svc is

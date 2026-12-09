@@ -605,7 +605,10 @@ func TestWritePGODrivesTheGoToolchain(t *testing.T) {
 		}
 	}
 	write("go.mod", "module pgoprobe\n\ngo 1.21\n")
-	write("main.go", pgoProgram)
+	// A trailing comment unique to this run: under -trimpath the program's
+	// compile action is otherwise the same in every run, and a build-cache
+	// hit need not replay the -m and pgodebug lines the asserts below read.
+	write("main.go", pgoProgram+fmt.Sprintf("\n// run %d\n", time.Now().UnixNano()))
 	mainLine := lineOf(t, pgoProgram, "func main() {")
 	callOff := int32(lineOf(t, pgoProgram, "HOT_CALL") - mainLine)
 	ifaceOff := int32(lineOf(t, pgoProgram, "HOT_IFACE") - mainLine)

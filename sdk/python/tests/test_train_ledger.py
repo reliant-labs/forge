@@ -329,6 +329,63 @@ def test_resume_refuses_a_checkpoint_outside_the_runs_storage(tel, tmp_path, led
     assert any("not resuming from checkpoint step 99" in r.message for r in caplog.records)
 
 
+def test_resume_falls_back_past_a_corrupt_manifest(tel, tmp_path, ledger_env, fake, caplog):
+    root = _root(tmp_path)
+    a1 = tel.init(attempt=1, checkpoint_root=root)
+    a1.checkpoints.save(1, b"old")
+    newest = a1.checkpoints.save(2, b"new")
+    manifest = newest.path / "manifest.json"
+    manifest.write_bytes(manifest.read_bytes() + b"\n")  # valid JSON, wrong digest
+    a2 = tel.init(attempt=2, checkpoint_root=root)
+    assert a2.checkpoints._ledger_resume.step == 2
+    assert a2.checkpoints.latest_published().step == 1
+    assert a2.checkpoints.load() == b"old"
+    assert any("skipping unreadable publish record" in r.message for r in caplog.records)
+    assert any("not resuming from checkpoint step 2" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("override_kind", ["manifest", "record"])
+def test_resume_override_outside_root_is_refused(tel, tmp_path, ledger_env, monkeypatch, override_kind):
+    other = tel.init(attempt=1, checkpoint_root=tmp_path / "other")
+    saved = other.checkpoints.save(1, b"outside")
+    run = tel.init(attempt=2, checkpoint_root=_root(tmp_path))
+    path = (saved.path / "manifest.json" if override_kind == "manifest"
+            else tmp_path / "other" / "published" / "step-1.json")
+    if override_kind == "record":
+        record = json.loads(path.read_text())
+        record["manifest"] = str(saved.path / "manifest.json")
+        path.write_text(json.dumps(record))
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(path))
+    with pytest.raises(train.CheckpointError, match="manifest lies outside"):
+        run.checkpoints.latest_published()
+    with pytest.raises(train.CheckpointError, match="manifest lies outside"):
+        run.checkpoints.load()
+
+
+def test_explicit_checkpoint_with_shard_outside_root_is_refused(tel, tmp_path, ledger_env):
+    run = tel.init(attempt=1, checkpoint_root=_root(tmp_path))
+    saved = run.checkpoints.save(1, b"outside")
+    outside = tmp_path / "shard.pt"
+    (saved.path / "shard-0.pt").rename(outside)
+    path = saved.path / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["shards"][0]["file"] = str(outside)
+    path.write_text(json.dumps(manifest))
+    ckpt = run.checkpoints._read_manifest(path, None)
+    with pytest.raises(train.CheckpointError, match="shard .* lies outside"):
+        run.checkpoints.load(ckpt)
+
+
+def test_explicit_checkpoint_checks_manifest_digest(tel, tmp_path, ledger_env):
+    run = tel.init(attempt=1, checkpoint_root=_root(tmp_path))
+    saved = run.checkpoints.save(1, b"mine")
+    path = saved.path / "manifest.json"
+    ckpt = run.checkpoints._read_manifest(path, None)
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(train.CheckpointError, match="digest .* != published"):
+        run.checkpoints.load(ckpt)
+
+
 def test_resume_falls_back_past_a_corrupt_shard(tel, tmp_path, ledger_env, fake, caplog):
     """Every shard's sha256 is checked before resuming, not only the
     manifest's digest: a damaged newest checkpoint is refused and the newest

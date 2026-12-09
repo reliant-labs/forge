@@ -133,6 +133,12 @@ def _ledger_worker(rank: int, port: int, root: str, out: str) -> None:
     run.init_process_group(backend="gloo")
     model = torch.nn.Linear(2, 1)
     res = run.checkpoints.save(1, rt.state(model, step=1))
+    run.close()
+    dist.barrier()
+    if rank == 0:
+        os.unlink(os.path.join(root, "published", "step-1.json"))
+    dist.barrier()
+    run = tel.init(run_id=None, checkpoint_root=root)  # only rank 0 has the ledger resume point
     model2 = torch.nn.Linear(2, 1)
     start = rt.resume(run, model2)  # every rank resumes from rank 0's choice
     assert torch.equal(model.weight, model2.weight)
@@ -166,8 +172,8 @@ def test_two_process_gloo_checkpoint_with_a_ledger(tmp_path, monkeypatch):
         assert r0["fence"] == r1["fence"] == "ledger"
         assert r0["dir"] == r1["dir"] and "/incarnation-" in r0["dir"]
         assert r0["start"] == r1["start"] == 2
-        assert r0["epoch"] == 1 and r1["epoch"] is None  # only rank 0 talks to the ledger
-        assert fake.calls.count("BeginMlAttempt") == 1 and fake.calls.count("EndMlAttempt") == 1
+        assert r0["epoch"] == 2 and r1["epoch"] is None  # only rank 0 talks to the ledger
+        assert fake.calls.count("BeginMlAttempt") == 2 and fake.calls.count("EndMlAttempt") == 2
         assert {s for (_, s) in fake.ledger.published} == {1}
     finally:
         fake.close()

@@ -737,7 +737,7 @@ class CheckpointStore:
             if _STEP_FILE.match(p.name):
                 try:
                     out.append(self._read_published(p))
-                except (OSError, ValueError, KeyError) as e:
+                except (OSError, ValueError, KeyError, CheckpointError) as e:
                     _log.warning("skipping unreadable publish record %s: %s", p, e)
         return sorted(out, key=lambda c: c.step)
 
@@ -754,7 +754,8 @@ class CheckpointStore:
         refused, logged, and the next newest is tried."""
         override = os.environ.get("FORGE_RESUME_FROM", "").strip()
         if override:
-            return self._read_published(Path(override))
+            ckpt = self._read_published(Path(override))
+            return self._verified(ckpt) if self.ledger_active else ckpt
         pubs = self.published()
         if not self.ledger_active:
             return pubs[-1] if pubs else None
@@ -867,6 +868,10 @@ class CheckpointStore:
         ckpt = checkpoint or self._agreed_latest()
         if ckpt is None:
             return None
+        if self.ledger_active:
+            # Explicit checkpoints must obey the same contract as selection:
+            # trust the digest-checked manifest on disk, not caller-supplied fields.
+            ckpt = self._verified(self._read_manifest(ckpt.manifest_path, ckpt.manifest_digest))
         rank = self._run.identity.rank if rank is None else rank
         start = time.perf_counter()
         attrs = self._run._span_attrs(

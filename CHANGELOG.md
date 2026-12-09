@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.31.18] - 2026-12-09
+
+### Changed
+
+- **proposals:** record the owner's runbooks decisions ([#3427](https://github.com/reliant-labs/forge/pull/3427))
+
+### Fixed
+
+- **cluster:** retry the CRD Established wait while a new CRD has no status yet ([#3428](https://github.com/reliant-labs/forge/pull/3428))
+
 ## [v1.31.17] - 2026-12-08
 
 ### Fixed
@@ -10420,7 +10430,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.17...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.18...HEAD
+[v1.31.18]: https://github.com/reliant-labs/forge/compare/v1.31.17...v1.31.18
 [v1.31.17]: https://github.com/reliant-labs/forge/compare/v1.31.16...v1.31.17
 [v1.31.16]: https://github.com/reliant-labs/forge/compare/v1.31.15...v1.31.16
 [v1.31.15]: https://github.com/reliant-labs/forge/compare/v1.31.14...v1.31.15

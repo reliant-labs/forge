@@ -24,7 +24,7 @@ import (
 // GenAIContentNoPermission, never a failure of the command.
 
 // procGetGenAIContent is control-plane's GenAIContentService.GetGenAIContent.
-const procGetGenAIContent = "controlplane.genai_content.v1.GenAIContentService/GetGenAIContent"
+const procGetGenAIContent = "controlplane.v1.GenAIContentService/GetGenAIContent"
 
 // GenAIContentState says whether a trace's content could be read, and if not
 // why. The values are `forge obs trace --transcript`'s transcript.content.

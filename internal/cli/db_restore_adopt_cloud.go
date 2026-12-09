@@ -159,11 +159,15 @@ func lookupRestoredDatabase(ctx context.Context, c dbAdoptCaller, project, env, 
 			ID: r.ID, Name: r.TargetDatabase, SourceDatabase: r.SourceDatabase, PointInTime: utcRFC3339(r.PointInTime),
 			State: restoreStateWord(r.State), ExpiresAt: utcRFC3339(r.ExpiresAt), Source: adoptSourceRestores,
 		}
-		// The size, best effort: a database the control plane has not
-		// observed yet is declared without one.
-		if db, err := getManagedDatabaseRef(ctx, c, project, env, r.TargetDatabase); err == nil {
-			out.StorageGiB = db.StorageGiBBound
+		// Never let the declaration default to a size smaller than the copy.
+		db, err := getManagedDatabaseRef(ctx, c, project, env, r.TargetDatabase)
+		if err != nil {
+			return restoredDatabase{}, dbAdoptCloudError(err, "read database "+r.TargetDatabase)
 		}
+		if err := checkRestoreSize(db); err != nil {
+			return restoredDatabase{}, err
+		}
+		out.StorageGiB = db.StorageGiBBound
 		return out, nil
 	case rpcUnserved(err):
 		return lookupRestoredByName(ctx, c, project, env, ref)
@@ -261,7 +265,27 @@ func lookupRestoredByName(ctx context.Context, c dbAdoptCaller, project, env, na
 		return restoredDatabase{}, dbAdoptRefusal{reason: adoptReasonOriginUnknown, msg: fmt.Sprintf(
 			"the control plane does not say where database %s of env %s comes from (no origin): it predates restored databases, so forge cannot tell it is one", name, env)}
 	}
+	switch db.Phase {
+	case "MANAGED_DATABASE_PHASE_READY":
+	case "MANAGED_DATABASE_PHASE_FAILED", "MANAGED_DATABASE_PHASE_DELETING":
+		return restoredDatabase{}, dbAdoptRefusal{reason: adoptReasonGone, msg: fmt.Sprintf(
+			"restored database %s is %s; there is nothing to adopt", name, db.Phase)}
+	default:
+		return restoredDatabase{}, dbAdoptRefusal{reason: adoptReasonNotReady, msg: fmt.Sprintf(
+			"restored database %s is not ready (phase %s); wait for it to be ready, then adopt it", name, db.Phase)}
+	}
+	if err := checkRestoreSize(db); err != nil {
+		return restoredDatabase{}, err
+	}
 	return restoredDatabase{Name: db.Name, StorageGiB: db.StorageGiBBound, Source: adoptSourceManagedDatabase}, nil
+}
+
+func checkRestoreSize(db wireManagedDatabaseRef) error {
+	if db.StorageGiBBound <= 0 {
+		return dbAdoptRefusal{reason: adoptReasonNotReady, msg: fmt.Sprintf(
+			"restored database %s has no observed bound storage size; wait for its size to be observed, then adopt it", db.Name)}
+	}
+	return nil
 }
 
 func getManagedDatabaseRef(ctx context.Context, c dbAdoptCaller, project, env, name string) (wireManagedDatabaseRef, error) {

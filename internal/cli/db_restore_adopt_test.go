@@ -115,6 +115,7 @@ type fakeAdoptPlane struct {
 	restores []wireDatabaseRestore
 	unserved bool
 	dbs      map[string]wireManagedDatabaseRef
+	dbErr    error
 	calls    []string
 }
 
@@ -128,6 +129,9 @@ func (f *fakeAdoptPlane) Call(_ context.Context, proc string, req, out any) erro
 		}
 		body = map[string]any{"restores": f.restores}
 	case procGetManagedDatabaseRPC:
+		if f.dbErr != nil {
+			return f.dbErr
+		}
 		name, _ := req.(map[string]any)["database"].(string)
 		db, ok := f.dbs[name]
 		if !ok {
@@ -255,7 +259,9 @@ func TestRunDBRestoreAdoptDeclaresAndRepoints(t *testing.T) {
 // A repoint the render does not confirm (a reader the codemod cannot see) is
 // refused and main.k put back.
 func TestRunDBRestoreAdoptPutsTheFileBackOnAnIncompleteRepoint(t *testing.T) {
-	plane := &fakeAdoptPlane{restores: []wireDatabaseRestore{readyRestore()}, dbs: map[string]wireManagedDatabaseRef{}}
+	plane := &fakeAdoptPlane{restores: []wireDatabaseRestore{readyRestore()}, dbs: map[string]wireManagedDatabaseRef{
+		"shop-restored": {Name: "shop-restored", StorageGiBBound: 20},
+	}}
 	dir, read := adoptHarness(t, dbAdoptScaffold, plane)
 	render := dbAdoptRender
 	dbAdoptRender = func(ctx context.Context, d, env string) (*KCLEntities, error) {
@@ -279,7 +285,7 @@ func TestRunDBRestoreAdoptPutsTheFileBackOnAnIncompleteRepoint(t *testing.T) {
 // copy, and the source is the env's only database.
 func TestRunDBRestoreAdoptFallsBackToGetManagedDatabase(t *testing.T) {
 	plane := &fakeAdoptPlane{unserved: true, dbs: map[string]wireManagedDatabaseRef{
-		"shop-restored": {Name: "shop-restored", Origin: managedDatabaseOriginRestore, StorageGiBBound: 10},
+		"shop-restored": {Name: "shop-restored", Phase: "MANAGED_DATABASE_PHASE_READY", Origin: managedDatabaseOriginRestore, StorageGiBBound: 10},
 		"shop":          {Name: "shop", Origin: managedDatabaseOriginBundle},
 	}}
 	dir, read := adoptHarness(t, dbAdoptScaffold, plane)
@@ -302,13 +308,91 @@ func TestRunDBRestoreAdoptFallsBackToGetManagedDatabase(t *testing.T) {
 	}
 }
 
+func TestRunDBRestoreAdoptFallbackRequiresReadyPhase(t *testing.T) {
+	for _, tc := range []struct {
+		phase  string
+		reason string
+	}{
+		{"MANAGED_DATABASE_PHASE_PROVISIONING", adoptReasonNotReady},
+		{"MANAGED_DATABASE_PHASE_FAILED", adoptReasonGone},
+		{"MANAGED_DATABASE_PHASE_DELETING", adoptReasonGone},
+		{"MANAGED_DATABASE_PHASE_DEGRADED", adoptReasonNotReady},
+		{"", adoptReasonNotReady},
+		{"MANAGED_DATABASE_PHASE_READY", ""},
+	} {
+		t.Run(tc.phase, func(t *testing.T) {
+			plane := &fakeAdoptPlane{unserved: true, dbs: map[string]wireManagedDatabaseRef{
+				"shop-restored": {Name: "shop-restored", Origin: managedDatabaseOriginRestore, Phase: tc.phase, StorageGiBBound: 100},
+			}}
+			dir, read := adoptHarness(t, dbAdoptScaffold, plane)
+			doc := &dbAdoptDocument{}
+			err := runDBRestoreAdopt(context.Background(), &bytes.Buffer{}, dir, "prod", dbRestoreOptions{adopt: "shop-restored", repoint: true}, doc)
+			if tc.reason == "" {
+				if err != nil || !doc.Declared || !strings.Contains(read(), "storageGiB = 100") {
+					t.Fatalf("ready copy: err %v, doc %+v, main.k:\n%s", err, doc, read())
+				}
+				return
+			}
+			if err == nil || doc.Reason != tc.reason || exitCodeForError(err) != exitWrong || read() != dbAdoptScaffold {
+				t.Fatalf("err %v, reason %q, want %s; main.k:\n%s", err, doc.Reason, tc.reason, read())
+			}
+		})
+	}
+}
+
+func TestRunDBRestoreAdoptRequiresObservedSize(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		for _, tc := range []struct {
+			name string
+			err  error
+			size int
+		}{
+			{"read-failed", errors.New("size read unavailable"), 100},
+			{"zero-size", nil, 0},
+			{"observed", nil, 100},
+		} {
+			name := adoptSourceRestores
+			if fallback {
+				name = adoptSourceManagedDatabase
+			}
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				plane := &fakeAdoptPlane{unserved: fallback, restores: []wireDatabaseRestore{readyRestore()}, dbErr: tc.err,
+					dbs: map[string]wireManagedDatabaseRef{
+						"shop-restored": {Name: "shop-restored", Origin: managedDatabaseOriginRestore, Phase: "MANAGED_DATABASE_PHASE_READY", StorageGiBBound: tc.size},
+					}}
+				dir, read := adoptHarness(t, dbAdoptScaffold, plane)
+				doc := &dbAdoptDocument{}
+				err := runDBRestoreAdopt(context.Background(), &bytes.Buffer{}, dir, "prod", dbRestoreOptions{adopt: "shop-restored", repoint: true}, doc)
+				if tc.err == nil && tc.size > 0 {
+					if err != nil || !strings.Contains(read(), "storageGiB = 100") {
+						t.Fatalf("err %v; main.k:\n%s", err, read())
+					}
+					return
+				}
+				if err == nil || read() != dbAdoptScaffold || doc.Declared {
+					t.Fatalf("unobserved size adopted: err %v, doc %+v; main.k:\n%s", err, doc, read())
+				}
+				if tc.err != nil {
+					if exitCodeForError(err) != exitUndetermined || !strings.Contains(err.Error(), "size read unavailable") {
+						t.Fatalf("read failure: %v", err)
+					}
+				} else if doc.Reason != adoptReasonNotReady || !strings.Contains(err.Error(), "bound storage size") {
+					t.Fatalf("zero size: err %v, reason %q", err, doc.Reason)
+				}
+			})
+		}
+	}
+}
+
 // Only a ready restore is adopted; a missing one lists the env's restores.
 func TestRunDBRestoreAdoptRefusesWhatIsNotReady(t *testing.T) {
 	restoring := readyRestore()
 	restoring.ID, restoring.TargetDatabase, restoring.State = "r-2", "shop-later", restoreStateRestoring
 	failed := readyRestore()
 	failed.ID, failed.TargetDatabase, failed.State, failed.FailureReason = "r-3", "shop-bad", restoreStateFailed, "RestoreSourceUncovered"
-	plane := &fakeAdoptPlane{restores: []wireDatabaseRestore{readyRestore(), restoring, failed}}
+	plane := &fakeAdoptPlane{restores: []wireDatabaseRestore{readyRestore(), restoring, failed}, dbs: map[string]wireManagedDatabaseRef{
+		"shop-restored": {Name: "shop-restored", StorageGiBBound: 20},
+	}}
 	dir, read := adoptHarness(t, dbAdoptScaffold, plane)
 	for ref, want := range map[string]string{
 		"r-2":      adoptReasonNotReady,

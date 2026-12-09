@@ -2,6 +2,7 @@ package obsdash
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,8 +33,8 @@ func TestGoldenDefaultAlertSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rules) != 20 {
-		t.Fatalf("got %d default rules, want the 5 telemetry rules (error rate, latency, silent, JS errors, LCP), the 5 customer-metadata rules, the 2 cron rules (run failed, missed schedule), the three issue markers (new, regressed, spike), ReleaseRegressed, ServiceAnomaly, DeployFailed and the two quota levels", len(rules))
+	if len(rules) != 24 {
+		t.Fatalf("got %d default rules, want the 5 telemetry rules (error rate, latency, silent, JS errors, LCP), the 4 AI rules (error rate, tool errors, latency, cost spike), the 5 customer-metadata rules, the 2 cron rules (run failed, missed schedule), the three issue markers (new, regressed, spike), ReleaseRegressed, ServiceAnomaly, DeployFailed and the two quota levels", len(rules))
 	}
 	var b strings.Builder
 	for _, r := range rules {
@@ -313,7 +314,7 @@ func TestOptingOutOfMetadataSkipsTheMetadataDefaults(t *testing.T) {
 	}
 	// A different category changes nothing here.
 	rules, skipped, _ = ResolveAlertDefaultsFor(in, "dev", nil, []string{"logs", "profiles"})
-	if len(skipped) != 0 || len(rules) != 20 {
+	if len(skipped) != 0 || len(rules) != 24 {
 		t.Errorf("opting out of logs skipped %v and left %d rules", skipped, len(rules))
 	}
 }
@@ -696,5 +697,61 @@ func TestAlertDefaultAnnotationsRender(t *testing.T) {
 		if err := alerting.ValidateAnnotations(d.annotations); err != nil {
 			t.Errorf("default %s: %v", d.ID, err)
 		}
+	}
+}
+
+// The AI defaults follow services (a project's backends make its model
+// calls), read GenAI spans of the env, warn and never page, and an env that
+// opted out of traces records none of them: there is nothing to read.
+func TestAIDefaultsFollowServicesAndTraces(t *testing.T) {
+	aiIDs := []string{"ai-error-rate", "ai-tool-errors", "ai-latency", "ai-cost-spike"}
+	ids := func(rules []AlertRule) map[string]AlertRule {
+		m := map[string]AlertRule{}
+		for _, r := range rules {
+			m[r.ID] = r
+		}
+		return m
+	}
+	rules, _ := ResolveAlertDefaults(AlertInputOf(fixture()), "dev", nil)
+	by := ids(rules)
+	for _, id := range aiIDs {
+		r, ok := by[id]
+		if !ok {
+			t.Errorf("a project with services lacks %s", id)
+			continue
+		}
+		if r.Labels["severity"] != SeverityWarning || !strings.Contains(r.Expr, "FROM otel_traces") ||
+			!strings.Contains(r.Expr, "ResourceAttributes['deployment.environment.name'] = 'dev'") || !strings.Contains(r.Expr, "gen_ai.operation.name") {
+			t.Errorf("%s: severity %s, expr:\n%s", id, r.Labels["severity"], r.Expr)
+		}
+	}
+	feOnly, _ := ResolveAlertDefaults(AlertInput{Project: "x", FrontendServices: []string{"x-web"}}, "dev", nil)
+	for _, id := range aiIDs {
+		if _, ok := ids(feOnly)[id]; ok {
+			t.Errorf("a frontend-only project has %s", id)
+		}
+	}
+	rules, skipped, err := ResolveAlertDefaultsFor(AlertInputOf(fixture()), "dev", nil, []string{"traces"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range aiIDs {
+		if _, ok := ids(rules)[id]; ok {
+			t.Errorf("%s is recorded for an env that opted out of traces", id)
+		}
+		if !slices.ContainsFunc(skipped, func(s AlertSkip) bool { return s.ID == id }) {
+			t.Errorf("%s is not reported skipped: %+v", id, skipped)
+		}
+	}
+	// Tuned like any default.
+	rules, _ = ResolveAlertDefaults(AlertInputOf(fixture()), "dev", map[string]AlertTuning{
+		"ai-cost-spike": {Enabled: true, Params: map[string]float64{"spike_factor": 5}},
+		"ai-latency":    {Enabled: false},
+	})
+	if r := ids(rules)["ai-cost-spike"]; !strings.Contains(r.Expr, "value > 5") {
+		t.Errorf("ai-cost-spike tuning not applied:\n%s", r.Expr)
+	}
+	if _, ok := ids(rules)["ai-latency"]; ok {
+		t.Error("a disabled ai-latency is recorded")
 	}
 }

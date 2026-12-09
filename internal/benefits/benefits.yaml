@@ -4704,7 +4704,8 @@ benefits:
     title: Production alerts out of the box
     claim: >-
       Every env gets default alert rules for error rate, latency, silent
-      services, frontend errors and LCP, new, regressed and spiking issues,
+      services, frontend errors and LCP, AI call errors, tool errors, model
+      latency and token spend, new, regressed and spiking issues,
       regressed releases, anomalies, uptime, certificates, crash loops, OOM
       kills, memory, image pulls, evictions, failed and missed cron runs,
       failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
@@ -4713,7 +4714,9 @@ benefits:
     headline: true
     why: >-
       The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`,
-      `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`,
+      `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`,
+      `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`,
+      `AICostSpike`, `NewIssue`,
       `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`,
       `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`,
       `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`,

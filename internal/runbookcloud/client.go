@@ -359,6 +359,24 @@ func (c Client) RevertPage(ctx context.Context, name, revisionID, baseRevisionID
 	return out.Page.page(), nil
 }
 
+// ArchivePage hides a page and frees its name; its revisions are kept. note
+// says why, or where the page went ("promoted to docs/runbooks/x.md").
+func (c Client) ArchivePage(ctx context.Context, name, note string) (Page, error) {
+	in := struct {
+		OrgID     string `json:"orgId"`
+		ProjectID string `json:"projectId,omitempty"`
+		Name      string `json:"name"`
+		Note      string `json:"note,omitempty"`
+	}{c.OrgID, c.ProjectID, name, note}
+	var out struct {
+		Page wirePage `json:"page"`
+	}
+	if err := c.call(ctx, ProcArchivePage, in, &out); err != nil {
+		return Page{}, err
+	}
+	return out.Page.page(), nil
+}
+
 // ResolvePages is the binding query over the hosted store: the live pages
 // bound to q's alert, service or issue, narrowed by its env, each with its
 // content. q.Issue is sent as both an issue id and a fingerprint: a page may

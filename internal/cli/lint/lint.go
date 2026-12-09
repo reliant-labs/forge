@@ -361,7 +361,7 @@ func runLintCommand(cmd *cobra.Command, flags lintFlags, args []string) error {
 		return err
 	}
 	defer release()
-	ctx := withCommandRoot(withSlotWait(cmd.Context(), time.Since(waitStart)), cmd.Root())
+	ctx := withCommandRoot(withSlotWait(cmd.Context(), time.Since(waitStart)), forgeCommandRoot(cmd))
 	switch {
 	case flags.jsonOut:
 		return runLintJSON(ctx, flags, paths)

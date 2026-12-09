@@ -118,6 +118,16 @@ func SetProjectSymbols(f func(projectDir string) []ProjectSymbol) { projectSymbo
 
 type commandRootKey struct{}
 
+// forgeCommandRoot selects the forge subtree even when another CLI embeds it.
+func forgeCommandRoot(cmd *cobra.Command) *cobra.Command {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c.Name() == "forge" {
+			return c
+		}
+	}
+	return cmd.Root()
+}
+
 // withCommandRoot carries the running command tree to the lanes, so the
 // runbooks lane judges a page's forge commands against the binary that runs
 // it.
@@ -145,7 +155,7 @@ type runbookRootKey struct{}
 // their forge.AlertRule names when a page names an alert that is not built in.
 func RunRunbookLint(cmd *cobra.Command, projectDir string, jsonOut bool) error {
 	flags := lintFlags{runbooks: true, jsonOut: jsonOut}
-	ctx := withCommandRoot(cmd.Context(), cmd.Root())
+	ctx := withCommandRoot(cmd.Context(), forgeCommandRoot(cmd))
 	ctx = context.WithValue(ctx, runbookRootKey{}, projectDir)
 	if jsonOut {
 		return runLintJSON(ctx, flags, []string{"./..."})

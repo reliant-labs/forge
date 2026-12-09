@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // runbookFixture is a project with a generated page, a team page, the legacy
@@ -319,6 +321,59 @@ func TestRunbookLint(t *testing.T) {
 	slices.Sort(want)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestRunbookLintEmbedded(t *testing.T) {
+	for _, args := range [][]string{{"runbook", "lint", "--json"}, {"lint", "--runbooks", "--json"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			for _, typo := range []bool{false, true} {
+				dir := t.TempDir()
+				if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: shop\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				body := "# Runbook\n\nRun `forge env status prod` or `reliant forge env status prod`.\n"
+				if typo {
+					body += "Then `forge env statuz prod`.\n"
+				}
+				if err := os.WriteFile(filepath.Join(dir, "docs/runbook.md"), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				// The general lint lane reads cwd, rather than runbook's -C store.
+				t.Chdir(dir)
+				root := &cobra.Command{Use: "reliant"}
+				root.AddCommand(newTestRootCmd(t))
+				root.SetArgs(append([]string{"forge", "-C", dir}, args...))
+				var runErr error
+				out := captureStdout(t, func() { runErr = root.Execute() })
+				var doc runbookLintDoc
+				if err := json.Unmarshal([]byte(out), &doc); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				if doc.OK == typo || (runErr != nil) != typo {
+					t.Fatalf("typo=%v: ok=%v, err=%v, findings=%+v", typo, doc.OK, runErr, doc.Findings)
+				}
+				unknown := 0
+				for _, f := range doc.Findings {
+					if f.Rule == "forge-runbook-unknown-name" {
+						unknown++
+						if !strings.Contains(f.Message, `has no command "statuz"`) {
+							t.Errorf("unexpected finding: %+v", f)
+						}
+					}
+				}
+				want := 0
+				if typo {
+					want = 1
+				}
+				if unknown != want {
+					t.Errorf("unknown names = %d, want %d", unknown, want)
+				}
+			}
+		})
 	}
 }
 

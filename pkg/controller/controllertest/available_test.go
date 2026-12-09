@@ -44,13 +44,35 @@ func TestAvailable(t *testing.T) {
 	for _, c := range cacheDirs {
 		t.Run(c.name, func(t *testing.T) {
 			home := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(append([]string{home}, c.path...)...), 0o755); err != nil {
+			root := filepath.Join(append([]string{home}, c.path...)...)
+			if err := os.MkdirAll(root, 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("HOME", home)
 			t.Setenv("KUBEBUILDER_ASSETS", "")
+			// The cache root alone (a setup-envtest install in progress)
+			// holds no binaries: envtest would fail to start, not skip.
+			if available() {
+				t.Errorf("available() = true with only an empty %s", filepath.Join(c.path...))
+			}
+			dir := filepath.Join(root, "1.37.0-"+runtime.GOOS+"-"+runtime.GOARCH)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, bin := range []string{"kube-apiserver", "etcd"} {
+				if err := os.WriteFile(filepath.Join(dir, bin), nil, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if !available() {
-				t.Errorf("available() = false with %s present", filepath.Join(c.path...))
+				t.Errorf("available() = false with binaries in %s", dir)
+			}
+			env := New(t)
+			if env == nil {
+				t.Fatal("New returned nil although the cache holds the binaries")
+			}
+			if env.BinaryAssetsDirectory != dir {
+				t.Errorf("BinaryAssetsDirectory = %q, want the cached %q", env.BinaryAssetsDirectory, dir)
 			}
 		})
 	}

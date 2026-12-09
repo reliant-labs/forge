@@ -71,7 +71,12 @@ func New(t *testing.T, opts ...Option) *Environment {
 		t.Skip("envtest binaries not available (set KUBEBUILDER_ASSETS or run `setup-envtest use latest`)")
 		return nil
 	}
+	// Without KUBEBUILDER_ASSETS envtest looks in /usr/local/kubebuilder/bin,
+	// not in setup-envtest's cache: point it at the cached binaries.
 	env := &Environment{}
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		env.BinaryAssetsDirectory = cachedAssets()
+	}
 	for _, opt := range opts {
 		opt(env)
 	}
@@ -80,24 +85,40 @@ func New(t *testing.T, opts ...Option) *Environment {
 
 // available reports whether envtest binaries appear to be installed.
 func available() bool {
-	if os.Getenv("KUBEBUILDER_ASSETS") != "" {
-		return true
-	}
-	// Best-effort lookup of the standard cache. We don't pin a
-	// specific Kubernetes version; the presence of a kube-apiserver
-	// binary anywhere under the cache root counts.
+	return os.Getenv("KUBEBUILDER_ASSETS") != "" || cachedAssets() != ""
+}
+
+// cachedAssets returns a directory in setup-envtest's standard cache that
+// holds both kube-apiserver and etcd, or "" when there is none. We don't pin
+// a specific Kubernetes version: the newest complete version directory wins.
+// A cache root alone (an install in progress, or an interrupted one) does
+// not count.
+func cachedAssets() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
 	roots := []string{
 		filepath.Join(home, ".local", "share", "kubebuilder-envtest", "k8s"),
 		filepath.Join(home, "Library", "Application Support", "io.kubebuilder.envtest", "k8s"),
 	}
 	for _, root := range roots {
-		if _, err := os.Stat(root); err == nil {
-			return true
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		// ReadDir sorts by name; walk it backwards for the newest version.
+		for i := len(entries) - 1; i >= 0; i-- {
+			dir := filepath.Join(root, entries[i].Name())
+			if isFile(filepath.Join(dir, "kube-apiserver")) && isFile(filepath.Join(dir, "etcd")) {
+				return dir
+			}
 		}
 	}
-	return false
+	return ""
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }

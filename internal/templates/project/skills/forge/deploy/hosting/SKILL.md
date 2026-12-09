@@ -166,6 +166,13 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 | a managed Postgres (`forge.ManagedDatabase`) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
 | static frontends on Reliant Cloud static hosting (static export only) | |
 
+Every hosted workload's `resources` (each pod's total, sidecars included) sit on
+the shape band: the CPU request a multiple of 125m and the memory request exactly
+4 GiB per vCPU of it. The smallest is 125m / 512 MiB; omitted, a workload gets
+250m / 1 GiB. An off-band shape (125m / 128 MiB, 300m / 1 GiB) is refused by
+`forge env render` and `forge env deploy`, naming the conformant block. The
+unclaimed (`--claimable`) plan is the exception: its workloads are 125m / 128 MiB.
+
 A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
 
 **Sidecars** run hosted; load `deploy/hosting/sidecars` for their pod contract,

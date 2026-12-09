@@ -70,7 +70,7 @@ func TestIntegrationPackagesRunOnMain(t *testing.T) {
 
 	// The automatic path, not the dispatch-only reference workflow, must
 	// select every integration test. Parse each case arm as a separate lane.
-	gate, err := os.ReadFile(gateScript)
+	gate, err := os.ReadFile(filepath.Join("..", "..", "scripts", "gate.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

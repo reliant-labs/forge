@@ -667,6 +667,13 @@ data:
             where log.cache["obj"]["regarding"]["name"] != nil
           - set(log.cache["out"]["regarding"]["uid"], log.cache["obj"]["regarding"]["uid"])
             where log.cache["obj"]["regarding"]["uid"] != nil
+          - set(log.cache["node_labels"], log.cache["obj"]["metadata"]["labels"]) where
+            IsMap(log.cache["obj"]["metadata"]["labels"]) and log.attributes["k8s.resource.name"]
+            == "nodes"
+          - keep_matching_keys(log.cache["node_labels"], "^((nvidia\\.com/|amd\\.com/|beta\\.amd\\.com/).*|cloud\\.google\\.com/gke-nodepool|eks\\.amazonaws\\.com/nodegroup|karpenter\\.sh/nodepool|kubernetes\\.azure\\.com/agentpool|agentpool|run\\.ai/simulated-gpu-node-pool|cloud\\.google\\.com/gke-spot|cloud\\.google\\.com/gke-preemptible|eks\\.amazonaws\\.com/capacityType|karpenter\\.sh/capacity-type|kubernetes\\.azure\\.com/scalesetpriority|node\\.kubernetes\\.io/instance-type|beta\\.kubernetes\\.io/instance-type|topology\\.kubernetes\\.io/zone|topology\\.kubernetes\\.io/region|eks\\.amazonaws\\.com/compute-type|kubernetes\\.azure\\.com/cluster|cloud\\.google\\.com/gke-accelerator|cloud\\.google\\.com/gke-gpu-driver-version|cloud\\.google\\.com/gke-gpu-sharing-strategy|cloud\\.google\\.com/gke-gpu-partition-size|cloud\\.google\\.com/gke-tpu-accelerator|cloud\\.google\\.com/gke-tpu-topology|cloud\\.google\\.com/gke-image-streaming|cloud\\.google\\.com/gke-os-distribution)$")
+            where IsMap(log.cache["node_labels"])
+          - set(log.cache["out"]["metadata"]["labels"], log.cache["node_labels"]) where
+            IsMap(log.cache["node_labels"]) and Len(log.cache["node_labels"]) > 0
           - set(log.cache["out"]["metadata"]["labels"]["app.kubernetes.io/name"], log.cache["obj"]["metadata"]["labels"]["app.kubernetes.io/name"])
             where log.cache["obj"]["metadata"]["labels"]["app.kubernetes.io/name"] !=
             nil
@@ -866,7 +873,7 @@ spec:
   template:
     metadata:
       annotations:
-        forge.dev/config-sha256: c1f00ed727acec4a2e993455bcad255904d796b52e1fa365c2486dc71014c0d9
+        forge.dev/config-sha256: 2e8ffa2f6aeb34bcb739b3f787001a6efdef662b6af23ad81d8effc64d68f981
       labels:
         app.kubernetes.io/managed-by: forge
         app.kubernetes.io/name: cluster-collector

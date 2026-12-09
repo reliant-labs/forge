@@ -2698,6 +2698,8 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
                 if o.lists:
                     "lists": [{"path": l.path, "fields": l.fields, "max": l.max} for l in o.lists]
             } for o in _k.objects]
+        if _k.node_labels:
+            "nodeLabels": _k.node_labels
     }} if _k and _k.enabled else {}
 }
 

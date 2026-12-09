@@ -57,7 +57,7 @@ const (
 	opFile     = "file"
 	opDir      = "dir"
 	opSymlink  = "symlink"
-	opHardlink = "hardlink" // a hard link whose target is outside the walked tree
+	opHardlink = "hardlink" // a hard link not resolved within its own layer
 	opOther    = "other"
 	opWhiteout = "whiteout"
 	opOpaque   = "opaque"
@@ -372,6 +372,14 @@ func mergeLayers(layers [][]layerEntry) map[string]layerEntry {
 					continue
 				}
 			default:
+				if e.Op == opHardlink {
+					// The target may be in a lower layer. Resolve now, not
+					// after all layers: later replacements must not change
+					// the bytes this link shares with its current target.
+					if target, ok := state[cleanPath(e.Target)]; ok && target.Op == opFile {
+						e.Op, e.Size, e.Digest, e.Target = opFile, target.Size, target.Digest, ""
+					}
+				}
 				removeUnder(e.Path, false) // a file replaces a directory
 			}
 			state[e.Path] = e
@@ -423,7 +431,11 @@ func compareModelFiles(want []File, image map[string]layerEntry) error {
 		case g.Op == opSymlink:
 			problems = append(problems, fmt.Sprintf("%s is a symlink to %s in the modelcar, not the regular file the ModelPack holds", shown, g.Target))
 		case g.Op == opHardlink:
-			problems = append(problems, fmt.Sprintf("%s is a hard link to %s, outside /%s, in the modelcar", shown, g.Target, ModelcarRoot))
+			if within(ModelcarRoot, cleanPath(g.Target)) {
+				problems = append(problems, fmt.Sprintf("%s is a hard link to %s, which is not an available regular file in the modelcar", shown, g.Target))
+			} else {
+				problems = append(problems, fmt.Sprintf("%s is a hard link to %s, outside /%s, in the modelcar", shown, g.Target, ModelcarRoot))
+			}
 		case g.Op != opFile:
 			problems = append(problems, fmt.Sprintf("%s is not a regular file in the modelcar", shown))
 		case g.Digest != w.Digest || g.Size != w.Size:

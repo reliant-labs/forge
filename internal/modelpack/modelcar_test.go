@@ -198,6 +198,42 @@ func TestVerifyModelcarAcceptsTheSameFiles(t *testing.T) {
 	}
 }
 
+func TestVerifyModelcarAcceptsHardlinksAcrossLayers(t *testing.T) {
+	for _, sameLayer := range []bool{false, true} {
+		t.Run(map[bool]string{false: "lower layer", true: "same layer"}[sameLayer], func(t *testing.T) {
+			store := memory.New()
+			pack, err := Read(writeModel(t, map[string]string{"a": "weights", "b": "weights", "c": "weights"}), "opt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			desc, err := Push(context.Background(), store, pack)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := ManifestFiles(context.Background(), store, desc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries := []tarEntry{
+				file("models/a", "weights"),
+				{name: "models/b", link: "models/a", typ: tar.TypeLink},
+				{name: "models/c", link: "models/b", typ: tar.TypeLink},
+			}
+			layers := [][]byte{tarLayer(t, true, entries...)}
+			if !sameLayer {
+				layers = [][]byte{tarLayer(t, true, entries[0]), tarLayer(t, true, entries[1:]...)}
+			}
+			car := pushImage(t, store, layers...)
+			cache := NewLayerCache(t.TempDir())
+			for range 2 {
+				if err := VerifyModelcar(context.Background(), store, car, want, cache); err != nil {
+					t.Fatalf("matching hard-linked files were refused: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestVerifyModelcarRefusesOtherFiles: every way a modelcar can hold other
 // weights is refused, naming the first differing file.
 //
@@ -235,6 +271,12 @@ func TestVerifyModelcarRefusesOtherFiles(t *testing.T) {
 		"a hard link out of /models": {func(t *testing.T) [][]byte {
 			return [][]byte{modelLayer(t, map[string]string{"config.json": ""}), tarLayer(t, true, file("etc/config.json", `{"layers":2}`), tarEntry{name: "models/config.json", link: "etc/other", typ: tar.TypeLink})}
 		}, "/models/config.json is a hard link to /etc/other"},
+		"a hard link out of /models to a lower layer": {func(t *testing.T) [][]byte {
+			return [][]byte{tarLayer(t, true, file("etc/config.json", `{"layers":2}`)), modelLayer(t, map[string]string{"config.json": ""}), tarLayer(t, true, tarEntry{name: "models/config.json", link: "etc/config.json", typ: tar.TypeLink})}
+		}, "/models/config.json is a hard link to /etc/config.json, outside /models"},
+		"a hard link to a missing in-tree file": {func(t *testing.T) [][]byte {
+			return [][]byte{modelLayer(t, map[string]string{"config.json": ""}), tarLayer(t, true, tarEntry{name: "models/config.json", link: "models/missing", typ: tar.TypeLink})}
+		}, "/models/config.json is a hard link to /models/missing, which is not an available regular file"},
 		"models is a symlink": {func(t *testing.T) [][]byte {
 			return [][]byte{tarLayer(t, true, tarEntry{name: "models", link: "/data", typ: tar.TypeSymlink})}
 		}, "/models is a symlink, not a directory"},

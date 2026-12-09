@@ -54,7 +54,7 @@ var rules = []rule{
 		Fix:     "Add the NVLink fields to their counters CSV."}, ruleNVLinkOff},
 	{Rule{ID: "gpu-jobs-bypass-queue", Severity: SeverityMedium,
 		Detects: "Unfinished Jobs request accelerators and neither Kueue nor Volcano runs.",
-		Fix:     "forge.Install Kueue as the stack's queue (and JobSet for multi-pod training)."}, ruleJobsBypassQueue},
+		Fix:     "forge.Install Kueue as the stack's queue (and Kubeflow Trainer, which brings JobSet, for multi-pod training), from forge's tested charts."}, ruleJobsBypassQueue},
 	{Rule{ID: "job-not-queued", Severity: SeverityMedium,
 		Detects: "Kueue runs and an unfinished accelerator Job has no kueue.x-k8s.io/queue-name label.",
 		Fix:     "Label the Job with its LocalQueue."}, ruleJobNotQueued},

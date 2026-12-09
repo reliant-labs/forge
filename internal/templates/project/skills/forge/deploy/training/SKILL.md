@@ -37,6 +37,11 @@ first, so Kueue finds the TrainJob CRD when it starts). Already running? Use
 `forge.Adopt {kind = "kueue"}` / `forge.Adopt {kind = "kubeflow-trainer"}`
 instead; render refuses an Install of a kind in `observed`.
 
+`forge ml discover` (`ml/discover`) writes this for you: on a cluster whose GPU
+Jobs run with no queue, finding `gpu-jobs-bypass-queue` proposes both Installs
+exactly as above (Trainer only where none runs; `jobset = {install = False}`
+where JobSet does), commented out in the proposed ml.k, and adopts what runs.
+
 ## The template
 
 ```python
@@ -203,6 +208,6 @@ cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
   installs nor adopts Kueue (ml-mvp §3.2): not built, because raw Kueue
   installs outside an MLStack are valid today. Kueue leaves such a TrainJob
   unmanaged, so it runs unqueued.
-- `forge ml discover` proposing these Installs from the tested-version table
-  and writing the inventory objects: follow-up of forge#2893.
+- `forge ml discover` writing the inventory objects (it does propose the
+  Installs, below).
 - Run fencing in a ledger, automatic remediation: later phases.

@@ -17,6 +17,7 @@ import (
 	"github.com/reliant-labs/forge/internal/forgecompat"
 	"github.com/reliant-labs/forge/internal/forgedelegate"
 	"github.com/reliant-labs/forge/internal/ledgerfile"
+	"github.com/reliant-labs/forge/internal/runbookcloud"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 	"github.com/reliant-labs/forge/pkg/cloudcred"
 	"github.com/reliant-labs/forge/pkg/hostslot"
@@ -73,6 +74,12 @@ func TestMain(m *testing.M) {
 	// No test reaches a control plane for its organization: the credential's
 	// org is stated, by default here and per-test by stubControlPlaneOrg.
 	// hosted_org_test.go pins the real call separately.
+	// Nor does a runbook verb or a skill search reach a control plane for
+	// hosted runbook pages: the answer is a signed-out machine's.
+	// runbook_hosted_test.go points the seam at a fake control plane.
+	runbookHostedOpen = func(context.Context, string) (runbookcloud.Client, error) {
+		return runbookcloud.Client{}, cloud.ErrNoCredential
+	}
 	resolveControlPlaneOrg = func(context.Context, string, *ControlPlaneEntity) (string, error) {
 		return defaultTestOrg, nil
 	}

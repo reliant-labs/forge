@@ -130,7 +130,7 @@ accelerators   8 × NVIDIA-H100-80GB-HBM3 (nvidia.com/gpu) on 1 node (pool h100;
 gpu metrics    FOUND dcgm-exporter 3.3.9 via gpu-operator (DaemonSet/gpu-operator/nvidia-dcgm-exporter :9400) — adopt
 node health    none found — optional; node-problem-detector if you want bad nodes detected (see finding no-node-health)
 queueing       FOUND kueue v0.10.1 (Deployment/kueue-system/kueue-controller-manager, 5 objects) — adopt
-training       none found — optional; kubeflow-trainer only if you need a training operator; kuberay is adopt-only
+training       none found — optional; kubeflow-trainer (it brings jobset) only if you need a training operator; kuberay is adopt-only
 serving        none found — optional; kserve is adopted when present, never installed by default
 monitoring     none found — optional
 image pulls    none found — optional (no spegel or dragonfly pull cache)
@@ -180,9 +180,11 @@ rest piece by piece**. Nothing is all or nothing: every slot is optional, an emp
 one is not an error, and an install is suggested (commented out) only where a
 finding calls for one, from pinned upstream charts declared in KCL. forge never
 upgrades, reconfigures or removes a component it did not install. The charts it
-reaches for when you opt in to an empty slot: Kueue with JobSet (queueing),
-Kubeflow Trainer (training), node-problem-detector (node health), the vendor's
-exporter (gpu metrics). KServe is
+reaches for when you opt in to an empty slot: Kueue (queueing) and Kubeflow
+Trainer (training, it brings JobSet) from forge's tested-version table, exactly as
+`deploy/training` writes them (GPU Jobs with no queue suggest both; Trainer's JobSet
+off where JobSet runs; apply Trainer first), node-problem-detector (node health),
+the vendor's exporter (gpu metrics). KServe is
 adopted when present and never installed by default. **KubeRay is adopt-only**: the
 KCL refuses `forge.Install {kind = "kuberay"}` unless it states a `reason`.
 

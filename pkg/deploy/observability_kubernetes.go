@@ -97,6 +97,57 @@ var inventoryLabels = []string{
 	"helm.sh/chart", "forge.dev/component-owner",
 }
 
+// inventoryNodeLabels are the metadata.labels keys a Node ships beside
+// inventoryLabels: what an accelerator fleet is read from (control-plane's
+// mlfleet, `forge ml discover`). A Node's labels are written by the kubelet,
+// the cloud's node controller and the accelerator vendors' feature
+// discovery, and describe the machine: its pool, capacity type, instance
+// type, zone and accelerators. None is a credential, but a cluster admin
+// can label a node with anything, so only these keys ship: the pool and
+// capacity-type labels of GKE, EKS, Karpenter, AKS and run.ai's simulated
+// pools, the well-known instance-type and topology labels, and GKE's
+// accelerator, TPU and image-streaming labels.
+var inventoryNodeLabels = []string{
+	// Pools.
+	"cloud.google.com/gke-nodepool", "eks.amazonaws.com/nodegroup", "karpenter.sh/nodepool",
+	"kubernetes.azure.com/agentpool", "agentpool", "run.ai/simulated-gpu-node-pool",
+	// Capacity type: spot or on-demand.
+	"cloud.google.com/gke-spot", "cloud.google.com/gke-preemptible", "eks.amazonaws.com/capacityType",
+	"karpenter.sh/capacity-type", "kubernetes.azure.com/scalesetpriority",
+	// Machine and place.
+	"node.kubernetes.io/instance-type", "beta.kubernetes.io/instance-type",
+	"topology.kubernetes.io/zone", "topology.kubernetes.io/region",
+	"eks.amazonaws.com/compute-type", "kubernetes.azure.com/cluster",
+	// GKE's accelerators.
+	"cloud.google.com/gke-accelerator", "cloud.google.com/gke-gpu-driver-version",
+	"cloud.google.com/gke-gpu-sharing-strategy", "cloud.google.com/gke-gpu-partition-size",
+	"cloud.google.com/gke-tpu-accelerator", "cloud.google.com/gke-tpu-topology",
+	"cloud.google.com/gke-image-streaming", "cloud.google.com/gke-os-distribution",
+}
+
+// inventoryNodeLabelPrefixes ship every Node label in the accelerator
+// vendors' own namespaces: NVIDIA's GPU feature discovery, GPU operator and
+// MIG manager (nvidia.com/gpu.product, gpu.count, gpu.memory, cuda.driver.*,
+// mig.strategy, mig.config.state, gpu.deploy.*) and AMD's node labeller
+// (amd.com/gpu.*, beta.amd.com/gpu.*). Each describes the hardware, its
+// driver or the operator's state on the node, and each release adds keys,
+// so the namespace ships rather than a list that would fall behind.
+var inventoryNodeLabelPrefixes = []string{"nvidia.com/", "amd.com/", "beta.amd.com/"}
+
+// inventoryNodeLabelRE matches the Node label keys shipped beside
+// inventoryLabels: inventoryNodeLabels, the declared extra keys, and any
+// key under inventoryNodeLabelPrefixes.
+func inventoryNodeLabelRE(extra []string) string {
+	var prefixes, keys []string
+	for _, p := range inventoryNodeLabelPrefixes {
+		prefixes = append(prefixes, regexp.QuoteMeta(p))
+	}
+	for _, k := range append(append([]string{}, inventoryNodeLabels...), extra...) {
+		keys = append(keys, regexp.QuoteMeta(k))
+	}
+	return `^((` + strings.Join(prefixes, "|") + `).*|` + strings.Join(keys, "|") + `)$`
+}
+
 // inventoryLists are the lists shipped, each element projected onto its
 // fields and the list cut at max elements (OTTL has no loop, so each
 // element is copied by index).
@@ -278,8 +329,9 @@ func ottlPath(root string, keys ...string) string {
 // Each declared InventoryObject adds its own fields, labels and lists,
 // applied only to rows whose `k8s.resource.name` attribute (k8sobjects')
 // is that object's resource. objects must have been validated, but what
-// a declared field copies is sanitized whatever was declared.
-func inventoryStatements(objects []InventoryObject) []any {
+// a declared field copies is sanitized whatever was declared. A Node also
+// ships extraNodeLabels (KubernetesInventory.NodeLabels).
+func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) []any {
 	const raw, obj, out = `log.cache["raw"]`, `log.cache["obj"]`, `log.cache["out"]`
 	// Only configured watch resources carry envelopes. A pull CRD can have
 	// its own object and type fields; neither makes it a watch event.
@@ -377,6 +429,16 @@ func inventoryStatements(objects []InventoryObject) []any {
 	for _, f := range inventoryFields {
 		copyField(builtinCond, f...)
 	}
+	// A Node's labels also ship inventoryNodeLabelRE's keys: copied whole
+	// into the cache, cut to those keys, and only then set into the
+	// projection, before inventoryLabels' keys are copied in beside them.
+	const nodeLabels = `log.cache["node_labels"]`
+	nodeCond := `log.attributes["k8s.resource.name"] == "nodes"`
+	st = append(st,
+		"set("+nodeLabels+", "+ottlPath(obj, "metadata", "labels")+") where IsMap("+ottlPath(obj, "metadata", "labels")+") and "+nodeCond,
+		"keep_matching_keys("+nodeLabels+", "+strconv.Quote(inventoryNodeLabelRE(extraNodeLabels))+") where IsMap("+nodeLabels+")",
+		"set("+ottlPath(out, "metadata", "labels")+", "+nodeLabels+") where IsMap("+nodeLabels+") and Len("+nodeLabels+") > 0",
+	)
 	for _, l := range inventoryLabels {
 		copyField(builtinCond, "metadata", "labels", l)
 	}
@@ -467,6 +529,9 @@ type KubernetesInventory struct {
 	// Objects are further resources to read, each with the fields shipped
 	// for it. Empty renders exactly the built-in inventory.
 	Objects []InventoryObject `json:"objects,omitempty"`
+	// NodeLabels are further metadata.labels keys a Node ships, beside the
+	// built-in ones (inventoryNodeLabels, inventoryNodeLabelPrefixes).
+	NodeLabels []string `json:"nodeLabels,omitempty"`
 }
 
 var durationRE = regexp.MustCompile(`^[0-9]+(ms|s|m|h)$`)
@@ -478,6 +543,11 @@ func (c KubernetesInventory) validate() error {
 	for field, v := range map[string]string{"nodeInterval": c.NodeInterval, "workloadInterval": c.WorkloadInterval} {
 		if !durationRE.MatchString(v) {
 			return fmt.Errorf("kubernetes inventory: %s %q is not a duration like 60s", field, v)
+		}
+	}
+	for _, l := range c.NodeLabels {
+		if l == "" {
+			return fmt.Errorf("kubernetes inventory: an empty node label key")
 		}
 	}
 	globalLists := map[string]bool{}
@@ -554,7 +624,7 @@ func (s ObservabilityAgentSpec) ClusterCollectorConfig(c KubernetesInventory) (s
 			// out, and the body was wiped first (inventoryStatements).
 			inventoryProcessor: map[string]any{
 				"error_mode":     "silent",
-				"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(c.Objects)}},
+				"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(c.Objects, c.NodeLabels...)}},
 			},
 			"resource": map[string]any{"attributes": []any{
 				map[string]any{"key": ClusterNameAttribute, "value": c.Cluster, "action": "upsert"},

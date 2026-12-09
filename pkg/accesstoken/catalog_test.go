@@ -93,7 +93,7 @@ func TestNoSensitiveScopeIsReachableThroughABundle(t *testing.T) {
 // scope joins it only as a reviewed diff of this list.
 func TestMembershipImpliedScopesAreNarrow(t *testing.T) {
 	member := ScopesOfClass(ClassMember)
-	if want := []Scope{ScopeObsRead, ScopeObsTriage, ScopeTestsWrite}; !reflect.DeepEqual(member, want) {
+	if want := []Scope{ScopeObsRead, ScopeObsTriage, ScopeTestsWrite, ScopeRunbooksRead, ScopeRunbooksWrite}; !reflect.DeepEqual(member, want) {
 		t.Fatalf("membership-implied = %v, want exactly %v: a scope every member holds is an owner decision", member, want)
 	}
 	daemon := Grant{OrgID: "org", Name: "probe", ActingUserID: "user",
@@ -281,13 +281,14 @@ func TestBundleContents(t *testing.T) {
 			ScopeInboxRead, ScopeInboxManage, ScopeQuestionsAnswer,
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
 			ScopeSBOMWrite, ScopeConnectionsManage,
+			ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview,
 		},
 		BundleAdmin: {
 			ScopeDeployRead, ScopeDeployWrite, ScopeBillingRead, ScopeClusterManage,
 			ScopeSecretRead, ScopeDomainRead, ScopeDomainWrite, ScopeIdentityRead,
 			ScopeObsRead, ScopeObsTriage, ScopeObsWrite,
 			ScopeChangesWrite, ScopeVulnRead, ScopeTestsRead, ScopeTestsWrite, ScopeChangesRead,
-			ScopeSBOMWrite,
+			ScopeSBOMWrite, ScopeRunbooksRead, ScopeRunbooksWrite, ScopeRunbooksReview,
 		},
 	}
 	for b, scopes := range want {
@@ -315,9 +316,10 @@ func TestClasses_MatchWhatConsumersHeld(t *testing.T) {
 		t.Errorf("personal = %s\nwant      %s", got, SetOf(personal...))
 	}
 	// tests:write joined on 2026-11-25 (owner: daemons hold it by default);
-	// it was standard before.
-	if got := ScopesOfClass(ClassMember); !reflect.DeepEqual(got, []Scope{ScopeObsRead, ScopeObsTriage, ScopeTestsWrite}) {
-		t.Errorf("member = %v, want [obs:read obs:triage tests:write]", got)
+	// it was standard before. runbooks:read and runbooks:write joined new
+	// (owner, 2026-12-07: agents write hosted pages directly, unreviewed).
+	if got := ScopesOfClass(ClassMember); !reflect.DeepEqual(got, []Scope{ScopeObsRead, ScopeObsTriage, ScopeTestsWrite, ScopeRunbooksRead, ScopeRunbooksWrite}) {
+		t.Errorf("member = %v, want [obs:read obs:triage tests:write runbooks:read runbooks:write]", got)
 	}
 	sensitive := []Scope{
 		ScopeDeployConfigRead, ScopeTokenRead, ScopeTokenWrite, ScopeSecretWrite,
@@ -342,10 +344,10 @@ func TestNeverOnDaemonAndElevatable(t *testing.T) {
 			never = append(never, scope)
 		}
 	}
-	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide}; !reflect.DeepEqual(never, want) {
+	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview}; !reflect.DeepEqual(never, want) {
 		t.Errorf("NeverOnDaemon = %v, want %v", never, want)
 	}
-	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch)
+	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview)
 	for _, scope := range AllScopes {
 		want := ClassOf(scope) != ClassPersonal && !excluded.Has(scope)
 		if got := Elevatable(scope); got != want {

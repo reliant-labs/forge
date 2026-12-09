@@ -374,6 +374,25 @@ func TestFetchReleaseAssetChecksTheAPIDigestWithoutAPin(t *testing.T) {
 	}
 }
 
+func TestInstallReleaseToolCacheHitNeverTouchesTheNetwork(t *testing.T) {
+	testkit.Slow(t, "execs bash")
+	t.Parallel()
+	f := newReleaseToolFixture(t)
+	dir := f.dir("task")
+	f.write(filepath.Join(strings.TrimPrefix(dir, f.root+string(os.PathSeparator)), "task"), fixtureBinary("task"), 0o755)
+	// No fixture asset: any download would fail.
+	out, err := f.install("task", "", "FAKE_DIRECT=fail", "FAKE_API=fail")
+	if err != nil {
+		t.Fatalf("install from a populated cache: %v\n%s", err, out)
+	}
+	if log := f.curlLog(); log != "" {
+		t.Errorf("a cache hit made network calls:\n%s", log)
+	}
+	if !strings.Contains(out, "fixture task --version") {
+		t.Errorf("cached task was not run:\n%s", out)
+	}
+}
+
 func TestInstallReleaseToolReinstallsACacheEntryWithoutItsBinary(t *testing.T) {
 	testkit.Slow(t, "execs bash and tar")
 	t.Parallel()

@@ -1216,6 +1216,10 @@ var generatedMergePatterns = []string{
 	// rewrites its forge:hash lines, and was the one generated kind left on
 	// git's plain merge (forge report 99809c06).
 	"*_gen.k",
+	// Runbook pages (docs/runbooks/**/*_gen.md): every alert page links
+	// the project's services, so two branches that each add one both
+	// rewrite it.
+	"*_gen.md",
 	"forge_service_catalog.json",
 	".forge/scaffolded/**", ".forge/hashes/**", ".forge/disowned.json",
 	"/AGENTS.md", // project root only; the driver verifies the forge-owned prefix

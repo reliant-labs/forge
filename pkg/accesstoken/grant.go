@@ -31,8 +31,9 @@ const (
 	// (storage:read), read its rendered config values
 	// (deploy:config:read), run its changes (changes:write,
 	// changes:launch), read its Changes snapshot (changes:read), read its
-	// vulnerability findings (vuln:read) or read
-	// the test runs recorded against it (tests:read), and no other env of
+	// vulnerability findings (vuln:read), read
+	// the test runs recorded against it (tests:read) or fence its training
+	// runs' checkpoints (ml:ledger, which must be bound), and no other env of
 	// the org.
 	ResourceEnvironment ResourceKind = "environment"
 )
@@ -102,6 +103,11 @@ var scopeResourceRules = map[Scope]struct {
 	// environment in the request, and a binding would claim a confinement
 	// the upload path does not enforce.
 	ScopeTestsRead: {kind: ResourceEnvironment, required: false},
+	// ml:ledger fences a run's checkpoints, and a run lives in one
+	// environment: REQUIRED, so a leaked training pod's token reaches that
+	// environment's runs and no other's, and no unbound wildcard or daemon
+	// credential ever resolves to it.
+	ScopeMLLedger: {kind: ResourceEnvironment, required: true},
 }
 
 // admitsOnDaemon reports whether scope may ride a token bound to a DAEMON:

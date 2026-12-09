@@ -224,6 +224,11 @@ var catalog = []scopeEntry{
 	{scope: ScopeRunbooksRead, class: ClassMember, bundles: inDeveloperAndUp},
 	{scope: ScopeRunbooksWrite, class: ClassMember, bundles: inDeveloperAndUp},
 	{scope: ScopeRunbooksReview, class: ClassStandard, bundles: inDeveloperAndUp, neverOnDaemon: true, notElevatable: true},
+	// A training workload's ledger credential: held by an explicit,
+	// environment-bound grant only (scopeResourceRules), in no bundle, and
+	// never produced by an on-demand exchange, because no person needs it to
+	// act: the control plane mints it into the workload's Secret.
+	{scope: ScopeMLLedger, class: ClassStandard, notElevatable: true},
 }
 
 // entryOf returns scope's catalog row.

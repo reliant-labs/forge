@@ -47,7 +47,7 @@ The connect grant that lets the control plane write exactly these Secrets is ins
 
 ## Kinds
 
-`kind = "telemetry_token"` (the default, and the only one you declare) is the per-environment OTLP ingest token. The `identity`, `identity_machine_key` and `identity_jwks` kinds are **derived** from `Bundle.identity` and refused if declared by hand (`deploy/managed-identity`); an `identity` Secret is `required`, so pods wait for its first delivery, where a telemetry token is always optional. For `telemetry_token` the control plane writes two keys of the one Secret:
+`kind = "telemetry_token"` (the default) is the per-environment OTLP ingest token; `kind = "ml_ledger_token"` is a training workload's ledger credential ([below](#ml_ledger_token-a-training-workloads-ledger-credential)). Those two are the kinds you declare. The `identity`, `identity_machine_key` and `identity_jwks` kinds are **derived** from `Bundle.identity` and refused if declared by hand (`deploy/managed-identity`); an `identity` Secret is `required`, so pods wait for its first delivery, where a telemetry token is always optional. For `telemetry_token` the control plane writes two keys of the one Secret:
 
 | key | holds | read by |
 |---|---|---|
@@ -55,6 +55,17 @@ The connect grant that lets the control plane write exactly these Secrets is ins
 | `token` | the bare `<jwt>` | the node agent's `bearertokenauth`, from a file |
 
 At most one `telemetry_token` per cluster and namespace: a workload reads exactly one OTLP credential.
+
+### `ml_ledger_token`: a training workload's ledger credential
+
+The training-run ledger (`docs/proposals/ml-training-ledger.md` in forge) fences a run's checkpoint publishes; the Python SDK (`reliant_forge.train`) calls it from rank 0. Its credential is an access token with scope `ml:ledger`, **bound to the Secret's environment** (the scope cannot be minted unbound). The control plane writes two keys:
+
+| key | holds | read by |
+|---|---|---|
+| `token` | the bare `ml:ledger` token | the SDK, from the file `FORGE_ML_LEDGER_TOKEN_FILE` names, re-read on every call |
+| `url` | the control plane's base URL | the SDK, as `FORGE_ML_LEDGER_URL` (a `secretKeyRef`) |
+
+Unlike `telemetry_token`, forge wires it into **no** workload: the credential that fences a run's checkpoints reaches only the pods that mount it by name. A training pod mounts the Secret as an optional directory volume (`ML_LEDGER_VOLUME` at `ML_LEDGER_DIR`, `/var/run/secrets/forge/ml-ledger`), so it starts before the first delivery and the SDK uses its file fence until the token lands. The control plane must deliver this kind (the release that ships the ledger); an older one refuses an env shape that declares it. Without a connected cluster, mint the token yourself (`reliant forge cloud token create --scopes ml:ledger --bind-env <environment-id>`) and keep it in a Secret of your own with the same keys.
 
 ## How a workload reads it, with no restart
 

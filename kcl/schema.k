@@ -7322,8 +7322,11 @@ schema ControlPlaneSecret:
       * `cluster`   — the ClusterTarget it lands on.
       * `namespace` — its namespace. Defaults to `cluster.namespace`.
       * `kind`      — what the control plane mints into it. `telemetry_token`
-                      is the per-environment OTLP ingest token; it writes the
-                      keys CONTROL_PLANE_SECRET_KINDS names.
+                      is the per-environment OTLP ingest token;
+                      `ml_ledger_token` is a training workload's ledger
+                      credential (scope ml:ledger, bound to the env) and
+                      the control plane's URL. Each writes the keys
+                      CONTROL_PLANE_SECRET_KINDS names.
       * `reason`    — a short human note for the checklist.
 
     A cluster workload in the SAME cluster and namespace as a `telemetry_token`
@@ -7335,6 +7338,22 @@ schema ControlPlaneSecret:
 
     `Observability.destination.token_from_control_plane = True` declares one of
     these for the node agent automatically.
+
+    An `ml_ledger_token` is wired into NO workload: the credential that fences
+    a training run's checkpoints reaches only the pods that mount it by name.
+    A training workload (a raw TrainJob in `forge.Manifests`, say) mounts the
+    Secret as an optional directory volume at ML_LEDGER_DIR and sets
+    `FORGE_ML_LEDGER_TOKEN_FILE` and `FORGE_ML_LEDGER_URL` (the `url` key):
+
+        forge.ControlPlaneSecret {
+            name = "reliant-ml-ledger"
+            cluster = _prod
+            namespace = "ml"
+            kind = "ml_ledger_token"
+        }
+
+    The control plane must deliver this kind (the release that ships the
+    training-run ledger); an older one refuses an env shape that declares it.
 
     DELIVERY. By default the control plane PUSHES the Secret into the cluster
     through the connected-cluster credential (`delivery = "push"`). With
@@ -7363,11 +7382,11 @@ schema ControlPlaneSecret:
     name: str
     cluster: ClusterTarget
     namespace: str = ""
-    # What the control plane mints into it. `telemetry_token` is the only kind
-    # an author declares. The `identity*` kinds are DERIVED from
-    # Bundle.identity (forge.ManagedIdentity) and refused here: the identity
-    # declaration is the declaration.
-    kind: "telemetry_token" | "identity" | "identity_machine_key" | "identity_jwks" = "telemetry_token"
+    # What the control plane mints into it. `telemetry_token` and
+    # `ml_ledger_token` are the kinds an author declares. The `identity*` kinds
+    # are DERIVED from Bundle.identity (forge.ManagedIdentity) and refused here:
+    # the identity declaration is the declaration.
+    kind: "telemetry_token" | "ml_ledger_token" | "identity" | "identity_machine_key" | "identity_jwks" = "telemetry_token"
     # The data keys the control plane writes, when the kind does not fix them
     # (`identity`: they depend on the applications). Empty = the kind's own.
     keys: [str] = []

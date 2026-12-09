@@ -196,16 +196,15 @@ const requiredCheck = "CI gate"
 const (
 	// The merge tier: the merge queue, and a pull request labelled ci:run.
 	queueTier = "${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:run')) }}"
-	// The slow tier: a manual dispatch only. Until 2026-12-02 it ran on every
-	// push to main; forge main is now judged by control-plane's main-gate on
-	// our runners (ci.yml, "HOW MAIN IS JUDGED").
-	slowTier = "${{ github.event_name == 'workflow_dispatch' }}"
-	// The Windows tier: every push to main (no runner of ours runs Windows),
-	// and a manual dispatch. `on: push` names main alone.
+	// The slow tier: a push to main, and a manual dispatch. It names main
+	// because `on: push` also takes reliant-queue/** (queueBranches).
+	mainTier = "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' }}"
+	// The Windows tier: main's, and every push to a Reliant merge queue
+	// candidate branch, whose gate waits for the Windows check.
 	windowsTier = "${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}"
-	// The merge tier plus a manual dispatch (checks): everywhere but an
-	// unlabelled pull request and a push to main.
-	notReviewFirst = "${{ github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci:run') }}"
+	// Everywhere but an unlabelled pull request and a queue candidate: the
+	// merge tier plus main.
+	notReviewFirst = "${{ (github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/reliant-queue/')) || contains(github.event.pull_request.labels.*.name, 'ci:run') }}"
 	// The checks that read the pull request itself.
 	prOnly = "${{ github.event_name == 'pull_request' }}"
 	// The merge queue's Windows job: the merge queue, and a pull request
@@ -251,7 +250,7 @@ func TestRequiredGateReportsOnEveryPullRequestAndQueueEntry(t *testing.T) {
 			}
 		}
 	}
-	allowed := []string{queueTier, slowTier, windowsTier, notReviewFirst, prOnly, windowsQueueTier}
+	allowed := []string{queueTier, mainTier, windowsTier, notReviewFirst, prOnly, windowsQueueTier}
 	for name, j := range wf.Jobs {
 		cond := strings.TrimSpace(j.If)
 		if name == "gate" {
@@ -279,13 +278,17 @@ func TestRequiredGateReportsOnEveryPullRequestAndQueueEntry(t *testing.T) {
 	}
 }
 
-// TestPushToMainRunsOnlyWindows proves a push to main starts ci.yml and runs
-// its `windows` job (named Windows) and nothing else, CI gate included: forge
-// main is judged by control-plane's main-gate workflow on our runners, whose
-// verdict is a note on refs/notes/ci-full, and none of those runners runs
-// Windows. Every other job of the old push-to-main tier runs only on a manual
-// dispatch, so no Linux runner here repeats what our runners already judged.
-func TestPushToMainRunsOnlyWindows(t *testing.T) {
+// queueBranches is the Reliant merge queue's candidate branches. forge's
+// .reliant/pipeline.yaml gate waits for the Windows check on a candidate's
+// sha (gate.checks), so ci.yml runs on a push to one of them.
+const queueBranches = "reliant-queue/**"
+
+// TestQueueCandidatePushRunsOnlyWindows proves a push to a Reliant merge
+// queue candidate branch starts ci.yml, runs its `windows` job (named
+// Windows, the check the queue's gate waits for), and no other job but the
+// gate: every other push-triggered job names main. A job that ran there would
+// spend a runner on every candidate the queue builds.
+func TestQueueCandidatePushRunsOnlyWindows(t *testing.T) {
 	wf := readWorkflow(t)
 	push, _ := wf.On["push"].(map[string]any)
 	var branches []string
@@ -296,100 +299,24 @@ func TestPushToMainRunsOnlyWindows(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(branches, []string{"main"}) {
-		t.Errorf("push branches are %q, want [main]: a push to main runs the Windows job, and no other branch's push runs anything", branches)
-	}
-	if _, ok := wf.On["workflow_dispatch"]; !ok {
-		t.Errorf("%s has no workflow_dispatch trigger: the slow tier would no longer run on Actions at all", ciWorkflow)
+	if !slices.Equal(branches, []string{"main", queueBranches}) {
+		t.Errorf("push branches are %q, want [main %s]: the queue's gate waits for the Windows check on its candidates", branches, queueBranches)
 	}
 	win := wf.Jobs["windows"]
 	if win.Name != "Windows" {
-		t.Errorf("the windows job is named %q, want Windows", win.Name)
+		t.Errorf("the windows job is named %q, want Windows: .reliant/pipeline.yaml's gate.checks names it", win.Name)
 	}
 	if cond := strings.TrimSpace(win.If); cond != windowsTier {
-		t.Errorf("job windows has if: %q, want %q: it is the one job a push to main runs", cond, windowsTier)
+		t.Errorf("job windows has if: %q, want %q: it must run on a queue candidate push too", cond, windowsTier)
 	}
 	for name, j := range wf.Jobs {
 		cond := strings.TrimSpace(j.If)
-		switch name {
-		case "windows":
-			continue
-		case "gate":
-			if !strings.Contains(cond, "github.event_name != 'push'") {
-				t.Errorf("job gate has if: %q; it must not run on a push to main (%q)", cond, "github.event_name != 'push'")
-			}
+		if name == "windows" || name == "gate" {
 			continue
 		}
-		if cond == "" || cond == windowsTier || strings.Contains(cond, "'push'") {
-			t.Errorf("job %q has if: %q, which a push to main satisfies: only windows runs there", name, j.If)
+		if cond == windowsTier || cond == "" {
+			t.Errorf("job %q has if: %q, which a push to %s satisfies: only windows runs there", name, j.If, queueBranches)
 		}
-	}
-	for _, name := range []string{"lint", "test", "test-cli", "test-short-warm", "build", "coverage-floor"} {
-		if cond := strings.TrimSpace(wf.Jobs[name].If); cond != slowTier {
-			t.Errorf("job %q has if: %q, want %q: the slow tier runs on Actions by manual dispatch only", name, cond, slowTier)
-		}
-	}
-	if cond := strings.TrimSpace(wf.Jobs["checks"].If); cond != notReviewFirst {
-		t.Errorf("job checks has if: %q, want %q", cond, notReviewFirst)
-	}
-}
-
-// pushTriggered is every workflow a push may start. ci.yml's push runs the
-// Windows job alone (TestPushToMainRunsOnlyWindows). e2e-suite.yml,
-// e2e-scaffold.yml, consumer-canary.yml and scorecard.yml left push on
-// 2026-12-02: control-plane's main-gate runs the e2e and scaffold lanes on
-// our runners, and the rest run nightly, weekly or on demand.
-var pushTriggered = []string{"ci.yml"}
-
-// TestOnlyCIRunsOnPush proves no workflow but those in pushTriggered starts
-// on a push of a branch, and that the ones nightly.yml calls stay callable and
-// dispatchable.
-func TestOnlyCIRunsOnPush(t *testing.T) {
-	entries, err := os.ReadDir(workflowsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var onPush []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yml") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(workflowsDir, e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var wf struct {
-			On map[string]any `yaml:"on"`
-		}
-		if err := yaml.Unmarshal(raw, &wf); err != nil {
-			t.Fatalf("parse %s: %v", e.Name(), err)
-		}
-		// A push of a tag alone (release-web-runtime.yml) is a release,
-		// not a push to main.
-		if push, ok := wf.On["push"]; ok {
-			m, _ := push.(map[string]any)
-			_, tags := m["tags"]
-			_, branches := m["branches"]
-			_, ignored := m["branches-ignore"]
-			if !tags || branches || ignored {
-				onPush = append(onPush, e.Name())
-			}
-		}
-		switch e.Name() {
-		case "e2e-suite.yml", "e2e-scaffold.yml", "consumer-canary.yml":
-			for _, ev := range []string{"workflow_call", "workflow_dispatch"} {
-				if _, ok := wf.On[ev]; !ok {
-					t.Errorf("%s has no %s trigger: nightly.yml calls it and a person must be able to run it", e.Name(), ev)
-				}
-			}
-		case "scorecard.yml":
-			if _, ok := wf.On["schedule"]; !ok {
-				t.Errorf("%s has no schedule: with no push trigger it would never run", e.Name())
-			}
-		}
-	}
-	if !slices.Equal(onPush, pushTriggered) {
-		t.Errorf("workflows started by a push: %q, want %q: a push to main runs ci.yml's Windows job alone (main is judged by control-plane's main-gate)", onPush, pushTriggered)
 	}
 }
 
@@ -435,7 +362,7 @@ func TestWholeRepoGuardsRunOnlyInFullTier(t *testing.T) {
 			t.Errorf("PR entry still runs full guards %q; keep whole-repo work in full mode", e["guards"])
 		}
 	}
-	if wf.Jobs["test-short-warm"].If != slowTier {
+	if wf.Jobs["test-short-warm"].If != mainTier {
 		t.Fatal("full guards must run on main and manual full dispatch")
 	}
 	body, err := os.ReadFile(ciWorkflow)

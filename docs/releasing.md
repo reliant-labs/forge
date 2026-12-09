@@ -98,9 +98,8 @@ task release:forge -- --commit <sha>   # a specific green commit of main instead
 (the `main` ruleset), and the release does not need an exception to it:
 
 - the tag goes on a commit `main` **already has** — by default the newest commit of
-  `main`'s first-parent history whose main gate passed (the proof
-  `scripts/check-release-tests.sh` reads: the commit's note on
-  `refs/notes/ci-full`; `FORGE_RELEASE_GREEN_DEPTH` commits are
+  `main`'s first-parent history whose full CI is green (the proof
+  `scripts/check-release-tests.sh` reads; `FORGE_RELEASE_GREEN_DEPTH` commits are
   searched, default 40), or the one `--commit` names. `main` keeps merging while a
   release is cut, and the tag stays reachable from it;
 - the **bookkeeping** — `VERSION`, `internal/buildinfo/VERSION`, `NEXT_VERSION`,
@@ -172,18 +171,16 @@ What it does, in order:
    validates the version shape and that the tag does not already exist, and that
    every lint rollout row names a release that carries its rule (above);
 2. confirms against the module proxy that the version was never published at a
-   **different** commit (see below), then requires forge main's gate to have
-   passed the exact commit being tagged (`scripts/check-release-tests.sh`).
-   That gate is control-plane's main-gate workflow, which runs `task gate`,
-   `task gate:lint` and `task gate:build` on our own runners for every push to
-   main and publishes its verdict as a git note on `refs/notes/ci-full` of
-   github.com/reliant-labs/forge: a JSON object whose `schema` is
-   `ci-full-note/v1`, whose `sha` is that commit and whose `result` is `pass`.
-   A pull request's checks and Actions runs do not count. A missing, failed,
-   unreadable or foreign note blocks the release before files change; wait for
-   the main gate to publish one. The note is read through a scratch bare
-   repository, so no `gh` is needed for this check (`gh` authentication is still
-   required for GitHub publication);
+   **different** commit (see below), then requires the commit's full tests to be
+   proven green (`scripts/check-release-tests.sh`): first by forge main's gate, a
+   passing `ci-full-note/v1` note for that exact commit on `refs/notes/ci-full`
+   (control-plane's main-gate workflow writes it); else by the latest full
+   `ci.yml` run at the exact commit being tagged. PR/merge-queue runs do not
+   count: every shard of `Test (unit I/N)` and `Test (internal/cli I/N)`, and
+   `Test (-short whole tier, then guards)`, must each succeed, even if `CI gate`
+   waived an existing red. Missing, queued, failed, or unreadable proof blocks
+   the release before files change; wait for main or dispatch full CI at that
+   commit. `gh` authentication is required for GitHub publication;
 3. writes the release's section of `CHANGELOG.md` (see below) and formats it
    with the prettier the pre-commit hook pins;
 4. syncs `VERSION` and `internal/buildinfo/VERSION` — which must stay

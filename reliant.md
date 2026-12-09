@@ -77,6 +77,5 @@ Cheapest tier first (full rules: `docs/ci.md`, "Testing tiers"):
 ## CI
 
 control-plane's `pr` workflow checks the head merged onto main, reviews it and the bot squash-merges; no merge queue.
-Main is judged by control-plane's main-gate workflow on our runners (`task gate`, `gate:lint`, `gate:build`; where
-`testing.Short()`-gated tests first run), its verdict a note on `refs/notes/ci-full`; a red opens `main-red: forge` and
-stops the line. Actions runs only the Windows job on a push to main. Lanes, budgets, caches, Windows: `docs/ci.md`, "CI: what runs where".
+A push to main runs the slow tier (where `testing.Short()`-gated tests first run); a red opens `main-red: forge` and
+stops the line. Lanes, budgets, caches, Windows: `docs/ci.md`, "CI: what runs where".

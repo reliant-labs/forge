@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The full Linux suite, as one command: what forge main's gate (control-plane's
-# main-gate workflow, on our own runners) runs on every push to main, and
-# publishes as a note on refs/notes/ci-full.
+# main-gate workflow, on our own runners) runs on every push to main, and what
+# main's push CI runs on Linux today, on one machine.
 #
 #   scripts/gate.sh [test]   the test stage (`task gate`): every lane below,
 #                            concurrently, one table
@@ -38,14 +38,9 @@
 #              and nightly.yml's select: all)
 #   scaffold   forge project new and its own gates (scripts/ci-e2e-scaffold.sh,
 #              e2e-scaffold.yml)
-#   integration-storage, integration-clickhouse, integration
-#              ci.yml's integration selectors, coverage and environment
-#              (scripts/ci-test-integration.sh)
-#   coverage   after all lanes finish, enforce .github/coverage-floor with
-#              complete profiles from this invocation only
 #
 # The Windows tier is not here: a Linux machine cannot run it. ci.yml's
-# `windows` job runs it on GitHub Actions on every push to main.
+# `windows` job runs it on GitHub Actions.
 #
 # CI is set for every lane, as on a runner: a test that needs docker, a tool or
 # an image fails rather than skipping green (testdocker.Unavailable,
@@ -173,16 +168,10 @@ job_path() {
 # where e2e-suite.yml sets it.
 run_lane() {
   export CI=true
-  # Each shard has a separate run directory; stale or concurrent gate profiles
-  # cannot satisfy this invocation's completeness check.
-  export FORGE_TEST_RUN="$logs/runs/$1"
-  export FORGE_TESTS=on
   case $1 in
     unit-[1-9]*) PATH=$unit_path shard unit $((${1#unit-} - 1)) "$unit_shards" ;;
     cli-[1-9]*) PATH=$cli_path shard cli $((${1#cli-} - 1)) "$cli_shards" ;;
     guards) PATH=$cli_path guards ;;
-    integration|integration-storage|integration-clickhouse) bash scripts/ci-test-integration.sh "$1" ;;
-    coverage) COVERAGE_LANES="unit-race:$unit_shards cli-race:$cli_shards integration-storage:1 integration-clickhouse:1 integration:1" scripts/ci-coverage-floor.sh "$logs/runs" .github/coverage-floor ;;
     e2e) FORGE_E2E_REQUIRE_TOOLS=1 e2e ;;
     *) "$1" ;;
   esac
@@ -251,7 +240,7 @@ case $mode in
     cli_lanes=() unit_lanes=()
     for ((i = 1; i <= cli_shards; i++)); do cli_lanes+=("cli-$i"); done
     for ((i = 1; i <= unit_shards; i++)); do unit_lanes+=("unit-$i"); done
-    all=(e2e "${cli_lanes[@]}" "${unit_lanes[@]}" guards scaffold integration-storage integration-clickhouse integration) # longest first
+    all=(e2e "${cli_lanes[@]}" "${unit_lanes[@]}" guards scaffold) # longest first
     selected=("${all[@]}")
     if [[ -n "${GATE_LANES:-}" ]]; then
       IFS=',' read -ra asked <<<"$GATE_LANES"
@@ -282,10 +271,7 @@ case $mode in
       lane "$s" &
     done
     wait
-    # Always judge, even after a failure or a partial selection: missing full
-    # lanes must never yield a coverage pass.
-    lane coverage
-    report "${all[@]}" coverage
+    report "${all[@]}"
     ;;
   lint)
     # main's Lint job (ci.yml `lint`), step for step: golangci-lint over the

@@ -4,9 +4,8 @@
 # Scorecard badge and https://scorecard.dev/viewer/?uri=github.com/reliant-labs/forge
 # read. The SARIF also lands in the repository's code-scanning alerts.
 #
-# WHEN: weekly, and when branch protection changes (the trigger Scorecard's
-# own template uses, so that check stays current); not on every push to main
-# (2026-12-02: Actions on a push to main runs ci.yml's Windows job only). One
+# WHEN: weekly, on a push to main, and when branch protection changes (the
+# trigger Scorecard's own template uses, so that check stays current). One
 # ~1-minute ubuntu job, never part of any gate: nothing requires it.
 #
 # SHAPE: publish_results makes scorecard.dev verify this workflow, and it
@@ -21,6 +20,8 @@ on:
   branch_protection_rule:
   schedule:
     - cron: "17 6 * * 1"
+  push:
+    branches: [main]
 
 permissions: read-all
 

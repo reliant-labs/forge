@@ -3,10 +3,8 @@
 # against the generated tree. Catches scaffold-level regressions before
 # downstream migration/porting work depends on a broken baseline.
 #
-# WHEN IT RUNS. Nightly (nightly.yml), on demand, and on a pull request only
-# with the `ci:e2e` label (not on a push to main since 2026-12-02:
-# control-plane's main-gate runs forge's scaffold lane on our runners for
-# every push; ci.yml, "HOW MAIN IS JUDGED") — the same gate as e2e-suite.yml,
+# WHEN IT RUNS. Every push to main, nightly (nightly.yml), on demand, and on a
+# pull request only with the `ci:e2e` label — the same gate as e2e-suite.yml,
 # for the same reason: at 4 minutes on average and 12 at worst (npm install,
 # `next build`, and on a release commit a wait for the module proxy) it did
 # not fit a pull request's ~5-minute budget (ci.yml, "TWO TIERS"), and a
@@ -14,6 +12,8 @@
 name: E2E Scaffold
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]

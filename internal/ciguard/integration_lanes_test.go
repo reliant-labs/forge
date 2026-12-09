@@ -20,7 +20,7 @@ import (
 // ci.yml step runs, and why. pkg/obsquery's sat on a list like this one without
 // anyone writing it down, and one of its tests was red on main for days
 // (forge#1870). Adding a package to a lane is a runner-budget call (the org
-// runs 20 jobs at once), so a new one either joins a slow-tier step or
+// runs 20 jobs at once), so a new one either joins a push-to-main step or
 // says here why not.
 var integrationNotInCI = map[string]string{
 	"./pkg/observe": "its headers-file smoke did not compile (an import cycle through pkg/deploy) until forge#2053; it then joins the container step with RUN_HEADERS_FILE_SMOKE=1 (boots two collector containers)",
@@ -49,8 +49,8 @@ type stepsJob struct {
 }
 
 // TestIntegrationPackagesRunOnMain proves every package with
-// `integration`-tagged tests is run by the automatic gate's integration script,
-// or is named in integrationNotInCI with a reason; and that no Actions step runs
+// `integration`-tagged tests is run by a ci.yml step in the push-to-main tier,
+// or is named in integrationNotInCI with a reason; and that no such step runs
 // on a pull request or a merge-queue entry, whose five-minute budget a
 // container-backed test does not fit. A step that narrows its run with -run
 // (so a package's unit suite, which another job runs, is not run twice) must
@@ -68,62 +68,36 @@ func TestIntegrationPackagesRunOnMain(t *testing.T) {
 		t.Fatalf("parse %s: %v", ciWorkflow, err)
 	}
 
-	// The automatic path, not the dispatch-only reference workflow, must
-	// select every integration test. Parse each case arm as a separate lane.
-	gate, err := os.ReadFile(gateScript)
-	if err != nil {
-		t.Fatal(err)
-	}
-	integration, err := os.ReadFile(filepath.Join("..", "..", "scripts", "ci-test-integration.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, lane := range []string{"integration-storage", "integration-clickhouse", "integration"} {
-		if !strings.Contains(string(gate), "scaffold integration-storage integration-clickhouse integration)") ||
-			!strings.Contains(string(gate), `bash scripts/ci-test-integration.sh "$1"`) {
-			t.Fatalf("automatic gate does not run %s", lane)
-		}
-	}
-	for _, required := range []string{"export RUN_CLICKSTACK_CONTRACT=1", "export KUBEBUILDER_ASSETS", "setup-envtest@v0.25.2 use -p path 1.37.0", "-race -tags=integration -json -covermode=atomic"} {
-		if !strings.Contains(string(integration), required) {
-			t.Errorf("automatic integration lanes lack %q", required)
-		}
-	}
 	var steps []integrationStep
-	// Still forbid integration tests in the short Actions tier.
 	for name, j := range wf.Jobs {
 		for _, s := range j.Steps {
 			if !integrationTags.MatchString(s.Run) {
 				continue
 			}
-			if strings.TrimSpace(j.If) != slowTier {
-				t.Errorf("job %s step %q runs integration tests but the job is not in the slow tier (if: %q, want %q): they do not fit the pull-request tier's budget", name, s.Name, j.If, slowTier)
+			if !strings.Contains(j.If, "github.event_name == 'push'") ||
+				strings.Contains(j.If, "pull_request") || strings.Contains(j.If, "merge_group") {
+				t.Errorf("job %s step %q runs integration tests but the job is not push-to-main only (if: %q): they do not fit the pull-request tier's budget", name, s.Name, j.If)
 			}
-		}
-	}
-	for _, arm := range strings.Split(string(integration), ";;") {
-		if !integrationTags.MatchString(arm) {
-			continue
-		}
-		step := integrationStep{name: "automatic integration"}
-		fields := strings.Fields(arm)
-		for i, f := range fields {
-			switch {
-			case strings.HasPrefix(f, "./"):
-				step.patterns = append(step.patterns, strings.TrimSuffix(f, "/"))
-			case f == "-run" && i+1 < len(fields), strings.HasPrefix(f, "-run="):
-				expr := strings.TrimPrefix(f, "-run=")
-				if f == "-run" {
-					expr = fields[i+1]
+			step := integrationStep{name: s.Name}
+			fields := strings.Fields(s.Run)
+			for i, f := range fields {
+				switch {
+				case strings.HasPrefix(f, "./"):
+					step.patterns = append(step.patterns, strings.TrimSuffix(f, "/"))
+				case f == "-run" && i+1 < len(fields), strings.HasPrefix(f, "-run="):
+					expr := strings.TrimPrefix(f, "-run=")
+					if f == "-run" {
+						expr = fields[i+1]
+					}
+					re, err := regexp.Compile(strings.Trim(expr, `'"`))
+					if err != nil {
+						t.Fatalf("job %s step %q: -run %s: %v", name, s.Name, expr, err)
+					}
+					step.run = re
 				}
-				re, err := regexp.Compile(strings.Trim(expr, `'"`))
-				if err != nil {
-					t.Fatalf("automatic integration -run %s: %v", expr, err)
-				}
-				step.run = re
 			}
+			steps = append(steps, step)
 		}
-		steps = append(steps, step)
 	}
 	if len(steps) == 0 {
 		t.Fatalf("no ci.yml step runs `go test -tags=integration ./<pkg>` — this guard would inspect nothing")

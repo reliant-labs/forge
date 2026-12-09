@@ -11,9 +11,7 @@
 #
 # WHEN IT RUNS, AND WHY NOT ON EVERY PULL REQUEST.
 #
-#   push to main      no longer (2026-12-02): Actions on a push to main runs
-#                     ci.yml's Windows job only (ci.yml, "HOW MAIN IS JUDGED").
-#   on demand         workflow_dispatch, forced like nightly.
+#   push to main      always. A red main is bisected from the merge that caused it.
 #   nightly           nightly.yml calls this with `-force`, so consumers that
 #                     moved under an unchanged forge are caught and a red opens
 #                     the "Nightly CI is red" issue.
@@ -44,6 +42,8 @@
 name: Consumer Canary
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]

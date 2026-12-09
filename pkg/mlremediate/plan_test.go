@@ -13,7 +13,7 @@ const cluster = "gke_acme_h100"
 
 func gpuNode(name string, conds ...Condition) Node {
 	return Node{Name: name, Labels: map[string]string{"cloud.google.com/gke-nodepool": "h100"},
-		Conditions: append([]Condition{{Type: "Ready", Status: "True"}}, conds...),
+		Conditions:          append([]Condition{{Type: "Ready", Status: "True"}}, conds...),
 		AcceleratorResource: "nvidia.com/gpu", Capacity: 8, Allocatable: 8}
 }
 
@@ -107,7 +107,9 @@ func TestPlanTriggers(t *testing.T) {
 			fs: []Finding{{ID: "f1", RuleID: "xid-reset-required", Node: "gpu-a", ObservedAt: now}}},
 		{name: "finding on a node not in the cluster", mut: func(*Node) {},
 			fs: []Finding{{ID: "f1", RuleID: "xid-drain-node", Node: "gpu-z", ObservedAt: now}}},
-		{name: "node lost", mut: func(n *Node) { n.Conditions[0] = Condition{Type: "Ready", Status: "Unknown", Since: now.Add(-time.Minute)} },
+		{name: "node lost", mut: func(n *Node) {
+			n.Conditions[0] = Condition{Type: "Ready", Status: "Unknown", Since: now.Add(-time.Minute)}
+		},
 			want: []string{"replace gpu-a train proposed", "resume gpu-a train proposed"}},
 		{name: "node not ready", mut: func(n *Node) { n.Conditions[0].Status = "False" },
 			want: []string{"replace gpu-a train proposed", "resume gpu-a train proposed"}},

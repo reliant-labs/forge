@@ -26,14 +26,16 @@ const jobsetManifests = "https://github.com/kubernetes-sigs/jobset/releases/down
 // TestE2EMLDiscoverAgainstFakeGPUs) running a JobSet, and proves:
 //
 //   - healthy: exit 0, no action;
+//
 //   - after a GPUProblem=True condition is planted on the JobSet's node:
 //     exit 1, a proposed cordon_node for that node, replace and resume
 //     naming the JobSet's UID and restart attempt, every command carrying
 //     --context;
+//
 //   - the cluster is unchanged afterwards: the node is still schedulable and
 //     the JobSet's pods still run.
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLRemediationPlan ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2EMLRemediationPlan ./internal/cli/
 //
 // The cluster is named uniquely and deleted by that exact name.
 func TestE2EMLRemediationPlanAgainstFakeGPUs(t *testing.T) {

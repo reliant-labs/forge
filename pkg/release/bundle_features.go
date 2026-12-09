@@ -127,6 +127,15 @@ const (
 	// dedicated frozen frontend declaration asset is permitted under forge/"),
 	// so forge uploads the catalog only to one that names it.
 	BundleFeatureServiceCatalog = "layer-service-catalog"
+	// BundleFeatureRunbooks is the manifests layer's runbooks/ directory: the
+	// project's repo runbook pages and their index ([BundleRunbooksPath]). A
+	// layer feature, like [BundleFeatureServiceCatalog]: a control plane whose
+	// [ValidateManifestsLayer] predates it refuses the whole layer ("not in
+	// the bundle layout"), so forge writes runbooks/ only to one that names
+	// it. The same forge admits the pages as snapshot assets
+	// ([Snapshot.Validate]), so a control plane that names it also takes them
+	// in an evidence or composition snapshot.
+	BundleFeatureRunbooks = "layer-runbooks"
 	// BundleFeatureHealthGate is ShapeDeliveryPolicy.HealthGate: the envs a
 	// release must be proven good in before this env takes it
 	// (forge.HealthGate). A control plane that predates it gates nothing, so
@@ -363,6 +372,11 @@ const CapabilityEnforcesPromotionChecks = "enforces-promotion-checks"
 // a bundle built for no control plane (the machine ledger) carries none.
 const CapabilityServesDashboardFilterParams = "serves-dashboard-filter-params"
 
+// CapabilityServesRunbookView advertises a console runbooks view that resolves
+// alert IDs and environment scope. Accepting runbook assets alone is not enough
+// to enable automatic alert links. This is not a bundle document feature.
+const CapabilityServesRunbookView = "serves-runbook-view"
+
 // CapabilityCollectsTelemetry is advertised beside the bundle features by a
 // control plane that COLLECTS a hosted env's declared telemetry
 // (Shape.Telemetry): its platform agent scrapes, receives and tails the
@@ -480,7 +494,7 @@ const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL}
 
 }
 

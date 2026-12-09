@@ -60,8 +60,8 @@ func TestInventoryNodeLabelsCoverTheFleetsReads(t *testing.T) {
 // never sees a Node's labels before they are cut to the shipped keys.
 func TestInventoryNodeLabelStatementsAreNodeOnly(t *testing.T) {
 	var node []string
-	for _, g := range inventoryStatements(trainingObjects(), "acme.io/rack") {
-		for _, v := range g.(map[string]any)["statements"].([]any) {
+	for _, group := range inventoryStatements(trainingObjects(), "acme.io/rack") {
+		for _, v := range group.(map[string]any)["statements"].([]any) {
 			if s := v.(string); strings.Contains(s, `log.cache["node_labels"]`) {
 				node = append(node, s)
 			}

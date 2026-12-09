@@ -4,8 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sort"
+	"strings"
 
+	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/obsdash"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
@@ -179,6 +183,60 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		routes = defaultAlertRoutes()
 	}
 	return out, routes, nil
+}
+
+// runbookConsole is the console an env's alert links point into: the obs
+// verbs' base (FORGE_CONSOLE_URL, then forge.yaml monitoring.console_url),
+// else the web app of the env's control plane (cloud.WebAppBase: Reliant's
+// for Reliant cloud, none for one forge cannot know), and the project from
+// forge.yaml `name`. Zero (no links) for an env on no control plane: its
+// alerts are evaluated where no console runs.
+func runbookConsole(projectDir string, e *KCLEntities) cloud.Console {
+	if e == nil || e.ControlPlane == nil {
+		return cloud.Console{}
+	}
+	cfg, err := config.LoadProjectDir(projectDir)
+	if err != nil || cfg == nil {
+		return cloud.Console{}
+	}
+	configured := ""
+	if cfg.Monitoring != nil {
+		configured = cfg.Monitoring.ConsoleURL
+	}
+	base := cloud.WebAppBase(e.ControlPlane.Endpoint)
+	if strings.TrimSpace(os.Getenv(cloud.ConsoleURLEnv)) != "" || strings.TrimSpace(configured) != "" {
+		base = cloud.ConsoleBase(configured)
+	}
+	if base == "" {
+		return cloud.Console{}
+	}
+	return cloud.NewConsole(base, cfg.Name)
+}
+
+// fillRunbookURLs gives every alert that sets no runbook_url annotation one:
+// the console's runbook view for its rule ID (a default's ID, else the
+// rule's name), which shows the pages bound to it. A rule's own runbook_url
+// is kept. A zero console or a reader without a working console view fills nothing.
+func fillRunbookURLs(alerts []release.ShapeAlert, console cloud.Console, env string, reader *release.BundleReader) {
+	if !console.OK() || reader == nil || !reader.Supports(release.CapabilityServesRunbookView) {
+		return
+	}
+	for i := range alerts {
+		a := &alerts[i]
+		if strings.TrimSpace(a.Annotations[alerting.AnnotationRunbookURL]) != "" {
+			continue
+		}
+		id := a.DefaultID
+		if id == "" {
+			id = a.Alert
+		}
+		annotations := make(map[string]string, len(a.Annotations)+1)
+		for k, v := range a.Annotations {
+			annotations[k] = v
+		}
+		annotations[alerting.AnnotationRunbookURL] = console.Runbooks(env, id)
+		a.Annotations = annotations
+	}
 }
 
 // uptimeCheckNames are the names of the env's uptime checks, in the order

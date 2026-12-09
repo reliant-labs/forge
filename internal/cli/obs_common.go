@@ -69,6 +69,10 @@ type obsDeps struct {
 	// (checkoutOpChanges); the hosted MCP tools have no checkout
 	// (noCheckoutOpChanges).
 	OpChanges opChangeFunc
+	// Runbooks resolves the runbook pages bound to what a verb reports. nil
+	// reads this checkout's repo pages (checkoutRunbooks); the hosted MCP
+	// tools have no checkout (noCheckoutRunbooks).
+	Runbooks runbookResolver
 }
 
 // obsDepsFunc builds a verb's deps from its command. defaultObsDeps is the
@@ -89,6 +93,14 @@ func (d obsDeps) suspects() func(context.Context, io.Writer, obsbackend.GetIssue
 		return d.Suspects
 	}
 	return suspectCommits
+}
+
+// runbooks is the runbook resolver in use.
+func (d obsDeps) runbooks() runbookResolver {
+	if d.Runbooks != nil {
+		return d.Runbooks
+	}
+	return checkoutRunbooks
 }
 
 // opChanges is the changed-op source in use.
@@ -167,6 +179,9 @@ func overrideObsDeps(d *obsDeps, o *obsDeps) {
 	}
 	if o.OpChanges != nil {
 		d.OpChanges = o.OpChanges
+	}
+	if o.Runbooks != nil {
+		d.Runbooks = o.Runbooks
 	}
 }
 

@@ -210,6 +210,13 @@
           "description": "Owner is OwnerTheirs or OwnerForge.",
           "type": "string"
         },
+        "forge_component": {
+          "description": "ForgeComponent is the forge.dev/component label identifying the Install that rendered this workload, including its subcharts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "version": {
           "description": "Version is the image tag (or chart label) of the matched workload.",
           "type": [

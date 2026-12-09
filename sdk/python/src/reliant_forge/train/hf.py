@@ -15,25 +15,13 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Optional
 
 from transformers import TrainerCallback
 
-from . import _attrs as A
+from ._recorded import checkpoint_span
 from ._run import Run, init
-
-
-def _dir_bytes(path: Path) -> int:
-    total = 0
-    for root, _, files in os.walk(path):
-        for f in files:
-            try:
-                total += os.path.getsize(os.path.join(root, f))
-            except OSError:
-                pass
-    return total
 
 
 class ReliantCallback(TrainerCallback):
@@ -75,20 +63,10 @@ class ReliantCallback(TrainerCallback):
     def on_save(self, args, state, control, **kwargs):
         run = self._ensure()
         step = state.global_step
-        ckpt = Path(args.output_dir) / f"checkpoint-{step}"
-        size = _dir_bytes(ckpt) if ckpt.exists() else 0
-        attrs = run._span_attrs(
-            {
-                A.ML_CHECKPOINT_STEP: step,
-                A.ML_CHECKPOINT_BYTES: size,
-                A.ML_CHECKPOINT_PUBLISHED: True,
-                A.ML_CHECKPOINT_FENCED: False,
-            }
-        )
-        with run._tracer.start_as_current_span(A.SPAN_CHECKPOINT_SAVE, attributes=attrs):
+        # on_save runs after the Trainer has written the checkpoint: record
+        # it, without a duration.
+        with checkpoint_span(run, "save", Path(args.output_dir) / f"checkpoint-{step}", step=step, timed=False):
             pass
-        run._instruments.ckpt_bytes.add(size, run._point_attrs({A.ML_CHECKPOINT_OP: "save"}))
-        run._instruments.ckpt_step.set(step, run._point_attrs())
 
     def on_train_end(self, args, state, control, **kwargs):
         if self.run is not None:

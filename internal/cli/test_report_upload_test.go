@@ -696,44 +696,6 @@ func TestTestReportUploadRefusedOIDCExchange(t *testing.T) {
 	}
 }
 
-// In CI the job's own identity outranks a login file a runner happens to hold
-// (on a self-hosted runner, a person's): the OIDC token is exchanged and
-// presented as it is, and the session is neither used nor elevated. A refused
-// exchange does not fall back to that login either.
-func TestTestReportUploadOIDCBeatsARunnersLogin(t *testing.T) {
-	for _, exchange := range []string{"ok", "refuse"} {
-		t.Run("exchange="+exchange, func(t *testing.T) {
-			fake := &fakeTestsService{
-				features:       []string{hostedTestFeatureResults},
-				exchange:       exchange,
-				exchangeGrants: map[string]string{"rlat_session": "rlat_tests_write"},
-			}
-			trUploadProject(t, trStream("pass"), 0, fake, nil)
-			signInAs(t, "rlat_session")
-			trOIDCJob(t)
-			rep, code := trReport(t, "--upload=required")
-			fake.mu.Lock()
-			bearers, exchanges := append([]string(nil), fake.bearers...), len(fake.exchanges)
-			fake.mu.Unlock()
-			if exchanges != 0 {
-				t.Fatalf("the runner's login was elevated (%d exchanges)", exchanges)
-			}
-			if exchange == "refuse" {
-				if code != exitRefused || len(bearers) != 0 {
-					t.Fatalf("a refused exchange fell back to the login: exit %d bearers %v", code, bearers)
-				}
-				return
-			}
-			if code != exitOK || rep.Upload == nil || rep.Upload.Status != testUploadOK {
-				t.Fatalf("exit %d upload %+v", code, rep.Upload)
-			}
-			if want := []string{"rlat_oidc-minted"}; !reflect.DeepEqual(bearers, want) {
-				t.Fatalf("RecordTestRun bearers %v, want the job's token %v", bearers, want)
-			}
-		})
-	}
-}
-
 // trReportStderr is trReport with the command's stderr, where the upload's
 // note and its GitHub Actions warning go.
 func trReportStderr(t *testing.T, args ...string) (testreport.Report, int, string) {

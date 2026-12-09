@@ -202,7 +202,7 @@ Examples:
 	f.StringVar(&o.out, "out", "", "path of the proposed ml.k (default deploy/kcl/<env>/ml.k; required with --write outside a project)")
 	f.StringVar(&o.fromSnapshot, "from-snapshot", "", "run discovery on a saved snapshot (forge.dev/ml-snapshot/v1) instead of reading a cluster")
 	f.StringVar(&o.saveSnapshot, "save-snapshot", "", "also write the snapshot read to this file")
-	f.StringVar(&o.namespace, "namespace", "forge-ml", "namespace the proposal's forge.Install charts render into")
+	f.StringVar(&o.namespace, "namespace", "forge-ml", "namespace the proposal's forge.Install charts render into (a chart from forge's tested-version table, Kueue or Kubeflow Trainer, keeps its tested namespace)")
 	f.BoolVar(&o.probe, "probe", false, "also read each exporter's /metrics through the API server pod proxy (needs get pods/proxy: widens the grant)")
 	f.BoolVar(&o.rules, "rules", false, "list every recommendation rule (id, severity, what it detects, the fix) and exit")
 	return cmd

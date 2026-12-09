@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	yaml "gopkg.in/yaml.v3"
 )
 
 var pythonSDKScript = filepath.Join("..", "..", "scripts", "ci-python-sdk-test.sh")
@@ -25,6 +27,34 @@ const pythonSDKStep = "scripts/ci-python-sdk-test.sh"
 func TestPythonSDKTestsRunInBothGates(t *testing.T) {
 	if !slices.Contains(jobStepRuns(t, "checks"), pythonSDKStep) {
 		t.Errorf("ci.yml's checks job does not run %q: CI would never run the Python SDK's tests", pythonSDKStep)
+	}
+	// With the framework extras, or the torch, Hugging Face Trainer and
+	// PyTorch Lightning callback tests skip and CI never drives them.
+	raw, err := os.ReadFile(ciWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Run string            `yaml:"run"`
+				Env map[string]string `yaml:"env"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range wf.Jobs["checks"].Steps {
+		if strings.TrimSpace(s.Run) != pythonSDKStep {
+			continue
+		}
+		extras := strings.Split(s.Env["PYTHON_SDK_EXTRAS"], ",")
+		for _, want := range []string{"test", "torch", "hf", "lightning"} {
+			if !slices.Contains(extras, want) {
+				t.Errorf("ci.yml's %s step sets PYTHON_SDK_EXTRAS=%q, without %q: its tests would skip in CI", pythonSDKStep, s.Env["PYTHON_SDK_EXTRAS"], want)
+			}
+		}
 	}
 
 	script := readText(t, premergeScript)
@@ -113,7 +143,7 @@ func TestPythonSDKTestScript(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	venvPython := "#!/bin/sh\n" +
 		"case \"$1 $2\" in\n" +
-		"  '-m pip') echo pip >>\"$CALLS\"; [ \"$FAKE_FAIL\" = pip ] && exit 1; exit 0 ;;\n" +
+		"  '-m pip') echo \"pip $(echo \"$*\" | grep -o 'sdk/python\\[[^]]*\\]') $(echo \"$*\" | grep -c whl/cpu)\" >>\"$CALLS\"; [ \"$FAKE_FAIL\" = pip ] && exit 1; exit 0 ;;\n" +
 		"  '-m pytest') echo \"pytest $(basename \"$PWD\")\" >>\"$CALLS\"; [ \"$FAKE_FAIL\" = pytest ] && exit 5; exit 0 ;;\n" +
 		"esac\n" +
 		"echo \"unexpected: $*\" >&2; exit 9\n"
@@ -128,7 +158,7 @@ func TestPythonSDKTestScript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run := func(path, fail string, args ...string) (string, int, string) {
+	run := func(path, fail string, env []string, args ...string) (string, int, string) {
 		t.Helper()
 		_ = os.Remove(calls)
 		cmd := exec.Command(bash, append([]string{"scripts/ci-python-sdk-test.sh"}, args...)...)
@@ -136,6 +166,7 @@ func TestPythonSDKTestScript(t *testing.T) {
 		cmd.Env = append(os.Environ(), gitEnv...)
 		cmd.Env = append(cmd.Env, "PATH="+path, "CALLS="+calls, "FAKE_FAIL="+fail,
 			"PYTHON_SDK_VENV="+filepath.Join(t.TempDir(), "venv"))
+		cmd.Env = append(cmd.Env, env...)
 		out, err := cmd.CombinedOutput()
 		code := 0
 		if err != nil {
@@ -149,11 +180,11 @@ func TestPythonSDKTestScript(t *testing.T) {
 		return string(out), code, string(got)
 	}
 	withFakes := bin + string(os.PathListSeparator) + os.Getenv("PATH")
-	const ran = "venv\npip\npytest python\n"
+	const ran = "venv\npip sdk/python[test] 0\npytest python\n"
 
 	for _, tc := range []struct {
 		name, head, fail string
-		args             []string
+		args, env        []string
 		code             int
 		calls            string
 	}{
@@ -162,10 +193,12 @@ func TestPythonSDKTestScript(t *testing.T) {
 		{name: "a diff touching pkg/observe/genai runs", head: vectors, args: []string{sdk}, calls: ran},
 		{name: "no base always runs", head: docs, calls: ran},
 		{name: "a failing pytest fails with its exit", head: sdk, args: []string{base}, fail: "pytest", code: 5, calls: ran},
-		{name: "a failing install fails before pytest", head: sdk, args: []string{base}, fail: "pip", code: 1, calls: "venv\npip\n"},
+		{name: "a failing install fails before pytest", head: sdk, args: []string{base}, fail: "pip", code: 1, calls: "venv\npip sdk/python[test] 0\n"},
+		{name: "extras install from the CPU torch index", head: docs, env: []string{"PYTHON_SDK_EXTRAS=test,lightning"},
+			calls: "venv\npip sdk/python[test,lightning] 1\npytest python\n"},
 	} {
 		sh("git", "checkout", "-q", "--detach", tc.head)
-		out, code, got := run(withFakes, tc.fail, tc.args...)
+		out, code, got := run(withFakes, tc.fail, tc.env, tc.args...)
 		if code != tc.code || got != tc.calls {
 			t.Errorf("%s: exit %d with calls %q, want exit %d with calls %q:\n%s", tc.name, code, got, tc.code, tc.calls, out)
 		}
@@ -181,7 +214,7 @@ func TestPythonSDKTestScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	sh("git", "checkout", "-q", "--detach", sdk)
-	out, code, got := run(gitOnly, "", base)
+	out, code, got := run(gitOnly, "", nil, base)
 	if code != 3 || got != "" || !strings.Contains(out, "SKIP: python3 is not on PATH") {
 		t.Errorf("no python3: exit %d with calls %q, want a SKIP (exit 3) that ran nothing:\n%s", code, got, out)
 	}

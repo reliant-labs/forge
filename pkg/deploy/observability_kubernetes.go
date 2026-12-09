@@ -482,7 +482,7 @@ func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) [
 	// projection, before inventoryLabels' keys are copied in beside them.
 	const nodeLabels = `log.cache["node_labels"]`
 	nodeCond := `log.attributes["k8s.resource.name"] == "nodes"`
-	builtin.st = append(builtin.st,
+	builtin.add("",
 		"set("+nodeLabels+", "+ottlPath(inventoryObj, "metadata", "labels")+") where IsMap("+ottlPath(inventoryObj, "metadata", "labels")+") and "+nodeCond,
 		"keep_matching_keys("+nodeLabels+", "+strconv.Quote(inventoryNodeLabelRE(extraNodeLabels))+") where IsMap("+nodeLabels+")",
 		"set("+ottlPath(inventoryOut, "metadata", "labels")+", "+nodeLabels+") where IsMap("+nodeLabels+") and Len("+nodeLabels+") > 0",

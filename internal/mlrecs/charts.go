@@ -26,6 +26,14 @@ type Chart struct {
 	Delivery string `json:"delivery"`
 	// Docs is the upstream documentation.
 	Docs string `json:"docs"`
+	// Namespace is the namespace forge tested the chart in; "" renders it
+	// into the proposal's namespace (ProposeOptions.Namespace).
+	Namespace string `json:"namespace,omitempty"`
+	// Values is the tested values overlay as KCL source, written verbatim
+	// (mldiscover.TestedChart.Values); "" for the values chartValues builds.
+	Values string `json:"values,omitempty"`
+	// Note says what the tested values do and what the chart brings.
+	Note string `json:"note,omitempty"`
 }
 
 // charts is every chart a fix may install. Never KubeRay: Ray is adopt-only
@@ -35,13 +43,15 @@ type Chart struct {
 //
 //	helm search repo deliveryhero/node-problem-detector   (https://charts.deliveryhero.io/)  2.3.14, app v0.8.19
 //	helm search repo dcgm/dcgm-exporter                    (https://nvidia.github.io/dcgm-exporter/helm-charts)  4.9.0
-//	helm show chart oci://registry.k8s.io/kueue/charts/kueue       0.20.7 (sha256:f39b8bed…)
 //	helm show chart oci://registry.k8s.io/jobset/charts/jobset     0.13.1 (sha256:811c65a9…)
 //	helm show chart oci://ghcr.io/spegel-org/helm-charts/spegel    0.8.2  (sha256:2449e91c…)
-//	helm show chart oci://ghcr.io/kubeflow/charts/kubeflow-trainer 2.4.0  (sha256:2234be43…)
 //
-// Moving a pin is a deliberate edit here; TestChartsArePinned fails a chart
-// with no version.
+// Kueue and Kubeflow Trainer are the rows of forge's tested-version table
+// (mldiscover.TestedCharts: version, namespace and values), so a proposal
+// installs exactly what the deploy/training skill documents.
+//
+// Moving a pin is a deliberate edit here (or in TestedCharts);
+// TestChartsArePinned fails a chart with no version.
 var charts = []Chart{
 	{Kind: mldiscover.KindNodeProblemDetector, Name: "node-problem-detector", Delivery: "bundle",
 		Repo: "https://charts.deliveryhero.io/", Chart: "node-problem-detector", Version: "2.3.14",
@@ -49,19 +59,30 @@ var charts = []Chart{
 	{Kind: mldiscover.KindDCGMExporter, Name: "dcgm-exporter", Delivery: "bundle",
 		Repo: "https://nvidia.github.io/dcgm-exporter/helm-charts", Chart: "dcgm-exporter", Version: "4.9.0",
 		Docs: "https://github.com/NVIDIA/dcgm-exporter"},
-	{Kind: mldiscover.KindKueue, Name: "kueue", Delivery: "bootstrap",
-		OCI: "oci://registry.k8s.io/kueue/charts/kueue", Version: "0.20.7",
-		Docs: "https://kueue.sigs.k8s.io/docs/overview/"},
+	tested(mldiscover.KindKueue, "https://kueue.sigs.k8s.io/docs/overview/"),
 	{Kind: mldiscover.KindJobSet, Name: "jobset", Delivery: "bootstrap",
 		OCI: "oci://registry.k8s.io/jobset/charts/jobset", Version: "0.13.1",
 		Docs: "https://jobset.sigs.k8s.io/"},
 	{Kind: mldiscover.KindSpegel, Name: "spegel", Delivery: "bundle",
 		OCI: "oci://ghcr.io/spegel-org/helm-charts/spegel", Version: "0.8.2",
 		Docs: "https://spegel.dev/docs/getting-started/"},
-	{Kind: mldiscover.KindKubeflowTrainer, Name: "kubeflow-trainer", Delivery: "bootstrap",
-		OCI: "oci://ghcr.io/kubeflow/charts/kubeflow-trainer", Version: "2.4.0",
-		Docs: "https://www.kubeflow.org/docs/components/trainer/"},
+	tested(mldiscover.KindKubeflowTrainer, "https://www.kubeflow.org/docs/components/trainer/"),
 }
+
+// tested is the chart of a tested-version row: an operator with CRDs, so a
+// bootstrap chart.
+func tested(kind, docs string) Chart {
+	t, ok := mldiscover.TestedChartFor(kind)
+	if !ok {
+		panic("mlrecs: no tested chart for " + kind)
+	}
+	return Chart{Kind: kind, Name: t.Name, Delivery: DeliveryBootstrap, OCI: t.OCI, Version: t.Version,
+		Docs: docs, Namespace: t.Namespace, Values: t.Values, Note: t.Note}
+}
+
+// jobsetOff is the Kubeflow Trainer values that leave its bundled JobSet
+// out, for a cluster where JobSet already runs (deploy/training).
+const jobsetOff = "{jobset = {install = False}}"
 
 // Charts returns the pinned chart table, sorted by kind.
 func Charts() []Chart {

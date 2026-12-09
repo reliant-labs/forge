@@ -36,6 +36,11 @@ import (
 // urlquery). A template that does not parse or fails to execute is sent as its
 // raw text: a broken summary must never stop an alert from firing.
 
+// AnnotationRunbookURL is the annotation naming the page to read when the
+// alert fires (the Prometheus convention). forge fills it in at render, with
+// the console's runbook view for the rule, when the rule sets none.
+const AnnotationRunbookURL = "runbook_url"
+
 // maxFormatWidth bounds a printf verb's width and precision.
 const maxFormatWidth = 64
 

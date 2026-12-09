@@ -44,6 +44,38 @@
 #   coverage   after all lanes finish, enforce .github/coverage-floor with
 #              complete profiles from this invocation only
 #
+# The integration lanes start only once e2e has finished (owner, cp#4736):
+# they bring up OpenBao, MinIO, ClickStack and PgBouncer containers, and e2e's
+# k3d clusters and scaffolded stacks must not share the docker engine with
+# them. e2e ends well before the longest cli shard, so the wall time is the
+# same.
+#
+# THE THREAD BUDGET. The lanes share one budget of threads: the Reliant daemon
+# runs each command (the main gate's whole run among them) in a cgroup whose
+# pids.max counts THREADS (reliant internal/proctree: 1024 + 64 per CPU, 4096
+# on the 48-CPU gate host), and a Go process defaults to GOMAXPROCS = the CPU
+# count, which is also go test's -p and -parallel. Twelve lanes that wide ran
+# it out: in four main-gate runs on 2026-12-09 every lane's forks failed with
+# EAGAIN (`fork/exec ...: resource temporarily unavailable`, node's
+# uv_thread_create, postgres "could not fork"), and the daemon logged "a
+# command was refused threads at a thread limit" with command_limit=4096
+# (cp#4765). So before the lanes start, the gate reads its budget and gives
+# every lane a GOMAXPROCS that fits its share: a lane at GOMAXPROCS g runs
+# about g processes of up to g + K threads each, so lanes·g·(g + K) must fit
+# in the budget less a reserve (an eighth, plus 64) for the gate's own bash,
+# git and docker. Where that leaves a lane under GATE_MIN_GOMAXPROCS, fewer
+# lanes run at once instead. The model and its numbers are control-plane's
+# scripts/lib/thread-budget.sh, which sizes its ci:full the same way.
+#
+#   GATE_THREADS=N|off    the threads the stage may hold at once (default: the
+#                         least pids.max - pids.current from the gate's cgroup
+#                         to the root; none limited, or off: Go's defaults)
+#   GATE_THREADS_PER_PROCESS=K   K above (default 24)
+#   GATE_MIN_GOMAXPROCS=N        (default 4)
+#   A GOMAXPROCS in the environment lower than the fit is kept. The report
+#   says how many forks the kernel refused at the cgroup's limit while the
+#   gate ran (pids.events), and the cgroup's peak (pids.peak).
+#
 # The Windows tier is not here: a Linux machine cannot run it. ci.yml's
 # `windows` job runs it on GitHub Actions on every push to main.
 #
@@ -65,7 +97,8 @@
 #   GATE_LANES=unit,cli   run only those lanes (a lane left out is listed as
 #                         NOT RUN, and the stage cannot pass: exit 2); `unit`
 #                         and `cli` name all of their shards, cli-2 just one
-#   GATE_JOBS=N           lanes at once (default: all of them)
+#   GATE_JOBS=N           lanes at once (default: all of them, fewer when THE
+#                         THREAD BUDGET cannot hold them)
 #   GATE_LOG_DIR=dir      the lanes' logs (default: a fresh temp dir, printed)
 #   GATE_TOOLS_BIN=dir    where the tools are provisioned (THE TOOLS)
 #   GATE_FORGE_LINT=1     the lint stage also runs `forge lint` (forge's own
@@ -78,6 +111,10 @@ set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
 
 mode=${1:-test}
+case ${GATE_THREADS:-} in
+  '' | off) ;;
+  0 | *[!0-9]*) echo "error: GATE_THREADS must be a positive number of threads, or off" >&2; exit 2 ;;
+esac
 
 # Even a caller-supplied log directory may be reused (or shared by concurrent
 # candidates). Receipts must belong only to this invocation.
@@ -127,6 +164,98 @@ shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs
 guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m "${p[@]}"; }
 e2e() { go test -tags e2e -count=1 -timeout 60m -run '^TestE2E' ./internal/cli/; }
 scaffold() { scripts/ci-e2e-scaffold.sh; }
+
+# cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one
+# per line, its own first; nothing without cgroup v2. GATE_CGROUP_ROOT and
+# GATE_PROC_CGROUP point it elsewhere (tests).
+cgroup_dirs() {
+  local root=${GATE_CGROUP_ROOT:-/sys/fs/cgroup} proc=${GATE_PROC_CGROUP:-/proc/self/cgroup} rel="" line d
+  [[ -r $proc ]] || return 0
+  while IFS= read -r line; do
+    case $line in 0::*) rel=${line#0::} ;; esac
+  done <"$proc"
+  [[ -n $rel ]] || return 0
+  d=$root${rel%/}
+  while :; do
+    echo "$d"
+    ((${#d} > ${#root})) || break
+    d=${d%/*}
+  done
+}
+
+# thread_budget: GATE_THREADS, else the least pids.max - pids.current over
+# the gate's cgroup and its ancestors; empty when no level is limited or
+# GATE_THREADS=off.
+thread_budget() {
+  local d max cur best=""
+  case ${GATE_THREADS:-} in
+    off) return 0 ;;
+    '') ;;
+    *) echo "$GATE_THREADS"; return 0 ;;
+  esac
+  while IFS= read -r d; do
+    { read -r max <"$d/pids.max" && read -r cur <"$d/pids.current"; } 2>/dev/null || continue
+    [[ $max =~ ^[0-9]+$ && $cur =~ ^[0-9]+$ ]] || continue
+    ((max > cur)) || max=$cur
+    if [[ -z $best ]] || ((max - cur < best)); then best=$((max - cur)); fi
+  done < <(cgroup_dirs)
+  echo "$best"
+}
+
+# cpu_count: the CPUs the gate may use: nproc, lowered to the tightest
+# cgroup cpu.max quota on its path (a daemon's heavy command, a container).
+cpu_count() {
+  local n d q p
+  n=$(nproc 2>/dev/null) || n=4
+  [[ $n =~ ^[1-9][0-9]*$ ]] || n=4
+  while IFS= read -r d; do
+    { read -r q p <"$d/cpu.max"; } 2>/dev/null || continue
+    [[ $q =~ ^[0-9]+$ && $p =~ ^[1-9][0-9]*$ ]] || continue
+    ((q / p >= n)) || n=$((q / p > 0 ? q / p : 1))
+  done < <(cgroup_dirs)
+  echo "$n"
+}
+
+# thread_fit PER CPUS: the largest GOMAXPROCS g in [1, CPUS] with
+# g·(g + K) <= PER (THE THREAD BUDGET); 1 when even that does not fit.
+thread_fit() {
+  local per=$1 cpus=$2 k=${GATE_THREADS_PER_PROCESS:-24} g=1
+  while ((g < cpus && (g + 1) * (g + 1 + k) <= per)); do g=$((g + 1)); done
+  echo "$g"
+}
+
+# size_lanes: THE THREAD BUDGET for at_once lanes. Lowers at_once where the
+# budget cannot hold that many, exports GOMAXPROCS, and says so.
+size_lanes() {
+  local budget cpus usable min=${GATE_MIN_GOMAXPROCS:-4} g source="the pids.max headroom of its cgroup"
+  [[ -z ${GATE_THREADS:-} ]] || source=GATE_THREADS
+  budget=$(thread_budget)
+  if [[ -z $budget ]]; then
+    echo "threads: no thread limit applies (GATE_THREADS sets one): lanes run at Go's defaults"
+    return 0
+  fi
+  cpus=$(cpu_count)
+  usable=$((budget - budget / 8 - 64))
+  ((usable >= 1)) || usable=1
+  ((min <= cpus)) || min=$cpus
+  while ((at_once > 1)) && (($(thread_fit $((usable / at_once)) "$cpus") < min)); do at_once=$((at_once - 1)); done
+  g=$(thread_fit $((usable / at_once)) "$cpus")
+  if [[ ${GOMAXPROCS:-} =~ ^[1-9][0-9]*$ ]] && ((GOMAXPROCS < g)); then g=$GOMAXPROCS; fi
+  export GOMAXPROCS=$g
+  echo "threads: a budget of $budget ($source), $cpus CPUs: $at_once lane(s) at once, each at GOMAXPROCS=$g"
+}
+
+# thread_refusals: how many forks the kernel has refused in the gate's cgroup
+# at a pids.max (pids.events' max); empty when unreadable.
+thread_refusals() {
+  local d key n
+  d=$(cgroup_dirs | head -n 1)
+  [[ -n $d && -r $d/pids.events ]] || return 0
+  while read -r key n; do
+    [[ $key == max ]] && echo "$n" && return 0
+  done <"$d/pids.events"
+}
+refused_at_start=$(thread_refusals)
 
 # THE ACTIONS JOB'S TOOLS. A test that needs a tool skips without it, so a
 # lane judges what Actions judges only when it sees the tools that Actions
@@ -221,6 +350,16 @@ report() {
   done
   echo
   echo "wall: $((SECONDS - started))s"
+  # THE THREAD BUDGET's evidence: a lane that failed on the budget, not on
+  # its code, fails with EAGAIN, which this names.
+  local refused d peak=""
+  refused=$(thread_refusals)
+  d=$(cgroup_dirs | head -n 1)
+  [[ -z $d ]] || { read -r peak <"$d/pids.peak"; } 2>/dev/null || peak=""
+  [[ -z $peak ]] || echo "threads: the gate's cgroup peaked at $peak (pids.peak, its whole life)"
+  if [[ $refused =~ ^[0-9]+$ && $refused_at_start =~ ^[0-9]+$ ]] && ((refused > refused_at_start)); then
+    echo "threads: the kernel refused $((refused - refused_at_start)) new threads or processes at a thread limit while the gate ran (pids.events): a lane that failed with 'resource temporarily unavailable' failed on that limit, not on its code; lower GATE_THREADS or GATE_JOBS"
+  fi
   for s in "$@"; do
     read -r status _ 2>/dev/null <"$logs/$s.status" || continue
     [[ $status == PASS ]] && continue
@@ -269,6 +408,7 @@ case $mode in
     fi
     at_once=${GATE_JOBS:-${#selected[@]}}
     [[ "$at_once" =~ ^[1-9][0-9]*$ ]] || { echo "error: GATE_JOBS must be a positive number" >&2; exit 2; }
+    ((at_once <= ${#selected[@]})) || at_once=${#selected[@]}
     # gate-tools.sh checks the host only for the lanes that run (ptrace: e2e).
     export GATE_SELECTED_LANES="${selected[*]}"
     provision
@@ -276,10 +416,18 @@ case $mode in
       echo "forge gate (test): UNPROVEN: could not build the lanes' PATH" >&2
       exit 2
     fi
+    size_lanes
     echo "forge gate (test): $(git rev-parse --short HEAD), ${#selected[@]} lane(s), ${at_once} at once, logs in $logs"
+    e2e_pid=""
     for s in "${selected[@]}"; do
+      # The integration lanes wait for e2e (above).
+      if [[ $s == integration* && -n $e2e_pid ]]; then
+        wait "$e2e_pid" 2>/dev/null
+        e2e_pid=""
+      fi
       while (($(jobs -rp | wc -l) >= at_once)); do wait -n; done
       lane "$s" &
+      [[ $s != e2e ]] || e2e_pid=$!
     done
     wait
     # Always judge, even after a failure or a partial selection: missing full
@@ -321,7 +469,12 @@ case $mode in
     }
     lanes=(golangci vet vet_e2e)
     [[ ${GATE_FORGE_LINT:-} != 1 ]] || lanes+=(forge_lint)
-    for s in "${lanes[@]}"; do lane "$s" & done
+    at_once=${#lanes[@]}
+    size_lanes
+    for s in "${lanes[@]}"; do
+      while (($(jobs -rp | wc -l) >= at_once)); do wait -n; done
+      lane "$s" &
+    done
     wait
     report "${lanes[@]}"
     ;;

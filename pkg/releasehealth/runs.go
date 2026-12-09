@@ -39,9 +39,9 @@ import (
 // whatever fail_on says (see RUNS above).
 const FindingJobRunFailed = "job_run_failed"
 
-// ReasonNoRuns: the env is judged by its runs (its workloads are all crons
-// and jobs, and serve no requests), and none of them finished in the after
-// window.
+// ReasonNoRuns means the env is judged by its runs (its workloads are all
+// crons and jobs, and serve no requests), and none of them finished in the
+// after window.
 const ReasonNoRuns = "no_runs"
 
 // Run results, as [Run.Result].

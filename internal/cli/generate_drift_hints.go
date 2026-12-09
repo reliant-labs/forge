@@ -44,6 +44,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/pkg/runbook"
 )
 
 // noSeam formats the NO-SEAM verdict. `missing` names the extension
@@ -180,6 +181,13 @@ func tier1ExtensionPointHint(relPath string) string {
 	if strings.HasPrefix(rel, "frontends/") {
 		return "regenerate from proto instead of editing — generated frontend files (hooks, mocks, dashboards, nav) are a projection of the service surface; " +
 			"hand-written pages and components alongside them are yours and are never overwritten"
+	}
+	// A generated runbook page has the dashboards' seam: the project's copy
+	// at the same path without _gen, which stops forge writing this one.
+	if strings.HasPrefix(rel, runbook.Dir+"/") && strings.HasSuffix(base, runbook.GeneratedSuffix) {
+		owned := strings.TrimSuffix(rel, runbook.GeneratedSuffix) + ".md"
+		return seamAt(owned, "a copy of this page without the \"Code generated\" and forge:hash lines; its presence stops forge writing this file. "+
+			"To add to a page rather than replace it, write a separate page bound to the same alert or service")
 	}
 	if strings.HasPrefix(rel, ".claude/skills/") || strings.HasPrefix(rel, "deploy/") {
 		return "edit the upstream source instead — forge no longer delivers skills (a leftover copy is retired on generate) and deploy manifests are rendered from forge.yaml + KCL"

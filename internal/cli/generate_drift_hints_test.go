@@ -47,6 +47,7 @@ func TestTier1ExtensionPointHint(t *testing.T) {
 		{"pkg/config/config_gen.go", []string{"forge.yaml"}},
 		{"internal/db/order_orm_gen.go", []string{"migration", "proto"}},
 		{"frontends/admin-web/src/app/dashboard_gen.tsx", []string{"regenerate from proto"}},
+		{"docs/runbooks/alerts/error-rate_gen.md", []string{"docs/runbooks/alerts/error-rate.md", "forge:hash", "user-owned"}},
 
 		// Leading ./ normalized.
 		{"./pkg/app/bootstrap.go", []string{"internal/app/providers.go"}},

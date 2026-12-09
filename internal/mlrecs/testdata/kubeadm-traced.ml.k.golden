@@ -40,24 +40,34 @@ ml_stacks = [forge.MLStack {
     # queue = forge.Install {
     #     kind = "kueue"
     #     # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target kueue`.
+    #     # forge's tested chart (skill deploy/training): TrainJob, JobSet and batch Job integrations;
+    #     # all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries).
+    #     # Apply it after `--target kubeflow-trainer`, so Kueue finds the TrainJob CRD when it starts.
     #     chart = forge.HelmChart {
     #         name = "kueue"
     #         oci = "oci://registry.k8s.io/kueue/charts/kueue"
-    #         version = "0.20.7"
-    #         namespace = "forge-ml"
+    #         version = "0.21.0"
+    #         namespace = "kueue-system"
     #         delivery = "bootstrap"
+    #         values = {managerConfig = {mode = "structured", structuredOverrides = {
+    #             integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob"]}
+    #             waitForPodsReady = {enable = True, timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
+    #         }}}
     #     }
     # }
     training = [
         # Suggested for finding gpu-jobs-bypass-queue: uncomment to install.
         # forge.Install {
-        #     kind = "jobset"
-        #     # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target jobset`.
+        #     kind = "kubeflow-trainer"
+        #     # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target kubeflow-trainer`.
+        #     # forge's tested chart (skill deploy/training): brings JobSet 0.13.0 as a subchart
+        #     # (jobset.install); set jobset = {install = False} where JobSet is adopted. No built-in runtimes
+        #     # (their installer is a hook Job): declare a ClusterTrainingRuntime.
         #     chart = forge.HelmChart {
-        #         name = "jobset"
-        #         oci = "oci://registry.k8s.io/jobset/charts/jobset"
-        #         version = "0.13.1"
-        #         namespace = "forge-ml"
+        #         name = "kubeflow-trainer"
+        #         oci = "oci://ghcr.io/kubeflow/charts/kubeflow-trainer"
+        #         version = "2.4.0"
+        #         namespace = "kubeflow-system"
         #         delivery = "bootstrap"
         #     }
         # }

@@ -156,9 +156,11 @@ func suggestionsFor(f Finding, inv *mldiscover.Inventory) []suggestion {
 	case "no-node-health":
 		return []suggestion{{[]string{f.ID}, slotNodeHealth, "", mldiscover.KindNodeProblemDetector, false}}
 	case "gpu-jobs-bypass-queue":
+		// Kueue and Kubeflow Trainer from forge's tested charts; Trainer
+		// brings JobSet (left out where JobSet already runs).
 		out := []suggestion{{[]string{f.ID}, slotQueue, "", mldiscover.KindKueue, false}}
-		if !inv.Has(mldiscover.KindJobSet) {
-			out = append(out, suggestion{[]string{f.ID}, slotTraining, "", mldiscover.KindJobSet, false})
+		if !inv.Has(mldiscover.KindKubeflowTrainer) {
+			out = append(out, suggestion{[]string{f.ID}, slotTraining, "", mldiscover.KindKubeflowTrainer, false})
 		}
 		return out
 	case "no-p2p-cache":
@@ -409,17 +411,19 @@ func (p *proposer) pick(kinds []string, vendor string) (mldiscover.Component, bo
 func (p *proposer) component(c mldiscover.Component, scrape bool) []string {
 	if c.Owner == mldiscover.OwnerForge {
 		if chart, ok := ChartFor(c.Kind); ok {
-			if c.ChartVersion != "" {
-				chart.Version = c.ChartVersion
+			if c.ChartVersion != "" && c.ChartVersion != chart.Version {
+				// Not the tested version: what it was installed with is
+				// unknown, so no tested values are written for it.
+				chart.Version, chart.Values, chart.Note = c.ChartVersion, "", ""
 			}
 			ns := c.Namespace
 			if ns == "" {
-				ns = p.opts.Namespace
+				ns = p.namespace(chart)
 			}
 			if t, ok := installScrape(chart, ns); ok && scrape {
 				p.telemetry = append(p.telemetry, telemetryEntry{lines: p.scrape(c.Kind, ns, t)})
 			}
-			return p.install(chart, ns, p.fullValues(c.Kind))
+			return p.install(p.forCluster(chart), ns, p.fullValues(c.Kind), nil)
 		}
 	}
 	return p.adopt(c, scrape)
@@ -527,14 +531,67 @@ func metricsScrape(port int32, allow []string) string {
 	return s + "}"
 }
 
+// namespace is where a chart renders: the namespace forge tested it in,
+// else the proposal's.
+func (p *proposer) namespace(chart Chart) string {
+	if chart.Namespace != "" {
+		return chart.Namespace
+	}
+	return p.opts.Namespace
+}
+
+// forCluster adjusts a chart's values to the cluster: Kubeflow Trainer
+// leaves its bundled JobSet out where a JobSet it did not bring runs.
+func (p *proposer) forCluster(chart Chart) Chart {
+	if chart.Kind == mldiscover.KindKubeflowTrainer && p.jobsetBeside() {
+		chart.Values = jobsetOff
+	}
+	return chart
+}
+
+// jobsetBeside reports whether a JobSet runs that is not a forge-installed
+// Kubeflow Trainer's own subchart.
+func (p *proposer) jobsetBeside() bool {
+	for _, c := range p.inv.Components {
+		if c.Kind == mldiscover.KindJobSet && c.Status == mldiscover.StatusPresent && c.Via != mldiscover.ViaForgePlatform && !p.trainerSubchart(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// trainerSubchart reports whether c is the JobSet a forge-installed
+// Kubeflow Trainer brought as its subchart (forge's, in the Trainer's
+// namespace): the Trainer's Install covers it, so it is not written apart.
+func (p *proposer) trainerSubchart(c mldiscover.Component) bool {
+	if c.Kind != mldiscover.KindJobSet || c.Owner != mldiscover.OwnerForge {
+		return false
+	}
+	for _, t := range p.inv.Components {
+		if t.Kind == mldiscover.KindKubeflowTrainer && t.Status == mldiscover.StatusPresent && t.Owner == mldiscover.OwnerForge && t.Namespace == c.Namespace {
+			return true
+		}
+	}
+	return false
+}
+
 // install renders a forge.Install of a pinned chart. full writes the
 // chart values forge installs with; a found forge-owned component that a
 // reconfigure finding says lacks them is written without until the
-// finding's diff applies.
-func (p *proposer) install(chart Chart, namespace string, full bool) []string {
+// finding's diff applies. A tested chart's values are its KCL source,
+// written as is. notes are comment lines written after the kind.
+func (p *proposer) install(chart Chart, namespace string, full bool, notes []string) []string {
 	out := []string{"forge.Install {", "    kind = " + strconv.Quote(chart.Kind)}
 	if chart.Delivery == DeliveryBootstrap {
 		out = append(out, fmt.Sprintf("    # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target %s`.", chart.Name))
+	}
+	if chart.Note != "" {
+		for _, l := range wrap("forge's tested chart (skill deploy/training): "+chart.Note+".", 96) {
+			out = append(out, "    # "+l)
+		}
+	}
+	for _, n := range notes {
+		out = append(out, "    # "+n)
 	}
 	out = append(out, "    chart = forge.HelmChart {")
 	field := func(k, v string) { out = append(out, "        "+k+" = "+v) }
@@ -548,7 +605,13 @@ func (p *proposer) install(chart Chart, namespace string, full bool) []string {
 	field("version", strconv.Quote(chart.Version))
 	field("namespace", strconv.Quote(namespace))
 	field("delivery", strconv.Quote(chart.Delivery))
-	if values := p.values(chart.Kind, full); len(values) > 0 {
+	if chart.Values != "" {
+		ls := strings.Split(chart.Values, "\n")
+		out = append(out, "        values = "+ls[0])
+		for _, l := range ls[1:] {
+			out = append(out, "        "+l)
+		}
+	} else if values := p.values(chart.Kind, full); len(values) > 0 {
 		v := kclValue(values, "        ")
 		out = append(out, "        values = "+v[0])
 		out = append(out, v[1:]...)
@@ -658,16 +721,33 @@ func (p *proposer) emitSuggestion(indent int, s suggestion, prefix string) {
 	if !on {
 		p.line(indent, true, fmt.Sprintf("Suggested for %s: uncomment to install.", what))
 	}
-	if t, ok := installScrape(chart, p.opts.Namespace); ok {
-		e := telemetryEntry{lines: p.scrape(chart.Kind, p.opts.Namespace, t)}
+	ns := p.namespace(chart)
+	if t, ok := installScrape(chart, ns); ok {
+		e := telemetryEntry{lines: p.scrape(chart.Kind, ns, t)}
 		if !on {
 			e.suggestedFor = what
 		}
 		p.telemetry = append(p.telemetry, e)
 	}
-	ls := p.install(chart, p.opts.Namespace, true)
+	var notes []string
+	if s.kind == mldiscover.KindKueue && p.suggests(mldiscover.KindKubeflowTrainer) {
+		// deploy/training: Trainer first, so Kueue's TrainJob integration
+		// finds the CRD when it starts.
+		notes = append(notes, "Apply it after `--target kubeflow-trainer`, so Kueue finds the TrainJob CRD when it starts.")
+	}
+	ls := p.install(p.forCluster(chart), ns, true, notes)
 	ls[0] = prefix + ls[0]
 	p.lines(indent, !on, ls)
+}
+
+// suggests reports whether the proposal suggests installing kind.
+func (p *proposer) suggests(kind string) bool {
+	for _, s := range p.sugg {
+		if s.kind == kind && !s.reconfigure {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *proposer) renderSingle(slot string) {
@@ -689,7 +769,7 @@ func (p *proposer) renderSingle(slot string) {
 func (p *proposer) renderList(slot string) {
 	var entries [][]string
 	for _, kind := range slotKinds[slot] {
-		if c, ok := p.pick([]string{kind}, ""); ok {
+		if c, ok := p.pick([]string{kind}, ""); ok && !p.trainerSubchart(c) {
 			entries = append(entries, p.component(c, false))
 		}
 	}
@@ -928,6 +1008,26 @@ func kclValue(v any, indent string) []string {
 		return []string{strconv.Quote(t)}
 	}
 	return []string{fmt.Sprint(v)}
+}
+
+// wrap splits s into lines of at most width runes, at spaces.
+func wrap(s string, width int) []string {
+	var out []string
+	line := ""
+	for _, w := range strings.Fields(s) {
+		if line != "" && len([]rune(line))+1+len([]rune(w)) > width {
+			out = append(out, line)
+			line = ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += w
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	return out
 }
 
 func contains(list []string, s string) bool {

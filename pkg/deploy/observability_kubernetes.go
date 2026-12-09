@@ -250,16 +250,160 @@ type InventoryObject struct {
 
 // InventoryList is a list of maps shipped element by element: each of the
 // first Max elements projected onto Fields (dotted paths into the element,
-// "state.terminated.reason"), each copied as an InventoryObject field is.
+// "state.terminated.reason"), each copied as an InventoryObject field is,
+// and onto Lists, lists inside the element (paths relative to it) shipped
+// the same way.
 type InventoryList struct {
 	Path   string   `json:"path"`
 	Fields []string `json:"fields"`
 	Max    int      `json:"max"`
+	// Lists are the lists inside each element, nested at most
+	// inventoryListMaxDepth deep.
+	Lists []InventoryList `json:"lists,omitempty"`
 }
 
+// inventoryListMaxCap bounds the elements one declared list ships in all:
+// its max times the max of every list around it. The statements grow with
+// that product, so a nested list's max multiplies, never adds.
 const inventoryListMaxCap = 64
 
-func (o InventoryObject) validate(globalLists map[string]bool) error {
+// inventoryListMaxDepth is how deep lists nest: a top-level list and two
+// inside it (a Kueue ClusterQueue's spec.resourceGroups[].flavors[].resources[]).
+const inventoryListMaxDepth = 3
+
+// inventoryGlobalListPaths are the lists every row ships, as paths.
+var inventoryGlobalListPaths = func() [][]string {
+	var out [][]string
+	for _, l := range inventoryLists {
+		out = append(out, l.path)
+	}
+	return out
+}()
+
+// inventoryPathOverlap reports whether a is b or lies inside it, or b
+// inside a.
+func inventoryPathOverlap(a, b []string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return len(a) > 0 && slices.Equal(a, b[:len(a)])
+}
+
+// validateInventoryLevel checks what one level declares, relative to it:
+// an object's fields and lists (outer 1, global the lists every row
+// ships), or a list element's (outer the elements around it). What the
+// render cannot ship is named, with how to declare it: a path through a
+// forbidden segment, a field copying a forbidden leaf whole, and any path
+// that steps into a list the declaration itself names (a field or a list
+// inside a declared or global list, a field naming or holding one, one
+// list path declared twice), since a list ships only element by element.
+//
+// A path into a list is refused only where it involves InventoryList.Lists,
+// which is new: anything inside a list that nests lists, and a list that
+// nests lists among its object's own. The same mistake in a declaration
+// that validated before nested lists still renders, with today's output,
+// and is a warning (KubernetesInventory.Warnings): semver at major 1. A
+// field whose value turns out to be a list in the live object is the one
+// case no declaration reveals: it is dropped, as documented.
+func validateInventoryLevel(where string, fields []string, lists []InventoryList, global [][]string, outer, depth int, warn *[]string) error {
+	// problem is refused when strict (the declaration uses nested lists),
+	// and otherwise a warning.
+	problem := func(strict bool, format string, args ...any) error {
+		err := fmt.Errorf(format, args...)
+		if strict {
+			return err
+		}
+		*warn = append(*warn, err.Error()+"; it ships nothing, and still renders")
+		return nil
+	}
+	nested := depth > 1
+	for _, f := range fields {
+		segs, err := inventoryPath(f, true)
+		if err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
+		check := func(lp []string, strict bool) error {
+			l := strings.Join(lp, ".")
+			switch {
+			case !inventoryPathOverlap(segs, lp):
+				return nil
+			case len(segs) > len(lp):
+				return problem(strict, "%s: field %q lies inside list %s, which ships only element by element: declare %q in that list's fields", where, f, l, strings.Join(segs[len(lp):], "."))
+			case len(segs) == len(lp):
+				return problem(strict, "%s: field %q is a list, which never ships as a field: declare it under lists, or remove it from fields", where, f)
+			default:
+				return problem(strict, "%s: field %q holds list %s, which never ships inside a copied field: name %q's other leaves as fields", where, f, l, f)
+			}
+		}
+		for _, g := range global {
+			if err := check(g, nested); err != nil {
+				return err
+			}
+		}
+		for _, l := range lists {
+			if err := check(strings.Split(l.Path, "."), nested || len(l.Lists) > 0); err != nil {
+				return err
+			}
+		}
+	}
+	for i, l := range lists {
+		segs, err := inventoryPath(l.Path, false)
+		if err != nil {
+			return fmt.Errorf("%s: list %w", where, err)
+		}
+		lw := where + ": list " + l.Path
+		strict := nested || len(l.Lists) > 0
+		for _, g := range global {
+			if !inventoryPathOverlap(segs, g) {
+				continue
+			}
+			// The same path as a global list was refused before nested
+			// lists.
+			if len(segs) == len(g) {
+				return fmt.Errorf("%s is already shipped for every object; remove it", lw)
+			}
+			if err := problem(strict, "%s overlaps %s, which ships for every object; remove it", lw, strings.Join(g, ".")); err != nil {
+				return err
+			}
+		}
+		for j, m := range lists {
+			mp := strings.Split(m.Path, ".")
+			if j == i || !inventoryPathOverlap(segs, mp) {
+				continue
+			}
+			pair := strict || len(m.Lists) > 0
+			switch {
+			case len(segs) > len(mp):
+				err = problem(pair, "%s lies inside list %s: declare it in that list's lists, with the path inside its element (%q)", lw, m.Path, strings.TrimPrefix(l.Path, m.Path+"."))
+			case len(segs) == len(mp) && j > i:
+				err = problem(pair, "%s is declared twice: merge its fields and lists into one", lw)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if l.Max < 1 || l.Max > inventoryListMaxCap {
+			return fmt.Errorf("%s: max %d must be 1..%d", lw, l.Max, inventoryListMaxCap)
+		}
+		if outer*l.Max > inventoryListMaxCap {
+			return fmt.Errorf("%s: max %d times the %d elements of the lists around it is %d, over the %d one declared list may ship in all: lower a max", lw, l.Max, outer, outer*l.Max, inventoryListMaxCap)
+		}
+		if len(l.Fields) == 0 && len(l.Lists) == 0 {
+			return fmt.Errorf("%s names no fields and no lists", lw)
+		}
+		if len(l.Lists) > 0 && depth >= inventoryListMaxDepth {
+			return fmt.Errorf("%s: lists nest at most %d deep", lw, inventoryListMaxDepth)
+		}
+		if err := validateInventoryLevel(lw, l.Fields, l.Lists, nil, outer*l.Max, depth+1, warn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validate refuses what the object declares that the render cannot ship,
+// appending to warn what it still renders (validateInventoryLevel).
+func (o InventoryObject) validate(warn *[]string) error {
 	name := o.Group + "/" + o.Resource
 	if o.Resource == "" {
 		return fmt.Errorf("kubernetes inventory object (group %q): resource is required (the plural, e.g. pods)", o.Group)
@@ -276,36 +420,12 @@ func (o InventoryObject) validate(globalLists map[string]bool) error {
 	default:
 		return fmt.Errorf("kubernetes inventory object %s: mode %q must be watch or pull", name, o.Mode)
 	}
-	for _, f := range o.Fields {
-		if _, err := inventoryPath(f, true); err != nil {
-			return fmt.Errorf("kubernetes inventory object %s: %w", name, err)
-		}
-	}
 	for _, l := range o.Labels {
 		if l == "" {
 			return fmt.Errorf("kubernetes inventory object %s: an empty label key", name)
 		}
 	}
-	for _, l := range o.Lists {
-		if _, err := inventoryPath(l.Path, false); err != nil {
-			return fmt.Errorf("kubernetes inventory object %s: list %w", name, err)
-		}
-		if globalLists[l.Path] {
-			return fmt.Errorf("kubernetes inventory object %s: list %s is already shipped for every object; remove it", name, l.Path)
-		}
-		if l.Max < 1 || l.Max > inventoryListMaxCap {
-			return fmt.Errorf("kubernetes inventory object %s: list %s max %d must be 1..%d", name, l.Path, l.Max, inventoryListMaxCap)
-		}
-		if len(l.Fields) == 0 {
-			return fmt.Errorf("kubernetes inventory object %s: list %s names no fields", name, l.Path)
-		}
-		for _, f := range l.Fields {
-			if _, err := inventoryPath(f, true); err != nil {
-				return fmt.Errorf("kubernetes inventory object %s: list %s: %w", name, l.Path, err)
-			}
-		}
-	}
-	return nil
+	return validateInventoryLevel("kubernetes inventory object "+name, o.Fields, o.Lists, inventoryGlobalListPaths, 1, 1, warn)
 }
 
 // ottlPath renders root followed by each key as an OTTL map index.
@@ -337,8 +457,8 @@ func ottlPath(root string, keys ...string) string {
 // The groups' conditions split the rows between them, and a declaration
 // several objects share renders once, scoped to all of them, so the config
 // grows with what is declared, not with how many objects declare it: the
-// training objects render in a quarter of a ConfigMap's 1 MiB
-// (TestClusterCollectorConfigStaysSmall). objects must have been
+// training objects, Kueue's quota lists included, render in well under
+// half a ConfigMap's 1 MiB (TestClusterCollectorConfigStaysSmall). objects must have been
 // validated, but what a declared field copies is sanitized whatever was
 // declared. A Node also ships extraNodeLabels (KubernetesInventory.NodeLabels).
 func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) []any {
@@ -371,7 +491,7 @@ func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) [
 		builtin.copyField("metadata", "labels", l)
 	}
 	for _, l := range inventoryLists {
-		builtin.copyList("", l.path, singleKeys(l.fields), l.max, false)
+		builtin.copyList("", l.path, inventoryListSpec{fields: singleKeys(l.fields), max: l.max}, false)
 	}
 	groups := []any{builtin.group(strings.Join(builtinConds, " and "))}
 	if len(objects) == 0 {
@@ -393,7 +513,7 @@ func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) [
 		declared.copyDeclared("", "metadata", "labels", l)
 	}
 	for _, l := range inventoryLists {
-		declared.copyList("", l.path, singleKeys(l.fields), l.max, true)
+		declared.copyList("", l.path, inventoryListSpec{fields: singleKeys(l.fields), max: l.max}, true)
 	}
 	// Each object's own declarations: its fields, then its labels, then
 	// its lists, as the global projection orders them.
@@ -401,25 +521,15 @@ func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) [
 	for _, o := range objects {
 		for _, f := range o.Fields {
 			if p, ok := inventorySafePath(f); ok {
-				fields.add(o.Resource, f, p, nil, 0)
+				fields.add(o.Resource, f, p, inventoryListSpec{})
 			}
 		}
 		for _, l := range o.Labels {
-			labels.add(o.Resource, l, nil, nil, 0)
+			labels.add(o.Resource, l, nil, inventoryListSpec{})
 		}
 		for _, l := range o.Lists {
-			path, ok := inventorySafePath(l.Path)
-			if !ok {
-				continue
-			}
-			var fs [][]string
-			for _, f := range l.Fields {
-				if p, ok := inventorySafePath(f); ok {
-					fs = append(fs, p)
-				}
-			}
-			if len(fs) > 0 {
-				lists.add(o.Resource, l.Path, path, fs, l.Max)
+			if spec, ok := inventoryListSpecOf(l, 1, 1); ok {
+				lists.add(o.Resource, fmt.Sprint(l), spec.path, spec.spec)
 			}
 		}
 	}
@@ -430,7 +540,7 @@ func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) [
 		declared.copyDeclared(d.cond(), "metadata", "labels", d.key)
 	}
 	for _, d := range lists.merged() {
-		declared.copyList(d.cond(), d.path, d.fields, d.max, true)
+		declared.copyList(d.cond(), d.path, d.list, true)
 	}
 	return append(groups, declared.group(declaredConds...))
 }
@@ -449,6 +559,46 @@ func inventorySafePath(p string) ([]string, bool) {
 	return segs, true
 }
 
+// inventoryListSpec is a list's projection, its paths split: an element's
+// fields, how many elements ship, and the lists inside an element.
+type inventoryListSpec struct {
+	fields [][]string
+	max    int
+	lists  []inventoryListPath
+}
+
+type inventoryListPath struct {
+	path []string
+	spec inventoryListSpec
+}
+
+// inventoryListSpecOf splits a declared list's paths, skipping any through
+// a forbidden segment, nesting no deeper than inventoryListMaxDepth and
+// shipping no more than inventoryListMaxCap elements in all, validated or
+// not. outer is the elements of the lists around it, depth its own. ok is
+// false when nothing of it can ship.
+func inventoryListSpecOf(l InventoryList, outer, depth int) (inventoryListPath, bool) {
+	path, ok := inventorySafePath(l.Path)
+	max := min(l.Max, inventoryListMaxCap/outer)
+	if !ok || max < 1 {
+		return inventoryListPath{}, false
+	}
+	spec := inventoryListSpec{max: max}
+	for _, f := range l.Fields {
+		if p, ok := inventorySafePath(f); ok {
+			spec.fields = append(spec.fields, p)
+		}
+	}
+	if depth < inventoryListMaxDepth {
+		for _, n := range l.Lists {
+			if nested, ok := inventoryListSpecOf(n, outer*max, depth+1); ok {
+				spec.lists = append(spec.lists, nested)
+			}
+		}
+	}
+	return inventoryListPath{path: path, spec: spec}, len(spec.fields) > 0 || len(spec.lists) > 0
+}
+
 func singleKeys(keys []string) [][]string {
 	out := make([][]string, len(keys))
 	for i, k := range keys {
@@ -462,8 +612,7 @@ func singleKeys(keys []string) [][]string {
 type inventoryDeclaration struct {
 	key       string
 	path      []string
-	fields    [][]string
-	max       int
+	list      inventoryListSpec
 	resources []string
 }
 
@@ -483,11 +632,8 @@ func (d inventoryDeclaration) cond() string {
 // declaration order.
 type inventoryDeclarations []inventoryDeclaration
 
-func (ds *inventoryDeclarations) add(resource, key string, path []string, fields [][]string, max int) {
-	if len(fields) > 0 {
-		key = fmt.Sprint(key, fields, max)
-	}
-	*ds = append(*ds, inventoryDeclaration{key: key, path: path, fields: fields, max: max, resources: []string{resource}})
+func (ds *inventoryDeclarations) add(resource, key string, path []string, list inventoryListSpec) {
+	*ds = append(*ds, inventoryDeclaration{key: key, path: path, list: list, resources: []string{resource}})
 }
 
 // merged renders a declaration several objects make identically once,
@@ -495,18 +641,12 @@ func (ds *inventoryDeclarations) add(resource, key string, path []string, fields
 // where it can matter: a declaration whose path is another's, or lies
 // under it, is never merged, so it runs on each row in its object's order.
 func (ds inventoryDeclarations) merged() []inventoryDeclaration {
-	overlaps := func(a, b []string) bool {
-		if len(a) > len(b) {
-			a, b = b, a
-		}
-		return len(a) > 0 && slices.Equal(a, b[:len(a)])
-	}
 	var out []inventoryDeclaration
 	at := map[string]int{}
 	for _, d := range ds {
 		alone := false
 		for _, e := range ds {
-			if e.key != d.key && overlaps(d.path, e.path) {
+			if e.key != d.key && inventoryPathOverlap(d.path, e.path) {
 				alone = true
 			}
 		}
@@ -624,34 +764,46 @@ func (p *inventoryProjection) copyDeclaredFrom(cond, src, dst string) {
 // projected onto fields: single keys in one map literal, nested paths set
 // one by one into the element. A declared list's fields are all set one by
 // one, each as copyDeclared copies a field (a list inside the literal
-// would fail it, and the element with it).
-//
-// Each element is read into its own alias, one per list and index, and
-// projected into its own item, both in the cache. An alias is written once,
-// so an element that is null, or an index past the list's end, leaves its
-// alias unset however a collector's set treats a nil source: an element is
-// never projected from another. Only the statements reading an element and
+// would fail it, and the element with it), and its lists inside an
+// element are copied into it the same way.
+func (p *inventoryProjection) copyList(cond string, path []string, l inventoryListSpec, declared bool) {
+	p.copyListFrom(cond, ottlPath(inventoryObj, path...), ottlPath(inventoryOut, path...), l, declared)
+}
+
+// copyListFrom copies the list at src into dst as copyList does. Each
+// element is read into its own alias, one per list and index, and projected
+// into its own item, both in the cache. An alias is written once, so an
+// element that is null, or an index past the list's end, leaves its alias
+// unset however a collector's set treats a nil source: an element is never
+// projected from another. Only the statements reading an element and
 // setting the list carry cond: on another resource's row the aliases are
 // never set, the items are built from nothing, and the list is never set
-// from them. The list is every item, cut back to the source's length.
-func (p *inventoryProjection) copyList(cond string, path []string, fields [][]string, max int, declared bool) {
-	list := ottlPath(inventoryObj, path...)
+// from them. A list inside an element reads that element's alias and is set
+// into its item, both in the cache, so it needs no cond at all, and gets
+// aliases of its own for each element around it. The list is every item,
+// cut back to the source's length.
+func (p *inventoryProjection) copyListFrom(cond, list, dst string, l inventoryListSpec, declared bool) {
+	n := p.lists
+	p.lists++
 	var items []string
-	for i := range max {
-		elem := fmt.Sprintf(`log.cache["e%d_%d"]`, p.lists, i)
-		item := fmt.Sprintf(`log.cache["i%d_%d"]`, p.lists, i)
+	for i := range l.max {
+		elem := fmt.Sprintf(`log.cache["e%d_%d"]`, n, i)
+		item := fmt.Sprintf(`log.cache["i%d_%d"]`, n, i)
 		items = append(items, item)
 		p.add(cond, "set("+elem+", "+list+"["+strconv.Itoa(i)+"])")
 		if declared {
 			p.add("", "set("+item+", {})")
-			for _, f := range fields {
+			for _, f := range l.fields {
 				p.copyDeclaredFrom("", ottlPath(elem, f...), ottlPath(item, f...))
+			}
+			for _, n := range l.lists {
+				p.copyListFrom("", ottlPath(elem, n.path...), ottlPath(item, n.path...), n.spec, true)
 			}
 			continue
 		}
 		var kv []string
 		var nested [][]string
-		for _, f := range fields {
+		for _, f := range l.fields {
 			if len(f) == 1 {
 				kv = append(kv, strconv.Quote(f[0])+": "+ottlPath(elem, f[0]))
 			} else {
@@ -665,11 +817,9 @@ func (p *inventoryProjection) copyList(cond string, path []string, fields [][]st
 			p.add("", "set("+ottlPath(item, f...)+", "+src+") where "+src+" != nil")
 		}
 	}
-	p.lists++
-	dst := ottlPath(inventoryOut, path...)
 	p.add(cond,
 		"set("+dst+", ["+strings.Join(items, ", ")+"]) where Len("+list+") > 0",
-		"delete_index("+dst+", Len("+list+"), "+strconv.Itoa(max)+") where Len("+list+") < "+strconv.Itoa(max))
+		"delete_index("+dst+", Len("+list+"), "+strconv.Itoa(l.max)+") where Len("+list+") < "+strconv.Itoa(l.max))
 }
 
 // KubernetesInventory is what a cluster's ObservabilityAgent record asks
@@ -695,7 +845,25 @@ type KubernetesInventory struct {
 
 var durationRE = regexp.MustCompile(`^[0-9]+(ms|s|m|h)$`)
 
+// Warnings are what the inventory declares that ships nothing yet still
+// renders, each naming the path and how to declare it: a declaration that
+// validated before InventoryList.Lists and steps into a list it names
+// (validateInventoryLevel). forge env render prints them. Nil when there
+// is none, or when the inventory is refused.
+func (c KubernetesInventory) Warnings() []string {
+	var warn []string
+	if c.validateWarn(&warn) != nil {
+		return nil
+	}
+	return warn
+}
+
 func (c KubernetesInventory) validate() error {
+	var warn []string
+	return c.validateWarn(&warn)
+}
+
+func (c KubernetesInventory) validateWarn(warn *[]string) error {
 	if c.Cluster == "" {
 		return fmt.Errorf("kubernetes inventory: cluster is required")
 	}
@@ -709,10 +877,6 @@ func (c KubernetesInventory) validate() error {
 			return fmt.Errorf("kubernetes inventory: an empty node label key")
 		}
 	}
-	globalLists := map[string]bool{}
-	for _, l := range inventoryLists {
-		globalLists[strings.Join(l.path, ".")] = true
-	}
 	seen := map[string]bool{}
 	for _, o := range c.Objects {
 		// k8s.resource.name is the plural alone, so two groups' same
@@ -721,7 +885,7 @@ func (c KubernetesInventory) validate() error {
 			return fmt.Errorf("kubernetes inventory: resource %q is declared twice in objects", o.Resource)
 		}
 		seen[o.Resource] = true
-		if err := o.validate(globalLists); err != nil {
+		if err := o.validate(warn); err != nil {
 			return err
 		}
 	}

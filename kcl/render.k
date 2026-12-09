@@ -2673,6 +2673,24 @@ _agent_inventory = lambda o: any, cluster: str -> any {
     _na.kubernetes_inventory if _na and _na.kubernetes_inventory else o.agent.kubernetes_inventory
 }
 
+# The `kubernetesInventory` of every agent record (_obs_agent_records).
+_k8s_inventory_records = lambda b: Bundle -> [any] {
+    [r.spec.kubernetesInventory for r in _obs_agent_records(b, "") if "kubernetesInventory" in r.spec]
+}
+
+# A declared InventoryList as the agent record carries it
+# (pkg/deploy.InventoryList), its nested lists included: three levels, the
+# most kcl/schema.k lets lists nest.
+_inventory_list_leaf = lambda l: InventoryList -> {str:} {
+    {"path": l.path, "fields": l.fields, "max": l.max}
+}
+_inventory_list_mid = lambda l: InventoryList -> {str:} {
+    _inventory_list_leaf(l) | ({"lists": [_inventory_list_leaf(n) for n in l.lists]} if l.lists else {})
+}
+_inventory_list_record = lambda l: InventoryList -> {str:} {
+    _inventory_list_leaf(l) | ({"lists": [_inventory_list_mid(n) for n in l.lists]} if l.lists else {})
+}
+
 # The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
 # KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
 # inventory that applies there is declared and enabled.
@@ -2699,7 +2717,7 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
                 if o.labels:
                     "labels": o.labels
                 if o.lists:
-                    "lists": [{"path": l.path, "fields": l.fields, "max": l.max} for l in o.lists]
+                    "lists": [_inventory_list_record(l) for l in o.lists]
             } for o in _k.objects]
         if _k.node_labels:
             "nodeLabels": _k.node_labels
@@ -3852,6 +3870,12 @@ render = lambda bundle: Bundle -> any {
         # forge env render warns for. Absent when there is none.
         if _noop_node_agents(bundle):
             "noop_node_agents": _noop_node_agents(bundle)
+        # Each agent cluster's Kubernetes inventory, as its agent record
+        # carries it, which forge env render checks for declarations that
+        # ship nothing (pkg/deploy KubernetesInventory.Warnings). Absent when
+        # no inventory applies, so an env without renders as before.
+        if _k8s_inventory_records(bundle):
+            "kubernetes_inventories": _k8s_inventory_records(bundle)
         # The declared ML stacks (kcl/ml.k MLStack documents the shape), for
         # tools that read the stack and its decisions without parsing KCL.
         # Absent when none is declared, so an env without renders as before.

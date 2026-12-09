@@ -119,7 +119,7 @@ and, per faulty node: cordon_node (never the last schedulable node of a pool,
 never past max_cordoned), and for each selected run on it (a JobSet by its
 UID and restart attempt, or an Indexed Job) replace and resume. Each action
 carries the kubectl commands a person would run (with an explicit --context)
-and the RBAC an executor would need. Suppressed actions say why.
+and the Kubernetes permissions an executor would need. Suppressed actions say why.
 
 When the env declares no forge.Remediation for the context (or with --context
 alone, outside a project or when the env does not render) it plans with the

@@ -166,7 +166,7 @@ type Action struct {
 	Evidence []string `json:"evidence"`
 	// Commands are what a person would run, each with an explicit --context.
 	Commands []string `json:"commands"`
-	// Needs is the RBAC an executor would need ("patch nodes",
+	// Needs lists the Kubernetes permissions an executor would need ("patch nodes",
 	// "delete pods -n research").
 	Needs []string `json:"needs"`
 }

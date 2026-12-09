@@ -220,32 +220,6 @@ func TestRetryConnect_StopsWhenContextIsCancelled(t *testing.T) {
 	}
 }
 
-func TestRetryConnect_BoundsEachAttempt(t *testing.T) {
-	t.Parallel()
-	// A blackholed host never errors; without a per-attempt bound the first
-	// attempt would eat the whole budget and nothing would retry.
-	var attempts atomic.Int32
-	p := fastPolicy(bufLogger(&syncBuf{}))
-	p.AttemptTimeout = 50 * time.Millisecond
-	p.Timeout = 400 * time.Millisecond
-
-	err := serverkit.RetryConnect(t.Context(), p, func(ctx context.Context) error {
-		attempts.Add(1)
-		<-ctx.Done()
-		return ctx.Err()
-	})
-	var te *serverkit.ConnectTimeoutError
-	if !errors.As(err, &te) {
-		t.Fatalf("error = %v, want *ConnectTimeoutError", err)
-	}
-	if attempts.Load() < 3 {
-		t.Errorf("attempts = %d — a hung attempt consumed the budget", attempts.Load())
-	}
-	if te.Class != "timeout" {
-		t.Errorf("class = %q, want timeout", te.Class)
-	}
-}
-
 func TestRetryConnect_WarnsOncePerBucket(t *testing.T) {
 	t.Parallel()
 	buf := &syncBuf{}

@@ -139,6 +139,14 @@ _manifests = [
 - The SDK (`reliant_forge.train`) reads `FORGE_RUN`, `FORGE_RESTART_ATTEMPT`
   and `FORGE_CHECKPOINT_ROOT`; `FORGE_ATTEMPT`, `FORGE_CHECKPOINT_DIR` and
   `FORGE_RESUME_FROM` override what it derives.
+- A Lightning or Hugging Face Trainer script needs one line:
+  `callbacks=[ReliantCallback()]` from `reliant_forge.train.lightning`
+  (extra `reliant-forge[lightning]`) or `reliant_forge.train.hf` (`[hf]`). It
+  starts the run, times each optimizer step, logs loss and learning rate, and
+  records the framework's own checkpoint saves and loads as
+  `ml.checkpoint.*` spans (recorded, not fenced: for fenced saves call
+  `run.checkpoints.save` from every rank). The Lightning callback also records
+  the exception that ends a fit. Detail: forge's `sdk/python/README.md`.
 - `ClusterQueue`, `ResourceFlavor`, `Cohort`, `WorkloadPriorityClass`,
   `AdmissionCheck`, `Topology` and `ClusterTrainingRuntime` are cluster-scoped:
   forge writes no namespace onto them.

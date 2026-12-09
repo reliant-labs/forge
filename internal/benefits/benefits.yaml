@@ -2653,6 +2653,11 @@ benefits:
     evidence:
       - path: internal/cli/lint/lint_rules.go
     rules:
+      - id: kubernetes-inventory-dead-declaration
+        lane: ""
+        bug_class: >-
+          A Kubernetes inventory field or list path that overlaps a declared
+          list, so the declaration ships nothing instead of inventory rows
       - id: pdb-blocks-drain
         lane: ""
         bug_class: >-

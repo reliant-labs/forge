@@ -1,16 +1,19 @@
 # ML remediation: the executor, recommend first
 
-**Status:** proposal, the build design for opt-in ML remediation. Nothing here
-is built. The direction is settled and is not re-opened here: decision 24
+**Status:** accepted (owner, 2026-12-09 19:53Z: "I accept all 8"), the build
+design for opt-in ML remediation. Decisions R1 to R8 are settled on their
+recommended options ([Settled](#settled-owner-2026-12-09)); slices land as
+their own pull requests ([section 9](#9-rollout-slices)). The direction it
+builds on was already settled: decision 24
 (upstream first; a small forge-rendered executor in the customer's cluster,
 holding declared RBAC, does only what ties a node action to a run; the control
 plane never executes remediation) and decision 32 (`recommend` is the default
 when the block is declared; `act` is stated explicitly), both in
 [reliant-for-ml.md §3.1](reliant-for-ml.md#31-settled-owner-2026-11-26-decisions-23-to-32).
 The KCL shape and the guardrails start from
-[reliant-for-ml.md §4.8](reliant-for-ml.md#48-the-declaration). What is open is
-listed in [section 10](#10-open-owner-decisions); everything else is the
-recommended design, to be confirmed by the owner before slice 1.
+[reliant-for-ml.md §4.8](reliant-for-ml.md#48-the-declaration). The options
+weighed for each decision are recorded in
+[section 10](#10-owner-decisions-decided-2026-12-09).
 **Date:** 2026-12-09
 **Builds on:** [reliant-for-ml.md](reliant-for-ml.md) §4 (resilience), §5.1
 (events), §8 (security), §11 (phase E5); [ml-mvp.md](ml-mvp.md) §3.3
@@ -55,6 +58,37 @@ The design in brief:
   spare; NVSentinel or cloud auto-repair handles the node. The executor
   cordons, moves the run off the bad node, checks it came back, and records
   it.
+
+## Settled (owner, 2026-12-09)
+
+The owner accepted every recommendation of
+[section 10](#10-owner-decisions-decided-2026-12-09) ("I accept all 8",
+2026-12-09 19:53Z). The sections below describe the chosen options.
+
+- **R1.** `forge.Remediation` attaches to `forge.MLStack` (cluster scope,
+  runs selected by namespace and queue), and later also to `forge.Resilience`
+  in `forge.Training`: the same type, a template's block overriding its
+  cluster's for that template's runs.
+- **R2.** The executor's image is forge-published, built and signed by
+  forge's release, digest-pinned in `kcl/base.k` and overridable per block.
+  It is forge's first runtime image in customer clusters.
+- **R3.** The executor authenticates by federation: its projected
+  ServiceAccount token, verified against the issuer `forge cluster connect`
+  registers, exchanged for a short-lived `ml:remediate` token. A
+  service-account key delivered as a Secret is the fallback for a cluster
+  whose issuer cannot be registered.
+- **R4.** In `recommend`, approving a proposal records the decision and hands
+  over commands. Execution on approval is an `act` feature, per rule
+  (`approve = True`), pulled by the executor.
+- **R5.** A control-plane signal (a finding) may trigger `act`, as evidence
+  the executor's own policy and budget judge, when fresher than
+  `signal_max_age` and the subject is unchanged.
+- **R6.** The executor's local record is annotations on the subject plus
+  Kubernetes Events; no CRD.
+- **R7.** At `max_actions_per_hour` the executor halts until a person resumes
+  it; triggers become proposals and `MlRemediationStorm` pages.
+- **R8.** `notify` names alert receivers, as `AlertRoute.receiver` does,
+  routed through alerting.
 
 ## 1. Where things stand today
 
@@ -195,7 +229,7 @@ but built by us:
 
 The alternative, scaffolding the executor into the customer's project with
 `forge scaffold operator` and building it in their pipeline, is
-[decision R2](#10-open-owner-decisions). It gives a team the code but makes
+[decision R2](#10-owner-decisions-decided-2026-12-09). It gives a team the code but makes
 every team the maintainer of the one component whose correctness matters most
 at 3 a.m., and every fix a codemod.
 
@@ -216,7 +250,7 @@ its own declared policy and budget to it, exactly as to a node condition. The
 control plane detects; the executor decides and acts. If the control plane is
 unreachable, control-plane signals stop and in-cluster ones keep working.
 Whether a control-plane signal may trigger `act` at all, or only proposals, is
-[decision R5](#10-open-owner-decisions).
+[decision R5](#10-owner-decisions-decided-2026-12-09).
 
 Upstream comes first. Where the stack adopts NVSentinel or the cloud repairs
 nodes, the executor **never repeats their node action**: a node already
@@ -321,7 +355,7 @@ holds that rule's actions for a person, and the executor pulls the approval.
 So a cautious team states `mode = "act"` with `approve = True` on every rule,
 grants the act role, and gets one-click execution with a person in the loop; a
 team that has granted nothing gets commands. This is
-[decision R4](#10-open-owner-decisions).
+[decision R4](#10-owner-decisions-decided-2026-12-09).
 
 An approval carries what it was approved against: the action id, the policy
 digest and an expiry (default 30 minutes). The executor refuses an approval
@@ -346,7 +380,7 @@ reports `ml.remediation.failed` with reason `stale`, `config_skew` or
   until a person resumes it (`ResumeMlRemediation`, or removing the halt
   annotation from its Lease when the control plane is unreachable), not when
   the hour rolls over. Halting until a person resumes versus a rolling window
-  is [decision R7](#10-open-owner-decisions).
+  is [decision R7](#10-owner-decisions-decided-2026-12-09).
 - Two invariants the planner holds whatever the budget: it never cordons the
   last schedulable node of a pool, and never more than `max_cordoned` of a
   pool's nodes within the hour (default `"10%"`, at least one). A bad driver
@@ -395,7 +429,7 @@ Three, each showing something different:
   heard of it. Reports to the control plane are buffered in memory and
   replayed from the Events after a restart. No CRD: a CRD is a schema we would
   carry for the life of major 1, for state the cluster already holds. The CRD
-  alternative is [decision R6](#10-open-owner-decisions).
+  alternative is [decision R6](#10-owner-decisions-decided-2026-12-09).
 
 ### 4.4 RBAC: declared, minimal, and shown before it is granted
 
@@ -599,7 +633,7 @@ ml_stacks = [forge.MLStack {
   `namespace` (default `forge-ml-remediation`), `replicas` (default 2),
   `resources`.
 - **`forge.Spares`**: `queue` or `standby_selector`, `nodes`, `prepull`.
-- **Where the block attaches** is [decision R1](#10-open-owner-decisions):
+- **Where the block attaches** is [decision R1](#10-owner-decisions-decided-2026-12-09):
   recommended on `forge.MLStack` (cluster scope, selecting runs by namespace
   and queue, so it works for observed runs today) and later also on
   `forge.Resilience` inside `forge.Training` (§4.8), the same type, where a
@@ -608,7 +642,7 @@ ml_stacks = [forge.MLStack {
   (`kcl/schema.k:8891-8898`), never a channel or a URL. §4.8's sketch wrote
   `"slack:#training-oncall"`; under this design that is a declared
   `forge.AlertReceiver` named `training-oncall` whose channel is entered in
-  the console ([decision R8](#10-open-owner-decisions)).
+  the console ([decision R8](#10-owner-decisions-decided-2026-12-09)).
 - **Render output**: `output.ml_remediation`, one entry per block, the
   `forge.dev/ml-remediation/v1` document the executor and the control plane
   read (cluster, mode, rules, budgets, notify, executor image, `rbac`, policy
@@ -655,7 +689,7 @@ Additive proto fields: `MlFinding.remediation_id`,
 (`MlRecovery.alert_id`, the demo's "alert rule whose action ran", stays as
 is).
 
-**The executor's credential** is [decision R3](#10-open-owner-decisions).
+**The executor's credential** is [decision R3](#10-owner-decisions-decided-2026-12-09).
 Recommended: the executor exchanges its own projected ServiceAccount token
 (audience: the control plane) for a short-lived `ml:remediate` token, verified
 against the cluster issuer `forge cluster connect` already registers, through
@@ -722,10 +756,12 @@ Slices 1 and 5 do not depend on each other and can run in parallel; slice 2
 needs slice 1's planner in control-plane's forge pin; slice 3 needs slice 2's
 RPCs; slice 4 needs slice 3.
 
-## 10. Open owner decisions
+## 10. Owner decisions (decided 2026-12-09)
 
-Each with its options and a recommendation, numbered R1 to R8 so they do not
-collide with the ML proposals' decisions 1 to 57.
+Numbered R1 to R8 so they do not collide with the ML proposals' decisions 1
+to 57. The owner accepted every recommendation ("I accept all 8", 2026-12-09
+19:53Z); they are recorded in [Settled](#settled-owner-2026-12-09). The options
+that were weighed, for the record:
 
 | #   | Decision                                             | Options                                                                                                                                                                                                                                                                             | Recommendation                                                                                                                                                                                                                               |
 | --- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

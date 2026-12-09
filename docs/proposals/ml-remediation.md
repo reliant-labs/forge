@@ -166,7 +166,8 @@ names a cluster, as:
 - a **ServiceAccount** and the RBAC of
   [section 4.4](#44-rbac-declared-minimal-and-shown-before-it-is-granted);
 - in `act`, a **ValidatingAdmissionPolicy** narrowing what that ServiceAccount
-  may change on a Node and which Pods it may delete.
+  may change on a Node, which Pods it may delete, and the JobSet completion
+  annotations it may patch.
 
 It holds no state that matters beyond a restart: its record of what it did is
 on the cluster (annotations on the subject and Kubernetes Events,
@@ -374,9 +375,16 @@ Three, each showing something different:
   `on`, subject, run UID, attempt, `do` entry). The planner in the control
   plane and the one in the executor compute the same id for the same
   situation, so a proposal written by the control plane and one reported by
-  the executor are one row, and a retried report is one activity event (the
-  id becomes the activity `Event.ID`, which makes the write idempotent,
-  `pkg/activity/store.go:104-107`).
+  the executor are one action row. The action id is the activity target and
+  correlation id, **not** `Event.ID`. Each lifecycle event gets a separate
+  UUIDv5 in a fixed remediation-event namespace, derived from (action id,
+  lifecycle transition, occurrence id). For a transition that occurs only
+  once, the occurrence id is a fixed value shared by both planners. Repeatable
+  transitions (for example, a later failed execution attempt) use a distinct
+  occurrence id, allocated before reporting and retained in the local Event
+  for replay. Retries of the same transition occurrence reuse that tuple and
+  UUID, so `pkg/activity/store.go:104-128` deduplicates only those retries;
+  proposed, approved, applied and failed for one action remain separate events.
 - **Check, then act, then mark.** Before an action the executor reads the
   subject; an annotation `forge.dev/remediation: <action id>` already there
   means done, and it records the outcome instead of acting again. Cordoning a
@@ -397,17 +405,25 @@ separately:
 | Role                           | Rules                                                                                                                                                                                                  | Rendered when      |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
 | `forge-ml-remediation-observe` | get/list/watch: nodes, pods, events; jobsets, trainjobs, jobs; Kueue workloads, clusterqueues, localqueues. create: events. In its own namespace (a Role): leases get/create/update, its ConfigMap get | `recommend`, `act` |
-| `forge-ml-remediation-act`     | nodes: patch. In each declared training namespace (a Role, not a ClusterRole): pods delete, pods/eviction create                                                                                       | `act` only         |
+| `forge-ml-remediation-act`     | nodes: patch. In each declared training namespace (a Role, not a ClusterRole): pods delete, pods/eviction create; jobsets patch (completion annotation only, constrained below)                        | `act` only         |
 
-RBAC cannot narrow a Node patch to one field or a delete to one kind of pod,
-so a **ValidatingAdmissionPolicy** (the delivery grant's pattern), matched on
+RBAC cannot narrow a Node patch to one field, a JobSet patch to one annotation,
+or a delete to one kind of pod, so a **ValidatingAdmissionPolicy** (the delivery
+grant's pattern), matched on
 the executor's exact ServiceAccount username and fail-closed, admits only:
 
 - a Node update that changes nothing but `spec.unschedulable` (false to true),
   taints whose key starts with `forge.dev/`, and annotations whose key starts
   with `forge.dev/remediation`;
 - a Pod delete or eviction whose `oldObject` carries a JobSet or Job
-  completion-index label.
+  completion-index label;
+- a JobSet update in a declared training namespace that changes only the
+  `forge.dev/remediation` completion annotation to a non-empty action id.
+  The spec, status, all other metadata and all other annotations must be
+  unchanged. JobSet creation, deletion and status-subresource writes are not
+  granted. The executor writes this annotation only after the run action
+  completes, with a UID/resourceVersion precondition so a replaced JobSet
+  cannot inherit the completion record.
 
 How it is shown before it is granted, on both delivery paths:
 
@@ -524,6 +540,20 @@ Everything is proven on CPU-only k3d, with no GPU and no LLM spend.
 | Scale          | **KWOK** (new to the repo): 500 fake GPU nodes, spare admission and preemption under Kueue, the `max_cordoned` invariant when 100 nodes go bad at once                                                                                                                                                                                                                                                                                    | forge e2e, nightly                                                                              |
 | End to end     | The real control plane: a finding → a proposal in the Inbox → approval → the executor pulls and acts → `ml.remediation.applied` and `MlRecovery.automatic = true` on the attempt                                                                                                                                                                                                                                                          | control-plane `e2e/ml_remediation`, registered in `scripts/e2e-nightly.sh` beside `ml_training` |
 
+Required cases within those levels:
+
+- Activity/report tests record proposed → approved → applied for one action
+  and assert three distinct UUID event ids with the same action target. A
+  failed transition is also retained, retries of each transition occurrence
+  add no event, and two failed occurrences produce two events. Replay after
+  restart reuses the original occurrence ids and adds no duplicates.
+- RBAC/render and admission tests prove that only `act` grants JobSet patch
+  in the declared training namespaces. With the executor identity, a patch
+  of only `forge.dev/remediation` succeeds; changing the spec, status, labels,
+  owner references or any unrelated annotation is denied, as is a write
+  outside those namespaces. A reconciler restart after marking completion
+  reads that annotation and does not repeat the run action.
+
 Real detection latency, NVSentinel's interplay and spares at scale are proven
 only on hardware, at the first design partner.
 
@@ -599,15 +629,15 @@ ml_stacks = [forge.MLStack {
 A new `MlRemediationService`, separate from `MlEarlyAccessService` because the
 executor's credential must reach only its own two RPCs:
 
-| RPC                     | Caller        | Auth                                                             |
-| ----------------------- | ------------- | ---------------------------------------------------------------- |
-| `ListMlRemediations`    | person, agent | ML entitlement, org member                                       |
-| `GetMlRemediation`      | person, agent | as above                                                         |
-| `ApproveMlRemediation`  | person        | an org role that may remediate; a token needs `approvals:decide` |
-| `DeclineMlRemediation`  | person        | as above                                                         |
-| `ResumeMlRemediation`   | person        | as above (lifts a budget halt)                                   |
-| `PullMlRemediationWork` | executor      | new scope `ml:remediate`, bound to one (org, cluster)            |
-| `ReportMlRemediation`   | executor      | `ml:remediate`; idempotent by action id                          |
+| RPC                     | Caller        | Auth                                                                                                |
+| ----------------------- | ------------- | --------------------------------------------------------------------------------------------------- |
+| `ListMlRemediations`    | person, agent | ML entitlement, org member                                                                          |
+| `GetMlRemediation`      | person, agent | as above                                                                                            |
+| `ApproveMlRemediation`  | person        | an org role that may remediate; a token needs `approvals:decide`                                    |
+| `DeclineMlRemediation`  | person        | as above                                                                                            |
+| `ResumeMlRemediation`   | person        | as above (lifts a budget halt)                                                                      |
+| `PullMlRemediationWork` | executor      | new scope `ml:remediate`, bound to one (org, cluster)                                               |
+| `ReportMlRemediation`   | executor      | `ml:remediate`; action row keyed by action id, events deduplicated per transition occurrence (§4.3) |
 
 `PullMlRemediationWork` is a long poll (up to 25 s) with a cursor. The request
 carries the executor's version, policy digest, mode, leader identity and an
@@ -667,9 +697,10 @@ credential in the cluster and depends on the hub reaching it to renew.
   executor holds no write RBAC), and in `act` can only feed signals and
   approvals into a policy the cluster's own declaration bounds: the declared
   namespaces, rules and budget, the invariants, and the admission policy.
-- A compromised executor can cordon nodes and delete training pods in the
-  declared namespaces, within the admission policy, and nothing else. The
-  budget halts a loop; `max_cordoned` caps the blast radius.
+- A compromised executor can cordon nodes, delete training pods and patch
+  JobSet completion annotations in the declared namespaces, within the
+  admission policy, and nothing else. The budget halts a loop; `max_cordoned`
+  caps the blast radius.
 - Approvals are a person's (`approvals:decide` for a token), recorded with
   who and when, and they expire.
 

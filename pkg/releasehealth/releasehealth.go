@@ -30,6 +30,11 @@
 //     no caller passes them yet, so a service with no spans is not judged on
 //     its requests; a frontend's browser telemetry is judged beside spans
 //     (browser_* findings), or alone.
+//   - Runs (runs.go): an env whose workloads are all crons and jobs serves
+//     no requests, so it is judged by its runs in the after window
+//     (WithRuns): a failed run is a job_run_failed finding that fails the
+//     release, a succeeded one proves it, and none is INCONCLUSIVE
+//     (no_runs).
 //   - Findings: error_rate, latency, new_issue, regressed_issue, alert_firing,
 //     workload_restarts, browser_errors, browser_failed_requests,
 //     browser_page_load, probe_failed, probe_latency, changed_op_errors,
@@ -942,6 +947,10 @@ type Report struct {
 	// ([Attribute]). An issue with no entry was not read. It lives here, not
 	// on [Issue], so Issue stays a comparable value.
 	IssueWindowVersions map[string]map[string]int64 `json:"issue_window_versions,omitempty"`
+	// Runs are the runs of the env's crons and jobs in the after window, for
+	// an env judged by them because it serves no requests ([WithRuns],
+	// runs.go); nil for every other env.
+	Runs *RunHealth `json:"runs,omitempty"`
 }
 
 // ── evaluation ──────────────────────────────────────────────────────────
@@ -1083,7 +1092,7 @@ func Evaluate(in Input) Report {
 	r = discountPreExistingAlerts(r, in.AlertIssues, nil, t.NewIssueMinEvents)
 
 	sortFindings(r.Findings)
-	r.Verdict = verdictOf(r.Findings, r.AfterComplete, r.Services, t.gauge(), r.unproven())
+	r.Verdict = verdictOf(r.Findings, r.AfterComplete, r.Services, t.gauge(), r.unproven(), r.Runs)
 	return Attribute(r)
 }
 
@@ -1100,7 +1109,7 @@ func (r Report) unproven() bool {
 // no fail finding, would prove the release good: what tells an INCONCLUSIVE
 // held by its AI evidence from one held by too little traffic.
 func (r Report) requestsProve() bool {
-	return verdictOf(r.Findings, r.AfterComplete, r.Services, gaugeOf(r.Thresholds), false) == Pass
+	return verdictOf(r.Findings, r.AfterComplete, r.Services, gaugeOf(r.Thresholds), false, r.Runs) == Pass
 }
 
 // WithStandingAlerts applies the critical-alert rule to a judged report from
@@ -1138,7 +1147,7 @@ func WithStandingAlerts(r Report, firing []Alert) Report {
 		}
 	}
 	sortFindings(out.Findings)
-	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven()))
+	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs))
 	return out
 }
 
@@ -1248,7 +1257,7 @@ func WithoutExcludedAlerts(r Report, live []Alert) Report {
 		}
 		return out
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
 	return out
 }
 
@@ -1258,7 +1267,7 @@ func WithoutExcludedAlerts(r Report, live []Alert) Report {
 func WithAlertStateUnread(r Report, why string) Report {
 	out := r
 	out.AlertStateUnread = why
-	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven()))
+	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs))
 	return out
 }
 
@@ -1297,9 +1306,10 @@ func criticalRules(alerts []Alert, p, end time.Time) map[string]bool {
 	return out
 }
 
-// findingPolicy is policyOf, except that a critical alert always fails.
+// findingPolicy is policyOf, except that a critical alert and a failed run
+// of an env judged by its runs (runs.go) always fail.
 func findingPolicy(f Finding, failOn []string, critical map[string]bool) string {
-	if f.Code == release.HealthAlertFiring && critical[f.Ref] {
+	if (f.Code == release.HealthAlertFiring && critical[f.Ref]) || f.Code == FindingJobRunFailed {
 		return PolicyFail
 	}
 	return policyOf(f.Code, failOn)
@@ -1331,7 +1341,7 @@ func Rejudge(r Report, failOn []string) Report {
 	if !set {
 		out.Thresholds = append(out.Thresholds, Threshold{ThresholdFailOn, strings.Join(failOn, ","), SourceRequest})
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
 	return out
 }
 
@@ -1384,7 +1394,7 @@ func policyOf(code string, failOn []string) string {
 	return PolicyWarn
 }
 
-func verdictOf(findings []Finding, afterComplete bool, services []ServiceHealth, g gauge, unproven bool) Verdict {
+func verdictOf(findings []Finding, afterComplete bool, services []ServiceHealth, g gauge, unproven bool, runs *RunHealth) Verdict {
 	for _, f := range findings {
 		if f.Policy == PolicyFail {
 			return Fail
@@ -1408,6 +1418,11 @@ func verdictOf(findings []Finding, afterComplete bool, services []ServiceHealth,
 		browserJudged = browserJudged || g.browserComparable(s)
 	}
 	if browserJudged && !requestsSeen {
+		return Pass
+	}
+	// An env judged by its runs (runs.go) has no requests at all: a run of
+	// the release that succeeded, with none failed, proves it.
+	if !requestsSeen && runs.proves() {
 		return Pass
 	}
 	return Inconclusive
@@ -1476,6 +1491,8 @@ func InconclusiveCode(r Report) string {
 		return ReasonAINotEvaluated
 	case len(r.InferenceHeld()) > 0 && r.requestsProve():
 		return ReasonInferenceNotEvaluated
+	case r.Runs != nil && r.NoRequestTelemetry():
+		return ReasonNoRuns
 	case r.NoRequestTelemetry():
 		return ReasonNoRequestTelemetry
 	case r.hasThinBaseline():
@@ -1520,6 +1537,9 @@ func InconclusiveWhy(r Report) string {
 			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedInference))
 		}
 		return "the requests would pass the release, but its inference figures could not be judged: " + strings.Join(notes, "; ")
+	}
+	if r.Runs != nil && r.NoRequestTelemetry() {
+		return noRunsWhy(r)
 	}
 	if r.NoRequestTelemetry() {
 		return noRequestTelemetryWhy(r)

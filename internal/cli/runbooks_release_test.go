@@ -57,6 +57,22 @@ func TestResolveShapeAlerts_FillsRunbookURLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Neither an unknown reader nor support for bundle assets implies that
+	// the console can resolve runbook links. Explicit annotations survive.
+	for _, reader := range []*release.BundleReader{nil, {}, {Features: []string{release.BundleFeatureRunbooks}}} {
+		fillRunbookURLs(got, runbookConsole(dir, hosted()), "prod", reader)
+		for _, a := range got {
+			want := ""
+			if a.Alert == "OwnPage" {
+				want = "https://wiki/own"
+			}
+			if u := a.Annotations[alerting.AnnotationRunbookURL]; u != want {
+				t.Errorf("unsupported console: %s runbook_url = %q, want %q", a.Alert, u, want)
+			}
+		}
+	}
+	reader := &release.BundleReader{Features: []string{release.CapabilityServesRunbookView}}
+	fillRunbookURLs(got, runbookConsole(dir, hosted()), "prod", reader)
 	by := map[string]release.ShapeAlert{}
 	for _, a := range got {
 		by[a.Alert] = a
@@ -88,6 +104,7 @@ func TestResolveShapeAlerts_FillsRunbookURLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fillRunbookURLs(got, runbookConsole(dir, hosted()), "prod", reader)
 	for _, a := range got {
 		if a.Alert == "OrdersBacklog" && a.Annotations[alerting.AnnotationRunbookURL] != "https://console.example.com/forge/p/shop/observability/runbooks?alert=OrdersBacklog&env=prod" {
 			t.Errorf("configured console: runbook_url = %q", a.Annotations[alerting.AnnotationRunbookURL])
@@ -176,6 +193,35 @@ func TestBundleObservabilityFiles_CarriesRunbooks(t *testing.T) {
 	}
 	if !strings.Contains(warn.String(), "docs/runbooks/alerts/broken.md") {
 		t.Errorf("warning = %q", warn.String())
+	}
+}
+
+func TestBundleObservabilityFiles_InvalidDashboardKeepsRunbooks(t *testing.T) {
+	dir := t.TempDir()
+	writeRunbookProject(t, dir, map[string]string{
+		"docs/runbooks/alerts/error-rate_gen.md":      errorRatePage,
+		"deploy/observability/dashboards/broken.json": "{not json}",
+	})
+	var warn bytes.Buffer
+	files, err := bundleObservabilityFiles(dir, bundleBuildInputs{errOut: &warn}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := make(map[string]bool)
+	for _, f := range files {
+		paths[f.Path] = true
+		if strings.HasPrefix(f.Path, release.BundleDashboardsPath+"/") {
+			t.Errorf("invalid dashboard set shipped %s", f.Path)
+		}
+	}
+	if !paths[release.BundleRunbooksIndexPath] || !paths["runbooks/alerts/error-rate_gen.md"] {
+		t.Errorf("valid runbooks were omitted: %v", paths)
+	}
+	if !strings.Contains(warn.String(), "no dashboards") || !strings.Contains(warn.String(), "broken.json") {
+		t.Errorf("warning = %q", warn.String())
+	}
+	if _, err := bundleObservabilityFiles(dir, bundleBuildInputs{StrictObservability: true, errOut: io.Discard}, nil); err == nil {
+		t.Error("strict build accepted an invalid dashboard")
 	}
 }
 

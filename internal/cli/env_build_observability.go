@@ -238,7 +238,7 @@ func bundleObservabilityFiles(projectDir string, in bundleBuildInputs, entities 
 			return nil, err
 		}
 		fmt.Fprintf(in.errWriter(), "[bundle] Warning: the bundle carries no dashboards, because they do not validate:\n%v\n", err)
-		return nil, nil
+		set = obsdash.BundleSet{}
 	}
 	for _, n := range set.Notes {
 		fmt.Fprintf(in.errWriter(), "[bundle] Note: %s\n", n)

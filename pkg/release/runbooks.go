@@ -80,8 +80,9 @@ func BundleRunbookPath(name string, generated bool) string {
 	return BundleRunbooksPath + "/" + name + ".md"
 }
 
-// runbookNameOfPath is the page name a bundle page file must carry, or ""
-// when path is not a page file.
+// runbookNameOfPath returns a candidate page name, preferring the generated
+// mapping, or "" when path is not a page file. An owned name ending in _gen
+// also maps to a generated-looking path; validation checks both mappings.
 func runbookNameOfPath(path string) string {
 	rest, ok := strings.CutPrefix(path, BundleRunbooksPath+"/")
 	if !ok {
@@ -108,7 +109,9 @@ func ValidateBundleRunbook(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if p.Name != want {
+	// An owned name may itself end in _gen. The page name disambiguates
+	// the two legal mappings; only the index records generated provenance.
+	if path != BundleRunbookPath(p.Name, false) && path != BundleRunbookPath(p.Name, true) {
 		return fmt.Errorf("page is named %q, but its file says %q", p.Name, want)
 	}
 	return nil

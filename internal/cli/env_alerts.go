@@ -174,7 +174,6 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		return nil, nil, nil
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Alert < out[j].Alert })
-	fillRunbookURLs(out, runbookConsole(projectDir, e), envName)
 
 	var routes []release.ShapeAlertRoute
 	for _, r := range decl.Routes {
@@ -217,9 +216,9 @@ func runbookConsole(projectDir string, e *KCLEntities) cloud.Console {
 // fillRunbookURLs gives every alert that sets no runbook_url annotation one:
 // the console's runbook view for its rule ID (a default's ID, else the
 // rule's name), which shows the pages bound to it. A rule's own runbook_url
-// is kept. A zero console fills nothing.
-func fillRunbookURLs(alerts []release.ShapeAlert, console cloud.Console, env string) {
-	if !console.OK() {
+// is kept. A zero console or a reader without a working console view fills nothing.
+func fillRunbookURLs(alerts []release.ShapeAlert, console cloud.Console, env string, reader *release.BundleReader) {
+	if !console.OK() || reader == nil || !reader.Supports(release.CapabilityServesRunbookView) {
 		return
 	}
 	for i := range alerts {

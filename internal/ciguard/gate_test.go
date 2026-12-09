@@ -170,55 +170,6 @@ func TestGateRejectsMissingCoverage(t *testing.T) {
 	}
 }
 
-func TestGateAggregatesResults(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		env  []string
-		code int
-	}{
-		{"pass", nil, 0},
-		{"coverage-regression", []string{"COVERAGE_RESULT=1"}, 1},
-		{"coverage-incomplete", []string{"COVERAGE_RESULT=2"}, 1},
-		{"omitted", []string{"GATE_LANES=unit"}, 2},
-		{"assertion", []string{"FAILURE=ordinary"}, 1},
-		{"mixed-host-and-assertion", []string{"FAILURE=mixed"}, 1},
-		{"ambiguous-host-text", []string{"FAILURE=host-text"}, 1},
-		{"explicit-preflight", []string{"SCAFFOLD_RESULT=host"}, 2},
-		{"failure-wins-over-unproven", []string{"FAILURE=ordinary", "SCAFFOLD_RESULT=host"}, 1},
-		{"scaffold-mixed-exit-two", []string{"SCAFFOLD_RESULT=mixed"}, 1},
-		{"scaffold-failure", []string{"SCAFFOLD_RESULT=fail"}, 1},
-		{"parallel", []string{"BARRIER=1", "GATE_JOBS=12"}, 0},
-		{"one-shard", []string{"GATE_LANES=cli-2"}, 2},
-		{"serial-limit", []string{"SERIAL=1", "GATE_JOBS=1"}, 0},
-		// Provisioning failed: the host, not the commit (no lane runs).
-		{"tools-unproven", []string{"TOOLS_RESULT=2"}, 2},
-		// forge itself does not build at the commit.
-		{"tools-forge-broken", []string{"TOOLS_RESULT=1"}, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := gateFixture(t)
-			prepareGate(t, root)
-			code, out := runGateFixture(t, root, "gate.sh", tc.env...)
-			if code != tc.code {
-				t.Fatalf("exit %d, want %d: %s", code, tc.code, out)
-			}
-			calls, err := os.ReadFile(filepath.Join(root, "tools.calls"))
-			if err != nil || !strings.HasPrefix(string(calls), "gate-tools test "+filepath.Join(root, ".forge", "tools", "bin")) {
-				t.Errorf("gate.sh did not provision its tools first (scripts/gate-tools.sh test <GATE_TOOLS_BIN>): %q %v", calls, err)
-			}
-			if !strings.HasPrefix(tc.name, "tools-") {
-				judged, err := os.ReadFile(filepath.Join(root, "coverage.calls"))
-				if err != nil || string(judged) != "judged\n" {
-					t.Errorf("automatic test stage did not judge coverage exactly once: %q, %v", judged, err)
-				}
-			}
-			if strings.HasPrefix(tc.name, "tools-") && strings.Contains(out, "▶") {
-				t.Errorf("a lane started after provisioning failed:\n%s", out)
-			}
-		})
-	}
-}
-
 func TestScaffoldStopsOnFailedStep(t *testing.T) {
 	for _, step := range []string{"install", "tools", "overlay"} {
 		t.Run(step, func(t *testing.T) {

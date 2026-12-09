@@ -34,6 +34,7 @@ func TestBundleFilesCarryEveryRepoPage(t *testing.T) {
 		"docs/runbooks/alerts/error-rate_gen.md": "---\nname: alerts/error-rate\ndescription: Errors.\nkind: alert\nbinds:\n  alerts: [error-rate]\n---\n\n# Error rate\n",
 		"docs/runbooks/services/orders.md":       "---\nname: services/orders\ndescription: Orders.\nkind: service\nbinds:\n  services: [orders]\n---\n\nOurs.\n",
 		"docs/runbooks/notes/postgres.md":        "# Postgres failover\n\nSteps.\n",
+		"docs/runbooks/notes/recovery.md":        "---\nname: notes/recovery_gen\ndescription: Recovery notes.\n---\n\nSteps.\n",
 		"docs/runbooks/README.md":                "# Conventions\n",
 		"docs/runbook.md":                        "# Shop runbook\n\nOld notes.\n",
 	})
@@ -47,7 +48,7 @@ func TestBundleFilesCarryEveryRepoPage(t *testing.T) {
 		paths = append(paths, f.Path)
 		byPath[f.Path] = f.Data
 	}
-	want := []string{"runbooks/alerts/error-rate_gen.md", "runbooks/index.json", "runbooks/notes/postgres.md", "runbooks/runbook.md", "runbooks/services/orders.md"}
+	want := []string{"runbooks/alerts/error-rate_gen.md", "runbooks/index.json", "runbooks/notes/postgres.md", "runbooks/notes/recovery_gen.md", "runbooks/runbook.md", "runbooks/services/orders.md"}
 	if strings.Join(paths, ",") != strings.Join(want, ",") {
 		t.Fatalf("files = %v, want %v (README.md is the conventions page, not a page)", paths, want)
 	}
@@ -82,6 +83,9 @@ func TestBundleFilesCarryEveryRepoPage(t *testing.T) {
 	}
 	if e := got["notes/postgres"]; e.Generated || e.Path != "docs/runbooks/notes/postgres.md" {
 		t.Errorf("notes entry = %+v", e)
+	}
+	if e := got["notes/recovery_gen"]; e.Generated || e.Path != "docs/runbooks/notes/recovery.md" || e.File != "runbooks/notes/recovery_gen.md" {
+		t.Errorf("owned _gen entry = %+v", e)
 	}
 }
 

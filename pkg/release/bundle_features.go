@@ -372,6 +372,11 @@ const CapabilityEnforcesPromotionChecks = "enforces-promotion-checks"
 // a bundle built for no control plane (the machine ledger) carries none.
 const CapabilityServesDashboardFilterParams = "serves-dashboard-filter-params"
 
+// CapabilityServesRunbookView advertises a console runbooks view that resolves
+// alert IDs and environment scope. Accepting runbook assets alone is not enough
+// to enable automatic alert links. This is not a bundle document feature.
+const CapabilityServesRunbookView = "serves-runbook-view"
+
 // CapabilityCollectsTelemetry is advertised beside the bundle features by a
 // control plane that COLLECTS a hosted env's declared telemetry
 // (Shape.Telemetry): its platform agent scrapes, receives and tails the

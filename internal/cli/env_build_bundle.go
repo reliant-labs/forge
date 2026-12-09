@@ -290,6 +290,7 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 	if err != nil {
 		return bundleWriteOutcome{}, err
 	}
+	fillRunbookURLs(doc.Shape.Alerts, runbookConsole(projectDir, doc.entities), env, reader)
 	// The service catalog is a layer artifact with the same rule: a control
 	// plane whose layer validator predates it refuses the WHOLE bundle.
 	var withheld bool

@@ -40,11 +40,13 @@ is configured (``FORGE_ML_LEDGER_URL`` and ``FORGE_ML_LEDGER_TOKEN_FILE``, and
   claim from a superseded attempt is moved to ``orphaned/`` and never
   resumed). ``FORGE_ML_LEDGER=required`` refuses to fall back
   (``LedgerUnavailableError``).
-- **Resume binds to this run's own storage**: a checkpoint the ledger hands
-  out is used only when its manifest lies inside this checkpoint root and its
-  manifest digest matches; every shard's digest is checked at load. Anything
-  else is refused, with a warning, and resume falls back to the published
-  records on disk.
+- **Resume is bound to this run's own storage** (decision 8, option c): a
+  candidate (the checkpoint the ledger hands out, or a record on disk) is used
+  only when its manifest and every shard lie inside this checkpoint root, the
+  manifest has the recorded digest and every shard's sha256 matches the
+  manifest. Anything else is refused with a warning, and resume falls back to
+  the newest candidate that passes. ``FORGE_CHECKPOINT_DIR`` must lie inside
+  the root.
 
 Without a ledger configured, or with ``off``, the layout and behaviour above
 the ledger section are exactly as before.
@@ -267,6 +269,11 @@ class CheckpointStore:
         self._ledger_resume: Optional[L.ResumePoint] = None
         self._superseded: Optional[str] = None
         self._degraded_warned = False
+        # Resume verification, cached by (manifest path, digest): a manifest
+        # is hashed once, and a refused candidate is logged once.
+        self._verified_manifests: set = set()
+        self._refused_manifests: Dict[Tuple[str, str], str] = {}
+        self._refused_logged: set = set()
         if self._ledger.configured:
             self._client = ledger_client or L.Client(self._ledger)
             env_inc = os.environ.get("FORGE_INCARNATION", "").strip().lower()
@@ -276,6 +283,11 @@ class CheckpointStore:
                 self.incarnation = env_inc
             elif run.identity.rank == 0:
                 self.incarnation = uuid.uuid4().hex
+            if not self._inside_root(self._base_dir):
+                raise ValueError(
+                    f"FORGE_CHECKPOINT_DIR ({self._base_dir}) is outside the checkpoint root ({self.root}): with "
+                    "a ledger, resume is bound to the run's own root, so a checkpoint there could never resume"
+                )
             if run.identity.rank == 0:
                 self._begin(self._ledger.timeout)
 
@@ -733,45 +745,83 @@ class CheckpointStore:
         """The newest published checkpoint, or the one ``FORGE_RESUME_FROM``
         names (a publish record or a manifest); None when there is none.
 
-        With a ledger, the checkpoint it handed this attempt competes with the
-        records on disk, newest step first (a tie goes to the ledger's), and
-        is used only when it lies inside this checkpoint root with a matching
-        manifest digest."""
+        With a ledger, resume is bound to this run's own storage (decision 8):
+        the checkpoint the ledger handed this attempt competes with the records
+        on disk, newest step first (a tie goes to the ledger's), and a
+        candidate is used only when its manifest and every shard lie inside
+        this checkpoint root, its manifest has the recorded digest, and every
+        shard's sha256 matches the manifest. A candidate that fails is
+        refused, logged, and the next newest is tried."""
         override = os.environ.get("FORGE_RESUME_FROM", "").strip()
         if override:
             return self._read_published(Path(override))
         pubs = self.published()
-        best = pubs[-1] if pubs else None
-        ledger = self._ledger_checkpoint()
-        if ledger is not None and (best is None or ledger.step >= best.step):
-            return ledger
-        return best
-
-    def _ledger_checkpoint(self) -> Optional[PublishedCheckpoint]:
-        """The ledger's resume point, bound to this run's own storage: a
-        ``file:`` URI inside the checkpoint root whose manifest has the digest
-        the ledger recorded. Anything else is refused with a warning."""
+        if not self.ledger_active:
+            return pubs[-1] if pubs else None
+        # (step, the ledger's first on a tie, source, loader)
+        cands: List[Tuple[int, int, str, Callable[[], PublishedCheckpoint]]] = [
+            (c.step, 0, str(c.manifest_path), lambda c=c: c) for c in pubs
+        ]
         r = self._ledger_resume
-        if r is None:
-            return None
-        why = ""
-        parsed = urllib.parse.urlparse(r.uri)
-        path = Path(urllib.parse.unquote(parsed.path))
-        root = Path(os.path.realpath(self.root))
-        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
-            why = "it is not a file in this checkpoint root"
-        elif not Path(os.path.realpath(path)).is_relative_to(root):
-            why = f"it lies outside this checkpoint root ({root})"
-        elif not r.manifest_digest:
-            why = "the ledger recorded no manifest digest"
-        if not why:
+        if r is not None:
+            cands.append((r.step, 1, r.uri, lambda r=r: self._ledger_manifest(r)))
+        for step, _, source, get in sorted(cands, key=lambda c: (c[0], c[1]), reverse=True):
             try:
-                return self._read_manifest(path, r.manifest_digest)
+                return self._verified(get())
             except (OSError, ValueError, KeyError, CheckpointError) as e:
-                why = str(e)
-        _log.warning("reliant_forge.train: not resuming from the ledger's checkpoint step %s (%s): %s",
-                     r.step, r.uri, why)
+                if (step, source) not in self._refused_logged:  # once per candidate
+                    self._refused_logged.add((step, source))
+                    _log.warning("reliant_forge.train: not resuming from checkpoint step %s (%s): %s",
+                                 step, source, e)
         return None
+
+    def _inside_root(self, path: Path) -> bool:
+        return Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(self.root)))
+
+    def _ledger_manifest(self, r: L.ResumePoint) -> PublishedCheckpoint:
+        """The ledger's resume point as a manifest: a ``file:`` URI, read with
+        the digest the ledger recorded."""
+        parsed = urllib.parse.urlparse(r.uri)
+        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+            raise CheckpointError("the ledger's checkpoint is not a file in this checkpoint root")
+        if not r.manifest_digest:
+            raise CheckpointError("the ledger recorded no manifest digest")
+        return self._read_manifest(Path(urllib.parse.unquote(parsed.path)), r.manifest_digest)
+
+    def _verified(self, ckpt: PublishedCheckpoint) -> PublishedCheckpoint:
+        """``ckpt`` when it lies inside this checkpoint root and every shard's
+        sha256 matches its manifest, else CheckpointError. A manifest already
+        verified at this digest is not read again."""
+        key = (str(ckpt.manifest_path), ckpt.manifest_digest)
+        if key in self._verified_manifests:
+            return ckpt
+        if key in self._refused_manifests:
+            raise CheckpointError(self._refused_manifests[key])
+        try:
+            self._verify(ckpt)
+        except (OSError, ValueError, KeyError, CheckpointError) as e:
+            self._refused_manifests[key] = str(e)
+            raise
+        self._verified_manifests.add(key)
+        return ckpt
+
+    def _verify(self, ckpt: PublishedCheckpoint) -> None:
+        root = os.path.realpath(self.root)
+        if not self._inside_root(ckpt.manifest_path):
+            raise CheckpointError(f"its manifest lies outside this checkpoint root ({root})")
+        shards = ckpt.manifest.get("shards")
+        if not isinstance(shards, list) or not shards:
+            raise CheckpointError("its manifest lists no shards")
+        for entry in shards:
+            path = ckpt.directory / str(entry["file"])
+            if not self._inside_root(path):
+                raise CheckpointError(f"shard {entry['file']} lies outside this checkpoint root ({root})")
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            if h.hexdigest() != entry["sha256"]:
+                raise CheckpointError(f"shard {entry['file']} does not match its sha256 in the manifest")
 
     def _read_published(self, path: Path) -> PublishedCheckpoint:
         rec = json.loads(path.read_text())

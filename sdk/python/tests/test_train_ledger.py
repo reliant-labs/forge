@@ -326,7 +326,49 @@ def test_resume_refuses_a_checkpoint_outside_the_runs_storage(tel, tmp_path, led
     a2 = tel.init(attempt=2, checkpoint_root=root)
     ckpt = a2.checkpoints.latest_published()
     assert ckpt.step == 1 and a2.checkpoints.load() == b"mine"
-    assert any("not resuming from the ledger's checkpoint" in r.message for r in caplog.records)
+    assert any("not resuming from checkpoint step 99" in r.message for r in caplog.records)
+
+
+def test_resume_falls_back_past_a_corrupt_shard(tel, tmp_path, ledger_env, fake, caplog):
+    """Every shard's sha256 is checked before resuming, not only the
+    manifest's digest: a damaged newest checkpoint is refused and the newest
+    one that passes is used."""
+    root = _root(tmp_path)
+    a1 = tel.init(attempt=1, checkpoint_root=root)
+    a1.checkpoints.save(1, b"old")
+    newest = a1.checkpoints.save(2, b"new")
+    (newest.path / "shard-0.pt").write_bytes(b"bad")  # the manifest is intact
+    caplog.set_level(logging.WARNING, logger="reliant_forge.train")
+    a2 = tel.init(attempt=2, checkpoint_root=root)
+    assert a2.checkpoints._ledger_resume.step == 2  # the ledger hands out step 2
+    ckpt = a2.checkpoints.latest_published()
+    assert ckpt.step == 1 and a2.checkpoints.load() == b"old"
+    assert sum("does not match its sha256" in r.message for r in caplog.records) == 2  # the ledger's and the record's
+
+
+def test_the_ledger_refuses_a_publish_outside_the_declared_root(tmp_path, fake):
+    tok = tmp_path / "t"
+    tok.write_text(TOKEN)
+    client = L.Client(L.Config("auto", fake.url, str(tok), 1.0))
+    root = (tmp_path / "ckpt").as_uri()
+    client.begin(run_id="r", phase_key="train", attempt=1, incarnation="e" * 32, world_size=1, holder="h",
+                 project="", checkpoint_root=root)
+    for uri in ((tmp_path / "elsewhere" / "manifest.json").as_uri(), root + "/../elsewhere/manifest.json",
+                root + "-sibling/manifest.json"):
+        with pytest.raises(L.LedgerRefused) as e:
+            client.publish(run_id="r", phase_key="train", step=1, attempt=1, epoch=1, incarnation="e" * 32,
+                           manifest_digest="sha256:" + "0" * 64, uri=uri, nbytes=1, world_size=1,
+                           fence=L.FENCE_LEDGER)
+        assert e.value.reason == L.REASON_URI_OUTSIDE_ROOT
+    client.publish(run_id="r", phase_key="train", step=1, attempt=1, epoch=1, incarnation="e" * 32,
+                   manifest_digest="sha256:" + "0" * 64, uri=root + "/attempt-1/manifest.json", nbytes=1,
+                   world_size=1, fence=L.FENCE_LEDGER)
+
+
+def test_checkpoint_dir_outside_the_root_is_refused_with_a_ledger(tel, tmp_path, ledger_env, monkeypatch):
+    monkeypatch.setenv("FORGE_CHECKPOINT_DIR", str(tmp_path / "elsewhere"))
+    with pytest.raises(ValueError, match="outside the checkpoint root"):
+        tel.init(attempt=1, checkpoint_root=_root(tmp_path))
 
 
 # -- a real stale process: SIGSTOP, a newer attempt, SIGCONT ---------------------

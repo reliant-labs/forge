@@ -5,7 +5,9 @@ on http.server in a thread, with faults to inject."""
 from __future__ import annotations
 
 import json
+import posixpath
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -27,7 +29,9 @@ class Ledger:
         self.refused: List[Dict[str, Any]] = []
         self.orphaned: List[Dict[str, Any]] = []
         self.ended: List[Dict[str, Any]] = []
+        # run -> the newest Begin's root; (run, incarnation) -> its root
         self.roots: Dict[str, str] = {}
+        self.inc_roots: Dict[Tuple[str, str], str] = {}
 
     def phase(self, run: str) -> Dict[str, Any]:
         return self.phases.setdefault(run, {"epoch": 0, "incarnation": "", "max_attempt": 0, "superseded_below": 0})
@@ -43,7 +47,7 @@ class Ledger:
             ph["epoch"] += 1
             ph["incarnation"], ph["max_attempt"] = inc, attempt
             self.epochs[(run, inc)] = ph["epoch"]
-            self.roots.setdefault(run, b.get("checkpointRoot", ""))
+            self.roots[run] = self.inc_roots[(run, inc)] = b.get("checkpointRoot", "")
             return 200, self._begun(run, ph["epoch"]), None
 
     def _begun(self, run: str, epoch: int) -> Dict[str, Any]:
@@ -59,6 +63,9 @@ class Ledger:
         run, step, attempt = b["runId"], int(b["step"]), int(b["attempt"])
         with self.lock:
             ph = self.phase(run)
+            root = self.inc_roots.get((run, b["incarnation"])) or self.roots.get(run, "")
+            if not inside(b["uri"], root):
+                return 400, {"code": "invalid_argument", "message": "uri outside the declared root"}, "checkpoint_uri_outside_root"
             row = {"step": step, "attempt": attempt, "uri": b["uri"], "manifestDigest": b["manifestDigest"],
                    "fence": b["fence"], "epoch": b.get("epoch"), "incarnation": b["incarnation"]}
             if b["fence"] == "ML_CHECKPOINT_FENCE_FILE":
@@ -85,6 +92,17 @@ class Ledger:
         with self.lock:
             self.ended.append(b)
         return 200, {}, None
+
+
+def inside(uri: str, root: str) -> bool:
+    """The ledger's root check: same scheme and authority, and a normalised
+    path at or beneath the root's at a "/" boundary."""
+    u, r = urllib.parse.urlparse(uri), urllib.parse.urlparse(root)
+    if not root or (u.scheme, u.netloc) != (r.scheme, r.netloc):
+        return False
+    up = posixpath.normpath(urllib.parse.unquote(u.path))
+    rp = posixpath.normpath(urllib.parse.unquote(r.path)).rstrip("/")
+    return up == rp or up.startswith(rp + "/")
 
 
 class FakeLedger:

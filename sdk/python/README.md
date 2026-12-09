@@ -223,11 +223,14 @@ forge's training runtime sets the variables from an `ml_ledger_token`
   `pending/` and reports it at the next contact; a claim from a superseded attempt
   moves to `orphaned/` and is never resumed. `FORGE_ML_LEDGER=required` refuses to
   fall back and raises `LedgerUnavailableError`.
-- **Resume is bound to this run's storage.** The checkpoint the ledger hands an attempt
-  is used only when its manifest lies inside this checkpoint root with the digest the
-  ledger recorded (every shard's digest is checked at load); otherwise it is refused
-  with a warning and resume falls back to `published/`. With a process group,
-  `load()` is collective: call it from every rank, as `save()`.
+- **Resume is bound to this run's storage** (decision 8). Each candidate, the
+  checkpoint the ledger hands the attempt and every record in `published/`, newest step
+  first, is used only when its manifest and every shard lie inside this checkpoint root,
+  the manifest has the recorded digest, and every shard's sha256 matches the manifest;
+  a candidate that fails is refused with a warning and the next newest is tried. So a
+  stolen ledger token cannot make training load bytes it did not write.
+  `FORGE_CHECKPOINT_DIR` must lie inside the root. With a process group, `load()` is
+  collective: call it from every rank, as `save()`.
 - Every save span carries `ml.checkpoint.fence` (`ledger`, `file` or `none`) and, once
   the ledger answered, `ml.attempt.epoch`. `run.close()` records how the attempt ended.
 

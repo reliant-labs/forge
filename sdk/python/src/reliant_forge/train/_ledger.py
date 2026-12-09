@@ -35,9 +35,23 @@ names, int64 as decimal strings), bearer-authenticated. The control plane's
            endStep?
       resp {}
 
-A refusal is FailedPrecondition with the reason in the
-``x-forge-error-reason`` header: ``attempt_superseded``, ``attempt_fenced``
-or ``checkpoint_step_published``. Every other failure (the network, a 5xx,
+CHECKPOINT ROOTS (decision 8, option c: resume is bound to storage).
+``checkpointRoot`` is the ``file:`` URI of the root the incarnation writes
+under (``FORGE_CHECKPOINT_ROOT``). The ledger records it with the
+incarnation's epoch row, and refuses a ``PublishMlCheckpoint`` (either fence)
+whose ``uri`` does not lie inside the root its incarnation declared at Begin:
+same scheme and authority, and after normalising (``.`` and ``..``
+segments resolved, percent-decoded) a path equal to the root's or beneath it
+at a ``/`` boundary. The refusal is InvalidArgument, reason
+``checkpoint_uri_outside_root``. A file-fenced claim (no epoch) whose
+incarnation never began is checked against the root of the run's newest
+Begin. The SDK binds resume to storage independently: it uses a checkpoint
+only inside its own root with matching manifest and shard digests.
+
+A refusal carries its reason in the ``x-forge-error-reason`` header:
+FailedPrecondition ``attempt_superseded``, ``attempt_fenced`` or
+``checkpoint_step_published``, or InvalidArgument
+``checkpoint_uri_outside_root``. Every other failure (the network, a 5xx,
 Unavailable, Unimplemented from an older control plane, ResourceExhausted,
 an unentitled org, a revoked token) is "unreachable": the caller degrades to
 the file fence (decision 3) and never fails training over it.
@@ -64,6 +78,7 @@ REASON_HEADER = "x-forge-error-reason"
 REASON_SUPERSEDED = "attempt_superseded"
 REASON_FENCED = "attempt_fenced"
 REASON_STEP_PUBLISHED = "checkpoint_step_published"
+REASON_URI_OUTSIDE_ROOT = "checkpoint_uri_outside_root"
 
 FENCE_LEDGER = "ML_CHECKPOINT_FENCE_LEDGER"
 FENCE_FILE = "ML_CHECKPOINT_FENCE_FILE"
@@ -260,5 +275,7 @@ def _error(e: "urllib.error.HTTPError") -> Exception:
     message = str(payload.get("message") or e.reason or "")
     reason = (e.headers.get(REASON_HEADER) if e.headers else None) or ""
     if code == "failed_precondition" and reason in (REASON_SUPERSEDED, REASON_FENCED, REASON_STEP_PUBLISHED):
+        return LedgerRefused(reason, message)
+    if code == "invalid_argument" and reason == REASON_URI_OUTSIDE_ROOT:
         return LedgerRefused(reason, message)
     return LedgerUnreachable(code, message)

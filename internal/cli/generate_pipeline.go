@@ -52,7 +52,9 @@ import (
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/obsdash"
 	"github.com/reliant-labs/forge/internal/projectstore"
+	"github.com/reliant-labs/forge/internal/runbookgen"
 	"github.com/reliant-labs/forge/internal/shellbuildtokens"
+	"github.com/reliant-labs/forge/pkg/runbook"
 )
 
 // GenStep is one ordered unit of the generate pipeline. Steps are pure
@@ -2934,6 +2936,22 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 			return err
 		}
 		fmt.Printf("  ✅ Generated %d observability file(s) under deploy/observability/\n", len(written))
+		// The default runbook pages come from the same input, so a page
+		// never names an alert, service or dashboard the files above lack.
+		var dashboards []string
+		for _, rel := range written {
+			if strings.HasPrefix(rel, obsdash.DashboardsDir+"/") && strings.HasSuffix(rel, ".json") {
+				dashboards = append(dashboards, rel)
+			}
+		}
+		pages, notices, err := runbookgen.Write(ctx.AbsPath, runbookgen.Input{Obs: in, Dashboards: dashboards, Adapters: runbookgen.FindAdapters(ctx.AbsPath)}, ctx.Checksums)
+		if err != nil {
+			return fmt.Errorf("runbook pages: %w", err)
+		}
+		fmt.Printf("  ✅ Generated %d runbook page(s) under %s/\n", len(pages), runbook.Dir)
+		for _, n := range notices {
+			fmt.Fprintf(os.Stderr, "  ⚠️  %s\n", n)
+		}
 		return nil
 	}())
 }

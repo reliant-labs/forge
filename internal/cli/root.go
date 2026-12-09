@@ -343,6 +343,10 @@ path from an empty directory to authored protos, in one call.`,
 	// `component` migrated to the internal/cli/component group (registered
 	// via the factory registry below).
 	rootCmd.AddCommand(newSkillCmd())
+	// `runbook` reads the project's runbook pages (runbook.go): a skill's
+	// file shape, but a separate noun, because a skill teaches a kind of task
+	// and a runbook records what one project knows (docs/proposals/runbooks.md).
+	rootCmd.AddCommand(newRunbookCmd())
 	// `mcp` serves the introspection, skill, lint and generate verbs to an
 	// agent harness over stdio (mcp.go).
 	rootCmd.AddCommand(newMCPCmd())

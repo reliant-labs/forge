@@ -7,8 +7,9 @@ publish and fencing, SDK-written data, launches". This document is the design
 for that deferred piece. The owner accepted the recommendation of each of
 decisions 1–7 on 2026-12-09 ("I accept all 7", 19:53Z), including the narrow
 amendment to reliant-for-ml decision 26
-([Settled](#settled-owner-2026-12-09)). Decision 8 (checkpoint provenance) was
-added in review after the list the owner was shown, and is still open
+([Settled](#settled-owner-2026-12-09)). Decision 8 (checkpoint provenance),
+added in review after that list, was decided the same day (21:17Z) on option
+(c): resume is bound to the run's own storage
 ([section 9](#9-owner-decisions)).
 **Date:** 2026-12-09
 **Related:** [reliant-for-ml.md](reliant-for-ml.md) (§2 item 1, §4.3, §4.5,
@@ -91,9 +92,17 @@ option.
    fenced it**, and a file-fenced claim from an already-superseded attempt is
    recorded as orphaned and never resumable (§4.3).
 
-Decision 8 (checkpoint provenance) is not settled: it was added in review after
-the list above was put to the owner, and its gate in section 9 stands until the
-owner decides it.
+8. **Resume is bound to the run's own storage** (owner, 2026-12-09 21:17Z,
+   option c of decision 8). The SDK resumes from a ledger-published checkpoint
+   only when its URI lies inside the run's own `FORGE_CHECKPOINT_ROOT` and the
+   manifest digest and every shard's sha256 match. Otherwise it refuses that
+   checkpoint, logs it, and falls back to the newest checkpoint that passes. The
+   ledger records the checkpoint root each attempt declares at Begin and rejects
+   a publish whose URI lies outside it. A stolen `ml:ledger` token alone then
+   cannot make training load bytes the training workload did not write; that
+   needs write access to the run's storage. What it can still do is deny
+   availability (a stolen fence) or point resume at genuine but stale state
+   (§8).
 
 ## 1. Current state
 
@@ -740,11 +749,16 @@ a publish atomically. It is kept as the complement of Begin, not a replacement.
     training produced the checkpoint. This is an integrity exposure and can
     lead to unsafe deserialization or code execution if the loader accepts
     executable checkpoint formats.
-  - This proposal provides **no provenance or storage binding** against a
-    stolen environment token. Its scope includes other runs in the same
-    environment, not just the pod's own run. Implementation is blocked on the
-    owner's explicit acceptance of this exposure or a separately reviewed
-    provenance/storage-binding design (decision 8).
+  - **Decided (decision 8, option c): resume is bound to the run's own
+    storage.** The ledger rejects a publish URI outside the checkpoint root
+    the attempt declared at Begin, and the SDK resumes from a ledger-published
+    checkpoint only when its URI lies inside its own `FORGE_CHECKPOINT_ROOT`
+    and the manifest digest and every shard's sha256 match; anything else is
+    refused, logged, and resume falls back to the newest checkpoint that
+    passes. Poisoning then needs write access to the run's storage, not just
+    the token. A stolen token's scope still covers other runs in the same
+    environment for availability: it can steal a fence, or point resume at
+    genuine but stale state.
   - Partial mitigations (not a provenance guarantee):
     - the token is mounted only into declared training workloads;
     - every Begin is an activity event naming the token and holder;
@@ -772,7 +786,8 @@ a publish atomically. It is kept as the complement of Begin, not a replacement.
 
 Decisions 1–7 were decided on 2026-12-09: the owner accepted every
 recommendation below ([Settled](#settled-owner-2026-12-09) records them). The
-options weighed are kept for the record. Decision 8 is still open.
+options weighed are kept for the record. Decision 8 was decided the same day,
+on option (c), below.
 
 | #   | Decision                                        | Options                                                                                                                                                                                                                                                                                                                                                                                                                                       | Recommendation                                                                                                                                                                                                                                                                                                                                                     |
 | --- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -784,18 +799,27 @@ options weighed are kept for the record. Decision 8 is still open.
 | 6   | Supersession from inventory                     | (a) the reconciler raises a phase's `superseded_below` when inventory shows a newer JobSet restart attempt, so a stale attempt is refused even when the new one could not reach the ledger; (b) only `BeginMlAttempt` advances the fence.                                                                                                                                                                                                     | (a), in its own slice after the core. It is the only server-side answer to partition case 3. It moves the fence on evidence the control plane already reads, and it can only refuse, never publish.                                                                                                                                                                |
 | 7   | Resuming from an unfenced checkpoint            | (a) the newest published checkpoint wins whether it was fenced by the ledger or the file, with a file-fenced claim from an already-superseded attempt recorded as orphaned and never resumable; (b) prefer the newest ledger-fenced checkpoint, and use an unfenced one only when there is no fenced one; (c) never resume from an unfenced checkpoint while a ledger is in use.                                                              | (a). An unfenced checkpoint that reaches the ledger from the newest attempt is exactly as safe as every checkpoint is today, and refusing it costs real steps. The orphan rule keeps out the one claim known to be stale. (c) makes a control-plane outage cost a run its progress.                                                                                |
 
-### Decision 8: checkpoint provenance (implementation gate)
+### Decision 8: checkpoint provenance (decided 2026-12-09, option c)
 
 The environment-token design permits checkpoint poisoning and potentially
-unsafe deserialization after token theft (§8). The owner must explicitly
-choose between accepting that integrity exposure for this rollout, or requiring
-an independently reviewed mechanism that binds publishes to legitimate workload
-output and storage before implementation. The former keeps this rollout small
-but trusts every holder of the environment token for checkpoint integrity; the
-latter delays implementation and must also cover disconnected teams and degraded
-publishes. Recommendation: require the provenance/storage-binding design before
-implementation. No acceptance is implied by this proposal or by choosing a
-credential in decision 1; until the owner decides, implementation remains blocked.
+unsafe deserialization after token theft (§8). The options put to the owner:
+
+- **(a)** accept that integrity exposure for this rollout: small, but every
+  holder of the environment token is trusted for checkpoint integrity;
+- **(b)** require an independently reviewed mechanism that binds publishes to
+  legitimate workload output and storage before implementation: delays the
+  ledger, and must also cover disconnected teams and degraded publishes;
+- **(c)** bind resume to the run's own storage now: the SDK resumes from a
+  ledger-published checkpoint only when its URI lies inside the run's own
+  `FORGE_CHECKPOINT_ROOT` and the manifest digest and every shard's sha256
+  match, otherwise refuses it, logs it and falls back to the newest checkpoint
+  that passes; the ledger rejects a publish URI outside the root the attempt
+  declared at Begin.
+
+**Decided (owner, 2026-12-09 21:17Z): (c).** Poisoning then needs write access
+to the run's storage, a stronger compromise than holding the token; a stolen
+token alone is reduced to availability loss or resuming from genuine but stale
+state. A reviewed provenance design (b) remains possible later, additively.
 
 ## 10. Rollout
 

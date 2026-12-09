@@ -405,6 +405,14 @@ var newRules = []rolloutGroup{
 	// it only where lists nest (new in v1.32.0); before that it validated,
 	// so the render keeps it and warns, and this rule is where it gates.
 	{IntroducedIn: "v1.32.0", Grace: &rolloutGrace{Until: "v1.33.0", Reason: "Before nested inventory lists, a field or list path into a declared list validated and silently shipped nothing; warn for a release so each project can declare it under the list (or remove it) before the rule gates"}, Rules: []string{ruleInventoryDeadDeclaration}},
+	// forge lint --runbooks (docs/proposals/runbooks.md §7): runbook pages
+	// judged against the project. The two link rules are info at any pin;
+	// the row is what lets lint.rules raise them.
+	{
+		IntroducedIn: "v1.32.0",
+		Grace:        &rolloutGrace{Until: "v1.33.0", Reason: "Runbook pages, the legacy docs/runbook.md included, were never checked against the project; warn for a release so each team can fix the stale commands, rpcs, alerts and bindings its pages name before the rules gate"},
+		Rules:        runbookRuleIDs(),
+	},
 }
 
 // rolloutLinkFixture is a grace row linked into a test build of the forge

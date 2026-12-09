@@ -177,6 +177,7 @@ func gradableRules() []string {
 	rules = append(rules, dbanalyze.RuleIDs()...)
 	rules = append(rules, staticexport.RuleIDs()...)
 	rules = append(rules, seo.RuleIDs()...)
+	rules = append(rules, runbookRuleIDs()...)
 	return rules
 }
 

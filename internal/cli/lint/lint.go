@@ -66,6 +66,7 @@ type lintFlags struct {
 	guardedFields     bool
 	staticExport      bool
 	seo               bool
+	runbooks          bool
 	tracing           bool
 	vendoredProtos    bool
 	configReach       bool
@@ -243,6 +244,13 @@ Examples:
                                  # on missing descriptions, Open Graph tags,
                                  # alt text. Any other frontend: a "not
                                  # applicable" line
+  forge lint --runbooks          # FAIL on a runbook page (docs/runbooks/)
+                                 # that names a forge command, rpc, alert,
+                                 # service, table or dashboard the project
+                                 # lacks, binds an unknown alert or service,
+                                 # or has a frontmatter key the format lacks
+                                 # (warn-first); list links to missing pages
+                                 # and pages nothing leads to
   forge lint --tracing           # Report where a request's trace is cut (a
                                  # log call that drops the ctx in scope, a
                                  # raw *http.Client or sql.Open, a contract
@@ -353,7 +361,7 @@ func runLintCommand(cmd *cobra.Command, flags lintFlags, args []string) error {
 		return err
 	}
 	defer release()
-	ctx := withSlotWait(cmd.Context(), time.Since(waitStart))
+	ctx := withCommandRoot(withSlotWait(cmd.Context(), time.Since(waitStart)), forgeCommandRoot(cmd))
 	switch {
 	case flags.jsonOut:
 		return runLintJSON(ctx, flags, paths)
@@ -444,6 +452,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().BoolVar(&flags.secrets, "secrets", false, "Judge the platform secrets model per env, with file:line: no ClusterSecretStore/ClusterExternalSecret/PushSecret, ExternalSecret policy (Orphan or Merge, Retain, namespaced store, explicit keys), every Secret a workload reads is produced by exactly one declaration that lists the key, an immutable store name is pinned at 1, an out_of_band_reason that explains, no reasonless OpenBao wildcard read, and (warning) an OpenBao escrowed inside its own cluster. FAILS the build on an error; every message names its escape")
 	cmd.Flags().BoolVar(&flags.guardedFields, "guarded-fields", false, "Flag a scaffolded edit page whose update_mask still names a column declared 'forge:guards' — saving the form writes it raw and bypasses the rpc that owns it, and pages are scaffold-once so 'forge generate' cannot repair them (warnings only)")
 	cmd.Flags().BoolVar(&flags.seo, "seo", false, "For each Next.js or Vite frontend an env publishes as a static site (forge.OnHosted / OnBucket / OnFirebase), run site insights' raw-HTML SEO rules (pkg/siteaudit) over its built public_dir, or, when it is not built, over the head its source declares (index.html, or the Next.js root layout's metadata). FAILS on error findings (a missing title, a canonical to another host, noindex where the site should be indexed; warn-first until the next minor); WARNS on the rest, each with its fix. Every other frontend gets an explicit \"not applicable\" line. The full audit (robots.txt, sitemaps, broken links, rendered DOM, accessibility) is forge site audit")
+	cmd.Flags().BoolVar(&flags.runbooks, "runbooks", false, "Judge the project's runbook pages (docs/runbooks/ and docs/runbook.md) against the project, offline: FAILS on a page that cannot be indexed, a frontmatter key the page format lacks, a binds.alerts or binds.services value naming no alert or service, and a forge command, rpc, alert, service, table or dashboard the body names that does not exist (warn-first until the next minor); lists, as info, links to pages no file has and pages with no binding that nothing links to. Generated *_gen.md pages are not judged. forge runbook lint runs this lane alone")
 	cmd.Flags().BoolVar(&flags.staticExport, "static-export", false, "For each Next.js frontend that must build to a static export (forge.yaml output: static, or bound to forge.OnHosted / OnBucket / OnFirebase in any env), report with file:line what the export cannot serve. FAILS on what next build refuses (a dynamic route without generateStaticParams, server actions, next/headers, next/image without images.unoptimized, a build that is not an export); WARNS on what it silently drops (middleware, non-GET route handlers, ungated rewrites/redirects/headers, a bucket-bound export without trailingSlash). For each Vite frontend bound to a static runtime, FAILS when vite build's outDir is not the env's public_dir or base does not match its base_path, and WARNS on a relative base with a path-based client router. Every other frontend gets an explicit \"not applicable\" line")
 	cmd.Flags().BoolVar(&flags.protoOptions, "proto-options", false, "Flag (forge.v1.*) annotation fields this forge binary's descriptors do not define — a retired or misspelled option field compiles under buf and is read by nothing (warnings only)")
 	cmd.Flags().BoolVar(&flags.vendoredProtos, "vendored-protos", false, "Fail when a vendored proto (proto/forge/v1/forge.proto) differs from the copy embedded in this forge binary — forge's upgrade path does not track these copies, so drift is otherwise invisible")

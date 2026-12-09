@@ -442,6 +442,8 @@ func collectSingleLinterJSON(
 		return report(collectStaticExportJSON(&lintRunCtx{ctx: ctx, cfg: cfg, cwd: cwd}))
 	case flags.seo:
 		return report(collectSEOJSON(&lintRunCtx{ctx: ctx, cfg: cfg, cwd: cwd}))
+	case flags.runbooks:
+		return report(collectRunbooksJSON(&lintRunCtx{ctx: ctx, cfg: cfg, cwd: cwd}))
 	case flags.tracing:
 		// `forge lint --tracing --fix` is the migration: the named lane fixes
 		// its warnings too (--json refuses --fix, so it stays detect-only).

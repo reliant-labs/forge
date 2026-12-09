@@ -1063,6 +1063,25 @@ func lintPipeline() []linterStep {
 			collect: collectSEOJSON,
 		},
 
+		// 13d-sexies-sexies. Runbooks — the project's runbook pages judged
+		// against the project (lint_runbooks.go): a page that names a forge
+		// command, rpc, alert, service, table or dashboard that does not
+		// exist, binds an unknown alert or service, or carries a frontmatter
+		// key the format ignores. Nothing else notices a stale page until an
+		// on-call follows it. GATES on errors (warn-first:
+		// lint_rollout_table.go). Offline; it renders the envs (through the
+		// run's KCL memo) only when a page names an alert that is not built
+		// in. A project with no pages skips it. Scoped by file.
+		{
+			name:  "runbooks lint",
+			gates: true,
+			scope: scopeByFile,
+			shouldRun: func(rc *lintRunCtx) (bool, string) {
+				return rc.cwd != "" && hasRunbooks(rc.cwd), ""
+			},
+			collect: collectRunbooksJSON,
+		},
+
 		// 13d-septies. Guarded-fields — the marker's blind spot. The page
 		// generator honours `forge:guards` for every page it emits, but
 		// pages are WRITE-IF-ABSENT: the natural order (scaffold CRUD,

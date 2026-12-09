@@ -818,17 +818,19 @@ benefits:
       boots from the source's backups replayed to that moment.
     availability: hosted
     use: >-
+      `forge db backups <env>` lists the backups and the restorable window;
+      `forge db restore <env> --to <time>` writes the
       `forge.ManagedDatabase { spec.restore = forge.DatabaseRestore {
       sourceDatabase = "db", pointInTime = "2026-11-10T14:05:00Z" } }`, then
       `forge env deploy <env>`.
     why: >-
       A restore applies once, at creation, and never overwrites the source, so a
-      mistaken one cannot destroy the original; there is no restore button or
-      command. Each database's archive is written by its own workload identity
-      with access to its own stream only. Claimable (unclaimed) databases are
-      not backed up, and a database reports that its backups are not active
-      until the environment's backup store is ready: read deploy status to see
-      whether yours are.
+      mistaken one cannot destroy the original; it is a reviewed declaration,
+      not a button. Each database's archive is written by its own workload
+      identity with access to its own stream only. Claimable (unclaimed)
+      databases are not backed up, and a database reports that its backups are
+      not active until the environment's backup store is ready: `forge db
+      backups <env>` says whether yours are.
     evidence:
       - external: control-plane:internal/operators/manageddatabase/backup.go
       - external: control-plane:internal/operators/manageddatabase/backup_streams.go
@@ -838,6 +840,8 @@ benefits:
       - external: control-plane:deploy/kcl/lib/hosted_deploy.k
       - path: pkg/deploy/v1alpha1/manageddatabase_types.go
       - path: kcl/tiers/tiers_gen.k
+      - command: db backups
+      - command: db restore
 
   - id: schema-behavior-from-columns
     category: data
@@ -2642,6 +2646,39 @@ benefits:
       - id: seo-viewport-missing
         lane: --seo
         bug_class: "No viewport meta tag, so phones render the page at desktop width"
+
+  - id: lint-rules-runbooks
+    category: guardrails
+    title: Runbook staleness rules
+    claim: >-
+      `forge lint --runbooks` checks every runbook page against the project,
+      offline, and names the forge command, rpc, alert, service, table or
+      dashboard a page mentions that no longer exists, before an on-call
+      follows it mid-incident.
+    availability: forge
+    evidence:
+      - command: lint --runbooks
+      - command: runbook lint
+      - path: internal/cli/lint/lint_runbooks.go
+    rules:
+      - id: forge-runbook-invalid-page
+        lane: --runbooks
+        bug_class: "A runbook page whose frontmatter cannot be read, so no index, resolve or agent ever sees it"
+      - id: forge-runbook-unknown-key
+        lane: --runbooks
+        bug_class: 'A misspelled frontmatter key ("bind:"), silently ignored, so the page never binds what it meant to'
+      - id: forge-runbook-unknown-binding
+        lane: --runbooks
+        bug_class: "A page bound to an alert or service the project does not have, so it never comes up when it should"
+      - id: forge-runbook-unknown-name
+        lane: --runbooks
+        bug_class: "A page that tells the on-call to run a command, check an rpc, table or dashboard, or watch an alert that no longer exists"
+      - id: forge-runbook-dangling-link
+        lane: --runbooks
+        bug_class: "A link to a runbook page nobody wrote"
+      - id: forge-runbook-orphan
+        lane: --runbooks
+        bug_class: "A page nothing binds or links to, which only the index ever leads to"
 
   - id: lint-rules-deploy-secrets
     category: guardrails

@@ -90,6 +90,7 @@ forge component search	cmd	allow-version-skew:bool project-dir/C:string
 forge db	group	allow-version-skew:bool project-dir/C:string
 forge db analyze	cmd	all:bool allow-version-skew:bool base:string capture:string dir:string dsn-env:string json:bool project-dir/C:string target:string
 forge db analyze queries	cmd	all:bool allow-version-skew:bool base:string capture:string dir:string dsn-env:string json:bool project-dir/C:string target:string
+forge db backups	cmd	allow-version-skew:bool database:string db:string json:bool project-dir/C:string
 forge db introspect	cmd	allow-version-skew:bool dsn:string format:string project-dir/C:string table:string
 forge db migrate	group	allow-version-skew:bool project-dir/C:string
 forge db migrate force	cmd	allow-version-skew:bool dir:string dsn:string project-dir/C:string
@@ -404,6 +405,7 @@ forge runbook adopt	cmd	allow-version-skew:bool dry-run:bool json:bool project-d
 forge runbook edit	cmd	agent-run:string allow-version-skew:bool base:string cloud-env:string file:string json:bool message/m:string project-dir/C:string source-chat:stringSlice source-issue:stringSlice source-pr:stringSlice source-trace:stringSlice
 forge runbook export	cmd	allow-version-skew:bool cloud-env:string force:bool json:bool project-dir/C:string
 forge runbook index	cmd	allow-version-skew:bool cloud-env:string json:bool project-dir/C:string
+forge runbook lint	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge runbook list	cmd	allow-version-skew:bool cloud-env:string json:bool kind:string project-dir/C:string
 forge runbook log	cmd	allow-version-skew:bool cloud-env:string json:bool limit:int page:string project-dir/C:string
 forge runbook new	cmd	agent-run:string allow-version-skew:bool cloud-env:string file:string json:bool message/m:string project-dir/C:string source-chat:stringSlice source-issue:stringSlice source-pr:stringSlice source-trace:stringSlice

@@ -152,6 +152,34 @@ To read an env's rows, `forge db query <env> "<sql>"` (read-only, no `forge:secr
 
 To undo a bad write in a deployed env, `forge db restore <env> --to <RFC 3339 time>` declares a NEW managed database restored from the source's backups to that moment, beside the source in `deploy/kcl/<env>/main.k` (`--dry-run` prints the edit). The deploy that ships it creates the copy; the app keeps reading the source until you pass the copy's name where the env passes the source's. It never restores over the source.
 
+Before restoring a hosted database, `forge db backups <env> [--database <name>]` shows what a restore can reach, one block per database of the env on Reliant hosting: the recent base backups (time, kind, status, size), the next scheduled one, the retention, whether WAL archiving is healthy, the earliest and latest restorable time, and the `forge db restore <env> --to <time>` command for that window. It reads the control plane (`DeployService.GetManagedDatabase` and the env's status) and changes nothing. The latest restorable time is the moment of the read while WAL archives continuously (`latest_restorable_basis` `continuous`), and the newest completed base backup when it does not (`last_backup`). A free (claimable) database has no backups (`backups_active` false), and a new one has none until its first completes: both are answers, exit 0. `forge db restore` checks `--to` against the same window and warns when it falls outside it.
+
+`--json` prints one document, schema `forge.db.backups/v1`. It is a public shape: fields are added, never renamed or removed.
+
+```json
+{"ok": true, "exit_code": 0, "schema": "forge.db.backups/v1", "environment": "prod",
+ "databases": [{"name": "shop", "phase": "ready", "instances": 1, "storage_gib": 10,
+  "backups_active": true, "retention_days": 7,
+  "earliest_restorable_at": "2026-11-23T03:10:00Z", "latest_restorable_at": "2026-11-30T10:04:07Z",
+  "latest_restorable_basis": "continuous", "wal_archiving_healthy": true,
+  "last_backup": {"at": "2026-11-30T03:12:05Z", "kind": "scheduled", "status": "completed", "size_bytes": 432013312},
+  "last_successful_backup_at": "2026-11-30T03:12:05Z", "next_backup_at": "2026-12-01T03:12:00Z",
+  "backups": [{"at": "2026-11-30T03:12:05Z", "kind": "scheduled", "status": "completed", "size_bytes": 432013312}],
+  "restore_command": "forge db restore prod --to <time>"}]}
+```
+
+- A value the control plane has not observed is absent, never zero (the table prints `-`): `wal_archiving_healthy` with no backup state, the window with no reported floor, `message`, `last_backup_error` and `backup_bytes` (metered backups) when unset. `backups` is `[]` when there are none.
+- `phase` is `provisioning`, `ready`, `degraded`, `failed`, `deleting` or `unknown`; a backup's `status` is `running`, `completed`, `failed` (with `error`) or `unknown`, its `kind` `scheduled`, `first` or `manual`.
+- `restore_command` adds `--database <name>` when the env has several managed databases.
+- `skipped[{name, reason, message}]` names the env's databases not listed: `not_hosted` (a cluster database's backups are CloudNativePG's: `kubectl get backups.postgresql.cnpg.io`) or `not_deployed` (declared since the last deploy).
+- On a refusal `databases` is absent, `error` says why and `reason` is stable:
+
+| Exit | `reason` | Meaning |
+|---|---|---|
+| 0 | | answered: backups, or none yet |
+| 1 | `no_managed_database`, `database_not_found`, `database_not_managed` (a `forge.ExternalDatabase`), `not_hosted`, `not_deployed`, or the control plane's | the request is wrong |
+| 2 | the control plane's, or `no_control_plane_credential` | forge could not look: signed out, unreachable, or a control plane that does not serve the read |
+
 A restore made in the Reliant web app (a hosted database's Backups) creates a *restored database* the platform runs beside the declared ones. It is not in main.k, and it is discarded 14 days after it is ready unless you adopt it. `forge db restore <env> --adopt <restore-id|name>` writes its declaration beside the source, at the copy's size and with its provenance. `--repoint` also switches every reference to the source (`forge.DatabaseRef {name = ...}`, `databaseRef = {name = ...}`, `<source var>.name`) to the copy, and writes nothing unless the render shows every reader moved. `--dry-run` prints the diff, and `--json` gives one `forge.db.restore-adopt/v1` document. The next deploy adopts the copy (its data and id are kept, its expiry stops). The source stays declared, with its data, until you remove it.
 
 `forge db seed apply|status|reset` materializes deterministic dev rows from the applied schema, and `db/seeds/vocab.yaml` teaches it your domain's vocabulary — load the `db/seeding` skill before seeding.

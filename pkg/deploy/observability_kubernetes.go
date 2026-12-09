@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -319,198 +320,356 @@ func ottlPath(root string, keys ...string) string {
 	return b.String()
 }
 
-// inventoryStatements are the OTTL log statements projecting a k8sobjects
-// body onto inventoryFields, inventoryLabels and inventoryLists. They wipe
-// the body before copying anything back, so whatever fails afterwards (a
-// type a path does not expect, an index past a list's end) leaves a field
-// out, never the original body in. A pull body is the object; a watch body
-// is the envelope `{type, object}`, whose type is kept and object projected.
+// inventoryStatements are the OTTL log statement groups projecting a
+// k8sobjects body onto inventoryFields, inventoryLabels and inventoryLists.
+// Each group wipes the body before copying anything back, so whatever fails
+// afterwards (a type a path does not expect, an index past a list's end)
+// leaves a field out, never the original body in. A pull body is the
+// object; a watch body is the envelope `{type, object}`, whose type is kept
+// and object projected.
 //
-// Each declared InventoryObject adds its own fields, labels and lists,
-// applied only to rows whose `k8s.resource.name` attribute (k8sobjects')
-// is that object's resource. objects must have been validated, but what
-// a declared field copies is sanitized whatever was declared. A Node also
-// ships extraNodeLabels (KubernetesInventory.NodeLabels).
+// The first group projects the built-in resources' rows. With declared
+// InventoryObjects, a second group projects theirs: the global allowlist
+// once for all of them, sanitized as a declared field is (only built-in
+// schemas guarantee the global fields' value types), then each object's
+// own fields, labels and lists, applied only to rows whose
+// `k8s.resource.name` attribute (k8sobjects') is that object's resource.
+// The groups' conditions split the rows between them, and a declaration
+// several objects share renders once, scoped to all of them, so the config
+// grows with what is declared, not with how many objects declare it: the
+// training objects render in a quarter of a ConfigMap's 1 MiB
+// (TestClusterCollectorConfigStaysSmall). objects must have been
+// validated, but what a declared field copies is sanitized whatever was
+// declared. A Node also ships extraNodeLabels (KubernetesInventory.NodeLabels).
 func inventoryStatements(objects []InventoryObject, extraNodeLabels ...string) []any {
-	const raw, obj, out = `log.cache["raw"]`, `log.cache["obj"]`, `log.cache["out"]`
-	// Only configured watch resources carry envelopes. A pull CRD can have
-	// its own object and type fields; neither makes it a watch event.
-	watchResources := []string{`log.attributes["k8s.resource.name"] == "events"`}
+	resource := func(op, r string) string {
+		return `log.attributes["k8s.resource.name"] ` + op + " " + strconv.Quote(r)
+	}
+	var builtinConds, declaredConds, declaredWatch []string
 	for _, o := range objects {
+		builtinConds = append(builtinConds, resource("!=", o.Resource))
+		declaredConds = append(declaredConds, resource("==", o.Resource))
 		if o.Mode == "watch" {
-			watchResources = append(watchResources, `log.attributes["k8s.resource.name"] == `+strconv.Quote(o.Resource))
+			declaredWatch = append(declaredWatch, resource("==", o.Resource))
 		}
 	}
-	watch := "(" + strings.Join(watchResources, " or ") + ") and IsMap(" + raw + `["object"]) and IsString(` + raw + `["type"]) and IsMatch(` + raw + `["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$")`
-	watch = "(" + watch + ")"
-	st := []string{
-		"set(" + raw + ", log.body)",
-		"set(log.body, {})",
-		"set(" + obj + ", " + raw + `["object"]) where ` + watch,
-		"set(" + obj + ", " + raw + ") where not " + watch,
-	}
-	and := func(cond string) string {
-		if cond == "" {
-			return ""
-		}
-		return " and " + cond
-	}
-	copyField := func(cond string, path ...string) {
-		src := ottlPath(obj, path...)
-		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil"+and(cond))
-	}
-	// sanitize keeps a declared field's copied value inside the boundary
-	// validation draws only around the paths a declaration names: a map
-	// (a CRD's, or a known one such as a container's state) is flattened
-	// to dotted keys and every key through a forbidden segment deleted,
-	// however deep it sat, maps inside lists included. A flat map (a
-	// quantity map) ships unchanged.
-	sanitize := func(cond, target string) {
-		st = append(st,
-			"flatten("+target+") where IsMap("+target+")"+and(cond),
-			"delete_matching_keys("+target+", "+strconv.Quote(inventoryForbiddenKeyRE)+") where IsMap("+target+")"+and(cond))
-	}
-	// copyDeclared copies a declared field: never a list (a list ships
-	// element by element, declared under lists), and a map sanitized.
-	copyDeclared := func(cond string, path ...string) {
-		src := ottlPath(obj, path...)
-		st = append(st, "set("+ottlPath(out, path...)+", "+src+") where "+src+" != nil and not IsList("+src+")"+and(cond))
-		sanitize(cond, ottlPath(out, path...))
-	}
-	// copyList copies the first max elements of the list at path, each
-	// projected onto fields: single keys in one map literal, nested paths
-	// set one by one into the element. A declared list's fields are all
-	// set one by one, each as copyDeclared copies a field (a list inside
-	// the literal would fail it, and the element with it).
-	copyList := func(cond, key string, path []string, fields [][]string, max int, declared bool) {
-		list := ottlPath(obj, path...)
-		var items []string
-		where := ""
-		if cond != "" {
-			where = " where " + cond
-		}
-		for i := range max {
-			item := fmt.Sprintf(`log.cache["%s_%d"]`, key, i)
-			elem := list + "[" + strconv.Itoa(i) + "]"
-			var kv []string
-			var nested [][]string
-			for _, f := range fields {
-				if len(f) == 1 && !declared {
-					kv = append(kv, strconv.Quote(f[0])+": "+elem+ottlPath("", f[0]))
-				} else {
-					nested = append(nested, f)
-				}
-			}
-			st = append(st, "set("+item+", {"+strings.Join(kv, ", ")+"})"+where)
-			for _, f := range nested {
-				src, dst := ottlPath(elem, f...), ottlPath(item, f...)
-				if !declared {
-					st = append(st, "set("+dst+", "+src+") where "+src+" != nil"+and(cond))
-					continue
-				}
-				st = append(st, "set("+dst+", "+src+") where "+src+" != nil and not IsList("+src+")"+and(cond))
-				sanitize(cond, dst)
-			}
-			items = append(items, item)
-			cmp := "=="
-			if i == max-1 {
-				cmp = ">="
-			}
-			st = append(st, "set("+ottlPath(out, path...)+", ["+strings.Join(items, ", ")+"]) where Len("+list+") "+cmp+" "+strconv.Itoa(i+1)+and(cond))
-		}
-	}
-	// Only built-in schemas guarantee the global fields' value types.
-	// Extra resources use the sanitized path even for the global projection.
-	var builtinConditions []string
-	for _, o := range objects {
-		builtinConditions = append(builtinConditions, `log.attributes["k8s.resource.name"] != `+strconv.Quote(o.Resource))
-	}
-	builtinCond := strings.Join(builtinConditions, " and ")
+	builtin := newInventoryProjection([]string{resource("==", "events")})
 	for _, f := range inventoryFields {
-		copyField(builtinCond, f...)
+		builtin.copyField(f...)
 	}
 	// A Node's labels also ship inventoryNodeLabelRE's keys: copied whole
 	// into the cache, cut to those keys, and only then set into the
 	// projection, before inventoryLabels' keys are copied in beside them.
 	const nodeLabels = `log.cache["node_labels"]`
 	nodeCond := `log.attributes["k8s.resource.name"] == "nodes"`
-	st = append(st,
-		"set("+nodeLabels+", "+ottlPath(obj, "metadata", "labels")+") where IsMap("+ottlPath(obj, "metadata", "labels")+") and "+nodeCond,
+	builtin.add("",
+		"set("+nodeLabels+", "+ottlPath(inventoryObj, "metadata", "labels")+") where IsMap("+ottlPath(inventoryObj, "metadata", "labels")+") and "+nodeCond,
 		"keep_matching_keys("+nodeLabels+", "+strconv.Quote(inventoryNodeLabelRE(extraNodeLabels))+") where IsMap("+nodeLabels+")",
-		"set("+ottlPath(out, "metadata", "labels")+", "+nodeLabels+") where IsMap("+nodeLabels+") and Len("+nodeLabels+") > 0",
+		"set("+ottlPath(inventoryOut, "metadata", "labels")+", "+nodeLabels+") where IsMap("+nodeLabels+") and Len("+nodeLabels+") > 0",
 	)
 	for _, l := range inventoryLabels {
-		copyField(builtinCond, "metadata", "labels", l)
+		builtin.copyField("metadata", "labels", l)
 	}
-	for li, l := range inventoryLists {
-		fields := make([][]string, len(l.fields))
-		for i, f := range l.fields {
-			fields[i] = []string{f}
-		}
-		copyList(builtinCond, fmt.Sprintf("list%d", li), l.path, fields, l.max, false)
+	for _, l := range inventoryLists {
+		builtin.copyList("", l.path, singleKeys(l.fields), l.max, false)
 	}
-	// The statements never depend on validation for what they copy: a
-	// path through a forbidden segment is skipped (validation refuses it
-	// with the reason), and sanitize strips what a copied value holds.
-	split := func(p string) ([]string, bool) {
-		segs := strings.Split(p, ".")
-		for _, s := range segs {
-			if inventoryForbiddenSegments[s] {
-				return nil, false
-			}
-		}
-		return segs, true
+	groups := []any{builtin.group(strings.Join(builtinConds, " and "))}
+	if len(objects) == 0 {
+		return groups
 	}
-	for oi, o := range objects {
-		cond := `log.attributes["k8s.resource.name"] == ` + strconv.Quote(o.Resource)
-		for _, f := range inventoryFields {
-			// Top-level type describes built-in Events, not arbitrary CRDs
-			// or malformed watch envelopes.
-			if len(f) == 1 && f[0] == "type" {
-				continue
-			}
-			copyDeclared(cond, f...)
+	declared := newInventoryProjection(declaredWatch)
+	// Each object's statements test the row's resource, copied once into
+	// the cache.
+	declared.add("", "set("+inventoryResource+", log.attributes[\"k8s.resource.name\"])")
+	for _, f := range inventoryFields {
+		// Top-level type describes built-in Events, not arbitrary CRDs
+		// or malformed watch envelopes.
+		if len(f) == 1 && f[0] == "type" {
+			continue
 		}
-		for _, l := range inventoryLabels {
-			copyDeclared(cond, "metadata", "labels", l)
-		}
-		for li, l := range inventoryLists {
-			fields := make([][]string, len(l.fields))
-			for i, f := range l.fields {
-				fields[i] = []string{f}
-			}
-			copyList(cond, fmt.Sprintf("obj%d_global%d", oi, li), l.path, fields, l.max, true)
-		}
+		declared.copyDeclared("", f...)
+	}
+	for _, l := range inventoryLabels {
+		declared.copyDeclared("", "metadata", "labels", l)
+	}
+	for _, l := range inventoryLists {
+		declared.copyList("", l.path, singleKeys(l.fields), l.max, true)
+	}
+	// Each object's own declarations: its fields, then its labels, then
+	// its lists, as the global projection orders them.
+	var fields, labels, lists inventoryDeclarations
+	for _, o := range objects {
 		for _, f := range o.Fields {
-			if p, ok := split(f); ok {
-				copyDeclared(cond, p...)
+			if p, ok := inventorySafePath(f); ok {
+				fields.add(o.Resource, f, p, nil, 0)
 			}
 		}
 		for _, l := range o.Labels {
-			copyDeclared(cond, "metadata", "labels", l)
+			labels.add(o.Resource, l, nil, nil, 0)
 		}
-		for li, l := range o.Lists {
-			path, ok := split(l.Path)
+		for _, l := range o.Lists {
+			path, ok := inventorySafePath(l.Path)
 			if !ok {
 				continue
 			}
-			var fields [][]string
+			var fs [][]string
 			for _, f := range l.Fields {
-				if p, ok := split(f); ok {
-					fields = append(fields, p)
+				if p, ok := inventorySafePath(f); ok {
+					fs = append(fs, p)
 				}
 			}
-			if len(fields) > 0 {
-				copyList(cond, fmt.Sprintf("obj%d_list%d", oi, li), path, fields, l.Max, true)
+			if len(fs) > 0 {
+				lists.add(o.Resource, l.Path, path, fs, l.Max)
 			}
 		}
 	}
-	st = append(st,
-		`set(log.body["type"], `+raw+`["type"]) where `+watch,
-		`set(log.body["object"], `+out+") where "+watch,
-		"set(log.body, "+out+") where not "+watch,
+	for _, d := range fields.merged() {
+		declared.copyDeclared(d.cond(), d.path...)
+	}
+	for _, d := range labels.merged() {
+		declared.copyDeclared(d.cond(), "metadata", "labels", d.key)
+	}
+	for _, d := range lists.merged() {
+		declared.copyList(d.cond(), d.path, d.fields, d.max, true)
+	}
+	return append(groups, declared.group(declaredConds...))
+}
+
+// inventorySafePath splits a dotted path, refusing one through a forbidden
+// segment. The statements never depend on validation for what they copy:
+// such a path is skipped here (validation refuses it with the reason), and
+// sanitize strips what a copied value holds.
+func inventorySafePath(p string) ([]string, bool) {
+	segs := strings.Split(p, ".")
+	for _, s := range segs {
+		if inventoryForbiddenSegments[s] {
+			return nil, false
+		}
+	}
+	return segs, true
+}
+
+func singleKeys(keys []string) [][]string {
+	out := make([][]string, len(keys))
+	for i, k := range keys {
+		out[i] = []string{k}
+	}
+	return out
+}
+
+// inventoryDeclaration is one field, label or list some declared objects
+// ship, with the resources that declare it.
+type inventoryDeclaration struct {
+	key       string
+	path      []string
+	fields    [][]string
+	max       int
+	resources []string
+}
+
+// cond scopes a declaration's statements to its resources' rows.
+func (d inventoryDeclaration) cond() string {
+	var c []string
+	for _, r := range d.resources {
+		c = append(c, inventoryResource+" == "+strconv.Quote(r))
+	}
+	if len(c) == 1 {
+		return c[0]
+	}
+	return "(" + strings.Join(c, " or ") + ")"
+}
+
+// inventoryDeclarations are one kind of the objects' own declarations, in
+// declaration order.
+type inventoryDeclarations []inventoryDeclaration
+
+func (ds *inventoryDeclarations) add(resource, key string, path []string, fields [][]string, max int) {
+	if len(fields) > 0 {
+		key = fmt.Sprint(key, fields, max)
+	}
+	*ds = append(*ds, inventoryDeclaration{key: key, path: path, fields: fields, max: max, resources: []string{resource}})
+}
+
+// merged renders a declaration several objects make identically once,
+// at its first, scoped to all their rows. The objects' order is kept
+// where it can matter: a declaration whose path is another's, or lies
+// under it, is never merged, so it runs on each row in its object's order.
+func (ds inventoryDeclarations) merged() []inventoryDeclaration {
+	overlaps := func(a, b []string) bool {
+		if len(a) > len(b) {
+			a, b = b, a
+		}
+		return len(a) > 0 && slices.Equal(a, b[:len(a)])
+	}
+	var out []inventoryDeclaration
+	at := map[string]int{}
+	for _, d := range ds {
+		alone := false
+		for _, e := range ds {
+			if e.key != d.key && overlaps(d.path, e.path) {
+				alone = true
+			}
+		}
+		if j, ok := at[d.key]; ok && !alone {
+			if !slices.Contains(out[j].resources, d.resources[0]) {
+				out[j].resources = append(out[j].resources, d.resources[0])
+			}
+			continue
+		}
+		if !alone {
+			at[d.key] = len(out)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+const (
+	inventoryRaw = `log.cache["raw"]`
+	inventoryObj = `log.cache["obj"]`
+	inventoryOut = `log.cache["out"]`
+	// inventoryResource is the row's k8s.resource.name, in the declared
+	// objects' group.
+	inventoryResource = `log.cache["r"]`
+)
+
+// inventoryProjection collects one statement group: the wipe, the copies
+// into inventoryOut, and the body rebuilt from it.
+type inventoryProjection struct {
+	watch string
+	st    []string
+	lists int
+}
+
+// newInventoryProjection starts a group whose rows are watch envelopes
+// when one of watchResources holds. Only configured watch resources carry
+// envelopes: a pull CRD can have its own object and type fields, and
+// neither makes it a watch event.
+func newInventoryProjection(watchResources []string) *inventoryProjection {
+	watch := "false"
+	if len(watchResources) > 0 {
+		watch = "((" + strings.Join(watchResources, " or ") + ") and IsMap(" + inventoryRaw + `["object"]) and IsString(` + inventoryRaw + `["type"]) and IsMatch(` + inventoryRaw + `["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))`
+	}
+	return &inventoryProjection{watch: watch, st: []string{
+		"set(" + inventoryRaw + ", log.body)",
+		"set(log.body, {})",
+		"set(" + inventoryObj + ", " + inventoryRaw + `["object"]) where ` + watch,
+		"set(" + inventoryObj + ", " + inventoryRaw + ") where not " + watch,
+	}}
+}
+
+// group ends the statements, rebuilding the body from the projection, as
+// a transform processor statement group run on the rows where one of
+// conditions holds (every row without any).
+func (p *inventoryProjection) group(conditions ...string) map[string]any {
+	st := append(p.st,
+		`set(log.body["type"], `+inventoryRaw+`["type"]) where `+p.watch,
+		`set(log.body["object"], `+inventoryOut+") where "+p.watch,
+		"set(log.body, "+inventoryOut+") where not "+p.watch,
 	)
-	return strs(st...)
+	g := map[string]any{"context": "log", "statements": strs(st...)}
+	var conds []string
+	for _, c := range conditions {
+		if c != "" {
+			conds = append(conds, c)
+		}
+	}
+	if len(conds) > 0 {
+		g["conditions"] = strs(conds...)
+	}
+	return g
+}
+
+// add appends statements, each also conditioned on cond when it is set.
+func (p *inventoryProjection) add(cond string, st ...string) {
+	for _, s := range st {
+		switch {
+		case cond == "":
+		case strings.Contains(s, " where "):
+			s += " and " + cond
+		default:
+			s += " where " + cond
+		}
+		p.st = append(p.st, s)
+	}
+}
+
+func (p *inventoryProjection) copyField(path ...string) {
+	src := ottlPath(inventoryObj, path...)
+	p.add("", "set("+ottlPath(inventoryOut, path...)+", "+src+") where "+src+" != nil")
+}
+
+// copyDeclared copies a declared field: never a list (a list ships
+// element by element, declared under lists), and a map sanitized.
+func (p *inventoryProjection) copyDeclared(cond string, path ...string) {
+	p.copyDeclaredFrom(cond, ottlPath(inventoryObj, path...), ottlPath(inventoryOut, path...))
+}
+
+// copyDeclaredFrom copies src to dst as copyDeclared does. sanitize keeps
+// the copied value inside the boundary validation draws only around the
+// paths a declaration names: a map (a CRD's, or a known one such as a
+// container's state) is flattened to dotted keys and every key through a
+// forbidden segment deleted, however deep it sat, maps inside lists
+// included. A flat map (a quantity map) ships unchanged. Neither sanitizing
+// statement needs a guard: on a value that is not a map both fail, which
+// the processor's error_mode silent leaves at that.
+func (p *inventoryProjection) copyDeclaredFrom(cond, src, dst string) {
+	p.add(cond,
+		"set("+dst+", "+src+") where "+src+" != nil and not IsList("+src+")",
+		"flatten("+dst+")",
+		"delete_matching_keys("+dst+", "+strconv.Quote(inventoryForbiddenKeyRE)+")")
+}
+
+// copyList copies the first max elements of the list at path, each
+// projected onto fields: single keys in one map literal, nested paths set
+// one by one into the element. A declared list's fields are all set one by
+// one, each as copyDeclared copies a field (a list inside the literal
+// would fail it, and the element with it).
+//
+// Each element is read into its own alias, one per list and index, and
+// projected into its own item, both in the cache. An alias is written once,
+// so an element that is null, or an index past the list's end, leaves its
+// alias unset however a collector's set treats a nil source: an element is
+// never projected from another. Only the statements reading an element and
+// setting the list carry cond: on another resource's row the aliases are
+// never set, the items are built from nothing, and the list is never set
+// from them. The list is every item, cut back to the source's length.
+func (p *inventoryProjection) copyList(cond string, path []string, fields [][]string, max int, declared bool) {
+	list := ottlPath(inventoryObj, path...)
+	var items []string
+	for i := range max {
+		elem := fmt.Sprintf(`log.cache["e%d_%d"]`, p.lists, i)
+		item := fmt.Sprintf(`log.cache["i%d_%d"]`, p.lists, i)
+		items = append(items, item)
+		p.add(cond, "set("+elem+", "+list+"["+strconv.Itoa(i)+"])")
+		if declared {
+			p.add("", "set("+item+", {})")
+			for _, f := range fields {
+				p.copyDeclaredFrom("", ottlPath(elem, f...), ottlPath(item, f...))
+			}
+			continue
+		}
+		var kv []string
+		var nested [][]string
+		for _, f := range fields {
+			if len(f) == 1 {
+				kv = append(kv, strconv.Quote(f[0])+": "+ottlPath(elem, f[0]))
+			} else {
+				nested = append(nested, f)
+			}
+		}
+		// The literal fails on an element that is not a map.
+		p.add("", "set("+item+", {"+strings.Join(kv, ", ")+"}) where IsMap("+elem+")")
+		for _, f := range nested {
+			src := ottlPath(elem, f...)
+			p.add("", "set("+ottlPath(item, f...)+", "+src+") where "+src+" != nil")
+		}
+	}
+	p.lists++
+	dst := ottlPath(inventoryOut, path...)
+	p.add(cond,
+		"set("+dst+", ["+strings.Join(items, ", ")+"]) where Len("+list+") > 0",
+		"delete_index("+dst+", Len("+list+"), "+strconv.Itoa(max)+") where Len("+list+") < "+strconv.Itoa(max))
 }
 
 // KubernetesInventory is what a cluster's ObservabilityAgent record asks
@@ -624,7 +783,7 @@ func (s ObservabilityAgentSpec) ClusterCollectorConfig(c KubernetesInventory) (s
 			// out, and the body was wiped first (inventoryStatements).
 			inventoryProcessor: map[string]any{
 				"error_mode":     "silent",
-				"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(c.Objects, c.NodeLabels...)}},
+				"log_statements": inventoryStatements(c.Objects, c.NodeLabels...),
 			},
 			"resource": map[string]any{"attributes": []any{
 				map[string]any{"key": ClusterNameAttribute, "value": c.Cluster, "action": "upsert"},

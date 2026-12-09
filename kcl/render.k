@@ -2670,6 +2670,19 @@ _agent_inventory = lambda o: any, cluster: str -> any {
     _na.kubernetes_inventory if _na and _na.kubernetes_inventory else o.agent.kubernetes_inventory
 }
 
+# A declared InventoryList as the agent record carries it
+# (pkg/deploy.InventoryList), its nested lists included: three levels, the
+# most kcl/schema.k lets lists nest.
+_inventory_list_leaf = lambda l: InventoryList -> {str:} {
+    {"path": l.path, "fields": l.fields, "max": l.max}
+}
+_inventory_list_mid = lambda l: InventoryList -> {str:} {
+    _inventory_list_leaf(l) | ({"lists": [_inventory_list_leaf(n) for n in l.lists]} if l.lists else {})
+}
+_inventory_list_record = lambda l: InventoryList -> {str:} {
+    _inventory_list_leaf(l) | ({"lists": [_inventory_list_mid(n) for n in l.lists]} if l.lists else {})
+}
+
 # The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
 # KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
 # inventory that applies there is declared and enabled.
@@ -2696,7 +2709,7 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
                 if o.labels:
                     "labels": o.labels
                 if o.lists:
-                    "lists": [{"path": l.path, "fields": l.fields, "max": l.max} for l in o.lists]
+                    "lists": [_inventory_list_record(l) for l in o.lists]
             } for o in _k.objects]
     }} if _k and _k.enabled else {}
 }

@@ -533,6 +533,103 @@
   {
     "body": {
       "object": {
+        "kind": "N",
+        "metadata": {
+          "name": "nested-1"
+        },
+        "spec": {
+          "groups": [
+            {
+              "flavors": [
+                {
+                  "name": "f0",
+                  "resources": [
+                    {
+                      "name": "a",
+                      "q": "1"
+                    },
+                    {
+                      "name": "b",
+                      "q": {
+                        "v": "2"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "f1",
+                  "resources": [
+                    {
+                      "name": "x",
+                      "q": "9"
+                    }
+                  ]
+                },
+                {
+                  "name": "f2",
+                  "resources": [
+                    {}
+                  ]
+                },
+                {
+                  "name": "f3",
+                  "resources": [
+                    {},
+                    {
+                      "name": "y"
+                    }
+                  ]
+                }
+              ]
+            },
+            {},
+            {
+              "flavors": [
+                {},
+                {},
+                {}
+              ]
+            },
+            {}
+          ]
+        }
+      },
+      "type": "ADDED"
+    },
+    "resource": "ns"
+  },
+  {
+    "body": {
+      "object": {
+        "kind": "N",
+        "metadata": {
+          "name": "nested-2"
+        },
+        "spec": {
+          "groups": [
+            {
+              "flavors": [
+                {
+                  "name": "g",
+                  "resources": [
+                    {
+                      "name": "z",
+                      "q": "0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "type": "ADDED"
+    },
+    "resource": "ns"
+  },
+  {
+    "body": {
+      "object": {
         "kind": "K",
         "metadata": {
           "name": "null-elements",
@@ -611,6 +708,54 @@
       }
     },
     "resource": "deployments"
+  },
+  {
+    "body": {
+      "object": {
+        "kind": "N",
+        "metadata": {
+          "name": "nested-null"
+        },
+        "spec": {
+          "groups": [
+            {
+              "flavors": [
+                {
+                  "name": "f0",
+                  "resources": [
+                    {
+                      "name": "a",
+                      "q": "1"
+                    },
+                    {}
+                  ]
+                },
+                {},
+                {
+                  "name": "f2",
+                  "resources": [
+                    {},
+                    {
+                      "name": "d"
+                    }
+                  ]
+                }
+              ]
+            },
+            {},
+            {
+              "flavors": [
+                {
+                  "name": "g"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "type": "ADDED"
+    },
+    "resource": "ns"
   },
   {
     "body": {

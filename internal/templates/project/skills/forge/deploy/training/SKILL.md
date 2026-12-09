@@ -162,8 +162,22 @@ _obs = forge.Observability {
                 forge.InventoryList {path = "spec.podSets", fields = ["name", "count"]}
                 forge.InventoryList {path = "status.admission.podSetAssignments", fields = ["name", "count", "flavors", "resourceUsage"]}
                 forge.InventoryList {path = "status.schedulingStats.evictions", fields = ["reason", "underlyingCause", "count"]}
+                forge.InventoryList {path = "status.resourceRequests", fields = ["name", "resources"]}   # a quantity map ships whole
             ]
         }
+        forge.InventoryObject {                                   # with Kueue only: quota and usage
+            group = "kueue.x-k8s.io", resource = "clusterqueues"
+            fields = ["spec.cohort", "spec.cohortName", "spec.queueingStrategy", "spec.stopPolicy", "spec.preemption.withinClusterQueue",
+                      "spec.preemption.reclaimWithinCohort", "status.pendingWorkloads", "status.admittedWorkloads"]
+            lists = [
+                forge.InventoryList {path = "spec.resourceGroups", max = 2, lists = [
+                    forge.InventoryList {path = "flavors", fields = ["name"], max = 4, lists = [
+                        forge.InventoryList {path = "resources", fields = ["name", "nominalQuota", "borrowingLimit", "lendingLimit"], max = 4}]}]}
+                forge.InventoryList {path = "status.flavorsUsage", fields = ["name"], max = 8, lists = [
+                    forge.InventoryList {path = "resources", fields = ["name", "total", "borrowed"], max = 4}]}
+            ]
+        }
+        forge.InventoryObject {group = "kueue.x-k8s.io", resource = "localqueues", fields = ["spec.clusterQueue"]}   # with Kueue only
         forge.InventoryObject {                                   # with JobSet (Trainer brings it)
             group = "jobset.x-k8s.io", resource = "jobsets"
             fields = ["spec.failurePolicy.maxRestarts", "spec.suspend", "status.restarts", "status.restartsCountTowardsMax", "status.terminalState"]
@@ -194,7 +208,9 @@ _obs = forge.Observability {
 ```
 
 Conditions (with `lastTransitionTime`) and events.k8s.io Events ship for every
-row already. Several stacks on several clusters: put the inventory on each
+row already. Quota is lists inside lists: each nested `max` multiplies with the
+ones around it (2 groups x 4 flavors x 4 resources), at most 64 in all; raise a
+max only for a ClusterQueue that has more. Several stacks on several clusters: put the inventory on each
 cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
 
 ## Not built — do not promise

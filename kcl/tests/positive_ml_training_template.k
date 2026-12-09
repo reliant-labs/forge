@@ -16,7 +16,8 @@ WHAT THIS PINS
     OTEL_*) is kept as written;
   * Kueue's cluster-scoped ClusterQueue / ResourceFlavor and Trainer's
     ClusterTrainingRuntime get no namespace; the LocalQueue does;
-  * the five training objects reach the agent record's inventory.
+  * the training objects (with Kueue's ClusterQueue quota, nested lists)
+    reach the agent record's inventory.
 """
 # kcl-args: release_version="v2.0.0"
 
@@ -42,8 +43,26 @@ _training_objects = [
             forge.InventoryList {path = "spec.podSets", fields = ["name", "count"]}
             forge.InventoryList {path = "status.admission.podSetAssignments", fields = ["name", "count", "flavors", "resourceUsage"]}
             forge.InventoryList {path = "status.schedulingStats.evictions", fields = ["reason", "underlyingCause", "count"]}
+            # A quantity map ships whole, as a Node's capacity does.
+            forge.InventoryList {path = "status.resourceRequests", fields = ["name", "resources"]}
         ]
     }
+    forge.InventoryObject {
+        group = "kueue.x-k8s.io", resource = "clusterqueues"
+        fields = ["spec.cohort", "spec.cohortName", "spec.queueingStrategy", "spec.stopPolicy", "spec.preemption.withinClusterQueue", "spec.preemption.reclaimWithinCohort", "status.pendingWorkloads", "status.admittedWorkloads"]
+        lists = [
+            # Quota, three lists deep: 2 groups x 4 flavors x 4 resources.
+            forge.InventoryList {path = "spec.resourceGroups", max = 2, lists = [
+                forge.InventoryList {path = "flavors", fields = ["name"], max = 4, lists = [
+                    forge.InventoryList {path = "resources", fields = ["name", "nominalQuota", "borrowingLimit", "lendingLimit"], max = 4}
+                ]}
+            ]}
+            forge.InventoryList {path = "status.flavorsUsage", fields = ["name"], max = 8, lists = [
+                forge.InventoryList {path = "resources", fields = ["name", "total", "borrowed"], max = 4}
+            ]}
+        ]
+    }
+    forge.InventoryObject {group = "kueue.x-k8s.io", resource = "localqueues", fields = ["spec.clusterQueue"]}
     forge.InventoryObject {
         group = "jobset.x-k8s.io", resource = "jobsets"
         fields = ["spec.failurePolicy.maxRestarts", "spec.suspend", "status.restarts", "status.restartsCountTowardsMax", "status.terminalState"]
@@ -177,4 +196,5 @@ assert_checkpoint_mount_kept = _pod.containers[0].name == "node" and _pod.contai
 assert_checkpoint_run_directory = _env["FORGE_CHECKPOINT_ROOT"].value == "/ckpt/$(FORGE_RUN)" and _tj.spec.trainer.env[0].name == "FORGE_RUN"
 
 _inv = [m for m in _out.manifests if m.kind == "ObservabilityAgent"][0].spec.kubernetesInventory
-assert_inventory_objects = [o.resource for o in _inv.objects] == ["workloads", "jobsets", "trainjobs", "jobs", "pods"]
+assert_inventory_objects = [o.resource for o in _inv.objects] == ["workloads", "clusterqueues", "localqueues", "jobsets", "trainjobs", "jobs", "pods"]
+assert_inventory_quota_nested = _inv.objects[1].lists[0] == {"path": "spec.resourceGroups", "fields": [], "max": 2, "lists": [{"path": "flavors", "fields": ["name"], "max": 4, "lists": [{"path": "resources", "fields": ["name", "nominalQuota", "borrowingLimit", "lendingLimit"], "max": 4}]}]}

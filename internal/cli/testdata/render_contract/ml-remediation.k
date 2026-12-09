@@ -4,7 +4,7 @@ defaults (recommend). The policy lands in `ml_remediation` and, as R9 of
 docs/proposals/ml-remediation.md settles, as the ConfigMap
 forge-ml-remediation (data policy.json, the same document as compact JSON)
 in `manifests`, on the stack's cluster in its namespace, which the env
-already renders, so no second Namespace. No executor, no RBAC.
+already renders, so no second Namespace. No executor.
 """
 # kcl-args: env="prod"
 

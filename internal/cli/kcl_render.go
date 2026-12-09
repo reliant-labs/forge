@@ -864,7 +864,7 @@ type ControlPlaneSecretEntity struct {
 	Cluster          string `json:"cluster"`
 	ConnectedCluster string `json:"connected_cluster,omitempty"`
 	// Kind says what the control plane mints into it ("telemetry_token",
-	// "identity", "identity_machine_key", "identity_jwks").
+	// "ml_ledger_token", "identity", "identity_machine_key", "identity_jwks").
 	Kind string `json:"kind"`
 	// Keys are the data keys the control plane writes.
 	Keys   []string `json:"keys,omitempty"`

@@ -237,6 +237,11 @@ var catalog = []scopeEntry{
 	// personOnlyScopes (an approval card per read), stricter than the
 	// decision asks and a card on every transcript an agent opens.
 	{scope: ScopeObsContentRead, class: ClassSensitive},
+	// A training workload's ledger credential: held by an explicit,
+	// environment-bound grant only (scopeResourceRules), in no bundle, and
+	// never produced by an on-demand exchange, because no person needs it to
+	// act: the control plane mints it into the workload's Secret.
+	{scope: ScopeMLLedger, class: ClassStandard, notElevatable: true},
 }
 
 // entryOf returns scope's catalog row.

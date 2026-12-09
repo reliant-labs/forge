@@ -907,7 +907,8 @@ func TestEnvironmentBinding(t *testing.T) {
 	for _, s := range AllScopes {
 		switch s {
 		case ScopeObsRead, ScopeObsTriage, ScopeDBQuery, ScopeStorageRead, ScopeDeployConfigRead,
-			ScopeChangesRead, ScopeChangesWrite, ScopeChangesLaunch, ScopeVulnRead, ScopeTestsRead, ScopeObsContentRead:
+			ScopeChangesRead, ScopeChangesWrite, ScopeChangesLaunch, ScopeVulnRead, ScopeTestsRead, ScopeObsContentRead,
+			ScopeMLLedger: // required, not optional: TestMLLedgerScope_GrantRules
 			continue
 		}
 		g := Grant{OrgID: "org", Name: "x", Scopes: SetOf(s), ActingUserID: "user", Resource: env}

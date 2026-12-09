@@ -429,6 +429,28 @@ const (
 	// person). It implies nothing and nothing implies it.
 	ScopeRunbooksReview Scope = "runbooks:review"
 
+	// ScopeMLLedger is a training workload's credential for the
+	// training-run ledger (control-plane MlTrainingLedgerService:
+	// BeginMlAttempt, PublishMlCheckpoint, EndMlAttempt;
+	// docs/proposals/ml-training-ledger.md, decision 1). It begins an
+	// attempt of a run, which fences every older attempt's checkpoint
+	// publishes, publishes a checkpoint under the attempt's epoch, and ends
+	// the attempt. It does nothing else: it reads no run back beyond its own
+	// Begin's answer, launches nothing and records no eval.
+	//
+	// It is a WORKLOAD credential, not a person's: it acts as no person, is
+	// in no bundle (an org's CI or an admin never holds it by default), is
+	// never elevated to on demand, and its binding to one environment is
+	// REQUIRED. An unbound ml:ledger would let one leaked training pod fence
+	// the runs of every environment of the org, so an org automation
+	// wildcard never resolves to it, and a daemon's credential cannot carry
+	// it (its binding is a different kind). The control plane mints it into
+	// a forge.ControlPlaneSecret of kind ml_ledger_token; a team without a
+	// connected cluster mints it with --bind-env.
+	//
+	// It implies nothing and nothing implies it.
+	ScopeMLLedger Scope = "ml:ledger"
+
 	// ScopeObsContentRead reads captured GenAI content: the prompt,
 	// completion and tool input/output bodies an env's LLM spans recorded,
 	// stored apart from the spans themselves (genai_content;
@@ -505,6 +527,7 @@ var AllScopes = []Scope{
 	ScopeRunbooksWrite,
 	ScopeRunbooksReview,
 	ScopeObsContentRead,
+	ScopeMLLedger,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

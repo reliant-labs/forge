@@ -96,3 +96,25 @@ func TestShape_ControlPlaneSecretsValidate(t *testing.T) {
 		}
 	}
 }
+
+// An ml_ledger_token is a kind the shape carries, with its two keys, and like
+// every kind but the telemetry token it is delivered by push only.
+func TestShape_ControlPlaneSecretsMLLedgerToken(t *testing.T) {
+	c := cpSecret()
+	c.Name, c.Kind, c.Keys = "reliant-ml-ledger", ControlPlaneSecretMLLedgerToken, []string{"token", "url"}
+	s := Shape{Kind: EnvSelfManaged, ControlPlaneSecrets: []ShapeControlPlaneSecret{c}}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("an ml_ledger_token shape was refused: %v", err)
+	}
+	b, err := s.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"kind":"ml_ledger_token"`) || !strings.Contains(string(b), `"keys":["token","url"]`) {
+		t.Errorf("encoded shape = %s", b)
+	}
+	c.Delivery = ControlPlaneSecretDeliveryStore
+	if err := (Shape{Kind: EnvSelfManaged, ControlPlaneSecrets: []ShapeControlPlaneSecret{c}}).Validate(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a store-delivered ml_ledger_token: want ErrInvalid, got %v", err)
+	}
+}

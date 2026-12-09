@@ -355,7 +355,7 @@ func TestNeverOnDaemonAndElevatable(t *testing.T) {
 	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview}; !reflect.DeepEqual(never, want) {
 		t.Errorf("NeverOnDaemon = %v, want %v", never, want)
 	}
-	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview)
+	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger)
 	for _, scope := range AllScopes {
 		want := ClassOf(scope) != ClassPersonal && !excluded.Has(scope)
 		if got := Elevatable(scope); got != want {

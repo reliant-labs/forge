@@ -15,7 +15,7 @@ Beside its constant, each scope has ONE catalog row (`pkg/accesstoken/catalog.go
 |---|---|---|
 | `personal` | every signed-in person, over their OWN resources; no org grant names it | `reliant:api`, `llm:invoke`, `runs:start`, `inbox:read`, `daemon:manage` |
 | `member` | every member of an org, without a grant, and every credential acting as one (their daemon too) | `obs:read`, `obs:triage`, `tests:write`, `runbooks:read`, `runbooks:write` |
-| `standard` | org authority held by grant, directly or through a bundle | `deploy:write`, `secret:read`, `domain:write`, `tests:read`, `sbom:write`, `runbooks:review` |
+| `standard` | org authority held by grant, directly or through a bundle | `deploy:write`, `secret:read`, `domain:write`, `tests:read`, `sbom:write`, `runbooks:review`, `ml:ledger` |
 | `sensitive` | org authority held ONLY by a grant naming the scope | `secret:write`, `db:query`, `storage:read`, `deploy:config:read`, `identity:manage`, `token:read`, `token:write`, `changes:launch`, `obs:content:read` |
 
 A sensitive scope is one whose leak revoking the token does not undo: it reads secrets or users' data, issues credentials or passwords, or shifts production traffic. A future `billing:write` (changing what an org pays, or how) is sensitive from the day it is added; no such scope exists yet.
@@ -34,7 +34,7 @@ A bundle is a reviewed set of scopes for one kind of holder. A grant row or a to
 
 **No sensitive scope is in any bundle, `admin` included.** An admin is granted each sensitive scope one by one. `accesstoken.ExpandBundle` skips a sensitive scope even if a catalog row listed one, and forge's own tests fail such a row.
 
-Whole credentials join no bundle either: `sourcemaps:write` (registry-only), `mcp:oauth` and `mcp:forge` (an MCP client's token), and the scopes that must be bound to one resource or are a daemon's own (`proxy:port`, `mcp:connector`, `daemon:resume`, `daemon:connect`, `daemon:manage`). Each bundle's expansion validates as a single grant of its holder's shape (`accesstoken.Grant`), unbound.
+Whole credentials join no bundle either: `sourcemaps:write` (registry-only), `mcp:oauth` and `mcp:forge` (an MCP client's token), and the scopes that must be bound to one resource or are a daemon's own (`proxy:port`, `mcp:connector`, `daemon:resume`, `daemon:connect`, `daemon:manage`, and `ml:ledger`, a training workload's ledger credential, which must be bound to one environment). Each bundle's expansion validates as a single grant of its holder's shape (`accesstoken.Grant`), unbound.
 
 The API: `accesstoken.AllBundles`, `accesstoken.ParseBundle("ci")`, `accesstoken.BundleRef(b)` / `accesstoken.ParseBundleRef("bundle:ci")`, `accesstoken.ExpandBundle(b)` (a fresh `Set`), `accesstoken.BundlesOf(scope)`.
 

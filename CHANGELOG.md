@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.32.0] - 2026-12-09
+
+### Added
+
+- **accesstoken:** runbooks:read, runbooks:write and runbooks:review scopes ([#3431](https://github.com/reliant-labs/forge/pull/3431))
+- **runbook:** runbook pages, a generated default set and forge runbook ([#3433](https://github.com/reliant-labs/forge/pull/3433))
+
+### Changed
+
+- forge main is judged by our main gate (refs/notes/ci-full); Actions keeps only Windows on push ([#3429](https://github.com/reliant-labs/forge/pull/3429))
+- quarantine flaky TestResolveCredentialFor_RefusedExchangeIsNoCredential (internal/cloud) ([#3432](https://github.com/reliant-labs/forge/pull/3432))
+- **cli:** drop flaky TestE2ESiteAuditJudgesAFreshSiteBuild ([#3451](https://github.com/reliant-labs/forge/pull/3451))
+
+### Fixed
+
+- **controllertest:** envtest starts from setup-envtest's cache; ciguard builds on windows; drop flaky flux e2e ([#3447](https://github.com/reliant-labs/forge/pull/3447))
+- **merge:** route generated runbook pages through forges merge driver; drop wall-clock flakes ([#3449](https://github.com/reliant-labs/forge/pull/3449))
+
 ## [v1.31.18] - 2026-12-09
 
 ### Changed
@@ -10430,7 +10448,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.31.18...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.32.0...HEAD
+[v1.32.0]: https://github.com/reliant-labs/forge/compare/v1.31.18...v1.32.0
 [v1.31.18]: https://github.com/reliant-labs/forge/compare/v1.31.17...v1.31.18
 [v1.31.17]: https://github.com/reliant-labs/forge/compare/v1.31.16...v1.31.17
 [v1.31.16]: https://github.com/reliant-labs/forge/compare/v1.31.15...v1.31.16

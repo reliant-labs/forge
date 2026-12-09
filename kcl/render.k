@@ -51,6 +51,9 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
                               when there is one
     ml_stacks[]               the declared ML stacks (kcl/ml.k MLStack),
                               present only when declared
+    ml_remediation[]          the declared remediation policies
+                              (kcl/ml.k Remediation), one per stack that
+                              declares one, present only when declared
     evals[]                   the declared eval suites (kcl/eval.k EvalSuite),
                               present only when declared
     manifests[]               the applyable stream: RuntimeClasses,
@@ -3853,6 +3856,11 @@ render = lambda bundle: Bundle -> any {
         # Absent when none is declared, so an env without renders as before.
         if bundle.ml_stacks:
             "ml_stacks": _ml_render(bundle.ml_stacks, _obs_on(bundle))
+        # The declared remediation policies (kcl/ml.k Remediation), one per
+        # stack that declares one. Absent when none, so an env without
+        # renders as before.
+        if _ml_remediation_render(bundle.ml_stacks):
+            "ml_remediation": _ml_remediation_render(bundle.ml_stacks)
         # The declared models (kcl/ml.k Model), which every release cut
         # records by digest. Absent when none, so an env without renders as before.
         if bundle.models:

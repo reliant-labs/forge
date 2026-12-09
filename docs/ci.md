@@ -142,10 +142,7 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   sees the tools of the Actions job it stands for and no more (the unit, cli and guards lanes: buf, migrate, task; a
   test that needs another tool skips there, as on Actions), runs with `CI=true`, and the shards' hang detector is 60m
   per test binary, twice CI's, for a shared host. `internal/ciguard` holds the tool lists to e2e-suite.yml's and
-  ci.yml's and the pins to the workflows'. The integration lanes start once e2e has finished, and every lane runs at a
-  GOMAXPROCS sized to the threads the gate's cgroup may still fork (`GATE_THREADS` overrides it): twelve lanes at Go's
-  defaults ran the main gate's 4096-thread command cgroup out and failed every fork with EAGAIN (control-plane#4765).
-  `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model.
+  ci.yml's and the pins to the workflows'.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge

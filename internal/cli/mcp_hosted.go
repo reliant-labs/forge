@@ -741,6 +741,7 @@ func (h *hostedTools) obsDeps(c hostedCall, stdout, stderr io.Writer) obsDeps {
 			return []obsSuspectDoc{}, "suspect commits need the repository: run `forge obs issue <id> <env>` in it"
 		},
 		OpChanges: noCheckoutOpChanges,
+		Runbooks:  noCheckoutRunbooks,
 	}
 }
 

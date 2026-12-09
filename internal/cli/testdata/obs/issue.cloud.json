@@ -82,6 +82,7 @@
       "pr": 12
     }
   ],
+  "runbooks": [],
   "suggested": [
     "forge obs trace 0af7651916cd43dd8448eb211c80319c prod",
     "forge obs logs prod --trace 0af7651916cd43dd8448eb211c80319c",

@@ -7,10 +7,15 @@ package cli
 //
 //	observability/dashboards/<name>.json   see obsdash.CollectBundleSet
 //	observability/metrics-schema.json      bin/observability/metrics-schema.json
+//	runbooks/index.json, runbooks/<name>[_gen].md
+//	                                       every repo runbook page (docs/runbooks/,
+//	                                       docs/runbook.md): runbookgen.BundleFiles,
+//	                                       contract in pkg/release/runbooks.go
 //
 // Nothing applies them; the control plane reads them when the release is
 // promoted. They are validated when the release is CUT, with file:line errors,
-// because a dashboard that fails in the console is found by a customer.
+// because a dashboard that fails in the console is found by a customer, and a
+// runbook page that fails there is found by whoever is on call.
 
 import (
 	"context"
@@ -25,6 +30,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/bundle"
 	"github.com/reliant-labs/forge/internal/obsdash"
+	"github.com/reliant-labs/forge/internal/runbookgen"
 	"github.com/reliant-labs/forge/pkg/dashspec"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/servicecatalog"
@@ -166,6 +172,39 @@ func dropServiceCatalog(files []bundle.ObservabilityFile) ([]bundle.Observabilit
 	return out, len(out) != len(files)
 }
 
+// withholdRunbooks drops the runbook pages (release.BundleRunbooksPath) from
+// files unless reader is a control plane that POSITIVELY names
+// [release.BundleFeatureRunbooks], and reports whether it dropped any. Default
+// deny, as for the service catalog: a control plane whose layer validator
+// predates runbooks/ refuses the whole bundle, and a nil reader (the machine
+// ledger, or a claimable deploy before it records) may still reach one.
+func withholdRunbooks(files []bundle.ObservabilityFile, reader *release.BundleReader) ([]bundle.ObservabilityFile, bool) {
+	if reader != nil && reader.Supports(release.BundleFeatureRunbooks) {
+		return files, false
+	}
+	out := make([]bundle.ObservabilityFile, 0, len(files))
+	for _, f := range files {
+		if !strings.HasPrefix(f.Path, release.BundleRunbooksPath+"/") {
+			out = append(out, f)
+		}
+	}
+	return out, len(out) != len(files)
+}
+
+// runbooksWithheldNoted holds the envs whose withheld-runbooks note this
+// process has printed (see catalogWithheldNoted).
+var runbooksWithheldNoted sync.Map
+
+// noteRunbooksWithheld prints, once per env, that the runbook pages stayed
+// behind.
+func noteRunbooksWithheld(w io.Writer, env string) {
+	if _, seen := runbooksWithheldNoted.LoadOrStore(env, true); seen {
+		return
+	}
+	fmt.Fprintf(w, "[bundle] Note: the runbook pages were not uploaded: this control plane does not accept them yet (%s), "+
+		"so its console will not show env %s's repo runbooks for this release. The deploy is unaffected.\n", release.BundleFeatureRunbooks, env)
+}
+
 // catalogWithheldNoted holds the envs whose withheld-catalog note this
 // process has printed: a deploy renders the bundle more than once (plan,
 // then write), and the fact is worth saying once.
@@ -185,6 +224,14 @@ func noteServiceCatalogWithheld(w io.Writer, env string) {
 // validate fails a strict write (the build and cut) and is dropped with a
 // warning otherwise.
 func bundleObservabilityFiles(projectDir string, in bundleBuildInputs, entities *KCLEntities) ([]bundle.ObservabilityFile, error) {
+	runbooks, err := runbookgen.BundleFiles(projectDir)
+	if err != nil {
+		if in.StrictObservability {
+			return nil, err
+		}
+		fmt.Fprintf(in.errWriter(), "[bundle] Warning: the bundle carries no runbook pages, because they do not validate:\n%v\n", err)
+		runbooks = nil
+	}
 	set, err := renderedObservabilitySet(projectDir, in.OutputDir, entities)
 	if err != nil {
 		if in.StrictObservability {
@@ -197,8 +244,11 @@ func bundleObservabilityFiles(projectDir string, in bundleBuildInputs, entities 
 		fmt.Fprintf(in.errWriter(), "[bundle] Note: %s\n", n)
 	}
 	files := obsdash.BundleFiles(set)
-	out := make([]bundle.ObservabilityFile, 0, len(files))
+	out := make([]bundle.ObservabilityFile, 0, len(files)+len(runbooks))
 	for _, f := range files {
+		out = append(out, bundle.ObservabilityFile{Path: f.Path, Data: f.Data})
+	}
+	for _, f := range runbooks {
 		out = append(out, bundle.ObservabilityFile{Path: f.Path, Data: f.Data})
 	}
 	raw, readErr := os.ReadFile(filepath.Join(projectDir, filepath.FromSlash(servicecatalog.GeneratedPath)))

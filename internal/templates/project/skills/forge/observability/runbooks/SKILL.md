@@ -98,6 +98,22 @@ rule (`alertname`), the `service` and, for issue alerts, the `issue_id`: pass
 those. Nothing bound is an empty result, not an error. Each page carries its
 `store` (`repo` today), so other stores can join the same documents.
 
+The same query runs where you already look: `forge obs issue <id> <env>` and
+`forge obs alerts check` show a `runbooks` section (`--json`: `runbooks:
+[{name, description, store, path, on}]`) for the issue, its service and the
+alert rule.
+
+## Where pages reach
+
+- **The release.** `forge env build <env> --release <v>` ships every repo page
+  (the legacy `docs/runbook.md` included) under `runbooks/` in the release
+  bundle, so the console shows the pages of the release that is running. A
+  page that does not parse fails the build, naming the file.
+- **The alert.** A rule with no `runbook_url` annotation gets one at render:
+  the console's runbook view for that rule
+  (`…/observability/runbooks?alert=<id>&env=<env>`). Set your own
+  `runbook_url` on a `forge.AlertRule` and it is kept.
+
 ## When to file back
 
 After an investigation, write what you learned when it would have saved you

@@ -174,15 +174,19 @@ type BuildInput struct {
 	// Nil is unknown, not an assertion of independence.
 	Placements []PlacementDeclaration
 	// Observability is the dashboards and the metrics schema the bundle
-	// carries beside its manifests (see [release.BundleObservabilityPrefix]).
+	// carries beside its manifests (see [release.BundleObservabilityPrefix]),
+	// and the other data files that ride the same way: the service catalog
+	// and the runbook pages ([release.BundleRunbooksPath]).
 	// Nothing applies them, so they neither enter the shape nor the config
 	// digest; they do enter the layer, and so the bundle's digest.
 	Observability []ObservabilityFile
 }
 
-// ObservabilityFile is one file under the bundle's observability/ directory.
+// ObservabilityFile is one data file of the bundle's layer: under its
+// observability/ or runbooks/ directory, or one of the forge/ data files.
 type ObservabilityFile struct {
-	// Path is slash-separated and under [release.BundleObservabilityPrefix].
+	// Path is slash-separated and under [release.BundleObservabilityPrefix]
+	// or [release.BundleRunbooksPath], or a forge/ data file.
 	Path string
 	Data []byte
 }
@@ -205,8 +209,9 @@ func observabilityEntries(files []ObservabilityFile) ([]tarEntry, error) {
 		switch {
 		case clean != f.Path || strings.HasPrefix(clean, "/") || strings.Contains(clean, ".."):
 			return nil, fmt.Errorf("%w: observability path %q is not a clean relative path", release.ErrInvalid, f.Path)
-		case clean != release.BundleFrontendDeclarationsPath && clean != release.BundleServiceCatalogPath && !strings.HasPrefix(clean, release.BundleObservabilityPrefix+"/"):
-			return nil, fmt.Errorf("%w: observability path %q is not under %s/", release.ErrInvalid, f.Path, release.BundleObservabilityPrefix)
+		case clean != release.BundleFrontendDeclarationsPath && clean != release.BundleServiceCatalogPath &&
+			!strings.HasPrefix(clean, release.BundleObservabilityPrefix+"/") && !strings.HasPrefix(clean, release.BundleRunbooksPath+"/"):
+			return nil, fmt.Errorf("%w: observability path %q is not under %s/ or %s/", release.ErrInvalid, f.Path, release.BundleObservabilityPrefix, release.BundleRunbooksPath)
 		case seen[clean]:
 			return nil, fmt.Errorf("%w: observability path %q appears twice", release.ErrInvalid, f.Path)
 		}

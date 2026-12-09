@@ -56,6 +56,7 @@ var obsIssueSchema = obsout.Schema{
 		"suspect_commits", "suspect_commits.sha", "suspect_commits.subject", "suspect_commits.author", "suspect_commits.time",
 		"suspect_commits.files", "suspect_commits.pr", "suspect_note",
 		"statements", "statements.purpose", "statements.sql", "statements.params.*",
+		"runbooks", "runbooks.name", "runbooks.description", "runbooks.store", "runbooks.path", "runbooks.on",
 		"suggested",
 	},
 }
@@ -176,7 +177,10 @@ type obsIssueDoc struct {
 	Suspects     []obsSuspectDoc        `json:"suspect_commits"`
 	SuspectNote  string                 `json:"suspect_note,omitempty"`
 	Statements   []obsbackend.Statement `json:"statements,omitempty"`
-	Suggested    []string               `json:"suggested,omitempty"`
+	// Runbooks are the runbook pages bound to the issue, its service or its
+	// env (obs_runbooks.go).
+	Runbooks  []obsRunbookDoc `json:"runbooks"`
+	Suggested []string        `json:"suggested,omitempty"`
 }
 
 // obsIssueSuspects finds the suspect commits of an issue in the developer's
@@ -276,7 +280,7 @@ func runObsIssue(ctx context.Context, d obsDeps, id, env string, o obsIssueOpts)
 		id = res.Issue.ID
 	}
 	res.Issue.Culprit = displayCulprit(res.Issue.Culprit, res.LatestEvent)
-	doc := obsIssueDoc{Scope: obsScope(b.Info(), n), QueryMode: QueryModeStructured, Suspects: []obsSuspectDoc{}, Statements: nil}
+	doc := obsIssueDoc{Scope: obsScope(b.Info(), n), QueryMode: QueryModeStructured, Suspects: []obsSuspectDoc{}, Runbooks: []obsRunbookDoc{}, Statements: nil}
 	doc.Issue = issueRowDoc(res.Issue)
 	if n.Explain {
 		doc.Statements = res.Statements
@@ -331,6 +335,7 @@ func runObsIssue(ctx context.Context, d obsDeps, id, env string, o obsIssueOpts)
 		}
 	}
 	doc.Suspects, doc.SuspectNote = d.suspects()(ctx, d.Stderr, res, commitRange)
+	doc.Runbooks = issueRunbooks(ctx, d.runbooks(), d.Stderr, res.Issue, env)
 	doc.Suggested = o.inst.carrySuggested(issueSuggestions(env, res))
 	doc.Stamp(schemaObsIssue, nil)
 	if done, err := o.out.Emit(d.Stdout, obsIssueSchema, doc, fields); done || err != nil {
@@ -489,6 +494,7 @@ func renderIssue(w io.Writer, doc obsIssueDoc) {
 	} else if doc.SuspectNote != "" {
 		fmt.Fprintf(w, "\n%s\n", doc.SuspectNote)
 	}
+	renderRunbooks(w, doc.Runbooks)
 	renderTimeline(w, i.ID, doc)
 }
 

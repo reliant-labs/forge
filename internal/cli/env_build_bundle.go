@@ -300,6 +300,10 @@ func writeEnvBundle(ctx context.Context, projectDir, env string, in bundleBuildI
 	// So are the dashboards only a control plane that binds filter params
 	// serves (the Overview page's cards): withheld unless this one says so.
 	observability, _ = withholdUnservedDashboards(observability, reader)
+	// So are the runbook pages: runbooks/ is a layer path too.
+	if observability, withheld = withholdRunbooks(observability, reader); withheld && reader != nil {
+		noteRunbooksWithheld(in.errWriter(), env)
+	}
 	// A hosted env's declared telemetry is collected by the platform, so it
 	// rides only to a control plane that collects it (LimitShape drops it
 	// otherwise): say which targets go uncollected rather than drop them

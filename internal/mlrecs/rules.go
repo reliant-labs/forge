@@ -494,9 +494,13 @@ func ruleJobsBypassQueue(c *evalCtx) []Finding {
 	if len(c.inv.Find(mldiscover.KindKueue)) > 0 {
 		ev = append(ev, "kueue: CRDs installed but no controller runs")
 	}
-	summary := "Install Kueue as the stack's queue (forge.Install, pinned; delivery \"bootstrap\" because it ships CRDs, so apply it with `forge env deploy <env> --target kueue`), then give each team a LocalQueue and label jobs with kueue.x-k8s.io/queue-name."
-	if len(c.present(mldiscover.KindJobSet)) == 0 {
-		summary += " The diff also installs JobSet (`--target jobset`), Kueue's unit for multi-pod training."
+	summary := "Install Kueue as the stack's queue (forge.Install of forge's tested chart, with its TrainJob integration and all-or-nothing admission; delivery \"bootstrap\" because it ships CRDs, so apply it with `forge env deploy <env> --target kueue`), then give each team a LocalQueue and label jobs with kueue.x-k8s.io/queue-name."
+	switch {
+	case len(c.present(mldiscover.KindKubeflowTrainer)) > 0:
+	case len(c.present(mldiscover.KindJobSet)) > 0:
+		summary += " The diff also installs Kubeflow Trainer for multi-pod training (TrainJob), its bundled JobSet off because JobSet already runs; apply `--target kubeflow-trainer` before Kueue, so Kueue finds the TrainJob CRD."
+	default:
+		summary += " The diff also installs Kubeflow Trainer for multi-pod training (TrainJob), which brings JobSet; apply `--target kubeflow-trainer` before Kueue, so Kueue finds the TrainJob CRD."
 	}
 	return []Finding{{
 		Confidence: ConfidenceCertain,

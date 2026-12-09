@@ -18,9 +18,10 @@ attempt and the rank, in the names forge's training views read::
         if step % 100 == 0:
             run.checkpoints.save(step, state_dict)  # fenced publish
 
-torch and transformers are optional (``reliant-forge[torch]``, ``[hf]``) and
-imported only when used: ``reliant_forge.train.hf.ReliantCallback``,
-``reliant_forge.train.torch``.
+torch, transformers and lightning are optional (``reliant-forge[torch]``,
+``[hf]``, ``[lightning]``) and imported only when used:
+``reliant_forge.train.torch``, ``reliant_forge.train.hf.ReliantCallback`` and
+``reliant_forge.train.lightning.ReliantCallback``.
 """
 
 from ._attrs import (

@@ -37,6 +37,11 @@ first, so Kueue finds the TrainJob CRD when it starts). Already running? Use
 `forge.Adopt {kind = "kueue"}` / `forge.Adopt {kind = "kubeflow-trainer"}`
 instead; render refuses an Install of a kind in `observed`.
 
+`forge ml discover` (`ml/discover`) writes this for you: on a cluster whose GPU
+Jobs run with no queue, finding `gpu-jobs-bypass-queue` proposes both Installs
+exactly as above (Trainer only where none runs; `jobset = {install = False}`
+where JobSet does), commented out in the proposed ml.k, and adopts what runs.
+
 ## The template
 
 ```python
@@ -134,6 +139,14 @@ _manifests = [
 - The SDK (`reliant_forge.train`) reads `FORGE_RUN`, `FORGE_RESTART_ATTEMPT`
   and `FORGE_CHECKPOINT_ROOT`; `FORGE_ATTEMPT`, `FORGE_CHECKPOINT_DIR` and
   `FORGE_RESUME_FROM` override what it derives.
+- A Lightning or Hugging Face Trainer script needs one line:
+  `callbacks=[ReliantCallback()]` from `reliant_forge.train.lightning`
+  (extra `reliant-forge[lightning]`) or `reliant_forge.train.hf` (`[hf]`). It
+  starts the run, times each optimizer step, logs loss and learning rate, and
+  records the framework's own checkpoint saves and loads as
+  `ml.checkpoint.*` spans (recorded, not fenced: for fenced saves call
+  `run.checkpoints.save` from every rank). The Lightning callback also records
+  the exception that ends a fit. Detail: forge's `sdk/python/README.md`.
 - `ClusterQueue`, `ResourceFlavor`, `Cohort`, `WorkloadPriorityClass`,
   `AdmissionCheck`, `Topology` and `ClusterTrainingRuntime` are cluster-scoped:
   forge writes no namespace onto them.
@@ -203,6 +216,6 @@ cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
   installs nor adopts Kueue (ml-mvp §3.2): not built, because raw Kueue
   installs outside an MLStack are valid today. Kueue leaves such a TrainJob
   unmanaged, so it runs unqueued.
-- `forge ml discover` proposing these Installs from the tested-version table
-  and writing the inventory objects: follow-up of forge#2893.
+- `forge ml discover` writing the inventory objects (it does propose the
+  Installs, below).
 - Run fencing in a ledger, automatic remediation: later phases.

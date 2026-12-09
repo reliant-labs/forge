@@ -178,6 +178,9 @@ type Component struct {
 	Status string `json:"status"`
 	// Owner is OwnerTheirs or OwnerForge.
 	Owner string `json:"owner"`
+	// ForgeComponent is the forge.dev/component label identifying the
+	// Install that rendered this workload, including its subcharts.
+	ForgeComponent string `json:"forge_component,omitempty"`
 	// Version is the image tag (or chart label) of the matched workload.
 	Version string `json:"version,omitempty"`
 	// Namespace and Workload locate the matched object (DaemonSet/nvidia-dcgm-exporter).

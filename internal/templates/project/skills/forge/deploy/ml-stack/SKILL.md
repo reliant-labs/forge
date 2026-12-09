@@ -1,6 +1,6 @@
 ---
 name: deploy/ml-stack
-description: Early access, by request — declare the ML stack of a GPU cluster you run with forge.MLStack (forge.Adopt a component that already runs, forge.Install a pinned chart for what is missing, forge.Accelerators, forge.RecommendationDecision). Policy (discover, adopt, install only what is missing), what render refuses, and what is NOT built (the cluster discovery command, the console ML views, model releases).
+description: Early access, by request — declare the ML stack of a GPU cluster you run with forge.MLStack (forge.Adopt a component that already runs, forge.Install a pinned chart for what is missing, forge.Accelerators, forge.RecommendationDecision). Policy (discover, adopt, install only what is missing), what render refuses, and what is NOT built (the console ML views, model releases); `forge ml discover` proposes the stack.
 ---
 
 # ML stack on a cluster you run (early access)
@@ -91,17 +91,21 @@ lifecycle, a single-cluster Flux applier and control-plane credential delivery
 all apply to it. Until then
 the fields above are the released behaviour; do not tell a user they do not exist.
 
+## Discover first
+
+`forge ml discover` (`ml/discover`) inventories a cluster read-only and proposes
+this file: what runs adopted, `observed` filled in, each install a finding calls
+for commented out.
+
 ## Training runs
 
 Kueue + Kubeflow Trainer from forge's tested charts, queues, a runtime and a
 TrainJob as raw objects, and the inventory that makes runs visible:
-`deploy/training`.
+`deploy/training`. `forge ml discover` proposes those two Installs (or Adopts
+them) when GPU Jobs run unqueued.
 
 ## Not built — do not promise
 
-- A discovery command that inventories a cluster and proposes the ml.k
-  (forge#2893, open). Until it merges there is no such command: write the stack
-  by hand.
 - The console ML views, access request UI, cluster inventory on the collector,
   model releases, previews, evals: design only (`docs/proposals/ml-workloads.md`,
   `reliant-for-ml.md`).

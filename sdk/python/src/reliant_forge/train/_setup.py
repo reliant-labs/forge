@@ -162,16 +162,25 @@ class Instruments:
 _EVENT_NAME_SUPPORTED: Optional[bool] = None
 
 
-def emit_log(logger, event_name: str, body: Any, attributes: Dict[str, Any]) -> None:
-    """Emit one log record named ``event_name``. Older OpenTelemetry APIs have
-    no event name field; there the name rides as attribute ``event.name``."""
+def emit_log(
+    logger, event_name: Optional[str], body: Any, attributes: Dict[str, Any], severity: Any = None
+) -> None:
+    """Emit one log record named ``event_name`` (None: unnamed) at
+    ``severity`` (default INFO). Older OpenTelemetry APIs have no event name
+    field; there the name rides as attribute ``event.name``."""
     global _EVENT_NAME_SUPPORTED
     from opentelemetry._logs import LogRecord, SeverityNumber
 
+    text = None if severity is None else severity.name.rstrip("0123456789")  # ERROR, WARN, ...
+    if severity is None:
+        severity = SeverityNumber.INFO
+    if event_name is None:
+        logger.emit(LogRecord(body=body, attributes=attributes, severity_number=severity, severity_text=text))
+        return
     if _EVENT_NAME_SUPPORTED is not False:
         try:
             rec = LogRecord(
-                body=body, attributes=attributes, event_name=event_name, severity_number=SeverityNumber.INFO
+                body=body, attributes=attributes, event_name=event_name, severity_number=severity, severity_text=text
             )
             _EVENT_NAME_SUPPORTED = True
             logger.emit(rec)
@@ -181,4 +190,6 @@ def emit_log(logger, event_name: str, body: Any, attributes: Dict[str, Any]) -> 
     from opentelemetry.sdk._logs import LogRecord as SDKLogRecord  # pragma: no cover - old APIs
 
     attrs = dict(attributes, **{"event.name": event_name})  # pragma: no cover
-    logger.emit(SDKLogRecord(body=body, attributes=attrs, severity_number=SeverityNumber.INFO))  # pragma: no cover
+    logger.emit(  # pragma: no cover
+        SDKLogRecord(body=body, attributes=attrs, severity_number=severity, severity_text=text)
+    )

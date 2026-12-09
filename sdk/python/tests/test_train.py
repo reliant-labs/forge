@@ -210,11 +210,16 @@ def test_goodput_is_local_only(tel):
 
 def test_core_imports_without_torch():
     code = (
-        "import sys; sys.modules['torch'] = None; sys.modules['transformers'] = None\n"
+        "import sys\n"
+        "for m in ('torch', 'transformers', 'lightning', 'pytorch_lightning'): sys.modules[m] = None\n"
         "from reliant_forge import train\n"
         "r = train.init(run_id='x', configure=False)\n"
         "with r.step(0): pass\n"
         "assert 'torch' not in [m for m in sys.modules if sys.modules[m] is not None]\n"
+        "try:\n"
+        "    import reliant_forge.train.lightning\n"
+        "except ImportError: pass\n"
+        "else: raise AssertionError('reliant_forge.train.lightning imported without lightning')\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
 

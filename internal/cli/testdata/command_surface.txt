@@ -102,7 +102,7 @@ forge db migration new	cmd	allow-version-skew:bool backward-compatible:string br
 forge db migration rebase	cmd	all-pending:bool allow-version-skew:bool dir:string project-dir/C:string
 forge db query	cmd	addr:string allow-version-skew:bool allow-writable-role:bool confirm-env:string database:string file/f:string format:string json:bool max-rows:int project-dir/C:string reason:string sslmode:string timeout:duration workload:string
 forge db reset	cmd	allow-version-skew:bool dir:string dsn:string env:string project-dir/C:string yes:bool
-forge db restore	cmd	allow-version-skew:bool as:string database:string db:string dry-run:bool project-dir/C:string to:string
+forge db restore	cmd	adopt:string allow-version-skew:bool as:string database:string db:string dry-run:bool json:bool project-dir/C:string repoint:bool to:string
 forge db seed	group	allow-version-skew:bool project-dir/C:string
 forge db seed apply	cmd	allow-remote-dsn:bool allow-version-skew:bool dir:string dsn:string env:string project-dir/C:string
 forge db seed reset	cmd	allow-remote-dsn:bool allow-version-skew:bool dir:string dsn:string env:string project-dir/C:string
@@ -402,10 +402,16 @@ forge release where	cmd	allow-version-skew:bool env:string json:bool project-dir
 forge report-bug	cmd	actual:string anonymous:bool dry-run:bool evidence:string expected:string json:bool output/o:string project-dir/C:string severity:string summary:string title:string
 forge runbook	group	allow-version-skew:bool project-dir/C:string
 forge runbook adopt	cmd	allow-version-skew:bool dry-run:bool json:bool project-dir/C:string
-forge runbook index	cmd	allow-version-skew:bool json:bool project-dir/C:string
-forge runbook list	cmd	allow-version-skew:bool json:bool kind:string project-dir/C:string
-forge runbook resolve	cmd	alert:string allow-version-skew:bool env:string issue:string json:bool project-dir/C:string service:string
-forge runbook show	cmd	allow-version-skew:bool json:bool project-dir/C:string
+forge runbook edit	cmd	agent-run:string allow-version-skew:bool base:string cloud-env:string file:string json:bool message/m:string project-dir/C:string source-chat:stringSlice source-issue:stringSlice source-pr:stringSlice source-trace:stringSlice
+forge runbook export	cmd	allow-version-skew:bool cloud-env:string force:bool json:bool project-dir/C:string
+forge runbook index	cmd	allow-version-skew:bool cloud-env:string json:bool project-dir/C:string
+forge runbook list	cmd	allow-version-skew:bool cloud-env:string json:bool kind:string project-dir/C:string
+forge runbook log	cmd	allow-version-skew:bool cloud-env:string json:bool limit:int page:string project-dir/C:string
+forge runbook new	cmd	agent-run:string allow-version-skew:bool cloud-env:string file:string json:bool message/m:string project-dir/C:string source-chat:stringSlice source-issue:stringSlice source-pr:stringSlice source-trace:stringSlice
+forge runbook resolve	cmd	alert:string allow-version-skew:bool cloud-env:string env:string issue:string json:bool project-dir/C:string service:string
+forge runbook revert	cmd	allow-version-skew:bool cloud-env:string json:bool message/m:string project-dir/C:string to:string
+forge runbook review	cmd	allow-version-skew:bool cloud-env:string hash:string json:bool project-dir/C:string revision:string
+forge runbook show	cmd	allow-version-skew:bool cloud-env:string json:bool project-dir/C:string revision:string store:string
 forge scaffold	group	allow-version-skew:bool dry-run:bool project-dir/C:string service:string
 forge scaffold adapter	cmd	allow-version-skew:bool base-url-env:string base-url:bool dry-run:bool kind:string no-generate:bool project-dir/C:string type:string
 forge scaffold binary	cmd	allow-version-skew:bool project-dir/C:string

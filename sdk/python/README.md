@@ -101,6 +101,7 @@ are optional and imported only when used:
 pip install './sdk/python[otlp]'          # core + OTLP/HTTP export
 pip install './sdk/python[otlp,torch]'    # + reliant_forge.train.torch helpers
 pip install './sdk/python[otlp,hf]'       # + the Hugging Face Trainer callback
+pip install './sdk/python[otlp,lightning]' # + the PyTorch Lightning callback
 ```
 
 ```python
@@ -162,6 +163,7 @@ with the run. `ml.rank` is always a point, span or log attribute, never a resour
 | span           | `ml.checkpoint.load`                                       | `ml.checkpoint.step`, `.attempt` (the writer), `.bytes`                                                                   |
 | log record     | `ml.train.step`                                            | `ml.train.step`, `ml.rank`; body `{name: float}` from `run.log`, on `log_rank` (0) only                                   |
 | log record     | `ml.run.params`                                            | `ml.rank`; body: params, world size, framework versions, `mesh.<dim>` sizes and `mesh.coord.<dim>` coordinates            |
+| ERROR log      | (unnamed, from the Lightning callback)                     | `exception.type`, `.message`, `.stacktrace`, `ml.train.step`, `ml.rank`: the exception that ended the fit                 |
 
 Every span carries `ml.rank`. The SDK reports no goodput number: the control plane
 computes time-based goodput from these inputs. `run.goodput()` is a local,
@@ -207,6 +209,39 @@ checkpoint the Trainer wrote as an `ml.checkpoint.save` span (step, bytes). The
 Trainer writes its own checkpoint files, so they are recorded, not fenced; for fenced
 saves call `run.checkpoints.save` yourself.
 
+### PyTorch Lightning
+
+```python
+from reliant_forge.train.lightning import ReliantCallback
+trainer = L.Trainer(..., callbacks=[ReliantCallback()])   # or ReliantCallback(run)
+```
+
+Works with `lightning.pytorch.Trainer` and the standalone `pytorch_lightning.Trainer`,
+even with both installed: the callback subclasses each installed distribution's `Callback`.
+
+| Lightning                                                 | `reliant_forge.train`                                                                                                                             |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setup` (the process group is up)                         | `train.init(**kwargs)` on each rank, unless you passed a run                                                                                      |
+| `on_fit_start`                                            | `ml.train.steps.total` (`max_steps`, else Lightning's estimate); `ml.run.params` with the module's `hparams` and the Trainer's step settings      |
+| first batch after an optimizer step … `global_step` moves | one `run.step`, numbered by `global_step` once taken (1, 2, …, the step a checkpoint saved then carries); accumulation micro-batches belong to it |
+| every `log_every_n_steps`-th step                         | `run.log`: `loss`, `lr-<Optimizer>` (`/pg<n>` per param group, as `LearningRateMonitor` names them), `epoch`, new scalars in `callback_metrics`   |
+| `on_validation_end`, `on_train_end`                       | `run.log` of the validation and epoch-level scalars logged since the last record                                                                  |
+| each batch                                                | `ml.train.samples` by the batch's size                                                                                                            |
+| the strategy's `CheckpointIO` save / load                 | `ml.checkpoint.save` / `.load` span over the write or read, with step, bytes and `ml.checkpoint.duration`; `ml.checkpoint.step` after a save      |
+| `on_exception`                                            | the open step's span records the exception (status ERROR); an ERROR log record with `exception.type`, `.message`, `.stacktrace` and the step      |
+
+Checkpoints go through Lightning's own `CheckpointIO` (`ModelCheckpoint`,
+`trainer.save_checkpoint`, `fit(ckpt_path=)`): the callback wraps it for the fit and
+restores it at teardown, so every save and load is timed where it happens. They are
+Lightning's files, so they are recorded, not fenced (`ml.checkpoint.fenced = false`):
+under DDP Lightning writes one file from rank 0, while a fenced checkpoint needs every
+rank's shard under the shared root. For fenced saves, call `run.checkpoints.save`
+from every rank (for example in your `LightningModule`'s `on_train_batch_end`) and
+resume with `train.torch.resume`. The exception record is the attempt's evidence from
+inside the process; its end reason is attributed by the control plane from the
+orchestrator. Under `strategy="ddp_spawn"` pass no run: the callback is pickled into
+each process and starts the run there.
+
 ### Example
 
 `examples/train_gloo.py` is a CPU DDP (gloo) run of a small MLP using all of the
@@ -227,8 +262,9 @@ The entrypoint is `torchrun`, which reads Kubeflow Trainer's `PET_*` env
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e '.[test]' && .venv/bin/pytest
-# the torch tests (a two-process gloo world) and the HF callback test run when the
-# extras are installed: .venv/bin/pip install -e '.[test,hf]' --extra-index-url https://download.pytorch.org/whl/cpu
+# the torch tests (a two-process gloo world) and the HF and Lightning callback tests
+# run when the extras are installed (CPU torch, no downloads at test time):
+.venv/bin/pip install -e '.[test,hf,lightning]' --extra-index-url https://download.pytorch.org/whl/cpu
 ```
 
 `scripts/ci-python-sdk-test.sh` at the repository root does the same in CI.

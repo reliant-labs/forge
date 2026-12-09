@@ -180,6 +180,8 @@ Before restoring a hosted database, `forge db backups <env> [--database <name>]`
 | 1 | `no_managed_database`, `database_not_found`, `database_not_managed` (a `forge.ExternalDatabase`), `not_hosted`, `not_deployed`, or the control plane's | the request is wrong |
 | 2 | the control plane's, or `no_control_plane_credential` | forge could not look: signed out, unreachable, or a control plane that does not serve the read |
 
+A restore made in the Reliant web app (a hosted database's Backups) creates a *restored database* the platform runs beside the declared ones. It is not in main.k, and it is discarded 14 days after it is ready unless you adopt it. `forge db restore <env> --adopt <restore-id|name>` writes its declaration beside the source, at the copy's size and with its provenance. `--repoint` also switches every reference to the source (`forge.DatabaseRef {name = ...}`, `databaseRef = {name = ...}`, `<source var>.name`) to the copy, and writes nothing unless the render shows every reader moved. `--dry-run` prints the diff, and `--json` gives one `forge.db.restore-adopt/v1` document. The next deploy adopts the copy (its data and id are kept, its expiry stops). The source stays declared, with its data, until you remove it.
+
 `forge db seed apply|status|reset` materializes deterministic dev rows from the applied schema, and `db/seeds/vocab.yaml` teaches it your domain's vocabulary — load the `db/seeding` skill before seeding.
 
 ## Declaring a database's schema in the env (several per project)

@@ -192,6 +192,11 @@ var tier1OwnerRegistry = []tier1OwnerEntry{
 	// retires it, so it too waits for the step to run.
 	{exact: "deploy/observability/dashboard-spec_gen.json", gate: gateObservabilityDashboardsEnabled},
 	{exact: "deploy/observability/alert-defaults_gen.json", gate: gateObservabilityDashboardsEnabled},
+	// The generated runbook pages are written by the same step
+	// (runbookgen.Write), one directory per kind.
+	{glob: "docs/runbooks/alerts/*_gen.md", gate: gateObservabilityDashboardsEnabled},
+	{glob: "docs/runbooks/services/*_gen.md", gate: gateObservabilityDashboardsEnabled},
+	{glob: "docs/runbooks/dependencies/*_gen.md", gate: gateObservabilityDashboardsEnabled},
 
 	{glob: "internal/*/mock_gen.go", gate: gateContractsEnabled},
 	{glob: "internal/*/*/mock_gen.go", gate: gateContractsEnabled},

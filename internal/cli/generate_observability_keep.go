@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/pkg/runbook"
 )
 
 // observabilityDir is where the observability step writes: dashboards, the
@@ -41,11 +42,22 @@ func keepObservabilityOutputs(w io.Writer, projectDir string, failed []envRender
 	return nil
 }
 
-// markObservabilityOutputsKept records every file under deploy/observability/
-// as a Tier-1 target of this run (emitted by forge, deliberately not
-// rewritten) and returns how many there are.
+// markObservabilityOutputsKept records every file under deploy/observability/,
+// and every generated runbook page the same step writes (docs/runbooks/,
+// runbookgen), as a Tier-1 target of this run (emitted by forge, deliberately
+// not rewritten) and returns how many there are.
 func markObservabilityOutputsKept(projectDir string) (int, error) {
-	root := filepath.Join(projectDir, filepath.FromSlash(observabilityDir))
+	kept, err := markKept(projectDir, observabilityDir, func(string) bool { return true })
+	if err != nil {
+		return kept, err
+	}
+	pages, err := markKept(projectDir, runbook.Dir, func(rel string) bool { return strings.HasSuffix(rel, runbook.GeneratedSuffix) })
+	return kept + pages, err
+}
+
+// markKept marks every regular file under dir that keep accepts.
+func markKept(projectDir, dir string, keep func(rel string) bool) (int, error) {
+	root := filepath.Join(projectDir, filepath.FromSlash(dir))
 	kept := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -61,7 +73,10 @@ func markObservabilityOutputsKept(projectDir string) (int, error) {
 		if err != nil {
 			return err
 		}
-		checksums.MarkTier1Target(filepath.ToSlash(rel))
+		if rel = filepath.ToSlash(rel); !keep(rel) {
+			return nil
+		}
+		checksums.MarkTier1Target(rel)
 		kept++
 		return nil
 	})
@@ -72,8 +87,8 @@ func markObservabilityOutputsKept(projectDir string) (int, error) {
 // way out.
 func observabilityKeptWarning(failed []envRenderFailure, kept int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "⚠️  observability dashboards: kept the %d existing file(s) under %s/ as they are, because %d environment(s) did not render. "+
-		"Deriving them without an env would drop the frontends and processes it declares:\n", kept, observabilityDir, len(failed))
+	fmt.Fprintf(&b, "⚠️  observability dashboards: kept the %d existing file(s) under %s/ and %s/ as they are, because %d environment(s) did not render. "+
+		"Deriving them without an env would drop the frontends and processes it declares:\n", kept, observabilityDir, runbook.Dir, len(failed))
 	for _, f := range failed {
 		fmt.Fprintf(&b, "    deploy/kcl/%s: %s\n", f.Env, renderFailureCause(f.Err))
 	}

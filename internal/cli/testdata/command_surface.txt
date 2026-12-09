@@ -399,6 +399,12 @@ forge release show	cmd	allow-version-skew:bool fields:string json:bool limit:int
 forge release verify	cmd	allow-version-skew:bool concurrency:int json:bool project-dir/C:string strict:bool timeout:duration
 forge release where	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string token:string
 forge report-bug	cmd	actual:string anonymous:bool dry-run:bool evidence:string expected:string json:bool output/o:string project-dir/C:string severity:string summary:string title:string
+forge runbook	group	allow-version-skew:bool project-dir/C:string
+forge runbook adopt	cmd	allow-version-skew:bool dry-run:bool json:bool project-dir/C:string
+forge runbook index	cmd	allow-version-skew:bool json:bool project-dir/C:string
+forge runbook list	cmd	allow-version-skew:bool json:bool kind:string project-dir/C:string
+forge runbook resolve	cmd	alert:string allow-version-skew:bool env:string issue:string json:bool project-dir/C:string service:string
+forge runbook show	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge scaffold	group	allow-version-skew:bool dry-run:bool project-dir/C:string service:string
 forge scaffold adapter	cmd	allow-version-skew:bool base-url-env:string base-url:bool dry-run:bool kind:string no-generate:bool project-dir/C:string type:string
 forge scaffold binary	cmd	allow-version-skew:bool project-dir/C:string

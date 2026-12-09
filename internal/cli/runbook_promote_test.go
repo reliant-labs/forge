@@ -192,6 +192,7 @@ func TestRunbookPromotePR(t *testing.T) {
 			want := []string{
 				"git symbolic-ref --quiet refs/remotes/origin/HEAD",
 				"git rev-parse --verify refs/remotes/origin/main^{commit}",
+				"git rev-parse --show-prefix",
 				"git worktree add -b forge/runbook-promote/alerts/error-rate-notes ",
 				"git add -- " + path,
 				"git commit -m docs(runbooks): promote alerts/error-rate-notes to the repo -m",
@@ -208,8 +209,8 @@ func TestRunbookPromotePR(t *testing.T) {
 					t.Errorf("call %d = %q, want prefix %q", i, f.calls[i], w)
 				}
 			}
-			if !strings.HasSuffix(f.calls[4], "-- "+path) {
-				t.Errorf("commit %q does not commit only the page", f.calls[4])
+			if !strings.HasSuffix(f.calls[5], "-- "+path) {
+				t.Errorf("commit %q does not commit only the page", f.calls[5])
 			}
 			if doc.PR == nil || !doc.PR.Committed || doc.PR.Pushed != gh {
 				t.Fatalf("pr = %+v", doc.PR)
@@ -237,7 +238,27 @@ func promoteTestGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestRunbookPromotePRIsolatedBase(t *testing.T) {
+	for _, prefix := range []string{"", "apps/shop"} {
+		t.Run(map[bool]string{true: "nested", false: "root"}[prefix != ""], func(t *testing.T) {
+			testRunbookPromotePRIsolatedBase(t, prefix)
+		})
+	}
+}
+
+func testRunbookPromotePRIsolatedBase(t *testing.T, prefix string) {
 	dir := runbookFixture(t)
+	project := dir
+	if prefix != "" {
+		dirFixture := dir
+		dir = t.TempDir()
+		project = filepath.Join(dir, filepath.FromSlash(prefix))
+		if err := os.MkdirAll(filepath.Dir(project), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(dirFixture, project); err != nil {
+			t.Fatal(err)
+		}
+	}
 	promoteTestGit(t, dir, "init", "-b", "main")
 	promoteTestGit(t, dir, "config", "user.email", "test@example.com")
 	promoteTestGit(t, dir, "config", "user.name", "Test")
@@ -259,12 +280,20 @@ func TestRunbookPromotePRIsolatedBase(t *testing.T) {
 	runbookExec = vulnscan.Exec
 	runbookLookPath = func(string) (string, error) { return "", errors.New("not installed") }
 	t.Cleanup(func() { runbookExec, runbookLookPath = prevExec, prevLook })
-	if _, _, err := runRunbook(t, dir, "promote", "alerts/error-rate-notes", "--pr"); err != nil {
+	if _, _, err := runRunbook(t, project, "promote", "alerts/error-rate-notes", "--pr"); err != nil {
 		t.Fatal(err)
 	}
 	branch := "forge/runbook-promote/alerts/error-rate-notes"
-	if got := promoteTestGit(t, dir, "diff", "--name-only", "refs/remotes/origin/main..."+branch); got != "docs/runbooks/alerts/error-rate-notes.md" {
+	path := filepath.ToSlash(filepath.Join(prefix, "docs/runbooks/alerts/error-rate-notes.md"))
+	if got := promoteTestGit(t, dir, "diff", "--name-only", "refs/remotes/origin/main..."+branch); got != path {
 		t.Fatalf("PR includes unrelated changes: %s", got)
+	}
+	written, err := os.ReadFile(filepath.Join(project, "docs/runbooks/alerts/error-rate-notes.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := promoteTestGit(t, dir, "show", branch+":"+path); got != strings.TrimSpace(string(written)) {
+		t.Fatal("PR page differs from the promoted project page")
 	}
 	if got := promoteTestGit(t, dir, "rev-parse", "HEAD"); got != head {
 		t.Fatal("caller HEAD changed")

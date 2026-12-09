@@ -315,6 +315,13 @@ func promoteOpenPR(ctx context.Context, root, path, branch, title, body string) 
 	if err != nil {
 		return pr, err
 	}
+	// Paths are project-relative, but the isolated worktree starts at the
+	// repository root. Preserve the project prefix for nested Forge projects.
+	prefix, err := runCapture(ctx, runbookExec, root, "git", "rev-parse", "--show-prefix")
+	if err != nil {
+		return pr, err
+	}
+	path = filepath.ToSlash(filepath.Join(strings.TrimSuffix(prefix, "\n"), filepath.FromSlash(path)))
 	tmp, err := os.MkdirTemp("", "forge-runbook-promote-*")
 	if err != nil {
 		return pr, err

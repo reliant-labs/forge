@@ -178,6 +178,10 @@ class Run:
             body["torch.version"] = str(getattr(sys.modules["torch"], "__version__", ""))
         if "transformers" in sys.modules:
             body["transformers.version"] = str(getattr(sys.modules["transformers"], "__version__", ""))
+        for mod in ("lightning", "pytorch_lightning"):
+            if mod in sys.modules:
+                body["lightning.version"] = str(getattr(sys.modules[mod], "__version__", ""))
+                break
         body.update(_mesh_fields(self.mesh, self.identity.rank))
         for k, v in {**(params or {}), **kw}.items():
             body[str(k)] = v if isinstance(v, (bool, int, float, str)) else str(v)

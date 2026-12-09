@@ -1622,11 +1622,15 @@ jobs:
         # The forge `Install forge` put on PATH records the lane (the same
         # source scripts/ci-forge.sh would relink); with none, it builds one.
         run: CI_FORGE="$(command -v forge || true)" scripts/ci-web-runtime-test.sh
-      # The Python SDK's tests (sdk/python, ~15s): they replay the GenAI
-      # golden vectors the Go and web-runtime tests replay, so the three
-      # helpers cannot drift (scripts/ci-python-sdk-test.sh).
+      # The Python SDK's tests (sdk/python, ~2 minutes with the extras): they
+      # replay the GenAI golden vectors the Go and web-runtime tests replay, so
+      # the three helpers cannot drift, and with CPU torch they drive the
+      # Hugging Face Trainer and PyTorch Lightning callbacks through real
+      # tiny fits (scripts/ci-python-sdk-test.sh).
       - name: Python SDK tests (pytest)
         if: ${{ !cancelled() }}
+        env:
+          PYTHON_SDK_EXTRAS: test,torch,hf,lightning
         run: scripts/ci-python-sdk-test.sh
       # Main and the merge queue (this job runs in both): the run the step
       # above recorded, for test-upload.yml.

@@ -193,7 +193,7 @@ func newSkillSearchCmd() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "search <query>",
-		Short: "Search skills across all scopes by keyword (path/name=3, desc/body=1)",
+		Short: "Search skills, and the project's runbook pages, by keyword (path/name=3, desc/body=1)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := args[0]
@@ -201,10 +201,14 @@ func newSkillSearchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			runbooks := searchRunbooks(cmd, query)
 			if jsonOut {
-				return writeSearchJSON(cmd.OutOrStdout(), query, results)
+				return writeSearchJSON(cmd.OutOrStdout(), query, results, runbooks)
 			}
-			return writeSkillSearchText(cmd.OutOrStdout(), query, results)
+			if err := writeSkillSearchText(cmd.OutOrStdout(), query, results); err != nil {
+				return err
+			}
+			return writeRunbookSearchText(cmd.OutOrStdout(), query, runbooks)
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Output JSON instead of a tab-separated table")
@@ -338,17 +342,25 @@ func writeSkillsJSON(w interface{ Write([]byte) (int, error) }, skills []skillMe
 	return enc.Encode(out)
 }
 
-func writeSearchJSON(w interface{ Write([]byte) (int, error) }, query string, results []skillSearchResult) error {
+// writeSearchJSON is `skill search --json`: results stays skills only (each
+// labelled kind "skill"), and runbooks holds the runbook pages (kind
+// "runbook") beside them, so a reader of results is unchanged.
+func writeSearchJSON(w interface{ Write([]byte) (int, error) }, query string, results []skillSearchResult, runbooks []runbookSearchResult) error {
 	type jsonResult struct {
+		Kind  string    `json:"kind"`
 		Score int       `json:"score"`
 		Skill jsonSkill `json:"skill"`
 	}
 	out := struct {
-		Query   string       `json:"query"`
-		Results []jsonResult `json:"results"`
-	}{Query: query, Results: make([]jsonResult, 0, len(results))}
+		Query    string                `json:"query"`
+		Results  []jsonResult          `json:"results"`
+		Runbooks []runbookSearchResult `json:"runbooks"`
+	}{Query: query, Results: make([]jsonResult, 0, len(results)), Runbooks: runbooks}
+	if out.Runbooks == nil {
+		out.Runbooks = []runbookSearchResult{}
+	}
 	for _, r := range results {
-		out.Results = append(out.Results, jsonResult{Score: r.Score, Skill: toJSONSkill(r.Skill)})
+		out.Results = append(out.Results, jsonResult{Kind: "skill", Score: r.Score, Skill: toJSONSkill(r.Skill)})
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

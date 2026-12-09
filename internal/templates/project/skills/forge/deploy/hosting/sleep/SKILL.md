@@ -140,7 +140,9 @@ on a `503`.
   the refused ones. Past 90 seconds it exits with the control plane's
   `Unavailable` answer, reason `database_waking`: run it again. An older forge
   prints that answer at once; run it again in a minute.
-- The console's data browser wakes it the same way and fills in once it is up.
+- Opening the console's data browser can wake it too. The console retries an
+  unavailable read once; if the database is still waking, it shows an error.
+  Wait for the database to wake, then click **Try again**.
 - A database that is **held** answers `database_held` (`FailedPrecondition`):
   nothing is woken, and retrying does not help until the hold ends.
 - Database dashboard panels never wake a database: they show it asleep.

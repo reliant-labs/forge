@@ -6,10 +6,12 @@ and one or more named variants. The control plane decides who gets which variant
 (Everyone, a stable percentage, or a split between variants). This repo decides what
 a change _can_ be: its key, its value type, its variants and its default.
 
-Changes are in **beta** until platform delivery, the readout and the Experiments
-screen have all shipped. The declaration below, the evaluation SDKs and typed
-accessors are released; until the platform delivers an environment's policy to
-an app, every accessor returns the declared default.
+The platform delivers each environment's policy as a versioned snapshot: a static
+site serves it at `/_forge/changes.json`, a hosted backend reads it from a mounted
+file, and an app outside Reliant Cloud fetches it with a `changes:read` token
+([below](#apps-not-on-reliant-hosting)). The console's Experiments page launches,
+ramps and stops a change and shows an experiment's readout. Until a snapshot
+reaches an app, every accessor returns the declared default.
 
 You write that once, in `changes.yaml` at the project root. forge ships it in every
 environment's release and generates typed accessors for your code. The design is in
@@ -215,8 +217,8 @@ snapshot from the control plane instead, with an access token that may read it.
 snapshot (`ChangesService/GetChangesSnapshot`) and nothing else. It acts as no
 person, and `changes:write` and `changes:launch` also allow it.
 
-This needs a control plane that admits `changes:read`: on Reliant cloud, the release
-that carries control-plane#3713. Until your control plane runs it, wait: do not put a
+Reliant cloud admits `changes:read` (control-plane#3713, in control-plane v1.36.0).
+Another control plane needs that release first; until it runs it, wait: do not put a
 broader token (`changes:write`, `obs:read`) in an app to read the snapshot, because it
 can do far more than read it.
 

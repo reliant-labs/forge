@@ -8788,7 +8788,9 @@ schema InventoryObject:
         all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryObject '${resource}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
         all l in labels { l }, "InventoryObject '${resource}': an empty label key"
         all l in lists { l.path != "status.conditions" and l.path != "spec.template.spec.containers" }, "InventoryObject '${resource}': status.conditions and spec.template.spec.containers already ship for every object; remove that list"
-        not _inventory_level_problems(fields, lists, ["status.conditions", "spec.template.spec.containers"]), "InventoryObject '${resource}': ${_inventory_level_problems(fields, lists, ['status.conditions', 'spec.template.spec.containers'])}"
+        # Legacy flat declarations may overlap; only nested lists opt into
+        # the new overlap constraints (pkg/deploy validateInventoryLevel).
+        not any l in lists { l.lists } or not _inventory_level_problems(fields, lists, ["status.conditions", "spec.template.spec.containers"]), "InventoryObject '${resource}': ${_inventory_level_problems(fields, lists, ['status.conditions', 'spec.template.spec.containers'])}"
         not _inventory_cap_problems(lists), "InventoryObject '${resource}': ${_inventory_cap_problems(lists)}"
 
 schema InventoryList:

@@ -237,6 +237,36 @@ func TestClusterCollectorRBACGrantsDeclaredObjects(t *testing.T) {
 	}
 }
 
+func TestInventoryLegacyOverlapsRender(t *testing.T) {
+	for name, o := range map[string]InventoryObject{
+		"duplicate lists": {Resource: "jobs", Mode: "watch", Lists: []InventoryList{
+			{Path: "status.x", Fields: []string{"a"}, Max: 1},
+			{Path: "status.x", Fields: []string{"b"}, Max: 1},
+		}},
+		"overlapping fields and lists": {Resource: "jobs", Mode: "watch",
+			Fields: []string{"status.x", "status.x.name", "status.usage", "spec.template.spec.containers.image"},
+			Lists: []InventoryList{
+				{Path: "status.x", Fields: []string{"name"}, Max: 1},
+				{Path: "status.x.items", Fields: []string{"name"}, Max: 1},
+				{Path: "status.usage.flavors", Fields: []string{"name"}, Max: 1},
+				{Path: "status.conditions.items", Fields: []string{"name"}, Max: 1},
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := kubernetesInventorySpec()
+			inv := *s.KubernetesInventory
+			inv.Objects = []InventoryObject{o}
+			got, err := s.ClusterCollectorConfig(inv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, inventoryProcessor) || !strings.Contains(got, "status") {
+				t.Fatalf("missing inventory projection in collector config: %s", got)
+			}
+		})
+	}
+}
+
 func TestInventoryObjectsRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		o    InventoryObject
@@ -260,8 +290,8 @@ func TestInventoryObjectsRefused(t *testing.T) {
 		"list max":        {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Fields: []string{"a"}, Max: 0}}}, "max"},
 		"list fields":     {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Max: 1}}}, "no fields and no lists"},
 		"bad segment":     {InventoryObject{Resource: "jobs", Mode: "watch", Fields: []string{`status["x"]`}}, "not an object key"},
-		// What the declaration itself says is a list never ships as a
-		// field or by a path through it: refused, naming how to declare it.
+		// Nested declarations opt into overlap constraints; legacy flat
+		// declarations are covered by TestInventoryLegacyOverlapsRender.
 		"field inside list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.flavorsUsage.resources"},
 			Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8}}}, `declare "resources" in that list's fields`},
 		"field is list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.flavorsUsage"},
@@ -287,6 +317,10 @@ func TestInventoryObjectsRefused(t *testing.T) {
 	} {
 		s := kubernetesInventorySpec()
 		inv := *s.KubernetesInventory
+		switch name {
+		case "field inside list", "field is list", "field holds list", "field in global list", "list in global list", "list inside list", "list twice":
+			tc.o.Lists = append(tc.o.Lists, InventoryList{Path: "status.nested", Max: 1, Lists: []InventoryList{{Path: "items", Fields: []string{"name"}, Max: 1}}})
+		}
 		inv.Objects = []InventoryObject{tc.o}
 		_, err := s.ClusterCollectorConfig(inv)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

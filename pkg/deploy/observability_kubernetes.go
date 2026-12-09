@@ -242,16 +242,25 @@ func inventoryPathOverlap(a, b []string) bool {
 // an object's fields and lists (outer 1, lists the global lists), or a
 // list element's (outer the elements around it). What the render cannot
 // ship is refused here, naming how to declare it: a path through a
-// forbidden segment, a field copying a forbidden leaf whole, and any path
-// that steps into a list the declaration itself names (a field or a list
-// inside a declared or global list, or a field naming one), since a list
-// ships only element by element. A field whose value turns out to be a
-// list in the live object is the one case no declaration reveals: it is
-// dropped, as documented.
+// forbidden segment or a field copying a forbidden leaf whole. Nested
+// declarations also reject paths stepping into a declared or global list,
+// since lists ship only element by element. Legacy flat declarations keep
+// their overlap behavior. A field whose value turns out to be a list in
+// the live object is dropped, as documented.
 func validateInventoryLevel(where string, fields []string, lists []InventoryList, global [][]string, outer, depth int) error {
-	listPaths := append([][]string{}, global...)
+	// Flat declarations predate nesting and may overlap (the last list
+	// wins). Keep accepting them; enforce new overlap rules only where
+	// the additive nested-list feature is used.
+	strict := depth > 1
 	for _, l := range lists {
-		listPaths = append(listPaths, strings.Split(l.Path, "."))
+		strict = strict || len(l.Lists) > 0
+	}
+	var listPaths [][]string
+	if strict {
+		listPaths = append(listPaths, global...)
+		for _, l := range lists {
+			listPaths = append(listPaths, strings.Split(l.Path, "."))
+		}
 	}
 	for _, f := range fields {
 		segs, err := inventoryPath(f, true)
@@ -277,7 +286,7 @@ func validateInventoryLevel(where string, fields []string, lists []InventoryList
 		}
 		lw := where + ": list " + l.Path
 		for _, g := range global {
-			if inventoryPathOverlap(segs, g) {
+			if slices.Equal(segs, g) || (strict && inventoryPathOverlap(segs, g)) {
 				if len(segs) == len(g) {
 					return fmt.Errorf("%s is already shipped for every object; remove it", lw)
 				}
@@ -285,7 +294,7 @@ func validateInventoryLevel(where string, fields []string, lists []InventoryList
 			}
 		}
 		for j, m := range lists {
-			if j != i && inventoryPathOverlap(segs, strings.Split(m.Path, ".")) {
+			if strict && j != i && inventoryPathOverlap(segs, strings.Split(m.Path, ".")) {
 				if len(segs) > len(strings.Split(m.Path, ".")) {
 					return fmt.Errorf("%s lies inside list %s: declare it in that list's lists, with the path inside its element (%q)", lw, m.Path, strings.TrimPrefix(l.Path, m.Path+"."))
 				}

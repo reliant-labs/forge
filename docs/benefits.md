@@ -2055,6 +2055,29 @@ _Enforced · Forge, on any infrastructure_
 | `seo-lang-missing`            | An <html> element with no lang attribute, so screen readers and search engines guess the language                             | `--seo` |
 | `seo-viewport-missing`        | No viewport meta tag, so phones render the page at desktop width                                                              | `--seo` |
 
+<a id="lint-rules-runbooks"></a>
+
+### Runbook staleness rules
+
+`forge lint --runbooks` checks every runbook page against the project, offline, and names the forge command, rpc, alert, service, table or dashboard a page mentions that no longer exists, before an on-call follows it mid-incident.
+
+_Enforced · Forge, on any infrastructure_
+
+**Evidence:**
+
+- command `forge lint --runbooks`
+- command `forge runbook lint`
+- source [`internal/cli/lint/lint_runbooks.go`](../internal/cli/lint/lint_runbooks.go)
+
+| Rule                            | Bug class it prevents                                                                                                     | Lane         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `forge-runbook-invalid-page`    | A runbook page whose frontmatter cannot be read, so no index, resolve or agent ever sees it                               | `--runbooks` |
+| `forge-runbook-unknown-key`     | A misspelled frontmatter key ("bind:"), silently ignored, so the page never binds what it meant to                        | `--runbooks` |
+| `forge-runbook-unknown-binding` | A page bound to an alert or service the project does not have, so it never comes up when it should                        | `--runbooks` |
+| `forge-runbook-unknown-name`    | A page that tells the on-call to run a command, check an rpc, table or dashboard, or watch an alert that no longer exists | `--runbooks` |
+| `forge-runbook-dangling-link`   | A link to a runbook page nobody wrote                                                                                     | `--runbooks` |
+| `forge-runbook-orphan`          | A page nothing binds or links to, which only the index ever leads to                                                      | `--runbooks` |
+
 <a id="lint-rules-deploy-secrets"></a>
 
 ### Deploy and secrets rules

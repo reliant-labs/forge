@@ -253,6 +253,7 @@ func lintLaneFlags(f *lintFlags) []lintLaneFlag {
 		{name: "guarded-fields", on: &f.guardedFields},
 		{name: "static-export", on: &f.staticExport},
 		{name: "seo", on: &f.seo},
+		{name: "runbooks", on: &f.runbooks},
 		{name: "tracing", on: &f.tracing},
 		{name: "vendored-protos", on: &f.vendoredProtos},
 		{name: "config-reach", on: &f.configReach},

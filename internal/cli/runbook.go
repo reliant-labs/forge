@@ -55,6 +55,7 @@ plane refuses, they read the repo pages and say so in one line.
 How to write and bind a page: 'forge skill load observability/runbooks'.`,
 	}
 	cmd.AddCommand(newRunbookAdoptCmd())
+	cmd.AddCommand(newRunbookLintCmd())
 	for _, sub := range []*cobra.Command{
 		newRunbookListCmd(), newRunbookIndexCmd(), newRunbookShowCmd(), newRunbookResolveCmd(),
 		newRunbookNewCmd(), newRunbookEditCmd(), newRunbookReviewCmd(), newRunbookRevertCmd(), newRunbookLogCmd(), newRunbookExportCmd(),

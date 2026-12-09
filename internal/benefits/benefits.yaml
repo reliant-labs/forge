@@ -2643,6 +2643,39 @@ benefits:
         lane: --seo
         bug_class: "No viewport meta tag, so phones render the page at desktop width"
 
+  - id: lint-rules-runbooks
+    category: guardrails
+    title: Runbook staleness rules
+    claim: >-
+      `forge lint --runbooks` checks every runbook page against the project,
+      offline, and names the forge command, rpc, alert, service, table or
+      dashboard a page mentions that no longer exists, before an on-call
+      follows it mid-incident.
+    availability: forge
+    evidence:
+      - command: lint --runbooks
+      - command: runbook lint
+      - path: internal/cli/lint/lint_runbooks.go
+    rules:
+      - id: forge-runbook-invalid-page
+        lane: --runbooks
+        bug_class: "A runbook page whose frontmatter cannot be read, so no index, resolve or agent ever sees it"
+      - id: forge-runbook-unknown-key
+        lane: --runbooks
+        bug_class: 'A misspelled frontmatter key ("bind:"), silently ignored, so the page never binds what it meant to'
+      - id: forge-runbook-unknown-binding
+        lane: --runbooks
+        bug_class: "A page bound to an alert or service the project does not have, so it never comes up when it should"
+      - id: forge-runbook-unknown-name
+        lane: --runbooks
+        bug_class: "A page that tells the on-call to run a command, check an rpc, table or dashboard, or watch an alert that no longer exists"
+      - id: forge-runbook-dangling-link
+        lane: --runbooks
+        bug_class: "A link to a runbook page nobody wrote"
+      - id: forge-runbook-orphan
+        lane: --runbooks
+        bug_class: "A page nothing binds or links to, which only the index ever leads to"
+
   - id: lint-rules-deploy-secrets
     category: guardrails
     title: Deploy and secrets rules

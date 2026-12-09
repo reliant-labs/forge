@@ -404,6 +404,7 @@ forge runbook adopt	cmd	allow-version-skew:bool dry-run:bool json:bool project-d
 forge runbook edit	cmd	agent-run:string allow-version-skew:bool base:string cloud-env:string file:string json:bool message/m:string project-dir/C:string source-chat:stringSlice source-issue:stringSlice source-pr:stringSlice source-trace:stringSlice
 forge runbook export	cmd	allow-version-skew:bool cloud-env:string force:bool json:bool project-dir/C:string
 forge runbook index	cmd	allow-version-skew:bool cloud-env:string json:bool project-dir/C:string
+forge runbook lint	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge runbook list	cmd	allow-version-skew:bool cloud-env:string json:bool kind:string project-dir/C:string
 forge runbook log	cmd	allow-version-skew:bool cloud-env:string json:bool limit:int page:string project-dir/C:string
 forge runbook new	cmd	agent-run:string allow-version-skew:bool cloud-env:string file:string json:bool message/m:string project-dir/C:string source-chat:stringSlice source-issue:stringSlice source-pr:stringSlice source-trace:stringSlice

@@ -211,3 +211,34 @@ def test_ddp_checkpoints_are_recorded_on_the_rank_that_writes_them(tmp_path):
     assert r0["world"] == r1["world"] == 2
     assert r0["saves"] == [2] and r1["saves"] == []  # DDP: Lightning writes from rank 0 alone
     assert r0["steps"] == r1["steps"] == [2]
+
+
+def test_standalone_pytorch_lightning_trainer_accepts_the_callback(tmp_path):
+    """With lightning.pytorch installed too, a standalone
+    pytorch_lightning.Trainer runs the callback and its CheckpointIO."""
+    pl = pytest.importorskip("pytorch_lightning")
+
+    class StandaloneTiny(pl.LightningModule):
+        def __init__(self) -> None:
+            super().__init__()
+            self.layer = torch.nn.Linear(4, 1)
+
+        def training_step(self, batch, batch_idx):
+            x, y = batch
+            return torch.nn.functional.mse_loss(self.layer(x), y)
+
+        def configure_optimizers(self):
+            return torch.optim.SGD(self.parameters(), lr=0.1)
+
+    tel = Telemetry()
+    cb = ReliantCallback(tel.init(step_span_every=1))
+    assert isinstance(cb, pl.Callback) and isinstance(cb, L.Callback)
+    ckpt = pl.callbacks.ModelCheckpoint(dirpath=str(tmp_path / "ckpt"), every_n_train_steps=2, save_top_k=-1)
+    pl.Trainer(
+        accelerator="cpu", devices=1, max_steps=2, callbacks=[cb, ckpt], logger=False,
+        enable_progress_bar=False, enable_model_summary=False, default_root_dir=str(tmp_path),
+    ).fit(StandaloneTiny(), _loader())
+
+    assert [s.attributes["ml.train.step"] for s in tel.ended("ml.train.step")] == [1, 2]
+    (save,) = tel.ended("ml.checkpoint.save")
+    assert save.attributes["ml.checkpoint.step"] == 2 and save.attributes["ml.checkpoint.bytes"] > 0

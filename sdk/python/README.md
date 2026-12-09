@@ -216,7 +216,8 @@ from reliant_forge.train.lightning import ReliantCallback
 trainer = L.Trainer(..., callbacks=[ReliantCallback()])   # or ReliantCallback(run)
 ```
 
-Works with `lightning.pytorch` and the standalone `pytorch_lightning`.
+Works with `lightning.pytorch.Trainer` and the standalone `pytorch_lightning.Trainer`,
+even with both installed: the callback subclasses each installed distribution's `Callback`.
 
 | Lightning                                                 | `reliant_forge.train`                                                                                                                             |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |

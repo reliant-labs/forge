@@ -36,23 +36,50 @@ Pass ``ReliantCallback(run)`` to use a run you started, or keyword arguments
 for ``train.init`` (``ReliantCallback(log_rank=None)``). Under
 ``strategy="ddp_spawn"`` pass no run: the callback is pickled into each
 process and starts the run there.
+
+The callback works with ``lightning.pytorch.Trainer`` and the standalone
+``pytorch_lightning.Trainer``, including when both distributions are
+installed: it subclasses the ``Callback`` of each one present.
 """
 
 from __future__ import annotations
 
+import importlib
 import logging
 import math
 import warnings
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-try:
-    from lightning.fabric.plugins import CheckpointIO as _CheckpointIO
-    from lightning.pytorch import Callback as _Callback
-    from lightning.pytorch.utilities.data import extract_batch_size as _extract_batch_size
-except ImportError:  # the standalone package
-    from lightning_fabric.plugins import CheckpointIO as _CheckpointIO
-    from pytorch_lightning import Callback as _Callback
-    from pytorch_lightning.utilities.data import extract_batch_size as _extract_batch_size
+
+
+def _bases() -> Tuple[Tuple[type, ...], Tuple[type, ...], Any]:
+    """The ``Callback`` and ``CheckpointIO`` classes of every installed
+    Lightning distribution (``lightning.pytorch``, the standalone
+    ``pytorch_lightning``), and an ``extract_batch_size``. Each Trainer checks
+    ``isinstance`` against its own distribution's classes, so subclassing all
+    of them makes one callback work with either Trainer when both are
+    installed."""
+    callbacks: List[type] = []
+    ios: List[type] = []
+    extract = None
+    for pl, fabric in (("lightning.pytorch", "lightning.fabric"), ("pytorch_lightning", "lightning_fabric")):
+        try:
+            cb = importlib.import_module(pl).Callback
+            io = importlib.import_module(fabric + ".plugins").CheckpointIO
+            ex = importlib.import_module(pl + ".utilities.data").extract_batch_size
+        except ImportError:
+            continue
+        callbacks.append(cb)
+        ios.append(io)
+        extract = extract or ex
+    if not callbacks:
+        raise ImportError(
+            "reliant_forge.train.lightning needs PyTorch Lightning: pip install 'reliant-forge[lightning]'"
+        )
+    return tuple(callbacks), tuple(ios), extract
+
+
+_CALLBACK_BASES, _CHECKPOINT_IO_BASES, _extract_batch_size = _bases()
 
 from . import _attrs as A
 from ._recorded import checkpoint_span, record_exception
@@ -98,7 +125,7 @@ def _learning_rates(optimizers: Any) -> Dict[str, float]:
     return out
 
 
-class _RecordingCheckpointIO(_CheckpointIO):
+class _RecordingCheckpointIO(*_CHECKPOINT_IO_BASES):  # type: ignore[misc]
     """Delegates to the strategy's ``CheckpointIO``, recording each save and
     load as an ``ml.checkpoint.*`` span."""
 
@@ -132,7 +159,7 @@ class _RecordingCheckpointIO(_CheckpointIO):
         return getattr(self.inner, name)
 
 
-class ReliantCallback(_Callback):
+class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
     """Reports a Lightning ``Trainer`` run through ``reliant_forge.train``.
     Pass a ``Run`` or let the callback call ``train.init(**init_kwargs)`` in
     ``setup``, on each rank."""

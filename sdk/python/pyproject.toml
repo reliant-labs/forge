@@ -35,7 +35,9 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.27,<2"]
 # needs accelerate with torch.
 torch = ["torch>=2.1"]
 hf = ["transformers>=4.40", "accelerate>=0.26", "torch>=2.1"]
-lightning = ["lightning>=2.1", "torch>=2.1"]
+# Both distributions: the callback serves lightning.pytorch.Trainer and the
+# standalone pytorch_lightning.Trainer.
+lightning = ["lightning>=2.1", "pytorch-lightning>=2.1", "torch>=2.1"]
 test = ["pytest>=8"]
 
 [project.urls]

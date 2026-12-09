@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -257,5 +258,97 @@ func TestRunbookOutsideAForgeProject(t *testing.T) {
 	}
 	if !strings.Contains(out, "alerts/error-rate") {
 		t.Errorf("resolve outside a forge project:\n%s", out)
+	}
+}
+
+// runbookLintDoc is the part of `forge runbook lint --json` (forge lint's
+// --json document) the tests read.
+type runbookLintDoc struct {
+	OK       bool `json:"ok"`
+	Findings []struct {
+		File     string `json:"file"`
+		Severity string `json:"severity"`
+		Rule     string `json:"rule"`
+		Message  string `json:"message"`
+		Grace    *struct {
+			GatesFrom string `json:"gates_from"`
+		} `json:"grace"`
+	} `json:"findings"`
+}
+
+func runRunbookLintJSON(t *testing.T, dir string) (runbookLintDoc, error) {
+	t.Helper()
+	var err error
+	out := captureStdout(t, func() { _, _, err = runRunbook(t, dir, "lint", "--json") })
+	var doc runbookLintDoc
+	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {
+		t.Fatalf("%v\n%s", jerr, out)
+	}
+	return doc, err
+}
+
+// `forge runbook lint` is forge lint's runbooks lane alone, judged against
+// the real command tree, over the project -C names.
+func TestRunbookLint(t *testing.T) {
+	dir := runbookFixture(t)
+	page := "---\nname: deploys\ndescription: Deploys.\nbinds:\n  services: [shop]\n---\n\nRun `forge env statuz prod`, then `forge runbook list`.\n"
+	if err := os.WriteFile(filepath.Join(dir, "docs/runbooks/deploys.md"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := runRunbookLintJSON(t, dir)
+	if err == nil || doc.OK {
+		t.Fatalf("an unpinned project gates the runbooks rules; err = %v, ok = %v", err, doc.OK)
+	}
+	var got []string
+	for _, f := range doc.Findings {
+		if f.Rule != "ran" && f.Rule != "lint-rules" && strings.HasPrefix(f.Rule, "forge-runbook-") {
+			got = append(got, f.Severity+" "+f.Rule+" "+f.File)
+		}
+		if f.Rule == "forge-runbook-unknown-name" && !strings.Contains(f.Message, `has no command "statuz"`) {
+			t.Errorf("unknown name: %s", f.Message)
+		}
+	}
+	want := []string{
+		"error forge-runbook-invalid-page docs/runbooks/broken.md",
+		"error forge-runbook-unknown-name docs/runbooks/deploys.md",
+		"info forge-runbook-dangling-link docs/runbooks/orders-payments.md",
+		"error forge-runbook-unknown-binding docs/runbooks/orders-payments.md", // no orders service here
+		"info forge-runbook-orphan docs/runbook.md",
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The rules are new: a project pinned to the release that ships them sees
+// warnings, not a failed gate.
+func TestRunbookLintWarnsFirst(t *testing.T) {
+	dir := runbookFixture(t)
+	if err := os.Remove(filepath.Join(dir, "docs/runbooks/broken.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: shop\nforge_version: v1.32.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docs/runbooks/deploys.md"), []byte("---\nname: deploys\ndescription: Deploys.\nbind:\n  services: [shop]\n---\n\nSee [[orders-payments]].\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := runRunbookLintJSON(t, dir)
+	if err != nil || !doc.OK {
+		t.Fatalf("err = %v, ok = %v; findings %+v", err, doc.OK, doc.Findings)
+	}
+	found := false
+	for _, f := range doc.Findings {
+		if f.Rule == "forge-runbook-unknown-key" {
+			found = true
+			if f.Severity != "warning" || f.Grace == nil || f.Grace.GatesFrom != "v1.33.0" {
+				t.Errorf("unknown key at the shipping pin: %+v", f)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no unknown-key finding: %+v", doc.Findings)
 	}
 }

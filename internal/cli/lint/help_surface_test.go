@@ -189,6 +189,10 @@ func TestLintHelpSurface(t *testing.T) {
 		// obligation anyone could check. Visible for the same reason:
 		// a human reading $0.00 on a screen is otherwise the only detector.
 		"read-only-fields",
+		// Visible: runbook pages are the team's own, and a page naming a
+		// renamed rpc or a retired alert fails nothing until an on-call
+		// follows it mid-incident.
+		"runbooks",
 		// User surface: an agent sharing a checkout with others needs to
 		// lint ITS slice without another agent's half-written file
 		// failing the run.

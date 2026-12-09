@@ -402,6 +402,7 @@ forge report-bug	cmd	actual:string anonymous:bool dry-run:bool evidence:string e
 forge runbook	group	allow-version-skew:bool project-dir/C:string
 forge runbook adopt	cmd	allow-version-skew:bool dry-run:bool json:bool project-dir/C:string
 forge runbook index	cmd	allow-version-skew:bool json:bool project-dir/C:string
+forge runbook lint	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge runbook list	cmd	allow-version-skew:bool json:bool kind:string project-dir/C:string
 forge runbook resolve	cmd	alert:string allow-version-skew:bool env:string issue:string json:bool project-dir/C:string service:string
 forge runbook show	cmd	allow-version-skew:bool json:bool project-dir/C:string

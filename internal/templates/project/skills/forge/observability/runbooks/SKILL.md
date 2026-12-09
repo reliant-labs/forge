@@ -89,6 +89,7 @@ forge runbook index                     # every page by kind, description and bi
 forge runbook resolve --alert error-rate --service orders --env prod
 forge runbook show alerts/error-rate    # one page, as the file says
 forge runbook list --kind dependency    # one line per page, with its path
+forge runbook lint                      # stale pages: commands, rpcs, alerts, bindings that no longer exist
 ```
 
 Every verb takes `--json`. `resolve` returns the most specific pages first

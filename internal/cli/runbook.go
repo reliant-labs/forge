@@ -49,6 +49,7 @@ How to write and bind a page: 'forge skill load observability/runbooks'.`,
 	cmd.AddCommand(newRunbookShowCmd())
 	cmd.AddCommand(newRunbookResolveCmd())
 	cmd.AddCommand(newRunbookAdoptCmd())
+	cmd.AddCommand(newRunbookLintCmd())
 	return cmdutil.StrictGroup(cmd)
 }
 

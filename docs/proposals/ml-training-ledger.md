@@ -1,11 +1,15 @@
 # The training-run ledger: durable runs, attempts and checkpoint fencing
 
-**Status:** proposed. The direction is settled: reliant-for-ml decision 25 puts
-the training-run ledger in control-plane Postgres, per org, and defers the table
-until "attempts and fencing need durable state: checkpoint publish and fencing,
-SDK-written data, launches". This document is the design for that deferred
-piece. Implementation waits for the owner's acceptance of it and of the
-[open decisions](#9-open-owner-decisions).
+**Status:** accepted. The direction was already settled: reliant-for-ml
+decision 25 puts the training-run ledger in control-plane Postgres, per org, and
+defers the table until "attempts and fencing need durable state: checkpoint
+publish and fencing, SDK-written data, launches". This document is the design
+for that deferred piece. The owner accepted the recommendation of each of
+decisions 1–7 on 2026-12-09 ("I accept all 7", 19:53Z), including the narrow
+amendment to reliant-for-ml decision 26
+([Settled](#settled-owner-2026-12-09)). Decision 8 (checkpoint provenance) was
+added in review after the list the owner was shown, and is still open
+([section 9](#9-owner-decisions)).
 **Date:** 2026-12-09
 **Related:** [reliant-for-ml.md](reliant-for-ml.md) (§2 item 1, §4.3, §4.5,
 decisions 23–32), [ml-mvp.md](ml-mvp.md) (§3.1 what a run records, §3.3
@@ -53,6 +57,43 @@ This proposal adds that table and the protocol that uses it:
 Everything is additive under semver major 1: a new service, new tables, a new
 scope, a new secret kind, new optional SDK settings. An SDK with no ledger
 configured behaves exactly as it does today.
+
+## Settled (owner, 2026-12-09)
+
+The owner accepted the recommendation of each decision in
+[section 9](#9-owner-decisions) ("I accept all 7", 2026-12-09 19:53Z). Item N
+is decision N, and the sections that raised each one describe the chosen
+option.
+
+1. **The training pod's credential is a new `ml:ledger` scope** on an access
+   token bound to one environment, delivered as a new `forge.ControlPlaneSecret`
+   kind, `ml_ledger_token`, and mounted only into workloads that declare it
+   (§5.2). The projected ServiceAccount token exchange (option c) is the
+   hardening step after it. The telemetry JWT is not accepted on the ledger.
+2. **The SDK calls the ledger with a minimal Connect-JSON client** on the
+   Python standard library (`urllib`), for the three ledger RPCs only, active
+   only when a ledger is configured. This amends reliant-for-ml decision 26
+   ("no transport or client of its own") narrowly; reliant-for-ml records the
+   amendment.
+3. **An unreachable control plane never blocks training.** The SDK retries
+   within a bound (30s by default), then falls back to the file fence, records
+   the checkpoint as unfenced and reconciles later; `FORGE_ML_LEDGER=required`
+   opts into strict (§4.3).
+4. **The write RPCs live in a new `MlTrainingLedgerService`** at version
+   1.0.0, machine-callable, not on `MlEarlyAccessService` (§6).
+5. **Derived while live, recorded when final.** The ledger owns identity,
+   epochs, publishes and lineage; inventory owns live state; the reconciler
+   writes each attempt's end reason once, when it is final; only SDK- or
+   launch-registered runs get rows (§3.2).
+6. **The reconciler supersedes stale attempts from inventory**, in its own
+   slice after the core (§4.4).
+7. **The newest published checkpoint wins whether the ledger or the file
+   fenced it**, and a file-fenced claim from an already-superseded attempt is
+   recorded as orphaned and never resumable (§4.3).
+
+Decision 8 (checkpoint provenance) is not settled: it was added in review after
+the list above was put to the owner, and its gate in section 9 stands until the
+owner decides it.
 
 ## 1. Current state
 
@@ -727,7 +768,11 @@ a publish atomically. It is kept as the complement of Begin, not a replacement.
   effect at the next call, because the SDK re-reads the file each time. A
   revoked token degrades the run; it does not crash it.
 
-## 9. Open owner decisions
+## 9. Owner decisions
+
+Decisions 1–7 were decided on 2026-12-09: the owner accepted every
+recommendation below ([Settled](#settled-owner-2026-12-09) records them). The
+options weighed are kept for the record. Decision 8 is still open.
 
 | #   | Decision                                        | Options                                                                                                                                                                                                                                                                                                                                                                                                                                       | Recommendation                                                                                                                                                                                                                                                                                                                                                     |
 | --- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

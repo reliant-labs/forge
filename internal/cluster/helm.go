@@ -56,6 +56,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -1103,15 +1104,44 @@ func crdNames(manifests string) []string {
 // Established=True (or the timeout elapses) — the happens-before that lets
 // the chart's controllers (and any later `forge env deploy` referencing the
 // CRD's resources) apply against a CRD the apiserver already serves.
+//
+// A CRD the apiserver has accepted but not yet given a status reads
+// `.status.conditions: null` for a moment, and `kubectl wait` fails on it
+// at once (`.status.conditions accessor error: <nil> is of the type <nil>`)
+// instead of waiting. That error is retried until the timeout; any other
+// failure surfaces immediately.
 func waitCRDsEstablished(ctx context.Context, kctx string, names []string, timeout time.Duration) error {
-	args := []string{"wait", "--for=condition=Established", "--timeout=" + timeout.String()}
-	for _, n := range names {
-		args = append(args, "crd/"+n)
+	deadline := time.Now().Add(timeout)
+	for {
+		remaining := time.Until(deadline).Round(time.Second)
+		if remaining < time.Second {
+			remaining = time.Second
+		}
+		args := []string{"wait", "--for=condition=Established", "--timeout=" + remaining.String()}
+		for _, n := range names {
+			args = append(args, "crd/"+n)
+		}
+		var stderr bytes.Buffer
+		cmd := kubectlCmd(ctx, kctx, args...)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
+		err := cmd.Run()
+		if err == nil || !isCRDStatusPendingError(stderr.String()) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
-	cmd := kubectlCmd(ctx, kctx, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+}
+
+// isCRDStatusPendingError reports whether kubectl wait's stderr is the
+// transient "the CRD has no status conditions yet" failure
+// waitCRDsEstablished retries.
+func isCRDStatusPendingError(stderr string) bool {
+	return strings.Contains(stderr, ".status.conditions accessor error")
 }
 
 // waitChartDeploymentsAvailable blocks until every Deployment in the chart's

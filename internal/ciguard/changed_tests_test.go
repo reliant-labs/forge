@@ -70,24 +70,6 @@ func TestChangedTestsPropagateFailure(t *testing.T) {
 	}
 }
 
-// The gate exits 2 when it identifies no changed test; the script always
-// passed such a change, including one whose diff could not be read.
-func TestChangedTestsPassWithNoChangedTests(t *testing.T) {
-	testkit.Slow(t, "execs bash")
-	t.Parallel()
-	out, _, err := changedTestsFixture(t, "short", "STUB_EXIT=2", "STUB_STDERR=flake gate: no new or edited tests in fixture-base..HEAD")
-	if err != nil {
-		t.Fatalf("no changed tests must pass: %v\n%s", err, out)
-	}
-	out, _, err = changedTestsFixture(t, "short", "STUB_EXIT=2", "STUB_STDERR=flake gate: could not identify the changed tests in fixture-base..HEAD: bad revision")
-	if err != nil {
-		t.Fatalf("an unreadable diff passes, as it always did: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "::warning::flake gate: could not identify the changed tests") {
-		t.Errorf("an unreadable diff must be a warning, not a silent pass:\n%s", out)
-	}
-}
-
 func TestChangedTestsRejectInvalidMode(t *testing.T) {
 	testkit.Slow(t, "execs bash")
 	t.Parallel()

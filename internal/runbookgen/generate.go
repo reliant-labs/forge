@@ -42,6 +42,9 @@ type Input struct {
 	// Obs is the same input the dashboards and alert defaults are built from,
 	// so the pages cannot disagree with them about what the project has.
 	Obs obsdash.Input
+	// FrontendServices associates deployment names with their telemetry identities
+	// when Obs.FrontendServices is a sorted union rather than a parallel list.
+	FrontendServices map[string][]string
 	// Dashboards are the project-relative dashboard files forge generate
 	// wrote or kept (obsdash.Write's result filtered to the dashboards
 	// directory).
@@ -64,7 +67,7 @@ func Pages(in Input) ([]Generated, error) {
 	catalog := obsdash.AlertDefaults(alertIn).Defaults
 
 	services := serviceNames(in.Obs)
-	frontends := frontendPages(in.Obs, services)
+	frontends := frontendPages(in, services)
 	deps := dependencies(in, alertIn)
 
 	// A service page links the dependencies its rpcs can reach: the database
@@ -371,21 +374,29 @@ func servicePage(project string, s obsdash.Service, name string, alerts, deps, d
 
 // frontend is one web frontend's page identity.
 type frontend struct {
-	name, service, page string
+	name, page string
+	services   []string
 }
 
 // frontendPages names a page per observed web frontend. A frontend that
 // shares a service's name gets "<name>-frontend".
-func frontendPages(in obsdash.Input, services []string) []frontend {
+func frontendPages(in Input, services []string) []frontend {
 	var out []frontend
-	for _, fe := range in.Frontends {
+	for i, fe := range in.Obs.Frontends {
 		page := "services/" + slug(fe)
 		for _, s := range services {
 			if slug(s) == slug(fe) {
 				page += "-frontend"
 			}
 		}
-		out = append(out, frontend{name: fe, service: naming.FrontendServiceName(in.Project, fe), page: page})
+		identities := in.FrontendServices[fe]
+		if len(identities) == 0 && in.FrontendServices == nil && i < len(in.Obs.FrontendServices) {
+			identities = []string{in.Obs.FrontendServices[i]}
+		}
+		if len(identities) == 0 {
+			identities = []string{naming.FrontendServiceName(in.Obs.Project, fe)}
+		}
+		out = append(out, frontend{name: fe, services: uniq(identities), page: page})
 	}
 	return out
 }
@@ -394,7 +405,7 @@ func frontendPages(in obsdash.Input, services []string) []frontend {
 func frontendPage(project string, f frontend, alerts, dashboards []string) runbook.Page {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s frontend\n\n", f.name)
-	fmt.Fprintf(&b, "The `%s` web frontend of %s. Its browser telemetry reports `service.name` `%s`.\n\n", f.name, project, f.service)
+	fmt.Fprintf(&b, "The `%s` web frontend of %s. Its browser telemetry reports `service.name` `%s`.\n\n", f.name, project, strings.Join(f.services, "`, `"))
 	var links []string
 	if len(alerts) > 0 {
 		b.WriteString("## Alerts\n\n")
@@ -406,14 +417,16 @@ func frontendPage(project string, f frontend, alerts, dashboards []string) runbo
 	}
 	fmt.Fprintf(&b, "## Dashboards\n\n%s\n\n", dashboardList(dashboards))
 	b.WriteString("## Check its health\n\n")
-	fmt.Fprintf(&b, "- `forge obs issues <env> --service %s`: its JS errors, grouped, with the release that introduced each.\n", f.service)
+	for _, service := range f.services {
+		fmt.Fprintf(&b, "- `forge obs issues <env> --service %s`: its JS errors, grouped, with the release that introduced each.\n", service)
+	}
 	fmt.Fprintf(&b, "- `forge obs sessions <env>` and the frontend dashboard: page loads, web vitals and errors by route.\n")
 	b.WriteString("- `forge env status <env>`: which release it serves.\n")
 	return runbook.Page{
 		Name:        f.page,
-		Description: truncate(fmt.Sprintf("The %s web frontend (service.name %s): its alerts, dashboards and how to check its health.", f.name, f.service)),
+		Description: truncate(fmt.Sprintf("The %s web frontend (service.name %s): its alerts, dashboards and how to check its health.", f.name, strings.Join(f.services, "`, `"))),
 		Kind:        runbook.KindService,
-		Binds:       runbook.Binds{Services: uniq([]string{f.name, f.service})},
+		Binds:       runbook.Binds{Services: uniq(append([]string{f.name}, f.services...))},
 		Links:       links,
 		Body:        b.String(),
 	}

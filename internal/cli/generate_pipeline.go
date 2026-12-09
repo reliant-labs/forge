@@ -2944,7 +2944,14 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 				dashboards = append(dashboards, rel)
 			}
 		}
-		pages, notices, err := runbookgen.Write(ctx.AbsPath, runbookgen.Input{Obs: in, Dashboards: dashboards, Adapters: runbookgen.FindAdapters(ctx.AbsPath)}, ctx.Checksums)
+		frontendServices := map[string][]string{}
+		for _, fe := range renderedFrontendEntities(ctx.renderedFrontends()) {
+			names, identities := frontendIdentities(in.Project, []FrontendEntity{fe})
+			for _, name := range names {
+				frontendServices[name] = append(frontendServices[name], identities...)
+			}
+		}
+		pages, notices, err := runbookgen.Write(ctx.AbsPath, runbookgen.Input{Obs: in, FrontendServices: frontendServices, Dashboards: dashboards, Adapters: runbookgen.FindAdapters(ctx.AbsPath)}, ctx.Checksums)
 		if err != nil {
 			return fmt.Errorf("runbook pages: %w", err)
 		}

@@ -253,6 +253,27 @@ func TestLoadRepoEmptyProject(t *testing.T) {
 	}
 }
 
+func TestLoadRepoDottedTakeover(t *testing.T) {
+	root := t.TempDir()
+	generated := "docs/runbooks/dependencies/redis.prod_gen.md"
+	owned := "docs/runbooks/dependencies/redis.prod.md"
+	for _, rel := range []string{generated, owned} {
+		if got := NameForPath(rel); got != "dependencies/redis.prod" {
+			t.Errorf("NameForPath(%q) = %q", rel, got)
+		}
+	}
+	write(t, root, generated, "# Generated\n")
+	pages, problems, err := LoadRepo(root)
+	if err != nil || len(problems) != 0 || len(pages) != 1 || pages[0].Name != "dependencies/redis.prod" || !pages[0].Generated {
+		t.Fatalf("generated: %v, %v, %v", pages, problems, err)
+	}
+	write(t, root, owned, "# Ours\n")
+	pages, problems, err = LoadRepo(root)
+	if err != nil || len(problems) != 0 || len(pages) != 1 || pages[0].Name != "dependencies/redis.prod" || pages[0].Path != owned || pages[0].Generated {
+		t.Fatalf("takeover: %v, %v, %v", pages, problems, err)
+	}
+}
+
 func TestNameAndPathHelpers(t *testing.T) {
 	if got := NameForPath("docs/runbooks/alerts/error-rate_gen.md"); got != "alerts/error-rate" {
 		t.Errorf("NameForPath = %q", got)

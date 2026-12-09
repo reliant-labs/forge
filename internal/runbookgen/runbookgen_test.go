@@ -157,6 +157,49 @@ func TestPages(t *testing.T) {
 	}
 }
 
+func TestPagesFrontendTelemetryIdentities(t *testing.T) {
+	for _, associated := range []bool{false, true} {
+		in := Input{Obs: obsdash.Input{
+			Project: "shop", Frontends: []string{"web", "admin"},
+			FrontendServices: []string{"external-web", "external-admin"},
+		}}
+		want := map[string][]string{"web": {"external-web"}, "admin": {"external-admin"}}
+		if associated {
+			// The pipeline supplies a sorted union, not a parallel list; a
+			// deployment name may report different identities across envs.
+			in.Obs.FrontendServices = []string{"external-admin", "external-web", "preview-web"}
+			want["web"] = append(want["web"], "preview-web")
+			in.FrontendServices = want
+		}
+		gen, err := Pages(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pages []runbook.Page
+		for _, g := range gen {
+			pages = append(pages, g.Page)
+		}
+		for name, identities := range want {
+			p, ok := runbook.Find(pages, "services/"+name)
+			if !ok {
+				t.Fatalf("no page for %s", name)
+			}
+			if got := p.Binds.Services; !reflect.DeepEqual(got, uniq(append([]string{name}, identities...))) {
+				t.Errorf("%s binds %v", name, got)
+			}
+			for _, identity := range identities {
+				if !strings.Contains(p.Body, "forge obs issues <env> --service "+identity+"`") {
+					t.Errorf("%s lacks diagnostic command for %s", name, identity)
+				}
+				matches := runbook.Resolve(pages, runbook.Query{Service: identity})
+				if len(matches) != 1 || matches[0].Page.Name != p.Name {
+					t.Errorf("resolve %s = %+v", identity, matches)
+				}
+			}
+		}
+	}
+}
+
 // A frontend named like a service gets its own page name.
 func TestPagesFrontendNamedLikeAService(t *testing.T) {
 	in := Input{Obs: obsdash.Input{Project: "shop", Services: []obsdash.Service{{Name: "web", Package: "web.v1", ProtoService: "WebService", Methods: []obsdash.Method{{Name: "Get"}}}}, Frontends: []string{"web"}}}

@@ -121,8 +121,11 @@ func ParseRepoFile(rel string, content []byte) (Page, error) {
 // not say: its path under Dir without ".md" or GeneratedSuffix, lowercased.
 func NameForPath(rel string) string {
 	rel = strings.TrimPrefix(path.Clean(filepath.ToSlash(rel)), Dir+"/")
-	rel = strings.TrimSuffix(rel, GeneratedSuffix)
-	rel = strings.TrimSuffix(rel, path.Ext(rel))
+	if strings.HasSuffix(rel, GeneratedSuffix) {
+		rel = strings.TrimSuffix(rel, GeneratedSuffix)
+	} else {
+		rel = strings.TrimSuffix(rel, path.Ext(rel))
+	}
 	return strings.ToLower(rel)
 }
 

@@ -40,7 +40,9 @@
 //     session.id, and the older langfuse.session.id and langfuse.user.id).
 //     Usage and cost arrive as one JSON-object string each; a Rule.JSON
 //     source reads a number out of it (OTTL's ParseJSON), as an int64 token
-//     count or a float64 cost.
+//     count or a float64 cost. Inclusive token totals add the exclusive cache
+//     and reasoning details to input/output; unknown usage categories or
+//     nonnumeric details leave the affected totals unset rather than partial.
 //
 // A convention's generic keys (session.id, user.id, agent.name, tool.name)
 // are mapped only on a span already identified as that convention, so a

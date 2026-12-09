@@ -380,12 +380,56 @@
       "forge.ai.convention": "langfuse",
       "gen_ai.operation.name": "chat",
       "gen_ai.request.model": "gpt-4.1-mini",
-      "gen_ai.usage.input_tokens": "200",
+      "gen_ai.usage.input_tokens": "1200",
       "gen_ai.usage.output_tokens": "300",
       "gen_ai.usage.cache_read.input_tokens": "1000",
       "forge.ai.cost.usd": "0.0042",
       "forge.ai.workflow.name": "support-bot",
       "gen_ai.conversation.id": "sess-1"
+    }
+  },
+  {
+    "name": "langfuse: cache creation and reasoning are included in totals",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":1000,\"input_cache_creation\":50,\"output\":300,\"output_reasoning\":70}"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":1000,\"input_cache_creation\":50,\"output\":300,\"output_reasoning\":70}",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat",
+      "gen_ai.usage.input_tokens": "1250",
+      "gen_ai.usage.output_tokens": "370",
+      "gen_ai.usage.cache_read.input_tokens": "1000",
+      "gen_ai.usage.cache_creation.input_tokens": "50",
+      "gen_ai.usage.reasoning.output_tokens": "70"
+    }
+  },
+  {
+    "name": "langfuse: unknown exclusive categories leave totals unset",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_audio\":100,\"output\":300}"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_audio\":100,\"output\":300}",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat"
+    }
+  },
+  {
+    "name": "langfuse: malformed exclusive details leave totals unset",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":null,\"output\":300,\"output_reasoning\":\"70\"}"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":null,\"output\":300,\"output_reasoning\":\"70\"}",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat"
     }
   },
   {

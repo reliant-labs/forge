@@ -94,7 +94,7 @@ func TestJSONNumberRules(t *testing.T) {
 			attrs[r.JSON.Attr] = src
 			return NormalizeAttributes("", attrs)
 		}
-		object := `{"` + r.JSON.Key + `": 1234, "other": 1}`
+		object := `{"` + r.JSON.Key + `": 1234}`
 		var want any = int64(1234)
 		if r.JSON.As == NumberDouble {
 			want = float64(1234)
@@ -114,6 +114,23 @@ func TestJSONNumberRules(t *testing.T) {
 		} {
 			if got, ok := with(src)[r.Set]; ok {
 				t.Errorf("%s from %s = %#v: added %#v, want nothing", r.Set, r.JSON.Attr, src, got)
+			}
+		}
+		if len(r.JSON.OnlyKeys) != 0 {
+			for _, key := range []string{"other", "input_audio", "input,output"} {
+				if got, ok := with(`{"` + r.JSON.Key + `":1234,"` + key + `":1}`)[r.Set]; ok {
+					t.Errorf("%s: unknown category %s added %#v", r.Set, key, got)
+				}
+			}
+		}
+		for _, key := range r.JSON.Add {
+			for _, bad := range []string{`null`, `"20"`, `true`, `{}`, `[]`} {
+				if got, ok := with(`{"` + r.JSON.Key + `":1234,"` + key + `":` + bad + `}`)[r.Set]; ok {
+					t.Errorf("%s: nonnumeric detail %s=%s added %#v", r.Set, key, bad, got)
+				}
+			}
+			if got := with(`{"` + r.JSON.Key + `":12.9,"` + key + `":0.9}`)[r.Set]; got != int64(13) {
+				t.Errorf("%s: must add before truncating, got %#v", r.Set, got)
 			}
 		}
 		strs := map[string]string{r.JSON.Attr: object}
@@ -268,13 +285,23 @@ func TestTheTableNeedsNoEscaping(t *testing.T) {
 // One statement per rule, each guarded so it only ever adds.
 func TestOTTLStatements(t *testing.T) {
 	stmts := OTTL()
-	if len(stmts) != len(Rules()) {
-		t.Fatalf("%d statements for %d rules", len(stmts), len(Rules()))
+	var expanded []Rule
+	for _, r := range Rules() {
+		n := 1
+		if r.JSON != nil {
+			n <<= len(r.JSON.Add)
+		}
+		for range n {
+			expanded = append(expanded, r)
+		}
+	}
+	if len(stmts) != len(expanded) {
+		t.Fatalf("%d statements for %d expanded rules", len(stmts), len(expanded))
 	}
 	for i, s := range stmts {
-		r := Rules()[i]
+		r := expanded[i]
 		guard := `attributes["` + r.Set + `"] == nil`
-		if !strings.HasPrefix(s, `set(attributes["`+r.Set+`"], `) || !strings.Contains(s, " where "+guard) {
+		if !strings.HasPrefix(s, `set(attributes["`+r.Set+`"], `) || !strings.Contains(s, guard) {
 			t.Errorf("statement %d does not guard its own key: %s", i, s)
 		}
 		if strings.ContainsAny(s, `'\`) {
@@ -285,7 +312,7 @@ func TestOTTLStatements(t *testing.T) {
 	if !slices.Contains(stmts, want) {
 		t.Errorf("no statement\n%s", want)
 	}
-	want = `set(attributes["gen_ai.usage.input_tokens"], Int(ParseJSON(attributes["langfuse.observation.usage_details"])["input"])) where attributes["gen_ai.usage.input_tokens"] == nil and attributes["langfuse.observation.usage_details"] != nil and attributes["forge.ai.convention"] == "langfuse" and IsDouble(ParseJSON(attributes["langfuse.observation.usage_details"])["input"])`
+	want = `set(attributes["gen_ai.usage.input_tokens"], Int(ParseJSON(attributes["langfuse.observation.usage_details"])["prompt_tokens"])) where attributes["gen_ai.usage.input_tokens"] == nil and attributes["langfuse.observation.usage_details"] != nil and attributes["forge.ai.convention"] == "langfuse" and IsDouble(ParseJSON(attributes["langfuse.observation.usage_details"])["prompt_tokens"])`
 	if !slices.Contains(stmts, want) {
 		t.Errorf("no statement\n%s", want)
 	}

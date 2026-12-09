@@ -5,7 +5,7 @@ import "github.com/reliant-labs/forge/pkg/observe/genai"
 // Version is the table's version. It moves whenever Rules changes what a
 // span becomes, so a consumer that generated its collector config from an
 // older table can say which one it runs.
-const Version = 2
+const Version = 3
 
 // The values of genai.AttrConvention.
 const (
@@ -54,6 +54,12 @@ type JSONNumber struct {
 	Key string
 	// As is the type the number is set as.
 	As Number
+	// Add names optional numeric members added before conversion. A present
+	// non-number prevents the rule from applying.
+	Add []string
+	// OnlyKeys, when set, rejects objects with any other member: an unknown
+	// exclusive usage category could otherwise make a reconstructed total partial.
+	OnlyKeys []string
 }
 
 // Rule adds one canonical attribute. It applies when the span does not carry
@@ -243,13 +249,19 @@ func Rules() []Rule {
 	// completion_tokens from Chat Completions, input_tokens and
 	// output_tokens from Responses); its LangChain integration names each
 	// token detail input_<detail> or output_<detail>.
-	lfExclusive := "Langfuse counts usage types exclusively: an integration that reports a detail (the LangChain handler's input_cache_read, output_reasoning) subtracts it from input or output, so input can be the uncached remainder where gen_ai.usage.input_tokens counts every input token"
+	lfExclusive := "Langfuse counts usage types exclusively; inclusive totals add the known cache or reasoning details to the remainder, and are left unset for unknown usage categories or nonnumeric details"
+	lfTotal := func(set, key string, details ...string) Rule {
+		r := jsonRule(set, lfUsageDetails, key, NumberInt, lfExclusive, isLF)
+		r.JSON.Add = details
+		r.JSON.OnlyKeys = []string{"input", "output", "total", "input_cache_read", "input_cache_creation", "output_reasoning"}
+		return r
+	}
 	lfRaw := "the OpenAI integration's usage, passed through as the provider sent it"
 	add(
-		jsonRule(genai.AttrUsageInputTokens, lfUsageDetails, "input", NumberInt, lfExclusive, isLF),
+		lfTotal(genai.AttrUsageInputTokens, "input", "input_cache_read", "input_cache_creation"),
 		jsonRule(genai.AttrUsageInputTokens, lfUsageDetails, "prompt_tokens", NumberInt, lfRaw, isLF),
 		jsonRule(genai.AttrUsageInputTokens, lfUsageDetails, "input_tokens", NumberInt, lfRaw, isLF),
-		jsonRule(genai.AttrUsageOutputTokens, lfUsageDetails, "output", NumberInt, lfExclusive, isLF),
+		lfTotal(genai.AttrUsageOutputTokens, "output", "output_reasoning"),
 		jsonRule(genai.AttrUsageOutputTokens, lfUsageDetails, "completion_tokens", NumberInt, lfRaw, isLF),
 		jsonRule(genai.AttrUsageOutputTokens, lfUsageDetails, "output_tokens", NumberInt, lfRaw, isLF),
 		jsonRule(genai.AttrUsageCacheReadInputTokens, lfUsageDetails, "input_cache_read", NumberInt, lfExclusive, isLF),

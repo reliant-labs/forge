@@ -27,7 +27,31 @@ func OTTL() []string {
 	rules := Rules()
 	out := make([]string, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, statement(r))
+		if r.JSON == nil || len(r.JSON.Add) == 0 {
+			out = append(out, statement(r))
+			continue
+		}
+		// ParseJSON indexing errors on a missing key, so emit each optional
+		// detail combination rather than evaluating absent members.
+		for mask := 0; mask < 1<<len(r.JSON.Add); mask++ {
+			j := *r.JSON
+			j.Add = nil
+			var guards []string
+			for i, key := range r.JSON.Add {
+				present := "ContainsValue(Keys(ParseJSON(" + attr(j.Attr) + ")), " + lit(key) + ")"
+				if mask&(1<<i) != 0 {
+					j.Add = append(j.Add, key)
+					guards = append(guards, present)
+				} else {
+					guards = append(guards, "not "+present)
+				}
+			}
+			rr := r
+			rr.JSON = &j
+			s := statement(rr)
+			parts := strings.SplitN(s, " where ", 2)
+			out = append(out, parts[0]+" where "+strings.Join(guards, " and ")+" and "+parts[1])
+		}
 	}
 	return out
 }
@@ -40,9 +64,14 @@ func statement(r Rule) string {
 		value = lit(r.Value)
 	case r.JSON != nil:
 		member = "ParseJSON(" + attr(r.JSON.Attr) + ")[" + lit(r.JSON.Key) + "]"
-		value = "Int(" + member + ")"
+		sum := member
+		for _, key := range r.JSON.Add {
+			detail := "ParseJSON(" + attr(r.JSON.Attr) + ")[" + lit(key) + "]"
+			sum += " + " + detail
+		}
+		value = "Int(" + sum + ")"
 		if r.JSON.As == NumberDouble {
-			value = "Double(" + member + ")"
+			value = "Double(" + sum + ")"
 		}
 		conds = append(conds, attr(r.JSON.Attr)+" != nil")
 	case r.Copy == TraceID:
@@ -64,6 +93,20 @@ func statement(r Rule) string {
 		// for a missing member (set would add an empty value), a string,
 		// a null or anything else that is not a number.
 		conds = append(conds, "IsDouble("+member+")")
+		for _, key := range r.JSON.Add {
+			object := "ParseJSON(" + attr(r.JSON.Attr) + ")"
+			detail := object + "[" + lit(key) + "]"
+			// ContainsValue distinguishes a missing key from an explicit null.
+			conds = append(conds, "(not ContainsValue(Keys("+object+"), "+lit(key)+") or IsDouble("+detail+"))")
+		}
+		if len(r.JSON.OnlyKeys) != 0 {
+			keys := "Keys(ParseJSON(" + attr(r.JSON.Attr) + "))"
+			joined := "Concat(" + keys + ", \",\")"
+			choices := strings.Join(r.JSON.OnlyKeys, "|")
+			conds = append(conds, "IsMatch("+joined+", "+lit("^("+choices+")(,("+choices+"))*$")+")")
+			// A key containing a comma must not masquerade as two known keys.
+			conds = append(conds, "Len("+keys+") == Len(Split("+joined+", \",\"))")
+		}
 	}
 	return fmt.Sprintf("set(%s, %s) where %s", attr(r.Set), value, strings.Join(conds, " and "))
 }

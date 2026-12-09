@@ -75,6 +75,22 @@ func jsonNumber[V any](src V, j JSONNumber) (V, bool) {
 	if !ok {
 		return zero, false
 	}
+	if len(j.OnlyKeys) != 0 {
+		for key := range obj {
+			if !slices.Contains(j.OnlyKeys, key) {
+				return zero, false
+			}
+		}
+	}
+	for _, key := range j.Add {
+		if v, present := obj[key]; present {
+			n, ok := v.(float64)
+			if !ok {
+				return zero, false
+			}
+			f += n
+		}
+	}
 	var typed any = f
 	str := strconv.FormatFloat(f, 'g', -1, 64)
 	if j.As == NumberInt {

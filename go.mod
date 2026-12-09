@@ -4,12 +4,6 @@ go 1.27.0
 
 toolchain go1.27.4
 
-// npm's trees hold no Go package of forge's, and an install rewrites them while
-// a package pattern walks the module: the main gate's guards lane failed
-// `go list ./...` on `open web-runtime/node_modules/fsevents: no such file or
-// directory` while the e2e lane's web-runtime prebuild ran npm (control-plane#4765).
-ignore node_modules
-
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
 	buf.build/go/protovalidate v1.4.1

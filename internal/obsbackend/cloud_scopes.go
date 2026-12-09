@@ -41,8 +41,12 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procExportPGOProfile, procGetFlamegraph,
 	)
 	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue)
+	// Captured GenAI content is its own scope, never obs:read's: an exchange
+	// yields it only while the person behind the credential holds the env's
+	// content grant, and the control plane audits every read.
+	c.DeclareScope("obs:content:read", procGetGenAIContent)
 	if d, ok := c.(ResponseLimitDeclarer); ok {
-		d.DeclareResponseLimit(MaxTraceResponseBytes, procGetTrace)
+		d.DeclareResponseLimit(MaxTraceResponseBytes, procGetTrace, procGetGenAIContent)
 	}
 }
 

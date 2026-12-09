@@ -16,11 +16,11 @@ import (
 // from span metadata and read through its own audited RPC, which needs the
 // env's obs:content:read grant: obs:read alone never returns it.
 //
-// Where the scope comes from. The read is NOT declared in DeclareCloudScopes,
-// so no stored credential is elevated for it up front; a refusal naming
-// obs:content:read takes the client's standard reactive path (one exchange,
-// which the control plane audits and grants only when the person behind the
-// credential holds the env's content grant). A refusal left after that is
+// Where the scope comes from. DeclareCloudScopes declares obs:content:read
+// for the read, like every telemetry procedure's scope, so a stored
+// credential exchanges for it before the call; the exchange yields it only
+// while the person behind the credential holds the env's content grant, and
+// the control plane audits it. A refusal left after that is
 // GenAIContentNoPermission, never a failure of the command.
 
 // procGetGenAIContent is control-plane's GenAIContentService.GetGenAIContent.

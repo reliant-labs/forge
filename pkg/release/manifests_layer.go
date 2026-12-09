@@ -19,6 +19,8 @@ package release
 //	manifests/<cluster>/<unit>/<phase>/<file>.yaml  cluster × unit × phase trees (v2)
 //	observability/dashboards/<name>.json            data, never applied
 //	observability/metrics-schema.json               data, never applied
+//	runbooks/index.json                             data, never applied
+//	runbooks/<name>[_gen].md                        data, never applied (runbooks.go)
 //
 // <cluster> is [BundleClusterPath]'s segment (`_` is the unclustered tree);
 // <unit> is a delivery unit; <phase> is one of pre, rollout or post. All three
@@ -162,7 +164,9 @@ var layerPhases = map[string]bool{"pre": true, "rollout": true, "post": true}
 //   - no kustomization file at any depth (`kustomization.yaml`, `.yml`,
 //     `Kustomization`, any case), and no manifest of apiVersion
 //     `kustomize.config.k8s.io/*`;
-//   - `.yaml` for manifests, and only the observability JSON for data;
+//   - `.yaml` for manifests, and only the observability JSON and the
+//     runbook pages (each one runbook.Parse reads, named for its path) for
+//     data;
 //   - per-file, total, file-count, path-length and decompressed-stream bounds;
 //   - strict YAML: exactly one document per file, no anchors, aliases, merge
 //     keys or non-core tags, no duplicate keys, a nesting limit;
@@ -364,6 +368,7 @@ func isKustomizationName(base string) bool {
 type place struct {
 	cluster, unit, phase string
 	artifact             bool // an observability data file
+	runbook              bool // a runbook page (runbooks/<name>[_gen].md)
 }
 
 func (v *layerValidator) dir(hdr *tar.Header) {
@@ -373,7 +378,7 @@ func (v *layerValidator) dir(hdr *tar.Header) {
 		return
 	}
 	if !dirInGrammar(segs) {
-		v.fail(hdr.Name, "directory is not in the bundle layout (manifests/<cluster>[/<unit>/<phase>] or observability[/dashboards])")
+		v.fail(hdr.Name, "directory is not in the bundle layout (manifests/<cluster>[/<unit>/<phase>], observability[/dashboards] or runbooks[/<dir>...])")
 		return
 	}
 	key := strings.Join(segs, "/")
@@ -400,6 +405,9 @@ func dirInGrammar(segs []string) bool {
 		return len(segs) == 1
 	case "observability":
 		return len(segs) == 1 || (len(segs) == 2 && segs[1] == "dashboards")
+	case BundleRunbooksPath:
+		// A page name is a slash path, so its directories nest.
+		return true
 	}
 	return false
 }
@@ -459,8 +467,9 @@ func (v *layerValidator) file(hdr *tar.Header, body io.Reader) bool {
 	// A manifest is one Kubernetes object, so it has the per-file bound. A
 	// data artifact (dashboards, the service catalog) is never applied and
 	// grows with the project it describes: the layer's total is its bound.
+	// A runbook page is one page: it keeps the per-file bound.
 	fileBytes := v.limits.fileBytes
-	if p.artifact {
+	if p.artifact && !p.runbook {
 		fileBytes = v.limits.totalBytes
 	}
 	if hdr.Size > fileBytes {
@@ -483,6 +492,14 @@ func (v *layerValidator) file(hdr *tar.Header, body io.Reader) bool {
 		return true
 	}
 
+	if p.runbook {
+		if err := ValidateBundleRunbook(hdr.Name, data); err != nil {
+			v.fail(hdr.Name, "%s", err)
+			return true
+		}
+		v.summary.Artifacts = append(v.summary.Artifacts, hdr.Name)
+		return true
+	}
 	if p.artifact {
 		v.artifact(hdr.Name, data)
 		return true
@@ -510,6 +527,15 @@ func (v *layerValidator) classifyFile(name string, segs []string) (place, bool) 
 			return place{}, false
 		}
 		return place{artifact: true}, true
+	case BundleRunbooksPath:
+		switch {
+		case name == BundleRunbooksIndexPath:
+			return place{artifact: true}, true
+		case runbookNameOfPath(name) != "":
+			return place{artifact: true, runbook: true}, true
+		}
+		v.fail(name, "not in the bundle layout: runbook data is runbooks/index.json or runbooks/<name>.md")
+		return place{}, false
 	case "manifests":
 		if !strings.HasSuffix(base, ".yaml") || base == ".yaml" {
 			if strings.HasSuffix(strings.ToLower(base), ".yml") {
@@ -551,6 +577,12 @@ func (v *layerValidator) classifyFile(name string, segs []string) (place, bool) 
 func (v *layerValidator) artifact(name string, data []byte) {
 	if name == BundleServiceCatalogPath {
 		if _, err := servicecatalog.DecodeLocated(data); err != nil {
+			v.fail(name, "%s", err)
+			return
+		}
+	}
+	if name == BundleRunbooksIndexPath {
+		if err := ValidateBundleRunbookIndex(data); err != nil {
 			v.fail(name, "%s", err)
 			return
 		}

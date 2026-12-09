@@ -26,6 +26,7 @@ import (
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/alerting"
 	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/runbook"
 )
 
 type obsAlertsCheckOpts struct {
@@ -54,7 +55,8 @@ func newObsAlertsCheckCmd() *cobra.Command {
 		Long: `Evaluate the env's resolved alert rules (your forge.AlertRule entries plus the
 generated defaults you did not disable, exactly what ` + "`forge env shape`" + ` records)
 against the local ClickStack's ClickHouse, once, and print every instance that
-is returning a row now: its labels and its value.
+is returning a row now: its labels and its value, and the runbook pages bound to
+the rule (` + "`forge runbook resolve --alert <id>`" + `; every rule's in --json).
 
 Nothing is notified and nothing is stored. A rule's ` + "`for`" + ` hold time is NOT applied:
 this answers "what does the condition return right now", so a rule listed here
@@ -86,6 +88,10 @@ Needs the local ClickStack running (` + "`forge env up`" + `).`,
 // alertShapeLoader returns the env's recorded alerts. A seam so the command is
 // testable without rendering KCL.
 type alertShapeLoader func(ctx context.Context, errOut io.Writer, env string) ([]release.ShapeAlert, error)
+
+// obsAlertsRunbooks resolves the runbook pages bound to a rule. A seam: tests
+// point it at a temp project.
+var obsAlertsRunbooks runbookResolver = checkoutRunbooks
 
 // alertQueryRunner runs one statement in the local ClickHouse with the settings
 // applied and returns its JSONEachRow output.
@@ -169,7 +175,10 @@ type checkInstance struct {
 
 // checkRule is one rule's outcome.
 type checkRule struct {
-	Alert     string            `json:"alert"`
+	Alert string `json:"alert"`
+	// ID is the rule ID runbook pages bind: a default's ID, else the rule's
+	// name.
+	ID        string            `json:"id"`
 	Source    string            `json:"source"`
 	Severity  string            `json:"severity"`
 	For       string            `json:"for"`
@@ -178,6 +187,8 @@ type checkRule struct {
 	Error     string            `json:"error,omitempty"`
 	Expr      string            `json:"expr,omitempty"`
 	Summaries map[string]string `json:"-"`
+	// Runbooks are the runbook pages bound to the rule (obs_runbooks.go).
+	Runbooks []obsRunbookDoc `json:"runbooks"`
 }
 
 type checkResult struct {
@@ -240,7 +251,12 @@ func runObsAlertsCheck(ctx context.Context, stdout, stderr io.Writer, o obsAlert
 
 	res := checkResult{Env: o.env}
 	for _, a := range alerts {
-		cr := checkRule{Alert: a.Alert, Source: a.Source, Severity: a.Labels["severity"], For: orDash(a.For), Firing: []checkInstance{}}
+		id := a.DefaultID
+		if id == "" {
+			id = a.Alert
+		}
+		cr := checkRule{Alert: a.Alert, ID: id, Source: a.Source, Severity: a.Labels["severity"], For: orDash(a.For), Firing: []checkInstance{},
+			Runbooks: obsAlertsRunbooks(ctx, stderr, runbook.Query{Alert: id, Env: o.env})}
 		spec, err := ruleSpecOf(a)
 		if err != nil {
 			cr.Error = err.Error()
@@ -315,6 +331,9 @@ func alertNames(alerts []release.ShapeAlert) string {
 func printAlertCheck(w io.Writer, res checkResult) error {
 	firing, failed := 0, 0
 	fmt.Fprintf(w, "alert rules for env %q, evaluated once against the local ClickStack (no notifications; `for` not applied)\n\n", res.Env)
+	// A narrowed check shows its rule's runbooks whatever its state; a full
+	// one, only the firing rules'.
+	narrowed := len(res.Rules) == 1
 	for _, r := range res.Rules {
 		state := "ok"
 		switch {
@@ -333,6 +352,11 @@ func printAlertCheck(w io.Writer, res checkResult) error {
 		}
 		if r.Error != "" {
 			fmt.Fprintf(w, "    %s\n", firstLine(r.Error))
+		}
+		if narrowed || len(r.Firing) > 0 {
+			for _, rb := range r.Runbooks {
+				fmt.Fprintf(w, "    runbook %s  %s\n", rb.Name, runbookWhere(rb))
+			}
 		}
 	}
 	fmt.Fprintf(w, "\n%d rule(s), %d instance(s) returning now, %d rule(s) failed\n", len(res.Rules), firing, failed)

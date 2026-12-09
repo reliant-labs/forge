@@ -127,6 +127,22 @@ may be wrong: verify it before acting on it, and say so when you rely on it.
 it, apply your change, and write again. A page holding anything shaped like a
 credential is refused, naming the line.
 
+The same query runs where you already look: `forge obs issue <id> <env>` and
+`forge obs alerts check` show a `runbooks` section (`--json`: `runbooks:
+[{name, description, store, path, on}]`) for the issue, its service and the
+alert rule.
+
+## Where pages reach
+
+- **The release.** `forge env build <env> --release <v>` ships every repo page
+  (the legacy `docs/runbook.md` included) under `runbooks/` in the release
+  bundle, so the console shows the pages of the release that is running. A
+  page that does not parse fails the build, naming the file.
+- **The alert.** A rule with no `runbook_url` annotation gets one at render:
+  the console's runbook view for that rule
+  (`…/observability/runbooks?alert=<id>&env=<env>`). Set your own
+  `runbook_url` on a `forge.AlertRule` and it is kept.
+
 ## When to file back
 
 After an investigation, write what you learned when it would have saved you

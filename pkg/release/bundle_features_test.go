@@ -71,6 +71,9 @@ var bundleFeatureKeys = map[string][]string{
 	// A layer feature: it adds BundleServiceCatalogPath to the manifests
 	// layer and no document key.
 	BundleFeatureServiceCatalog: {},
+	// A layer feature: it adds runbooks/ (BundleRunbooksPath) to the
+	// manifests layer and no document key.
+	BundleFeatureRunbooks: {},
 	// A value feature: it adds the funnel by values "visitor" and "person"
 	// under shape.frontend_telemetry and no key.
 	BundleFeatureFunnelPerson: {},

@@ -128,6 +128,21 @@ func (c Console) View(view, env string) string {
 	return c.link("/observability/"+url.PathEscape(view), envQuery(env))
 }
 
+// Runbooks is the runbook view (Observability › Runbooks) scoped to env: with
+// alert, the pages bound to that alert rule ID (a built-in default's ID, such
+// as error-rate, or a forge.AlertRule's name), the console resolving them the
+// way `forge runbook resolve --alert` does.
+func (c Console) Runbooks(env, alert string) string {
+	q := envQuery(env)
+	if alert != "" {
+		if q == nil {
+			q = url.Values{}
+		}
+		q.Set("alert", alert)
+	}
+	return c.link("/observability/runbooks", q)
+}
+
 // Release is one release's page, scoped to env.
 func (c Console) Release(version, env string) string {
 	return c.link("/releases/"+url.PathEscape(version), envQuery(env))

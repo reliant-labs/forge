@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -111,24 +112,75 @@ func TestClusterCollectorReadsDeclaredObjects(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("declared objects = %s, want %s", got, want)
 	}
-	// Every statement a declared object adds is scoped to its rows.
-	base := map[string]bool{}
-	for _, st := range inventoryStatements(nil) {
-		base[st.(string)] = true
+	// The built-in rows' group is exactly the one rendered without
+	// declared objects, run on every other resource's rows.
+	groups := inventoryStatements(trainingObjects())
+	if len(groups) != 2 {
+		t.Fatalf("statement groups = %d, want the built-in rows' and the declared objects'", len(groups))
 	}
-	var exclusions []string
+	builtin, declared := groups[0].(map[string]any), groups[1].(map[string]any)
+	if !reflect.DeepEqual(builtin["statements"], inventoryStatements(nil)[0].(map[string]any)["statements"]) {
+		t.Error("declared objects change the built-in rows' statements")
+	}
+	var exclusions, inclusions []string
 	for _, o := range trainingObjects() {
 		exclusions = append(exclusions, `log.attributes["k8s.resource.name"] != `+strconv.Quote(o.Resource))
+		inclusions = append(inclusions, `log.attributes["k8s.resource.name"] == `+strconv.Quote(o.Resource))
 	}
-	for _, st := range inventoryStatements(trainingObjects()) {
+	if want := strs(strings.Join(exclusions, " and ")); !reflect.DeepEqual(builtin["conditions"], want) {
+		t.Errorf("built-in rows' conditions = %v, want %v", builtin["conditions"], want)
+	}
+	if !reflect.DeepEqual(declared["conditions"], strs(inclusions...)) {
+		t.Errorf("declared rows' conditions = %v, want %v", declared["conditions"], inclusions)
+	}
+	// Within the declared rows' group, every statement an object's own
+	// declaration adds that reads its rows or writes the projection is
+	// scoped to its resource. The rest build only that list's items in
+	// the cache, never read on another resource's row.
+	var bare []InventoryObject
+	for _, o := range trainingObjects() {
+		bare = append(bare, InventoryObject{Resource: o.Resource, Mode: o.Mode})
+	}
+	global := map[string]bool{}
+	for _, st := range inventoryStatements(bare)[1].(map[string]any)["statements"].([]any) {
+		global[st.(string)] = true
+	}
+	scoped := regexp.MustCompile(`(where|and) \(?log\.cache\["r"\] == "[a-z]+"( or log\.cache\["r"\] == "[a-z]+")*\)?$`)
+	owners := 0
+	for _, st := range declared["statements"].([]any) {
 		s := st.(string)
-		// Global statements now exclude every declared resource; the
-		// unguarded statement must still be exactly a built-in statement.
-		global := strings.TrimSuffix(s, " and "+strings.Join(exclusions, " and "))
-		global = strings.TrimSuffix(global, " where "+strings.Join(exclusions, " and "))
-		if !base[global] && !strings.Contains(s, `log.attributes["k8s.resource.name"] == "`) {
+		if strings.HasPrefix(s, `set(log.cache["out"]["metadata"]["ownerReferences"], `) {
+			owners++
+			if !strings.HasSuffix(s, `(log.cache["r"] == "workloads" or log.cache["r"] == "jobsets" or log.cache["r"] == "jobs")`) {
+				t.Errorf("the ownerReferences list workloads, jobsets and jobs declare alike is not scoped to the three: %s", s)
+			}
+		}
+		if global[s] || scoped.MatchString(s) {
+			continue
+		}
+		if strings.Contains(s, `log.cache["out"]`) || strings.Contains(s, `log.cache["obj"]`) || strings.Contains(s, "log.body") {
 			t.Errorf("declared-object statement not scoped to its resource: %s", s)
 		}
+	}
+	// A list three objects declare alike renders once.
+	if owners != 1 {
+		t.Errorf("the shared ownerReferences list is set by %d statements, want 1", owners)
+	}
+}
+
+// The training objects' collector config stays far under the 1 MiB a
+// ConfigMap holds: it once rendered 1,015,020 bytes, 97% of it, and a few
+// more declared fields would have failed the apply. A change that grows it
+// past the budget makes the projection cheaper rather than raising it.
+func TestClusterCollectorConfigStaysSmall(t *testing.T) {
+	const budget = 256 << 10
+	s := trainingInventorySpec()
+	cfg, err := s.ClusterCollectorConfig(*s.KubernetesInventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg) > budget {
+		t.Errorf("the training objects' collector config is %d bytes, over the %d budget (a ConfigMap holds 1 MiB)", len(cfg), budget)
 	}
 }
 
@@ -287,6 +339,73 @@ func TestClusterCollectorProjectsTrainingObjectsInTheCollector(t *testing.T) {
 	}
 }
 
+// edgeObjects declare what the statements render once for several
+// objects (a field, labels and an ownerReferences list declared alike)
+// beside what they never merge: a field under another, two lists at one
+// path.
+func edgeObjects() []InventoryObject {
+	owners := InventoryList{Path: "metadata.ownerReferences", Fields: []string{"kind", "name"}, Max: 2}
+	return []InventoryObject{
+		{Resource: "xs", Mode: "watch", Fields: []string{"spec.a.b", "spec.a", "spec.c", "spec.c"}, Labels: []string{"l1", "l2"},
+			Lists: []InventoryList{owners, {Path: "spec.l", Fields: []string{"x"}, Max: 3}, {Path: "spec.l", Fields: []string{"y"}, Max: 2}}},
+		{Resource: "ys", Mode: "pull", Interval: "60s", Fields: []string{"spec.c", "spec.a"}, Labels: []string{"l2", "l1"},
+			Lists: []InventoryList{{Path: "spec.l", Fields: []string{"y"}, Max: 2}, owners}},
+		{Resource: "zs", Mode: "watch", Fields: []string{"spec.c"}, Lists: []InventoryList{owners}},
+	}
+}
+
+// The projection run by the pinned collector image over edge cases
+// (testdata/inventory_edge_objects.jsonl): shared and overlapping
+// declarations, lists longer than their max, a list that is a map or a
+// string, elements that are not maps, fields holding lists or maps, and
+// built-in rows beside them, goldened.
+func TestClusterCollectorProjectsEdgeCasesInTheCollector(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the pinned collector image in docker; runs in task test")
+	}
+	sample, err := os.ReadFile(filepath.Join("testdata", "inventory_edge_objects.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := filepath.Join(t.TempDir(), "in")
+	if err := os.Mkdir(in, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(in, "objects.log"), sample, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := collectorDoc{Receivers: map[string]map[string]any{"filelog": {
+		"include": []string{"/in/*.log"},
+		"operators": []any{
+			map[string]any{"type": "json_parser", "parse_to": "attributes"},
+			map[string]any{"type": "move", "from": "attributes.body", "to": "body"},
+			map[string]any{"type": "move", "from": "attributes.res", "to": `attributes["k8s.resource.name"]`},
+		},
+	}}}
+	proc := map[string]any{"error_mode": "silent", "log_statements": inventoryStatements(edgeObjects())}
+	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: proc}, []string{inventoryProcessor}, in, "/in", `"last"`)
+	lines := strings.Count(strings.TrimSpace(string(sample)), "\n") + 1
+	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != lines {
+		t.Fatalf("collector exported %d records, want %d:\n%s\ncollector logs:\n%s", n, lines, raw, logs)
+	}
+	wantPath := filepath.Join("testdata", "inventory_edge_objects.projected.json")
+	got, _ := json.MarshalIndent(exportedBodies(t, raw), "", "  ")
+	got = append(got, '\n')
+	if *updateGolden {
+		if err := os.WriteFile(wantPath, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(wantPath)
+	if err != nil {
+		t.Fatalf("%v (regenerate with -update)", err)
+	}
+	if !bytes.Equal(want, got) {
+		t.Errorf("%s differs from the collector's projection (-update to accept):\n%s", wantPath, got)
+	}
+}
+
 // exportedBodies decodes the file exporter's OTLP JSON into each record's
 // k8s.resource.name and body, as plain JSON.
 func exportedBodies(t *testing.T, raw string) []map[string]any {
@@ -399,18 +518,15 @@ func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
 	if err := sanitizeObjects()[3].validate(nil); err != nil {
 		t.Fatal(err)
 	}
-	var all []string
-	for _, st := range inventoryStatements(sanitizeObjects()) {
-		all = append(all, st.(string))
-	}
+	all := inventoryStatementList(sanitizeObjects())
 	joined := strings.Join(all, "\n")
 	for _, target := range []string{
 		`log.cache["out"]["status"]["containerStatuses"]`, `log.cache["out"]["spec"]["jobTemplate"]`, `log.cache["out"]["status"]["report"]`,
-		`log.cache["obj0_list0_0"]["state"]`, `log.cache["obj0_list0_1"]["lastState"]["terminated"]`,
-		`log.cache["out"]["status"]["capacity"]`, `log.cache["obj3_global1_0"]["reason"]`,
-		`log.cache["obj3_global1_0"]["status"]`, `log.cache["obj3_global0_0"]["name"]`, `log.cache["obj3_global0_0"]["image"]`,
+		`log.cache["i2_0"]["state"]`, `log.cache["i2_1"]["lastState"]["terminated"]`,
+		`log.cache["out"]["status"]["capacity"]`, `log.cache["i1_0"]["reason"]`,
+		`log.cache["i1_0"]["status"]`, `log.cache["i0_0"]["name"]`, `log.cache["i0_0"]["image"]`,
 	} {
-		for _, want := range []string{"flatten(" + target + ") where IsMap(", "delete_matching_keys(" + target + ", "} {
+		for _, want := range []string{"flatten(" + target + ")", "delete_matching_keys(" + target + ", "} {
 			if !strings.Contains(joined, want) {
 				t.Errorf("no statement %s...", want)
 			}
@@ -419,13 +535,14 @@ func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
 	if !strings.Contains(joined, `set(log.cache["out"]["spec"]["jobTemplate"], log.cache["obj"]["spec"]["jobTemplate"]) where log.cache["obj"]["spec"]["jobTemplate"] != nil and not IsList(`) {
 		t.Error("a declared field's copy is not guarded against a list")
 	}
-	if !strings.Contains(joined, `set(log.cache["obj0_list0_0"]["ports"], log.cache["obj"]["status"]["containerStatuses"][0]["ports"]) where log.cache["obj"]["status"]["containerStatuses"][0]["ports"] != nil and not IsList(`) {
+	if !strings.Contains(joined, `set(log.cache["e2"], log.cache["obj"]["status"]["containerStatuses"][0])`) ||
+		!strings.Contains(joined, `set(log.cache["i2_0"]["ports"], log.cache["e2"]["ports"]) where log.cache["e2"]["ports"] != nil and not IsList(`) {
 		t.Error("a declared list field holding a list is not dropped")
 	}
 	// A path through a forbidden segment copies nothing, validated or not.
-	for _, st := range inventoryStatements([]InventoryObject{{Resource: "pods", Mode: "watch", Fields: []string{"status.message"},
+	for _, st := range inventoryStatementList([]InventoryObject{{Resource: "pods", Mode: "watch", Fields: []string{"status.message"},
 		Lists: []InventoryList{{Path: "spec.containers.env", Fields: []string{"value"}, Max: 1}, {Path: "spec.containers", Fields: []string{"args"}, Max: 1}}}}) {
-		if s := st.(string); strings.Contains(s, `"message"]`) || strings.Contains(s, `"env"]`) || strings.Contains(s, `"args"]`) {
+		if s := st; strings.Contains(s, `"message"]`) || strings.Contains(s, `"env"]`) || strings.Contains(s, `"args"]`) {
 			t.Errorf("statement copies through a forbidden segment: %s", s)
 		}
 	}
@@ -469,7 +586,7 @@ func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
 	}}}
 	proc := map[string]any{
 		"error_mode":     "silent",
-		"log_statements": []any{map[string]any{"context": "log", "statements": inventoryStatements(sanitizeObjects())}},
+		"log_statements": inventoryStatements(sanitizeObjects()),
 	}
 	raw, logs := runCollectorFile(t, cfg, map[string]any{inventoryProcessor: proc}, []string{inventoryProcessor}, in, "/in", "gadget-last")
 	if n := strings.Count(raw, `"observedTimeUnixNano"`); n != 8 {
@@ -518,4 +635,16 @@ func TestClusterCollectorSanitizesDeclaredValuesInTheCollector(t *testing.T) {
 	if strings.Contains(got["pods"], `"ports"`) || strings.Count(got["pods"], `"containerStatuses"`) != 1 {
 		t.Errorf("pods row copies a list as a field: %s", got["pods"])
 	}
+}
+
+// inventoryStatementList is every statement of inventoryStatements' groups,
+// in order.
+func inventoryStatementList(objects []InventoryObject) []string {
+	var out []string
+	for _, g := range inventoryStatements(objects) {
+		for _, st := range g.(map[string]any)["statements"].([]any) {
+			out = append(out, st.(string))
+		}
+	}
+	return out
 }

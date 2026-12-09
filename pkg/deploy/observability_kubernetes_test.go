@@ -253,12 +253,11 @@ func TestClusterCollectorProjectsBeforeExport(t *testing.T) {
 	if got := strings.Join(doc.Service.Pipelines["logs"].Processors, ","); got != "memory_limiter,"+inventoryProcessor+",resource,batch" {
 		t.Errorf("logs processors = %s: the projection must run on every row before export", got)
 	}
-	st := inventoryStatements(nil)
+	st := inventoryStatementList(nil)
 	if st[0] != `set(log.cache["raw"], log.body)` || st[1] != "set(log.body, {})" {
 		t.Errorf("the projection must wipe the body before copying anything back, starts %v", st[:2])
 	}
-	for _, v := range st[2:] {
-		stmt := v.(string)
+	for _, stmt := range st[2:] {
 		if strings.HasPrefix(stmt, "set(log.body") && !strings.Contains(stmt, `log.cache["out"]`) && !strings.HasPrefix(stmt, `set(log.body["type"], log.cache["raw"]["type"])`) {
 			t.Errorf("statement writes the body from outside the projection: %s", stmt)
 		}

@@ -1,9 +1,11 @@
 # Runbooks: a project wiki that agents keep current
 
-**Status:** proposed. The owner asked for runbooks on 2026-12-07 (the
+**Status:** approved. The owner asked for runbooks on 2026-12-07 (the
 ["Settled"](#settled) list) and asked that the design draw on Karpathy's "LLM
-Wiki" pattern. Every decision in [section 12](#12-owner-decisions) is open until
-the owner rules on it.
+Wiki" pattern. On 2026-12-07 the owner also accepted every recommendation in
+[section 12](#12-owner-decisions) ("go for it, use your recommendations"), so
+decisions 1 to 10 are **settled** (item 5 of the list below). Details not named
+there remain proposed until their slice's PR.
 **Date:** 2026-12-07
 **Related:** control-plane#3230 (incidents, with runbooks attached to alerts;
 parked), control-plane#3258 (investigation notebooks and a project wiki;
@@ -61,6 +63,27 @@ useful runbooks before anyone writes one.
 4. **Semver at major 1** (owner, 2026-11-05). Every surface here is new and
    additive. The scaffolded `docs/runbook.md` of existing projects is theirs and
    is never rewritten or removed ([section 5](#5-the-default-set)).
+5. **Every owner decision in [section 12](#12-owner-decisions) is decided on its
+   recommended option** (owner, 2026-12-07, "go for it, use your
+   recommendations"):
+   - **1.** Both stores, one owner per page, promotion from hosted to repo. No
+     two-way sync.
+   - **2.** The skill file shape, a separate `forge runbook` noun, and runbook
+     hits in `forge skill search`.
+   - **3.** v1 binds to alert IDs, services, and issue IDs or fingerprints.
+     Matching rules wait.
+   - **4.** The default set is one page per alert, per service and per
+     dependency, plus a conventions page. Existing `docs/runbook.md` files are
+     never touched.
+   - **5.** Agents write hosted pages directly; revisions are unreviewed until
+     a member reviews them, with one-click revert.
+   - **6.** v1 is pages, the CLI, ingest on resolve and both lints. Notebooks
+     come later.
+   - **7.** An ingest's learning about a repo page goes to a hosted field-notes
+     page at once; the weekly upkeep run batches reviewed notes into one PR.
+   - **8.** The index is computed by the CLI and console, never committed.
+   - **9.** Ingest is opt-in per project during beta, then on by default.
+   - **10.** Runnable runbooks wait until after v1.
 
 ## 1. Problem and experience
 
@@ -412,6 +435,9 @@ weekly. Both can be switched off per project.
   from; not a store, since forge cannot check or generate pages there.
 
 ## 12. Owner decisions
+
+Decided on 2026-12-07: the owner accepted every recommendation below. The
+options are kept as the record of what was weighed.
 
 | #   | Decision                                                           | Options                                                                                                                                                                 | Recommendation                                                                                                                                                                     | Blocks             |
 | --- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |

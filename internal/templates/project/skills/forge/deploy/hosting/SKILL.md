@@ -272,7 +272,10 @@ A `kind = "cron"` workload runs hosted as a CronJob in the env's own namespace,
 each run a pod billed per second, bound `_hosted(wl.<name>)` like any kind.
 Hosting holds it to bounds (UTC unless `timeZone`, no overlapping runs, a 1-hour
 run limit by default and 24 hours at most), and the env's control plane must
-have switched hosted cron on. Load `deploy/hosting/cron`.
+have switched hosted cron on (Reliant's production hosting has). Its pod is on
+the shape band like every hosted workload's: at least 125m CPU / 512 MiB
+(the default, `resources` omitted, is 250m / 1 GiB); 125m / 128 MiB is
+refused. Load `deploy/hosting/cron` for the sizes and a minimal example.
 
 ## Free env sleep (where enabled)
 

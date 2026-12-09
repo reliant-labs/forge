@@ -5740,12 +5740,13 @@ limits:
     title: Hosted cron is per env
     claim: >-
       A `kind = "cron"` workload runs hosted only where the env's control plane
-      has switched hosted cron on, which Reliant's production hosting has not
-      done yet (a deploy with one is refused there, naming the reason, before
+      has switched hosted cron on, as Reliant's production hosting has (a
+      control plane that has not refuses the deploy, naming the reason, before
       anything is applied); where it runs, its schedule is read in UTC unless
       it sets `timeZone`, it fires at most once a minute and never overlaps a
-      run still going, and each run is limited to 1 hour by default and 24
-      hours at most.
+      run still going, each run is limited to 1 hour by default and 24 hours
+      at most, and its pod is at least 125m CPU / 512 MiB (the hosted shape
+      band: 4 GiB per vCPU, in steps of 125m).
     instead: >-
       a worker that runs its own schedule (`forge scaffold worker <name> --kind
       cron`) runs hosted everywhere; or bind the cron job to a cluster you run

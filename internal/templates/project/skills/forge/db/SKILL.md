@@ -152,6 +152,8 @@ To read an env's rows, `forge db query <env> "<sql>"` (read-only, no `forge:secr
 
 To undo a bad write in a deployed env, `forge db restore <env> --to <RFC 3339 time>` declares a NEW managed database restored from the source's backups to that moment, beside the source in `deploy/kcl/<env>/main.k` (`--dry-run` prints the edit). The deploy that ships it creates the copy; the app keeps reading the source until you pass the copy's name where the env passes the source's. It never restores over the source.
 
+A restore made in the Reliant web app (a hosted database's Backups) creates a *restored database* the platform runs beside the declared ones. It is not in main.k, and it is discarded 14 days after it is ready unless you adopt it. `forge db restore <env> --adopt <restore-id|name>` writes its declaration beside the source, at the copy's size and with its provenance. `--repoint` also switches every reference to the source (`forge.DatabaseRef {name = ...}`, `databaseRef = {name = ...}`, `<source var>.name`) to the copy, and writes nothing unless the render shows every reader moved. `--dry-run` prints the diff, and `--json` gives one `forge.db.restore-adopt/v1` document. The next deploy adopts the copy (its data and id are kept, its expiry stops). The source stays declared, with its data, until you remove it.
+
 `forge db seed apply|status|reset` materializes deterministic dev rows from the applied schema, and `db/seeds/vocab.yaml` teaches it your domain's vocabulary — load the `db/seeding` skill before seeding.
 
 ## Declaring a database's schema in the env (several per project)

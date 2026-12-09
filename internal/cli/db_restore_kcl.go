@@ -46,6 +46,13 @@ type dbRestoreEdit struct {
 	source, name, pointInTime string
 	alias                     string // the forge import's alias in the file
 	runtime, namespace        string // source text of the source's fields, "" when unset
+	// storageGiB is the spec.storageGiB to declare, 0 for none (the
+	// default). An adoption declares the restored copy's own size: a
+	// smaller declaration would ask for a shrink.
+	storageGiB int
+	// adopt marks the declaration of a restored database the platform
+	// already created (forge db restore --adopt), not a restore to create.
+	adopt bool
 }
 
 // literal is the restored database's KCL, on one line (inline) or as a
@@ -64,7 +71,11 @@ func (e *dbRestoreEdit) literal(multiline bool) string {
 		if e.namespace != "" {
 			fields = append(fields, "namespace = "+e.namespace)
 		}
-		fields = append(fields, "spec = {"+restore+"}")
+		spec := restore
+		if e.storageGiB > 0 {
+			spec = fmt.Sprintf("storageGiB = %d, %s", e.storageGiB, restore)
+		}
+		fields = append(fields, "spec = {"+spec+"}")
 		return fmt.Sprintf("%s.ManagedDatabase {%s}", e.alias, strings.Join(fields, ", "))
 	}
 	var b strings.Builder
@@ -76,7 +87,11 @@ func (e *dbRestoreEdit) literal(multiline bool) string {
 	if e.namespace != "" {
 		fmt.Fprintf(&b, "    namespace = %s\n", e.namespace)
 	}
-	b.WriteString("    spec = {\n        restore = {\n")
+	b.WriteString("    spec = {\n")
+	if e.storageGiB > 0 {
+		fmt.Fprintf(&b, "        storageGiB = %d\n", e.storageGiB)
+	}
+	b.WriteString("        restore = {\n")
 	fmt.Fprintf(&b, "            sourceDatabase = %s\n", kclQuote(e.source))
 	if e.pointInTime != "" {
 		fmt.Fprintf(&b, "            pointInTime = %s\n", kclQuote(e.pointInTime))
@@ -90,6 +105,9 @@ func (e *dbRestoreEdit) comment() string {
 	at := "as far as its backups go"
 	if e.pointInTime != "" {
 		at = "as it was at " + e.pointInTime
+	}
+	if e.adopt {
+		return fmt.Sprintf("# %s %s: the restored copy the platform made, adopted into the app\n# (forge db restore --adopt). The restore block records where it came from; it is never replayed.\n", e.source, at)
 	}
 	return fmt.Sprintf("# %s %s (forge db restore). The app still reads %s:\n# check the rows, then pass this database's name where the env passes %s's.\n", e.source, at, e.source, e.source)
 }
@@ -111,6 +129,24 @@ func (e *dbRestoreEdit) refuse(format string, a ...any) error {
 	}
 	snippet := indentLines(cp.variable()+" = "+cp.literal(true), "    ") + "\n\n    databases = [<the source database>, " + cp.variable() + "]\n"
 	return &errDBRestoreNoAnchor{why: fmt.Sprintf(format, a...), snippet: snippet}
+}
+
+// checkName refuses a name forge cannot declare, or one the file declares
+// already (for an adoption, errDBAdoptDeclared: nothing to add).
+func (e *dbRestoreEdit) checkName(declared map[string]*kclSchemaLit) error {
+	if !managedDatabaseNameRE.MatchString(e.name) || len(e.name) > maxManagedDatabaseName {
+		if e.adopt {
+			return fmt.Errorf("restored database name %q is not a ManagedDatabase name forge can declare", e.name)
+		}
+		return fmt.Errorf("database name %q must be a lowercase RFC-1123 label of at most %d characters: pass a shorter one with --as", e.name, maxManagedDatabaseName)
+	}
+	if _, taken := declared[e.name]; taken {
+		if e.adopt {
+			return errDBAdoptDeclared{name: e.name}
+		}
+		return fmt.Errorf("this env already declares a database named %q: a restore always creates a NEW database, so pass another name with --as", e.name)
+	}
+	return nil
 }
 
 // managedDatabaseName is a ManagedDatabase literal's name when it is a plain
@@ -166,7 +202,15 @@ func restoreInKCL(src, source, name, pointInTime string) (string, string, error)
 // restoreInKCLInserts is restoreInKCL, also returning the insertions it made
 // (for a preview).
 func restoreInKCLInserts(src, source, name, pointInTime string) (string, string, []kclInsert, error) {
-	e := &dbRestoreEdit{source: source, name: name, pointInTime: pointInTime, alias: "forge"}
+	return declareRestoreInKCL(src, &dbRestoreEdit{source: source, name: name, pointInTime: pointInTime, alias: "forge"})
+}
+
+// declareRestoreInKCL is restoreInKCLInserts for an edit stated in full: a
+// restore to create, or (e.adopt) the adoption of a restored copy.
+func declareRestoreInKCL(src string, e *dbRestoreEdit) (string, string, []kclInsert, error) {
+	if e.alias == "" {
+		e.alias = "forge"
+	}
 	a, err := parseKCLForEdit(src)
 	if err != nil {
 		return "", "", nil, e.refuse("forge cannot parse this file safely (%v)", err)
@@ -204,11 +248,8 @@ func restoreInKCLInserts(src, source, name, pointInTime string) (string, string,
 	if e.name == "" {
 		e.name = e.source + "-restored"
 	}
-	if !managedDatabaseNameRE.MatchString(e.name) || len(e.name) > maxManagedDatabaseName {
-		return "", "", nil, fmt.Errorf("database name %q must be a lowercase RFC-1123 label of at most %d characters: pass a shorter one with --as", e.name, maxManagedDatabaseName)
-	}
-	if _, taken := byName[e.name]; taken {
-		return "", "", nil, fmt.Errorf("this env already declares a database named %q: a restore always creates a NEW database, so pass another name with --as", e.name)
+	if err := e.checkName(byName); err != nil {
+		return "", "", nil, err
 	}
 	for _, it := range srcLit.items {
 		switch it.key {
@@ -234,6 +275,9 @@ func restoreInKCLInserts(src, source, name, pointInTime string) (string, string,
 	// assigned to.
 	stmt, variable := topLevelAssignOf(a, srcLit.w)
 	if variable != "" && topLevelAssigned(a, e.variable()) {
+		if e.adopt {
+			return "", "", nil, e.refuse("this file already assigns %s, the name forge would give the restored database's declaration", e.variable())
+		}
 		return "", "", nil, fmt.Errorf("this file already assigns %s: pass another database name with --as", e.variable())
 	}
 	var lists []kclItem
@@ -301,6 +345,14 @@ func restoreInKCLInserts(src, source, name, pointInTime string) (string, string,
 	}
 	sort.SliceStable(ins, func(i, j int) bool { return ins[i].at < ins[j].at })
 	return out, e.source, ins, nil
+}
+
+// errDBAdoptDeclared is an adoption whose restored database main.k already
+// declares: there is nothing to add.
+type errDBAdoptDeclared struct{ name string }
+
+func (e errDBAdoptDeclared) Error() string {
+	return fmt.Sprintf("this env already declares database %q", e.name)
 }
 
 // topLevelAssignOf is the top-level `<name> = <value>` statement whose value

@@ -45,13 +45,17 @@ type dbRestoreOptions struct {
 	as       string
 	dryRun   bool
 	now      func() time.Time
+	// adopt, repoint and jsonOut are --adopt's (db_restore_adopt.go).
+	adopt   string
+	repoint bool
+	jsonOut bool
 }
 
 func newDBRestoreCommand() *cobra.Command {
 	opts := dbRestoreOptions{now: time.Now}
 	cmd := &cobra.Command{
-		Use:   "restore <env> --to <time>",
-		Short: "Declare a managed database restored from backups to a point in time (writes the env's KCL)",
+		Use:   "restore <env> (--to <time> | --adopt <restore-id|name>)",
+		Short: "Declare a managed database restored from backups to a point in time, or adopt a restored copy (writes the env's KCL)",
 		Long: `Declare a new managed database, restored from an existing one's backups to a
 point in time, in deploy/kcl/<env>/main.k.
 
@@ -75,21 +79,78 @@ backup before --to, replaying archived changes up to it.
 
 Then: review and commit the edit, build and deploy a release, check the
 restored rows (forge db query <env> "<sql>" --database <name>), and point the
-app at it by passing its name where the env passes the source's. The guide:
-` + dbRestoreGuide,
+app at it by passing its name where the env passes the source's.
+
+ADOPTING A RESTORED COPY. A restore made in the Reliant web app (a hosted
+database's Backups) creates a restored database the platform runs beside
+the declared ones: not in main.k, and discarded 14 days after it is ready
+unless adopted. --adopt declares it, by name, in main.k:
+
+  forge db restore prod --adopt shop-restore-202612081500
+  forge db restore prod --adopt <restore-id> --repoint     # also switch the app to it
+  forge db restore prod --adopt <restore-id> --dry-run     # print the diff, write nothing
+
+  --adopt     the restore's id, or the restored database's name. It must be
+              ready. The declaration goes beside the database it was restored
+              from, at the copy's size, with a restore block recording where it
+              came from (never replayed: the database exists). On a control
+              plane that does not list restores, give the restored database's
+              name, and --database names its source if the env has several.
+  --repoint   also rewrite every reference main.k makes to the source database
+              (forge.DatabaseRef {name = "<source>"}, databaseRef {name = ...},
+              and <source var>.name) to the restored copy. The render must show
+              every workload that read the source reading the copy, or nothing
+              is written. The source stays declared, its data kept, until you
+              remove its declaration.
+  --json      print one document (schema "` + dbAdoptSchema + `"): ok, exit_code,
+              error, environment, reason (on a refusal), restore{id, name,
+              source_database, point_in_time, state, storage_gib, expires_at,
+              source}, file, declared, repointed[{workload, env_var}], dry_run,
+              diff and next. A field is absent when unset.
+
+The deploy that ships the edit adopts the copy (its data and id are kept,
+its expiry stops). Exit codes: 0 written, or already declared; 1 the request
+is wrong (no such restore, one not ready, a refusal); 2 forge could not look
+(signed out, the control plane unreachable).
+
+The guide: ` + dbRestoreGuide,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectDir, err := requireProjectDir("forge db restore")
 			if err != nil {
 				return err
 			}
-			return runDBRestore(cmd.Context(), cmd.OutOrStdout(), projectDir, args[0], opts)
+			if opts.adopt == "" {
+				switch {
+				case opts.repoint:
+					return fmt.Errorf("--repoint switches the app to a restored database you adopt: use it with --adopt <restore-id|name>")
+				case opts.jsonOut:
+					return fmt.Errorf("--json is --adopt's: a --to restore prints the edit it writes")
+				}
+				return runDBRestore(cmd.Context(), cmd.OutOrStdout(), projectDir, args[0], opts)
+			}
+			if opts.to != "" || opts.as != "" {
+				return fmt.Errorf("--adopt declares a restored database the platform already made, under its own name and point in time: drop --to and --as")
+			}
+			if !opts.jsonOut {
+				return runDBRestoreAdopt(cmd.Context(), cmd.OutOrStdout(), projectDir, args[0], opts, nil)
+			}
+			doc := &dbAdoptDocument{}
+			err = runDBRestoreAdopt(cmd.Context(), cmd.ErrOrStderr(), projectDir, args[0], opts, doc)
+			doc.stamp(err)
+			if werr := writeJSONDocument(cmd.OutOrStdout(), doc); werr != nil {
+				return werr
+			}
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&opts.to, "to", "", "the point in time to restore to, RFC 3339 (required)")
 	cmd.Flags().StringVar(&opts.database, "database", "", "the managed database to restore from (default: the env's only one)")
 	cmd.Flags().StringVar(&opts.as, "as", "", "the restored database's name (default: <source>-restored)")
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "print the edit and write nothing")
+	cmd.Flags().StringVar(&opts.adopt, "adopt", "", "declare a restored database the platform made (its restore id, or its name) in main.k")
+	cmd.Flags().BoolVar(&opts.repoint, "repoint", false, "with --adopt: also switch every reference to the source database to the restored one")
+	cmd.Flags().BoolVar(&opts.jsonOut, "json", false, "with --adopt: print one JSON document ("+dbAdoptSchema+")")
 	return cmd
 }
 

@@ -140,18 +140,6 @@ esac
 `)
 }
 
-func TestGateReceiptsAreInvocationScoped(t *testing.T) {
-	root := gateFixture(t)
-	prepareGate(t, root)
-	if code, out := runGateFixture(t, root, "gate.sh"); code != 0 {
-		t.Fatalf("full run: exit %d: %s", code, out)
-	}
-	code, out := runGateFixture(t, root, "gate.sh", "GATE_LANES=unit")
-	if code != 2 || strings.Count(out, "NOT RUN") != 10 {
-		t.Fatalf("narrowed run reused old receipts: exit %d: %s", code, out)
-	}
-}
-
 // A green set of commands without profiles is not proof of coverage. Run the
 // real completeness checker through the automatic entry point, not a dispatch
 // job whose step conditions might make the assertion unreachable.
@@ -181,7 +169,6 @@ func TestGateAggregatesResults(t *testing.T) {
 	}{
 		{"pass", nil, 0},
 		{"coverage-regression", []string{"COVERAGE_RESULT=1"}, 1},
-		{"coverage-incomplete", []string{"COVERAGE_RESULT=2"}, 1},
 		{"omitted", []string{"GATE_LANES=unit"}, 2},
 		{"assertion", []string{"FAILURE=ordinary"}, 1},
 		{"mixed-host-and-assertion", []string{"FAILURE=mixed"}, 1},

@@ -40,10 +40,11 @@ var mlSections = []mlSection{
 	{label: "gpu metrics", categories: []string{mldiscover.CategoryAccelMetrics}, absent: mlAbsentMetrics},
 	{label: "node health", categories: []string{mldiscover.CategoryNodeHealth, mldiscover.CategoryLifecycle}, absent: mlAbsentNodeHealth},
 	{label: "queueing", categories: []string{mldiscover.CategoryQueue}, absent: func(_ *mldiscover.Inventory, fs []mlrecs.Finding) string {
-		return "none found — optional; kueue (with jobset) only if you need queueing" + mlSeeFinding(fs, "", "gpu-jobs-bypass-queue")
+		return "none found — optional; kueue only if you need queueing" + mlSeeFinding(fs, "", "gpu-jobs-bypass-queue")
 	}},
-	{label: "training", categories: []string{mldiscover.CategoryTraining}, absent: func(*mldiscover.Inventory, []mlrecs.Finding) string {
-		return "none found — optional; kubeflow-trainer only if you need a training operator; kuberay is adopt-only, never installed by default"
+	{label: "training", categories: []string{mldiscover.CategoryTraining}, absent: func(_ *mldiscover.Inventory, fs []mlrecs.Finding) string {
+		return "none found — optional; kubeflow-trainer (it brings jobset) only if you need a training operator; kuberay is adopt-only, never installed by default" +
+			mlSeeFinding(fs, "", "gpu-jobs-bypass-queue")
 	}},
 	{label: "serving", categories: []string{mldiscover.CategoryServing}, absent: func(*mldiscover.Inventory, []mlrecs.Finding) string {
 		return "none found — optional; kserve is adopted when present, never installed by default"

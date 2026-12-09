@@ -275,7 +275,7 @@ func TestRules(t *testing.T) {
 			s.Nodes = []corev1.Node{gpuNode("g1", mldiscover.ResourceNVIDIAGPU, "8", npd)}
 			s.Jobs = []batchv1.Job{gpuJob("ml", "train", nil, false), gpuJob("ml", "old", nil, true)}
 		}), 1, func(t *testing.T, f Finding) {
-			if len(f.Evidence) != 1 || !strings.Contains(f.Fix.KCLDiff, "+    queue = forge.Install {") || !strings.Contains(f.Fix.KCLDiff, `+            kind = "jobset"`) {
+			if len(f.Evidence) != 1 || !strings.Contains(f.Fix.KCLDiff, "+    queue = forge.Install {") || !strings.Contains(f.Fix.KCLDiff, `+            kind = "kubeflow-trainer"`) {
 				t.Errorf("finding: %+v\n%s", f.Evidence, f.Fix.KCLDiff)
 			}
 		}},
@@ -612,7 +612,7 @@ func TestChartsArePinned(t *testing.T) {
 			t.Errorf("KubeRay is adopt-only by policy; no fix installs it")
 		}
 	}
-	for _, kind := range []string{mldiscover.KindDCGMExporter, mldiscover.KindNodeProblemDetector, mldiscover.KindKueue, mldiscover.KindJobSet, mldiscover.KindSpegel} {
+	for _, kind := range []string{mldiscover.KindDCGMExporter, mldiscover.KindNodeProblemDetector, mldiscover.KindKueue, mldiscover.KindKubeflowTrainer, mldiscover.KindSpegel} {
 		if _, ok := ChartFor(kind); !ok {
 			t.Errorf("no chart for %s, which a fix installs", kind)
 		}

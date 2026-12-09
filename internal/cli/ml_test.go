@@ -229,8 +229,8 @@ func TestMLDiscoverHumanEmptySlotsAreOptional(t *testing.T) {
 	for _, want := range []string{
 		"gpu metrics    none found for nvidia — optional; dcgm-exporter if you want utilisation metrics (see finding accel-telemetry-missing)\n",
 		"node health    none found — optional; node-problem-detector if you want bad nodes detected, or adopt the EKS node monitoring agent if you enable it\n",
-		"queueing       none found — optional; kueue (with jobset) only if you need queueing (see finding gpu-jobs-bypass-queue)\n",
-		"training       none found — optional; kubeflow-trainer only if you need a training operator",
+		"queueing       none found — optional; kueue only if you need queueing (see finding gpu-jobs-bypass-queue)\n",
+		"training       none found — optional; kubeflow-trainer (it brings jobset) only if you need a training operator; kuberay is adopt-only, never installed by default (see finding gpu-jobs-bypass-queue)\n",
 		"image pulls    none found — optional (no spegel or dragonfly pull cache)\n", // its finding is dismissed
 	} {
 		if !strings.Contains(sections, want) {

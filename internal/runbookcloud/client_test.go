@@ -145,7 +145,8 @@ func TestClientRefusals(t *testing.T) {
 	srv := runbookcloudtest.New(t)
 	c := srv.Client()
 
-	_, _, err := c.PutPage(ctx, runbookcloud.PutRequest{Content: pageV1 + "key: AKIAABCDEFGHIJKLMNOP\n"})
+	// Construct a synthetic credential-shaped value, not a real credential.
+	_, _, err := c.PutPage(ctx, runbookcloud.PutRequest{Content: pageV1 + "key: AKIA" + strings.Repeat("A", 16) + "\n"})
 	if !runbookcloud.HasReason(err, runbookcloud.ReasonSecret) || runbookcloud.Classify(err) != runbookcloud.ClassWrong ||
 		!strings.Contains(runbookcloud.ServerMessage(err), "line 12") {
 		t.Errorf("secret: err = %v (%q)", err, runbookcloud.ServerMessage(err))

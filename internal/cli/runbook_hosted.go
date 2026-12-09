@@ -28,6 +28,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/runbookcloud"
@@ -666,7 +667,7 @@ writes nothing and names the files in the way.`,
 				if err := os.MkdirAll(filepath.Dir(f.Path), 0o755); err != nil {
 					return err
 				}
-				if err := os.WriteFile(f.Path, []byte(f.content), 0o644); err != nil {
+				if err := atomicfile.WriteFile(f.Path, []byte(f.content), 0o644); err != nil {
 					return err
 				}
 			}

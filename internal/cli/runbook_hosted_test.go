@@ -261,9 +261,9 @@ func TestRunbookHostedWriteVerbs(t *testing.T) {
 	if runbookExitCode(t, err) != exitConflict || !strings.Contains(err.Error(), "re-base") || !strings.Contains(err.Error(), "runbook show alerts/error-rate-notes --store hosted > current.md") {
 		t.Errorf("stale edit: %v", err)
 	}
-	// A credential is refused with its line (exit 1).
+	// A synthetic credential-shaped value is refused with its line (exit 1).
 	secret := filepath.Join(t.TempDir(), "s.md")
-	if err := os.WriteFile(secret, []byte(hostedNotesPage+"aws: AKIAABCDEFGHIJKLMNOP\n"), 0o644); err != nil {
+	if err := os.WriteFile(secret, []byte(hostedNotesPage+"aws: AKIA"+strings.Repeat("A", 16)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = runRunbook(t, dir, "edit", "alerts/error-rate-notes", "--file", secret)

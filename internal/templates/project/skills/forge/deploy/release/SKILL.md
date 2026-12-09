@@ -107,8 +107,10 @@ manifests = [forge.Manifests {
 ```
 
 Both references must be `repository@sha256:…` with no tag: a tag is refused,
-never resolved. Every cut verifies both digests in their registries and
-records them as `oci` artifacts `<repo>#model:<name>` and
+never resolved. Every cut verifies both digests in their registries, proves
+the modelcar holds exactly the ModelPack's files under `/models` (path, size,
+SHA-256, read layer by layer; a dot-file may be extra), refusing the cut on
+the first differing file, and records them as `oci` artifacts `<repo>#model:<name>` and
 `<repo>#modelcar:<name>` (variant entries, so a model is never pinned onto a
 workload image); promotion moves them with the release. The ModelPack is
 data, so it records no SBOM (`not_applicable`) and the evidence gates skip it.
@@ -120,8 +122,7 @@ scanned, or with a blocking finding is refused. Build it on a minimal base
 change is the model is a snapshot cut of just that group (`forge env build
 <env> --release <v> --base-promotion <id> --target support-assistant`):
 every other binding carries forward from the base, keeping its origin release. `forge env releases show <env> <v>` and `forge obs
-status <env>` print each model's digests (`models` in `--json`). Not yet
-verified: that the modelcar image's files match the ModelPack.
+status <env>` print each model's digests (`models` in `--json`).
 
 Serving it on KServe (from the k3d end-to-end run):
 

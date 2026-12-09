@@ -641,7 +641,8 @@ schema Model:
     Every release cut records the ModelPack digest and the modelcar digest
     in the release ledger (artifacts `<repo>#model:<name>` and
     `<repo>#modelcar:<name>`, oci, mode variant); the cut verifies both are
-    in their registries. Promotion moves them by digest with the release.
+    in their registries and that the modelcar holds exactly the ModelPack's
+    files under /models, refusing a modelcar of other weights. Promotion moves them by digest with the release.
     `contract` names the model's input/output contract (`openai-chat`,
     `openai-completions`, or a file in the repo); forge records nothing
     from it yet.

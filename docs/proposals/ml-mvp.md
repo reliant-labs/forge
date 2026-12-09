@@ -1026,10 +1026,13 @@ projects' repositories at their latest tags on 2026-11-26:
   Kueue integrates TrainJob, RayJob, RayCluster and RayService. Trainer v2 has
   TrainJob, TrainingRuntime and ClusterTrainingRuntime. fake-gpu-operator
   advertises fake `nvidia.com/gpu` on labelled CPU nodes.
-- **Unverified, blocking OCI model release:** preservation of the modelcar image's
-  `@sha256:` digest through KServe's `oci://` storage URI into the serving pod,
-  and verification of its payload against the separate ModelPack digest
-  (section 2.2). There is no mutable-tag fallback.
+- **Verified, OCI model release (2026-12-09):** every release cut proves the
+  modelcar image holds exactly the ModelPack's files under `/models` (path,
+  size and SHA-256, streamed layer by layer; `internal/modelpack`
+  `VerifyModelcar`) and refuses the cut on the first differing file, and
+  `TestE2EMLServingKServeCPU` proves the pinned KServe chart keeps the
+  modelcar's `@sha256:` reference from the `oci://` storage URI into the
+  serving pod (section 2.2). There is no mutable-tag fallback.
 - **Unverified, for the simpler shape (2026-11-26):** that `release_inputs`
   can pin the reference an InferenceService's `storageUri` uses (it pins image
   references today); that KServe propagates the InferenceService's labels to the

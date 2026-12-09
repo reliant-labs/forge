@@ -6,7 +6,7 @@
 // declared or every-row list, a field naming or holding a declared list, one
 // list path declared twice). A list ships only element by element.
 //
-// Such a declaration validated before nested inventory lists (v1.32.0), and
+// Such a declaration validated before nested inventory lists (v1.33.0), and
 // semver at major 1 keeps it rendering, with the output it always had:
 // `forge env render` warns for it (pkg/deploy KubernetesInventory.Warnings).
 // This lane is where it gates, through the warn-first rollout

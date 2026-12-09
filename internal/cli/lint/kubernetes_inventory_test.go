@@ -37,8 +37,17 @@ func TestInventoryLaneIsRegistered(t *testing.T) {
 		t.Fatal("kubernetes inventory lint is not in the forge lint pipeline")
 	}
 	ro, ok := lintRollouts[ruleInventoryDeadDeclaration]
-	if !ok || ro.IntroducedIn != "v1.32.0" || ro.GatesFrom != "v1.33.0" {
-		t.Errorf("%s: rollout %+v, want a warn-first row introduced in v1.32.0 gating from v1.33.0", ruleInventoryDeadDeclaration, ro)
+	if !ok || ro.IntroducedIn != "v1.33.0" || ro.GatesFrom != "v1.34.0" {
+		t.Errorf("%s: rollout %+v, want a warn-first row introduced in v1.33.0 gating from v1.34.0", ruleInventoryDeadDeclaration, ro)
+	}
+}
+
+func TestInventoryRolloutWarnsOnUpgradeFromV132(t *testing.T) {
+	ro := lintRollouts[ruleInventoryDeadDeclaration]
+	// v1.32.0 did not carry this rule. Upgrading to its first release
+	// must warn, even with the previous pin known.
+	if g := graceFor(ro, "v1.33.0", "v1.32.0", true, "v1.33.0"); g == nil {
+		t.Fatal("upgrading from v1.32.0 to v1.33.0 must warn, not gate")
 	}
 }
 

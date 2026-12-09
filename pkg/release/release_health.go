@@ -82,6 +82,21 @@ const (
 	// ai_tool_max_error_rate_increase; the finding names the tool. It warns
 	// by default.
 	HealthAIToolErrors = "ai_tool_errors"
+	// HealthAICost: a service's model-call cost per trace grew by more than
+	// ai_max_cost_ratio. A call's cost is the one its provider or gateway
+	// reported, else the pkg/llmprice list-price estimate. It warns by
+	// default.
+	HealthAICost = "ai_cost"
+	// HealthAIScore: a score's mean (a numeric score) or pass rate (a
+	// boolean one) dropped by more than ai_max_score_drop, with at least
+	// ai_min_scores scored samples in both windows; the finding names the
+	// score. End-user feedback is ai_feedback's. It warns by default.
+	HealthAIScore = "ai_score"
+	// HealthAIFeedback: the end users' thumbs-up rate (the ai_feedback
+	// product event's scores) dropped by more than ai_max_feedback_drop,
+	// with at least ai_min_scores feedbacks in both windows. It warns by
+	// default.
+	HealthAIFeedback = "ai_feedback"
 	// The inference findings (pkg/releasehealth inference.go), judged from
 	// an inference server's scraped Prometheus metrics (vLLM's, through a
 	// forge.Telemetry scrape), each against the previous release in the same
@@ -115,12 +130,13 @@ const (
 // so it needs a bundle feature that withholds it (bundle_features.go:
 // BundleFeatureReleaseProbes, BundleFeatureReleaseHealthChangedOps,
 // BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI,
-// BundleFeatureReleaseHealthInference).
+// BundleFeatureReleaseHealthInference, BundleFeatureReleaseHealthAIOutcomes).
 var HealthFindings = []string{HealthErrorRate, HealthLatency, HealthNewIssue, HealthRegressedIssue, HealthAlertFiring, HealthWorkloadRestarts,
 	HealthBrowserErrors, HealthBrowserFailedRequests, HealthBrowserPageLoad, HealthProbeFailed, HealthProbeLatency,
 	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed,
 	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors,
-	HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate, HealthInferenceThroughput, HealthInferenceKVCache}
+	HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate, HealthInferenceThroughput, HealthInferenceKVCache,
+	HealthAICost, HealthAIScore, HealthAIFeedback}
 
 // InferenceFindings are the codes judged from an inference server's scraped
 // metrics (HealthInferenceTTFT ... HealthInferenceKVCache).
@@ -139,6 +155,12 @@ var SiteAuditFindings = []string{HealthSEORegressed, HealthA11yRegressed}
 // (HealthAIErrorRate, HealthAILatency, HealthAIToolErrors).
 var AIFindings = []string{HealthAIErrorRate, HealthAILatency, HealthAIToolErrors}
 
+// AIOutcomeFindings are the AI codes judged from what the calls cost and how
+// they were scored (HealthAICost, HealthAIScore, HealthAIFeedback). They came
+// after AIFindings, so a control plane that knows those may not know these
+// (BundleFeatureReleaseHealthAIOutcomes).
+var AIOutcomeFindings = []string{HealthAICost, HealthAIScore, HealthAIFeedback}
+
 // ServiceSkippableFindings are the codes ShapeReleaseHealthService.Skip may
 // name: the comparisons judged from one service's own figures (its requests,
 // its browser telemetry, the ops it changed, its GenAI calls, its site audit).
@@ -151,7 +173,8 @@ var ServiceSkippableFindings = []string{HealthErrorRate, HealthLatency,
 	HealthBrowserErrors, HealthBrowserFailedRequests, HealthBrowserPageLoad,
 	HealthChangedOpErrors, HealthChangedOpLatency, HealthSEORegressed, HealthA11yRegressed,
 	HealthAIErrorRate, HealthAILatency, HealthAIToolErrors,
-	HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate, HealthInferenceThroughput, HealthInferenceKVCache}
+	HealthInferenceTTFT, HealthInferenceITL, HealthInferenceLatency, HealthInferenceErrorRate, HealthInferenceThroughput, HealthInferenceKVCache,
+	HealthAICost}
 
 // How many services a release needs a baseline for
 // (ShapeReleaseHealth.RequireBaseline). A service's baseline is its before

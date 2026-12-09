@@ -151,13 +151,31 @@ func aiCalls(ctx context.Context, req AIRequest, run panelRun) (AIResult, error)
 
 // AI implements AIReader over the local ClickStack.
 func (l Local) AI(ctx context.Context, req AIRequest) (AIResult, error) {
-	return aiCalls(ctx, req, l.panelRunner(req.Narrow))
+	return withCost(ctx, req, l.Query)(aiCalls(ctx, req, l.panelRunner(req.Narrow)))
 }
 
 // AI implements AIReader: the AI panel, run by QueryPanel (structured
-// panels every control plane with QueryPanel compiles).
+// panels every control plane with QueryPanel compiles), and the cost read,
+// a sql panel.
 func (c Cloud) AI(ctx context.Context, req AIRequest) (AIResult, error) {
-	return aiCalls(ctx, req, c.panelRunner(req.Narrow))
+	return withCost(ctx, req, c.Query)(aiCalls(ctx, req, c.panelRunner(req.Narrow)))
+}
+
+// withCost adds the window's cost, read through run, to a read of its calls.
+// Cost is independent evidence, like latency: a failed cost read leaves the
+// counts and latency standing and says why on each service's window.
+func withCost(ctx context.Context, req AIRequest, run sqlRun) func(AIResult, error) (AIResult, error) {
+	return func(res AIResult, err error) (AIResult, error) {
+		if err != nil {
+			return res, err
+		}
+		cost, st, costErr := aiCost(ctx, req, run)
+		res.Statements = append(res.Statements, st...)
+		if !req.Explain {
+			withAICost(res.Services, cost, costErr)
+		}
+		return res, nil
+	}
 }
 
 // JoinAIHealth pairs each service's calls across the two windows, ordered

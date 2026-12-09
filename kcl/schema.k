@@ -7911,12 +7911,12 @@ _render_data_access = lambda data_access: DataAccess, lifecycle: str -> {str:str
 }
 
 # The release-health finding codes (pkg/release Health*).
-_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache"]
+_RELEASE_HEALTH_FINDINGS = ["error_rate", "latency", "new_issue", "regressed_issue", "alert_firing", "workload_restarts", "browser_errors", "browser_failed_requests", "browser_page_load", "probe_failed", "probe_latency", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache", "ai_cost", "ai_score", "ai_feedback"]
 
 # The finding codes ReleaseHealthService.skip may name (pkg/release
 # ServiceSkippableFindings): the comparisons judged from one service's own
 # figures. Issues, alerts, restarts and probes are judged for every service.
-_RELEASE_HEALTH_SERVICE_FINDINGS = ["error_rate", "latency", "browser_errors", "browser_failed_requests", "browser_page_load", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache"]
+_RELEASE_HEALTH_SERVICE_FINDINGS = ["error_rate", "latency", "browser_errors", "browser_failed_requests", "browser_page_load", "changed_op_errors", "changed_op_latency", "seo_regressed", "a11y_regressed", "ai_error_rate", "ai_latency", "ai_tool_errors", "inference_ttft", "inference_itl", "inference_e2e_latency", "inference_error_rate", "inference_throughput", "inference_kv_cache", "ai_cost"]
 
 # A release-health window ("15m", "2h", "90s") in seconds; 0 when malformed.
 _release_health_seconds = lambda w: str -> int {
@@ -8017,7 +8017,13 @@ schema ReleaseHealth:
     more than 1.5x), inference_error_rate, inference_throughput and
     inference_kv_cache. All six warn, and change no verdict, unless one is
     listed in `fail_on`; then inference figures that could not be judged
-    hold a pass inconclusive.
+    hold a pass inconclusive. Beside the AI calls: ai_cost (a service's
+    model-call cost per trace, reported or estimated at list price, grew by
+    more than ai_max_cost_ratio, 1.5), ai_score (a score's mean or pass rate
+    dropped by more than ai_max_score_drop, 0.1) and ai_feedback (the
+    thumbs-up rate dropped by more than ai_max_feedback_drop, 0.1), the
+    last two with at least ai_min_scores (30) samples in both windows. All
+    three warn, and change no verdict, unless listed in `fail_on`.
 
     `services` declares, per service, the findings not judged for it
     (ReleaseHealthService). Keyed by the service name release health reports

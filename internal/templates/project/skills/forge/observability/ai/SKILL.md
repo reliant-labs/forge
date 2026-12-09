@@ -129,15 +129,18 @@ OpenTelemetry; all three replay one set of golden vectors
 
 ## In release health
 
-`reliant forge obs check <env>` judges each service's GenAI spans across a
-promotion, spans only (no content, no scores), with three findings that
-**warn** unless the env's `release_health.fail_on` lists them:
+`reliant forge obs check <env>` judges each service's GenAI spans, what its
+model calls cost, and the env's scores across a promotion (no content), with
+findings that **warn** unless the env's `release_health.fail_on` lists them:
 
 | Finding | Fires when |
 |---|---|
 | `ai_error_rate` | the share of failed model and tool calls rose by more than `ai_max_error_rate_increase` (0.05), with at least `ai_min_errors` (5) failures after; `error.type=canceled` is no failure |
 | `ai_latency` | the model calls' p95 grew by more than `ai_max_p95_ratio` (1.5) |
 | `ai_tool_errors` | one tool's error rate rose by more than `ai_tool_max_error_rate_increase` (0.1); names the tool |
+| `ai_cost` | model-call cost per trace grew by more than `ai_max_cost_ratio` (1.5): the reported `forge.ai.cost.usd`, else the `pkg/llmprice` list price |
+| `ai_score` | a score's mean fell by more than `ai_max_score_drop` (0.1) of it, or a boolean score's pass rate by ten points; names the score |
+| `ai_feedback` | the `ai_feedback` thumbs-up rate fell by more than `ai_max_feedback_drop` (0.1) |
 
 A service or tool needs `ai_min_calls` (50) calls in both windows; a thinner
 one is listed under `not_evaluated` with the `ai:` prefix. A thin service, or
@@ -145,9 +148,19 @@ AI calls that could not be read, keeps the release from passing
 (INCONCLUSIVE, `reason_code` `ai_not_evaluated`); a thin tool (its calls still
 count in its service's error rate) and a service that made no AI call at all
 are listed only. On a hosted env the
-after window counts only the judged release's own `service.version`. The
-thresholds are `--threshold` overrides (`--threshold ai_min_calls=20`); the
-JSON's `ai` array holds each service's figures. `ai_cost` comes later.
+after window counts only the judged release's own `service.version`.
+
+`ai_cost` skips a window where over a tenth of the model calls have neither a
+reported cost nor a list price (the entry names the models: add a price
+override). A score needs `ai_min_scores` (30) samples in both windows; scores
+are read from Reliant Cloud's scores table (a local stack has none), per env,
+not per version. These three change no verdict until `fail_on` names them:
+until then their `not_evaluated` entries (`ai:`, `ai scores:`) end
+"warn-only"; once named, a thin or unread one holds a pass INCONCLUSIVE.
+
+The thresholds are `--threshold` overrides (`--threshold ai_min_calls=20`); the
+JSON's `ai` array holds each service's figures (`cost` per window) and
+`ai_scores` each score's.
 
 ## Spans from other SDKs (OpenInference, OpenLLMetry)
 

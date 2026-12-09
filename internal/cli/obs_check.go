@@ -101,6 +101,9 @@ type obsCheckDoc struct {
 	// AI are each service's GenAI model and tool calls before and after:
 	// what the ai_* findings judged (obs_check_ai.go).
 	AI []releasehealth.AIHealth `json:"ai,omitempty"`
+	// AIScores are the env's scores before and after: what ai_score and
+	// ai_feedback judged (obs_check_ai.go).
+	AIScores []releasehealth.AIScore `json:"ai_scores,omitempty"`
 	// Inference are each inference server's figures before and after (its
 	// scraped vLLM metrics): what the inference_* findings judged
 	// (obs_check_inference.go).
@@ -884,6 +887,7 @@ func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbac
 	doc.Services = r.Services
 	doc.ChangedOps = r.ChangedOps
 	doc.AI = r.AI
+	doc.AIScores = r.AIScores
 	doc.Inference = r.Inference
 	if r.Findings != nil {
 		doc.Findings = r.Findings
@@ -1076,6 +1080,9 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 	}
 	if len(doc.AI) > 0 {
 		writeAIText(w, doc.AI)
+	}
+	if len(doc.AIScores) > 0 {
+		writeAIScoresText(w, doc.AIScores)
 	}
 	if len(doc.Inference) > 0 {
 		writeInferenceText(w, doc.Inference)

@@ -250,7 +250,7 @@ func (r Report) unattributed(f Finding) (why string, otherVersion bool) {
 		}
 		// No version-specific evidence: the issue stays the release's.
 	case release.HealthChangedOpErrors, release.HealthChangedOpLatency,
-		release.HealthAIErrorRate, release.HealthAILatency, release.HealthAIToolErrors:
+		release.HealthAIErrorRate, release.HealthAILatency, release.HealthAIToolErrors, release.HealthAICost:
 		// Judged on the release's own version's calls (changed_ops.go,
 		// ai.go): its service's share of other versions is not evidence
 		// against them.

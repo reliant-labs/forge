@@ -71,7 +71,7 @@ type obsDeps struct {
 	OpChanges opChangeFunc
 	// Runbooks resolves the runbook pages bound to what a verb reports. nil
 	// reads this checkout's repo pages (checkoutRunbooks); the hosted MCP
-	// tools have no checkout (noCheckoutRunbooks).
+	// tools have no checkout, so no repo pages.
 	Runbooks runbookResolver
 }
 

@@ -1,3 +1,53 @@
+-- AICostSpike (ai-cost-spike) severity=warning for=0s interval=15m
+SELECT ServiceName AS service,
+       sumIf((toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])), Timestamp >= now() - INTERVAL 60 MINUTE) / (sumIf((toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])), NOT (Timestamp >= now() - INTERVAL 60 MINUTE)) * 60 / 1440) AS value
+FROM otel_traces
+WHERE Timestamp >= now() - INTERVAL 60 MINUTE - INTERVAL 24 HOUR
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name')
+  AND SpanAttributes['gen_ai.operation.name'] IN ['chat', 'text_completion', 'generate_content', 'embeddings']
+GROUP BY ServiceName
+HAVING sumIf((toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])), Timestamp >= now() - INTERVAL 60 MINUTE) >= 200000 AND (sumIf((toUInt64OrZero(SpanAttributes['gen_ai.usage.input_tokens']) + toUInt64OrZero(SpanAttributes['gen_ai.usage.output_tokens'])), NOT (Timestamp >= now() - INTERVAL 60 MINUTE)) * 60 / 1440) > 0 AND value > 3
+ORDER BY service
+
+-- AIErrorRateHigh (ai-error-rate) severity=warning for=10m interval=5m
+SELECT ServiceName AS service,
+       countIf((StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled')) / count() AS value
+FROM otel_traces
+WHERE Timestamp >= now() - INTERVAL 15 MINUTE
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name')
+  AND (SpanAttributes['gen_ai.operation.name'] IN ['chat', 'text_completion', 'generate_content', 'embeddings'] OR SpanAttributes['gen_ai.operation.name'] = 'execute_tool')
+GROUP BY ServiceName
+HAVING count() >= 50 AND value > 0.1
+ORDER BY service
+
+-- AILatencyRegressed (ai-latency) severity=warning for=10m interval=5m
+SELECT ServiceName AS service,
+       quantileIf(0.95)(Duration / 1e6, Timestamp >= now() - INTERVAL 15 MINUTE) / quantileIf(0.95)(Duration / 1e6, NOT (Timestamp >= now() - INTERVAL 15 MINUTE)) AS value
+FROM otel_traces
+WHERE Timestamp >= now() - INTERVAL 15 MINUTE - INTERVAL 120 MINUTE
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name')
+  AND SpanAttributes['gen_ai.operation.name'] IN ['chat', 'text_completion', 'generate_content', 'embeddings']
+GROUP BY ServiceName
+HAVING countIf(Timestamp >= now() - INTERVAL 15 MINUTE) >= 50 AND countIf(NOT (Timestamp >= now() - INTERVAL 15 MINUTE)) >= 50
+   AND isFinite(value) AND value > 2
+ORDER BY service
+
+-- AIToolErrorRateHigh (ai-tool-errors) severity=warning for=10m interval=5m
+SELECT ServiceName AS service, SpanAttributes['gen_ai.tool.name'] AS tool,
+       countIf((StatusCode IN ('Error', 'STATUS_CODE_ERROR') AND SpanAttributes['error.type'] != 'canceled')) / count() AS value
+FROM otel_traces
+WHERE Timestamp >= now() - INTERVAL 30 MINUTE
+  AND ResourceAttributes['deployment.environment.name'] = 'dev'
+  AND mapContains(SpanAttributes, 'gen_ai.operation.name')
+  AND SpanAttributes['gen_ai.operation.name'] = 'execute_tool'
+  AND SpanAttributes['gen_ai.tool.name'] != ''
+GROUP BY ServiceName, tool
+HAVING count() >= 20 AND value > 0.25
+ORDER BY service, tool
+
 -- CronMissedSchedule (cron-missed-schedule) severity=warning for=0s interval=1m
 SELECT workload, multiIf(latest = 'MissSchedule', 'missed a scheduled run: it could not start within its starting deadline', latest = 'TooManyMissedTimes', 'missed too many scheduled runs to catch up', latest = 'FailedCreate', 'could not create the Job for a scheduled run', latest = 'InvalidSchedule', 'has a schedule the cluster cannot parse, so it never runs', latest = 'UnknownTimeZone', 'names a time zone the cluster does not know, so it never runs', latest) AS reason, value
 FROM (

@@ -402,10 +402,11 @@ var newRules = []rolloutGroup{
 	{IntroducedIn: "v1.15.0", Grace: &rolloutGrace{Until: "v1.16.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
 	// forge lint --runbooks (docs/proposals/runbooks.md §7): runbook pages
 	// judged against the project. The two link rules are info at any pin;
-	// the row is what lets lint.rules raise them.
+	// the row is what lets lint.rules raise them. It merged (#3438) after the
+	// v1.32.0 tag, so it first ships in v1.33.0 and is keyed there.
 	{
-		IntroducedIn: "v1.32.0",
-		Grace:        &rolloutGrace{Until: "v1.33.0", Reason: "Runbook pages, the legacy docs/runbook.md included, were never checked against the project; warn for a release so each team can fix the stale commands, rpcs, alerts and bindings its pages name before the rules gate"},
+		IntroducedIn: "v1.33.0",
+		Grace:        &rolloutGrace{Until: "v1.34.0", Reason: "Runbook pages, the legacy docs/runbook.md included, were never checked against the project; warn for a release so each team can fix the stale commands, rpcs, alerts and bindings its pages name before the rules gate"},
 		Rules:        runbookRuleIDs(),
 	},
 }

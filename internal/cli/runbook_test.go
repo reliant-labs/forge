@@ -384,7 +384,7 @@ func TestRunbookLintWarnsFirst(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "docs/runbooks/broken.md")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: shop\nforge_version: v1.32.0\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: shop\nforge_version: v1.33.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "docs/runbooks/deploys.md"), []byte("---\nname: deploys\ndescription: Deploys.\nbind:\n  services: [shop]\n---\n\nSee [[orders-payments]].\n"), 0o644); err != nil {
@@ -398,7 +398,7 @@ func TestRunbookLintWarnsFirst(t *testing.T) {
 	for _, f := range doc.Findings {
 		if f.Rule == "forge-runbook-unknown-key" {
 			found = true
-			if f.Severity != "warning" || f.Grace == nil || f.Grace.GatesFrom != "v1.33.0" {
+			if f.Severity != "warning" || f.Grace == nil || f.Grace.GatesFrom != "v1.34.0" {
 				t.Errorf("unknown key at the shipping pin: %+v", f)
 			}
 		}

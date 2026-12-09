@@ -4704,7 +4704,8 @@ benefits:
     title: Production alerts out of the box
     claim: >-
       Every env gets default alert rules for error rate, latency, silent
-      services, frontend errors and LCP, new, regressed and spiking issues,
+      services, frontend errors and LCP, AI call errors, tool errors, model
+      latency and token spend, new, regressed and spiking issues,
       regressed releases, anomalies, uptime, certificates, crash loops, OOM
       kills, memory, image pulls, evictions, failed and missed cron runs,
       failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty
@@ -4713,7 +4714,9 @@ benefits:
     headline: true
     why: >-
       The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`,
-      `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`,
+      `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`,
+      `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`,
+      `AICostSpike`, `NewIssue`,
       `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`,
       `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`,
       `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`,
@@ -5094,10 +5097,10 @@ benefits:
     category: run
     title: Controlled rollouts and A/B tests
     claim: >-
-      Beta: one change ships new app behavior to everyone, as a gradual
-      rollout, or as a comparison of versions, with stable cohorts by user,
-      account, or visitor.
-    status: in-progress
+      One change ships new app behavior to everyone, as a gradual rollout, or
+      as a comparison of versions, with stable cohorts by user, account, or
+      visitor.
+    status: enforced
     availability: hosted
     use: >-
       Declare a change's default and variants in changes.yaml, then choose who
@@ -5108,17 +5111,19 @@ benefits:
       Reliant agents use the same permissions and audit trail; apps still
       implement both behaviors.
     why: >-
-      Beta until platform delivery, the readout and the Experiments screen
-      have all shipped. Shipped: the evaluation SDK (a Go store and
-      OpenFeature provider, a browser loader and OpenFeature provider,
-      assignment events recorded as product events), changes declared in the
-      project (changes.yaml) and shipped in the release, including a
-      frontend built from another repository's own changes.yaml, and the
-      readout's query and verdict. Not shipped yet: delivery of each environment's
-      policy to every hosted app, and the Experiments screen that shows the
-      readout. Evaluation is local in the app,
-      from a versioned policy, without a network call on each request or
-      changes to load balancers.
+      Changes are declared in the project (changes.yaml, including a frontend
+      built from another repository's own changes.yaml) and shipped in the
+      release; `forge generate` and every release build refuse an invalid
+      declaration, and the control plane refuses to launch a variant the
+      environment's release does not declare. The platform delivers each
+      environment's policy to static sites, to hosted backends as a mounted
+      file, and to apps outside Reliant Cloud that fetch it with a
+      `changes:read` token. The evaluation SDK is a Go store and OpenFeature
+      provider and a browser loader and OpenFeature provider, recording
+      assignments as product events; the readout gives each experiment a
+      verdict on the Experiments screen. A production launch or ramp needs a
+      person. Evaluation is local in the app, from a versioned policy, without
+      a network call on each request or changes to load balancers.
     evidence:
       - library: pkg/changes
       - library: pkg/changes/openfeature

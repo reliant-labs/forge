@@ -51,6 +51,9 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
                               when there is one
     ml_stacks[]               the declared ML stacks (kcl/ml.k MLStack),
                               present only when declared
+    ml_remediation[]          the declared remediation policies
+                              (kcl/ml.k Remediation), one per stack that
+                              declares one, present only when declared
     evals[]                   the declared eval suites (kcl/eval.k EvalSuite),
                               present only when declared
     manifests[]               the applyable stream: RuntimeClasses,
@@ -3733,6 +3736,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         [_render_runtime_class_manifest(rc, _ns, _project) for rc in b.runtime_classes] \
         + _namespaces(b, entities) \
         + _ml_namespaces_of(b, entities) \
+        + (_ml_remediation_config_maps(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
@@ -3853,6 +3857,11 @@ render = lambda bundle: Bundle -> any {
         # Absent when none is declared, so an env without renders as before.
         if bundle.ml_stacks:
             "ml_stacks": _ml_render(bundle.ml_stacks, _obs_on(bundle))
+        # The declared remediation policies (kcl/ml.k Remediation), one per
+        # stack that declares one. Absent when none, so an env without
+        # renders as before.
+        if _ml_remediation_render(bundle.ml_stacks):
+            "ml_remediation": _ml_remediation_render(bundle.ml_stacks)
         # The declared models (kcl/ml.k Model), which every release cut
         # records by digest. Absent when none, so an env without renders as before.
         if bundle.models:

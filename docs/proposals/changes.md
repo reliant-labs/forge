@@ -1,6 +1,7 @@
 # Changes: one model for remote config, gradual rollouts and A/B tests
 
-**Status:** beta. Direction approved by the owner on 2026-11-20 (the "Settled" list
+**Status:** shipped and released, no longer beta (owner decision, 2026-12-09).
+Direction approved by the owner on 2026-11-20 (the "Settled" list
 below). The owner decided decisions 1, 2, 3 and 6 on 2026-11-25, and on
 2026-11-26 accepted the recommendation of the rest, 4, 5, 7 and 8 ("take your
 recommendations on all"; the [Settled (owner, 2026-11-26)](#settled-owner-2026-11-26)
@@ -9,28 +10,28 @@ that were weighed. Details not named there remain proposed.
 **Date:** 2026-11-20
 **Related:** [product-events.md](product-events.md) (the events this measures
 with), [start-anywhere.md](start-anywhere.md) (declarations in `forge.yaml`, use
-piece by piece), `docs/benefits.md` (`controlled-rollouts-and-experiments`,
-status in-progress).
+piece by piece), `docs/benefits.md` (`controlled-rollouts-and-experiments`).
 
-## Where it stands (2026-11-25)
+## Where it stands (2026-12-09)
 
-The owner approved finishing Changes, labelled **beta** until delivery, the
-readout and the UI ship. Most of [section 9](#9-rollout-plan) has merged.
-Merged is not released, so each row says which final tag carries it.
+Changes was labelled **beta** until delivery, the readout and the UI shipped
+(owner, 2026-11-25). All three are in final tags, and on 2026-12-09 the owner
+took Changes out of beta. Each row names the final tag that carries it.
 
-| Slice                             | State                                                                                                                                                                                                             |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1, evaluation core           | Released: forge #2462 (forge v1.10.0, web-runtime v0.13.21).                                                                                                                                                      |
-| 1. Declaration and shape          | Released: forge #2483 (v1.10.0), as `changes.yaml` ([../changes.md](../changes.md)).                                                                                                                              |
-| 2. ChangesService, scopes, ledger | Released: forge #2465 (v1.10.0), control-plane #3146 (v1.31.0).                                                                                                                                                   |
-| 3. Static-site delivery           | Released: control-plane #3154 (v1.31.0). Live: reliantlabs.io serves `/_forge/changes.json`.                                                                                                                      |
-| 4. Evaluation events              | Released: `flag_evaluated` with `run`, `unit`, `reason`, `revision` (forge #2470). The `account` prop for the account unit is not.                                                                                |
-| 5. Readout                        | Released: forge #2471 (v1.10.0), control-plane #3153 (v1.31.0).                                                                                                                                                   |
-| 6. UI                             | Experiments page released (reliant #3082, v1.27.0) but hidden from prod's nav: control-plane #3555 (`CHANGES_UI` on) is in no final tag. No delivery indicator yet.                                               |
-| 7. Agent tools and approvals      | Released: reliant #3082 (v1.27.0), control-plane #3146.                                                                                                                                                           |
-| 8. Backend delivery, OpenFeature  | OpenFeature and typed accessors released (forge v1.10.0). Hosted backends: the ConfigMap file merged (control-plane #3154), but it reaches a hosted app only with control-plane #3588, in no final tag. No fetch. |
-| Dogfood: landing-page hero test   | Live (landing-page #162): `hero-copy`, unit `visitor`, a 5% experiment.                                                                                                                                           |
-| Dogfood: a signed-in Reliant ramp | Not started.                                                                                                                                                                                                      |
+| Slice                               | State                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1, evaluation core             | Released: forge #2462 (forge v1.10.0, web-runtime v0.13.21).                                                                                                                                                                                                                 |
+| 1. Declaration and shape            | Released: forge #2483 (v1.10.0), as `changes.yaml` ([../changes.md](../changes.md)). `preview_url`: forge #3358 (v1.26.0), returned by control-plane #4589 (v1.52.0); the console shows a View link per variant.                                                             |
+| 2. ChangesService, scopes, ledger   | Released: forge #2465 (v1.10.0), control-plane #3146 (v1.31.0).                                                                                                                                                                                                              |
+| 3. Static-site delivery             | Released: control-plane #3154 (v1.31.0). Live: reliantlabs.io serves `/_forge/changes.json`.                                                                                                                                                                                 |
+| 4. Evaluation events                | Released: `flag_evaluated` with `run`, `unit`, `reason`, `revision` (forge #2470), and the `account` prop for the account unit (forge #2813, forge v1.12.0, web-runtime v0.14.0).                                                                                            |
+| 5. Readout                          | Released: forge #2471 (v1.10.0), control-plane #3153 (v1.31.0).                                                                                                                                                                                                              |
+| 6. UI                               | Released: the Experiments page (reliant #3082, v1.27.0), in prod's nav since control-plane #3555 (`CHANGES_UI` on, v1.33.0); the delivery status view in reliant v1.33.0.                                                                                                    |
+| 7. Agent tools and approvals        | Released: reliant #3082 (v1.27.0), control-plane #3146 (v1.31.0).                                                                                                                                                                                                            |
+| 8. Backend delivery, OpenFeature    | Released: OpenFeature and typed accessors (forge v1.10.0). Hosted backends get the snapshot as a mounted file (control-plane #3588, v1.33.0). Apps outside Reliant Cloud fetch it with a `changes:read` token (control-plane #3713, v1.36.0; the app side in forge v1.12.0). |
+| Decision 6, promote drops a variant | Released: control-plane #3712 (v1.40.0) stops the change and records why; the deploy plan warns first.                                                                                                                                                                       |
+| Dogfood: landing-page hero test     | Live (landing-page #162): `hero-copy`, unit `visitor`, a 5% experiment.                                                                                                                                                                                                      |
+| Dogfood: a signed-in Reliant ramp   | Wired and released (reliant #3639, v1.33.0): `pending-provider-copy`, unit `user`, gates the pending-provider banner, and app.reliantlabs.io serves `/_forge/changes.json`. Not launched: a prod launch needs a person (decisions 3 and 8).                                  |
 
 Decisions 1, 2, 3 and 6 were decided by the owner on 2026-11-25. The others
 recorded what the released code already does, matching the recommendation in
@@ -40,11 +41,11 @@ on that recommendation on 2026-11-26.
 | #   | State                                                                                                                                                                                                                                                                                                                                         |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | **Decided (owner, 2026-11-25):** a project-root `changes.yaml`, one declaration for every env, no KCL needed (released in forge v1.10.0).                                                                                                                                                                                                     |
-| 2   | **Decided (owner, 2026-11-25):** hosted backends read a ConfigMap mounted as the file `FORGE_CHANGES_FILE` names (released); apps not on Reliant hosting fetch `GetChangesSnapshot` with a platform-minted token, plus the egress allow. The fetch is being built.                                                                            |
+| 2   | **Decided (owner, 2026-11-25):** hosted backends read a ConfigMap mounted as the file `FORGE_CHANGES_FILE` names (released); apps not on Reliant hosting fetch `GetChangesSnapshot` with a platform-minted `changes:read` token, plus the egress allow (released: control-plane #3713, v1.36.0).                                              |
 | 3   | **Decided (owner, 2026-11-25):** a production launch, ramp up or roll-out needs a person, enforced by the control plane: a console browser session, or a one-time code emailed to the person the credential acts for (`step_up_code`). A token or CLI login acting for a person is refused. Stop, end run and ramp down never wait. Released. |
 | 4   | **Decided (owner, 2026-11-26): (a)**, per app: `/forge/p/<app>/experiments`.                                                                                                                                                                                                                                                                  |
 | 5   | **Decided (owner, 2026-11-26): (a):** `changes:write` and `changes:launch`, grantable per environment.                                                                                                                                                                                                                                        |
-| 6   | **Decided (owner, 2026-11-25): (b).** A promote that drops a variant a running change uses goes through; the control plane stops that change and records why in its audit trail, and the deploy plan warns at plan time. Being built; today the snapshot delivers such a change off and reports a problem, without stopping the record.       |
+| 6   | **Decided (owner, 2026-11-25): (b).** A promote that drops a variant a running change uses goes through; the control plane stops that change and records why in its audit trail, and the deploy plan warns at plan time. Released: control-plane #3712 (v1.40.0).                                                                             |
 | 7   | **Decided (owner, 2026-11-26): (a):** OpenFeature providers in Go and the browser over the dependency-free core.                                                                                                                                                                                                                              |
 | 8   | **Decided (owner, 2026-11-26): (a):** no approval unless the environment is protected or named `prod`/`production`.                                                                                                                                                                                                                           |
 
@@ -91,7 +92,7 @@ authorized API.
 ## Settled (owner, 2026-11-26)
 
 Decisions 1, 2, 3 and 6 were decided on 2026-11-25
-([Where it stands](#where-it-stands-2026-11-25)). The owner accepted the
+([Where it stands](#where-it-stands-2026-12-09)). The owner accepted the
 recommendation of the rest of [section 8](#8-owner-decisions-decided-2026-11-26)
 ("take your recommendations on all"), which is what the released code already
 does:
@@ -467,7 +468,7 @@ ledger. An unattended run may draft, preview and stop only.
 ## 8. Owner decisions (decided 2026-11-26)
 
 **All settled.** The owner decided 1, 2, 3 and 6 on 2026-11-25
-([Where it stands](#where-it-stands-2026-11-25)), and on 2026-11-26 decided 4,
+([Where it stands](#where-it-stands-2026-12-09)), and on 2026-11-26 decided 4,
 5, 7 and 8 on their recommended option ("take your recommendations on all"; the
 [Settled (owner, 2026-11-26)](#settled-owner-2026-11-26) list). The table keeps
 the options that were weighed and the recommendation each decision started

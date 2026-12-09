@@ -159,7 +159,7 @@ func WithErrorRateMinErrors(r Report, overrides map[string]string) Report {
 		out.Findings = r.Findings
 		return out // nothing below the floor: the report as judged, with the threshold listed
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
 	return out
 }
 

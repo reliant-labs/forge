@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/runbookcloud"
 	"github.com/reliant-labs/forge/internal/runbookcloud/runbookcloudtest"
 	"github.com/reliant-labs/forge/internal/vulnscan"
 	"github.com/reliant-labs/forge/pkg/runbook"
@@ -31,10 +33,13 @@ func withRunbookExec(t *testing.T, f *fakeRunbookExec, ghInstalled bool) {
 		f.mu.Lock()
 		f.calls = append(f.calls, argv)
 		f.mu.Unlock()
-		if f.respond == nil {
-			return nil
+		out, err := "", error(nil)
+		if f.respond != nil {
+			out, err = f.respond(argv)
 		}
-		out, err := f.respond(argv)
+		if argv == "git symbolic-ref --quiet refs/remotes/origin/HEAD" && err == nil && out == "" {
+			out = "refs/remotes/origin/main\n"
+		}
 		if c.Stdout != nil {
 			_, _ = c.Stdout.Write([]byte(out))
 		}
@@ -185,13 +190,16 @@ func TestRunbookPromotePR(t *testing.T) {
 			}
 			path := "docs/runbooks/alerts/error-rate-notes.md"
 			want := []string{
-				"git switch -c forge/runbook-promote/alerts/error-rate-notes",
+				"git symbolic-ref --quiet refs/remotes/origin/HEAD",
+				"git rev-parse --verify refs/remotes/origin/main^{commit}",
+				"git worktree add -b forge/runbook-promote/alerts/error-rate-notes ",
 				"git add -- " + path,
 				"git commit -m docs(runbooks): promote alerts/error-rate-notes to the repo -m",
 			}
 			if gh {
-				want = append(want, "git push -u origin forge/runbook-promote/alerts/error-rate-notes", "gh pr create --head forge/runbook-promote/alerts/error-rate-notes")
+				want = append(want, "git push -u origin forge/runbook-promote/alerts/error-rate-notes", "gh pr create --base main --head forge/runbook-promote/alerts/error-rate-notes")
 			}
+			want = append(want, "git worktree remove --force ")
 			if len(f.calls) != len(want) {
 				t.Fatalf("calls = %q, want %d", f.calls, len(want))
 			}
@@ -200,8 +208,8 @@ func TestRunbookPromotePR(t *testing.T) {
 					t.Errorf("call %d = %q, want prefix %q", i, f.calls[i], w)
 				}
 			}
-			if !strings.HasSuffix(f.calls[2], "-- "+path) {
-				t.Errorf("commit %q does not commit only the page", f.calls[2])
+			if !strings.HasSuffix(f.calls[4], "-- "+path) {
+				t.Errorf("commit %q does not commit only the page", f.calls[4])
 			}
 			if doc.PR == nil || !doc.PR.Committed || doc.PR.Pushed != gh {
 				t.Fatalf("pr = %+v", doc.PR)
@@ -214,6 +222,132 @@ func TestRunbookPromotePR(t *testing.T) {
 				t.Errorf("without gh: pr = %+v, next = %v", doc.PR, doc.Next)
 			}
 		})
+	}
+}
+
+func promoteTestGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestRunbookPromotePRIsolatedBase(t *testing.T) {
+	dir := runbookFixture(t)
+	promoteTestGit(t, dir, "init", "-b", "main")
+	promoteTestGit(t, dir, "config", "user.email", "test@example.com")
+	promoteTestGit(t, dir, "config", "user.name", "Test")
+	promoteTestGit(t, dir, "add", ".")
+	promoteTestGit(t, dir, "commit", "-m", "base")
+	promoteTestGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	promoteTestGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	promoteTestGit(t, dir, "switch", "-c", "feature")
+	if err := os.WriteFile(filepath.Join(dir, "unrelated.txt"), []byte("unrelated"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	promoteTestGit(t, dir, "add", "unrelated.txt")
+	promoteTestGit(t, dir, "commit", "-m", "unrelated feature")
+	head := promoteTestGit(t, dir, "rev-parse", "HEAD")
+	srv := runbookcloudtest.New(t)
+	srv.Seed(t, hostedNotesPage)
+	withHostedRunbooks(t, srv)
+	prevExec, prevLook := runbookExec, runbookLookPath
+	runbookExec = vulnscan.Exec
+	runbookLookPath = func(string) (string, error) { return "", errors.New("not installed") }
+	t.Cleanup(func() { runbookExec, runbookLookPath = prevExec, prevLook })
+	if _, _, err := runRunbook(t, dir, "promote", "alerts/error-rate-notes", "--pr"); err != nil {
+		t.Fatal(err)
+	}
+	branch := "forge/runbook-promote/alerts/error-rate-notes"
+	if got := promoteTestGit(t, dir, "diff", "--name-only", "refs/remotes/origin/main..."+branch); got != "docs/runbooks/alerts/error-rate-notes.md" {
+		t.Fatalf("PR includes unrelated changes: %s", got)
+	}
+	if got := promoteTestGit(t, dir, "rev-parse", "HEAD"); got != head {
+		t.Fatal("caller HEAD changed")
+	}
+	if got := promoteTestGit(t, dir, "rev-parse", branch+"^"); got != promoteTestGit(t, dir, "rev-parse", "refs/remotes/origin/main") {
+		t.Fatal("promotion did not start from base")
+	}
+}
+
+func TestRunbookPromoteArchiveRevision(t *testing.T) {
+	dir := runbookFixture(t)
+	srv := runbookcloudtest.New(t)
+	name := "orders-payments"
+	content := "---\nname: orders-payments\ndescription: Payments, hosted.\nbinds:\n  services: [orders]\n---\n\nHosted advice.\n"
+	revision := srv.Seed(t, content)
+	withHostedRunbooks(t, srv)
+	path := filepath.Join(dir, "docs/runbooks/orders-payments.md")
+	old, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runRunbook(t, dir, "promote", name, "--force"); err != nil {
+		t.Fatal(err)
+	}
+	shipped := string(old)
+	withRunbookExec(t, &fakeRunbookExec{respond: func(argv string) (string, error) {
+		if strings.HasPrefix(argv, "git show") {
+			return shipped, nil
+		}
+		return "", nil
+	}}, false)
+	deny := func() {
+		t.Helper()
+		if _, _, err := runRunbook(t, dir, "promote", "--archive", name); runbookExitCode(t, err) != exitWrong {
+			t.Fatalf("archive should refuse: %v", err)
+		}
+		if len(srv.Requests("ArchivePage")) != 0 {
+			t.Fatal("archived an unshipped revision")
+		}
+	}
+	deny() // Same name on main, but older advice.
+	promoted, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped = string(promoted)
+	if _, _, err := srv.Client().PutPage(context.Background(), runbookcloud.PutRequest{
+		Content: strings.Replace(content, "Hosted advice.", "New hosted advice.", 1), BaseRevisionID: revision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deny() // The promotion landed, but the hosted page advanced.
+	if _, _, err := runRunbook(t, dir, "promote", name, "--force"); err != nil {
+		t.Fatal(err)
+	}
+	promoted, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped = string(promoted)
+	if _, _, err := runRunbook(t, dir, "promote", "--archive", name); err != nil {
+		t.Fatalf("current revision landed: %v", err)
+	}
+}
+
+func TestRunbookPromoteArchiveNoDefaultBranch(t *testing.T) {
+	dir := runbookFixture(t)
+	promoteTestGit(t, dir, "init")
+	promoteTestGit(t, dir, "remote", "add", "origin", "https://example.com/repo.git")
+	srv := runbookcloudtest.New(t)
+	srv.Seed(t, hostedNotesPage)
+	withHostedRunbooks(t, srv)
+	if _, _, err := runRunbook(t, dir, "promote", "alerts/error-rate-notes"); err != nil {
+		t.Fatal(err)
+	}
+	prev := runbookExec
+	runbookExec = vulnscan.Exec
+	t.Cleanup(func() { runbookExec = prev })
+	if _, _, err := runRunbook(t, dir, "promote", "--archive", "alerts/error-rate-notes"); runbookExitCode(t, err) != exitWrong {
+		t.Fatalf("no origin/HEAD: %v", err)
+	}
+	if len(srv.Requests("ArchivePage")) != 0 {
+		t.Fatal("archived without origin/HEAD")
 	}
 }
 
@@ -250,6 +384,25 @@ func TestRunbookPromoteArchive(t *testing.T) {
 		t.Fatal("archived before the pull request merged")
 	}
 
+	// Execution failures at either base-resolution step must also fail closed.
+	for _, failed := range []string{"git symbolic-ref", "git rev-parse"} {
+		t.Run(failed, func(t *testing.T) {
+			withRunbookExec(t, &fakeRunbookExec{respond: func(argv string) (string, error) {
+				if strings.HasPrefix(argv, failed) {
+					return "", errors.New("git execution failed")
+				}
+				return "", nil
+			}}, false)
+			_, _, err := runRunbook(t, dir, "promote", "--archive", name)
+			if runbookExitCode(t, err) != exitWrong || !strings.Contains(err.Error(), "git execution failed") {
+				t.Fatalf("git failure: %v", err)
+			}
+			if len(srv.Requests("ArchivePage")) != 0 {
+				t.Fatal("archived despite git failure")
+			}
+		})
+	}
+
 	// Merged: origin/HEAD carries the page.
 	shipped, _ := os.ReadFile(filepath.Join(dir, "docs/runbooks/alerts/error-rate-notes.md"))
 	f := &fakeRunbookExec{respond: func(argv string) (string, error) {
@@ -263,7 +416,7 @@ func TestRunbookPromoteArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.calls[len(f.calls)-1]; got != "git show origin/HEAD:./docs/runbooks/alerts/error-rate-notes.md" {
+	if got := f.calls[len(f.calls)-1]; got != "git show refs/remotes/origin/main:./docs/runbooks/alerts/error-rate-notes.md" {
 		t.Errorf("checked %q", got)
 	}
 	var doc promoteArchiveResult
@@ -283,13 +436,16 @@ func TestRunbookPromoteArchive(t *testing.T) {
 		t.Errorf("second archive: err = %v", err)
 	}
 
-	// Outside git (no origin/HEAD), the checkout's page is the evidence.
+	// Outside git (no origin/HEAD), fail closed despite the checkout page.
 	srv.Seed(t, strings.Replace(hostedNotesPage, "error-rate-notes", "error-rate-notes2", 1))
 	if _, _, err := runRunbook(t, dir, "promote", "alerts/error-rate-notes2"); err != nil {
 		t.Fatal(err)
 	}
 	withRunbookExec(t, &fakeRunbookExec{respond: func(string) (string, error) { return "", errors.New("not a git repository") }}, false)
-	if _, _, err := runRunbook(t, dir, "promote", "--archive", "alerts/error-rate-notes2"); err != nil {
+	if _, _, err := runRunbook(t, dir, "promote", "--archive", "alerts/error-rate-notes2"); runbookExitCode(t, err) != exitWrong {
 		t.Fatalf("outside git: %v", err)
+	}
+	if len(srv.Requests("ArchivePage")) != 1 {
+		t.Fatal("archive called without merge evidence")
 	}
 }

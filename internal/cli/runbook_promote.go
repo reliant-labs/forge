@@ -38,6 +38,7 @@ var runbookLookPath = exec.LookPath
 // pull request when gh opened one.
 type promotePR struct {
 	Branch    string `json:"branch"`
+	Base      string `json:"base"`
 	Committed bool   `json:"committed"`
 	Pushed    bool   `json:"pushed"`
 	URL       string `json:"url,omitempty"`
@@ -180,7 +181,7 @@ func runRunbookPromote(cmd *cobra.Command, name, revision, branch string, force,
 	if err != nil {
 		return hostedWriteErr("promote", err)
 	}
-	content, err := promotedContent(name, hp.Revision.Content)
+	content, err := promotedRevisionContent(name, hp.Revision.Content, hp.Revision.ID)
 	if err != nil {
 		return exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s runbook promote %s: the hosted revision %s is not a page forge can write: %v", n, name, hp.Revision.ID, err)}
 	}
@@ -205,7 +206,7 @@ func runRunbookPromote(cmd *cobra.Command, name, revision, branch string, force,
 		if res.PR.URL == "" {
 			res.Next = append(res.Next,
 				"git push -u origin "+branch,
-				fmt.Sprintf("gh pr create --head %s --title %q --fill", branch, title))
+				fmt.Sprintf("gh pr create --base %s --head %s --title %q --fill", res.PR.Base, branch, title))
 		}
 	} else {
 		res.Next = append(res.Next,
@@ -259,6 +260,16 @@ func promotedContent(name, hosted string) ([]byte, error) {
 	return runbook.Marshal(p)
 }
 
+// The revision marker binds the repo representation to the exact hosted revision,
+// including when a later revision happens to contain the same advice.
+func promotedRevisionContent(name, hosted, revision string) ([]byte, error) {
+	content, err := promotedContent(name, hosted)
+	if err != nil {
+		return nil, err
+	}
+	return append(content, []byte(fmt.Sprintf("\n<!-- forge:hosted-revision=%s -->\n", revision))...), nil
+}
+
 func dropGeneratedBanner(b []byte) []byte {
 	var out []byte
 	for _, line := range bytes.SplitAfter(b, []byte("\n")) {
@@ -276,17 +287,58 @@ func promoteBranchSlug(name string) string {
 	return strings.Trim(branchUnsafe.ReplaceAllString(strings.ToLower(name), "-"), "-/.")
 }
 
-// promoteOpenPR commits only path on a new branch and, when gh is installed,
-// pushes it and opens the pull request as the user.
+// promotionBase requires a fetched origin default branch; a checkout file or
+// the caller's HEAD is never evidence of the PR's base or of shipment.
+func promotionBase(ctx context.Context, root string) (string, error) {
+	out, err := runCapture(ctx, runbookExec, root, "git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+	base := strings.TrimSpace(out)
+	if err == nil && strings.HasPrefix(base, "refs/remotes/origin/") && base != "refs/remotes/origin/HEAD" {
+		_, err = runCapture(ctx, runbookExec, root, "git", "rev-parse", "--verify", base+"^{commit}")
+		if err == nil {
+			return base, nil
+		}
+	}
+	return "", fmt.Errorf("cannot verify origin's default branch (%v); run 'git fetch origin' and 'git remote set-head origin --auto' first", err)
+}
+
+// promoteOpenPR starts at the explicit base in an isolated worktree so the
+// caller's commits, index and working tree cannot enter the promotion PR.
 func promoteOpenPR(ctx context.Context, root, path, branch, title, body string) (*promotePR, error) {
 	n := cmdutil.Name()
 	pr := &promotePR{Branch: branch}
+	base, err := promotionBase(ctx, root)
+	if err != nil {
+		return pr, err
+	}
+	pr.Base = strings.TrimPrefix(base, "refs/remotes/origin/")
+	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+	if err != nil {
+		return pr, err
+	}
+	tmp, err := os.MkdirTemp("", "forge-runbook-promote-*")
+	if err != nil {
+		return pr, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	worktree := filepath.Join(tmp, "worktree")
+	if _, err := runCapture(ctx, runbookExec, root, "git", "worktree", "add", "-b", branch, worktree, base); err != nil {
+		return pr, err
+	}
+	defer func() {
+		_, _ = runCapture(context.WithoutCancel(ctx), runbookExec, root, "git", "worktree", "remove", "--force", worktree)
+	}()
+	abs := filepath.Join(worktree, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return pr, err
+	}
+	if err := atomicfile.WriteFile(abs, content, 0o644); err != nil {
+		return pr, err
+	}
 	for _, argv := range [][]string{
-		{"git", "switch", "-c", branch},
 		{"git", "add", "--", path},
 		{"git", "commit", "-m", title, "-m", body, "--", path},
 	} {
-		if _, err := runCapture(ctx, runbookExec, root, argv[0], argv[1:]...); err != nil {
+		if _, err := runCapture(ctx, runbookExec, worktree, argv[0], argv[1:]...); err != nil {
 			return pr, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s runbook promote --pr: %s is written, but %v", n, path, err)}
 		}
 	}
@@ -298,7 +350,7 @@ func promoteOpenPR(ctx context.Context, root, path, branch, title, body string) 
 		return pr, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s runbook promote --pr: the page is committed on %s, but the push failed: %v", n, branch, err)}
 	}
 	pr.Pushed = true
-	out, err := runCapture(ctx, runbookExec, root, "gh", "pr", "create", "--head", branch, "--title", title, "--body", body)
+	out, err := runCapture(ctx, runbookExec, root, "gh", "pr", "create", "--base", pr.Base, "--head", branch, "--title", title, "--body", body)
 	if err != nil {
 		return pr, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s runbook promote --pr: %s is pushed, but gh pr create failed: %v", n, branch, err)}
 	}
@@ -322,19 +374,27 @@ func promotePRBody(r promoteResult) string {
 }
 
 // runRunbookPromoteArchive archives a promoted hosted page, once its repo page has
-// shipped: the page must be on origin's default branch, as last fetched, or
-// (outside git, or with no origin/HEAD) in the checkout.
+// shipped: the exact current hosted revision must be on origin's default
+// branch, as last fetched.
 func runRunbookPromoteArchive(cmd *cobra.Command, name string, jsonOut bool) error {
 	n := cmdutil.Name()
 	root, err := runbookRoot()
 	if err != nil {
 		return err
 	}
-	path, err := shippedRepoPage(runbookCtx(cmd), root, name)
+	ctx, c, err := openHostedForWrite(cmd, "promote --archive")
 	if err != nil {
 		return err
 	}
-	ctx, c, err := openHostedForWrite(cmd, "promote --archive")
+	hp, err := c.GetPage(ctx, name, "")
+	if err != nil {
+		return hostedWriteErr("promote --archive", err)
+	}
+	content, err := promotedRevisionContent(name, hp.Revision.Content, hp.Revision.ID)
+	if err != nil {
+		return err
+	}
+	path, err := shippedRepoPage(ctx, root, name, content)
 	if err != nil {
 		return err
 	}
@@ -355,7 +415,7 @@ func runRunbookPromoteArchive(cmd *cobra.Command, name string, jsonOut bool) err
 
 // shippedRepoPage is the repo file of the hand-written page name, refusing
 // when it has not shipped.
-func shippedRepoPage(ctx context.Context, root, name string) (string, error) {
+func shippedRepoPage(ctx context.Context, root, name string, content []byte) (string, error) {
 	n := cmdutil.Name()
 	pages, _, err := runbook.LoadRepo(root)
 	if err != nil {
@@ -365,16 +425,13 @@ func shippedRepoPage(ctx context.Context, root, name string) (string, error) {
 	if !ok || p.Generated || p.Legacy || p.Path == "" {
 		return "", exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s runbook promote --archive %s: the repo has no page %q yet; nothing was archived. Promote it ('%s runbook promote %s --pr') and archive after the pull request merges", n, name, name, n, name)}
 	}
-	if _, err := runCapture(ctx, runbookExec, root, "git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"); err != nil {
-		// Not a git checkout, or no origin default branch to check against:
-		// the checkout's page is the evidence.
-		return p.Path, nil
+	base, err := promotionBase(ctx, root)
+	if err != nil {
+		return "", exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s runbook promote --archive: nothing was archived: %v", n, err)}
 	}
-	shipped, err := runCapture(ctx, runbookExec, root, "git", "show", "origin/HEAD:./"+p.Path)
-	if err == nil {
-		if sp, perr := runbook.ParseRepoFile(p.Path, []byte(shipped)); perr == nil && sp.Name == name {
-			return p.Path, nil
-		}
+	shipped, err := runCapture(ctx, runbookExec, root, "git", "show", base+":./"+p.Path)
+	if err == nil && bytes.Equal([]byte(shipped), content) {
+		return p.Path, nil
 	}
 	return "", exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s runbook promote --archive %s: %s is not on origin's default branch yet; nothing was archived. Archive after its pull request merges (run 'git fetch' first)", n, name, p.Path)}
 }

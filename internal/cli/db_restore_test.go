@@ -175,8 +175,11 @@ func TestRunDBRestoreWritesRendersAndRestoresOnFailure(t *testing.T) {
 	}
 	now := func() time.Time { return time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC) }
 	opts := dbRestoreOptions{to: "2026-11-20T15:02:00Z", now: now}
-	orig := dbRestoreRender
-	t.Cleanup(func() { dbRestoreRender = orig })
+	orig, origWindow := dbRestoreRender, dbRestoreWindowOf
+	t.Cleanup(func() { dbRestoreRender, dbRestoreWindowOf = orig, origWindow })
+	dbRestoreWindowOf = func(context.Context, string, string, string, time.Time) dbRestoreObserved {
+		return dbRestoreObserved{Unknown: "stated by the test"}
+	}
 
 	// dry run: prints the edit, writes nothing, renders nothing.
 	write()

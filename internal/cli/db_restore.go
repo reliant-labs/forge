@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,10 +22,112 @@ import (
 	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
-// dbRestoreRetention is how far back hosted Postgres keeps backups (7 days of
-// point-in-time recovery). A cluster env's object store may keep more, so an
-// older time is warned about, not refused.
-const dbRestoreRetention = 7 * 24 * time.Hour
+// dbRestoreDefaultRetention is the platform default of how far back hosted
+// Postgres keeps backups (7 days of point-in-time recovery). It is the
+// fallback only: the source's own window, when the control plane reports it
+// (dbRestoreWindowOf), is what --to is checked against. A cluster env's
+// object store may keep more, so a time outside the window is warned about,
+// not refused.
+const dbRestoreDefaultRetention = 7 * 24 * time.Hour
+
+// dbRestoreWindowTimeout bounds the read of the source's window: it only
+// shapes a warning, so a slow control plane must not hold up the edit.
+const dbRestoreWindowTimeout = 15 * time.Second
+
+// dbRestoreObserved is what the control plane reports about a hosted
+// source's restorable window. A zero value means not known.
+type dbRestoreObserved struct {
+	// Earliest is the floor of point-in-time recovery; zero when unknown.
+	Earliest time.Time
+	// Latest bounds recovery by continuous WAL or the newest completed backup.
+	Latest      time.Time
+	LatestBasis string
+	// RetentionDays is the source's backup retention; 0 when unknown.
+	RetentionDays int
+	// Unknown says why nothing was read, for the fallback warning.
+	Unknown string
+}
+
+// dbRestoreWindowOf reads the source database's window from the env's
+// control plane, best effort: any failure (not hosted, signed out, never
+// deployed, an older control plane) comes back as Unknown. A var so a test
+// states the answer instead of rendering and calling out.
+var dbRestoreWindowOf = func(ctx context.Context, projectDir, env, source string, now time.Time) dbRestoreObserved {
+	ctx, cancel := context.WithTimeout(ctx, dbRestoreWindowTimeout)
+	defer cancel()
+	e, err := dbBackupsRender(ctx, projectDir, env)
+	if err != nil || e == nil {
+		return dbRestoreObserved{Unknown: "the env did not render"}
+	}
+	i := slices.IndexFunc(e.Databases, func(d DatabaseEntity) bool { return d.Name == source })
+	if i < 0 || !e.Databases[i].Hosted() {
+		return dbRestoreObserved{Unknown: source + " is not on Reliant hosting"}
+	}
+	r, err := openHostedDBBackups(ctx, env, e)
+	if err != nil {
+		return dbRestoreObserved{Unknown: err.Error()}
+	}
+	db, err := r.read(ctx, source, now)
+	if err != nil {
+		return dbRestoreObserved{Unknown: err.Error()}
+	}
+	obs := dbRestoreObserved{RetentionDays: db.RetentionDays, LatestBasis: db.LatestRestorableBasis}
+	if t, err := time.Parse(time.RFC3339, db.EarliestRestorableAt); err == nil {
+		obs.Earliest = t
+	}
+	if t, err := time.Parse(time.RFC3339, db.LatestRestorableAt); err == nil {
+		obs.Latest = t
+	}
+	switch {
+	case db.BackupsActivityUnknown:
+		obs.Unknown = "the control plane reports no backup activity state for " + source
+	case !db.BackupsActive:
+		obs.Unknown = "backups are not active for " + source + " (a free claimable database has none)"
+	case obs.Earliest.IsZero() && obs.RetentionDays == 0:
+		obs.Unknown = "the control plane reports no window for " + source
+	}
+	return obs
+}
+
+// dbRestoreWindowWarning is the warning for a --to outside the source's
+// window, "" when it is inside (or nothing says otherwise).
+func dbRestoreWindowWarning(source, pit string, now time.Time, obs dbRestoreObserved) string {
+	t, err := time.Parse(time.RFC3339, pit)
+	if err != nil {
+		return ""
+	}
+	if !obs.Latest.IsZero() && t.After(obs.Latest) {
+		basis := ""
+		if obs.LatestBasis == dbRestoreLatestLastBackup {
+			basis = " (the newest completed base backup; WAL archiving is not healthy)"
+		}
+		return fmt.Sprintf("warning: %s is after %s's latest restorable time, %s%s, so a hosted restore to it fails at deploy (%s db backups shows the window)",
+			pit, source, obs.Latest.UTC().Format(time.RFC3339), basis, Name())
+	}
+	if !obs.Earliest.IsZero() && t.Before(obs.Earliest) {
+		return fmt.Sprintf("warning: %s is before %s's earliest restorable time, %s, so a hosted restore to it fails at deploy (%s db backups shows the window)",
+			pit, source, obs.Earliest.UTC().Format(time.RFC3339), Name())
+	}
+	if !obs.Earliest.IsZero() {
+		return ""
+	}
+	switch {
+	case obs.RetentionDays > 0:
+		if now.Sub(t) > time.Duration(obs.RetentionDays)*24*time.Hour {
+			return fmt.Sprintf("warning: %s is more than %d days ago; %s keeps %d days of backups, so a hosted restore to it fails at deploy",
+				pit, obs.RetentionDays, source, obs.RetentionDays)
+		}
+	default:
+		if now.Sub(t) > dbRestoreDefaultRetention {
+			why := ""
+			if obs.Unknown != "" {
+				why = "; forge could not read " + source + "'s own window: " + firstLine(obs.Unknown)
+			}
+			return fmt.Sprintf("warning: %s is more than 7 days ago; hosted Postgres keeps 7 days of backups (platform default%s), so a hosted restore to it fails at deploy", pit, why)
+		}
+	}
+	return ""
+}
 
 // dbRestoreGuide is the guide that walks the whole procedure.
 const dbRestoreGuide = "https://docs.reliantlabs.io/guides/hosting/restore-postgres-point-in-time"
@@ -73,7 +176,9 @@ backup before --to, replaying archived changes up to it.
 
   --to        an RFC 3339 time (2026-11-20T15:02:00Z, or with an offset), not in
               the future. Recovery stops there: a change committed after it is
-              not replayed. Hosted Postgres keeps 7 days of backups.
+              not replayed. A hosted source's window (7 days of backups by
+              default) is read from its control plane, and a time outside
+              it is warned about: forge db backups <env> shows it.
   --database  the database to restore from; default the env's only managed one
   --as        the new database's name; default <source>-restored
 
@@ -202,8 +307,8 @@ func runDBRestore(ctx context.Context, out io.Writer, projectDir, env string, op
 	if name == "" {
 		name = source + "-restored"
 	}
-	if t, _ := time.Parse(time.RFC3339, pit); now.Sub(t) > dbRestoreRetention {
-		_, _ = fmt.Fprintf(out, "warning: %s is more than 7 days ago; hosted Postgres keeps 7 days of backups, so a hosted restore to it fails at deploy\n", pit)
+	if w := dbRestoreWindowWarning(source, pit, now, dbRestoreWindowOf(ctx, projectDir, env, source, now)); w != "" {
+		_, _ = fmt.Fprintln(out, w)
 	}
 	if opts.dryRun {
 		_, _ = fmt.Fprintf(out, "would declare database %s in %s: %s as it was at %s (nothing written)\n\n", name, rel, source, pit)

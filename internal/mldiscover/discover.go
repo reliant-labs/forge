@@ -365,7 +365,8 @@ func (d *discoverer) matchWorkloads() {
 				Kind: sig.kind, Category: sig.category, Vendor: sig.vendor, Status: StatusPresent, Owner: owner,
 				Version: ImageTag(c.Image), Namespace: w.meta.Namespace, Workload: w.kind + "/" + w.meta.Name,
 				Via: viaOf(w.meta), Pods: int(w.ready), MatchedBy: matched,
-				ChartVersion: chartVersion(w.meta.Labels[LabelHelmChart]),
+				ChartVersion:   chartVersion(w.meta.Labels[LabelHelmChart]),
+				ForgeComponent: w.meta.Labels["forge.dev/component"],
 			}
 			if platform {
 				comp.Owner, comp.Via = OwnerForge, ViaForgePlatform

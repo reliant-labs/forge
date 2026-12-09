@@ -62,11 +62,9 @@ func (g *ProjectGenerator) generateDXFiles() error {
 			return fmt.Errorf("write benchmarks: %w", err)
 		}
 	}
-	if g.isService() && g.Features.ObservabilityEnabled() {
-		if err := g.generateRunbook(); err != nil {
-			return fmt.Errorf("write docs/runbook.md: %w", err)
-		}
-	}
+	// docs/runbook.md is no longer scaffolded: forge generate writes the
+	// runbook pages under docs/runbooks/ (internal/runbookgen). An existing
+	// project's docs/runbook.md is its own and is never touched.
 	if g.isService() && g.Features.ORMEnabled() {
 		if err := g.generateDBReadme(); err != nil {
 			return fmt.Errorf("write db/README.md: %w", err)
@@ -1282,23 +1280,6 @@ func BenchmarkHealthz(b *testing.B) {
 		return err
 	}
 	return atomicfile.WriteFile(filepath.Join(dir, "healthz_bench_test.go"), []byte(goBench), 0o644)
-}
-
-// generateRunbook writes docs/runbook.md: where this project's telemetry,
-// generated dashboards and generated alerts are, and what each built-in alert
-// means. It names only what forge ships (ClickStack, the dashboards under
-// deploy/observability/dashboards/, the defaults tuned through forge.Alerts),
-// so it is useful from the first generate rather than a form of TODOs.
-func (g *ProjectGenerator) generateRunbook() error {
-	content, err := templates.ProjectTemplates().Render("runbook.md.tmpl", struct{ Name string }{g.Name})
-	if err != nil {
-		return fmt.Errorf("render runbook.md.tmpl: %w", err)
-	}
-	dir := filepath.Join(g.Path, "docs")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return atomicfile.WriteFile(filepath.Join(dir, "runbook.md"), content, 0o644)
 }
 
 // generateDBReadme writes db/README.md: where the schema lives, what forge

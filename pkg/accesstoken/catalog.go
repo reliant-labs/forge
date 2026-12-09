@@ -217,6 +217,13 @@ var catalog = []scopeEntry{
 	{scope: ScopeSBOMWrite, class: ClassStandard, bundles: inCIAndUp, federation: FederationProtectedRef},
 	// A slice of reliant:api, bundled with it like questions:answer.
 	{scope: ScopeConnectionsManage, class: ClassPersonal, bundles: inDeveloperOnly},
+	// Runbooks: every member reads and writes the project's hosted pages,
+	// as they read and triage its telemetry; a review is held by grant and
+	// never rides the daemon an agent runs on, nor an exchange it could
+	// trade up for.
+	{scope: ScopeRunbooksRead, class: ClassMember, bundles: inDeveloperAndUp},
+	{scope: ScopeRunbooksWrite, class: ClassMember, bundles: inDeveloperAndUp},
+	{scope: ScopeRunbooksReview, class: ClassStandard, bundles: inDeveloperAndUp, neverOnDaemon: true, notElevatable: true},
 }
 
 // entryOf returns scope's catalog row.
@@ -360,7 +367,8 @@ func ResolveStored(raw []string) (resolved Set, skipped []string) {
 
 // NeverOnDaemon reports whether scope must never ride a daemon's credential,
 // even when its person holds it: org credential administration (token:read,
-// token:write) and deciding an approval (approvals:decide). A daemon's
+// token:write), deciding an approval (approvals:decide) and vouching for a
+// runbook revision (runbooks:review). A daemon's
 // credential is what an agent on that daemon holds, and these are acts the
 // person performs themselves. A consumer removes them after resolving a
 // daemon's wildcard (Grant.Admissible), which already leaves out the

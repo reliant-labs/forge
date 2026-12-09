@@ -210,9 +210,9 @@ func TestScorecardTrustBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, from, to string }{
-		{"pull_request_target trigger", "  push:\n    branches: [main]", "  push:\n    branches: [main]\n  pull_request_target:"},
-		{"pull_request trigger", "  push:\n    branches: [main]", "  push:\n    branches: [main]\n  pull_request:"},
-		{"push from any branch", "    branches: [main]", "    branches: ['*']"},
+		{"pull_request_target trigger", "  branch_protection_rule:\n", "  branch_protection_rule:\n  pull_request_target:\n"},
+		{"pull_request trigger", "  branch_protection_rule:\n", "  branch_protection_rule:\n  pull_request:\n"},
+		{"push from any branch", "  branch_protection_rule:\n", "  branch_protection_rule:\n  push:\n    branches: ['*']\n"},
 		{"foreign repository", "if: ${{ github.repository == 'reliant-labs/forge' }}", "if: ${{ true }}"},
 		{"workflow-level write", "permissions: read-all", "permissions: write-all"},
 		{"job contents write", "      contents: read\n", "      contents: write\n"},

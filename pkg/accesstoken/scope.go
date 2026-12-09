@@ -401,6 +401,33 @@ const (
 	// It acts as a person (RequiresActingUser), is not bindable to a
 	// resource, and implies nothing. reliant:api permits it (Permits).
 	ScopeConnectionsManage Scope = "connections:manage"
+
+	// The three scopes below are Runbooks: a project's hosted runbook pages
+	// (control-plane RunbooksService; docs/proposals/runbooks.md, section
+	// 9). Repo pages (docs/runbooks/) need none: they are files, reviewed by
+	// the pull request that merges them.
+
+	// ScopeRunbooksRead reads a project's hosted runbook pages, their
+	// revisions and the runbook log, and resolves the pages bound to an
+	// alert, service or issue. Every member holds it (ClassMember), as they
+	// hold obs:read: the pages describe the telemetry they already read. It
+	// binds to nothing (a page spans the project's environments).
+	ScopeRunbooksRead Scope = "runbooks:read"
+	// ScopeRunbooksWrite writes, reverts and archives hosted runbook pages.
+	// Every member holds it, and so does every credential acting as one,
+	// their daemon included: agents write pages directly (proposal decision
+	// 5), and each revision they write is UNREVIEWED until a person reviews
+	// it. It implies runbooks:read at the point of use and nothing else; it
+	// never reviews.
+	ScopeRunbooksWrite Scope = "runbooks:write"
+	// ScopeRunbooksReview marks a hosted revision reviewed, pinning its
+	// content hash: the team's word that the page is right. Held by grant
+	// (the developer and admin bundles), NEVER ON A DAEMON and never
+	// elevated to on demand, so the credential an agent runs with cannot
+	// vouch for what the agent wrote; a consumer also refuses it to a
+	// machine credential altogether (control-plane: a review needs a
+	// person). It implies nothing and nothing implies it.
+	ScopeRunbooksReview Scope = "runbooks:review"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -452,6 +479,9 @@ var AllScopes = []Scope{
 	ScopeChangesRead,
 	ScopeSBOMWrite,
 	ScopeConnectionsManage,
+	ScopeRunbooksRead,
+	ScopeRunbooksWrite,
+	ScopeRunbooksReview,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an
@@ -558,6 +588,8 @@ func (s Set) Permits(want Scope) bool {
 		return s.Has(ScopeChangesLaunch)
 	case ScopeChangesRead:
 		return s.Has(ScopeChangesWrite) || s.Has(ScopeChangesLaunch)
+	case ScopeRunbooksRead:
+		return s.Has(ScopeRunbooksWrite)
 	default:
 		return false
 	}

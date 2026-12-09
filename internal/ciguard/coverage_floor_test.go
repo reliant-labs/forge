@@ -56,8 +56,8 @@ func TestCoverageFloorJobJudgesMainsFullLanes(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s has no coverage-floor job: nothing holds main's coverage to its floor", ciWorkflow)
 	}
-	if got := strings.TrimSpace(floor.If); got != mainTier {
-		t.Errorf("coverage-floor runs if %q, want main's push tier %q: the merge tier records no full-lane profile", got, mainTier)
+	if got := strings.TrimSpace(floor.If); got != slowTier {
+		t.Errorf("coverage-floor runs if %q, want the slow tier %q: the merge tier records no full-lane profile", got, slowTier)
 	}
 
 	// Every job that records a full lane (a -race shard or an integration

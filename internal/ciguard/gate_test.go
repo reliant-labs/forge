@@ -87,8 +87,8 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 
 // gateGoStub stands in for go. gate.sh asks `go env GOFLAGS` before it starts
 // a lane; that answers empty and is never a lane (under BARRIER it would be a
-// tenth arrival the barrier never releases). Nine lanes: e2e, cli-1..cli-4,
-// unit-1..unit-2, guards and scaffold.
+// extra arrival the barrier never releases). Twelve lanes: e2e, cli-1..cli-4,
+// unit-1..unit-2, guards, scaffold and the three integration lanes.
 const gateGoStub = `#!/usr/bin/env bash
 [[ $1 == env ]] && exit 0
 lane=${*: -1}
@@ -102,7 +102,7 @@ if [[ ${BARRIER:-0} == 1 ]]; then
   touch "$FIXTURE_ROOT/$lane.started"
   while :; do
     files=("$FIXTURE_ROOT/"*.started)
-    ((${#files[@]} == 9)) && break
+    ((${#files[@]} == 12)) && break
     sleep 0.01
   done
 fi
@@ -116,6 +116,13 @@ esac
 func prepareGate(t *testing.T, root string) {
 	t.Helper()
 	fixtureFile(t, root, "bin/go", gateGoStub)
+	fixtureFile(t, root, "scripts/ci-test-integration.sh", "#!/usr/bin/env bash\nexec go test ./fixture/$1\n")
+	fixtureFile(t, root, "scripts/ci-coverage-floor.sh", `#!/usr/bin/env bash
+[[ $COVERAGE_LANES == 'unit-race:2 cli-race:4 integration-storage:1 integration-clickhouse:1 integration:1' ]] || exit 99
+[[ $1 == "$FIXTURE_ROOT"/logs/forge-gate.*/runs && $2 == .github/coverage-floor ]] || exit 99
+echo judged >>"$FIXTURE_ROOT/coverage.calls"
+exit ${COVERAGE_RESULT:-0}
+`)
 	fixtureFile(t, root, "scripts/ci-e2e-scaffold.sh", `#!/usr/bin/env bash
 if [[ ${SERIAL:-0} == 1 ]]; then
   mkdir "$FIXTURE_ROOT/active" || exit 1
@@ -130,15 +137,24 @@ esac
 `)
 }
 
-func TestGateReceiptsAreInvocationScoped(t *testing.T) {
+// A green set of commands without profiles is not proof of coverage. Run the
+// real completeness checker through the automatic entry point, not a dispatch
+// job whose step conditions might make the assertion unreachable.
+func TestGateRejectsMissingCoverage(t *testing.T) {
 	root := gateFixture(t)
 	prepareGate(t, root)
-	if code, out := runGateFixture(t, root, "gate.sh"); code != 0 {
-		t.Fatalf("full run: exit %d: %s", code, out)
+	script, err := os.ReadFile(coverageFloorScript)
+	if err != nil {
+		t.Fatal(err)
 	}
-	code, out := runGateFixture(t, root, "gate.sh", "GATE_LANES=unit")
-	if code != 2 || strings.Count(out, "NOT RUN") != 7 {
-		t.Fatalf("narrowed run reused old receipts: exit %d: %s", code, out)
+	fixtureFile(t, root, "scripts/ci-coverage-floor.sh", string(script))
+	if err := os.Mkdir(filepath.Join(root, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixtureFile(t, root, ".github/coverage-floor", "80\n")
+	code, out := runGateFixture(t, root, "gate.sh", "FORGE_TESTS=off")
+	if code != 1 || !strings.Contains(out, "coverage: FAIL") || !strings.Contains(out, "coverage under") || !strings.Contains(out, "is incomplete") {
+		t.Fatalf("automatic gate accepted missing profiles: exit %d: %s", code, out)
 	}
 }
 
@@ -149,6 +165,7 @@ func TestGateAggregatesResults(t *testing.T) {
 		code int
 	}{
 		{"pass", nil, 0},
+		{"coverage-regression", []string{"COVERAGE_RESULT=1"}, 1},
 		{"omitted", []string{"GATE_LANES=unit"}, 2},
 		{"assertion", []string{"FAILURE=ordinary"}, 1},
 		{"mixed-host-and-assertion", []string{"FAILURE=mixed"}, 1},
@@ -157,7 +174,7 @@ func TestGateAggregatesResults(t *testing.T) {
 		{"failure-wins-over-unproven", []string{"FAILURE=ordinary", "SCAFFOLD_RESULT=host"}, 1},
 		{"scaffold-mixed-exit-two", []string{"SCAFFOLD_RESULT=mixed"}, 1},
 		{"scaffold-failure", []string{"SCAFFOLD_RESULT=fail"}, 1},
-		{"parallel", []string{"BARRIER=1", "GATE_JOBS=9"}, 0},
+		{"parallel", []string{"BARRIER=1", "GATE_JOBS=12"}, 0},
 		{"one-shard", []string{"GATE_LANES=cli-2"}, 2},
 		{"serial-limit", []string{"SERIAL=1", "GATE_JOBS=1"}, 0},
 		// Provisioning failed: the host, not the commit (no lane runs).
@@ -175,6 +192,12 @@ func TestGateAggregatesResults(t *testing.T) {
 			calls, err := os.ReadFile(filepath.Join(root, "tools.calls"))
 			if err != nil || !strings.HasPrefix(string(calls), "gate-tools test "+filepath.Join(root, ".forge", "tools", "bin")) {
 				t.Errorf("gate.sh did not provision its tools first (scripts/gate-tools.sh test <GATE_TOOLS_BIN>): %q %v", calls, err)
+			}
+			if !strings.HasPrefix(tc.name, "tools-") {
+				judged, err := os.ReadFile(filepath.Join(root, "coverage.calls"))
+				if err != nil || string(judged) != "judged\n" {
+					t.Errorf("automatic test stage did not judge coverage exactly once: %q, %v", judged, err)
+				}
 			}
 			if strings.HasPrefix(tc.name, "tools-") && strings.Contains(out, "▶") {
 				t.Errorf("a lane started after provisioning failed:\n%s", out)

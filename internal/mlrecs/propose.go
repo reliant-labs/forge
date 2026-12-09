@@ -561,10 +561,11 @@ func (p *proposer) jobsetBeside() bool {
 }
 
 // trainerSubchart reports whether c is the JobSet a forge-installed
-// Kubeflow Trainer brought as its subchart (forge's, in the Trainer's
-// namespace): the Trainer's Install covers it, so it is not written apart.
+// Kubeflow Trainer brought as its subchart: forge's component stamp must
+// identify the Trainer Install, not just a forge owner in the same namespace.
+// The Trainer's Install covers it, so it is not written apart.
 func (p *proposer) trainerSubchart(c mldiscover.Component) bool {
-	if c.Kind != mldiscover.KindJobSet || c.Owner != mldiscover.OwnerForge {
+	if c.Kind != mldiscover.KindJobSet || c.Owner != mldiscover.OwnerForge || c.ForgeComponent != "ml-kubeflow-trainer" {
 		return false
 	}
 	for _, t := range p.inv.Components {

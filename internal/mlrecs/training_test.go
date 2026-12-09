@@ -131,6 +131,7 @@ func TestProposeQueueOnlyWhereTrainerRuns(t *testing.T) {
 func TestProposeKeepsForgeTrainerAndItsJobSet(t *testing.T) {
 	trainer := forgeOwned(theirTrainer, "kubeflow-trainer-2.4.0")
 	sub := forgeOwned(deployment("kubeflow-system", "jobset-controller", "registry.k8s.io/jobset/jobset:v0.13.0", nil), "jobset-0.13.0")
+	sub.Labels["forge.dev/component"] = "ml-kubeflow-trainer"
 	mlk := Propose(mldiscover.Discover(trainingSnap(trainer, sub)), nil, ProposeOptions{})
 	if !strings.Contains(mlk, "training = [\n        forge.Install {\n            kind = \"kubeflow-trainer\"") ||
 		strings.Contains(mlk, `kind = "jobset"`) || strings.Contains(mlk, jobsetOff) {
@@ -140,6 +141,23 @@ func TestProposeKeepsForgeTrainerAndItsJobSet(t *testing.T) {
 	mlk = Propose(mldiscover.Discover(trainingSnap(trainer, apart)), nil, ProposeOptions{})
 	if !strings.Contains(mlk, `kind = "jobset"`) || !strings.Contains(mlk, "values = "+jobsetOff) {
 		t.Errorf("want the JobSet install and Trainer's subchart off:\n%s", mlk)
+	}
+}
+
+func TestProposeKeepsStandaloneForgeJobSetInTrainerNamespace(t *testing.T) {
+	for _, stamp := range []string{"", "ml-jobset"} {
+		t.Run("component="+stamp, func(t *testing.T) {
+			trainer := forgeOwned(theirTrainer, "kubeflow-trainer-2.4.0")
+			trainer.Labels["forge.dev/component"] = "ml-kubeflow-trainer"
+			jobset := forgeOwned(deployment(trainer.Namespace, "jobset-controller-manager", "registry.k8s.io/jobset/jobset:v0.13.0", nil), "jobset-0.13.0")
+			jobset.Labels["forge.dev/component"] = stamp
+			mlk := Propose(mldiscover.Discover(trainingSnap(trainer, jobset)), nil, ProposeOptions{})
+			for _, want := range []string{`kind = "jobset"`, `kind = "kubeflow-trainer"`, "values = " + jobsetOff} {
+				if !strings.Contains(mlk, want) {
+					t.Errorf("missing %q: want both installs and Trainer's subchart off:\n%s", want, mlk)
+				}
+			}
+		})
 	}
 }
 

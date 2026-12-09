@@ -224,6 +224,17 @@ var catalog = []scopeEntry{
 	{scope: ScopeRunbooksRead, class: ClassMember, bundles: inDeveloperAndUp},
 	{scope: ScopeRunbooksWrite, class: ClassMember, bundles: inDeveloperAndUp},
 	{scope: ScopeRunbooksReview, class: ClassStandard, bundles: inDeveloperAndUp, neverOnDaemon: true, notElevatable: true},
+	// Captured GenAI content: sensitive, so in no bundle and held by no
+	// one until an admin grants it (org-wide or for one env). Elevatable:
+	// a person's session or daemon exchanges for it only while the person
+	// holds the grant, so an agent acting for that person reads what they
+	// may read, and nothing a person without the grant could. Not
+	// neverOnDaemon for the same reason: the rule is "an agent reads
+	// content only with a person's grant", which a daemon credential that
+	// never exceeds its person already enforces. Considered and not taken:
+	// personOnlyScopes (an approval card per read), stricter than the
+	// decision asks and a card on every transcript an agent opens.
+	{scope: ScopeObsContentRead, class: ClassSensitive},
 }
 
 // entryOf returns scope's catalog row.

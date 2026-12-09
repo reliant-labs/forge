@@ -323,7 +323,7 @@ func TestClasses_MatchWhatConsumersHeld(t *testing.T) {
 	}
 	sensitive := []Scope{
 		ScopeDeployConfigRead, ScopeTokenRead, ScopeTokenWrite, ScopeSecretWrite,
-		ScopeIdentityManage, ScopeDBQuery, ScopeStorageRead, ScopeChangesLaunch,
+		ScopeIdentityManage, ScopeDBQuery, ScopeStorageRead, ScopeChangesLaunch, ScopeObsContentRead,
 	}
 	if got := SetOf(ScopesOfClass(ClassSensitive)...); !reflect.DeepEqual(got, SetOf(sensitive...)) {
 		t.Errorf("sensitive = %s\nwant       %s", got, SetOf(sensitive...))

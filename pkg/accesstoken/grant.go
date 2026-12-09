@@ -32,7 +32,8 @@ const (
 	// (deploy:config:read), run its changes (changes:write,
 	// changes:launch), read its Changes snapshot (changes:read), read its
 	// vulnerability findings (vuln:read) or read
-	// the test runs recorded against it (tests:read), and no other env of
+	// the test runs recorded against it (tests:read), read its captured
+	// GenAI content (obs:content:read), and no other env of
 	// the org.
 	ResourceEnvironment ResourceKind = "environment"
 )
@@ -102,6 +103,9 @@ var scopeResourceRules = map[Scope]struct {
 	// environment in the request, and a binding would claim a confinement
 	// the upload path does not enforce.
 	ScopeTestsRead: {kind: ResourceEnvironment, required: false},
+	// obs:content:read reads one env's captured GenAI content when bound:
+	// a grant for prod's prompts reads no other env's.
+	ScopeObsContentRead: {kind: ResourceEnvironment, required: false},
 }
 
 // admitsOnDaemon reports whether scope may ride a token bound to a DAEMON:

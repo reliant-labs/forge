@@ -205,11 +205,19 @@ close() ── EndMlAttempt ────────────▶  exit eviden
 
 Two rules shape the design:
 
-- **The publish record is the shared resource, not the storage.** Each attempt
-  already writes under its own `attempt-<n>/` prefix, so two attempts never
-  overwrite each other's shards. What must be exclusive is the decision that a
-  checkpoint exists, because resume reads only published checkpoints. So the
-  fence guards the publish, and nothing else needs a lock.
+- **Isolate storage before fencing the publish.** With a ledger configured
+  and not explicitly `off`, each process-group incarnation writes under
+  `attempt-<n>/phase-<hex-encoded-phase-key>/incarnation-<random-128-bit-hex>/step-<k>/`.
+  This prefix contains all shard reservations, shards, completion markers and
+  the manifest. Exclusive creates and write-once final files remain mandatory;
+  a replacement group never reuses or cleans up its predecessor's prefix.
+  Different incarnations of the same attempt can therefore save the same step
+  without colliding with old reservations or consuming old `.done` markers.
+  The publish record remains shared: the ledger decides which immutable
+  manifest resume may use, and its URI names this exact incarnation's path.
+  The same isolation applies during degraded saves, even if Begin has never
+  succeeded; it does not depend on receiving an epoch. Without a ledger
+  configured, or with `ledger=off`, the existing layout is unchanged.
 - **The fence is a token, not a lease.** No decision depends on a wall clock or
   a lease expiry. A stale attempt can wake from `SIGSTOP` hours later, and its
   epoch is still compared at commit time (fencing tokens, as Kleppmann
@@ -349,8 +357,9 @@ before the first step (where `raise_epoch` is called today).
 
 - **Request:**
   - `run_id` (`FORGE_RUN`), `phase_key`, and `attempt` (the resolved `n`).
-  - `incarnation`: a random 128-bit value the SDK draws once per process, plus
-    `HOSTNAME`.
+  - `incarnation`: a random 128-bit value rank 0 draws once per process-group
+    incarnation, plus `HOSTNAME`. Retries reuse it; every replacement or
+    re-rendezvous draws a new value even if rank 0's process survives.
   - `world_size`, `holder`, and `project`, which is optional.
   - `resume_from_step`, which is optional and is set only when
     `FORGE_RESUME_FROM` names a checkpoint.
@@ -372,7 +381,10 @@ before the first step (where `raise_epoch` is called today).
   (reliant-for-ml §4.5).
 - **Rank 0 broadcasts** `(epoch, incarnation, resume step)` to the group with
   the existing `_broadcast_json` (`_checkpoint.py:161`), so every rank
-  agrees.
+  agrees. In degraded mode the epoch can be absent, but the incarnation is
+  still broadcast before any rank reserves a shard. Every rank derives the
+  same storage prefix (§2); a later successful Begin reuses this incarnation
+  and does not move previously written files.
 - **Each new process group gets a new epoch.** A TorchElastic re-rendezvous or
   a replaced pod builds a new process group, and with it a new incarnation and
   a new epoch. Two incarnations of the same attempt number are therefore
@@ -411,8 +423,8 @@ incarnation, manifest_digest, tier, uri, bytes, world_size)`.** In one
    ledger first (§4.1), and reads the file only in degraded mode.
 4. **An `attempt_fenced` answer** sets `ml.checkpoint.fenced = true` and raises
    `StaleAttemptError` (or logs, per `on_stale`), exactly as a file-fenced save
-   does today. The orphaned files stay under `attempt-<n>/` and are never
-   resumed from.
+   does today. The orphaned files stay under their incarnation-specific
+   prefix (§2) and are never resumed from.
 
 ### 4.3 When the control plane is unreachable
 
@@ -678,16 +690,27 @@ a publish atomically. It is kept as the complement of Begin, not a replacement.
   - It can create runs in its environment (bounded by the rate limits and the
     active-run ceiling).
   - It can **steal a run's fence** by beginning a higher attempt number, which
-    makes the legitimate attempt's publishes refused. That is a loss of
-    availability, not of integrity: checkpoint contents are never in the
-    ledger, the stolen fence publishes nothing that exists, and resume still
-    names a checkpoint whose manifest digest was recorded.
-  - Mitigations:
+    makes the legitimate attempt's publishes refused (availability loss).
+  - It can also **poison checkpoints**: with that epoch it can publish an
+    attacker-chosen storage URI and matching manifest digest for an unpublished
+    step. If those files are reachable by the training workload, resume can
+    select attacker-controlled state. A digest records content identity, not
+    provenance; even verifying it on resume does not establish that legitimate
+    training produced the checkpoint. This is an integrity exposure and can
+    lead to unsafe deserialization or code execution if the loader accepts
+    executable checkpoint formats.
+  - This proposal provides **no provenance or storage binding** against a
+    stolen environment token. Its scope includes other runs in the same
+    environment, not just the pod's own run. Implementation is blocked on the
+    owner's explicit acceptance of this exposure or a separately reviewed
+    provenance/storage-binding design (decision 8).
+  - Partial mitigations (not a provenance guarantee):
     - the token is mounted only into declared training workloads;
     - every Begin is an activity event naming the token and holder;
     - the reconciler can flag a Begin whose attempt number no inventory JobSet
       has;
-    - decision 1(c) binds Begin to the pod's ServiceAccount.
+    - decision 1(c) would restrict who can Begin, but does not by itself prove
+      the provenance of the URI or checkpoint contents submitted by that pod.
 - **Inputs.** The ledger never reads checkpoint storage and never dereferences
   a URI. Digests are validated by pattern, sizes are bounded (§5.3), and every
   string is length-capped and stored as data.
@@ -715,6 +738,19 @@ a publish atomically. It is kept as the complement of Begin, not a replacement.
 | 5   | What the ledger stores, and who writes it       | (a) derived while live, recorded when final: the ledger owns identity, epochs, publishes and lineage; inventory owns live state; the reconciler writes each attempt's end reason once, when it is final; only SDK- or launch-registered runs get rows; (b) materialize every observed run and attempt continuously from inventory; (c) never materialize: merge the ledger at read time only, and keep end reasons only as long as telemetry. | (a). One writer per field, history that outlives ClickHouse retention for MTBF and goodput, and no write load for jobs nobody instrumented. (b) duplicates live state in two stores that can disagree; (c) loses attempt history when the telemetry expires.                                                                                                       |
 | 6   | Supersession from inventory                     | (a) the reconciler raises a phase's `superseded_below` when inventory shows a newer JobSet restart attempt, so a stale attempt is refused even when the new one could not reach the ledger; (b) only `BeginMlAttempt` advances the fence.                                                                                                                                                                                                     | (a), in its own slice after the core. It is the only server-side answer to partition case 3. It moves the fence on evidence the control plane already reads, and it can only refuse, never publish.                                                                                                                                                                |
 | 7   | Resuming from an unfenced checkpoint            | (a) the newest published checkpoint wins whether it was fenced by the ledger or the file, with a file-fenced claim from an already-superseded attempt recorded as orphaned and never resumable; (b) prefer the newest ledger-fenced checkpoint, and use an unfenced one only when there is no fenced one; (c) never resume from an unfenced checkpoint while a ledger is in use.                                                              | (a). An unfenced checkpoint that reaches the ledger from the newest attempt is exactly as safe as every checkpoint is today, and refusing it costs real steps. The orphan rule keeps out the one claim known to be stale. (c) makes a control-plane outage cost a run its progress.                                                                                |
+
+### Decision 8: checkpoint provenance (implementation gate)
+
+The environment-token design permits checkpoint poisoning and potentially
+unsafe deserialization after token theft (§8). The owner must explicitly
+choose between accepting that integrity exposure for this rollout, or requiring
+an independently reviewed mechanism that binds publishes to legitimate workload
+output and storage before implementation. The former keeps this rollout small
+but trusts every holder of the environment token for checkpoint integrity; the
+latter delays implementation and must also cover disconnected teams and degraded
+publishes. Recommendation: require the provenance/storage-binding design before
+implementation. No acceptance is implied by this proposal or by choosing a
+credential in decision 1; until the owner decides, implementation remains blocked.
 
 ## 10. Rollout
 
@@ -761,6 +797,15 @@ expand-only, so the previous release keeps working while the next rolls out.
      - fenced and degraded saves;
      - reconciliation to `published` and to `orphaned`;
      - `required` mode;
+     - a replacement process group with the **same attempt number** saves step
+       k after its predecessor reserved shards and wrote only some shards and
+       `.done` markers, without completing its manifest. Assert distinct
+       incarnation prefixes, a successful replacement save with all ranks'
+       replacement shards (no predecessor markers consumed), and a published
+       URI and manifest naming only the replacement's files. Leave the old
+       files intact and verify its resumed publish is fenced. Repeat with Begin
+       unavailable to verify storage isolation also holds in degraded mode
+       (without claiming a ledger fence for that mode);
      - that no ledger configured changes nothing, byte for byte, in the
        checkpoint directory.
 4. **control-plane: reads.** `mltraining.Overlay`; ledger-only runs in

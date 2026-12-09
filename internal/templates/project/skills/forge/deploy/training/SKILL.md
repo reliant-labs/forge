@@ -1,6 +1,6 @@
 ---
 name: deploy/training
-description: Early access — run distributed training on a cluster you run with existing forge primitives only: Kueue and Kubeflow Trainer as forge.Install of forge's tested charts (or forge.Adopt), queues and a ClusterTrainingRuntime in forge.Manifests, the run as a raw TrainJob in a release-stamped forge.Manifests group with the FORGE_RUN / FORGE_RESTART_ATTEMPT / FORGE_CHECKPOINT_ROOT and OTEL pod env, and the training objects on the Kubernetes inventory. Piecemeal: each piece works alone.
+description: Early access — run distributed training on a cluster you run with existing forge primitives only: Kueue and Kubeflow Trainer as forge.Install of forge's tested charts (or forge.Adopt), queues and a ClusterTrainingRuntime in forge.Manifests, the run as a raw TrainJob in a release-stamped forge.Manifests group with the FORGE_RUN / FORGE_RESTART_ATTEMPT / FORGE_CHECKPOINT_ROOT and OTEL pod env, optional checkpoint fencing through the training-run ledger (an ml_ledger_token ControlPlaneSecret mounted by name), and the training objects on the Kubernetes inventory. Piecemeal: each piece works alone.
 ---
 
 # Training runs on a cluster you run (early access)
@@ -147,11 +147,71 @@ _manifests = [
   `ml.checkpoint.*` spans (recorded, not fenced: for fenced saves call
   `run.checkpoints.save` from every rank). The Lightning callback also records
   the exception that ends a fit. Detail: forge's `sdk/python/README.md`.
+- Fenced checkpoints through the control plane's training-run ledger: below.
 - `ClusterQueue`, `ResourceFlavor`, `Cohort`, `WorkloadPriorityClass`,
   `AdmissionCheck`, `Topology` and `ClusterTrainingRuntime` are cluster-scoped:
   forge writes no namespace onto them.
 - On a CPU-only test cluster, fake-gpu-operator advertises `nvidia.com/gpu`;
   train with gloo.
+
+## The ledger fence (optional)
+
+`run.checkpoints.save` fences a stale attempt with a file (`EPOCH`), which is
+best-effort across hosts. With a **training-run ledger** the control plane
+decides every publish instead: rank 0 begins the attempt and gets an epoch, a
+stale incarnation's publish is refused atomically, and resume is bound to the
+run's own checkpoint root (the manifest and every shard's sha256 checked;
+forge's `sdk/python/README.md`, "The ledger fence"). The SDK turns it on when it
+finds `FORGE_ML_LEDGER_URL` and `FORGE_ML_LEDGER_TOKEN_FILE`; an unreachable
+ledger never stops training (it falls back to the file fence and reconciles
+later), and `FORGE_ML_LEDGER=required` makes it strict.
+
+The credential is an access token with scope `ml:ledger`, bound to the env,
+which the control plane delivers and renews as a `forge.ControlPlaneSecret` of
+kind `ml_ledger_token` (keys `token` and `url`; `deploy/control-plane-secret`).
+forge mounts it into **no** workload: the training pods mount it by name. Three
+additions to the template above:
+
+```python
+# 1. The Secret, in the Bundle. Needs control_plane = forge.ControlPlane {} and
+#    a connected cluster (_gpu with connected_cluster = "..."); one per namespace
+#    that runs TrainJobs.
+control_plane_secrets = [forge.ControlPlaneSecret {
+    name = "reliant-ml-ledger", cluster = _gpu, kind = "ml_ledger_token"
+}]
+
+# 2. In the ClusterTrainingRuntime's pod spec: an OPTIONAL directory volume, so
+#    pods start before the first delivery and pick up a renewal in place.
+volumes = [
+    {name = "checkpoints", persistentVolumeClaim = {claimName = "training-checkpoints"}}
+    {name = forge.ML_LEDGER_VOLUME, secret = {secretName = "reliant-ml-ledger", optional = True,
+        items = [{key = "token", path = forge.ML_LEDGER_TOKEN_FILE}]}}
+]
+containers = [{name = "node", image = "...", volumeMounts = [
+    {name = "checkpoints", mountPath = "/ckpt"}
+    {name = forge.ML_LEDGER_VOLUME, mountPath = forge.ML_LEDGER_DIR, readOnly = True}
+]}]
+
+# 3. In the TrainJob's trainer.env, beside FORGE_RUN and FORGE_CHECKPOINT_ROOT:
+{name = "FORGE_ML_LEDGER_URL", valueFrom = {secretKeyRef = {name = "reliant-ml-ledger", key = "url", optional = True}}}
+{name = "FORGE_ML_LEDGER_TOKEN_FILE", value = forge.ML_LEDGER_DIR + "/" + forge.ML_LEDGER_TOKEN_FILE}
+{name = "POD_NAMESPACE", valueFrom = {fieldRef = {fieldPath = "metadata.namespace"}}}   # the run's project
+```
+
+- **The checkpoint root must hold every attempt's files.** Resume uses a
+  checkpoint only inside the run's `FORGE_CHECKPOINT_ROOT` (`/ckpt/$(FORGE_RUN)`
+  above), and the ledger refuses a publish outside the root an attempt declared.
+  `FORGE_CHECKPOINT_DIR`, if you set it, must lie inside the root.
+- The `ClusterTrainingRuntime` is cluster-scoped, but its volume names the
+  Secret in the TrainJob's namespace: declare the Secret in each namespace that
+  runs TrainJobs on that runtime.
+- **No connected cluster?** Mint the token yourself and keep it in a Secret of
+  your own with the same name and keys (`token`, `url`):
+  `reliant forge cloud token create --env <env> --name train-ledger --scopes ml:ledger --bind-env <environment-id>`.
+  `ml:ledger` cannot be minted unbound.
+- **The control plane must serve the ledger** (`MlTrainingLedgerService`). One
+  that does not answers Unimplemented, and the SDK uses the file fence with one
+  warning, exactly as without the Secret.
 
 ## What Reliant sees: the inventory
 
@@ -218,4 +278,7 @@ cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
   unmanaged, so it runs unqueued.
 - `forge ml discover` writing the inventory objects (it does propose the
   Installs, below).
-- Run fencing in a ledger, automatic remediation: later phases.
+- Automatic remediation: a later phase. The ledger's control-plane side
+  (`MlTrainingLedgerService`, the run tables, supersession from the inventory)
+  ships separately; until a control plane serves it, the SDK keeps the file
+  fence.

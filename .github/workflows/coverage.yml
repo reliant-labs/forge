@@ -64,12 +64,25 @@ jobs:
           path: .forge/tests/runs
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
+      # A push to main now runs only ci.yml's Windows job (forge main is
+      # judged by control-plane's main-gate on our runners), which records no
+      # full lane: such a run has nothing to upload and stops here, green.
       - name: Merge the full lanes' profiles
-        run: scripts/ci-coverage-merge.sh .forge/tests/runs coverage.out
+        id: merge
+        env:
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          if compgen -G '.forge/tests/runs/*/*' >/dev/null; then
+            scripts/ci-coverage-merge.sh .forge/tests/runs coverage.out
+            echo "merged=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "no recorded test run in CI run $CI_RUN_ID; nothing to upload"
+          fi
       # Pinned by digest: this step holds the job's OIDC token. override_*
       # name the CI run's commit, not this workflow_run's (main's tip when
       # it started, which may already be a later commit).
       - name: Upload to Codecov
+        if: ${{ steps.merge.outputs.merged == 'true' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true

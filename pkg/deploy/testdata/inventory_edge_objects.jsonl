@@ -19,4 +19,6 @@
 {"res":"events","body":{"type":"ADDED","object":{"kind":"Event","type":"Normal","metadata":{"name":"e1"}}}}
 {"res":"events","body":{"kind":"Event","type":"Normal","metadata":{"name":"e2"}}}
 {"res":"pods","body":{"type":"ADDED","object":{"kind":"Pod","metadata":{"name":"undeclared"},"status":{"conditions":[{"type":"A"}]}}}}
+{"res":"xs","body":{"type":"ADDED","object":{"kind":"K","metadata":{"name":"null-elements","ownerReferences":[{"kind":"A","name":"a"},null,{"kind":"C"}]},"status":{"conditions":[{"type":"A","status":"True"},null,{"type":"C"}]},"spec":{"l":[{"x":1,"y":2},null,{"x":3}]}}}}
+{"res":"deployments","body":{"kind":"Deployment","metadata":{"name":"null-containers"},"spec":{"template":{"spec":{"containers":[{"name":"a","image":"i"},null,{"name":"c","image":"j"}]}}},"status":{"conditions":[{"type":"A","status":"True"},null,{"type":"C"}]}}}
 {"res":"deployments","body":{"kind":"Deployment","metadata":{"name":"last"}}}

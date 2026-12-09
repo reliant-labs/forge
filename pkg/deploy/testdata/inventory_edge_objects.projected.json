@@ -532,6 +532,88 @@
   },
   {
     "body": {
+      "object": {
+        "kind": "K",
+        "metadata": {
+          "name": "null-elements",
+          "ownerReferences": [
+            {
+              "kind": "A",
+              "name": "a"
+            },
+            {}
+          ]
+        },
+        "spec": {
+          "l": [
+            {
+              "y": 2
+            },
+            {}
+          ]
+        },
+        "status": {
+          "conditions": [
+            {
+              "status": "True",
+              "type": "A"
+            },
+            {},
+            {
+              "type": "C"
+            }
+          ]
+        }
+      },
+      "type": "ADDED"
+    },
+    "resource": "xs"
+  },
+  {
+    "body": {
+      "kind": "Deployment",
+      "metadata": {
+        "name": "null-containers"
+      },
+      "spec": {
+        "template": {
+          "spec": {
+            "containers": [
+              {
+                "image": "i",
+                "name": "a"
+              },
+              null,
+              {
+                "image": "j",
+                "name": "c"
+              }
+            ]
+          }
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "lastTransitionTime": null,
+            "reason": null,
+            "status": "True",
+            "type": "A"
+          },
+          null,
+          {
+            "lastTransitionTime": null,
+            "reason": null,
+            "status": null,
+            "type": "C"
+          }
+        ]
+      }
+    },
+    "resource": "deployments"
+  },
+  {
+    "body": {
       "kind": "Deployment",
       "metadata": {
         "name": "last"

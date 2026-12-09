@@ -357,8 +357,8 @@ func edgeObjects() []InventoryObject {
 // The projection run by the pinned collector image over edge cases
 // (testdata/inventory_edge_objects.jsonl): shared and overlapping
 // declarations, lists longer than their max, a list that is a map or a
-// string, elements that are not maps, fields holding lists or maps, and
-// built-in rows beside them, goldened.
+// string, elements that are not maps or are null, fields holding lists or
+// maps, and built-in rows beside them, goldened.
 func TestClusterCollectorProjectsEdgeCasesInTheCollector(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the pinned collector image in docker; runs in task test")
@@ -535,8 +535,8 @@ func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
 	if !strings.Contains(joined, `set(log.cache["out"]["spec"]["jobTemplate"], log.cache["obj"]["spec"]["jobTemplate"]) where log.cache["obj"]["spec"]["jobTemplate"] != nil and not IsList(`) {
 		t.Error("a declared field's copy is not guarded against a list")
 	}
-	if !strings.Contains(joined, `set(log.cache["e2"], log.cache["obj"]["status"]["containerStatuses"][0])`) ||
-		!strings.Contains(joined, `set(log.cache["i2_0"]["ports"], log.cache["e2"]["ports"]) where log.cache["e2"]["ports"] != nil and not IsList(`) {
+	if !strings.Contains(joined, `set(log.cache["e2_0"], log.cache["obj"]["status"]["containerStatuses"][0])`) ||
+		!strings.Contains(joined, `set(log.cache["i2_0"]["ports"], log.cache["e2_0"]["ports"]) where log.cache["e2_0"]["ports"] != nil and not IsList(`) {
 		t.Error("a declared list field holding a list is not dropped")
 	}
 	// A path through a forbidden segment copies nothing, validated or not.

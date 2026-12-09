@@ -565,17 +565,19 @@ func (p *inventoryProjection) copyDeclaredFrom(cond, src, dst string) {
 // one, each as copyDeclared copies a field (a list inside the literal
 // would fail it, and the element with it).
 //
-// Each element is read into the list's own alias and projected into the
-// list's own item, both in the cache, so only the statements reading an
-// element and setting the list carry cond: on another resource's row the
-// alias is never set, the items are built from nothing, and the list is
-// never set from them. The list is every item, cut back to the source's
-// length: an item past its end was never read from it.
+// Each element is read into its own alias, one per list and index, and
+// projected into its own item, both in the cache. An alias is written once,
+// so an element that is null, or an index past the list's end, leaves its
+// alias unset however a collector's set treats a nil source: an element is
+// never projected from another. Only the statements reading an element and
+// setting the list carry cond: on another resource's row the aliases are
+// never set, the items are built from nothing, and the list is never set
+// from them. The list is every item, cut back to the source's length.
 func (p *inventoryProjection) copyList(cond string, path []string, fields [][]string, max int, declared bool) {
 	list := ottlPath(inventoryObj, path...)
-	elem := fmt.Sprintf(`log.cache["e%d"]`, p.lists)
 	var items []string
 	for i := range max {
+		elem := fmt.Sprintf(`log.cache["e%d_%d"]`, p.lists, i)
 		item := fmt.Sprintf(`log.cache["i%d_%d"]`, p.lists, i)
 		items = append(items, item)
 		p.add(cond, "set("+elem+", "+list+"["+strconv.Itoa(i)+"])")

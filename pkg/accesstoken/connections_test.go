@@ -3,6 +3,7 @@ package accesstoken
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,10 +33,10 @@ func TestConnectionsManage_ParseAndIsInTheClosedSet(t *testing.T) {
 	if len(ConnectionsScopes) != 1 || !isConnectionsScope(ScopeConnectionsManage) {
 		t.Fatalf("ConnectionsScopes = %v", ConnectionsScopes)
 	}
-	// Appended last, so a store's CHECK, which lists the set in this order,
-	// moves no existing member.
-	if AllScopes[len(AllScopes)-1] != ScopeConnectionsManage {
-		t.Errorf("connections:manage is not the last of AllScopes: %v", AllScopes)
+	// Appended after sbom:write, so a store's CHECK, which lists the set in
+	// this order, moved no existing member; later scopes follow it.
+	if i := slices.Index(AllScopes, ScopeConnectionsManage); i < 1 || AllScopes[i-1] != ScopeSBOMWrite {
+		t.Errorf("connections:manage does not follow sbom:write in AllScopes: %v", AllScopes)
 	}
 }
 

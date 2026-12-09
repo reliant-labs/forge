@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.33.0] - 2026-12-09
+
+### Added
+
+- **runbook:** edit, review and revert hosted runbook pages from forge runbook ([#3437](https://github.com/reliant-labs/forge/pull/3437))
+- **ml:** forge ml discover proposes Kueue and Kubeflow Trainer from forge's tested charts ([#3439](https://github.com/reliant-labs/forge/pull/3439))
+- **db:** forge db restore --adopt makes a restored database part of the app ([#3443](https://github.com/reliant-labs/forge/pull/3443))
+- **sdk:** report a PyTorch Lightning run to forge with one callback (reliant-forge[lightning]) ([#3435](https://github.com/reliant-labs/forge/pull/3435))
+- **runbook:** ship runbook pages with each release and link them from alerts and issues ([#3436](https://github.com/reliant-labs/forge/pull/3436))
+- **runbook:** a runbooks lint lane that flags stale pages ([#3438](https://github.com/reliant-labs/forge/pull/3438))
+- **cli:** forge db backups lists a managed database's backups and restore window ([#3445](https://github.com/reliant-labs/forge/pull/3445))
+
+### Changed
+
+- **profilequery:** make the PGO toolchain probes compile unique per run ([#3455](https://github.com/reliant-labs/forge/pull/3455))
+
+### Fixed
+
+- **observability:** the cluster inventory keeps the accelerator and node-pool labels on Nodes ([#3440](https://github.com/reliant-labs/forge/pull/3440))
+- **observability:** the cluster inventory's collector config stays far under the ConfigMap limit with declared objects ([#3444](https://github.com/reliant-labs/forge/pull/3444))
+- **cli:** drop the noop noCheckoutRunbooks resolver the dead-claims guard rejects ([#3454](https://github.com/reliant-labs/forge/pull/3454))
+- **gate:** size the gate's lanes to its thread budget and run the integration lanes after e2e ([#3459](https://github.com/reliant-labs/forge/pull/3459))
+- **gate:** go's package patterns skip node_modules, so an npm install no longer races the guards lane (control-plane#4765) ([#3472](https://github.com/reliant-labs/forge/pull/3472))
+
 ## [v1.32.0] - 2026-12-09
 
 ### Added
@@ -10448,7 +10472,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.32.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.33.0...HEAD
+[v1.33.0]: https://github.com/reliant-labs/forge/compare/v1.32.0...v1.33.0
 [v1.32.0]: https://github.com/reliant-labs/forge/compare/v1.31.18...v1.32.0
 [v1.31.18]: https://github.com/reliant-labs/forge/compare/v1.31.17...v1.31.18
 [v1.31.17]: https://github.com/reliant-labs/forge/compare/v1.31.16...v1.31.17

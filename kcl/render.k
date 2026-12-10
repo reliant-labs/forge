@@ -2663,8 +2663,21 @@ _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
             }
             "image": _node_agent(_o, t.cluster).image if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).image else _o.agent.image
             "memoryLimitMiB": _node_agent(_o, t.cluster).memory_limit_mib if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).memory_limit_mib else _o.agent.memory_limit_mib
-        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster)
+        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster, _ml_spare_inventory_objects(b.ml_stacks, t.cluster))
     } for _, t in _targets]
+}
+
+# The InventoryObject a cluster's inventory adds when a stack there declares
+# a Kueue forge.Spares (kcl/ml.k): the placeholder pods by label, with the
+# node each holds, so control-plane's accel-idle can skip them exactly
+# (control-plane#4867). A pods object the inventory declares itself wins.
+_ml_spare_inventory_objects = lambda stacks: [any], cluster: str -> [any] {
+    [InventoryObject {
+        resource = "pods"
+        label_selector = "${ML_SPARE_LABEL}=true"
+        fields = ["spec.nodeName"]
+        labels = [ML_SPARE_LABEL]
+    }] if len([s for s in stacks or [] if s.cluster.cluster == cluster and len([sp for sp in s.spares if sp.queue]) > 0]) > 0 else []
 }
 
 # The KubernetesInventory that applies on a cluster: its forge.NodeAgent's,
@@ -2696,14 +2709,15 @@ _inventory_list_record = lambda l: InventoryList -> {str:} {
 # The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
 # KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
 # inventory that applies there is declared and enabled.
-_k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
+_k8s_inventory_spec = lambda inventory: any, cluster: str, extra: [any] -> {str:} {
     _k = inventory
+    _objects = (_k.objects + [x for x in extra if x.resource not in [o.resource for o in _k.objects]]) if _k else []
     {"kubernetesInventory": {
         "cluster": cluster
         "nodeInterval": _k.node_interval
         "workloadInterval": _k.workload_interval
         "events": _k.events
-        if _k.objects:
+        if _objects:
             "objects": [{
                 "group": o.group
                 "resource": o.resource
@@ -2720,7 +2734,7 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
                     "labels": o.labels
                 if o.lists:
                     "lists": [_inventory_list_record(l) for l in o.lists]
-            } for o in _k.objects]
+            } for o in _objects]
         if _k.node_labels:
             "nodeLabels": _k.node_labels
     }} if _k and _k.enabled else {}

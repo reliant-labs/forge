@@ -1,0 +1,22 @@
+name: general
+description: Balanced general-purpose agent with full tool access including file modification, shell commands, and ability to spawn sub-agents
+tag: agent
+params:
+  skills:
+    - general-agent
+  model:
+    tags: [flagship]
+  spawn_presets:
+  - general
+  - researcher
+  - planner
+  - implementer
+  - code_reviewer
+  - documentation
+  - refactor
+  - debug
+  - tester
+  - git
+  - ux
+  tools:
+  - tag:coding:core      # what most turns use; the rest of tag:coding:default is one load_tool away

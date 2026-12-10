@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -400,5 +401,386 @@ func TestSecretAllowOnARenderedExternalProviderEnv(t *testing.T) {
 	}
 	if n := len(fake.callsTo("controlplane.v1.DeployService/EnsureEnvironment")); n != 0 {
 		t.Errorf("EnsureEnvironment calls = %d, want 0 for an external-provider env", n)
+	}
+}
+
+// runSecretCLISplit is runSecretCLI with stdout and stderr kept apart.
+func runSecretCLISplit(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	var out, errBuf bytes.Buffer
+	cmd := newSecretCmd()
+	cmd.SetArgs(args)
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetOut(&out)
+	cmd.SetErr(&errBuf)
+	err = cmd.ExecuteContext(context.Background())
+	return out.String(), errBuf.String(), err
+}
+
+// testDigest builds a digest at run time, so no digest-shaped literal sits in
+// the source.
+func testDigest(hex2 string) string { return "wfc1:" + strings.Repeat(hex2, 32) }
+
+func allowArgs(extra ...string) []string {
+	return append([]string{"allow", "--env", "prod", "--workflow", "gtm", "--project", "proj-1"}, append(extra, "K")...)
+}
+
+func TestSecretAllowRequestShape(t *testing.T) {
+	digest := testDigest("ab")
+	cases := []struct {
+		name  string
+		extra []string
+		want  map[string]any
+	}{
+		{"legacy: no binding", nil,
+			map[string]any{}},
+		{"hosts only", []string{"--host", "api.example.com", "--host", "eu.example.com"},
+			map[string]any{"allowedHosts": []any{"api.example.com", "eu.example.com"}}},
+		{"account source", []string{"--source", "account", "--workflow-id", "draft-9", "--host", "api.example.com"},
+			map[string]any{"workflowSource": "account", "workflowRef": "draft-9", "allowedHosts": []any{"api.example.com"}}},
+		{"project source", []string{"--source", "project", "--path", ".reliant/workflows/gtm.yaml", "--host", "api.example.com"},
+			map[string]any{"workflowSource": "project", "workflowRef": ".reliant/workflows/gtm.yaml", "allowedHosts": []any{"api.example.com"}}},
+		{"account source and digest", []string{"--source", "account", "--workflow-id", "draft-9", "--digest", digest, "--host", "api.example.com"},
+			map[string]any{"workflowSource": "account", "workflowRef": "draft-9", "definitionDigest": digest, "allowedHosts": []any{"api.example.com"}}},
+		{"project source and digest, no host", []string{"--source", "project", "--path", "wf/gtm.yaml", "--digest", digest},
+			map[string]any{"workflowSource": "project", "workflowRef": "wf/gtm.yaml", "definitionDigest": digest}},
+		{"source without digest or host", []string{"--source", "account", "--workflow-id", "draft-9"},
+			map[string]any{"workflowSource": "account", "workflowRef": "draft-9"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+			if out, err := runSecretCLI(t, allowArgs(tc.extra...)...); err != nil {
+				t.Fatalf("allow: %v\n%s", err, out)
+			}
+			calls := fake.callsTo(procAllow)
+			if len(calls) != 1 {
+				t.Fatalf("AllowSecretUse calls = %d, want 1", len(calls))
+			}
+			p := principalOf(t, calls[0])
+			want := map[string]any{"kind": "workflow", "projectId": "proj-1", "workflowName": "gtm"}
+			for k, v := range tc.want {
+				want[k] = v
+			}
+			if fmt.Sprint(p) != fmt.Sprint(want) {
+				t.Errorf("principal = %v\nwant        %v", p, want)
+			}
+		})
+	}
+}
+
+func TestSecretAllowValidationErrors(t *testing.T) {
+	digest := testDigest("ab")
+	cases := []struct {
+		name  string
+		extra []string
+		want  string
+	}{
+		{"unknown source", []string{"--source", "repo", "--path", "a.yaml"}, "--source must be"},
+		{"source without ref", []string{"--source", "account"}, "needs --workflow-id"},
+		{"project without path", []string{"--source", "project"}, "needs --path"},
+		{"workflow-id without source", []string{"--workflow-id", "d1"}, "--workflow-id needs --source account"},
+		{"path without source", []string{"--path", "a.yaml"}, "--path needs --source project"},
+		{"digest without source", []string{"--digest", digest}, "--digest needs --source"},
+		{"workflow-id with project", []string{"--source", "project", "--workflow-id", "d1", "--path", "a.yaml"}, "--workflow-id is for --source account"},
+		{"path with account", []string{"--source", "account", "--workflow-id", "d1", "--path", "a.yaml"}, "--path is for --source project"},
+		{"bad digest prefix", []string{"--source", "account", "--workflow-id", "d1", "--digest", "sha256:" + strings.Repeat("ab", 32)}, "--digest"},
+		{"short digest", []string{"--source", "account", "--workflow-id", "d1", "--digest", "wfc1:abcd"}, "--digest"},
+		{"path leading slash", []string{"--source", "project", "--path", "/etc/wf.yaml"}, "no leading /"},
+		{"path dotdot", []string{"--source", "project", "--path", "a/../../b.yaml"}, "must not contain a .. segment"},
+		{"path backslash", []string{"--source", "project", "--path", `a\b.yaml`}, "no \\"},
+		{"wildcard host", []string{"--host", "*.example.com"}, "wildcards"},
+		{"host with port", []string{"--host", "api.example.com:8443"}, "ports"},
+		{"ip host", []string{"--host", "192.0.2.10"}, "IP addresses"},
+		{"ipv6 host", []string{"--host", "[2001:db8::1]"}, "IP addresses"},
+		{"single label", []string{"--host", "intranet"}, "single-label"},
+		{"localhost", []string{"--host", "localhost"}, "single-label"},
+		{"localhost subdomain", []string{"--host", "app.localhost"}, "localhost"},
+		{"dot local", []string{"--host", "printer.local"}, ".local"},
+		{"dot internal", []string{"--host", "svc.internal"}, ".internal"},
+		{"bare public suffix", []string{"--host", "com"}, "single-label"},
+		{"multi-label public suffix", []string{"--host", "co.uk"}, "public suffix"},
+		{"url host", []string{"--host", "https://api.example.com"}, "not a URL"},
+		{"empty host", []string{"--host", ""}, "--host"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+			_, err := runSecretCLI(t, allowArgs(tc.extra...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+			if len(fake.calls) != 0 {
+				t.Errorf("a validation error reached the control plane: %+v", fake.calls)
+			}
+		})
+	}
+
+	t.Run("too many hosts", func(t *testing.T) {
+		hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+		var extra []string
+		for i := 0; i < maxAllowedHosts+1; i++ {
+			extra = append(extra, "--host", fmt.Sprintf("h%d.example.com", i))
+		}
+		if _, err := runSecretCLI(t, allowArgs(extra...)...); err == nil || !strings.Contains(err.Error(), "at most 20") {
+			t.Errorf("err = %v, want the 20-host cap", err)
+		}
+	})
+	t.Run("twenty hosts are fine", func(t *testing.T) {
+		hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+		var extra []string
+		for i := 0; i < maxAllowedHosts; i++ {
+			extra = append(extra, "--host", fmt.Sprintf("h%d.example.com", i))
+		}
+		if out, err := runSecretCLI(t, allowArgs(extra...)...); err != nil {
+			t.Errorf("20 hosts: %v\n%s", err, out)
+		}
+	})
+}
+
+func TestSecretAllowAcceptsValidHosts(t *testing.T) {
+	for _, h := range []string{"api.example.com", "API.Example.COM", "a-b.example.co.uk", "xn--bcher-kva.example", "bücher.example", "foo.github.io", "İstanbul.example"} {
+		if err := validateAllowedHost(h); err != nil {
+			t.Errorf("host %q refused: %v", h, err)
+		}
+	}
+}
+
+// The value on the wire is what the user typed: the control plane
+// canonicalizes, and a client that lower-cased first would change the order
+// of IDNA and case folding.
+func TestSecretAllowSendsHostsAsTyped(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	if out, err := runSecretCLI(t, allowArgs("--host", "API.Example.com")...); err != nil {
+		t.Fatalf("allow: %v\n%s", err, out)
+	}
+	hosts, _ := principalOf(t, fake.callsTo(procAllow)[0])["allowedHosts"].([]any)
+	if len(hosts) != 1 || hosts[0] != "API.Example.com" {
+		t.Errorf("allowedHosts = %v, want the host exactly as typed", hosts)
+	}
+}
+
+func TestSecretAllowHostlessWarning(t *testing.T) {
+	t.Run("without --host warns on stderr", func(t *testing.T) {
+		hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+		stdout, stderr, err := runSecretCLISplit(t, allowArgs()...)
+		if err != nil {
+			t.Fatalf("allow without --host must still work: %v", err)
+		}
+		if !strings.Contains(stderr, "secret access without --host is deprecated") || !strings.Contains(stderr, "add --host") {
+			t.Errorf("stderr = %q, want the deprecation warning", stderr)
+		}
+		if strings.Contains(stdout, "deprecated") {
+			t.Errorf("the warning leaked to stdout: %q", stdout)
+		}
+	})
+	t.Run("with --host is silent", func(t *testing.T) {
+		hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+		_, stderr, err := runSecretCLISplit(t, allowArgs("--host", "api.example.com")...)
+		if err != nil || strings.Contains(stderr, "deprecated") {
+			t.Errorf("err = %v, stderr = %q, want no warning", err, stderr)
+		}
+	})
+	t.Run("deny does not warn", func(t *testing.T) {
+		hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+		_, stderr, err := runSecretCLISplit(t, "deny", "--env", "prod", "--workflow", "gtm", "--project", "proj-1", "K")
+		if err != nil || strings.Contains(stderr, "deprecated") {
+			t.Errorf("err = %v, stderr = %q, want no warning", err, stderr)
+		}
+	})
+	t.Run("a refused allow warns nothing", func(t *testing.T) {
+		hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+		_, stderr, err := runSecretCLISplit(t, allowArgs("--source", "account")...)
+		if err == nil || strings.Contains(stderr, "deprecated") {
+			t.Errorf("err = %v, stderr = %q, want a validation error and no warning", err, stderr)
+		}
+	})
+}
+
+func TestSecretHostlessWarningText(t *testing.T) {
+	if secretHostlessDeadline != "" {
+		t.Fatalf("secretHostlessDeadline = %q: the deadline is not scheduled yet; update this test with the date", secretHostlessDeadline)
+	}
+	const unset = "warning: secret access without --host is deprecated; entries without hosts will stop resolving in a future release; add --host"
+	if got := secretHostlessWarning(""); got != unset {
+		t.Errorf("unscheduled warning = %q\nwant %q", got, unset)
+	}
+	const set = "warning: secret access without --host is deprecated; values will stop resolving for entries without hosts after 2027-01-20; add --host"
+	if got := secretHostlessWarning("2027-01-20"); got != set {
+		t.Errorf("scheduled warning = %q\nwant %q", got, set)
+	}
+}
+
+func TestSecretDenyScoping(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	allow := func(extra ...string) {
+		t.Helper()
+		if out, err := runSecretCLI(t, allowArgs(append(extra, "--host", "api.example.com")...)...); err != nil {
+			t.Fatalf("allow %v: %v\n%s", extra, err, out)
+		}
+	}
+	deny := func(extra ...string) {
+		t.Helper()
+		args := append([]string{"deny", "--env", "prod", "--workflow", "gtm", "--project", "proj-1"}, append(extra, "K")...)
+		if out, err := runSecretCLI(t, args...); err != nil {
+			t.Fatalf("deny %v: %v\n%s", extra, err, out)
+		}
+	}
+	remaining := func() []string {
+		var refs []string
+		for _, e := range fake.access {
+			p := e["principal"].(map[string]any)
+			refs = append(refs, fmt.Sprint(p["workflowSource"], ":", p["workflowRef"]))
+		}
+		return refs
+	}
+	allow("--source", "account", "--workflow-id", "d1")
+	allow("--source", "project", "--path", "wf/gtm.yaml")
+
+	deny("--source", "account", "--workflow-id", "d1")
+	calls := fake.callsTo(procDeny)
+	p := principalOf(t, calls[0])
+	if p["workflowSource"] != "account" || p["workflowRef"] != "d1" || p["allowedHosts"] != nil || p["definitionDigest"] != nil {
+		t.Errorf("scoped deny principal = %v, want only source+ref", p)
+	}
+	if got := remaining(); len(got) != 1 || got[0] != "project:wf/gtm.yaml" {
+		t.Errorf("after a scoped deny, remaining = %v, want only the project entry", got)
+	}
+
+	allow("--source", "account", "--workflow-id", "d1")
+	deny()
+	p = principalOf(t, fake.callsTo(procDeny)[1])
+	if _, has := p["workflowSource"]; has {
+		t.Errorf("unscoped deny sent a source: %v", p)
+	}
+	if got := remaining(); len(got) != 0 {
+		t.Errorf("an unscoped deny must revoke every entry of the name; remaining = %v", got)
+	}
+}
+
+func TestSecretDenyValidation(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	base := []string{"deny", "--env", "prod", "--workflow", "gtm", "--project", "proj-1"}
+	for _, tc := range []struct {
+		extra []string
+		want  string
+	}{
+		{[]string{"--source", "account"}, "needs --workflow-id"},
+		{[]string{"--source", "project", "--path", "../x.yaml"}, "must not contain a .. segment"},
+		{[]string{"--path", "a.yaml"}, "--path needs --source project"},
+	} {
+		_, err := runSecretCLI(t, append(append(append([]string{}, base...), tc.extra...), "K")...)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("deny %v: err = %v, want %q", tc.extra, err, tc.want)
+		}
+	}
+	for _, flag := range []string{"--host", "--digest"} {
+		if _, err := runSecretCLI(t, append(append([]string{}, base...), flag, "x", "K")...); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+			t.Errorf("deny %s: err = %v, want unknown flag", flag, err)
+		}
+	}
+	if len(fake.calls) != 0 {
+		t.Errorf("a validation error reached the control plane: %+v", fake.calls)
+	}
+}
+
+func TestSecretReallowReplacesOnlyWhatIsGiven(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	first, second := testDigest("ab"), testDigest("cd")
+	src := []string{"--source", "account", "--workflow-id", "d1"}
+	for _, extra := range [][]string{
+		append(append([]string{}, src...), "--digest", first, "--host", "a.example.com"),
+		append(append([]string{}, src...), "--digest", second),
+	} {
+		if out, err := runSecretCLI(t, allowArgs(extra...)...); err != nil {
+			t.Fatalf("allow: %v\n%s", err, out)
+		}
+	}
+	if len(fake.access) != 1 {
+		t.Fatalf("entries = %d, want 1", len(fake.access))
+	}
+	p := fake.access[0]["principal"].(map[string]any)
+	if p["definitionDigest"] != second || fmt.Sprint(p["allowedHosts"]) != "[a.example.com]" {
+		t.Errorf("entry = %v, want the new digest and the old host kept", p)
+	}
+}
+
+func TestSecretAccessShowsBindings(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	digest := testDigest("ab")
+	for _, extra := range [][]string{
+		{"--source", "project", "--path", "wf/gtm.yaml", "--digest", digest, "--host", "api.example.com", "--host", "eu.example.com"},
+	} {
+		if out, err := runSecretCLI(t, allowArgs(extra...)...); err != nil {
+			t.Fatalf("allow: %v\n%s", err, out)
+		}
+	}
+	if _, _, err := runSecretCLISplit(t, "allow", "--env", "prod", "--workflow", "legacy", "--project", "proj-1", "K"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runSecretCLI(t, "access", "--env", "prod", "K")
+	if err != nil {
+		t.Fatalf("access: %v\n%s", err, out)
+	}
+	for _, want := range []string{`source project "wf/gtm.yaml"`, "digest " + digest[:len("wfc1:")+12] + "…", "hosts api.example.com,eu.example.com", "hosts none (deprecated)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("access output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, digest) {
+		t.Errorf("text output must show the short digest only:\n%s", out)
+	}
+
+	out, err = runSecretCLI(t, "access", "--env", "prod", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report secretAccessReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil || len(report.Entries) != 2 {
+		t.Fatalf("report = %+v, %v\n%s", report, err, out)
+	}
+	var bound secretAccessEntry
+	for _, e := range report.Entries {
+		if e.WorkflowName == "gtm" {
+			bound = e
+		}
+	}
+	if bound.WorkflowSource != "project" || bound.WorkflowRef != "wf/gtm.yaml" || bound.DefinitionDigest != digest ||
+		fmt.Sprint(bound.AllowedHosts) != "[api.example.com eu.example.com]" {
+		t.Errorf("json entry = %+v, want the full binding", bound)
+	}
+
+	// `secret list` carries the same columns beside each secret.
+	fake.stored["K"] = 1
+	rep, err := collectSecretListFacts(context.Background(), "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rep.AccessOnly["K"]; len(got) != 2 {
+		t.Errorf("list access for K = %+v, want 2 entries", got)
+	}
+	var sb strings.Builder
+	writeAccessEntries(&sb, rep.AccessOnly["K"], false, "")
+	if !strings.Contains(sb.String(), "hosts api.example.com") {
+		t.Errorf("list rendering lacks hosts:\n%s", sb.String())
+	}
+}
+
+func TestSecretAllowAccountProjectCollisionSaysDenyFirst(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	fake.conflict = "an account entry and a project entry for workflow gtm cannot both be active"
+	_, err := runSecretCLI(t, allowArgs("--source", "project", "--path", "a.yaml", "--host", "api.example.com")...)
+	if err == nil || !strings.Contains(err.Error(), "deny it first") || !strings.Contains(err.Error(), "cannot both be active") {
+		t.Errorf("err = %v, want the server's message and the fix", err)
+	}
+}
+
+func TestSecretAllowServerInvalidArgumentIsPrintedVerbatim(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	fake.invalid = "allowed_hosts: host \"example.com\" is not allowed"
+	_, err := runSecretCLI(t, allowArgs("--host", "example.com")...)
+	if err == nil || !strings.Contains(err.Error(), "allowed_hosts: host") {
+		t.Errorf("err = %v, want the server's field message", err)
 	}
 }

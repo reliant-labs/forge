@@ -44,6 +44,20 @@ type secretPrincipal struct {
 	Kind         string `json:"kind"`
 	ProjectID    string `json:"projectId"`
 	WorkflowName string `json:"workflowName"`
+	// Optional binding: the workflow's source and ref (draft id or repo
+	// path), the definition digest it was approved at, and the hosts the
+	// secret may be sent to. Empty fields are omitted from the request.
+	WorkflowSource   string   `json:"workflowSource,omitempty"`
+	WorkflowRef      string   `json:"workflowRef,omitempty"`
+	DefinitionDigest string   `json:"definitionDigest,omitempty"`
+	AllowedHosts     []string `json:"allowedHosts,omitempty"`
+}
+
+func (s accessScope) principal(project, workflow string) secretPrincipal {
+	return secretPrincipal{
+		Kind: secretPrincipalWorkflow, ProjectID: project, WorkflowName: workflow,
+		WorkflowSource: s.Source, WorkflowRef: s.ref(), DefinitionDigest: s.Digest, AllowedHosts: s.Hosts,
+	}
 }
 
 // secretAccessEntry is one row of a secret's access list, in the shape
@@ -54,8 +68,14 @@ type secretAccessEntry struct {
 	Kind         string `json:"kind"`
 	ProjectID    string `json:"project_id"`
 	WorkflowName string `json:"workflow_name"`
-	CreatedBy    string `json:"created_by,omitempty"`
-	CreatedAt    string `json:"created_at,omitempty"`
+	// WorkflowSource, WorkflowRef, DefinitionDigest and AllowedHosts are
+	// empty for an entry made before bindings existed.
+	WorkflowSource   string   `json:"workflow_source,omitempty"`
+	WorkflowRef      string   `json:"workflow_ref,omitempty"`
+	DefinitionDigest string   `json:"definition_digest,omitempty"`
+	AllowedHosts     []string `json:"allowed_hosts,omitempty"`
+	CreatedBy        string   `json:"created_by,omitempty"`
+	CreatedAt        string   `json:"created_at,omitempty"`
 }
 
 func (w cloudSecretWriter) Allow(ctx context.Context, name string, p secretPrincipal) error {
@@ -87,7 +107,9 @@ func (w cloudSecretWriter) Access(ctx context.Context, name string) ([]secretAcc
 	for _, e := range resp.Entries {
 		out = append(out, secretAccessEntry{
 			SecretName: e.SecretName, Kind: e.Principal.Kind, ProjectID: e.Principal.ProjectID,
-			WorkflowName: e.Principal.WorkflowName, CreatedBy: e.CreatedBy, CreatedAt: e.CreatedAt,
+			WorkflowName: e.Principal.WorkflowName, WorkflowSource: e.Principal.WorkflowSource,
+			WorkflowRef: e.Principal.WorkflowRef, DefinitionDigest: e.Principal.DefinitionDigest,
+			AllowedHosts: e.Principal.AllowedHosts, CreatedBy: e.CreatedBy, CreatedAt: e.CreatedAt,
 		})
 	}
 	sortAccessEntries(out)
@@ -103,7 +125,13 @@ func sortAccessEntries(es []secretAccessEntry) {
 		if a.ProjectID != b.ProjectID {
 			return a.ProjectID < b.ProjectID
 		}
-		return a.WorkflowName < b.WorkflowName
+		if a.WorkflowName != b.WorkflowName {
+			return a.WorkflowName < b.WorkflowName
+		}
+		if a.WorkflowSource != b.WorkflowSource {
+			return a.WorkflowSource < b.WorkflowSource
+		}
+		return a.WorkflowRef < b.WorkflowRef
 	})
 }
 
@@ -169,19 +197,41 @@ func requireAccessWorkflow(workflow, usage string) (string, error) {
 	return workflow, nil
 }
 
-func runSecretAllow(ctx context.Context, envName, name, workflow, project string, out io.Writer) error {
+func runSecretAllow(ctx context.Context, envName, name, workflow, project string, scope accessScope, out io.Writer) error {
 	acc, ep, err := openHostedSecretAccess(ctx, envName, true)
 	if err != nil {
 		return err
 	}
-	if err := acc.Allow(ctx, name, secretPrincipal{Kind: secretPrincipalWorkflow, ProjectID: project, WorkflowName: workflow}); err != nil {
-		return err
+	if err := acc.Allow(ctx, name, scope.principal(project, workflow)); err != nil {
+		return accessChangeError(err)
 	}
-	fmt.Fprintf(out, "allowed workflow %q (Reliant project %s) to use %s in hosted env %q at %s\n", workflow, project, name, envName, ep.URL)
+	fmt.Fprintf(out, "allowed workflow %q (Reliant project %s%s) to use %s in hosted env %q at %s\n", workflow, project, scope.describe(), name, envName, ep.URL)
+	if len(scope.Hosts) > 0 {
+		fmt.Fprintf(out, "  only toward: %s\n", strings.Join(scope.Hosts, ", "))
+	}
 	return nil
 }
 
-func runSecretDeny(ctx context.Context, envName, name, workflow, project string, out io.Writer) error {
+// accessChangeError adds the fix to the control plane's refusal when an
+// account and a project entry for one workflow name collide.
+func accessChangeError(err error) error {
+	var apiErr *cloud.Error
+	if errors.As(err, &apiErr) && apiErr.HasCode(cloud.CodeFailedPrecondition) &&
+		strings.Contains(strings.ToLower(apiErr.Message), "account") && strings.Contains(strings.ToLower(apiErr.Message), "project") {
+		return fmt.Errorf("%w\nfix: an account entry and a project entry for the same workflow name cannot both be active; deny it first (forge secret deny ...), then allow again", err)
+	}
+	return err
+}
+
+// describe is the ", source ref" suffix of an allow/deny message.
+func (s accessScope) describe() string {
+	if s.Source == "" {
+		return ""
+	}
+	return fmt.Sprintf(", %s %s", s.Source, s.ref())
+}
+
+func runSecretDeny(ctx context.Context, envName, name, workflow, project string, scope accessScope, out io.Writer) error {
 	acc, ep, err := openHostedSecretAccess(ctx, envName, false)
 	if errors.Is(err, errHostedEnvNotFound) {
 		fmt.Fprintf(out, "hosted env %q is unknown to the control plane: nothing to deny\n", envName)
@@ -190,10 +240,14 @@ func runSecretDeny(ctx context.Context, envName, name, workflow, project string,
 	if err != nil {
 		return err
 	}
-	if err := acc.Deny(ctx, name, secretPrincipal{Kind: secretPrincipalWorkflow, ProjectID: project, WorkflowName: workflow}); err != nil {
+	if err := acc.Deny(ctx, name, scope.principal(project, workflow)); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "denied workflow %q (Reliant project %s) use of %s in hosted env %q at %s\n", workflow, project, name, envName, ep.URL)
+	which := ""
+	if scope.Source == "" {
+		which = " (every entry of that workflow name)"
+	}
+	fmt.Fprintf(out, "denied workflow %q (Reliant project %s%s) use of %s in hosted env %q at %s%s\n", workflow, project, scope.describe(), name, envName, ep.URL, which)
 	return nil
 }
 
@@ -233,7 +287,7 @@ func runSecretAccess(ctx context.Context, envName, name string, jsonOut bool, ou
 	fmt.Fprintf(out, "access to %s in hosted env %q%s\n\n", subject, envName, where)
 	if len(report.Entries) == 0 {
 		fmt.Fprintln(out, "no access entries: no workflow may use it")
-		fmt.Fprintf(out, "fix: forge secret allow --env %s --workflow <name> --project <reliant project id> %s\n", envName, orPlaceholder(name))
+		fmt.Fprintf(out, "fix: forge secret allow --env %s --workflow <name> --project <reliant project id> --host <host> %s\n", envName, orPlaceholder(name))
 		return nil
 	}
 	writeAccessEntries(out, report.Entries, name == "", "  ")
@@ -247,6 +301,27 @@ func orPlaceholder(name string) string {
 	return name
 }
 
+// bindingSuffix renders the source, ref, short digest and hosts an entry is
+// bound to. An entry with no hosts is the deprecated shape and says so.
+func (e secretAccessEntry) bindingSuffix() string {
+	var b strings.Builder
+	if e.WorkflowSource != "" {
+		fmt.Fprintf(&b, " source %s", e.WorkflowSource)
+		if e.WorkflowRef != "" {
+			fmt.Fprintf(&b, " %q", e.WorkflowRef)
+		}
+	}
+	if e.DefinitionDigest != "" {
+		b.WriteString(" digest " + shortWorkflowDigest(e.DefinitionDigest))
+	}
+	if len(e.AllowedHosts) > 0 {
+		b.WriteString(" hosts " + strings.Join(e.AllowedHosts, ","))
+	} else {
+		b.WriteString(" hosts none (deprecated)")
+	}
+	return b.String()
+}
+
 // writeAccessEntries prints entries, one per line. withSecret prefixes the
 // secret name for listings that span several secrets.
 func writeAccessEntries(out io.Writer, entries []secretAccessEntry, withSecret bool, indent string) {
@@ -255,6 +330,7 @@ func writeAccessEntries(out io.Writer, entries []secretAccessEntry, withSecret b
 		if withSecret {
 			line = fmt.Sprintf("%s%-34s %s %q (project %s)", indent, e.SecretName, e.Kind, e.WorkflowName, e.ProjectID)
 		}
+		line += e.bindingSuffix()
 		if e.CreatedBy != "" {
 			line += " granted by " + e.CreatedBy
 		}
@@ -267,49 +343,86 @@ func writeAccessEntries(out io.Writer, entries []secretAccessEntry, withSecret b
 
 func newSecretAllowCmd() *cobra.Command {
 	var env, workflow, project string
+	var scope accessScope
 	cmd := &cobra.Command{
-		Use:   "allow --env <environment> --workflow <name> --project <id> <NAME>",
+		Use:   "allow --env <environment> --workflow <name> --project <id> [--host <host>]... [--source account|project (--workflow-id <id> | --path <path>)] [--digest wfc1:<hex>] <NAME>",
 		Short: "Allow a workflow to use a hosted secret",
 		Args:  cobra.ExactArgs(1),
 		Long: `Add a workflow to a hosted secret's access list. A Reliant workflow that
 references the secret ({{ secrets.NAME }} in an http/request header) runs only
-if its (project, workflow name) is on the list; any run or trigger of that
-workflow may then use it. Idempotent.
+if its (project, workflow name) is on the list. Idempotent.
 
-The list is the whole policy: it names no destination, path or step.
-Only org owners and admins may edit it, and a protected environment asks for
-step-up; the control plane's refusal is printed as it is sent.
+Narrow an entry with any of:
 
-  forge secret allow --env staging --workflow trader-bot --project <id> TRADER_KEY
+  --host <host>        a destination the secret may be sent to. Repeat it for
+                       several (1-20). Exact host names only: no wildcards,
+                       ports, IP addresses, single-label names, localhost,
+                       .local, .internal or bare public suffixes. Without a
+                       host the secret may go anywhere the workflow calls;
+                       that is deprecated.
+  --source <s>         bind the entry to ONE workflow, not every workflow of
+                       that name: 'account' (an account workflow, named by
+                       --workflow-id <draft id>) or 'project' (a workflow file
+                       in the project's repository, named by --path <repo
+                       path>, relative, with no '..').
+  --digest wfc1:<hex>  bind the entry to one definition of that workflow
+                       (needs --source). Editing the workflow then needs a new
+                       allow. Print a workflow's digest with the tool that
+                       owns the workflow.
+
+Allowing never loosens an entry. Repeating an allow with --host or --digest
+replaces the old value; leaving them out keeps it. To remove a binding, deny
+the entry and allow it again. An account entry and a project entry for the same
+workflow name cannot both be active: deny the other first.
+
+Only org owners and admins may edit the list, and a protected environment asks
+for step-up; the control plane's refusal is printed as it is sent.
+
+  forge secret allow --env staging --workflow trader-bot --project <id> \
+      --host api.example.com TRADER_KEY
+  forge secret allow --env staging --workflow trader-bot --project <id> \
+      --source project --path .reliant/workflows/trader-bot.yaml \
+      --host api.example.com --host eu.example.com TRADER_KEY
 
 --project is the Reliant project id that owns the workflow (find it with
 ` + "`reliant project list`" + `). Hosted secrets only: a FileSecrets store has no access
 lists.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSecretAccessChange(cmd, "allow", env, workflow, project, args[0], runSecretAllow)
+			return runSecretAccessChange(cmd, "allow", env, workflow, project, args[0], scope, runSecretAllow)
 		},
 	}
 	addSecretEnvFlag(cmd, &env)
 	addAccessPrincipalFlags(cmd, &workflow, &project)
+	addAccessSourceFlags(cmd, &scope)
+	cmd.Flags().StringArrayVar(&scope.Hosts, "host", nil, "Host the secret may be sent to (repeatable, 1-20; exact name, no wildcard or port)")
+	cmd.Flags().StringVar(&scope.Digest, "digest", "", "Bind the entry to this workflow definition digest (wfc1:<64 hex>; needs --source)")
 	return cmd
 }
 
 func newSecretDenyCmd() *cobra.Command {
 	var env, workflow, project string
+	var scope accessScope
 	cmd := &cobra.Command{
-		Use:   "deny --env <environment> --workflow <name> --project <id> <NAME>",
+		Use:   "deny --env <environment> --workflow <name> --project <id> [--source account|project (--workflow-id <id> | --path <path>)] <NAME>",
 		Short: "Revoke a workflow's use of a hosted secret",
 		Args:  cobra.ExactArgs(1),
 		Long: `Remove a workflow from a hosted secret's access list. Its runs lose the
 secret at their next use. Idempotent; the same authorization as 'allow'.
 
-  forge secret deny --env staging --workflow trader-bot --project <id> TRADER_KEY`,
+With --source and --workflow-id or --path, only that one entry is revoked.
+Without --source, EVERY entry of the workflow name is revoked, whatever its
+source, digest or hosts.
+
+  forge secret deny --env staging --workflow trader-bot --project <id> TRADER_KEY
+  forge secret deny --env staging --workflow trader-bot --project <id> \
+      --source account --workflow-id <draft id> TRADER_KEY`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSecretAccessChange(cmd, "deny", env, workflow, project, args[0], runSecretDeny)
+			return runSecretAccessChange(cmd, "deny", env, workflow, project, args[0], scope, runSecretDeny)
 		},
 	}
 	addSecretEnvFlag(cmd, &env)
 	addAccessPrincipalFlags(cmd, &workflow, &project)
+	addAccessSourceFlags(cmd, &scope)
 	return cmd
 }
 
@@ -318,8 +431,14 @@ func addAccessPrincipalFlags(cmd *cobra.Command, workflow, project *string) {
 	cmd.Flags().StringVar(project, "project", "", "Reliant project id that owns the workflow (required; run 'reliant project list')")
 }
 
-func runSecretAccessChange(cmd *cobra.Command, verb, env, workflow, project, name string,
-	run func(ctx context.Context, envName, name, workflow, project string, out io.Writer) error) error {
+func addAccessSourceFlags(cmd *cobra.Command, scope *accessScope) {
+	cmd.Flags().StringVar(&scope.Source, "source", "", "Bind to one workflow source: account or project (needs --workflow-id or --path)")
+	cmd.Flags().StringVar(&scope.WorkflowID, "workflow-id", "", "Draft id of the account workflow (with --source account)")
+	cmd.Flags().StringVar(&scope.Path, "path", "", "Repo-relative path of the project workflow file (with --source project)")
+}
+
+func runSecretAccessChange(cmd *cobra.Command, verb, env, workflow, project, name string, scope accessScope,
+	run func(ctx context.Context, envName, name, workflow, project string, scope accessScope, out io.Writer) error) error {
 	usage := verb + " --env <env> --workflow <name> --project <id> " + name
 	envName, err := requireSecretEnv(env, usage)
 	if err != nil {
@@ -331,7 +450,13 @@ func runSecretAccessChange(cmd *cobra.Command, verb, env, workflow, project, nam
 	if project, err = requireAccessProject(project, usage); err != nil {
 		return err
 	}
-	return run(cmd.Context(), envName, name, workflow, project, cmd.OutOrStdout())
+	if err := scope.validate(); err != nil {
+		return err
+	}
+	if verb == "allow" && len(scope.Hosts) == 0 {
+		fmt.Fprintln(cmd.ErrOrStderr(), secretHostlessWarning(secretHostlessDeadline))
+	}
+	return run(cmd.Context(), envName, name, workflow, project, scope, cmd.OutOrStdout())
 }
 
 func newSecretAccessCmd() *cobra.Command {

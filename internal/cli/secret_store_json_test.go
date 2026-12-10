@@ -257,6 +257,9 @@ func TestSecretListReportHasNoValueCarryingField(t *testing.T) {
 		// access entries: ids, names and timestamps of principals.
 		"access": true, "access_only": true, "project_id": true,
 		"workflow_name": true, "created_by": true, "created_at": true,
+		// the entry's binding: a source enum, a draft id or repo path, a
+		// workflow definition digest and host names.
+		"workflow_source": true, "workflow_ref": true, "definition_digest": true, "allowed_hosts": true,
 	}
 	for _, f := range jsonFieldNames(reflect.TypeOf(secretListReport{}), map[reflect.Type]bool{}) {
 		if !allowed[f] {

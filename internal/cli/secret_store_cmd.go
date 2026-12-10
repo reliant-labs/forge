@@ -76,7 +76,7 @@ service references does nothing — config belongs in deploy/kcl/<env>/config.k.
   forge secret set   --env dev STRIPE_SECRET_KEY   # value on stdin; add, or replace (= rotate)
   forge secret unset --env dev STRIPE_SECRET_KEY
   forge secret list  --env dev                     # names + presence, never values
-  forge secret allow --env prod --workflow trader-bot --project <id> TRADER_KEY   # hosted: let a workflow use it
+  forge secret allow --env prod --workflow trader-bot --project <id> --host api.example.com TRADER_KEY   # hosted: let a workflow use it
   forge secret deny  --env prod --workflow trader-bot --project <id> TRADER_KEY
   forge secret access --env prod [TRADER_KEY]      # hosted: who may use it
   forge secret ensure --env dev                    # FileSecrets: create the file + report missing
@@ -916,7 +916,7 @@ func writeSecretList(out io.Writer, report secretListReport) error {
 			// A secret meant for a Reliant workflow is read through an
 			// access entry, never a declaration: it is inert only until
 			// that entry exists.
-			fmt.Fprintf(out, "     or, for a Reliant workflow, allow it: `forge secret allow %s --env %s --project <id> --workflow <name>`,\n", report.Inert[0], report.Env)
+			fmt.Fprintf(out, "     or, for a Reliant workflow, allow it: `forge secret allow %s --env %s --project <id> --workflow <name> --host <host>`,\n", report.Inert[0], report.Env)
 		}
 		fmt.Fprintln(out, "     move it to deploy/kcl/<env>/config.k if it is not a credential, or remove it.")
 	}

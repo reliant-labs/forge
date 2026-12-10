@@ -31,6 +31,9 @@ type fakeControlPlane struct {
 	// that Connect error body (HTTP 403).
 	access []map[string]any
 	refuse string
+	// conflict and invalid, when set, fail Allow with FailedPrecondition and
+	// InvalidArgument respectively.
+	conflict, invalid string
 }
 
 type recordedCall struct {
@@ -116,18 +119,42 @@ func (f *fakeControlPlane) serveAccess(w http.ResponseWriter, path string, body 
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": "permission_denied", "message": f.refuse})
 		return
 	}
+	if path == "/controlplane.v1.SecretStoreService/AllowSecretUse" && (f.conflict != "" || f.invalid != "") {
+		code, msg := "failed_precondition", f.conflict
+		if f.invalid != "" {
+			code, msg = "invalid_argument", f.invalid
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": msg})
+		return
+	}
 	env, _ := body["environmentId"].(string)
 	name, _ := body["secretName"].(string)
 	p, _ := body["principal"].(map[string]any)
-	same := func(e map[string]any) bool {
+	// An entry is one (name, source, ref); a deny with no source covers every
+	// entry of the workflow name, like the real control plane.
+	same := func(e map[string]any, deny bool) bool {
 		ep, _ := e["principal"].(map[string]any)
-		return e["environmentId"] == env && e["secretName"] == name &&
-			ep["projectId"] == p["projectId"] && ep["workflowName"] == p["workflowName"]
+		if !(e["environmentId"] == env && e["secretName"] == name &&
+			ep["projectId"] == p["projectId"] && ep["workflowName"] == p["workflowName"]) {
+			return false
+		}
+		if deny && p["workflowSource"] == nil {
+			return true
+		}
+		return ep["workflowSource"] == p["workflowSource"] && ep["workflowRef"] == p["workflowRef"]
 	}
 	switch path {
 	case "/controlplane.v1.SecretStoreService/AllowSecretUse":
 		for _, e := range f.access {
-			if same(e) {
+			if same(e, false) {
+				// A re-allow replaces digest and hosts when given, else keeps them.
+				ep := e["principal"].(map[string]any)
+				for _, k := range []string{"definitionDigest", "allowedHosts"} {
+					if v, ok := p[k]; ok {
+						ep[k] = v
+					}
+				}
 				_, _ = w.Write([]byte(`{}`))
 				return
 			}
@@ -138,7 +165,7 @@ func (f *fakeControlPlane) serveAccess(w http.ResponseWriter, path string, body 
 	case "/controlplane.v1.SecretStoreService/DenySecretUse":
 		kept := f.access[:0:0]
 		for _, e := range f.access {
-			if !same(e) {
+			if !same(e, true) {
 				kept = append(kept, e)
 			}
 		}

@@ -16,7 +16,8 @@ use this secret", and what the credential can do is the receiving app's call.
 
 ```bash
 forge secret set    --env staging TRADER_KEY                     # the value, on stdin
-forge secret allow  --env staging --workflow trader-bot --project <reliant project id> TRADER_KEY
+forge secret allow  --env staging --workflow trader-bot --project <reliant project id> \
+                      --host api.example.com TRADER_KEY
 forge secret access --env staging [TRADER_KEY] [--json]          # who may use it
 forge secret deny   --env staging --workflow trader-bot --project <reliant project id> TRADER_KEY
 forge secret list   --env staging                                # each secret's access beside its version
@@ -26,6 +27,18 @@ forge secret list   --env staging                                # each secret's
   any run or trigger of it is covered. `--project` is the Reliant project id
   that owns it: find it with `reliant project list` (the row whose PATH is the
   checkout holding the workflow). forge never guesses it.
+- `--host <host>` (repeatable, 1-20) pins the secret to the hosts it may be
+  sent to: exact names only, no wildcards, ports, IPs, single-label names,
+  `localhost`, `.local`, `.internal` or bare public suffixes. An allow with no
+  `--host` still works but is deprecated: those entries will stop resolving in
+  a future release.
+- `--source account --workflow-id <draft id>` or `--source project --path
+  <repo path>` binds the entry to one workflow instead of every workflow of
+  that name; `--digest wfc1:<hex>` (needs `--source`) binds it to one definition.
+  Re-allowing replaces a given digest or hosts and keeps the ones you omit; to
+  drop a binding, `deny` then `allow`. `deny` with `--source` and a ref revokes
+  that one entry; without `--source` it revokes every entry of the name. An
+  account entry and a project entry for one name cannot both be active.
 - `allow` and `deny` are idempotent. Only an org owner or admin edits a list
   (a machine token with no acting user is refused; a protected env asks for
   step-up). The control plane's refusal is printed as sent.

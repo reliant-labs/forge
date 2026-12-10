@@ -18,7 +18,7 @@ func TestValidate(t *testing.T) {
 		mut  func(*Policy)
 		want string // "" valid
 	}{
-		{"act accepted", func(p *Policy) { p.Mode = ModeAct }, ""},
+		{"act accepted", func(p *Policy) { p.Mode, p.Namespaces = ModeAct, []string{"research"} }, ""},
 		{"off accepted", func(p *Policy) { p.Mode = ModeOff }, ""},
 		{"after and approve carried", func(p *Policy) { p.Rules[0].After = "90s"; p.Rules[0].Approve = true }, ""},
 		{"integer max_cordoned", func(p *Policy) { p.MaxCordoned = "3" }, ""},
@@ -94,5 +94,23 @@ func TestDigest(t *testing.T) {
 	b.MaxActionsPerHour = 7
 	if a.Digest() == b.Digest() {
 		t.Fatal("a changed policy kept its digest")
+	}
+}
+
+// act is accepted with namespaces and rules, as forge.Remediation renders
+// it, and refused without either (the KCL checks of the same rule).
+func TestPolicyValidate_Act(t *testing.T) {
+	p := DefaultPolicy("ctx")
+	p.Mode = ModeAct
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "needs namespaces") {
+		t.Errorf("act without namespaces: %v", err)
+	}
+	p.Namespaces = []string{"research"}
+	if err := p.Validate(); err != nil {
+		t.Errorf("act with namespaces: %v", err)
+	}
+	p.Rules = nil
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "no rules") {
+		t.Errorf("act without rules: %v", err)
 	}
 }

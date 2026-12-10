@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -73,9 +74,11 @@ type Executor struct {
 	// (default 2s); PullBackoff the wait after a failed pull (default 10s).
 	Debounce    time.Duration
 	PullBackoff time.Duration
-	// Act carries out the plan's actions in mode act (act.go); nil plans
-	// and reports only.
-	Act func(ctx context.Context, res mlremediate.Result, work Work) []Report
+	// Dynamic patches a JobSet's completion annotation in mode act; nil
+	// skips the mark. ResumeTimeout bounds a resume's wait for the next
+	// attempt (default 10m).
+	Dynamic       dynamic.Interface
+	ResumeTimeout time.Duration
 
 	trigger  chan struct{}
 	recorder Recorder
@@ -87,6 +90,15 @@ type Executor struct {
 	signals  []Signal
 	work     Work
 	crds     []schema.GroupVersionKind
+
+	// Act mode's state (act.go).
+	resumes    map[string]*pendingResume
+	failedSeen map[string]bool
+	halted     bool
+	haltReason string
+	cpSawHalt  bool
+	workFresh  bool
+	resumedAt  time.Time
 }
 
 // NeedLeaderElection makes the manager start the executor on the leader
@@ -252,6 +264,7 @@ func (e *Executor) pullLoop(ctx context.Context) {
 		cursor = w.Cursor
 		e.mu.Lock()
 		e.work = w
+		e.workFresh = true
 		e.signals = w.Signals
 		e.mu.Unlock()
 		e.Poke()
@@ -328,7 +341,7 @@ func (e *Executor) Input(ctx context.Context) (mlremediate.Input, error) {
 	for _, s := range e.signals {
 		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt})
 	}
-	in.Recent = recentOf(e.history, in.Now)
+	in.Recent = e.recentLocked(in.Now)
 	e.mu.Unlock()
 	return in, nil
 }
@@ -367,11 +380,8 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 	}
 	res := mlremediate.Plan(in)
 	var reports []Report
-	if e.Policy.Mode == mlremediate.ModeAct && e.Act != nil {
-		e.mu.Lock()
-		w := e.work
-		e.mu.Unlock()
-		reports = e.Act(ctx, res, w)
+	if e.Policy.Mode == mlremediate.ModeAct {
+		e.act(ctx, res, in.Now)
 	} else {
 		for _, a := range res.Actions {
 			t := TransitionProposed

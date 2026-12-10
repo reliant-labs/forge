@@ -57,6 +57,8 @@ type Service interface {
 	History() []Report
 	// Queued counts the reports waiting for the control plane.
 	Queued() int
+	// Halted says whether a budget halt (R7) holds.
+	Halted() bool
 }
 
 // LocalRecord is the executor's record on the cluster (R6).

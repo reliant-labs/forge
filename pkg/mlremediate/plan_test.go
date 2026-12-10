@@ -320,7 +320,7 @@ func TestPlanModeOff(t *testing.T) {
 	if len(r.Notes) != 1 {
 		t.Errorf("notes = %v", r.Notes)
 	}
-	p.Mode = ModeAct // act plans exactly as recommend
+	p.Mode, p.Namespaces = ModeAct, []string{"default"} // act plans exactly as recommend
 	if got := plan(t, p, nodes, nil); len(got.Actions) != 1 || got.Actions[0].State != StateProposed {
 		t.Errorf("act: %v", summary(got))
 	}

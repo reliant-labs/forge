@@ -3831,7 +3831,7 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
             metadata = {name = ML_REMEDIATOR_NAME, namespace = _ns, labels = _labels}
             rules = [
                 {apiGroups = ["coordination.k8s.io"], resources = ["leases"], verbs = ["create"]}
-                {apiGroups = ["coordination.k8s.io"], resources = ["leases"], resourceNames = [ML_REMEDIATOR_NAME], verbs = ["get", "update"]}
+                {apiGroups = ["coordination.k8s.io"], resources = ["leases"], resourceNames = [ML_REMEDIATOR_NAME], verbs = ["get", "update", "patch"]}
                 {apiGroups = [""], resources = ["configmaps"], resourceNames = [ML_REMEDIATION_CONFIG_MAP], verbs = ["get"]}
             ]
         }
@@ -3842,7 +3842,7 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
             roleRef = {apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = ML_REMEDIATOR_NAME}
             subjects = _sa
         }
-    ] + ([{
+    ] + (_ml_remediator_act(s, _ns, _labels) if s.remediation.mode == "act" else []) + ([{
         apiVersion = "v1"
         kind = "ConfigMap"
         metadata = {name = ML_REMEDIATION_CONFIG_MAP, namespace = _ns, labels = _labels}
@@ -3900,6 +3900,131 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
             }
         }
     }]
+}
+
+# What act adds (§4.4): the act ClusterRole (patch nodes) and its binding,
+# a Role and RoleBinding in each declared training namespace (delete pods,
+# create pods/eviction, patch jobsets), and the ValidatingAdmissionPolicy
+# that narrows those writes to what the executor does, matched on its exact
+# ServiceAccount username and failing closed.
+_ml_remediator_act = lambda s: any, ns: str, labels: {str:str} -> [any] {
+    _sa = [{kind = "ServiceAccount", name = ML_REMEDIATOR_NAME, namespace = ns}]
+    _user = "system:serviceaccount:${ns}:${ML_REMEDIATOR_NAME}"
+    [
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "ClusterRole"
+            metadata = {name = ML_REMEDIATION_ACT_ROLE, labels = labels}
+            rules = [{apiGroups = [""], resources = ["nodes"], verbs = ["patch"]}]
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "ClusterRoleBinding"
+            metadata = {name = ML_REMEDIATION_ACT_ROLE, labels = labels}
+            roleRef = {apiGroup = "rbac.authorization.k8s.io", kind = "ClusterRole", name = ML_REMEDIATION_ACT_ROLE}
+            subjects = _sa
+        }
+    ] + [o for tns in s.remediation.namespaces for o in [
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "Role"
+            metadata = {name = ML_REMEDIATION_ACT_ROLE, namespace = tns, labels = labels}
+            rules = [
+                {apiGroups = [""], resources = ["pods"], verbs = ["delete"]}
+                {apiGroups = [""], resources = ["pods/eviction"], verbs = ["create"]}
+                {apiGroups = ["jobset.x-k8s.io"], resources = ["jobsets"], verbs = ["patch"]}
+            ]
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "RoleBinding"
+            metadata = {name = ML_REMEDIATION_ACT_ROLE, namespace = tns, labels = labels}
+            roleRef = {apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = ML_REMEDIATION_ACT_ROLE}
+            subjects = _sa
+        }
+    ]] + [
+        {
+            apiVersion = "admissionregistration.k8s.io/v1"
+            kind = "ValidatingAdmissionPolicy"
+            metadata = {name = ML_REMEDIATION_CONFIG_MAP, labels = labels}
+            spec = _ml_remediation_vap_spec(_user, s.remediation.namespaces)
+        }
+        {
+            apiVersion = "admissionregistration.k8s.io/v1"
+            kind = "ValidatingAdmissionPolicyBinding"
+            metadata = {name = ML_REMEDIATION_CONFIG_MAP, labels = labels}
+            spec = {policyName = ML_REMEDIATION_CONFIG_MAP, validationActions = ["Deny"]}
+        }
+    ]
+}
+
+# The admission policy's spec (§4.4). RBAC cannot narrow a Node patch to one
+# field, a JobSet patch to one annotation, or a delete to one kind of pod;
+# this does, for the executor's identity only. A request that matches and
+# fails a validation is denied; an evaluation error is a denial
+# (failurePolicy Fail).
+_ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
+    _nss = "[" + ", ".join(["'" + n + "'" for n in namespaces]) + "]"
+    {
+        failurePolicy = "Fail"
+        matchConstraints.resourceRules = [
+            {apiGroups = [""], apiVersions = ["v1"], operations = ["UPDATE"], resources = ["nodes"]}
+            {apiGroups = [""], apiVersions = ["v1"], operations = ["DELETE"], resources = ["pods"]}
+            {apiGroups = [""], apiVersions = ["v1"], operations = ["CREATE"], resources = ["pods/eviction"]}
+            {apiGroups = ["jobset.x-k8s.io"], apiVersions = ["*"], operations = ["CREATE", "UPDATE", "DELETE"], resources = ["jobsets", "jobsets/status"]}
+        ]
+        matchConditions = [{name = "the-executor", expression = "request.userInfo.username == '${user}'"}]
+        variables = [
+            {name = "res", expression = "request.resource.resource + (request.subResource != '' ? '/' + request.subResource : '')"}
+            {name = "oldAnn", expression = "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"}
+            {name = "newAnn", expression = "object != null && has(object.metadata.annotations) ? object.metadata.annotations : {}"}
+            {name = "oldLabels", expression = "oldObject != null && has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"}
+            {name = "newLabels", expression = "object != null && has(object.metadata.labels) ? object.metadata.labels : {}"}
+            {name = "nodeOrJobSet", expression = "variables.res == 'nodes' || variables.res == 'jobsets'"}
+        ]
+        validations = [
+            {
+                expression = "variables.res != 'nodes' || !(has(oldObject.spec.unschedulable) && oldObject.spec.unschedulable) || (has(object.spec.unschedulable) && object.spec.unschedulable)"
+                message = "forge-ml-remediator may cordon a node (spec.unschedulable false to true), never uncordon it"
+            }
+            {
+                expression = "variables.res != 'nodes' || ((has(object.spec.providerID) ? object.spec.providerID : '') == (has(oldObject.spec.providerID) ? oldObject.spec.providerID : '') && (has(object.spec.podCIDR) ? object.spec.podCIDR : '') == (has(oldObject.spec.podCIDR) ? oldObject.spec.podCIDR : '') && (has(object.spec.podCIDRs) ? object.spec.podCIDRs : []) == (has(oldObject.spec.podCIDRs) ? oldObject.spec.podCIDRs : []))"
+                message = "forge-ml-remediator may change no node spec field but spec.unschedulable and forge.dev/ taints"
+            }
+            {
+                expression = "variables.res != 'nodes' || (has(object.spec.taints) ? object.spec.taints : []).filter(t, !t.key.startsWith('forge.dev/')) == (has(oldObject.spec.taints) ? oldObject.spec.taints : []).filter(t, !t.key.startsWith('forge.dev/'))"
+                message = "forge-ml-remediator may change only taints whose key starts with forge.dev/"
+            }
+            {
+                expression = "variables.res != 'nodes' || (variables.oldAnn.all(k, k.startsWith('forge.dev/remediation') || (k in variables.newAnn && variables.newAnn[k] == variables.oldAnn[k])) && variables.newAnn.all(k, k.startsWith('forge.dev/remediation') || k in variables.oldAnn))"
+                message = "forge-ml-remediator may change only node annotations whose key starts with forge.dev/remediation"
+            }
+            {
+                expression = "!variables.nodeOrJobSet || (variables.newLabels == variables.oldLabels && (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) == (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : []) && (has(object.metadata.finalizers) ? object.metadata.finalizers : []) == (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []))"
+                message = "forge-ml-remediator may not change labels, owner references or finalizers"
+            }
+            {
+                expression = "!variables.res.startsWith('jobsets') || (variables.res == 'jobsets' && request.operation == 'UPDATE' && request.namespace in ${_nss})"
+                message = "forge-ml-remediator may only update a JobSet in a declared training namespace: no create, delete or status write"
+            }
+            {
+                expression = "variables.res != 'jobsets' || (object.spec == oldObject.spec && has(object.status) == has(oldObject.status) && (!has(object.status) || object.status == oldObject.status))"
+                message = "forge-ml-remediator may not change a JobSet's spec or status"
+            }
+            {
+                expression = "variables.res != 'jobsets' || (variables.oldAnn.all(k, k == 'forge.dev/remediation' || (k in variables.newAnn && variables.newAnn[k] == variables.oldAnn[k])) && variables.newAnn.all(k, k == 'forge.dev/remediation' || k in variables.oldAnn) && 'forge.dev/remediation' in variables.newAnn && variables.newAnn['forge.dev/remediation'] != '')"
+                message = "forge-ml-remediator may only set a JobSet's forge.dev/remediation completion annotation, to a non-empty action id"
+            }
+            {
+                expression = "variables.res != 'pods' || (request.namespace in ${_nss} && 'batch.kubernetes.io/job-completion-index' in variables.oldLabels)"
+                message = "forge-ml-remediator may delete only a Job or JobSet pod (one carrying batch.kubernetes.io/job-completion-index) in a declared training namespace"
+            }
+            {
+                expression = "variables.res != 'pods/eviction'"
+                message = "forge-ml-remediator's evictions are refused: the evicted pod cannot be checked at admission, so the executor deletes a run's own pods instead"
+            }
+        ]
+    }
 }
 
 _manifests = lambda b: Bundle, entities: [any] -> [any] {

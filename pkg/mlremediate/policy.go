@@ -134,9 +134,10 @@ var (
 // Validate refuses a policy the planner cannot honour: an unknown schema or
 // mode, a trigger or action outside the closed sets (one whose slice has not
 // landed is named with its slice), a malformed duration or max_cordoned, a
-// negative budget, or a notify entry that is not a receiver name. It accepts
-// mode "act" (the document is forward compatible); the planner still only
-// proposes.
+// negative budget, a notify entry that is not a receiver name, or mode "act"
+// without namespaces or rules (forge.Remediation refuses both at render).
+// The planner plans "act" exactly as "recommend"; carrying the actions out
+// is the executor's.
 func (p Policy) Validate() error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
@@ -187,6 +188,14 @@ func (p Policy) Validate() error {
 		}
 		if r.After != "" && !durationRE.MatchString(r.After) {
 			bad("rules[%d].after %q: want a duration like 90s, 5m or 1h", i, r.After)
+		}
+	}
+	if p.Mode == ModeAct {
+		if len(p.Namespaces) == 0 {
+			bad("mode act needs namespaces: an executor acts only in the training namespaces the policy declares")
+		}
+		if len(p.Rules) == 0 {
+			bad("mode act declares no rules: there is nothing to carry out")
 		}
 	}
 	if p.MaxActionsPerHour < 0 {

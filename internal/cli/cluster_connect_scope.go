@@ -566,9 +566,17 @@ func planGrant(needs grantNeeds, scope applyScope) (grantPlan, error) {
 		}
 	}
 	if len(problems) > 0 {
-		return grantPlan{}, fmt.Errorf("the env's render does not fit namespace scope:\n  - %s\n"+
-			"fix: widen the list (--apply-scope namespace:<ns>,<ns>), or choose --apply-scope cluster "+
-			"(cluster-admin equivalent) if the env really needs cluster-scoped kinds", strings.Join(problems, "\n  - "))
+		fix := "fix: widen the list (--apply-scope namespace:<ns>,<ns>), or choose --apply-scope cluster " +
+			"(cluster-admin equivalent) if the env really needs cluster-scoped kinds"
+		if len(needs.Cluster) > 0 {
+			// Two remedies for a cluster-scoped kind, both explicit: the hub
+			// gets cluster scope, or it never applies the kind and the owner
+			// does (the ML remediation executor's ClusterRoles and admission
+			// policy are the common case; docs/proposals/ml-remediation.md §4.4).
+			fix += "; or leave the unit that carries them out of bundle.hub_converges, so `forge env deploy <env>` " +
+				"applies it with your own credentials and the hub needs no grant for it"
+		}
+		return grantPlan{}, fmt.Errorf("the env's render does not fit namespace scope:\n  - %s\n%s", strings.Join(problems, "\n  - "), fix)
 	}
 
 	plan.Namespaces = namespaces

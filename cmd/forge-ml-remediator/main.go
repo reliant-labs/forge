@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -33,7 +34,6 @@ const (
 	defaultPolicyPath = "/etc/forge-ml-remediation/policy.json"
 	tokenPath         = "/var/run/secrets/forge.dev/ml-remediator/token"
 	keyPath           = "/var/run/secrets/forge.dev/ml-remediator-key/token"
-	leaseName         = "forge-ml-remediator"
 )
 
 // Version is stamped by scripts/build-ml-remediator-image.sh
@@ -83,7 +83,7 @@ func run() error {
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:                  clientgoscheme.Scheme,
 		LeaderElection:          true,
-		LeaderElectionID:        leaseName,
+		LeaderElectionID:        mlremediator.LeaseName,
 		LeaderElectionNamespace: ns,
 		Metrics:                 metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress:  *probe,
@@ -95,9 +95,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
 	ex := &mlremediator.Executor{
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
-		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(),
+		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(), Dynamic: dyn,
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
 			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), TokenPath: tokenPath, KeyPath: keyPath},
 		Log: log,

@@ -2,7 +2,7 @@
 Negative test — mode is a closed set.
 """
 
-# expect: must be "recommend" or "off"
+# expect: must be "recommend", "act" or "off"
 
 import forge
 

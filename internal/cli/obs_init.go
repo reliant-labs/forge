@@ -46,11 +46,13 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 const (
@@ -75,6 +77,9 @@ type obsInitOpts struct {
 	writeConfig bool
 	noWrite     bool
 	jsonOut     bool
+	// declaredBy is the checkout's provenance, sent with an env document's
+	// declaration (set by runObsInit, not a flag).
+	declaredBy *release.Provenance
 }
 
 // obsInitDoc is the --json document (contract: forge.obs.init/v1).
@@ -104,6 +109,37 @@ type obsInitEnv struct {
 	Token        *obsInitToken     `json:"token,omitempty"`
 	OTelEnv      map[string]string `json:"otel_env"`
 	DashboardURL string            `json:"dashboard_url,omitempty"`
+	// GenAIContent is what init declared about the env's GenAI content
+	// capture from its env document; absent when the env has none (a legacy
+	// forge.yaml env, a self-hosted backend, the hosted tool).
+	GenAIContent *obsInitGenAIContent `json:"genai_content,omitempty"`
+}
+
+// obsInitGenAIContent is one env's content-capture declaration, as init sent
+// it (or did not).
+type obsInitGenAIContent struct {
+	// Status is "declared" (capture on, sent), "off" (the document declares
+	// none; sent, clearing any earlier declaration) or "not_sent" (the
+	// control plane does not store a document's declaration: capture stays
+	// off there, see Reason).
+	Status string `json:"status"`
+	// Messages and ToolIO are the document's two switches.
+	Messages bool   `json:"messages"`
+	ToolIO   bool   `json:"tool_io"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// The obsInitGenAIContent statuses.
+const (
+	genAIContentDeclared = "declared"
+	genAIContentOff      = "off"
+	genAIContentNotSent  = "not_sent"
+)
+
+// obsInitDocument is what an env's document declares that init sends on.
+type obsInitDocument struct {
+	path         string
+	genAIContent *release.ShapeGenAIContent
 }
 
 // obsInitToken is the minted token's metadata. The JWT is in OTelEnv only.
@@ -290,7 +326,18 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 	}
 	doc.OrgID, doc.ControlPlane, doc.ConsoleURL = sess.OrgID, cp, console.Home("")
 	sess.ControlPlane = cp
-	registered, err := registerMonitoredEnvs(ctx, sess, project, envs, console, o)
+	documents := map[string]obsInitDocument{}
+	for _, dl := range decls {
+		if dl.source == envDeclDocument {
+			documents[dl.env] = obsInitDocument{path: dl.path, genAIContent: dl.document.GenAIContent}
+		}
+	}
+	if len(documents) > 0 {
+		// Best effort, like a build's: a checkout outside git still declares.
+		prov, _ := release.CaptureProvenance(ctx, projectDir, release.CaptureOptions{ForgeVersion: buildinfo.Version()})
+		o.declaredBy = &prov
+	}
+	registered, err := registerMonitoredEnvs(ctx, sess, project, envs, documents, console, o)
 	if err != nil {
 		return err
 	}
@@ -305,16 +352,48 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 // with the hosted obs_init tool: it registers each env as SELF_MANAGED, mints
 // its ingest token and returns the OTEL_* variables an app sends with. It
 // reads no forge.yaml and writes nothing locally.
-func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string, envs []string, console cloud.Console, o obsInitOpts) ([]obsInitEnv, error) {
+//
+// documents holds the envs an env document declares: for each, the ensure
+// also carries the document's observability declaration (its genai_content),
+// which the control plane keeps BESIDE any deploy's declared shape and honours
+// only while no deploy declares the env — so re-running init updates it, a
+// document without genai_content clears it, and a deployed env is never
+// affected. It is sent only to a control plane that advertises
+// release.CapabilityEnvDocumentObservability; against an older one capture
+// stays off, and the result says so.
+func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string, envs []string, documents map[string]obsInitDocument, console cloud.Console, o obsInitOpts) ([]obsInitEnv, error) {
 	// A control plane that predates TelemetryTokenService cannot finish
 	// init: refuse before registering any env on it, not after.
 	if err := requireIngestTokens(ctx, sess); err != nil {
 		return nil, err
 	}
+	declares, err := declaresDocumentObservability(ctx, sess, documents)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]obsInitEnv, 0, len(envs))
 	for _, env := range envs {
-		id, _, err := deploytarget.EnsureHostedEnvironment(ctx, sess.Caller, deploytarget.HostedEnvRef{
-			Project: project, Name: env, Kind: deploytarget.HostedEnvSelfManaged})
+		ref := deploytarget.HostedEnvRef{Project: project, Name: env, Kind: deploytarget.HostedEnvSelfManaged}
+		var content *obsInitGenAIContent
+		if doc, ok := documents[env]; ok {
+			content = &obsInitGenAIContent{Status: genAIContentOff}
+			if c := doc.genAIContent; !c.IsOff() {
+				content = &obsInitGenAIContent{Status: genAIContentDeclared, Messages: c.Messages, ToolIO: c.ToolIO}
+			}
+			switch {
+			case declares:
+				ref.DocumentObservability = &deploytarget.DocumentObservability{
+					GenAIContent: doc.genAIContent, DeclaredBy: o.declaredBy, Path: doc.path}
+			case content.Status == genAIContentOff:
+				// Nothing declared, nothing to tell: capture is off either way.
+				content = nil
+			default:
+				content.Status, content.Reason = genAIContentNotSent, "the control plane "+sess.ControlPlane+
+					" does not store an env document's content capture yet (it does not advertise "+
+					release.CapabilityEnvDocumentObservability+"), so capture stays off there"
+			}
+		}
+		id, _, err := deploytarget.EnsureHostedEnvironment(ctx, sess.Caller, ref)
 		if err != nil {
 			return nil, obsbackend.MapCloudError(fmt.Errorf("register env %s: %w", env, err))
 		}
@@ -331,9 +410,28 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 			Token:        &obsInitToken{ID: tok.Token.ID, Name: tok.Token.Name, ExpiresAt: tok.Token.ExpiresAt},
 			OTelEnv:      otelEnv(tok.OTLPEndpoint, tok.OTLPHeaders, env, project, o.service),
 			DashboardURL: console.Dashboards(env),
+			GenAIContent: content,
 		})
 	}
 	return out, nil
+}
+
+// declaresDocumentObservability reports whether init may send documents'
+// observability declarations: there are some, and the control plane names
+// release.CapabilityEnvDocumentObservability. It asks only when there is
+// something to send.
+func declaresDocumentObservability(ctx context.Context, sess obsSession, documents map[string]obsInitDocument) (bool, error) {
+	if len(documents) == 0 {
+		return false, nil
+	}
+	reader, err := deploytarget.HostedBundleReader(ctx, sess.Caller)
+	if err != nil {
+		// Not knowing is not sending: capture stays off, and the result
+		// says the declaration was not sent. Registering the env, the
+		// rest of init, does not depend on it.
+		return false, nil //nolint:nilerr // fail closed: an unanswered capability is an absent one
+	}
+	return reader.Supports(release.CapabilityEnvDocumentObservability), nil
 }
 
 // initConfig reads the governing forge.yaml: ("", nil, nil) when there is none.
@@ -880,6 +978,17 @@ func writeObsInit(d obsInitDeps, doc obsInitDoc, o obsInitOpts, selfHosted strin
 		if e.DashboardURL != "" {
 			fmt.Fprintf(w, "  dashboards: %s\n\n", e.DashboardURL)
 		}
+		if c := e.GenAIContent; c != nil {
+			switch c.Status {
+			case genAIContentDeclared:
+				fmt.Fprintf(w, "  GenAI content capture declared from %s: messages %s, tool I/O %s (a deploy's own declaration takes over once the env is deployed)\n\n",
+					e.Declaration, onOff(c.Messages), onOff(c.ToolIO))
+			case genAIContentOff:
+				fmt.Fprintf(w, "  GenAI content capture: off (%s declares no observability.genai_content)\n\n", e.Declaration)
+			default:
+				fmt.Fprintf(w, "  GenAI content capture: NOT declared — %s\n\n", c.Reason)
+			}
+		}
 	}
 	fmt.Fprintln(w, "Set OTEL_SERVICE_NAME per deployable and service.version to the version you deploy (a git SHA):")
 	fmt.Fprintln(w, "`forge obs check` judges each new service.version against the one before it, even with no deploy recorded.")
@@ -889,6 +998,14 @@ func writeObsInit(d obsInitDeps, doc obsInitDoc, o obsInitOpts, selfHosted strin
 	}
 	fmt.Fprintln(w, "per language: "+Name()+" skill load observability/monitoring-only")
 	return nil
+}
+
+// onOff is a switch as the env document spells it.
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
 }
 
 // envQuote single-quotes v for a POSIX shell when it needs it.

@@ -925,6 +925,9 @@ type Report struct {
 	// AI are the per-service figures of the GenAI spans, as judged (ai.go):
 	// the thin ones too, which are named in NotEvaluated rather than judged.
 	AI []AIHealth `json:"ai,omitempty"`
+	// AIScores are the env's scores, by name, as judged (ai_scores.go): the
+	// thin ones too, which are named in NotEvaluated rather than judged.
+	AIScores []AIScore `json:"ai_scores,omitempty"`
 	// Inference are the per-service figures of the inference servers'
 	// scraped metrics, as judged (inference.go): the thin ones too.
 	Inference    []InferenceHealth `json:"inference,omitempty"`
@@ -1440,7 +1443,9 @@ const (
 	ReasonLowTraffic         = "low_traffic"
 	// ReasonAINotEvaluated: the requests would prove the release good, but
 	// AI calls that exist could not be judged (unread, below ai_min_calls,
-	// or not the judged release's version); see AIHolds.
+	// or not the judged release's version), or an AI outcome finding the
+	// env's fail_on gates (ai_cost, ai_score, ai_feedback) could not be;
+	// see AIHolds.
 	ReasonAINotEvaluated = "ai_not_evaluated"
 	// ReasonInferenceNotEvaluated: the requests would prove the release
 	// good, but the env's fail_on names an inference finding and inference
@@ -1527,7 +1532,7 @@ func InconclusiveWhy(r Report) string {
 	if held := r.AIHeld(); len(held) > 0 && r.requestsProve() {
 		notes := make([]string, len(held))
 		for i, e := range held {
-			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedAI))
+			notes[i] = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(e, NotEvaluatedAI), NotEvaluatedAIScores))
 		}
 		return "the requests would pass the release, but its AI calls could not be judged: " + strings.Join(notes, "; ")
 	}

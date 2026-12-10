@@ -89,6 +89,10 @@ var bundleFeatureKeys = map[string][]string{
 	// A value feature: it adds the inference_* codes to
 	// shape.release_health.fail_on and no key.
 	BundleFeatureReleaseHealthInference: {},
+	// A value feature: it adds ai_cost, ai_score and ai_feedback to
+	// shape.release_health.fail_on (and ai_cost to a service's skip) and no
+	// key.
+	BundleFeatureReleaseHealthAIOutcomes: {},
 }
 
 // snapshotKeys are not features: a snapshot bundle is its own schema, gated

@@ -240,6 +240,13 @@ const (
 	// sent the policy without them; `forge obs check` judges them itself
 	// either way.
 	BundleFeatureReleaseHealthInference = "shape-release-health-inference"
+	// BundleFeatureReleaseHealthAIOutcomes is the AI outcome finding codes
+	// (AIOutcomeFindings: ai_cost, ai_score, ai_feedback) in
+	// ShapeReleaseHealth.FailOn and ai_cost in a service's skip: a value
+	// feature, as BundleFeatureReleaseHealthAI is. A control plane that
+	// predates it is sent the policy without them; `forge obs check` judges
+	// them itself either way.
+	BundleFeatureReleaseHealthAIOutcomes = "shape-release-health-ai-outcomes"
 	// BundleFeatureReleaseHealthSiteAudit is the site-audit finding codes
 	// (HealthSEORegressed, HealthA11yRegressed) in ShapeReleaseHealth.FailOn,
 	// and their thresholds, ShapeReleaseHealth.SEOMaxScoreDrop and
@@ -494,7 +501,7 @@ const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureReleaseHealthAIOutcomes}
 
 }
 
@@ -628,6 +635,23 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 			}
 			if limited && h.Services != nil {
 				h.Services = services
+			}
+		}
+		if outcome := func(c string) bool { return slices.Contains(AIOutcomeFindings, c) }; !r.Supports(BundleFeatureReleaseHealthAIOutcomes) {
+			if slices.ContainsFunc(h.FailOn, outcome) {
+				h.FailOn, limited = slices.DeleteFunc(slices.Clone(h.FailOn), outcome), true
+			}
+			skipped := false
+			services := make(map[string]ShapeReleaseHealthService, len(h.Services))
+			for name, service := range h.Services {
+				if slices.ContainsFunc(service.Skip, outcome) {
+					service.Skip = slices.DeleteFunc(slices.Clone(service.Skip), outcome)
+					skipped = true
+				}
+				services[name] = service
+			}
+			if skipped {
+				h.Services, limited = services, true
 			}
 		}
 		if !r.Supports(BundleFeatureReleaseHealthSiteAudit) {

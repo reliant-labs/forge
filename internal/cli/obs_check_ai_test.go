@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -18,6 +19,52 @@ func aiRow(svc, op, tool string, calls, errs, p95 float64) string {
 		svc, op, tool, calls, errs, p95)
 }
 
+// sqlReply is a control plane's answer to a sql panel: its columns (a name
+// ending "#" is numeric) and rows of values in column order.
+func sqlReply(cols []string, rows ...[]any) string {
+	type col struct {
+		Name    string `json:"name"`
+		Type    string `json:"type"`
+		Numeric bool   `json:"numeric"`
+	}
+	type row struct {
+		Group  map[string]string `json:"group"`
+		Values []float64         `json:"values"`
+	}
+	var cs []col
+	for _, c := range cols {
+		name, numeric := strings.CutSuffix(c, "#")
+		cs = append(cs, col{Name: name, Type: map[bool]string{true: "Float64", false: "String"}[numeric], Numeric: numeric})
+	}
+	var rs []row
+	for _, r := range rows {
+		out := row{Group: map[string]string{}}
+		for i, v := range r {
+			if cs[i].Numeric {
+				out.Values = append(out.Values, v.(float64))
+			} else {
+				out.Group[cs[i].Name] = v.(string)
+			}
+		}
+		rs = append(rs, out)
+	}
+	b, _ := json.Marshal(map[string]any{"sqlColumns": cs, "rows": rs, "draw": "table"})
+	return string(b)
+}
+
+// costReply is the AI cost read's answer: one service's model calls of one
+// model, all with a reported cost.
+func costReply(svc string, calls, usd, traces float64) string {
+	return sqlReply([]string{"service", "provider", "model", "calls#", "reported_calls#", "reported_usd#", "priceable_calls#",
+		"uncached_sum#", "out_sum#", "cr_sum#", "cw_sum#", "traces#"},
+		[]any{svc, "openai", "gpt-4o", calls, calls, usd, 0.0, 0.0, 0.0, 0.0, 0.0, traces})
+}
+
+// scoresReply is the scores read's answer: one numeric score.
+func scoresReply(name string, samples, mean float64) string {
+	return sqlReply([]string{"name", "type", "feedback#", "samples#", "mean#"}, []any{name, "numeric", 0.0, samples, mean})
+}
+
 // A hosted check reads each window's AI calls itself (the after window at
 // the judged release's version), judges them by the AI rule, and warns: a
 // release whose agent got slower and whose search tool broke still passes
@@ -27,7 +74,9 @@ func TestObsCheckHostedJudgesTheAICalls(t *testing.T) {
 	before := rowsReply(aiRow("agent", genai.OpChat, "", 400, 4, 900), aiRow("agent", genai.OpExecuteTool, "search", 200, 2, 50))
 	after := rowsReply(aiRow("agent", genai.OpChat, "", 400, 4, 2700), aiRow("agent", genai.OpExecuteTool, "search", 200, 80, 50))
 	run := func(t *testing.T, args ...string) (int, map[string]any, *seqCaller) {
-		caller := &seqCaller{replies: map[string][]string{procHealth: {reply}, procAIPanel: {before, after}}}
+		caller := &seqCaller{replies: map[string][]string{procHealth: {reply}, procAIPanel: {before, after},
+			procAICost:   {costReply("agent", 400, 4, 100), costReply("agent", 400, 12, 100)},
+			procAIScores: {scoresReply("helpfulness", 40, 4), scoresReply("helpfulness", 40, 3)}}}
 		caller.replies[procPanel+"#ai-model-latency"] = []string{
 			rowsReply(`{"group":{"service.name":"agent"},"values":[900]}`),
 			rowsReply(`{"group":{"service.name":"agent"},"values":[2700]}`),
@@ -54,6 +103,29 @@ func TestObsCheckHostedJudgesTheAICalls(t *testing.T) {
 	if ai, _ := doc["ai"].([]any); len(ai) != 1 {
 		t.Errorf("ai = %v", doc["ai"])
 	}
+	// What the calls cost, per trace, tripled; the helpfulness score fell
+	// by a quarter: both warn, about the agent and about the env.
+	if c := findingOf(doc, release.HealthAICost); c == nil || c["policy"] != releasehealth.PolicyWarn || c["value"] != 3.0 || c["service"] != "agent" {
+		t.Errorf("ai_cost = %v", c)
+	}
+	if sc := findingOf(doc, release.HealthAIScore); sc == nil || sc["policy"] != releasehealth.PolicyWarn || sc["ref"] != "helpfulness" || sc["value"] != 0.25 {
+		t.Errorf("ai_score = %v", sc)
+	}
+	if scores, _ := doc["ai_scores"].([]any); len(scores) != 1 {
+		t.Errorf("ai_scores = %v", doc["ai_scores"])
+	}
+	if len(caller.outcomeCalls) != 4 {
+		t.Fatalf("the AI cost and scores reads ran %d times, want each once per window", len(caller.outcomeCalls))
+	}
+	var costs []string
+	for _, c := range caller.outcomeCalls {
+		if !strings.Contains(c.body, "FROM scores") {
+			costs = append(costs, c.body)
+		}
+	}
+	if len(costs) != 2 || strings.Contains(costs[0], "service.version") || !strings.Contains(costs[1], `ResourceAttributes['service.version'] = 'v2'`) {
+		t.Errorf("the before window's cost is read whole, the after window's at the release: %q", costs)
+	}
 	if len(caller.aiCalls) != 2 {
 		t.Fatalf("the AI panel ran %d times, want once per window", len(caller.aiCalls))
 	}
@@ -75,6 +147,12 @@ func TestObsCheckHostedJudgesTheAICalls(t *testing.T) {
 	}
 	if f := findingOf(doc, release.HealthAIToolErrors); f == nil || f["policy"] != releasehealth.PolicyFail {
 		t.Errorf("ai_tool_errors = %v", f)
+	}
+
+	// An env that gates ai_cost fails the release on it.
+	code, doc, _ = run(t, "--fail-on", "ai_cost")
+	if f := findingOf(doc, release.HealthAICost); code != 1 || f == nil || f["policy"] != releasehealth.PolicyFail {
+		t.Errorf("--fail-on ai_cost: exit %d, ai_cost %v", code, f)
 	}
 	if strings.Contains(caller.calls[0].body, "ai_min_calls") {
 		t.Errorf("an AI threshold override was sent: %s", caller.calls[0].body)

@@ -307,7 +307,8 @@ func TestWithAIIsIdempotentAndListsItsThresholds(t *testing.T) {
 	}
 	l := fromList(got.Thresholds)
 	for name, want := range map[string]string{ThresholdAIMinCalls: "50", ThresholdAIMaxErrorRateIncrease: "0.05",
-		ThresholdAIMinErrors: "5", ThresholdAIMaxP95Ratio: "1.5", ThresholdAIToolMaxErrorRateIncrease: "0.1"} {
+		ThresholdAIMinErrors: "5", ThresholdAIMaxP95Ratio: "1.5", ThresholdAIToolMaxErrorRateIncrease: "0.1",
+		ThresholdAIMaxCostRatio: "1.5", ThresholdAIMinScores: "30", ThresholdAIMaxScoreDrop: "0.1", ThresholdAIMaxFeedbackDrop: "0.1"} {
 		if l[name] != (Threshold{name, want, SourceDefault}) {
 			t.Errorf("%s = %+v", name, l[name])
 		}
@@ -316,7 +317,7 @@ func TestWithAIIsIdempotentAndListsItsThresholds(t *testing.T) {
 	for i, th := range got.Thresholds {
 		names[i] = th.Name
 	}
-	if i, j := slices.Index(names, ThresholdAIToolMaxErrorRateIncrease), slices.Index(names, ThresholdFailOn); i < 0 || i+1 != j {
+	if i, j := slices.Index(names, ThresholdAIMinCalls), slices.Index(names, ThresholdFailOn); i < 0 || i+len(AIThresholds) != j {
 		t.Errorf("the AI rows come just before fail_on: %v", names)
 	}
 }

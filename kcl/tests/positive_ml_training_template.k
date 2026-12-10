@@ -104,8 +104,8 @@ _out = forge.render(forge.Bundle {
             chart = forge.HelmChart {
                 name = "kueue", oci = "oci://registry.k8s.io/kueue/charts/kueue", version = "0.21.0", namespace = "kueue-system"
                 values = {managerConfig = {mode = "structured", structuredOverrides = {
-                    integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob"]}
-                    waitForPodsReady = {enable = True, timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
+                    integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "pod", "deployment"]}
+                    waitForPodsReady = {timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
                 }}}
             }
         }
@@ -171,7 +171,7 @@ _out = forge.render(forge.Bundle {
 _chart = lambda n: str -> any { [h for h in _out.helm_charts if h.name == n][0] }
 assert_kueue_pinned = _chart("kueue").oci == "oci://registry.k8s.io/kueue/charts/kueue" and _chart("kueue").version == "0.21.0" and _chart("kueue").cluster == "k3d-gpu"
 assert_kueue_trainjob_integration = "trainer.kubeflow.org/trainjob" in _chart("kueue").values.managerConfig.structuredOverrides.integrations.frameworks
-assert_kueue_pods_ready = _chart("kueue").values.managerConfig.structuredOverrides.waitForPodsReady.enable == True
+assert_kueue_pods_ready = _chart("kueue").values.managerConfig.structuredOverrides.waitForPodsReady.timeout == "10m" and "enable" not in _chart("kueue").values.managerConfig.structuredOverrides.waitForPodsReady
 assert_trainer_pinned = _chart("kubeflow-trainer").version == "2.4.0" and _chart("kubeflow-trainer").namespace == "kubeflow-system"
 assert_trainer_labels = _chart("kubeflow-trainer").labels == {"forge.dev/component-owner": "acme.prod", "forge.dev/component": "ml-kubeflow-trainer"}
 

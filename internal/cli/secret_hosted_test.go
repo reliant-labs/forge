@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	pathpkg "path"
 	"reflect"
 	"sort"
 	"strings"
@@ -154,7 +155,7 @@ func (f *fakeControlPlane) serveAccess(w http.ResponseWriter, path string, body 
 			if err != nil {
 				a = h.(string)
 			}
-			a = strings.ToLower(a)
+			a = strings.TrimSuffix(strings.ToLower(a), ".")
 			if !seen[a] {
 				seen[a] = true
 				canon = append(canon, a)
@@ -166,6 +167,12 @@ func (f *fakeControlPlane) serveAccess(w http.ResponseWriter, path string, body 
 			out[i] = c
 		}
 		p["allowedHosts"] = out
+	}
+	// The real server runs path.Clean on a project ref.
+	if p["workflowSource"] == "project" {
+		if ref, ok := p["workflowRef"].(string); ok {
+			p["workflowRef"] = pathpkg.Clean(ref)
+		}
 	}
 	// An entry is one (name, source, ref); a deny with no source covers every
 	// entry of the workflow name, like the real control plane.
@@ -200,10 +207,18 @@ func (f *fakeControlPlane) serveAccess(w http.ResponseWriter, path string, body 
 		_, _ = w.Write([]byte(`{}`))
 	case "/controlplane.v1.SecretStoreService/DenySecretUse":
 		kept := f.access[:0:0]
+		matched := false
 		for _, e := range f.access {
-			if !same(e, true) {
+			if same(e, true) {
+				matched = true
+			} else {
 				kept = append(kept, e)
 			}
+		}
+		if !matched && p["workflowSource"] != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "failed_precondition", "message": "no active entry with that source"})
+			return
 		}
 		f.access = kept
 		_, _ = w.Write([]byte(`{}`))

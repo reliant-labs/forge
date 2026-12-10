@@ -2,9 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
+	"path"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
@@ -16,6 +19,8 @@ const (
 	workflowSourceProject = "project"
 
 	maxAllowedHosts = 20
+	maxHostLen      = 253
+	maxHostLabelLen = 63
 )
 
 // secretHostlessDeadline is the date after which an access entry with no
@@ -23,7 +28,7 @@ const (
 // yet; the warning then says "in a future release".
 const secretHostlessDeadline = ""
 
-var definitionDigestRe = regexp.MustCompile(`^wfc1:[0-9a-fA-F]{64}$`)
+var definitionDigestRe = regexp.MustCompile(`^wfc1:[0-9a-f]{64}$`)
 
 // secretHostlessWarning is the stderr notice `secret allow` prints when no
 // --host is given.
@@ -56,11 +61,15 @@ func (s accessScope) ref() string {
 
 // validate mirrors the control plane's checks so a bad value fails before a
 // round trip. The control plane stays the authority.
+//
+// A flag value can be a pasted credential, so no error here repeats one: each
+// names the flag and, for a repeated flag, the position of the offending
+// value.
 func (s accessScope) validate() error {
 	switch s.Source {
 	case "", workflowSourceAccount, workflowSourceProject:
 	default:
-		return fmt.Errorf("--source must be %q or %q, got %q", workflowSourceAccount, workflowSourceProject, s.Source)
+		return fmt.Errorf("--source must be %q or %q", workflowSourceAccount, workflowSourceProject)
 	}
 	if s.Source == "" {
 		switch {
@@ -69,7 +78,7 @@ func (s accessScope) validate() error {
 		case s.Path != "":
 			return fmt.Errorf("--path needs --source project")
 		case s.Digest != "":
-			return fmt.Errorf("--digest needs --source (and --workflow-id or --path): a digest names one workflow definition")
+			return fmt.Errorf("--digest needs --source (and --workflow-id or --path): a digest names one workflow version")
 		}
 	}
 	switch s.Source {
@@ -81,7 +90,7 @@ func (s accessScope) validate() error {
 			return fmt.Errorf("--source account needs --workflow-id <draft id>")
 		}
 		if s.WorkflowID != strings.TrimSpace(s.WorkflowID) {
-			return fmt.Errorf("--workflow-id %q has leading or trailing whitespace", s.WorkflowID)
+			return fmt.Errorf("--workflow-id has leading or trailing whitespace")
 		}
 	case workflowSourceProject:
 		if s.WorkflowID != "" {
@@ -92,80 +101,160 @@ func (s accessScope) validate() error {
 		}
 	}
 	if s.Digest != "" && !definitionDigestRe.MatchString(s.Digest) {
-		return fmt.Errorf("--digest %q is not a workflow definition digest: expected wfc1: followed by 64 hex digits", s.Digest)
+		return fmt.Errorf("--digest is not a workflow version digest: expected wfc1: followed by 64 lower-case hex digits")
 	}
 	if len(s.Hosts) > maxAllowedHosts {
 		return fmt.Errorf("--host given %d times; at most %d hosts per entry", len(s.Hosts), maxAllowedHosts)
 	}
-	for _, h := range s.Hosts {
-		if err := validateAllowedHost(h); err != nil {
-			return err
+	for i, h := range s.Hosts {
+		if _, err := canonicalHost(h); err != nil {
+			return fmt.Errorf("--host #%d: %w", i+1, err)
 		}
 	}
 	return nil
 }
 
+// validateWorkflowPath requires the path the control plane stores: it cleans a
+// project ref with path.Clean, so only a path that Clean leaves alone names
+// the same entry on both sides.
 func validateWorkflowPath(p string) error {
 	switch {
 	case strings.TrimSpace(p) == "":
 		return fmt.Errorf("--source project needs --path <repo-relative path of the workflow file>")
 	case strings.HasPrefix(p, "/"):
-		return fmt.Errorf("--path %q must be relative to the repository root (no leading /)", p)
+		return fmt.Errorf("--path must be relative to the repository root (no leading /)")
 	case strings.Contains(p, `\`):
-		return fmt.Errorf(`--path %q must use / separators (no \)`, p)
+		return fmt.Errorf(`--path must use / separators (no \)`)
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if seg == ".." {
-			return fmt.Errorf("--path %q must not contain a .. segment", p)
+			return fmt.Errorf("--path must not contain a .. segment")
+		}
+	}
+	if p == "." || path.Clean(p) != p {
+		return fmt.Errorf("--path must be a clean path: no ./ segments, no // and no trailing /")
+	}
+	return nil
+}
+
+// canonicalHost applies the control plane's host rules and returns the
+// canonical form: IDNA on the input as given, lower-cased afterwards, one
+// trailing dot trimmed. Doing IDNA first matters: lower-casing first would
+// change what some characters (U+0130) map to. The error names a rule and
+// never the value.
+func canonicalHost(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", fmt.Errorf("empty entry")
+	}
+	for _, r := range s {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return "", fmt.Errorf("whitespace, control and invisible characters are not allowed")
+		}
+	}
+	switch {
+	case strings.Contains(s, "://"):
+		return "", fmt.Errorf("a scheme is not allowed; give a bare host name")
+	case strings.Contains(s, "@"):
+		return "", fmt.Errorf("userinfo (@) is not allowed")
+	case strings.ContainsAny(s, "/\\"):
+		return "", fmt.Errorf("a path is not allowed; give a bare host name")
+	case strings.Contains(s, "?"):
+		return "", fmt.Errorf("a query is not allowed")
+	case strings.Contains(s, "#"):
+		return "", fmt.Errorf("a fragment is not allowed")
+	case strings.Contains(s, "*"):
+		return "", fmt.Errorf("wildcards are not allowed; name each host")
+	case strings.ContainsAny(s, "[]") || strings.Count(s, ":") > 1:
+		return "", fmt.Errorf("IP addresses are not allowed; use a DNS name")
+	case strings.Contains(s, "%"):
+		return "", fmt.Errorf("percent-encoding is not allowed")
+	case strings.Contains(s, ":"):
+		return "", fmt.Errorf("a port or scheme is not allowed; only port 443 is used")
+	}
+	ascii, err := idna.Lookup.ToASCII(s)
+	if err != nil {
+		return "", fmt.Errorf("not a valid host name")
+	}
+	ascii = strings.TrimSuffix(strings.ToLower(ascii), ".")
+	if again, err := idna.Lookup.ToASCII(ascii); err != nil || !strings.EqualFold(again, ascii) {
+		return "", fmt.Errorf("not a valid host name")
+	}
+	if err := checkHostDNS(ascii); err != nil {
+		return "", err
+	}
+	if hostIsIPLike(ascii) {
+		return "", fmt.Errorf("IP addresses are not allowed; use a DNS name")
+	}
+	switch {
+	case ascii == "localhost" || strings.HasSuffix(ascii, ".localhost"):
+		return "", fmt.Errorf("localhost names are not allowed")
+	case !strings.Contains(ascii, "."):
+		return "", fmt.Errorf("single-label host names are not allowed")
+	case strings.HasSuffix(ascii, ".local"):
+		return "", fmt.Errorf("*.local names are not allowed")
+	case ascii == "metadata.google.internal":
+		return "", fmt.Errorf("cloud metadata hosts are not allowed")
+	case strings.HasSuffix(ascii, ".internal"):
+		return "", fmt.Errorf("*.internal names are not allowed")
+	}
+	// Any suffix on its own, private ones (github.io) included: it names many
+	// owners, so it cannot pin a credential to one.
+	if suffix, _ := publicsuffix.PublicSuffix(ascii); suffix == ascii {
+		return "", fmt.Errorf("a public suffix on its own is not allowed; name a host under it")
+	}
+	return ascii, nil
+}
+
+func checkHostDNS(host string) error {
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		switch {
+		case label == "":
+			return fmt.Errorf("empty label")
+		case label[0] == '-' || label[len(label)-1] == '-':
+			return fmt.Errorf("a label cannot start or end with a hyphen")
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return fmt.Errorf("only letters, digits, hyphens and dots are allowed")
+			}
+		}
+	}
+	if len(host) > maxHostLen {
+		return fmt.Errorf("host is longer than %d characters", maxHostLen)
+	}
+	for _, label := range labels {
+		if len(label) > maxHostLabelLen {
+			return fmt.Errorf("a label is longer than %d characters", maxHostLabelLen)
 		}
 	}
 	return nil
 }
 
-// validateAllowedHost refuses a host the control plane would. It checks a
-// copy: the value sent is the one the user typed, because the control plane
-// canonicalizes (IDNA on the raw input, then lower-case) and a client doing it
-// in a different order could change what the user meant.
-func validateAllowedHost(h string) error {
-	bad := func(why string) error { return fmt.Errorf("--host %q: %s", h, why) }
-	if h == "" || strings.TrimSpace(h) != h || strings.ContainsAny(h, " \t\r\n") {
-		return bad("must be a bare host name with no spaces")
+// hostIsIPLike reports names a resolver could read as an address: anything
+// ParseIP accepts, plus shorthand, decimal, octal and hex IPv4 spellings,
+// which all end in a numeric label.
+func hostIsIPLike(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
 	}
-	if strings.ContainsAny(h, "*") {
-		return bad("wildcards are not allowed; name each host exactly")
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
 	}
-	if strings.Contains(h, "://") || strings.ContainsAny(h, "/?#@") {
-		return bad("must be a host name only, not a URL")
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	if last == "" {
+		return false
 	}
-	if _, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil || strings.HasPrefix(h, "[") {
-		return bad("IP addresses are not allowed; use a host name")
+	if rest, ok := strings.CutPrefix(last, "0x"); ok {
+		return strings.Trim(rest, "0123456789abcdef") == ""
 	}
-	if strings.Contains(h, ":") {
-		return bad("ports are not allowed; only port 443 is ever used")
-	}
-	ascii, err := idna.Lookup.ToASCII(h)
-	if err != nil {
-		return bad("not a valid host name (" + err.Error() + ")")
-	}
-	ascii = strings.TrimSuffix(strings.ToLower(ascii), ".")
-	switch {
-	case !strings.Contains(ascii, "."):
-		return bad("single-label names are not allowed; use a fully qualified host")
-	case ascii == "localhost" || strings.HasSuffix(ascii, ".localhost"):
-		return bad("localhost is not allowed")
-	case strings.HasSuffix(ascii, ".local"):
-		return bad(".local hosts are not allowed")
-	case strings.HasSuffix(ascii, ".internal"):
-		return bad(".internal hosts are not allowed")
-	}
-	if suffix, icann := publicsuffix.PublicSuffix(ascii); icann && suffix == ascii {
-		return bad("a public suffix names many owners; use the host you call")
-	}
-	return nil
+	return strings.Trim(last, "0123456789") == ""
 }
 
-// shortWorkflowDigest is "wfc1:" and the first 12 hex digits, enough to compare by
-// eye.
+// shortWorkflowDigest is "wfc1:" and the first 12 hex digits, enough to
+// compare by eye.
 func shortWorkflowDigest(d string) string {
 	const prefix = "wfc1:"
 	if strings.HasPrefix(d, prefix) && len(d) > len(prefix)+12 {

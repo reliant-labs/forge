@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/net/idna"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 )
@@ -204,9 +204,9 @@ func runSecretAllow(ctx context.Context, envName, name, workflow, project string
 		return err
 	}
 	if err := acc.Allow(ctx, name, scope.principal(project, workflow)); err != nil {
-		return accessChangeError(err)
+		return err
 	}
-	if err := verifyRecordedBinding(ctx, acc, name, project, workflow, scope); err != nil {
+	if err := verifyRecordedBinding(ctx, acc, envName, name, project, workflow, scope); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "allowed workflow %q (Reliant project %s%s) to use %s in hosted env %q at %s\n", workflow, project, scope.describe(), name, envName, ep.URL)
@@ -220,13 +220,16 @@ func runSecretAllow(ctx context.Context, envName, name, workflow, project string
 // source, digest or hosts. A server that predates those fields accepts the
 // request and drops them, which would leave the user believing the entry is
 // pinned when it is not. Nothing is denied automatically.
-func verifyRecordedBinding(ctx context.Context, acc hostedSecretAccess, name, project, workflow string, scope accessScope) error {
+func verifyRecordedBinding(ctx context.Context, acc hostedSecretAccess, envName, name, project, workflow string, scope accessScope) error {
 	if scope.Source == "" && scope.Digest == "" && len(scope.Hosts) == 0 {
 		return nil
 	}
+	denyCmd := scope.denyCommand(envName, name, project, workflow)
 	entries, err := acc.Access(ctx, name)
 	if err != nil {
-		return fmt.Errorf("the entry was created, but reading it back to confirm the binding failed: %w\nrun `forge secret access` to check it", err)
+		return fmt.Errorf("the server accepted the allow, but reading the entry back to confirm the binding failed: %w\n"+
+			"check it with `%s secret access --env %s %s`; to remove the entry run `%s`",
+			err, Name(), shellArg(envName), shellArg(name), denyCmd)
 	}
 	var found *secretAccessEntry
 	for i, e := range entries {
@@ -255,67 +258,63 @@ func verifyRecordedBinding(ctx context.Context, acc hostedSecretAccess, name, pr
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("the server did not record the binding (it may predate host-pinned secret access); "+
-		"the entry was created without it — run `forge secret deny …` and retry after the server is upgraded\n"+
-		"not recorded: %s", strings.Join(missing, ", "))
+	return fmt.Errorf("the server did not record the binding; the entry, if any, is unpinned (the server may predate host-pinned secret access)\n"+
+		"not recorded: %s\n"+
+		"fix: run `%s`, then retry the allow after the server is upgraded", strings.Join(missing, ", "), denyCmd)
 }
 
-// hostsRecorded compares the server's canonical host list with the hosts that
-// were asked for. The server lower-cases, sorts and de-duplicates, so ASCII
-// input must come back as the same set; with any non-ASCII input the exact
-// canonical form is the server's, so only a non-empty list of the right size
-// is checked.
+// denyCommand is the exact `secret deny` that removes the entry this scope
+// names. With no source it revokes every entry of the workflow name.
+func (s accessScope) denyCommand(envName, name, project, workflow string) string {
+	parts := []string{Name(), "secret", "deny", "--env", shellArg(envName), "--workflow", shellArg(workflow), "--project", shellArg(project)}
+	switch s.Source {
+	case workflowSourceAccount:
+		parts = append(parts, "--source", "account", "--workflow-id", shellArg(s.WorkflowID))
+	case workflowSourceProject:
+		parts = append(parts, "--source", "project", "--path", shellArg(s.Path))
+	}
+	return strings.Join(append(parts, shellArg(name)), " ")
+}
+
+var plainShellArg = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// shellArg quotes s for a copy-pasteable command line only when it needs it.
+func shellArg(s string) string {
+	if plainShellArg.MatchString(s) {
+		return s
+	}
+	return shellQuote(s)
+}
+
+// hostsRecorded reports whether the server's host list is the set that was
+// asked for. Both sides are canonical: the asked hosts go through the same
+// rule the server applies (IDNA on the input as given, then lower-case, then
+// one trailing dot trimmed), and the server also sorts and de-duplicates.
 func hostsRecorded(asked, got []string) bool {
 	if len(got) == 0 {
 		return false
 	}
-	ascii := true
+	want := map[string]bool{}
 	for _, h := range asked {
-		for i := 0; i < len(h); i++ {
-			if h[i] >= 0x80 {
-				ascii = false
-			}
-		}
-	}
-	if ascii {
-		want := map[string]bool{}
-		for _, h := range asked {
-			want[strings.TrimSuffix(strings.ToLower(h), ".")] = true
-		}
-		have := map[string]bool{}
-		for _, h := range got {
-			have[strings.TrimSuffix(strings.ToLower(h), ".")] = true
-		}
-		if len(want) != len(have) {
+		c, err := canonicalHost(h)
+		if err != nil {
 			return false
 		}
-		for h := range want {
-			if !have[h] {
-				return false
-			}
+		want[c] = true
+	}
+	have := map[string]bool{}
+	for _, h := range got {
+		have[strings.TrimSuffix(strings.ToLower(h), ".")] = true
+	}
+	if len(want) != len(have) {
+		return false
+	}
+	for h := range want {
+		if !have[h] {
+			return false
 		}
-		return true
 	}
-	distinct := map[string]bool{}
-	for _, h := range asked {
-		a, err := idna.Lookup.ToASCII(h)
-		if err != nil {
-			a = h
-		}
-		distinct[strings.TrimSuffix(strings.ToLower(a), ".")] = true
-	}
-	return len(got) == len(distinct)
-}
-
-// accessChangeError adds the fix to the control plane's refusal when an
-// account and a project entry for one workflow name collide.
-func accessChangeError(err error) error {
-	var apiErr *cloud.Error
-	if errors.As(err, &apiErr) && apiErr.HasCode(cloud.CodeFailedPrecondition) &&
-		strings.Contains(strings.ToLower(apiErr.Message), "account") && strings.Contains(strings.ToLower(apiErr.Message), "project") {
-		return fmt.Errorf("%w\nfix: an account entry and a project entry for the same workflow name cannot both be active; deny it first (forge secret deny ...), then allow again", err)
-	}
-	return err
+	return true
 }
 
 // describe is the ", source ref" suffix of an allow/deny message.
@@ -445,7 +444,10 @@ func newSecretAllowCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		Long: `Add a workflow to a hosted secret's access list. A Reliant workflow that
 references the secret ({{ secrets.NAME }} in an http/request header) runs only
-if its (project, workflow name) is on the list. Idempotent.
+if an entry matches its project and workflow name (and, when the entry names a
+source, the workflow's source and ref). An entry is keyed by (project, workflow
+name, source, ref): allowing the same key again is a no-op, or updates the
+entry's digest and hosts when you give them.
 
 Narrow an entry with any of:
 
@@ -459,16 +461,16 @@ Narrow an entry with any of:
                        that name: 'account' (an account workflow, named by
                        --workflow-id <draft id>) or 'project' (a workflow file
                        in the project's repository, named by --path <repo
-                       path>, relative, with no '..').
-  --digest wfc1:<hex>  bind the entry to one definition of that workflow
-                       (needs --source). Editing the workflow then needs a new
-                       allow. Print a workflow's digest with the tool that
-                       owns the workflow.
+                       path>: relative and clean, with no '..', './', '//' or trailing '/').
+  --digest wfc1:…      the digest of a workflow version (wfc1:, then 64
+                       lower-case hex digits; needs --source). Reliant's
+                       wrapper can fill it in for you. Editing the workflow
+                       then needs a new allow.
 
-Allowing never loosens an entry. Repeating an allow with --host or --digest
-replaces the old value; leaving them out keeps it. To remove a binding, deny
-the entry and allow it again. An account entry and a project entry for the same
-workflow name cannot both be active: deny the other first.
+An allow never drops a binding you leave out; values you give replace the old
+ones. To remove a binding, deny the entry and allow it again. Only one entry
+per workflow name can be active (for now), so an entry of another source for
+the same name must be denied first; the control plane says so if it refuses.
 
 Only org owners and admins may edit the list, and a protected environment asks
 for step-up; the control plane's refusal is printed as it is sent.
@@ -490,7 +492,7 @@ lists.`,
 	addAccessPrincipalFlags(cmd, &workflow, &project)
 	addAccessSourceFlags(cmd, &scope)
 	cmd.Flags().StringArrayVar(&scope.Hosts, "host", nil, "Host the secret may be sent to (repeatable, 1-20; exact name, no wildcard or port)")
-	cmd.Flags().StringVar(&scope.Digest, "digest", "", "Bind the entry to this workflow definition digest (wfc1:<64 hex>; needs --source)")
+	cmd.Flags().StringVar(&scope.Digest, "digest", "", "Digest of a workflow version (wfc1:<64 lower-case hex>; needs --source). Reliant's wrapper can fill it in for you")
 	return cmd
 }
 
@@ -502,11 +504,12 @@ func newSecretDenyCmd() *cobra.Command {
 		Short: "Revoke a workflow's use of a hosted secret",
 		Args:  cobra.ExactArgs(1),
 		Long: `Remove a workflow from a hosted secret's access list. Its runs lose the
-secret at their next use. Idempotent; the same authorization as 'allow'.
+secret at their next use. The same authorization as 'allow'.
 
-With --source and --workflow-id or --path, only that one entry is revoked.
-Without --source, EVERY entry of the workflow name is revoked, whatever its
-source, digest or hosts.
+With --source and --workflow-id or --path, only that one entry is revoked, and
+the control plane refuses if no active entry has that source. Without
+--source, EVERY entry of the workflow name is revoked, whatever its source,
+digest or hosts; that form is idempotent.
 
   forge secret deny --env staging --workflow trader-bot --project <id> TRADER_KEY
   forge secret deny --env staging --workflow trader-bot --project <id> \

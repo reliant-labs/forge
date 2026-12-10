@@ -31,15 +31,18 @@ forge secret list   --env staging                                # each secret's
   sent to: exact names only, no wildcards, ports, IPs, single-label names,
   `localhost`, `.local`, `.internal` or bare public suffixes. An allow with no
   `--host` still works but is deprecated: those entries will stop resolving in
-  a future release.
+  a future release. After an allow that sets `--host`, `--source` or `--digest`
+  forge reads the entry back and fails if the server did not record it (an
+  older server drops the fields); it prints the `deny` that removes the entry.
 - `--source account --workflow-id <draft id>` or `--source project --path
-  <repo path>` binds the entry to one workflow instead of every workflow of
-  that name; `--digest wfc1:<hex>` (needs `--source`) binds it to one definition.
-  Re-allowing replaces a given digest or hosts and keeps the ones you omit; to
-  drop a binding, `deny` then `allow`. `deny` with `--source` and a ref revokes
-  that one entry; without `--source` it revokes every entry of the name. An
-  account entry and a project entry for one name cannot both be active.
-- `allow` and `deny` are idempotent. Only an org owner or admin edits a list
+  <repo path>` (clean and relative) binds the entry to one workflow instead of
+  every workflow of that name; `--digest wfc1:<lower-case hex>` (needs
+  `--source`) binds it to one workflow version. Re-allowing replaces a given
+  digest or hosts and keeps the ones you omit; to drop a binding, `deny` then
+  `allow`. `deny` with `--source` and a ref revokes that one entry (and is
+  refused if none is active); without `--source` it revokes every entry of the
+  name. Only one entry per workflow name can be active (for now).
+- `allow` is idempotent, and so is `deny` without `--source`. Only an org owner or admin edits a list
   (a machine token with no acting user is refused; a protected env asks for
   step-up). The control plane's refusal is printed as sent.
 - A run denied for lack of access names this command in its error.

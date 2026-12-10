@@ -110,6 +110,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	}
 	uptimeChecks := uptimeCheckNames(e)
 	telemetryTargets := obsdash.AlertTelemetryTargetsOf(e.Telemetry)
+	remediation, notify := remediationAlerting(e)
 	var defaults []obsdash.AlertRule
 	if have {
 		sources, notes, err := composedAlertSources(ctx, projectDir, e)
@@ -128,13 +129,15 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		in.Services = obsdash.ComposeAlertServices(in.Services, composed...)
 		in.UptimeChecks = uptimeChecks
 		in.TelemetryTargets = telemetryTargets
+		in.Remediation = remediation
 		if defaults, _, err = obsdash.ResolveAlertDefaultsFor(in, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
-	} else if len(uptimeChecks) > 0 || len(telemetryTargets) > 0 {
-		// No generated defaults (a static site writes none), but the uptime
-		// and declared-telemetry defaults read only the env's own render.
-		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets}, envName, tuning, disabled); err != nil {
+	} else if len(uptimeChecks) > 0 || len(telemetryTargets) > 0 || remediation {
+		// No generated defaults (a static site writes none), but the uptime,
+		// declared-telemetry and remediation defaults read only the env's own
+		// render.
+		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation}, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -182,7 +185,54 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	if len(routes) == 0 {
 		routes = defaultAlertRoutes()
 	}
-	return out, routes, nil
+	return out, append(remediationRoutes(out, notify), routes...), nil
+}
+
+// remediationAlerting reads the env's remediation policies: whether one is in
+// a mode other than off (which arms the remediation defaults), and the
+// receivers their notify lists name, each once, in declared order.
+func remediationAlerting(e *KCLEntities) (armed bool, notify []string) {
+	seen := map[string]bool{}
+	for _, p := range e.MLRemediation {
+		if p.Mode == "" || p.Mode == "off" {
+			continue
+		}
+		armed = true
+		for _, r := range p.Notify {
+			if !seen[r] {
+				seen[r] = true
+				notify = append(notify, r)
+			}
+		}
+	}
+	return armed, notify
+}
+
+// remediationRoutes routes each remediation default the env records to the
+// receivers Remediation.notify names (decision R8), ahead of the env's own
+// routes: one route per alert name and receiver, every one but the alert's
+// last continuing, so the alert reaches exactly the named receivers. With no
+// notify the env's routes take them, as they take every other alert.
+func remediationRoutes(alerts []release.ShapeAlert, notify []string) []release.ShapeAlertRoute {
+	if len(notify) == 0 {
+		return nil
+	}
+	recorded := map[string]bool{}
+	for _, a := range alerts {
+		if a.Source == release.AlertSourceDefault {
+			recorded[a.Alert] = true
+		}
+	}
+	var out []release.ShapeAlertRoute
+	for _, name := range obsdash.MLRemediationAlertNames {
+		if !recorded[name] {
+			continue
+		}
+		for i, r := range notify {
+			out = append(out, release.ShapeAlertRoute{Match: map[string]string{"alertname": name}, Receiver: r, Continue: i < len(notify)-1})
+		}
+	}
+	return out
 }
 
 // runbookConsole is the console an env's alert links point into: the obs

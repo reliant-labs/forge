@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,6 +28,48 @@ func TestShapeGenAIContentOf(t *testing.T) {
 		ToolIO: true, Sample: 0.5, MaxAttributeBytes: 65536, RetentionDays: 14, Redact: []string{`sk-[A-Za-z0-9]+`}}}
 	if got := shapeObservabilityPolicyOf(obs(&tools)); !reflect.DeepEqual(got, want) {
 		t.Errorf("tool_io on: got %+v want %+v", got, want)
+	}
+	withoutPolicy := obs(&tools)
+	withoutPolicy.Observability.Policy = nil
+	if got := shapeObservabilityPolicyOf(withoutPolicy); !reflect.DeepEqual(got, want) {
+		t.Errorf("no rendered policy: got %+v want %+v", got, want)
+	}
+}
+
+func TestGenAIContent_EnvDocumentShape(t *testing.T) {
+	for _, tc := range []struct {
+		name, settings string
+		enabled        bool
+		disabled       []string
+		optIn          []string
+	}{
+		{name: "defaults", enabled: true},
+		{name: "opt-outs", settings: "  signals: {logs: false, profiles: false, replay: true}\n", enabled: true, disabled: []string{"logs", "profiles"}, optIn: []string{"replay"}},
+		{name: "disabled", settings: "  enabled: false\n", disabled: []string{"browser", "logs", "metadata", "metrics", "profiles", "traces"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeEnvDocument(t, dir, "prod.yaml", minimalMonitoringDocument+tc.settings+`  genai_content:
+    messages: "on"
+    sample: 0.25
+    redact: ['sk-[A-Za-z0-9]+']
+`)
+			doc, err := renderEnvShape(t.Context(), io.Discard, dir, "prod")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := doc.Shape.ObservabilityPolicy
+			if p == nil || p.GenAIContent == nil {
+				t.Fatalf("deployed shape lost content declaration: %+v", p)
+			}
+			want := &release.ShapeGenAIContent{Messages: true, Sample: 0.25, MaxAttributeBytes: 65536, RetentionDays: 14, Redact: []string{`sk-[A-Za-z0-9]+`}}
+			if !reflect.DeepEqual(p.GenAIContent, want) {
+				t.Errorf("content = %+v, want %+v", p.GenAIContent, want)
+			}
+			if p.Enabled != tc.enabled || strings.Join(p.Disabled, ",") != strings.Join(tc.disabled, ",") || strings.Join(p.OptIn, ",") != strings.Join(tc.optIn, ",") {
+				t.Errorf("declared observability settings lost: %+v", p)
+			}
+		})
 	}
 }
 

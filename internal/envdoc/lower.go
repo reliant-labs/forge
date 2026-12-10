@@ -153,6 +153,23 @@ func lowerObservability(doc map[string]any) {
 	for k, v := range observabilitySignalDefaults {
 		setDefault(sig, k, v)
 	}
+	// A hand-written document has no render.k policy. Preserve explicit
+	// opt-outs when projecting it into the release shape, including profiles
+	// (whose absence, unlike false, is not an opt-out).
+	if _, exists := o["policy"]; !exists {
+		enabled, _ := o["enabled"].(bool)
+		disabled := []string{}
+		for _, category := range []string{"browser", "logs", "metadata", "metrics", "profiles", "traces"} {
+			if on, declared := sig[category].(bool); !enabled || (declared && !on) {
+				disabled = append(disabled, category)
+			}
+		}
+		optIn := []string{}
+		if enabled && sig["replay"] == true {
+			optIn = append(optIn, "replay")
+		}
+		o["policy"] = map[string]any{"enabled": enabled, "disabled": disabled, "opt_in": optIn}
+	}
 	sm, _ := o["sampling"].(map[string]any)
 	if sm == nil {
 		sm = map[string]any{}

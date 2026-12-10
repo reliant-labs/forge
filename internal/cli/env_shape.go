@@ -709,10 +709,13 @@ func shapeControlPlaneSecretsOf(e *KCLEntities) []release.ShapeControlPlaneSecre
 // env declares no observability or opts out of nothing: the shape then encodes
 // as it did before the field, and absence means "everything on".
 func shapeObservabilityPolicyOf(e *KCLEntities) *release.ShapeObservabilityPolicy {
-	if e == nil || e.Observability == nil || e.Observability.Policy == nil {
+	if e == nil || e.Observability == nil {
 		return nil
 	}
 	p := e.Observability.Policy
+	if p == nil {
+		p = &ObservabilityPolicyEntity{Enabled: e.Observability.Enabled}
+	}
 	retention := shapeRetentionOf(e)
 	content := shapeGenAIContentOf(e)
 	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil && content == nil {

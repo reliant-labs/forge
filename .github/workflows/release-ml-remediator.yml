@@ -1,0 +1,157 @@
+# Publishes the ML remediation executor's image for a forge release:
+# ghcr.io/reliant-labs/forge-ml-remediator:vX.Y.Z, multi-arch (linux/amd64,
+# linux/arm64), distroless static, non-root (docs/proposals/ml-remediation.md
+# §2.2, R2: forge's first runtime image in customer clusters).
+#
+# WHAT IT DOES, on the release's `published` event (or a dispatch, to publish a
+# release that predates this file):
+#   1. checks out the TAG and builds the image there
+#      (scripts/build-ml-remediator-image.sh --push), so the image is built
+#      from the released commit, in Actions;
+#   2. signs the pushed digest keyless with cosign (Fulcio certifies this
+#      workflow's identity, release-ml-remediator.yml@refs/tags/vX.Y.Z, and
+#      Rekor records it), and attests its build provenance (SLSA, through
+#      actions/attest-build-provenance, pushed to the registry beside it);
+#   3. verifies both as a consumer would;
+#   4. attaches forge-ml-remediator.digest to the GitHub release and opens the
+#      pin pull request that writes the digest into kcl/base.k
+#      (ML_REMEDIATOR_IMAGE). That PR is a `fix(ml)` title, so the next
+#      release carries it. docs/releasing.md, "The ML remediation executor
+#      image", records why the pin trails by one release.
+#
+# A digest is never replaced: a tag already pushed is reported and left as is.
+name: Release ML remediator image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "forge release whose executor image to publish (vX.Y.Z; its tag must exist)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+  pull-requests: write
+
+concurrency:
+  group: release-ml-remediator-${{ github.event.release.tag_name || inputs.version }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/reliant-labs/forge-ml-remediator
+  SIGNER_IDENTITY: '^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$'
+
+jobs:
+  image:
+    name: Build, sign and attest the executor image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          RAW: ${{ github.event.release.tag_name || inputs.version }}
+        run: |
+          TAG="v${RAW#v}"
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::version must look like vX.Y.Z (got: '$RAW')"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          case "$TAG" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        id: push
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            DIGEST="$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest}}' | jq -r .digest)"
+            echo "::notice::$IMAGE:$TAG already exists ($DIGEST); a published digest is never replaced"
+          else
+            DIGEST="$(scripts/build-ml-remediator-image.sh --push "$TAG" "$IMAGE" | tail -1)"
+          fi
+          echo "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::no digest ($DIGEST)"; exit 1; }
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "ref=$IMAGE:$TAG@$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - uses: sigstore/cosign-installer@v4
+
+      - name: Sign
+        env:
+          REF: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$REF"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Verify as a consumer would
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+        run: |
+          cosign verify "$REF" --certificate-identity-regexp "$SIGNER_IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+          gh attestation verify "oci://$REF" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners >/dev/null
+          for platform in linux/amd64 linux/arm64; do
+            docker buildx imagetools inspect "$REF" --format '{{json .Manifest}}' | jq -e --arg p "${platform#linux/}" \
+              'any(.manifests[]; .platform.architecture == $p)' >/dev/null || { echo "::error::no $platform image"; exit 1; }
+          done
+
+      - name: Attach the digest to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          echo "$REF" > "$RUNNER_TEMP/forge-ml-remediator.digest"
+          # No --clobber: a digest attached before is kept.
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP/forge-ml-remediator.digest" \
+            || echo "::notice::the release already carries forge-ml-remediator.digest"
+
+      - name: Open the pin pull request
+        if: ${{ steps.tag.outputs.prerelease != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          git fetch --depth=1 origin main
+          git checkout -B "release/ml-remediator-$TAG" FETCH_HEAD
+          sed -i -E "s|^ML_REMEDIATOR_IMAGE: str = \".*\"$|ML_REMEDIATOR_IMAGE: str = \"$REF\"|" kcl/base.k
+          if git diff --quiet; then
+            echo "::notice::kcl/base.k already pins $REF"
+            exit 0
+          fi
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -am "fix(ml): pin the forge-ml-remediator image of $TAG"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/release/ml-remediator-$TAG"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "release/ml-remediator-$TAG" \
+            --title "fix(ml): pin the forge-ml-remediator image of $TAG" \
+            --body "Pins ML_REMEDIATOR_IMAGE in kcl/base.k to \`$REF\`, built from $TAG, signed with cosign and attested by release-ml-remediator.yml (docs/releasing.md, \"The ML remediation executor image\")."

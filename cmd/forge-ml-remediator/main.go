@@ -36,6 +36,17 @@ const (
 	leaseName         = "forge-ml-remediator"
 )
 
+// Version is stamped by scripts/build-ml-remediator-image.sh
+// (-X main.Version=vX.Y.Z); unstamped, the module's build info answers.
+var Version string
+
+func version() string {
+	if Version != "" {
+		return Version
+	}
+	return buildinfo.Version()
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "forge-ml-remediator:", err)
@@ -52,10 +63,10 @@ func env(k, def string) string {
 
 func run() error {
 	probe := flag.String("health-probe-bind-address", ":8081", "the health probe address")
-	version := flag.Bool("version", false, "print the version and exit")
+	printVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
-	if *version {
-		fmt.Println(buildinfo.Version())
+	if *printVersion {
+		fmt.Println(version())
 		return nil
 	}
 	ctrl.SetLogger(zap.New())
@@ -68,7 +79,7 @@ func run() error {
 	ns := env("POD_NAMESPACE", "forge-ml-remediation")
 	identity := env("POD_NAME", "forge-ml-remediator")
 	cfg := ctrl.GetConfigOrDie()
-	cfg.UserAgent = "forge-ml-remediator/" + buildinfo.Version()
+	cfg.UserAgent = "forge-ml-remediator/" + version()
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:                  clientgoscheme.Scheme,
 		LeaderElection:          true,
@@ -85,7 +96,7 @@ func run() error {
 		return err
 	}
 	ex := &mlremediator.Executor{
-		Policy: policy, Version: buildinfo.Version(), Identity: identity, Namespace: ns,
+		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(),
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
 			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), TokenPath: tokenPath, KeyPath: keyPath},
@@ -104,7 +115,7 @@ func run() error {
 	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
 		return err
 	}
-	log.Info("starting", "version", buildinfo.Version(), "mode", policy.Mode, "cluster", policy.Cluster,
+	log.Info("starting", "version", version(), "mode", policy.Mode, "cluster", policy.Cluster,
 		"policy_digest", policy.Digest(), "control_plane", os.Getenv("FORGE_CONTROL_PLANE_URL") != "")
 	return mgr.Start(ctx)
 }

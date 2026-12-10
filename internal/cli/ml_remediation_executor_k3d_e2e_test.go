@@ -91,12 +91,6 @@ func (s *mlrStubCP) snapshot() (exchanges, pulls int, reports []mlremediator.Rep
 	return s.exchanges, s.pulls, append([]mlremediator.Report(nil), s.reports...)
 }
 
-func (s *mlrStubCP) setWork(w mlremediator.Work) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.work = w
-}
-
 // mlrCluster is a k3d cluster of two fake-GPU nodes in one pool, JobSet
 // v0.13.0, and a one-pod CPU JobSet `train` in namespace research.
 type mlrCluster struct {
@@ -373,7 +367,8 @@ func TestE2EMLRemediationExecutorRecommend(t *testing.T) {
 		}
 	}
 
-	// The cluster is unchanged.
+	// The cluster is unchanged, a few plan cycles after the proposals.
+	// forge:lint-disable-next-line forge-test-fixed-sleep: proving an absence (no cordon follows); there is no event to wait for
 	time.Sleep(5 * time.Second)
 	if u := strings.TrimSpace(c.kubectl("get", "node", node, "-o", "jsonpath={.spec.unschedulable}")); u == "true" {
 		t.Errorf("recommend cordoned %s", node)

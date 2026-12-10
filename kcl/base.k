@@ -239,8 +239,9 @@ CONTROL_PLANE_OTLP_FILE: str = "headers"
 # whole-directory, OPTIONAL Secret volume (the pod starts before the first
 # delivery, and the SDK falls back to its file fence until the token lands),
 # never subPath, so a renewal is picked up in place. The SDK reads the token
-# file named by FORGE_ML_LEDGER_TOKEN_FILE and the base URL from
-# FORGE_ML_LEDGER_URL (a secretKeyRef on the `url` key).
+# file named by FORGE_ML_LEDGER_TOKEN_FILE. Supply the non-secret base URL in
+# FORGE_ML_LEDGER_URL at pod startup, independently of Secret delivery: an
+# optional secretKeyRef env var cannot pick up a first delivery after startup.
 ML_LEDGER_VOLUME: str = "forge-ml-ledger"
 ML_LEDGER_DIR: str = "/var/run/secrets/forge/ml-ledger"
 ML_LEDGER_TOKEN_FILE: str = "token"

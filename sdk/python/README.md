@@ -200,8 +200,14 @@ is the control plane's training-run ledger, below.
 
 With a ledger configured, the control plane decides every publish
 ([forge docs/proposals/ml-training-ledger.md](../../docs/proposals/ml-training-ledger.md)).
-forge's training runtime sets the variables from an `ml_ledger_token`
-`forge.ControlPlaneSecret`; with no URL or no token file nothing changes.
+Set the non-secret `FORGE_ML_LEDGER_URL` at pod startup and point
+`FORGE_ML_LEDGER_TOKEN_FILE` at the token in an optional directory mount of an
+`ml_ledger_token` `forge.ControlPlaneSecret` (see the `deploy/training` skill).
+Do not source the URL from an optional Secret env var: it cannot pick up a first
+delivery after startup. The SDK reads configuration once, but re-reads the token
+on every call. In auto mode a missing token uses the file fence until delivery;
+the next save retries the ledger without restarting. With no URL or no token-file
+setting nothing changes.
 
 | Variable                     | Meaning                                                                     |
 | ---------------------------- | --------------------------------------------------------------------------- |

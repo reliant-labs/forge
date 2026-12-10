@@ -7343,7 +7343,10 @@ schema ControlPlaneSecret:
     a training run's checkpoints reaches only the pods that mount it by name.
     A training workload (a raw TrainJob in `forge.Manifests`, say) mounts the
     Secret as an optional directory volume at ML_LEDGER_DIR and sets
-    `FORGE_ML_LEDGER_TOKEN_FILE` and `FORGE_ML_LEDGER_URL` (the `url` key):
+    `FORGE_ML_LEDGER_TOKEN_FILE`. Set the non-secret `FORGE_ML_LEDGER_URL` to
+    the control plane's base URL independently at pod startup, not through an
+    optional secretKeyRef: env vars cannot pick up first delivery later.
+    Only the token needs the rotating Secret volume:
 
         forge.ControlPlaneSecret {
             name = "reliant-ml-ledger"

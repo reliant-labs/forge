@@ -238,6 +238,28 @@ def test_unreachable_ledger_degrades_to_the_file_fence_and_reconciles(tel, tmp_p
     assert not (root / "pending" / "step-1.json").exists()
 
 
+def test_first_token_delivery_activates_ledger_without_restarting(tel, tmp_path, ledger_env, fake):
+    # The URL and token path exist at startup, but the optional Secret has not
+    # been delivered. Keep the same run, client and configuration throughout.
+    tok = tmp_path / "ledger-token"
+    tok.unlink()
+    root = _root(tmp_path)
+    run = tel.init(attempt=1, checkpoint_root=root)
+    store = run.checkpoints
+    assert store.ledger_epoch is None and fake.calls == []
+    assert store.save(1, b"before delivery").fence == "file"
+    assert (root / "pending" / "step-1.json").exists()
+
+    # Simulate kubelet projecting the first token into the directory mount.
+    tok.write_text(TOKEN + "\n")
+    saved = store.save(2, b"after delivery")
+    assert saved.published and saved.fence == "ledger" and store.ledger_epoch == 1
+    assert {s for (_, s) in fake.ledger.published} == {1, 2}
+    assert fake.ledger.published[("run-uid", 1)]["fence"] == "ML_CHECKPOINT_FENCE_FILE"
+    assert not (root / "pending" / "step-1.json").exists()
+    run.close()
+
+
 def test_a_superseded_attempts_claim_is_orphaned_and_never_resumed(tel, tmp_path, ledger_env, fake):
     root = _root(tmp_path)
     ledger_env(url=_closed_port_url(), timeout="0")

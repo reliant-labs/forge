@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -26,7 +27,9 @@ import (
 // Metadata only. The builder reads the keys of transcriptKeys and nothing
 // else, even where a span carries prompt, completion or tool-argument content:
 // content capture is its own opt-in feature with its own storage and grant
-// (docs/proposals/llm-agent-observability.md §4).
+// (docs/proposals/llm-agent-observability.md §4). attachTranscriptContent
+// then fills step messages from that storage, through the backend's audited
+// content read, when the caller holds the env's obs:content:read grant.
 
 // transcriptKeys are the span attributes the transcript reads: an allowlist of
 // metadata keys, never content.
@@ -67,6 +70,25 @@ const transcriptContentNotCaptured = "not_captured"
 
 const transcriptNote = "metadata only: prompt, completion and tool-argument content is not captured; content capture is a later opt-in feature"
 
+// transcriptContentNotes are transcript.note for each transcript.content a
+// content read can leave; not_captured keeps transcriptNote.
+var transcriptContentNotes = map[obsbackend.GenAIContentState]string{
+	obsbackend.GenAIContentCaptured:     "captured content attached to its steps' messages; content reads are audited",
+	obsbackend.GenAIContentCaptureOff:   "metadata only: this env does not capture prompt, completion or tool-argument content (content capture is off)",
+	obsbackend.GenAIContentNoPermission: "metadata only: reading captured content needs the obs:content:read grant for this env; ask an org admin for it",
+	obsbackend.GenAIContentUnavailable:  "metadata only: captured content could not be read (this control plane may not serve content reads yet)",
+}
+
+// obsTranscriptMessage is one captured message of a step: a prompt, a
+// completion, a tool call's arguments or result.
+type obsTranscriptMessage struct {
+	Kind      string `json:"kind"`
+	Role      string `json:"role,omitempty"`
+	Index     int    `json:"index"`
+	Body      string `json:"body"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
 type obsTranscriptTokens struct {
 	Input      int64 `json:"input"`
 	Output     int64 `json:"output"`
@@ -104,11 +126,14 @@ type obsTranscriptStep struct {
 	CostUSD    *float64 `json:"cost_usd,omitempty"`
 	CostSource string   `json:"cost_source,omitempty"`
 	// Failed is an error status that is not a cancellation.
-	Failed        bool                 `json:"failed,omitempty"`
-	ErrorType     string               `json:"error_type,omitempty"`
-	Retries       int                  `json:"retries,omitempty"`
-	FinishReasons string               `json:"finish_reasons,omitempty"`
-	Children      []*obsTranscriptStep `json:"children,omitempty"`
+	Failed        bool   `json:"failed,omitempty"`
+	ErrorType     string `json:"error_type,omitempty"`
+	Retries       int    `json:"retries,omitempty"`
+	FinishReasons string `json:"finish_reasons,omitempty"`
+	// Messages are the step's captured content, only when
+	// transcript.content is "captured".
+	Messages []obsTranscriptMessage `json:"messages,omitempty"`
+	Children []*obsTranscriptStep   `json:"children,omitempty"`
 }
 
 type obsTranscriptTotals struct {
@@ -146,15 +171,63 @@ type obsTraceTranscriptDoc struct {
 	// Conventions are the forge.ai.convention values seen: where the
 	// canonical keys came from (genai, openinference, openllmetry).
 	Conventions []string `json:"conventions"`
-	// Content is "not_captured": no step carries message content.
+	// Content is whether steps carry message content: "captured", else
+	// why not: "not_captured", "capture_off", "no_permission",
+	// "unavailable" (obsbackend.GenAIContentState).
 	Content string `json:"content"`
 	Note    string `json:"note"`
+	// ContentTruncated says the control plane capped the messages read.
+	ContentTruncated bool `json:"content_truncated,omitempty"`
 	// Truncated says the trace was read only in part, so steps past the
 	// read are missing (the document's spans_read / read_until_ms say where
 	// it stopped).
 	Truncated bool                 `json:"truncated,omitempty"`
 	Totals    obsTranscriptTotals  `json:"totals"`
 	Steps     []*obsTranscriptStep `json:"steps"`
+}
+
+// attachTranscriptContent reads the transcript's captured content through b
+// and attaches it to the steps whose spans carry it. A backend with no content
+// reader, and any failure, leave the transcript metadata only: content is
+// never what fails the command.
+func attachTranscriptContent(ctx context.Context, b obsbackend.Backend, n obsbackend.Narrow, traceID string, doc *obsTraceTranscriptDoc) {
+	r, ok := b.(obsbackend.GenAIContentReader)
+	if !ok || len(doc.Steps) == 0 {
+		return
+	}
+	bySpan := map[string]*obsTranscriptStep{}
+	var ids []string
+	var walk func([]*obsTranscriptStep)
+	walk = func(steps []*obsTranscriptStep) {
+		for _, st := range steps {
+			if bySpan[st.SpanID] == nil {
+				bySpan[st.SpanID] = st
+				ids = append(ids, st.SpanID)
+			}
+			walk(st.Children)
+		}
+	}
+	walk(doc.Steps)
+	res, err := r.GenAIContent(ctx, obsbackend.GenAIContentRequest{Narrow: n, TraceID: traceID, SpanIDs: ids, Reason: "forge obs trace --transcript"})
+	state := res.State
+	if err != nil || state == "" {
+		state = obsbackend.GenAIContentUnavailable
+	}
+	doc.Content = string(state)
+	if note, ok := transcriptContentNotes[state]; ok {
+		doc.Note = note
+	}
+	if state != obsbackend.GenAIContentCaptured {
+		return
+	}
+	doc.ContentTruncated = res.Truncated
+	items := append([]obsbackend.GenAIContentItem(nil), res.Items...)
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Index < items[j].Index })
+	for _, it := range items {
+		if st := bySpan[it.SpanID]; st != nil {
+			st.Messages = append(st.Messages, obsTranscriptMessage{Kind: it.Kind, Role: it.Role, Index: it.Index, Body: it.Body, Truncated: it.Truncated})
+		}
+	}
 }
 
 // hasGenAISpans reports whether any span is a GenAI span: the lens's switch.
@@ -417,6 +490,9 @@ func renderTranscript(w io.Writer, doc obsTraceDoc) {
 		if len(who) > 0 {
 			fmt.Fprintln(w, strings.Join(who, "  "))
 		}
+		if t.Content == string(obsbackend.GenAIContentCaptured) {
+			fmt.Fprintln(w, "content: captured messages are shown under their steps; every content read is audited")
+		}
 		fmt.Fprintln(w)
 		for _, st := range t.Steps {
 			renderTranscriptStep(w, st, "", true)
@@ -424,6 +500,9 @@ func renderTranscript(w io.Writer, doc obsTraceDoc) {
 		fmt.Fprintf(w, "\n%s\n", transcriptTotalsLine(t.Totals))
 	}
 	fmt.Fprintf(w, "(%s)\n", t.Note)
+	if t.ContentTruncated {
+		fmt.Fprintln(w, "(the control plane capped the messages returned: later messages are not shown)")
+	}
 	if t.Truncated {
 		fmt.Fprintf(w, "(read the first %s spans by start time, up to +%s: steps that start after it are not in the transcript)\n",
 			thousands(doc.SpansRead), ms(doc.ReadUntilMs))
@@ -479,6 +558,19 @@ func renderTranscriptStep(w io.Writer, st *obsTranscriptStep, indent string, roo
 	child := indent
 	if !root {
 		child += "   "
+	}
+	for _, m := range st.Messages {
+		head := m.Kind
+		if m.Role != "" {
+			head += " " + m.Role
+		}
+		if m.Truncated {
+			head += " (truncated)"
+		}
+		fmt.Fprintf(w, "%s  │ %s:\n", child, head)
+		for _, line := range strings.Split(m.Body, "\n") {
+			fmt.Fprintf(w, "%s  │   %s\n", child, line)
+		}
 	}
 	for _, c := range st.Children {
 		renderTranscriptStep(w, c, child, false)

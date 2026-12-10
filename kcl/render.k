@@ -54,6 +54,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     ml_remediation[]          the declared remediation policies
                               (kcl/ml.k Remediation), one per stack that
                               declares one, present only when declared
+    ml_spares[]               the declared hot spares (kcl/ml.k Spares),
+                              one per forge.Spares, present only when declared
     evals[]                   the declared eval suites (kcl/eval.k EvalSuite),
                               present only when declared
     manifests[]               the applyable stream: RuntimeClasses,
@@ -3766,6 +3768,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + _namespaces(b, entities) \
         + _ml_namespaces_of(b, entities) \
         + (_ml_remediation_config_maps(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
+        + (_ml_spare_manifests(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
@@ -3902,6 +3905,10 @@ render = lambda bundle: Bundle -> any {
         # renders as before.
         if _ml_remediation_render(bundle.ml_stacks):
             "ml_remediation": _ml_remediation_render(bundle.ml_stacks)
+        # The declared hot spares (kcl/ml.k Spares), one per forge.Spares.
+        # Absent when none, so an env without renders as before.
+        if _ml_spares_render(bundle.ml_stacks):
+            "ml_spares": _ml_spares_render(bundle.ml_stacks)
         # The declared models (kcl/ml.k Model), which every release cut
         # records by digest. Absent when none, so an env without renders as before.
         if bundle.models:

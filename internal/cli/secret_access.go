@@ -247,6 +247,9 @@ func verifyRecordedBinding(ctx context.Context, acc hostedSecretAccess, envName,
 		} else {
 			missing = append(missing, "entry")
 		}
+		// No entry carries the requested source, so a source-scoped deny would
+		// match nothing; the unscoped one revokes whatever the server stored.
+		denyCmd = accessScope{}.denyCommand(envName, name, project, workflow)
 	default:
 		if scope.Digest != "" && found.DefinitionDigest != scope.Digest {
 			missing = append(missing, "digest")
@@ -463,9 +466,8 @@ Narrow an entry with any of:
                        in the project's repository, named by --path <repo
                        path>: relative and clean, with no '..', './', '//' or trailing '/').
   --digest wfc1:…      the digest of a workflow version (wfc1:, then 64
-                       lower-case hex digits; needs --source). Reliant's
-                       wrapper can fill it in for you. Editing the workflow
-                       then needs a new allow.
+                       lower-case hex digits; needs --source). Editing the
+                       workflow then needs a new allow.
 
 An allow never drops a binding you leave out; values you give replace the old
 ones. To remove a binding, deny the entry and allow it again. Only one entry
@@ -492,7 +494,7 @@ lists.`,
 	addAccessPrincipalFlags(cmd, &workflow, &project)
 	addAccessSourceFlags(cmd, &scope)
 	cmd.Flags().StringArrayVar(&scope.Hosts, "host", nil, "Host the secret may be sent to (repeatable, 1-20; exact name, no wildcard or port)")
-	cmd.Flags().StringVar(&scope.Digest, "digest", "", "Digest of a workflow version (wfc1:<64 lower-case hex>; needs --source). Reliant's wrapper can fill it in for you")
+	cmd.Flags().StringVar(&scope.Digest, "digest", "", "Digest of a workflow version (wfc1:<64 lower-case hex>; needs --source)")
 	return cmd
 }
 

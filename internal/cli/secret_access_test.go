@@ -813,8 +813,8 @@ func TestSecretAllowFailsWhenOldServerDropsTheBinding(t *testing.T) {
 		denyCmd string
 	}{
 		{"hosts", []string{"--host", "api.example.com"}, "hosts", "forge secret deny --env prod --workflow gtm --project proj-1 K"},
-		{"source", []string{"--source", "account", "--workflow-id", "d1"}, "source", "forge secret deny --env prod --workflow gtm --project proj-1 --source account --workflow-id d1 K"},
-		{"source, digest and hosts", []string{"--source", "project", "--path", "wf/gtm.yaml", "--digest", digest, "--host", "api.example.com"}, "source", "forge secret deny --env prod --workflow gtm --project proj-1 --source project --path wf/gtm.yaml K"},
+		{"source", []string{"--source", "account", "--workflow-id", "d1"}, "source", "forge secret deny --env prod --workflow gtm --project proj-1 K"},
+		{"source, digest and hosts", []string{"--source", "project", "--path", "wf/gtm.yaml", "--digest", digest, "--host", "api.example.com"}, "source", "forge secret deny --env prod --workflow gtm --project proj-1 K"},
 		{"non-ASCII host", []string{"--host", "bücher.example"}, "hosts", "forge secret deny --env prod --workflow gtm --project proj-1 K"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1010,5 +1010,36 @@ func TestSecretAllowRepeatedFlagErrorsNamePosition(t *testing.T) {
 	_, err := runSecretCLI(t, allowArgs("--host", "api.example.com", "--host", "a_b.example.com", "--host", "x.example.com")...)
 	if err == nil || !strings.Contains(err.Error(), "--host #2: not a valid host name") {
 		t.Errorf("err = %v, want --host #2 and the rule", err)
+	}
+}
+
+// stubAccess serves a fixed access list to verifyRecordedBinding.
+type stubAccess struct {
+	hostedSecretAccess
+	entries []secretAccessEntry
+}
+
+func (s stubAccess) Access(context.Context, string) ([]secretAccessEntry, error) {
+	return s.entries, nil
+}
+
+// With no entry for the requested source a scoped deny would match nothing, so
+// the guard prints the unscoped deny; with the entry present but unpinned, the
+// scoped one is exact.
+func TestBindingGuardDenySuggestion(t *testing.T) {
+	scope := accessScope{Source: workflowSourceAccount, WorkflowID: "d1", Hosts: []string{"api.example.com"}}
+	const scoped = "--source account --workflow-id d1"
+	base := secretAccessEntry{SecretName: "K", ProjectID: "proj-1", WorkflowName: "gtm"}
+
+	err := verifyRecordedBinding(context.Background(), stubAccess{entries: []secretAccessEntry{base}}, "prod", "K", "proj-1", "gtm", scope)
+	if err == nil || strings.Contains(err.Error(), scoped) || !strings.Contains(err.Error(), "forge secret deny --env prod --workflow gtm --project proj-1 K") {
+		t.Errorf("no entry for the source: err = %v, want the unscoped deny", err)
+	}
+
+	bound := base
+	bound.WorkflowSource, bound.WorkflowRef = workflowSourceAccount, "d1"
+	err = verifyRecordedBinding(context.Background(), stubAccess{entries: []secretAccessEntry{bound}}, "prod", "K", "proj-1", "gtm", scope)
+	if err == nil || !strings.Contains(err.Error(), "not recorded: hosts") || !strings.Contains(err.Error(), scoped) {
+		t.Errorf("entry present without hosts: err = %v, want the source-scoped deny", err)
 	}
 }

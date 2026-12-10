@@ -438,6 +438,15 @@ func (s DatabaseSynchronous) WithDefaults() DatabaseSynchronous {
 	return s
 }
 
+// StorageIsDefault reports whether s leaves its volume to forge: no
+// storageGiB, or exactly DefaultDatabaseStorageGiB, which the generated KCL
+// renders for a database that declares none, with no autogrow. A plan that
+// provisions its own volume (the claimable plan) reads it as undeclared, as
+// Resources.IsDefault does for a workload.
+func (s ManagedDatabaseSpec) StorageIsDefault() bool {
+	return s.StorageAutogrow == nil && (s.StorageGiB == 0 || s.StorageGiB == DefaultDatabaseStorageGiB)
+}
+
 // WithDefaults fills every unset field. Out-of-range values are left for
 // Validate to refuse rather than silently clamped. control-plane clamped
 // them, which meant a declaration of 50 instances deployed as 3 with no

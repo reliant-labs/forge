@@ -195,6 +195,10 @@ type ClaimableLimits struct {
 	MaxKeyValueStores               int32 `json:"maxKeyValueStores,omitempty"`
 	KeyValueStoreMemoryMib          int32 `json:"keyValueStoreMemoryMib,omitempty"`
 	KeyValueStoreDeclaredStorageGib int32 `json:"keyValueStoreDeclaredStorageGib,omitempty"`
+	// SizesUndeclared is true when the platform admits a workload that
+	// declares no resources, and a database that declares no storage, at the
+	// plan's own size. A control plane that predates it sends nothing: false.
+	SizesUndeclared bool `json:"sizesUndeclared,omitempty"`
 }
 
 // ClaimableAPI is the unauthenticated half of the ClaimableService. A seam so

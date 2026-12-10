@@ -159,5 +159,7 @@ func limitsFromWire(w cloud.ClaimableLimits) deploy.ClaimableLimits {
 		MaxKeyValueStores:               int(w.MaxKeyValueStores),
 		KeyValueStoreMemoryBytes:        int64(w.KeyValueStoreMemoryMib) << 20,
 		KeyValueStoreDeclaredStorageGiB: w.KeyValueStoreDeclaredStorageGib,
+
+		SizesUndeclared: w.SizesUndeclared,
 	}
 }

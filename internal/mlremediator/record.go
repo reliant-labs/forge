@@ -1,0 +1,235 @@
+package mlremediator
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/reliant-labs/forge/pkg/mlremediate"
+)
+
+// The executor's local record (R6): a Kubernetes Event per reported
+// transition, on the Node (and, for a run action, on the run's JobSet), so
+// `kubectl describe` shows what was done even when the control plane never
+// heard of it.
+const (
+	// EventReason is the reason of every Event the executor writes.
+	EventReason = "ForgeRemediation"
+	// EventSource is the reporting component of those Events.
+	EventSource = "forge-ml-remediator"
+	// AnnotationReport holds the report's JSON on its Event, so a restarted
+	// executor can replay it with its original occurrence id.
+	AnnotationReport = "forge.dev/remediation-report"
+	// AnnotationTransition and AnnotationOccurrence name the transition and
+	// its occurrence id, for a person reading the Event.
+	AnnotationTransition = "forge.dev/remediation-transition"
+	AnnotationOccurrence = "forge.dev/remediation-occurrence"
+	// AnnotationHalted is set on the executor's Lease while a budget halt
+	// holds (R7); removing it resumes the executor.
+	AnnotationHalted = "forge.dev/remediation-halted"
+)
+
+// eventName is deterministic in the report's key, so recording the same
+// transition twice creates one Event (the second Create is AlreadyExists).
+func eventName(r Report, subject string) string {
+	sum := sha256.Sum256([]byte(r.Key() + "\x00" + subject))
+	return "forge-remediation." + hex.EncodeToString(sum[:])[:24]
+}
+
+// Recorder writes and replays the local record.
+type Recorder struct {
+	Kube kubernetes.Interface
+}
+
+// Record writes the report's Events: on the Node (namespace "default", as
+// kubectl does for a cluster-scoped object) and, for a run action, on the
+// run's JobSet or Job in its namespace.
+func (rec Recorder) Record(ctx context.Context, r Report) error {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	msg := fmt.Sprintf("%s %s %s: %s", r.Transition, r.Action.Do, r.Action.ID, r.Action.Reason)
+	if r.Reason != "" {
+		msg += " (" + r.Reason + ")"
+	}
+	if len(msg) > 1024 {
+		msg = msg[:1024]
+	}
+	typ := corev1.EventTypeNormal
+	if r.Transition == TransitionFailed || r.Transition == TransitionSuppressed {
+		typ = corev1.EventTypeWarning
+	}
+	targets := []corev1.ObjectReference{{Kind: "Node", Name: r.Action.Subject.Name, APIVersion: "v1"}}
+	if run := r.Action.Run; run != nil {
+		ref := corev1.ObjectReference{Kind: run.Kind, Name: run.Name, Namespace: run.Namespace, UID: typesUID(run.UID)}
+		if run.Kind == "JobSet" {
+			ref.APIVersion = "jobset.x-k8s.io/v1alpha2"
+		} else {
+			ref.APIVersion = "batch/v1"
+		}
+		targets = append(targets, ref)
+	}
+	at := metav1.NewTime(r.At)
+	for i, t := range targets {
+		ns := t.Namespace
+		if ns == "" {
+			ns = metav1.NamespaceDefault
+		}
+		ann := map[string]string{
+			mlremediate.AnnotationRemediation: r.Action.ID,
+			AnnotationTransition:              r.Transition,
+			AnnotationOccurrence:              r.OccurrenceID,
+		}
+		// The replayable copy rides the first Event only.
+		if i == 0 {
+			ann[AnnotationReport] = string(body)
+		}
+		ev := &corev1.Event{
+			ObjectMeta:          metav1.ObjectMeta{Name: eventName(r, t.Kind+"/"+t.Name), Namespace: ns, Annotations: ann},
+			InvolvedObject:      t,
+			Reason:              EventReason,
+			Message:             msg,
+			Type:                typ,
+			Source:              corev1.EventSource{Component: EventSource},
+			ReportingController: "forge.dev/" + EventSource,
+			ReportingInstance:   EventSource,
+			Action:              r.Action.Do,
+			FirstTimestamp:      at,
+			LastTimestamp:       at,
+			Count:               1,
+		}
+		if _, err := rec.Kube.CoreV1().Events(ns).Create(ctx, ev, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("record %s on %s %s: %w", r.Key(), t.Kind, t.Name, err)
+		}
+	}
+	return nil
+}
+
+// Replay reads back every report the executor recorded that the cluster
+// still holds. Events expire (the API server's --event-ttl, one hour by
+// default), so this is best effort: a report whose Event expired before it
+// reached the control plane is lost.
+func (rec Recorder) Replay(ctx context.Context) ([]Report, error) {
+	var out []Report
+	opts := metav1.ListOptions{FieldSelector: fields.OneTermEqualSelector("reason", EventReason).String(), Limit: 500}
+	for {
+		l, err := rec.Kube.CoreV1().Events(metav1.NamespaceAll).List(ctx, opts)
+		if err != nil {
+			return out, fmt.Errorf("list %s events: %w", EventReason, err)
+		}
+		for _, ev := range l.Items {
+			raw := ev.Annotations[AnnotationReport]
+			if raw == "" || ev.Source.Component != EventSource {
+				continue
+			}
+			var r Report
+			if json.Unmarshal([]byte(raw), &r) == nil && r.Action.ID != "" {
+				out = append(out, r)
+			}
+		}
+		if opts.Continue = l.Continue; opts.Continue == "" {
+			break
+		}
+	}
+	return out, nil
+}
+
+// Buffer holds reports not yet accepted by the control plane, bounded: past
+// Max the oldest is dropped (it is still in its Event, for a later replay).
+type Buffer struct {
+	Max int
+
+	mu      sync.Mutex
+	pending []Report
+	queued  map[string]bool
+	dropped int
+}
+
+// Add queues a report unless one with its key is queued already.
+func (b *Buffer) Add(r Report) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.queued == nil {
+		b.queued = map[string]bool{}
+	}
+	if b.queued[r.Key()] {
+		return
+	}
+	max := b.Max
+	if max <= 0 {
+		max = 1024
+	}
+	for len(b.pending) >= max {
+		delete(b.queued, b.pending[0].Key())
+		b.pending = b.pending[1:]
+		b.dropped++
+	}
+	b.pending = append(b.pending, r)
+	b.queued[r.Key()] = true
+}
+
+// Peek returns up to n queued reports, oldest first.
+func (b *Buffer) Peek(n int) []Report {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n > len(b.pending) {
+		n = len(b.pending)
+	}
+	return append([]Report(nil), b.pending[:n]...)
+}
+
+// Ack removes reports the control plane accepted.
+func (b *Buffer) Ack(rs []Report) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	done := map[string]bool{}
+	for _, r := range rs {
+		done[r.Key()] = true
+	}
+	kept := b.pending[:0]
+	for _, r := range b.pending {
+		if done[r.Key()] {
+			delete(b.queued, r.Key())
+			continue
+		}
+		kept = append(kept, r)
+	}
+	b.pending = kept
+}
+
+// Len and Dropped are for logs and tests.
+func (b *Buffer) Len() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.pending)
+}
+
+func (b *Buffer) Dropped() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.dropped
+}
+
+// recentOf turns applied reports into the planner's Recent (the budget and
+// max_cordoned count from the local record, §4.1).
+func recentOf(rs []Report, now time.Time) []mlremediate.Recent {
+	var out []mlremediate.Recent
+	for _, r := range rs {
+		if r.Transition != TransitionApplied || now.Sub(r.At) > time.Hour {
+			continue
+		}
+		out = append(out, mlremediate.Recent{ID: r.Action.ID, Do: r.Action.Do, Subject: r.Action.Subject, At: r.At})
+	}
+	return out
+}

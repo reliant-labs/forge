@@ -1,0 +1,341 @@
+package mlremediator
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-logr/logr"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/reliant-labs/forge/pkg/mlremediate"
+)
+
+// stubCP is a control plane that records what the executor sent.
+type stubCP struct {
+	mu        sync.Mutex
+	exchanges []exchangeRequest
+	pulls     []pullRequest
+	reports   []Report
+	auth      []string
+	work      Work
+	failNext  int
+}
+
+func (s *stubCP) handler(t *testing.T) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.failNext > 0 && !strings.HasSuffix(r.URL.Path, "ExchangeFederatedToken") {
+			s.failNext--
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"code":"unavailable","message":"down"}`))
+			return
+		}
+		switch "/" + strings.TrimPrefix(r.URL.Path, "/") {
+		case "/" + procExchange:
+			var req exchangeRequest
+			_ = json.Unmarshal(body, &req)
+			s.exchanges = append(s.exchanges, req)
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_x", "expiresAt": time.Now().Add(15 * time.Minute), "orgId": "org-1"})
+		case "/" + procPull:
+			s.auth = append(s.auth, r.Header.Get("Authorization"))
+			var req pullRequest
+			_ = json.Unmarshal(body, &req)
+			s.pulls = append(s.pulls, req)
+			_ = json.NewEncoder(w).Encode(s.work)
+		case "/" + procReport:
+			s.auth = append(s.auth, r.Header.Get("Authorization"))
+			var req reportRequest
+			if err := json.Unmarshal(body, &req); err != nil {
+				t.Errorf("report body: %v", err)
+			}
+			s.reports = append(s.reports, req.Reports...)
+			_ = json.NewEncoder(w).Encode(map[string]any{"accepted": len(req.Reports)})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+func gpuNode(name string, bad bool) *corev1.Node {
+	n := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{"cloud.google.com/gke-nodepool": "gpu"}}}
+	n.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}
+	if bad {
+		n.Status.Conditions = append(n.Status.Conditions, corev1.NodeCondition{Type: "GPUProblem", Status: corev1.ConditionTrue, Reason: "Xid79"})
+	}
+	return n
+}
+
+func runPod(name, node string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "research", UID: typesUID("pod-" + name), Labels: map[string]string{
+			mlremediate.LabelJobSetUID: "js-uid", mlremediate.LabelJobSetName: "train", mlremediate.LabelRestartAttempt: "0"}},
+		Spec:   corev1.PodSpec{NodeName: node},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+}
+
+func newTestExecutor(t *testing.T, cp *stubCP, objs ...runtime.Object) (*Executor, *kubefake.Clientset) {
+	t.Helper()
+	dir := t.TempDir()
+	tok := filepath.Join(dir, "token")
+	if err := os.WriteFile(tok, []byte("sa-jwt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(cp.handler(t))
+	t.Cleanup(srv.Close)
+	reader := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithRuntimeObjects(objs...).Build()
+	kube := kubefake.NewSimpleClientset()
+	p := mlremediate.DefaultPolicy("k3d-x")
+	e := &Executor{Policy: p, Version: "v1.2.3", Identity: "pod-a", Namespace: "forge-ml-remediation",
+		Reader: reader, Kube: kube, Log: logr.Discard(),
+		CP:  &Client{BaseURL: srv.URL, ClusterID: "gpu", TokenPath: tok, KeyPath: filepath.Join(dir, "absent")},
+		Now: func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) }}
+	if err := e.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return e, kube
+}
+
+// In recommend a GPU fault becomes proposed reports with the planner's ids,
+// one Event each, and nothing on the cluster changes.
+func TestPlanOnce_RecommendProposesAndRecordsOnlyEvents(t *testing.T) {
+	cp := &stubCP{}
+	nodes := []runtime.Object{gpuNode("a", true), gpuNode("b", false), runPod("w-0", "a"), runPod("w-1", "a")}
+	e, kube := newTestExecutor(t, cp, nodes...)
+	ctx := context.Background()
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Flush(ctx)
+
+	in, _ := e.Input(ctx)
+	want := mlremediate.Plan(in)
+	if len(cp.reports) != len(want.Actions) || len(want.Actions) != 3 {
+		t.Fatalf("reports %d, plan %d (want 3: cordon, replace, resume)", len(cp.reports), len(want.Actions))
+	}
+	for i, r := range cp.reports {
+		if r.Action.ID != want.Actions[i].ID || r.Transition != TransitionProposed || r.OccurrenceID != OccurrenceOnce {
+			t.Errorf("report %d = %s %s %s, want %s proposed once", i, r.Action.ID, r.Transition, r.OccurrenceID, want.Actions[i].ID)
+		}
+	}
+	if len(cp.exchanges) != 1 || cp.exchanges[0].Provider != ProviderClusterServiceAccount || cp.exchanges[0].IDToken != "sa-jwt" ||
+		cp.exchanges[0].ClusterID != "gpu" || len(cp.exchanges[0].Scopes) != 1 || cp.exchanges[0].Scopes[0] != "ml:remediate" {
+		t.Errorf("exchange = %+v", cp.exchanges)
+	}
+	for _, a := range cp.auth {
+		if a != "Bearer rlat_x" {
+			t.Errorf("authorization %q", a)
+		}
+	}
+
+	// Only Events were written: every action recorded used Create on events.
+	for _, act := range kube.Actions() {
+		if act.GetVerb() != "create" || act.GetResource().Resource != "events" {
+			t.Errorf("recommend wrote %s %s", act.GetVerb(), act.GetResource().Resource)
+		}
+	}
+	evs, _ := kube.CoreV1().Events("").List(ctx, metav1.ListOptions{})
+	// cordon on the node; replace and resume on the node and the JobSet.
+	if len(evs.Items) != 5 {
+		t.Errorf("events = %d, want 5", len(evs.Items))
+	}
+
+	// A second plan of the same situation reports nothing new.
+	cp.reports = nil
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Flush(ctx)
+	if len(cp.reports) != 0 {
+		t.Errorf("replanning re-reported %d", len(cp.reports))
+	}
+}
+
+// A restarted executor replays its Events with the original occurrence ids
+// and reports them again (the server dedupes), without emitting new ones.
+func TestReplay_ReusesOccurrenceIDs(t *testing.T) {
+	cp := &stubCP{}
+	e, kube := newTestExecutor(t, cp, gpuNode("a", true), gpuNode("b", false), runPod("w-0", "a"))
+	ctx := context.Background()
+	failed := Report{Action: mlremediate.Action{ID: "act-1", Do: "replace", Subject: mlremediate.Subject{Kind: "Node", Name: "a"}},
+		Transition: TransitionFailed, OccurrenceID: "8c1e0f3e-occ", Reason: "stale", At: e.now()}
+	e.Emit(ctx, failed)
+
+	e2 := &Executor{Policy: e.Policy, Reader: e.Reader, Kube: kube, CP: e.CP, Log: logr.Discard(), Now: e.Now}
+	if err := e2.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := e2.recorder.Replay(ctx)
+	if err != nil || len(rs) != 1 || rs[0].Key() != failed.Key() {
+		t.Fatalf("replay = %+v, %v", rs, err)
+	}
+	// Start's replay path: queued once, then flushed.
+	runCtx, cancel := context.WithCancel(ctx)
+	e2.Debounce = time.Millisecond
+	e2.CP = &Client{} // offline: Start must not block on the network
+	done := make(chan struct{})
+	go func() { _ = e2.Start(runCtx); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for e2.Queued() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	found := false
+	for _, r := range e2.History() {
+		if r.Key() == failed.Key() {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the replayed report is not in the history")
+	}
+	e2.CP = e.CP
+	e2.Flush(ctx)
+	got := 0
+	for _, r := range cp.reports {
+		if r.Key() == failed.Key() {
+			got++
+		}
+	}
+	if got != 1 {
+		t.Errorf("replayed report sent %d times, want 1", got)
+	}
+}
+
+func TestBuffer_BoundedAndDeduped(t *testing.T) {
+	b := Buffer{Max: 2}
+	mk := func(id string) Report {
+		return Report{Action: mlremediate.Action{ID: id}, Transition: TransitionProposed, OccurrenceID: OccurrenceOnce}
+	}
+	b.Add(mk("a"))
+	b.Add(mk("a"))
+	b.Add(mk("b"))
+	b.Add(mk("c"))
+	if b.Len() != 2 || b.Dropped() != 1 {
+		t.Fatalf("len %d dropped %d", b.Len(), b.Dropped())
+	}
+	got := b.Peek(10)
+	if got[0].Action.ID != "b" || got[1].Action.ID != "c" {
+		t.Errorf("kept %v", got)
+	}
+	b.Ack(got[:1])
+	if b.Len() != 1 || b.Peek(1)[0].Action.ID != "c" {
+		t.Errorf("after ack: %v", b.Peek(5))
+	}
+}
+
+// A failed send keeps the reports for the next flush.
+func TestFlush_KeepsReportsOnFailure(t *testing.T) {
+	cp := &stubCP{failNext: 1}
+	e, _ := newTestExecutor(t, cp, gpuNode("a", true), gpuNode("b", false))
+	ctx := context.Background()
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Flush(ctx)
+	if e.Queued() != 1 || len(cp.reports) != 0 {
+		t.Fatalf("queued %d sent %d after a failure", e.Queued(), len(cp.reports))
+	}
+	e.Flush(ctx)
+	if e.Queued() != 0 || len(cp.reports) != 1 {
+		t.Fatalf("queued %d sent %d after recovery", e.Queued(), len(cp.reports))
+	}
+}
+
+// The delivered key, when mounted, is used instead of the exchange (R3 b).
+func TestClient_KeyFallback(t *testing.T) {
+	cp := &stubCP{}
+	srv := httptest.NewServer(cp.handler(t))
+	defer srv.Close()
+	key := filepath.Join(t.TempDir(), "key")
+	_ = os.WriteFile(key, []byte("rlat_key"), 0o600)
+	c := &Client{BaseURL: srv.URL, ClusterID: "gpu", TokenPath: "/nonexistent", KeyPath: key}
+	if _, err := c.Pull(context.Background(), "", ExecutorInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cp.exchanges) != 0 || cp.auth[0] != "Bearer rlat_key" {
+		t.Errorf("exchanges %d auth %v", len(cp.exchanges), cp.auth)
+	}
+}
+
+func TestClient_PullCarriesTheSelfCheck(t *testing.T) {
+	cp := &stubCP{work: Work{Cursor: "c1", Signals: []Signal{{FindingID: "f", RuleID: "xid-drain-node", Node: "a"}}}}
+	e, _ := newTestExecutor(t, cp)
+	w, err := e.CP.Pull(context.Background(), "c0", ExecutorInfo{Version: "v1", PolicyDigest: "d", Mode: "recommend", Leader: "pod-a",
+		Permissions: []string{"list nodes"}})
+	if err != nil || w.Cursor != "c1" || len(w.Signals) != 1 {
+		t.Fatalf("pull = %+v, %v", w, err)
+	}
+	p := cp.pulls[0]
+	if p.Cursor != "c0" || p.ClusterID != "gpu" || p.Executor.Leader != "pod-a" || p.Executor.Permissions[0] != "list nodes" {
+		t.Errorf("pull request = %+v", p)
+	}
+	raw, _ := json.Marshal(p)
+	for _, k := range []string{`"clusterId"`, `"policyDigest"`, `"rbac"`, `"leader"`} {
+		if !strings.Contains(string(raw), k) {
+			t.Errorf("wire lacks %s: %s", k, raw)
+		}
+	}
+}
+
+// Pulled signals become findings, and a stale one (older than
+// signal_max_age) triggers nothing.
+func TestInput_SignalsBecomeFindings(t *testing.T) {
+	cp := &stubCP{}
+	e, _ := newTestExecutor(t, cp, gpuNode("a", false), gpuNode("b", false))
+	now := e.now()
+	e.signals = []Signal{{FindingID: "fresh", RuleID: "xid-drain-node", Node: "a", ObservedAt: now.Add(-time.Minute)},
+		{FindingID: "stale", RuleID: "xid-drain-node", Node: "b", ObservedAt: now.Add(-time.Hour)}}
+	in, err := e.Input(context.Background())
+	if err != nil || len(in.Findings) != 2 {
+		t.Fatalf("findings %v %v", in.Findings, err)
+	}
+	res := mlremediate.Plan(in)
+	if len(res.Actions) != 1 || res.Actions[0].Subject.Name != "a" {
+		t.Errorf("actions = %+v, want one cordon of a", res.Actions)
+	}
+}
+
+func TestFormatRules(t *testing.T) {
+	got := FormatRules([]authorizationv1.ResourceRule{
+		{Verbs: []string{"list", "watch"}, APIGroups: []string{""}, Resources: []string{"nodes"}},
+		{Verbs: []string{"get"}, APIGroups: []string{"coordination.k8s.io"}, Resources: []string{"leases"}, ResourceNames: []string{"forge-ml-remediator"}},
+	}, "ns")
+	want := []string{"get leases.coordination.k8s.io:forge-ml-remediator -n ns", "list nodes -n ns", "watch nodes -n ns"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("FormatRules = %v, want %v", got, want)
+	}
+}
+
+func TestLoadPolicy(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "p.json")
+	b, _ := json.Marshal(mlremediate.DefaultPolicy("ctx"))
+	_ = os.WriteFile(good, b, 0o600)
+	if p, err := LoadPolicy(good); err != nil || p.Cluster != "ctx" {
+		t.Fatalf("LoadPolicy = %+v, %v", p, err)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	_ = os.WriteFile(bad, []byte(`{"schema":"nope"}`), 0o600)
+	if _, err := LoadPolicy(bad); err == nil {
+		t.Error("an invalid policy loaded")
+	}
+}

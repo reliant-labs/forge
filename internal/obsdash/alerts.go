@@ -77,6 +77,8 @@ type AlertInput struct {
 	// (alerts_remediation.go). An env's fact like UptimeChecks: the resolver
 	// sets it, and the generated file never records it.
 	Remediation bool `json:"-"`
+	// RemediationClusters limits remediation log queries to the env's active policies.
+	RemediationClusters []string `json:"-"`
 }
 
 // AlertCron is one cron job the cron defaults watch: its forge name, and

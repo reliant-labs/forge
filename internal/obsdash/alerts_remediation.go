@@ -1,6 +1,9 @@
 package obsdash
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // The ML remediation defaults (docs/proposals/ml-remediation.md §7.4): an env
 // that declares forge.Remediation in a mode other than off is told when the
@@ -81,7 +84,7 @@ func init() { alertDefs = append(alertDefs, remediationAlertDefs...) }
 // (cluster, rule, action, subject) when perAction, else per cluster, and only
 // those whose reason is reason when it is set.
 func remediationEventSQL(event, reason string, perAction bool) func(string, AlertInput, map[string]float64) string {
-	return func(_ string, _ AlertInput, p map[string]float64) string {
+	return func(_ string, in AlertInput, p map[string]float64) string {
 		cols := "LogAttributes['cluster_id'] AS cluster_id"
 		group := "cluster_id"
 		if perAction {
@@ -89,6 +92,15 @@ func remediationEventSQL(event, reason string, perAction bool) func(string, Aler
 			group += ", rule, action, subject"
 		}
 		cond := "LogAttributes['event.name'] = " + sqlQuote(event)
+		var clusters []string
+		for _, cluster := range in.RemediationClusters {
+			clusters = append(clusters, sqlQuote(cluster))
+		}
+		if len(clusters) == 0 {
+			cond += "\n  AND 0 = 1"
+		} else {
+			cond += "\n  AND LogAttributes['cluster_id'] IN (" + strings.Join(clusters, ", ") + ")"
+		}
 		if reason != "" {
 			cond += "\n  AND LogAttributes['reason'] = " + sqlQuote(reason)
 		}

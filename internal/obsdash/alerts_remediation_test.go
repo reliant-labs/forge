@@ -6,7 +6,7 @@ import (
 )
 
 func TestGoldenRemediationAlertSQL(t *testing.T) {
-	rules, _, err := ResolveEnvAlertDefaultsFor(AlertInput{Remediation: true}, "prod", nil, nil)
+	rules, _, err := ResolveEnvAlertDefaultsFor(AlertInput{Remediation: true, RemediationClusters: []string{"cluster-a", "cluster-b"}}, "prod", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

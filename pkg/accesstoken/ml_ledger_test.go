@@ -18,10 +18,10 @@ func TestMLLedgerScope_ParseAndIsInTheClosedSet(t *testing.T) {
 	if RequiresActingUser(ScopeMLLedger) || RegistryOnly(ScopeMLLedger) || IsOAuthClientScope(ScopeMLLedger) {
 		t.Error("ml:ledger acts as a person, is registry-only or is an OAuth client scope")
 	}
-	// Appended last, so a store's CHECK, which lists the set in this order,
-	// moves no existing member.
-	if AllScopes[len(AllScopes)-1] != ScopeMLLedger || slices.Index(AllScopes, ScopeMLLedger) != len(AllScopes)-1 {
-		t.Errorf("ml:ledger is not appended last: %v", AllScopes)
+	// Appended after obs:content:read, so a store's CHECK, which lists the
+	// set in this order, moves no existing member. secret:use came after it.
+	if i := slices.Index(AllScopes, ScopeMLLedger); i < 1 || AllScopes[i-1] != ScopeObsContentRead {
+		t.Errorf("ml:ledger is not appended after obs:content:read: %v", AllScopes)
 	}
 }
 

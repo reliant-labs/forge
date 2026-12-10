@@ -7,6 +7,7 @@ SELECT LogAttributes['cluster_id'] AS cluster_id,
 FROM otel_logs
 WHERE Timestamp >= now() - INTERVAL 30 MINUTE
   AND LogAttributes['event.name'] = 'ml.remediation.failed'
+  AND LogAttributes['cluster_id'] IN ('cluster-a', 'cluster-b')
 GROUP BY cluster_id, rule, action, subject
 HAVING value >= 1
 ORDER BY cluster_id, rule, action, subject
@@ -20,6 +21,7 @@ SELECT LogAttributes['cluster_id'] AS cluster_id,
 FROM otel_logs
 WHERE Timestamp >= now() - INTERVAL 15 MINUTE
   AND LogAttributes['event.name'] = 'ml.remediation.proposed'
+  AND LogAttributes['cluster_id'] IN ('cluster-a', 'cluster-b')
 GROUP BY cluster_id, rule, action, subject
 HAVING value >= 1
 ORDER BY cluster_id, rule, action, subject
@@ -30,6 +32,7 @@ SELECT LogAttributes['cluster_id'] AS cluster_id,
 FROM otel_logs
 WHERE Timestamp >= now() - INTERVAL 60 MINUTE
   AND LogAttributes['event.name'] = 'ml.remediation.suppressed'
+  AND LogAttributes['cluster_id'] IN ('cluster-a', 'cluster-b')
   AND LogAttributes['reason'] = 'budget'
 GROUP BY cluster_id
 HAVING value >= 1

@@ -110,7 +110,11 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	}
 	uptimeChecks := uptimeCheckNames(e)
 	telemetryTargets := obsdash.AlertTelemetryTargetsOf(e.Telemetry)
-	remediation, notify := remediationAlerting(e)
+	remediation, policies := remediationAlerting(e)
+	var clusters []string
+	for _, p := range policies {
+		clusters = append(clusters, p.Cluster)
+	}
 	var defaults []obsdash.AlertRule
 	if have {
 		sources, notes, err := composedAlertSources(ctx, projectDir, e)
@@ -130,6 +134,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		in.UptimeChecks = uptimeChecks
 		in.TelemetryTargets = telemetryTargets
 		in.Remediation = remediation
+		in.RemediationClusters = clusters
 		if defaults, _, err = obsdash.ResolveAlertDefaultsFor(in, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
@@ -137,7 +142,7 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		// No generated defaults (a static site writes none), but the uptime,
 		// declared-telemetry and remediation defaults read only the env's own
 		// render.
-		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation}, envName, tuning, disabled); err != nil {
+		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters}, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -185,38 +190,25 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	if len(routes) == 0 {
 		routes = defaultAlertRoutes()
 	}
-	return out, append(remediationRoutes(out, notify), routes...), nil
+	return out, append(remediationRoutes(out, policies), routes...), nil
 }
 
-// remediationAlerting reads the env's remediation policies: whether one is in
-// a mode other than off (which arms the remediation defaults), and the
-// receivers their notify lists name, each once, in declared order.
-func remediationAlerting(e *KCLEntities) (armed bool, notify []string) {
-	seen := map[string]bool{}
+// remediationAlerting keeps the active policies and their cluster-to-receiver
+// associations in declared order.
+func remediationAlerting(e *KCLEntities) (armed bool, policies []MLRemediationOutput) {
 	for _, p := range e.MLRemediation {
 		if p.Mode == "" || p.Mode == "off" {
 			continue
 		}
-		armed = true
-		for _, r := range p.Notify {
-			if !seen[r] {
-				seen[r] = true
-				notify = append(notify, r)
-			}
-		}
+		policies = append(policies, p)
 	}
-	return armed, notify
+	return len(policies) > 0, policies
 }
 
-// remediationRoutes routes each remediation default the env records to the
-// receivers Remediation.notify names (decision R8), ahead of the env's own
-// routes: one route per alert name and receiver, every one but the alert's
-// last continuing, so the alert reaches exactly the named receivers. With no
-// notify the env's routes take them, as they take every other alert.
-func remediationRoutes(alerts []release.ShapeAlert, notify []string) []release.ShapeAlertRoute {
-	if len(notify) == 0 {
-		return nil
-	}
+// remediationRoutes routes each recorded default to that cluster's notify
+// receivers. Only the last receiver for the same cluster stops routing. A
+// cluster without notify falls through to the env's routes.
+func remediationRoutes(alerts []release.ShapeAlert, policies []MLRemediationOutput) []release.ShapeAlertRoute {
 	recorded := map[string]bool{}
 	for _, a := range alerts {
 		if a.Source == release.AlertSourceDefault {
@@ -228,8 +220,18 @@ func remediationRoutes(alerts []release.ShapeAlert, notify []string) []release.S
 		if !recorded[name] {
 			continue
 		}
-		for i, r := range notify {
-			out = append(out, release.ShapeAlertRoute{Match: map[string]string{"alertname": name}, Receiver: r, Continue: i < len(notify)-1})
+		for _, p := range policies {
+			var notify []string
+			seen := map[string]bool{}
+			for _, r := range p.Notify {
+				if !seen[r] {
+					seen[r] = true
+					notify = append(notify, r)
+				}
+			}
+			for i, r := range notify {
+				out = append(out, release.ShapeAlertRoute{Match: map[string]string{"alertname": name, "cluster_id": p.Cluster}, Receiver: r, Continue: i < len(notify)-1})
+			}
 		}
 	}
 	return out

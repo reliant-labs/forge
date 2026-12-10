@@ -242,6 +242,13 @@ var catalog = []scopeEntry{
 	// never produced by an on-demand exchange, because no person needs it to
 	// act: the control plane mints it into the workload's Secret.
 	{scope: ScopeMLLedger, class: ClassStandard, notElevatable: true},
+	// Running a command with a stored secret's value, a person approving
+	// each use: sensitive, so held only by a grant naming it (org-wide or,
+	// in a consumer, for one environment). Checked on the approving person,
+	// so it never rides the daemon an agent runs on nor an exchange it
+	// could trade up for (the runbooks:review rule): a token holding it
+	// approves nothing.
+	{scope: ScopeSecretUse, class: ClassSensitive, neverOnDaemon: true, notElevatable: true},
 }
 
 // entryOf returns scope's catalog row.
@@ -385,8 +392,9 @@ func ResolveStored(raw []string) (resolved Set, skipped []string) {
 
 // NeverOnDaemon reports whether scope must never ride a daemon's credential,
 // even when its person holds it: org credential administration (token:read,
-// token:write), deciding an approval (approvals:decide) and vouching for a
-// runbook revision (runbooks:review). A daemon's
+// token:write), deciding an approval (approvals:decide), vouching for a
+// runbook revision (runbooks:review) and approved use of a stored secret
+// (secret:use). A daemon's
 // credential is what an agent on that daemon holds, and these are acts the
 // person performs themselves. A consumer removes them after resolving a
 // daemon's wildcard (Grant.Admissible), which already leaves out the
@@ -401,8 +409,9 @@ func NeverOnDaemon(scope Scope) bool {
 // produce scope. It is org authority (member, standard or sensitive; a
 // personal scope is held already and never exchanged for) that the catalog
 // does not exclude: deploy:write (it authorizes the exchange itself),
-// token:read and token:write, sourcemaps:write (a registry-only credential)
-// and changes:launch (minted directly, never on demand).
+// token:read and token:write, sourcemaps:write (a registry-only credential),
+// changes:launch (minted directly, never on demand), runbooks:review,
+// ml:ledger and secret:use (checked on an approving person, never a token).
 //
 // ELEVATION IS A SEPARATE, EXPLICIT PATH. A true here says nothing about
 // bundles: a sensitive scope is elevatable (identity:manage, db:query) and is

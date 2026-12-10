@@ -269,7 +269,7 @@ func discountBaselineAlerts(r Report, history []AlertEvent, live []Alert, minFir
 		out.FiringAlerts = nil
 	}
 	sort.SliceStable(out.BaselineAlerts, func(i, j int) bool { return out.BaselineAlerts[i].Rule < out.BaselineAlerts[j].Rule })
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
 	return out
 }
 

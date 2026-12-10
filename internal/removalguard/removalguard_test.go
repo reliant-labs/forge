@@ -457,6 +457,12 @@ var removals = []removal{
 				Context: kubernetesNoun,
 			},
 			{
+				Name:   "Kubernetes permissions in the ML remediation proposal",
+				Reason: "The proposal describes the in-cluster executor's ServiceAccount permissions and rendered Roles/ClusterRoles, not application authorization. Its tables, links and wrapped prose name RBAC without a Kubernetes noun on every line. Scoped to that token in this proposal; application policy hooks remain guarded.",
+				Token:  regexp.MustCompile(`(?i)\brbac\b`),
+				Paths:  []string{"docs/proposals/ml-remediation.md"},
+			},
+			{
 				Name:    "Kubernetes permissions observed by ML discovery",
 				Reason:  "ML discovery reads Kubernetes objects with the caller's existing cluster permissions; these comments and forbidden-response fixtures describe that read boundary, and the recommendation fixture preserves kube-apiserver's authorization-mode argument. None implements application authorization. Scoped to the specific phrases and files so other role machinery stays guarded.",
 				Token:   regexp.MustCompile(`\bRBAC\b`),
@@ -3051,6 +3057,9 @@ func TestExternalProtocolAndReplacementAllowancesStayNarrow(t *testing.T) {
 		{"tenancy", "internal/templates/project/skills/forge/db/SKILL.md", "X-Tenant-Id: acme", true},
 		{"authorization", "internal/templates/project/skills/forge/deploy/openbao/SKILL.md", "Kubernetes RBAC", false},
 		{"authorization", "internal/templates/project/skills/forge/deploy/openbao/SKILL.md", "AuthorizeHook", true},
+		{"authorization", "docs/proposals/ml-remediation.md", "executor holds no write RBAC", false},
+		{"authorization", "docs/proposals/ml-remediation.md", "RBAC AuthorizeHook", true},
+		{"authorization", "docs/proposals/other.md", "executor holds no write RBAC", true},
 		{"authorization", "pkg/devidp/handoff.go", `HandoffAuthorizePath = "GET /auth/handoff/authorize"`, false},
 		{"authorization", "pkg/devidp/handoff.go", "AuthorizeHook", true},
 		{"authorization", "pkg/devidp/account.go", "HandoffAuthorizePath", true},

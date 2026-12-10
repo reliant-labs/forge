@@ -90,6 +90,14 @@ type restoredDatabase struct {
 	// PointInTime is the moment restored to, RFC 3339 UTC; empty for the
 	// latest archived point, or when unknown.
 	PointInTime string `json:"point_in_time,omitempty"`
+	// RestoredToLatest is true when the restore asked for no moment: the
+	// copy holds the newest WAL archived when it ran, from RequestedAt.
+	// False when unknown (only GetManagedDatabase named it).
+	RestoredToLatest bool `json:"restored_to_latest,omitempty"`
+	// RequestedAt and ReadyAt are when the restore was asked for and when
+	// the copy became ready, RFC 3339 UTC; empty when not known.
+	RequestedAt string `json:"requested_at,omitempty"`
+	ReadyAt     string `json:"ready_at,omitempty"`
 	// State is the restore's state, lowercased (ready, restoring, ...);
 	// empty when only GetManagedDatabase named it.
 	State string `json:"state,omitempty"`
@@ -158,6 +166,7 @@ func lookupRestoredDatabase(ctx context.Context, c dbAdoptCaller, project, env, 
 		out := restoredDatabase{
 			ID: r.ID, Name: r.TargetDatabase, SourceDatabase: r.SourceDatabase, PointInTime: utcRFC3339(r.PointInTime),
 			State: restoreStateWord(r.State), ExpiresAt: utcRFC3339(r.ExpiresAt), Source: adoptSourceRestores,
+			RestoredToLatest: r.PointInTime == "", RequestedAt: utcRFC3339(r.CreatedAt), ReadyAt: utcRFC3339(r.ReadyAt),
 		}
 		// Never let the declaration default to a size smaller than the copy.
 		db, err := getManagedDatabaseRef(ctx, c, project, env, r.TargetDatabase)

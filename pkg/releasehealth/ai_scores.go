@@ -148,7 +148,7 @@ func WithAIScores(r Report, scores []AIScore, note string, overrides map[string]
 	if slices.Equal(out.Findings, r.Findings) && slices.Equal(out.NotEvaluated, r.NotEvaluated) {
 		return out // nothing the verdict rests on changed: the verdict as judged
 	}
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
 	return out
 }
 

@@ -229,16 +229,19 @@ type AIScoreSamples struct {
 // aiScoresSQL is one window's scores by name, type and whether they are an
 // end user's feedback: how many scored targets and their mean. A score is
 // its newest row per (EnvId, ScoreId), the table being append-only (an edit
-// is a newer row), read with argMax rather than FINAL.
-const aiScoresSQL = `SELECT name, type, feedback, count() AS samples, avg(value) AS mean
+// is a newer row), read with argMax rather than FINAL. Resolve the complete
+// newest row before assigning its timestamp to a window; a tuple preserves
+// NULL values when an edit changes a score to categorical.
+const aiScoresSQL = `SELECT latest.1 AS name, latest.2 AS type,
+       latest.3 = '` + string(genai.SourceUserFeedback) + `' AS feedback,
+       count() AS samples, avg(latest.4) AS mean
 FROM (
-  SELECT argMax(Name, Timestamp) AS name, argMax(DataType, Timestamp) AS type,
-         argMax(Source, Timestamp) = '` + string(genai.SourceUserFeedback) + `' AS feedback, argMax(Value, Timestamp) AS value
+  SELECT argMax(tuple(Name, DataType, Source, Value, Timestamp), Timestamp) AS latest
   FROM scores
-  WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
-    AND (empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, EnvId))
+  WHERE empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, EnvId)
   GROUP BY EnvId, ScoreId)
-WHERE isNotNull(value)
+WHERE latest.5 >= {from:DateTime64(9)} AND latest.5 < {to:DateTime64(9)}
+  AND isNotNull(latest.4)
 GROUP BY name, type, feedback
 ORDER BY name, type, feedback`
 

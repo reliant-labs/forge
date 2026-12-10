@@ -122,6 +122,7 @@ Check: `curl -s localhost:<alertmanager port>/api/v2/alerts` shows what is activ
 | `service-silent` | `ServiceSilent` (warning) | rpc metrics | Checked every 5m: no request for 10m by a service that served requests in at least 18 of the previous 24 hours. A service is judged when it served one of the project's rpcs in that day, and every call it serves counts as a request, whatever package the procedure is in | same |
 | `frontend-js-errors` | `FrontendJSErrorSpike` (warning, 10m) | browser spans | JS error spans in the last 10m > 3x the rate of the 60m before, at least 10; fetch/XHR failures and string-only `console.error("text")` (no exception event) are not counted | same |
 | `frontend-lcp-poor` | `FrontendLCPPoor` (info, 10m) | browser spans | p75 of `webvitals` LCP over 30m > 4000 ms, at least 100 measurements | same |
+| `ai-error-rate`, `ai-tool-errors`, `ai-latency`, `ai-cost-spike` | `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`, `AICostSpike` (warning) | GenAI spans | `observability/ai` | same |
 | `new-issue` | `NewIssue` (warning) | **platform** | the control plane's issue registry opened an issue in the last hour (an error first seen within the last day, not ignored or resolved). It fires once per issue and resolves when the hour passes. A **client-side timeout** issue (the browser gave up on a request, `RpcTimeout`, or several of one tab's requests hung together, `RpcStall`) opens at once but pages only when its `client_timeout_min_sessions`-th distinct browser session (default 2) hits it, and the hour then runs from that moment: one dead connection in one tab is not a page. Release health judges it as its issue, not as an `alert_firing` finding, unless it is critical (`observability/release-health`) | same |
 | `issue-regressed` | `IssueRegressed` (warning) | **platform** | in the last hour, a resolved issue got an event from a release shipped after it was resolved. Judged by release health as its issue, like `NewIssue` | same |
 | `issue-spike` | `IssueSpike` (warning, every 5m) | **platform** | an open issue's events per hour over the last one to two hours are at least 5 times its hourly rate over the day before, and at least 20 events (the thresholds are the control plane's, not tunable params) | same |
@@ -154,22 +155,7 @@ defaults = {
 
 ### Static sites: the uptime defaults
 
-A static site has no services, so `forge generate` writes no `alert-defaults_gen.json` for it, and it gets none of the service, frontend, metadata or platform defaults. **It does get the two uptime defaults** (`UptimeCheckFailing` / `UptimeCheckDown`, `CertificateExpiring` / `CertificateExpiringSoon`), because they read only the env's own uptime checks. A hosted site gets a check at its root with no declaration, so a hosted env with `observability` declared records these four rules. They use the same SQL, ids and routes (in-app, then Slack) as in any other project.
-
-They cannot fire on missing data. `UptimeCheckFailing` / `UptimeCheckDown` need at least one probe result for the check in the last 15 minutes. `CertificateExpiring*` needs a certificate the prober saw. So an env whose prober is not running yet, or has not reached it, records the rules and they stay quiet.
-
-To opt out per env, disable them like any other default:
-
-```python
-observability = forge.Observability {
-    alerts = forge.Alerts {defaults = {
-        "uptime-check-failing": forge.AlertDefault {enabled = False}
-        "certificate-expiring": forge.AlertDefault {enabled = False}
-    }}
-}
-```
-
-Alternatively, `uptime = forge.Uptime {defaults = False}` removes the derived checks themselves, and with no checks there are no uptime alerts (`observability/uptime`).
+A static site gets only the uptime defaults (no services, so no generated catalog); how they are scoped and how to opt out: `observability/alerts/static-sites`.
 
 ### Customer-metadata rules and the opt-out
 

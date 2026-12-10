@@ -31,8 +31,10 @@ const (
 	// (storage:read), read its rendered config values
 	// (deploy:config:read), run its changes (changes:write,
 	// changes:launch), read its Changes snapshot (changes:read), read its
-	// vulnerability findings (vuln:read) or read
-	// the test runs recorded against it (tests:read), and no other env of
+	// vulnerability findings (vuln:read), read
+	// the test runs recorded against it (tests:read), read its captured
+	// GenAI content (obs:content:read) or fence its training runs'
+	// checkpoints (ml:ledger, which must be bound), and no other env of
 	// the org.
 	ResourceEnvironment ResourceKind = "environment"
 )
@@ -102,6 +104,14 @@ var scopeResourceRules = map[Scope]struct {
 	// environment in the request, and a binding would claim a confinement
 	// the upload path does not enforce.
 	ScopeTestsRead: {kind: ResourceEnvironment, required: false},
+	// ml:ledger fences a run's checkpoints, and a run lives in one
+	// environment: REQUIRED, so a leaked training pod's token reaches that
+	// environment's runs and no other's, and no unbound wildcard or daemon
+	// credential ever resolves to it.
+	ScopeMLLedger: {kind: ResourceEnvironment, required: true},
+	// obs:content:read reads one env's captured GenAI content when bound:
+	// a grant for prod's prompts reads no other env's.
+	ScopeObsContentRead: {kind: ResourceEnvironment, required: false},
 }
 
 // admitsOnDaemon reports whether scope may ride a token bound to a DAEMON:
@@ -259,6 +269,14 @@ var actingUserScopes = []Scope{
 	// Connections are a person's: their accounts, sealed under their
 	// tenant.
 	ScopeConnectionsManage,
+	// Captured GenAI content is read by a person, so a token carrying it
+	// must act as one: an org automation token (no acting user) can never
+	// carry it. This is what makes "an agent reads content only with a
+	// person's grant" (docs/proposals/llm-agent-observability.md, decision
+	// 4) structural rather than a consumer's handler check. The one acting
+	// scope that is not personal: it stays sensitive, held only by an
+	// admin's grant naming it.
+	ScopeObsContentRead,
 }
 
 // RequiresActingUser reports whether a scope acts as a person.

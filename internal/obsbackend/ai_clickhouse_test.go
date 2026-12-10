@@ -138,3 +138,46 @@ INSERT INTO scores VALUES `+strings.Join([]string{
 		t.Errorf("scores\n got %+v\nwant %+v", res.Scores, want)
 	}
 }
+
+func TestAIScoresCrossWindowEditAgainstClickHouse(t *testing.T) {
+	testkit.Slow(t, "boots a ClickHouse container and checks cross-window score edits")
+	runner, write := obstest.Start(t)
+	write(t, `CREATE TABLE scores (
+    ScoreId String, Timestamp DateTime64(9), EnvId LowCardinality(String), Name LowCardinality(String),
+    DataType LowCardinality(String), Value Nullable(Float64), Source LowCardinality(String)
+) ENGINE = ReplacingMergeTree(Timestamp) ORDER BY (EnvId, ScoreId);
+SYSTEM STOP MERGES scores;
+INSERT INTO scores VALUES
+    ('edited', '2026-01-02 02:30:00', '', 'helpfulness', 'numeric', 4, 'llm_judge'),
+    ('categorical', '2026-01-02 02:30:00', '', 'helpfulness', 'numeric', 5, 'llm_judge');
+INSERT INTO scores VALUES
+    ('edited', '2026-01-02 03:30:00', '', 'helpfulness', 'numeric', 1, 'llm_judge'),
+    ('categorical', '2026-01-02 03:30:00', '', 'tone', 'categorical', NULL, 'user_feedback');`)
+
+	l := obsbackend.Local{Env: "dev", Runner: runner}
+	boundary := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	read := func() []releasehealth.AIScore {
+		t.Helper()
+		var windows [2][]obsbackend.AIScoreSamples
+		for i := range windows {
+			from := boundary.Add(time.Duration(i-1) * time.Hour)
+			n := obsbackend.Narrow{Range: obsbackend.Range{From: from, To: from.Add(time.Hour)}}
+			res, err := obsbackend.LocalAIScores(context.Background(), l, obsbackend.AIScoresRequest{Narrow: n})
+			if err != nil {
+				t.Fatal(err)
+			}
+			windows[i] = res.Scores
+		}
+		return obsbackend.JoinAIScores(windows[0], windows[1])
+	}
+	want := []releasehealth.AIScore{{Name: "helpfulness", Type: "numeric", After: releasehealth.AIScoreWindow{Samples: 1, Mean: 1}}}
+	beforeMerge := read()
+	if !reflect.DeepEqual(beforeMerge, want) {
+		t.Fatalf("unmerged scores = %+v, want %+v", beforeMerge, want)
+	}
+	write(t, "SYSTEM START MERGES scores; OPTIMIZE TABLE scores FINAL;")
+	afterMerge := read()
+	if !reflect.DeepEqual(afterMerge, beforeMerge) {
+		t.Errorf("merged scores = %+v, unmerged scores = %+v", afterMerge, beforeMerge)
+	}
+}

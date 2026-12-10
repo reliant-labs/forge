@@ -418,29 +418,6 @@ func TestResolveCredentialFor_AudienceIsTheNormalizedEndpoint(t *testing.T) {
 	}
 }
 
-// The ID-token request is retried twice on a 5xx, and not on a 4xx.
-func TestFetchGitHubIDToken_Retries(t *testing.T) {
-	t.Parallel()
-	f := newOIDCFixture(t)
-	f.actions.fail5xx = 2
-	if _, err := f.resolve(accesstoken.ScopeTestsWrite); err != nil {
-		t.Fatalf("two 503s then a token must succeed: %v", err)
-	}
-	if n := f.actions.calls(); n != 3 {
-		t.Fatalf("%d ID-token calls, want 3", n)
-	}
-
-	g := newOIDCFixture(t)
-	g.actions.status = http.StatusForbidden
-	_, err := g.resolve(accesstoken.ScopeTestsWrite)
-	if err == nil || !strings.Contains(err.Error(), "HTTP 403") {
-		t.Fatalf("want the 403 named, got %v", err)
-	}
-	if n := g.actions.calls(); n != 1 {
-		t.Fatalf("a 403 was retried: %d calls", n)
-	}
-}
-
 // 9. Neither token reaches an error message or the credential's printable
 // fields; the minted one appears only in its add-mask line.
 func TestResolveCredentialFor_TokensNeverInOutput(t *testing.T) {

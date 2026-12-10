@@ -59,6 +59,8 @@ var obsCheckSchema = obsout.Schema{
 		"ai.after", "ai.after.model", "ai.after.model.calls", "ai.after.model.errors", "ai.after.tool", "ai.after.tool.calls", "ai.after.tool.errors", "ai.after.model_p95_ms",
 		"ai.tools", "ai.tools.tool", "ai.tools.before", "ai.tools.before.calls", "ai.tools.before.errors", "ai.tools.after", "ai.tools.after.calls", "ai.tools.after.errors",
 		"version_share", "window_not_live", "rollout_incomplete",
+		"runs", "runs.workloads", "runs.succeeded", "runs.failed", "runs.running",
+		"runs.runs", "runs.runs.name", "runs.runs.workload", "runs.runs.result", "runs.runs.reason", "runs.runs.release", "runs.runs.started_at", "runs.runs.finished_at",
 		"new_issues", "regressed_issues", "firing_alerts", "standing_critical_alerts", "issue_alerts", "baseline_alerts", "pre_existing_alerts", "workload_findings",
 		"thresholds", "thresholds.name", "thresholds.value", "thresholds.source",
 		"not_evaluated", "waited", "early_pass", "statements", "statements.purpose", "statements.sql", "statements.params.*",
@@ -107,10 +109,13 @@ type obsCheckDoc struct {
 	// Inference are each inference server's figures before and after (its
 	// scraped vLLM metrics): what the inference_* findings judged
 	// (obs_check_inference.go).
-	Inference       []releasehealth.InferenceHealth `json:"inference,omitempty"`
-	NewIssues       []checkIssue                    `json:"new_issues,omitempty"`
-	RegressedIssues []checkIssue                    `json:"regressed_issues,omitempty"`
-	FiringAlerts    []releasehealth.Alert           `json:"firing_alerts,omitempty"`
+	Inference []releasehealth.InferenceHealth `json:"inference,omitempty"`
+	// Runs are the runs of the env's crons and jobs after the promotion, for
+	// an env judged by them because it runs nothing else (obs_check_runs.go).
+	Runs            *releasehealth.RunHealth `json:"runs,omitempty"`
+	NewIssues       []checkIssue             `json:"new_issues,omitempty"`
+	RegressedIssues []checkIssue             `json:"regressed_issues,omitempty"`
+	FiringAlerts    []releasehealth.Alert    `json:"firing_alerts,omitempty"`
 	// StandingCritical are critical alerts that opened before the promotion
 	// and still fire: not findings, but they keep the verdict from PASS.
 	StandingCritical []releasehealth.Alert `json:"standing_critical_alerts,omitempty"`
@@ -454,6 +459,9 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	// The inference servers' scraped metrics: warn-only unless fail_on
 	// names an inference finding (obs_check_inference.go).
 	res.Report = inference.apply(ctx, res.Report, opts.Overrides)
+	// An env whose workloads are all crons and jobs serves no requests: it
+	// is judged by their runs (obs_check_runs.go).
+	res.Report = applyCheckRuns(ctx, d, b, res.Report, common.facts.RunWorkloads)
 	// Attribution: a finding the after window cannot pin on the release (a
 	// window that ended before it went liveWin, a rollout the window barely saw,
 	// an issue whose events are another version's) never fails it. Before the
@@ -889,6 +897,7 @@ func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbac
 	doc.AI = r.AI
 	doc.AIScores = r.AIScores
 	doc.Inference = r.Inference
+	doc.Runs = r.Runs
 	if r.Findings != nil {
 		doc.Findings = r.Findings
 	}
@@ -902,24 +911,37 @@ func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbac
 		doc.Statements = nil
 	}
 	doc.VersionShare, doc.WindowNotLive, doc.RolloutIncomplete = r.VersionShare, r.WindowNotLive, r.RolloutIncomplete
-	if r.Verdict == releasehealth.Fail {
+	switch {
+	case r.Verdict == releasehealth.Fail:
 		doc.Suggested = checkSuggestions(env, r, base)
-	} else if len(r.StandingCritical) > 0 {
+	case len(r.StandingCritical) > 0:
 		doc.Suggested = obsout.Suggest(obsout.Command("forge", "obs", "status", env), obsout.Command("forge", "obs", "workloads", env))
-	} else if r.Verdict == releasehealth.Inconclusive && releasehealth.InconclusiveCode(r) == releasehealth.ReasonNoRequestTelemetry {
-		// What forge can see of an uninstrumented app: its logs and its
-		// workloads' health.
-		doc.Suggested = obsout.Suggest(obsout.Command("forge", "obs", "workloads", env), obsout.Command("forge", "obs", "logs", env), obsout.Command("forge", "skill", "load", "observability"))
-	} else if r.Verdict == releasehealth.Inconclusive && releasehealth.InconclusiveCode(r) == releasehealth.ReasonWindowNotLive {
-		if cmd := liveWindowCheck(env, r); cmd != "" {
-			doc.Suggested = obsout.Suggest(cmd)
-		}
+	case r.Verdict == releasehealth.Inconclusive:
+		doc.Suggested = inconclusiveSuggestions(env, r)
 	}
 	// A changed op that regressed is a warn by default: name its traces and
 	// blast radius whatever the verdict, when nothing else is suggested.
 	if len(doc.Suggested) == 0 {
 		doc.Suggested = obsout.Suggest(changedOpSuggestions(env, r, base)...)
 	}
+}
+
+// inconclusiveSuggestions are the next commands for an INCONCLUSIVE report,
+// by its reason.
+func inconclusiveSuggestions(env string, r releasehealth.Report) []string {
+	switch releasehealth.InconclusiveCode(r) {
+	case releasehealth.ReasonNoRuns:
+		return obsout.Suggest(runsSuggestions(env, r)...)
+	case releasehealth.ReasonNoRequestTelemetry:
+		// What forge can see of an uninstrumented app: its logs and its
+		// workloads' health.
+		return obsout.Suggest(obsout.Command("forge", "obs", "workloads", env), obsout.Command("forge", "obs", "logs", env), obsout.Command("forge", "skill", "load", "observability"))
+	case releasehealth.ReasonWindowNotLive:
+		if cmd := liveWindowCheck(env, r); cmd != "" {
+			return obsout.Suggest(cmd)
+		}
+	}
+	return nil
 }
 
 // liveWindowCheck is the check that judges a window the release was live for,
@@ -974,6 +996,10 @@ func checkSuggestions(env string, r releasehealth.Report, base string) []string 
 		cmds = append(cmds, obsout.Command("forge", "obs", "issue", is.ID, env))
 	}
 	cmds = append(cmds, changedOpSuggestions(env, r, base)...)
+	if r.Runs != nil {
+		// An env judged by its runs has no endpoints: its runs are the evidence.
+		return obsout.Suggest(append(cmds, runsSuggestions(env, r)...)...)
+	}
 	cmds = append(cmds, obsout.Command("forge", "obs", "endpoints", env, "--sort", "errors"))
 	return obsout.Suggest(cmds...)
 }
@@ -1086,6 +1112,9 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 	}
 	if len(doc.Inference) > 0 {
 		writeInferenceText(w, doc.Inference)
+	}
+	if doc.Runs != nil {
+		writeRunsText(w, doc.Runs)
 	}
 	if len(doc.Findings) > 0 {
 		fmt.Fprintln(w)

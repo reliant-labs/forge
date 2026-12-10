@@ -48,6 +48,11 @@ type Facts struct {
 	// image): their traces, logs and metrics exist only if the app exports
 	// them. `forge obs check` names them when it saw no request telemetry.
 	SelfInstrumented []string
+	// RunWorkloads names the env's crons and jobs when they are all it runs
+	// (no service, worker, operator or frontend): such an env serves no
+	// requests, so `forge obs check` judges it by their runs
+	// (pkg/releasehealth runs.go). Empty for every other env.
+	RunWorkloads []string
 	// DevTelemetry is where `forge env up` decided this env's telemetry goes
 	// (.forge/obs/backend-<env>.json); nil when it recorded nothing. A
 	// recorded "cloud" is read back rather than re-derived from whoever is

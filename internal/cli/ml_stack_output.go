@@ -28,6 +28,48 @@ type MLStackOutput struct {
 	Decisions []MLDecisionOutput `json:"decisions"`
 }
 
+// MLRemediationOutput is one `output.ml_remediation` entry: the
+// forge.dev/ml-remediation/v1 policy document a forge.Remediation renders
+// (kcl/ml.k). Every key is always present (empty when unset); keys are only
+// ever added. pkg/mlremediate decodes the same document.
+type MLRemediationOutput struct {
+	// Schema is "forge.dev/ml-remediation/v1".
+	Schema string `json:"schema"`
+	// Cluster is the stack's kube context.
+	Cluster string `json:"cluster"`
+	// Mode is "off" or "recommend".
+	Mode string `json:"mode"`
+	// Namespaces are the namespaces whose runs it considers; empty = every one.
+	Namespaces []string `json:"namespaces"`
+	// Queues narrow the runs by Kueue queue; empty = every queue.
+	Queues []string `json:"queues"`
+	// GPUConditions are the node conditions that mean a bad GPU when "True"
+	// (a trailing `*` is a prefix).
+	GPUConditions []string `json:"gpu_conditions"`
+	// Rules map a trigger to the actions it proposes.
+	Rules []MLRemediationRuleOutput `json:"rules"`
+	// MaxActionsPerHour bounds the actions proposed per hour.
+	MaxActionsPerHour int `json:"max_actions_per_hour"`
+	// MaxCordoned is the most of a node pool cordoned: "N%" or a count.
+	MaxCordoned string `json:"max_cordoned"`
+	// SignalMaxAge is how old a control-plane finding may be to trigger.
+	SignalMaxAge string `json:"signal_max_age"`
+	// Notify are alert receiver names.
+	Notify []string `json:"notify"`
+}
+
+// MLRemediationRuleOutput is one forge.RemediationRule.
+type MLRemediationRuleOutput struct {
+	// On is the trigger: gpu_error or node_lost.
+	On string `json:"on"`
+	// Do are the actions, in order.
+	Do []string `json:"do"`
+	// After is how long the trigger must hold, or empty.
+	After string `json:"after"`
+	// Approve marks a proposal a person approves.
+	Approve bool `json:"approve"`
+}
+
 // MLAcceleratorsOutput is one forge.Accelerators of a stack.
 type MLAcceleratorsOutput struct {
 	// Vendor is nvidia, amd, tpu, neuron, gaudi or generic.

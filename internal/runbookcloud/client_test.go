@@ -168,3 +168,27 @@ func TestClientRefusals(t *testing.T) {
 		t.Errorf("no credential: why %q", why)
 	}
 }
+
+func TestClientArchivePage(t *testing.T) {
+	ctx := context.Background()
+	srv := runbookcloudtest.New(t)
+	c := srv.Client()
+	srv.Seed(t, pageV1)
+
+	archived, err := c.ArchivePage(ctx, "alerts/error-rate-notes", "promoted to docs/runbooks/alerts/error-rate-notes.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archived.ArchivedAt == nil || archived.ArchiveNote != "promoted to docs/runbooks/alerts/error-rate-notes.md" {
+		t.Fatalf("archived = %+v", archived)
+	}
+	if req := srv.Requests("ArchivePage")[0]; req["note"] != archived.ArchiveNote || req["projectId"] != runbookcloudtest.Project {
+		t.Errorf("ArchivePage request = %v", req)
+	}
+	if pages, err := c.ListPages(ctx, runbookcloud.ListOptions{}); err != nil || len(pages) != 0 {
+		t.Errorf("an archived page is still listed: %v, %v", pages, err)
+	}
+	if _, err := c.ArchivePage(ctx, "alerts/error-rate-notes", ""); !runbookcloud.IsNotFound(err) {
+		t.Errorf("archiving twice: err = %v, want not found", err)
+	}
+}

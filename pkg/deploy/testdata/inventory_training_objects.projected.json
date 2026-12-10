@@ -93,6 +93,188 @@
   {
     "body": {
       "object": {
+        "apiVersion": "kueue.x-k8s.io/v1beta1",
+        "kind": "Workload",
+        "metadata": {
+          "labels": {
+            "kueue.x-k8s.io/queue-name": "team-a"
+          },
+          "name": "trainjob-pending-9z8y7",
+          "namespace": "ml",
+          "uid": "uid-workload-pending"
+        },
+        "spec": {
+          "podSets": [
+            {
+              "count": 4,
+              "name": "node"
+            }
+          ],
+          "queueName": "team-a"
+        },
+        "status": {
+          "conditions": [
+            {
+              "reason": "Pending",
+              "status": "False",
+              "type": "QuotaReserved"
+            }
+          ],
+          "resourceRequests": [
+            {
+              "name": "node",
+              "resources": {
+                "cpu": "32",
+                "memory": "128Gi",
+                "nvidia.com/gpu": "8"
+              }
+            }
+          ]
+        }
+      },
+      "type": "ADDED"
+    },
+    "resource": "workloads"
+  },
+  {
+    "body": {
+      "object": {
+        "apiVersion": "kueue.x-k8s.io/v1beta1",
+        "kind": "ClusterQueue",
+        "metadata": {
+          "generation": 3,
+          "name": "cluster-gpu",
+          "uid": "uid-cq"
+        },
+        "spec": {
+          "cohort": "research",
+          "preemption": {
+            "reclaimWithinCohort": "Any",
+            "withinClusterQueue": "LowerPriority"
+          },
+          "queueingStrategy": "BestEffortFIFO",
+          "resourceGroups": [
+            {
+              "flavors": [
+                {
+                  "name": "default",
+                  "resources": [
+                    {
+                      "name": "cpu",
+                      "nominalQuota": "64"
+                    },
+                    {
+                      "borrowingLimit": "64Gi",
+                      "name": "memory",
+                      "nominalQuota": "256Gi"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "flavors": [
+                {
+                  "name": "fake-gpu",
+                  "resources": [
+                    {
+                      "borrowingLimit": "8",
+                      "lendingLimit": "4",
+                      "name": "nvidia.com/gpu",
+                      "nominalQuota": "16"
+                    }
+                  ]
+                },
+                {
+                  "name": "spot-gpu",
+                  "resources": [
+                    {
+                      "lendingLimit": {
+                        "value": "2"
+                      },
+                      "name": "nvidia.com/gpu",
+                      "nominalQuota": 8
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "stopPolicy": "None"
+        },
+        "status": {
+          "admittedWorkloads": 1,
+          "conditions": [
+            {
+              "reason": "Ready",
+              "status": "True",
+              "type": "Active"
+            }
+          ],
+          "flavorsUsage": [
+            {
+              "name": "default",
+              "resources": [
+                {
+                  "borrowed": "0",
+                  "name": "cpu",
+                  "total": "4"
+                },
+                {
+                  "borrowed": "0",
+                  "name": "memory",
+                  "total": "16Gi"
+                }
+              ]
+            },
+            {
+              "name": "fake-gpu",
+              "resources": [
+                {
+                  "borrowed": "0",
+                  "name": "nvidia.com/gpu",
+                  "total": "2"
+                }
+              ]
+            }
+          ],
+          "pendingWorkloads": 1
+        }
+      },
+      "type": "MODIFIED"
+    },
+    "resource": "clusterqueues"
+  },
+  {
+    "body": {
+      "object": {
+        "apiVersion": "kueue.x-k8s.io/v1beta1",
+        "kind": "LocalQueue",
+        "metadata": {
+          "name": "team-a",
+          "namespace": "ml",
+          "uid": "uid-lq"
+        },
+        "spec": {
+          "clusterQueue": "cluster-gpu"
+        },
+        "status": {
+          "conditions": [
+            {
+              "reason": "Ready",
+              "status": "True",
+              "type": "Active"
+            }
+          ]
+        }
+      },
+      "type": "ADDED"
+    },
+    "resource": "localqueues"
+  },
+  {
+    "body": {
+      "object": {
         "apiVersion": "jobset.x-k8s.io/v1alpha2",
         "kind": "JobSet",
         "metadata": {

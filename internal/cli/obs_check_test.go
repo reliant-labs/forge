@@ -67,13 +67,23 @@ type seqCaller struct {
 	errs    map[string]error
 	calls   []fakeCloudCall
 	n       map[string]int
-	// aiCalls are the AI panel's reads, apart from calls.
-	aiCalls []fakeCloudCall
+	// aiCalls are the AI panel's reads, apart from calls; outcomeCalls the
+	// AI cost and scores reads.
+	aiCalls      []fakeCloudCall
+	outcomeCalls []fakeCloudCall
 }
 
 // procAIPanel keys seqCaller.replies for the AI panel's reads: QueryPanel
 // calls whose panel is obsbackend.AIPanelID.
 const procAIPanel = procPanel + "#" + obsbackend.AIPanelID
+
+// procAICost and procAIScores key seqCaller.replies for the AI cost and
+// scores reads: QueryPanel calls of a sql panel over otel_traces and over
+// the scores table.
+const (
+	procAICost   = procPanel + "#ai-cost"
+	procAIScores = procPanel + "#ai-scores"
+)
 
 func (s *seqCaller) Call(ctx context.Context, procedure string, req, out any) error {
 	s.mu.Lock()
@@ -89,6 +99,23 @@ func (s *seqCaller) Call(ctx context.Context, procedure string, req, out any) er
 	// AI panel (obsbackend.AIPanelID) on every check, and its calls are kept
 	// apart so a test counting another panel's reads is not moved by it
 	// (obs_check_ai_test.go tests them).
+	// No AI cost and no scores, unless the test says otherwise: obs check
+	// reads both on every check as sql panels (obsbackend ai_outcomes.go),
+	// kept apart as the AI panel's reads are.
+	if b, _ := json.Marshal(req); procedure == procPanel && strings.Contains(string(b), `"kind":"sql"`) {
+		fc.replies[procedure] = `{"rows":[]}`
+		key := procAIScores
+		if !strings.Contains(string(b), "FROM scores") {
+			key = procAICost
+		}
+		if rs := s.replies[key]; len(rs) > 0 {
+			fc.replies[procedure] = rs[min(s.n[key], len(rs)-1)]
+			s.n[key]++
+		}
+		err := fc.Call(ctx, procedure, req, out)
+		s.outcomeCalls = append(s.outcomeCalls, fc.calls...)
+		return err
+	}
 	if b, _ := json.Marshal(req); procedure == procPanel && strings.Contains(string(b), `"id":"ai-model-latency"`) {
 		fc.replies[procedure] = `{"rows":[]}`
 		const key = procPanel + "#ai-model-latency"

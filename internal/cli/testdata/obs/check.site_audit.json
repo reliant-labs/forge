@@ -79,7 +79,16 @@
           "calls": 100,
           "errors": 0
         },
-        "model_p95_ms": 0
+        "model_p95_ms": 0,
+        "cost": {
+          "traces": 0,
+          "reported_calls": 0,
+          "reported_usd": 0,
+          "estimated_calls": 0,
+          "estimated_usd": 0,
+          "unpriced_calls": 0,
+          "price_table": "litellm@v1.104.0"
+        }
       },
       "after": {
         "model": {
@@ -90,7 +99,16 @@
           "calls": 100,
           "errors": 0
         },
-        "model_p95_ms": 0
+        "model_p95_ms": 0,
+        "cost": {
+          "traces": 0,
+          "reported_calls": 0,
+          "reported_usd": 0,
+          "estimated_calls": 0,
+          "estimated_usd": 0,
+          "unpriced_calls": 0,
+          "price_table": "litellm@v1.104.0"
+        }
       },
       "after_version": "v2"
     }
@@ -123,6 +141,26 @@
     },
     {
       "name": "ai_tool_max_error_rate_increase",
+      "value": "0.1",
+      "source": "default"
+    },
+    {
+      "name": "ai_max_cost_ratio",
+      "value": "1.5",
+      "source": "default"
+    },
+    {
+      "name": "ai_min_scores",
+      "value": "30",
+      "source": "default"
+    },
+    {
+      "name": "ai_max_score_drop",
+      "value": "0.1",
+      "source": "default"
+    },
+    {
+      "name": "ai_max_feedback_drop",
       "value": "0.1",
       "source": "default"
     },

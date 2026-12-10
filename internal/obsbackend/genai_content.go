@@ -31,19 +31,19 @@ const procGetGenAIContent = "controlplane.v1.GenAIContentService/GetGenAIContent
 type GenAIContentState string
 
 const (
-	// GenAIContentCaptured: content was read (Items may still be empty for
+	// GenAIContentCaptured means content was read (Items may still be empty for
 	// steps that captured nothing).
 	GenAIContentCaptured GenAIContentState = "captured"
-	// GenAIContentNotCaptured: nothing is stored for this trace (capture is
+	// GenAIContentNotCaptured means nothing is stored for this trace (capture is
 	// on but the trace was unsampled or is past retention), or the backend
 	// stores no content at all (the local ClickStack).
 	GenAIContentNotCaptured GenAIContentState = "not_captured"
-	// GenAIContentCaptureOff: the env or org is not capturing content.
+	// GenAIContentCaptureOff means the env or org is not capturing content.
 	GenAIContentCaptureOff GenAIContentState = "capture_off"
-	// GenAIContentNoPermission: the credential lacks obs:content:read for
+	// GenAIContentNoPermission means the credential lacks obs:content:read for
 	// the env.
 	GenAIContentNoPermission GenAIContentState = "no_permission"
-	// GenAIContentUnavailable: the read could not be made (an older control
+	// GenAIContentUnavailable means the read could not be made (an older control
 	// plane, a transport failure).
 	GenAIContentUnavailable GenAIContentState = "unavailable"
 )

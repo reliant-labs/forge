@@ -1,6 +1,6 @@
 ---
 name: observability/runbooks
-description: Runbook pages — what to do when an alert fires or a service fails, as markdown with YAML frontmatter in docs/runbooks/, bound to alerts, services and issues. The page format, the generated default set (`_gen.md`, owned like dashboards), `forge runbook list/index/show/resolve/adopt`, hosted pages (`new/edit/review/revert/log/export`) and their trust state, when to file a finding back as a page, and the rules for keeping telemetry text out of a page's instructions.
+description: Runbook pages — what to do when an alert fires or a service fails, as markdown with YAML frontmatter in docs/runbooks/, bound to alerts, services and issues. The page format, the generated default set (`_gen.md`, owned like dashboards), `forge runbook list/index/show/resolve/adopt`, hosted pages (`new/edit/review/revert/log/export/promote`) and their trust state, when to file a finding back as a page, and the rules for keeping telemetry text out of a page's instructions.
 ---
 
 # Runbooks
@@ -117,7 +117,17 @@ forge runbook review alerts/error-rate-notes --revision <read-id>    # a person 
 forge runbook revert alerts/error-rate-notes --to <revision>
 forge runbook log --page alerts/error-rate-notes
 forge runbook export docs/runbooks                                 # hosted pages as repo files
+forge runbook promote alerts/error-rate-notes --pr                 # one page into docs/runbooks/, by PR
+forge runbook promote --archive alerts/error-rate-notes            # after that PR merges
 ```
+
+**Promote** graduates a hosted page to the repo: it writes
+`docs/runbooks/<name>.md` (never over a repo page without `--force`; over a
+generated `_gen.md` it takes the page over), and with `--pr` commits only that
+file on its own branch and opens the pull request with gh. The pull request is
+the page's review. The hosted page stays live until it merges; then
+`promote --archive` archives it with a note pointing at the repo page, and
+refuses while the page is not on origin's default branch.
 
 Every hosted revision is **unreviewed** until a member holding
 `runbooks:review` reviews it; the review pins its content hash, so any edit is
@@ -130,8 +140,10 @@ credential is refused, naming the line.
 
 The same query runs where you already look: `forge obs issue <id> <env>` and
 `forge obs alerts check` show a `runbooks` section (`--json`: `runbooks:
-[{name, description, store, path, on}]`) for the issue, its service and the
-alert rule.
+[{name, description, store, path, on, trust}]`) for the issue, its service and
+the alert rule: repo pages first, then hosted ones (`store: "hosted"`, no
+`path`), reviewed before unreviewed. The text view marks an unreviewed hosted
+page `(unreviewed)`. Signed out, the section holds the repo pages alone.
 
 ## Where pages reach
 

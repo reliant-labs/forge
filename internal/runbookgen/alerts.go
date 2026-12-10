@@ -61,6 +61,34 @@ It is informational and never pages.`,
 		`The frontend dashboard's web vitals panels, by route. A release that grew
 the bundle, a slow API call on the first render, or a large image above the
 fold are the usual causes.`},
+	"ai-error-rate": {scopeServices,
+		`More than 10% of a service's model and tool calls (GenAI spans) failed
+over 15 minutes, with at least 50 calls. A cancelled call does not count.`,
+		`1. The AI hub's Errors & retries dashboard: which model or tool, and its
+   ` + "`error.type`" + ` (a provider's 429s and 5xx, a timeout, a tool).
+2. ` + "`forge obs traces <env> --service <service> --errors`" + `, then one trace with
+   ` + "`forge obs trace <id> --transcript`" + ` for the failing call in its run.
+3. ` + "`forge env status <env>`" + `: did a release just roll out? ` + "`forge obs check <env>`" + `
+   judges its AI calls (` + "`ai_error_rate`" + `).`},
+	"ai-tool-errors": {scopeServices,
+		`One tool of a service's agent failed more than a quarter of its calls
+over 30 minutes, with at least 20 calls. The alert's ` + "`tool`" + ` label names it.`,
+		`The AI hub's Tools dashboard for the tool's failures and where it ran,
+then a failing call's trace (` + "`forge obs traces <env> --service <service> --errors`" + `):
+the tool's own span and logs say why it failed.`},
+	"ai-latency": {scopeServices,
+		`The p95 of a service's model calls over 15 minutes is more than twice its
+p95 over the 2 hours before, with at least 50 calls in each.`,
+		`The AI hub's Models & providers dashboard: one model or provider, or
+all of them? A provider's slowdown, a model switch, longer answers (output
+tokens) or a bigger prompt (input tokens) are the usual causes.`},
+	"ai-cost-spike": {scopeServices,
+		`A service's model calls spent over 3 times their usual tokens in the last
+hour (input and output tokens against the hourly mean of the day before),
+with at least 200,000 tokens.`,
+		`The AI cost dashboard by workflow, user and agent: a loop, a runaway agent
+run or one user's traffic usually stands out. ` + "`forge obs traces <env> --service <service>`" + `
+finds the runs; a run's transcript shows the repeated calls.`},
 	"new-issue": {scopeIssues,
 		`The issue registry opened a new issue: an error group no release had
 reported before. The alert's ` + "`issue_id`, `service` and `console_url`" + ` labels

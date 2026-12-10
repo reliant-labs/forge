@@ -238,7 +238,8 @@ func (ad *dbAdoption) edit(out io.Writer, opts dbRestoreOptions) (string, []dbAd
 	if !ad.alreadyDeclared {
 		var err error
 		next, _, _, err = declareRestoreInKCL(next, &dbRestoreEdit{
-			source: r.SourceDatabase, name: r.Name, pointInTime: r.PointInTime, storageGiB: r.StorageGiB, adopt: true})
+			source: r.SourceDatabase, name: r.Name, pointInTime: r.PointInTime, storageGiB: r.StorageGiB, adopt: true,
+			restoredLatestAt: latestRequestedAt(r)})
 		if err != nil {
 			if !errors.As(err, new(errDBAdoptDeclared)) {
 				return "", nil, fmt.Errorf("forge db restore %s --adopt: %w", ad.env, err)
@@ -311,10 +312,23 @@ func (ad *dbAdoption) writeAndVerify(ctx context.Context, projectDir, next strin
 	return nil
 }
 
+// latestRequestedAt is when a restore to the latest archived point was asked
+// for: the moment its copy holds the source as of, to within the archive
+// timeout. "" for a restore to a moment, or one whose request time is not
+// known.
+func latestRequestedAt(r restoredDatabase) string {
+	if !r.RestoredToLatest {
+		return ""
+	}
+	return r.RequestedAt
+}
+
 func adoptProvenance(r restoredDatabase) string {
 	at := "its newest archived point"
 	if r.PointInTime != "" {
 		at = r.PointInTime
+	} else if req := latestRequestedAt(r); req != "" {
+		at = "its newest archived point when restored (requested " + req + ")"
 	}
 	s := fmt.Sprintf("%s as it was at %s", r.SourceDatabase, at)
 	if r.StorageGiB > 0 {

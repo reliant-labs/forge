@@ -70,8 +70,9 @@ type obsDeps struct {
 	// (noCheckoutOpChanges).
 	OpChanges opChangeFunc
 	// Runbooks resolves the runbook pages bound to what a verb reports. nil
-	// reads this checkout's repo pages (checkoutRunbooks); the hosted MCP
-	// tools have no checkout, so no repo pages.
+	// reads this checkout's repo pages and the project's hosted ones
+	// (checkoutRunbooks); the hosted MCP tools have no checkout, so hosted
+	// pages only.
 	Runbooks runbookResolver
 }
 
@@ -100,7 +101,7 @@ func (d obsDeps) runbooks() runbookResolver {
 	if d.Runbooks != nil {
 		return d.Runbooks
 	}
-	return checkoutRunbooks
+	return checkoutRunbooks()
 }
 
 // opChanges is the changed-op source in use.

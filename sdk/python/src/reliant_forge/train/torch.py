@@ -43,7 +43,7 @@ def resume(run: Run, model: Any, optimizer: Any = None, rank: Optional[int] = No
     ``optimizer`` (span ``ml.checkpoint.load``); return the step to start
     from: the checkpoint's step + 1, or 0 when nothing is published."""
     store = run.checkpoints
-    ckpt = store.latest_published()
+    ckpt = store._agreed_latest()
     if ckpt is None:
         return 0
     restore(store.load(ckpt, rank=rank), model, optimizer)

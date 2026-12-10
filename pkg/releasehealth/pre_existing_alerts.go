@@ -295,7 +295,7 @@ func discountPreExistingAlerts(r Report, issues []AlertIssue, live []Alert, minE
 		out.FiringAlerts = nil
 	}
 	sort.SliceStable(out.PreExistingAlerts, func(i, j int) bool { return out.PreExistingAlerts[i].Rule < out.PreExistingAlerts[j].Rule })
-	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven())
+	out.Verdict = verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs)
 	return out
 }
 

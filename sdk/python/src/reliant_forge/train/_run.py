@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterator, Mapping, Optional, Union
 
 from . import _attrs as A
 from ._checkpoint import CheckpointStore
+from ._ledger import config_from_env as ledger_config
 from ._identity import Identity, resolve
 from ._setup import Instruments, Providers, emit_log, resolve_providers
 
@@ -38,6 +39,7 @@ class Run:
         step_span_every: int = 100,
         checkpoint_root: Union[str, os.PathLike, None] = None,
         on_stale: str = "raise",
+        ledger: Optional[str] = None,
     ) -> None:
         self.identity = identity
         self._providers = providers
@@ -59,6 +61,8 @@ class Run:
         self._closed = False
         self._checkpoint_root = checkpoint_root
         self._on_stale = on_stale
+        # Resolved now, so a bad FORGE_ML_LEDGER fails init, not a save.
+        self._ledger = ledger_config(ledger)
         self._checkpoints: Optional[CheckpointStore] = None
         if checkpoint_root:
             # Raise EPOCH now, before the first step: from here on every
@@ -214,6 +218,7 @@ class Run:
             self,
             attempt_dir=os.environ.get("FORGE_CHECKPOINT_DIR") or None,
             on_stale=self._on_stale,
+            ledger=self._ledger,
         )
 
     @property
@@ -238,10 +243,16 @@ class Run:
                     fn()
 
     def close(self) -> None:
-        """Flush, then shut down the providers ``init`` built (not the app's)."""
+        """Record the attempt's end on the ledger (when one is configured),
+        flush, then shut down the providers ``init`` built (not the app's)."""
+        self._close("completed", "")
+
+    def _close(self, exit_kind: str, exit_detail: str) -> None:
         if self._closed:
             return
         self._closed = True
+        if self._checkpoints is not None:
+            self._checkpoints.end(exit_kind, exit_detail)
         self.flush()
         for p in self._providers.owned:
             p.shutdown()
@@ -249,8 +260,11 @@ class Run:
     def __enter__(self) -> "Run":
         return self
 
-    def __exit__(self, *exc: Any) -> None:
-        self.close()
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if exc_type is None:
+            self.close()
+        else:
+            self._close("exception", f"{exc_type.__name__}: {exc}")
 
 
 def _mesh_fields(mesh: Any, rank: int) -> Dict[str, Any]:
@@ -294,6 +308,7 @@ def init(
     log_rank: Optional[int] = 0,
     step_span_every: int = 100,
     on_stale: str = "raise",
+    ledger: Optional[str] = None,
     tracer_provider: Any = None,
     meter_provider: Any = None,
     logger_provider: Any = None,
@@ -307,7 +322,11 @@ def init(
     OTEL_* env with the run on the resource. ``checkpoint_root`` (default
     ``FORGE_CHECKPOINT_ROOT``) enables ``run.checkpoints`` and raises EPOCH to
     this attempt. ``params`` or ``mesh`` emit ``ml.run.params`` right away.
-    ``log_rank`` is the rank that emits step scalars (None: every rank)."""
+    ``log_rank`` is the rank that emits step scalars (None: every rank).
+    ``ledger`` (``auto``, ``required`` or ``off``; default
+    ``FORGE_ML_LEDGER``, else ``auto``) says how checkpoints use the
+    training-run ledger when ``FORGE_ML_LEDGER_URL`` and
+    ``FORGE_ML_LEDGER_TOKEN_FILE`` configure one."""
     ident = resolve(run_id=run_id, attempt=attempt, world_size=world_size, rank=rank)
     resource = {A.ML_RUN_ID: ident.run_id, A.ML_ATTEMPT: ident.attempt, A.ML_WORLD_SIZE: ident.world_size}
     providers = resolve_providers(resource, configure, tracer_provider, meter_provider, logger_provider)
@@ -321,6 +340,7 @@ def init(
         step_span_every=step_span_every,
         checkpoint_root=checkpoint_root,
         on_stale=on_stale,
+        ledger=ledger,
     )
     if total_steps is not None:
         run.set_total_steps(total_steps)

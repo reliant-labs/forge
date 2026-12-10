@@ -304,8 +304,10 @@ func TestObsAlertsCheckShowsBoundRunbooks(t *testing.T) {
 	writeRunbookProject(t, dir, map[string]string{"docs/runbooks/alerts/error-rate_gen.md": errorRatePage})
 	old := obsAlertsRunbooks
 	t.Cleanup(func() { obsAlertsRunbooks = old })
-	obsAlertsRunbooks = func(_ context.Context, errOut io.Writer, q runbook.Query) []obsRunbookDoc {
-		return resolveRunbooksIn(dir, errOut, q)
+	obsAlertsRunbooks = func() runbookResolver {
+		return func(_ context.Context, errOut io.Writer, q runbook.Query) []obsRunbookDoc {
+			return resolveRunbooksIn(dir, errOut, q)
+		}
 	}
 
 	var seen []string

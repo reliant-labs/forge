@@ -75,3 +75,22 @@ func noopNodeAgentWarnings(entities *KCLEntities) []string {
 	}
 	return out
 }
+
+// kubernetesInventoryWarnings are the render's warnings for
+// output.kubernetes_inventories: each declaration a cluster's Kubernetes
+// inventory makes that ships nothing (deploy.KubernetesInventory.Warnings),
+// naming its path and how to declare it. A warning only: such a
+// declaration validated before nested inventory lists, and semver at major
+// 1 keeps it rendering, with the output it always had.
+func kubernetesInventoryWarnings(entities *KCLEntities) []string {
+	if entities == nil {
+		return nil
+	}
+	var out []string
+	for _, inv := range entities.KubernetesInventories {
+		for _, w := range inv.Warnings() {
+			out = append(out, fmt.Sprintf("warning: forge.KubernetesInventory on %q: %s", inv.Cluster, w))
+		}
+	}
+	return out
+}

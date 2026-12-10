@@ -194,7 +194,7 @@ original attributes stay queryable. An OpenLLMetry workflow's run is its trace
 (`forge.ai.run.id` = the trace id). The rules, the names forge marks
 unverified and the golden vectors are in the package
 (`reliant forge project libraries observe/genai/conventions`). Message content
-is not mapped (see "Not yet"). Moving from Langfuse, Helicone, OpenLLMetry or
+is never mapped: it is opt-in, per env (see "Content capture"). Moving from Langfuse, Helicone, OpenLLMetry or
 OpenInference, step by step: `observability/llm-migration`.
 
 ## Never sampled
@@ -207,6 +207,50 @@ start. A process that builds its own tracer provider wraps its sampler itself:
 `sdktrace.WithSampler(genai.KeepSampler(base))`. A gateway that tail-samples
 must keep them too (the hosted platform's gateway policy).
 
+## Content capture (opt-in, off by default)
+
+Prompts, system instructions, completions and tool arguments and results are
+CONTENT. forge's helpers never record it, and an env captures none unless it
+declares so:
+
+```kcl
+observability = forge.Observability {
+    genai_content = forge.GenAIContent {
+        messages = "on"            # prompts, system instructions, completions
+        tool_io = "off"            # tool arguments and results: a separate switch
+        sample = 0.25              # (0, 1]: share of traces kept, by trace id (an errored span always)
+        max_attribute_bytes = 65536
+        retention_days = 14        # 1..400, at most the env's traces retention
+        redact = ['(?i)ssn:\s*\d{3}-\d{2}-\d{4}']   # RE2, each match becomes [REDACTED]
+    }
+}
+```
+
+An env document says the same under `observability.genai_content`.
+
+- **Off by default, enforced at the gateway.** The hosted gateway deletes every
+  content attribute (the table is `conventions.ContentKeys`, in KCL
+  `forge.GENAI_CONTENT_*`) before storage unless the env's switch for its
+  category is on. On a tool span (`execute_tool`) every content key counts as
+  tool I/O. Any doubt (no fresh policy, an unknown env, an older control
+  plane) means stripped.
+- **The org's kill switch** turns capture off for every env at once,
+  whatever they declare.
+- **Redaction, then truncation.** Kept bodies go through the platform's secret
+  patterns and your `redact` list, then are cut at `max_attribute_bytes`.
+- **Its own store.** Kept content leaves the span for the env's GenAI content
+  store with `retention_days`; the span keeps `forge.ai.content.captured` and
+  `forge.ai.content.truncated` only. The trace tables never hold content.
+- **Reading needs `obs:content:read`**, granted per env and not implied by
+  `obs:read`; every read is audited, and an agent reads content only with a
+  person's grant.
+
+Capture is live only where the control plane enforces it; where it does not
+yet, content is stripped (or, on a control plane that predates the gateway's
+content step, stored like any attribute), so until your control plane
+supports it keep content off at the SDK (`observability/llm-migration`,
+"Keep content off").
+
 ## Not yet
 
 - Estimated cost is on the AI cost dashboard only (`ai-cost`), which the
@@ -215,6 +259,6 @@ must keep them too (the hosted platform's gateway policy).
   the Reliant LLM gateway bills with; base per-token rates, no tiers), labelled
   estimated. A model the table does not know has no cost, never $0. The other
   hub dashboards show the reported cost only.
-- No prompt or completion content: a later, opt-in phase with its own storage,
-  redaction and retention. Never put content in span attributes.
+- Indexed message lists (`llm.input_messages.<i>.*`) are captured key by key,
+  not reassembled into one conversation.
 - No run explorer page yet; a trace id in Failed runs opens the trace.

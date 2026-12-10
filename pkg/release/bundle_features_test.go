@@ -62,6 +62,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureStorage:              {"shape.buckets", "shape.data_access.storage"},
 	BundleFeaturePromotionChecks:      {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
 	BundleFeaturePreview:              {"shape.preview"},
+	BundleFeatureGenAIContent:         {"shape.observability_policy.genai_content"},
 	BundleFeatureChanges:              {"shape.changes"},
 	BundleFeatureChangePreviewURL:     {"shape.changes{}.preview_url"},
 	BundleFeatureStatusPage:           {"shape.status_page"},
@@ -188,10 +189,11 @@ func fullBundleDoc() BundleDoc {
 		},
 		Shape: Shape{
 			Kind: EnvSelfManaged, Objects: []ShapeObject{api},
-			Workloads:           []ShapeWorkload{{Name: "api", Runtime: "cluster", Cluster: "ctx", Unit: "base"}},
-			Units:               []ShapeUnit{{Name: "base", Applier: UnitApplierHub}},
-			HostInfra:           true,
-			ObservabilityPolicy: &ShapeObservabilityPolicy{Enabled: true, Retention: &ShapeRetention{ReplayDays: 7, ErrorsDays: 30, ProductEventsDays: 90}},
+			Workloads: []ShapeWorkload{{Name: "api", Runtime: "cluster", Cluster: "ctx", Unit: "base"}},
+			Units:     []ShapeUnit{{Name: "base", Applier: UnitApplierHub}},
+			HostInfra: true,
+			ObservabilityPolicy: &ShapeObservabilityPolicy{Enabled: true, Retention: &ShapeRetention{ReplayDays: 7, ErrorsDays: 30, ProductEventsDays: 90},
+				GenAIContent: &ShapeGenAIContent{Messages: true, Sample: 0.25, MaxAttributeBytes: 65536, RetentionDays: 14, Redact: []string{`(?i)ssn:\s*\d{3}-\d{2}-\d{4}`}}},
 			FrontendTelemetry: []ShapeFrontendTelemetry{{
 				Frontend: "web", Sourcemaps: SourcemapsOff, ErrorsIgnore: []string{"AbortError"},
 				Funnels: []ShapeFunnel{{ID: "onboarding", Steps: []string{"a", "b"}, Window: "1h", By: "session"}},
@@ -246,7 +248,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	for _, p := range strays {
 		strayRoots[p] = true
 	}
-	for _, want := range []string{"objects", "provenance.commit_author", "provenance.commit_subject", "shape.frontend_telemetry", "shape.observability_policy.retention", "shape.store_secrets", "shape.generated_secrets", "shape.openbao", "shape.external_secrets_operators", "shape.control_plane_secrets[].delivery", "shape.release_health", "shape.uptime_checks", "shape.release_probes", "shape.databases", "shape.external_databases", "shape.delivery_policy.health_gate", "declared_envs", "shape.workloads[].unit", "shape.host_infra", "shape.identity.owners", "shape.identity.owner_role", "shape.identity.signup", "shape.identity.methods", "shape.identity.passkey_rp_id", "shape.identity.social", "shape.identity.email", "shape.telemetry"} {
+	for _, want := range []string{"objects", "provenance.commit_author", "provenance.commit_subject", "shape.frontend_telemetry", "shape.observability_policy.retention", "shape.observability_policy.genai_content", "shape.store_secrets", "shape.generated_secrets", "shape.openbao", "shape.external_secrets_operators", "shape.control_plane_secrets[].delivery", "shape.release_health", "shape.uptime_checks", "shape.release_probes", "shape.databases", "shape.external_databases", "shape.delivery_policy.health_gate", "declared_envs", "shape.workloads[].unit", "shape.host_infra", "shape.identity.owners", "shape.identity.owner_role", "shape.identity.signup", "shape.identity.methods", "shape.identity.passkey_rp_id", "shape.identity.social", "shape.identity.email", "shape.telemetry"} {
 		if !strayRoots[want] {
 			t.Fatalf("the full document does not stray at %q (strays %v): the fixture or the doc helper no longer exercises it", want, strays)
 		}
@@ -315,7 +317,7 @@ func TestAnOldReaderGetsADocumentItsDecoderAccepts(t *testing.T) {
 	wantShape.ControlPlaneSecrets = []ShapeControlPlaneSecret{full.Shape.ControlPlaneSecrets[0]}
 	wantShape.ControlPlaneSecrets[0].Delivery = ""
 	pol := *wantShape.ObservabilityPolicy
-	pol.Retention = nil
+	pol.Retention, pol.GenAIContent = nil, nil
 	wantShape.ObservabilityPolicy = &pol
 	if limited.Provenance.Commit != full.Provenance.Commit || !reflect.DeepEqual(limited.Shape, wantShape) {
 		t.Fatalf("Limit removed more than the optional features:\n got %+v\nwant %+v", limited.Shape, wantShape)

@@ -105,6 +105,14 @@ const (
 	AttrToolCallID = "gen_ai.tool.call.id"
 	// AttrToolType is "function", "extension" or "datastore".
 	AttrToolType = "gen_ai.tool.type"
+	// AttrToolCallArguments is the arguments a tool was called with:
+	// CONTENT (tool I/O), never emitted by a helper. The hosted gateway keeps
+	// it only for an env that declared tool_io capture ("# Content" in the
+	// package doc).
+	AttrToolCallArguments = "gen_ai.tool.call.arguments"
+	// AttrToolCallResult is what a tool returned: CONTENT (tool I/O),
+	// never emitted by a helper, kept as AttrToolCallArguments is.
+	AttrToolCallResult = "gen_ai.tool.call.result"
 
 	// AttrRetries is how many times the call was retried before it
 	// returned. Not in the conventions; Reliant emits it and forge reads it.
@@ -194,6 +202,16 @@ const (
 	// came from, so a reader can show the source and a mapping bug can be
 	// found.
 	AttrConvention = "forge.ai.convention"
+
+	// AttrContentCaptured is true on a span whose content (prompts,
+	// completions, tool I/O) the hosted gateway kept in the env's GenAI
+	// content store; the span itself never holds the content. Stamped at
+	// ingest: never emitted by an SDK helper.
+	AttrContentCaptured = "forge.ai.content.captured"
+	// AttrContentTruncated is true when at least one of the span's captured
+	// bodies was cut at the env's max_attribute_bytes. Stamped at ingest:
+	// never emitted by an SDK helper.
+	AttrContentTruncated = "forge.ai.content.truncated"
 )
 
 // Who a span is for: the same keys pkg/observe stamps on product events

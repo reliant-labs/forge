@@ -709,15 +709,38 @@ func shapeControlPlaneSecretsOf(e *KCLEntities) []release.ShapeControlPlaneSecre
 // env declares no observability or opts out of nothing: the shape then encodes
 // as it did before the field, and absence means "everything on".
 func shapeObservabilityPolicyOf(e *KCLEntities) *release.ShapeObservabilityPolicy {
-	if e == nil || e.Observability == nil || e.Observability.Policy == nil {
+	if e == nil || e.Observability == nil {
 		return nil
 	}
 	p := e.Observability.Policy
+	if p == nil {
+		p = &ObservabilityPolicyEntity{Enabled: e.Observability.Enabled}
+	}
 	retention := shapeRetentionOf(e)
-	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil {
+	content := shapeGenAIContentOf(e)
+	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil && content == nil {
 		return nil
 	}
-	return &release.ShapeObservabilityPolicy{Enabled: p.Enabled, Disabled: p.Disabled, OptIn: p.OptIn, Retention: retention}
+	return &release.ShapeObservabilityPolicy{Enabled: p.Enabled, Disabled: p.Disabled, OptIn: p.OptIn, Retention: retention, GenAIContent: content}
+}
+
+// shapeGenAIContentOf is the GenAI content capture the env declared, or nil
+// when both switches are off (the default, and a render that predates the
+// field): absent captures nothing.
+func shapeGenAIContentOf(e *KCLEntities) *release.ShapeGenAIContent {
+	if e == nil || e.Observability == nil || e.Observability.GenAIContent == nil {
+		return nil
+	}
+	c := e.Observability.GenAIContent
+	out := &release.ShapeGenAIContent{
+		Messages: c.Messages == "on", ToolIO: c.ToolIO == "on",
+		Sample: c.Sample, MaxAttributeBytes: c.MaxAttributeBytes, RetentionDays: c.RetentionDays,
+		Redact: c.Redact,
+	}
+	if out.IsOff() {
+		return nil
+	}
+	return out
 }
 
 // shapeRetentionOf is the browser-telemetry retention the env declared, or nil

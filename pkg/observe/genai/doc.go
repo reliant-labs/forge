@@ -105,7 +105,16 @@
 //
 // # Content
 //
-// No helper records a prompt or a completion. Content capture is a later,
-// opt-in phase with its own storage and redaction; until then a span carries
-// metadata only (models, tokens, timings, tool names, errors).
+// No helper records a prompt or a completion: a span these helpers start
+// carries metadata only (models, tokens, timings, tool names, errors).
+//
+// Content an SDK of another convention does record (gen_ai.input.messages,
+// llm.input_messages.*, gen_ai.prompt.*, ...; the table is
+// conventions.ContentKeys) is stripped by the hosted gateway unless the env
+// opted in: content capture is OFF by default and declared per env
+// (forge.Observability.genai_content). Messages and tool I/O
+// (AttrToolCallArguments, AttrToolCallResult) are two separate switches, the
+// org has a kill switch, and what is kept is redacted, sampled and moved to
+// its own store with its own retention, readable only with obs:content:read.
+// The span keeps AttrContentCaptured and AttrContentTruncated.
 package genai

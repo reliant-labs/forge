@@ -56,6 +56,9 @@ ATTR_CONVERSATION_ID = "gen_ai.conversation.id"
 ATTR_TOOL_NAME = "gen_ai.tool.name"
 ATTR_TOOL_CALL_ID = "gen_ai.tool.call.id"
 ATTR_TOOL_TYPE = "gen_ai.tool.type"
+#: Tool arguments and result: content (tool I/O), never emitted by a helper.
+ATTR_TOOL_CALL_ARGUMENTS = "gen_ai.tool.call.arguments"
+ATTR_TOOL_CALL_RESULT = "gen_ai.tool.call.result"
 
 ATTR_RETRIES = "gen_ai.retries"
 
@@ -102,6 +105,10 @@ ATTR_COST_USD_RELIANT = "reliant.cost_usd"
 #: The span convention an AI span arrived in, stamped at ingest. Never emitted
 #: by an SDK helper.
 ATTR_CONVENTION = "forge.ai.convention"
+#: Whether the span's content was captured, and whether any body was cut,
+#: stamped at ingest by the hosted gateway. Never emitted by an SDK helper.
+ATTR_CONTENT_CAPTURED = "forge.ai.content.captured"
+ATTR_CONTENT_TRUNCATED = "forge.ai.content.truncated"
 
 # Who a span is for: the keys forge stamps on product events too. Opaque ids
 # only, never an email.

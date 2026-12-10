@@ -3061,6 +3061,17 @@ _render_observability = lambda b: Bundle -> any {
             "errors_days": _o.retention.errors_days
             "product_events_days": _o.retention.product_events_days
         } | ({"edge_days": _o.retention.edge_days} if _o.retention.edge_days else {})
+        # GenAI content capture: rendered only when a switch is on, so an env
+        # that captures nothing renders as it did before the field.
+        if _o.genai_content.messages == "on" or _o.genai_content.tool_io == "on":
+            "genai_content": {
+                "messages": _o.genai_content.messages
+                "tool_io": _o.genai_content.tool_io
+                "sample": _o.genai_content.sample
+                "max_attribute_bytes": _o.genai_content.max_attribute_bytes
+                "retention_days": _o.genai_content.retention_days
+                "redact": _o.genai_content.redact
+            }
         "agent": {
             "namespace": _o.agent.namespace
             "image": _o.agent.image

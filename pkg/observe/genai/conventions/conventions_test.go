@@ -16,7 +16,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/observe/genai"
 )
 
-var update = flag.Bool("update", false, "rewrite kcl/genai_normalize_gen.k from Rules")
+var update = flag.Bool("update", false, "rewrite kcl/genai_normalize_gen.k and kcl/genai_content_gen.k from the tables")
 
 // Typed vectors use the same int64/double values as real collector spans.
 func TestTypedVectors(t *testing.T) {

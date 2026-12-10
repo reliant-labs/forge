@@ -17,8 +17,10 @@ package envdoc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -57,6 +59,9 @@ func Lower(doc map[string]any, opts Options) error {
 	env, _ := doc["env"].(string)
 	lowerControlPlane(doc)
 	lowerObservability(doc)
+	if err := lowerGenAIContent(doc); err != nil {
+		return err
+	}
 	statedTag, tag := statedImageTag(doc, env), imageTag(doc, env, opts)
 	doc["image_tag"] = tag
 	workloads, _ := doc["workloads"].([]any)
@@ -148,12 +153,83 @@ func lowerObservability(doc map[string]any) {
 	for k, v := range observabilitySignalDefaults {
 		setDefault(sig, k, v)
 	}
+	// A hand-written document has no render.k policy. Preserve explicit
+	// opt-outs when projecting it into the release shape, including profiles
+	// (whose absence, unlike false, is not an opt-out).
+	if _, exists := o["policy"]; !exists {
+		enabled, _ := o["enabled"].(bool)
+		disabled := []string{}
+		for _, category := range []string{"browser", "logs", "metadata", "metrics", "profiles", "traces"} {
+			if on, declared := sig[category].(bool); !enabled || (declared && !on) {
+				disabled = append(disabled, category)
+			}
+		}
+		optIn := []string{}
+		if enabled && sig["replay"] == true {
+			optIn = append(optIn, "replay")
+		}
+		o["policy"] = map[string]any{"enabled": enabled, "disabled": disabled, "opt_in": optIn}
+	}
 	sm, _ := o["sampling"].(map[string]any)
 	if sm == nil {
 		sm = map[string]any{}
 		o["sampling"] = sm
 	}
 	setDefault(sm, "traces_ratio", json.Number("1"))
+}
+
+// genAIContentDefaults are kcl/schema.k GenAIContent's defaults: both
+// switches off.
+var genAIContentDefaults = map[string]any{
+	"messages": "off", "tool_io": "off", "sample": json.Number("1"),
+	"max_attribute_bytes": json.Number("65536"), "retention_days": json.Number("14"),
+}
+
+// lowerGenAIContent fills a declared observability.genai_content with
+// GenAIContent's defaults and holds it to the KCL schema's checks, which a
+// document never runs through: a switch is "on" or "off" (anything else
+// would read as off, silently), and the bounds are the schema's.
+func lowerGenAIContent(doc map[string]any) error {
+	o, _ := doc["observability"].(map[string]any)
+	c, ok := o["genai_content"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	for k, v := range genAIContentDefaults {
+		setDefault(c, k, v)
+	}
+	var problems []string
+	for _, k := range []string{"messages", "tool_io"} {
+		if v, _ := c[k].(string); v != "on" && v != "off" {
+			problems = append(problems, fmt.Sprintf("observability.genai_content.%s must be \"on\" or \"off\"", k))
+		}
+	}
+	num := func(k string) float64 {
+		f, _ := strconv.ParseFloat(fmt.Sprint(c[k]), 64)
+		return f
+	}
+	if v := num("sample"); !(v > 0 && v <= 1) {
+		problems = append(problems, "observability.genai_content.sample must be in (0, 1]")
+	}
+	if v := num("max_attribute_bytes"); v < 1024 || v > 1048576 {
+		problems = append(problems, "observability.genai_content.max_attribute_bytes must be 1024..1048576")
+	}
+	if v := num("retention_days"); v < 1 || v > 400 {
+		problems = append(problems, "observability.genai_content.retention_days must be 1..400")
+	}
+	redact, _ := c["redact"].([]any)
+	for i, r := range redact {
+		s, _ := r.(string)
+		if s == "" {
+			problems = append(problems, fmt.Sprintf("observability.genai_content.redact[%d] must be a non-empty pattern", i))
+		} else if _, err := regexp.Compile(s); err != nil {
+			problems = append(problems, fmt.Sprintf("observability.genai_content.redact[%d] is not an RE2 pattern", i))
+		}
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 func setDefault(m map[string]any, k string, v any) {

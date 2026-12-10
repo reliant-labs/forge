@@ -3,7 +3,10 @@ package release
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
+	"regexp/syntax"
 	"slices"
 	"sort"
 	"strings"
@@ -915,6 +918,70 @@ type ShapeObservabilityPolicy struct {
 	// A control plane that predates it refuses the shape, so it is part of
 	// [BundleFeatureFrontendTelemetry].
 	Retention *ShapeRetention `json:"retention,omitempty"`
+	// GenAIContent is the GenAI content the env opted in to capturing
+	// (forge.GenAIContent), present only when a switch is on: absent means
+	// none is captured. A control plane that predates it refuses the shape,
+	// so it is [BundleFeatureGenAIContent], and stripping it leaves capture
+	// off.
+	GenAIContent *ShapeGenAIContent `json:"genai_content,omitempty"`
+}
+
+// GenAI content capture defaults and bounds (forge.GenAIContent's, in
+// kcl/schema.k).
+const (
+	DefaultGenAIContentMaxAttributeBytes = 65536
+	DefaultGenAIContentRetentionDays     = 14
+
+	MinGenAIContentMaxAttributeBytes = 1024
+	MaxGenAIContentMaxAttributeBytes = 1048576
+	MaxGenAIContentRetentionDays     = 400
+	maxGenAIContentRedact            = 100
+)
+
+// ShapeGenAIContent is the GenAI content an env captures on the hosted
+// platform. Messages (prompts, system instructions, completions) and ToolIO
+// (tool arguments and results) are separate switches; the gateway keeps
+// Sample of traces, redacts every Redact match (RE2) to "[REDACTED]", cuts
+// each body at MaxAttributeBytes and keeps it RetentionDays.
+type ShapeGenAIContent struct {
+	Messages          bool     `json:"messages"`
+	ToolIO            bool     `json:"tool_io"`
+	Sample            float64  `json:"sample"`
+	MaxAttributeBytes int      `json:"max_attribute_bytes"`
+	RetentionDays     int      `json:"retention_days"`
+	Redact            []string `json:"redact,omitempty"`
+}
+
+// IsOff reports whether c captures nothing. A nil c does not.
+func (c *ShapeGenAIContent) IsOff() bool { return c == nil || (!c.Messages && !c.ToolIO) }
+
+func (c *ShapeGenAIContent) validate() error {
+	switch {
+	case !(c.Sample > 0 && c.Sample <= 1):
+		return fmt.Errorf("%w: shape genai_content sample %v (expected (0, 1])", ErrInvalid, c.Sample)
+	case c.MaxAttributeBytes < MinGenAIContentMaxAttributeBytes || c.MaxAttributeBytes > MaxGenAIContentMaxAttributeBytes:
+		return fmt.Errorf("%w: shape genai_content max_attribute_bytes %d (expected %d..%d)", ErrInvalid, c.MaxAttributeBytes, MinGenAIContentMaxAttributeBytes, MaxGenAIContentMaxAttributeBytes)
+	case c.RetentionDays < 1 || c.RetentionDays > MaxGenAIContentRetentionDays:
+		return fmt.Errorf("%w: shape genai_content retention_days %d (expected 1..%d)", ErrInvalid, c.RetentionDays, MaxGenAIContentRetentionDays)
+	case len(c.Redact) > maxGenAIContentRedact:
+		return fmt.Errorf("%w: shape genai_content declares %d redact patterns (at most %d)", ErrInvalid, len(c.Redact), maxGenAIContentRedact)
+	}
+	for i, r := range c.Redact {
+		if r == "" {
+			return fmt.Errorf("%w: shape genai_content redact pattern %d is empty", ErrInvalid, i)
+		}
+		// The pattern is the author's, not captured content, but name it
+		// by position only: a pattern can spell what it protects.
+		if _, err := regexp.Compile(r); err != nil {
+			reason := "invalid"
+			var re *syntax.Error
+			if errors.As(err, &re) {
+				reason = string(re.Code)
+			}
+			return fmt.Errorf("%w: shape genai_content redact pattern %d is not RE2: %s", ErrInvalid, i, reason)
+		}
+	}
+	return nil
 }
 
 // Browser telemetry retention defaults and bounds, in days. The defaults are
@@ -1282,6 +1349,11 @@ func (s Shape) Validate() error {
 				return err
 			}
 		}
+		if p.GenAIContent != nil {
+			if err := p.GenAIContent.validate(); err != nil {
+				return err
+			}
+		}
 	}
 	seenFE := map[string]bool{}
 	for _, t := range s.FrontendTelemetry {
@@ -1466,6 +1538,14 @@ func (s Shape) Canonical() Shape {
 		} else {
 			r := *pol.Retention
 			pol.Retention = &r
+		}
+		// Capturing nothing is the absence of a declaration.
+		if pol.GenAIContent.IsOff() {
+			pol.GenAIContent = nil
+		} else {
+			c := *pol.GenAIContent
+			c.Redact = append([]string(nil), c.Redact...)
+			pol.GenAIContent = &c
 		}
 		out.ObservabilityPolicy = &pol
 	}

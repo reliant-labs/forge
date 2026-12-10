@@ -55,17 +55,29 @@
 // Names forge could not verify against the convention's own source are
 // marked Rule.Unverified, with what is unverified in Rule.Note.
 //
+// # Content
+//
+// Message content is never normalised: Rules map metadata only. Which
+// attributes ARE content is a second table, ContentKeys: anchored RE2 key
+// patterns per convention (genai, openinference, openllmetry, langfuse,
+// vercel-ai), each in a Category, messages or tool_io. On a tool span every
+// content key is tool I/O (ContentCategory). The hosted gateway enforces it:
+// content is OFF by default, kept only for an env that declared
+// forge.Observability.genai_content, and stripped unconditionally where it is
+// never captured. forge's KCL module carries the table as
+// forge.GENAI_CONTENT_* (kcl/genai_content_gen.k), and ContentVectors pin
+// what a span keeps under each combination of the two switches (KeepContent).
+//
 // # Not here yet
 //
-// Message content (OpenInference's llm.input_messages.*, OpenLLMetry's
-// gen_ai.prompt.*) is not mapped: content capture is a later, opt-in phase
-// with its own storage and gateway enforcement, and reassembling indexed
-// message lists needs a custom OTTL function. Langfuse's prompt
+// Reassembling indexed message lists (llm.input_messages.<i>.*) into one
+// document needs a custom OTTL function; the gateway carries each indexed
+// key as its own captured item. Langfuse's prompt
 // (langfuse.observation.prompt.name and .version), langfuse.release and
 // langfuse.environment stay as they are: a prompt version becomes a change
 // marker in a later phase, and the ingest token, not the span, decides the
 // environment. A Langfuse agent or tool observation's name is the span's
 // name, which no rule reads yet, and a Langfuse trace gets no
-// forge.ai.run.id. The Vercel AI SDK's ai.* attributes are later rows of
-// the same table.
+// forge.ai.run.id. The Vercel AI SDK's ai.* metadata attributes are later
+// rows of Rules: today only its content keys are known.
 package conventions

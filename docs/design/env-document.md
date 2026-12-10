@@ -149,6 +149,22 @@ observability:
   destination: { token_from_control_plane: true }
 ```
 
+Opt in to GenAI content capture (off by default; the same keys as `forge.GenAIContent`, defaults
+filled and its checks applied by the lowering). A monitoring-only env registered by `forge obs init`
+does not send this declaration to the control plane yet, so it captures nothing until it is deployed:
+
+```yaml
+observability:
+  destination: { token_from_control_plane: true }
+  genai_content:
+    {
+      messages: "on",
+      tool_io: "off",
+      sample: 0.25,
+      redact: ["sk-[A-Za-z0-9]+"],
+    }
+```
+
 Record deploys from the repo's existing CI (no hooks: record-only, `forge.OnExternal`):
 
 ```yaml

@@ -321,6 +321,34 @@ func TestCall_HelperCredentialElevatesForAThreeComponentScope(t *testing.T) {
 	}
 }
 
+// A refusal for obs:content:read elevates to exactly obs:content:read: never
+// obs:read (which the caller already holds, and which does not imply it) nor
+// content:read (which does not exist).
+func TestCall_HelperCredentialElevatesForObsContentRead(t *testing.T) {
+	t.Setenv("FORGE_HOME", t.TempDir())
+	useFakeHelper(t, "scoped", "obs:read", "obs:content:read")
+	srv, calls := scopeServer(t, "obs:content:read")
+	ep, err := ResolveEndpoint("prod", &Declaration{Endpoint: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient(ep, Credential{Token: "rlat_helper:obs:read", Source: SourceHelper, From: "test"})
+	var out struct{ OK bool }
+	if err := c.Call(context.Background(), "controlplane.v1.ObservabilityService/GetTrace", map[string]any{}, &out); err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if !out.OK {
+		t.Fatal("the retried call did not succeed")
+	}
+	want := []string{
+		"controlplane.v1.ObservabilityService/GetTrace rlat_helper:obs:read",
+		"controlplane.v1.ObservabilityService/GetTrace rlat_helper:obs:content:read",
+	}
+	if strings.Join(*calls, "|") != strings.Join(want, "|") {
+		t.Fatalf("calls:\n got %v\nwant %v (the helper asked for exactly obs:content:read, no exchange)", *calls, want)
+	}
+}
+
 // A helper whose session does not hold the scope either answers without it;
 // forge then tries the exchange and reports why neither helped.
 func TestCall_HelperWithoutTheScopeFallsBackToTheExchange(t *testing.T) {

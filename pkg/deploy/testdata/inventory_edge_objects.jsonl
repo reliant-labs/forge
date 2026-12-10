@@ -19,6 +19,9 @@
 {"res":"events","body":{"type":"ADDED","object":{"kind":"Event","type":"Normal","metadata":{"name":"e1"}}}}
 {"res":"events","body":{"kind":"Event","type":"Normal","metadata":{"name":"e2"}}}
 {"res":"pods","body":{"type":"ADDED","object":{"kind":"Pod","metadata":{"name":"undeclared"},"status":{"conditions":[{"type":"A"}]}}}}
+{"res": "ns", "body": {"type": "ADDED", "object": {"kind": "N", "metadata": {"name": "nested-1"}, "spec": {"groups": [{"flavors": [{"name": "f0", "resources": [{"name": "a", "q": "1"}, {"name": "b", "q": {"v": "2", "message": "M"}}, {"name": "c", "q": ["l"]}]}, {"name": "f1", "resources": [{"name": "x", "q": "9"}]}, {"name": "f2", "resources": {"name": "not-a-list"}}, {"name": "f3", "resources": ["str", {"name": "y"}]}, {"name": "f4-past-max"}], "skip": [1]}, {"flavors": []}, {"flavors": "str"}, {"other": 1}]}}}}
+{"res": "ns", "body": {"type": "ADDED", "object": {"kind": "N", "metadata": {"name": "nested-2"}, "spec": {"groups": [{"flavors": [{"name": "g", "resources": [{"name": "z", "q": "0"}]}]}]}}}}
 {"res":"xs","body":{"type":"ADDED","object":{"kind":"K","metadata":{"name":"null-elements","ownerReferences":[{"kind":"A","name":"a"},null,{"kind":"C"}]},"status":{"conditions":[{"type":"A","status":"True"},null,{"type":"C"}]},"spec":{"l":[{"x":1,"y":2},null,{"x":3}]}}}}
 {"res":"deployments","body":{"kind":"Deployment","metadata":{"name":"null-containers"},"spec":{"template":{"spec":{"containers":[{"name":"a","image":"i"},null,{"name":"c","image":"j"}]}}},"status":{"conditions":[{"type":"A","status":"True"},null,{"type":"C"}]}}}
+{"res":"ns","body":{"type":"ADDED","object":{"kind":"N","metadata":{"name":"nested-null"},"spec":{"groups":[{"flavors":[{"name":"f0","resources":[{"name":"a","q":"1"},null,{"name":"c","q":"3"}]},null,{"name":"f2","resources":[null,{"name":"d"}]}]},null,{"flavors":[{"name":"g"}]}]}}}}
 {"res":"deployments","body":{"kind":"Deployment","metadata":{"name":"last"}}}

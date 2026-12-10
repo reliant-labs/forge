@@ -9,8 +9,8 @@ WHAT THIS PINS
   * the ClusterTrainingRuntime's pod spec keeps the optional directory volume
     (forge.ML_LEDGER_VOLUME, the token key at forge.ML_LEDGER_TOKEN_FILE) and
     its read-only mount at forge.ML_LEDGER_DIR as written;
-  * the TrainJob's trainer env keeps FORGE_ML_LEDGER_URL (an optional
-    secretKeyRef on `url`) and FORGE_ML_LEDGER_TOKEN_FILE beside FORGE_RUN;
+  * the TrainJob's trainer env keeps a non-secret FORGE_ML_LEDGER_URL available
+    at startup and FORGE_ML_LEDGER_TOKEN_FILE beside FORGE_RUN;
   * forge wires the ledger credential into no workload of its own: the api in
     the same namespace gets no ledger volume and no ledger env.
 """
@@ -62,7 +62,7 @@ _out = forge.render(forge.Bundle {
                             {name = "FORGE_RUN", valueFrom = {fieldRef = {fieldPath = "metadata.labels['jobset.sigs.k8s.io/jobset-uid']"}}}
                             {name = "FORGE_RESTART_ATTEMPT", valueFrom = {fieldRef = {fieldPath = "metadata.labels['jobset.sigs.k8s.io/restart-attempt']"}}}
                             {name = "FORGE_CHECKPOINT_ROOT", value = "/ckpt/$(FORGE_RUN)"}
-                            {name = "FORGE_ML_LEDGER_URL", valueFrom = {secretKeyRef = {name = _secret, key = "url", optional = True}}}
+                            {name = "FORGE_ML_LEDGER_URL", value = "https://admin.reliantapi.com"}
                             {name = "FORGE_ML_LEDGER_TOKEN_FILE", value = forge.ML_LEDGER_DIR + "/" + forge.ML_LEDGER_TOKEN_FILE}
                             {name = "POD_NAMESPACE", valueFrom = {fieldRef = {fieldPath = "metadata.namespace"}}}
                         ]
@@ -85,7 +85,7 @@ _mount = {m.name: m for m in _pod.containers[0].volumeMounts}["forge-ml-ledger"]
 assert_ledger_mount_read_only = _mount.mountPath == "/var/run/secrets/forge/ml-ledger" and _mount.readOnly == True
 
 _env = {e.name: e for e in _obj("TrainJob").spec.trainer.env}
-assert_ledger_url_from_secret = _env["FORGE_ML_LEDGER_URL"].valueFrom.secretKeyRef == {name = _secret, key = "url", optional = True}
+assert_ledger_url_at_startup = _env["FORGE_ML_LEDGER_URL"].value == "https://admin.reliantapi.com" and "valueFrom" not in _env["FORGE_ML_LEDGER_URL"]
 assert_ledger_token_file = _env["FORGE_ML_LEDGER_TOKEN_FILE"].value == "/var/run/secrets/forge/ml-ledger/token"
 assert_run_env_kept = _env["FORGE_CHECKPOINT_ROOT"].value == "/ckpt/$(FORGE_RUN)" and "FORGE_RUN" in _env
 

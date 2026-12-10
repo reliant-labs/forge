@@ -11,8 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/reliant-labs/forge/pkg/observe/genai"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+
+	"github.com/reliant-labs/forge/pkg/observe/genai"
 )
 
 var update = flag.Bool("update", false, "rewrite kcl/genai_normalize_gen.k from Rules")
@@ -50,8 +51,8 @@ func TestTokenCopiesPreserveOTLPIntegers(t *testing.T) {
 	// Above float64's exact range: converting through a double loses precision.
 	const tokens int64 = 9007199254740993
 	for _, r := range Rules() {
-		if !strings.HasPrefix(r.Set, "gen_ai.usage.") {
-			continue
+		if !strings.HasPrefix(r.Set, "gen_ai.usage.") || r.JSON != nil {
+			continue // a JSON source is a double by then: TestJSONNumberRules
 		}
 		attrs := map[string]any{r.Copy: tokens}
 		for _, c := range r.When {
@@ -74,6 +75,83 @@ func TestTokenCopiesPreserveOTLPIntegers(t *testing.T) {
 	}
 }
 
+// A JSON source adds its member's number with the type it names, and only
+// when the attribute is a JSON object whose member is a number: what OTTL's
+// IsDouble guard over ParseJSON admits.
+func TestJSONNumberRules(t *testing.T) {
+	var n int
+	for _, r := range Rules() {
+		if r.JSON == nil {
+			continue
+		}
+		n++
+		base := map[string]any{}
+		for _, c := range r.When {
+			base[c.Key] = c.Equals
+		}
+		with := func(src any) map[string]any {
+			attrs := maps.Clone(base)
+			attrs[r.JSON.Attr] = src
+			return NormalizeAttributes("", attrs)
+		}
+		object := `{"` + r.JSON.Key + `": 1234}`
+		var want any = int64(1234)
+		if r.JSON.As == NumberDouble {
+			want = float64(1234)
+		}
+		if got := with(object)[r.Set]; got != want {
+			t.Errorf("%s from %s[%s]: got %#v, want %#v", r.Set, r.JSON.Attr, r.JSON.Key, got, want)
+		}
+		if r.JSON.As == NumberInt {
+			// OTTL's Int truncates a double toward zero.
+			if got := with(`{"` + r.JSON.Key + `": 12.9}`)[r.Set]; got != int64(12) {
+				t.Errorf("%s: 12.9 became %#v, want int64 12", r.Set, got)
+			}
+		}
+		for _, src := range []any{
+			`{"` + r.JSON.Key + `": "1234"}`, `{"` + r.JSON.Key + `": null}`, `{"` + r.JSON.Key + `": {"n": 1}}`,
+			`{"other": 1}`, `[1234]`, `null`, `1234`, `not json`, ``, int64(1234),
+		} {
+			if got, ok := with(src)[r.Set]; ok {
+				t.Errorf("%s from %s = %#v: added %#v, want nothing", r.Set, r.JSON.Attr, src, got)
+			}
+		}
+		if len(r.JSON.OnlyKeys) != 0 {
+			for _, key := range []string{"other", "input_audio", "input,output"} {
+				if got, ok := with(`{"` + r.JSON.Key + `":1234,"` + key + `":1}`)[r.Set]; ok {
+					t.Errorf("%s: unknown category %s added %#v", r.Set, key, got)
+				}
+			}
+		}
+		for _, key := range r.JSON.Add {
+			for _, bad := range []string{`null`, `"20"`, `true`, `{}`, `[]`} {
+				if got, ok := with(`{"` + r.JSON.Key + `":1234,"` + key + `":` + bad + `}`)[r.Set]; ok {
+					t.Errorf("%s: nonnumeric detail %s=%s added %#v", r.Set, key, bad, got)
+				}
+			}
+			if got := with(`{"` + r.JSON.Key + `":12.9,"` + key + `":0.9}`)[r.Set]; got != int64(13) {
+				t.Errorf("%s: must add before truncating, got %#v", r.Set, got)
+			}
+		}
+		strs := map[string]string{r.JSON.Attr: object}
+		for _, c := range r.When {
+			strs[c.Key] = c.Equals
+		}
+		if got := Normalize("", strs)[r.Set]; got != "1234" {
+			t.Errorf("%s: the string-only Normalize got %q, want \"1234\"", r.Set, got)
+		}
+		attrs := maps.Clone(base)
+		attrs[r.JSON.Attr] = object
+		attrs[r.Set] = int64(0)
+		if got := NormalizeAttributes("", attrs)[r.Set]; got != int64(0) {
+			t.Errorf("%s: overwrote a canonical zero with %#v", r.Set, got)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no JSON rules")
+	}
+}
+
 // Every golden vector is what Normalize makes of its input.
 func TestNormalizeSatisfiesTheGoldenVectors(t *testing.T) {
 	vs := Vectors()
@@ -88,6 +166,13 @@ func TestNormalizeSatisfiesTheGoldenVectors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func added(in, out map[string]string) map[string]string {
@@ -146,8 +231,11 @@ func TestEveryRuleSetsACanonicalKey(t *testing.T) {
 		if !canonical[r.Set] {
 			t.Errorf("rule %d sets %q, which is not a canonical genai key", i, r.Set)
 		}
-		if (r.Copy == "") == (r.Value == "") {
-			t.Errorf("rule %d (%s): exactly one of Copy and Value must be set", i, r.Set)
+		if n := btoi(r.Copy != "") + btoi(r.Value != "") + btoi(r.JSON != nil); n != 1 {
+			t.Errorf("rule %d (%s): exactly one of Copy, JSON and Value must be set, got %d", i, r.Set, n)
+		}
+		if r.JSON != nil && (r.JSON.Attr == "" || r.JSON.Key == "" || (r.JSON.As != NumberInt && r.JSON.As != NumberDouble)) {
+			t.Errorf("rule %d (%s): a JSON source names its attribute, its key and NumberInt or NumberDouble: %+v", i, r.Set, *r.JSON)
 		}
 		if r.Unverified && r.Note == "" {
 			t.Errorf("rule %d (%s): an unverified rule says what is unverified in Note", i, r.Set)
@@ -175,7 +263,11 @@ func TestGenericKeysAreReadOnlyOnTheirConvention(t *testing.T) {
 func TestTheTableNeedsNoEscaping(t *testing.T) {
 	plain := regexp.MustCompile(`^[A-Za-z0-9_.:@$-]+$`)
 	for i, r := range Rules() {
-		for _, s := range []string{r.Set, r.Copy, r.Value} {
+		strs := []string{r.Set, r.Copy, r.Value}
+		if r.JSON != nil {
+			strs = append(strs, r.JSON.Attr, r.JSON.Key)
+		}
+		for _, s := range strs {
 			if s != "" && !plain.MatchString(s) {
 				t.Errorf("rule %d: %q needs escaping", i, s)
 			}
@@ -193,13 +285,23 @@ func TestTheTableNeedsNoEscaping(t *testing.T) {
 // One statement per rule, each guarded so it only ever adds.
 func TestOTTLStatements(t *testing.T) {
 	stmts := OTTL()
-	if len(stmts) != len(Rules()) {
-		t.Fatalf("%d statements for %d rules", len(stmts), len(Rules()))
+	var expanded []Rule
+	for _, r := range Rules() {
+		n := 1
+		if r.JSON != nil {
+			n <<= len(r.JSON.Add)
+		}
+		for range n {
+			expanded = append(expanded, r)
+		}
+	}
+	if len(stmts) != len(expanded) {
+		t.Fatalf("%d statements for %d expanded rules", len(stmts), len(expanded))
 	}
 	for i, s := range stmts {
-		r := Rules()[i]
+		r := expanded[i]
 		guard := `attributes["` + r.Set + `"] == nil`
-		if !strings.HasPrefix(s, `set(attributes["`+r.Set+`"], `) || !strings.Contains(s, " where "+guard) {
+		if !strings.HasPrefix(s, `set(attributes["`+r.Set+`"], `) || !strings.Contains(s, guard) {
 			t.Errorf("statement %d does not guard its own key: %s", i, s)
 		}
 		if strings.ContainsAny(s, `'\`) {
@@ -207,6 +309,14 @@ func TestOTTLStatements(t *testing.T) {
 		}
 	}
 	want := `set(attributes["gen_ai.request.model"], attributes["llm.model_name"]) where attributes["gen_ai.request.model"] == nil and attributes["llm.model_name"] != nil and attributes["forge.ai.convention"] == "openinference"`
+	if !slices.Contains(stmts, want) {
+		t.Errorf("no statement\n%s", want)
+	}
+	want = `set(attributes["gen_ai.usage.input_tokens"], Int(ParseJSON(attributes["langfuse.observation.usage_details"])["prompt_tokens"])) where attributes["gen_ai.usage.input_tokens"] == nil and attributes["langfuse.observation.usage_details"] != nil and attributes["forge.ai.convention"] == "langfuse" and IsDouble(ParseJSON(attributes["langfuse.observation.usage_details"])["prompt_tokens"])`
+	if !slices.Contains(stmts, want) {
+		t.Errorf("no statement\n%s", want)
+	}
+	want = `set(attributes["forge.ai.cost.usd"], Double(ParseJSON(attributes["langfuse.observation.cost_details"])["total"])) where attributes["forge.ai.cost.usd"] == nil and attributes["langfuse.observation.cost_details"] != nil and attributes["forge.ai.convention"] == "langfuse" and IsDouble(ParseJSON(attributes["langfuse.observation.cost_details"])["total"])`
 	if !slices.Contains(stmts, want) {
 		t.Errorf("no statement\n%s", want)
 	}

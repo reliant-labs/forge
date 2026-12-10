@@ -193,8 +193,52 @@ gets rank 0's outcome. `latest_published()` and `load()` read only `published/`,
 `load` verifies the shard's digest.
 
 **Limitation:** the EPOCH check and the exclusive create are two operations, so the
-fence is best-effort across hosts on a shared POSIX filesystem. The durable fence is
-the control plane's ledger, which comes with its run table.
+file fence is best-effort across hosts on a shared POSIX filesystem. The durable fence
+is the control plane's training-run ledger, below.
+
+### The ledger fence
+
+With a ledger configured, the control plane decides every publish
+([forge docs/proposals/ml-training-ledger.md](../../docs/proposals/ml-training-ledger.md)).
+Set the non-secret `FORGE_ML_LEDGER_URL` at pod startup and point
+`FORGE_ML_LEDGER_TOKEN_FILE` at the token in an optional directory mount of an
+`ml_ledger_token` `forge.ControlPlaneSecret` (see the `deploy/training` skill).
+Do not source the URL from an optional Secret env var: it cannot pick up a first
+delivery after startup. The SDK reads configuration once, but re-reads the token
+on every call. In auto mode a missing token uses the file fence until delivery;
+the next save retries the ledger without restarting. With no URL or no token-file
+setting nothing changes.
+
+| Variable                     | Meaning                                                                     |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `FORGE_ML_LEDGER_URL`        | the control plane's base URL                                                |
+| `FORGE_ML_LEDGER_TOKEN_FILE` | a file holding an `ml:ledger` token bound to the env, re-read on every call |
+| `FORGE_ML_LEDGER`            | `auto` (default), `required` or `off`; `init(ledger=...)` overrides it      |
+| `FORGE_ML_LEDGER_TIMEOUT`    | seconds a call retries before the save degrades (default 30)                |
+| `FORGE_INCARNATION`          | only for ranks with no torch.distributed process group: 32 hex digits       |
+
+- **Each process-group incarnation writes its own prefix,**
+  `attempt-<n>/phase-<hex>/incarnation-<hex>/step-<k>/`, so a replacement group of the
+  same attempt never collides with its predecessor's files. Rank 0 draws the
+  incarnation and every rank takes it before reserving a shard.
+- **Rank 0 begins the attempt** when the store is built and gets an epoch. A publish
+  presents it after the file EPOCH check, and the ledger refuses a stale incarnation's
+  atomically: `StaleAttemptError`, as for a file-fenced save.
+- **An unreachable ledger never stops training.** Past the timeout the save publishes
+  through the file fence (`SaveResult.fence == "file"`), keeps a claim under
+  `pending/` and reports it at the next contact; a claim from a superseded attempt
+  moves to `orphaned/` and is never resumed. `FORGE_ML_LEDGER=required` refuses to
+  fall back and raises `LedgerUnavailableError`.
+- **Resume is bound to this run's storage** (decision 8). Each candidate, the
+  checkpoint the ledger hands the attempt and every record in `published/`, newest step
+  first, is used only when its manifest and every shard lie inside this checkpoint root,
+  the manifest has the recorded digest, and every shard's sha256 matches the manifest;
+  a candidate that fails is refused with a warning and the next newest is tried. So a
+  stolen ledger token cannot make training load bytes it did not write.
+  `FORGE_CHECKPOINT_DIR` must lie inside the root. With a process group, `load()` is
+  collective: call it from every rank, as `save()`.
+- Every save span carries `ml.checkpoint.fence` (`ledger`, `file` or `none`) and, once
+  the ledger answered, `ml.attempt.epoch`. `run.close()` records how the attempt ended.
 
 ### Hugging Face Trainer
 

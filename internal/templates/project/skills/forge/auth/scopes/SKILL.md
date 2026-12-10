@@ -16,11 +16,11 @@ Beside its constant, each scope has ONE catalog row (`pkg/accesstoken/catalog.go
 | `personal` | every signed-in person, over their OWN resources; no org grant names it | `reliant:api`, `llm:invoke`, `runs:start`, `inbox:read`, `daemon:manage` |
 | `member` | every member of an org, without a grant, and every credential acting as one (their daemon too) | `obs:read`, `obs:triage`, `tests:write`, `runbooks:read`, `runbooks:write` |
 | `standard` | org authority held by grant, directly or through a bundle | `deploy:write`, `secret:read`, `domain:write`, `tests:read`, `sbom:write`, `runbooks:review`, `ml:ledger` |
-| `sensitive` | org authority held ONLY by a grant naming the scope | `secret:write`, `db:query`, `storage:read`, `deploy:config:read`, `identity:manage`, `token:read`, `token:write`, `changes:launch` |
+| `sensitive` | org authority held ONLY by a grant naming the scope | `secret:write`, `db:query`, `storage:read`, `deploy:config:read`, `identity:manage`, `token:read`, `token:write`, `changes:launch`, `obs:content:read` |
 
 A sensitive scope is one whose leak revoking the token does not undo: it reads secrets or users' data, issues credentials or passwords, or shifts production traffic. A future `billing:write` (changing what an org pays, or how) is sensitive from the day it is added; no such scope exists yet.
 
-`accesstoken.ClassOf(scope)` returns a scope's class; `accesstoken.ScopesOfClass(class)` lists a class in `AllScopes` order. Every scope that acts as a person (`accesstoken.RequiresActingUser`) is personal.
+`accesstoken.ClassOf(scope)` returns a scope's class; `accesstoken.ScopesOfClass(class)` lists a class in `AllScopes` order. Every scope that acts as a person (`accesstoken.RequiresActingUser`) is personal, except `obs:content:read`: it acts as a person and is sensitive, so only a person granted it holds it and no org automation token can.
 
 ## Bundles
 
@@ -58,6 +58,7 @@ Use it for STORED grants only. A list a caller is about to mint still goes throu
 
 - `accesstoken.NeverOnDaemon(scope)`: `token:read`, `token:write`, `approvals:decide` and `runbooks:review` never ride a daemon's credential, even when its person holds them. Remove them after resolving a daemon's wildcard (`Grant.Admissible`, which already leaves out person-only and whole-credential scopes).
 - `accesstoken.Elevatable(scope)`: whether an on-demand exchange (a session trading up for an hour when a refusal names the scope) may produce it. Org authority minus `deploy:write` (it authorizes the exchange), `token:read`, `token:write`, `sourcemaps:write`, `changes:launch` and `runbooks:review`. Elevation is a separate, explicit path: a sensitive scope may be elevatable (`identity:manage`, `db:query`) and is still never reachable through a bundle, and an exchange yields a scope only while the person holds it by grant.
+- `obs:content:read` (captured GenAI prompt, completion and tool I/O bodies) shows how the two combine: sensitive, so nobody holds it until an admin grants it, org-wide or for one environment; elevatable and allowed on a daemon, so an agent reads content only through a person who holds that grant, never on its own. It acts as a person (`RequiresActingUser`), so a grant naming it with no acting user does not validate. `obs:read`, `obs:triage`, `obs:write` and `db:query` do not imply it, and it implies nothing.
 
 ## CI identities: the federation class
 

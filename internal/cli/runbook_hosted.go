@@ -87,10 +87,19 @@ type hostedState struct {
 // runbookReadTimeout. Any failure is the fallback, never an error: it is
 // reported in the returned state.
 func hostedRead[T any](cmd *cobra.Command, fn func(context.Context, runbookcloud.Client) (T, error)) (T, hostedState) {
-	ctx, cancel := context.WithTimeout(runbookCtx(cmd), runbookReadTimeout)
+	return hostedReadWith(runbookCtx(cmd), func(ctx context.Context) (runbookcloud.Client, error) {
+		return openHostedRunbooks(ctx, cmd)
+	}, fn)
+}
+
+// hostedReadWith is hostedRead with the store opened by open: the fallback
+// every hosted read shares, `forge runbook`'s and the obs verbs'
+// (obs_runbooks.go).
+func hostedReadWith[T any](ctx context.Context, open func(context.Context) (runbookcloud.Client, error), fn func(context.Context, runbookcloud.Client) (T, error)) (T, hostedState) {
+	ctx, cancel := context.WithTimeout(ctx, runbookReadTimeout)
 	defer cancel()
 	var zero T
-	c, err := openHostedRunbooks(ctx, cmd)
+	c, err := open(ctx)
 	if err != nil {
 		return zero, hostedState{Note: hostedNote(err)}
 	}

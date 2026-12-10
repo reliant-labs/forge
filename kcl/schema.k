@@ -7343,7 +7343,10 @@ schema ControlPlaneSecret:
     a training run's checkpoints reaches only the pods that mount it by name.
     A training workload (a raw TrainJob in `forge.Manifests`, say) mounts the
     Secret as an optional directory volume at ML_LEDGER_DIR and sets
-    `FORGE_ML_LEDGER_TOKEN_FILE` and `FORGE_ML_LEDGER_URL` (the `url` key):
+    `FORGE_ML_LEDGER_TOKEN_FILE`. Set the non-secret `FORGE_ML_LEDGER_URL` to
+    the control plane's base URL independently at pod startup, not through an
+    optional secretKeyRef: env vars cannot pick up first delivery later.
+    Only the token needs the rotating Secret volume:
 
         forge.ControlPlaneSecret {
             name = "reliant-ml-ledger"
@@ -8735,6 +8738,42 @@ _inventory_path_problem = lambda p: str, leaf: bool -> str {
         else ""
 }
 
+# Whether one path is another or lies inside it.
+_inventory_overlap = lambda a: str, b: str -> bool {
+    a == b or a.startswith(b + ".") or b.startswith(a + ".")
+}
+
+# Why fields and lists declared side by side (an object's, or a list
+# element's) cannot all ship, [] when they can: a path that steps into a
+# list the declaration itself names. A list ships only element by element,
+# so a field inside one, a field naming one or holding one, a list inside
+# another and one list path declared twice never ship (pkg/deploy
+# validateInventoryLevel). nested_only keeps only what involves
+# InventoryList.lists, which is new and refused: the same mistake in a
+# declaration that validated before nested lists still renders, and
+# forge env render warns for it (KubernetesInventory.Warnings, semver at
+# major 1). A field whose value turns out to be a list in the live object
+# is the one case no declaration reveals: it is dropped.
+_inventory_level_problems = lambda fields: [str], lists: [InventoryList], global: [str], nested_only: bool -> [str] {
+    ["field '${f}' lies inside list '${p}', which ships only element by element: declare '${f[len(p) + 1:]}' in that list's fields" for f in fields for p in global if not nested_only and f.startswith(p + ".")] \
+        + ["field '${f}' lies inside list '${l.path}', which ships only element by element: declare '${f[len(l.path) + 1:]}' in that list's fields" for f in fields for l in lists if (not nested_only or l.lists) and f.startswith(l.path + ".")] \
+        + ["field '${f}' is a list, which never ships as a field: declare it under lists, or remove it from fields" for f in fields for l in lists if (not nested_only or l.lists) and f == l.path] \
+        + ["field '${f}' holds list '${l.path}', which never ships inside a copied field: name the field's other leaves" for f in fields for l in lists if (not nested_only or l.lists) and l.path.startswith(f + ".")] \
+        + ["list '${l.path}' overlaps '${g}', which ships for every object; remove it" for l in lists for g in global if (not nested_only or l.lists) and _inventory_overlap(l.path, g) and l.path != g] \
+        + ["list '${l.path}' lies inside list '${m.path}': declare it in that list's lists, with the path inside its element ('${l.path[len(m.path) + 1:]}')" for l in lists for m in lists if (not nested_only or l.lists or m.lists) and l.path.startswith(m.path + ".")] \
+        + ["list '${l.path}' is declared twice: merge its fields and lists into one" for i, l in lists for j, m in lists if (not nested_only or l.lists or m.lists) and i < j and l.path == m.path]
+}
+
+# Why an object's lists would ship too many elements, [] when they do not:
+# a nested list's max multiplies with the max of every list around it, and
+# one declared list ships at most 64 elements in all, nested at most 3 deep
+# (pkg/deploy inventoryListMaxCap, inventoryListMaxDepth).
+_inventory_cap_problems = lambda lists: [InventoryList] -> [str] {
+    ["list '${l.path}.${n.path}': max ${n.max} times the ${l.max} elements around it is ${l.max * n.max}, over the 64 one declared list may ship in all: lower a max" for l in lists for n in l.lists if l.max * n.max > 64] \
+        + ["list '${l.path}.${n.path}.${m.path}': max ${m.max} times the ${l.max * n.max} elements around it is ${l.max * n.max * m.max}, over the 64 one declared list may ship in all: lower a max" for l in lists for n in l.lists for m in n.lists if l.max * n.max <= 64 and l.max * n.max * m.max > 64] \
+        + ["list '${l.path}.${n.path}.${m.path}': lists nest at most 3 deep" for l in lists for n in l.lists for m in n.lists if m.lists]
+}
+
 schema InventoryObject:
     """One more resource the cluster collector reads (KubernetesInventory.
     objects). Its rows carry `k8s.resource.name` = resource; fields,
@@ -8782,18 +8821,35 @@ schema InventoryObject:
         all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryObject '${resource}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
         all l in labels { l }, "InventoryObject '${resource}': an empty label key"
         all l in lists { l.path != "status.conditions" and l.path != "spec.template.spec.containers" }, "InventoryObject '${resource}': status.conditions and spec.template.spec.containers already ship for every object; remove that list"
+        not _inventory_level_problems(fields, lists, ["status.conditions", "spec.template.spec.containers"], True), "InventoryObject '${resource}': ${_inventory_level_problems(fields, lists, ['status.conditions', 'spec.template.spec.containers'], True)}"
+        not _inventory_cap_problems(lists), "InventoryObject '${resource}': ${_inventory_cap_problems(lists)}"
 
 schema InventoryList:
     """A list of maps an InventoryObject ships element by element: each of
     the first `max` elements projected onto `fields`, dotted paths into the
-    element ("state.terminated.reason")."""
+    element ("state.terminated.reason"), and onto `lists`, lists inside the
+    element (paths relative to it) shipped the same way:
+
+        forge.InventoryList {path = "status.flavorsUsage", fields = ["name"], max = 8, lists = [
+            forge.InventoryList {path = "resources", fields = ["name", "total", "borrowed"], max = 4}
+        ]}
+
+    A list never ships as a field: name it under `lists`. A field or list
+    path into a declared list ships nothing: refused where a list nests
+    lists, and warned for by forge env render otherwise. A nested list's
+    `max` multiplies with the max of every list around it (8 flavors times
+    4 resources is 32 elements), and one declared list ships at most 64
+    elements in all, nested at most 3 deep.
+    """
     path: str
-    fields: [str]
+    fields: [str] = []
     max: int = 8
+    lists: [InventoryList] = []
 
     check:
         _inventory_path_problem(path, False) == "", "InventoryList '${path}': ${_inventory_path_problem(path, False)}"
-        fields, "InventoryList '${path}' names no fields"
+        fields or lists, "InventoryList '${path}' names no fields and no lists"
+        not _inventory_level_problems(fields, lists, [], len(lists) == 0), "InventoryList '${path}': ${_inventory_level_problems(fields, lists, [], len(lists) == 0)}"
         all f in fields { _inventory_path_problem(f, True) == "" }, "InventoryList '${path}': field ${[f + ': ' + _inventory_path_problem(f, True) for f in fields if _inventory_path_problem(f, True)]}"
         1 <= max <= 64, "InventoryList '${path}': max ${max} must be 1..64"
 

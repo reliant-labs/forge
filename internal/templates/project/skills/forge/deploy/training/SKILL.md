@@ -193,11 +193,19 @@ containers = [{name = "node", image = "...", volumeMounts = [
 ]}]
 
 # 3. In the TrainJob's trainer.env, beside FORGE_RUN and FORGE_CHECKPOINT_ROOT:
-{name = "FORGE_ML_LEDGER_URL", valueFrom = {secretKeyRef = {name = "reliant-ml-ledger", key = "url", optional = True}}}
+#    Use your control plane's base URL (this is not a secret).
+{name = "FORGE_ML_LEDGER_URL", value = "https://admin.reliantapi.com"}
 {name = "FORGE_ML_LEDGER_TOKEN_FILE", value = forge.ML_LEDGER_DIR + "/" + forge.ML_LEDGER_TOKEN_FILE}
 {name = "POD_NAMESPACE", valueFrom = {fieldRef = {fieldPath = "metadata.namespace"}}}   # the run's project
 ```
 
+- **Supply the URL before the pod starts, independently of the Secret.** The
+  SDK reads these env settings once. An optional `secretKeyRef` for the URL
+  would leave it absent forever if the first delivery arrives after startup.
+  With the URL and token-file path already set, auto mode uses the file fence
+  until the token appears, then retries the ledger on the next save without
+  restarting. Only the token is projected from the Secret; use a directory
+  mount, never `subPath`. Required mode fails closed while the token is absent.
 - **The checkpoint root must hold every attempt's files.** Resume uses a
   checkpoint only inside the run's `FORGE_CHECKPOINT_ROOT` (`/ckpt/$(FORGE_RUN)`
   above), and the ledger refuses a publish outside the root an attempt declared.
@@ -235,8 +243,22 @@ _obs = forge.Observability {
                 forge.InventoryList {path = "spec.podSets", fields = ["name", "count"]}
                 forge.InventoryList {path = "status.admission.podSetAssignments", fields = ["name", "count", "flavors", "resourceUsage"]}
                 forge.InventoryList {path = "status.schedulingStats.evictions", fields = ["reason", "underlyingCause", "count"]}
+                forge.InventoryList {path = "status.resourceRequests", fields = ["name", "resources"]}   # a quantity map ships whole
             ]
         }
+        forge.InventoryObject {                                   # with Kueue only: quota and usage
+            group = "kueue.x-k8s.io", resource = "clusterqueues"
+            fields = ["spec.cohort", "spec.cohortName", "spec.queueingStrategy", "spec.stopPolicy", "spec.preemption.withinClusterQueue",
+                      "spec.preemption.reclaimWithinCohort", "status.pendingWorkloads", "status.admittedWorkloads"]
+            lists = [
+                forge.InventoryList {path = "spec.resourceGroups", max = 2, lists = [
+                    forge.InventoryList {path = "flavors", fields = ["name"], max = 4, lists = [
+                        forge.InventoryList {path = "resources", fields = ["name", "nominalQuota", "borrowingLimit", "lendingLimit"], max = 4}]}]}
+                forge.InventoryList {path = "status.flavorsUsage", fields = ["name"], max = 8, lists = [
+                    forge.InventoryList {path = "resources", fields = ["name", "total", "borrowed"], max = 4}]}
+            ]
+        }
+        forge.InventoryObject {group = "kueue.x-k8s.io", resource = "localqueues", fields = ["spec.clusterQueue"]}   # with Kueue only
         forge.InventoryObject {                                   # with JobSet (Trainer brings it)
             group = "jobset.x-k8s.io", resource = "jobsets"
             fields = ["spec.failurePolicy.maxRestarts", "spec.suspend", "status.restarts", "status.restartsCountTowardsMax", "status.terminalState"]
@@ -267,7 +289,9 @@ _obs = forge.Observability {
 ```
 
 Conditions (with `lastTransitionTime`) and events.k8s.io Events ship for every
-row already. Several stacks on several clusters: put the inventory on each
+row already. Quota is lists inside lists: each nested `max` multiplies with the
+ones around it (2 groups x 4 flavors x 4 resources), at most 64 in all; raise a
+max only for a ClusterQueue that has more. Several stacks on several clusters: put the inventory on each
 cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
 
 ## Not built — do not promise

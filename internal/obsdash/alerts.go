@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/reliant-labs/forge/pkg/obsbuiltin"
 )
 
 // AlertDefaultsVersion identifies the serialized shape of AlertDefaultsFile.
@@ -363,6 +365,107 @@ var alertDefs = []alertDef{
 		annotations: map[string]string{"summary": "{{ $labels.service }} p75 LCP is {{ $value }} ms, over the poor threshold"},
 		applies:     hasFrontends,
 		sql:         frontendLCPSQL,
+	},
+	// The AI defaults (llm-agent-observability §12): a service's GenAI model
+	// and tool calls, read from its spans (pkg/obsbuiltin ai_alerts.go, beside
+	// the AI hub's dashboards). AI calls come from a project's backends, so
+	// they follow services, like release-regressed; an app that calls no
+	// model never matches a span, and the bloom filter on span attribute
+	// keys keeps the read near free. All warn, never page. The thresholds are
+	// conservative on purpose: these run always, on every env, against a
+	// signal far noisier than request RED (provider throttling, output
+	// length, an agent's retries), so each fires only on what is plainly
+	// broken; release health judges the subtler moves across a promotion
+	// (ai_error_rate, ai_latency, ai_tool_errors, ai_cost). They are read
+	// every 5 minutes or slower: raw spans, not a rollup.
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: "ai-error-rate", Alert: "AIErrorRateHigh", Title: "A service's model and tool calls fail more than 10% of the time",
+			Severity: SeverityWarning, For: "10m", Interval: "5m", Signal: "traces", Requires: "traces",
+			Params: []AlertParam{
+				// Provider APIs fail 1-3% of calls in normal operation (429s,
+				// 5xx, timeouts), most of it absorbed by SDK retries; a tenth
+				// held for 15 minutes plus `for` is an outage or a broken
+				// prompt or tool, not that background.
+				{obsbuiltin.AIAlertThreshold, 0.1, "failed share (0..1) of model and tool calls that fires; a cancelled call is no failure"},
+				{pWindow, 15, "minutes the share is computed over"},
+				// As release health's ai_min_calls: one failing conversation
+				// of a quiet agent never fires it.
+				{obsbuiltin.AIAlertMinCalls, 50, "fewer model and tool calls than this in the window never fire"},
+			},
+		},
+		annotations: map[string]string{"summary": "{{ $labels.service }} fails {{ $value }} of its model and tool calls (GenAI spans with an error status, cancellations excepted)"},
+		applies:     hasServices,
+		sql: func(env string, _ AlertInput, p map[string]float64) string {
+			return obsbuiltin.AIErrorRateAlertSQL(env, p)
+		},
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: "ai-tool-errors", Alert: "AIToolErrorRateHigh", Title: "One of an agent's tools fails more than a quarter of its calls",
+			Severity: SeverityWarning, For: "10m", Interval: "5m", Signal: "traces", Requires: "traces",
+			Params: []AlertParam{
+				// Tools fail by design more often than models (a search with
+				// no hit, a command exiting non-zero), and an agent recovers
+				// from one failed call; a quarter of a tool's calls failing
+				// over half an hour is a broken tool.
+				{obsbuiltin.AIAlertThreshold, 0.25, "failed share (0..1) of one tool's calls that fires"},
+				{pWindow, 30, "minutes the share is computed over: longer than ai-error-rate's, as one tool's calls are fewer"},
+				{obsbuiltin.AIAlertMinCalls, 20, "fewer calls of the tool than this in the window never fire"},
+			},
+		},
+		annotations: map[string]string{"summary": "Tool {{ $labels.tool }} of {{ $labels.service }} fails {{ $value }} of its calls"},
+		applies:     hasServices,
+		sql: func(env string, _ AlertInput, p map[string]float64) string {
+			return obsbuiltin.AIToolErrorsAlertSQL(env, p)
+		},
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: "ai-latency", Alert: "AILatencyRegressed", Title: "A service's model calls got twice as slow as in the 2 hours before",
+			Severity: SeverityWarning, For: "10m", Interval: "5m", Signal: "traces", Requires: "traces",
+			Params: []AlertParam{
+				// Release health's 1.5x compares two windows across one known
+				// event; an always-on rule sees every drift in provider load
+				// and output length, so it waits for a doubling held for
+				// `for`.
+				{obsbuiltin.AIAlertRatio, 2, "times the baseline p95 that fires"},
+				{pWindow, 15, "minutes of the current p95"},
+				// Two hours smooths a burst of long answers without spanning
+				// the day's traffic cycle.
+				{obsbuiltin.AIAlertBaselineMinutes, 120, "minutes before the window that set the baseline p95"},
+				{obsbuiltin.AIAlertMinCalls, 50, "fewer model calls than this in the window, or in the baseline, never fire"},
+			},
+		},
+		annotations: map[string]string{"summary": "{{ $labels.service }} model-call p95 is {{ $value }} times its p95 over the baseline before it"},
+		applies:     hasServices,
+		sql: func(env string, _ AlertInput, p map[string]float64) string {
+			return obsbuiltin.AILatencyAlertSQL(env, p)
+		},
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: "ai-cost-spike", Alert: "AICostSpike", Title: "A service's model calls spent over 3 times their usual tokens in the last hour",
+			// The 60-minute window already smooths, and its 24-hour
+			// baseline is the heaviest read here: every 15 minutes, no `for`.
+			Severity: SeverityWarning, For: "0s", Interval: "15m", Signal: "traces", Requires: "traces",
+			Params: []AlertParam{
+				// The busiest hour of a day is rarely past 2-2.5 times the
+				// day's hourly mean, so 3 times is beyond the daily cycle: a
+				// loop, a runaway agent, or abuse.
+				{obsbuiltin.AIAlertSpikeFactor, 3, "times the baseline's mean spend per window that fires"},
+				{pWindow, 60, "minutes of current spend"},
+				{obsbuiltin.AIAlertBaselineHours, 24, "hours before the window whose mean spend per window is the baseline"},
+				// About $0.50-$3 of tokens at mid-tier list prices: a spike
+				// smaller than that costs too little to raise.
+				{obsbuiltin.AIAlertMinTokens, 200000, "fewer tokens than this in the window never fire"},
+			},
+		},
+		annotations: map[string]string{"summary": "{{ $labels.service }} model calls spent {{ $value }} times their usual tokens in the last window (input and output tokens, what providers bill by)"},
+		applies:     hasServices,
+		sql: func(env string, _ AlertInput, p map[string]float64) string {
+			return obsbuiltin.AICostSpikeAlertSQL(env, p)
+		},
 	},
 	{
 		AlertDefaultInfo: AlertDefaultInfo{

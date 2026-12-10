@@ -53,6 +53,12 @@ type dbRestoreEdit struct {
 	// adopt marks the declaration of a restored database the platform
 	// already created (forge db restore --adopt), not a restore to create.
 	adopt bool
+	// restoredLatestAt is, for an adoption of a restore to the latest
+	// archived point (no pointInTime), when that restore was asked for: the
+	// comment records it as the moment the copy holds. The restore block
+	// does not: it is never replayed, and a pointInTime there would claim a
+	// precision the restore did not have.
+	restoredLatestAt string
 }
 
 // literal is the restored database's KCL, on one line (inline) or as a
@@ -105,6 +111,9 @@ func (e *dbRestoreEdit) comment() string {
 	at := "as far as its backups go"
 	if e.pointInTime != "" {
 		at = "as it was at " + e.pointInTime
+	}
+	if e.adopt && e.pointInTime == "" && e.restoredLatestAt != "" {
+		at = "as it was at its newest archived point when restored (requested " + e.restoredLatestAt + ")"
 	}
 	if e.adopt {
 		return fmt.Sprintf("# %s %s: the restored copy the platform made, adopted into the app\n# (forge db restore --adopt). The restore block records where it came from; it is never replayed.\n", e.source, at)

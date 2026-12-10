@@ -4,6 +4,12 @@ go 1.27.0
 
 toolchain go1.27.4
 
+// npm's trees hold no Go package of forge's, and an install rewrites them while
+// a package pattern walks the module: the main gate's guards lane failed
+// `go list ./...` on `open web-runtime/node_modules/fsevents: no such file or
+// directory` while the e2e lane's web-runtime prebuild ran npm (control-plane#4765).
+ignore node_modules
+
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
 	buf.build/go/protovalidate v1.4.1
@@ -35,6 +41,7 @@ require (
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/jinzhu/inflection v1.0.0
+	github.com/klauspost/compress v1.20.4
 	github.com/lib/pq v1.12.3
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
@@ -230,7 +237,6 @@ require (
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
 	github.com/jpillora/backoff v1.1.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/mdlayher/socket v0.8.0 // indirect

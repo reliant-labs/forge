@@ -134,6 +134,8 @@ func gradableRules() []string {
 		secrets.RuleSingleOwner, ruleSecretsNotRendered,
 		// declared telemetry
 		ruleTelemetryScrapeUnbounded, ruleTelemetryMetricUncollected, ruleTelemetryRateOnGauge, ruleTelemetryHighCardinality,
+		// Kubernetes inventory declarations that ship nothing
+		ruleInventoryDeadDeclaration,
 		// schema markers
 		"forge-column-markers", ruleIdentitySubjectUnreadable, "forge-closed-set", dbGrantsRule, dbGrantsUnverifiedRule,
 		ruleCRUDTableUnowned,

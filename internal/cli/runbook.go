@@ -59,6 +59,7 @@ How to write and bind a page: 'forge skill load observability/runbooks'.`,
 	for _, sub := range []*cobra.Command{
 		newRunbookListCmd(), newRunbookIndexCmd(), newRunbookShowCmd(), newRunbookResolveCmd(),
 		newRunbookNewCmd(), newRunbookEditCmd(), newRunbookReviewCmd(), newRunbookRevertCmd(), newRunbookLogCmd(), newRunbookExportCmd(),
+		newRunbookPromoteCmd(),
 	} {
 		// Every verb that reaches the hosted store names its control plane.
 		sub.Flags().String("cloud-env", "", "Env whose declared control plane holds the hosted pages (default: Reliant cloud)")

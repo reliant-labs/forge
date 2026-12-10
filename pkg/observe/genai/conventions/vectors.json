@@ -350,6 +350,217 @@
     }
   },
   {
+    "name": "langfuse: a generation maps to a chat call with its model, usage and cost details, session and trace name; prompt, release and environment stay as they are",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.model.name": "gpt-4.1-mini",
+      "langfuse.observation.usage_details": "{\"input\": 200, \"output\": 300, \"total\": 1500, \"input_cache_read\": 1000}",
+      "langfuse.observation.cost_details": "{\"input\": 0.0012, \"output\": 0.003, \"total\": 0.0042}",
+      "langfuse.observation.prompt.name": "support-answer",
+      "langfuse.observation.prompt.version": "3",
+      "langfuse.trace.name": "support-bot",
+      "langfuse.release": "v1.2.0",
+      "langfuse.environment": "production",
+      "session.id": "sess-1",
+      "user.id": "u-1"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.model.name": "gpt-4.1-mini",
+      "langfuse.observation.usage_details": "{\"input\": 200, \"output\": 300, \"total\": 1500, \"input_cache_read\": 1000}",
+      "langfuse.observation.cost_details": "{\"input\": 0.0012, \"output\": 0.003, \"total\": 0.0042}",
+      "langfuse.observation.prompt.name": "support-answer",
+      "langfuse.observation.prompt.version": "3",
+      "langfuse.trace.name": "support-bot",
+      "langfuse.release": "v1.2.0",
+      "langfuse.environment": "production",
+      "session.id": "sess-1",
+      "user.id": "u-1",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat",
+      "gen_ai.request.model": "gpt-4.1-mini",
+      "gen_ai.usage.input_tokens": "1200",
+      "gen_ai.usage.output_tokens": "300",
+      "gen_ai.usage.cache_read.input_tokens": "1000",
+      "forge.ai.cost.usd": "0.0042",
+      "forge.ai.workflow.name": "support-bot",
+      "gen_ai.conversation.id": "sess-1"
+    }
+  },
+  {
+    "name": "langfuse: cache creation and reasoning are included in totals",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":1000,\"input_cache_creation\":50,\"output\":300,\"output_reasoning\":70}"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":1000,\"input_cache_creation\":50,\"output\":300,\"output_reasoning\":70}",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat",
+      "gen_ai.usage.input_tokens": "1250",
+      "gen_ai.usage.output_tokens": "370",
+      "gen_ai.usage.cache_read.input_tokens": "1000",
+      "gen_ai.usage.cache_creation.input_tokens": "50",
+      "gen_ai.usage.reasoning.output_tokens": "70"
+    }
+  },
+  {
+    "name": "langfuse: unknown exclusive categories leave totals unset",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_audio\":100,\"output\":300}"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_audio\":100,\"output\":300}",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat"
+    }
+  },
+  {
+    "name": "langfuse: malformed exclusive details leave totals unset",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":null,\"output\":300,\"output_reasoning\":\"70\"}"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.usage_details": "{\"input\":200,\"input_cache_read\":null,\"output\":300,\"output_reasoning\":\"70\"}",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat"
+    }
+  },
+  {
+    "name": "langfuse: the OpenAI integration's usage passes through with the provider's token names; a generation's gen_ai keys are never overwritten",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.model.name": "gpt-4.1",
+      "langfuse.observation.usage_details": "{\"prompt_tokens\": 50, \"completion_tokens\": 10, \"total_tokens\": 60, \"prompt_tokens_details\": {\"cached_tokens\": 0}}",
+      "gen_ai.request.model": "gpt-4.1-2025-04-14",
+      "gen_ai.usage.output_tokens": "12"
+    },
+    "want": {
+      "langfuse.observation.type": "generation",
+      "langfuse.observation.model.name": "gpt-4.1",
+      "langfuse.observation.usage_details": "{\"prompt_tokens\": 50, \"completion_tokens\": 10, \"total_tokens\": 60, \"prompt_tokens_details\": {\"cached_tokens\": 0}}",
+      "gen_ai.request.model": "gpt-4.1-2025-04-14",
+      "gen_ai.usage.output_tokens": "12",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "chat",
+      "gen_ai.usage.input_tokens": "50"
+    }
+  },
+  {
+    "name": "langfuse: usage and cost details that are not a JSON object of numbers add no tokens and no cost",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.observation.type": "embedding",
+      "langfuse.observation.usage_details": "{\"input\": \"12\", \"output\": null}",
+      "langfuse.observation.cost_details": "not json"
+    },
+    "want": {
+      "langfuse.observation.type": "embedding",
+      "langfuse.observation.usage_details": "{\"input\": \"12\", \"output\": null}",
+      "langfuse.observation.cost_details": "not json",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "embeddings"
+    }
+  },
+  {
+    "name": "langfuse: an agent observation is an agent turn in its session",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.observation.type": "agent",
+      "langfuse.trace.name": "support-bot",
+      "session.id": "sess-1"
+    },
+    "want": {
+      "langfuse.observation.type": "agent",
+      "langfuse.trace.name": "support-bot",
+      "session.id": "sess-1",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "invoke_agent",
+      "forge.ai.workflow.name": "support-bot",
+      "gen_ai.conversation.id": "sess-1"
+    }
+  },
+  {
+    "name": "langfuse: a tool observation is a tool call; the older langfuse.session.id and langfuse.user.id names map",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.observation.type": "tool",
+      "langfuse.session.id": "sess-2",
+      "langfuse.user.id": "u-2"
+    },
+    "want": {
+      "langfuse.observation.type": "tool",
+      "langfuse.session.id": "sess-2",
+      "langfuse.user.id": "u-2",
+      "forge.ai.convention": "langfuse",
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.conversation.id": "sess-2",
+      "user.id": "u-2"
+    }
+  },
+  {
+    "name": "langfuse: a plain span, a chain or an event has no GenAI operation and gets only its convention",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.observation.type": "chain"
+    },
+    "want": {
+      "langfuse.observation.type": "chain",
+      "forge.ai.convention": "langfuse"
+    }
+  },
+  {
+    "name": "langfuse: another convention's span under a Langfuse trace keeps its convention and its own names win; the propagated langfuse.* trace keys fill the gaps",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "traceloop.span.kind": "workflow",
+      "traceloop.workflow.name": "triage",
+      "traceloop.association.properties.session_id": "sess-tl",
+      "langfuse.trace.name": "support-bot",
+      "langfuse.session.id": "sess-lf",
+      "langfuse.user.id": "u-3"
+    },
+    "want": {
+      "traceloop.span.kind": "workflow",
+      "traceloop.workflow.name": "triage",
+      "traceloop.association.properties.session_id": "sess-tl",
+      "langfuse.trace.name": "support-bot",
+      "langfuse.session.id": "sess-lf",
+      "langfuse.user.id": "u-3",
+      "forge.ai.convention": "openllmetry",
+      "gen_ai.operation.name": "invoke_workflow",
+      "forge.ai.workflow.name": "triage",
+      "forge.ai.run.id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+      "gen_ai.conversation.id": "sess-tl",
+      "user.id": "u-3"
+    }
+  },
+  {
+    "name": "a non-AI span's langfuse.* trace keys and session.id are never read",
+    "trace_id": "8f1c2b3a4d5e6f708192a3b4c5d6e7f8",
+    "input": {
+      "langfuse.trace.name": "support-bot",
+      "langfuse.session.id": "sess-1",
+      "langfuse.user.id": "u-1",
+      "session.id": "browser-session-1",
+      "http.route": "/api/answer"
+    },
+    "want": {
+      "langfuse.trace.name": "support-bot",
+      "langfuse.session.id": "sess-1",
+      "langfuse.user.id": "u-1",
+      "session.id": "browser-session-1",
+      "http.route": "/api/answer"
+    }
+  },
+  {
     "name": "a workflow node span with forge.ai.* and no gen_ai key is left alone",
     "trace_id": "5b8efff798038103d269b633813fc60c",
     "input": {

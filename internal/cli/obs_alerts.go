@@ -89,9 +89,9 @@ Needs the local ClickStack running (` + "`forge env up`" + `).`,
 // testable without rendering KCL.
 type alertShapeLoader func(ctx context.Context, errOut io.Writer, env string) ([]release.ShapeAlert, error)
 
-// obsAlertsRunbooks resolves the runbook pages bound to a rule. A seam: tests
-// point it at a temp project.
-var obsAlertsRunbooks runbookResolver = checkoutRunbooks
+// obsAlertsRunbooks makes the resolver of one check's runbook pages, asked
+// once per rule. A seam: tests point it at a temp project.
+var obsAlertsRunbooks = checkoutRunbooks
 
 // alertQueryRunner runs one statement in the local ClickHouse with the settings
 // applied and returns its JSONEachRow output.
@@ -250,13 +250,14 @@ func runObsAlertsCheck(ctx context.Context, stdout, stderr io.Writer, o obsAlert
 	}
 
 	res := checkResult{Env: o.env}
+	resolveRunbooks := obsAlertsRunbooks()
 	for _, a := range alerts {
 		id := a.DefaultID
 		if id == "" {
 			id = a.Alert
 		}
 		cr := checkRule{Alert: a.Alert, ID: id, Source: a.Source, Severity: a.Labels["severity"], For: orDash(a.For), Firing: []checkInstance{},
-			Runbooks: obsAlertsRunbooks(ctx, stderr, runbook.Query{Alert: id, Env: o.env})}
+			Runbooks: resolveRunbooks(ctx, stderr, runbook.Query{Alert: id, Env: o.env})}
 		spec, err := ruleSpecOf(a)
 		if err != nil {
 			cr.Error = err.Error()

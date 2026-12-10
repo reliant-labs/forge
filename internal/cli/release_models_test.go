@@ -27,8 +27,16 @@ var (
 // test reaches a network.
 func stubModelRegistry(t *testing.T, pack, car string) {
 	t.Helper()
-	prevPack, prevCar := modelDigestResolver, externalImageDigestResolver
-	t.Cleanup(func() { modelDigestResolver, externalImageDigestResolver = prevPack, prevCar })
+	prevPack, prevCar, prevVerify := modelDigestResolver, externalImageDigestResolver, modelcarVerifier
+	t.Cleanup(func() {
+		modelDigestResolver, externalImageDigestResolver, modelcarVerifier = prevPack, prevCar, prevVerify
+	})
+	modelcarVerifier = func(_ context.Context, packRef, carRef string) error {
+		if !strings.HasPrefix(packRef, testModelRepo+"@") || !strings.HasPrefix(carRef, testCarRepo+"@") {
+			return fmt.Errorf("unexpected modelcar verification %s against %s", carRef, packRef)
+		}
+		return nil
+	}
 	modelDigestResolver = func(_ context.Context, ref string) (string, error) {
 		if !strings.HasPrefix(ref, testModelRepo+"@") {
 			return "", fmt.Errorf("unexpected ModelPack lookup %s", ref)
@@ -91,6 +99,28 @@ func TestHarvestModelArtifactsFailsClosed(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// TestHarvestModelArtifactsRefusesAModelcarOfOtherFiles: a modelcar whose
+// files differ from its ModelPack refuses the cut, naming the file; the
+// verification is asked of exactly the declared pair.
+//
+// Mutation that fails it: drop the modelcarVerifier call from
+// harvestModelArtifacts.
+func TestHarvestModelArtifactsRefusesAModelcarOfOtherFiles(t *testing.T) {
+	stubModelRegistry(t, testModelDigest, testCarDigest)
+	var asked [2]string
+	modelcarVerifier = func(_ context.Context, packRef, carRef string) error {
+		asked = [2]string{packRef, carRef}
+		return fmt.Errorf("/models/model.safetensors differs")
+	}
+	_, err := harvestModelArtifacts(context.Background(), modelEntities())
+	if err == nil || !strings.Contains(err.Error(), "does not hold the files of ModelPack") || !strings.Contains(err.Error(), "/models/model.safetensors differs") {
+		t.Fatalf("err = %v, want the cut refused naming the differing file", err)
+	}
+	if want := [2]string{testModelRepo + "@" + testModelDigest, testCarRepo + "@" + testCarDigest}; asked != want {
+		t.Fatalf("verified %v, want the declared pair %v", asked, want)
 	}
 }
 

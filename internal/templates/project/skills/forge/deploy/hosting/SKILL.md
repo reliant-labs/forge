@@ -166,6 +166,11 @@ A hosted deploy at a terminal (not CI or `--json`) prints the launcher's
 | a managed Postgres (`forge.ManagedDatabase`) | `ports.domains` (use `forge domain`); raw `secretRef`/`configMapRef`/`fieldRef` env; a hostless or unpinned image |
 | static frontends on Reliant Cloud static hosting (static export only) | |
 
+Each hosted pod's `resources` (sidecars summed) sit on the shape band: CPU in
+125m steps, memory exactly 4 GiB per vCPU. The smallest is 125m / 512 MiB, the
+default 250m / 1 GiB; an off-band shape (125m / 128 MiB) is refused at render
+and deploy, naming the fix. Unclaimed deploys run 125m / 128 MiB instead.
+
 A port can also restrict which client addresses reach it (`allowedSourceCIDRs`): `deploy/domains`.
 
 **Sidecars** run hosted; load `deploy/hosting/sidecars` for their pod contract,
@@ -272,15 +277,20 @@ A `kind = "cron"` workload runs hosted as a CronJob in the env's own namespace,
 each run a pod billed per second, bound `_hosted(wl.<name>)` like any kind.
 Hosting holds it to bounds (UTC unless `timeZone`, no overlapping runs, a 1-hour
 run limit by default and 24 hours at most), and the env's control plane must
-have switched hosted cron on. Load `deploy/hosting/cron`.
+have switched hosted cron on (Reliant's production hosting has). Its pod is on
+the shape band, at least 125m / 512 MiB. Load `deploy/hosting/cron` for the
+sizes and a minimal example.
 
 ## Free env sleep (where enabled)
 
-Sleep is rolling out behind a control-plane switch; where it is not enabled,
+Sleep is rolling out behind control-plane switches; where it is not enabled,
 free envs keep running. Only where enabled, services and workers of a free env
 (an unclaimed `--claimable` deploy, or an org with no paid plan) scale to zero
 after 15 minutes with no request and wake on the next one (held up to 25
-seconds); paid envs do not sleep. Load `deploy/hosting/sleep`.
+seconds); paid envs do not sleep. A managed database sleeps
+when every app that uses it does (or nothing connected for its idle window),
+keeps its storage and backups, and wakes before its apps in about a minute;
+`forge db query` waits for it. Load `deploy/hosting/sleep`.
 
 ## Kinds hosting refuses
 

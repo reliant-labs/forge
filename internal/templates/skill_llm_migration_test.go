@@ -65,18 +65,30 @@ func TestLLMMigrationSkillSQLPassesTheGuard(t *testing.T) {
 	}
 }
 
-// TestLLMMigrationSkillDoesNotPromiseUnbuiltFeatures pins the guide's
-// honesty: the Langfuse path alias is not built, so no instruction may set
-// LANGFUSE_BASE_URL to a forge endpoint.
-func TestLLMMigrationSkillDoesNotPromiseUnbuiltFeatures(t *testing.T) {
+// TestLLMMigrationSkillGivesTheLangfuseEndpointAndCredential pins the
+// Langfuse switch to what the hosted edge serves (control-plane gateway.k,
+// "Langfuse alias"): Langfuse's OTLP traces path, Basic auth whose password is
+// the ingest token, and a base URL that is the OTLP edge. A guide that
+// pointed LANGFUSE_BASE_URL anywhere else, or told users to put the token in
+// the public key, would send them to a 401 or a 404.
+func TestLLMMigrationSkillGivesTheLangfuseEndpointAndCredential(t *testing.T) {
 	t.Parallel()
 	body := shippedSkills(t)[llmMigrationSkill]
-	for _, line := range strings.Split(body, "\n") {
-		if strings.Contains(line, "LANGFUSE_BASE_URL=") {
-			t.Errorf("the guide shows setting LANGFUSE_BASE_URL, which forge's edge does not serve yet: %q", line)
+	for _, want := range []string{
+		"/api/public/otel/v1/traces",
+		"`Authorization: Basic base64(<anything>:<ingest token>)`",
+		"LANGFUSE_SECRET_KEY=<the forge obs init token>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the guide does not say %q", want)
 		}
 	}
-	if !strings.Contains(body, "**Not built.** Coming.") {
-		t.Error("the guide must keep marking the Langfuse path alias as not built")
+	for _, line := range strings.Split(body, "\n") {
+		if v, ok := strings.CutPrefix(line, "LANGFUSE_BASE_URL="); ok && !strings.HasPrefix(v, "https://otlp.reliantapi.com") {
+			t.Errorf("the guide sets LANGFUSE_BASE_URL to something other than the OTLP edge: %q", line)
+		}
+	}
+	if strings.Contains(body, "**Not built.** Coming. Do not set it.") {
+		t.Error("the guide still marks the Langfuse path alias as not built")
 	}
 }

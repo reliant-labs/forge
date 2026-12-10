@@ -384,6 +384,38 @@ schema RemediationRule:
         not after or regex.match(after, _ML_REMEDIATION_DURATION_RE), \
             "RemediationRule '${on}'.after '${after}' must be a duration of s, m or h (e.g. \"5m\"), or empty for at once"
 
+schema RemediationExecutor:
+    """The in-cluster executor of a forge.Remediation block
+    (docs/proposals/ml-remediation.md §2): `cmd/forge-ml-remediator`, a
+    two-replica, leader-elected Deployment that plans with live cluster
+    state and reports to the control plane. Set on `Remediation.executor`.
+
+        executor = forge.RemediationExecutor {
+            image = "registry.acme.internal/forge-ml-remediator@sha256:..."   # a mirror
+            namespace = "forge-ml-remediation"
+        }
+
+    In `recommend` it holds read-only permissions and writes nothing but
+    Kubernetes Events and its leader-election Lease. `image` defaults to
+    forge's release (ML_REMEDIATOR_IMAGE, digest-pinned); while that pin is
+    empty (before the image's first release) the executor renders only
+    where `image` is declared. `resources` is a Kubernetes container
+    `resources` value.
+    """
+    image: str = ML_REMEDIATOR_IMAGE
+    namespace: str = "forge-ml-remediation"
+    replicas: int = 2
+    resources: {str:any} = {
+        requests = {cpu = "50m", memory = "64Mi"}
+        limits = {memory = "256Mi"}
+    }
+
+    check:
+        regex.match(namespace, _ML_KIND_RE) and len(namespace) <= 63, \
+            "RemediationExecutor namespace '${namespace}' must be a namespace name (an RFC-1123 label)"
+        replicas >= 1, "RemediationExecutor replicas ${replicas} must be at least 1 (two give a standby; leader election keeps one actor)"
+        not image or not image.startswith("http"), "RemediationExecutor image '${image}' is an image reference, not a URL"
+
 schema Remediation:
     """Opt-in node remediation for the runs on the stack's cluster
     (docs/proposals/ml-remediation.md). Set on `MLStack.remediation`.
@@ -404,8 +436,12 @@ schema Remediation:
     action it would take, with its evidence and the kubectl commands, and
     changes nothing. "off" keeps the policy declared but proposes nothing.
     "act" (an executor that applies the actions) ships in slice 4 and is
-    refused until then. This release runs no executor and grants no RBAC:
-    in every mode but "off" it renders one ConfigMap,
+    refused until then. In every mode but "off" it renders the in-cluster
+    executor (`executor`, a forge.RemediationExecutor; `executor = False`
+    opts out), which plans with live cluster state and reports proposals to
+    the control plane, holding read-only permissions (the ClusterRole
+    forge-ml-remediation-observe) and writing nothing but Kubernetes Events
+    and its Lease. It also renders one ConfigMap,
     `forge-ml-remediation` in the stack's ClusterTarget namespace on its
     cluster (labelled `forge.dev/component: ml-remediation`), whose
     `policy.json` is the output.ml_remediation entry below. The control
@@ -452,6 +488,11 @@ schema Remediation:
     max_cordoned: str = "10%"
     signal_max_age: str = "10m"
     notify: [str] = []
+    # The in-cluster executor: rendered by default (True) in every mode but
+    # "off"; False opts out (proposals then come from the control plane's
+    # planner alone); a forge.RemediationExecutor overrides its image,
+    # namespace, replicas or resources.
+    executor: RemediationExecutor | bool = True
 
     check:
         mode != "act", \
@@ -477,6 +518,18 @@ schema Remediation:
 # not mode "off".
 _ml_remediation_stacks = lambda stacks: [any] -> [any] {
     [s for s in stacks if s.remediation and s.remediation.mode != "off"]
+}
+
+# The executor of a remediation stack: its RemediationExecutor, or None when
+# it is not rendered (mode off, executor = False, or no image to run).
+_ml_remediation_executor = lambda s: any -> any {
+    _e = s.remediation.executor if typeof(s.remediation.executor) == "RemediationExecutor" else (RemediationExecutor {} if s.remediation.executor else None)
+    _e if _e and _e.image and s.remediation.mode != "off" else None
+}
+
+# The stacks whose executor renders.
+_ml_remediation_executor_stacks = lambda stacks: [any] -> [any] {
+    [s for s in _ml_remediation_stacks(stacks) if _ml_remediation_executor(s)]
 }
 
 # The ConfigMap name and component label of a remediation policy.
@@ -765,7 +818,8 @@ _ml_install_charts = lambda stacks: [any] -> [any] {
 _ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
     _want = {"${_eso_context(x.chart)}/${x.chart.namespace}": [_eso_context(x.chart), x.chart.namespace] \
         for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"} \
-        | {"${s.cluster.cluster}/${s.cluster.namespace}": [s.cluster.cluster, s.cluster.namespace] for s in _ml_remediation_stacks(stacks)}
+        | {"${s.cluster.cluster}/${s.cluster.namespace}": [s.cluster.cluster, s.cluster.namespace] for s in _ml_remediation_stacks(stacks)} \
+        | {"${s.cluster.cluster}/${_ml_remediation_executor(s).namespace}": [s.cluster.cluster, _ml_remediation_executor(s).namespace] for s in _ml_remediation_executor_stacks(stacks)}
     [{
         apiVersion = "v1"
         kind = "Namespace"

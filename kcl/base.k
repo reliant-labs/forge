@@ -116,6 +116,16 @@ DB_ENV: [EnvVar] = [
 # because a node pulling from Docker Hub anonymously shares its IP's limit.
 OTEL_COLLECTOR_IMAGE: str = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.162.0@sha256:39923a8e431bd1f57be82411999d389fcfe40857492e4365456d97a4c1f74be6"
 
+# The ML remediation executor (cmd/forge-ml-remediator,
+# docs/proposals/ml-remediation.md §2.2): forge's own image, built, signed and
+# attested by forge's release (.github/workflows/release-ml-remediator.yml)
+# and pinned here by digest, `ghcr.io/reliant-labs/forge-ml-remediator:<v>@sha256:<d>`.
+# The release's bump PR writes it (docs/releasing.md, "The ML remediation
+# executor image"). EMPTY until the first release publishes the image: a
+# forge.Remediation then renders its executor only where
+# RemediationExecutor.image names one, never a reference that cannot pull.
+ML_REMEDIATOR_IMAGE: str = ""
+
 # The node-local Service the agent DaemonSet is reached through
 # (internalTrafficPolicy: Local), in `Observability.agent.namespace`.
 OTEL_AGENT_SERVICE: str = "otel-agent"

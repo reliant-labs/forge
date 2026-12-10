@@ -75,14 +75,7 @@ func createNode(t *testing.T, kube kubernetes.Interface, name string, conds ...c
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testkit.Eventually(t, what, cond)
 }
 
 // The executor in recommend, against a real API server: it discovers the

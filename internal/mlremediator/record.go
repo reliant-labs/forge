@@ -208,13 +208,14 @@ func (b *Buffer) Ack(rs []Report) {
 	b.pending = kept
 }
 
-// Len and Dropped are for logs and tests.
+// Len counts the queued reports.
 func (b *Buffer) Len() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.pending)
 }
 
+// Dropped counts the reports dropped past Max.
 func (b *Buffer) Dropped() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()

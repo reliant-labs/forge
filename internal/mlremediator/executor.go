@@ -30,9 +30,9 @@ import (
 
 // The run CRDs the executor watches when the cluster serves them.
 var (
-	GVKJobSet   = schema.GroupVersionKind{Group: "jobset.x-k8s.io", Version: "v1alpha2", Kind: "JobSet"}
-	GVKTrainJob = schema.GroupVersionKind{Group: "trainer.kubeflow.org", Version: "v1alpha1", Kind: "TrainJob"}
-	GVKWorkload = schema.GroupVersionKind{Group: "kueue.x-k8s.io", Version: "v1beta1", Kind: "Workload"}
+	gvkJobSet   = schema.GroupVersionKind{Group: "jobset.x-k8s.io", Version: "v1alpha2", Kind: "JobSet"}
+	gvkTrainJob = schema.GroupVersionKind{Group: "trainer.kubeflow.org", Version: "v1alpha1", Kind: "TrainJob"}
+	gvkWorkload = schema.GroupVersionKind{Group: "kueue.x-k8s.io", Version: "v1beta1", Kind: "Workload"}
 )
 
 func typesUID(s string) types.UID { return types.UID(s) }
@@ -66,7 +66,7 @@ type Executor struct {
 	Reader    client.Reader
 	Kube      kubernetes.Interface
 	Discovery discovery.DiscoveryInterface
-	CP        *Client
+	CP        ControlPlane
 	Log       logr.Logger
 	Now       func() time.Time
 	// Debounce is how long a burst of changes is gathered before planning
@@ -131,7 +131,7 @@ func (e *Executor) Init(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, gvk := range []schema.GroupVersionKind{GVKJobSet, GVKTrainJob, GVKWorkload} {
+	for _, gvk := range []schema.GroupVersionKind{gvkJobSet, gvkTrainJob, gvkWorkload} {
 		if !served(e.Discovery, gvk) {
 			e.Log.Info("CRD not served; not watched", "kind", gvk.Kind, "group", gvk.Group)
 			continue
@@ -333,8 +333,8 @@ func (e *Executor) Input(ctx context.Context) (mlremediate.Input, error) {
 	return in, nil
 }
 
-// NodeOf and PodOf are what the planner reads of a Node and a Pod, as
-// `forge ml remediation plan` reads them.
+// NodeOf is what the planner reads of a Node, as `forge ml remediation
+// plan` reads it.
 func NodeOf(n *corev1.Node) mlremediate.Node {
 	out := mlremediate.Node{Name: n.Name, Labels: n.Labels, Unschedulable: n.Spec.Unschedulable,
 		Remediation: n.Annotations[mlremediate.AnnotationRemediation]}
@@ -348,6 +348,7 @@ func NodeOf(n *corev1.Node) mlremediate.Node {
 	return out
 }
 
+// PodOf is what the planner reads of a Pod.
 func PodOf(p *corev1.Pod) mlremediate.Pod {
 	out := mlremediate.Pod{Namespace: p.Namespace, Name: p.Name, UID: string(p.UID), Node: p.Spec.NodeName,
 		Phase: string(p.Status.Phase), Labels: p.Labels}

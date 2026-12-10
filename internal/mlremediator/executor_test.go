@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/reliant-labs/forge/pkg/mlremediate"
+	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 // stubCP is a control plane that records what the executor sent.
@@ -192,10 +193,7 @@ func TestReplay_ReusesOccurrenceIDs(t *testing.T) {
 	e2.CP = &Client{} // offline: Start must not block on the network
 	done := make(chan struct{})
 	go func() { _ = e2.Start(runCtx); close(done) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for e2.Queued() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testkit.Eventually(t, "the replayed report queued", func() bool { return e2.Queued() > 0 })
 	cancel()
 	<-done
 	found := false

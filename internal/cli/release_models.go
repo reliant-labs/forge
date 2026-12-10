@@ -11,10 +11,16 @@ package cli
 // registry does not hold, refuses the cut. Never a tag, and never the
 // ModelPack digest standing in for the modelcar image.
 //
-// Not verified here (a follow-up, ml-mvp §2.2): that the modelcar image's
-// model files match the ModelPack's file manifest, and that the pinned
-// KServe preserves the immutable image reference. Today the cut proves both
-// digests exist in their registries.
+// The cut also proves the pairing (ml-mvp §2.2): the modelcar image holds
+// exactly the ModelPack's files under /models, by path, size and SHA-256
+// (modelpack.VerifyModelcar), so a release never pairs a modelcar of other
+// weights with the ModelPack it records. The first differing file refuses the
+// cut, as a missing digest does.
+//
+// Not provable at a cut: that the KServe serving the release keeps the
+// modelcar's immutable image reference. That is the cluster's controller, not
+// the registry; TestE2EMLServingKServeCPU proves it against the pinned KServe
+// chart (the predictor's modelcar container runs repository@sha256:…).
 
 import (
 	"context"
@@ -31,6 +37,10 @@ import (
 // modelDigestResolver resolves a digest-pinned ModelPack reference in its
 // registry. A seam: tests answer without a network.
 var modelDigestResolver = modelpack.ResolveDigest
+
+// modelcarVerifier proves a modelcar image holds its ModelPack's files. A
+// seam: tests answer without a network.
+var modelcarVerifier = modelpack.VerifyModelcarRef
 
 // splitPinnedRef splits `repository@sha256:…` with no tag; anything else is
 // refused, naming what.
@@ -83,6 +93,9 @@ func harvestModelArtifacts(ctx context.Context, entities *KCLEntities) (map[stri
 		}
 		if got != carDigest {
 			return nil, fmt.Errorf("model %s: registry holds %s for modelcar %s, not the declared digest", m.Name, got, m.Modelcar)
+		}
+		if err := modelcarVerifier(ctx, m.Ref, m.Modelcar); err != nil {
+			return nil, fmt.Errorf("model %s: modelcar %s does not hold the files of ModelPack %s: %w", m.Name, m.Modelcar, m.Ref, err)
 		}
 		name, a = release.ModelArtifact(carRepo, release.ModelcarVariant(m.Name), carDigest, platforms)
 		out[name] = a

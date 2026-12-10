@@ -105,27 +105,21 @@ func Pages(in Input) ([]Generated, error) {
 			// this from shipping).
 			t = alertText{scope: scopeProject, meaning: d.Title + ".", diagnose: "`forge env status <env>`, then the alert's labels and summary."}
 		}
+		// An alert page links the dependency pages its alert fires for. A
+		// built-in rule never narrows to some services: it watches every
+		// service (or frontend) of its scope, so linking each would put the
+		// whole service list on every alert page and rewrite them all when a
+		// service is added. The page names the pattern instead (watchesLine),
+		// and each service page links back to its alerts.
 		var links []string
-		switch t.scope {
-		case scopeServices:
-			links = pageNames("services/", services)
-		case scopeFrontends:
-			for _, f := range frontends {
-				links = append(links, f.page)
-			}
-		case scopeIssues:
-			links = pageNames("services/", services)
-			for _, f := range frontends {
-				links = append(links, f.page)
-			}
-		case scopeTelemetry:
+		if t.scope == scopeTelemetry {
 			for _, dep := range deps {
 				if dep.telemetry {
 					links = append(links, dep.page)
 				}
 			}
 		}
-		if err := add(alertPage(project, d, t, links, alertIn, in.Dashboards)); err != nil {
+		if err := add(alertPage(project, d, t, links, watchesLine(t.scope, len(services) > 0, len(frontends) > 0), alertIn, in.Dashboards)); err != nil {
 			return nil, err
 		}
 	}
@@ -251,8 +245,27 @@ func banner(name string) string {
 		".md beside it, delete this line and the forge:hash line below from the copy, and edit the copy: forge then stops writing this file (see docs/runbooks/README.md). -->\n"
 }
 
-// alertPage is a built-in alert's page.
-func alertPage(project string, d obsdash.AlertDefaultInfo, t alertText, links []string, alertIn obsdash.AlertInput, dashboards []string) runbook.Page {
+// watchesLine is what an alert page says it watches when its alert fires
+// for every service or frontend of the project: where each one's page is,
+// rather than a link to every one. "" when the scope is not services or
+// frontends, or the project has none of them.
+func watchesLine(scope alertScope, hasServices, hasFrontends bool) string {
+	switch {
+	case scope == scopeServices && hasServices,
+		scope == scopeIssues && hasServices && !hasFrontends:
+		return "every service; each service's page is `services/<name>`"
+	case scope == scopeFrontends && hasFrontends,
+		scope == scopeIssues && !hasServices && hasFrontends:
+		return "every web frontend; each frontend's page is `services/<name>` (`services/<name>-frontend` when a service has its name)"
+	case scope == scopeIssues && hasServices && hasFrontends:
+		return "every service and web frontend; each one's page is `services/<name>` (a frontend's is `services/<name>-frontend` when a service has its name)"
+	}
+	return ""
+}
+
+// alertPage is a built-in alert's page. watches, when set, says what the
+// alert watches in place of links to each page (watchesLine).
+func alertPage(project string, d obsdash.AlertDefaultInfo, t alertText, links []string, watches string, alertIn obsdash.AlertInput, dashboards []string) runbook.Page {
 	ruleNames := alertRuleNames(d, alertIn)
 	var b strings.Builder
 	heading := displayAlert(d)
@@ -272,6 +285,9 @@ func alertPage(project string, d obsdash.AlertDefaultInfo, t alertText, links []
 			label = "Systems"
 		}
 		fmt.Fprintf(&b, "- **%s:** %s\n", label, wikiList(links))
+	}
+	if watches != "" {
+		fmt.Fprintf(&b, "- **Watches:** %s.\n", watches)
 	}
 	fmt.Fprintf(&b, "- **Dashboards:** %s\n", dashboardList(dashboards))
 	b.WriteString("- **Catalog:** `" + obsdash.AlertDefaultsFile + "` lists every built-in alert this project has.\n\n")

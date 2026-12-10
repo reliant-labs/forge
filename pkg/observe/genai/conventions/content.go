@@ -12,14 +12,9 @@ import (
 // collector generated from an older table can say which one it runs.
 const ContentVersion = 1
 
-// The conventions only the content table names: their content keys are
-// stripped or captured, but no Rules row normalises their metadata yet.
-const (
-	// Langfuse is Langfuse's own OpenTelemetry attributes (langfuse.*).
-	Langfuse = "langfuse"
-	// VercelAI is the Vercel AI SDK's telemetry (ai.*).
-	VercelAI = "vercel-ai"
-)
+// VercelAI is the Vercel AI SDK's telemetry (ai.*). Its content keys are
+// stripped or captured, but no Rules row normalises its metadata yet.
+const VercelAI = "vercel-ai"
 
 // Category is which content switch an attribute falls under
 // (forge.Observability.genai_content.messages or .tool_io).

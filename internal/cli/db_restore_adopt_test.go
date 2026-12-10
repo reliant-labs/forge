@@ -256,6 +256,34 @@ func TestRunDBRestoreAdoptDeclaresAndRepoints(t *testing.T) {
 	}
 }
 
+// A restore to the latest archived point records when it was asked for: the
+// moment its copy holds, in the comment and the document, never as a
+// pointInTime the restore did not have.
+func TestRunDBRestoreAdoptRecordsWhenALatestRestoreRan(t *testing.T) {
+	latest := readyRestore()
+	latest.PointInTime, latest.ReadyAt = "", "2026-12-08T15:04:00Z"
+	plane := &fakeAdoptPlane{
+		restores: []wireDatabaseRestore{latest},
+		dbs:      map[string]wireManagedDatabaseRef{"shop-restored": {Name: "shop-restored", Origin: managedDatabaseOriginRestore, StorageGiBBound: 20}},
+	}
+	dir, read := adoptHarness(t, dbAdoptScaffold, plane)
+	var out bytes.Buffer
+	doc := &dbAdoptDocument{}
+	if err := runDBRestoreAdopt(context.Background(), &out, dir, "prod", dbRestoreOptions{adopt: "r-1"}, doc); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	if !strings.Contains(got, "# shop as it was at its newest archived point when restored (requested 2026-12-08T15:00:00Z)") || strings.Contains(got, "pointInTime") {
+		t.Errorf("main.k does not record when the latest restore ran, or claims a pointInTime:\n%s", got)
+	}
+	if r := doc.Restore; r == nil || !r.RestoredToLatest || r.RequestedAt != "2026-12-08T15:00:00Z" || r.ReadyAt != "2026-12-08T15:04:00Z" {
+		t.Errorf("restore = %+v", doc.Restore)
+	}
+	if !strings.Contains(out.String(), "newest archived point when restored (requested 2026-12-08T15:00:00Z)") {
+		t.Errorf("output:\n%s", out.String())
+	}
+}
+
 // A repoint the render does not confirm (a reader the codemod cannot see) is
 // refused and main.k put back.
 func TestRunDBRestoreAdoptPutsTheFileBackOnAnIncompleteRepoint(t *testing.T) {
@@ -423,7 +451,8 @@ func TestRunDBRestoreAdoptRefusesWhatIsNotReady(t *testing.T) {
 func TestDBAdoptDocumentShape(t *testing.T) {
 	doc := dbAdoptDocument{
 		Schema: dbAdoptSchema, Environment: "prod", Reason: "r", File: "f", Declared: true, DryRun: true, Diff: "d",
-		Restore:   &restoredDatabase{ID: "i", Name: "n", SourceDatabase: "s", PointInTime: "p", State: "ready", StorageGiB: 1, ExpiresAt: "e", Source: "x"},
+		Restore: &restoredDatabase{ID: "i", Name: "n", SourceDatabase: "s", PointInTime: "p", State: "ready", StorageGiB: 1, ExpiresAt: "e", Source: "x",
+			RestoredToLatest: true, RequestedAt: "q", ReadyAt: "r"},
 		Repointed: []dbAdoptReference{{Workload: "w", EnvVar: "v"}},
 		Next:      []string{"n"},
 	}
@@ -450,7 +479,7 @@ func TestDBAdoptDocumentShape(t *testing.T) {
 		restoreKeys = append(restoreKeys, k)
 	}
 	slices.Sort(restoreKeys)
-	if want := []string{"expires_at", "id", "name", "point_in_time", "source", "source_database", "state", "storage_gib"}; !slices.Equal(restoreKeys, want) {
+	if want := []string{"expires_at", "id", "name", "point_in_time", "ready_at", "requested_at", "restored_to_latest", "source", "source_database", "state", "storage_gib"}; !slices.Equal(restoreKeys, want) {
 		t.Errorf("restore keys = %v, want %v", restoreKeys, want)
 	}
 	if ref := m["repointed"].([]any)[0].(map[string]any); ref["workload"] != "w" || ref["env_var"] != "v" {

@@ -42,6 +42,10 @@ func (f *backupsFakeCP) Call(_ context.Context, procedure string, req, out any) 
 		body = f.envs
 	case "controlplane.v1.DeployService/GetStatus":
 		body = f.status
+	case procListDatabaseRestores:
+		// A control plane older than restored copies (backupsFakeCP's
+		// default); restoresFakeCP answers it.
+		return &cloud.Error{HTTPStatus: 404, Code: cloud.CodeUnimplemented}
 	case procGetManagedDatabase:
 		r, _ := req.(map[string]any)
 		f.requests = append(f.requests, r)
@@ -531,5 +535,124 @@ func TestDBBackupSize(t *testing.T) {
 		if got := dbBackupSize(n); got != want {
 			t.Errorf("dbBackupSize(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// backupsRestores is a ListDatabaseRestores answer: a ready copy restored to
+// a moment, one restoring to the latest point, a failed one, one adopted,
+// and one of another database.
+const backupsRestores = `{"restores":[
+ {"id":"r-5","environmentId":"env-1","sourceDatabase":"audit","targetDatabase":"audit-restore-202611300900","state":"DATABASE_RESTORE_STATE_READY","createdAt":"2026-11-30T09:00:00Z","readyAt":"2026-11-30T09:06:00Z","expiresAt":"2026-12-14T09:06:00Z"},
+ {"id":"r-4","environmentId":"env-1","sourceDatabase":"shop","targetDatabase":"shop-latest","state":"DATABASE_RESTORE_STATE_RESTORING","createdAt":"2026-11-30T10:00:00Z"},
+ {"id":"r-3","environmentId":"env-1","sourceDatabase":"shop","pointInTime":"2026-11-29T12:00:00.250Z","targetDatabase":"shop-restore-202611291200","state":"DATABASE_RESTORE_STATE_READY","createdAt":"2026-11-30T08:00:00Z","readyAt":"2026-11-30T08:05:00Z","expiresAt":"2026-12-14T08:05:00Z","latestExpiresAt":"2027-01-29T08:00:00Z"},
+ {"id":"r-2","environmentId":"env-1","sourceDatabase":"shop","targetDatabase":"shop-bad","state":"DATABASE_RESTORE_STATE_FAILED","failureReason":"point_in_time_out_of_window","createdAt":"2026-11-29T08:00:00Z"},
+ {"id":"r-1","environmentId":"env-1","sourceDatabase":"shop","pointInTime":"2026-11-20T00:00:00Z","targetDatabase":"shop-old","state":"DATABASE_RESTORE_STATE_ADOPTED","createdAt":"2026-11-21T00:00:00Z","adoptedAt":"2026-11-22T00:00:00Z"}]}`
+
+// restoresFakeCP is backupsFakeCP that also answers ListDatabaseRestores.
+type restoresFakeCP struct {
+	*backupsFakeCP
+	restores string
+	err      error
+}
+
+func (f *restoresFakeCP) Call(ctx context.Context, procedure string, req, out any) error {
+	if procedure != procListDatabaseRestores {
+		return f.backupsFakeCP.Call(ctx, procedure, req, out)
+	}
+	f.calls = append(f.calls, procedure)
+	if f.err != nil {
+		return f.err
+	}
+	if r, _ := req.(map[string]any); r["project"] != "shop" || r["environment"] != "prod" {
+		return fmt.Errorf("ListDatabaseRestores request = %v", req)
+	}
+	return json.Unmarshal([]byte(f.restores), out)
+}
+
+func stubDBBackupsRestores(t *testing.T, e *KCLEntities, cp *restoresFakeCP) {
+	t.Helper()
+	stubDBBackups(t, e, cp.backupsFakeCP)
+	dbBackupsOpen = func(string, *KCLEntities) (deploytarget.HostedCaller, error) { return cp, nil }
+}
+
+// The env's restored copies are listed beside its backups: name, source,
+// state, the moment restored to and the expiry, with the adopt command of a
+// ready one; --database narrows them to its own.
+func TestDBBackupsListsRestoredCopies(t *testing.T) {
+	cp := &restoresFakeCP{backupsFakeCP: &backupsFakeCP{envs: backupsEnvs, status: backupsStatus, databases: map[string]string{"shop": backupsShop}}, restores: backupsRestores}
+	stubDBBackupsRestores(t, &KCLEntities{Databases: []DatabaseEntity{hostedDB("shop")}}, cp)
+
+	doc, _, err := runBackupsJSON(t, dbBackupsOptions{env: "prod", database: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Restores) != 4 {
+		t.Fatalf("restores of shop = %+v, want 4 (not audit's)", doc.Restores)
+	}
+	r3 := doc.Restores[1]
+	if r3.ID != "r-3" || r3.Name != "shop-restore-202611291200" || r3.SourceDatabase != "shop" || r3.State != "ready" ||
+		r3.RestoredTo != "2026-11-29T12:00:00Z" || r3.RestoredToLatest || r3.ExpiresAt != "2026-12-14T08:05:00Z" ||
+		r3.LatestExpiresAt != "2027-01-29T08:00:00Z" || r3.AdoptCommand != Name()+" db restore prod --adopt r-3" {
+		t.Errorf("ready restore = %+v", r3)
+	}
+	if r4 := doc.Restores[0]; !r4.RestoredToLatest || r4.RestoredTo != "" || r4.RequestedAt != "2026-11-30T10:00:00Z" || r4.AdoptCommand != "" {
+		t.Errorf("latest restore = %+v", r4)
+	}
+	if r2 := doc.Restores[2]; r2.State != "failed" || r2.FailureReason != "point_in_time_out_of_window" {
+		t.Errorf("failed restore = %+v", r2)
+	}
+	if r1 := doc.Restores[3]; r1.State != "adopted" || r1.AdoptedAt != "2026-11-22T00:00:00Z" {
+		t.Errorf("adopted restore = %+v", r1)
+	}
+
+	out := runBackupsText(t, dbBackupsOptions{env: "prod"})
+	for _, s := range []string{
+		"restored copies",
+		"latest archived (requested 2026-11-30 10:00 UTC)",
+		"failed: point_in_time_out_of_window",
+		"audit-restore-202611300900",
+		"adopt shop-restore-202611291200: " + Name() + " db restore prod --adopt r-3",
+		"1 finished (adopted, discarded or expired): --json lists them",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+	// The ready copy's row: its source, state, moment and expiry.
+	row := ""
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "shop-restore-202611291200 ") {
+			row = strings.Join(strings.Fields(l), " ")
+		}
+	}
+	if row != "shop-restore-202611291200 shop ready 2026-11-29 12:00 UTC 2026-12-14 08:05 UTC (in 13d)" {
+		t.Errorf("ready copy row = %q:\n%s", row, out)
+	}
+	if strings.Contains(out, "shop-old") {
+		t.Errorf("an adopted copy is listed among the live ones:\n%s", out)
+	}
+}
+
+// A failed restores read never fails the backups answer; it is named. A
+// control plane that does not serve the read lists none and says nothing.
+func TestDBBackupsRestoresReadFailures(t *testing.T) {
+	cp := &restoresFakeCP{backupsFakeCP: &backupsFakeCP{envs: backupsEnvs, status: backupsStatus, databases: map[string]string{"shop": backupsShop}},
+		err: &cloud.Error{HTTPStatus: 503, Code: cloud.CodeUnavailable, Message: "try later"}}
+	stubDBBackupsRestores(t, &KCLEntities{Databases: []DatabaseEntity{hostedDB("shop")}}, cp)
+	doc, _, err := runBackupsJSON(t, dbBackupsOptions{env: "prod"})
+	if err != nil || len(doc.Databases) != 1 || doc.Restores != nil || !strings.Contains(doc.RestoresError, "try later") {
+		t.Fatalf("err %v, document %+v", err, doc)
+	}
+	if out := runBackupsText(t, dbBackupsOptions{env: "prod"}); !strings.Contains(out, "restored copies: could not be read: try later") {
+		t.Errorf("output:\n%s", out)
+	}
+
+	cp.err = &cloud.Error{HTTPStatus: 404, Code: cloud.CodeUnimplemented}
+	doc, raw, err := runBackupsJSON(t, dbBackupsOptions{env: "prod"})
+	if err != nil || doc.Restores != nil || doc.RestoresError != "" || strings.Contains(string(raw), "restores") {
+		t.Fatalf("err %v, an unserved read left %s", err, raw)
+	}
+	if out := runBackupsText(t, dbBackupsOptions{env: "prod"}); strings.Contains(out, "restored copies") {
+		t.Errorf("an unserved read printed restores:\n%s", out)
 	}
 }

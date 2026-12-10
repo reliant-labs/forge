@@ -19,15 +19,15 @@ variants, and an answer to "who gets it?" — its delivery mode:
 One change moves from preview to experiment to everyone without being
 recreated or re-instrumented.
 
-**Status: beta.** The evaluation SDK below ships, and so does the declaration
-(`changes.yaml` at the project root, shipped in every release, with generated
-typed accessors: `docs/changes.md`). On Reliant Cloud the platform delivers
-each environment's snapshot to its static sites and hosted backends, and the
-console's Experiments page (labelled Beta) steers it and shows whether a
-change's revision has reached the environment's apps. Apps not on Reliant
-Cloud cannot fetch a snapshot yet (below). Until a snapshot reaches an app,
-every call site gets the default written in code, so it is safe to ship
-evaluation code now.
+**Status: released.** The evaluation SDK below ships, and so does the
+declaration (`changes.yaml` at the project root, shipped in every release, with
+generated typed accessors: `docs/changes.md`). On Reliant Cloud the platform
+delivers each environment's snapshot to its static sites and hosted backends,
+and the console's Experiments page steers it and shows whether a change's
+revision has reached the environment's apps. Apps not on Reliant Cloud fetch
+the snapshot with a `changes:read` token (below). Until a snapshot reaches an
+app, every call site gets the default written in code, so it is safe to ship
+evaluation code before the change is launched.
 
 ## Declare it
 
@@ -78,8 +78,8 @@ every 10s. `String`, `Float64` and `Decode` read the other value types.
 An app on its own cluster or host fetches the same snapshot from the control
 plane, with an access token carrying `changes:read` (it reads one
 environment's snapshot and nothing else). That needs a control plane that
-admits `changes:read` (Reliant cloud from the release that carries
-control-plane#3713); until then, never give an app a broader token to read it.
+admits `changes:read` (Reliant cloud does, since control-plane v1.36.0, which
+carries control-plane#3713); until then, never give an app a broader token to read it.
 On Reliant cloud create the token in the web app (Settings → API tokens): it
 refuses token administration to a CLI login. Elsewhere, `reliant forge cloud
 token create --env <env> --name <app>-changes --scopes changes:read

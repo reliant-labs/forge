@@ -178,7 +178,7 @@ func (r Report) Judgeable(s ServiceHealth) (requests, browser bool) {
 func WithThinBaselines(r Report) Report {
 	out := r
 	out.NotEvaluated = withNotEvaluated(r.NotEvaluated, gaugeOf(r.Thresholds).entries(r.Services))
-	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven()))
+	out.Verdict = worse(r.Verdict, verdictOf(out.Findings, out.AfterComplete, out.Services, gaugeOf(out.Thresholds), out.unproven(), out.Runs))
 	return out
 }
 

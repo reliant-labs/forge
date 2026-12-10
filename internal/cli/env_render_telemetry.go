@@ -19,8 +19,9 @@ import (
 // valid, prints its notes (envTelemetryWarnings) and the deprecation
 // warnings of ML components scraped through their own fields
 // (mlScrapeDeprecations), of cluster telemetry targets no node agent
-// collects (uncollectedTelemetryWarnings) and of forge.NodeAgents that do
-// nothing (noopNodeAgentWarnings) on errOut.
+// collects (uncollectedTelemetryWarnings), of forge.NodeAgents that do
+// nothing (noopNodeAgentWarnings) and of Kubernetes inventory declarations
+// that ship nothing (kubernetesInventoryWarnings) on errOut.
 func checkEnvTelemetry(errOut io.Writer, envName string, entities *KCLEntities) error {
 	if err := validateEnvTelemetry(envName, entities); err != nil {
 		return err
@@ -35,6 +36,9 @@ func checkEnvTelemetry(errOut io.Writer, envName string, entities *KCLEntities) 
 		fmt.Fprintln(errOut, w)
 	}
 	for _, w := range noopNodeAgentWarnings(entities) {
+		fmt.Fprintln(errOut, w)
+	}
+	for _, w := range kubernetesInventoryWarnings(entities) {
 		fmt.Fprintln(errOut, w)
 	}
 	return nil

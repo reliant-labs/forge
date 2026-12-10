@@ -16,9 +16,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// trainingObjects are the five objects a training run is derived from
-// (Kueue Workloads, JobSets, TrainJobs, and the run's Jobs and Pods), with
-// the fields the skill deploy/ml-stack documents for them. They are data:
+// trainingObjects are the objects a training run is derived from (Kueue
+// Workloads, ClusterQueues and LocalQueues, JobSets, TrainJobs, and the
+// run's Jobs and Pods), with the fields the skill deploy/training documents
+// for them. They are data:
 // the schema knows nothing about training.
 func trainingObjects() []InventoryObject {
 	owners := InventoryList{Path: "metadata.ownerReferences", Fields: []string{"apiVersion", "kind", "name", "uid"}, Max: 4}
@@ -34,7 +35,21 @@ func trainingObjects() []InventoryObject {
 				{Path: "spec.podSets", Fields: []string{"name", "count"}, Max: 8},
 				{Path: "status.admission.podSetAssignments", Fields: []string{"name", "count", "flavors", "resourceUsage"}, Max: 8},
 				{Path: "status.schedulingStats.evictions", Fields: []string{"reason", "underlyingCause", "count"}, Max: 8},
+				// A quantity map ships whole, as a Node's capacity does.
+				{Path: "status.resourceRequests", Fields: []string{"name", "resources"}, Max: 8},
 			}},
+		{Group: "kueue.x-k8s.io", Resource: "clusterqueues", Mode: "watch",
+			Fields: []string{"spec.cohort", "spec.cohortName", "spec.queueingStrategy", "spec.stopPolicy",
+				"spec.preemption.withinClusterQueue", "spec.preemption.reclaimWithinCohort",
+				"status.pendingWorkloads", "status.admittedWorkloads"},
+			Lists: []InventoryList{
+				{Path: "spec.resourceGroups", Max: 2, Lists: []InventoryList{
+					{Path: "flavors", Fields: []string{"name"}, Max: 4, Lists: []InventoryList{
+						{Path: "resources", Fields: []string{"name", "nominalQuota", "borrowingLimit", "lendingLimit"}, Max: 4}}}}},
+				{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8, Lists: []InventoryList{
+					{Path: "resources", Fields: []string{"name", "total", "borrowed"}, Max: 4}}},
+			}},
+		{Group: "kueue.x-k8s.io", Resource: "localqueues", Mode: "watch", Fields: []string{"spec.clusterQueue"}},
 		{Group: "jobset.x-k8s.io", Resource: "jobsets", Mode: "watch",
 			Fields: []string{"spec.failurePolicy.maxRestarts", "spec.suspend", "status.restarts", "status.restartsCountTowardsMax", "status.terminalState"},
 			Lists:  []InventoryList{owners, {Path: "status.replicatedJobsStatus", Fields: jobStatus, Max: 8}}},
@@ -172,8 +187,14 @@ func TestClusterCollectorReadsDeclaredObjects(t *testing.T) {
 // ConfigMap holds: it once rendered 1,015,020 bytes, 97% of it, and a few
 // more declared fields would have failed the apply. A change that grows it
 // past the budget makes the projection cheaper rather than raising it.
+//
+// The budget was 256 KiB until the training objects took on Kueue's
+// ClusterQueue quota and usage, lists three and two deep: 224 more list
+// fields, each copied, flattened and stripped of forbidden keys at about
+// 300 bytes, a floor OTTL (no loops) sets for exact output. 384 KiB is
+// still three-eighths of the limit.
 func TestClusterCollectorConfigStaysSmall(t *testing.T) {
-	const budget = 256 << 10
+	const budget = 384 << 10
 	s := trainingInventorySpec()
 	cfg, err := s.ClusterCollectorConfig(*s.KubernetesInventory)
 	if err != nil {
@@ -210,9 +231,44 @@ func TestClusterCollectorRBACGrantsDeclaredObjects(t *testing.T) {
 			}
 		}
 	}
-	want := "/nodes,apps/daemonsets,apps/deployments,events.k8s.io/events,kueue.x-k8s.io/workloads,jobset.x-k8s.io/jobsets,trainer.kubeflow.org/trainjobs,batch/jobs,/pods"
+	want := "/nodes,apps/daemonsets,apps/deployments,events.k8s.io/events,kueue.x-k8s.io/workloads,kueue.x-k8s.io/clusterqueues,kueue.x-k8s.io/localqueues,jobset.x-k8s.io/jobsets,trainer.kubeflow.org/trainjobs,batch/jobs,/pods"
 	if got := strings.Join(grants, ","); got != want {
 		t.Errorf("ClusterRole grants %s, want exactly %s", got, want)
+	}
+}
+
+// Flat declarations that overlap render, as they did before nested lists
+// (each also warns: TestInventoryDeadDeclarationsWarn).
+func TestInventoryLegacyOverlapsRender(t *testing.T) {
+	for name, o := range map[string]InventoryObject{
+		"duplicate lists": {Resource: "jobs", Mode: "watch", Lists: []InventoryList{
+			{Path: "status.x", Fields: []string{"a"}, Max: 1},
+			{Path: "status.x", Fields: []string{"b"}, Max: 1},
+		}},
+		"overlapping fields and lists": {Resource: "jobs", Mode: "watch",
+			Fields: []string{"status.x", "status.x.name", "status.usage", "spec.template.spec.containers.image"},
+			Lists: []InventoryList{
+				{Path: "status.x", Fields: []string{"name"}, Max: 1},
+				{Path: "status.x.items", Fields: []string{"name"}, Max: 1},
+				{Path: "status.usage.flavors", Fields: []string{"name"}, Max: 1},
+				{Path: "status.conditions.items", Fields: []string{"name"}, Max: 1},
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := kubernetesInventorySpec()
+			inv := *s.KubernetesInventory
+			inv.Objects = []InventoryObject{o}
+			got, err := s.ClusterCollectorConfig(inv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, inventoryProcessor) || !strings.Contains(got, "status") {
+				t.Fatalf("missing inventory projection in collector config: %s", got)
+			}
+			if len(inv.Warnings()) == 0 {
+				t.Error("an overlapping flat declaration renders without a warning")
+			}
+		})
 	}
 }
 
@@ -237,8 +293,33 @@ func TestInventoryObjectsRefused(t *testing.T) {
 		"whole container": {InventoryObject{Resource: "pods", Mode: "watch", Fields: []string{"spec.containers"}}, "whole"},
 		"global list":     {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.conditions", Fields: []string{"type"}, Max: 1}}}, "already shipped"},
 		"list max":        {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Fields: []string{"a"}, Max: 0}}}, "max"},
-		"list fields":     {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Max: 1}}}, "no fields"},
+		"list fields":     {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Max: 1}}}, "no fields and no lists"},
 		"bad segment":     {InventoryObject{Resource: "jobs", Mode: "watch", Fields: []string{`status["x"]`}}, "not an object key"},
+		// What the declaration itself says is a list never ships as a
+		// field or by a path through it: where the declaration uses nested
+		// lists, refused, naming how to declare it
+		// (TestInventoryDeadDeclarationsWarn has the ones that warn).
+		"field inside nesting list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.flavorsUsage.resources"},
+			Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8, Lists: []InventoryList{{Path: "resources", Fields: []string{"name"}, Max: 4}}}}}, `declare "resources" in that list's fields`},
+		"field is nesting list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.flavorsUsage"},
+			Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8, Lists: []InventoryList{{Path: "resources", Fields: []string{"name"}, Max: 4}}}}}, "is a list, which never ships as a field"},
+		"nesting list in global list": {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.conditions.x", Max: 1, Lists: []InventoryList{{Path: "y", Fields: []string{"a"}, Max: 1}}}}}, "overlaps status.conditions"},
+		"list inside nesting list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Lists: []InventoryList{
+			{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8, Lists: []InventoryList{{Path: "x", Fields: []string{"a"}, Max: 1}}},
+			{Path: "status.flavorsUsage.resources", Fields: []string{"name"}, Max: 4}}}, `declare it in that list's lists, with the path inside its element ("resources")`},
+		"nesting list twice": {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Fields: []string{"a"}, Max: 1},
+			{Path: "status.x", Max: 1, Lists: []InventoryList{{Path: "y", Fields: []string{"b"}, Max: 1}}}}}, "declared twice"},
+		"nested field is list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name", "resources"}, Max: 8,
+			Lists: []InventoryList{{Path: "resources", Fields: []string{"name"}, Max: 4}}}}}, `list status.flavorsUsage: field "resources" is a list`},
+		"nested forbidden": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Lists: []InventoryList{{Path: "status.flavorsUsage", Max: 8,
+			Lists: []InventoryList{{Path: "resources", Fields: []string{"message"}, Max: 4}}}}}, `"message"`},
+		"nested env path": {InventoryObject{Resource: "pods", Mode: "watch", Lists: []InventoryList{{Path: "spec.containers", Max: 8,
+			Lists: []InventoryList{{Path: "env", Fields: []string{"name"}, Max: 4}}}}}, `"env"`},
+		"nested cap": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Lists: []InventoryList{{Path: "spec.resourceGroups", Max: 4, Lists: []InventoryList{
+			{Path: "flavors", Max: 4, Fields: []string{"name"}, Lists: []InventoryList{{Path: "resources", Fields: []string{"name"}, Max: 8}}}}}}}, "is 128, over the 64"},
+		"nested depth": {InventoryObject{Resource: "x", Mode: "watch", Lists: []InventoryList{{Path: "a", Max: 1, Lists: []InventoryList{{Path: "b", Max: 1, Lists: []InventoryList{
+			{Path: "c", Max: 1, Lists: []InventoryList{{Path: "d", Fields: []string{"e"}, Max: 1}}}}}}}}}, "nest at most 3 deep"},
+		"nested empty": {InventoryObject{Resource: "x", Mode: "watch", Lists: []InventoryList{{Path: "a", Max: 1, Lists: []InventoryList{{Path: "b", Max: 1}}}}}, "names no fields and no lists"},
 	} {
 		s := kubernetesInventorySpec()
 		inv := *s.KubernetesInventory
@@ -272,6 +353,21 @@ func TestKubernetesInventoryObjectsDecodeTheRenderedRecord(t *testing.T) {
 		o[0].Namespaces[0] != "ml" || o[0].LabelSelector != "a" || o[0].Fields[0] != "status.active" || o[0].Labels[0] != "l" ||
 		o[0].Lists[0].Path != "metadata.ownerReferences" || o[0].Lists[0].Fields[0] != "uid" || o[0].Lists[0].Max != 4 {
 		t.Errorf("decoded %+v", o)
+	}
+}
+
+// A nested list's record, as kcl/render.k writes it
+// (kcl/tests/positive_observability_kubernetes_inventory_objects.k pins the
+// KCL side), decodes whole.
+func TestKubernetesInventoryNestedListsDecodeTheRenderedRecord(t *testing.T) {
+	var l InventoryList
+	rec := `{"path": "status.flavorsUsage", "fields": ["name"], "max": 8, "lists": [{"path": "resources", "fields": ["name", "total"], "max": 4}]}`
+	if err := yaml.Unmarshal([]byte(rec), &l); err != nil {
+		t.Fatal(err)
+	}
+	want := InventoryList{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8, Lists: []InventoryList{{Path: "resources", Fields: []string{"name", "total"}, Max: 4}}}
+	if !reflect.DeepEqual(l, want) {
+		t.Errorf("decoded %+v, want %+v", l, want)
 	}
 }
 
@@ -332,7 +428,7 @@ func TestClusterCollectorProjectsTrainingObjectsInTheCollector(t *testing.T) {
 	if !bytes.Equal(want, got) {
 		t.Errorf("%s differs from the collector's projection (-update to accept):\n%s", wantPath, got)
 	}
-	for _, secret := range []string{"ENV-VALUE-SECRET", "ARG-SECRET", "COMMAND-SECRET", "ANNOTATION-SECRET", "CONDITION-MESSAGE-SECRET", "TERMINATED-MESSAGE-SECRET", "LABEL-SECRET"} {
+	for _, secret := range []string{"ENV-VALUE-SECRET", "ARG-SECRET", "COMMAND-SECRET", "ANNOTATION-SECRET", "CONDITION-MESSAGE-SECRET", "TERMINATED-MESSAGE-SECRET", "LABEL-SECRET", "NESTED-MESSAGE-SECRET"} {
 		if strings.Contains(raw, secret) {
 			t.Errorf("exported %s", secret)
 		}
@@ -342,7 +438,7 @@ func TestClusterCollectorProjectsTrainingObjectsInTheCollector(t *testing.T) {
 // edgeObjects declare what the statements render once for several
 // objects (a field, labels and an ownerReferences list declared alike)
 // beside what they never merge: a field under another, two lists at one
-// path.
+// path; and lists nested in lists.
 func edgeObjects() []InventoryObject {
 	owners := InventoryList{Path: "metadata.ownerReferences", Fields: []string{"kind", "name"}, Max: 2}
 	return []InventoryObject{
@@ -351,6 +447,9 @@ func edgeObjects() []InventoryObject {
 		{Resource: "ys", Mode: "pull", Interval: "60s", Fields: []string{"spec.c", "spec.a"}, Labels: []string{"l2", "l1"},
 			Lists: []InventoryList{{Path: "spec.l", Fields: []string{"y"}, Max: 2}, owners}},
 		{Resource: "zs", Mode: "watch", Fields: []string{"spec.c"}, Lists: []InventoryList{owners}},
+		// Lists nested three deep, each level cut at its own max.
+		{Resource: "ns", Mode: "watch", Lists: []InventoryList{{Path: "spec.groups", Max: 4, Lists: []InventoryList{
+			{Path: "flavors", Fields: []string{"name"}, Max: 4, Lists: []InventoryList{{Path: "resources", Fields: []string{"name", "q"}, Max: 2}}}}}}},
 	}
 }
 
@@ -358,7 +457,9 @@ func edgeObjects() []InventoryObject {
 // (testdata/inventory_edge_objects.jsonl): shared and overlapping
 // declarations, lists longer than their max, a list that is a map or a
 // string, elements that are not maps or are null, fields holding lists or
-// maps, and built-in rows beside them, goldened.
+// maps, lists nested in lists (an inner list shorter than the one before
+// it, a map, a string, a null, a planted message), and built-in rows beside
+// them, goldened.
 func TestClusterCollectorProjectsEdgeCasesInTheCollector(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the pinned collector image in docker; runs in task test")
@@ -494,6 +595,65 @@ func sanitizeObjects() []InventoryObject {
 	}
 }
 
+// Declarations that validated before InventoryList.Lists and step into a
+// list they name ship nothing, but still render (semver at major 1): each
+// is a warning naming the path and how to declare it, and the config is
+// exactly the one rendered without validation.
+func TestInventoryDeadDeclarationsWarn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		o    InventoryObject
+		want string
+	}{
+		"field inside list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.flavorsUsage.resources"},
+			Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8}}}, `field "status.flavorsUsage.resources" lies inside list status.flavorsUsage, which ships only element by element: declare "resources" in that list's fields`},
+		"field is list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.flavorsUsage"},
+			Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8}}}, `field "status.flavorsUsage" is a list, which never ships as a field`},
+		"field holds list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Fields: []string{"status.usage"},
+			Lists: []InventoryList{{Path: "status.usage.flavors", Fields: []string{"name"}, Max: 8}}}, `field "status.usage" holds list status.usage.flavors`},
+		"field in global list": {InventoryObject{Resource: "jobs", Mode: "watch", Fields: []string{"spec.template.spec.containers.image"}}, `field "spec.template.spec.containers.image" lies inside list spec.template.spec.containers`},
+		"list in global list":  {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.conditions.x", Fields: []string{"a"}, Max: 1}}}, "list status.conditions.x overlaps status.conditions"},
+		"list inside list": {InventoryObject{Resource: "clusterqueues", Mode: "watch", Lists: []InventoryList{{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8},
+			{Path: "status.flavorsUsage.resources", Fields: []string{"name"}, Max: 4}}}, `list status.flavorsUsage.resources lies inside list status.flavorsUsage: declare it in that list's lists, with the path inside its element ("resources")`},
+		"list twice": {InventoryObject{Resource: "jobs", Mode: "watch", Lists: []InventoryList{{Path: "status.x", Fields: []string{"a"}, Max: 1}, {Path: "status.x", Fields: []string{"b"}, Max: 1}}}, "list status.x is declared twice"},
+	} {
+		s := kubernetesInventorySpec()
+		inv := *s.KubernetesInventory
+		inv.Objects = []InventoryObject{tc.o}
+		cfg, err := s.ClusterCollectorConfig(inv)
+		if err != nil {
+			t.Errorf("%s: refused, want it rendered with a warning: %v", name, err)
+			continue
+		}
+		warnings := inv.Warnings()
+		if len(warnings) != 1 || !strings.Contains(warnings[0], tc.want) || !strings.HasSuffix(warnings[0], "it ships nothing, and still renders") {
+			t.Errorf("%s: warnings = %q, want one naming %q", name, warnings, tc.want)
+		}
+		// The config is the projection of the declaration as written:
+		// validation only adds the warning.
+		doc := parseCollector(t, cfg)
+		if !reflect.DeepEqual(doc.Processors[inventoryProcessor]["log_statements"], toAny(t, inventoryStatements(inv.Objects))) {
+			t.Errorf("%s: the warned declaration renders other statements than its projection", name)
+		}
+	}
+	if w := trainingInventorySpec().KubernetesInventory.Warnings(); w != nil {
+		t.Errorf("the training objects warn: %q", w)
+	}
+}
+
+// toAny round-trips v through YAML, as the config holds it.
+func toAny(t *testing.T, v any) any {
+	t.Helper()
+	b, err := yaml.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	if err := yaml.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // Validation refuses each of sanitizeObjects' composite declarations.
 func TestInventoryObjectsRefuseCompositesHoldingSecrets(t *testing.T) {
 	for _, tc := range []struct {
@@ -505,7 +665,7 @@ func TestInventoryObjectsRefuseCompositesHoldingSecrets(t *testing.T) {
 		{InventoryObject{Resource: "pods", Mode: "watch", Lists: []InventoryList{{Path: "status.containerStatuses", Fields: []string{"state"}, Max: 1}}}, `"state" whole`},
 		{InventoryObject{Group: "batch", Resource: "cronjobs", Mode: "watch", Fields: []string{"spec.jobTemplate"}}, `"jobTemplate" whole`},
 	} {
-		if err := tc.o.validate(nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := tc.o.validate(new([]string)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: err = %v, want one naming %s", tc.o, err, tc.want)
 		}
 	}
@@ -515,7 +675,7 @@ func TestInventoryObjectsRefuseCompositesHoldingSecrets(t *testing.T) {
 // forbidden keys, and a declared field never copies a list.
 func TestInventoryStatementsSanitizeDeclaredValues(t *testing.T) {
 	// The global-projection fixture is accepted without any declared fields.
-	if err := sanitizeObjects()[3].validate(nil); err != nil {
+	if err := sanitizeObjects()[3].validate(new([]string)); err != nil {
 		t.Fatal(err)
 	}
 	all := inventoryStatementList(sanitizeObjects())

@@ -49,8 +49,8 @@ import (
 	"github.com/reliant-labs/forge/internal/devtelemetry"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/releasetimeline"
+	"github.com/reliant-labs/forge/internal/runbookcloud"
 	"github.com/reliant-labs/forge/pkg/release"
-	"github.com/reliant-labs/forge/pkg/runbook"
 )
 
 // hostedVia is what hosted calls name themselves as in the control plane's
@@ -742,10 +742,11 @@ func (h *hostedTools) obsDeps(c hostedCall, stdout, stderr io.Writer) obsDeps {
 			return []obsSuspectDoc{}, "suspect commits need the repository: run `forge obs issue <id> <env>` in it"
 		},
 		OpChanges: noCheckoutOpChanges,
-		// No checkout, so no repo pages.
-		Runbooks: func(context.Context, io.Writer, runbook.Query) []obsRunbookDoc {
-			return []obsRunbookDoc{}
-		},
+		// No checkout, so no repo pages: the project's hosted ones, from the
+		// control plane this call reads.
+		Runbooks: (&hostedRunbooks{open: func(context.Context) (runbookcloud.Client, error) {
+			return runbookcloud.Client{Caller: c.client, OrgID: c.target.OrgID, ProjectID: c.target.Project}, nil
+		}}).resolve,
 	}
 }
 

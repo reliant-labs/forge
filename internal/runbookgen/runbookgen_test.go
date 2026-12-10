@@ -102,8 +102,29 @@ func TestPages(t *testing.T) {
 	if want := []string{"error-rate", "ServiceErrorRateHigh"}; !reflect.DeepEqual(errRate.Binds.Alerts, want) {
 		t.Errorf("alerts/error-rate binds %v, want %v", errRate.Binds.Alerts, want)
 	}
-	if !slices.Contains(errRate.Links, "services/orders") {
-		t.Errorf("alerts/error-rate links %v, want services/orders", errRate.Links)
+	// A built-in watches every service, so its page links none of them (a
+	// project with 60 services would get 60 links on every alert page): it
+	// names where each service's page is, and the service pages link back.
+	if len(errRate.Links) != 0 {
+		t.Errorf("alerts/error-rate links %v, want none", errRate.Links)
+	}
+	if !strings.Contains(errRate.Body, "- **Watches:** every service; each service's page is `services/<name>`.\n") {
+		t.Errorf("alerts/error-rate does not say where each service's page is:\n%s", errRate.Body)
+	}
+	for _, scoped := range []struct{ page, says string }{
+		{"alerts/frontend-js-errors", "every web frontend;"},
+		{"alerts/new-issue", "every service and web frontend;"},
+	} {
+		p := byName[scoped.page]
+		if len(p.Links) != 0 || !strings.Contains(p.Body, "- **Watches:** "+scoped.says) {
+			t.Errorf("%s links %v, body:\n%s", scoped.page, p.Links, p.Body)
+		}
+	}
+	if got := byName["alerts/telemetry-target-down"].Links; !reflect.DeepEqual(got, []string{"dependencies/redis"}) {
+		t.Errorf("alerts/telemetry-target-down links %v, want its telemetry system's page", got)
+	}
+	if strings.Contains(byName["alerts/deploy-failed"].Body, "**Watches:**") {
+		t.Error("a project-wide alert's page says it watches services")
 	}
 	for _, want := range []string{
 		"ServiceErrorRateHigh", "server error", "forge obs traces <env>", "forge env status <env>",

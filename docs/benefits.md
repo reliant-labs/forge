@@ -2092,26 +2092,27 @@ _Enforced · Forge, on any infrastructure_
 
 - source [`internal/cli/lint/lint_rules.go`](../internal/cli/lint/lint_rules.go)
 
-| Rule                                   | Bug class it prevents                                                                                                                                                            | Lane              |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `pdb-blocks-drain`                     | A PodDisruptionBudget that can never allow a disruption blocks every node drain forever (checked over each env's real render, hand-written manifests included)                   | bare `forge lint` |
-| `hosted-image-base/host-bearing-image` | An image naming a registry host on a hosted workload, where the platform admits only its own subtree                                                                             | bare `forge lint` |
-| `flux-job-ttl`                         | A Job with a TTL, which Flux re-creates every interval after the TTL deletes it, so it runs again and again                                                                      | bare `forge lint` |
-| `flux-job-unhashed`                    | A Job whose name carries no spec hash, so every reconcile after its first change fails on the immutable Job                                                                      | bare `forge lint` |
-| `flux-force-on-data`                   | A force-recreate annotation on a kind that holds data, so a reconcile can delete and re-create it                                                                                | bare `forge lint` |
-| `identity-share-with`                  | A `ManagedIdentity.share_with` one env's render cannot judge: a missing or chained owner env                                                                                     | bare `forge lint` |
-| `shellbuild-tokens/retired-token`      | A retired `${TARGETARCH}` token left in a ShellBuild command: the shell resolves it empty, `GOARCH=` builds for the host, and an amd64 cluster silently receives an arm64 binary | bare `forge lint` |
-| `no-dotenv`                            | A `.env` file: injected wholesale into host services so values never have to be declared in KCL, which is how config stops being reproducible                                    | bare `forge lint` |
-| `secrets-cluster-kind`                 | A cluster-scoped ESO kind, `PushSecret` or generator the operator forge installs has disabled: inert at best, a cluster-wide credential path at worst                            | `--secrets`       |
-| `secrets-es-policy`                    | An ExternalSecret that would delete its Secret on a store outage, or polls its store faster than the cluster's admission policy allows                                           | `--secrets`       |
-| `secrets-key-coverage`                 | A pod stuck in `CreateContainerConfigError` because no declaration produces a key it reads                                                                                       | `--secrets`       |
-| `secrets-unreferenced-key`             | A declared Secret or key no workload of the env reads (advisory: a controller or another env may still read it)                                                                  | `--secrets`       |
-| `secrets-immutable-pin`                | A floating read of an immutable store name, so rotating the value in the store silently changes what the pod gets                                                                | `--secrets`       |
-| `secrets-out-of-band-reason`           | An out-of-band Secret whose reason restates the fact or is a placeholder instead of saying why it is not synced from the store                                                   | `--secrets`       |
-| `secrets-single-owner`                 | A Secret with two owners that fight over its keys                                                                                                                                | `--secrets`       |
-| `openbao-wildcard-read`                | An OpenBao policy that reads a path glob with no stated reason                                                                                                                   | `--secrets`       |
-| `secrets-escrow-in-cluster`            | An OpenBao whose seal key and init output are escrowed in the cluster they protect, so losing the cluster loses every backup of the store                                        | `--secrets`       |
-| `secrets-env-not-rendered`             | An env whose render fails, so its secrets could not be judged (a warning; `forge env render` reports the render error itself)                                                    | `--secrets`       |
+| Rule                                    | Bug class it prevents                                                                                                                                                            | Lane              |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `kubernetes-inventory-dead-declaration` | A Kubernetes inventory field or list path that overlaps a declared list, so the declaration ships nothing instead of inventory rows                                              | bare `forge lint` |
+| `pdb-blocks-drain`                      | A PodDisruptionBudget that can never allow a disruption blocks every node drain forever (checked over each env's real render, hand-written manifests included)                   | bare `forge lint` |
+| `hosted-image-base/host-bearing-image`  | An image naming a registry host on a hosted workload, where the platform admits only its own subtree                                                                             | bare `forge lint` |
+| `flux-job-ttl`                          | A Job with a TTL, which Flux re-creates every interval after the TTL deletes it, so it runs again and again                                                                      | bare `forge lint` |
+| `flux-job-unhashed`                     | A Job whose name carries no spec hash, so every reconcile after its first change fails on the immutable Job                                                                      | bare `forge lint` |
+| `flux-force-on-data`                    | A force-recreate annotation on a kind that holds data, so a reconcile can delete and re-create it                                                                                | bare `forge lint` |
+| `identity-share-with`                   | A `ManagedIdentity.share_with` one env's render cannot judge: a missing or chained owner env                                                                                     | bare `forge lint` |
+| `shellbuild-tokens/retired-token`       | A retired `${TARGETARCH}` token left in a ShellBuild command: the shell resolves it empty, `GOARCH=` builds for the host, and an amd64 cluster silently receives an arm64 binary | bare `forge lint` |
+| `no-dotenv`                             | A `.env` file: injected wholesale into host services so values never have to be declared in KCL, which is how config stops being reproducible                                    | bare `forge lint` |
+| `secrets-cluster-kind`                  | A cluster-scoped ESO kind, `PushSecret` or generator the operator forge installs has disabled: inert at best, a cluster-wide credential path at worst                            | `--secrets`       |
+| `secrets-es-policy`                     | An ExternalSecret that would delete its Secret on a store outage, or polls its store faster than the cluster's admission policy allows                                           | `--secrets`       |
+| `secrets-key-coverage`                  | A pod stuck in `CreateContainerConfigError` because no declaration produces a key it reads                                                                                       | `--secrets`       |
+| `secrets-unreferenced-key`              | A declared Secret or key no workload of the env reads (advisory: a controller or another env may still read it)                                                                  | `--secrets`       |
+| `secrets-immutable-pin`                 | A floating read of an immutable store name, so rotating the value in the store silently changes what the pod gets                                                                | `--secrets`       |
+| `secrets-out-of-band-reason`            | An out-of-band Secret whose reason restates the fact or is a placeholder instead of saying why it is not synced from the store                                                   | `--secrets`       |
+| `secrets-single-owner`                  | A Secret with two owners that fight over its keys                                                                                                                                | `--secrets`       |
+| `openbao-wildcard-read`                 | An OpenBao policy that reads a path glob with no stated reason                                                                                                                   | `--secrets`       |
+| `secrets-escrow-in-cluster`             | An OpenBao whose seal key and init output are escrowed in the cluster they protect, so losing the cluster loses every backup of the store                                        | `--secrets`       |
+| `secrets-env-not-rendered`              | An env whose render fails, so its secrets could not be judged (a warning; `forge env render` reports the render error itself)                                                    | `--secrets`       |
 
 <a id="lint-rules-telemetry"></a>
 
@@ -3843,11 +3844,11 @@ _Enforced · Forge, on any infrastructure_
 
 ### Production alerts out of the box
 
-Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
+Every env gets default alert rules for error rate, latency, silent services, frontend errors and LCP, AI call errors, tool errors, model latency and token spend, new, regressed and spiking issues, regressed releases, anomalies, uptime, certificates, crash loops, OOM kills, memory, image pulls, evictions, failed and missed cron runs, failed deploys and observability quota, evaluated locally and delivered in-app, to Slack or to PagerDuty when hosted.
 
 _Enforced · Forge, on any infrastructure_
 
-**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
+**Why:** The defaults are `ServiceErrorRateHigh`, `ServiceLatencyP95High`, `ServiceSilent`, `FrontendJSErrorSpike`, `FrontendLCPPoor`, `AIErrorRateHigh`, `AIToolErrorRateHigh`, `AILatencyRegressed`, `AICostSpike`, `NewIssue`, `IssueRegressed`, `IssueSpike`, `ReleaseRegressed`, `ServiceAnomaly`, `UptimeCheckFailing`, `UptimeCheckDown`, `CertificateExpiring`, `CertificateExpiringSoon`, `WorkloadCrashLooping`, `WorkloadOOMKilled`, `WorkloadMemoryNearLimit`, `WorkloadImagePullFailed`, `WorkloadEvicted`, `CronRunFailed`, `CronMissedSchedule`, `DeployFailed`, `ObservabilityQuotaOver100` and `ObservabilityQuotaOver150`, each tunable or off. Error-rate rules read tail-sampled spans correctly rather than over-stating the rate.
 
 **Evidence:**
 
@@ -4197,13 +4198,13 @@ _Enforced · Reliant Cloud_
 
 ### Controlled rollouts and A/B tests
 
-Beta: one change ships new app behavior to everyone, as a gradual rollout, or as a comparison of versions, with stable cohorts by user, account, or visitor.
+One change ships new app behavior to everyone, as a gradual rollout, or as a comparison of versions, with stable cohorts by user, account, or visitor.
 
-_In progress · Reliant Cloud_
+_Enforced · Reliant Cloud_
 
 **Use:** Declare a change's default and variants in changes.yaml, then choose who gets it: everyone (remote config), a gradual rollout to a stable percentage, or compare versions (an A/B test measured against your own product events). The same user, account, or visitor keeps the same outcome, and ramping up only adds people. The Experiments screen and Reliant agents use the same permissions and audit trail; apps still implement both behaviors.
 
-**Why:** Beta until platform delivery, the readout and the Experiments screen have all shipped. Shipped: the evaluation SDK (a Go store and OpenFeature provider, a browser loader and OpenFeature provider, assignment events recorded as product events), changes declared in the project (changes.yaml) and shipped in the release, including a frontend built from another repository's own changes.yaml, and the readout's query and verdict. Not shipped yet: delivery of each environment's policy to every hosted app, and the Experiments screen that shows the readout. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
+**Why:** Changes are declared in the project (changes.yaml, including a frontend built from another repository's own changes.yaml) and shipped in the release; `forge generate` and every release build refuse an invalid declaration, and the control plane refuses to launch a variant the environment's release does not declare. The platform delivers each environment's policy to static sites, to hosted backends as a mounted file, and to apps outside Reliant Cloud that fetch it with a `changes:read` token. The evaluation SDK is a Go store and OpenFeature provider and a browser loader and OpenFeature provider, recording assignments as product events; the readout gives each experiment a verdict on the Experiments screen. A production launch or ramp needs a person. Evaluation is local in the app, from a versioned policy, without a network call on each request or changes to load balancers.
 
 **Evidence:**
 

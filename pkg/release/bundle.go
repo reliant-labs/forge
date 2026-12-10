@@ -777,6 +777,10 @@ const (
 	// ControlPlaneSecretIdentityJWKS is the snapshot of the instance's public
 	// signing keys a validator falls back to when the issuer is unreachable.
 	ControlPlaneSecretIdentityJWKS = "identity_jwks"
+	// ControlPlaneSecretMLLedgerToken is a training workload's ledger
+	// credential: an access token with scope ml:ledger bound to the env
+	// (key "token") and the control plane's base URL (key "url").
+	ControlPlaneSecretMLLedgerToken = "ml_ledger_token"
 )
 
 // ControlPlaneSecretDeliveryStore is the Delivery of a control-plane secret the
@@ -795,6 +799,7 @@ const ControlPlaneSecretStoreName = "RELIANT_OTEL_HEADERS"
 var ControlPlaneSecretKinds = []string{
 	ControlPlaneSecretIdentity, ControlPlaneSecretIdentityJWKS,
 	ControlPlaneSecretIdentityMachineKey, ControlPlaneSecretTelemetryToken,
+	ControlPlaneSecretMLLedgerToken,
 }
 
 // ShapeControlPlaneSecret is one Secret the control plane supplies: a
@@ -810,8 +815,8 @@ type ShapeControlPlaneSecret struct {
 	// ConnectedCluster is the name `forge cloud cluster connect` registered: the
 	// credential the control plane delivers with.
 	ConnectedCluster string `json:"connected_cluster"`
-	// Kind says what the control plane mints into it
-	// (ControlPlaneSecretTelemetryToken).
+	// Kind says what the control plane mints into it (one of
+	// ControlPlaneSecretKinds).
 	Kind string   `json:"kind"`
 	Keys []string `json:"keys,omitempty"`
 	// Delivery is ControlPlaneSecretDeliveryStore when the control plane

@@ -149,6 +149,22 @@ after window counts only the judged release's own `service.version`. The
 thresholds are `--threshold` overrides (`--threshold ai_min_calls=20`); the
 JSON's `ai` array holds each service's figures. `ai_cost` comes later.
 
+## Default alerts
+
+Every project with services gets four warning alerts on its GenAI spans
+(`observability/alerts` has how to tune or disable a default):
+
+| id | alert | fires when (default) |
+|---|---|---|
+| `ai-error-rate` | `AIErrorRateHigh` (10m) | over 10% of a service's model and tool calls fail over 15m, at least 50; cancellations excluded |
+| `ai-tool-errors` | `AIToolErrorRateHigh` (10m) | one tool fails over 25% of its calls over 30m, at least 20; label `tool` |
+| `ai-latency` | `AILatencyRegressed` (10m) | model-call p95 over 15m is over 2x its p95 of the 2h before, at least 50 calls in each |
+| `ai-cost-spike` | `AICostSpike` (every 15m) | the last hour's input and output tokens are over 3x the hourly mean of the day before, at least 200,000 |
+
+They read spans, never sampled (below); an app that calls no model costs the
+rules nothing. Cost is counted in tokens: a rule also runs locally, with no
+price table, so a move to a dearer model at the same tokens does not fire it.
+
 ## Spans from other SDKs (OpenInference, OpenLLMetry)
 
 An app instrumented with OpenInference (Arize/Phoenix) or OpenLLMetry

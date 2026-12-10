@@ -131,11 +131,22 @@ OTEL_AGENT_SERVICE: str = "otel-agent"
 #   token                       the bare `<jwt>`, which the node agent's
 #                               bearertokenauth extension reads from a file.
 #
+# ml_ledger_token writes two keys of one Secret, for a training workload of
+# the training-run ledger (docs/proposals/ml-training-ledger.md):
+#   token  the bare access token, scope ml:ledger, bound to the Secret's
+#          environment, which the SDK reads from a file on every call
+#          (FORGE_ML_LEDGER_TOKEN_FILE), so a renewal needs no restart;
+#   url    the control plane's base URL (FORGE_ML_LEDGER_URL).
+# Unlike telemetry_token it is wired into NO workload by forge: a training
+# workload mounts it by name (ML_LEDGER_VOLUME, ML_LEDGER_DIR below), so the
+# credential that fences a run's checkpoints reaches only the pods that train.
+#
 # The identity kinds are DERIVED from Bundle.identity and never declared by
 # hand. `identity`'s keys depend on the applications, so the map holds none and
 # ControlPlaneSecret.keys carries them; the other two have fixed keys.
 CONTROL_PLANE_SECRET_KINDS: {str: [str]} = {
     "telemetry_token" = ["OTEL_EXPORTER_OTLP_HEADERS", "token"]
+    "ml_ledger_token" = ["token", "url"]
     "identity" = []
     "identity_machine_key" = ["key.json"]
     "identity_jwks" = ["jwks.json"]
@@ -223,6 +234,16 @@ OTEL_AGENT_TOKEN_SECRET: str = "forge-otlp-token"
 CONTROL_PLANE_OTLP_VOLUME: str = "forge-otlp-auth"
 CONTROL_PLANE_OTLP_DIR: str = "/var/run/secrets/forge/otlp"
 CONTROL_PLANE_OTLP_FILE: str = "headers"
+
+# Where a training workload mounts an ml_ledger_token ControlPlaneSecret: a
+# whole-directory, OPTIONAL Secret volume (the pod starts before the first
+# delivery, and the SDK falls back to its file fence until the token lands),
+# never subPath, so a renewal is picked up in place. The SDK reads the token
+# file named by FORGE_ML_LEDGER_TOKEN_FILE and the base URL from
+# FORGE_ML_LEDGER_URL (a secretKeyRef on the `url` key).
+ML_LEDGER_VOLUME: str = "forge-ml-ledger"
+ML_LEDGER_DIR: str = "/var/run/secrets/forge/ml-ledger"
+ML_LEDGER_TOKEN_FILE: str = "token"
 
 # OTLP exporter env vars for a workload on a cluster that runs the node agent
 # `Bundle.observability` renders. A project that declares Bundle.observability

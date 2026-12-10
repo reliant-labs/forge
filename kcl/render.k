@@ -51,6 +51,9 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
                               when there is one
     ml_stacks[]               the declared ML stacks (kcl/ml.k MLStack),
                               present only when declared
+    ml_remediation[]          the declared remediation policies
+                              (kcl/ml.k Remediation), one per stack that
+                              declares one, present only when declared
     evals[]                   the declared eval suites (kcl/eval.k EvalSuite),
                               present only when declared
     manifests[]               the applyable stream: RuntimeClasses,
@@ -2670,6 +2673,24 @@ _agent_inventory = lambda o: any, cluster: str -> any {
     _na.kubernetes_inventory if _na and _na.kubernetes_inventory else o.agent.kubernetes_inventory
 }
 
+# The `kubernetesInventory` of every agent record (_obs_agent_records).
+_k8s_inventory_records = lambda b: Bundle -> [any] {
+    [r.spec.kubernetesInventory for r in _obs_agent_records(b, "") if "kubernetesInventory" in r.spec]
+}
+
+# A declared InventoryList as the agent record carries it
+# (pkg/deploy.InventoryList), its nested lists included: three levels, the
+# most kcl/schema.k lets lists nest.
+_inventory_list_leaf = lambda l: InventoryList -> {str:} {
+    {"path": l.path, "fields": l.fields, "max": l.max}
+}
+_inventory_list_mid = lambda l: InventoryList -> {str:} {
+    _inventory_list_leaf(l) | ({"lists": [_inventory_list_leaf(n) for n in l.lists]} if l.lists else {})
+}
+_inventory_list_record = lambda l: InventoryList -> {str:} {
+    _inventory_list_leaf(l) | ({"lists": [_inventory_list_mid(n) for n in l.lists]} if l.lists else {})
+}
+
 # The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
 # KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
 # inventory that applies there is declared and enabled.
@@ -2696,7 +2717,7 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
                 if o.labels:
                     "labels": o.labels
                 if o.lists:
-                    "lists": [{"path": l.path, "fields": l.fields, "max": l.max} for l in o.lists]
+                    "lists": [_inventory_list_record(l) for l in o.lists]
             } for o in _k.objects]
         if _k.node_labels:
             "nodeLabels": _k.node_labels
@@ -3744,6 +3765,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         [_render_runtime_class_manifest(rc, _ns, _project) for rc in b.runtime_classes] \
         + _namespaces(b, entities) \
         + _ml_namespaces_of(b, entities) \
+        + (_ml_remediation_config_maps(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
@@ -3859,11 +3881,22 @@ render = lambda bundle: Bundle -> any {
         # forge env render warns for. Absent when there is none.
         if _noop_node_agents(bundle):
             "noop_node_agents": _noop_node_agents(bundle)
+        # Each agent cluster's Kubernetes inventory, as its agent record
+        # carries it, which forge env render checks for declarations that
+        # ship nothing (pkg/deploy KubernetesInventory.Warnings). Absent when
+        # no inventory applies, so an env without renders as before.
+        if _k8s_inventory_records(bundle):
+            "kubernetes_inventories": _k8s_inventory_records(bundle)
         # The declared ML stacks (kcl/ml.k MLStack documents the shape), for
         # tools that read the stack and its decisions without parsing KCL.
         # Absent when none is declared, so an env without renders as before.
         if bundle.ml_stacks:
             "ml_stacks": _ml_render(bundle.ml_stacks, _obs_on(bundle))
+        # The declared remediation policies (kcl/ml.k Remediation), one per
+        # stack that declares one. Absent when none, so an env without
+        # renders as before.
+        if _ml_remediation_render(bundle.ml_stacks):
+            "ml_remediation": _ml_remediation_render(bundle.ml_stacks)
         # The declared models (kcl/ml.k Model), which every release cut
         # records by digest. Absent when none, so an env without renders as before.
         if bundle.models:

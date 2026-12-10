@@ -35,10 +35,22 @@
 //     session.id, agent.name, tool.name, graph.node.id).
 //   - openllmetry: Traceloop's OpenLLMetry (traceloop.*, llm.request.type,
 //     and the older gen_ai.* names it still emits).
+//   - langfuse: the Langfuse SDKs' attributes (langfuse.observation.type,
+//     .model.name, .usage_details, .cost_details, langfuse.trace.name,
+//     session.id, and the older langfuse.session.id and langfuse.user.id).
+//     Usage and cost arrive as one JSON-object string each; a Rule.JSON
+//     source reads a number out of it (OTTL's ParseJSON), as an int64 token
+//     count or a float64 cost. Inclusive token totals add the exclusive cache
+//     and reasoning details to input/output; unknown usage categories or
+//     nonnumeric details leave the affected totals unset rather than partial.
 //
 // A convention's generic keys (session.id, user.id, agent.name, tool.name)
 // are mapped only on a span already identified as that convention, so a
-// browser span's session.id never becomes a conversation id.
+// browser span's session.id never becomes a conversation id. Langfuse's
+// namespaced trace keys (langfuse.trace.name, langfuse.session.id,
+// langfuse.user.id) are read on any span some convention identified,
+// because Langfuse propagates them onto the spans other instrumentations
+// start under its trace; never on a span no convention identified.
 //
 // Names forge could not verify against the convention's own source are
 // marked Rule.Unverified, with what is unverified in Rule.Note.
@@ -60,7 +72,12 @@
 //
 // Reassembling indexed message lists (llm.input_messages.<i>.*) into one
 // document needs a custom OTTL function; the gateway carries each indexed
-// key as its own captured item. Langfuse's and the Vercel AI SDK's metadata
-// (langfuse.*, ai.*) are later rows of Rules: today only their content keys
-// are known.
+// key as its own captured item. Langfuse's prompt
+// (langfuse.observation.prompt.name and .version), langfuse.release and
+// langfuse.environment stay as they are: a prompt version becomes a change
+// marker in a later phase, and the ingest token, not the span, decides the
+// environment. A Langfuse agent or tool observation's name is the span's
+// name, which no rule reads yet, and a Langfuse trace gets no
+// forge.ai.run.id. The Vercel AI SDK's ai.* metadata attributes are later
+// rows of Rules: today only its content keys are known.
 package conventions

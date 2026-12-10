@@ -196,10 +196,11 @@ const (
 	AttrCostUSDReliant = "reliant.cost_usd"
 
 	// AttrConvention names the span convention an AI span arrived in
-	// ("genai", "openinference", "openllmetry"), stamped at ingest by the
-	// normalisation in pkg/observe/genai/conventions. Never emitted by an
-	// SDK helper: it says where the canonical keys came from, so a reader
-	// can show the source and a mapping bug can be found.
+	// ("genai", "openinference", "openllmetry", "langfuse"), stamped at
+	// ingest by the normalisation in pkg/observe/genai/conventions.
+	// Never emitted by an SDK helper: it says where the canonical keys
+	// came from, so a reader can show the source and a mapping bug can be
+	// found.
 	AttrConvention = "forge.ai.convention"
 
 	// AttrContentCaptured is true on a span whose content (prompts,

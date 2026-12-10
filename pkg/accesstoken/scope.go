@@ -428,6 +428,50 @@ const (
 	// machine credential altogether (control-plane: a review needs a
 	// person). It implies nothing and nothing implies it.
 	ScopeRunbooksReview Scope = "runbooks:review"
+
+	// ScopeMLLedger is a training workload's credential for the
+	// training-run ledger (control-plane MlTrainingLedgerService:
+	// BeginMlAttempt, PublishMlCheckpoint, EndMlAttempt;
+	// docs/proposals/ml-training-ledger.md, decision 1). It begins an
+	// attempt of a run, which fences every older attempt's checkpoint
+	// publishes, publishes a checkpoint under the attempt's epoch, and ends
+	// the attempt. It does nothing else: it reads no run back beyond its own
+	// Begin's answer, launches nothing and records no eval.
+	//
+	// It is a WORKLOAD credential, not a person's: it acts as no person, is
+	// in no bundle (an org's CI or an admin never holds it by default), is
+	// never elevated to on demand, and its binding to one environment is
+	// REQUIRED. An unbound ml:ledger would let one leaked training pod fence
+	// the runs of every environment of the org, so an org automation
+	// wildcard never resolves to it, and a daemon's credential cannot carry
+	// it (its binding is a different kind). The control plane mints it into
+	// a forge.ControlPlaneSecret of kind ml_ledger_token; a team without a
+	// connected cluster mints it with --bind-env.
+	//
+	// It implies nothing and nothing implies it.
+	ScopeMLLedger Scope = "ml:ledger"
+
+	// ScopeObsContentRead reads captured GenAI content: the prompt,
+	// completion and tool input/output bodies an env's LLM spans recorded,
+	// stored apart from the spans themselves (genai_content;
+	// docs/proposals/llm-agent-observability.md, section 4 "Read access"
+	// and decision 4). obs:read sees the same calls by shape only: model,
+	// tokens, latency, finish reason, never a body.
+	//
+	// ITS OWN SCOPE, NOT obs:read. A prompt carries whatever the app's
+	// users typed and whatever the app retrieved for them, so reading
+	// bodies is a deliberate widening of telemetry, granted per person and
+	// audited. It implies nothing and nothing implies it: not obs:read
+	// (every member holds that, and their daemon with it), not obs:triage
+	// or obs:write (acting on telemetry is not reading what users said),
+	// not db:query (the content store is not the app's database). It may
+	// be bound to ONE environment, like obs:read and deploy:config:read: a
+	// person granted prod's content reads no other env's. The control
+	// plane audits every read, and an agent reads content only with a
+	// person's grant: their daemon or personal token spends that person's
+	// grant for that env, never one of its own. It acts as a person
+	// (RequiresActingUser), so no org automation token can carry it.
+	ScopeObsContentRead Scope = "obs:content:read"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -482,6 +526,8 @@ var AllScopes = []Scope{
 	ScopeRunbooksRead,
 	ScopeRunbooksWrite,
 	ScopeRunbooksReview,
+	ScopeObsContentRead,
+	ScopeMLLedger,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

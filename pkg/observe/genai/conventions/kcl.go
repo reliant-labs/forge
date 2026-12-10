@@ -13,8 +13,8 @@ func kclFile() string {
 	b.WriteString(`# GENERATED from pkg/observe/genai/conventions. DO NOT EDIT.
 # Regenerate: go test ./pkg/observe/genai/conventions -run TestKCLStatements -update
 #
-# The LLM span conventions (OpenInference, OpenLLMetry, the GenAI names the
-# OpenTelemetry conventions renamed) normalised onto forge's canonical
+# The LLM span conventions (OpenInference, OpenLLMetry, Langfuse, the GenAI
+# names the OpenTelemetry conventions renamed) normalised onto forge's canonical
 # gen_ai.* and forge.ai.* keys, as transform-processor statements for a span
 # context. Each statement only ADDS a canonical key the span lacks; nothing is
 # overwritten or deleted. Run them with error_mode = "ignore":

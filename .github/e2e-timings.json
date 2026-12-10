@@ -8,7 +8,6 @@
   "TestE2ECRUDFixtureSatisfiesCheckConstraints": 60,
   "TestE2ECRUDFixtureSurvivesAddedConstraints": 72,
   "TestE2ECRUDLifecycleSurvivesBirthMigrationEdits": 52,
-  "TestE2EClusterConnect_TokenAgainstARealCluster": 26,
   "TestE2ECmdAsCodeSubcommands": 51,
   "TestE2EComponentScaffoldsLintClean": 106,
   "TestE2EComponentsKCLDeclaredFromSources": 25,

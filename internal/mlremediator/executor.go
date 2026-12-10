@@ -198,7 +198,12 @@ func (e *Executor) Start(ctx context.Context) error {
 	if debounce <= 0 {
 		debounce = 2 * time.Second
 	}
-	go e.pullLoop(ctx)
+	// Start returns only once the pull loop has: nothing of the executor
+	// runs after the manager stops it.
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); e.pullLoop(ctx) }()
+	defer wg.Wait()
 	e.Poke()
 	for {
 		select {

@@ -253,7 +253,7 @@ func runHostedDeploy(ctx context.Context, envName string, entities *KCLEntities,
 		groups[i].Hosted = &deploytarget.HostedTarget{Endpoint: ep.URL, Project: ref.Project, Release: release,
 			PromotionID: promotionID, Digests: digests, Registries: registries,
 			PushBase: platformPushBase(entities),
-			Shape:    shape, DeclaredBy: declaredBy, Kind: ref.Kind}
+			Shape:    shape, DeclaredBy: declaredBy, Kind: ref.Kind, Sleep: entities.Sleep}
 	}
 
 	registry := &deploytarget.Registry{}

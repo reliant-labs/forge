@@ -1,9 +1,9 @@
 ---
 name: deploy/hosting/sleep
-description: Where the control-plane sleep switches are enabled on Reliant Cloud, services and workers of a free env (an unclaimed --claimable deploy, or an org with no paid plan) scale to zero after 15 idle minutes and wake on the next request (held up to 25s, then a retry page); a managed database sleeps when every app that uses it does, or nothing connected for its idle window, and wakes first, in about a minute (an API request is held up to 60s, a browser gets the retry page after 3s; forge db query retries for 90s). What wakes each, what never sleeps, backups and billing while asleep, what a deploy does, and what is not offered yet. Still rolling out; otherwise envs keep running.
+description: Where the control-plane sleep switches are enabled on Reliant Cloud, services and workers of a free env (an unclaimed --claimable deploy, or an org with no paid plan) scale to zero after 15 idle minutes and wake on the next request (held up to 25s, then a retry page); a paid env opts in with `sleep = forge.Sleep {}` on its Bundle, which `forge env deploy` converges (single-replica services without autoscale sleep). A managed database sleeps when every app that uses it does, or nothing connected for its idle window, and wakes first, in about a minute (an API request is held up to 60s, a browser gets the retry page after 3s; forge db query retries for 90s). What wakes each, what never sleeps, backups and billing while asleep, what a deploy does, and what is not offered yet. Still rolling out; otherwise envs keep running.
 ---
 
-# Free env sleep (where enabled)
+# Env sleep (where enabled)
 
 **This is rolling out behind control-plane switches.** A control plane that has
 not switched them on keeps envs running as before. App sleep and database sleep
@@ -24,7 +24,8 @@ you have not seen.
 
 | Sleeps | Does not sleep |
 |---|---|
-| every service and worker of a free env: an unclaimed `--claimable` deploy, or an org with no paid plan | a paid env's workloads |
+| every service and worker of a free env: an unclaimed `--claimable` deploy, or an org with no paid plan | a paid env's workloads, unless the env opts in (below) |
+| in a paid env that declares `sleep = forge.Sleep {}`: each service on `forge.OnHosted` with no `autoscale` block and one replica | in that env: workers, autoscaled services, services with more than one replica |
 | a managed database (`forge.ManagedDatabase`), by the rules below | cron jobs and jobs (they are pods only while a run is going) |
 | | a static site (it is files on a CDN, with no pod) |
 
@@ -75,10 +76,8 @@ no connection: nothing in front of Postgres wakes it when an app dials it, so
 that app's next query would fail.
 
 On a free env both rules apply, with a 15-minute window. A paid env's database
-sleeps only under a sleep opt-in (every app that uses it opted in: rule (a);
-the env-wide setting: both rules, with the env's window). Neither opt-in is
-declarable from forge yet (see "Not offered yet"), so today a paid env's
-database does not sleep.
+sleeps only under the env's sleep opt-in (`sleep = forge.Sleep {}`, below):
+both rules, with the env's `idle` window, where database sleep is enabled too.
 
 ### Never asleep
 
@@ -171,14 +170,48 @@ on a `503`.
   database does not sleep under an awake app, but a pool should still survive a
   restart.
 
+## Opt a paid env in
+
+A paid env sleeps when it declares so on its Bundle, in
+`deploy/kcl/<env>/main.k`:
+
+```kcl
+output = forge.render(forge.Bundle {
+    project = "shop"
+    sleep = forge.Sleep {}                 # after 15 idle minutes
+    # sleep = forge.Sleep {idle = "1h"}    # whole minutes or hours, 5m to 168h
+    # sleep = forge.Sleep {enabled = False}  # off, whatever was set elsewhere
+    workloads = [...]
+})
+```
+
+- `forge env deploy <env>` converges the environment's sleep setting to the
+  declaration (it prints `sleep: on, after 15m0s idle` when it changes it).
+  The setting is the env's, not a release's: a rollback does not undo it.
+- **Not declaring `sleep` leaves the setting as it is.** It may have been
+  turned on in the console or through the API; an older checkout never turns
+  it off. To turn it off from the checkout, declare `enabled = False`.
+- What sleeps: each service bound to `forge.OnHosted` with no `autoscale`
+  block and one replica, together, after `idle` with no request to any host of
+  the env. Workers, autoscaled services and services with more replicas stay
+  up, and nothing bound to a cluster you run sleeps. Where database sleep is
+  enabled, the env's managed databases sleep by both rules above, with the
+  env's `idle` window.
+- The control plane must advertise `sleeps-environments`: an older one, or
+  one where sleep is not switched on for your organization, refuses the
+  deploy before anything is written, naming it. Remove `sleep` until it does;
+  the env keeps running meanwhile.
+- Asleep, an env bills no compute for what sleeps; volumes and databases'
+  storage keep billing.
+
 ## Not offered yet
 
 None of these is declarable or advertised today; do not tell a user they work.
 They are designed in `docs/proposals/autoscaling.md` (section 10) and arrive
 behind their own control-plane capability, which `forge env deploy` checks:
 
-- a paid workload opting in with `autoscale.minReplicas = 0` and `idleSeconds`,
-  or a paid env opting in as a whole (either would let its database sleep too);
+- a paid workload opting in on its own with `autoscale.minReplicas = 0` and
+  `idleSeconds` (the env-wide opt-in above is what exists);
 - a worker scaling to zero on a key-value-store queue (`scaleOn`, upstream KEDA);
 - key-value store sleep (a `cache` store would lose its contents; a `durable`
   one keeps them).

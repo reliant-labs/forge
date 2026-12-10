@@ -10114,6 +10114,42 @@ schema FluxDelivery:
 _PREVIEW_ENV_RE = r"^[a-z][a-z0-9-]*$"
 _RFC3339_UTC_RE = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
 
+# Sleep.idle: whole minutes or hours. Hosting sleeps no sooner than 5 minutes.
+_SLEEP_IDLE_RE = r"^[0-9]{1,4}(m|h)$"
+_sleep_idle_seconds = lambda idle: str -> int {
+    int(idle[:-1]) * (3600 if idle.endswith("h") else 60)
+}
+
+schema Sleep:
+    """This env SLEEPS when idle on Reliant Cloud: after `idle` with no request
+    to any of its hosts, its eligible services go to zero replicas together,
+    and the next request (or a deploy) wakes them. Load `deploy/hosting/sleep`.
+
+        sleep = forge.Sleep {}                 # after 15 idle minutes
+        sleep = forge.Sleep {idle = "1h"}
+        sleep = forge.Sleep {enabled = False}  # never, whatever was set elsewhere
+
+    `forge env deploy` converges the environment's sleep setting to this.
+    Not declaring `sleep` leaves the setting as it is (off, unless someone
+    turned it on in the console or through the API), so an older checkout
+    never resets it. The control plane must advertise `sleeps-environments`,
+    or the deploy is refused before anything is written.
+
+    What sleeps: services bound to `forge.OnHosted` that declare no autoscale
+    block and one replica. Workers, autoscaled services and services with
+    more replicas stay up; nothing bound to a cluster you run sleeps. A free
+    or claimable env sleeps by its plan whatever this says. Storage keeps
+    billing while asleep; compute does not.
+    """
+    enabled: bool = True
+    # Whole minutes or hours ("15m", "2h"), at least 5m, at most 168h.
+    idle: str = "15m"
+
+    check:
+        regex.match(idle, _SLEEP_IDLE_RE), "Sleep.idle ${idle} must be whole minutes or hours, like 15m or 2h"
+        not regex.match(idle, _SLEEP_IDLE_RE) or _sleep_idle_seconds(idle) >= 300, "Sleep.idle ${idle} is under 5m: hosting sleeps no sooner than 5 minutes"
+        not regex.match(idle, _SLEEP_IDLE_RE) or _sleep_idle_seconds(idle) <= 604800, "Sleep.idle ${idle} is over 168h: an env idle for a week is better stopped (forge env stop)"
+
 schema Preview:
     """This env is a preview instance of the env `of`: a per-PR or per-branch
     copy that is deleted once `expires_at` has passed.
@@ -10394,6 +10430,9 @@ schema Bundle:
     # marks the instance's directory, and forge binds the marker on every
     # render of it (`-D forge_preview_*`), so the instance's main.k is a
     # verbatim copy of the template's. See Preview.
+    # This env SLEEPS when idle on Reliant Cloud (see Sleep). Undeclared:
+    # forge leaves the environment's sleep setting as it is.
+    sleep?: Sleep
     preview?: Preview = Preview {
         of = option("forge_preview_of")
         expires_at = option("forge_preview_expires_at")

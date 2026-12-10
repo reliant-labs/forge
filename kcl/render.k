@@ -3975,7 +3975,7 @@ _ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
         ]
         matchConditions = [{name = "the-executor", expression = "request.userInfo.username == '${user}'"}]
         variables = [
-            {name = "res", expression = "request.resource.resource + (request.subResource != '' ? '/' + request.subResource : '')"}
+            {name = "res", expression = "request.resource.resource + (has(request.subResource) && request.subResource != '' ? '/' + request.subResource : '')"}
             {name = "oldAnn", expression = "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"}
             {name = "newAnn", expression = "object != null && has(object.metadata.annotations) ? object.metadata.annotations : {}"}
             {name = "oldLabels", expression = "oldObject != null && has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"}

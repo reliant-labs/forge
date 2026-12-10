@@ -14,7 +14,6 @@
   "TestE2EComponentsKCLDeclaredFromSources": 25,
   "TestE2EConfigFileVariableIsTheProjectsOwn": 30,
   "TestE2EDigitNamedServicesAndEntitiesBuild": 318,
-  "TestE2EDirectApplySecretsLandAndStayOutOfTheBundle": 122,
   "TestE2EEnumEntityConversionAndFilter": 80,
   "TestE2EFailedGenerateRevertConsistencyAndPreservation": 225,
   "TestE2EFixtureCorpusCPForgeShaped": 274,

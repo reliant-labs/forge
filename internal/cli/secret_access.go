@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/net/idna"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 )
@@ -205,11 +206,105 @@ func runSecretAllow(ctx context.Context, envName, name, workflow, project string
 	if err := acc.Allow(ctx, name, scope.principal(project, workflow)); err != nil {
 		return accessChangeError(err)
 	}
+	if err := verifyRecordedBinding(ctx, acc, name, project, workflow, scope); err != nil {
+		return err
+	}
 	fmt.Fprintf(out, "allowed workflow %q (Reliant project %s%s) to use %s in hosted env %q at %s\n", workflow, project, scope.describe(), name, envName, ep.URL)
 	if len(scope.Hosts) > 0 {
 		fmt.Fprintf(out, "  only toward: %s\n", strings.Join(scope.Hosts, ", "))
 	}
 	return nil
+}
+
+// verifyRecordedBinding reads the entry back after an allow that asked for a
+// source, digest or hosts. A server that predates those fields accepts the
+// request and drops them, which would leave the user believing the entry is
+// pinned when it is not. Nothing is denied automatically.
+func verifyRecordedBinding(ctx context.Context, acc hostedSecretAccess, name, project, workflow string, scope accessScope) error {
+	if scope.Source == "" && scope.Digest == "" && len(scope.Hosts) == 0 {
+		return nil
+	}
+	entries, err := acc.Access(ctx, name)
+	if err != nil {
+		return fmt.Errorf("the entry was created, but reading it back to confirm the binding failed: %w\nrun `forge secret access` to check it", err)
+	}
+	var found *secretAccessEntry
+	for i, e := range entries {
+		if e.SecretName == name && e.ProjectID == project && e.WorkflowName == workflow &&
+			e.WorkflowSource == scope.Source && e.WorkflowRef == scope.ref() {
+			found = &entries[i]
+			break
+		}
+	}
+	var missing []string
+	switch {
+	case found == nil:
+		if scope.Source != "" {
+			missing = append(missing, "source")
+		} else {
+			missing = append(missing, "entry")
+		}
+	default:
+		if scope.Digest != "" && found.DefinitionDigest != scope.Digest {
+			missing = append(missing, "digest")
+		}
+		if len(scope.Hosts) > 0 && !hostsRecorded(scope.Hosts, found.AllowedHosts) {
+			missing = append(missing, "hosts")
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the server did not record the binding (it may predate host-pinned secret access); "+
+		"the entry was created without it — run `forge secret deny …` and retry after the server is upgraded\n"+
+		"not recorded: %s", strings.Join(missing, ", "))
+}
+
+// hostsRecorded compares the server's canonical host list with the hosts that
+// were asked for. The server lower-cases, sorts and de-duplicates, so ASCII
+// input must come back as the same set; with any non-ASCII input the exact
+// canonical form is the server's, so only a non-empty list of the right size
+// is checked.
+func hostsRecorded(asked, got []string) bool {
+	if len(got) == 0 {
+		return false
+	}
+	ascii := true
+	for _, h := range asked {
+		for i := 0; i < len(h); i++ {
+			if h[i] >= 0x80 {
+				ascii = false
+			}
+		}
+	}
+	if ascii {
+		want := map[string]bool{}
+		for _, h := range asked {
+			want[strings.TrimSuffix(strings.ToLower(h), ".")] = true
+		}
+		have := map[string]bool{}
+		for _, h := range got {
+			have[strings.TrimSuffix(strings.ToLower(h), ".")] = true
+		}
+		if len(want) != len(have) {
+			return false
+		}
+		for h := range want {
+			if !have[h] {
+				return false
+			}
+		}
+		return true
+	}
+	distinct := map[string]bool{}
+	for _, h := range asked {
+		a, err := idna.Lookup.ToASCII(h)
+		if err != nil {
+			a = h
+		}
+		distinct[strings.TrimSuffix(strings.ToLower(a), ".")] = true
+	}
+	return len(got) == len(distinct)
 }
 
 // accessChangeError adds the fix to the control plane's refusal when an

@@ -784,3 +784,92 @@ func TestSecretAllowServerInvalidArgumentIsPrintedVerbatim(t *testing.T) {
 		t.Errorf("err = %v, want the server's field message", err)
 	}
 }
+
+const bindingNotRecorded = "the server did not record the binding (it may predate host-pinned secret access); " +
+	"the entry was created without it — run `forge secret deny …` and retry after the server is upgraded"
+
+func TestSecretAllowFailsWhenOldServerDropsTheBinding(t *testing.T) {
+	digest := testDigest("ab")
+	for _, tc := range []struct {
+		name  string
+		extra []string
+		lost  string
+	}{
+		{"hosts", []string{"--host", "api.example.com"}, "hosts"},
+		{"source", []string{"--source", "account", "--workflow-id", "d1"}, "source"},
+		{"source, digest and hosts", []string{"--source", "project", "--path", "wf/gtm.yaml", "--digest", digest, "--host", "api.example.com"}, "source"},
+		{"non-ASCII host", []string{"--host", "bücher.example"}, "hosts"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+			fake.oldServer = true
+			out, err := runSecretCLI(t, allowArgs(tc.extra...)...)
+			if err == nil || !strings.Contains(err.Error(), bindingNotRecorded) || !strings.Contains(err.Error(), tc.lost) {
+				t.Fatalf("err = %v, want the binding-not-recorded refusal naming %q", err, tc.lost)
+			}
+			if strings.Contains(out, "allowed workflow") {
+				t.Errorf("a failed guard must not print the success line:\n%s", out)
+			}
+			if n := len(fake.callsTo(procDeny)); n != 0 {
+				t.Errorf("the guard auto-denied (%d deny calls); it must leave the entry for the user", n)
+			}
+			if len(fake.access) != 1 {
+				t.Errorf("entries = %d, want the unpinned entry left in place", len(fake.access))
+			}
+		})
+	}
+}
+
+func TestSecretAllowOldServerIsFineWithoutABinding(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	fake.oldServer = true
+	if out, err := runSecretCLI(t, allowArgs()...); err != nil {
+		t.Fatalf("a legacy allow asks for nothing, so there is nothing to verify: %v\n%s", err, out)
+	}
+	if n := len(fake.callsTo(procAccess)); n != 0 {
+		t.Errorf("a legacy allow read the list back (%d calls); only a bound allow does", n)
+	}
+}
+
+func TestSecretAllowVerifiesCanonicalHosts(t *testing.T) {
+	fake, _ := hostedFixture(t, []cloudEnvironment{{ID: "env-1", Name: "prod"}})
+	// The fake server lower-cases, sorts and de-duplicates, as the real one does.
+	out, err := runSecretCLI(t, allowArgs("--host", "Z.Example.com", "--host", "a.example.com", "--host", "z.example.com")...)
+	if err != nil {
+		t.Fatalf("allow: %v\n%s", err, out)
+	}
+	if n := len(fake.callsTo(procAccess)); n != 1 {
+		t.Errorf("read-back calls = %d, want 1", n)
+	}
+	hosts := fake.access[0]["principal"].(map[string]any)["allowedHosts"]
+	if fmt.Sprint(hosts) != "[a.example.com z.example.com]" {
+		t.Errorf("stored hosts = %v, want the canonical sorted set", hosts)
+	}
+	// A non-ASCII host passes on a non-empty list of the right count.
+	if out, err := runSecretCLI(t, allowArgs("--host", "bücher.example", "--host", "api.example.com")...); err != nil {
+		t.Errorf("non-ASCII allow on a current server: %v\n%s", err, out)
+	}
+}
+
+func TestHostsRecorded(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		asked    []string
+		got      []string
+		recorded bool
+	}{
+		{"same set, other order and case", []string{"B.example.com", "a.example.com"}, []string{"a.example.com", "b.example.com"}, true},
+		{"duplicate input collapses", []string{"a.example.com", "A.example.com"}, []string{"a.example.com"}, true},
+		{"empty result", []string{"a.example.com"}, nil, false},
+		{"different host", []string{"a.example.com"}, []string{"b.example.com"}, false},
+		{"missing one", []string{"a.example.com", "b.example.com"}, []string{"a.example.com"}, false},
+		{"extra one", []string{"a.example.com"}, []string{"a.example.com", "b.example.com"}, false},
+		{"non-ASCII: count matches", []string{"bücher.example"}, []string{"xn--bcher-kva.example"}, true},
+		{"non-ASCII: empty", []string{"bücher.example"}, nil, false},
+		{"non-ASCII: count differs", []string{"bücher.example", "a.example.com"}, []string{"xn--bcher-kva.example"}, false},
+	} {
+		if got := hostsRecorded(tc.asked, tc.got); got != tc.recorded {
+			t.Errorf("%s: hostsRecorded(%v, %v) = %v, want %v", tc.name, tc.asked, tc.got, got, tc.recorded)
+		}
+	}
+}

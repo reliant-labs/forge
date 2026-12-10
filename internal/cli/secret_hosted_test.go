@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
+
+	"golang.org/x/net/idna"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -34,6 +37,9 @@ type fakeControlPlane struct {
 	// conflict and invalid, when set, fail Allow with FailedPrecondition and
 	// InvalidArgument respectively.
 	conflict, invalid string
+	// oldServer mimics a control plane that predates host-pinned access: it
+	// accepts the new principal fields and drops them.
+	oldServer bool
 }
 
 type recordedCall struct {
@@ -130,7 +136,37 @@ func (f *fakeControlPlane) serveAccess(w http.ResponseWriter, path string, body 
 	}
 	env, _ := body["environmentId"].(string)
 	name, _ := body["secretName"].(string)
-	p, _ := body["principal"].(map[string]any)
+	orig, _ := body["principal"].(map[string]any)
+	p := make(map[string]any, len(orig)) // a copy: body is what the call log recorded
+	for k, v := range orig {
+		p[k] = v
+	}
+	if f.oldServer {
+		for _, k := range []string{"workflowSource", "workflowRef", "definitionDigest", "allowedHosts"} {
+			delete(p, k)
+		}
+	} else if hs, ok := p["allowedHosts"].([]any); ok {
+		// The real server lower-cases (after IDNA), sorts and de-duplicates.
+		seen := map[string]bool{}
+		var canon []string
+		for _, h := range hs {
+			a, err := idna.Lookup.ToASCII(h.(string))
+			if err != nil {
+				a = h.(string)
+			}
+			a = strings.ToLower(a)
+			if !seen[a] {
+				seen[a] = true
+				canon = append(canon, a)
+			}
+		}
+		sort.Strings(canon)
+		out := make([]any, len(canon))
+		for i, c := range canon {
+			out[i] = c
+		}
+		p["allowedHosts"] = out
+	}
 	// An entry is one (name, source, ref); a deny with no source covers every
 	// entry of the workflow name, like the real control plane.
 	same := func(e map[string]any, deny bool) bool {

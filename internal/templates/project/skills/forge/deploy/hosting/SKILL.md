@@ -1,6 +1,6 @@
 ---
 name: deploy/hosting
-description: Reliant Cloud for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant Cloud — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, free envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
+description: Reliant Cloud for Reliant Forge projects: the scaffolded staging/prod envs are hosted on Reliant Cloud — what `_hosted` / `_hosted_frontend` wire, why the API is one workload (`_api`, the binary's `server`) so the browser reaches every service at one origin, rebinding to a cluster you operate or a frontend to your own bucket, hosted cron jobs and their bounds, envs sleeping when idle only where the control-plane sleep switch is enabled, the kind hosting refuses (operator), and how an existing cluster-bound project adopts hosting.
 ---
 
 # Hosted by default
@@ -287,7 +287,7 @@ Sleep is rolling out behind control-plane switches; where it is not enabled,
 free envs keep running. Only where enabled, services and workers of a free env
 (an unclaimed `--claimable` deploy, or an org with no paid plan) scale to zero
 after 15 minutes with no request and wake on the next one (held up to 25
-seconds); paid envs do not sleep. A managed database sleeps
+seconds); a paid env only if it declares `sleep = forge.Sleep {}`. A managed database sleeps
 when every app that uses it does (or nothing connected for its idle window),
 keeps its storage and backups, and wakes before its apps in about a minute;
 `forge db query` waits for it. Load `deploy/hosting/sleep`.

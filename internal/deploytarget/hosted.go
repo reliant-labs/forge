@@ -187,6 +187,10 @@ type HostedTarget struct {
 	// untouched server-side.
 	Shape      *release.Shape
 	DeclaredBy *release.Provenance
+	// Sleep is the env's declared sleep (Bundle.sleep): nil when the env
+	// declares none, which leaves the environment's setting as it is. The
+	// provider converges the setting to it once the environment is ensured.
+	Sleep *EnvSleep
 	// Kind is the env's control-plane kind as the CLI derived it from the
 	// whole render (hostedEnvKindOf). "" means "not derived", which the
 	// provider reads as PERSISTENT. It is the legacy wire field the control
@@ -211,6 +215,7 @@ const (
 	procGetStatus         = "controlplane.v1.DeployService/GetStatus"
 	procListEnvironments  = "controlplane.v1.DeployService/ListEnvironments"
 	procGetEnvironment    = "controlplane.v1.DeployService/GetEnvironment"
+	procUpdateEnvironment = "controlplane.v1.DeployService/UpdateEnvironment"
 )
 
 type wireEnvironment struct {
@@ -251,6 +256,15 @@ type wireEnvironment struct {
 	// Nil from a row never declared, and from a control plane that predates
 	// the field, which a reader therefore treats as "not declared".
 	DeclaredAt *time.Time `json:"declaredAt,omitempty"`
+
+	// The environment's settings UpdateEnvironment REPLACES as a whole
+	// (DeployEnvironmentSpec): convergeEnvironmentSleep sends the ones it
+	// does not own back as they were. ExpiresAt stays the server's own
+	// proto3-JSON timestamp string, so it is echoed byte for byte.
+	SourceRef              string `json:"sourceRef,omitempty"`
+	ExpiresAt              string `json:"expiresAt,omitempty"`
+	ScaleToZeroEnabled     bool   `json:"scaleToZeroEnabled,omitempty"`
+	ScaleToZeroIdleSeconds int32  `json:"scaleToZeroIdleSeconds,omitempty"`
 }
 
 type wireObserved struct {
@@ -896,6 +910,69 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: the control plane returned no environment id", ref.Name)
 	}
 	return ensured.Environment, ensured.Created, nil
+}
+
+// EnvSleep is an env's declared sleep (kcl/schema.k Bundle.sleep, rendered as
+// `sleep`): the environment's scale-to-zero setting on the control plane.
+type EnvSleep struct {
+	// Enabled false is a declaration too: it turns the setting off.
+	Enabled bool `json:"enabled"`
+	// IdleSeconds is the idle window, at least 300 (the KCL refuses less).
+	IdleSeconds int32 `json:"idle_seconds"`
+}
+
+// checkEnvironmentSleepApplied refuses a declared sleep unless the control
+// plane sleeps environments (release.CapabilitySleepsEnvironments). It asks
+// only when the env declares one, so every other deploy costs no call. A
+// declared `enabled = False` is checked too: converging it is an
+// UpdateEnvironment all the same.
+func checkEnvironmentSleepApplied(ctx context.Context, c HostedCaller, group ServiceGroup) error {
+	if group.Hosted == nil || group.Hosted.Sleep == nil {
+		return nil
+	}
+	reader, err := HostedBundleReader(ctx, c)
+	if err != nil {
+		return err
+	}
+	return reader.CheckEnvironmentSleep(group.Env, true)
+}
+
+// convergeEnvironmentSleep sets the environment's scale-to-zero setting to
+// the declared one, when they differ. nil (nothing declared) leaves it as it
+// is: the setting may have been turned on in the console, and an env whose
+// checkout never mentions sleep must not turn it off.
+//
+// UpdateEnvironment REPLACES the environment's settings, so the ones this
+// does not own (source ref, expiry) are sent back as the ensure returned
+// them. A disabled declaration sends no idle window: the stored one is
+// meaningless without the switch.
+func convergeEnvironmentSleep(ctx context.Context, c HostedCaller, env wireEnvironment, want *EnvSleep) error {
+	if want == nil {
+		return nil
+	}
+	idle := want.IdleSeconds
+	if !want.Enabled {
+		idle = 0
+	}
+	if env.ScaleToZeroEnabled == want.Enabled && (!want.Enabled || env.ScaleToZeroIdleSeconds == idle) {
+		return nil
+	}
+	spec := map[string]any{"scaleToZeroEnabled": want.Enabled, "scaleToZeroIdleSeconds": idle}
+	if env.SourceRef != "" {
+		spec["sourceRef"] = env.SourceRef
+	}
+	if env.ExpiresAt != "" {
+		spec["expiresAt"] = env.ExpiresAt
+	}
+	if err := c.Call(ctx, procUpdateEnvironment, map[string]any{"environmentId": env.ID, "spec": spec}, nil); err != nil {
+		return fmt.Errorf("set environment %q's sleep: %w", env.Name, err)
+	}
+	if want.Enabled {
+		fmt.Printf("  sleep: on, after %s idle\n", time.Duration(idle)*time.Second)
+	} else {
+		fmt.Printf("  sleep: off\n")
+	}
+	return nil
 }
 
 // deployRebuildFix is the ONE remedy every "this release cannot ship" refusal
@@ -1741,6 +1818,13 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	}
 	if group.DryRun {
 		printHostedPlan(group, plan)
+		if group.Hosted != nil && group.Hosted.Sleep != nil {
+			if group.Hosted.Sleep.Enabled {
+				fmt.Printf("  sleep: would be on, after %s idle\n", time.Duration(group.Hosted.Sleep.IdleSeconds)*time.Second)
+			} else {
+				fmt.Printf("  sleep: would be off\n")
+			}
+		}
 		return nil
 	}
 	c, err := p.client()
@@ -1781,6 +1865,11 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	if err := applyStaticSiteCapabilities(ctx, c, plan); err != nil {
 		return err
 	}
+	// Likewise for a declared env sleep: a control plane that does not sleep
+	// environments would store the setting and keep the env running.
+	if err := checkEnvironmentSleepApplied(ctx, c, group); err != nil {
+		return err
+	}
 	// The env's kind is the CLI's derivation over the WHOLE env, carried on
 	// the group. Never assumed from the fact that this group is hosted: a
 	// hosted group is one placement of an env that may also hold cluster
@@ -1808,6 +1897,11 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 		verb = "created"
 	}
 	fmt.Printf("  environment %s %s (id %s)\n", group.Env, verb, envID)
+	if group.Hosted != nil {
+		if err := convergeEnvironmentSleep(ctx, c, env, group.Hosted.Sleep); err != nil {
+			return err
+		}
+	}
 	if err := checkImagePushBase(group.Env, hostedPushBase(group), plan); err != nil {
 		return err
 	}

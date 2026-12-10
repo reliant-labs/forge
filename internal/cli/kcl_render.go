@@ -117,6 +117,11 @@ type KCLEntities struct {
 	// env, and when it expires (forge env preview). Nil for every other env.
 	Preview *release.ShapePreview `json:"preview,omitempty"`
 
+	// Sleep is Bundle.sleep: the env's declared sleep, which `forge env
+	// deploy` converges on the control plane. Nil when undeclared, which
+	// leaves the environment's setting as it is.
+	Sleep *deploytarget.EnvSleep `json:"sleep,omitempty"`
+
 	// Tests is Bundle.tests as declared: nil when the env declares nothing.
 	// The effective coverage of each binary is resolved by RenderKCLWith
 	// (ResolveCoverBinaries) and read through WorkloadEntity.CoverBuild.

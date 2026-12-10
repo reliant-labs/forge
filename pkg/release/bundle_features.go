@@ -502,6 +502,24 @@ const CapabilityManagesEmail = "manages-email"
 // there ([BundleReader.CheckSMTPSubmissionEgress]).
 const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 
+// CapabilitySleepsEnvironments is advertised beside the bundle features by a
+// control plane that SLEEPS an environment on its own scale-to-zero setting
+// (DeployEnvironmentSpec.scale_to_zero_enabled and
+// scale_to_zero_idle_seconds): its idle sweeper takes the env's eligible
+// services to zero replicas after the idle window and its proxy wakes them on
+// the next request. forge converges that setting from the env's declared
+// Bundle.sleep on `forge env deploy`.
+//
+// The setting is an UpdateEnvironment field older control planes already
+// store, so storing it proves nothing: one that predates env sleep keeps the
+// bit and runs the env at full size with nothing saying so. And sleep is
+// switched on per control plane, at first for some organizations only. So,
+// like [CapabilityAutoscalesWorkloads], it is deliberately not in
+// [BundleDocFeatures]: a control plane adds it by hand, and only where its
+// app sleep switch is on for the caller. Until it does, forge refuses to
+// converge a declared sleep there ([BundleReader.CheckEnvironmentSleep]).
+const CapabilitySleepsEnvironments = "sleeps-environments"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
@@ -919,6 +937,20 @@ func (r *BundleReader) CheckAutoscaledWorkloads(workloads []string) error {
 			"(it does not advertise %q); set replicas instead until it is upgraded", name, CapabilityAutoscalesWorkloads))
 	}
 	return errors.Join(errs...)
+}
+
+// CheckEnvironmentSleep refuses a declared env sleep (Bundle.sleep) to a
+// reader that does not sleep environments: one that does not advertise
+// [CapabilitySleepsEnvironments] would store the setting and keep the env
+// running. An env that declares none, and the nil reader (this forge's own
+// machine ledger), always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckEnvironmentSleep(env string, declared bool) error {
+	if !declared || r.Supports(CapabilitySleepsEnvironments) {
+		return nil
+	}
+	return fmt.Errorf("env %q declares sleep, but this control plane does not sleep environments here yet "+
+		"(it does not advertise %q: it predates env sleep, or sleep is not switched on for your organization). "+
+		"Remove sleep from deploy/kcl/%s/main.k until it does; the env keeps running meanwhile", env, CapabilitySleepsEnvironments, env)
 }
 
 // CheckManagedEmails refuses hosted mail senders (emails names them) to a

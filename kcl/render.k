@@ -3805,6 +3805,11 @@ render = lambda bundle: Bundle -> any {
         # expires. Absent for every other env.
         if bundle.preview:
             "preview": {"of": bundle.preview.of, "expires_at": bundle.preview.expires_at, "source": bundle.preview.source if bundle.preview.source else None}
+        # The env's declared sleep (Bundle.sleep), which `forge env deploy`
+        # converges on the control plane. Absent when undeclared, so the
+        # setting is left as it is.
+        if bundle.sleep:
+            "sleep": {"enabled": bundle.sleep.enabled, "idle_seconds": _sleep_idle_seconds(bundle.sleep.idle)}
         # Test coverage of the env's Go builds (Bundle.tests), as declared:
         # forge computes the default (kcl/schema.k Tests), because it reads
         # forge.yaml's opt-in. Absent when the env declares nothing, so an

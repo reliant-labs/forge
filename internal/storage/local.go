@@ -282,14 +282,16 @@ func (r Runner) GC(ctx context.Context, apply bool) error {
 	if err := r.LocalImages(ctx, apply); err != nil {
 		failures = append(failures, layerErr("local-registry images", err))
 	}
-	// These two hand removals to the daemon and can observe its distress.
-	// After a back-off nothing more is asked of it: every later layer forks
-	// docker, and the builder and registry layers make it delete.
+	// These hand removals to the daemon and can observe its distress. After a
+	// back-off nothing more is asked of it: every later layer forks docker,
+	// and the builder and registry layers make it delete. Unused tagged images
+	// run only here, never in NonDisruptiveGC (unusedimages.go).
 	for _, layer := range []struct {
 		name string
 		run  func() error
 	}{
 		{"dangling images", func() error { return r.DanglingImages(ctx, apply) }},
+		{"unused images", func() error { return r.UnusedImages(ctx, apply) }},
 		{"anonymous volumes", func() error { return r.AnonymousVolumes(ctx, apply) }},
 	} {
 		if err := layer.run(); err != nil {

@@ -56,3 +56,15 @@ assert_path_digest = _with.evals[1].eval_set_digest == "sha256:" + "b" * 64
 assert_segment_direction = [m.higher_is_better for m in _with.evals[0].segments[0].metrics] == [True, False]
 assert_harness = _with.evals[0].harness.namespace == "default" and _with.evals[0].harness.timeout_seconds == 3600
 assert_confidence = _with.evals[0].confidence == 0.95
+
+# An LLM app's suite: the harness is a command forge execs, not an image.
+_exec_suite = forge.EvalSuite {
+    name = "support-llm"
+    eval_set = "evals/support.jsonl"
+    eval_set_sha256 = "c" * 64
+    harness = forge.EvalHarness {exec = ["python", "evals/support.py"]}
+    metrics = [forge.EvalMetric {name = "helpfulness"}]
+}
+_with_exec = forge.render(_base([_exec_suite]))
+assert_exec = _with_exec.evals[0].harness.exec == ["python", "evals/support.py"] and _with_exec.evals[0].harness.image == ""
+assert_image_exec_empty = _with.evals[0].harness.exec == []

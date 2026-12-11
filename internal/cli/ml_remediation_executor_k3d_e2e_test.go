@@ -25,7 +25,8 @@ import (
 )
 
 // mlrStubCP is a control plane on the host, reached from the cluster as
-// host.k3d.internal: it exchanges any ServiceAccount token, answers pulls
+// host.k3d.internal: it exchanges any ServiceAccount token naming the org
+// org-e2e, answers pulls
 // with Work (approvals, a halt) the test sets, and records reports.
 type mlrStubCP struct {
 	URL string
@@ -47,13 +48,19 @@ func startMLRStubCP(t *testing.T) *mlrStubCP {
 	s := &mlrStubCP{URL: fmt.Sprintf("http://host.k3d.internal:%d", ln.Addr().(*net.TCPAddr).Port)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/controlplane.v1.AccessTokenService/ExchangeFederatedToken", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Provider, IDToken string }
+		var req struct{ Provider, IDToken, OrgID string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		s.mu.Lock()
 		s.exchanges++
 		s.mu.Unlock()
 		if req.Provider != mlremediator.ProviderClusterServiceAccount || req.IDToken == "" {
 			http.Error(w, `{"code":"unauthenticated","message":"no token"}`, http.StatusUnauthorized)
+			return
+		}
+		// control-plane#4871 binds the exchange to the org the executor
+		// names (the rendered org_id).
+		if req.OrgID != "org-e2e" {
+			http.Error(w, `{"code":"invalid_argument","message":"org_id is required"}`, http.StatusBadRequest)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_e2e", "expiresAt": time.Now().Add(15 * time.Minute), "orgId": "org-e2e"})
@@ -268,7 +275,7 @@ _out = forge.render(forge.Bundle {
     control_plane = forge.ControlPlane {endpoint = %q}
     ml_stacks = [forge.MLStack {cluster = _ct, remediation = forge.Remediation {
         %s
-        executor = forge.RemediationExecutor {image = %q}
+        executor = forge.RemediationExecutor {image = %q, org_id = "org-e2e"}
     }}]
 })
 items = [m for m in _out.manifests if (m.metadata.labels and m.metadata.labels["forge.dev/component"] in ["ml-remediation", "ml-remediation-executor"]) or (m.kind == "Namespace" and m.metadata.name in ["forge-ml", "forge-ml-remediation"])]

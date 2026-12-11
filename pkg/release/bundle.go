@@ -683,6 +683,13 @@ type Shape struct {
 	// that predates it refuses the whole shape, so it is a bundle-document
 	// feature ([BundleFeatureChanges]).
 	Changes map[string]ShapeChange `json:"changes,omitempty"`
+	// Evaluators are the online evaluators the release declares, keyed by
+	// evaluator key (evals.yaml at the project root, the same in every env):
+	// the spans each judges, the score it writes and its LLM judge. Whether
+	// one runs, its sample rate and its judge budget are live control-plane
+	// state, off until a person turns it on. Omitted when the project
+	// declares none; a bundle-document feature ([BundleFeatureEvaluators]).
+	Evaluators map[string]ShapeEvaluator `json:"evaluators,omitempty"`
 	// StatusPage is the env's declared status page (forge.StatusPage): its
 	// title, links and the components its uptime checks make up. Opt-in
 	// only, with no default: nil, and omitted, when the env declares none,
@@ -1387,6 +1394,9 @@ func (s Shape) Validate() error {
 	if err := validateShapeChanges(s.Changes); err != nil {
 		return err
 	}
+	if err := validateShapeEvaluators(s.Evaluators); err != nil {
+		return err
+	}
 	if s.ReleaseHealth != nil {
 		if err := s.ReleaseHealth.canonical().validate(); err != nil {
 			return err
@@ -1589,6 +1599,7 @@ func (s Shape) Canonical() Shape {
 	}
 	out.Buckets = canonicalShapeBuckets(s.Buckets)
 	out.Changes = canonicalShapeChanges(s.Changes)
+	out.Evaluators = canonicalShapeEvaluators(s.Evaluators)
 	if s.ReleaseHealth != nil {
 		if h := s.ReleaseHealth.canonical(); !s.ReleaseHealth.IsDefault() {
 			out.ReleaseHealth = &h

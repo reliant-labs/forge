@@ -19,8 +19,8 @@ _out = forge.render(forge.Bundle {
     project = "acme", env = "prod", cluster_target = _gpu
     control_plane = forge.ControlPlane {endpoint = "https://cp.example.com"}
     ml_stacks = [
-        forge.MLStack {cluster = _gpu, remediation = forge.Remediation {executor = forge.RemediationExecutor {image = _img, credential = "key"}}}
-        forge.MLStack {cluster = _fed, remediation = forge.Remediation {executor = forge.RemediationExecutor {image = _img}}}
+        forge.MLStack {cluster = _gpu, remediation = forge.Remediation {executor = forge.RemediationExecutor {image = _img, org_id = "org-acme", credential = "key"}}}
+        forge.MLStack {cluster = _fed, remediation = forge.Remediation {executor = forge.RemediationExecutor {image = _img, org_id = "org-acme"}}}
     ]
 })
 

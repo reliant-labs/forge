@@ -7,7 +7,7 @@
 //
 //	FORGE_ML_REMEDIATION_POLICY  the mounted policy.json (default /etc/forge-ml-remediation/policy.json)
 //	FORGE_CONTROL_PLANE_URL      the control plane; empty runs offline (Events only)
-//	FORGE_ORG_ID                 the org (optional: the token exchange names it)
+//	FORGE_ORG_ID                 the org the token exchange names (required with a control plane)
 //	FORGE_CLUSTER_ID             the connected cluster's name
 //	FORGE_ML_REMEDIATOR_CREDENTIAL  federated (default) | key: authenticate
 //	                             with the delivered key alone (R3 b)
@@ -35,7 +35,6 @@ const (
 	defaultPolicyPath = "/etc/forge-ml-remediation/policy.json"
 	tokenPath         = "/var/run/secrets/forge.dev/ml-remediator/token"
 	keyPath           = "/var/run/secrets/forge.dev/ml-remediator-key/token"
-	leaseName         = "forge-ml-remediator"
 )
 
 // Version is stamped by scripts/build-ml-remediator-image.sh
@@ -85,7 +84,7 @@ func run() error {
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:                  clientgoscheme.Scheme,
 		LeaderElection:          true,
-		LeaderElectionID:        leaseName,
+		LeaderElectionID:        mlremediator.LeaseName,
 		LeaderElectionNamespace: ns,
 		Metrics:                 metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress:  *probe,
@@ -101,7 +100,7 @@ func run() error {
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(),
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
-			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), TokenPath: tokenPath, KeyPath: keyPath,
+			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath,
 			KeyOnly: os.Getenv("FORGE_ML_REMEDIATOR_CREDENTIAL") == "key"},
 		Log: log,
 	}

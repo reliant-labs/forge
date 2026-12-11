@@ -54,6 +54,7 @@ import (
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/internal/evaluatorsdecl"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -450,6 +451,12 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 	if cerr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, cerr)
 	}
+	// The project's online evaluators (evals.yaml), the same in every env;
+	// whether one runs is the control plane's live state, never the release's.
+	evaluators, everr := evaluatorsdecl.Load(projectDir)
+	if everr != nil {
+		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, everr)
+	}
 	shapeTelemetry, telErr := shapeTelemetryOf(envName, entities, release.DefaultTelemetryLimits())
 	if telErr != nil {
 		return envShapeDoc{}, fmt.Errorf("project env %q: %w", envName, telErr)
@@ -485,6 +492,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Buckets:             shapeBucketsOf(entities),
 		Preview:             entities.Preview,
 		Changes:             changes,
+		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
 		Store:               store,
 	})

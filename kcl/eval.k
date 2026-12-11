@@ -71,14 +71,24 @@ schema EvalSegment:
         min_samples >= 2, "EvalSegment '${name}'.min_samples must be >= 2: a confidence interval needs two paired items"
 
 schema EvalHarness:
-    """The customer's evaluator, run by `forge ml eval run` as a Kubernetes
-    Job in the env's cluster (decision 52). forge passes the endpoint and the
-    eval set as env vars: FORGE_EVAL_ENDPOINT, FORGE_EVAL_SET,
-    FORGE_EVAL_SET_DIGEST, FORGE_EVAL_SUITE, FORGE_EVAL_MODEL. The harness
-    prints its `forge.eval-results/v1` JSONL to stdout between the lines
+    """The customer's evaluator, run by `forge evals run` (`forge ml eval
+    run`) as a Kubernetes Job in the env's cluster (decision 52), or, with
+    `exec`, as a command on the machine running it (an LLM app's eval in CI:
+    docs/proposals/llm-agent-observability.md §6.4). forge passes the
+    endpoint and the eval set as env vars: FORGE_EVAL_ENDPOINT,
+    FORGE_EVAL_SET, FORGE_EVAL_SET_DIGEST, FORGE_EVAL_SUITE, FORGE_EVAL_MODEL,
+    and the subject: FORGE_EVAL_RELEASE, FORGE_EVAL_RELEASE_DIGEST,
+    FORGE_EVAL_CHANGE_KEY, FORGE_EVAL_CHANGE_VARIANT. The harness prints its
+    `forge.eval-results/v1` JSONL to stdout between the lines
     `=== FORGE-EVAL-RESULTS BEGIN ===` and `=== FORGE-EVAL-RESULTS END ===`.
     """
-    image: str
+    # The evaluator image, run as a Job. Exactly one of image and exec.
+    image: str = ""
+    # The evaluator as an argv run in the project directory, no shell, on
+    # the machine running `forge evals run` (a CI step or a laptop). `env`
+    # is added to its environment; cluster, namespace and service_account
+    # do not apply.
+    exec: [str] = []
     command: [str] = []
     args: [str] = []
     env: {str: str} = {}
@@ -90,7 +100,8 @@ schema EvalHarness:
     timeout_seconds: int = 3600
 
     check:
-        image != "", "EvalHarness.image: name the evaluator image"
+        image != "" or len(exec) > 0, "EvalHarness: name the evaluator image, or the command to exec"
+        image == "" or len(exec) == 0, "EvalHarness: image runs a Job and exec a local command: set one of them"
         60 <= timeout_seconds <= 86400, "EvalHarness.timeout_seconds ${timeout_seconds} must be 60..86400"
         all k, _v in env { not k.startswith("FORGE_EVAL_") }, "EvalHarness.env: FORGE_EVAL_* is set by forge ml eval run"
 
@@ -142,6 +153,7 @@ _eval_render = lambda suites: [EvalSuite] -> [any] {
         "eval_set_digest": _eval_set_digest(s)
         "harness": {
             "image": s.harness.image
+            "exec": s.harness.exec
             "command": s.harness.command
             "args": s.harness.args
             "env": s.harness.env

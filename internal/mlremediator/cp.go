@@ -55,10 +55,14 @@ type ExecutorInfo struct {
 }
 
 type pullRequest struct {
-	OrgID     string       `json:"orgId,omitempty"`
-	ClusterID string       `json:"clusterId"`
-	Cursor    string       `json:"cursor,omitempty"`
-	Executor  ExecutorInfo `json:"executor"`
+	OrgID     string `json:"orgId,omitempty"`
+	ClusterID string `json:"clusterId"`
+	// PolicyCluster is the cluster the policy declares (its kube context,
+	// what findings and both planners name it by), beside the connected
+	// cluster the token is bound to (control-plane#4871, additive).
+	PolicyCluster string       `json:"policyCluster,omitempty"`
+	Cursor        string       `json:"cursor,omitempty"`
+	Executor      ExecutorInfo `json:"executor"`
 }
 
 // Approval is one approved action pulled from the control plane.
@@ -101,11 +105,12 @@ type Report struct {
 func (r Report) Key() string { return r.Action.ID + "/" + r.Transition + "/" + r.OccurrenceID }
 
 type reportRequest struct {
-	OrgID        string   `json:"orgId,omitempty"`
-	ClusterID    string   `json:"clusterId"`
-	PolicyDigest string   `json:"policyDigest"`
-	Mode         string   `json:"mode"`
-	Reports      []Report `json:"reports"`
+	OrgID         string   `json:"orgId,omitempty"`
+	ClusterID     string   `json:"clusterId"`
+	PolicyCluster string   `json:"policyCluster,omitempty"`
+	PolicyDigest  string   `json:"policyDigest"`
+	Mode          string   `json:"mode"`
+	Reports       []Report `json:"reports"`
 }
 
 type reportResponse struct {
@@ -152,12 +157,22 @@ var ErrNoKey = errors.New("the control plane has not delivered the executor's ke
 // ErrOffline is returned when no control plane is configured.
 var ErrOffline = errors.New("no control plane configured (FORGE_CONTROL_PLANE_URL is empty)")
 
+// ErrNoOrg is returned when a control plane is configured without the org
+// its workload-identity exchange names (control-plane#4871 requires it).
+var ErrNoOrg = errors.New("FORGE_ORG_ID is empty: the control plane's token exchange needs the org; set org_id on forge.RemediationExecutor (`forge cloud cluster list --json` shows it)")
+
 // Client talks to the control plane. An empty BaseURL is offline: every
 // call returns ErrOffline, and the executor keeps its in-cluster duties.
 type Client struct {
-	BaseURL   string
-	OrgID     string
+	BaseURL string
+	OrgID   string
+	// ClusterID is the connected cluster's registered name
+	// (FORGE_CLUSTER_ID), the cluster the ml:remediate token is bound to.
 	ClusterID string
+	// PolicyCluster is the policy's cluster, its kube context: the name the
+	// control plane keys the cluster's signals and actions by. Sent on Pull
+	// and Report; empty sends nothing (an older executor's request).
+	PolicyCluster string
 	// TokenPath is the projected ServiceAccount token; KeyPath the key the
 	// control plane delivers, used instead when it exists (R3 b).
 	TokenPath string
@@ -236,6 +251,9 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 	if c.token != "" && time.Until(c.expires) > time.Minute {
 		return c.token, nil
 	}
+	if strings.TrimSpace(c.OrgID) == "" {
+		return "", ErrNoOrg
+	}
 	sa, err := os.ReadFile(c.TokenPath)
 	if err != nil {
 		return "", fmt.Errorf("read the projected ServiceAccount token: %w", err)
@@ -252,9 +270,6 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 	c.token, c.expires = out.Token, out.ExpiresAt
 	if c.expires.IsZero() {
 		c.expires = time.Now().Add(5 * time.Minute)
-	}
-	if c.OrgID == "" {
-		c.OrgID = out.OrgID
 	}
 	return c.token, nil
 }
@@ -282,7 +297,7 @@ func (c *Client) call(ctx context.Context, proc string, req func() any, out any)
 func (c *Client) Pull(ctx context.Context, cursor string, info ExecutorInfo) (Work, error) {
 	var w Work
 	err := c.call(ctx, procPull, func() any {
-		return pullRequest{OrgID: c.org(), ClusterID: c.ClusterID, Cursor: cursor, Executor: info}
+		return pullRequest{OrgID: c.org(), ClusterID: c.ClusterID, PolicyCluster: c.PolicyCluster, Cursor: cursor, Executor: info}
 	}, &w)
 	return w, err
 }
@@ -292,7 +307,7 @@ func (c *Client) Pull(ctx context.Context, cursor string, info ExecutorInfo) (Wo
 func (c *Client) Report(ctx context.Context, digest, mode string, rs []Report) error {
 	var out reportResponse
 	return c.call(ctx, procReport, func() any {
-		return reportRequest{OrgID: c.org(), ClusterID: c.ClusterID, PolicyDigest: digest, Mode: mode, Reports: rs}
+		return reportRequest{OrgID: c.org(), ClusterID: c.ClusterID, PolicyCluster: c.PolicyCluster, PolicyDigest: digest, Mode: mode, Reports: rs}
 	}, &out)
 }
 

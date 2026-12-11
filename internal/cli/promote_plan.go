@@ -587,6 +587,12 @@ type promotePlan struct {
 	// release's SBOMs and findings (GetCapabilities.vulnerability_features,
 	// hosted_vuln.go). Nil for an env whose ledger is not a control plane.
 	Vulnerabilities *promotePlanVulns `json:"vulnerabilities,omitempty"`
+	// Evals are the env's declared eval suites and their eval:<suite>
+	// gates: shown on every plan, blocking only where the env names them in
+	// delivery_policy.required_gates (planEvalGates). Absent when the env
+	// declares none, and for an env whose control plane judges its
+	// promotions.
+	Evals []promotePlanEval `json:"evals,omitempty"`
 	// Expected is the compare-and-set the write asserts: the promotion id
 	// it requires to be current, or "unbound". Present under --plan too —
 	// it is what the real promote WOULD send — so a reviewer sees an
@@ -1492,6 +1498,7 @@ func renderPromotePlanText(out io.Writer, plan promotePlan) {
 		fmt.Fprintf(out, "  floor     RAISED %s %s floor %s: %s\n", f.Kind, f.Source, f.ID, describeFloor(f))
 	}
 	renderPlanVulns(out, plan.Vulnerabilities)
+	renderPlanEvals(out, plan.Evals)
 	if plan.Direction == promoteDirectionBehind {
 		// A backwards promote is not a rollback and cannot be one: the
 		// newer release's migrations stay applied and the rows it wrote stay

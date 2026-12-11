@@ -512,6 +512,21 @@ const CapabilityManagesEmail = "manages-email"
 // there ([BundleReader.CheckSMTPSubmissionEgress]).
 const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 
+// CapabilityEnvDocumentObservability is advertised beside the bundle features
+// by a control plane that stores an env document's observability declaration
+// (EnsureEnvironment's DeployEnvironmentSpec.document_observability) and
+// honours it for an environment no deploy declares: `forge obs init` sends a
+// monitoring-only env's genai_content through it. The control plane keeps it
+// beside the deploy's declared shape, never in it, and prefers the deploy's
+// whenever there is one.
+//
+// An older control plane would drop the unknown field, leaving capture off,
+// while forge reported it declared. So, like [CapabilityManagesEmail], it is
+// deliberately not in [BundleDocFeatures]: a control plane adds it by hand,
+// in the change that stores it, and forge sends the declaration only to one
+// that names it.
+const CapabilityEnvDocumentObservability = "env-document-observability"
+
 // CapabilitySleepsEnvironments is advertised beside the bundle features by a
 // control plane that SLEEPS an environment on its own scale-to-zero setting
 // (DeployEnvironmentSpec.scale_to_zero_enabled and

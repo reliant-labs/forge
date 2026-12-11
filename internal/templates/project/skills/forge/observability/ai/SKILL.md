@@ -236,7 +236,7 @@ observability = forge.Observability {
 }
 ```
 
-An env document says the same under `observability.genai_content`.
+An env document says the same under `observability.genai_content`; for a monitoring-only env, `forge obs init` declares it to the control plane (re-run it after a change; a deployed env takes its declaration from its deploy).
 
 - **Off by default, enforced at the gateway.** The hosted gateway deletes every
   content attribute (the table is `conventions.ContentKeys`, in KCL

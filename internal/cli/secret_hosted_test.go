@@ -31,6 +31,9 @@ type fakeControlPlane struct {
 	// that Connect error body (HTTP 403).
 	access []map[string]any
 	refuse string
+	// extra, when set, may serve a procedure the switch does not (it
+	// reports whether it did): a test's own slice of the control plane.
+	extra func(w http.ResponseWriter, path string, body map[string]any) bool
 }
 
 type recordedCall struct {
@@ -100,6 +103,9 @@ func (f *fakeControlPlane) handler(t *testing.T) http.Handler {
 			"/controlplane.v1.SecretStoreService/ListSecretAccess":
 			f.serveAccess(w, r.URL.Path, body)
 		default:
+			if f.extra != nil && f.extra(w, r.URL.Path, body) {
+				return
+			}
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"code":"unimplemented","message":"no such procedure"}`))
 		}

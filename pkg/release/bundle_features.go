@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/reliant-labs/forge/pkg/secretgen"
 )
 
 // Optional parts of the bundle document ([BundleDoc]) that a reader may not
@@ -351,6 +353,16 @@ const (
 	// refusal of a variant whose file the release does not carry, wait for
 	// the reader. A change that is not a prompt change carries no key.
 	BundleFeatureChangePrompts = "shape-change-prompts"
+
+	// BundleFeatureAccessTokenSecrets is ShapeGeneratedSecret.Scopes and
+	// .TTLDays, and the secretgen.KindAccessToken entries that carry them: a
+	// control-plane token the control plane mints into a HostedStore on an
+	// approved credential request. A control plane that predates it
+	// strict-decodes the fields and would refuse the shape whole (and its
+	// minter knows no such kind), so it is sent the shape without those
+	// entries. The name they would fill is still read, so a consumer that
+	// requires it waits for a value exactly as for any unwritten secret.
+	BundleFeatureAccessTokenSecrets = "shape-access-token-secrets"
 )
 
 // CapabilityServesReleaseURLs is advertised beside the bundle features by a
@@ -558,7 +570,7 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets}
 
 }
 
@@ -646,6 +658,12 @@ func (r *BundleReader) UnenforcedChecks(s Shape) []string {
 // which a control plane strict-decodes into the same Shape, applies it to the
 // shape it sends. A copy: s is not modified.
 func (r *BundleReader) LimitShape(s Shape) Shape {
+	if !r.Supports(BundleFeatureAccessTokenSecrets) && slices.ContainsFunc(s.GeneratedSecrets, platformMinted) {
+		s.GeneratedSecrets = slices.DeleteFunc(slices.Clone(s.GeneratedSecrets), platformMinted)
+		if len(s.GeneratedSecrets) == 0 {
+			s.GeneratedSecrets = nil
+		}
+	}
 	if !r.Supports(BundleFeatureStoreSecrets) {
 		s.StoreSecrets, s.GeneratedSecrets, s.OpenBao, s.ExternalSecretsOperators = nil, nil, nil, nil
 		if slices.ContainsFunc(s.ControlPlaneSecrets, func(c ShapeControlPlaneSecret) bool { return c.Delivery != "" }) {
@@ -1140,3 +1158,7 @@ func withoutChangePreviewURLs(cs map[string]ShapeChange) map[string]ShapeChange 
 	}
 	return out
 }
+
+// platformMinted reports a generated secret the control plane mints on an
+// approved credential request ([BundleFeatureAccessTokenSecrets]).
+func platformMinted(g ShapeGeneratedSecret) bool { return secretgen.Kind(g.Kind).PlatformMinted() }

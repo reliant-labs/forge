@@ -67,6 +67,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureChangePreviewURL:     {"shape.changes{}.preview_url"},
 	BundleFeatureEvaluators:           {"shape.evaluators"},
 	BundleFeatureChangePrompts:        {"shape.changes{}.prompts"},
+	BundleFeatureAccessTokenSecrets:   {"shape.generated_secrets[].scopes", "shape.generated_secrets[].ttl_days"},
 	BundleFeatureStatusPage:           {"shape.status_page"},
 	BundleFeatureReleaseURLs:          {"shape.hosted_frontends"},
 	BundleFeatureTelemetry:            {"shape.telemetry"},

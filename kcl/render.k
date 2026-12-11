@@ -5291,6 +5291,9 @@ _render_generated = lambda g: GeneratedSecret -> any {
         "companion": g.companion
         "common_name": g.common_name
         "valid_days": g.valid_days
+        if g.kind == "access_token":
+            "scopes": g.scopes
+            "ttl_days": g.ttl_days
     }
 }
 

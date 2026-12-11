@@ -33,3 +33,32 @@ forge secret list   --env staging                                # each secret's
 - Hosted envs only: a `forge.FileSecrets` store has no access list, and these
   commands say so. Workloads keep receiving secrets through `managedSecret` /
   `config_secrets`; access lists govern workflows.
+
+## Asking instead of granting: credential requests
+
+An agent, a workflow or anyone without the admin role **requests** access; an
+org owner or admin **approves** it with one press in the Reliant Inbox (or from
+the CLI as a person). A request carries no value and grants nothing until then.
+
+```bash
+# GRANT: put the workflow on NAME's access list, bound to its definition and hosts
+forge secret request --env prod --workflow crm-sync --project <id> \
+    --workflow-ref .reliant/workflows/crm-sync.yaml --host api.attio.com ATTIO_SECRET
+# MINT: the control plane mints a control-plane token with these scopes into NAME,
+# grants it, and rotates it every two thirds of --ttl-days (default 30) with no new approval
+forge secret request --env prod --workflow growth-review --project <id> \
+    --workflow-ref .reliant/workflows/growth-review.yaml --host api.reliantlabs.io \
+    --scopes obs:read,deploy:read CP_READ
+forge secret requests --env prod [--status pending] [--json]   # newest first
+forge secret requests --env prod --approve <id> [--reviewed-digest wfc1:...]   # a person only
+forge secret requests --env prod --deny <id> --note "..." | --cancel <id>
+```
+
+- Filing is idempotent; a pending request expires after 7 days.
+- Deciding is a person's act (owner or admin, secret:write, step-up on a
+  protected env): a token is refused and the CLI exits 9, so an agent files
+  and stops; the person decides in the Inbox.
+- A deployment declares a minted token instead of requesting one by hand:
+  `forge.GeneratedSecret {kind = "access_token", scopes = [...]}` in a
+  `forge.StoreSource.generate` on a `forge.HostedStore`, never pinned. forge
+  never generates one locally; the control plane mints it on approval.

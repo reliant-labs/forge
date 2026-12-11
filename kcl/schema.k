@@ -2563,7 +2563,8 @@ schema GeneratedSecret:
       * `FileSecrets.generate` (a local env's file) — kind "random" only;
       * `StoreSource.generate` (a store-backed ExternalSecret) — every kind,
         minted at promotion (hosted store) or by the component's converge Job
-        (self-run OpenBao), so a value never leaves the cluster that needs it;
+        (self-run OpenBao), so a value never leaves the cluster that needs it
+        ("access_token": a HostedStore only, and minted on approval, below);
       * `BootstrapSecret.generate` — "random" or "password", created at deploy
         if the bootstrap source has none.
 
@@ -2581,10 +2582,27 @@ schema GeneratedSecret:
                              and a self-signed certificate for `common_name`
                              (valid `valid_days`, default 3700) under
                              `companion`.
+      * "access_token"       a control-plane access token carrying `scopes`,
+                             each generation living `ttl_days` (default 30,
+                             at most 90). NOT random: a token is valid only
+                             while the control plane holds its row, so the
+                             control plane mints it, once an org owner or
+                             admin approves a credential request
+                             (`forge env secret request`, or the request a
+                             promotion files), writes it into the store and
+                             rotates it at two thirds of its life. A
+                             HostedStore only; never pinned nor `immutable`
+                             (each rotation is a new version), and forge
+                             never generates one locally.
+
+            generate = {"CP_READ" = forge.GeneratedSecret {
+                kind = "access_token"
+                scopes = ["obs:read", "deploy:read"]
+            }}
 
     A kind that writes two names writes both or neither: the key and its
     companion are one atomic unit, so a half-written pair cannot exist."""
-    kind: "random" | "password" | "ec_p256_pkcs8" | "rsa_2048" | "ec_p256_selfsigned" = "random"
+    kind: "random" | "password" | "ec_p256_pkcs8" | "rsa_2048" | "ec_p256_selfsigned" | "access_token" = "random"
     bytes: int = 32
     encoding: str = "base64"
     prefix: str = ""
@@ -2599,6 +2617,10 @@ schema GeneratedSecret:
     common_name: str = ""
     # kind "ec_p256_selfsigned": certificate lifetime in days; 0 = the default.
     valid_days: int = 0
+    # kind "access_token": the control-plane scopes the token carries.
+    scopes: [str] = []
+    # kind "access_token": days each generation lives; 0 = the default (30).
+    ttl_days: int = 0
     check:
         bytes >= 1 and bytes <= 1024, "GeneratedSecret.bytes must be 1..1024"
         encoding in ["base64", "hex"], "GeneratedSecret.encoding must be 'base64' or 'hex'"
@@ -2619,10 +2641,27 @@ schema GeneratedSecret:
         kind != "ec_p256_selfsigned" or common_name, \
             "GeneratedSecret kind 'ec_p256_selfsigned' needs common_name: the certificate's subject, e.g. \"signing.example.com\""
         valid_days >= 0 and valid_days <= 36500, "GeneratedSecret.valid_days must be 1..36500 (0 = the default)"
+        kind == "access_token" or (not scopes and ttl_days == 0), \
+            "GeneratedSecret kind '${kind}' takes no scopes or ttl_days: those describe kind 'access_token'. Remove them, or use that kind"
+        kind != "access_token" or (len(scopes) >= 1 and len(scopes) <= 64), \
+            "GeneratedSecret kind 'access_token' needs scopes: the control-plane scopes the token carries (1 to 64), e.g. [\"obs:read\", \"deploy:read\"]"
+        all sc in scopes { regex.match(sc, _SCOPE_RE) }, \
+            "GeneratedSecret.scopes ${[sc for sc in scopes if not regex.match(sc, _SCOPE_RE)]} are not control-plane scopes (e.g. \"obs:read\")"
+        len(_duplicates(scopes)) == 0, "GeneratedSecret.scopes lists ${_duplicates(scopes)} twice"
+        ttl_days >= 0 and ttl_days <= 90, "GeneratedSecret.ttl_days must be 1..90 (0 = the default, 30)"
 
 # The symbols a generated password may use: the set secretgen draws from, all
 # of which survive a URL userinfo, a shell word and an unquoted YAML scalar.
 _GENERATE_SYMBOLS: str = "!#%*+-.:=@^_~"
+
+# A control-plane scope ("obs:read", "deploy:config:read"): the grammar only;
+# the control plane refuses an unknown scope when the request is filed.
+_SCOPE_RE: str = r"^[a-z][a-z0-9_]*(:[a-z0-9_]+)+$"
+
+# The names a StoreSource.generate mints as kind "access_token", sorted.
+_access_tokens = lambda generate: {str:GeneratedSecret} -> [str] {
+    sorted([n for n, g in generate if g.kind == "access_token"])
+}
 
 # A store secret NAME: the grammar the stores enforce on write, so a name that
 # validates here is one the store accepts.
@@ -6455,6 +6494,10 @@ schema StoreSource:
             "StoreSource.templates read data keys that `data` does not declare: ${_ss_tpl_missing(templates, data)}. A template sees only the keys in `data`; add them there (declared: ${sorted([k for k, _v in data])})"
         all n, _g in generate { regex.match(n, _ss_name_re(store)) and n in _ss_read(data) }, \
             "StoreSource.generate names ${sorted([n for n, _g in generate if not (regex.match(n, _ss_name_re(store)) and n in _ss_read(data))])} that no `data` entry reads. A generated value is minted for a Secret key to carry: add `data = {\"<key>\" = \"<name>\"}`, or drop the entry"
+        store.type == "hosted" or len(_access_tokens(generate)) == 0, \
+            "StoreSource.generate ${_access_tokens(generate)} are kind 'access_token', which only the hosted control plane mints (on an approved credential request) and rotates. Read them from a forge.HostedStore, or provide the value yourself (`forge env secret set`)"
+        len([n for n in _access_tokens(generate) if n in pin or n in immutable]) == 0, \
+            "StoreSource names ${[n for n in _access_tokens(generate) if n in pin or n in immutable]} are kind 'access_token' and pinned or `immutable`: the control plane rotates a minted token, writing a new version each time, so a pin would read one that expires. Drop them from `pin` and `immutable`"
         store.type != "gcpsm" or len(generate) == 0, \
             "StoreSource.generate is refused for a GCPSecretManagerStore: the project's owner writes those values (forge would need write access to Google Secret Manager at deploy). Generate into a HostedStore or OpenBaoStore, or declare the value as a BootstrapSecret with `generate`"
         len([g.companion for _n, g in generate if g.companion in generate]) == 0 and len(_duplicates([g.companion for _n, g in generate if g.companion])) == 0, \

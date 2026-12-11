@@ -408,6 +408,28 @@ def test_resume_override_outside_root_is_refused(tel, tmp_path, ledger_env, monk
         run.checkpoints.load()
 
 
+def test_a_rewind_boundary_outside_the_root_is_refused_and_changes_nothing(tel, tmp_path, ledger_env, monkeypatch,
+                                                                          caplog):
+    """A rewind's FORGE_RESUME_FROM must pass resume's root and integrity
+    checks before its boundary is recorded or anything orphaned: one outside
+    this run's root is refused, and published/ and rewinds/ stay as they
+    were."""
+    root = _root(tmp_path)
+    a1 = tel.init(attempt=1, checkpoint_root=root)
+    for step in (100, 200, 300):
+        a1.checkpoints.save(step, f"a1-{step}".encode())
+    saved = tel.init(attempt=1, checkpoint_root=tmp_path / "other").checkpoints.save(50, b"outside")
+    before = {p.name: p.read_bytes() for p in (root / "published").iterdir()}
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(saved.path / "manifest.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    caplog.set_level(logging.WARNING, logger="reliant_forge.train")
+    store = tel.init(attempt=2, checkpoint_root=root).checkpoints
+    assert any("refusing the rewind's checkpoint" in r.message and "outside" in r.message for r in caplog.records)
+    assert {p.name: p.read_bytes() for p in (root / "published").iterdir()} == before
+    assert not (root / "rewinds").exists() and not (root / "orphaned").exists()
+    with pytest.raises(train.CheckpointError, match="manifest lies outside"):
+        store.latest_published()
+
 def test_explicit_checkpoint_with_shard_outside_root_is_refused(tel, tmp_path, ledger_env):
     run = tel.init(attempt=1, checkpoint_root=_root(tmp_path))
     saved = run.checkpoints.save(1, b"outside")

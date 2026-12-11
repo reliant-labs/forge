@@ -68,16 +68,20 @@ min_samples is not proven. The verdict gates a promotion only when the env names
 
 // ─── the suite, as rendered ─────────────────────────────────────────────────
 
-// renderedEvalSuite is one output.evals[] entry (kcl/eval.k _eval_render).
-type renderedEvalSuite struct {
+// EvalSuiteEntity is one output.evals[] entry (kcl/eval.k _eval_render): a
+// declared eval suite, its gate, eval set and harness, and its judging rule.
+type EvalSuiteEntity struct {
 	mleval.Suite
-	Gate    string              `json:"gate"`
-	EvalSet string              `json:"eval_set"`
-	Harness renderedEvalHarness `json:"harness"`
+	Gate    string            `json:"gate"`
+	EvalSet string            `json:"eval_set"`
+	Harness EvalHarnessEntity `json:"harness"`
 }
 
-type renderedEvalHarness struct {
+// EvalHarnessEntity is a suite's harness: an image run as a Job, or a
+// command (Exec) run where `forge evals run` runs.
+type EvalHarnessEntity struct {
 	Image          string            `json:"image"`
+	Exec           []string          `json:"exec"`
 	Command        []string          `json:"command"`
 	Args           []string          `json:"args"`
 	Env            map[string]string `json:"env"`
@@ -93,21 +97,21 @@ var mlEvalRender = func(ctx context.Context, projectDir, env string) ([]byte, er
 }
 
 // evalSuiteFromRender finds suite in an env's render.
-func evalSuiteFromRender(raw []byte, env, suite string) (renderedEvalSuite, error) {
+func evalSuiteFromRender(raw []byte, env, suite string) (EvalSuiteEntity, error) {
 	var wrapper map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &wrapper); err != nil {
-		return renderedEvalSuite{}, fmt.Errorf("env %s's render is not JSON: %w", env, err)
+		return EvalSuiteEntity{}, fmt.Errorf("env %s's render is not JSON: %w", env, err)
 	}
 	if inner, ok := wrapper["output"]; ok && len(inner) > 0 {
 		wrapper = nil
 		if err := json.Unmarshal(inner, &wrapper); err != nil {
-			return renderedEvalSuite{}, fmt.Errorf("env %s's render output is not an object: %w", env, err)
+			return EvalSuiteEntity{}, fmt.Errorf("env %s's render output is not an object: %w", env, err)
 		}
 	}
-	var suites []renderedEvalSuite
+	var suites []EvalSuiteEntity
 	if evals, ok := wrapper["evals"]; ok {
 		if err := json.Unmarshal(evals, &suites); err != nil {
-			return renderedEvalSuite{}, fmt.Errorf("env %s's evals did not parse: %w", env, err)
+			return EvalSuiteEntity{}, fmt.Errorf("env %s's evals did not parse: %w", env, err)
 		}
 	}
 	var names []string
@@ -118,22 +122,22 @@ func evalSuiteFromRender(raw []byte, env, suite string) (renderedEvalSuite, erro
 		names = append(names, s.Name)
 	}
 	if len(names) == 0 {
-		return renderedEvalSuite{}, fmt.Errorf("env %s declares no eval suite: add `evals = [forge.EvalSuite {name = %q, ...}]` to deploy/kcl/%s/main.k", env, suite, env)
+		return EvalSuiteEntity{}, fmt.Errorf("env %s declares no eval suite: add `evals = [forge.EvalSuite {name = %q, ...}]` to deploy/kcl/%s/main.k", env, suite, env)
 	}
-	return renderedEvalSuite{}, fmt.Errorf("env %s declares no eval suite %q (it declares %s)", env, suite, strings.Join(names, ", "))
+	return EvalSuiteEntity{}, fmt.Errorf("env %s declares no eval suite %q (it declares %s)", env, suite, strings.Join(names, ", "))
 }
 
-func loadEvalSuite(ctx context.Context, projectDir, env, suite string) (renderedEvalSuite, error) {
+func loadEvalSuite(ctx context.Context, projectDir, env, suite string) (EvalSuiteEntity, error) {
 	if projectDir == "" {
 		root, err := projectRoot()
 		if err != nil {
-			return renderedEvalSuite{}, fmt.Errorf("an eval suite is declared on an env's Bundle: run inside a forge project: %w", err)
+			return EvalSuiteEntity{}, fmt.Errorf("an eval suite is declared on an env's Bundle: run inside a forge project: %w", err)
 		}
 		projectDir = root
 	}
 	raw, err := mlEvalRender(ctx, projectDir, env)
 	if err != nil {
-		return renderedEvalSuite{}, fmt.Errorf("render env %s: %w", env, err)
+		return EvalSuiteEntity{}, fmt.Errorf("render env %s: %w", env, err)
 	}
 	return evalSuiteFromRender(raw, env, suite)
 }
@@ -182,6 +186,9 @@ type evalSideDoc struct {
 	Model         string `json:"model,omitempty"`
 	EvalSetDigest string `json:"eval_set_digest"`
 	Items         int    `json:"items"`
+	// Subject is what the side's results evaluated: a model, a release or
+	// a Change variant (decision 10). Absent when its header names none.
+	Subject *mleval.Subject `json:"subject,omitempty"`
 }
 
 type evalUnpaired struct {
@@ -323,7 +330,7 @@ func readEvalResults(path string) (mleval.Results, error) {
 
 func sideDoc(path string, r mleval.Results) *evalSideDoc {
 	return &evalSideDoc{Results: path, ModelDigest: r.Header.ModelDigest, Model: r.Header.Model,
-		EvalSetDigest: r.Header.EvalSetDigest, Items: len(r.Items)}
+		EvalSetDigest: r.Header.EvalSetDigest, Items: len(r.Items), Subject: r.Header.Subject()}
 }
 
 // undeclaredSegments warns about segments the results carry but the suite
@@ -363,9 +370,15 @@ func evalGateDetails(doc evalVerdictDoc) map[string]any {
 	d := map[string]any{"suite": doc.Suite, "verdict": doc.Verdict, "eval_set_digest": doc.EvalSetDigest}
 	if doc.Candidate != nil {
 		d["candidate_model_digest"] = doc.Candidate.ModelDigest
+		if s := doc.Candidate.Subject; s != nil {
+			d["candidate_subject"] = string(s.Kind) + ":" + s.ID
+		}
 	}
 	if doc.Baseline != nil {
 		d["baseline_model_digest"] = doc.Baseline.ModelDigest
+		if s := doc.Baseline.Subject; s != nil {
+			d["baseline_subject"] = string(s.Kind) + ":" + s.ID
+		}
 	}
 	if len(doc.Failing) > 0 {
 		d["failing"] = doc.Failing
@@ -380,7 +393,7 @@ func writeEvalVerdictText(w io.Writer, doc evalVerdictDoc) {
 	fmt.Fprintf(w, "eval %s on %s: %s\n", doc.Suite, doc.Env, strings.ToUpper(doc.Verdict))
 	if doc.Candidate != nil && doc.Baseline != nil {
 		fmt.Fprintf(w, "  candidate %s (%d items)  baseline %s (%d items)  eval set %s\n",
-			evalOrDash(doc.Candidate.ModelDigest), doc.Candidate.Items, evalOrDash(doc.Baseline.ModelDigest), doc.Baseline.Items, evalOrDash(doc.EvalSetDigest))
+			evalSideName(doc.Candidate), doc.Candidate.Items, evalSideName(doc.Baseline), doc.Baseline.Items, evalOrDash(doc.EvalSetDigest))
 	}
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	fmt.Fprintf(tw, "  SCOPE\tMETRIC\tN\tBASELINE\tCANDIDATE\tΔ\t%.0f%% CI OF Δ\tVERDICT\n", doc.Confidence*100)
@@ -397,6 +410,15 @@ func writeEvalVerdictText(w io.Writer, doc evalVerdictDoc) {
 	for _, warn := range doc.Warnings {
 		fmt.Fprintf(w, "  warning: %s\n", warn)
 	}
+}
+
+// evalSideName is how the text verdict names a side: its subject, else its
+// model digest.
+func evalSideName(side *evalSideDoc) string {
+	if s := side.Subject; s != nil && s.Kind != mleval.SubjectModel {
+		return string(s.Kind) + " " + s.ID
+	}
+	return evalOrDash(side.ModelDigest)
 }
 
 func evalOrDash(s string) string {
@@ -417,8 +439,11 @@ const evalRecordProcedure = "/controlplane.v1.MlEarlyAccessService/RecordMlEvalR
 type mlEvalRecordOptions struct {
 	verdict    string
 	samplesURI string
-	jsonOut    bool
-	stdout     io.Writer
+	// release files a verdict whose candidate named no release against one
+	// (`forge evals record --release v1.4.0`).
+	release string
+	jsonOut bool
+	stdout  io.Writer
 }
 
 // evalRecorder sends one record request; tests replace it.
@@ -466,6 +491,7 @@ the gate work without it.`,
 	f := cmd.Flags()
 	f.StringVar(&o.verdict, "verdict", "", "the forge.eval-verdict/v1 document that ml eval check --json wrote")
 	f.StringVar(&o.samplesURI, "samples-uri", "", "where the run's per-item samples live (your bucket); only the URI is recorded")
+	f.StringVar(&o.release, "release", "", "file the verdict against this release (an app's version) when its candidate names none")
 	f.BoolVar(&o.jsonOut, "json", false, "print the control plane's answer as JSON")
 	_ = cmd.MarkFlagRequired("verdict")
 	return cmd
@@ -499,6 +525,11 @@ func runMLEvalRecord(ctx context.Context, env string, o mlEvalRecordOptions) err
 	if probe.Verdict == "" {
 		return exitCodeError{code: exitWrong, msg: fmt.Sprintf("%s reached no verdict (its check could not read its inputs): nothing to record", o.verdict)}
 	}
+	if o.release != "" {
+		if data, err = withCandidateRelease(data, o.release); err != nil {
+			return exitCodeError{code: exitWrong, msg: fmt.Sprintf("--release: %v", err)}
+		}
+	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, data); err != nil {
 		return exitCodeError{code: exitWrong, msg: err.Error()}
@@ -516,6 +547,34 @@ func runMLEvalRecord(ctx context.Context, env string, o mlEvalRecordOptions) err
 	}
 	fmt.Fprintf(o.stdout, "recorded eval run %s on %s\n", resp.EvalRunID, env)
 	return nil
+}
+
+// withCandidateRelease returns the verdict document with its candidate
+// filed against release: the candidate's subject becomes the release (or,
+// for a Change variant, gains it). A candidate that already names another
+// release is refused. Every other key is kept.
+func withCandidateRelease(data []byte, release string) ([]byte, error) {
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	cand, _ := doc["candidate"].(map[string]any)
+	if cand == nil {
+		return nil, fmt.Errorf("the verdict has no candidate to file against %s", release)
+	}
+	subject, _ := cand["subject"].(map[string]any)
+	if subject == nil {
+		subject = map[string]any{}
+	}
+	if have, _ := subject["release"].(string); have != "" && have != release {
+		return nil, fmt.Errorf("the verdict's candidate was evaluated as release %s, not %s", have, release)
+	}
+	subject["release"] = release
+	if kind, _ := subject["kind"].(string); kind != string(mleval.SubjectChangeVariant) {
+		subject["kind"], subject["id"] = string(mleval.SubjectRelease), release
+	}
+	cand["subject"] = subject
+	return json.Marshal(doc)
 }
 
 func evalRecordUnsupported(err error) bool {

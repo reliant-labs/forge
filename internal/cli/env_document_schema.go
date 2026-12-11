@@ -81,6 +81,10 @@ type envDocumentWire struct {
 	// declares one. A policy not "off" is also the ConfigMap
 	// forge-ml-remediation in manifests, which the control plane reads.
 	MLRemediation []MLRemediationOutput `json:"ml_remediation,omitempty"`
+	// MLSpares are the declared hot spares (forge.Spares on an MLStack), one
+	// entry per spare. A Kueue spare is also its placeholder Deployment
+	// forge-ml-spare-<queue> in manifests.
+	MLSpares []MLSpareOutput `json:"ml_spares,omitempty"`
 	// Models are the env's declared models (forge.Model), each recorded in
 	// every release cut by its ModelPack and modelcar digests.
 	Models []ModelOutput `json:"models,omitempty"`

@@ -25,12 +25,12 @@ import (
 )
 
 // mlrStubCP is a control plane on the host, reached from the cluster as
-// host.k3d.internal: it exchanges any ServiceAccount token, answers pulls
-// with Work (approvals, a halt) the test sets, and records reports. It also
-// holds a stub training-run ledger (slice 7): the run's published
-// checkpoints, the rewinds the executor records, and the fence they raise,
-// which a publish (MlTrainingLedgerService/PublishMlCheckpoint) of a fenced
-// attempt is refused by.
+// host.k3d.internal: it exchanges any ServiceAccount token naming the org
+// org-e2e, answers pulls with Work (approvals, a halt) the test sets, and
+// records reports. It also holds a stub training-run ledger (slice 7): the
+// run's published checkpoints, the rewinds the executor records, and the
+// fence they raise, which a publish (MlTrainingLedgerService/
+// PublishMlCheckpoint) of a fenced attempt is refused by.
 type mlrStubCP struct {
 	URL string
 
@@ -54,13 +54,19 @@ func startMLRStubCP(t *testing.T) *mlrStubCP {
 	s := &mlrStubCP{URL: fmt.Sprintf("http://host.k3d.internal:%d", ln.Addr().(*net.TCPAddr).Port)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/controlplane.v1.AccessTokenService/ExchangeFederatedToken", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Provider, IDToken string }
+		var req struct{ Provider, IDToken, OrgID string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		s.mu.Lock()
 		s.exchanges++
 		s.mu.Unlock()
 		if req.Provider != mlremediator.ProviderClusterServiceAccount || req.IDToken == "" {
 			http.Error(w, `{"code":"unauthenticated","message":"no token"}`, http.StatusUnauthorized)
+			return
+		}
+		// control-plane#4871 binds the exchange to the org the executor
+		// names (the rendered org_id).
+		if req.OrgID != "org-e2e" {
+			http.Error(w, `{"code":"invalid_argument","message":"org_id is required"}`, http.StatusBadRequest)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_e2e", "expiresAt": time.Now().Add(15 * time.Minute), "orgId": "org-e2e"})

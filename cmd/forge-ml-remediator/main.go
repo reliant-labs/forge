@@ -15,7 +15,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
+	"time"
 
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -63,6 +65,8 @@ func env(k, def string) string {
 func run() error {
 	probe := flag.String("health-probe-bind-address", ":8081", "the health probe address")
 	printVersion := flag.Bool("version", false, "print the version and exit")
+	debounce := flag.Duration("debounce", 2*time.Second, "how long a burst of cluster changes is gathered before planning")
+	pullBackoff := flag.Duration("pull-backoff", 10*time.Second, "the wait after a failed pull from the control plane")
 	flag.Parse()
 	if *printVersion {
 		fmt.Println(version())
@@ -98,7 +102,10 @@ func run() error {
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(),
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
-			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath},
+			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath,
+			// Above the server's 25 s long poll.
+			HTTP: &http.Client{Timeout: 40 * time.Second}},
+		Debounce: *debounce, PullBackoff: *pullBackoff,
 		Log: log,
 	}
 	ctx := ctrl.SetupSignalHandler()

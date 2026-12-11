@@ -179,6 +179,9 @@ func (rec Recorder) replayable(ev *corev1.Event) bool {
 		o.Kind == "Lease" && o.Name == LeaseName && o.Namespace == rec.Namespace
 }
 
+// maxQueuedReports bounds the executor's report Buffer.
+const maxQueuedReports = 1024
+
 // Buffer holds reports not yet accepted by the control plane, bounded: past
 // Max the oldest is dropped (it is still in its Event, for a later replay).
 type Buffer struct {
@@ -202,7 +205,7 @@ func (b *Buffer) Add(r Report) {
 	}
 	max := b.Max
 	if max <= 0 {
-		max = 1024
+		max = maxQueuedReports
 	}
 	for len(b.pending) >= max {
 		delete(b.queued, b.pending[0].Key())

@@ -72,6 +72,13 @@ type AlertInput struct {
 	// it has none. The cron defaults judge each one's scheduled runs, from the
 	// Kubernetes events its CronJob and Jobs leave.
 	Crons []AlertCron `json:"crons,omitempty"`
+	// Remediation is whether the env declares a forge.Remediation in a mode
+	// other than off, which arms the ML remediation defaults
+	// (alerts_remediation.go). An env's fact like UptimeChecks: the resolver
+	// sets it, and the generated file never records it.
+	Remediation bool `json:"-"`
+	// RemediationClusters limits remediation log queries to the env's active policies.
+	RemediationClusters []string `json:"-"`
 }
 
 // AlertCron is one cron job the cron defaults watch: its forge name, and

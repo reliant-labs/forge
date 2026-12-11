@@ -3,10 +3,15 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // Unused images: tagged host images that no container, running or stopped,
@@ -72,21 +77,68 @@ type unusedImagePlan struct {
 //     pull at once.
 //   - Metadata.LastTagTime: when a tag last pointed at it on this host — a
 //     build or `docker tag`, and, under the containerd image store, a pull or
-//     `docker load`. The classic store leaves it zero for a pull.
+//     `docker load`. The classic store leaves it zero for a pull, so the
+//     planner supplies a persisted first-observed timestamp instead.
 //
 // An image used only as a build's base, or by a container since removed, is
 // therefore aged from its arrival, not its last use: the next build or run
-// re-pulls it. ok is false when Created cannot be read; such an image is
-// retained.
+// re-pulls it. ok is false when Created cannot be read or no host-local
+// timestamp is available; such an image is retained.
 func imageArrival(img imageFacts) (arrived time.Time, ok bool) {
 	created, err := time.Parse(time.RFC3339Nano, img.Created)
 	if err != nil {
 		return time.Time{}, false
 	}
-	if tagged, err := time.Parse(time.RFC3339Nano, img.LastTagTime); err == nil && tagged.After(created) {
+	tagged, err := time.Parse(time.RFC3339Nano, img.LastTagTime)
+	if err != nil || tagged.IsZero() {
+		return time.Time{}, false
+	}
+	if tagged.After(created) {
 		return tagged, true
 	}
 	return created, true
+}
+
+// observeUnusedImages supplies a host-local age for classic-store pulls.
+// Forget absent IDs so an image observed again after removal gets a fresh window.
+// Without a state path, unknown arrivals remain unknown and are retained.
+func (r Runner) observeUnusedImages(facts []imageFacts, now time.Time) error {
+	if r.PolicyPath == "" {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(r.PolicyPath), "unused-image-arrivals.json")
+	previous := map[string]time.Time{}
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil {
+		if err := json.Unmarshal(b, &previous); err != nil {
+			return fmt.Errorf("read unused image arrivals: %w", err)
+		}
+	}
+	next := map[string]time.Time{}
+	for i := range facts {
+		img := &facts[i]
+		tagged, err := time.Parse(time.RFC3339Nano, img.LastTagTime)
+		if err == nil && !tagged.IsZero() {
+			continue
+		}
+		observed := previous[img.ID]
+		if observed.IsZero() {
+			observed = now
+		}
+		next[img.ID] = observed
+		img.LastTagTime = observed.Format(time.RFC3339Nano)
+	}
+	b, err = json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, append(b, '\n'), 0o600)
 }
 
 // planUnusedImages lists every tagged image and keeps as targets only those
@@ -100,7 +152,7 @@ func (r Runner) planUnusedImages(ctx context.Context, now time.Time, window time
 	}
 	ids := uniqueFields(b)
 	if len(ids) == 0 {
-		return plan, nil
+		return plan, r.observeUnusedImages(nil, now)
 	}
 	used, err := r.containerImageUse(ctx)
 	if err != nil {
@@ -112,6 +164,9 @@ func (r Runner) planUnusedImages(ctx context.Context, now time.Time, window time
 	}
 	facts, err := r.inspectImages(ctx, unusedImageFactsFormat, ids)
 	if err != nil {
+		return plan, err
+	}
+	if err := r.observeUnusedImages(facts, now); err != nil {
 		return plan, err
 	}
 	usedRefs := map[string]bool{}
@@ -297,11 +352,9 @@ func (r Runner) UnusedImages(ctx context.Context, apply bool) error {
 // removeUnusedImage re-reads the image's tags right before removing it, and
 // retains an image tagged since the plan: somebody just named it.
 //
-// An image with one tag (or none left) is removed by ID. `docker rmi <id>`
-// refuses an image with several tags unless forced, and forcing would also
-// remove one a container has since started using, so such an image is removed
-// by naming every tag in one call: the daemon deletes it with the last, and
-// refuses that last one if a container uses the image by then.
+// Removal always names the immutable ID: a tag may move after inspection.
+// Docker refuses multi-tag images without force; retain and report those
+// rather than risk deleting a replacement image or bypassing in-use checks.
 func (r Runner) removeUnusedImage(ctx context.Context, d deleter, img UnusedImage) (dockerRemoval, error) {
 	if err := d.grantObject(ctx); err != nil {
 		return dockerFailed, err
@@ -328,10 +381,6 @@ func (r Runner) removeUnusedImage(ctx context.Context, d deleter, img UnusedImag
 	if len(added) > 0 {
 		return dockerRefused, fmt.Errorf("tagged %s since the plan", strings.Join(added, ", "))
 	}
-	refs := []string{img.ID}
-	if len(tags) > 1 {
-		refs = tags
-	}
-	_, err = r.docker(ctx, append([]string{"rmi"}, refs...)...)
+	_, err = r.docker(ctx, "rmi", img.ID)
 	return classifyDockerRemoval(d, what, err)
 }

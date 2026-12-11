@@ -22,21 +22,21 @@ func runUnusedImages(t *testing.T, f *fakeObjectDaemon, apply bool) (string, err
 
 // Positive control for every refusal below: a tagged image no container uses,
 // built and tagged longer than image_unused (48h) ago, is removed by ID — and
-// printed. One with several tags is removed by naming them all, never forced.
+// printed. One with several tags is retained on Docker's refusal, never forced.
 func TestUnusedImagesRemovesAnOldTaggedImageNoContainerUses(t *testing.T) {
 	f := &fakeObjectDaemon{images: []fakeImage{
 		{id: "sha256:old", tags: []string{"local/apkkey:test"}, created: ago(5 * day), lastTagged: ago(4 * day), size: 700 << 20},
-		{id: "sha256:multi", tags: []string{"otelcol:test-1", "otelcol:test-2"}, created: ago(6 * day), size: 90 << 20},
+		{id: "sha256:multi", tags: []string{"otelcol:test-1", "otelcol:test-2"}, created: ago(6 * day), lastTagged: ago(6 * day), size: 90 << 20},
 	}}
 	out, err := runUnusedImages(t, f, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.removedImages, []string{"sha256:multi", "sha256:old"}) {
-		t.Fatalf("removed %v, want both, longest idle first\n%s", f.removedImages, out)
+	if !slices.Equal(f.removedImages, []string{"sha256:old"}) || f.image("sha256:multi") == nil {
+		t.Fatalf("removed %v, want only the single-tag image\n%s", f.removedImages, out)
 	}
-	if !slices.Contains(f.ran, "rmi sha256:old") || !slices.Contains(f.ran, "rmi otelcol:test-1 otelcol:test-2") {
-		t.Fatalf("want a one-tag image removed by ID and a multi-tag one by its tags: %v", f.ran)
+	if !slices.Contains(f.ran, "rmi sha256:old") || !slices.Contains(f.ran, "rmi sha256:multi") {
+		t.Fatalf("want every removal bound to its image ID: %v", f.ran)
 	}
 	for _, c := range f.ran {
 		if strings.HasPrefix(c, "rmi ") && (strings.Contains(c, " -f") || strings.Contains(c, "--force")) {
@@ -44,7 +44,7 @@ func TestUnusedImagesRemovesAnOldTaggedImageNoContainerUses(t *testing.T) {
 		}
 	}
 	if !strings.Contains(out, "removed unused image sha256:old (local/apkkey:test, 700.0 MiB") ||
-		!strings.Contains(out, "unused images: removed 2 of 2") {
+		!strings.Contains(out, "unused images: removed 1 of 2") {
 		t.Fatalf("each removal and the total must be printed:\n%s", out)
 	}
 }
@@ -55,9 +55,9 @@ func TestUnusedImagesRemovesAnOldTaggedImageNoContainerUses(t *testing.T) {
 func TestUnusedImagesKeepsAnImageAContainerUses(t *testing.T) {
 	f := &fakeObjectDaemon{
 		images: []fakeImage{
-			{id: "sha256:byid", tags: []string{"vllm:cpu"}, created: ago(30 * day)},
-			{id: "sha256:bytag", tags: []string{"postgres:latest"}, created: ago(30 * day)},
-			{id: "sha256:free", tags: []string{"playwright:old"}, created: ago(30 * day)},
+			{id: "sha256:byid", tags: []string{"vllm:cpu"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+			{id: "sha256:bytag", tags: []string{"postgres:latest"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+			{id: "sha256:free", tags: []string{"playwright:old"}, created: ago(30 * day), lastTagged: ago(30 * day)},
 		},
 		containers: []fakeObjectContainer{
 			{imageID: "sha256:byid"},
@@ -100,7 +100,7 @@ func TestUnusedImagesKeepsAnImageBuiltOrTaggedWithinTheWindow(t *testing.T) {
 	}
 
 	// The window is the policy's, not a constant.
-	f = &fakeObjectDaemon{images: []fakeImage{{id: "sha256:a", tags: []string{"app:a"}, created: ago(3 * time.Hour)}}}
+	f = &fakeObjectDaemon{images: []fakeImage{{id: "sha256:a", tags: []string{"app:a"}, created: ago(3 * time.Hour), lastTagged: ago(3 * time.Hour)}}}
 	r := objectRunner(t, f, &strings.Builder{})
 	r.Policy.ImageUnused = "2h"
 	if err := r.UnusedImages(context.Background(), true); err != nil || !slices.Equal(f.removedImages, []string{"sha256:a"}) {
@@ -116,8 +116,8 @@ func TestImageArrivalIsTheLaterOfCreatedAndLastTagTime(t *testing.T) {
 		ok   bool
 	}{
 		"tagged after build":   {imageFacts{Created: created.Format(time.RFC3339Nano), LastTagTime: tagged.Format(time.RFC3339Nano)}, tagged, true},
-		"zero last tag time":   {imageFacts{Created: tagged.Format(time.RFC3339Nano), LastTagTime: "0001-01-01T00:00:00Z"}, tagged, true},
-		"no last tag time":     {imageFacts{Created: created.Format(time.RFC3339Nano)}, created, true},
+		"zero last tag time":   {imageFacts{Created: tagged.Format(time.RFC3339Nano), LastTagTime: "0001-01-01T00:00:00Z"}, time.Time{}, false},
+		"no last tag time":     {imageFacts{Created: created.Format(time.RFC3339Nano)}, time.Time{}, false},
 		"unreadable creation":  {imageFacts{Created: "", LastTagTime: tagged.Format(time.RFC3339Nano)}, time.Time{}, false},
 		"tag older than build": {imageFacts{Created: tagged.Format(time.RFC3339Nano), LastTagTime: created.Format(time.RFC3339Nano)}, tagged, true},
 	} {
@@ -132,10 +132,10 @@ func TestImageArrivalIsTheLaterOfCreatedAndLastTagTime(t *testing.T) {
 // release's pin), by a full reference, or by its ID.
 func TestUnusedImagesKeepsPinnedImages(t *testing.T) {
 	f := &fakeObjectDaemon{images: []fakeImage{
-		{id: "sha256:rel", tags: []string{"localhost:5999/app:v1"}, digests: []string{"localhost:5999/app@sha256:feed"}, created: ago(30 * day)},
-		{id: "sha256:byid", tags: []string{"tool:1"}, created: ago(30 * day)},
-		{id: "sha256:byref", tags: []string{"tool:2"}, created: ago(30 * day)},
-		{id: "sha256:free", tags: []string{"tool:3"}, created: ago(30 * day)},
+		{id: "sha256:rel", tags: []string{"localhost:5999/app:v1"}, digests: []string{"localhost:5999/app@sha256:feed"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+		{id: "sha256:byid", tags: []string{"tool:1"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+		{id: "sha256:byref", tags: []string{"tool:2"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+		{id: "sha256:free", tags: []string{"tool:3"}, created: ago(30 * day), lastTagged: ago(30 * day)},
 	}}
 	var out strings.Builder
 	r := objectRunner(t, f, &out)
@@ -158,10 +158,10 @@ func TestUnusedImagesKeepsPinnedImages(t *testing.T) {
 func TestUnusedImagesKeepsTheCurrentImageOfALiveLocalRegistry(t *testing.T) {
 	f := &fakeObjectDaemon{
 		images: []fakeImage{
-			{id: "sha256:v1", tags: []string{"localhost:5051/app:v1"}, created: ago(10 * day)},
-			{id: "sha256:v2", tags: []string{"localhost:5051/app:v2"}, created: ago(5 * day)},
-			{id: "sha256:k3d", tags: []string{"k3d-reg:5052/api:dev"}, created: ago(9 * day)},
-			{id: "sha256:dead", tags: []string{"localhost:5999/app:v9"}, created: ago(4 * day)},
+			{id: "sha256:v1", tags: []string{"localhost:5051/app:v1"}, created: ago(10 * day), lastTagged: ago(10 * day)},
+			{id: "sha256:v2", tags: []string{"localhost:5051/app:v2"}, created: ago(5 * day), lastTagged: ago(5 * day)},
+			{id: "sha256:k3d", tags: []string{"k3d-reg:5052/api:dev"}, created: ago(9 * day), lastTagged: ago(9 * day)},
+			{id: "sha256:dead", tags: []string{"localhost:5999/app:v9"}, created: ago(4 * day), lastTagged: ago(4 * day)},
 		},
 		containers: []fakeObjectContainer{
 			{imageID: "sha256:registry", name: "k3d-dev-registry", hostPorts: []string{"5051"}},
@@ -189,9 +189,9 @@ func TestUnusedImagesKeepsTheCurrentImageOfALiveLocalRegistry(t *testing.T) {
 func TestUnusedImagesRetainsARefusalWithoutForcing(t *testing.T) {
 	f := &fakeObjectDaemon{
 		images: []fakeImage{
-			{id: "sha256:a", tags: []string{"app:a"}, created: ago(30 * day)},
-			{id: "sha256:raced", tags: []string{"app:r"}, created: ago(25 * day)},
-			{id: "sha256:b", tags: []string{"app:b"}, created: ago(20 * day)},
+			{id: "sha256:a", tags: []string{"app:a"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+			{id: "sha256:raced", tags: []string{"app:r"}, created: ago(25 * day), lastTagged: ago(25 * day)},
+			{id: "sha256:b", tags: []string{"app:b"}, created: ago(20 * day), lastTagged: ago(20 * day)},
 		},
 		removeErr: map[string]error{"sha256:a": errors.New(
 			"Error response from daemon: conflict: unable to delete sha256:a (must be forced) - image is being used by stopped container 1")},
@@ -220,8 +220,8 @@ func TestUnusedImagesRetainsARefusalWithoutForcing(t *testing.T) {
 // A preview prints every target and removes nothing.
 func TestUnusedImagesPreviewRemovesNothing(t *testing.T) {
 	f := &fakeObjectDaemon{images: []fakeImage{
-		{id: "sha256:a", tags: []string{"app:a"}, created: ago(3 * day)},
-		{id: "sha256:b", tags: []string{"app:b"}, created: ago(4 * day)},
+		{id: "sha256:a", tags: []string{"app:a"}, created: ago(3 * day), lastTagged: ago(3 * day)},
+		{id: "sha256:b", tags: []string{"app:b"}, created: ago(4 * day), lastTagged: ago(4 * day)},
 	}}
 	out, err := runUnusedImages(t, f, false)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestUnusedImagesPreviewRemovesNothing(t *testing.T) {
 func TestUnusedImagesHonourThePassCap(t *testing.T) {
 	f := &fakeObjectDaemon{}
 	for i := range 5 {
-		f.images = append(f.images, fakeImage{id: fmt.Sprintf("sha256:%d", i), tags: []string{fmt.Sprintf("app:%d", i)}, created: ago(time.Duration(10-i) * day)})
+		f.images = append(f.images, fakeImage{id: fmt.Sprintf("sha256:%d", i), tags: []string{fmt.Sprintf("app:%d", i)}, created: ago(time.Duration(10-i) * day), lastTagged: ago(time.Duration(10-i) * day)})
 	}
 	r := objectRunner(t, f, &strings.Builder{})
 	r.Policy.MaxDockerRemovalsPerPass = 2
@@ -266,7 +266,7 @@ func TestUnusedImagesHonourThePassCap(t *testing.T) {
 // so nothing is removed and the layer fails.
 func TestUnusedImagesRetainEverythingWhenContainersCannotBeListed(t *testing.T) {
 	f := &fakeObjectDaemon{
-		images: []fakeImage{{id: "sha256:old", tags: []string{"app:old"}, created: ago(30 * day)}},
+		images: []fakeImage{{id: "sha256:old", tags: []string{"app:old"}, created: ago(30 * day), lastTagged: ago(30 * day)}},
 		failPS: true,
 	}
 	if _, err := runUnusedImages(t, f, true); err == nil || len(f.removedImages) != 0 {
@@ -280,8 +280,8 @@ func TestUnusedImagesRetainEverythingWhenContainersCannotBeListed(t *testing.T) 
 func TestUnusedTaggedImagesAreRemovedOnlyByTheFullPass(t *testing.T) {
 	images := func() []fakeImage {
 		return []fakeImage{
-			{id: "sha256:tagged", tags: []string{"app:old"}, created: ago(30 * day)},
-			{id: "sha256:dangling", created: ago(30 * day)},
+			{id: "sha256:tagged", tags: []string{"app:old"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+			{id: "sha256:dangling", created: ago(30 * day), lastTagged: ago(30 * day)},
 		}
 	}
 	for _, explicit := range []bool{false, true} {
@@ -305,6 +305,72 @@ func TestUnusedTaggedImagesAreRemovedOnlyByTheFullPass(t *testing.T) {
 	}
 	if !f.ranRemoval("sha256:dangling") {
 		t.Fatalf("the background pass must still remove dangling images: %v\n%s", f.ran, out.String())
+	}
+}
+
+func TestUnusedImagesClassicPullGetsPersistedHostLocalWindow(t *testing.T) {
+	f := &fakeObjectDaemon{images: []fakeImage{{
+		id: "sha256:classic", tags: []string{"app:classic"}, created: ago(90 * day),
+	}}}
+	r := objectRunner(t, f, &strings.Builder{})
+	now := time.Now()
+	plan, err := r.planUnusedImages(context.Background(), now, 48*time.Hour)
+	if err != nil || len(plan.targets) != 0 || plan.young != 1 {
+		t.Fatalf("fresh classic-store pull: plan %+v, err %v", plan, err)
+	}
+	// A new runner reads the same persisted observation rather than the
+	// publisher's creation time or the time of this new pass.
+	next := objectRunner(t, f, &strings.Builder{})
+	next.PolicyPath = r.PolicyPath
+	plan, err = next.planUnusedImages(context.Background(), now.Add(47*time.Hour), 48*time.Hour)
+	if err != nil || len(plan.targets) != 0 || plan.young != 1 {
+		t.Fatalf("within host-local window: plan %+v, err %v", plan, err)
+	}
+	plan, err = next.planUnusedImages(context.Background(), now.Add(49*time.Hour), 48*time.Hour)
+	if err != nil || len(plan.targets) != 1 || !plan.targets[0].Arrived.Equal(now) {
+		t.Fatalf("expired host-local window: plan %+v, err %v", plan, err)
+	}
+	// An absent image loses its observation, including on an empty listing.
+	images := f.images
+	f.images = nil
+	if _, err := next.planUnusedImages(context.Background(), now.Add(50*time.Hour), 48*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	f.images = images
+	plan, err = next.planUnusedImages(context.Background(), now.Add(51*time.Hour), 48*time.Hour)
+	if err != nil || len(plan.targets) != 0 || plan.young != 1 {
+		t.Fatalf("reappeared image needs a fresh window: plan %+v, err %v", plan, err)
+	}
+}
+
+func TestUnusedImagesTagRetargetedAfterInspectCannotDeleteReplacement(t *testing.T) {
+	f := &fakeObjectDaemon{images: []fakeImage{
+		{id: "sha256:old", tags: []string{"app:a", "app:b"}, created: ago(30 * day), lastTagged: ago(30 * day)},
+		{id: "sha256:fresh", created: ago(time.Hour)},
+	}}
+	r := objectRunner(t, f, &strings.Builder{})
+	retargeted := false
+	r.Command = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		// Move the tag only after the final inspect has returned, immediately
+		// before Docker resolves rmi's arguments.
+		if len(args) > 0 && args[0] == "rmi" {
+			f.image("sha256:old").tags = []string{"app:a"}
+			f.image("sha256:fresh").tags = []string{"app:b"}
+			retargeted = true
+		}
+		return f.command(ctx, name, args...)
+	}
+	if err := r.UnusedImages(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if !retargeted || !slices.Equal(f.removedImages, []string{"sha256:old"}) {
+		t.Fatalf("race was not exercised safely: retargeted %v, removed %v", retargeted, f.removedImages)
+	}
+	if img := f.tagged("app:b"); img == nil || img.id != "sha256:fresh" {
+		t.Fatalf("replacement image and its tag must survive: %+v", f.images)
+	}
+	if !slices.Contains(f.ran, "rmi sha256:old") {
+		t.Fatalf("removal must name the immutable image ID: %v", f.ran)
 	}
 }
 

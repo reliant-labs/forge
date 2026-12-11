@@ -513,6 +513,7 @@ func followRecordedPromotion(ctx context.Context, env, projectDir string, plan *
 	follow.planDigest = deployPlanDigest(opts.DeployPlan)
 	shipped := &shipLog{}
 	follow.clientDeploy.shipped = shipped
+	follow.clientDeploy.migrations = &migrationLog{}
 	err := asApplying(followPromote(ctx, env, *plan, ledger, follow))
 	plan.recordFollow(shipped, err)
 	return err

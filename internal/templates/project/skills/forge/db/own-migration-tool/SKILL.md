@@ -202,6 +202,50 @@ hook against the env's `DATABASE_URL` with the tool you already have installed.
 forge's own job did. See `db/deploy-migrations` for the ordering and failure
 behaviour, which do not depend on the tool.
 
+## A database forge does not run: migrate as a deploy step
+
+For a database forge neither runs nor reaches in the cluster (Supabase, RDS, a
+Rails, Prisma or Alembic project), declare the migrate step on the env and
+`forge env deploy` runs YOUR tool before any workload moves, then records what
+it left:
+
+```python
+schema_only_databases = [forge.Database {
+    name = "app"
+    migrations = forge.DatabaseMigrations {
+        driver = "custom", dir = "migrations"
+        apply = ["./scripts/migrate.sh"]   # your tool; reads DATABASE_URL
+    }
+}]
+migration_steps = [forge.MigrationStep {database = "app", database_url = "SUPABASE_DB_URL"}]
+```
+
+- `database_url` is the NAME of a secret (`forge secret set --env prod
+  SUPABASE_DB_URL`) or of a process environment variable (a CI secret): the
+  URL is read at deploy and never rendered, logged or recorded. The tool runs
+  with `FORGE_PHASE=deploy` and the same environment as `forge db migrate up`.
+- The step runs for a whole-env `forge env deploy` that applies something from
+  this machine (a cluster, compose or `forge.OnExternal` workload). A failing
+  tool refuses the deploy before any workload is applied. `--target` and
+  `--frontends-only` leave the schema alone; `--dry-run` names the step and
+  runs nothing; `forge env up` does not run it. An env whose control plane
+  converges every workload is refused, since no stage runs here.
+- A `forge.OnExternal` job with `before = [fw.BEFORE_ALL]` does NOT do this:
+  the external provider runs its one group in declaration order and ignores
+  `before`, and a job records nothing about the schema it left.
+- The verdict is a gate on the promotion, `migrations` unless the step names
+  `gate = "..."`: `passed` (tool exited 0), `failed` (non-zero, or the tool's
+  history shows a migration failed part-way) or `error` (the tool could not
+  run: no URL, tool not found). Its details carry the tool, argv, exit code,
+  duration, `head_before` and `head`, read from a built-in tool's own history
+  table. A `custom` tool's history is unknown to forge, so its gate says
+  `head_known: false` and why; forge never guesses a head. Read it with
+  `forge gate list <env>`.
+- The promotion is written before the apply, so this deploy's own gate is
+  evidence, not a precondition for it. A LATER env requires it by name:
+  `delivery_policy = forge.DeliveryPolicy {required_gates = forge.RequiredGates
+  {names = ["migrations"]}}`, and its promotion passes it with `--gate`.
+
 ## Moving onto forge's migrator later
 
 Nothing forces it. When you want forge's run lock, adoption, compat

@@ -211,6 +211,9 @@ func followPromote(ctx context.Context, env string, plan promotePlan, ledger env
 		// error it is, which then records no apply gate: neither passed
 		// (the hosted half is not confirmed) nor failed (nothing failed).
 		evidence := o.clientDeploy.shipped.annotate(err)
+		// The migration steps' verdicts are true whatever the apply then
+		// did, so they are filed first and on a failed apply too.
+		recordMigrationGates(ctx, env, plan, ledger, o.clientDeploy.migrations, o)
 		rollout.finish(evidence)
 		finish(evidence)
 		recordApplyOutcome(ctx, env, plan, ledger, started, evidence, o)

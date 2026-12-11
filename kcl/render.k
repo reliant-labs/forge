@@ -4305,6 +4305,15 @@ render = lambda bundle: Bundle -> any {
         # only when declared, so an env without one renders as before.
         if bundle.schema_only_databases:
             "schema_only_databases": [_render_schema_only_database(d) for d in bundle.schema_only_databases]
+        # The migration steps `forge env deploy` runs before any workload.
+        # Present only when declared, so an env without one renders as before.
+        if bundle.migration_steps:
+            "migration_steps": [{
+                "database": st.database
+                "database_url": st.database_url
+                "gate": st.gate
+                "timeout_seconds": st.timeout_seconds
+            } for st in bundle.migration_steps]
         "config_maps": [_render_config_map(cm) for cm in bundle.config_maps]
         "gateways": [_render_gateway(g) for g in _gateways_rendered(bundle)]
         "http_routes": [_render_http_route(r) for r in bundle.http_routes]

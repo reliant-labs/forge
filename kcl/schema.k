@@ -1196,6 +1196,70 @@ schema Database:
             "database '${name}' sets orm or migration_safety but no migrations: they describe the schema its migrations declare, so set `migrations = forge.DatabaseMigrations {...}` too"
 
 # ---------------------------------------------------------------------------
+# Migrations as a deploy step: the project's own tool, before any workload.
+# ---------------------------------------------------------------------------
+
+# The databases a step names that declare no migrations under a tool other
+# than forge's own migrator.
+_unmigrated_steps = lambda steps: [any], dbs: [any] -> [str] {
+    [st.database for st in steps if len([d for d in dbs if d.name == st.database and d.migrations.driver != "forge"]) == 0]
+}
+
+schema MigrationStep:
+    """Run a database's own migration tool at `forge env deploy`, before any
+    workload of the env is applied, and record what it left. Set on
+    `Bundle.migration_steps`.
+
+        schema_only_databases = [forge.Database {
+            name = "app"
+            migrations = forge.DatabaseMigrations {driver = "custom", dir = "supabase/migrations",
+                apply = ["./scripts/migrate.sh"]}  # reads DATABASE_URL
+        }]
+        migration_steps = [forge.MigrationStep {database = "app", database_url = "SUPABASE_DB_URL"}]
+
+    For a database forge does not run (Supabase, RDS, a Rails, Prisma or
+    Alembic app): the tool is the one the database already declares in its
+    `migrations` (goose, atlas, flyway, dbmate, golang-migrate or `custom`
+    with your own `apply`). forge runs it with FORGE_PHASE=deploy and the
+    URL in DATABASE_URL, never on an argv.
+
+      * `database`: a database of this env that declares `migrations` and a
+        driver other than forge (databases, external_databases or
+        schema_only_databases).
+      * `database_url`: the NAME of the secret (`forge secret set --env <env>
+        NAME`) or process environment variable (a CI secret) holding the
+        postgres URL to migrate. The URL is never rendered or recorded.
+      * `gate`: the gate the verdict is recorded under on the promotion,
+        default `migrations`.
+      * `timeout_seconds`: the tool's ceiling, default 900.
+
+    A step that fails stops the deploy BEFORE any workload moves. Its verdict
+    is recorded as a gate on the promotion whatever happened: tool, argv,
+    exit code, duration, and the ledger head the tool's own history table
+    reports (`head_known: false` and why, for a tool forge cannot read: a
+    head is never guessed). `forge gate list <env>` shows it, and a later
+    env can require it by name (`delivery_policy.required_gates`, passed to
+    its promotion with `--gate`). The gate is post-promote evidence: the
+    promotion is written before the apply, so this deploy's own gate is not
+    what its own required_gates judges.
+
+    Run only by a whole-env `forge env deploy` that applies something from
+    this machine; --target and --frontends-only leave the schema alone, and
+    an env its control plane converges alone refuses the declaration.
+    """
+    database: str
+    database_url: str
+    gate: str = "migrations"
+    timeout_seconds: int = 900
+
+    check:
+        regex.match(database_url, r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"), \
+            "MigrationStep.database_url '${database_url}' must be the NAME of a secret or environment variable (letters, digits, _), not the URL itself: the connection string carries a password and a step's declaration is recorded"
+        regex.match(gate, _REQUIRED_GATE_RE) and gate not in _RESERVED_GATE_NAMES, \
+            "MigrationStep.gate '${gate}' is not a usable gate name (letters, digits, . _ : / -, at most 64; health_gate, required_gates and approval_hook are the ledger's own)"
+        1 <= timeout_seconds <= 14400, "MigrationStep.timeout_seconds ${timeout_seconds} must be 1..14400"
+
+# ---------------------------------------------------------------------------
 # An API the project serves: its contract, proto or OpenAPI.
 # ---------------------------------------------------------------------------
 
@@ -10458,6 +10522,10 @@ schema Bundle:
     # ORM read, for a database this env neither runs nor reaches. Nothing is
     # rendered for them. See Database.
     schema_only_databases: [Database] = []
+    # The project's own migration tool, run by `forge env deploy` before any
+    # workload of the env and recorded as a gate on the promotion. See
+    # MigrationStep.
+    migration_steps: [MigrationStep] = []
     # The APIs the project serves, each declared by its contract (forge.API:
     # proto or OpenAPI). Groundwork: validated and listed, nothing generated
     # from them yet. See API.
@@ -10794,6 +10862,14 @@ schema Bundle:
             "Bundle.schema_only_databases ${[d.name for d in schema_only_databases if not d.migrations]} declare no migrations: a schema-only database declares its schema, so set `migrations = forge.DatabaseMigrations {...}`"
         all d in schema_only_databases { regex.match(d.name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(d.name) <= 63 }, \
             "Bundle.schema_only_databases ${[d.name for d in schema_only_databases if not (regex.match(d.name, r'^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') and len(d.name) <= 63)]}: a database name is an RFC-1123 label of at most 63 characters (`forge db --db` names it)"
+        # A migration step names a database of this env that declares
+        # migrations under a tool other than forge's own migrator.
+        len(_unmigrated_steps(migration_steps, _schema_databases(databases, external_databases, schema_only_databases))) == 0, \
+            "Bundle.migration_steps ${_unmigrated_steps(migration_steps, _schema_databases(databases, external_databases, schema_only_databases))} name a database that declares no `migrations` with a driver other than forge: declare it on databases, external_databases or schema_only_databases with `migrations = forge.DatabaseMigrations {driver = ...}`; a step runs YOUR tool"
+        len(_duplicates([st.database for st in migration_steps])) == 0, \
+            "Bundle.migration_steps: a database is migrated by one step: ${_duplicates([st.database for st in migration_steps])}"
+        len(_duplicates([st.gate for st in migration_steps])) == 0, \
+            "Bundle.migration_steps: two steps record under one gate name: ${_duplicates([st.gate for st in migration_steps])}"
         # An API names itself uniquely, and the database it serves from is one
         # the env declares.
         len(_duplicates([a.name for a in apis])) == 0, \

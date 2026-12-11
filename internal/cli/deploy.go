@@ -1328,6 +1328,11 @@ type deployOptions struct {
 	// report; a dry run records nothing.
 	shipped *shipLog
 
+	// migrations, when non-nil, collects the gate each migration step of
+	// this deploy produced, for the follow-through to file on the promotion
+	// (deploy_migrations.go). Nil-safe; nothing is recorded without it.
+	migrations *migrationLog
+
 	// directApplyAllowed is the env's DECLARED apply path, resolved from
 	// Bundle.lifecycle once the render is in hand (DirectApplyAllowed).
 	// False means this env is a real one: it is meant to be reconciled
@@ -1780,6 +1785,16 @@ func runDeploy(ctx context.Context, envName string, opts deployOptions) error { 
 	// Everything from here on changes a live target. Each stage is recorded
 	// as it completes (or fails part-way), so a deploy that stops halfway
 	// says what already shipped. See deploy_ship_log.go.
+	// The env's migration steps (deploy_migrations.go): the project's own
+	// tool, before ANY stage applies a workload. Fail-closed.
+	migrationEntities := fullEntities
+	if migrationEntities == nil {
+		migrationEntities = entities
+	}
+	if err := runDeployMigrationSteps(ctx, envName, migrationEntities, externalHookSecretProvider(entities), opts, progressWriter(report.Enabled())); err != nil {
+		return err
+	}
+
 	ship := opts.shipLog()
 	runStage := map[deployStage]func() error{
 		stageLocal: func() error {

@@ -52,6 +52,21 @@ func Scope(ctx context.Context) []attribute.KeyValue {
 	return s
 }
 
+// ChangeAttrs are the forge.change.* attributes of a call made under a Forge
+// Change: its key, the variant the caller got and the measured run that
+// decided it (a pkg/changes Result's Variant and Run; pass the declared
+// default's name when the Result's Variant is empty). Empty values are
+// left out. Put them on the scope so every span of the call carries them:
+//
+//	r := store.Evaluate(ctx, "support-system-prompt", ec)
+//	ctx = genai.WithScope(ctx, genai.ChangeAttrs("support-system-prompt", cmp.Or(r.Variant, "v3"), r.Run)...)
+func ChangeAttrs(key, variant, run string) []attribute.KeyValue {
+	var out []attribute.KeyValue
+	out = nonEmpty(out, AttrChangeKey, key)
+	out = nonEmpty(out, AttrChangeVariant, variant)
+	return nonEmpty(out, AttrChangeRun, run)
+}
+
 func hasKey(kvs []attribute.KeyValue, k attribute.Key) bool {
 	for _, kv := range kvs {
 		if kv.Key == k {

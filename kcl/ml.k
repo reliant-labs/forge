@@ -423,9 +423,11 @@ schema RemediationExecutor:
     """
     image: str = ML_REMEDIATOR_IMAGE
     # The control-plane organization id the executor names in its token
-    # exchange (FORGE_ORG_ID). forge cannot know it at render time (the org
-    # is a property of a credential, not of the declaration), so it is
-    # declared here; `forge cloud cluster list --json` shows it.
+    # exchange (FORGE_ORG_ID), which binds its token to (org, cluster).
+    # REQUIRED when the env declares a control_plane: forge records the org
+    # nowhere in the project (not forge.yaml, not forge.ControlPlane, not the
+    # connect registration; it is a property of the credential), so there is
+    # nothing to default it from. `forge cloud cluster connect` prints it.
     org_id: str = ""
     namespace: str = "forge-ml-remediation"
     replicas: int = 2

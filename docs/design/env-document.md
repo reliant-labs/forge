@@ -150,8 +150,11 @@ observability:
 ```
 
 Opt in to GenAI content capture (off by default; the same keys as `forge.GenAIContent`, defaults
-filled and its checks applied by the lowering). A monitoring-only env registered by `forge obs init`
-does not send this declaration to the control plane yet, so it captures nothing until it is deployed:
+filled and its checks applied by the lowering). For a monitoring-only env, `forge obs init` sends it
+to the control plane beside (never inside) the deploy-recorded shape, and the control plane honours it
+only while no deploy declares the env: a deploy's own declaration always wins. Re-run `forge obs init`
+after changing it; removing `genai_content` turns capture off. A control plane that does not advertise
+`env-document-observability` is not sent it (capture stays off there, and init says so):
 
 ```yaml
 observability:

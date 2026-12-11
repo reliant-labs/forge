@@ -6401,6 +6401,16 @@ schema StoreSource:
       * `pin`       — store name -> the version to read. Absent = the latest
                       (a FLOATING value, for platform-issued tokens). Rotation
                       is a reviewed bump of the pin.
+      * `follow`    — store names that FOLLOW the latest version: never
+                      pinned, and a new version rolls the workloads that read
+                      the Secret, with no reviewed change. For a value the
+                      platform rotates (a minted access token, a key the
+                      control plane renews), where a PR per rotation would
+                      defeat the point. forge renders a small roller in each
+                      namespace that follows a name (see SecretRoller); a
+                      floating name NOT listed here still changes in the
+                      Secret, but a pod that read it at start keeps the old
+                      value until it restarts.
       * `immutable` — store names that are never rotated in place (an
                       encryption key whose loss destroys data): a pin above 1
                       is refused.
@@ -6431,6 +6441,7 @@ schema StoreSource:
     generate: {str: GeneratedSecret} = {}
     pin: {str: int} = {}
     immutable: [str] = []
+    follow: [str] = []
     refresh: str = "1h"
     creation_policy: "Orphan" | "Merge" = "Orphan"
     shadow: bool = False
@@ -6467,6 +6478,11 @@ schema StoreSource:
             "StoreSource.pin ${sorted([n for n in immutable if n in pin and pin[n] > 1])} is above 1 but the name is `immutable`: it is never rotated in place (rotating it destroys what it protects). Mint a new name and migrate, or drop it from `immutable`"
         regex.match(refresh, _ALERT_DURATION_RE) and _alert_secs(refresh) >= 300, \
             "StoreSource.refresh '${refresh}' must be a duration of at least 5m (e.g. '15m', '1h'): a faster loop is a load on the store, and the cluster's admission policy refuses it"
+        len([n for n in follow if n not in _ss_read(data)]) == 0, \
+            "StoreSource.follow ${[n for n in follow if n not in _ss_read(data)]} names a store name no `data` entry reads: follow lists names the Secret carries"
+        len([n for n in follow if n in pin or n in immutable]) == 0, \
+            "StoreSource.follow ${[n for n in follow if n in pin or n in immutable]} is also pinned or `immutable`: a followed name reads the latest version by definition. Pin it (a reviewed bump rolls it) or follow it, not both"
+        len(_duplicates(follow)) == 0, "StoreSource.follow lists ${_duplicates(follow)} twice"
 
 database_read_only_secret = lambda database: str, namespace: str, store: HostedStore | OpenBaoStore -> ExternalSecret {
     """The credentials of a ManagedDatabase's read-only role (`forge_ro`), the
@@ -9385,6 +9401,46 @@ schema StatefulSetResize:
         not image or regex.match(image, r"^[^\s]+$"), "StatefulSetResize.image '${image}' must be an image reference with no whitespace"
         release_owner == Undefined or regex.match(release_owner, r"^[a-z][a-z0-9-]*$"), "StatefulSetResize.release_owner must name an explicit manifest consumer"
 
+schema SecretRoller:
+    """How forge rolls the workloads that read a FOLLOWED store name
+    (`StoreSource.follow`, and every access_token a StoreSource generates)
+    when its value changes, so a rotated secret reaches the pods with no
+    reviewed change.
+
+    For each namespace that holds a Secret with a followed name, forge renders
+    a CronJob `forge-secret-roller` with a namespace-scoped identity: get on
+    those Secrets only, and get, list and patch on the namespace's
+    Deployments, StatefulSets and DaemonSets. Every `schedule` it compares the
+    version of each followed Secret (the data hash ESO stamps on it) with the
+    one it last saw for each workload whose pod template reads it, and on a
+    change patches the pod template's `forge.dev/secret-rolled` annotation,
+    which rolls the workload the way `kubectl rollout restart` does. The first
+    pass only records the versions: a deploy never rolls twice. It writes
+    under its own field manager, so neither a forge deploy nor Flux takes the
+    annotation back. Nothing watches Secrets cluster-wide.
+
+    A rotation therefore reaches the pods within the ExternalSecret's
+    `refresh` (ESO re-reads the store) plus `schedule`. It is rendered for
+    every env with a followed name except `lifecycle = "local"` or
+    "ephemeral". This block only tunes it:
+
+        secret_roller = forge.SecretRoller {schedule = "*/15 * * * *"}
+        secret_roller = forge.SecretRoller {image = "mirror.example/k8s:1.34"}
+        secret_roller = forge.SecretRoller {disabled = True}
+    """
+    # The CronJob's image: anything with `kubectl`, `jq` and `sha256sum` on
+    # PATH. Unset is a digest-pinned alpine/k8s (the StatefulSetResize image).
+    image?: str
+    # How often it looks, a five-field cron expression.
+    schedule: str = "*/5 * * * *"
+    # Render no roller: a followed name still floats, and its consumers pick
+    # up a new value only when they restart.
+    disabled: bool = False
+
+    check:
+        not image or regex.match(image, r"^[^\s]+$"), "SecretRoller.image '${image}' must be an image reference with no whitespace"
+        regex.match(schedule, _CRON_RE), "SecretRoller.schedule '${schedule}' must be a five-field cron expression"
+
 schema DeliveryUnit:
     """A delivery unit: a named slice of an env delivered in a declared order,
     by both appliers: a Flux-applied bundle delivers it as its own trees
@@ -10297,6 +10353,9 @@ schema Bundle:
     # Tunes the pre-rollout Job that converges a StatefulSet whose declared
     # volume grew. Rendered by default; see forge.StatefulSetResize.
     statefulset_resize?: StatefulSetResize
+    # Tunes the CronJob that rolls the workloads reading a followed store name
+    # (StoreSource.follow) when its value changes. See forge.SecretRoller.
+    secret_roller?: SecretRoller
     # Kubernetes YAML emitted by a command at render time (kustomize,
     # jsonnet, any tool); shipped in the bundle. See forge.Generated.
     generated: [Generated] = []

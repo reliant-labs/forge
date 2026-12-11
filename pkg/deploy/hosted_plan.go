@@ -93,6 +93,14 @@ type ClaimableLimits struct {
 	MaxKeyValueStores               int
 	KeyValueStoreMemoryBytes        int64
 	KeyValueStoreDeclaredStorageGiB int32
+
+	// SizesUndeclared is true when the platform admits a workload, and a
+	// database, that leaves its size to forge's defaults at the plan's own
+	// size (SizedWorkload, SizedDatabase): it provisions exactly these caps
+	// whatever is declared, so the declaration need not repeat them. A
+	// control plane that predates it publishes false, and an undeclared size
+	// is then judged at forge's defaults, which are over the caps.
+	SizesUndeclared bool
 }
 
 // ClaimableLimitsFallback is forge's compiled-in copy of the claimable plan's
@@ -136,6 +144,36 @@ func (l ClaimableLimits) Resources() v1alpha1.Resources {
 		CPURequestMillicores: l.WorkloadCPUMillicores, CPULimitMillicores: l.WorkloadCPUMillicores,
 		MemoryRequestBytes: l.WorkloadMemoryBytes, MemoryLimitBytes: l.WorkloadMemoryBytes,
 	}
+}
+
+// SizedWorkload is s as the claimable plan runs it: a workload that leaves
+// its size to forge (v1alpha1.Resources.IsDefault: nothing declared, which
+// renders as forge's 250m / 1 GiB request) gets the plan's shape (Resources)
+// instead, when the platform sizes undeclared workloads (SizesUndeclared). Any
+// other block is the author's and is judged as written (CheckResources), so a
+// size someone chose is never quietly replaced.
+//
+// This is what lets one env serve both plans: the billed plan runs an
+// undeclared workload at 250m / 1 GiB, on its shape band, and the claimable
+// plan at its caps, so a scaffolded prod deploys signed in and anonymously
+// without an edit.
+func (l ClaimableLimits) SizedWorkload(s v1alpha1.WorkloadSpec) v1alpha1.WorkloadSpec {
+	if l.SizesUndeclared && s.Resources.IsDefault() {
+		s.Resources = l.Resources()
+	}
+	return s
+}
+
+// SizedDatabase is s as the claimable plan provisions it: a database that
+// leaves its volume to forge (v1alpha1.ManagedDatabaseSpec.StorageIsDefault:
+// the 10 GiB default) declares the plan's (DatabaseDeclaredStorageGiB)
+// instead, when the platform sizes undeclared databases (SizesUndeclared). A
+// storageGiB someone chose is judged as written.
+func (l ClaimableLimits) SizedDatabase(s v1alpha1.ManagedDatabaseSpec) v1alpha1.ManagedDatabaseSpec {
+	if l.SizesUndeclared && s.StorageIsDefault() && l.DatabaseDeclaredStorageGiB > 0 {
+		s.StorageGiB = l.DatabaseDeclaredStorageGiB
+	}
+	return s
 }
 
 // ResourcesRefusal is a resources block a plan does not admit, with the

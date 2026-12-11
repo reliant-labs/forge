@@ -440,9 +440,15 @@ func runClusterConnect(ctx context.Context, opts clusterConnectOptions) error {
 		return fmt.Errorf("--live-from reviews a grant and applies nothing: it is --dry-run only")
 	}
 
-	client, _, err := clusterConnectClient(ctx, opts.Env, opts.Token)
+	client, org, err := clusterConnectClient(ctx, opts.Env, opts.Token)
 	if err != nil {
 		return err
+	}
+	// The org the credential acts for: forge records it nowhere, and an ML
+	// remediation executor names it in its token exchange
+	// (forge.RemediationExecutor.org_id), so connect says it.
+	if org != "" {
+		fmt.Fprintf(opts.Out, "organization %s (forge.RemediationExecutor.org_id for an ML remediation executor on this cluster)\n", org)
 	}
 	if rbac.Plan.Cluster {
 		fmt.Fprintf(opts.Out, "%s\n\n", clusterAdminWarning)

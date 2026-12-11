@@ -3786,6 +3786,8 @@ _ML_REMEDIATION_OBSERVE_RULES: [any] = [
 # and the Deployment. The Namespace comes from kcl/ml.k _ml_namespaces.
 _ml_remediation_executor_objects = lambda b: Bundle, owner: str, part_of: str -> [any] {
     _cp = b.control_plane.endpoint if b.control_plane else ""
+    _no_org = [s.cluster.cluster for s in _ml_remediation_executor_stacks(b.ml_stacks) if _cp and not _ml_remediation_executor(s).org_id]
+    assert not _no_org, "forge.Remediation on ${_no_org} renders an executor that exchanges its ServiceAccount token with the control plane for one (org, cluster), and needs the org id. forge records the org nowhere in the project (it is a property of the credential, not of forge.yaml or forge.ControlPlane). Fix: run `forge cloud cluster connect <name> --context ${_no_org[0] if _no_org else '<context>'} --env ${b.env}`, which prints `organization <id>`, and set it: executor = forge.RemediationExecutor {org_id = \"<id>\"}. Or opt out with executor = False (recommend only)"
     _stacks = [[s, _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)] for s in _ml_remediation_executor_stacks(b.ml_stacks)]
     sum([_ml_remediator_stack(p[0], _ml_remediation_executor(p[0]), owner, part_of, _cp, p[1]) for p in _stacks], [])
 }
@@ -3904,7 +3906,7 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
 
 # What act adds (§4.4): the act ClusterRole (patch nodes) and its binding,
 # a Role and RoleBinding in each declared training namespace (delete pods,
-# create pods/eviction, patch jobsets), and the ValidatingAdmissionPolicy
+# patch jobsets), and the ValidatingAdmissionPolicy
 # that narrows those writes to what the executor does, matched on its exact
 # ServiceAccount username and failing closed.
 _ml_remediator_act = lambda s: any, ns: str, labels: {str:str} -> [any] {
@@ -3931,7 +3933,6 @@ _ml_remediator_act = lambda s: any, ns: str, labels: {str:str} -> [any] {
             metadata = {name = ML_REMEDIATION_ACT_ROLE, namespace = tns, labels = labels}
             rules = [
                 {apiGroups = [""], resources = ["pods"], verbs = ["delete"]}
-                {apiGroups = [""], resources = ["pods/eviction"], verbs = ["create"]}
                 {apiGroups = ["jobset.x-k8s.io"], resources = ["jobsets"], verbs = ["patch"]}
             ]
         }

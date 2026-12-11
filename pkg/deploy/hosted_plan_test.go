@@ -110,3 +110,56 @@ func TestClaimableLimitsArePublishedNotCompiled(t *testing.T) {
 		t.Error("Valid must refuse an empty answer and accept the fallback")
 	}
 }
+
+// The claimable plan provisions its own caps whatever is declared, so a
+// workload or database that leaves its size to forge runs at the plan's size
+// instead of being refused for forge's defaults (250m / 1 GiB, 10 GiB). A size
+// someone chose is judged as written, and a control plane that predates the
+// rule (SizesUndeclared false) judges the defaults as declared.
+func TestClaimableSizesWhatIsLeftToForge(t *testing.T) {
+	t.Parallel()
+	caps := ClaimableLimitsFallback()
+	strict := caps
+	strict.SizesUndeclared = false
+	rendered := v1alpha1.Resources{CPURequestMillicores: v1alpha1.DefaultCPUMillicores, MemoryRequestBytes: v1alpha1.DefaultMemoryBytes}
+	chosen := v1alpha1.Resources{CPURequestMillicores: 100, MemoryRequestBytes: 64 * mib}
+	for name, c := range map[string]struct {
+		limits ClaimableLimits
+		in     v1alpha1.Resources
+		want   v1alpha1.Resources
+	}{
+		"nothing declared":           {caps, v1alpha1.Resources{}, caps.Resources()},
+		"the rendered default":       {caps, rendered, caps.Resources()},
+		"a size under the caps":      {caps, chosen, chosen},
+		"a default with a limit":     {caps, v1alpha1.Resources{CPURequestMillicores: 250, MemoryRequestBytes: 1 << 30, MemoryLimitBytes: 1 << 30}, v1alpha1.Resources{CPURequestMillicores: 250, MemoryRequestBytes: 1 << 30, MemoryLimitBytes: 1 << 30}},
+		"an older control plane":     {strict, rendered, rendered},
+		"an older plane, undeclared": {strict, v1alpha1.Resources{}, v1alpha1.Resources{}},
+	} {
+		got := c.limits.SizedWorkload(v1alpha1.WorkloadSpec{Resources: c.in}).Resources
+		if got != c.want {
+			t.Errorf("%s: SizedWorkload(%+v) = %+v, want %+v", name, c.in, got, c.want)
+		}
+	}
+	if err := CheckHostedResourcesWithin(HostedPlanClaimable, caps, caps.SizedWorkload(v1alpha1.WorkloadSpec{Resources: rendered}).Resources); err != nil {
+		t.Errorf("the rendered default, sized, is refused: %v", err)
+	}
+	if err := CheckHostedResourcesWithin(HostedPlanClaimable, strict, strict.SizedWorkload(v1alpha1.WorkloadSpec{Resources: rendered}).Resources); err == nil {
+		t.Error("an older control plane's limits admitted forge's 250m / 1 GiB default")
+	}
+
+	for name, c := range map[string]struct {
+		limits ClaimableLimits
+		in     v1alpha1.ManagedDatabaseSpec
+		want   int32
+	}{
+		"nothing declared":       {caps, v1alpha1.ManagedDatabaseSpec{}, caps.DatabaseDeclaredStorageGiB},
+		"the rendered default":   {caps, v1alpha1.ManagedDatabaseSpec{StorageGiB: v1alpha1.DefaultDatabaseStorageGiB}, caps.DatabaseDeclaredStorageGiB},
+		"a size someone chose":   {caps, v1alpha1.ManagedDatabaseSpec{StorageGiB: 5}, 5},
+		"the default, autogrown": {caps, v1alpha1.ManagedDatabaseSpec{StorageGiB: 10, StorageAutogrow: &v1alpha1.DatabaseStorageAutogrow{MaxGiB: 20}}, 10},
+		"an older control plane": {strict, v1alpha1.ManagedDatabaseSpec{StorageGiB: v1alpha1.DefaultDatabaseStorageGiB}, v1alpha1.DefaultDatabaseStorageGiB},
+	} {
+		if got := c.limits.SizedDatabase(c.in).StorageGiB; got != c.want {
+			t.Errorf("%s: SizedDatabase(%+v).StorageGiB = %d, want %d", name, c.in, got, c.want)
+		}
+	}
+}

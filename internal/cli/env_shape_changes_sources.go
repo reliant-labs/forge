@@ -180,6 +180,11 @@ func sourceChangesDeclarations(ctx context.Context, r changeSourceResolver, fron
 		if err != nil {
 			return nil, fmt.Errorf("frontend %q: %w", fe.Name, err)
 		}
+		// A source's prompt changes name files in the SOURCE repository, at
+		// the commit its frontend ships.
+		if err := decl.ResolvePrompts(dir, origin+":"+changesdecl.FileName); err != nil {
+			return nil, fmt.Errorf("frontend %q: %w", fe.Name, err)
+		}
 		if shape := decl.Shape(); len(shape) > 0 {
 			out = append(out, changesDeclaration{Origin: origin, Changes: shape})
 		}
@@ -284,7 +289,8 @@ func mergeShapeChanges(errOut io.Writer, grade lint.RuleGrade, decls []changesDe
 
 // changeDifference says how b's definition differs from a's ("" when they
 // are the same change). The description and the preview URL are
-// presentation, not the change, so the first declaration's ship.
+// presentation, not the change, so the first declaration's ship; a prompt
+// file's bytes are the change, so they are compared.
 func changeDifference(a, b release.ShapeChange) string {
 	switch {
 	case a.Type != b.Type:
@@ -306,6 +312,11 @@ func changeDifference(a, b release.ShapeChange) string {
 		}
 		if !sameJSON(a.Variants[n], bv) {
 			return fmt.Sprintf("variant %s is %s vs %s", n, a.Variants[n], bv)
+		}
+		// A prompt change's variants name files: the same path in two
+		// repositories is the same change only when the files are the same.
+		if pa, pb := a.Prompts[n], b.Prompts[n]; pa.SHA256 != pb.SHA256 {
+			return fmt.Sprintf("variant %s's prompt file %s differs (sha256 %s vs %s)", n, pa.Path, short(pa.SHA256), short(pb.SHA256))
 		}
 	}
 	return ""

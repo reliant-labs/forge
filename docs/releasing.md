@@ -423,15 +423,15 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   registry), and verifies both. A tag already pushed is never rebuilt.
   Backfill or retry: `gh workflow run release-ml-remediator.yml -f version=vX.Y.Z`.
 - **Verify it** as a consumer: `cosign verify ghcr.io/reliant-labs/forge-ml-remediator@sha256:<d>
-  --certificate-identity-regexp '^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/tags/'
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com`, or
+--certificate-identity-regexp '^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/tags/'
+--certificate-oidc-issuer https://token.actions.githubusercontent.com`, or
   `gh attestation verify oci://ghcr.io/reliant-labs/forge-ml-remediator@sha256:<d> --repo reliant-labs/forge`.
 - **The pin trails by one release.** `ML_REMEDIATOR_IMAGE` in `kcl/base.k`
   is a digest-pinned reference, like `OTEL_COLLECTOR_IMAGE`. The image of
   release N is built from N's tag, so N's own embedded KCL cannot name its
   digest. The workflow attaches `forge-ml-remediator.digest` to the release
   and opens the pin pull request `fix(ml): pin the forge-ml-remediator image
-  of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
+of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
   it. The pin request goes through the normal pipeline. The executor's
   control-plane RPCs are additive within major 1, so an executor one release
   older than the CLI that rendered it is supported.

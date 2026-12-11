@@ -110,6 +110,13 @@ ATTR_CONVENTION = "forge.ai.convention"
 ATTR_CONTENT_CAPTURED = "forge.ai.content.captured"
 ATTR_CONTENT_TRUNCATED = "forge.ai.content.truncated"
 
+# The Forge Change a call ran under (a prompt shipped as a Change): put them
+# on the scope with change_attrs() so the chat span and everything under it
+# can be cut by prompt variant.
+ATTR_CHANGE_KEY = "forge.change.key"
+ATTR_CHANGE_VARIANT = "forge.change.variant"
+ATTR_CHANGE_RUN = "forge.change.run"
+
 # Who a span is for: the keys forge stamps on product events too. Opaque ids
 # only, never an email.
 ATTR_USER_ID = "user.id"

@@ -173,11 +173,12 @@ func TestExpandBundle_SkipsASensitiveRowEvenIfListed(t *testing.T) {
 // wholeCredential reports whether scope can only be a credential of its own
 // shape, never one scope among a bundle's: registry-only, an MCP client's
 // token, a scope that must be bound to one resource, and a daemon's own
-// connection and machine-management credentials.
+// connection and machine-management credentials, and a cluster workload's
+// credential (ClusterFederatable: minted only by its cluster's exchange).
 func wholeCredential(scope Scope) bool {
 	rule, bindable := scopeResourceRules[scope]
 	return RegistryOnly(scope) || IsOAuthClientScope(scope) || (bindable && rule.required) ||
-		scope == ScopeDaemonConnect || scope == ScopeDaemonManage
+		scope == ScopeDaemonConnect || scope == ScopeDaemonManage || ClusterFederatable(scope)
 }
 
 // TestAdminIsEveryMemberAndStandardScopeButWholeCredentials pins admin to its
@@ -353,10 +354,10 @@ func TestNeverOnDaemonAndElevatable(t *testing.T) {
 			never = append(never, scope)
 		}
 	}
-	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse}; !reflect.DeepEqual(never, want) {
+	if want := []Scope{ScopeTokenRead, ScopeTokenWrite, ScopeApprovalsDecide, ScopeRunbooksReview, ScopeSecretUse, ScopeMLRemediate}; !reflect.DeepEqual(never, want) {
 		t.Errorf("NeverOnDaemon = %v, want %v", never, want)
 	}
-	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger, ScopeSecretUse)
+	excluded := SetOf(ScopeDeployWrite, ScopeTokenRead, ScopeTokenWrite, ScopeSourcemapsWrite, ScopeChangesLaunch, ScopeRunbooksReview, ScopeMLLedger, ScopeSecretUse, ScopeMLRemediate)
 	for _, scope := range AllScopes {
 		want := ClassOf(scope) != ClassPersonal && !excluded.Has(scope)
 		if got := Elevatable(scope); got != want {

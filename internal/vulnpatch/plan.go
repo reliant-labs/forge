@@ -31,6 +31,10 @@ type Options struct {
 	// nil reads the repository with git ls-remote, through the Runner
 	// Apply is given.
 	Actions ActionTags
+	// Swift answers which commit a Swift package's release tag names, for a
+	// Package.resolved rewritten in place; nil reads the repository with git
+	// ls-remote, through the Runner Apply is given.
+	Swift SwiftTags
 }
 
 func (o Options) wants(e Ecosystem) bool {
@@ -66,6 +70,7 @@ type Plan struct {
 
 	registry    Registry
 	actionTags  ActionTags
+	swiftTags   SwiftTags
 	commitCache map[string]tagCommit
 	tagCache    map[string][]string
 	digestCache map[string]string
@@ -94,6 +99,8 @@ type plannedBump struct {
 	// written are the refs Apply wrote, for Verify to tell the bumped copy
 	// of a SHA-pinned action from another one.
 	written []string
+	// swift is a SwiftPM bump's pin and how it is moved.
+	swift *swiftBump
 }
 
 // index is every manifest in the tree.
@@ -105,6 +112,7 @@ type index struct {
 	python      []*pyManifest
 	pyOther     []string // Python lockfiles with no patcher (Pipfile.lock, pdm.lock)
 	actions     []*actionFile
+	swift       []*swiftResolved
 }
 
 // skipDirs are never searched for manifests: vendored and installed
@@ -146,6 +154,13 @@ func scan(dir string) (*index, []string, error) {
 				return nil
 			}
 			idx.goMods = append(idx.goMods, m)
+		case "Package.resolved":
+			sr, err := readSwiftResolved(dir, path)
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("%s: unreadable, ignored: %v", relTo(dir, path), err))
+				return nil
+			}
+			idx.swift = append(idx.swift, sr)
 		case "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock":
 			l, err := readJSLockfile(dir, path)
 			if err != nil {
@@ -194,6 +209,7 @@ func NewPlanContext(ctx context.Context, dir string, findings []vulnscan.Finding
 		p.registry = LiveRegistry()
 	}
 	p.actionTags = opts.Actions
+	p.swiftTags = opts.Swift
 	for _, f := range findings {
 		p.add(ctx, f, idx, opts)
 	}
@@ -238,6 +254,11 @@ func (p *Plan) add(ctx context.Context, f vulnscan.Finding, idx *index, opts Opt
 	}
 	if kind == kindActions {
 		p.resolveAction(&r, f, idx, opts, len(p.Results))
+		p.Results = append(p.Results, r)
+		return
+	}
+	if kind == kindSwift {
+		p.resolveSwift(&r, f, idx, opts, len(p.Results))
 		p.Results = append(p.Results, r)
 		return
 	}
@@ -507,6 +528,7 @@ const (
 	kindOS
 	kindPython
 	kindActions
+	kindSwift
 )
 
 // classify says which patcher a package belongs to, from its SBOM type or
@@ -530,6 +552,8 @@ func classify(p vulnscan.Package) (packageKind, Ecosystem) {
 		return kindPython, ""
 	case "github-action", "github":
 		return kindActions, EcosystemActions
+	case "swift":
+		return kindSwift, EcosystemSwiftPM
 	}
 	return kindOther, ""
 }

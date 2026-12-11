@@ -32,8 +32,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
 func releaseForgeScriptPath(t *testing.T) string {
@@ -805,28 +803,6 @@ func TestSemverNextScript(t *testing.T) {
 	cmd := exec.Command("bash", filepath.Join(root, "scripts", "test-semver-next.sh"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("scripts/test-semver-next.sh: %v\n%s", err, out)
-	}
-}
-
-// TestReleaseMLRemediatorScript runs scripts/test-release-ml-remediator.sh,
-// the hermetic test of the steps .github/workflows/release-ml-remediator.yml
-// runs: tag rejection, existing-digest reuse, signature and provenance
-// verified before the digest is attached or pinned, the pin pull request for
-// a stable tag only, and a push whose token is in no command's arguments.
-func TestReleaseMLRemediatorScript(t *testing.T) {
-	testkit.Slow(t, "runs bash, jq and git against a throwaway remote",
-		testkit.Inputs("scripts/release-ml-remediator.sh", "scripts/test-release-ml-remediator.sh",
-			".github/workflows/release-ml-remediator.yml"))
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("jq not on PATH")
-	}
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("bash", filepath.Join(root, "scripts", "test-release-ml-remediator.sh"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("scripts/test-release-ml-remediator.sh: %v\n%s", err, out)
 	}
 }
 

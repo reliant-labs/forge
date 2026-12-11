@@ -118,9 +118,6 @@ type scopeEntry struct {
 	// federation: see FederationOf. The zero value, FederationNone, keeps a
 	// scope away from every CI identity until its row says otherwise.
 	federation Federation
-	// clusterFederatable: see ClusterFederatable. Separate from federation:
-	// a cluster identity is not a CI identity, and no CI rule applies to it.
-	clusterFederatable bool
 }
 
 // The bundle lists a catalog row uses. Each bundle is a superset of the
@@ -252,11 +249,6 @@ var catalog = []scopeEntry{
 	// could trade up for (the runbooks:review rule): a token holding it
 	// approves nothing.
 	{scope: ScopeSecretUse, class: ClassSensitive, neverOnDaemon: true, notElevatable: true},
-	// The ML remediation executor's credential: a machine's, minted by a
-	// cluster workload-identity exchange (ClusterFederatable) for one (org,
-	// cluster). In no bundle, never elevated to on demand, never on a
-	// daemon, and the only scope a cluster identity may be minted.
-	{scope: ScopeMLRemediate, class: ClassStandard, notElevatable: true, neverOnDaemon: true, clusterFederatable: true},
 }
 
 // entryOf returns scope's catalog row.

@@ -437,10 +437,7 @@ Three, each showing something different:
   Kubernetes Event (reason `ForgeRemediation`) on the Node and the JobSet, so
   `kubectl describe` shows what was done even when the control plane never
   heard of it. Reports to the control plane are buffered in memory and
-  replayed after a restart from a copy of each report on an Event on the
-  executor's Lease, in its own namespace. Replay reads that namespace only:
-  Events in workload namespaces (and in `default`, where a Node's land) are
-  writable by tenants, so a report read from one could be forged. No CRD: a CRD is a schema we would
+  replayed from the Events after a restart. No CRD: a CRD is a schema we would
   carry for the life of major 1, for state the cluster already holds. The CRD
   alternative is [decision R6](#10-owner-decisions-decided-2026-12-09).
 

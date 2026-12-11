@@ -383,9 +383,6 @@ func planConnectRBAC(ctx context.Context, opts clusterConnectOptions, target con
 		return rbac, fmt.Errorf("env %q on context %q: %w", opts.Env, target.Context, err)
 	}
 	rbac.Scope, rbac.Plan = opts.Scope, plan
-	if roles, err := declaredRolesOf(render.Stream, target.Context, render.HubUnits); err == nil {
-		rbac.DeclaredRoles = roles
-	}
 	return rbac, nil
 }
 
@@ -563,7 +560,6 @@ func runConnectDryRun(ctx context.Context, opts clusterConnectOptions, name stri
 	}
 	entries, widened := rbacDiff(rbac.grantObjects(), live)
 	writeRBACDiff(out, rbac, source, entries, widened)
-	writeDeclaredRoles(out, rbac.DeclaredRoles)
 
 	fmt.Fprintf(out, "\n[dry-run] would apply to %s:\n\n", target.Context)
 	for _, line := range strings.Split(strings.TrimRight(rbac.bootstrapManifests(), "\n"), "\n") {

@@ -457,13 +457,6 @@ var removals = []removal{
 				Context: kubernetesNoun,
 			},
 			{
-				Name:    "Kubernetes permissions in the executor wire contract",
-				Reason:  "The executor reports its ServiceAccount's SelfSubjectRulesReview permissions, not application authorization. The JSON field and its wire-contract assertion must retain that spelling.",
-				Token:   regexp.MustCompile(`\brbac\b`),
-				Context: regexp.MustCompile(`json:"rbac"|for _, k := range \[\]string`),
-				Paths:   []string{"internal/mlremediator/cp.go", "internal/mlremediator/executor_test.go"},
-			},
-			{
 				Name:   "Kubernetes permissions in the ML remediation proposal",
 				Reason: "The proposal describes the in-cluster executor's ServiceAccount permissions and rendered Roles/ClusterRoles, not application authorization. Its tables, links and wrapped prose name RBAC without a Kubernetes noun on every line. Scoped to that token in this proposal; application policy hooks remain guarded.",
 				Token:  regexp.MustCompile(`(?i)\brbac\b`),
@@ -2192,20 +2185,6 @@ var removals = []removal{
 			regexp.MustCompile(`\b(?:Docker|Deploy)\.Registry\b|\bEffectiveRegistry\b`),
 		},
 		Allowances: []allowance{
-			{
-				Name:    "ML remediator image release script and Docker buildx",
-				Reason:  "This standalone image-release script takes a version and repository; it does not invoke forge build. Docker buildx's boolean --push is followed by its build context, not a forge registry override.",
-				Token:   regexp.MustCompile(`--push\s+["<]`),
-				Context: regexp.MustCompile(`scripts/build-ml-remediator-image\.sh --push|--metadata-file "\$meta" --push "\$ctx"|"\$build" --push "\$tag" "\$IMAGE"`),
-				Paths:   []string{"scripts/build-ml-remediator-image.sh", "scripts/release-ml-remediator.sh", ".github/workflows/release-ml-remediator.yml"},
-			},
-			{
-				Name:    "ML remediator image release script's test",
-				Reason:  "The hermetic test of scripts/release-ml-remediator.sh asserts the argv its stub image build received: the build script's own version argument, not a forge registry override.",
-				Token:   regexp.MustCompile(`--push v1\.`),
-				Context: regexp.MustCompile(`called "\^build --push v1\.2\.3 \$image`),
-				Paths:   []string{"scripts/test-release-ml-remediator.sh"},
-			},
 			{
 				Name: "the migration that removes the helper, and its tests",
 				Reason: "MigrateRegistryHelper / CheckRegistryHelper exist to find and rewrite " +

@@ -14,10 +14,14 @@ func doctorSpanRow(service string, spans, versioned, inEnv, otherEnvs int, other
 	return []any{service, jn(fmt.Sprint(spans)), jn(fmt.Sprint(versioned)), jn(fmt.Sprint(inEnv)), jn(fmt.Sprint(otherEnvs)), otherEnv, sdk}
 }
 
+type doctorLogCounts struct {
+	logs, errs, groupable, traced, events, versioned, inEnv, otherEnvs int
+}
+
 // doctorLogRow is one service's row of the logs statement.
-func doctorLogRow(service string, logs, errs, groupable, traced, events, versioned, inEnv, otherEnvs int, otherEnv, sdk string) []any {
+func doctorLogRow(service string, counts doctorLogCounts, otherEnv, sdk string) []any {
 	n := func(i int) json.Number { return jn(fmt.Sprint(i)) }
-	return []any{service, n(logs), n(errs), n(groupable), n(traced), n(events), n(versioned), n(inEnv), n(otherEnvs), otherEnv, sdk}
+	return []any{service, n(counts.logs), n(counts.errs), n(counts.groupable), n(counts.traced), n(counts.events), n(counts.versioned), n(counts.inEnv), n(counts.otherEnvs), otherEnv, sdk}
 }
 
 var doctorSpanCols = []obsbackend.Column{{Name: "service"}, {Name: "spans"}, {Name: "versioned"}, {Name: "in_env"}, {Name: "other_envs"}, {Name: "other_env"}, {Name: "sdk_language"}}
@@ -65,11 +69,11 @@ func TestObsDoctorJudgesEachServicesTier(t *testing.T) {
 		},
 		[][]any{
 			// api: errors with exception.type and a trace id, events, release attrs: tier 3.
-			doctorLogRow("api", 60, 5, 5, 5, 3, 60, 60, 0, "", "python"),
+			doctorLogRow("api", doctorLogCounts{60, 5, 5, 5, 3, 60, 60, 0}, "", "python"),
 			// worker: ERROR records, but only message text and no trace id.
-			doctorLogRow("worker", 20, 4, 0, 0, 0, 20, 20, 0, "", "nodejs"),
+			doctorLogRow("worker", doctorLogCounts{20, 4, 0, 0, 0, 20, 20, 0}, "", "nodejs"),
 			// web: bridged and traced, but deployment.environment.name is "production", not the env.
-			doctorLogRow("web", 10, 2, 2, 2, 0, 10, 0, 1, "production", "ruby"),
+			doctorLogRow("web", doctorLogCounts{10, 2, 2, 2, 0, 10, 0, 1}, "production", "ruby"),
 		},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
@@ -146,7 +150,7 @@ func TestObsDoctorJudgesEachServicesTier(t *testing.T) {
 func TestObsDoctorNoErrorLogsIsUnprovenNotPassed(t *testing.T) {
 	sr := doctorRunner(
 		[][]any{doctorSpanRow("api", 10, 10, 10, 0, "", "python")},
-		[][]any{doctorLogRow("api", 8, 0, 0, 0, 0, 8, 8, 0, "", "python")},
+		[][]any{doctorLogRow("api", doctorLogCounts{8, 0, 0, 0, 0, 8, 8, 0}, "", "python")},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
 	if err != nil {
@@ -166,7 +170,7 @@ func TestObsDoctorNoErrorLogsIsUnprovenNotPassed(t *testing.T) {
 func TestObsDoctorUnnamedServiceAndLogsOnly(t *testing.T) {
 	sr := doctorRunner(
 		[][]any{doctorSpanRow("unknown_service:node", 5, 5, 5, 0, "", "nodejs")},
-		[][]any{doctorLogRow("cron", 3, 1, 1, 0, 0, 3, 3, 0, "", "")},
+		[][]any{doctorLogRow("cron", doctorLogCounts{3, 1, 1, 0, 0, 3, 3, 0}, "", "")},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
 	if err != nil {
@@ -205,7 +209,7 @@ func TestObsDoctorEmptyEnvSaysSoAndPointsAtInit(t *testing.T) {
 func TestObsDoctorHumanOutput(t *testing.T) {
 	sr := doctorRunner(
 		[][]any{doctorSpanRow("api", 10, 0, 0, 0, "", "python")},
-		[][]any{doctorLogRow("api", 4, 1, 1, 1, 0, 0, 0, 0, "", "python")},
+		[][]any{doctorLogRow("api", doctorLogCounts{4, 1, 1, 1, 0, 0, 0, 0}, "", "python")},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev")
 	if err != nil {

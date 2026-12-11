@@ -47,11 +47,63 @@ func declaredOutputKey(workload, rel string) string {
 // Version is the file's path relative to the build's working directory: how
 // a consumer asks for it within the release, and stable from one release to
 // the next, so comparing two releases reports a file only when its bytes
-// changed.
-func harvestDeclaredOutputs(ctx context.Context, projectDir string, entities *KCLEntities) (out map[string]release.Artifact, missing []string, err error) {
-	out = map[string]release.Artifact{}
+// changed. An output that declares a version_cmd or uri_cmd has them run when
+// stamp is non-nil (a release cut): the version it prints replaces the path,
+// and the URI is recorded beside it (stampDeclaredOutput). stamp is nil for a
+// plain build, which records nothing and so runs nothing.
+func harvestDeclaredOutputs(ctx context.Context, projectDir string, entities *KCLEntities, stamp *declaredOutputStamp) (out map[string]release.Artifact, missing []string, err error) {
+	files, missing, err := matchDeclaredOutputs(ctx, projectDir, entities)
+	if err != nil {
+		return nil, nil, err
+	}
+	out = make(map[string]release.Artifact, len(files))
+	for _, f := range files {
+		sum, size, err := sha256FileSize(f.abs())
+		if err != nil {
+			return nil, nil, fmt.Errorf("workload %s: output %s: %w", f.Workload, f.Rel, err)
+		}
+		art := release.Artifact{
+			Kind:      release.KindFile,
+			Mode:      release.ModeShared,
+			Version:   f.Rel,
+			Integrity: sum,
+			Size:      size,
+		}
+		if f.Output.Platform != "" {
+			art.Platforms = []string{f.Output.Platform}
+		}
+		if stamp != nil {
+			if art, err = stamp.apply(ctx, f, art); err != nil {
+				return nil, nil, err
+			}
+		}
+		out[f.key()] = art
+	}
+	return out, missing, nil
+}
+
+// declaredOutputFile is one file a workload's declared output matched.
+type declaredOutputFile struct {
+	Workload string
+	Output   BuildOutput
+	// Dir is the build's working directory (buildOutputsDir), absolute.
+	Dir string
+	// Rel is the file, slash-separated and relative to Dir.
+	Rel string
+}
+
+// key is the file's ledger key (declaredOutputKey).
+func (f declaredOutputFile) key() string { return declaredOutputKey(f.Workload, f.Rel) }
+
+// abs is the file on disk.
+func (f declaredOutputFile) abs() string { return filepath.Join(f.Dir, filepath.FromSlash(f.Rel)) }
+
+// matchDeclaredOutputs resolves every declared output of the env's workloads
+// to the files it matches, without reading them. missing and err are
+// harvestDeclaredOutputs'.
+func matchDeclaredOutputs(ctx context.Context, projectDir string, entities *KCLEntities) (files []declaredOutputFile, missing []string, err error) {
 	if entities == nil {
-		return out, nil, nil
+		return nil, nil, nil
 	}
 	for _, w := range entities.Workloads {
 		if len(w.Build.Outputs) == 0 {
@@ -62,35 +114,36 @@ func harvestDeclaredOutputs(ctx context.Context, projectDir string, entities *KC
 			return nil, nil, fmt.Errorf("workload %s: outputs: %w", w.Name, err)
 		}
 		for _, o := range w.Build.Outputs {
-			files, err := buildtarget.MatchOutputs(dir, o.Path)
+			matched, err := buildtarget.MatchOutputs(dir, o.Path)
 			if err != nil {
 				return nil, nil, fmt.Errorf("workload %s: %w", w.Name, err)
 			}
-			if len(files) == 0 {
+			if len(matched) == 0 {
 				missing = append(missing, fmt.Sprintf("%s: %s (in %s)", w.Name, o.Path, dir))
 				continue
 			}
-			for _, rel := range files {
-				sum, size, err := sha256FileSize(filepath.Join(dir, filepath.FromSlash(rel)))
-				if err != nil {
-					return nil, nil, fmt.Errorf("workload %s: output %s: %w", w.Name, rel, err)
-				}
-				art := release.Artifact{
-					Kind:      release.KindFile,
-					Mode:      release.ModeShared,
-					Version:   rel,
-					Integrity: sum,
-					Size:      size,
-				}
-				if o.Platform != "" {
-					art.Platforms = []string{o.Platform}
-				}
-				out[declaredOutputKey(w.Name, rel)] = art
+			for _, rel := range matched {
+				files = append(files, declaredOutputFile{Workload: w.Name, Output: o, Dir: dir, Rel: rel})
 			}
 		}
 	}
 	sort.Strings(missing)
-	return out, missing, nil
+	return files, missing, nil
+}
+
+// declaredOutputFiles is matchDeclaredOutputs keyed by ledger key, for a
+// reader that starts from a release's artifacts (the SBOM step). A
+// declaration it cannot evaluate yields no entry: the cut already refused it.
+func declaredOutputFiles(ctx context.Context, projectDir string, entities *KCLEntities) map[string]declaredOutputFile {
+	files, _, err := matchDeclaredOutputs(ctx, projectDir, entities)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]declaredOutputFile, len(files))
+	for _, f := range files {
+		out[f.key()] = f
+	}
+	return out
 }
 
 // buildOutputsDir is the directory a workload's declared outputs are relative
@@ -130,7 +183,7 @@ func errMissingDeclaredOutputs(version string, missing []string) error {
 // refusal: the build succeeded, so a declared output that matched nothing is
 // reported, not fatal — the next `--release` build is where it would refuse.
 func warnMissingDeclaredOutputs(ctx context.Context, w io.Writer, projectDir string, entities *KCLEntities) {
-	_, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities)
+	_, missing, err := matchDeclaredOutputs(ctx, projectDir, entities)
 	if err != nil {
 		fmt.Fprintf(w, "[build]   Warning: could not check the declared build outputs: %v\n", err)
 		return

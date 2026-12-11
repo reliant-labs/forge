@@ -46,13 +46,14 @@ forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL"
 | Ruby | `gem install opentelemetry-sdk opentelemetry-exporter-otlp opentelemetry-instrumentation-all` | `OpenTelemetry::SDK.configure { \|c\| c.use_all }` in an initializer |
 | Go | `go.opentelemetry.io/otel`, `otlptracehttp`, `otlpmetrichttp`, `otelhttp` / `otelgrpc` | wrap the handlers; or use `forge/pkg/observe`, which reads the same variables |
 
-Every SDK above reads the variables; nothing forge-specific goes in the code. The ingest token is a server-side secret: never ship it to a browser or a mobile app.
+Every SDK above reads the variables; nothing forge-specific goes in the code. The full recipe per runtime (logs for issues, release stamping, events; Deno, PHP, Swift, Android, React Native, Supabase Edge and Cloudflare Workers too) is `observability/instrument/<runtime>`. The ingest token is a server-side secret: never ship it to a browser or a mobile app.
 
 An LLM or agent app coming from Langfuse, Helicone, OpenLLMetry or OpenInference: the same variables, plus what normalises and what does not yet, in `observability/llm-migration`.
 
 ## The contract forge's own apps follow (follow it and every view lights up)
 
-- **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`). Issues are grouped from those exception events.
+- **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`).
+- **Issues come from log records, not span events:** a record at ERROR or above, with `exception.*` and, where the SDK can stamp it, `code.function.name` (or a pinned `error.group`). A span's recorded exception alone never makes an issue, so export logs (below). The grouping key and each runtime's recipe: `observability/instrument`.
 - **Logs:** JSON lines with `trace_id` / `span_id` when a span is active (the SDK's log bridge does it), severity in the standard field. Export logs over OTLP (`OTEL_LOGS_EXPORTER=otlp`) when no agent already ships stdout: never both, or every line ships twice.
 - **Metrics:** the SDK's HTTP/RPC server duration histograms are enough for the RED dashboards; runtime metrics are a bonus.
 - **Never** set attributes under `reliant.*`: the collector deletes them and stamps its own from the token.

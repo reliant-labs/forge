@@ -34,11 +34,14 @@ const mlSparePrepullImage = "docker.io/library/busybox@sha256:73aaf090f3d85aa34e
 //   - the forge.Spares render (forge.render of a real MLStack, applied as
 //     rendered) holds one whole node with an admitted placeholder pod,
 //     its run image pre-pulled as an image volume;
+//
 //   - a gang JobSet in the same queue whose two pods each need a whole node
 //     runs on the other two;
+//
 //   - after one JobSet node is cordoned and its pod deleted (what the
 //     executor's replace does), the JobSet restarts and its pod binds on
 //     the spare's node within seconds, preempting the placeholder;
+//
 //   - the Deployment re-creates the placeholder, which stays Pending, and
 //     mlrecs reports spares-depleted from a discovery snapshot.
 //

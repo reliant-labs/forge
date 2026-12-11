@@ -73,6 +73,7 @@ name as a constant. A semver-1 contract: a name is never renamed in place.
 | `forge.ai.workflow.ref`, `forge.ai.workflow.trigger`, `forge.ai.parent_run_id` | workflow segment | |
 | `forge.ai.node.id` (flows down), `forge.ai.node.type`, `forge.ai.node.iteration` | node | |
 | `forge.ai.cost.usd` | model call | the REPORTED cost, never an estimate |
+| `forge.change.key`, `forge.change.variant`, `forge.change.run` | every span under a Forge Change (a prompt shipped as a change), via the scope: `ChangeAttrs` | which prompt variant served the call (`observability/changes`) |
 | `user.id`, `org.id` | any | opaque ids, the keys product analytics uses |
 | `error.type` | any failed or cancelled span | `canceled` is not a failure |
 

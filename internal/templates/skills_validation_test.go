@@ -431,6 +431,7 @@ var knownDotForgeEntries = map[string]bool{
 	"logs":                  true, // forge env up writes per-service logs to .forge/logs/<env>/<name>.log
 	"evals":                 true, // forge ml eval run saves results to .forge/evals/<env>/<suite>/
 	"tests":                 true, // forge test begin writes run artifacts to .forge/tests/runs/<id>/ (internal/testcapture.Begin)
+	"gates":                 true, // forge gate run writes gate documents to .forge/gates/<name>.json (cli.defaultGateRunPath)
 	"ci":                    true, // forge ci gate's per-check logs, .forge/ci/<lane>/<check>.log when git does not ignore tmp/ (cli.gateLogDir)
 	"observability":         true, // forge env up renders the local forwarder's pipeline into .forge/observability/forwarder.yaml (clickstack.ForwarderConfigDir)
 	"identity":              true, // forge env up writes a host-run managed identity's non-secret outputs to .forge/identity/<name>.json (internal/cli/up_identity.go)
@@ -1122,6 +1123,8 @@ func TestSkillsValidatorsCatchKnownBadClaims(t *testing.T) {
 	for _, good := range []string{
 		".forge/tests/runs/",
 		".forge/tests/runs/<id>/",
+		".forge/gates/<name>.json",
+		".forge/gates/sims.json",
 		"pkg/app/bootstrap.go",
 		"pkg/app/testing.go",
 		"pkg/config/config_gen.go",

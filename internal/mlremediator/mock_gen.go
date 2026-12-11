@@ -99,6 +99,83 @@ func (m *MockControlPlane) ReportCalls() []MockControlPlaneReportCall {
 // Compile-time check.
 var _ ControlPlane = (*MockControlPlane)(nil)
 
+// forge:section MockLedger
+// forge:hash=3e5aeef3ce9bbbd73e0fd7a984ac8416ba36eb2f1f53fead05554840fe5622bf
+
+// MockLedger is a test mock for the Ledger interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockLedger.<Method>Func not set" error.
+type MockLedger struct {
+	contractkit.Recorder
+	CheckpointsFunc func(context.Context, string) ([]LedgerCheckpoint, error)
+	RewindFunc      func(context.Context, RewindRequest) (Rewound, error)
+}
+
+// Checkpoints records the call and delegates to CheckpointsFunc when set.
+func (m *MockLedger) Checkpoints(ctx context.Context, runUID string) ([]LedgerCheckpoint, error) {
+	m.Recorder.Record("Checkpoints", ctx, runUID)
+	if m.CheckpointsFunc != nil {
+		return m.CheckpointsFunc(ctx, runUID)
+	}
+	return nil, contractkit.MockNotSet("MockLedger", "Checkpoints")
+}
+
+// Rewind records the call and delegates to RewindFunc when set.
+func (m *MockLedger) Rewind(ctx context.Context, r RewindRequest) (Rewound, error) {
+	m.Recorder.Record("Rewind", ctx, r)
+	if m.RewindFunc != nil {
+		return m.RewindFunc(ctx, r)
+	}
+	return Rewound{}, contractkit.MockNotSet("MockLedger", "Rewind")
+}
+
+// MockLedgerCheckpointsCall is one recorded call of MockLedger.Checkpoints, one
+// field per parameter.
+type MockLedgerCheckpointsCall struct {
+	Ctx    context.Context
+	RunUID string
+}
+
+// CheckpointsCalls returns every recorded Checkpoints call, oldest first, with
+// its arguments typed. It reads the same log as Calls("Checkpoints").
+func (m *MockLedger) CheckpointsCalls() []MockLedgerCheckpointsCall {
+	var out []MockLedgerCheckpointsCall
+	for _, c := range m.Recorder.Calls("Checkpoints") {
+		var r MockLedgerCheckpointsCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.RunUID, _ = c.Args[1].(string)
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockLedgerRewindCall is one recorded call of MockLedger.Rewind, one
+// field per parameter.
+type MockLedgerRewindCall struct {
+	Ctx context.Context
+	R   RewindRequest
+}
+
+// RewindCalls returns every recorded Rewind call, oldest first, with
+// its arguments typed. It reads the same log as Calls("Rewind").
+func (m *MockLedger) RewindCalls() []MockLedgerRewindCall {
+	var out []MockLedgerRewindCall
+	for _, c := range m.Recorder.Calls("Rewind") {
+		var r MockLedgerRewindCall
+		r.Ctx, _ = c.Args[0].(context.Context)
+		r.R, _ = c.Args[1].(RewindRequest)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Compile-time check.
+var _ Ledger = (*MockLedger)(nil)
+
 // forge:section MockService
 // forge:hash=91a00724b25ddccb4138483f376627cc9297b4c7593f826aab3dce3001070093
 

@@ -8,10 +8,10 @@ import platform
 import sys
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, Mapping, Optional, Union
+from typing import Any, Dict, Iterator, Mapping, Optional, Tuple, Union
 
 from . import _attrs as A
-from ._checkpoint import CheckpointStore
+from ._checkpoint import CheckpointStore, skip_data_range
 from ._ledger import config_from_env as ledger_config
 from ._identity import Identity, resolve
 from ._setup import Instruments, Providers, emit_log, resolve_providers
@@ -211,6 +211,16 @@ class Run:
             )
 
     # -- checkpoints ---------------------------------------------------------
+
+    @property
+    def skip_data(self) -> Optional[Tuple[int, int]]:
+        """The steps whose data this attempt skips, ``(from, to)``: after
+        resuming from the checkpoint at step ``from``, advance the data
+        iterator past what steps from+1 through ``to`` consumed, then train on.
+        Set by ML remediation's rewind past a loss spike
+        (``FORGE_SKIP_DATA``, for the attempt ``FORGE_RESUME_ATTEMPT``
+        names); None otherwise."""
+        return skip_data_range(self.identity.attempt)
 
     def _make_store(self) -> CheckpointStore:
         return CheckpointStore(

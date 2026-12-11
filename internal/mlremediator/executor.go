@@ -75,6 +75,11 @@ type Executor struct {
 	// (default 2s); PullBackoff the wait after a failed pull (default 10s).
 	Debounce    time.Duration
 	PullBackoff time.Duration
+	// Replan is how often the executor plans with no cluster change and
+	// no pull (default 30s): a rule's `after` (node_lost after 5m) becomes
+	// eligible by the clock alone, so a quiet cluster, or an executor with
+	// no control plane, must still replan once the deadline passes.
+	Replan time.Duration
 	// Act carries out the plan's actions in mode act (act.go); nil plans
 	// and reports only.
 	Act func(ctx context.Context, res mlremediate.Result, work Work) []Report
@@ -175,7 +180,7 @@ func served(d discovery.DiscoveryInterface, gvk schema.GroupVersionKind) bool {
 func (e *Executor) Watched() []schema.GroupVersionKind { return e.crds }
 
 // Start runs until ctx ends: replays the local record, then plans on every
-// debounced change and every pull, and flushes reports.
+// debounced change, every pull and every Replan tick, and flushes reports.
 func (e *Executor) Start(ctx context.Context) error {
 	if e.trigger == nil {
 		if err := e.Init(ctx); err != nil {
@@ -201,6 +206,12 @@ func (e *Executor) Start(ctx context.Context) error {
 	if debounce <= 0 {
 		debounce = 2 * time.Second
 	}
+	replan := e.Replan
+	if replan <= 0 {
+		replan = 30 * time.Second
+	}
+	tick := time.NewTicker(replan)
+	defer tick.Stop()
 	// Start returns only once the pull loop has: nothing of the executor
 	// runs after the manager stops it.
 	var wg sync.WaitGroup
@@ -213,6 +224,7 @@ func (e *Executor) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-e.trigger:
+		case <-tick.C:
 		}
 		select {
 		case <-ctx.Done():

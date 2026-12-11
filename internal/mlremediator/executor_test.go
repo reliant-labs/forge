@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -520,4 +521,45 @@ func TestLoadPolicy(t *testing.T) {
 	if _, err := LoadPolicy(bad); err == nil {
 		t.Error("an invalid policy loaded")
 	}
+}
+
+// A rule's `after` elapses by the clock alone: with no control plane and no
+// cluster change after the fault, the executor still replans once the
+// deadline passes and proposes.
+func TestStart_ReplansOnAQuietClusterOnceAfterElapses(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	bad := gpuNode("a", true)
+	bad.Status.Conditions[1].LastTransitionTime = metav1.NewTime(t0)
+	e, _ := newTestExecutor(t, &stubCP{}, bad, gpuNode("b", false), runPod("w-0", "a"))
+	e.Policy.Rules[0].After = "5m"
+	// reads counts the clock's reads: the first is Start's own first plan.
+	var now, reads atomic.Int64
+	now.Store(t0.Add(time.Minute).UnixNano())
+	e.Now = func() time.Time { reads.Add(1); return time.Unix(0, now.Load()).UTC() }
+	e.CP = &Client{} // offline: the pull loop ends at once
+	e.Debounce, e.Replan = time.Millisecond, 5*time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = e.Start(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	planned := func() bool {
+		for _, r := range e.History() {
+			if r.Transition == TransitionProposed {
+				return true
+			}
+		}
+		return false
+	}
+	// Start's first plan reads the clock at minute 1, before the deadline:
+	// nothing proposed.
+	testkit.Eventually(t, "Start's first plan", func() bool { return reads.Load() > 0 })
+	if planned() {
+		t.Fatal("proposed before the rule's after elapsed")
+	}
+	// Minute 6: no Kubernetes event and no pull follow; only the Replan
+	// tick plans again.
+	now.Store(t0.Add(6 * time.Minute).UnixNano())
+	testkit.Eventually(t, "a proposal once after elapsed", planned)
 }

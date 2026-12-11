@@ -69,6 +69,7 @@ func run() error {
 	printVersion := flag.Bool("version", false, "print the version and exit")
 	debounce := flag.Duration("debounce", 2*time.Second, "how long a burst of cluster changes is gathered before planning")
 	pullBackoff := flag.Duration("pull-backoff", 10*time.Second, "the wait after a failed pull from the control plane")
+	replan := flag.Duration("replan", 30*time.Second, "how often to plan with no cluster change, so a rule's `after` elapses on a quiet cluster")
 	flag.Parse()
 	if *printVersion {
 		fmt.Println(version())
@@ -108,7 +109,7 @@ func run() error {
 			KeyOnly: os.Getenv("FORGE_ML_REMEDIATOR_CREDENTIAL") == "key",
 			// Above the server's 25 s long poll.
 			HTTP: &http.Client{Timeout: 40 * time.Second}},
-		Debounce: *debounce, PullBackoff: *pullBackoff,
+		Debounce: *debounce, PullBackoff: *pullBackoff, Replan: *replan,
 		Log: log,
 	}
 	ctx := ctrl.SetupSignalHandler()

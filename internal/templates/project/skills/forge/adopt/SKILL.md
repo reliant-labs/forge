@@ -16,6 +16,9 @@ and every step can be the last.
 Already adopted (a `forge.yaml` and `deploy/kcl` declaring the app's
 Dockerfile)? Your path is `adopt/deploy`, the tiers after Tier 1.
 
+This menu as a ladder of rungs, and a playbook per shape: `adopt/any-stack`
+(Supabase, mobile, Rails/Django/Node, strangler, data/ML jobs).
+
 An env needs no KCL: `deploy/envs/<env>.yaml` is an **env document**, the
 same declaration in plain YAML, validated against `forge project schema env`;
 a monitoring-only env is five lines (`observability/monitoring-only`, and

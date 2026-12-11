@@ -134,38 +134,118 @@ func lastLine(s, fallback string) string {
 // ledger-only env (a control plane that converges nothing forge applies), it
 // judges vuln_gate and provenance_sbom from the control plane's findings. It
 // returns the gates the checks record on the promotion.
-func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string, ledger envLedger, in promotionCheckInput) ([]release.Gate, error) {
+//
+// It also returns the env's declared eval suites as the plan shows them
+// (planEvalGates): display-first, each blocking only where the env opts in.
+// An env whose control plane judges its promotions is not rendered here, so
+// its plan carries no eval section.
+func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string, ledger envLedger, in promotionCheckInput) ([]release.Gate, []promotePlanEval, error) {
 	if ledger.Hosted && !ledger.ledgerOnly() {
 		// The control plane judges it, in the promotion's transaction.
-		return nil, nil
+		return nil, nil, nil
 	}
 	entities, err := RenderKCL(ctx, projectDir, in.Env)
 	if err != nil || entities == nil {
 		// The deploy renders the env again and reports its own error; a
 		// policy that cannot be read here is one the plan cannot show either.
-		return nil, nil //nolint:nilerr // the plan reports a render failure on its own terms
+		return nil, nil, nil //nolint:nilerr // the plan reports a render failure on its own terms
 	}
+	evals := planEvalGates(entities.Evals, entities.DeliveryPolicy, in.Gates)
 	if ledger.Hosted {
 		// A ledger-only env (forge applies, the control plane converges
 		// nothing): vuln_gate and provenance_sbom from the control plane's
 		// findings (vuln_gate_promote.go's header). Its required gates and
 		// approval hook stay the control plane's, as for every hosted env.
-		return checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
+		gates, err := checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
+		return gates, evals, err
 	}
 	// The vulnerability checks first: a release they refuse is refused
 	// before the approval hook asks anyone about it, and the hook sees
 	// their verdict among the gates it is sent.
 	vulnGates, err := checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	withVuln := in
 	withVuln.Gates = append(append([]release.Gate{}, in.Gates...), vulnGates...)
 	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withVuln, askApprovalHook)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return append(vulnGates, gates...), nil
+	return append(vulnGates, gates...), evals, nil
+}
+
+// promotePlanEval is one declared eval suite on the promotion plan
+// (decision 9: offline eval gates are displayed first and block per env only
+// on opt-in).
+type promotePlanEval struct {
+	Suite string `json:"suite"`
+	Gate  string `json:"gate"`
+	// Mode is how the gate weighs on this promotion: "display" (the env
+	// does not name it in delivery_policy.required_gates: shown, never
+	// blocks), "audit" (required, recorded, admits) or "enforce" (required:
+	// a missing or failing verdict refuses the promotion).
+	Mode string `json:"mode"`
+	// Status is the verdict this promotion carries for the gate (--gate):
+	// passed, failed or error, or "missing" when it carries none.
+	Status  string `json:"status"`
+	Summary string `json:"summary,omitempty"`
+}
+
+// The eval gate modes on the plan.
+const (
+	evalGateDisplay = "display"
+	evalGateMissing = "missing"
+)
+
+// planEvalGates is the plan's eval section: every declared suite, how the
+// env weighs its gate, and the verdict the promotion carries for it.
+func planEvalGates(suites []EvalSuiteEntity, pol *release.ShapeDeliveryPolicy, gates []release.Gate) []promotePlanEval {
+	if len(suites) == 0 {
+		return nil
+	}
+	required := map[string]string{}
+	if pol != nil && pol.RequiredGates != nil && pol.RequiredGates.Mode != release.DeliveryOff {
+		for _, n := range pol.RequiredGates.Names {
+			required[n] = string(pol.RequiredGates.Mode)
+		}
+	}
+	out := make([]promotePlanEval, 0, len(suites))
+	for _, s := range suites {
+		gate := s.Gate
+		if gate == "" {
+			gate = evalGatePrefix + s.Name
+		}
+		e := promotePlanEval{Suite: s.Name, Gate: gate, Mode: evalGateDisplay, Status: evalGateMissing}
+		if m, ok := required[gate]; ok {
+			e.Mode = m
+		}
+		for _, g := range gates {
+			if g.Name == gate {
+				e.Status, e.Summary = string(g.Status), g.Summary
+				break
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// renderPlanEvals prints the plan's eval lines.
+func renderPlanEvals(out io.Writer, evals []promotePlanEval) {
+	for _, e := range evals {
+		weight := "display only (not in delivery_policy.required_gates)"
+		if e.Mode != evalGateDisplay {
+			weight = "required, " + e.Mode
+		}
+		status := e.Status
+		if e.Summary != "" {
+			status += ": " + e.Summary
+		} else if e.Status == evalGateMissing {
+			status = "no verdict (pass --gate <" + Name() + " evals check --json output>)"
+		}
+		fmt.Fprintf(out, "  evals     %s %s — %s\n", e.Gate, weight, status)
+	}
 }
 
 // judgePromotionPolicy is the checks themselves: required gates first (they

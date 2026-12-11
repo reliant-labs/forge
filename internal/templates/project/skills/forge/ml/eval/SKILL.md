@@ -6,7 +6,14 @@ description: "Eval suites as a promotion gate: declare `forge.EvalSuite` on the 
 # Eval suites: `forge ml eval`
 
 An eval suite is the test suite of a model release. It is **display-only**
-until an env names it as a gate.
+until an env names it as a gate: every declared suite is a line on the
+promotion plan (`evals[]`), and it blocks only where `required_gates` names it.
+
+`forge evals run / check / record` is the general verb for the same suites:
+it also evaluates an LLM app's release (`--release`) or a Change variant
+(`--change key=variant`), runs an `exec` harness here instead of a Job, and
+versions datasets (`forge evals dataset digest|add`). Load
+`observability/ai/evals` for that side.
 
 ```kcl
 evals = [forge.EvalSuite {

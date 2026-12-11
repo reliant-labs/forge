@@ -257,7 +257,122 @@ func TestParseRefusesABadPreviewURL(t *testing.T) {
 		}
 	}
 	if _, err := Parse(FileName, []byte(doc("https://example.com/?v={variant}\n    url: x"))); err == nil ||
-		!strings.Contains(err.Error(), `unknown field "url" (expected description, type, default, variants, preview_url)`) {
+		!strings.Contains(err.Error(), `unknown field "url" (expected description, type, default, variants, preview_url, prompts)`) {
 		t.Errorf("an unknown field does not list preview_url: %v", err)
+	}
+}
+
+const promptExample = `version: 1
+changes:
+  support-system-prompt:
+    type: json
+    prompts: true
+    default: v3
+    variants:
+      v3: {prompt: prompts/support/v3.md, model: claude-sonnet-5, temperature: 0.2}
+      v4: {prompt: prompts/support/v4.md, model: claude-sonnet-5, temperature: 0.2}
+`
+
+// TestLoadResolvesPromptFiles: a prompt change's variants name files the
+// release carries; Load content-addresses each one into the shape.
+func TestLoadResolvesPromptFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(FileName, promptExample)
+	write("prompts/support/v3.md", "You are a support agent.\n")
+	write("prompts/support/v4.md", strings.Repeat("You are a careful support agent. ", 400)) // > 8 KiB
+	d, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := d.Shape()["support-system-prompt"]
+	if len(sc.Prompts) != 2 || sc.Prompts["v3"].Path != "prompts/support/v3.md" || sc.Prompts["v4"].Bytes <= release.MaxChangeValueBytes {
+		t.Fatalf("prompts = %+v", sc.Prompts)
+	}
+	if len(sc.Prompts["v3"].SHA256) != 64 {
+		t.Fatalf("v3 digest = %q", sc.Prompts["v3"].SHA256)
+	}
+	if err := (release.Shape{Kind: release.EnvSelfManaged, Changes: d.Shape()}).Validate(); err != nil {
+		t.Fatalf("the shape a prompt change makes does not validate: %v", err)
+	}
+
+	// A changed file is a new digest; a missing one is refused with its line.
+	before := sc.Prompts["v3"].SHA256
+	write("prompts/support/v3.md", "You are a terse support agent.\n")
+	d, err = Load(dir)
+	if err != nil || d.Shape()["support-system-prompt"].Prompts["v3"].SHA256 == before {
+		t.Fatalf("an edited prompt kept its digest: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "prompts", "support", "v4.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), `changes.yaml:3: change "support-system-prompt": variant "v4"`) || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("a missing prompt file: %v", err)
+	}
+}
+
+func TestParseRefusesABadPromptChange(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"not json": {`version: 1
+changes:
+  p:
+    type: string
+    prompts: true
+    default: a
+    variants:
+      a: prompts/a.md
+`, "prompts: true needs type json"},
+		"no prompt member": {`version: 1
+changes:
+  p:
+    type: json
+    prompts: true
+    default: a
+    variants:
+      a: {model: x}
+`, `must be an object whose "prompt" member`},
+		"escapes the repo": {`version: 1
+changes:
+  p:
+    type: json
+    prompts: true
+    default: a
+    variants:
+      a: {prompt: ../secrets.md}
+`, "not a clean path inside the repository"},
+		"prompts not a bool": {`version: 1
+changes:
+  p:
+    type: json
+    prompts: yes please
+    default: a
+    variants:
+      a: {prompt: a.md}
+`, "prompts must be true or false"},
+	} {
+		_, err := Parse(FileName, []byte(tc.yaml))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+	// Without prompts: true the same value is a plain json change.
+	if _, err := Parse(FileName, []byte(`version: 1
+changes:
+  p:
+    type: json
+    default: a
+    variants:
+      a: {prompt: ../anything}
+`)); err != nil {
+		t.Errorf("a plain json change was checked as a prompt change: %v", err)
 	}
 }

@@ -341,6 +341,16 @@ const (
 	// default anyway (an evaluator runs only once a person turns it on). A
 	// project that declares none carries no key.
 	BundleFeatureEvaluators = "shape-evaluators"
+
+	// BundleFeatureChangePrompts is ShapeChange.Prompts: a prompt change's
+	// files, content-addressed per variant (changes.yaml `prompts: true`).
+	// A control plane that predates it strict-decodes the shape and would
+	// refuse it whole, so it is sent the changes without it. The variants
+	// (which name the files) still ship, so the change launches and ramps
+	// as any json change; only the digests the console shows, and the
+	// refusal of a variant whose file the release does not carry, wait for
+	// the reader. A change that is not a prompt change carries no key.
+	BundleFeatureChangePrompts = "shape-change-prompts"
 )
 
 // CapabilityServesReleaseURLs is advertised beside the bundle features by a
@@ -510,6 +520,21 @@ const CapabilityManagesEmail = "manages-email"
 // there ([BundleReader.CheckSMTPSubmissionEgress]).
 const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 
+// CapabilityEnvDocumentObservability is advertised beside the bundle features
+// by a control plane that stores an env document's observability declaration
+// (EnsureEnvironment's DeployEnvironmentSpec.document_observability) and
+// honours it for an environment no deploy declares: `forge obs init` sends a
+// monitoring-only env's genai_content through it. The control plane keeps it
+// beside the deploy's declared shape, never in it, and prefers the deploy's
+// whenever there is one.
+//
+// An older control plane would drop the unknown field, leaving capture off,
+// while forge reported it declared. So, like [CapabilityManagesEmail], it is
+// deliberately not in [BundleDocFeatures]: a control plane adds it by hand,
+// in the change that stores it, and forge sends the declaration only to one
+// that names it.
+const CapabilityEnvDocumentObservability = "env-document-observability"
+
 // CapabilitySleepsEnvironments is advertised beside the bundle features by a
 // control plane that SLEEPS an environment on its own scale-to-zero setting
 // (DeployEnvironmentSpec.scale_to_zero_enabled and
@@ -533,7 +558,7 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts}
 
 }
 
@@ -781,8 +806,13 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	}
 	if !r.Supports(BundleFeatureChanges) {
 		s.Changes = nil
-	} else if !r.Supports(BundleFeatureChangePreviewURL) {
-		s.Changes = withoutChangePreviewURLs(s.Changes)
+	} else {
+		if !r.Supports(BundleFeatureChangePreviewURL) {
+			s.Changes = withoutChangePreviewURLs(s.Changes)
+		}
+		if !r.Supports(BundleFeatureChangePrompts) {
+			s.Changes = withoutChangePrompts(s.Changes)
+		}
 	}
 	if !r.Supports(BundleFeatureEvaluators) {
 		s.Evaluators = nil
@@ -1073,6 +1103,26 @@ func withoutProductFunnels(ts []ShapeFrontendTelemetry) []ShapeFrontendTelemetry
 
 // withoutChangePreviewURLs returns cs with every change's PreviewURL cleared.
 // A copy when any change declares one: cs is not modified.
+// withoutChangePrompts is cs with every change's Prompts dropped, cloned
+// only when one has any.
+func withoutChangePrompts(cs map[string]ShapeChange) map[string]ShapeChange {
+	var out map[string]ShapeChange
+	for key, c := range cs {
+		if c.Prompts == nil {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(cs)
+		}
+		c.Prompts = nil
+		out[key] = c
+	}
+	if out == nil {
+		return cs
+	}
+	return out
+}
+
 func withoutChangePreviewURLs(cs map[string]ShapeChange) map[string]ShapeChange {
 	var out map[string]ShapeChange
 	for key, c := range cs {

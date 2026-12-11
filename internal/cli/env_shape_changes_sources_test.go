@@ -439,3 +439,23 @@ func TestRenderEnvShape_CarriesAPinnedSourcesChanges(t *testing.T) {
 		}
 	}
 }
+
+// TestChangeDifferenceComparesPromptFiles: two declarations of one prompt
+// change whose variants name the same path are the same change only when
+// the files' bytes are the same.
+func TestChangeDifferenceComparesPromptFiles(t *testing.T) {
+	mk := func(sum string) release.ShapeChange {
+		return release.ShapeChange{
+			Type: release.ChangeTypeJSON, Default: "v1",
+			Variants: map[string]json.RawMessage{"v1": json.RawMessage(`{"prompt":"prompts/a.md"}`)},
+			Prompts:  map[string]release.ShapeChangePrompt{"v1": {Path: "prompts/a.md", SHA256: sum, Bytes: 3}},
+		}
+	}
+	a, b := mk(strings.Repeat("a", 64)), mk(strings.Repeat("b", 64))
+	if why := changeDifference(a, a); why != "" {
+		t.Fatalf("the same prompt change differs: %s", why)
+	}
+	if why := changeDifference(a, b); !strings.Contains(why, "prompt file prompts/a.md differs") {
+		t.Fatalf("different prompt bytes: %q", why)
+	}
+}

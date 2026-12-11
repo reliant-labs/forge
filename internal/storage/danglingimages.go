@@ -65,6 +65,9 @@ type imageFacts struct {
 	RepoTags    []string `json:"RepoTags"`
 	RepoDigests []string `json:"RepoDigests"`
 	Size        uint64   `json:"Size"`
+	// LastTagTime is read only by the unused-image layer
+	// (unusedImageFactsFormat); imageFactsFormat leaves it empty.
+	LastTagTime string `json:"LastTagTime"`
 }
 
 const imageFactsFormat = `{"Id":{{json .Id}},"Created":{{json .Created}},"RepoTags":{{json .RepoTags}},"RepoDigests":{{json .RepoDigests}},"Size":{{.Size}}}`
@@ -87,7 +90,7 @@ func (r Runner) planDanglingImages(ctx context.Context, now time.Time) (dangling
 	if err != nil {
 		return plan, err
 	}
-	facts, err := r.inspectImages(ctx, ids)
+	facts, err := r.inspectImages(ctx, imageFactsFormat, ids)
 	if err != nil {
 		return plan, err
 	}
@@ -108,8 +111,8 @@ func (r Runner) planDanglingImages(ctx context.Context, now time.Time) (dangling
 	return plan, nil
 }
 
-func (r Runner) inspectImages(ctx context.Context, ids []string) ([]imageFacts, error) {
-	b, err := r.docker(ctx, append([]string{"image", "inspect", "--format", imageFactsFormat}, ids...)...)
+func (r Runner) inspectImages(ctx context.Context, format string, ids []string) ([]imageFacts, error) {
+	b, err := r.docker(ctx, append([]string{"image", "inspect", "--format", format}, ids...)...)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,9 @@ package mlremediate
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,9 +21,13 @@ func TestValidate(t *testing.T) {
 		mut  func(*Policy)
 		want string // "" valid
 	}{
-		{"act accepted", func(p *Policy) { p.Mode, p.Namespaces = ModeAct, []string{"research"} }, ""},
+		{"act accepted", func(p *Policy) { p.Mode = ModeAct }, ""},
 		{"off accepted", func(p *Policy) { p.Mode = ModeOff }, ""},
 		{"after and approve carried", func(p *Policy) { p.Rules[0].After = "90s"; p.Rules[0].Approve = true }, ""},
+		{"compound after", func(p *Policy) { p.Rules[0].After = "1h30m" }, ""},
+		{"compound signal_max_age", func(p *Policy) { p.SignalMaxAge = "1m30s" }, ""},
+		{"after with a fraction", func(p *Policy) { p.Rules[0].After = "1.5h" }, "after"},
+		{"after in days", func(p *Policy) { p.Rules[0].After = "1d" }, "after"},
 		{"integer max_cordoned", func(p *Policy) { p.MaxCordoned = "3" }, ""},
 		{"namespace", func(p *Policy) { p.Namespaces = []string{"Research_1"} }, "RFC 1123"},
 		{"schema", func(p *Policy) { p.Schema = "v0" }, `schema "v0"`},
@@ -88,6 +95,28 @@ func TestPolicyDocument(t *testing.T) {
 	}
 }
 
+// TestDurationREMatchesKCL holds Validate's duration grammar to kcl/ml.k's:
+// a duration KCL renders (after = "1h30m") must load in the executor, or a
+// valid declaration renders an executor that exits at startup.
+func TestDurationREMatchesKCL(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "kcl", "ml.k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^_ML_REMEDIATION_DURATION_RE: str = r"(.*)"$`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("kcl/ml.k declares no _ML_REMEDIATION_DURATION_RE")
+	}
+	if got, want := durationRE.String(), string(m[1]); got != want {
+		t.Fatalf("durationRE = %s, kcl/ml.k's _ML_REMEDIATION_DURATION_RE = %s", got, want)
+	}
+	for _, d := range []string{"90s", "5m", "1h", "1h30m", "1m30s", "2h0m5s"} {
+		if parseDuration(d) <= 0 {
+			t.Errorf("%s matches the grammar but parses to %v", d, parseDuration(d))
+		}
+	}
+}
+
 func TestDigest(t *testing.T) {
 	a := DefaultPolicy(cluster)
 	b := DefaultPolicy(cluster)
@@ -101,20 +130,17 @@ func TestDigest(t *testing.T) {
 	}
 }
 
-// act is accepted with namespaces and rules, as forge.Remediation renders
-// it, and refused without either (the KCL checks of the same rule).
-func TestPolicyValidate_Act(t *testing.T) {
+// Validate's accepted documents only ever grow (semver at major 1): an act
+// policy without namespaces or rules, accepted since act was declared, stays
+// valid. The executor refuses it (internal/mlremediator LoadPolicy).
+func TestValidate_ActWithoutNamespacesOrRulesStaysValid(t *testing.T) {
 	p := DefaultPolicy("ctx")
 	p.Mode = ModeAct
-	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "needs namespaces") {
+	if err := p.Validate(); err != nil {
 		t.Errorf("act without namespaces: %v", err)
 	}
-	p.Namespaces = []string{"research"}
+	p.Rules = []Rule{}
 	if err := p.Validate(); err != nil {
-		t.Errorf("act with namespaces: %v", err)
-	}
-	p.Rules = nil
-	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "no rules") {
 		t.Errorf("act without rules: %v", err)
 	}
 }

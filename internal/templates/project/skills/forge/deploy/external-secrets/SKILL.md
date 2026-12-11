@@ -150,6 +150,35 @@ A hub-reconciled env (`ControlPlane`) is not refused for a Secret the operator
 delivers; for one nothing delivers, the refusal names `source = forge.StoreSource`
 first, then `forge env secrets sync`. `--skip-preflight` bypasses all of it.
 
+## Rotation without a PR: followed names
+
+A pinned store name rotates by a reviewed pin bump, and the deploy that ships it
+rolls its consumers (the pod template carries `forge.dev/secret-pins`). A value
+the PLATFORM rotates (a minted access token renewed every 20 days, a key the
+control plane renews) cannot wait for a PR, so its name FOLLOWS the latest
+version instead:
+
+```kcl
+source = forge.StoreSource {
+    store = forge.HostedStore {...}
+    data = {"token" = "CP_READ"}
+    follow = ["CP_READ"]          # every access_token in `generate` follows on its own
+}
+secret_roller = forge.SecretRoller {schedule = "*/5 * * * *"}   # optional tuning; disabled = True opts out
+```
+
+ESO re-reads the store every `refresh`. forge renders a `forge-secret-roller`
+CronJob in each namespace with a followed Secret (namespace-scoped: get on those
+Secrets, get/list/patch on Deployments, StatefulSets and DaemonSets), and marks
+each consumer's pod template with `forge.dev/secret-follow`. Each run compares
+the followed Secrets' versions (ESO's data hash) with the workload's
+`forge.dev/secret-seen`, and on a change sets `forge.dev/secret-rolled` on the
+pod template, which rolls it. The first pass only records, so a deploy never
+rolls twice, and the patches use the field manager `forge-secret-roller`, which
+neither a forge apply nor Flux takes back. A followed name is never pinned nor
+`immutable` (the schema refuses both). Not rendered for a local or ephemeral
+lifecycle.
+
 ## Flux ordering and pin rotations
 
 A v2 bundle includes each awaited `external-secrets.io` ExternalSecret in its

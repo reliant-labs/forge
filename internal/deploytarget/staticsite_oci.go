@@ -29,7 +29,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -37,7 +36,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/opencontainers/image-spec/specs-go"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
 	"oras.land/oras-go/v2/errdef"
@@ -47,6 +45,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/dockercred"
 	"github.com/reliant-labs/forge/internal/hostedimage"
+	"github.com/reliant-labs/forge/pkg/hostedbundle"
 )
 
 const (
@@ -168,10 +167,6 @@ func packTree(dir, what, emptyMsg string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// fixedCreated pins the manifest's created annotation so the manifest — and
-// therefore the release digest — depends on the content alone.
-const fixedCreated = "1970-01-01T00:00:00Z"
-
 // PushStaticSiteArtifact pushes a packed site to repository and returns the
 // manifest digest. Credentials come from the ambient docker credential store
 // — the same one `docker push` of a backend image to the same push base uses.
@@ -231,31 +226,19 @@ func pushStaticSite(ctx context.Context, target content.Pusher, layer []byte) (s
 // in it, so the same inputs always produce the same manifest digest. The
 // manifest descriptor is returned so a caller can tag it.
 func pushArtifact(ctx context.Context, target content.Pusher, artifactType, layerMediaType string, annotations map[string]string, layer []byte) (ocispec.Descriptor, error) {
-	layerDesc := content.NewDescriptorFromBytes(layerMediaType, layer)
-	all := map[string]string{ocispec.AnnotationCreated: fixedCreated}
-	for k, v := range annotations {
-		all[k] = v
-	}
-	manifest := ocispec.Manifest{
-		Versioned:    specs.Versioned{SchemaVersion: 2},
-		MediaType:    ocispec.MediaTypeImageManifest,
-		ArtifactType: artifactType,
-		Config:       ocispec.DescriptorEmptyJSON,
-		Layers:       []ocispec.Descriptor{layerDesc},
-		Annotations:  all,
-	}
-	raw, err := json.Marshal(manifest)
+	// The bytes are hostedbundle's, the one composer every producer of a
+	// site release shares (a control plane publishing a site it owns
+	// included), so their digests cannot drift.
+	art, err := hostedbundle.OneLayerArtifact(artifactType, layerMediaType, annotations, layer)
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
-	manifestDesc := content.NewDescriptorFromBytes(ocispec.MediaTypeImageManifest, raw)
+	manifestDesc := content.NewDescriptorFromBytes(ocispec.MediaTypeImageManifest, art.Manifest)
 	manifestDesc.ArtifactType = artifactType
-	for _, blob := range []struct {
-		desc ocispec.Descriptor
-		data []byte
-	}{{layerDesc, layer}, {ocispec.DescriptorEmptyJSON, ocispec.DescriptorEmptyJSON.Data}, {manifestDesc, raw}} {
-		if err := target.Push(ctx, blob.desc, bytes.NewReader(blob.data)); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
-			return ocispec.Descriptor{}, fmt.Errorf("push %s: %w", blob.desc.MediaType, err)
+	art.Blobs = append(art.Blobs, hostedbundle.Blob{Descriptor: manifestDesc, Data: art.Manifest})
+	for _, blob := range art.Blobs {
+		if err := target.Push(ctx, blob.Descriptor, bytes.NewReader(blob.Data)); err != nil && !errors.Is(err, errdef.ErrAlreadyExists) {
+			return ocispec.Descriptor{}, fmt.Errorf("push %s: %w", blob.Descriptor.MediaType, err)
 		}
 	}
 	return manifestDesc, nil

@@ -473,9 +473,49 @@ func TestLoadPolicy(t *testing.T) {
 	if p, err := LoadPolicy(good); err != nil || p.Cluster != "ctx" {
 		t.Fatalf("LoadPolicy = %+v, %v", p, err)
 	}
+	// Compound durations, as KCL renders them (kcl/tests/positive_ml_remediation.k
+	// declares signal_max_age = "1h30m"), load: a valid declaration never
+	// renders an executor that exits at startup.
+	compound := mlremediate.DefaultPolicy("ctx")
+	compound.SignalMaxAge = "1h30m"
+	compound.Rules[1].After = "1m30s"
+	compoundPath := filepath.Join(dir, "compound.json")
+	b, _ = json.Marshal(compound)
+	_ = os.WriteFile(compoundPath, b, 0o600)
+	if p, err := LoadPolicy(compoundPath); err != nil || p.SignalMaxAge != "1h30m" || p.Rules[1].After != "1m30s" {
+		t.Fatalf("LoadPolicy(compound durations) = %+v, %v", p, err)
+	}
 	bad := filepath.Join(dir, "bad.json")
 	_ = os.WriteFile(bad, []byte(`{"schema":"nope"}`), 0o600)
 	if _, err := LoadPolicy(bad); err == nil {
 		t.Error("an invalid policy loaded")
+	}
+}
+
+// An act policy the executor cannot carry out (no namespaces, no rules) is
+// refused here, where it is loaded, while Policy.Validate keeps accepting it.
+func TestLoadPolicy_ActNeedsNamespacesAndRules(t *testing.T) {
+	dir := t.TempDir()
+	load := func(mut func(*mlremediate.Policy)) error {
+		p := mlremediate.DefaultPolicy("ctx")
+		p.Mode, p.Namespaces = mlremediate.ModeAct, []string{"research"}
+		mut(&p)
+		if err := p.Validate(); err != nil {
+			t.Fatalf("Policy.Validate refused %+v: %v", p, err)
+		}
+		f := filepath.Join(dir, "p.json")
+		b, _ := json.Marshal(p)
+		_ = os.WriteFile(f, b, 0o600)
+		_, err := LoadPolicy(f)
+		return err
+	}
+	if err := load(func(*mlremediate.Policy) {}); err != nil {
+		t.Errorf("act with namespaces and rules: %v", err)
+	}
+	if err := load(func(p *mlremediate.Policy) { p.Namespaces = []string{} }); err == nil || !strings.Contains(err.Error(), "needs namespaces") {
+		t.Errorf("act without namespaces: %v", err)
+	}
+	if err := load(func(p *mlremediate.Policy) { p.Rules = []mlremediate.Rule{} }); err == nil || !strings.Contains(err.Error(), "no rules") {
+		t.Errorf("act without rules: %v", err)
 	}
 }

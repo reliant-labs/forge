@@ -1635,6 +1635,20 @@ func extractManifestsIn(ctx context.Context, projectDir string, kclOutput []byte
 		return "", nil, err
 	}
 
+	// The CronJob that rolls the consumers of a FOLLOWED store-backed Secret
+	// when its value changes, beside the ExternalSecrets that write it. Before
+	// the overrides, so an override can address it. See secret_follow.go.
+	rollDisabled, rollImage, rollSchedule, err := decodeSecretRoller(out["secret_roller"])
+	if err != nil {
+		return "", nil, err
+	}
+	items, err = expandSecretRollers(items, secretRollerOpts{
+		Lifecycle: lifecycle, Disabled: rollDisabled, Image: rollImage, Schedule: rollSchedule, ImagePullSecrets: pullSecrets,
+	})
+	if err != nil {
+		return "", nil, err
+	}
+
 	// Bring-your-own YAML (an app chart with delivery = "bundle", a
 	// forge.Generated command) joins the stream HERE, so every consumer of
 	// it — render, shape, direct apply, the bundle — sees the same objects
@@ -1664,6 +1678,8 @@ func extractManifestsIn(ctx context.Context, projectDir string, kclOutput []byte
 	// override that rewrites a pod template cannot drop it, and so the
 	// annotation is part of the same bytes every consumer of the stream sees.
 	items = stampSecretPins(items)
+	// And a followed one's name, so the secret roller knows whom to roll.
+	items = stampSecretFollows(items)
 
 	var sb strings.Builder
 	for i, it := range items {

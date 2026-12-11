@@ -112,7 +112,7 @@ func TestPushSourcemapsArtifactFormat(t *testing.T) {
 		t.Fatalf("layers = %+v", m.Layers)
 	}
 	if got := m.Annotations; got[SourcemapsAnnotationBuildID] != res.BuildID || got[SourcemapsAnnotationFrontend] != "web" ||
-		got[SourcemapsAnnotationProject] != "acme" || got[ocispec.AnnotationCreated] != fixedCreated {
+		got[SourcemapsAnnotationProject] != "acme" || got[ocispec.AnnotationCreated] != "1970-01-01T00:00:00Z" {
 		t.Errorf("annotations = %v", got)
 	}
 

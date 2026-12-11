@@ -320,7 +320,7 @@ func TestPlanModeOff(t *testing.T) {
 	if len(r.Notes) != 1 {
 		t.Errorf("notes = %v", r.Notes)
 	}
-	p.Mode, p.Namespaces = ModeAct, []string{"default"} // act plans exactly as recommend
+	p.Mode = ModeAct // act plans exactly as recommend
 	if got := plan(t, p, nodes, nil); len(got.Actions) != 1 || got.Actions[0].State != StateProposed {
 		t.Errorf("act: %v", summary(got))
 	}
@@ -494,4 +494,36 @@ func TestPlanLossSpikeReadsTheLedgerAndHoldsBack(t *testing.T) {
 		in.Recent = []Recent{{ID: "x", Do: DoReplace, At: now.Add(-time.Minute)}}
 	})
 	wantActions(t, r, "rewind train train suppressed:budget")
+}
+
+// A run action carries each pod as the plan saw it (name, UID, owner Job,
+// completion index), and ResumeFor rebuilds from a replace exactly the
+// resume the plan pairs with it, so an executor can restore one after a
+// restart.
+func TestPlanPodRefsAndResumeFor(t *testing.T) {
+	p := DefaultPolicy(cluster)
+	w := jobsetPod("research", "train-w-1", "gpu-a", "js-1", "train", "2")
+	w.Labels[LabelCompletionIdx] = "1"
+	w.Owners = []Owner{{Kind: "Job", Name: "train-w", UID: "job-1"}}
+	pods := []Pod{w, jobsetPod("research", "train-w-0", "gpu-a", "js-1", "train", "2")}
+	r := plan(t, p, []Node{gpuNode("gpu-a", gpuProblem), gpuNode("gpu-b"), gpuNode("gpu-c")}, pods)
+	byDo := map[string]Action{}
+	for _, a := range r.Actions {
+		byDo[a.Do] = a
+	}
+	rep, res := byDo[DoReplace], byDo[DoResume]
+	want := []PodRef{{Name: "train-w-0", UID: "pod-train-w-0"}, {Name: "train-w-1", UID: "pod-train-w-1", Job: "train-w", Index: "1"}}
+	gotRefs, _ := json.Marshal(rep.PodRefs)
+	wantRefs, _ := json.Marshal(want)
+	if string(gotRefs) != string(wantRefs) || strings.Join(rep.Pods, ",") != "train-w-0,train-w-1" {
+		t.Errorf("replace pods %v refs %s, want %s", rep.Pods, gotRefs, wantRefs)
+	}
+	got, _ := json.Marshal(ResumeFor(cluster, rep))
+	planned, _ := json.Marshal(res)
+	if string(got) != string(planned) {
+		t.Errorf("ResumeFor:\n  got  %s\n  want %s", got, planned)
+	}
+	if c, _ := json.Marshal(byDo[DoCordonNode]); !strings.Contains(string(c), `"pods":[],"pod_refs":[]`) {
+		t.Errorf("a node action's pods are not empty lists: %s", c)
+	}
 }

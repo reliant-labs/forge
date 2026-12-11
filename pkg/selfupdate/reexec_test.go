@@ -76,7 +76,18 @@ func TestReexecEndToEnd(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			args := append([]string{"--api", srv.srv.URL, "--ca", ca, "--state", state}, extra...)
-			out, err := exec.CommandContext(ctx, exe, args...).CombinedOutput()
+			var out []byte
+			var err error
+			for attempt := 0; ; attempt++ {
+				out, err = exec.CommandContext(ctx, exe, args...).CombinedOutput()
+				// ETXTBSY: a parallel subtest forked between our write of exe
+				// and its own exec, so its child still holds exe open for
+				// writing (golang/go#22315). It closes within milliseconds.
+				if !isTextBusy(err) || attempt == 20 {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
 			code := 0
 			if ee, ok := err.(*exec.ExitError); ok {
 				code = ee.ExitCode()

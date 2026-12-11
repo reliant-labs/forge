@@ -6,9 +6,13 @@
 #
 #   tag <version>                   refuse anything but vX.Y.Z[-pre] (the v is
 #                                   optional); print tag= and prerelease=
-#   push <tag>                      reuse <image>:<tag>'s digest when it exists (a
-#                                   published digest is never replaced), else build
-#                                   and push it; print digest= and ref=
+#   push <tag>                      build and push <image>:<tag> and print built=true;
+#                                   when the tag exists, reuse its digest (a published
+#                                   digest is never replaced) only once it verifies as
+#                                   this workflow's, from a run on the tag at the tag's
+#                                   commit, and print built=false, else fail. The
+#                                   workflow signs and attests only a digest it built.
+#                                   Print digest= and ref=
 #   sign <digest>                   sign <image>@<digest> keyless with cosign
 #   finish <tag> <ref> <prerelease> verify the signature, the build provenance and
 #                                   both platforms as a consumer would, THEN attach
@@ -39,7 +43,7 @@ out="${GITHUB_OUTPUT:-/dev/stdout}"
 tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 digest_re='^sha256:[0-9a-f]{64}$'
 
-usage() { sed -n '2,32p' "$0" >&2; exit 2; }
+usage() { sed -n '2,36p' "$0" >&2; exit 2; }
 die() { echo "::error::$*" >&2; exit 1; }
 notice() { echo "::notice::$*" >&2; }
 
@@ -56,17 +60,45 @@ cmd_tag() {
 }
 
 cmd_push() {
-  local tag="$1" digest build="${ML_REMEDIATOR_BUILD:-./scripts/build-ml-remediator-image.sh}"
+  local tag="$1" digest built build="${ML_REMEDIATOR_BUILD:-./scripts/build-ml-remediator-image.sh}"
   check_tag "$tag"
   if docker buildx imagetools inspect "$IMAGE:$tag" > /dev/null 2>&1; then
     digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -r .digest)"
+    check_digest "$digest"
     notice "$IMAGE:$tag already exists ($digest); a published digest is never replaced"
+    verify_reused "$tag" "$digest"
+    built=false
   else
     digest="$("$build" --push "$tag" "$IMAGE" | tail -1)"
+    check_digest "$digest"
+    built=true
   fi
-  check_digest "$digest"
-  echo "digest=$digest" >> "$out"
-  echo "ref=$IMAGE:$tag@$digest" >> "$out"
+  {
+    echo "digest=$digest"
+    echo "ref=$IMAGE:$tag@$digest"
+    echo "built=$built"
+  } >> "$out"
+}
+
+# verify_reused accepts a digest this invocation did not build only on the
+# evidence it already carries: a signature and a build provenance attestation
+# from this workflow, run on the release tag, at the commit the tag names in
+# this checkout. The workflow then neither signs nor attests it again, so an
+# artifact of unknown origin is never certified by this run.
+verify_reused() {
+  local tag="$1" digest="$2" commit
+  local workflow_path=".github/workflows/release-ml-remediator.yml"
+  commit="$(git rev-parse --verify -q "refs/tags/$tag^{commit}")" \
+    || die "the tag $tag is not in this checkout: cannot tie $IMAGE:$tag to its commit"
+  cosign verify "$IMAGE@$digest" \
+    --certificate-identity "https://github.com/$GITHUB_REPOSITORY/$workflow_path@refs/tags/$tag" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-github-workflow-sha "$commit" > /dev/null \
+    || die "$IMAGE:$tag exists but carries no signature from $workflow_path run on $tag at $commit: it is not published (it was not built by this release)"
+  gh attestation verify "oci://$IMAGE@$digest" --repo "$GITHUB_REPOSITORY" \
+    --signer-workflow "$GITHUB_REPOSITORY/$workflow_path" \
+    --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners > /dev/null \
+    || die "$IMAGE:$tag exists but carries no build provenance from $workflow_path run on $tag at $commit: it is not published (it was not built by this release)"
 }
 
 cmd_sign() {

@@ -151,6 +151,15 @@ OTEL_AGENT_SERVICE: str = "otel-agent"
 # workload mounts it by name (ML_LEDGER_VOLUME, ML_LEDGER_DIR below), so the
 # credential that fences a run's checkpoints reaches only the pods that train.
 #
+# ml_remediate_key writes one key, for an ML remediation executor that
+# authenticates with a delivered key instead of its federated ServiceAccount
+# token (RemediationExecutor.credential = "key"; decision R3 (b) of
+# docs/proposals/ml-remediation.md):
+#   token  the bare access token, scope ml:remediate, bound to the executor's
+#          connected cluster, which the executor reads from a file on every
+#          call, so a renewal needs no restart.
+# It is DERIVED from the executor's declaration, never declared by hand.
+#
 # The identity kinds are DERIVED from Bundle.identity and never declared by
 # hand. `identity`'s keys depend on the applications, so the map holds none and
 # ControlPlaneSecret.keys carries them; the other two have fixed keys.
@@ -160,7 +169,13 @@ CONTROL_PLANE_SECRET_KINDS: {str: [str]} = {
     "identity" = []
     "identity_machine_key" = ["key.json"]
     "identity_jwks" = ["jwks.json"]
+    "ml_remediate_key" = ["token"]
 }
+
+# The kind an ML remediation executor's delivered key has. Declaring one in
+# Bundle.control_plane_secrets is refused: RemediationExecutor.credential =
+# "key" is the declaration.
+ML_REMEDIATE_KEY_KIND: str = "ml_remediate_key"
 
 # The kinds forge.ManagedIdentity derives. Declaring one in
 # Bundle.control_plane_secrets is refused: the declaration is the identity.

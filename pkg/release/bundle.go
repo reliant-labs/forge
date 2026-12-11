@@ -788,6 +788,12 @@ const (
 	// credential: an access token with scope ml:ledger bound to the env
 	// (key "token") and the control plane's base URL (key "url").
 	ControlPlaneSecretMLLedgerToken = "ml_ledger_token"
+	// ControlPlaneSecretMLRemediateKey is an ML remediation executor's
+	// delivered key (forge.RemediationExecutor credential = "key"): an
+	// access token with scope ml:remediate bound to the executor's connected
+	// cluster (key "token"). Derived from the executor; never declared by
+	// hand.
+	ControlPlaneSecretMLRemediateKey = "ml_remediate_key"
 )
 
 // ControlPlaneSecretDeliveryStore is the Delivery of a control-plane secret the
@@ -806,7 +812,7 @@ const ControlPlaneSecretStoreName = "RELIANT_OTEL_HEADERS"
 var ControlPlaneSecretKinds = []string{
 	ControlPlaneSecretIdentity, ControlPlaneSecretIdentityJWKS,
 	ControlPlaneSecretIdentityMachineKey, ControlPlaneSecretTelemetryToken,
-	ControlPlaneSecretMLLedgerToken,
+	ControlPlaneSecretMLLedgerToken, ControlPlaneSecretMLRemediateKey,
 }
 
 // ShapeControlPlaneSecret is one Secret the control plane supplies: a

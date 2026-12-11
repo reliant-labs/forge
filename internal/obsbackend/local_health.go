@@ -32,7 +32,7 @@ var localNewIssuesSQL = `SELECT ` + obsquery.ServerFingerprintSQL + ` AS fp,
        min(Timestamp) AS first_seen
 FROM otel_logs
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
-  AND ` + obsquery.ServerErrorFilterSQL + `
+  AND ` + obsquery.ServerErrorOrCrashFilterSQL + `
   AND ResourceAttributes['deployment.environment.name'] = {env:String}
 GROUP BY fp
 HAVING first_seen >= {since:DateTime64(9)}

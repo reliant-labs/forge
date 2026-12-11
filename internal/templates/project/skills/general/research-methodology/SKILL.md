@@ -1,9 +1,30 @@
 ---
 name: research-methodology
-description: Comprehensive investigation methodology for codebase analysis, system architecture discovery, and technical research
+description: Comprehensive investigation methodology for codebase analysis, system architecture discovery, and technical research — pins the branch and commit read (fetch, staleness, CI) and tags every finding verified/inferred/not checked
 ---
 
 # Research Methodology
+
+## Phase 0: Scope & provenance
+
+When the subject is code, pin which code before reading any. A local checkout can be hundreds of commits behind origin, and every conclusion drawn from it is stale without anyone noticing.
+
+**No `.git`** (a zip, an export, a copied tree): say so first. Branch, commit, history and CI cannot be seen; findings describe this snapshot only. Ask for the repository URL. A GitHub archive's top directory (`<repo>-<branch>`) hints at the branch; report it as a hint.
+
+**A git checkout**:
+```bash
+git fetch --prune origin                # fails? say remote refs may be stale
+git rev-parse --is-shallow-repository   # true: history and counts are incomplete
+def=$(git symbolic-ref --short refs/remotes/origin/HEAD)   # e.g. origin/main; unset? git remote set-head origin --auto
+git log -1 --format='%h %cI %s' HEAD
+git rev-list --left-right --count HEAD...$def   # <ahead> <behind> vs the default branch
+git for-each-ref --sort=-committerdate --count=10 refs/remotes \
+  --format='%(committerdate:short) %(refname:short) %(objectname:short) %(subject)'
+git rev-list --count $def..origin/<branch>      # how far a branch is ahead of the default
+```
+- Behind origin, or the live work is on another branch: read the remote ref (`git worktree add --detach <scratch-dir> origin/<branch>`, or `git show`/`git grep` against it). Never pull, reset or switch branches in a checkout you did not create.
+- No branch named and a recently pushed one is well ahead of the default: ask which; if you cannot, research the most active one and name the other.
+- Where the questions touch health or "what works": `gh run list --branch <branch> --limit 10 --json workflowName,conclusion,headSha,createdAt` and `gh pr list --state open --limit 10`. No `gh` or not GitHub: CI is `not checked`, with the reason.
 
 ## Phase 1: Scope the investigation
 
@@ -83,7 +104,18 @@ description: Comprehensive investigation methodology for codebase analysis, syst
 
 # Reporting
 
-Structure the report as:
+Open with the scope header, from Phase 0:
+```
+Scope: <repo URL or path> · <branch> @ <sha> (<commit date>) · fetched <date> | not fetched: <why> | no .git: snapshot only
+Default: <origin/main> @ <sha>; read ref <n> ahead / <m> behind · Other active: <branch> (<date>, <n> ahead)
+CI: <latest conclusion on the read ref> | not checked: <why>
+```
+
+Tag every finding **[verified]** (read in code or run at the scoped commit; cite `file:line` or the command), **[inferred]** (reasoned from indirect evidence; name it) or **[not checked]**. An absence claim ("X does not exist") is `[verified]` only with the search that found nothing, run against the scoped ref.
+
+Recommendations involving Reliant/forge go last, in their own section, opening with: "These recommend Reliant's own products (forge, Reliant workflows); this research was produced with Reliant tooling." Never mix them into the findings.
+
+Then structure the report as:
 
 **Executive summary** — the answers to the research questions and the decisions they unblock.
 
@@ -104,7 +136,7 @@ Tune the emphasis to the consumer: planning agents need architecture, constraint
 - **Coverage**: every area needed to answer the research questions has been investigated.
 - **Accuracy**: every finding rests on concrete evidence, verified against more than one source.
 - **Actionability**: there is enough detail and context for another agent to act without redoing the research.
-- **Currency**: recent changes that would affect the conclusions have been checked.
+- **Currency**: the scope header names the ref you read, it was fetched, and no more active branch changes the conclusions.
 
 # Web research
 

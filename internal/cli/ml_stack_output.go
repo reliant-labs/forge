@@ -58,6 +58,29 @@ type MLRemediationOutput struct {
 	Notify []string `json:"notify"`
 }
 
+// MLSpareOutput is one `output.ml_spares` entry: a declared forge.Spares
+// (kcl/ml.k). Every key is always present (empty when unset); keys are only
+// ever added.
+type MLSpareOutput struct {
+	// Cluster is the stack's kube context.
+	Cluster string `json:"cluster"`
+	// Kind is "kueue" (placeholder pods admitted through a LocalQueue) or
+	// "standby" (nodes the team keeps tainted forge.dev/spare=standby:NoSchedule).
+	Kind string `json:"kind"`
+	// Queue is the LocalQueue of a Kueue spare, else empty.
+	Queue string `json:"queue"`
+	// Namespace is where a Kueue spare's placeholders run, else empty.
+	Namespace string `json:"namespace"`
+	// Selector selects a standby spare's nodes, else empty.
+	Selector map[string]string `json:"selector"`
+	// Nodes is how many whole nodes the spare holds.
+	Nodes int `json:"nodes"`
+	// Prepull is whether the placeholders pre-pull Image.
+	Prepull bool `json:"prepull"`
+	// Image is the run image pre-pulled, by digest, or empty.
+	Image string `json:"image"`
+}
+
 // MLRemediationRuleOutput is one forge.RemediationRule.
 type MLRemediationRuleOutput struct {
 	// On is the trigger: gpu_error or node_lost.

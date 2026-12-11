@@ -267,7 +267,7 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 		reason = ReasonDumpRequested
 	}
 	e.emitOnce(ctx, a, TransitionApplied, reason, now)
-	if a.Do == mlremediate.DoReplace {
+	if a.Do == mlremediate.DoReplace || a.Do == mlremediate.DoRestartWorkers {
 		// Keep recovery pending even if its approval arrives after the
 		// deleted pods disappear from the planner's input.
 		e.mu.Lock()
@@ -369,8 +369,9 @@ func (e *Executor) replace(ctx context.Context, a mlremediate.Action) error {
 
 // restartWorkers deletes the pods of the run's current attempt, so JobSet's
 // failure policy restarts the gang (a hang the failure policy cannot see).
-// A pod already of a later attempt, or replaced under the same name (a new
-// UID), is left alone: the restart happened.
+// It deletes only the pods the plan saw, by UID, as replace does: a pod of a
+// later attempt, one recreated under a planned name (a new UID), or another
+// run's pod is never touched.
 func (e *Executor) restartWorkers(ctx context.Context, a mlremediate.Action) error {
 	if a.Run == nil {
 		return fmt.Errorf("restart_workers without a run")
@@ -378,28 +379,26 @@ func (e *Executor) restartWorkers(ctx context.Context, a mlremediate.Action) err
 	if done, err := e.jobSetMarked(ctx, a); err == nil && done {
 		return nil
 	}
+	if len(a.PodRefs) != len(a.Pods) {
+		return fmt.Errorf("restart_workers without the planned pods' UIDs: nothing deleted")
+	}
 	grace := replaceGrace
-	for _, name := range a.Pods {
-		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, name, metav1.GetOptions{})
+	for _, ref := range a.PodRefs {
+		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("get pod %s: %w", name, err)
+			return fmt.Errorf("get pod %s: %w", ref.Name, err)
 		}
-		if a.Run.Kind == "JobSet" {
-			if pod.Labels[mlremediate.LabelJobSetUID] != a.Run.UID {
-				continue
-			}
-			if attempt, _ := strconv.Atoi(pod.Labels[mlremediate.LabelRestartAttempt]); attempt != a.Run.Attempt {
-				continue // already the next attempt
-			}
+		if ref.UID == "" || string(pod.UID) != ref.UID || !podOfRun(pod, *a.Run) {
+			continue // not the pod the plan named: gone, restarted, or another pod under its name
 		}
 		uid := pod.UID
-		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, name, metav1.DeleteOptions{
+		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, ref.Name, metav1.DeleteOptions{
 			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
 		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
-			return fmt.Errorf("delete pod %s: %w", name, err)
+			return fmt.Errorf("delete pod %s: %w", ref.Name, err)
 		}
 	}
 	return nil
@@ -484,10 +483,10 @@ func (e *Executor) queueResume(a mlremediate.Action, replaceID string, now time.
 }
 
 // restoreResumesLocked rebuilds the resumes pending when the executor last
-// stopped, from the replayed record: every applied replace of a rule that
-// declares resume whose resume was neither applied nor timed out. Once
-// replace deleted the run's pods the plan no longer names the run on the
-// faulty node, so without this a restart or a leader change would lose
+// stopped, from the replayed record: every applied replace or
+// restart_workers of a rule that declares resume whose resume was neither
+// applied nor timed out. Once it deleted the run's pods the plan no longer
+// names that attempt, so without this a restart or a leader change would lose
 // the recovery check, its timeout and the JobSet's completion mark. The
 // resume keeps the replace's time as its start. Restoring authorizes
 // nothing: a resume of a rule with approve = True completes only on its own
@@ -501,7 +500,8 @@ func (e *Executor) restoreResumesLocked() {
 		}
 	}
 	for _, r := range e.history {
-		if r.Transition != TransitionApplied || r.Action.Do != mlremediate.DoReplace || r.Action.Run == nil || !e.ruleResumes(r.Action.On) {
+		restart := r.Action.Do == mlremediate.DoReplace || r.Action.Do == mlremediate.DoRestartWorkers
+		if r.Transition != TransitionApplied || !restart || r.Action.Run == nil || !e.ruleResumes(r.Action.On) {
 			continue
 		}
 		res := mlremediate.ResumeFor(e.Policy.Cluster, r.Action)

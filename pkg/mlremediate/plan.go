@@ -633,11 +633,12 @@ func (pl *planner) action(rule Rule, do string, subject Subject, run *Run, pods 
 	return newAction(pl.in.Policy.Cluster, rule, do, subject, run, pods, reason, evidence)
 }
 
-// ResumeFor is the resume the planner pairs with a replace action of a
-// rule that declares resume: the same id, reason and commands the plan
-// gives it. An executor rebuilds a pending resume from a replace it
-// recorded, after a restart, once the run's pods are gone from the node
-// and the plan no longer names it. replace must carry its Run.
+// ResumeFor is the resume the planner pairs with a replace (or a hang's
+// restart_workers) action of a rule that declares resume: the same id,
+// reason and commands the plan gives it. An executor rebuilds a pending
+// resume from one it recorded, after a restart, once the run's pods are
+// gone and the plan no longer names that attempt. replace must carry its
+// Run.
 func ResumeFor(cluster string, replace Action) Action {
 	var run *Run
 	if replace.Run != nil {

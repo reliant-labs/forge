@@ -112,29 +112,28 @@ func podRefs(pods []Pod) []PodRef {
 }
 
 func (pl *planner) planRunSignal(rule Rule, sig runSignal, res *Result) {
-	since := sig.findings[0].held()
-	var evidence []string
-	for _, f := range sig.findings {
-		ev := fmt.Sprintf("finding %s (%s) observed %s", f.ID, f.RuleID, f.ObservedAt.UTC().Format(time.RFC3339))
-		if f.Pod != "" {
-			ev += fmt.Sprintf(": rank %d, pod %s", f.Rank, f.Pod)
+	run, pods, ok := pl.attemptPods(sig.runUID)
+	if !ok {
+		res.Notes = append(res.Notes, fmt.Sprintf("%s: run %s has no live pods: nothing to act on (%s)", rule.On, sig.runUID, strings.Join(findingEvidence(sig.findings), "; ")))
+		return
+	}
+	// Each finding is judged against the current attempt on its own: one
+	// that began before the attempt started is about an earlier attempt and
+	// is dropped, so a stale finding never suppresses a fresh one beside it.
+	findings := sig.findings
+	if started := attemptStart(pods); !started.IsZero() {
+		findings = slices.DeleteFunc(slices.Clone(findings), func(f Finding) bool { return f.held().Before(started) })
+		if len(findings) == 0 {
+			res.Notes = append(res.Notes, fmt.Sprintf("%s on run %s/%s began before its attempt %d started: about an earlier attempt, not planned", rule.On, run.Namespace, run.Name, run.Attempt))
+			return
 		}
-		if f.Node != "" {
-			ev += " on node " + f.Node
-		}
-		evidence = append(evidence, ev)
+	}
+	evidence := findingEvidence(findings)
+	since := findings[0].held()
+	for _, f := range findings[1:] {
 		if s := f.held(); s.Before(since) {
 			since = s
 		}
-	}
-	run, pods, ok := pl.attemptPods(sig.runUID)
-	if !ok {
-		res.Notes = append(res.Notes, fmt.Sprintf("%s: run %s has no live pods: nothing to act on (%s)", rule.On, sig.runUID, strings.Join(evidence, "; ")))
-		return
-	}
-	if started := attemptStart(pods); !started.IsZero() && since.Before(started) {
-		res.Notes = append(res.Notes, fmt.Sprintf("%s on run %s/%s began before its attempt %d started: about an earlier attempt, not planned", rule.On, run.Namespace, run.Name, run.Attempt))
-		return
 	}
 	if ok, why := pl.selected(run); !ok {
 		res.NotSelected = append(res.NotSelected, NotSelected{Run: run, Node: sig.node, Reason: why})
@@ -258,4 +257,21 @@ func attemptStart(pods []Pod) time.Time {
 		}
 	}
 	return t
+}
+
+// findingEvidence is one line per finding: its id, rule and time, and the
+// rank, pod and node it names.
+func findingEvidence(fs []Finding) []string {
+	out := make([]string, 0, len(fs))
+	for _, f := range fs {
+		ev := fmt.Sprintf("finding %s (%s) observed %s", f.ID, f.RuleID, f.ObservedAt.UTC().Format(time.RFC3339))
+		if f.Pod != "" {
+			ev += fmt.Sprintf(": rank %d, pod %s", f.Rank, f.Pod)
+		}
+		if f.Node != "" {
+			ev += " on node " + f.Node
+		}
+		out = append(out, ev)
+	}
+	return out
 }

@@ -2764,7 +2764,7 @@ _tel_agent_secret_refs = lambda b: Bundle -> [any] {
 _check_agent_telemetry = lambda b: Bundle -> bool {
     _refs = _tel_agent_secret_refs(b)
     _ns = b.observability.agent.namespace if _refs else ""
-    _delivered = _cps_all(_obs_workloads(b.workloads, b.ml_stacks, b.observability), b.observability, _cps_decl(b.workloads, _idns(b), b.env, b.project, b.control_plane_secrets)) if _refs else []
+    _delivered = _cps_all(_obs_workloads(b.workloads, b.ml_stacks, b.observability), b.observability, _cps_decl(b.workloads, _idns(b), b.env, b.project, b.control_plane_secrets + _ml_remediation_cps(b.ml_stacks))) if _refs else []
     _missing = [d for d in _refs if not (any s in b.required_secrets { s.name == d.ref.secret and s.namespace == _ns and d.ref.key in s.keys } \
         or any s in b.rendered_secrets { s.name == d.ref.secret and s.namespace == _ns and d.ref.key in s.keys } \
         or any s in _delivered { s.name == d.ref.secret and _cps_ns(s) == _ns and d.ref.key in CONTROL_PLANE_SECRET_KINDS[s.kind] })]
@@ -3872,6 +3872,8 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
                             {name = "FORGE_CONTROL_PLANE_URL", value = cp_url}
                             {name = "FORGE_CLUSTER_ID", value = cluster_id}
                             {name = "FORGE_ORG_ID", value = e.org_id}
+                            # "key": authenticate only with the delivered key (R3 b).
+                            {name = "FORGE_ML_REMEDIATOR_CREDENTIAL", value = e.credential}
                             {name = "POD_NAMESPACE", valueFrom.fieldRef.fieldPath = "metadata.namespace"}
                             {name = "POD_NAME", valueFrom.fieldRef.fieldPath = "metadata.name"}
                         ]
@@ -3894,7 +3896,7 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
                             audience = cp_url or ML_REMEDIATOR_NAME, expirationSeconds = 3600, path = "token"}}]}
                         # The fallback key (R3 b), when the control plane
                         # delivers one.
-                        {name = "key", secret = {secretName = ML_REMEDIATOR_NAME + "-key", optional = True}}
+                        {name = "key", secret = {secretName = ML_REMEDIATOR_KEY_SECRET, optional = True}}
                     ]
                 }
             }
@@ -4180,7 +4182,7 @@ render = lambda bundle: Bundle -> any {
         # logs in. A declaration only; no value.
         if bundle.openbao:
             "openbao": _openbao(bundle).block
-        "control_plane_secrets": [_render_control_plane_secret(s, bundle) for s in _cps_all(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability), bundle.observability, _cps_decl(bundle.workloads, _idns(bundle), bundle.env, bundle.project, bundle.control_plane_secrets))]
+        "control_plane_secrets": [_render_control_plane_secret(s, bundle) for s in _cps_all(_obs_workloads(bundle.workloads, bundle.ml_stacks, bundle.observability), bundle.observability, _cps_decl(bundle.workloads, _idns(bundle), bundle.env, bundle.project, bundle.control_plane_secrets + _ml_remediation_cps(bundle.ml_stacks)))]
         # WHERE secret values come from. A declaration only: no secret VALUE
         # ever enters this output.
         if bundle.secret_provider:

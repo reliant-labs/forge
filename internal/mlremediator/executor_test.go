@@ -3,6 +3,7 @@ package mlremediator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -273,6 +274,36 @@ func TestClient_KeyFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(cp.exchanges) != 0 || cp.auth[0] != "Bearer rlat_key" {
+		t.Errorf("exchanges %d auth %v", len(cp.exchanges), cp.auth)
+	}
+}
+
+// Key-only (credential = "key"): before the first delivery a call fails with
+// ErrNoKey and never exchanges the ServiceAccount token; once the key lands
+// it is used, and a renewal is read on the next call.
+func TestClient_KeyOnly(t *testing.T) {
+	cp := &stubCP{}
+	srv := httptest.NewServer(cp.handler(t))
+	defer srv.Close()
+	dir := t.TempDir()
+	sa, key := filepath.Join(dir, "sa"), filepath.Join(dir, "key")
+	_ = os.WriteFile(sa, []byte("sa-token"), 0o600)
+	c := &Client{BaseURL: srv.URL, ClusterID: "gpu", TokenPath: sa, KeyPath: key, KeyOnly: true}
+	if _, err := c.Pull(context.Background(), "", ExecutorInfo{}); !errors.Is(err, ErrNoKey) {
+		t.Fatalf("pull before delivery = %v, want ErrNoKey", err)
+	}
+	if len(cp.exchanges) != 0 || len(cp.auth) != 0 {
+		t.Fatalf("key-only exchanged (%d) or called (%v) before delivery", len(cp.exchanges), cp.auth)
+	}
+	_ = os.WriteFile(key, []byte("rlat_key_1\n"), 0o600)
+	if _, err := c.Pull(context.Background(), "", ExecutorInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(key, []byte("rlat_key_2"), 0o600)
+	if _, err := c.Pull(context.Background(), "", ExecutorInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cp.exchanges) != 0 || len(cp.auth) != 2 || cp.auth[0] != "Bearer rlat_key_1" || cp.auth[1] != "Bearer rlat_key_2" {
 		t.Errorf("exchanges %d auth %v", len(cp.exchanges), cp.auth)
 	}
 }

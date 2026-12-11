@@ -401,6 +401,22 @@ schema RemediationExecutor:
     empty (before the image's first release) the executor renders only
     where `image` is declared. `resources` is a Kubernetes container
     `resources` value.
+
+    `credential` is how it authenticates to the control plane (decision R3
+    of docs/proposals/ml-remediation.md):
+
+      * "federated" (the default): it exchanges its projected
+        ServiceAccount token for a short-lived ml:remediate token, verified
+        against the issuer `forge cloud cluster connect --issuer` registered.
+        No secret is stored in the cluster.
+      * "key": for a cluster whose issuer cannot be registered. The control
+        plane delivers an ml:remediate key bound to the connected cluster
+        as the Secret `forge-ml-remediator-key` in the executor's namespace,
+        through the connect delivery grant, and renews it. forge lists it as
+        a derived forge.ControlPlaneSecret (kind ml_remediate_key), so the
+        stack's cluster must be a connected cluster and the Bundle must
+        declare `control_plane`. The key is stored in the cluster and its
+        renewal depends on the control plane reaching it.
     """
     image: str = ML_REMEDIATOR_IMAGE
     # The control-plane organization id the executor names in its token
@@ -409,6 +425,7 @@ schema RemediationExecutor:
     # declared here; `forge cloud cluster list --json` shows it.
     org_id: str = ""
     namespace: str = "forge-ml-remediation"
+    credential: "federated" | "key" = "federated"
     replicas: int = 2
     resources: {str:any} = {
         requests = {cpu = "50m", memory = "64Mi"}
@@ -535,6 +552,21 @@ _ml_remediation_executor = lambda s: any -> any {
 # The stacks whose executor renders.
 _ml_remediation_executor_stacks = lambda stacks: [any] -> [any] {
     [s for s in _ml_remediation_stacks(stacks) if _ml_remediation_executor(s)]
+}
+
+# The executor's delivered key (credential = "key"; R3 b), one per stack whose
+# executor renders with it: the Secret its Deployment mounts (optional) at
+# the key directory, listed as a derived forge.ControlPlaneSecret so the
+# control plane delivers it and connect's delivery grant names it.
+ML_REMEDIATOR_KEY_SECRET: str = "forge-ml-remediator-key"
+_ml_remediation_cps = lambda stacks: [any] -> [ControlPlaneSecret] {
+    [ControlPlaneSecret {
+        name = ML_REMEDIATOR_KEY_SECRET
+        cluster = s.cluster
+        namespace = _ml_remediation_executor(s).namespace
+        kind = ML_REMEDIATE_KEY_KIND
+        reason = "the ML remediation executor's ml:remediate key (credential = \"key\")"
+    } for s in _ml_remediation_executor_stacks(stacks or []) if _ml_remediation_executor(s).credential == "key"]
 }
 
 # The ConfigMap name and component label of a remediation policy.

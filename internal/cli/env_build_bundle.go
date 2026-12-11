@@ -560,6 +560,7 @@ func bundleShapeInputOf(doc envShapeDoc) bundle.ShapeInput {
 		Buckets:             doc.Shape.Buckets,
 		Preview:             doc.Shape.Preview,
 		Changes:             doc.Shape.Changes,
+		Evaluators:          doc.Shape.Evaluators,
 		HostedFrontends:     doc.Shape.HostedFrontends,
 		Store: release.StoreProjection{
 			StoreSecrets: doc.Shape.StoreSecrets, GeneratedSecrets: doc.Shape.GeneratedSecrets,

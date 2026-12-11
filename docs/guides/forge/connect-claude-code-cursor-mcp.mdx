@@ -1,0 +1,117 @@
+---
+title: "Connect Claude Code or Cursor to Forge over MCP"
+sidebarTitle: "Connect over MCP"
+description: "Give Claude Code or Cursor Forge's lint, generate, skills and shapes as MCP tools, check the server answers, and add the hosted connector for telemetry."
+keywords: ["MCP server Go framework", "forge agent mcp", "Claude Code MCP", "Cursor mcp.json", "MCP server for coding agents", "npx @reliantlabs/forge agent mcp"]
+---
+
+By the end of this guide, Claude Code or Cursor will list Forge's tools next to its own: lint, generate, the skill catalog, and `shapes`, which says where every RPC, table and handler is with its file and line. Use this when your agent works in an editor rather than a Reliant chat.
+
+`forge agent mcp` runs the same commands in process and answers over stdio, so a tool call and the CLI give the same result. In a Reliant chat you need none of this: the agent's shell already has `reliant forge`, signed in. [Why this helps an agent](/hosting/observability/agents) covers the wider design.
+
+## Before you begin
+
+- Claude Code or Cursor.
+- Node 18 or later for `npx -y @reliantlabs/forge agent mcp`, which downloads the matching Forge binary the first time it runs. If you have Reliant installed, `reliant forge agent mcp` is the same server and needs no download.
+- For telemetry tools, a Reliant account with a deployed project (see the last step).
+
+<Steps>
+  <Step title="Add the server to Claude Code">
+    From your repo:
+
+    ```bash terminal
+    claude mcp add forge -- npx -y @reliantlabs/forge agent mcp
+    ```
+
+    With Reliant installed, `claude mcp add forge -- reliant forge agent mcp` does the same with the Forge Reliant ships. The server acts on the directory it starts in, and every tool except `explain_error` also takes a `dir` argument, so the agent can point it at another repo.
+  </Step>
+  <Step title="Or add it to Cursor">
+    Put this in `.cursor/mcp.json` for one project, or `~/.cursor/mcp.json` for all of them:
+
+    ```json .cursor/mcp.json
+    {
+      "mcpServers": {
+        "forge": {"command": "npx", "args": ["-y", "@reliantlabs/forge", "mcp"]}
+      }
+    }
+    ```
+  </Step>
+  <Step title="Check the server answers">
+    In Claude Code, `/mcp` lists the server and its tools. To see exactly what an editor receives, send the MCP handshake yourself. This is the result of an `initialize` then `tools/list` over stdio to `npx -y @reliantlabs/forge agent mcp`:
+
+    ```text Output (trimmed)
+    server: {'name': 'forge', 'title': 'Reliant Forge', 'version': 'v1.31.17'} protocol: 2025-06-18
+    audit         ro=True   What this project currently is, as JSON: forge pin, services, rpcs, entities ...
+    forge_tools   ro=True   This server lists only some of forge's tools. List or enable the other groups ...
+    generate      ro=False  Run forge generate: re-project generated code (gen/, *_gen.go, hooks, mocks ...
+    lint          ro=False  Run forge lint --quiet: what failed, then the verdict as the last line ...
+    shapes        ro=True   Where every rpc, message, enum, table, store, handler and hook is, with file:line ...
+    skill_load    ro=True   Print one skill, authoritative for this forge ...
+    skill_search  ro=True   Find skills by keyword ...
+    ```
+
+    `ro=False` marks the tools that change something, so your editor asks before calling them. The server's instructions tell the model what Forge is and to load the `forge` skill first (`adopt` in a repo that is not a Forge project yet).
+
+    These are the core tools, the default. A client resends every listed tool's name, description and schema to the model on every turn, so a short list saves tokens on every call. Nothing is missing: `forge_tools` lists the other groups and turns them on for the session.
+
+    | Group | Tools |
+    | --- | --- |
+    | `core` (default) | `audit`, `shapes`, `skill_search`, `skill_load`, `lint`, `generate` |
+    | `catalog` | `benefits`, `why`, `capabilities`, `schema`, `annotations`, `libraries`, `skill_list` |
+    | `support` | `explain_error`, `report_bug` |
+    | `ops` | `blast_radius`, `db_query`, `obs_status`, `obs_issues`, `obs_issue`, `obs_logs`, `obs_check` |
+    | `deploy` | `deploy_claimable`, `deploy_status` |
+
+    A client that ignores the server's `tools/list_changed` notification does not see newly enabled tools until it restarts. For that client, start the server with the groups you need listed up front, such as `--tools core,ops`, or with `--tools all`:
+
+    ```bash terminal
+    claude mcp add forge -- npx -y @reliantlabs/forge agent mcp --tools all
+    ```
+  </Step>
+  <Step title="Ask it something">
+    Ask the agent where the task API lives. It calls `shapes` with `grep: "Task"`, which returned this on a Go API project:
+
+    ```text Output (trimmed)
+    rpc      TaskService.CreateTask    proto/services/task/v1/task.proto:22               in=CreateTaskRequest out=CreateTaskResponse
+    handler  TaskService.CreateTask    internal/handlers/task/handlers_crud.go:59
+    message  Task                      proto/services/task/v1/task.proto:53
+    table    tasks                     db/migrations/20261120060443_create_tasks.up.sql:5
+    store    TaskStore                 internal/db/task_store_gen.go:17                   go doc ./internal/db TaskStore
+    ```
+
+    Every line ends in a file and line, so the agent's next step is one targeted read instead of a search. Outside a Forge project, `benefits` (in the `catalog` group) says what Forge does for that repo as it stands.
+  </Step>
+  <Step title="Add the hosted connector for telemetry">
+    The local server's `ops` tools read telemetry through the forge CLI, so they work only after `forge login` on that machine. For an editor with no signed-in forge, errors, logs, traces and release checks for your deployed environments come from the hosted Reliant Forge connector (`obs_status`, `obs_issues`, `obs_issue`, `obs_logs`, `obs_traces`, `obs_check` and more), which signs you in over OAuth:
+
+    ```bash terminal
+    claude mcp add --transport http reliant-forge https://api.reliantapi.com/forge/mcp
+    ```
+
+    In Claude Code, run `/mcp`, pick `reliant-forge` and choose *Authenticate*. In Cursor, add `"reliant-forge": {"url": "https://api.reliantapi.com/forge/mcp"}` under `mcpServers` and click *Needs login*. Before sign-in the endpoint answers `401` and points the client at its OAuth metadata. [Debug production with an AI agent](/guides/observability/debug-production-with-ai-agent) uses both servers together.
+  </Step>
+</Steps>
+
+## What this does not do
+
+- **No monitoring without signing in.** The hosted connector works only for a signed-in person, and only on the organization and projects you grant it. There is no anonymous path to your telemetry.
+- **No telemetry from the local server without signing in.** Its default tools work on the repo: skills, introspection, lint, generate. Its `ops` tools need `forge login`; otherwise use the hosted connector.
+- **`deploy_claimable` is for no account.** It puts a Vite or Next.js app live with a claim link, and is refused while you are signed in. Signed-in deploys are `reliant forge env deploy` ([Deploy a static site with a CDN](/guides/forge/deploy-static-site-cdn)).
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="⚠️ this forge is v1.8.0, but forge.yaml pins forge_version ... — a different forge than the project's.">
+    The server does not hand off to the Forge your project pins. It reports the skew at the top of the result and still answers. To match the pin, point the server at the command the warning prints, such as `go run github.com/reliant-labs/forge/cmd/forge@<pinned version> mcp`.
+  </Accordion>
+  <Accordion title="A 403 that names a consent URL (hosted connector)">
+    You signed in but have not chosen what the connector may read. Open the URL, pick the organization and projects, and retry.
+  </Accordion>
+</AccordionGroup>
+
+## Next steps
+
+- [Debug production with an AI agent](/guides/observability/debug-production-with-ai-agent): follow one failing request from the error to the line, with the hosted tools
+- [Adopt an existing Vite or Next.js app](/guides/forge/adopt-existing-vite-nextjs): make your app a Forge project in place, with browser logs on disk
+- [Why this helps an agent](/hosting/observability/agents): exit codes, skills from the binary, and `shapes`
+- [MCP servers in Reliant](/settings/mcp-servers): add any MCP server to Reliant's own agents

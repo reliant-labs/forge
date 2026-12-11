@@ -339,7 +339,8 @@ func (e *Executor) Input(ctx context.Context) (mlremediate.Input, error) {
 	}
 	e.mu.Lock()
 	for _, s := range e.signals {
-		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt})
+		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt,
+			RunUID: s.RunUID, Rank: s.Rank, Pod: s.Pod, Since: s.Since})
 	}
 	in.Recent = e.recentLocked(in.Now)
 	e.mu.Unlock()
@@ -364,7 +365,7 @@ func NodeOf(n *corev1.Node) mlremediate.Node {
 // PodOf is what the planner reads of a Pod.
 func PodOf(p *corev1.Pod) mlremediate.Pod {
 	out := mlremediate.Pod{Namespace: p.Namespace, Name: p.Name, UID: string(p.UID), Node: p.Spec.NodeName,
-		Phase: string(p.Status.Phase), Labels: p.Labels}
+		Phase: string(p.Status.Phase), Labels: p.Labels, Created: p.CreationTimestamp.Time}
 	for _, o := range p.OwnerReferences {
 		out.Owners = append(out.Owners, mlremediate.Owner{Kind: o.Kind, Name: o.Name, UID: string(o.UID)})
 	}

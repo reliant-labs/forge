@@ -2,6 +2,8 @@ package mlremediator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -46,6 +48,10 @@ const (
 	ReasonAwaitApproval = "awaiting_approval"
 	ReasonHalted        = "halted"
 	ReasonResumeTimeout = "resume_timeout"
+	// ReasonDumpRequested is an applied dump's reason: the request is
+	// recorded (an Event on each of the run's pods, reason ForgeRemediation,
+	// action dump), never carried out by the executor.
+	ReasonDumpRequested = "dump_requested: record-only, the executor never execs into a pod"
 )
 
 // The JobSet the executor marks on completion.
@@ -165,9 +171,9 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 			return
 		}
 	}
-	// resume changes nothing on the cluster, so it spends no budget (the
-	// planner does not count it either).
-	if a.Do != mlremediate.DoResume && !e.spendBudget(now) {
+	// resume and dump change nothing on the cluster, so they spend no
+	// budget (the planner does not count them either).
+	if a.Do != mlremediate.DoResume && a.Do != mlremediate.DoDump && !e.spendBudget(now) {
 		// The planner counted the same record, so this is a race with an
 		// action applied since: treat it as the cap.
 		e.emitOnce(ctx, a, TransitionSuppressed, ReasonBudget, now)
@@ -181,8 +187,16 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 	case mlremediate.DoReplace:
 		_, cordonPlanned := planned[a.Subject.Name+"\x00"+mlremediate.DoCordonNode]
 		err = e.replace(ctx, a, !cordonPlanned)
+	case mlremediate.DoRestartWorkers:
+		err = e.restartWorkers(ctx, a)
+	case mlremediate.DoDump:
+		err = e.requestDump(ctx, a, now)
 	case mlremediate.DoResume:
-		e.queueResume(a, planned[a.Subject.Name+"\x00"+mlremediate.DoReplace], now)
+		restart, ok := planned[a.Subject.Name+"\x00"+mlremediate.DoReplace]
+		if !ok {
+			restart = planned[a.Subject.Name+"\x00"+mlremediate.DoRestartWorkers]
+		}
+		e.queueResume(a, restart, now)
 		return
 	default:
 		return
@@ -191,7 +205,11 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 		e.emitFailed(ctx, a, err.Error(), now)
 		return
 	}
-	e.emitOnce(ctx, a, TransitionApplied, "", now)
+	reason := ""
+	if a.Do == mlremediate.DoDump {
+		reason = ReasonDumpRequested
+	}
+	e.emitOnce(ctx, a, TransitionApplied, reason, now)
 }
 
 // spendBudget is the executor's own count over the sliding hour, from its
@@ -277,6 +295,83 @@ func (e *Executor) replace(ctx context.Context, a mlremediate.Action, cordonFirs
 			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
 		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 			return fmt.Errorf("delete pod %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// restartWorkers deletes the pods of the run's current attempt, so JobSet's
+// failure policy restarts the gang (a hang the failure policy cannot see).
+// A pod already of a later attempt, or replaced under the same name (a new
+// UID), is left alone: the restart happened.
+func (e *Executor) restartWorkers(ctx context.Context, a mlremediate.Action) error {
+	if a.Run == nil {
+		return fmt.Errorf("restart_workers without a run")
+	}
+	if done, err := e.jobSetMarked(ctx, a); err == nil && done {
+		return nil
+	}
+	grace := replaceGrace
+	for _, name := range a.Pods {
+		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("get pod %s: %w", name, err)
+		}
+		if a.Run.Kind == "JobSet" {
+			if pod.Labels[mlremediate.LabelJobSetUID] != a.Run.UID {
+				continue
+			}
+			if attempt, _ := strconv.Atoi(pod.Labels[mlremediate.LabelRestartAttempt]); attempt != a.Run.Attempt {
+				continue // already the next attempt
+			}
+		}
+		uid := pod.UID
+		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, name, metav1.DeleteOptions{
+			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			return fmt.Errorf("delete pod %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// requestDump records a flight-recorder dump request: an Event on each of
+// the run's pods (reason ForgeRemediation, action dump). It changes nothing
+// in the pods: PyTorch's on-demand trigger (TORCH_NCCL_DEBUG_INFO_PIPE_FILE)
+// is a named pipe inside the rank's container, which only pods/exec or a
+// volume the executor does not hold could reach. The ranks dump on their own
+// NCCL timeout (TORCH_NCCL_DUMP_ON_TIMEOUT), and the training SDK may watch
+// these Events to dump on request.
+func (e *Executor) requestDump(ctx context.Context, a mlremediate.Action, now time.Time) error {
+	if a.Run == nil {
+		return fmt.Errorf("dump without a run")
+	}
+	at := metav1.NewTime(now)
+	for _, name := range a.Pods {
+		sum := sha256.Sum256([]byte(a.ID + "\x00" + name))
+		ev := &corev1.Event{
+			ObjectMeta: metav1.ObjectMeta{Name: "forge-remediation-dump." + hex.EncodeToString(sum[:])[:24], Namespace: a.Run.Namespace,
+				Annotations: map[string]string{mlremediate.AnnotationRemediation: a.ID, AnnotationDumpRequest: a.ID}},
+			InvolvedObject:      corev1.ObjectReference{Kind: "Pod", Name: name, Namespace: a.Run.Namespace, APIVersion: "v1"},
+			Reason:              EventReason,
+			Message:             "flight-recorder dump requested by " + a.ID + ": " + a.Reason,
+			Type:                corev1.EventTypeNormal,
+			Source:              corev1.EventSource{Component: EventSource},
+			ReportingController: "forge.dev/" + EventSource,
+			ReportingInstance:   EventSource,
+			Action:              mlremediate.DoDump,
+			FirstTimestamp:      at,
+			LastTimestamp:       at,
+			Count:               1,
+		}
+		if len(ev.Message) > 1024 {
+			ev.Message = ev.Message[:1024]
+		}
+		if _, err := e.Kube.CoreV1().Events(a.Run.Namespace).Create(ctx, ev, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("record the dump request on pod %s: %w", name, err)
 		}
 	}
 	return nil

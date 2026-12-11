@@ -587,9 +587,6 @@ func (e *Executor) syncHalt(ctx context.Context) {
 	}
 }
 
-// LeaseName is the executor's leader-election Lease.
-const LeaseName = "forge-ml-remediator"
-
 func (e *Executor) setLeaseHalt(ctx context.Context, why string) error {
 	var patch []byte
 	if why == "" {

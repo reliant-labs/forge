@@ -10,8 +10,8 @@ import (
 // upload_dropzone, time_series_chart, cohort_grid) were added together for a
 // GTM app that would otherwise have hand-rolled every one. These guards pin
 // the seams a caller builds against, so a refactor that drops one fails here
-// rather than in a downstream app. Behaviour is proven by the vitest suites
-// in testdata/behavior; types by the fixtures in testdata/typecheck.
+// rather than in a downstream app. Types are proven by the fixtures in
+// testdata/typecheck.
 
 var gtmComponents = []string{"markdown_editor", "calendar", "upload_dropzone", "time_series_chart", "cohort_grid"}
 

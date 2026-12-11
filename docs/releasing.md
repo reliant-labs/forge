@@ -420,7 +420,12 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   pushes `:<vX.Y.Z>`, signs the digest keyless with cosign (identity
   `release-ml-remediator.yml@refs/tags/vX.Y.Z`, recorded in Rekor), attests
   its build provenance (`actions/attest-build-provenance`, pushed to the
-  registry), and verifies both. A tag already pushed is never rebuilt.
+  registry), and verifies both; only then does it attach the digest or open
+  the pin request. A tag already pushed is never rebuilt. Each step is a
+  subcommand of `scripts/release-ml-remediator.sh` (from the workflow's own
+  commit), tested hermetically by `scripts/test-release-ml-remediator.sh`;
+  the pin push authenticates through a credential helper reading `GH_TOKEN`
+  from the environment, so the token is in no command's arguments.
   Backfill or retry: `gh workflow run release-ml-remediator.yml -f version=vX.Y.Z`.
 - **Verify it** as a consumer: `cosign verify ghcr.io/reliant-labs/forge-ml-remediator@sha256:<d>
 --certificate-identity-regexp '^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/tags/'
@@ -441,7 +446,11 @@ of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
   with `scripts/build-ml-remediator-image.sh --load <ref>`). An empty pin
   renders nothing rather than a reference that cannot pull. The first pin
   request turns the executor on by default for every env that declares the
-  block in a mode other than `off`.
+  block in a mode other than `off` and no `control_plane`. An env with a
+  `control_plane` renders it only when declared as
+  `forge.RemediationExecutor {org_id = "..."}`: the control plane's token
+  exchange needs the org, and a declared executor without it is refused at
+  render.
 - **Local check:** `task image:ml-remediator:check` builds the image for this
   machine's architecture and runs it. It pushes nothing.
 

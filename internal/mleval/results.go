@@ -27,6 +27,12 @@ type Header struct {
 	ModelDigest   string `json:"model_digest,omitempty"`
 	Model         string `json:"model,omitempty"`
 	Endpoint      string `json:"endpoint,omitempty"`
+	// An LLM app's subject (Subject): the release evaluated, by version
+	// and digest, and the Change variant (a prompt) it ran with.
+	Release       string `json:"release,omitempty"`
+	ReleaseDigest string `json:"release_digest,omitempty"`
+	ChangeKey     string `json:"change_key,omitempty"`
+	ChangeVariant string `json:"change_variant,omitempty"`
 }
 
 // Item is one scored eval item. Keys other than these are the harness's own
@@ -102,6 +108,50 @@ func ParseResults(r io.Reader) (Results, error) {
 		return Results{}, fmt.Errorf("empty results: expected a %s header line", ResultsSchema)
 	}
 	return res, nil
+}
+
+// StampHeader fills the header line of a results block with values the
+// caller knows and the harness may not (the release and Change variant
+// `forge evals run` was told it evaluates). An empty value is left alone; a
+// header that already names a different value is refused, because the
+// results would then be filed under a subject they were not produced for.
+// Every other key of the header, and every item line, is kept byte for byte.
+func StampHeader(block string, fill map[string]string) (string, error) {
+	lines := strings.Split(block, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var head map[string]any
+		if err := json.Unmarshal([]byte(line), &head); err != nil {
+			return "", fmt.Errorf("header is not JSON: %v", err)
+		}
+		if head == nil {
+			return "", fmt.Errorf("header must be a JSON object")
+		}
+		changed := false
+		for k, v := range fill {
+			if v == "" {
+				continue
+			}
+			switch have, _ := head[k].(string); {
+			case have == "":
+				head[k], changed = v, true
+			case have != v:
+				return "", fmt.Errorf("the harness's results name %s %q, but this run evaluates %q", k, have, v)
+			}
+		}
+		if !changed {
+			return block, nil
+		}
+		out, err := json.Marshal(head)
+		if err != nil {
+			return "", err
+		}
+		lines[i] = string(out)
+		return strings.Join(lines, "\n"), nil
+	}
+	return "", fmt.Errorf("empty results: expected a %s header line", ResultsSchema)
 }
 
 // ExtractResults returns the text between BeginMarker and EndMarker in a log,

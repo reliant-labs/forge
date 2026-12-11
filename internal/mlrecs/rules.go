@@ -33,7 +33,11 @@ const (
 
 // Well-known labels and env vars.
 const (
-	labelKueueQueue      = "kueue.x-k8s.io/queue-name"
+	labelKueueQueue = "kueue.x-k8s.io/queue-name"
+	// LabelSpare marks a forge.Spares placeholder (kcl/ml.k Spares): its
+	// pods hold a node's accelerators on purpose, so the workload rules
+	// (and accel-idle, where it is evaluated) skip them.
+	LabelSpare           = "forge.dev/spare"
 	labelKnativeRevision = "serving.knative.dev/revision"
 	envXetHighPerf       = "HF_XET_HIGH_PERFORMANCE"
 	envHFTransfer        = "HF_HUB_ENABLE_HF_TRANSFER"
@@ -1108,6 +1112,40 @@ func ruleUnallocated(c *evalCtx) []Finding {
 		Evidence:   capEvidence(ev),
 		Fix: Fix{Kind: FixManual,
 			Summary: "One snapshot is not a trend. If these nodes stay unrequested, lower the pool's minimum size in its autoscaler (cluster autoscaler, Karpenter, the cloud's node pool) so it scales down."},
+	}}
+}
+
+// --- spares-depleted ---------------------------------------------------
+
+// ruleSparesDepleted reads the placeholder Deployments a forge.Spares
+// renders (labelled forge.dev/spare=true): one that wants replicas and has
+// none ready holds no node, so the next replace waits for new capacity.
+func ruleSparesDepleted(c *evalCtx) []Finding {
+	var ev []string
+	for i := range c.s.Deployments {
+		d := &c.s.Deployments[i]
+		if d.Labels[LabelSpare] != "true" {
+			continue
+		}
+		want := int32(1)
+		if d.Spec.Replicas != nil {
+			want = *d.Spec.Replicas
+		}
+		if want == 0 || d.Status.ReadyReplicas > 0 {
+			continue
+		}
+		ev = append(ev, fmt.Sprintf("Deployment/%s/%s: 0 of %d spares ready (queue %s)", d.Namespace, d.Name, want, d.Labels[labelKueueQueue]))
+	}
+	if len(ev) == 0 {
+		return nil
+	}
+	sort.Strings(ev)
+	return []Finding{{
+		Confidence: ConfidenceCertain,
+		Title:      fmt.Sprintf("%s no node: a restarted run waits for new capacity", pv(len(ev), "declared spare", "declared spares", "holds", "hold")),
+		Evidence:   capEvidence(ev),
+		Fix: Fix{Kind: FixManual,
+			Summary: "Return the nodes the spares consumed (repair or replace the cordoned ones), or raise the queue's quota so Kueue admits the placeholders again. kubectl get pods -l forge.dev/spare=true shows why they are Pending."},
 	}}
 }
 

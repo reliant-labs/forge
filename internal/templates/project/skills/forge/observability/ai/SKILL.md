@@ -260,6 +260,33 @@ content step, stored like any attribute), so until your control plane
 supports it keep content off at the SDK (`observability/llm-migration`,
 "Keep content off").
 
+## Online evaluators (LLM-as-judge)
+
+Declare evaluators in `evals.yaml` at the project root; forge ships them in
+every env's release shape (`evaluators`, bundle feature `shape-evaluators`):
+
+```yaml
+version: 1
+evaluators:
+  helpfulness:
+    description: Is the reply helpful to a support customer?
+    score: { name: helpfulness, type: numeric } # numeric (0..1) | boolean | categorical (+ categories)
+    filter: { operation: chat, workflow: support } # optional: operation (default chat), workflow, agent, model
+    judge:
+      model: claude-haiku-4-5 # routed by the Reliant LLM gateway
+      rubric: evals/rubrics/helpfulness.md # at most 16 KiB; its text ships in the shape
+    sample_rate: 0.05 # the default the control plane starts from
+```
+
+The declaration is reviewed like code: its `version` (a sha256 over it and the
+rubric) is on every score it writes. Whether it RUNS, its live sample rate and
+its monthly judge budget are control-plane state, **off until a person turns it
+on**; the judge calls bill the org's LLM wallet at the gateway's passthrough
+price. A judge writes `llm_judge` scores into the same scores table as feedback
+and the API, so they show in the lens and in `ai_score` release health. Code
+evaluators stay in your code: write scores with `genai.RecordScore` or
+`ScoresService.CreateScore`.
+
 ## Not yet
 
 - Estimated cost is on the AI cost dashboard only (`ai-cost`), which the

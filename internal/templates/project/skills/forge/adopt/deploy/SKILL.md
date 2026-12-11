@@ -1,6 +1,6 @@
 ---
 name: adopt/deploy
-description: Forge deploys an existing app in any language (Express, Django, Rails, Spring, …) from its own Dockerfile, without rewriting it, in tiers you can stop after — 1 ship it (`forge project new --in-place --kind app` writes forge.yaml + deploy/kcl from its Dockerfile and compose file — DockerBuild, managed Postgres, migrations job, secrets — then the dev loop and deploy; the templates it writes are here to review or write by hand), 2 see it (OpenTelemetry → dashboards, alerts, obs check verdicts), 3 harden it (promotion, CI, health endpoints), 4 move in (port to forge's Go stack only when it pays).
+description: Forge deploys an existing app in any language (Express, Django, Rails, Spring, …) from its own Dockerfile, without rewriting it, in tiers you can stop after — 1 ship it (`forge project new --in-place --kind app` writes forge.yaml + deploy/kcl from its Dockerfile and compose file — DockerBuild, managed Postgres, migrations job, secrets — then the dev loop and deploy; the templates it writes are here to review or write by hand), 2 see it (OpenTelemetry → dashboards, alerts, obs check verdicts), 3 harden it (promotion, CI, health endpoints), 4 move in (port to forge's Go stack only when it pays; a Go project beside the app is `adopt/strangler`).
 emit: both
 applies: any
 ---
@@ -29,6 +29,8 @@ of them**: each one is complete, and each later one costs more.
 Not this skill: a Vite or Next.js app with no server is a **static site**
 (`forge project new --in-place --kind site --name <name>`, then `deploy/static-site`).
 A Go server with its own protos is Tier 4 from the start (`migration`).
+Your pipeline keeps deploying? `--kind observe` (monitoring and recorded
+deploys only) and `--kind any` (every build unit, record-only) are in `adopt`.
 Never run `forge project new --in-place` with no `--kind` in the app: in a
 directory with a Dockerfile and no go.mod it refuses and points here.
 
@@ -403,7 +405,11 @@ ORM from SQL migrations, typed frontend hooks and tests (`greenfield`,
 
 - **A new piece, beside the app.** Its own forge Go project
   (`forge project new <name>-api --service <entity>`). It deploys next to the
-  adopted app and is reached through `forge.WorkloadURL`.
+  adopted app and is reached through `forge.WorkloadURL`. Or one project for
+  both, below.
+- **A Go project around the legacy app (the strangler path).** `forge project
+  new --in-place --beside legacy` declares the app in the Go project's
+  deploy/kcl: one `forge env deploy` ships both (`adopt/strangler`).
 - **A Go server already here.** Adopt it in place with `forge project new
   --in-place --kind service`, and mark every proto service whose handlers
   still live elsewhere `// forge:unmanaged`. Then move one service per PR

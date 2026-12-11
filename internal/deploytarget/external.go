@@ -15,8 +15,10 @@ package deploytarget
 // command. Only forge's own `$FORGE_*` names are substituted.
 //
 //   - status: read-only; prints one JSON object (ExternalStatus) naming the
-//     digest RUNNING. The only way forge can read an external target back,
-//     so it is what Observe and `forge env verify` stand on.
+//     digest RUNNING — or, for a workload with no image whose release names
+//     a file artifact (an app build, a function bundle), the version. The
+//     only way forge can read an external target back, so it is what Observe
+//     and `forge env verify` stand on.
 //   - plan:   read-only dry run; exit 0 = no change, 2 = changes, anything
 //     else = error. Its output is the author's own diff, shown verbatim.
 //   - deploy: ships the frozen image; exit 0 = shipped.
@@ -73,6 +75,8 @@ var externalHookEnvNames = []string{
 	"FORGE_ENV", "FORGE_WORKLOAD", "FORGE_PROJECT", "FORGE_PROJECT_DIR",
 	"FORGE_IMAGE", "FORGE_DIGEST", "FORGE_VERSION", "FORGE_RELEASE",
 	"FORGE_PREVIOUS_DIGEST", "FORGE_HOOK",
+	"FORGE_ARTIFACT", "FORGE_ARTIFACT_VERSION", "FORGE_ARTIFACT_URI",
+	"FORGE_ARTIFACT_INTEGRITY", "FORGE_ARTIFACT_FILE", "FORGE_PREVIOUS_VERSION",
 }
 
 // ExternalHookEnvNames returns the variables forge sets for every hook, in
@@ -206,6 +210,31 @@ type ExternalSpec struct {
 	// WorkloadEnv is the workload's resolved env, passed when
 	// Runtime.PassEnv. Built by the caller, which owns secret resolution.
 	WorkloadEnv map[string]string
+	// Artifact is the non-image artifact the release carries for the
+	// workload (FORGE_ARTIFACT_*); nil when it carries none, or more than
+	// one and the caller could not say which.
+	Artifact *ExternalArtifact
+}
+
+// ExternalArtifact is the file a release recorded for an external workload
+// (a build's declared output: an app build, a function bundle). A target
+// with no image is deployed, and read back, by it: its Version is what the
+// status hook reports running, the way an image's digest is.
+type ExternalArtifact struct {
+	// Name is its key in the release (`<workload>/<path>`).
+	Name string
+	// Version, URI and Integrity are the release's record of it.
+	Version, URI, Integrity string
+	// File is the file in this checkout, set only when its bytes hash to
+	// Integrity: a hook handed a path uploads the release's bytes or none.
+	File string
+}
+
+// AddressedByVersion reports a workload whose release identity is its
+// artifact's version rather than an image digest: no image is pinned, and the
+// release names an artifact with a version.
+func (s ExternalSpec) AddressedByVersion() bool {
+	return s.Digest() == "" && s.Artifact != nil && s.Artifact.Version != ""
 }
 
 // Digest is the sha256 digest Image pins, "" when it pins none.
@@ -218,7 +247,7 @@ func (s ExternalSpec) Digest() string {
 
 // hookEnv is the overlay a hook runs with: Runtime.Env, then (PassEnv) the
 // workload's env, then forge's FORGE_* set, which wins.
-func (s ExternalSpec) hookEnv(hook, previousDigest string) map[string]string {
+func (s ExternalSpec) hookEnv(hook string, previous ExternalStatus) map[string]string {
 	env := map[string]string{}
 	for k, v := range s.Runtime.Env {
 		env[k] = v
@@ -228,24 +257,34 @@ func (s ExternalSpec) hookEnv(hook, previousDigest string) map[string]string {
 			env[k] = v
 		}
 	}
-	for k, v := range s.forgeEnv(hook, previousDigest) {
+	for k, v := range s.forgeEnv(hook, previous) {
 		env[k] = v
 	}
 	return env
 }
 
-func (s ExternalSpec) forgeEnv(hook, previousDigest string) map[string]string {
+func (s ExternalSpec) forgeEnv(hook string, previous ExternalStatus) map[string]string {
+	var art ExternalArtifact
+	if s.Artifact != nil {
+		art = *s.Artifact
+	}
 	return map[string]string{
-		"FORGE_ENV":             s.EnvName,
-		"FORGE_WORKLOAD":        s.Workload,
-		"FORGE_PROJECT":         s.Project,
-		"FORGE_PROJECT_DIR":     s.ProjectDir,
-		"FORGE_IMAGE":           s.Image,
-		"FORGE_DIGEST":          s.Digest(),
-		"FORGE_VERSION":         s.Version,
-		"FORGE_RELEASE":         s.Release,
-		"FORGE_PREVIOUS_DIGEST": previousDigest,
-		"FORGE_HOOK":            hook,
+		"FORGE_ENV":                s.EnvName,
+		"FORGE_WORKLOAD":           s.Workload,
+		"FORGE_PROJECT":            s.Project,
+		"FORGE_PROJECT_DIR":        s.ProjectDir,
+		"FORGE_IMAGE":              s.Image,
+		"FORGE_DIGEST":             s.Digest(),
+		"FORGE_VERSION":            s.Version,
+		"FORGE_RELEASE":            s.Release,
+		"FORGE_PREVIOUS_DIGEST":    previous.Digest,
+		"FORGE_HOOK":               hook,
+		"FORGE_ARTIFACT":           art.Name,
+		"FORGE_ARTIFACT_VERSION":   art.Version,
+		"FORGE_ARTIFACT_URI":       art.URI,
+		"FORGE_ARTIFACT_INTEGRITY": art.Integrity,
+		"FORGE_ARTIFACT_FILE":      art.File,
+		"FORGE_PREVIOUS_VERSION":   previous.Version,
 	}
 }
 
@@ -376,7 +415,7 @@ func (x ExternalHooks) stderr() io.Writer {
 }
 
 // run execs one hook and returns its exit code. ErrNoHook when undeclared.
-func (x ExternalHooks) run(ctx context.Context, s ExternalSpec, hook, previous string, stdout io.Writer) (int, error) {
+func (x ExternalHooks) run(ctx context.Context, s ExternalSpec, hook string, previous ExternalStatus, stdout io.Writer) (int, error) {
 	argv := s.Runtime.Hook(hook)
 	if argv == nil {
 		return -1, fmt.Errorf("%s: %s: %w", s.Workload, hook, ErrNoHook)
@@ -460,7 +499,7 @@ func ParseExternalStatus(out []byte) (ExternalStatus, error) {
 // Status runs the status hook and decodes its document.
 func (x ExternalHooks) Status(ctx context.Context, s ExternalSpec) (ExternalStatus, error) {
 	var out bytes.Buffer
-	code, err := x.run(ctx, s, HookStatus, "", &out)
+	code, err := x.run(ctx, s, HookStatus, ExternalStatus{}, &out)
 	if err != nil {
 		return ExternalStatus{}, err
 	}
@@ -491,7 +530,7 @@ func (x ExternalHooks) Plan(ctx context.Context, s ExternalSpec, out io.Writer) 
 	if out != nil {
 		hooks.Stderr = out
 	}
-	code, err := hooks.run(ctx, s, HookPlan, "", out)
+	code, err := hooks.run(ctx, s, HookPlan, ExternalStatus{}, out)
 	if err != nil {
 		return PlanNoChange, err
 	}
@@ -504,17 +543,18 @@ func (x ExternalHooks) Plan(ctx context.Context, s ExternalSpec, out io.Writer) 
 	return PlanNoChange, fmt.Errorf("%s: plan hook exited %d (0 = no change, 2 = changes, anything else is an error)", s.Workload, code)
 }
 
-// Deploy runs the deploy hook. previous is FORGE_PREVIOUS_DIGEST.
-func (x ExternalHooks) Deploy(ctx context.Context, s ExternalSpec, previous string) error {
+// Deploy runs the deploy hook. previous is what the status hook reported
+// running before it (FORGE_PREVIOUS_DIGEST, FORGE_PREVIOUS_VERSION).
+func (x ExternalHooks) Deploy(ctx context.Context, s ExternalSpec, previous ExternalStatus) error {
 	return x.mustSucceed(ctx, s, HookDeploy, previous)
 }
 
 // Health runs the health hook.
-func (x ExternalHooks) Health(ctx context.Context, s ExternalSpec, previous string) error {
+func (x ExternalHooks) Health(ctx context.Context, s ExternalSpec, previous ExternalStatus) error {
 	return x.mustSucceed(ctx, s, HookHealth, previous)
 }
 
-func (x ExternalHooks) mustSucceed(ctx context.Context, s ExternalSpec, hook, previous string) error {
+func (x ExternalHooks) mustSucceed(ctx context.Context, s ExternalSpec, hook string, previous ExternalStatus) error {
 	code, err := x.run(ctx, s, hook, previous, nil)
 	if err != nil {
 		return err
@@ -546,10 +586,12 @@ func (p ExternalProvider) out() io.Writer {
 // Deploy runs each workload's deploy hook, then its health hook. A workload
 // with no deploy hook is record-only: forge has recorded the release (the
 // caller's ledger write) and reports that something else deploys it. When a
-// status hook exists it is read first (FORGE_PREVIOUS_DIGEST) and again
-// after, and a digest that did not move to the pin is reported — as a
-// warning, because an asynchronous applier (a GitOps commit) converges after
-// its deploy hook returns.
+// status hook exists it is read first (FORGE_PREVIOUS_DIGEST,
+// FORGE_PREVIOUS_VERSION) and again after, and an identity that did not move
+// to the release's — the image digest, or for a workload addressed by its
+// artifact's version (AddressedByVersion) that version — is reported as a
+// warning, because an asynchronous applier (a GitOps commit, a store's
+// processing) converges after its deploy hook returns.
 func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 	out := p.out()
 	for _, svc := range group.Services {
@@ -563,13 +605,17 @@ func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error 
 			continue
 		}
 		if group.DryRun {
-			fmt.Fprintf(out, "  %s: would run deploy hook %q with FORGE_IMAGE=%s\n", svc.Name, s.Runtime.Deploy, emptyAsUnpinned(s.Image))
+			if s.AddressedByVersion() {
+				fmt.Fprintf(out, "  %s: would run deploy hook %q with FORGE_ARTIFACT_VERSION=%s\n", svc.Name, s.Runtime.Deploy, s.Artifact.Version)
+			} else {
+				fmt.Fprintf(out, "  %s: would run deploy hook %q with FORGE_IMAGE=%s\n", svc.Name, s.Runtime.Deploy, emptyAsUnpinned(s.Image))
+			}
 			continue
 		}
-		previous := ""
+		var previous ExternalStatus
 		if s.Runtime.Status != nil {
 			if st, err := p.Hooks.Status(ctx, *s); err == nil {
-				previous = st.Digest
+				previous = st
 			} else {
 				fmt.Fprintf(out, "  %s: warning: could not read what is running before the deploy: %v\n", svc.Name, err)
 			}
@@ -583,20 +629,38 @@ func (p ExternalProvider) Deploy(ctx context.Context, group ServiceGroup) error 
 				return err
 			}
 		}
-		if want := s.Digest(); want != "" && s.Runtime.Status != nil {
-			st, err := p.Hooks.Status(ctx, *s)
-			switch {
-			case err != nil:
-				fmt.Fprintf(out, "  %s: warning: deployed, but the status hook could not confirm it: %v\n", svc.Name, err)
-			case st.Digest != want:
-				fmt.Fprintf(out, "  %s: warning: deployed, but status reports %s running, not %s (an asynchronous applier may still be converging; check with `forge env verify %s`)\n",
-					svc.Name, emptyAsUnknownDigest(st.Digest), want, group.Env)
-			default:
-				fmt.Fprintf(out, "  %s: running %s\n", svc.Name, want)
-			}
+		if s.Runtime.Status != nil {
+			p.confirm(ctx, out, svc.Name, *s, group.Env)
 		}
 	}
 	return nil
+}
+
+// confirm reads the status hook after a deploy and reports whether the
+// release's identity is running: its image digest, else (AddressedByVersion)
+// its artifact's version. A workload with neither has nothing to compare.
+func (p ExternalProvider) confirm(ctx context.Context, out io.Writer, name string, s ExternalSpec, env string) {
+	want, version := s.Digest(), false
+	if want == "" && s.AddressedByVersion() {
+		want, version = s.Artifact.Version, true
+	}
+	if want == "" {
+		return
+	}
+	st, err := p.Hooks.Status(ctx, s)
+	got, unknown := st.Digest, emptyAsUnknownDigest(st.Digest)
+	if version {
+		got, unknown = st.Version, emptyAs(st.Version, "an unknown version")
+	}
+	switch {
+	case err != nil:
+		fmt.Fprintf(out, "  %s: warning: deployed, but the status hook could not confirm it: %v\n", name, err)
+	case got != want:
+		fmt.Fprintf(out, "  %s: warning: deployed, but status reports %s running, not %s (an asynchronous applier may still be converging; check with `forge env verify %s`)\n",
+			name, unknown, want, env)
+	default:
+		fmt.Fprintf(out, "  %s: running %s\n", name, want)
+	}
 }
 
 // Observe reads each workload through its status hook. A workload without one
@@ -629,6 +693,7 @@ func (p ExternalProvider) Observe(ctx context.Context, group ServiceGroup) (Obse
 				break
 			}
 			item.Digest = st.Digest
+			item.Version = st.Version
 			item.Health = st.ObservedHealth()
 			if item.Health != HealthHealthy {
 				item.Detail = "status hook reported health " + strings.TrimSpace(emptyAs(st.Health, "unknown"))

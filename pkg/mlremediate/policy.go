@@ -32,6 +32,28 @@ const (
 	TriggerGPUError = "gpu_error"
 	// TriggerNodeLost is a node whose Ready condition is False or Unknown.
 	TriggerNodeLost = "node_lost"
+	// TriggerHang is a run that stopped making progress: a fresh
+	// control-plane finding [RuleRunStalled] or [RuleHangDetected] names it
+	// by its run UID.
+	TriggerHang = "hang"
+	// TriggerStraggler is one rank slowing the whole run: a fresh
+	// control-plane finding [RuleStragglerRank] names the run, the rank, its
+	// pod and its node.
+	TriggerStraggler = "straggler"
+)
+
+// The control-plane finding rule ids the run triggers read (the signals
+// contract of slice 6). A finding of these rules carries run_uid; a
+// straggler-rank finding also carries rank, pod and node.
+const (
+	// RuleRunStalled: no step for stall_factor times the trailing median
+	// step time.
+	RuleRunStalled = "run-stalled"
+	// RuleHangDetected: a rank missed its heartbeat (heartbeat_timeout).
+	RuleHangDetected = "hang-detected"
+	// RuleStragglerRank: one rank's step time above the run's healthy
+	// baseline.
+	RuleStragglerRank = "straggler-rank"
 )
 
 // The actions a [Rule] takes (its `do`).
@@ -44,21 +66,32 @@ const (
 	// DoResume checks the run's next attempt started; nothing changes on
 	// the cluster.
 	DoResume = "resume"
+	// DoRestartWorkers deletes the pods of the run's current attempt, so
+	// JobSet restarts it (a hang its failure policy cannot see).
+	DoRestartWorkers = "restart_workers"
+	// DoDump requests the NCCL flight-recorder dump of the run. It is
+	// record-only: nothing changes on the cluster (never pods/exec); the
+	// request is reported and recorded as an Event on the run's pods.
+	DoDump = "dump"
 )
 
 // laterTriggers and laterActions are the values the design names whose
 // slice has not landed: refused naming the slice, so relaxing one later is
 // additive.
 var (
-	laterTriggers = map[string]int{"hang": 6, "straggler": 6, "loss_spike": 7}
-	laterActions  = map[string]int{"restart_workers": 6, "dump": 6, "rewind": 7}
+	laterTriggers = map[string]int{"loss_spike": 7}
+	laterActions  = map[string]int{"rewind": 7}
 )
 
 // Rule is one `forge.RemediationRule`: on a trigger, the actions to take.
 type Rule struct {
-	// On is the trigger: [TriggerGPUError] or [TriggerNodeLost].
+	// On is the trigger: [TriggerGPUError], [TriggerNodeLost],
+	// [TriggerHang] or [TriggerStraggler].
 	On string `json:"on"`
-	// Do are the actions, in order: [DoCordonNode], [DoReplace], [DoResume].
+	// Do are the actions, in order: [DoCordonNode], [DoReplace], [DoResume],
+	// [DoRestartWorkers], [DoDump]. A node trigger takes neither
+	// restart_workers nor dump; hang names no node, so takes neither
+	// cordon_node nor replace.
 	Do []string `json:"do"`
 	// After is how long the trigger must hold ("90s", "5m", "1h"); "" is at
 	// once.
@@ -168,12 +201,12 @@ func (p Policy) Validate() error {
 	}
 	for i, r := range p.Rules {
 		switch r.On {
-		case TriggerGPUError, TriggerNodeLost:
+		case TriggerGPUError, TriggerNodeLost, TriggerHang, TriggerStraggler:
 		default:
 			if s, ok := laterTriggers[r.On]; ok {
 				bad("rules[%d].on %q ships in slice %d of docs/proposals/ml-remediation.md", i, r.On, s)
 			} else {
-				bad("rules[%d].on %q: want gpu_error or node_lost", i, r.On)
+				bad("rules[%d].on %q: want gpu_error, node_lost, hang or straggler", i, r.On)
 			}
 		}
 		if len(r.Do) == 0 {
@@ -181,13 +214,19 @@ func (p Policy) Validate() error {
 		}
 		for _, d := range r.Do {
 			switch d {
-			case DoCordonNode, DoReplace, DoResume:
+			case DoCordonNode, DoReplace, DoResume, DoRestartWorkers, DoDump:
 			default:
 				if s, ok := laterActions[d]; ok {
 					bad("rules[%d].do %q ships in slice %d of docs/proposals/ml-remediation.md", i, d, s)
 				} else {
-					bad("rules[%d].do %q: want cordon_node, replace or resume", i, d)
+					bad("rules[%d].do %q: want cordon_node, replace, resume, restart_workers or dump", i, d)
 				}
+			}
+			switch {
+			case (r.On == TriggerGPUError || r.On == TriggerNodeLost) && (d == DoRestartWorkers || d == DoDump):
+				bad("rules[%d].do %q acts on a run trigger (hang, straggler), not on %s", i, d, r.On)
+			case r.On == TriggerHang && (d == DoCordonNode || d == DoReplace):
+				bad("rules[%d].do %q needs a node; a hang names a run, not a node: use restart_workers", i, d)
 			}
 		}
 		if r.After != "" && !durationRE.MatchString(r.After) {

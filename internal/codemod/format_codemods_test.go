@@ -33,6 +33,7 @@ func writeControlPlaneGolangci(t *testing.T, dir, module string) {
 // Go file's imports.
 func retargetModule(t *testing.T, dir, old, new string) {
 	t.Helper()
+	// ci-test-packages:not-a-tree-walker: walks a fixture project, not forge's tree.
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".go") || filepath.Base(p) == "go.mod") {
 			return err

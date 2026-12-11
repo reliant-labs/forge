@@ -1,5 +1,11 @@
 package obsbuiltin
 
+import (
+	"strings"
+
+	"github.com/reliant-labs/forge/pkg/obsquery"
+)
+
 // AttributionCTEs is the WITH clause the Acquisition dashboard attributes
 // visitors and sign-ups with, for a product that composes its own read over
 // product_events (a campaign's results, say) and must count exactly as the
@@ -8,7 +14,9 @@ package obsbuiltin
 // binds {from}, {to} and {env_ids} like any other: the range is the visits'
 // and the sign-ups', and the environments in scope are the only ones read.
 // rules are the project's channel rules (Analytics.Channels), tried before
-// the published channel table; nil is the table alone.
+// the published channel table; nil is the table alone. This entry point uses
+// default activity rules only. Use AttributionCTEsFor with the project's Input
+// for dashboard-equivalent counts when it declares user exclusions.
 //
 // Two of the CTEs it defines are the contract, and their columns named here
 // keep their meaning within this major version (more may be added):
@@ -32,6 +40,23 @@ package obsbuiltin
 // (web, visits, stitch, su) are steps on the way, not part of the contract.
 func AttributionCTEs(rules []ChannelRule) string {
 	return attributedCTEs(rules)
+}
+
+// AttributionCTEsFor is AttributionCTEs with the project's channel and activity
+// rules applied, just as Acquisition applies them. Pass the same Input as the
+// dashboard builder for dashboard-equivalent sign-up counts, including declared
+// user IDs and marker-matched users excluded from su_h. Visitor counts are
+// unchanged by user exclusions.
+func AttributionCTEsFor(in Input) string {
+	clause := attributedCTEs(in.channelRules())
+	if in.Activity.IsZero() {
+		return clause
+	}
+	evidence, err := obsquery.ActiveEvidenceFor("product_events", in.Activity)
+	if err != nil { // the table is a constant: unreachable
+		return clause
+	}
+	return strings.ReplaceAll(clause, obsquery.UserActivityEvidence, evidence)
 }
 
 // AttributedSignupsJoin is the FROM clause that credits each sign-up of su_h

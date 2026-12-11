@@ -18,6 +18,29 @@ SELECT utm_campaign, sum(visitors) AS visitors, sum(signups) AS signups FROM (
   WHERE f.utm_campaign != '' GROUP BY utm_campaign)
 GROUP BY utm_campaign ORDER BY utm_campaign`
 
+func TestAttributionCTEsForActivity(t *testing.T) {
+	for _, activity := range []obsquery.Activity{
+		{},
+		{ExcludeUserIDs: []string{"staff"}},
+		{ExcludeUsersWith: []string{"internal_user"}},
+		{ExcludeUserIDs: []string{"staff"}, ExcludeUsersWith: []string{"internal_user"}},
+	} {
+		in := Input{Analytics: &Analytics{Channels: []ChannelRule{{Source: "partner", Channel: "Partners"}}}, Activity: activity}
+		clause := AttributionCTEsFor(in)
+		if !strings.HasPrefix(panel(t, Acquisition(in), "campaigns").SQL, clause) {
+			t.Errorf("activity %+v: campaign read differs from Acquisition", activity)
+		}
+		if activity.IsZero() && clause != AttributionCTEs(in.Analytics.Channels) {
+			t.Error("zero activity changed the default attribution fragment")
+		}
+		end := time.Date(2026, 3, 16, 12, 0, 0, 0, time.UTC)
+		sc := obsquery.Scope{Start: end.Add(-30 * 24 * time.Hour), End: end, Database: "t_org_a", EnvRestricted: true, EnvIDs: []string{"e1"}}
+		if _, err := (obsquery.SQLPanel{Scope: sc, SQL: clause + campaignResults, StepSeconds: 86400}).Compile(); err != nil {
+			t.Fatalf("activity %+v: compile: %v", activity, err)
+		}
+	}
+}
+
 // The exported clause is the Acquisition dashboard's own, so a product's
 // read and the dashboard count alike, and it compiles into a sql panel.
 func TestAttributionCTEsAreTheDashboards(t *testing.T) {

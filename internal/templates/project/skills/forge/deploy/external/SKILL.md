@@ -180,6 +180,35 @@ never as "no diff". Cluster-bound workloads are checked too: image digest off
 the cluster, config by the client-side live diff of the release's recorded
 bundle ("not verifiable without a build" when none is recorded yet).
 
+## Platform presets: `forge.platforms.*`
+
+Three platforms ship as presets: KCL schemas that **are** `forge.OnExternal`
+with `deploy` filled in. Every OnExternal field (`status`, `plan`, `health`,
+`env`, `timeout`, …) can be set beside the preset's own, and `deploy` can be
+replaced outright. Credentials come from the hook's inherited environment
+(CI), never from `env`, which is literal KCL.
+
+```kcl
+import forge.platforms.supabase
+import forge.platforms.fly
+import forge.platforms.testflight
+
+wl.edge | {runtime = supabase.Functions {project_ref = "abcdefghijklmnopqrst"}}  # supabase functions deploy … --use-api; SUPABASE_ACCESS_TOKEN
+wl.api  | {runtime = fly.App {app = "acme-api"}}                                 # fly deploy --app acme-api --image $FORGE_IMAGE; FLY_API_TOKEN
+wl.ios  | {runtime = testflight.Upload {                                         # xcrun altool --upload-package $FORGE_ARTIFACT_FILE
+    apple_id = "1234567890", bundle_id = "com.acme.app", short_version = "2.4.0"
+    api_key = "ABC123DEFG", api_issuer = "69a6de7f-…"
+}}
+```
+
+`supabase.Functions` and `testflight.Upload` ship a workload with **no image**
+whose build declares the file (see "No image" above). `fly.App` ships the
+release's image. None of them sets `status`, because none of these CLIs prints
+what forge's release can be compared with. `forge env verify` therefore
+reports them unverified until you add a `status` that prints
+`{"version": …}` or `{"digest": …}`. The docstrings in `kcl/platforms/*.k`
+list every field.
+
 ## Recipes
 
 Each is a starting point: names, regions and labels are the user's. Check each

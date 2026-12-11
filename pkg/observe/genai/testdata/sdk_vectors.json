@@ -385,6 +385,41 @@
       }
     },
     {
+      "name": "a chat under a prompt Change: the scope's forge.change.key, variant and run reach the chat span, so every trace, score and cost can be cut by prompt variant",
+      "steps": [
+        {
+          "do": "scope",
+          "as": "s",
+          "attributes": {
+            "forge.change.key": { "string": "support-system-prompt" },
+            "forge.change.variant": { "string": "v4" },
+            "forge.change.run": { "string": "run-7" }
+          }
+        },
+        { "do": "start_chat", "as": "chat", "in": "s", "args": { "provider": "anthropic", "model": "claude-sonnet-5" } },
+        { "do": "end", "span": "chat" }
+      ],
+      "want": {
+        "spans": {
+          "chat": {
+            "name": "chat claude-sonnet-5",
+            "kind": "client",
+            "parent": null,
+            "attributes": {
+              "forge.change.key": { "string": "support-system-prompt" },
+              "forge.change.variant": { "string": "v4" },
+              "forge.change.run": { "string": "run-7" },
+              "gen_ai.operation.name": { "string": "chat" },
+              "gen_ai.provider.name": { "string": "anthropic" },
+              "gen_ai.request.model": { "string": "claude-sonnet-5" }
+            },
+            "events": [],
+            "status": { "code": "unset" }
+          }
+        }
+      }
+    },
+    {
       "name": "KeepSampler keeps every AI span (a workflow node included) under a sampler that keeps nothing, and leaves a plain span to it",
       "sampler": "keep_never",
       "steps": [

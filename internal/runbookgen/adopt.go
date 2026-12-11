@@ -115,6 +115,7 @@ func AlertIDsByName() map[string]string {
 		FrontendServices: []string{"f"},
 		TelemetryTargets: []obsdash.AlertTelemetryTarget{{Service: "t", Scrapes: true, Checks: true}},
 		Crons:            []obsdash.AlertCron{{Name: "c", Workloads: []string{"c"}}},
+		Remediation:      true,
 	}
 	out := map[string]string{}
 	for _, d := range obsdash.AlertDefaults(all).Defaults {

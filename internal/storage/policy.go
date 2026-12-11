@@ -51,7 +51,11 @@ type Policy struct {
 	// build_cache_unused is pruned toward build_cache_gib).
 	// $FORGE_STORAGE_BUILD_CACHE_FLOOR overrides it for one process.
 	BuildCacheFloor string `json:"build_cache_floor,omitempty"`
-	ImageUnused     string `json:"image_unused"`
+	// ImageUnused is how long an image no container uses is kept: by the
+	// kubelet inside k3d's nodes (KubeletConfig), and on the host by the full
+	// pass's unused-image layer (unusedimages.go), counted there from when
+	// the image was last built, pulled or tagged.
+	ImageUnused string `json:"image_unused"`
 	// GoCacheUnused is how long a Go build cache entry (in every Go-format
 	// cache the trim reaches) may sit unused before it is trimmed. The
 	// default is forge/pkg/gocache's DefaultUnused. The age rule never reaches

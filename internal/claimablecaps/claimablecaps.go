@@ -31,6 +31,8 @@ type Limits struct {
 	MaxKeyValueStores               int
 	KeyValueStoreMemoryBytes        int64
 	KeyValueStoreDeclaredStorageGiB int32
+
+	SizesUndeclared bool
 }
 
 // Fallback is the claimable plan's caps as of control-plane 2026-10-29, for
@@ -47,5 +49,8 @@ func Fallback() Limits {
 		// 2026-11-26): one, at the smallest memory tier, with a 1 GiB volume
 		// when durable.
 		MaxKeyValueStores: 1, KeyValueStoreMemoryBytes: 128 << 20, KeyValueStoreDeclaredStorageGiB: 1,
+		// A workload or database that declares no size is admitted at the
+		// plan's own: the platform provisions exactly its caps either way.
+		SizesUndeclared: true,
 	}
 }

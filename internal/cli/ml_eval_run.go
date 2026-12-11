@@ -284,7 +284,13 @@ func runEvalExecHarness(ctx context.Context, o mlEvalRunOptions, suite EvalSuite
 			evalSet = local
 		}
 	}
-	env := os.Environ()
+	// Reserved inputs belong to this run, never to the parent process.
+	var env []string
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "FORGE_EVAL_") {
+			env = append(env, v)
+		}
+	}
 	for _, v := range evalHarnessEnv(suite, in) {
 		if v.Name == "FORGE_EVAL_SET" {
 			v.Value = evalSet

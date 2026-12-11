@@ -73,6 +73,7 @@ name as a constant. A semver-1 contract: a name is never renamed in place.
 | `forge.ai.workflow.ref`, `forge.ai.workflow.trigger`, `forge.ai.parent_run_id` | workflow segment | |
 | `forge.ai.node.id` (flows down), `forge.ai.node.type`, `forge.ai.node.iteration` | node | |
 | `forge.ai.cost.usd` | model call | the REPORTED cost, never an estimate |
+| `forge.change.key`, `forge.change.variant`, `forge.change.run` | every span under a Forge Change (a prompt shipped as a change), via the scope: `ChangeAttrs` | which prompt variant served the call (`observability/changes`) |
 | `user.id`, `org.id` | any | opaque ids, the keys product analytics uses |
 | `error.type` | any failed or cancelled span | `canceled` is not a failure |
 
@@ -235,7 +236,7 @@ observability = forge.Observability {
 }
 ```
 
-An env document says the same under `observability.genai_content`.
+An env document says the same under `observability.genai_content`; for a monitoring-only env, `forge obs init` declares it to the control plane (re-run it after a change; a deployed env takes its declaration from its deploy).
 
 - **Off by default, enforced at the gateway.** The hosted gateway deletes every
   content attribute (the table is `conventions.ContentKeys`, in KCL

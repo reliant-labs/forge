@@ -820,8 +820,27 @@ func buildHostedGroup(envName string, entities *KCLEntities) (*deploytarget.Serv
 	}
 	if group.HostedPlan == deploy.HostedPlanClaimable {
 		group.ClaimableLimits = claimableLimitsFor(envName, entities).limits
+		sizeForClaimable(group)
 	}
 	return group, nil
+}
+
+// sizeForClaimable judges every check of a claimable group (the hosted plan,
+// the capacity demand) by what the platform runs: a workload or database that
+// declares no size gets the plan's (deploy.ClaimableLimits.SizedWorkload).
+// The specs are the group's own copies; the render, and so the bundle, keeps
+// the declaration as written.
+func sizeForClaimable(group *deploytarget.ServiceGroup) {
+	caps := group.ClaimableCaps()
+	for _, svc := range group.Services {
+		switch h := svc.Hosted; {
+		case h == nil:
+		case h.Workload != nil:
+			*h.Workload = caps.SizedWorkload(*h.Workload)
+		case h.Database != nil:
+			*h.Database = caps.SizedDatabase(*h.Database)
+		}
+	}
 }
 
 // hostedStaticSpec projects a frontend on forge.OnHosted onto the DEPLOYED

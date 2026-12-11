@@ -126,6 +126,9 @@ func StampHeader(block string, fill map[string]string) (string, error) {
 		if err := json.Unmarshal([]byte(line), &head); err != nil {
 			return "", fmt.Errorf("header is not JSON: %v", err)
 		}
+		if head == nil {
+			return "", fmt.Errorf("header must be a JSON object")
+		}
 		changed := false
 		for k, v := range fill {
 			if v == "" {

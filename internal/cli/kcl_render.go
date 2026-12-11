@@ -264,6 +264,10 @@ type KCLEntities struct {
 	// the render's deprecation warnings (mlScrapeDeprecations). The env
 	// document schema describes the key through envDocumentWire.
 	MLStacks []MLStackOutput `json:"-"`
+	// MLRemediation are the env's declared remediation policies
+	// (output.ml_remediation), read for the remediation alert defaults and
+	// their routes (env_alerts.go).
+	MLRemediation []MLRemediationOutput `json:"-"`
 	// Models are the env's declared models (output.models), which a release
 	// cut records by digest (release_models.go).
 	Models []ModelOutput `json:"-"`
@@ -2455,13 +2459,15 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 	// A key of its own, decoded apart from kclRenderRaw, so the env schema
 	// (envDocumentWire, which embeds kclRenderRaw) keeps describing it once.
 	var ml struct {
-		MLStacks []MLStackOutput `json:"ml_stacks"`
-		Models   []ModelOutput   `json:"models"`
+		MLStacks      []MLStackOutput       `json:"ml_stacks"`
+		MLRemediation []MLRemediationOutput `json:"ml_remediation"`
+		Models        []ModelOutput         `json:"models"`
 	}
 	if err := json.Unmarshal(data, &ml); err != nil {
 		return nil, fmt.Errorf("parse kcl json: ml_stacks: %w", err)
 	}
 	out.MLStacks = ml.MLStacks
+	out.MLRemediation = ml.MLRemediation
 	out.Models = ml.Models
 	out.UncollectedTelemetry = raw.UncollectedTelemetry
 	out.NodeAgents = raw.NodeAgents

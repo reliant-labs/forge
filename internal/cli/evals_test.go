@@ -96,6 +96,67 @@ func TestEvalsRunExecHarnessRecordsTheSubject(t *testing.T) {
 	}
 }
 
+func TestEvalsRunRejectsNullHeader(t *testing.T) {
+	useEvalRender(t, evalExecRender("sha256:remote"))
+	err := runMLEvalRun(context.Background(), "staging", mlEvalRunOptions{
+		suite: "support", projectDir: t.TempDir(), stdout: io.Discard, release: "v1",
+		execHarness: func(context.Context, string, []string, []string, io.Writer) (string, error) {
+			return mleval.BeginMarker + "\nnull\n" + mleval.EndMarker, nil
+		},
+	})
+	if exitCodeForError(err) != exitWrong || !strings.Contains(err.Error(), "header must be a JSON object") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestEvalsExecHarnessDoesNotInheritSubject(t *testing.T) {
+	for _, key := range []string{"RELEASE", "RELEASE_DIGEST", "CHANGE_KEY", "CHANGE_VARIANT", "PARENT_ONLY"} {
+		t.Setenv("FORGE_EVAL_"+key, "stale")
+	}
+	t.Setenv("EVAL_TEST_UNRELATED", "keep")
+	for _, tc := range []struct {
+		name string
+		in   evalJobInputs
+		want map[string]string
+	}{
+		{name: "omitted", want: map[string]string{}},
+		{name: "release only", in: evalJobInputs{Release: "v1"}, want: map[string]string{"FORGE_EVAL_RELEASE": "v1"}},
+		{name: "change only", in: evalJobInputs{ChangeKey: "prompt", ChangeVariant: "v2"}, want: map[string]string{
+			"FORGE_EVAL_CHANGE_KEY": "prompt", "FORGE_EVAL_CHANGE_VARIANT": "v2",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := runEvalExecHarness(context.Background(), mlEvalRunOptions{
+				projectDir: t.TempDir(), stderr: io.Discard,
+				execHarness: func(_ context.Context, _ string, _ []string, env []string, _ io.Writer) (string, error) {
+					got := map[string]string{}
+					for _, entry := range env {
+						key, value, _ := strings.Cut(entry, "=")
+						if strings.HasPrefix(key, "FORGE_EVAL_") && value == "stale" {
+							t.Errorf("inherited reserved input %s", entry)
+						}
+						got[key] = value
+					}
+					for _, key := range []string{"FORGE_EVAL_RELEASE", "FORGE_EVAL_RELEASE_DIGEST", "FORGE_EVAL_CHANGE_KEY", "FORGE_EVAL_CHANGE_VARIANT"} {
+						value, present := got[key]
+						want, wanted := tc.want[key]
+						if present != wanted || value != want {
+							t.Errorf("%s = %q (present %v), want %q (present %v)", key, value, present, want, wanted)
+						}
+					}
+					if got["EVAL_TEST_UNRELATED"] != "keep" {
+						t.Error("unrelated parent environment was removed")
+					}
+					return mleval.BeginMarker + "\n{}\n" + mleval.EndMarker, nil
+				},
+			}, EvalSuiteEntity{}, tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // TestEvalsRunRefusesAnUnpinnedDatasetEdit: a dataset edited after the
 // suite pinned it is refused before the harness runs.
 func TestEvalsRunRefusesAnUnpinnedDatasetEdit(t *testing.T) {

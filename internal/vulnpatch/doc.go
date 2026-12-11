@@ -18,7 +18,9 @@
 //     go.mod's toolchain directive and golang builder image (gostdlib.go); a
 //     GitHub Action to every workflow or action.yml whose `uses:` names it at
 //     the version the finding names (actions.go); a Swift package to every
-//     Package.resolved that pins it at that version (swift.go). A
+//     Package.resolved that pins it at that version (swift.go); an npm
+//     package a deno.lock pins to the deno.json beside it that imports it
+//     (deno.go). A
 //     finding is bumped everywhere it is needed or nowhere: one the tree
 //     cannot be tied to (no exact copy, manifests of several package
 //     managers, a package.json or requirements file forge could not write
@@ -47,7 +49,9 @@
 //     package update <pkg>` beside a Package.swift (a requirement that does
 //     not admit the fix fails the bump), and for an Xcode project's
 //     Package.resolved rewritten in place to the fixed version and the
-//     commit of its tag ([SwiftTags]).
+//     commit of its tag ([SwiftTags]). A Deno project's direct npm import
+//     is moved by `deno add npm:<pkg>@<fix>`, keeping its range operator;
+//     a transitive one is skipped, since Deno honours no override.
 //  4. Verify ([Verify]): run the project's gate, then rescan each changed
 //     manifest's directory, and rebuild each changed Dockerfile and rescan
 //     its image; a targeted finding that the rescan of one of its own
@@ -56,7 +60,7 @@
 //
 // Every command runs through a [vulnscan.Runner], so the tests drive the
 // whole flow against fixture trees with a fake go, npm, pnpm, yarn,
-// pip-compile, poetry, uv, swift, docker, git and gh, and the registry and tag reads. The result is a [Document] (schema
+// pip-compile, poetry, uv, swift, deno, docker, git and gh, and the registry and tag reads. The result is a [Document] (schema
 // forge.dev/vuln-patch/v1), which the `vuln-patch` Reliant workflow reads to
 // decide whether an agent takes over.
 //

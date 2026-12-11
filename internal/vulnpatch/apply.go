@@ -51,6 +51,8 @@ func (p *Plan) Apply(ctx context.Context, run vulnscan.Runner) error {
 			cmds, edits, err = p.applyActions(ctx, run, bs)
 		case EcosystemSwiftPM:
 			cmds, edits, err = p.applySwift(ctx, run, bs)
+		case EcosystemDeno:
+			cmds, edits, err = applyDeno(ctx, run, bs)
 		default:
 			cmds, edits, err = applyManifest(ctx, run, bs)
 		}

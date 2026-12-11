@@ -101,6 +101,8 @@ type plannedBump struct {
 	written []string
 	// swift is a SwiftPM bump's pin and how it is moved.
 	swift *swiftBump
+	// denoRange is a Deno bump's import range as deno.json writes it.
+	denoRange string
 }
 
 // index is every manifest in the tree.
@@ -113,6 +115,7 @@ type index struct {
 	pyOther     []string // Python lockfiles with no patcher (Pipfile.lock, pdm.lock)
 	actions     []*actionFile
 	swift       []*swiftResolved
+	deno        []*denoLock
 }
 
 // skipDirs are never searched for manifests: vendored and installed
@@ -154,6 +157,13 @@ func scan(dir string) (*index, []string, error) {
 				return nil
 			}
 			idx.goMods = append(idx.goMods, m)
+		case "deno.lock":
+			dl, err := readDenoLock(dir, path)
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("%s: unreadable, ignored: %v", relTo(dir, path), err))
+				return nil
+			}
+			idx.deno = append(idx.deno, dl)
 		case "Package.resolved":
 			sr, err := readSwiftResolved(dir, path)
 			if err != nil {
@@ -234,6 +244,9 @@ func (p *Plan) add(ctx context.Context, f vulnscan.Finding, idx *index, opts Opt
 		Installed: f.Package.Version, Status: StatusSkipped,
 	}
 	kind, eco := classify(f.Package)
+	if kind == kindJS && isDenoFinding(f, idx) {
+		kind, eco = kindDeno, EcosystemDeno
+	}
 	if kind == kindJS && !wantsAnyJS(opts) || kind == kindPython && !wantsAnyPython(opts) || kind != kindJS && eco != "" && !opts.wants(eco) {
 		return
 	}
@@ -259,6 +272,11 @@ func (p *Plan) add(ctx context.Context, f vulnscan.Finding, idx *index, opts Opt
 	}
 	if kind == kindSwift {
 		p.resolveSwift(&r, f, idx, opts, len(p.Results))
+		p.Results = append(p.Results, r)
+		return
+	}
+	if kind == kindDeno {
+		p.resolveDeno(&r, f, idx, opts, len(p.Results))
 		p.Results = append(p.Results, r)
 		return
 	}
@@ -529,6 +547,7 @@ const (
 	kindPython
 	kindActions
 	kindSwift
+	kindDeno
 )
 
 // classify says which patcher a package belongs to, from its SBOM type or

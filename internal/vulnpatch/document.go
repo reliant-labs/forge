@@ -21,7 +21,7 @@ const (
 
 // Ecosystems are the values --ecosystem accepts.
 func Ecosystems() []Ecosystem {
-	return []Ecosystem{EcosystemGo, EcosystemNPM, EcosystemPNPM, EcosystemYarn, EcosystemPip, EcosystemPoetry, EcosystemUV, EcosystemDocker}
+	return []Ecosystem{EcosystemGo, EcosystemNPM, EcosystemPNPM, EcosystemYarn, EcosystemPip, EcosystemPoetry, EcosystemUV, EcosystemDocker, EcosystemActions}
 }
 
 // Status is what happened to one finding.

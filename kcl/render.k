@@ -23,6 +23,9 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     network_policy            the env NetworkPolicy bundle's inputs, or null
     statefulset_resize        {image, release_owner, disabled} tuning of the StatefulSet
                               volume-resize Job, present only when declared
+    secret_roller             {image, schedule, disabled} tuning of the CronJob
+                              that rolls a followed secret's consumers, present
+                              only when declared
     workloads[]               EVERY workload, of every runtime:
         {name, kind, image, build, runtime, spec}
           image   — the REPOSITORY forge builds it into, registry host
@@ -4254,6 +4257,14 @@ render = lambda bundle: Bundle -> any {
                 "image": bundle.statefulset_resize.image
                 "release_owner": bundle.statefulset_resize.release_owner
                 "disabled": bundle.statefulset_resize.disabled
+            }
+        # The secret roller's tuning; the key appears only when declared. The
+        # CronJob itself is rendered by Go, beside the followed ExternalSecrets.
+        if bundle.secret_roller:
+            "secret_roller": {
+                "image": bundle.secret_roller.image
+                "schedule": bundle.secret_roller.schedule
+                "disabled": bundle.secret_roller.disabled
             }
         "manifests": _manifests(bundle, _entities)
     }

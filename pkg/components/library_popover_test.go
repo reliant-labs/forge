@@ -6,9 +6,7 @@ import (
 )
 
 // The popover ships verbatim into every frontend. These guards pin how it
-// decides "inside" for dismissal, under -short; the behaviour itself is
-// proven in a real DOM by testdata/behavior/popover.test.tsx
-// (TestComponentBehaviour, full tier).
+// decides "inside" for dismissal, under -short.
 
 // TestPopoverTreatsPortalledDescendantsAsInside: a control in the panel may
 // portal its own layer to <body> (a nested popover, a full-screen picker

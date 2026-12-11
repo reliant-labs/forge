@@ -132,6 +132,15 @@ func ClusterFederatable(scope Scope) bool {
 	return !RequiresActingUser(scope)
 }
 
+// clusterOnly reports whether scope's catalog row is in the cluster class,
+// whether or not ClusterFederatable's guard admits it: such a scope is a
+// whole credential either way (Grant.validateClusterWorkload), so a row
+// that fails the guard is minted by nothing rather than by a generic mint.
+func clusterOnly(scope Scope) bool {
+	e, ok := entryOf(scope)
+	return ok && e.clusterFederatable
+}
+
 // ClusterFederatableScopes returns every scope ClusterFederatable allows, in
 // AllScopes order: the list a cluster-identity exchange offers.
 func ClusterFederatableScopes() []Scope {

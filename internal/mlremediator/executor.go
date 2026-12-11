@@ -116,6 +116,7 @@ func (e *Executor) Init(ctx context.Context) error {
 	e.trigger = make(chan struct{}, 1)
 	e.recorder = Recorder{Kube: e.Kube, Namespace: e.Namespace}
 	e.reported = map[string]bool{}
+	e.buffer.Max = maxQueuedReports
 	poke := toolscache.ResourceEventHandlerFuncs{
 		AddFunc:    func(any) { e.Poke() },
 		UpdateFunc: func(any, any) { e.Poke() },

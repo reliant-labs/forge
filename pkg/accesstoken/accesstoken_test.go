@@ -2,6 +2,7 @@ package accesstoken
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -764,7 +765,7 @@ func TestAdmissible_DaemonCarriesEveryScope(t *testing.T) {
 	got := daemon.Admissible()
 	for _, s := range AllScopes {
 		rule, bound := scopeResourceRules[s]
-		elsewhere := (bound && rule.required && rule.kind != ResourceDaemon) || personOnly(s) || RegistryOnly(s) || IsOAuthClientScope(s)
+		elsewhere := (bound && rule.required && rule.kind != ResourceDaemon) || personOnly(s) || RegistryOnly(s) || IsOAuthClientScope(s) || clusterOnly(s)
 		if got.Has(s) == elsewhere {
 			t.Errorf("daemon wildcard holds %s = %v; it must hold every scope that does not require a %s binding",
 				s, got.Has(s), rule.kind)
@@ -774,6 +775,12 @@ func TestAdmissible_DaemonCarriesEveryScope(t *testing.T) {
 	// silently.
 	if got.Has(ScopeProxyPort) || got.Has(ScopeMCPConnector) || got.Has(ScopeMCPOAuth) || got.Has(ScopeMCPForge) {
 		t.Fatalf("a daemon wildcard resolved to a port share, connector credential or MCP client token: %s", got)
+	}
+	// A cluster workload's credential is minted only by its cluster's
+	// exchange (Grant.validateClusterWorkload), never resolved from a
+	// person's wildcard: by name, so the class cannot grow silently.
+	if got.Has(ScopeMLRemediate) || !slices.Equal(ClusterFederatableScopes(), []Scope{ScopeMLRemediate}) {
+		t.Fatalf("a daemon wildcard resolved to a cluster workload's credential, or the cluster class changed: %s", got)
 	}
 	// The person-only scopes, by name, for the same reason.
 	if len(personOnlyScopes) != 1 || personOnlyScopes[0] != ScopeDaemonManage {
@@ -785,7 +792,7 @@ func TestAdmissible_DaemonCarriesEveryScope(t *testing.T) {
 	unbound := Grant{ActingUserID: "user"}.Admissible()
 	for _, s := range AllScopes {
 		rule, bound := scopeResourceRules[s]
-		if unbound.Has(s) == ((bound && rule.required) || personOnly(s) || RegistryOnly(s) || IsOAuthClientScope(s)) {
+		if unbound.Has(s) == ((bound && rule.required) || personOnly(s) || RegistryOnly(s) || IsOAuthClientScope(s) || clusterOnly(s)) {
 			t.Errorf("unbound wildcard holds %s = %v", s, unbound.Has(s))
 		}
 	}

@@ -47,6 +47,28 @@ Experiments page links each variant to that URL, with `{variant}` replaced by
 its name. It must be an absolute http(s) URL holding `{variant}` and no other
 placeholder. A backend change leaves it out, and no link is shown.
 
+**A prompt is a change** (`prompts: true`, json only): each variant names a
+prompt file in the repo and holds only its parameters, since a variant value is
+capped at 8 KiB:
+
+```yaml
+  support-system-prompt:
+    type: json
+    prompts: true
+    default: v3
+    variants:
+      v3: { prompt: prompts/support/v3.md, model: claude-sonnet-5 }
+      v4: { prompt: prompts/support/v4.md, model: claude-sonnet-5 }
+```
+
+Your code reads the file the chosen variant names (it ships in the app); the
+release shape records each file's sha256. Stamp the call's spans with
+`genai.WithScope(ctx, genai.ChangeAttrs(key, variant, r.Run)...)` (Python
+`change_attrs`, TS `changeAttributes`) so traces, scores and cost cut by
+variant (`forge.change.key`, `.variant`, `.run`). Thumbs-up rate per arm is the
+success metric event `ai_feedback`, property `value` = `1`. Details:
+docs/changes.md, "Prompts as changes".
+
 `reliant forge generate` writes one accessor per change
 (`internal/changes/changes_gen.go`, `src/lib/changes_gen.ts`) whose fallback is
 the declared default. The control plane refuses to launch a variant the

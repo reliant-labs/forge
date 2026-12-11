@@ -47,6 +47,7 @@ changes:
 | `default`     | One of the variants. It applies when the change is off, and to every caller its delivery does not select.            |
 | `description` | Optional, at most 500 bytes. It is shown in the console and becomes the accessor's doc comment.                      |
 | `preview_url` | Optional. Where the variants render, with `{variant}` where each variant's name goes ([below](#preview-url)).        |
+| `prompts`     | Optional, `true` for a prompt change: each json variant names a prompt file the release carries ([below](#prompts)). |
 
 A project can declare at most 200 changes. The file is optional. Without it, forge
 generates nothing and the release carries no `changes` key, so the release is exactly
@@ -86,6 +87,74 @@ Variant names are already URL-safe, so the name appears as written:
 A change with no page to show, such as a backend change, leaves `preview_url` out,
 and the console shows no View link for it. The URL is presentation, not the
 change: two declarations of one key that differ only in it are the same change.
+
+<a id="prompts"></a>
+
+### Prompts as changes: `prompts: true`
+
+A prompt is a value, and deciding which users get which version, sticky, with a
+ramp, a readout and a kill switch, is what a change does. So a prompt ships as a
+change ([proposals/llm-agent-observability.md](proposals/llm-agent-observability.md)
+§7). A variant value is capped at 8 KiB and a real system prompt is larger, so a
+**prompt change**'s variants _name_ a prompt file the release carries, and hold
+only the parameters:
+
+```yaml
+changes:
+  support-system-prompt:
+    type: json
+    prompts: true
+    default: v3
+    variants:
+      v3:
+        {
+          prompt: prompts/support/v3.md,
+          model: claude-sonnet-5,
+          temperature: 0.2,
+        }
+      v4:
+        {
+          prompt: prompts/support/v4.md,
+          model: claude-sonnet-5,
+          temperature: 0.2,
+        }
+```
+
+- `prompts: true` needs `type: json`, and every variant's value must be an object
+  whose `prompt` member is a path relative to the repository root: forward
+  slashes, no `..`, no absolute path. `forge generate` and every release build
+  read each file (at most 1 MiB, a regular file inside the repository) and refuse
+  a missing one with its line number.
+- The release shape content-addresses each file under the change's `prompts`, keyed
+  by variant: `{"path": "prompts/support/v4.md", "sha256": "…", "bytes": 13042}`.
+  The text itself is never in the shape or the snapshot: it ships in your app's
+  code, which reads the file the chosen variant names. Editing a prompt is a commit
+  and a deploy, and the digest says which text an arm served. It is the
+  `shape-change-prompts` bundle feature: a control plane that predates it is sent
+  the change without `prompts` (the variants, which name the files, still ship).
+- A frontend's source repository may declare prompt changes too: forge reads its
+  files from that repository at the commit the release pins. The same key declared
+  by two repositories is the same change only when its prompt files' bytes match.
+
+**Linking traces to the variant.** Stamp the change on the scope of the call, so
+the chat span and everything under it carry `forge.change.key`,
+`forge.change.variant` and `forge.change.run`, and every trace, score and cost can
+be cut by prompt variant:
+
+```go
+r := store.Evaluate(ctx, appchanges.KeySupportSystemPrompt, changes.EvalContext{TargetingKey: userID})
+ctx = genai.WithScope(ctx, genai.ChangeAttrs(appchanges.KeySupportSystemPrompt, cmp.Or(r.Variant, "v3"), r.Run)...)
+```
+
+Python: `genai.scoped(genai.change_attrs(key, variant, run))`; TypeScript:
+`withScope(changeAttributes(key, variant, run))`.
+
+**The readout on feedback.** End-user feedback is the product event `ai_feedback`
+(`value` 1 for thumbs-up, 0 for thumbs-down), so it is a success metric as the
+readout ships today: event `ai_feedback`, property `value` = `1` reads the share of
+enrolled users who gave at least one thumbs-up within the window, per arm. Mean
+judge score, cost per run and latency per arm are continuous metrics the readout
+does not compute yet.
 
 ## What forge does with it
 

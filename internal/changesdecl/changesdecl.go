@@ -21,6 +21,23 @@
 // one to its page; a change with no page to show (a backend change) leaves
 // it out.
 //
+// prompts: true makes a json change a PROMPT change
+// (docs/proposals/llm-agent-observability.md §7): every variant's value is
+// an object whose `prompt` member names a prompt file in the repository, and
+// the other members are the variant's parameters (model, temperature):
+//
+//	support-system-prompt:
+//	  type: json
+//	  prompts: true
+//	  default: v3
+//	  variants:
+//	    v3: {prompt: prompts/support/v3.md, model: claude-sonnet-5}
+//	    v4: {prompt: prompts/support/v4.md, model: claude-sonnet-5}
+//
+// A variant value is capped at 8 KiB, so it names the file rather than
+// holding it; the file ships in the app's code, and the release shape
+// content-addresses it ([Decl.ResolvePrompts], release.ShapeChange.Prompts).
+//
 // Two consumers read the parse: the env shape (every env's release carries
 // the declaration, [Decl.Shape]) and `forge generate` (typed Go and
 // TypeScript accessors, named by [GoName] and [TSName]). The value rules
@@ -32,6 +49,8 @@ package changesdecl
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,6 +94,13 @@ type Change struct {
 	// PreviewURL is where the variants render, with release.ChangeVariantPlaceholder
 	// where each variant's name goes; "" when the change declares none.
 	PreviewURL string
+	// Prompts marks a prompt change (`prompts: true`): each variant's value
+	// names a prompt file in its release.ChangePromptMember member.
+	Prompts bool
+	// PromptFiles are the prompt files, keyed by variant, once
+	// [Decl.ResolvePrompts] has read them; nil before, and for a change
+	// that is not a prompt change.
+	PromptFiles map[string]release.ShapeChangePrompt
 	// Line is where the change's key is in the file.
 	Line int
 }
@@ -105,7 +131,83 @@ func Load(projectDir string) (*Decl, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", FileName, err)
 	}
-	return Parse(FileName, data)
+	d, err := Parse(FileName, data)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.ResolvePrompts(projectDir, FileName); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// ResolvePrompts reads the prompt file every variant of every prompt change
+// names, relative to root (the repository the declaration came from), and
+// records each one's sha256 and size in PromptFiles. name labels the
+// declaration in messages. A missing file, one that is not a regular file,
+// one over release.MaxChangePromptBytes, or one reached through a symlink
+// that leaves root is refused, each problem reported with its change and
+// variant.
+func (d *Decl) ResolvePrompts(root, name string) error {
+	if d == nil {
+		return nil
+	}
+	var errs []string
+	for i := range d.Changes {
+		c := &d.Changes[i]
+		if !c.Prompts {
+			continue
+		}
+		files := make(map[string]release.ShapeChangePrompt, len(c.Variants))
+		for _, v := range c.Variants {
+			p, _ := release.ChangePromptPath(v.Value)
+			f, err := readPromptFile(root, p)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("%s:%d: change %q: variant %q: prompt file %s", name, c.Line, c.Key, v.Name, err))
+				continue
+			}
+			files[v.Name] = f
+		}
+		c.PromptFiles = files
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s is invalid:\n  %s", name, strings.Join(errs, "\n  "))
+	}
+	return nil
+}
+
+// readPromptFile reads root/p (p already checked by
+// release.CheckChangePromptPath) and content-addresses it.
+func readPromptFile(root, p string) (release.ShapeChangePrompt, error) {
+	full := filepath.Join(root, filepath.FromSlash(p))
+	resolved, err := filepath.EvalSymlinks(full)
+	if errors.Is(err, os.ErrNotExist) {
+		return release.ShapeChangePrompt{}, fmt.Errorf("%q does not exist (it is read from the repository root)", p)
+	}
+	if err != nil {
+		return release.ShapeChangePrompt{}, fmt.Errorf("%q: %v", p, err)
+	}
+	if rootResolved, rerr := filepath.EvalSymlinks(root); rerr == nil {
+		if rel, rerr := filepath.Rel(rootResolved, resolved); rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return release.ShapeChangePrompt{}, fmt.Errorf("%q leaves the repository through a symlink", p)
+		}
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return release.ShapeChangePrompt{}, fmt.Errorf("%q: %v", p, err)
+	}
+	if !info.Mode().IsRegular() {
+		return release.ShapeChangePrompt{}, fmt.Errorf("%q is not a regular file", p)
+	}
+	if info.Size() > release.MaxChangePromptBytes {
+		return release.ShapeChangePrompt{}, fmt.Errorf("%q is %d bytes (at most %d)", p, info.Size(), release.MaxChangePromptBytes)
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		return release.ShapeChangePrompt{}, fmt.Errorf("%q: %v", p, err)
+	}
+	sum := sha256.Sum256(data)
+	return release.ShapeChangePrompt{Path: p, SHA256: hex.EncodeToString(sum[:]), Bytes: int64(len(data))}, nil
 }
 
 // Parse validates data as a changes.yaml named name (for messages). Every
@@ -131,7 +233,11 @@ func (d *Decl) Shape() map[string]release.ShapeChange {
 		for _, v := range c.Variants {
 			vs[v.Name] = v.Value
 		}
-		out[c.Key] = release.ShapeChange{Type: c.Type, Default: c.Default, Variants: vs, Description: c.Description, PreviewURL: c.PreviewURL}
+		sc := release.ShapeChange{Type: c.Type, Default: c.Default, Variants: vs, Description: c.Description, PreviewURL: c.PreviewURL}
+		if len(c.PromptFiles) > 0 {
+			sc.Prompts = c.PromptFiles
+		}
+		out[c.Key] = sc
 	}
 	return out
 }
@@ -302,7 +408,7 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 		return c, false
 	}
 	var variants *yaml.Node
-	var typeLine, defaultLine int
+	var typeLine, defaultLine, promptsLine int
 	p.fields(n, fmt.Sprintf("change %q", c.Key), func(key, value *yaml.Node) {
 		switch key.Value {
 		case "description":
@@ -316,6 +422,11 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 			c.Default, defaultLine = p.str(c.Key, key.Value, value), value.Line
 		case "variants":
 			variants = value
+		case "prompts":
+			promptsLine = value.Line
+			if value.Kind != yaml.ScalarNode || value.Decode(&c.Prompts) != nil {
+				p.errorf(value.Line, "change %q: prompts must be true or false", c.Key)
+			}
 		case "preview_url":
 			reported := len(p.errs)
 			c.PreviewURL = p.str(c.Key, key.Value, value)
@@ -325,7 +436,7 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 				}
 			}
 		default:
-			p.errorf(key.Line, "change %q: unknown field %q (expected description, type, default, variants, preview_url)", c.Key, key.Value)
+			p.errorf(key.Line, "change %q: unknown field %q (expected description, type, default, variants, preview_url, prompts)", c.Key, key.Value)
 		}
 	})
 	switch {
@@ -338,6 +449,10 @@ func (p *parser) change(keyNode, n *yaml.Node) (c Change, ok bool) {
 	}
 	if variants == nil {
 		p.errorf(n.Line, "change %q: variants are missing (a mapping of variant name to value)", c.Key)
+		return c, false
+	}
+	if c.Prompts && c.Type != release.ChangeTypeJSON {
+		p.errorf(promptsLine, "change %q: prompts: true needs type json (each variant an object naming its prompt file), not %s", c.Key, c.Type)
 		return c, false
 	}
 	c.Variants = p.variants(c, variants)
@@ -387,6 +502,17 @@ func (p *parser) variants(c Change, n *yaml.Node) []Variant {
 		if err := release.CheckChangeValue(c.Type, raw); err != nil {
 			p.errorf(value.Line, "change %q: variant %q %v (the change's type is %s)", c.Key, key.Value, err, c.Type)
 			return
+		}
+		if c.Prompts {
+			path, ok := release.ChangePromptPath(raw)
+			if !ok {
+				p.errorf(value.Line, "change %q: variant %q must be an object whose %q member is the prompt file's path (prompts: true)", c.Key, key.Value, release.ChangePromptMember)
+				return
+			}
+			if err := release.CheckChangePromptPath(path); err != nil {
+				p.errorf(value.Line, "change %q: variant %q prompt file %v", c.Key, key.Value, err)
+				return
+			}
 		}
 		out = append(out, Variant{Name: key.Value, Value: raw})
 	})

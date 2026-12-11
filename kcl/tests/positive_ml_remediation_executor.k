@@ -24,7 +24,7 @@ _out = forge.render(forge.Bundle {
     project = "acme", env = "prod", cluster_target = _gpu
     control_plane = forge.ControlPlane {endpoint = "https://cp.example.com"}
     ml_stacks = [
-        forge.MLStack {cluster = _gpu, remediation = forge.Remediation {executor = forge.RemediationExecutor {image = _img}}}
+        forge.MLStack {cluster = _gpu, remediation = forge.Remediation {executor = forge.RemediationExecutor {image = _img, org_id = "org-1"}}}
         forge.MLStack {cluster = _b, remediation = forge.Remediation {executor = False}}
         forge.MLStack {cluster = _c, remediation = forge.Remediation {mode = "off", executor = forge.RemediationExecutor {image = _img}}}
         forge.MLStack {cluster = _d, remediation = forge.Remediation {}}
@@ -52,7 +52,7 @@ assert_no_act = len([m for m in _out.manifests if m.metadata.name == "forge-ml-r
 assert_policy_copy = _cm.metadata.namespace == "forge-ml-remediation" and _cm.data["policy.json"] == [m for m in _out.manifests if m.kind == "ConfigMap" and m.metadata.labels["forge.dev/component"] == "ml-remediation" and m.metadata.labels["forge.dev/cluster"] == "gke_acme_h100"][0].data["policy.json"]
 assert_digest = _dep.spec.template.metadata.annotations["forge.dev/ml-remediation-policy-sha256"] == crypto.sha256(_cm.data["policy.json"])
 assert_replicas = _dep.spec.replicas == 2 and _c0.image == _img
-assert_env = _env["FORGE_CONTROL_PLANE_URL"] == "https://cp.example.com" and _env["FORGE_CLUSTER_ID"] == "h100" and _env["FORGE_ML_REMEDIATION_POLICY"] == "/etc/forge-ml-remediation/policy.json"
+assert_env = _env["FORGE_CONTROL_PLANE_URL"] == "https://cp.example.com" and _env["FORGE_CLUSTER_ID"] == "h100" and _env["FORGE_ORG_ID"] == "org-1" and _env["FORGE_ML_REMEDIATION_POLICY"] == "/etc/forge-ml-remediation/policy.json"
 assert_token = [v for v in _pod.volumes if v.name == "token"][0].projected.sources[0].serviceAccountToken.audience == "https://cp.example.com"
 assert_hardened = _pod.securityContext.runAsNonRoot and _c0.securityContext.readOnlyRootFilesystem and not _c0.securityContext.allowPrivilegeEscalation
 assert_opt_out_and_off = len(_on("gke_acme_b")) == 0 and len(_on("gke_acme_c")) == 0

@@ -45,7 +45,17 @@ const (
 	MaxChangeDescription = 500
 	// MaxChangePreviewURL bounds a change's preview URL template, in bytes.
 	MaxChangePreviewURL = 2048
+	// MaxChangePromptPath bounds a prompt file's path, in bytes.
+	MaxChangePromptPath = 512
+	// MaxChangePromptBytes bounds one prompt file. The file ships in the
+	// app's code, never in the shape or the snapshot; the bound keeps a
+	// prompt a prompt, not a data file.
+	MaxChangePromptBytes = 1 << 20
 )
+
+// ChangePromptMember is the member of a prompt change's variant value that
+// names its prompt file ([ShapeChange.Prompts]).
+const ChangePromptMember = "prompt"
 
 // ChangeVariantPlaceholder is where a variant's name goes in a change's
 // preview URL ([ShapeChange.PreviewURL]). It is the only placeholder.
@@ -85,6 +95,73 @@ type ShapeChange struct {
 	// leaves it out, and no link is shown. Checked by
 	// [CheckChangePreviewURL]. It is [BundleFeatureChangePreviewURL].
 	PreviewURL string `json:"preview_url,omitempty"`
+	// Prompts is set on a prompt change (changes.yaml `prompts: true`,
+	// docs/proposals/llm-agent-observability.md §7): a json change whose
+	// every variant value is an object naming a prompt file in its
+	// [ChangePromptMember] member. A variant value is capped at
+	// [MaxChangeValueBytes] and a real system prompt is larger, so the
+	// variant NAMES a file the release carries rather than holding it, and
+	// this map, keyed by variant, content-addresses each file: the control
+	// plane can then show which prompt an arm serves and refuse a variant
+	// the deployed release does not carry, exactly as for Variants. The
+	// files' text is never in the shape. It is [BundleFeatureChangePrompts].
+	Prompts map[string]ShapeChangePrompt `json:"prompts,omitempty"`
+}
+
+// ShapeChangePrompt is one variant's prompt file, content-addressed.
+type ShapeChangePrompt struct {
+	// Path is the file's path in the repository the change is declared in,
+	// relative and slash-separated (prompts/support/v4.md): the same string
+	// the variant's value names. Checked by [CheckChangePromptPath].
+	Path string `json:"path"`
+	// SHA256 is the lowercase hex sha256 of the file's bytes.
+	SHA256 string `json:"sha256"`
+	// Bytes is the file's size.
+	Bytes int64 `json:"bytes"`
+}
+
+var sha256HexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// CheckChangePromptPath reports why p is not a valid prompt file path, or
+// nil when it is: 1 to [MaxChangePromptPath] bytes of UTF-8, relative,
+// slash-separated and clean (no "." or ".." element, no doubled or trailing
+// slash), so it names a file inside the repository and nothing else. An
+// error reads after "prompt file", like [CheckChangeValue]'s after the
+// variant.
+func CheckChangePromptPath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("is empty")
+	case len(p) > MaxChangePromptPath:
+		return fmt.Errorf("is %d bytes (at most %d)", len(p), MaxChangePromptPath)
+	case !utf8.ValidString(p):
+		return fmt.Errorf("is not valid UTF-8")
+	case strings.Contains(p, "\\"):
+		return fmt.Errorf("%q has a backslash: write it with forward slashes", p)
+	case strings.HasPrefix(p, "/"):
+		return fmt.Errorf("%q is absolute: name it relative to the repository root", p)
+	}
+	for _, el := range strings.Split(p, "/") {
+		if el == "" || el == "." || el == ".." {
+			return fmt.Errorf("%q is not a clean path inside the repository (no empty, \".\" or \"..\" element)", p)
+		}
+	}
+	return nil
+}
+
+// ChangePromptPath is the prompt file a prompt change's variant value
+// names: its [ChangePromptMember] member, when value is a JSON object with
+// that member as a string.
+func ChangePromptPath(value json.RawMessage) (string, bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(value, &obj) != nil {
+		return "", false
+	}
+	var p string
+	if raw, ok := obj[ChangePromptMember]; !ok || json.Unmarshal(raw, &p) != nil {
+		return "", false
+	}
+	return p, true
 }
 
 // ValidChangeKey reports whether key is a valid change key:
@@ -174,6 +251,39 @@ func (c ShapeChange) validate(key string) error {
 	if c.PreviewURL != "" {
 		if err := CheckChangePreviewURL(c.PreviewURL); err != nil {
 			return fmt.Errorf("%w: shape change %q preview_url %v", ErrInvalid, key, err)
+		}
+	}
+	return c.validatePrompts(key)
+}
+
+// validatePrompts checks a prompt change's files: a json change, one file
+// per variant, each the file its variant's value names.
+func (c ShapeChange) validatePrompts(key string) error {
+	if c.Prompts == nil {
+		return nil
+	}
+	if c.Type != ChangeTypeJSON {
+		return fmt.Errorf("%w: shape change %q has prompts but type %q (a prompt change is json)", ErrInvalid, key, c.Type)
+	}
+	if len(c.Prompts) != len(c.Variants) {
+		return fmt.Errorf("%w: shape change %q has %d prompt files for %d variants", ErrInvalid, key, len(c.Prompts), len(c.Variants))
+	}
+	for name, p := range c.Prompts {
+		value, ok := c.Variants[name]
+		if !ok {
+			return fmt.Errorf("%w: shape change %q prompt for %q, which is not one of its variants", ErrInvalid, key, name)
+		}
+		if err := CheckChangePromptPath(p.Path); err != nil {
+			return fmt.Errorf("%w: shape change %q variant %q prompt file %v", ErrInvalid, key, name, err)
+		}
+		if named, _ := ChangePromptPath(value); named != p.Path {
+			return fmt.Errorf("%w: shape change %q variant %q names prompt %q, its prompt file is %q", ErrInvalid, key, name, named, p.Path)
+		}
+		if !sha256HexRE.MatchString(p.SHA256) {
+			return fmt.Errorf("%w: shape change %q variant %q prompt sha256 %q (expected 64 lowercase hex)", ErrInvalid, key, name, p.SHA256)
+		}
+		if p.Bytes < 0 || p.Bytes > MaxChangePromptBytes {
+			return fmt.Errorf("%w: shape change %q variant %q prompt file is %d bytes (at most %d)", ErrInvalid, key, name, p.Bytes, MaxChangePromptBytes)
 		}
 	}
 	return nil

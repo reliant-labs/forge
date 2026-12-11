@@ -399,6 +399,17 @@ const (
 	DefaultMemoryBytes   int64 = 1 << 30
 )
 
+// IsDefault reports whether r leaves the workload's size to forge: nothing
+// declared, or exactly what an undeclared block renders as. The generated KCL
+// fills the default requests above for every workload that declares none,
+// with no limits, so a CR cannot tell the two apart and neither does this.
+// A plan that sizes what the author left open (the claimable plan, which
+// provisions its own caps) reads such a block as undeclared; anything else,
+// a limit included, is the author's choice.
+func (r Resources) IsDefault() bool {
+	return r == Resources{} || r == Resources{CPURequestMillicores: DefaultCPUMillicores, MemoryRequestBytes: DefaultMemoryBytes}
+}
+
 // WithDefaults fills every unset value. Requests first, to the entry shape.
 // Then each unset limit is set to its RESOLVED request, so a request-only
 // spec gets limit == request rather than a static limit below it. A limit

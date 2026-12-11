@@ -32,6 +32,7 @@ type fakeLedger struct {
 	mu          sync.Mutex
 	cps         []LedgerCheckpoint
 	rewinds     []RewindRequest
+	results     map[string]Rewound
 	fencedBelow int
 	err         error
 	// order records the calls, to prove the fence precedes the restart.
@@ -50,6 +51,9 @@ func (f *fakeLedger) Rewind(_ context.Context, r RewindRequest) (Rewound, error)
 	if f.err != nil {
 		return Rewound{}, f.err
 	}
+	if got, ok := f.results[r.ActionID]; ok {
+		return got, nil
+	}
 	f.rewinds = append(f.rewinds, r)
 	f.fencedBelow = r.FromAttempt + 1
 	if f.order != nil {
@@ -61,7 +65,12 @@ func (f *fakeLedger) Rewind(_ context.Context, r RewindRequest) (Rewound, error)
 			cp = c
 		}
 	}
-	return Rewound{Attempt: r.FromAttempt + 1, RewoundToStep: cp.Step, Checkpoint: cp, FencedBelow: r.FromAttempt + 1}, nil
+	got := Rewound{Attempt: r.FromAttempt + 1, RewoundToStep: cp.Step, Checkpoint: cp, FencedBelow: r.FromAttempt + 1}
+	if f.results == nil {
+		f.results = make(map[string]Rewound)
+	}
+	f.results[r.ActionID] = got
+	return got, nil
 }
 
 // publish is a checkpoint write of an attempt: refused once it is fenced.
@@ -168,6 +177,54 @@ func TestAct_RewindFencesThenRestartsFromTheFencedCheckpoint(t *testing.T) {
 	}
 	if len(ledger.rewinds) != 1 || len(*order) != 3 {
 		t.Fatalf("replan repeated the rewind: %v %v", ledger.rewinds, *order)
+	}
+}
+
+func TestAct_RewindRetryDoesNotDeleteNewerAttempt(t *testing.T) {
+	e, kube, ledger, _ := newRewindExecutor(t, false)
+	ctx := context.Background()
+	kube.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.(k8stesting.DeleteAction).GetName() == "w-1" {
+			return true, nil, errors.New("temporary deletion failure")
+		}
+		return false, nil, nil
+	})
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a := reportsOf(e, TransitionFailed)[mlremediate.DoRewind].Action
+	if a.ID == "" || len(ledger.rewinds) != 1 {
+		t.Fatalf("expected a partially applied rewind: %+v", e.History())
+	}
+	if _, err := kube.CoreV1().Pods("research").Get(ctx, "w-0", metav1.GetOptions{}); err == nil {
+		t.Fatal("first pod was not deleted")
+	}
+	// JobSet has advanced while the executor has not recorded Applied.
+	pod := runPod("new-worker", "a")
+	pod.Labels[mlremediate.LabelRestartAttempt] = "1"
+	if _, err := kube.CoreV1().Pods("research").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	run := *a.Run
+	run.Attempt = 1
+	a.Run = &run
+	rw := *a.Rewind
+	rw.FromAttempt = 2
+	a.Rewind = &rw
+	// Allow the remaining old pod to be deleted on retry.
+	kube.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, kube.Tracker().Delete(schema.GroupVersionResource{Version: "v1", Resource: "pods"}, "research", a.(k8stesting.DeleteAction).GetName())
+	})
+	if err := e.rewind(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	pods, err := kube.CoreV1().Pods("research").List(ctx, metav1.ListOptions{})
+	if err != nil || len(pods.Items) != 1 || pods.Items[0].Name != "new-worker" {
+		t.Fatalf("retry must delete only the original attempt: %+v, %v", pods, err)
+	}
+	cm, err := kube.CoreV1().ConfigMaps("research").Get(ctx, "forge-rewind-train", metav1.GetOptions{})
+	if err != nil || cm.Data[mlremediate.EnvResumeAttempt] != "2" || len(ledger.rewinds) != 1 {
+		t.Fatalf("retry changed the original rewind: %+v, %v", cm, err)
 	}
 }
 

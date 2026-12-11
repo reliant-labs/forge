@@ -443,10 +443,13 @@ def test_rewind_env_applies_to_its_attempt_only(tel, tmp_path, monkeypatch):
     a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
     assert a2.checkpoints.load() == b"at-100"
     assert a2.skip_data == (100, 150)
-    # A later restart (the ConfigMap is still mounted) resumes as usual.
+    # A crash before a replacement checkpoint must not revive step 200.
     a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
-    assert a3.checkpoints.latest_published().step == 200
+    assert a3.checkpoints.latest_published().step == 100
     assert a3.skip_data is None
+    # New checkpoints on the replacement timeline remain eligible.
+    a3.checkpoints.save(150, b"replacement-150")
+    assert tel.init(attempt=4, checkpoint_root=tmp_path).checkpoints.load() == b"replacement-150"
 
 
 def test_skip_data_is_validated(tel, monkeypatch):

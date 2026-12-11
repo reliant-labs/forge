@@ -670,14 +670,15 @@ func (e *Executor) rewind(ctx context.Context, a mlremediate.Action) error {
 	if got.Checkpoint.CheckpointID != "" {
 		rw.Checkpoint = got.Checkpoint.Checkpoint()
 	}
-	if got.Attempt > 0 {
-		rw.FromAttempt = got.Attempt - 1
+	if got.Attempt < 2 {
+		return fmt.Errorf("ledger returned invalid rewind attempt %d", got.Attempt)
 	}
+	rw.FromAttempt = got.Attempt - 1
 	a.Rewind = &rw
 	if err := e.applyRewindConfigMap(ctx, a, js.GetName(), js.GetUID()); err != nil {
 		return err
 	}
-	return e.restartAttempt(ctx, a)
+	return e.restartAttempt(ctx, a, rw.FromAttempt-1)
 }
 
 // applyRewindConfigMap writes the env the rewound attempt's workers read,
@@ -708,8 +709,11 @@ func (e *Executor) applyRewindConfigMap(ctx context.Context, a mlremediate.Actio
 
 // restartAttempt deletes the run's pods of the rewound attempt (UID
 // preconditions), so JobSet restarts the gang as the next attempt.
-func (e *Executor) restartAttempt(ctx context.Context, a mlremediate.Action) error {
-	sel := mlremediate.LabelJobSetUID + "=" + a.Run.UID + "," + mlremediate.LabelRestartAttempt + "=" + strconv.Itoa(a.Run.Attempt)
+func (e *Executor) restartAttempt(ctx context.Context, a mlremediate.Action, restartAttempt int) error {
+	// JobSet labels are zero-based; the ledger's fenced attempt is one-based.
+	// Never use the replanned run's attempt: a partial deletion may already
+	// have advanced JobSet while the ledger still returns the original rewind.
+	sel := mlremediate.LabelJobSetUID + "=" + a.Run.UID + "," + mlremediate.LabelRestartAttempt + "=" + strconv.Itoa(restartAttempt)
 	pods, err := e.Kube.CoreV1().Pods(a.Run.Namespace).List(ctx, metav1.ListOptions{LabelSelector: sel})
 	if err != nil {
 		return fmt.Errorf("list the run's pods: %w", err)

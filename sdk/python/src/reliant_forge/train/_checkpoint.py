@@ -259,6 +259,20 @@ class CheckpointStore:
         self.published_dir.mkdir(exist_ok=True)
         self._base_dir.mkdir(parents=True, exist_ok=True)
         self.raise_epoch()
+        # Persist the rewind before this attempt can load or publish anything.
+        # Published records from the discarded timeline remain on disk, even
+        # when the ledger has orphaned them. Keep every boundary so later
+        # restarts (including those without the ConfigMap) cannot select them.
+        override = os.environ.get("FORGE_RESUME_FROM", "").strip()
+        rewind_attempt = os.environ.get("FORGE_RESUME_ATTEMPT", "").strip()
+        if override and rewind_attempt and self.attempt >= int(rewind_attempt):
+            boundaries = self.root / "rewinds"
+            boundaries.mkdir(exist_ok=True)
+            boundary = boundaries / f"attempt-{int(rewind_attempt)}.json"
+            if not boundary.exists():
+                checkpoint = self._read_published(Path(override))
+                _atomic_write(boundary, json.dumps({"attempt": int(rewind_attempt),
+                                                    "step": checkpoint.step}).encode())
 
         # The ledger (module docstring). Inert unless configured.
         self._ledger = ledger if ledger is not None else L.config_from_env()
@@ -739,14 +753,22 @@ class CheckpointStore:
                     out.append(self._read_published(p))
                 except (OSError, ValueError, KeyError, CheckpointError) as e:
                     _log.warning("skipping unreadable publish record %s: %s", p, e)
-        return sorted(out, key=lambda c: c.step)
+        return sorted((c for c in out if self._rewind_eligible(c.step, c.attempt)), key=lambda c: c.step)
+
+    def _rewind_eligible(self, step: int, attempt: int) -> bool:
+        boundaries = self.root / "rewinds"
+        for path in boundaries.glob("attempt-*.json"):
+            boundary = json.loads(path.read_text())
+            if attempt < int(boundary["attempt"]) and step > int(boundary["step"]):
+                return False
+        return True
 
     def latest_published(self) -> Optional[PublishedCheckpoint]:
         """The newest published checkpoint, or the one ``FORGE_RESUME_FROM``
         names (a publish record or a manifest); None when there is none.
         With ``FORGE_RESUME_ATTEMPT`` (a remediation rewind sets both), the
-        override applies to that attempt only: a later restart resumes from
-        its newest checkpoint as usual.
+        override applies to that attempt only: later restarts select the
+        newest checkpoint not discarded by a persisted rewind boundary.
 
         With a ledger, resume is bound to this run's own storage (decision 8):
         the checkpoint the ledger handed this attempt competes with the records
@@ -769,7 +791,7 @@ class CheckpointStore:
             (c.step, 0, str(c.manifest_path), lambda c=c: c) for c in pubs
         ]
         r = self._ledger_resume
-        if r is not None:
+        if r is not None and self._rewind_eligible(r.step, r.attempt):
             cands.append((r.step, 1, r.uri, lambda r=r: self._ledger_manifest(r)))
         for step, _, source, get in sorted(cands, key=lambda c: (c[0], c[1]), reverse=True):
             try:

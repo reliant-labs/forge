@@ -128,6 +128,8 @@ type Executor struct {
 	// Act mode's state (act.go).
 	resumes    map[string]*pendingResume
 	failedSeen map[string]bool
+	// notesSeen are the plan notes already logged.
+	notesSeen  map[string]bool
 	halted     bool
 	haltReason string
 	cpSawHalt  bool
@@ -411,7 +413,7 @@ func (e *Executor) Input(ctx context.Context) (mlremediate.Input, error) {
 	var spiked []string
 	for _, s := range e.signals {
 		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt,
-			RunUID: s.RunUID, Step: int64(s.Step)})
+			RunUID: s.RunUID, Rank: s.Rank, Pod: s.Pod, Since: s.Since, Step: int64(s.Step)})
 		if s.RuleID == mlremediate.RuleLossSpike && s.RunUID != "" {
 			spiked = append(spiked, s.RunUID)
 		}
@@ -478,7 +480,7 @@ func NodeOf(n *corev1.Node) mlremediate.Node {
 // PodOf is what the planner reads of a Pod.
 func PodOf(p *corev1.Pod) mlremediate.Pod {
 	out := mlremediate.Pod{Namespace: p.Namespace, Name: p.Name, UID: string(p.UID), Node: p.Spec.NodeName,
-		Phase: string(p.Status.Phase), Labels: p.Labels}
+		Phase: string(p.Status.Phase), Labels: p.Labels, Created: p.CreationTimestamp.Time}
 	for _, o := range p.OwnerReferences {
 		out.Owners = append(out.Owners, mlremediate.Owner{Kind: o.Kind, Name: o.Name, UID: string(o.UID)})
 	}
@@ -496,6 +498,7 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 		return err
 	}
 	res := mlremediate.Plan(in)
+	e.logNotes(res.Notes)
 	if e.Policy.Mode == mlremediate.ModeAct {
 		e.act(ctx, res, in.Now)
 		return nil
@@ -504,6 +507,25 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 		e.Emit(ctx, r)
 	}
 	return nil
+}
+
+// logNotes logs each plan note once (why a trigger was not planned).
+func (e *Executor) logNotes(notes []string) {
+	e.mu.Lock()
+	var fresh []string
+	if e.notesSeen == nil {
+		e.notesSeen = map[string]bool{}
+	}
+	for _, n := range notes {
+		if !e.notesSeen[n] {
+			e.notesSeen[n] = true
+			fresh = append(fresh, n)
+		}
+	}
+	e.mu.Unlock()
+	for _, n := range fresh {
+		e.Log.Info("plan note", "note", n)
+	}
 }
 
 // proposals are a plan's reports when nothing is carried out: each action

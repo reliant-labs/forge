@@ -1,8 +1,8 @@
 """
-Negative test — a later-slice action names its slice.
+Negative test — rule 'hang' cannot take do 'cordon_node'.
 """
 
-# expect: dump (slice 6)
+# expect: a hang names a run, not a node
 
 import forge
 
@@ -14,6 +14,6 @@ output = forge.render(forge.Bundle {
     cluster_target = _gpu
     ml_stacks = [forge.MLStack {
         cluster = _gpu
-        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "gpu_error", do = ["dump"]}]}
+        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "hang", do = ["cordon_node"]}]}
     }]
 })

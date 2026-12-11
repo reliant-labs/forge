@@ -33,10 +33,32 @@ const (
 	TriggerGPUError = "gpu_error"
 	// TriggerNodeLost is a node whose Ready condition is False or Unknown.
 	TriggerNodeLost = "node_lost"
+	// TriggerHang is a run that stopped making progress: a fresh
+	// control-plane finding [RuleRunStalled] or [RuleHangDetected] names it
+	// by its run UID.
+	TriggerHang = "hang"
+	// TriggerStraggler is one rank slowing the whole run: a fresh
+	// control-plane finding [RuleStragglerRank] names the run, the rank, its
+	// pod and its node.
+	TriggerStraggler = "straggler"
 	// TriggerLossSpike is a training run whose loss spiked: a fresh
 	// control-plane finding of rule [RuleLossSpike] naming the run and the
 	// step.
 	TriggerLossSpike = "loss_spike"
+)
+
+// The control-plane finding rule ids the run triggers read (the signals
+// contract of slice 6). A finding of these rules carries run_uid; a
+// straggler-rank finding also carries rank, pod and node.
+const (
+	// RuleRunStalled: no step for stall_factor times the trailing median
+	// step time.
+	RuleRunStalled = "run-stalled"
+	// RuleHangDetected: a rank missed its heartbeat (heartbeat_timeout).
+	RuleHangDetected = "hang-detected"
+	// RuleStragglerRank: one rank's step time above the run's healthy
+	// baseline.
+	RuleStragglerRank = "straggler-rank"
 )
 
 // The actions a [Rule] takes (its `do`).
@@ -49,6 +71,13 @@ const (
 	// DoResume checks the run's next attempt started; nothing changes on
 	// the cluster.
 	DoResume = "resume"
+	// DoRestartWorkers deletes the pods of the run's current attempt, so
+	// JobSet restarts it (a hang its failure policy cannot see).
+	DoRestartWorkers = "restart_workers"
+	// DoDump requests the NCCL flight-recorder dump of the run. It is
+	// record-only: nothing changes on the cluster (never pods/exec); the
+	// request is reported and recorded as an Event on the run's pods.
+	DoDump = "dump"
 	// DoRewind opens a new attempt of the run from its newest fenced
 	// checkpoint before the spike (recorded and fenced on the training-run
 	// ledger first), then restarts the run's workers resuming from it, with
@@ -59,17 +88,24 @@ const (
 
 // laterTriggers and laterActions are the values the design names whose
 // slice has not landed: refused naming the slice, so relaxing one later is
-// additive.
+// additive. Every trigger and action of the design has landed (slice 6's
+// hang, straggler, restart_workers and dump; slice 7's loss_spike and
+// rewind), so both are empty.
 var (
-	laterTriggers = map[string]int{"hang": 6, "straggler": 6}
-	laterActions  = map[string]int{"restart_workers": 6, "dump": 6}
+	laterTriggers = map[string]int{}
+	laterActions  = map[string]int{}
 )
 
 // Rule is one `forge.RemediationRule`: on a trigger, the actions to take.
 type Rule struct {
-	// On is the trigger: [TriggerGPUError] or [TriggerNodeLost].
+	// On is the trigger: [TriggerGPUError], [TriggerNodeLost],
+	// [TriggerHang], [TriggerStraggler] or [TriggerLossSpike].
 	On string `json:"on"`
-	// Do are the actions, in order: [DoCordonNode], [DoReplace], [DoResume].
+	// Do are the actions, in order: [DoCordonNode], [DoReplace], [DoResume],
+	// [DoRestartWorkers], [DoDump], [DoRewind]. A node trigger takes neither
+	// restart_workers nor dump; hang names no node, so takes neither
+	// cordon_node nor replace; loss_spike takes rewind alone, and only it
+	// rewinds.
 	Do []string `json:"do"`
 	// After is how long the trigger must hold ("90s", "5m", "1h"); "" is at
 	// once.
@@ -185,12 +221,12 @@ func (p Policy) Validate() error {
 	}
 	for i, r := range p.Rules {
 		switch r.On {
-		case TriggerGPUError, TriggerNodeLost, TriggerLossSpike:
+		case TriggerGPUError, TriggerNodeLost, TriggerHang, TriggerStraggler, TriggerLossSpike:
 		default:
 			if s, ok := laterTriggers[r.On]; ok {
 				bad("rules[%d].on %q ships in slice %d of docs/proposals/ml-remediation.md", i, r.On, s)
 			} else {
-				bad("rules[%d].on %q: want gpu_error, node_lost or loss_spike", i, r.On)
+				bad("rules[%d].on %q: want gpu_error, node_lost, hang, straggler or loss_spike", i, r.On)
 			}
 		}
 		if len(r.Do) == 0 {
@@ -198,13 +234,19 @@ func (p Policy) Validate() error {
 		}
 		for _, d := range r.Do {
 			switch d {
-			case DoCordonNode, DoReplace, DoResume, DoRewind:
+			case DoCordonNode, DoReplace, DoResume, DoRestartWorkers, DoDump, DoRewind:
 			default:
 				if s, ok := laterActions[d]; ok {
 					bad("rules[%d].do %q ships in slice %d of docs/proposals/ml-remediation.md", i, d, s)
 				} else {
-					bad("rules[%d].do %q: want cordon_node, replace, resume or rewind", i, d)
+					bad("rules[%d].do %q: want cordon_node, replace, resume, restart_workers, dump or rewind", i, d)
 				}
+			}
+			switch {
+			case (r.On == TriggerGPUError || r.On == TriggerNodeLost) && (d == DoRestartWorkers || d == DoDump):
+				bad("rules[%d].do %q acts on a run trigger (hang, straggler), not on %s", i, d, r.On)
+			case r.On == TriggerHang && (d == DoCordonNode || d == DoReplace):
+				bad("rules[%d].do %q needs a node; a hang names a run, not a node: use restart_workers", i, d)
 			}
 		}
 		// A loss spike is about a run, not a node: it rewinds and nothing

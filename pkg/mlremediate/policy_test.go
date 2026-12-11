@@ -33,17 +33,24 @@ func TestValidate(t *testing.T) {
 		{"schema", func(p *Policy) { p.Schema = "v0" }, `schema "v0"`},
 		{"cluster", func(p *Policy) { p.Cluster = "" }, "cluster is empty"},
 		{"mode", func(p *Policy) { p.Mode = "auto" }, `mode "auto"`},
-		{"hang is slice 6", func(p *Policy) { p.Rules[0].On = "hang" }, `"hang" ships in slice 6`},
-		{"straggler is slice 6", func(p *Policy) { p.Rules[0].On = "straggler" }, `"straggler" ships in slice 6`},
+		{"hang accepted", func(p *Policy) {
+			p.Rules[0] = Rule{On: "hang", Do: []string{"dump", "restart_workers", "resume"}, After: "2m"}
+		}, ""},
+		{"straggler accepted", func(p *Policy) {
+			p.Rules[0] = Rule{On: "straggler", Do: []string{"cordon_node", "replace", "resume"}, After: "15m"}
+		}, ""},
+		{"restart_workers on a node trigger", func(p *Policy) { p.Rules[0].Do = []string{"restart_workers"} }, `acts on a run trigger`},
+		{"dump on a node trigger", func(p *Policy) { p.Rules[0].Do = []string{"dump"} }, `acts on a run trigger`},
+		{"cordon on hang", func(p *Policy) { p.Rules[0] = Rule{On: "hang", Do: []string{"cordon_node"}} }, `a hang names a run`},
+		{"replace on hang", func(p *Policy) { p.Rules[0] = Rule{On: "hang", Do: []string{"replace"}} }, `a hang names a run`},
 		{"loss_spike rewinds", func(p *Policy) {
 			p.Rules = append(p.Rules, Rule{On: TriggerLossSpike, Do: []string{DoRewind}, SkipData: true, Approve: true})
 		}, ""},
 		{"loss_spike only rewinds", func(p *Policy) { p.Rules[0].On = TriggerLossSpike }, `a loss spike's only action is ["rewind"]`},
 		{"rewind only on loss_spike", func(p *Policy) { p.Rules[0].Do = []string{DoRewind} }, "only on = \"loss_spike\" rewinds"},
 		{"skip_data only with rewind", func(p *Policy) { p.Rules[0].SkipData = true }, "skip_data is a rewind's"},
-		{"unknown on", func(p *Policy) { p.Rules[0].On = "fire" }, `"fire": want gpu_error, node_lost or loss_spike`},
-		{"restart_workers is slice 6", func(p *Policy) { p.Rules[0].Do = []string{"restart_workers"} }, `"restart_workers" ships in slice 6`},
-		{"dump is slice 6", func(p *Policy) { p.Rules[0].Do = []string{"dump"} }, `"dump" ships in slice 6`},
+		{"rewind on hang", func(p *Policy) { p.Rules[0] = Rule{On: "hang", Do: []string{"rewind"}} }, "only on = \"loss_spike\" rewinds"},
+		{"unknown on", func(p *Policy) { p.Rules[0].On = "fire" }, `"fire": want gpu_error, node_lost, hang, straggler or loss_spike`},
 		{"unknown do", func(p *Policy) { p.Rules[0].Do = []string{"reboot"} }, `"reboot": want`},
 		{"empty do", func(p *Policy) { p.Rules[0].Do = nil }, "has no do"},
 		{"after", func(p *Policy) { p.Rules[0].After = "5 minutes" }, "after"},

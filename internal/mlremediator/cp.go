@@ -79,18 +79,24 @@ type Approval struct {
 	PolicyDigest string    `json:"policyDigest"`
 }
 
-// Signal is one control-plane finding about a node of this cluster, or
-// (rule loss-spike) about a run on it.
+// Signal is one control-plane finding about a node or a run of this
+// cluster. runUid, rank, pod and since are the run findings' (run-stalled,
+// hang-detected, straggler-rank); runName, runNamespace and step a loss
+// spike's (rule loss-spike). A node finding leaves them empty.
 type Signal struct {
 	FindingID  string    `json:"findingId"`
 	RuleID     string    `json:"ruleId"`
 	Node       string    `json:"node"`
 	ObservedAt time.Time `json:"observedAt"`
-	// The run a run finding is about, and the step of a loss spike.
-	RunUID       string `json:"runUid,omitempty"`
-	RunName      string `json:"runName,omitempty"`
-	RunNamespace string `json:"runNamespace,omitempty"`
-	Step         Int64  `json:"step,omitempty"`
+	// The run a run finding is about; the rank, pod and since of a hang or
+	// straggler; the run's name and namespace and the step of a loss spike.
+	RunUID       string    `json:"runUid,omitempty"`
+	Rank         int       `json:"rank,omitempty"`
+	Pod          string    `json:"pod,omitempty"`
+	Since        time.Time `json:"since,omitempty"`
+	RunName      string    `json:"runName,omitempty"`
+	RunNamespace string    `json:"runNamespace,omitempty"`
+	Step         Int64     `json:"step,omitempty"`
 }
 
 // Int64 is a proto3 JSON int64: a string on the wire, a number accepted.

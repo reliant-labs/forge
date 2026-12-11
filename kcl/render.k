@@ -4974,9 +4974,12 @@ _pgo_is_default = lambda p: PGO -> bool {
 
 # A build's declared outputs (kcl/schema.k BuildOutput). A build that
 # declares none renders no `outputs` key, so every existing render is
-# byte-identical; an output's platform is emitted only when set.
+# byte-identical; an output's optional fields are emitted only when set.
 _render_build_outputs = lambda outputs: [BuildOutput] -> any {
-    [{"path": o.path} | ({"platform": o.platform} if o.platform else {}) for o in outputs]
+    [{"path": o.path} | ({"platform": o.platform} if o.platform else {}) \
+        | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
+        | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
+        | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) for o in outputs]
 }
 
 _render_go_build = lambda b: GoBuild -> any {

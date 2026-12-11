@@ -83,18 +83,32 @@ type Pod struct {
 	Phase     string            `json:"phase"`
 	Labels    map[string]string `json:"labels"`
 	Owners    []Owner           `json:"owners"`
+	// Created is the pod's creationTimestamp; a run finding that began
+	// before every pod of the run's current attempt was created is about
+	// an earlier attempt. Zero is unknown (never stale).
+	Created time.Time `json:"created"`
 }
 
-// Finding is a control-plane signal about a node, or (rule [RuleLossSpike])
-// about a training run.
+// Finding is a control-plane signal about a node or a run (a hang, a
+// straggler or, rule [RuleLossSpike], a loss spike).
 type Finding struct {
 	ID         string    `json:"id"`
 	RuleID     string    `json:"rule_id"`
 	Node       string    `json:"node"`
 	ObservedAt time.Time `json:"observed_at"`
-	// RunUID is the run a run finding is about (its JobSet uid); "" for a
-	// node finding.
-	RunUID string `json:"run_uid,omitempty"`
+	// RunUID names the run a run finding ([RuleRunStalled],
+	// [RuleHangDetected], [RuleStragglerRank]) is about: the JobSet UID, or
+	// a plain Indexed Job's UID. "" for a node finding.
+	RunUID string `json:"run_uid"`
+	// Rank and Pod name the rank a finding is about (a straggler, the rank
+	// that missed its heartbeat); Pod is "" when no one rank is named.
+	Rank int    `json:"rank"`
+	Pod  string `json:"pod"`
+	// Since is when the finding's condition first held (a run stalled, a
+	// rank began straggling), which `after` counts from; zero means
+	// ObservedAt. ObservedAt is the latest evaluation, which
+	// signal_max_age bounds.
+	Since time.Time `json:"since"`
 	// Step is the step a loss spike was seen at.
 	Step int64 `json:"step,omitempty"`
 	// Checkpoints are the run's published checkpoints when the finding
@@ -376,6 +390,7 @@ func Plan(in Input) Result {
 	for _, n := range pl.nodes {
 		pl.planNode(n, &res)
 	}
+	pl.planRuns(&res)
 	pl.planLossSpikes(&res)
 	return res
 }
@@ -724,11 +739,12 @@ func (pl *planner) action(rule Rule, do string, subject Subject, run *Run, pods 
 	return newAction(pl.in.Policy.Cluster, rule, do, subject, run, pods, reason, evidence)
 }
 
-// ResumeFor is the resume the planner pairs with a replace action of a
-// rule that declares resume: the same id, reason and commands the plan
-// gives it. An executor rebuilds a pending resume from a replace it
-// recorded, after a restart, once the run's pods are gone from the node
-// and the plan no longer names it. replace must carry its Run.
+// ResumeFor is the resume the planner pairs with a replace (or a hang's
+// restart_workers) action of a rule that declares resume: the same id,
+// reason and commands the plan gives it. An executor rebuilds a pending
+// resume from one it recorded, after a restart, once the run's pods are
+// gone and the plan no longer names that attempt. replace must carry its
+// Run.
 func ResumeFor(cluster string, replace Action) Action {
 	var run *Run
 	if replace.Run != nil {
@@ -768,6 +784,14 @@ func newAction(cluster string, rule Rule, do string, subject Subject, run *Run, 
 	case DoResume:
 		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " get pods -l " + runSelector(*run) + " -L " + LabelRestartAttempt}
 		a.Needs = []string{"list pods -n " + run.Namespace}
+	case DoRestartWorkers:
+		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " delete pod " + quoteAll(pods) + " --grace-period=30 --wait=false"}
+		a.Needs = []string{"delete pods -n " + run.Namespace}
+	case DoDump:
+		// Record-only: a person collects the dump the ranks wrote (or
+		// triggers it through TORCH_NCCL_DEBUG_INFO_PIPE_FILE inside the pod).
+		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " get events --field-selector reason=ForgeRemediation"}
+		a.Needs = []string{"create events -n " + run.Namespace}
 	case DoRewind:
 		a.Needs = []string{"create configmaps -n " + run.Namespace, "patch configmaps -n " + run.Namespace, "delete pods -n " + run.Namespace}
 	}

@@ -83,7 +83,7 @@ type MLSpareOutput struct {
 
 // MLRemediationRuleOutput is one forge.RemediationRule.
 type MLRemediationRuleOutput struct {
-	// On is the trigger: gpu_error, node_lost or loss_spike.
+	// On is the trigger: gpu_error, node_lost, hang, straggler or loss_spike.
 	On string `json:"on"`
 	// Do are the actions, in order.
 	Do []string `json:"do"`

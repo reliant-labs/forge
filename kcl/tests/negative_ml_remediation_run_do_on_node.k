@@ -1,8 +1,8 @@
 """
-Negative test — a later-slice trigger names its slice.
+Negative test — rule 'gpu_error' cannot take do 'restart_workers'.
 """
 
-# expect: ships in slice 6 of docs/proposals/ml-remediation.md
+# expect: acts on a run trigger
 
 import forge
 
@@ -14,6 +14,6 @@ output = forge.render(forge.Bundle {
     cluster_target = _gpu
     ml_stacks = [forge.MLStack {
         cluster = _gpu
-        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "hang", do = ["resume"]}]}
+        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "gpu_error", do = ["restart_workers"]}]}
     }]
 })

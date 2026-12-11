@@ -335,11 +335,18 @@ schema RecommendationDecision:
             "RecommendationDecision '${id}'.expires '${expires}' must be a YYYY-MM-DD date: a dismissal is time-boxed, it cannot be open-ended"
 
 # The remediation triggers and actions this release accepts, and the later
-# slices of docs/proposals/ml-remediation.md that own the rest.
-_ML_REMEDIATION_ON: [str] = ["gpu_error", "node_lost", "loss_spike"]
-_ML_REMEDIATION_ON_LATER: {str:str} = {"hang": "6", "straggler": "6"}
-_ML_REMEDIATION_DO: [str] = ["cordon_node", "replace", "resume", "rewind"]
-_ML_REMEDIATION_DO_LATER: {str:str} = {"restart_workers": "6", "dump": "6"}
+# slices of docs/proposals/ml-remediation.md that own the rest (none now:
+# the *_LATER maps stay so a future slice's values are refused by name).
+_ML_REMEDIATION_ON: [str] = ["gpu_error", "node_lost", "hang", "straggler", "loss_spike"]
+_ML_REMEDIATION_ON_LATER: {str:str} = {}
+_ML_REMEDIATION_DO: [str] = ["cordon_node", "replace", "resume", "restart_workers", "dump", "rewind"]
+_ML_REMEDIATION_DO_LATER: {str:str} = {}
+# The node triggers (a node's state) and the actions only a run trigger
+# (a control-plane run finding) takes, and the node actions a hang, which
+# names no node, cannot.
+_ML_REMEDIATION_NODE_ON: [str] = ["gpu_error", "node_lost"]
+_ML_REMEDIATION_RUN_ONLY_DO: [str] = ["restart_workers", "dump"]
+_ML_REMEDIATION_NODE_DO: [str] = ["cordon_node", "replace"]
 # A remediation duration: digits and s, m or h, e.g. "90s", "1h30m".
 _ML_REMEDIATION_DURATION_RE: str = r"^([0-9]+[smh])+$"
 # max_cordoned: a percentage of a pool ("10%") or a node count ("2").
@@ -353,27 +360,37 @@ schema RemediationRule:
 
         forge.RemediationRule {on = "gpu_error", do = ["cordon_node", "replace", "resume"]}
         forge.RemediationRule {on = "node_lost", do = ["replace", "resume"], after = "5m", approve = True}
+        forge.RemediationRule {on = "hang", do = ["dump", "restart_workers", "resume"], after = "2m"}
+        forge.RemediationRule {on = "straggler", do = ["replace", "resume"], after = "15m"}
         forge.RemediationRule {on = "loss_spike", do = ["rewind"], skip_data = True}
 
     `on` is the trigger: "gpu_error" (a GPU health condition, a lost
     accelerator, or a control-plane XID finding on the node), "node_lost"
-    (the node is not Ready) or "loss_spike" (a control-plane loss-spike
-    finding naming a run and the step). `do` is the actions, in order:
-    "cordon_node", "replace" (the run's pods on the node are rescheduled),
-    "resume" (the run restarts from its last checkpoint), "rewind" (only on
-    loss_spike, and alone: a new attempt from the run's newest checkpoint
-    the training-run ledger published before the spike, recorded and fenced
-    on the ledger first; the run's workers restart with FORGE_RESUME_FROM
-    from the ConfigMap forge-rewind-<JobSet name>, which the run's pod
-    template loads with `envFrom: [{configMapRef: {name: ..., optional:
-    true}}]`). `skip_data` (rewind only) skips the data of the steps between
-    that checkpoint and the spike (FORGE_SKIP_DATA). `after` is how long the
-    trigger must hold first ("" = at once); `approve` holds each action for
-    a person's approval. A rule that rewinds defaults to approve = True (a
-    rewind changes the order of the training data, so a person sees it
-    first); declare approve = False to rewind at once. "hang", "straggler",
-    "restart_workers" and "dump" ship in later slices
-    (docs/proposals/ml-remediation.md) and are refused until then.
+    (the node is not Ready), "hang" (a control-plane run-stalled or
+    hang-detected finding: no step for stall_factor times the trailing
+    median, or a missed rank heartbeat), "straggler" (a control-plane
+    straggler-rank finding naming a rank, its pod and node) or "loss_spike"
+    (a control-plane loss-spike finding naming a run and the step). `do` is
+    the actions, in order: "cordon_node", "replace" (the run's pods on the
+    node are rescheduled; on a straggler, its node is cordoned first),
+    "resume" (the run restarts from its last checkpoint), "restart_workers"
+    (the pods of the run's current attempt are deleted, so JobSet restarts
+    it), "dump" (a flight-recorder dump is requested: record-only, an Event
+    on each of the run's pods; the executor never execs into a pod) and
+    "rewind" (only on loss_spike, and alone: a new attempt from the run's
+    newest checkpoint the training-run ledger published before the spike,
+    recorded and fenced on the ledger first; the run's workers restart with
+    FORGE_RESUME_FROM from the ConfigMap forge-rewind-<JobSet name>, which
+    the run's pod template loads with `envFrom: [{configMapRef: {name: ...,
+    optional: true}}]`). restart_workers and dump take a run trigger; a hang
+    names no node, so takes neither cordon_node nor replace. `skip_data`
+    (rewind only) skips the data of the steps between that checkpoint and
+    the spike (FORGE_SKIP_DATA). `after` is how long the trigger must hold
+    first ("" = at once); `approve` holds each action for a person's
+    approval before `act` carries it out. A rule that rewinds defaults to
+    approve = True (a rewind changes the order of the training data, so a
+    person sees it first); declare approve = False to rewind at once. Every
+    trigger and action of docs/proposals/ml-remediation.md has landed.
     """
     on: str
     do: [str]
@@ -393,6 +410,10 @@ schema RemediationRule:
             "RemediationRule '${on}' do ${[d + ' (slice ' + _ML_REMEDIATION_DO_LATER[d] + ')' for d in do if d in _ML_REMEDIATION_DO_LATER]} ships in a later slice of docs/proposals/ml-remediation.md; this release accepts do = ${_ML_REMEDIATION_DO}"
         len([d for d in do if d not in _ML_REMEDIATION_DO and d not in _ML_REMEDIATION_DO_LATER]) == 0, \
             "RemediationRule '${on}' do names ${[d for d in do if d not in _ML_REMEDIATION_DO and d not in _ML_REMEDIATION_DO_LATER]}, which are not actions: use ${_ML_REMEDIATION_DO}"
+        on not in _ML_REMEDIATION_NODE_ON or len([d for d in do if d in _ML_REMEDIATION_RUN_ONLY_DO]) == 0, \
+            "RemediationRule '${on}' do ${[d for d in do if d in _ML_REMEDIATION_RUN_ONLY_DO]} acts on a run trigger (hang, straggler), not on a node trigger"
+        on != "hang" or len([d for d in do if d in _ML_REMEDIATION_NODE_DO]) == 0, \
+            "RemediationRule 'hang' do ${[d for d in do if d in _ML_REMEDIATION_NODE_DO]} needs a node; a hang names a run, not a node: use restart_workers"
         len(_duplicates(do)) == 0, \
             "RemediationRule '${on}' lists action ${_duplicates(do)} twice: name each action once"
         not after or regex.match(after, _ML_REMEDIATION_DURATION_RE), \

@@ -40,8 +40,8 @@ ml_stacks = [forge.MLStack {
     # queue = forge.Install {
     #     kind = "kueue"
     #     # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target kueue`.
-    #     # forge's tested chart (skill deploy/training): TrainJob, JobSet and batch Job integrations;
-    #     # all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries).
+    #     # forge's tested chart (skill deploy/training): TrainJob, JobSet, batch Job, Pod and Deployment
+    #     # integrations; all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries).
     #     # Apply it after `--target kubeflow-trainer`, so Kueue finds the TrainJob CRD when it starts.
     #     chart = forge.HelmChart {
     #         name = "kueue"
@@ -50,8 +50,8 @@ ml_stacks = [forge.MLStack {
     #         namespace = "kueue-system"
     #         delivery = "bootstrap"
     #         values = {managerConfig = {mode = "structured", structuredOverrides = {
-    #             integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob"]}
-    #             waitForPodsReady = {enable = True, timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
+    #             integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "pod", "deployment"]}
+    #             waitForPodsReady = {timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
     #         }}}
     #     }
     # }

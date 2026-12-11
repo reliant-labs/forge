@@ -120,8 +120,8 @@ type obsInitEnv struct {
 type obsInitGenAIContent struct {
 	// Status is "declared" (capture on, sent), "off" (the document declares
 	// none; sent, clearing any earlier declaration) or "not_sent" (the
-	// control plane does not store a document's declaration: capture stays
-	// off there, see Reason).
+	// declaration was not sent; a previous policy may remain active, see
+	// Reason).
 	Status string `json:"status"`
 	// Messages and ToolIO are the document's two switches.
 	Messages bool   `json:"messages"`
@@ -359,18 +359,15 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 // only while no deploy declares the env — so re-running init updates it, a
 // document without genai_content clears it, and a deployed env is never
 // affected. It is sent only to a control plane that advertises
-// release.CapabilityEnvDocumentObservability; against an older one capture
-// stays off, and the result says so.
+// release.CapabilityEnvDocumentObservability; otherwise the result reports
+// that the declaration was not sent and a previous policy may remain active.
 func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string, envs []string, documents map[string]obsInitDocument, console cloud.Console, o obsInitOpts) ([]obsInitEnv, error) {
 	// A control plane that predates TelemetryTokenService cannot finish
 	// init: refuse before registering any env on it, not after.
 	if err := requireIngestTokens(ctx, sess); err != nil {
 		return nil, err
 	}
-	declares, err := declaresDocumentObservability(ctx, sess, documents)
-	if err != nil {
-		return nil, err
-	}
+	declares, negotiationErr := declaresDocumentObservability(ctx, sess, documents)
 	out := make([]obsInitEnv, 0, len(envs))
 	for _, env := range envs {
 		ref := deploytarget.HostedEnvRef{Project: project, Name: env, Kind: deploytarget.HostedEnvSelfManaged}
@@ -384,13 +381,14 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 			case declares:
 				ref.DocumentObservability = &deploytarget.DocumentObservability{
 					GenAIContent: doc.genAIContent, DeclaredBy: o.declaredBy, Path: doc.path}
-			case content.Status == genAIContentOff:
-				// Nothing declared, nothing to tell: capture is off either way.
-				content = nil
+			case negotiationErr != nil:
+				content.Status, content.Reason = genAIContentNotSent, "could not negotiate "+
+					release.CapabilityEnvDocumentObservability+" with the control plane "+sess.ControlPlane+
+					": "+negotiationErr.Error()+"; the previous policy may remain active, so capture is not confirmed off; retry obs init"
 			default:
 				content.Status, content.Reason = genAIContentNotSent, "the control plane "+sess.ControlPlane+
-					" does not store an env document's content capture yet (it does not advertise "+
-					release.CapabilityEnvDocumentObservability+"), so capture stays off there"
+					" does not advertise "+release.CapabilityEnvDocumentObservability+
+					"; the previous policy may remain active, so capture is not confirmed off"
 			}
 		}
 		id, _, err := deploytarget.EnsureHostedEnvironment(ctx, sess.Caller, ref)
@@ -426,10 +424,9 @@ func declaresDocumentObservability(ctx context.Context, sess obsSession, documen
 	}
 	reader, err := deploytarget.HostedBundleReader(ctx, sess.Caller)
 	if err != nil {
-		// Not knowing is not sending: capture stays off, and the result
-		// says the declaration was not sent. Registering the env, the
-		// rest of init, does not depend on it.
-		return false, nil //nolint:nilerr // fail closed: an unanswered capability is an absent one
+		// An unanswered lookup is not confirmed lack of support: a
+		// previously stored capture declaration may still be active.
+		return false, err
 	}
 	return reader.Supports(release.CapabilityEnvDocumentObservability), nil
 }

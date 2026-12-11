@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -126,6 +127,56 @@ func TestObsInit_AnOlderControlPlaneIsNotSentTheDeclaration(t *testing.T) {
 			c := initDoc(t, out).Envs[0].GenAIContent
 			if c == nil || c.Status != genAIContentNotSent || !strings.Contains(c.Reason, release.CapabilityEnvDocumentObservability) {
 				t.Errorf("genai_content result = %+v, want not_sent naming the capability", c)
+			}
+		})
+	}
+}
+
+// A failed lookup after capture was enabled must not silently claim that
+// removing genai_content disabled it. Both JSON and human output warn that
+// the previously stored policy can still be active.
+func TestObsInit_FailedNegotiationReportsAnUnconfirmedClear(t *testing.T) {
+	for _, jsonOut := range []bool{false, true} {
+		t.Run(map[bool]string{false: "human", true: "json"}[jsonOut], func(t *testing.T) {
+			dir := t.TempDir()
+			writeEnvDocument(t, dir, "prod.yaml", capturingDocument)
+			cp := withCapabilities(fakeInitControlPlane(), release.CapabilityEnvDocumentObservability)
+			out, err := runInit(t, dir, cp, noTTY, nil, "prod", "--json")
+			if err != nil {
+				t.Fatalf("initial obs init: %v\n%s", err, out)
+			}
+			if c := initDoc(t, out).Envs[0].GenAIContent; c == nil || c.Status != genAIContentDeclared {
+				t.Fatalf("initial capture declaration = %+v", c)
+			}
+			writeEnvDocument(t, dir, "prod.yaml", minimalMonitoringDocument)
+			cp.errs = map[string]error{
+				"controlplane.v1.DeployService/GetCapabilities": errors.New("temporarily unavailable"),
+			}
+			args := []string{"prod"}
+			if jsonOut {
+				args = append(args, "--json")
+			}
+			out, err = runInit(t, dir, cp, noTTY, nil, args...)
+			if err != nil {
+				t.Fatalf("obs init: %v\n%s", err, out)
+			}
+			bodies := ensureBodies(cp)
+			if len(bodies) != 2 {
+				t.Fatalf("EnsureEnvironment calls = %d, want 2", len(bodies))
+			}
+			if _, sent := bodies[1]["spec"].(map[string]any)["documentObservability"]; sent {
+				t.Fatal("sent a declaration without confirmed support")
+			}
+			if jsonOut {
+				c := initDoc(t, out).Envs[0].GenAIContent
+				if c == nil || c.Status != genAIContentNotSent || c.Messages || c.ToolIO {
+					t.Fatalf("clear result = %+v, want not_sent", c)
+				}
+			}
+			for _, want := range []string{"previous policy may remain active", "capture is not confirmed off", "temporarily unavailable", "retry obs init"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing warning %q:\n%s", want, out)
+				}
 			}
 		})
 	}

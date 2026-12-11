@@ -100,7 +100,7 @@ func (m *MockControlPlane) ReportCalls() []MockControlPlaneReportCall {
 var _ ControlPlane = (*MockControlPlane)(nil)
 
 // forge:section MockService
-// forge:hash=854ab5777701ef4b311858a79470ff32af0a35eae6670c1f169f52d233debfc9
+// forge:hash=91a00724b25ddccb4138483f376627cc9297b4c7593f826aab3dce3001070093
 
 // MockService is a test mock for the Service interface.
 //
@@ -120,9 +120,6 @@ type MockService struct {
 	FlushFunc              func(context.Context)
 	InputFunc              func(context.Context) (mlremediate.Input, error)
 	SelfCheckFunc          func(context.Context) []string
-	WatchedFunc            func() []schema.GroupVersionKind
-	HistoryFunc            func() []Report
-	QueuedFunc             func() int
 }
 
 // Init records the call and delegates to InitFunc when set.
@@ -204,33 +201,6 @@ func (m *MockService) SelfCheck(ctx context.Context) []string {
 		return m.SelfCheckFunc(ctx)
 	}
 	return nil
-}
-
-// Watched records the call and delegates to WatchedFunc when set.
-func (m *MockService) Watched() []schema.GroupVersionKind {
-	m.Recorder.Record("Watched")
-	if m.WatchedFunc != nil {
-		return m.WatchedFunc()
-	}
-	return nil
-}
-
-// History records the call and delegates to HistoryFunc when set.
-func (m *MockService) History() []Report {
-	m.Recorder.Record("History")
-	if m.HistoryFunc != nil {
-		return m.HistoryFunc()
-	}
-	return nil
-}
-
-// Queued records the call and delegates to QueuedFunc when set.
-func (m *MockService) Queued() int {
-	m.Recorder.Record("Queued")
-	if m.QueuedFunc != nil {
-		return m.QueuedFunc()
-	}
-	return 0
 }
 
 // MockServiceInitCall is one recorded call of MockService.Init, one
@@ -393,56 +363,129 @@ func (m *MockService) SelfCheckCalls() []MockServiceSelfCheckCall {
 	return out
 }
 
-// MockServiceWatchedCall is one recorded call of MockService.Watched, one
+// Compile-time check.
+var _ Service = (*MockService)(nil)
+
+// forge:section MockInspector
+// forge:hash=41497555451147dcbbadedcf6b73e7a2470e9a60f04857cf9607b8c3bd16d5fa
+
+// MockInspector is a test mock for the Inspector interface.
+//
+// The embedded contractkit.Recorder records every call so tests can
+// assert call counts and captured arguments; each method's <Method>Calls
+// returns its calls with every argument as a named, typed field. Set
+// XxxFunc fields to override per-method behaviour; unset methods return the
+// canonical "MockInspector.<Method>Func not set" error.
+type MockInspector struct {
+	contractkit.Recorder
+	WatchedFunc func() []schema.GroupVersionKind
+	HistoryFunc func() []Report
+	QueuedFunc  func() int
+	HaltedFunc  func() bool
+}
+
+// Watched records the call and delegates to WatchedFunc when set.
+func (m *MockInspector) Watched() []schema.GroupVersionKind {
+	m.Recorder.Record("Watched")
+	if m.WatchedFunc != nil {
+		return m.WatchedFunc()
+	}
+	return nil
+}
+
+// History records the call and delegates to HistoryFunc when set.
+func (m *MockInspector) History() []Report {
+	m.Recorder.Record("History")
+	if m.HistoryFunc != nil {
+		return m.HistoryFunc()
+	}
+	return nil
+}
+
+// Queued records the call and delegates to QueuedFunc when set.
+func (m *MockInspector) Queued() int {
+	m.Recorder.Record("Queued")
+	if m.QueuedFunc != nil {
+		return m.QueuedFunc()
+	}
+	return 0
+}
+
+// Halted records the call and delegates to HaltedFunc when set.
+func (m *MockInspector) Halted() bool {
+	m.Recorder.Record("Halted")
+	if m.HaltedFunc != nil {
+		return m.HaltedFunc()
+	}
+	return false
+}
+
+// MockInspectorWatchedCall is one recorded call of MockInspector.Watched, one
 // field per parameter.
-type MockServiceWatchedCall struct {
+type MockInspectorWatchedCall struct {
 }
 
 // WatchedCalls returns every recorded Watched call, oldest first, with
 // its arguments typed. It reads the same log as Calls("Watched").
-func (m *MockService) WatchedCalls() []MockServiceWatchedCall {
-	var out []MockServiceWatchedCall
+func (m *MockInspector) WatchedCalls() []MockInspectorWatchedCall {
+	var out []MockInspectorWatchedCall
 	for range m.Recorder.Calls("Watched") {
-		var r MockServiceWatchedCall
+		var r MockInspectorWatchedCall
 		out = append(out, r)
 	}
 	return out
 }
 
-// MockServiceHistoryCall is one recorded call of MockService.History, one
+// MockInspectorHistoryCall is one recorded call of MockInspector.History, one
 // field per parameter.
-type MockServiceHistoryCall struct {
+type MockInspectorHistoryCall struct {
 }
 
 // HistoryCalls returns every recorded History call, oldest first, with
 // its arguments typed. It reads the same log as Calls("History").
-func (m *MockService) HistoryCalls() []MockServiceHistoryCall {
-	var out []MockServiceHistoryCall
+func (m *MockInspector) HistoryCalls() []MockInspectorHistoryCall {
+	var out []MockInspectorHistoryCall
 	for range m.Recorder.Calls("History") {
-		var r MockServiceHistoryCall
+		var r MockInspectorHistoryCall
 		out = append(out, r)
 	}
 	return out
 }
 
-// MockServiceQueuedCall is one recorded call of MockService.Queued, one
+// MockInspectorQueuedCall is one recorded call of MockInspector.Queued, one
 // field per parameter.
-type MockServiceQueuedCall struct {
+type MockInspectorQueuedCall struct {
 }
 
 // QueuedCalls returns every recorded Queued call, oldest first, with
 // its arguments typed. It reads the same log as Calls("Queued").
-func (m *MockService) QueuedCalls() []MockServiceQueuedCall {
-	var out []MockServiceQueuedCall
+func (m *MockInspector) QueuedCalls() []MockInspectorQueuedCall {
+	var out []MockInspectorQueuedCall
 	for range m.Recorder.Calls("Queued") {
-		var r MockServiceQueuedCall
+		var r MockInspectorQueuedCall
+		out = append(out, r)
+	}
+	return out
+}
+
+// MockInspectorHaltedCall is one recorded call of MockInspector.Halted, one
+// field per parameter.
+type MockInspectorHaltedCall struct {
+}
+
+// HaltedCalls returns every recorded Halted call, oldest first, with
+// its arguments typed. It reads the same log as Calls("Halted").
+func (m *MockInspector) HaltedCalls() []MockInspectorHaltedCall {
+	var out []MockInspectorHaltedCall
+	for range m.Recorder.Calls("Halted") {
+		var r MockInspectorHaltedCall
 		out = append(out, r)
 	}
 	return out
 }
 
 // Compile-time check.
-var _ Service = (*MockService)(nil)
+var _ Inspector = (*MockInspector)(nil)
 
 // forge:section MockLocalRecord
 // forge:hash=b40b569807dc506f1bbfb25c82c4e62fae1439c0992281ffde3409bfc6ed746a

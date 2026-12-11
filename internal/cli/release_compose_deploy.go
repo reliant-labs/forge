@@ -254,7 +254,7 @@ func executeSnapshotPromotion(ctx context.Context, r release.Release, ledger env
 		}()
 	}
 	if ledger.hubUnits() {
-		return runPromoteWait(ctx, env, envWaitOptions{PromotionID: written.ID, Timeout: opts.Follow.Timeout, FailFast: opts.Follow.FailFast})
+		return runPromoteWait(ctx, env, envWaitOptions{PromotionID: written.ID, Timeout: opts.Follow.Timeout, FailFast: opts.Follow.FailFast, UntilServing: true})
 	}
 	if ledger.Hosted && len(ledger.HostedTiers) > 0 {
 		return fmt.Errorf("snapshot hosted client publication adapter not available; desired promotion recorded but not reported applied")

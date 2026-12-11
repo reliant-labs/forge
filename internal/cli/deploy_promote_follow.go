@@ -327,6 +327,11 @@ func followPromote(ctx context.Context, env string, plan promotePlan, ledger env
 		// plane that held it without saying so on the write) is reported
 		// the same way — unless --wait asked to wait through it.
 		StopOnHold: !o.Wait,
+		// The deploy's threshold: live, not stable (UntilServing). The
+		// publish above already waited until serving, so this read
+		// confirms it against the promotion the write returned rather
+		// than sitting out the server's stability window.
+		UntilServing: true,
 		// The deploy's --json owns stdout, so the wait must not write a
 		// second document to it. Its outcome rides out on the error,
 		// which plan.stamp folds into the deploy's envelope, so the exit
@@ -547,9 +552,10 @@ func followHubConverged(ctx context.Context, env string, plan promotePlan, held 
 		promotionID = plan.Recorded.ID
 	}
 	return runPromoteWait(ctx, env, envWaitOptions{
-		PromotionID: promotionID,
-		Timeout:     o.Timeout,
-		FailFast:    o.FailFast,
-		StopOnHold:  !o.Wait,
+		PromotionID:  promotionID,
+		Timeout:      o.Timeout,
+		FailFast:     o.FailFast,
+		StopOnHold:   !o.Wait,
+		UntilServing: true,
 	})
 }

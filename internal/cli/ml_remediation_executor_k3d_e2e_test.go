@@ -92,6 +92,12 @@ func startMLRStubCP(t *testing.T) *mlrStubCP {
 	return s
 }
 
+func (s *mlrStubCP) setWork(w mlremediator.Work) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.work = w
+}
+
 func (s *mlrStubCP) snapshot() (exchanges, pulls int, reports []mlremediator.Report) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,6 +110,7 @@ type mlrCluster struct {
 	ctx           context.Context
 	name, kctx    string
 	server, agent string
+	nodes         []string
 	kubeconfig    string
 	kubectl       func(args ...string) string
 	trainNode     func() string
@@ -114,7 +121,7 @@ type mlrCluster struct {
 // newMLRCluster creates the cluster and builds and imports the executor's
 // image (scripts/build-ml-remediator-image.sh --load). The cluster is named
 // uniquely and deleted by that exact name.
-func newMLRCluster(t *testing.T, prefix string) *mlrCluster {
+func newMLRCluster(t *testing.T, prefix string, agents int) *mlrCluster {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("creates a real k3d cluster")
@@ -129,6 +136,10 @@ func newMLRCluster(t *testing.T, prefix string) *mlrCluster {
 	c := &mlrCluster{ctx: ctx, name: fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano()%1_000_000_000)}
 	c.kctx = "k3d-" + c.name
 	c.server, c.agent = "k3d-"+c.name+"-server-0", "k3d-"+c.name+"-agent-0"
+	c.nodes = []string{c.server}
+	for i := 0; i < agents; i++ {
+		c.nodes = append(c.nodes, fmt.Sprintf("k3d-%s-agent-%d", c.name, i))
+	}
 	c.kubeconfig = filepath.Join(t.TempDir(), "kubeconfig")
 	c.executorImage = "forge-ml-remediator:" + c.name
 
@@ -168,7 +179,7 @@ func newMLRCluster(t *testing.T, prefix string) *mlrCluster {
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", c.name,
-		"--servers", "1", "--agents", "1", "--no-lb",
+		"--servers", "1", "--agents", strconv.Itoa(agents), "--no-lb",
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
@@ -198,7 +209,7 @@ func newMLRCluster(t *testing.T, prefix string) *mlrCluster {
 	}
 	runCluster(ctx, t, nil, "k3d", "image", "import", "-c", c.name, c.executorImage)
 
-	for _, n := range []string{c.server, c.agent} {
+	for _, n := range c.nodes {
 		c.kubectl("label", "node", n, "run.ai/simulated-gpu-node-pool=default")
 	}
 	c.kubectl("create", "namespace", "gpu-operator")
@@ -206,7 +217,7 @@ func newMLRCluster(t *testing.T, prefix string) *mlrCluster {
 	c.kubectl("delete", "runtimeclass", "nvidia", "--ignore-not-found")
 	runCluster(ctx, t, nil, "helm", "upgrade", "-i", "gpu-operator", chart,
 		"--kube-context", c.kctx, "--namespace", "gpu-operator", "--wait", "--timeout", "8m")
-	for _, n := range []string{c.server, c.agent} {
+	for _, n := range c.nodes {
 		mlWaitFor(ctx, t, 5*time.Minute, "nvidia.com/gpu capacity on "+n, func() (string, bool) {
 			out, _ := exec.CommandContext(ctx, "kubectl", "--context", c.kctx, "get", "node", n,
 				"-o", `jsonpath={.status.capacity.nvidia\.com/gpu}`).Output()
@@ -334,7 +345,7 @@ func (c *mlrCluster) plantGPUProblem(t *testing.T, node string) {
 //
 //     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2EMLRemediationExecutorRecommend ./internal/cli/
 func TestE2EMLRemediationExecutorRecommend(t *testing.T) {
-	c := newMLRCluster(t, "fmlx")
+	c := newMLRCluster(t, "fmlx", 1)
 	cp := startMLRStubCP(t)
 	policy := c.applyExecutor(t, cp.URL, `mode = "recommend"`)
 	if policy.Mode != "recommend" || policy.Cluster != c.kctx {

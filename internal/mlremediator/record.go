@@ -259,12 +259,17 @@ func (b *Buffer) Dropped() int {
 	return b.dropped
 }
 
-// recentOf turns applied reports into the planner's Recent (the budget and
-// max_cordoned count from the local record, §4.1).
-func recentOf(rs []Report, now time.Time) []mlremediate.Recent {
+// recentLocked turns applied reports into the planner's Recent: the budget
+// and max_cordoned count from the local record over the sliding hour (§4.1),
+// and only since a person last resumed a halt (R7: a resume restarts the
+// count). A resume is not an action, so it never counts. Hold e.mu.
+func (e *Executor) recentLocked(now time.Time) []mlremediate.Recent {
 	var out []mlremediate.Recent
-	for _, r := range rs {
-		if r.Transition != TransitionApplied || now.Sub(r.At) > time.Hour {
+	for _, r := range e.history {
+		if r.Transition != TransitionApplied || now.Sub(r.At) > time.Hour || r.Action.Do == mlremediate.DoResume {
+			continue
+		}
+		if !e.resumedAt.IsZero() && !r.At.After(e.resumedAt) {
 			continue
 		}
 		out = append(out, mlremediate.Recent{ID: r.Action.ID, Do: r.Action.Do, Subject: r.Action.Subject, At: r.At})

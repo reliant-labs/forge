@@ -457,12 +457,23 @@ schema Remediation:
             notify = ["reliant-inapp", "training-oncall"]   # receiver names (Observability.alerts)
         }
 
-    `mode` is "recommend" (the default) or "off". In `recommend` forge only
+    `mode` is "recommend" (the default), "act" or "off". In `recommend` forge only
     proposes: `forge ml remediation plan` reads the cluster and prints each
     action it would take, with its evidence and the kubectl commands, and
     changes nothing. "off" keeps the policy declared but proposes nothing.
-    "act" (an executor that applies the actions) ships in slice 4 and is
-    refused until then. In every mode but "off" it renders the in-cluster
+    "act" carries the actions out (gpu_error and node_lost; cordon_node,
+    replace by deleting the run's pods on the node, resume by checking the
+    next attempt started), within max_actions_per_hour, halting at the cap
+    until a person resumes it; a rule with approve = True waits for a
+    person's approval of each action. act needs `namespaces` (the executor
+    gets a Role in each: delete pods, patch JobSets) and renders the
+    ClusterRole forge-ml-remediation-act (patch nodes) and the
+    ValidatingAdmissionPolicy forge-ml-remediation, which admits only a
+    cordon and forge.dev/ annotations and taints on a Node, the deletion
+    of a Job or JobSet pod, and the forge.dev/remediation annotation on a
+    JobSet. Both are new names, so a hub-converged env's apply is refused
+    by the cluster until the owner re-runs `forge cluster connect`: that
+    re-run (read it first with --dry-run) is the explicit grant. In every mode but "off" it renders the in-cluster
     executor (`executor`, a forge.RemediationExecutor; `executor = False`
     opts out), which plans with live cluster state and reports proposals to
     the control plane, holding read-only permissions (the ClusterRole
@@ -523,10 +534,14 @@ schema Remediation:
     executor: RemediationExecutor | bool = True
 
     check:
-        mode != "act", \
-            "Remediation mode = \"act\": act ships in slice 4 of docs/proposals/ml-remediation.md; declare recommend"
         mode in ["off", "recommend", "act"], \
-            "Remediation mode = \"${mode}\" must be \"recommend\" or \"off\""
+            "Remediation mode = \"${mode}\" must be \"recommend\", \"act\" or \"off\""
+        mode != "act" or len(namespaces) > 0, \
+            "Remediation mode = \"act\" needs namespaces: the executor deletes and marks runs only in the training namespaces you declare (a Role in each), never cluster-wide. Add namespaces = [\"<ns>\", ...]"
+        mode != "act" or len(rules) > 0, \
+            "Remediation mode = \"act\" declares no rules: there is nothing to carry out. Add a forge.RemediationRule, or declare recommend"
+        mode != "act" or typeof(executor) == "RemediationExecutor" or executor, \
+            "Remediation mode = \"act\" with executor = False: act is carried out by the in-cluster executor. Drop executor = False, or declare recommend"
         len(_duplicates([r.on for r in rules])) == 0, \
             "Remediation declares rules for ${_duplicates([r.on for r in rules])} twice: one forge.RemediationRule per trigger. Merge them"
         max_actions_per_hour >= 0, \

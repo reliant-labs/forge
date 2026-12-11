@@ -1,8 +1,9 @@
 """
-Negative test — act is refused until slice 4.
+Negative test — act carries actions out only in declared training
+namespaces (a Role in each), so act without namespaces is refused.
 """
 
-# expect: act ships in slice 4 of docs/proposals/ml-remediation.md; declare recommend
+# expect: Remediation mode = "act" needs namespaces
 
 import forge
 

@@ -21,6 +21,7 @@ import (
 	"os"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -69,6 +70,7 @@ func run() error {
 	printVersion := flag.Bool("version", false, "print the version and exit")
 	debounce := flag.Duration("debounce", 2*time.Second, "how long a burst of cluster changes is gathered before planning")
 	pullBackoff := flag.Duration("pull-backoff", 10*time.Second, "the wait after a failed pull from the control plane")
+	resumeTimeout := flag.Duration("resume-timeout", 10*time.Minute, "in mode act, how long a resume waits for the run's next attempt before it fails")
 	replan := flag.Duration("replan", 30*time.Second, "how often to plan with no cluster change, so a rule's `after` elapses on a quiet cluster")
 	flag.Parse()
 	if *printVersion {
@@ -101,16 +103,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
 	ex := &mlremediator.Executor{
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
-		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(),
+		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(), Dynamic: dyn,
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
 			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath,
 			KeyOnly: os.Getenv("FORGE_ML_REMEDIATOR_CREDENTIAL") == "key",
 			// Above the server's 25 s long poll.
 			HTTP: &http.Client{Timeout: 40 * time.Second}},
 		Debounce: *debounce, PullBackoff: *pullBackoff, Replan: *replan,
-		Log: log,
+		ResumeTimeout: *resumeTimeout,
+		Log:           log,
 	}
 	ctx := ctrl.SetupSignalHandler()
 	if err := ex.Init(ctx); err != nil {

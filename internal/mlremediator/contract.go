@@ -13,6 +13,7 @@ import (
 //   - ControlPlane — the outbound connection (PullMlRemediationWork,
 //     ReportMlRemediation), implemented by *Client.
 //   - Service      — the executor itself, implemented by *Executor.
+//   - Inspector    — its state (history, queue, halt), also *Executor.
 //   - LocalRecord  — the Events record and its replay, implemented by
 //     Recorder.
 //   - ReportQueue  — the bounded report buffer, implemented by *Buffer.
@@ -51,12 +52,18 @@ type Service interface {
 	Input(ctx context.Context) (mlremediate.Input, error)
 	// SelfCheck is what the executor holds, one entry per rule.
 	SelfCheck(ctx context.Context) []string
+}
+
+// Inspector is what the executor shows of its state, for logs and tests.
+type Inspector interface {
 	// Watched names the run CRDs the executor watches.
 	Watched() []schema.GroupVersionKind
 	// History is every report emitted or replayed.
 	History() []Report
 	// Queued counts the reports waiting for the control plane.
 	Queued() int
+	// Halted says whether a budget halt (R7) holds.
+	Halted() bool
 }
 
 // LocalRecord is the executor's record on the cluster (R6).
@@ -84,6 +91,7 @@ type ReportQueue interface {
 var (
 	_ ControlPlane = (*Client)(nil)
 	_ Service      = (*Executor)(nil)
+	_ Inspector    = (*Executor)(nil)
 	_ LocalRecord  = Recorder{}
 	_ ReportQueue  = (*Buffer)(nil)
 )

@@ -125,3 +125,18 @@ func TestDigest(t *testing.T) {
 		t.Fatal("a changed policy kept its digest")
 	}
 }
+
+// Validate's accepted documents only ever grow (semver at major 1): an act
+// policy without namespaces or rules, accepted since act was declared, stays
+// valid. The executor refuses it (internal/mlremediator LoadPolicy).
+func TestValidate_ActWithoutNamespacesOrRulesStaysValid(t *testing.T) {
+	p := DefaultPolicy("ctx")
+	p.Mode = ModeAct
+	if err := p.Validate(); err != nil {
+		t.Errorf("act without namespaces: %v", err)
+	}
+	p.Rules = []Rule{}
+	if err := p.Validate(); err != nil {
+		t.Errorf("act without rules: %v", err)
+	}
+}

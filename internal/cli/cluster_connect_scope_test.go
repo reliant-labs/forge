@@ -143,6 +143,9 @@ func TestPlanGrant_NamespaceScopeRefusals(t *testing.T) {
 		want  string
 	}{
 		{"cluster-scoped kinds in a namespace grant", withCRole, applyScope{}, "cluster-scoped kinds no namespace grant can cover: rbac.authorization.k8s.io/clusterroles"},
+		// Both remedies are named: cluster scope, or forge env deploy applying the unit.
+		{"cluster-scoped kinds name --apply-scope cluster", withCRole, applyScope{}, "choose --apply-scope cluster"},
+		{"cluster-scoped kinds name hub_converges", withCRole, applyScope{}, "out of bundle.hub_converges, so `forge env deploy <env>` applies it"},
 		{"objects outside the named namespaces", mustNeeds(t, scopeStream()), applyScope{Namespaces: []string{"other"}}, "objects outside --apply-scope"},
 		{"a named namespace the env renders nothing in", mustNeeds(t, scopeStream()), applyScope{Namespaces: []string{"acme-prod", "typo"}}, `namespace "typo" is in scope but the env renders nothing there`},
 		{"an env that renders nothing here", grantNeeds{}, applyScope{}, "applies nothing to this cluster"},

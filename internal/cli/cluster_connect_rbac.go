@@ -84,6 +84,9 @@ type connectRBAC struct {
 	// re-read the signing keys it registered (a non-resource URL, so it can only
 	// live in a ClusterRole).
 	IssuerJWKS bool
+	// DeclaredRoles are the Roles and ClusterRoles the render itself declares
+	// on the cluster; --dry-run prints their rules (cluster_connect_declared.go).
+	DeclaredRoles []declaredRole
 }
 
 func (r connectRBAC) bindingName() string { return connectBindingName(r.ClusterName, r.Env) }

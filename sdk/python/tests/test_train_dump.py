@@ -205,26 +205,32 @@ def test_the_debug_pipe_is_pytorchs_trigger_when_set(api: FakeAPI, tmp_path: Pat
     pipe = prefix + "2.pipe"
     os.mkfifo(pipe)
     monkeypatch.setenv("TORCH_NCCL_DEBUG_INFO_PIPE_FILE", prefix)
-    got: List[bytes] = []
-
-    def reader() -> None:  # PyTorch's watchdog, reading its pipe
-        with open(pipe, "rb") as f:
-            got.append(f.read())
-
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
-    deadline = time.time() + 5
-    api.events = [request_event("mlr-pipe")]
-    w = DumpWatcher(config(api, tmp_path), rank=2, started=time.time() - 5)
-    dumps: List[_dump.Dump] = []
-    while not dumps and time.time() < deadline:
-        # The reader may not have opened its end yet: a write without one is
-        # ENXIO, so poll as the watch would.
-        w.handled.clear()
-        dumps = [d for d in w.poll_once() if pipe in d.files]
-    t.join(5)
-    assert dumps and got == [b"1"]
+    # PyTorch's watchdog holds the read end open: open it before the poll, so
+    # the write always finds a reader (no thread, no startup race).
+    rfd = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        api.events = [request_event("mlr-pipe")]
+        (d,) = DumpWatcher(config(api, tmp_path), rank=2, started=time.time() - 5).poll_once()
+        assert pipe in d.files
+        assert os.read(rfd, 16) == b"1"
+    finally:
+        os.close(rfd)
     assert not (tmp_path / "dumps" / "mlr-pipe" / "rank-2.nccl_trace.pkl").exists()
+
+
+def test_a_debug_pipe_without_a_reader_falls_back_to_the_trace_file(
+    api: FakeAPI, tmp_path: Path, monkeypatch: Any
+) -> None:
+    fake_torch(monkeypatch, b"\x80fallback-trace")
+    prefix = str(tmp_path / "nccl_trace_rank_")
+    pipe = prefix + "2.pipe"
+    os.mkfifo(pipe)  # no reader: the nonblocking write is ENXIO
+    monkeypatch.setenv("TORCH_NCCL_DEBUG_INFO_PIPE_FILE", prefix)
+    api.events = [request_event("mlr-nopipe")]
+    (d,) = DumpWatcher(config(api, tmp_path), rank=2, started=time.time() - 5).poll_once()
+    trace = tmp_path / "dumps" / "mlr-nopipe" / "rank-2.nccl_trace.pkl"
+    assert pipe not in d.files
+    assert str(trace) in d.files and trace.read_bytes() == b"\x80fallback-trace"
 
 
 def test_config_from_env_only_inside_a_pod(tmp_path: Path, monkeypatch: Any) -> None:

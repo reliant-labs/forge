@@ -82,7 +82,7 @@ func TestE2EMLRemediationExecutorRunTriggers(t *testing.T) {
 	hungPod := trainPod()
 	now := time.Now().UTC()
 	cp.setWork(mlremediator.Work{Cursor: "hang", Signals: []mlremediator.Signal{{FindingID: "e2e-stall-1", RuleID: mlremediate.RuleRunStalled,
-		RunUID: c.jobsetUID, ObservedAt: now, Since: now.Add(-time.Minute)}}})
+		RunUID: c.jobsetUID, ObservedAt: now, Since: now}}})
 	for _, do := range []string{mlremediate.DoDump, mlremediate.DoRestartWorkers, mlremediate.DoResume} {
 		mlWaitFor(c.ctx, t, 6*time.Minute, "applied hang "+do, func() (string, bool) {
 			_, ok := applied(mlremediate.TriggerHang, do)
@@ -115,7 +115,7 @@ func TestE2EMLRemediationExecutorRunTriggers(t *testing.T) {
 	slowPod, slowNode := trainPod(), c.trainNode()
 	now = time.Now().UTC()
 	cp.setWork(mlremediator.Work{Cursor: "straggler", Signals: []mlremediator.Signal{{FindingID: "e2e-straggler-1", RuleID: mlremediate.RuleStragglerRank,
-		RunUID: c.jobsetUID, Rank: 0, Pod: slowPod, Node: slowNode, ObservedAt: now, Since: now.Add(-time.Minute)}}})
+		RunUID: c.jobsetUID, Rank: 0, Pod: slowPod, Node: slowNode, ObservedAt: now, Since: now}}})
 	for _, do := range []string{mlremediate.DoReplace, mlremediate.DoResume} {
 		mlWaitFor(c.ctx, t, 6*time.Minute, "applied straggler "+do, func() (string, bool) {
 			_, ok := applied(mlremediate.TriggerStraggler, do)

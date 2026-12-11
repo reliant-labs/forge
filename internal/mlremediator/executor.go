@@ -94,6 +94,8 @@ type Executor struct {
 	// Act mode's state (act.go).
 	resumes    map[string]*pendingResume
 	failedSeen map[string]bool
+	// notesSeen are the plan notes already logged.
+	notesSeen  map[string]bool
 	halted     bool
 	haltReason string
 	cpSawHalt  bool
@@ -380,6 +382,7 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 		return err
 	}
 	res := mlremediate.Plan(in)
+	e.logNotes(res.Notes)
 	var reports []Report
 	if e.Policy.Mode == mlremediate.ModeAct {
 		e.act(ctx, res, in.Now)
@@ -396,6 +399,25 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 		e.Emit(ctx, r)
 	}
 	return nil
+}
+
+// logNotes logs each plan note once (why a trigger was not planned).
+func (e *Executor) logNotes(notes []string) {
+	e.mu.Lock()
+	var fresh []string
+	if e.notesSeen == nil {
+		e.notesSeen = map[string]bool{}
+	}
+	for _, n := range notes {
+		if !e.notesSeen[n] {
+			e.notesSeen[n] = true
+			fresh = append(fresh, n)
+		}
+	}
+	e.mu.Unlock()
+	for _, n := range fresh {
+		e.Log.Info("plan note", "note", n)
+	}
 }
 
 // Emit records a report once (its Event) and queues it for the control

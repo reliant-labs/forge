@@ -302,6 +302,19 @@ their slice lands (relaxing a refusal later is additive):
 | `dump`            | Trigger the NCCL flight-recorder dump through the mechanism the pinned PyTorch documents (verify); never `pods/exec`                                                                                                                                                                           | 6     |
 | `rewind`          | A new attempt from an older checkpoint with a skipped data range; needs the ledger table and fencing (ml-mvp §3.3, decision 25)                                                                                                                                                                | 7     |
 
+**Slice 6 as built.** `hang` fires on a fresh control-plane finding
+`run-stalled` or `hang-detected`, `straggler` on `straggler-rank`; each
+names the run by `runUid` (a straggler also `rank`, `pod`, `node`), and
+`after` counts from the finding's `since`. A finding that began before the
+run's current attempt was created is about an earlier attempt and is not
+planned. `dump` is **record-only**: PyTorch's on-demand trigger
+(`TORCH_NCCL_DEBUG_INFO_PIPE_FILE`) is a named pipe inside the rank's
+container, reachable only through `pods/exec` or a volume the executor does
+not hold, so the executor records the request as an Event on each of the
+run's pods (annotation `forge.dev/remediation-dump-request`) for a training
+SDK to honour, and the ranks dump on their own NCCL timeout
+(`TORCH_NCCL_DUMP_ON_TIMEOUT`).
+
 Restarting the whole gang on a JobSet restart is tier C's mechanism made fast
 by spares, which is §4.6's tier B: the nodes are warm, images are cached and
 Kueue's quota stays reserved, so the stages that cost minutes (reschedule,

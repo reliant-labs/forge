@@ -282,6 +282,11 @@ for pat in 'release-ml-remediator.sh" sign' 'attest-build-provenance'; do
   grep -F -- "$pat" <<< "$steps" | grep -qF "if: steps.push.outputs.built == 'true'" \
     || fail "the workflow's '$pat' step runs for a reused digest"
 done
+# The push step verifies a reused digest's provenance with gh, so it carries
+# GH_TOKEN (gh refuses to run unauthenticated on a clean runner).
+# shellcheck disable=SC2016 # the workflow's literal expression
+grep -F -- 'release-ml-remediator.sh" push' <<< "$steps" | grep -qF 'GH_TOKEN: ${{ github.token }}' \
+  || fail "the push step, which runs gh attestation verify on a reused digest, has no GH_TOKEN"
 [ "$(grep -nE 'cosign-installer|release-ml-remediator\.sh" push' "$workflow" | grep -v '^[0-9]*: *#' | head -1 | grep -c cosign-installer)" = 1 ] \
   || fail "cosign is installed after the push step that verifies a reused digest"
 ! grep -nE 'x-access-token|@github\.com|GH_TOKEN\}?@|cosign (sign|verify)|gh (release|pr|attestation)|git push' "$workflow" | grep -v '^[0-9]*: *#' \

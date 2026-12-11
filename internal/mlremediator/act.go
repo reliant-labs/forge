@@ -78,6 +78,11 @@ type pendingResume struct {
 	action  mlremediate.Action
 	replace string // the replace action id, written on the JobSet
 	since   time.Time
+	// approved is whether the resume may complete: actOne queues only a
+	// resume it has authorized, while one rebuilt from the replayed record
+	// of a rule with approve = True carries no authorization and waits for
+	// its own approval (resumeApproval).
+	approved bool
 }
 
 func (e *Executor) resumeTimeout() time.Duration {
@@ -373,7 +378,7 @@ func (e *Executor) queueResume(a mlremediate.Action, replaceID string, now time.
 	if _, ok := e.resumes[a.ID]; ok {
 		return
 	}
-	e.resumes[a.ID] = &pendingResume{action: a, replace: replaceID, since: now}
+	e.resumes[a.ID] = &pendingResume{action: a, replace: replaceID, since: now, approved: true}
 }
 
 // restoreResumesLocked rebuilds the resumes pending when the executor last
@@ -382,7 +387,9 @@ func (e *Executor) queueResume(a mlremediate.Action, replaceID string, now time.
 // replace deleted the run's pods the plan no longer names the run on the
 // faulty node, so without this a restart or a leader change would lose
 // the recovery check, its timeout and the JobSet's completion mark. The
-// resume keeps the replace's time as its start. Hold e.mu.
+// resume keeps the replace's time as its start. Restoring authorizes
+// nothing: a resume of a rule with approve = True completes only on its own
+// approval (resumeApproval). Hold e.mu.
 func (e *Executor) restoreResumesLocked() {
 	closed := map[string]bool{}
 	for _, r := range e.history {
@@ -403,7 +410,7 @@ func (e *Executor) restoreResumesLocked() {
 			e.resumes = map[string]*pendingResume{}
 		}
 		if _, ok := e.resumes[res.ID]; !ok {
-			e.resumes[res.ID] = &pendingResume{action: res, replace: r.Action.ID, since: r.At}
+			e.resumes[res.ID] = &pendingResume{action: res, replace: r.Action.ID, since: r.At, approved: !res.Approve}
 		}
 	}
 }
@@ -431,6 +438,9 @@ func (e *Executor) checkResumes(ctx context.Context, now time.Time) {
 	e.mu.Unlock()
 	for _, p := range pend {
 		a := p.action
+		if !e.resumeApproval(ctx, p, now) {
+			continue
+		}
 		ok, err := e.restarted(ctx, a)
 		switch {
 		case err == nil && ok:
@@ -458,6 +468,50 @@ func (e *Executor) checkResumes(ctx context.Context, now time.Time) {
 	if len(pend) > 0 {
 		time.AfterFunc(2*time.Second, e.Poke)
 	}
+}
+
+// resumeApproval says whether a pending resume may complete. One actOne
+// queued was authorized there. One rebuilt from the record of a rule with
+// approve = True needs the approval actOne would have required: of this
+// resume's id, this policy digest, not expired. Without one it waits (until
+// its timeout); a wrong digest or an expired approval fails it.
+func (e *Executor) resumeApproval(ctx context.Context, p *pendingResume, now time.Time) bool {
+	e.mu.Lock()
+	approved := p.approved
+	e.mu.Unlock()
+	if approved {
+		return true
+	}
+	a := p.action
+	approval, ok := e.approvalFor(a.ID)
+	switch {
+	case !ok:
+		if now.Sub(p.since) > e.resumeTimeout() {
+			e.emitFailed(ctx, a, ReasonResumeTimeout, now)
+			e.dropResume(a.ID)
+			return false
+		}
+		e.emitOnce(ctx, a, TransitionProposed, ReasonAwaitApproval, now)
+		return false
+	case approval.PolicyDigest != e.Policy.Digest():
+		e.emitFailed(ctx, a, ReasonConfigSkew, now)
+		e.dropResume(a.ID)
+		return false
+	case !approval.ExpiresAt.IsZero() && now.After(approval.ExpiresAt):
+		e.emitFailed(ctx, a, ReasonStale, now)
+		e.dropResume(a.ID)
+		return false
+	}
+	e.mu.Lock()
+	p.approved = true
+	e.mu.Unlock()
+	return true
+}
+
+func (e *Executor) dropResume(id string) {
+	e.mu.Lock()
+	delete(e.resumes, id)
+	e.mu.Unlock()
 }
 
 // restarted says whether the run's next attempt is up: every planned

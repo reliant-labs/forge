@@ -657,3 +657,99 @@ func TestAct_PendingResumeSurvivesARestart(t *testing.T) {
 		t.Errorf("JobSet marked %q, want the replace %s", got, replaceID)
 	}
 }
+
+// [B2/B3] Restoring a pending resume authorizes nothing: under approve =
+// True, a restart after cordon and replace were approved but the resume was
+// not leaves the resume waiting (no JobSet mark), a wrong-digest or expired
+// resume approval fails it, and only its own valid approval completes it.
+func TestAct_RestoredResumeNeedsItsOwnApproval(t *testing.T) {
+	ctx := context.Background()
+	ns := "forge-ml-remediation"
+	approveAll := func(p *mlremediate.Policy) { p.Rules[0].Approve = true }
+	restart := func(t *testing.T) (*Executor, string, func(Approval)) {
+		t.Helper()
+		first, kube, dyn := newActExecutor(t, &stubCP{}, approveAll)
+		first.recorder.Namespace = ns
+		if err := first.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		proposed := reportsOf(first, TransitionProposed)
+		cordonID, replaceID, resumeID := proposed[mlremediate.DoCordonNode].Action.ID, proposed[mlremediate.DoReplace].Action.ID, proposed[mlremediate.DoResume].Action.ID
+		if cordonID == "" || replaceID == "" || resumeID == "" {
+			t.Fatalf("not every action awaits approval: %v", first.History())
+		}
+		now := first.now()
+		ok := func(id string) Approval {
+			return Approval{ActionID: id, PolicyDigest: first.Policy.Digest(), ExpiresAt: now.Add(time.Hour)}
+		}
+		first.work = Work{Approved: []Approval{ok(cordonID), ok(replaceID)}}
+		if err := first.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, applied := reportsOf(first, TransitionApplied)[mlremediate.DoReplace]; !applied {
+			t.Fatalf("the approved replace was not applied: %v", first.History())
+		}
+
+		cordoned := gpuNode("a", true)
+		cordoned.Spec.Unschedulable = true
+		next, _, _ := newActExecutor(t, &stubCP{}, approveAll, cordoned, gpuNode("b", false))
+		next.Kube, next.Dynamic, next.recorder = kube, dyn, Recorder{Kube: kube, Namespace: ns}
+		next.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 3, 0, 0, time.UTC) }
+		next.replay(ctx)
+		if _, err := kube.CoreV1().Pods("research").Create(ctx, jsPod("w-0-r1", "b", "train", "js-uid", 1), metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		withResume := func(ap Approval) {
+			next.work = Work{Approved: []Approval{ok(cordonID), ok(replaceID), ap}}
+		}
+		withResume(Approval{ActionID: "another-action", PolicyDigest: first.Policy.Digest()})
+		return next, resumeID, withResume
+	}
+	marked := func(t *testing.T, e *Executor) bool {
+		js, _ := e.Dynamic.Resource(gvrJobSet).Namespace("research").Get(ctx, "train", metav1.GetOptions{})
+		return js.GetAnnotations()[mlremediate.AnnotationRemediation] != ""
+	}
+
+	t.Run("no resume approval waits", func(t *testing.T) {
+		next, resumeID, _ := restart(t)
+		if err := next.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, applied := reportsOf(next, TransitionApplied)[mlremediate.DoResume]; applied || marked(t, next) {
+			t.Fatalf("an unapproved restored resume completed: %v", next.History())
+		}
+		if _, pending := next.resumes[resumeID]; !pending {
+			t.Error("the restored resume stopped waiting for its approval")
+		}
+	})
+	for name, ap := range map[string]func(string, string) Approval{
+		"wrong digest": func(id, _ string) Approval { return Approval{ActionID: id, PolicyDigest: "other"} },
+		"expired": func(id, digest string) Approval {
+			return Approval{ActionID: id, PolicyDigest: digest, ExpiresAt: time.Date(2026, 12, 10, 12, 1, 0, 0, time.UTC)}
+		},
+	} {
+		t.Run(name+" fails", func(t *testing.T) {
+			next, resumeID, withResume := restart(t)
+			withResume(ap(resumeID, next.Policy.Digest()))
+			if err := next.PlanOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, applied := reportsOf(next, TransitionApplied)[mlremediate.DoResume]; applied || marked(t, next) {
+				t.Fatalf("a restored resume completed on a %s approval: %v", name, next.History())
+			}
+			if _, failed := reportsOf(next, TransitionFailed)[mlremediate.DoResume]; !failed {
+				t.Errorf("a %s approval did not fail the resume: %v", name, next.History())
+			}
+		})
+	}
+	t.Run("its own approval completes", func(t *testing.T) {
+		next, resumeID, withResume := restart(t)
+		withResume(Approval{ActionID: resumeID, PolicyDigest: next.Policy.Digest(), ExpiresAt: time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC)})
+		if err := next.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, applied := reportsOf(next, TransitionApplied)[mlremediate.DoResume]; !applied || !marked(t, next) {
+			t.Fatalf("an approved restored resume did not complete: %v", next.History())
+		}
+	})
+}

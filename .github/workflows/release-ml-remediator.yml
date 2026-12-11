@@ -101,9 +101,12 @@ jobs:
       # Before the push step: a reused digest is verified there.
       - uses: sigstore/cosign-installer@v4
 
+      # A reused digest's provenance is verified here with gh, which needs
+      # its own token: docker/login-action's does not authenticate gh.
       - name: Build and push
         id: push
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: '"$RUNNER_TEMP/release-ml-remediator.sh" push "$TAG"'
 

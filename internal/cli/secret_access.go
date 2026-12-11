@@ -120,6 +120,22 @@ func sortAccessEntries(es []secretAccessEntry) {
 // other env must already exist on the control plane; deny and access are not
 // creators.
 func openHostedSecretAccess(ctx context.Context, envName string, ensure bool) (hostedSecretAccess, cloud.Endpoint, error) {
+	w, ep, err := openControlPlaneSecretWriter(ctx, envName, ensure, "secret access lists are")
+	if err != nil {
+		return nil, ep, err
+	}
+	acc, ok := w.(hostedSecretAccess)
+	if !ok {
+		return nil, ep, fmt.Errorf("the secret store of env %q does not support access lists", envName)
+	}
+	return acc, ep, nil
+}
+
+// openControlPlaneSecretWriter renders the env, refuses an env with no control
+// plane (what names `feature`, e.g. "secret access lists are", lives on the
+// control plane), and opens its hosted secret writer. ensure creates a
+// forge.HostedSecrets env by name, as openHostedSecretAccess says.
+func openControlPlaneSecretWriter(ctx context.Context, envName string, ensure bool, feature string) (hostedSecretWriter, cloud.Endpoint, error) {
 	entities, err := renderEntitiesForSecrets(ctx, envName)
 	if err != nil {
 		return nil, cloud.Endpoint{}, fmt.Errorf("render KCL: %w", err)
@@ -131,19 +147,11 @@ func openHostedSecretAccess(ctx context.Context, envName string, ensure bool) (h
 			provider = fmt.Sprintf("a %q secret_provider", entities.SecretProvider.Type)
 		}
 		return nil, cloud.Endpoint{}, fmt.Errorf(
-			"env %q declares %s and no control_plane: secret access lists are a control-plane feature\n"+
+			"env %q declares %s and no control_plane: %s a control-plane feature\n"+
 				"fix: they exist for envs bound to a control plane (forge.HostedSecrets, or a control_plane = forge.ControlPlane {} env "+
-				"whose workflow secrets are stored there); a local FileSecrets store has no access list", envName, provider)
+				"whose workflow secrets are stored there); a local FileSecrets store has none", envName, provider, feature)
 	}
-	w, ep, err := newHostedSecretWriter(ctx, envName, entities, ensure && hosted)
-	if err != nil {
-		return nil, ep, err
-	}
-	acc, ok := w.(hostedSecretAccess)
-	if !ok {
-		return nil, ep, fmt.Errorf("the secret store of env %q does not support access lists", envName)
-	}
-	return acc, ep, nil
+	return newHostedSecretWriter(ctx, envName, entities, ensure && hosted)
 }
 
 // requireAccessProject resolves the Reliant project id. There is no reliable

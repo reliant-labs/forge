@@ -113,6 +113,14 @@ type ShapeGeneratedSecret struct {
 	Symbols    string `json:"symbols,omitempty"`
 	CommonName string `json:"common_name,omitempty"`
 	ValidDays  int    `json:"valid_days,omitempty"`
+
+	// Scopes and TTLDays are a secretgen.KindAccessToken's: the control-plane
+	// scopes the token carries and the days each generation lives. Only a
+	// [StoreHosted] entry may be one: the control plane mints it once an org
+	// owner or admin approves a credential request, then rotates it, so its
+	// name is never pinned ([BundleFeatureAccessTokenSecrets]).
+	Scopes  []string `json:"scopes,omitempty"`
+	TTLDays int      `json:"ttl_days,omitempty"`
 }
 
 // Spec is the secretgen.Spec this entry stands for.
@@ -127,6 +135,8 @@ func (g ShapeGeneratedSecret) Spec() secretgen.Spec {
 		Symbols:    g.Symbols,
 		CommonName: g.CommonName,
 		ValidFor:   time.Duration(g.ValidDays) * 24 * time.Hour,
+		Scopes:     append([]string(nil), g.Scopes...),
+		TTLDays:    g.TTLDays,
 	}
 }
 
@@ -136,6 +146,7 @@ func (g ShapeGeneratedSecret) canonical() ShapeGeneratedSecret {
 	out.Bytes, out.Encoding, out.Prefix = 0, "", ""
 	out.Length, out.Symbols = 0, ""
 	out.CommonName, out.ValidDays = "", 0
+	out.Scopes, out.TTLDays = nil, 0
 	switch secretgen.Kind(g.Kind) {
 	case secretgen.KindRandom:
 		out.Bytes, out.Encoding, out.Prefix = g.Bytes, g.Encoding, g.Prefix
@@ -158,6 +169,9 @@ func (g ShapeGeneratedSecret) canonical() ShapeGeneratedSecret {
 		if out.ValidDays == 0 {
 			out.ValidDays = int(secretgen.DefaultValidFor / (24 * time.Hour))
 		}
+	case secretgen.KindAccessToken:
+		out.Scopes = sortedStrings(g.Scopes)
+		out.TTLDays = secretgen.Spec{TTLDays: g.TTLDays}.TokenTTLDays()
 	}
 	return out
 }
@@ -352,6 +366,24 @@ func (s Shape) validateStoreSecrets() error {
 		}
 		if err := g.Spec().Validate(); err != nil {
 			return fmt.Errorf("%w: shape generated secret %v: %v", ErrInvalid, g.Names, err)
+		}
+		if secretgen.Kind(g.Kind).PlatformMinted() {
+			if g.Store != StoreHosted {
+				return fmt.Errorf("%w: shape generated secret %v is a %s, which only the hosted control plane mints (store %q)", ErrInvalid, g.Names, g.Kind, g.Store)
+			}
+			for _, b := range s.StoreSecrets {
+				if b.Store != StoreHosted {
+					continue
+				}
+				for _, p := range b.Pins {
+					if p.Name == g.Names[0] {
+						return fmt.Errorf("%w: %s pins %s %q to version %d: the control plane rotates it, so it is never pinned", ErrInvalid, "shape store secret "+b.Key(), g.Kind, p.Name, p.Version)
+					}
+				}
+				if containsString(b.Immutable, g.Names[0]) {
+					return fmt.Errorf("%w: %s marks %s %q immutable: the control plane rotates it", ErrInvalid, "shape store secret "+b.Key(), g.Kind, g.Names[0])
+				}
+			}
 		}
 		for _, n := range g.Names {
 			k := g.Store + "/" + n

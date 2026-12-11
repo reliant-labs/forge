@@ -58,6 +58,11 @@ secret_provider is, and set / list / import act on it there:
                         may use it ({{ secrets.NAME }} in an http/request
                         header). Hosted envs only.
 
+  forge secret request / requests
+                        ask an org admin to allow a workflow to use a hosted
+                        secret, or to mint a rotating control-plane token into
+                        it; list the requests, and (as a person) decide one.
+
   forge secret import   copy values that already exist into a store, create-only
                         (the first step of moving a Secret onto ESO)
 
@@ -79,6 +84,8 @@ service references does nothing — config belongs in deploy/kcl/<env>/config.k.
   forge secret allow --env prod --workflow trader-bot --project <id> TRADER_KEY   # hosted: let a workflow use it
   forge secret deny  --env prod --workflow trader-bot --project <id> TRADER_KEY
   forge secret access --env prod [TRADER_KEY]      # hosted: who may use it
+  forge secret request --env prod --workflow crm-sync --project <id> --workflow-ref <path> --host api.attio.com ATTIO_SECRET
+  forge secret requests --env prod [--approve <id>] # hosted: requests, and deciding one
   forge secret ensure --env dev                    # FileSecrets: create the file + report missing
   forge secret migrate --env dev                   # FileSecrets: convert a legacy .env file`,
 	}
@@ -90,6 +97,8 @@ service references does nothing — config belongs in deploy/kcl/<env>/config.k.
 		newSecretAllowCmd(),
 		newSecretDenyCmd(),
 		newSecretAccessCmd(),
+		newSecretRequestCmd(),
+		newSecretRequestsCmd(),
 		newSecretEnsureCmd(),
 		newSecretMigrateCmd(),
 		newSecretGetCmd(),

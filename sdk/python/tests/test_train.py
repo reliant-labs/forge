@@ -450,6 +450,9 @@ def test_rewind_env_applies_to_its_attempt_only(tel, tmp_path, monkeypatch):
     assert a3.checkpoints.latest_published().step == 100
     assert a3.checkpoints.load() == b"at-100"
     assert a3.skip_data is None
+    # New checkpoints on the replacement timeline remain eligible.
+    a3.checkpoints.save(150, b"replacement-150")
+    assert tel.init(attempt=4, checkpoint_root=tmp_path).checkpoints.load() == b"replacement-150"
 
 
 def test_a_rewound_attempt_saves_the_discarded_steps_again(tel, tmp_path, monkeypatch):

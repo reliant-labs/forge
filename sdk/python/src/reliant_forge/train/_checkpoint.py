@@ -259,8 +259,8 @@ class CheckpointStore:
         self.published_dir.mkdir(exist_ok=True)
         self._base_dir.mkdir(parents=True, exist_ok=True)
         self.raise_epoch()
-        self._rewound = self._rewind_boundary()
-        if self._rewound is not None and run.identity.rank == 0:
+        self._rewinds = self._rewind_boundaries()
+        if self._rewinds and run.identity.rank == 0:
             self._orphan_rewound()
 
         # The ledger (module docstring). Inert unless configured.
@@ -417,16 +417,37 @@ class CheckpointStore:
         os.replace(rec, dest / name)
         _fsync_dir(self.published_dir)
 
-    # -- a rewind's boundary -------------------------------------------------
+    # -- rewinds' boundaries -------------------------------------------------
 
-    def _rewind_boundary(self) -> Optional[Tuple[int, int]]:
-        """``(first attempt, step)`` of the ML remediation rewind this attempt
-        runs under: ``FORGE_RESUME_ATTEMPT`` and the step of the checkpoint
-        ``FORGE_RESUME_FROM`` names. The rewind discarded every checkpoint an
-        earlier attempt published past that step (the ledger orphaned them),
-        and the env outlives the rewound attempt (a ConfigMap the run's pods
-        load), so it bounds every later attempt's resume too. None without a
-        rewind, or for an attempt before it."""
+    def _rewind_boundaries(self) -> List[Tuple[int, int]]:
+        """``(first attempt, step)`` of every ML remediation rewind of this
+        run: the one this attempt runs under (``FORGE_RESUME_ATTEMPT`` and the
+        step of the checkpoint ``FORGE_RESUME_FROM`` names), persisted under
+        ``rewinds/`` the first time an attempt at or after it starts, and the
+        ones persisted before. A rewind discarded every checkpoint an earlier
+        attempt published past its step (the ledger orphaned them), so its
+        boundary holds for every later attempt, even one that no longer has
+        the rewind's env (a ConfigMap replaced by the next rewind)."""
+        out: List[Tuple[int, int]] = []
+        mine = self._env_rewind_boundary()
+        rewinds = self.root / "rewinds"
+        if mine is not None:
+            out.append(mine)
+            rewinds.mkdir(exist_ok=True)
+            path = rewinds / f"attempt-{mine[0]}.json"
+            if not path.exists():
+                _atomic_write(path, json.dumps({"attempt": mine[0], "step": mine[1]}).encode())
+        for path in sorted(rewinds.glob("attempt-*.json")) if rewinds.is_dir() else []:
+            try:
+                b = json.loads(path.read_text())
+                out.append((int(b["attempt"]), int(b["step"])))
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                _log.warning("reliant_forge.train: skipping unreadable rewind boundary %s: %s", path, e)
+        return sorted(set(out))
+
+    def _env_rewind_boundary(self) -> Optional[Tuple[int, int]]:
+        """The boundary of the rewind whose env this attempt has, None
+        without one or for an attempt before it."""
         raw = os.environ.get("FORGE_RESUME_ATTEMPT", "").strip()
         override = os.environ.get("FORGE_RESUME_FROM", "").strip()
         if not raw or not override:
@@ -448,7 +469,7 @@ class CheckpointStore:
     def _discarded(self, attempt: int, step: int) -> bool:
         """Whether a rewind discarded the checkpoint ``attempt`` published at
         ``step``: an attempt before the rewind's, past its checkpoint."""
-        return self._rewound is not None and attempt < self._rewound[0] and step > self._rewound[1]
+        return any(attempt < first and step > at for first, at in self._rewinds)
 
     def _orphan_rewound(self) -> None:
         """Rank 0: move the records of the checkpoints a rewind discarded
@@ -470,8 +491,8 @@ class CheckpointStore:
                 os.replace(p, dest / p.name)
             except FileNotFoundError:
                 continue  # another process moved it
-            _log.info("reliant_forge.train: checkpoint step %s of attempt %s was discarded by the rewind to step %s; "
-                      "moved its record to %s", rec["step"], rec["attempt"], self._rewound[1], dest)
+            _log.info("reliant_forge.train: checkpoint step %s of attempt %s was discarded by a rewind; "
+                      "moved its record to %s", rec["step"], rec["attempt"], dest)
         _fsync_dir(self.published_dir)
 
     def end(self, exit_kind: str, exit_detail: str = "", end_step: Optional[int] = None) -> None:

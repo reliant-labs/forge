@@ -259,6 +259,57 @@ func TestAct_RewindRetryAfterPartialRestartSparesTheNewAttempt(t *testing.T) {
 	}
 }
 
+// The same retry, called with the action as replanned (run at restart
+// attempt 1, FromAttempt 2) while a pod of the original attempt is left:
+// that pod is deleted, the newer attempt's never.
+func TestAct_RewindRetryDoesNotDeleteNewerAttempt(t *testing.T) {
+	e, kube, ledger, _ := newRewindExecutor(t, false)
+	ctx := context.Background()
+	kube.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.(k8stesting.DeleteAction).GetName() == "w-1" {
+			return true, nil, errors.New("temporary deletion failure")
+		}
+		return false, nil, nil
+	})
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a := reportsOf(e, TransitionFailed)[mlremediate.DoRewind].Action
+	if a.ID == "" || len(ledger.rewinds) != 1 {
+		t.Fatalf("expected a partially applied rewind: %+v", e.History())
+	}
+	if _, err := kube.CoreV1().Pods("research").Get(ctx, "w-0", metav1.GetOptions{}); err == nil {
+		t.Fatal("first pod was not deleted")
+	}
+	// JobSet has advanced while the executor has not recorded Applied.
+	pod := runPod("new-worker", "a")
+	pod.Labels[mlremediate.LabelRestartAttempt] = "1"
+	if _, err := kube.CoreV1().Pods("research").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	run := *a.Run
+	run.Attempt = 1
+	a.Run = &run
+	rw := *a.Rewind
+	rw.FromAttempt = 2
+	a.Rewind = &rw
+	// Allow the remaining old pod to be deleted on retry.
+	kube.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, kube.Tracker().Delete(schema.GroupVersionResource{Version: "v1", Resource: "pods"}, "research", a.(k8stesting.DeleteAction).GetName())
+	})
+	if err := e.rewind(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	pods, err := kube.CoreV1().Pods("research").List(ctx, metav1.ListOptions{})
+	if err != nil || len(pods.Items) != 1 || pods.Items[0].Name != "new-worker" {
+		t.Fatalf("retry must delete only the original attempt: %+v, %v", pods, err)
+	}
+	cm, err := kube.CoreV1().ConfigMaps("research").Get(ctx, "forge-rewind-train", metav1.GetOptions{})
+	if err != nil || cm.Data[mlremediate.EnvResumeAttempt] != "2" || len(ledger.rewinds) != 2 {
+		t.Fatalf("retry changed the original rewind: %+v, %v", cm, err)
+	}
+}
+
 // A rewind defaults to approve = True (KCL): it waits for a person and
 // changes nothing; a ledger refusal fails it before any restart.
 func TestAct_RewindWaitsForApprovalAndFailsClosed(t *testing.T) {

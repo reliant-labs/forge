@@ -308,6 +308,29 @@ def test_required_mode_never_falls_back(tel, tmp_path, ledger_env, monkeypatch):
     assert not (root / "published" / "step-1.json").exists() and not (root / "pending").exists()
 
 
+def test_rewind_boundary_survives_crash_with_published_ledger_records(tel, tmp_path, ledger_env, fake, monkeypatch):
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    a1.checkpoints.save(100, b"safe")
+    a1.checkpoints.save(300, b"discarded")
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
+    assert a2.checkpoints.load() == b"safe"
+    # No replacement save before the crash. The discarded record left
+    # published/, and even a stale ledger answer (this fake still hands out
+    # step 300) must not resurrect the discarded timeline.
+    assert not (tmp_path / "published" / "step-300.json").exists()
+    assert (tmp_path / "orphaned" / "step-300.json").exists()
+    monkeypatch.delenv("FORGE_RESUME_FROM")
+    monkeypatch.delenv("FORGE_RESUME_ATTEMPT")
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
+    assert a3.checkpoints.load() == b"safe"
+    assert [c.step for c in a3.checkpoints.published()] == [100]
+    a3.checkpoints.save(250, b"replacement")
+    a4 = tel.init(attempt=4, checkpoint_root=tmp_path)
+    assert a4.checkpoints.load() == b"replacement"
+
+
 # -- resume bound to the run's own storage ---------------------------------------
 
 

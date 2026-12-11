@@ -143,6 +143,29 @@ func TestPlanRunFindingOfAnEarlierAttempt(t *testing.T) {
 	wantActions(t, r, "restart_workers train train proposed")
 }
 
+// [B3] A stale finding of an earlier attempt never suppresses a fresh one
+// of the current attempt beside it: each is judged on its own, and only the
+// current attempt's finding is evidence and sets since.
+func TestPlanRunMixedOldAndCurrentFindings(t *testing.T) {
+	pods := gang()
+	for i := range pods {
+		pods[i].Created = now.Add(-30 * time.Second)
+	}
+	p := runPolicy(Rule{On: TriggerHang, Do: []string{DoRestartWorkers}})
+	old := withSince(stalled("f-old", 0), time.Minute)
+	fresh := Finding{ID: "f-new", RuleID: RuleHangDetected, RunUID: "js-1", ObservedAt: now.Add(-10 * time.Second)}
+	r := plan(t, p, pool(3), pods, withFindings(old, fresh))
+	wantActions(t, r, "restart_workers train train proposed")
+	if ev := strings.Join(r.Actions[0].Evidence, "\n"); strings.Contains(ev, "f-old") || !strings.Contains(ev, "f-new") {
+		t.Fatalf("evidence %q: want only the current attempt's finding", ev)
+	}
+	// With an after the fresh finding has not held yet: the old one's
+	// earlier since does not make it eligible.
+	p.Rules[0].After = "1m"
+	r = plan(t, p, pool(3), pods, withFindings(old, fresh))
+	wantActions(t, r)
+}
+
 func TestPlanStraggler(t *testing.T) {
 	cases := []struct {
 		name  string

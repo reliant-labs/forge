@@ -409,11 +409,23 @@ _sync_annotation = lambda src: any, deferred: bool -> {str: str} {
     {"forge.dev/secret-sync" = "shadow"} if src.shadow else ({"forge.dev/secret-sync" = "deferred"} if deferred else {})
 }
 
+# The store names a source FOLLOWS (pkg/release.AnnotationSecretFollow): its
+# `follow` list and every access_token it generates (a minted token rotates,
+# so pinning it reads one that expires), limited to what the Secret carries. A
+# shadow copy follows nothing: no workload reads it.
+followed = lambda src: any -> [str] {
+    [] if src.shadow else sorted({n: 0 for n in (src.follow or []) + [n for n, g in (src.generate or {}) if g.kind == "access_token"] if n in [v for _k, v in src.data]})
+}
+
+_follow_annotation = lambda src: any -> {str: str} {
+    {"forge.dev/secret-follow" = ",".join(followed(src))} if followed(src) else {}
+}
+
 _external_secret = lambda b: any, ctx: str, s: any, st: any, deferred: bool -> any {
     _src = s.source
     _name = s.name + "-eso-shadow" if _src.shadow else s.name
     _tpl = _src.templates
-    _sync = _sync_annotation(_src, deferred)
+    _sync = _sync_annotation(_src, deferred) | _follow_annotation(_src)
     # The template block is needed for derived keys, and also for a Secret whose
     # type or labels differ from ESO's default (a CloudNativePG basic-auth
     # password). A source that sets none renders exactly as before.

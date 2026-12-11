@@ -318,6 +318,13 @@ type Grant struct {
 	// (validateOAuthClient).
 	ClientID string
 	Audience string
+	// Cluster is the connected cluster a cluster workload's token was minted
+	// for, by that cluster's workload-identity exchange: the token holds only
+	// cluster-federatable scopes (ClusterFederatable, today ml:remediate).
+	// Set exactly on such a token and on nothing else
+	// (validateClusterWorkload), so a generic mint, which never names a
+	// cluster, can never issue that authority.
+	Cluster string
 	// Ephemeral marks a token tied to a session's lifetime (a desktop
 	// daemon's run), revoked when that session ends. It must be bound and
 	// must expire: an ephemeral token that outlives everything is a
@@ -369,6 +376,10 @@ func (g Grant) Validate(now time.Time) error {
 		return err
 	}
 
+	if err := g.validateClusterWorkload(); err != nil {
+		return err
+	}
+
 	if g.Ephemeral {
 		if g.Resource == nil {
 			return fmt.Errorf("%w: an ephemeral token must be bound to a resource", ErrInvalidGrant)
@@ -408,7 +419,12 @@ func (g Grant) Admissible() Set {
 		// An MCP client's token (mcp:oauth, mcp:forge) is a whole credential
 		// too: a token for one resource, which no wildcard is
 		// (validateOAuthClient).
-		if personOnly(scope) || RegistryOnly(scope) || IsOAuthClientScope(scope) {
+		//
+		// A cluster workload's credential (ml:remediate) is a whole
+		// credential minted only by its cluster's exchange
+		// (validateClusterWorkload): no person's or automation's wildcard
+		// ever resolves to it.
+		if personOnly(scope) || RegistryOnly(scope) || IsOAuthClientScope(scope) || clusterOnly(scope) {
 			continue
 		}
 		probe := Grant{OrgID: "probe", Name: "probe", ActingUserID: g.ActingUserID,
@@ -491,6 +507,47 @@ func (g Grant) validateOAuthClient() error {
 	}
 	if g.Ephemeral {
 		return fmt.Errorf("%w: an %s token is not ephemeral", ErrInvalidGrant, scope)
+	}
+	return nil
+}
+
+// validateClusterWorkload holds a cluster workload's token to its shape: it
+// carries cluster-only scopes (a catalog row marked for the cluster class,
+// ClusterFederatable) and nothing else, names the cluster its exchange minted
+// it for, acts as no person, is neither bound nor ephemeral, and expires. A
+// cluster on any other token is refused, as is a cluster-only scope on a
+// token that names no cluster: a generic mint (a person's token, an org
+// automation token, a wildcard) never carries that authority.
+func (g Grant) validateClusterWorkload() error {
+	var held []Scope
+	for _, scope := range AllScopes {
+		if g.Scopes.Has(scope) && clusterOnly(scope) {
+			held = append(held, scope)
+		}
+	}
+	if len(held) == 0 {
+		if g.Cluster != "" {
+			return fmt.Errorf("%w: a cluster belongs only on a cluster workload's token (%s)",
+				ErrInvalidGrant, JoinScopes(ClusterFederatableScopes()))
+		}
+		return nil
+	}
+	which := JoinScopes(held)
+	switch {
+	case len(held) != len(g.Scopes):
+		return fmt.Errorf("%w: %s is a cluster workload's whole credential and cannot carry other scopes; mint a separate token",
+			ErrInvalidGrant, which)
+	case strings.TrimSpace(g.Cluster) == "":
+		return fmt.Errorf("%w: %s is minted only by a cluster's workload-identity exchange, for the cluster it names",
+			ErrInvalidGrant, which)
+	case strings.TrimSpace(g.ActingUserID) != "":
+		return fmt.Errorf("%w: %s is a machine credential and cannot act as a user", ErrInvalidGrant, which)
+	case g.Resource != nil:
+		return fmt.Errorf("%w: %s is confined by its cluster, never bound", ErrInvalidGrant, which)
+	case g.Ephemeral:
+		return fmt.Errorf("%w: %s cannot be ephemeral", ErrInvalidGrant, which)
+	case g.ExpiresAt == nil:
+		return fmt.Errorf("%w: %s must expire: its exchange mints it short-lived", ErrInvalidGrant, which)
 	}
 	return nil
 }

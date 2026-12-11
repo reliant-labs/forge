@@ -6,15 +6,20 @@
 #
 #   tag <version>                   refuse anything but vX.Y.Z[-pre] (the v is
 #                                   optional); print tag= and prerelease=
-#   push <tag>                      reuse <image>:<tag>'s digest when it exists (a
-#                                   published digest is never replaced), else build
-#                                   and push it; print digest= and ref=
+#   push <tag>                      build and push <image>:<tag> and print built=true;
+#                                   when the tag exists, reuse its digest (a published
+#                                   digest is never replaced) only once it verifies as
+#                                   this workflow's, from a run on the tag at the tag's
+#                                   commit, and print built=false, else fail. The
+#                                   workflow signs and attests only a digest it built.
+#                                   Print digest= and ref=
 #   sign <digest>                   sign <image>@<digest> keyless with cosign
 #   finish <tag> <ref> <prerelease> verify the signature, the build provenance and
 #                                   both platforms as a consumer would, THEN attach
 #                                   the digest to the release and, for a stable tag
-#                                   only, open the pin pull request. A failed
-#                                   verification attaches and pins nothing.
+#                                   whose executor inputs changed since the tag
+#                                   kcl/base.k pins, open the pin pull request. A
+#                                   failed verification attaches and pins nothing.
 #
 # Outputs are appended to $GITHUB_OUTPUT (stdout outside Actions). Environment:
 #   IMAGE                 the repository (default ghcr.io/reliant-labs/forge-ml-remediator)
@@ -27,6 +32,8 @@
 #   ML_REMEDIATOR_BUILD   the build command (default ./scripts/build-ml-remediator-image.sh,
 #                         in the checkout of the tag)
 #   ML_REMEDIATOR_REMOTE  the pin's push URL (default https://github.com/$GITHUB_REPOSITORY)
+#   ML_REMEDIATOR_INPUTS  the executor's inputs as git pathspecs (default: listed
+#                         from the tag's checkout by executor_inputs)
 set -euo pipefail
 
 IMAGE="${IMAGE:-ghcr.io/reliant-labs/forge-ml-remediator}"
@@ -36,7 +43,7 @@ out="${GITHUB_OUTPUT:-/dev/stdout}"
 tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 digest_re='^sha256:[0-9a-f]{64}$'
 
-usage() { sed -n '2,29p' "$0" >&2; exit 2; }
+usage() { sed -n '2,36p' "$0" >&2; exit 2; }
 die() { echo "::error::$*" >&2; exit 1; }
 notice() { echo "::notice::$*" >&2; }
 
@@ -53,17 +60,45 @@ cmd_tag() {
 }
 
 cmd_push() {
-  local tag="$1" digest build="${ML_REMEDIATOR_BUILD:-./scripts/build-ml-remediator-image.sh}"
+  local tag="$1" digest built build="${ML_REMEDIATOR_BUILD:-./scripts/build-ml-remediator-image.sh}"
   check_tag "$tag"
   if docker buildx imagetools inspect "$IMAGE:$tag" > /dev/null 2>&1; then
     digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -r .digest)"
+    check_digest "$digest"
     notice "$IMAGE:$tag already exists ($digest); a published digest is never replaced"
+    verify_reused "$tag" "$digest"
+    built=false
   else
     digest="$("$build" --push "$tag" "$IMAGE" | tail -1)"
+    check_digest "$digest"
+    built=true
   fi
-  check_digest "$digest"
-  echo "digest=$digest" >> "$out"
-  echo "ref=$IMAGE:$tag@$digest" >> "$out"
+  {
+    echo "digest=$digest"
+    echo "ref=$IMAGE:$tag@$digest"
+    echo "built=$built"
+  } >> "$out"
+}
+
+# verify_reused accepts a digest this invocation did not build only on the
+# evidence it already carries: a signature and a build provenance attestation
+# from this workflow, run on the release tag, at the commit the tag names in
+# this checkout. The workflow then neither signs nor attests it again, so an
+# artifact of unknown origin is never certified by this run.
+verify_reused() {
+  local tag="$1" digest="$2" commit
+  local workflow_path=".github/workflows/release-ml-remediator.yml"
+  commit="$(git rev-parse --verify -q "refs/tags/$tag^{commit}")" \
+    || die "the tag $tag is not in this checkout: cannot tie $IMAGE:$tag to its commit"
+  cosign verify "$IMAGE@$digest" \
+    --certificate-identity "https://github.com/$GITHUB_REPOSITORY/$workflow_path@refs/tags/$tag" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-github-workflow-sha "$commit" > /dev/null \
+    || die "$IMAGE:$tag exists but carries no signature from $workflow_path run on $tag at $commit: it is not published (it was not built by this release)"
+  gh attestation verify "oci://$IMAGE@$digest" --repo "$GITHUB_REPOSITORY" \
+    --signer-workflow "$GITHUB_REPOSITORY/$workflow_path" \
+    --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners > /dev/null \
+    || die "$IMAGE:$tag exists but carries no build provenance from $workflow_path run on $tag at $commit: it is not published (it was not built by this release)"
 }
 
 cmd_sign() {
@@ -100,11 +135,53 @@ attach() {
 # shellcheck disable=SC2016 # expanded by git's shell, from the environment
 credential_helper='!f() { test "$1" = get || return 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
 
+# executor_inputs prints, as git pathspecs, what the executor image is built
+# from: the Go sources of every package of this module the binary links
+# (go list, run in the tag's checkout), go.mod and go.sum, the Dockerfile and
+# the build script. kcl/base.k and internal/buildinfo/VERSION are not inputs:
+# the pin and the release's version stamp are what every release changes, so
+# counting them would make each pin's own release open the next pin.
+executor_inputs() {
+  if [ -n "${ML_REMEDIATOR_INPUTS:-}" ]; then
+    echo "$ML_REMEDIATOR_INPUTS"
+    return 0
+  fi
+  local dirs dir out="go.mod go.sum cmd/forge-ml-remediator/Dockerfile scripts/build-ml-remediator-image.sh"
+  dirs="$(go list -deps -f '{{if and (not .Standard) .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}' ./cmd/forge-ml-remediator)" \
+    || die "cannot list the executor's packages"
+  [ -n "$dirs" ] || die "go list named no package of the executor"
+  for dir in $dirs; do
+    out="$out ${dir#"$PWD"/}/*.go"
+  done
+  echo "$out"
+}
+
+# pinned_tag prints the tag of the image kcl/base.k pins ("" when none).
+pinned_tag() {
+  local ref tag
+  ref="$(sed -n -E 's|^ML_REMEDIATOR_IMAGE: str = "(.*)"$|\1|p' kcl/base.k)"
+  tag="${ref#"$IMAGE:"}"
+  tag="${tag%@*}"
+  if [ "$tag" != "$ref" ] && [[ "$tag" =~ $tag_re ]]; then echo "$tag"; fi
+}
+
 pin() {
-  local tag="$1" ref="$2" branch="release/ml-remediator-$1"
+  local tag="$1" ref="$2" inputs="$3" branch="release/ml-remediator-$1" pinned specs
   [ -n "${GH_TOKEN:-}" ] || die "GH_TOKEN is unset: the pin pull request needs it"
   git fetch --depth=1 origin main
   git checkout -B "$branch" FETCH_HEAD
+  # A release that changes no executor input (the pin's own release, or any
+  # release that touched only other code) builds the same executor as the
+  # pinned one: it opens no pin, so merging a pin never causes another.
+  pinned="$(pinned_tag)"
+  if [ -n "$pinned" ] && [ "$pinned" != "$tag" ] \
+    && git fetch --depth=1 origin "refs/tags/$pinned:refs/tags/$pinned" "refs/tags/$tag:refs/tags/$tag"; then
+    read -r -a specs <<< "$inputs" # split, never globbed: git matches the pathspecs
+    if git diff --quiet "refs/tags/$pinned" "refs/tags/$tag" -- "${specs[@]}"; then
+      notice "$tag changes no executor input since $pinned, which kcl/base.k pins: no pin request"
+      return 0
+    fi
+  fi
   sed -i -E "s|^ML_REMEDIATOR_IMAGE: str = \".*\"$|ML_REMEDIATOR_IMAGE: str = \"$ref\"|" kcl/base.k
   if git diff --quiet; then
     notice "kcl/base.k already pins $ref"
@@ -131,7 +208,9 @@ cmd_finish() {
     notice "$tag is a prerelease: kcl/base.k pins only a stable release"
     return 0
   fi
-  pin "$tag" "$ref"
+  local inputs
+  inputs="$(executor_inputs)"
+  pin "$tag" "$ref" "$inputs"
 }
 
 [ $# -ge 1 ] || usage

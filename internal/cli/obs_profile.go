@@ -55,11 +55,12 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsLogsCmd(), newObsTracesCmd(), newObsTraceCmd(), newObsEndpointsCmd(), newObsOpsCmd(), newObsBlastRadiusCmd(), newObsQueryCmd())
 	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd())
 	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd())
-	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd(), newObsCheckinCmd())
+	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd())
 	cmd.AddCommand(newObsStatusCmd(), newObsWorkloadsCmd(), newObsTelemetryCmd())
 	cmd.AddCommand(newObsMetricsGroupCmd())
 	cmd.AddCommand(newObsDashboardsCmd())
 	cmd.AddCommand(newObsInitCmd(), newObsTokensCmd(), newObsReceiversCmd())
+	cmd.AddCommand(newObsCheckinCmd())
 	cmd.PersistentFlags().StringVar(&obsProjectFlag, "project", "",
 		"the forge project name, for a repo with no forge.yaml (default: forge.yaml `name`)")
 	cmd.PersistentFlags().StringVar(&obsControlPlaneFlag, "control-plane", "",

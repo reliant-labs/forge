@@ -118,3 +118,25 @@ func TestShape_ControlPlaneSecretsMLLedgerToken(t *testing.T) {
 		t.Errorf("a store-delivered ml_ledger_token: want ErrInvalid, got %v", err)
 	}
 }
+
+// An ml_remediate_key (an ML remediation executor's delivered key, R3 b) is a
+// kind the shape carries, with its one key, delivered by push only.
+func TestShape_ControlPlaneSecretsMLRemediateKey(t *testing.T) {
+	c := cpSecret()
+	c.Name, c.Kind, c.Keys = "forge-ml-remediator-key", ControlPlaneSecretMLRemediateKey, []string{"token"}
+	s := Shape{Kind: EnvSelfManaged, ControlPlaneSecrets: []ShapeControlPlaneSecret{c}}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("an ml_remediate_key shape was refused: %v", err)
+	}
+	b, err := s.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"kind":"ml_remediate_key"`) || !strings.Contains(string(b), `"keys":["token"]`) {
+		t.Errorf("encoded shape = %s", b)
+	}
+	c.Delivery = ControlPlaneSecretDeliveryStore
+	if err := (Shape{Kind: EnvSelfManaged, ControlPlaneSecrets: []ShapeControlPlaneSecret{c}}).Validate(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a store-delivered ml_remediate_key: want ErrInvalid, got %v", err)
+	}
+}

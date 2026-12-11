@@ -198,6 +198,9 @@ func TestValidate(t *testing.T) {
 
 func TestKindsAreGeneratable(t *testing.T) {
 	for _, k := range Kinds() {
+		if k.PlatformMinted() {
+			continue // TestAccessToken_ValidatesAndIsNeverGenerated
+		}
 		names := []string{"A", "B"}[:k.Arity()]
 		if _, err := Generate(Spec{Kind: k, Names: names, CommonName: "x"}, Options{}); err != nil {
 			t.Errorf("%s: %v", k, err)
@@ -290,4 +293,55 @@ type racingStore struct{ memStore }
 func (s *racingStore) CreateOnly(_ context.Context, name, _ string) (bool, error) {
 	s.m[name] = "winner"
 	return false, nil
+}
+
+func TestAccessToken_ValidatesAndIsNeverGenerated(t *testing.T) {
+	tok := Spec{Kind: KindAccessToken, Names: []string{"CP_READ"}, Scopes: []string{"obs:read", "deploy:config:read"}, TTLDays: 30}
+	if err := tok.Validate(); err != nil {
+		t.Fatalf("a well-formed token spec is valid: %v", err)
+	}
+	if tok.Kind.Arity() != 1 || !tok.Kind.PlatformMinted() || KindRandom.PlatformMinted() {
+		t.Fatalf("arity %d, platform minted %v", tok.Kind.Arity(), tok.Kind.PlatformMinted())
+	}
+	if (Spec{TTLDays: 0}).TokenTTLDays() != DefaultTTLDays {
+		t.Error("ttl 0 is the default")
+	}
+	v, err := Generate(tok, Options{})
+	if !errors.Is(err, ErrPlatformMinted) || v != nil {
+		t.Fatalf("Generate = %v, %v; want ErrPlatformMinted and no values", v, err)
+	}
+	if !strings.Contains(err.Error(), "forge env secret request") || !strings.Contains(err.Error(), "CP_READ") {
+		t.Errorf("the refusal names the way to get one and the secret: %v", err)
+	}
+
+	for name, bad := range map[string]Spec{
+		"no scopes":        {Kind: KindAccessToken, Names: []string{"T"}},
+		"bad scope":        {Kind: KindAccessToken, Names: []string{"T"}, Scopes: []string{"Obs Read"}},
+		"duplicate scope":  {Kind: KindAccessToken, Names: []string{"T"}, Scopes: []string{"obs:read", "obs:read"}},
+		"ttl too long":     {Kind: KindAccessToken, Names: []string{"T"}, Scopes: []string{"obs:read"}, TTLDays: 91},
+		"random params":    {Kind: KindAccessToken, Names: []string{"T"}, Scopes: []string{"obs:read"}, Bytes: 16},
+		"scopes on random": {Kind: KindRandom, Names: []string{"T"}, Scopes: []string{"obs:read"}},
+		"ttl on password":  {Kind: KindPassword, Names: []string{"T"}, TTLDays: 30},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestAccessToken_MintAcceptsWhatThePlatformWrote(t *testing.T) {
+	ctx := context.Background()
+	tok := Spec{Kind: KindAccessToken, Names: []string{"CP_READ"}, Scopes: []string{"obs:read"}}
+
+	st := &memStore{m: map[string]string{"CP_READ": "rlat_minted"}}
+	created, err := Mint(ctx, st, tok, Options{})
+	if err != nil || created || len(st.writes) != 0 {
+		t.Fatalf("a token in the store is minted already: created=%v err=%v writes=%v", created, err, st.writes)
+	}
+
+	st = &memStore{m: map[string]string{}}
+	created, err = Mint(ctx, st, tok, Options{})
+	if !errors.Is(err, ErrPlatformMinted) || created || len(st.m) != 0 {
+		t.Fatalf("a missing token is never produced here: created=%v err=%v store=%v", created, err, st.m)
+	}
 }

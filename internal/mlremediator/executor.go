@@ -104,6 +104,11 @@ type Executor struct {
 	// attempt (default 10m).
 	Dynamic       dynamic.Interface
 	ResumeTimeout time.Duration
+	// Replan is how often the executor plans with no cluster change and
+	// no pull (default 30s): a rule's `after` (node_lost after 5m) becomes
+	// eligible by the clock alone, so a quiet cluster, or an executor with
+	// no control plane, must still replan once the deadline passes.
+	Replan time.Duration
 
 	trigger  chan struct{}
 	recorder Recorder
@@ -210,18 +215,29 @@ func served(d discovery.DiscoveryInterface, gvk schema.GroupVersionKind) bool {
 func (e *Executor) Watched() []schema.GroupVersionKind { return e.crds }
 
 // Start runs until ctx ends: replays the local record, then plans on every
-// debounced change and every pull, and flushes reports.
+// debounced change, every pull and every Replan tick, and flushes reports.
 func (e *Executor) Start(ctx context.Context) error {
 	if e.trigger == nil {
 		if err := e.Init(ctx); err != nil {
 			return err
 		}
 	}
-	e.replay(ctx)
+	if err := e.replay(ctx); err != nil {
+		if e.Policy.Mode == mlremediate.ModeAct {
+			return err
+		}
+		e.Log.Error(err, "replay the local record (continuing without it)")
+	}
 	debounce := e.Debounce
 	if debounce <= 0 {
 		debounce = 2 * time.Second
 	}
+	replan := e.Replan
+	if replan <= 0 {
+		replan = 30 * time.Second
+	}
+	tick := time.NewTicker(replan)
+	defer tick.Stop()
 	// Start returns only once the pull loop has: nothing of the executor
 	// runs after the manager stops it.
 	var wg sync.WaitGroup
@@ -234,6 +250,7 @@ func (e *Executor) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-e.trigger:
+		case <-tick.C:
 		}
 		select {
 		case <-ctx.Done():
@@ -249,11 +266,10 @@ func (e *Executor) Start(ctx context.Context) error {
 
 // replay restores the local record: the reports (history, budget, the
 // queue to the control plane) and, in act, the resumes still pending.
-func (e *Executor) replay(ctx context.Context) {
+func (e *Executor) replay(ctx context.Context) error {
 	rs, err := e.recorder.Replay(ctx)
 	if err != nil {
-		e.Log.Error(err, "replay the local record (continuing without it)")
-		return
+		return fmt.Errorf("replay the local record: %w", err)
 	}
 	e.mu.Lock()
 	for _, r := range rs {
@@ -269,6 +285,7 @@ func (e *Executor) replay(ctx context.Context) {
 	}
 	e.mu.Unlock()
 	e.Log.Info("replayed the local record", "reports", len(rs))
+	return nil
 }
 
 func (e *Executor) pullLoop(ctx context.Context) {
@@ -410,6 +427,9 @@ func PodOf(p *corev1.Pod) mlremediate.Pod {
 // PlanOnce plans now and records every action not reported yet: in
 // recommend, a proposal (or a suppression); in act, what Act did.
 func (e *Executor) PlanOnce(ctx context.Context) error {
+	if e.Policy.Mode == mlremediate.ModeAct {
+		e.syncHalt(ctx)
+	}
 	in, err := e.Input(ctx)
 	if err != nil {
 		return err

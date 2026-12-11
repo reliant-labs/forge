@@ -78,10 +78,9 @@ type pendingResume struct {
 	action  mlremediate.Action
 	replace string // the replace action id, written on the JobSet
 	since   time.Time
-	// approved is whether the resume may complete: actOne queues only a
-	// resume it has authorized, while one rebuilt from the replayed record
-	// of a rule with approve = True carries no authorization and waits for
-	// its own approval (resumeApproval).
+	// approved is whether the resume may complete. A resume retained
+	// after replace or rebuilt from replay carries no authorization when
+	// approve = True and waits for its own approval (resumeApproval).
 	approved bool
 }
 
@@ -112,7 +111,6 @@ func (e *Executor) act(ctx context.Context, res mlremediate.Result, now time.Tim
 		}
 		return
 	}
-	e.syncHalt(ctx)
 	planned := map[string]mlremediate.Action{}
 	for _, a := range res.Actions {
 		planned[plannedKey(a.Do, a.Subject.Name, a.Run)] = a
@@ -201,7 +199,7 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 		case approval.PolicyDigest != e.Policy.Digest():
 			e.emitFailed(ctx, a, ReasonConfigSkew, now)
 			return
-		case !approval.ExpiresAt.IsZero() && now.After(approval.ExpiresAt):
+		case approval.ExpiresAt.IsZero() || !approval.ExpiresAt.After(now):
 			e.emitFailed(ctx, a, ReasonStale, now)
 			return
 		}
@@ -249,6 +247,13 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 		return
 	}
 	e.emitOnce(ctx, a, TransitionApplied, "", now)
+	if a.Do == mlremediate.DoReplace {
+		// Keep recovery pending even if its approval arrives after the
+		// deleted pods disappear from the planner's input.
+		e.mu.Lock()
+		e.restoreResumesLocked()
+		e.mu.Unlock()
+	}
 }
 
 // spendBudget is the executor's own count over the sliding hour, from its
@@ -497,7 +502,7 @@ func (e *Executor) resumeApproval(ctx context.Context, p *pendingResume, now tim
 		e.emitFailed(ctx, a, ReasonConfigSkew, now)
 		e.dropResume(a.ID)
 		return false
-	case !approval.ExpiresAt.IsZero() && now.After(approval.ExpiresAt):
+	case approval.ExpiresAt.IsZero() || !approval.ExpiresAt.After(now):
 		e.emitFailed(ctx, a, ReasonStale, now)
 		e.dropResume(a.ID)
 		return false

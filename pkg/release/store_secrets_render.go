@@ -67,15 +67,17 @@ type RenderedStore struct {
 // emits the schema defaults for the parameters of kinds the entry is not, so
 // the projection keeps only the ones its kind reads.
 type RenderedGeneratedSecret struct {
-	Kind       string `json:"kind"`
-	Bytes      int    `json:"bytes,omitempty"`
-	Encoding   string `json:"encoding,omitempty"`
-	Prefix     string `json:"prefix,omitempty"`
-	Length     int    `json:"length,omitempty"`
-	Symbols    string `json:"symbols,omitempty"`
-	Companion  string `json:"companion,omitempty"`
-	CommonName string `json:"common_name,omitempty"`
-	ValidDays  int    `json:"valid_days,omitempty"`
+	Kind       string   `json:"kind"`
+	Bytes      int      `json:"bytes,omitempty"`
+	Encoding   string   `json:"encoding,omitempty"`
+	Prefix     string   `json:"prefix,omitempty"`
+	Length     int      `json:"length,omitempty"`
+	Symbols    string   `json:"symbols,omitempty"`
+	Companion  string   `json:"companion,omitempty"`
+	CommonName string   `json:"common_name,omitempty"`
+	ValidDays  int      `json:"valid_days,omitempty"`
+	Scopes     []string `json:"scopes,omitempty"`
+	TTLDays    int      `json:"ttl_days,omitempty"`
 }
 
 // RenderedOpenBao is the rendered `openbao` record.
@@ -245,6 +247,9 @@ func (g RenderedGeneratedSecret) shape(store, name string) (ShapeGeneratedSecret
 		return ShapeGeneratedSecret{}, fmt.Errorf("%q is generated into the %s store, which no one mints into (the project's owner writes those values)", name, store)
 	}
 	kind := secretgen.Kind(g.Kind)
+	if kind.PlatformMinted() && store != StoreHosted {
+		return ShapeGeneratedSecret{}, fmt.Errorf("%q: kind %s is minted by the hosted control plane on an approved credential request, so it is generated into a HostedStore only (this source's store is %s)", name, g.Kind, store)
+	}
 	names := []string{name}
 	switch kind.Arity() {
 	case 0:
@@ -260,6 +265,7 @@ func (g RenderedGeneratedSecret) shape(store, name string) (ShapeGeneratedSecret
 		Bytes: g.Bytes, Encoding: g.Encoding, Prefix: g.Prefix,
 		Length: g.Length, Symbols: g.Symbols,
 		CommonName: g.CommonName, ValidDays: g.ValidDays,
+		Scopes: append([]string(nil), g.Scopes...), TTLDays: g.TTLDays,
 	}, nil
 }
 
@@ -267,7 +273,8 @@ func sameGeneration(a, b ShapeGeneratedSecret) bool {
 	a, b = a.canonical(), b.canonical()
 	return a.Store == b.Store && a.Kind == b.Kind && strings.Join(a.Names, "\x00") == strings.Join(b.Names, "\x00") &&
 		a.Bytes == b.Bytes && a.Encoding == b.Encoding && a.Prefix == b.Prefix &&
-		a.Length == b.Length && a.Symbols == b.Symbols && a.CommonName == b.CommonName && a.ValidDays == b.ValidDays
+		a.Length == b.Length && a.Symbols == b.Symbols && a.CommonName == b.CommonName && a.ValidDays == b.ValidDays &&
+		strings.Join(a.Scopes, ",") == strings.Join(b.Scopes, ",") && a.TTLDays == b.TTLDays
 }
 
 func appendUnique(list []string, s string) []string {

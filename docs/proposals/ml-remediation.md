@@ -732,6 +732,18 @@ grant (as the telemetry token is, `EnsureExternal`, control-plane
 `internal/telemetrytoken/contract.go:463`), works today but stores a
 credential in the cluster and depends on the hub reaching it to renew.
 
+**The fallback as built.** `forge.RemediationExecutor {credential = "key"}`
+(default `"federated"`) makes forge list the Secret
+`forge-ml-remediator-key` in the executor's namespace as a derived
+`forge.ControlPlaneSecret` of kind `ml_remediate_key` (key `token`; never
+declared by hand). So the env shape tells the control plane what to deliver,
+and connect's delivery grant names it. The Deployment mounts it as an optional
+Secret and sets `FORGE_ML_REMEDIATOR_CREDENTIAL=key`. The executor then
+authenticates with the key alone, re-reading it on every call, and never
+exchanges its ServiceAccount token. The control plane delivers and renews an
+`ml:remediate` key bound to the connected cluster through the same reconciler
+that delivers the telemetry token.
+
 ### 7.4 Events, alerts and the Inbox
 
 - The six `ml.remediation.*` activity events of

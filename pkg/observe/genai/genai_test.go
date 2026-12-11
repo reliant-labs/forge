@@ -3,6 +3,7 @@ package genai
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -219,3 +220,19 @@ func (s *linkSampler) ShouldSample(p sdktrace.SamplingParameters) sdktrace.Sampl
 }
 
 func (s *linkSampler) Description() string { return "linkSampler" }
+
+func TestChangeAttrs(t *testing.T) {
+	got := ChangeAttrs("support-system-prompt", "v4", "run-7")
+	want := []attribute.KeyValue{
+		attribute.String(AttrChangeKey, "support-system-prompt"),
+		attribute.String(AttrChangeVariant, "v4"),
+		attribute.String(AttrChangeRun, "run-7"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChangeAttrs = %v, want %v", got, want)
+	}
+	// Outside a measured run there is no run attribute.
+	if got := ChangeAttrs("k", "v", ""); len(got) != 2 {
+		t.Fatalf("ChangeAttrs with no run = %v", got)
+	}
+}

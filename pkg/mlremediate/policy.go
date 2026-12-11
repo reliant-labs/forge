@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,10 @@ const (
 	TriggerGPUError = "gpu_error"
 	// TriggerNodeLost is a node whose Ready condition is False or Unknown.
 	TriggerNodeLost = "node_lost"
+	// TriggerLossSpike is a training run whose loss spiked: a fresh
+	// control-plane finding of rule [RuleLossSpike] naming the run and the
+	// step.
+	TriggerLossSpike = "loss_spike"
 )
 
 // The actions a [Rule] takes (its `do`).
@@ -44,14 +49,20 @@ const (
 	// DoResume checks the run's next attempt started; nothing changes on
 	// the cluster.
 	DoResume = "resume"
+	// DoRewind opens a new attempt of the run from its newest fenced
+	// checkpoint before the spike (recorded and fenced on the training-run
+	// ledger first), then restarts the run's workers resuming from it, with
+	// the spike's data range skipped when the rule says skip_data. Only on
+	// [TriggerLossSpike].
+	DoRewind = "rewind"
 )
 
 // laterTriggers and laterActions are the values the design names whose
 // slice has not landed: refused naming the slice, so relaxing one later is
 // additive.
 var (
-	laterTriggers = map[string]int{"hang": 6, "straggler": 6, "loss_spike": 7}
-	laterActions  = map[string]int{"restart_workers": 6, "dump": 6, "rewind": 7}
+	laterTriggers = map[string]int{"hang": 6, "straggler": 6}
+	laterActions  = map[string]int{"restart_workers": 6, "dump": 6}
 )
 
 // Rule is one `forge.RemediationRule`: on a trigger, the actions to take.
@@ -64,8 +75,14 @@ type Rule struct {
 	// once.
 	After string `json:"after"`
 	// Approve asks for a person's approval before an executor acts; carried
-	// onto every [Action] of the rule.
+	// onto every [Action] of the rule. KCL renders it True for a rule that
+	// rewinds unless the rule says approve = False: a rewind changes the
+	// order of the training data, so a person sees it first.
 	Approve bool `json:"approve"`
+	// SkipData (rewind only) skips the data of the steps between the
+	// rewound checkpoint and the spike. Omitted when false, so a policy that
+	// declares no rewind keeps the digest it had before the key existed.
+	SkipData bool `json:"skip_data,omitempty"`
 }
 
 // Policy is the forge.dev/ml-remediation/v1 document: one
@@ -164,12 +181,12 @@ func (p Policy) Validate() error {
 	}
 	for i, r := range p.Rules {
 		switch r.On {
-		case TriggerGPUError, TriggerNodeLost:
+		case TriggerGPUError, TriggerNodeLost, TriggerLossSpike:
 		default:
 			if s, ok := laterTriggers[r.On]; ok {
 				bad("rules[%d].on %q ships in slice %d of docs/proposals/ml-remediation.md", i, r.On, s)
 			} else {
-				bad("rules[%d].on %q: want gpu_error or node_lost", i, r.On)
+				bad("rules[%d].on %q: want gpu_error, node_lost or loss_spike", i, r.On)
 			}
 		}
 		if len(r.Do) == 0 {
@@ -177,14 +194,25 @@ func (p Policy) Validate() error {
 		}
 		for _, d := range r.Do {
 			switch d {
-			case DoCordonNode, DoReplace, DoResume:
+			case DoCordonNode, DoReplace, DoResume, DoRewind:
 			default:
 				if s, ok := laterActions[d]; ok {
 					bad("rules[%d].do %q ships in slice %d of docs/proposals/ml-remediation.md", i, d, s)
 				} else {
-					bad("rules[%d].do %q: want cordon_node, replace or resume", i, d)
+					bad("rules[%d].do %q: want cordon_node, replace, resume or rewind", i, d)
 				}
 			}
+		}
+		// A loss spike is about a run, not a node: it rewinds and nothing
+		// else, and a rewind needs a spike's step.
+		if r.On == TriggerLossSpike && (len(r.Do) != 1 || r.Do[0] != DoRewind) {
+			bad("rules[%d] (loss_spike) do %v: a loss spike's only action is [\"rewind\"]", i, r.Do)
+		}
+		if r.On != TriggerLossSpike && slices.Contains(r.Do, DoRewind) {
+			bad("rules[%d] (%s) do rewind: rewind needs a loss spike's step, so only on = \"loss_spike\" rewinds", i, r.On)
+		}
+		if r.SkipData && !slices.Contains(r.Do, DoRewind) {
+			bad("rules[%d] (%s) skip_data: skip_data is a rewind's, and this rule does not rewind", i, r.On)
 		}
 		if r.After != "" && !durationRE.MatchString(r.After) {
 			bad("rules[%d].after %q: want a duration like 90s, 5m or 1h", i, r.After)

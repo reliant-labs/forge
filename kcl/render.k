@@ -3933,6 +3933,10 @@ _ml_remediator_act = lambda s: any, ns: str, labels: {str:str} -> [any] {
                 {apiGroups = [""], resources = ["pods"], verbs = ["delete"]}
                 {apiGroups = [""], resources = ["pods/eviction"], verbs = ["create"]}
                 {apiGroups = ["jobset.x-k8s.io"], resources = ["jobsets"], verbs = ["patch"]}
+                # A rewind's ConfigMap (forge-rewind-<JobSet>), applied
+                # server-side; no get or list, so no other ConfigMap is read.
+                # The admission policy narrows the writes to that ConfigMap.
+                {apiGroups = [""], resources = ["configmaps"], verbs = ["create", "patch", "delete"]}
             ]
         }
         {
@@ -3972,6 +3976,7 @@ _ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
             {apiGroups = [""], apiVersions = ["v1"], operations = ["DELETE"], resources = ["pods"]}
             {apiGroups = [""], apiVersions = ["v1"], operations = ["CREATE"], resources = ["pods/eviction"]}
             {apiGroups = ["jobset.x-k8s.io"], apiVersions = ["*"], operations = ["CREATE", "UPDATE", "DELETE"], resources = ["jobsets", "jobsets/status"]}
+            {apiGroups = [""], apiVersions = ["v1"], operations = ["CREATE", "UPDATE", "DELETE"], resources = ["configmaps"]}
         ]
         matchConditions = [{name = "the-executor", expression = "request.userInfo.username == '${user}'"}]
         variables = [
@@ -4018,6 +4023,18 @@ _ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
             {
                 expression = "variables.res != 'pods' || (request.namespace in ${_nss} && 'batch.kubernetes.io/job-completion-index' in variables.oldLabels)"
                 message = "forge-ml-remediator may delete only a Job or JobSet pod (one carrying batch.kubernetes.io/job-completion-index) in a declared training namespace"
+            }
+            {
+                expression = "variables.res != 'configmaps' || (request.namespace in ${_nss} && (object != null ? object.metadata.name : oldObject.metadata.name).startsWith('forge-rewind-'))"
+                message = "forge-ml-remediator may write only a rewind's ConfigMap (forge-rewind-<JobSet>) in a declared training namespace"
+            }
+            {
+                expression = "variables.res != 'configmaps' || ((object == null || ('forge.dev/component' in variables.newLabels && variables.newLabels['forge.dev/component'] == 'ml-rewind')) && (oldObject == null || ('forge.dev/component' in variables.oldLabels && variables.oldLabels['forge.dev/component'] == 'ml-rewind')))"
+                message = "forge-ml-remediator may write or delete only a ConfigMap labelled forge.dev/component=ml-rewind, never another one"
+            }
+            {
+                expression = "variables.res != 'configmaps' || object == null || (!has(object.binaryData) && (!has(object.data) || object.data.all(k, k in ['FORGE_RESUME_FROM', 'FORGE_RESUME_ATTEMPT', 'FORGE_SKIP_DATA', 'FORGE_REWIND_ACTION'])))"
+                message = "a rewind's ConfigMap carries only FORGE_RESUME_FROM, FORGE_RESUME_ATTEMPT, FORGE_SKIP_DATA and FORGE_REWIND_ACTION"
             }
             {
                 expression = "variables.res != 'pods/eviction'"

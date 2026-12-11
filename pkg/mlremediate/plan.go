@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -84,12 +85,40 @@ type Pod struct {
 	Owners    []Owner           `json:"owners"`
 }
 
-// Finding is a control-plane signal about a node.
+// Finding is a control-plane signal about a node, or (rule [RuleLossSpike])
+// about a training run.
 type Finding struct {
 	ID         string    `json:"id"`
 	RuleID     string    `json:"rule_id"`
 	Node       string    `json:"node"`
 	ObservedAt time.Time `json:"observed_at"`
+	// RunUID is the run a run finding is about (its JobSet uid); "" for a
+	// node finding.
+	RunUID string `json:"run_uid,omitempty"`
+	// Step is the step a loss spike was seen at.
+	Step int64 `json:"step,omitempty"`
+	// Checkpoints are the run's published checkpoints when the finding
+	// carries them as evidence; else the planner reads Input.Checkpoints.
+	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
+}
+
+// RuleLossSpike is the control-plane finding rule of a loss spike: a
+// [Finding] naming the run (RunUID) and the step.
+const RuleLossSpike = "loss-spike"
+
+// Checkpoint is one published checkpoint of a run on the training-run
+// ledger: fenced (its attempt held the ledger's epoch when it published, or
+// its file claim was accepted) and durable. Only such a checkpoint is a
+// rewind target.
+type Checkpoint struct {
+	// ID is the ledger's id of the checkpoint, the handle a rewind names.
+	ID       string `json:"checkpoint_id"`
+	PhaseKey string `json:"phase_key"`
+	Step     int64  `json:"step"`
+	// Attempt is the ledger attempt (1-based) that published it.
+	Attempt int `json:"attempt"`
+	// URI is the file: URI of its manifest.
+	URI string `json:"uri"`
 }
 
 // Recent is an action already carried out, for the budget and max_cordoned.
@@ -109,6 +138,10 @@ type Input struct {
 	Findings []Finding
 	// Recent are actions carried out before Now; only the last hour counts.
 	Recent []Recent
+	// Checkpoints are runs' published checkpoints on the training-run
+	// ledger, by run UID: the rewind candidates of a loss spike whose
+	// finding carries none.
+	Checkpoints map[string][]Checkpoint
 }
 
 // Subject is what an action is about.
@@ -169,6 +202,73 @@ type Action struct {
 	// Needs lists the Kubernetes permissions an executor would need ("patch nodes",
 	// "delete pods -n research").
 	Needs []string `json:"needs"`
+	// Rewind is a rewind's target; nil for every other action.
+	Rewind *Rewind `json:"rewind,omitempty"`
+}
+
+// Rewind is what a rewind action does: open a new attempt of the run from
+// a fenced checkpoint before the spike, skipping the spike's data when the
+// rule says skip_data.
+type Rewind struct {
+	Checkpoint Checkpoint `json:"checkpoint"`
+	// SpikeStep is the step the loss spike was seen at.
+	SpikeStep int64 `json:"spike_step"`
+	SkipData  bool  `json:"skip_data"`
+	// FromAttempt is the ledger attempt (1-based) rewound: the run's
+	// restart attempt + 1. The rewound run's workers begin FromAttempt + 1.
+	FromAttempt int `json:"from_attempt"`
+}
+
+// The environment a rewound run's workers read (reliant_forge.train): the
+// rewind's ConfigMap, which the run's pod template loads with
+// envFrom: [{configMapRef: {name: forge-rewind-<JobSet name>, optional: true}}].
+const (
+	// EnvResumeFrom is the path of the manifest to resume from.
+	EnvResumeFrom = "FORGE_RESUME_FROM"
+	// EnvResumeAttempt is the attempt (1-based) EnvResumeFrom and
+	// EnvSkipData apply to: a later attempt resumes from its newest
+	// checkpoint as usual.
+	EnvResumeAttempt = "FORGE_RESUME_ATTEMPT"
+	// EnvSkipData is the skipped step range "<from>:<to>": the data of steps
+	// from+1 through to is skipped.
+	EnvSkipData = "FORGE_SKIP_DATA"
+	// EnvRewindAction is the action id of the rewind.
+	EnvRewindAction = "FORGE_REWIND_ACTION"
+	// LabelComponent and ComponentRewind label the rewind's ConfigMap, the
+	// only ConfigMaps the executor may write or delete.
+	LabelComponent  = "forge.dev/component"
+	ComponentRewind = "ml-rewind"
+	// RewindConfigMapPrefix prefixes a rewind ConfigMap's name.
+	RewindConfigMapPrefix = "forge-rewind-"
+)
+
+// RewindConfigMapName is the ConfigMap a JobSet's rewind writes.
+func RewindConfigMapName(jobset string) string { return RewindConfigMapPrefix + jobset }
+
+// ResumePath is the local path of a file: URI ("" for any other scheme).
+func ResumePath(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" || (u.Host != "" && u.Host != "localhost") {
+		return ""
+	}
+	return u.Path
+}
+
+// RewindEnv is the rewind's ConfigMap data: what the run's workers read.
+func RewindEnv(a Action) map[string]string {
+	if a.Rewind == nil {
+		return nil
+	}
+	rw := a.Rewind
+	env := map[string]string{
+		EnvResumeFrom:    ResumePath(rw.Checkpoint.URI),
+		EnvResumeAttempt: strconv.Itoa(rw.FromAttempt + 1),
+		EnvRewindAction:  a.ID,
+	}
+	if rw.SkipData {
+		env[EnvSkipData] = strconv.FormatInt(rw.Checkpoint.Step, 10) + ":" + strconv.FormatInt(rw.SpikeStep, 10)
+	}
+	return env
 }
 
 // NodeReport is a node with at least one trigger.
@@ -223,6 +323,14 @@ func ActionID(cluster, on string, subject Subject, runUID string, attempt int, d
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
 
+// RewindActionID is the id of a loss spike's rewind: [ActionID] with the
+// spike's step in place of the attempt. A rewind restarts the run as a new
+// attempt while the spike's finding stays open; keyed by the step, that
+// attempt plans the same, already applied, action instead of a new rewind.
+func RewindActionID(cluster string, subject Subject, runUID string, spikeStep int64) string {
+	return ActionID(cluster, TriggerLossSpike, subject, runUID, 0, DoRewind+"@"+strconv.FormatInt(spikeStep, 10))
+}
+
 // Plan says what a remediation would do now. It is deterministic: the same
 // input gives the same result, actions in the same order with the same ids.
 // The policy should have passed [Policy.Validate]; Plan does not re-check it.
@@ -238,6 +346,7 @@ func Plan(in Input) Result {
 	for _, n := range pl.nodes {
 		pl.planNode(n, &res)
 	}
+	pl.planLossSpikes(&res)
 	return res
 }
 
@@ -604,6 +713,8 @@ func (pl *planner) action(rule Rule, do string, subject Subject, run *Run, pods 
 	case DoResume:
 		a.Commands = []string{k + " -n " + shellQuote(run.Namespace) + " get pods -l " + runSelector(*run) + " -L " + LabelRestartAttempt}
 		a.Needs = []string{"list pods -n " + run.Namespace}
+	case DoRewind:
+		a.Needs = []string{"create configmaps -n " + run.Namespace, "patch configmaps -n " + run.Namespace, "delete pods -n " + run.Namespace}
 	}
 	return a
 }
@@ -633,3 +744,154 @@ func shellQuote(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// planLossSpikes plans a rewind for each run a fresh loss-spike finding
+// names, when a loss_spike rule is declared: to the newest published
+// checkpoint before the spike step, from the finding's evidence or the
+// ledger's list. A run with no such checkpoint, not running, not a JobSet
+// or not selected gets a note (or a not-selected entry) and no action.
+func (pl *planner) planLossSpikes(res *Result) {
+	p := pl.in.Policy
+	var rule *Rule
+	for i := range p.Rules {
+		if p.Rules[i].On == TriggerLossSpike {
+			rule = &p.Rules[i]
+		}
+	}
+	if rule == nil {
+		return
+	}
+	maxAge := parseDuration(p.SignalMaxAge)
+	// The earliest spike of each run: rewinding before it rewinds before
+	// every later one.
+	spikes := map[string]Finding{}
+	for _, f := range pl.in.Findings {
+		if f.RuleID != RuleLossSpike || f.RunUID == "" || pl.in.Now.Sub(f.ObservedAt) > maxAge {
+			continue
+		}
+		if have, ok := spikes[f.RunUID]; !ok || f.Step < have.Step || (f.Step == have.Step && f.ID < have.ID) {
+			spikes[f.RunUID] = f
+		}
+	}
+	uids := make([]string, 0, len(spikes))
+	for uid := range spikes {
+		uids = append(uids, uid)
+	}
+	sort.Strings(uids)
+	for _, uid := range uids {
+		f := spikes[uid]
+		run, pods, ok := pl.runByUID(uid)
+		if !ok {
+			res.Notes = append(res.Notes, fmt.Sprintf("loss spike %s on run %s: the run has no running pods, nothing to rewind", f.ID, uid))
+			continue
+		}
+		if run.Kind != "JobSet" {
+			res.Notes = append(res.Notes, fmt.Sprintf("loss spike %s on run %s/%s: only a JobSet run is rewound (its restart attempt numbers the ledger's attempts)", f.ID, run.Namespace, run.Name))
+			continue
+		}
+		if ok, why := pl.selected(run); !ok {
+			res.NotSelected = append(res.NotSelected, NotSelected{Run: run, Reason: why})
+			continue
+		}
+		if after := parseDuration(rule.After); after > 0 && pl.in.Now.Sub(f.ObservedAt) < after {
+			res.Notes = append(res.Notes, fmt.Sprintf("loss_spike on %s/%s has not held for %s (after): not yet planned", run.Namespace, run.Name, rule.After))
+			continue
+		}
+		cands := f.Checkpoints
+		if len(cands) == 0 {
+			cands = pl.in.Checkpoints[uid]
+		}
+		target, ok := newestBefore(cands, f.Step)
+		if !ok {
+			res.Notes = append(res.Notes, fmt.Sprintf("loss spike %s on run %s/%s at step %d: no published (fenced) checkpoint before it, nothing to rewind to", f.ID, run.Namespace, run.Name, f.Step))
+			continue
+		}
+		evidence := []string{fmt.Sprintf("finding %s (%s) at step %d observed %s", f.ID, f.RuleID, f.Step, f.ObservedAt.UTC().Format(time.RFC3339)),
+			fmt.Sprintf("checkpoint %s step %d of attempt %d is the newest published before the spike", target.ID, target.Step, target.Attempt)}
+		reason := fmt.Sprintf("loss_spike on run %s/%s at step %d: rewind to the fenced checkpoint at step %d", run.Namespace, run.Name, f.Step, target.Step)
+		if rule.SkipData {
+			reason += fmt.Sprintf(", skipping the data of steps %d to %d", target.Step+1, f.Step)
+		}
+		subject := Subject{Kind: "JobSet", Name: run.Name, Namespace: run.Namespace, UID: run.UID}
+		a := pl.action(*rule, DoRewind, subject, &run, pods, reason, evidence)
+		if pl.done[actionKey(a)] {
+			continue
+		}
+		// One rewind per spike: its id names the spike's step, not the
+		// attempt, so the attempt the rewind starts does not rewind again
+		// while the finding stays open.
+		a.ID = RewindActionID(p.Cluster, subject, uid, f.Step)
+		a.Rewind = &Rewind{Checkpoint: target, SpikeStep: f.Step, SkipData: rule.SkipData, FromAttempt: run.Attempt + 1}
+		a.Commands = rewindCommands(p.Cluster, a)
+		pl.spend(&a)
+		pl.emit(res, a)
+	}
+}
+
+// runByUID is a run's newest attempt and its running pods.
+func (pl *planner) runByUID(uid string) (Run, []string, bool) {
+	var run Run
+	var pods []string
+	found := false
+	for _, pod := range pl.in.Pods {
+		if pod.Phase == "Succeeded" || pod.Phase == "Failed" {
+			continue
+		}
+		r, ok := runOf(pod)
+		if !ok || r.UID != uid {
+			continue
+		}
+		if !found || r.Attempt > run.Attempt {
+			run = r
+		}
+		found = true
+		pods = append(pods, pod.Name)
+	}
+	sort.Strings(pods)
+	return run, pods, found
+}
+
+// newestBefore is the published checkpoint of the highest step below step
+// (the lowest id on a tie).
+func newestBefore(cands []Checkpoint, step int64) (Checkpoint, bool) {
+	var best Checkpoint
+	found := false
+	for _, c := range cands {
+		if c.Step >= step || c.ID == "" || ResumePath(c.URI) == "" {
+			continue
+		}
+		if !found || c.Step > best.Step || (c.Step == best.Step && c.ID < best.ID) {
+			best, found = c, true
+		}
+	}
+	return best, found
+}
+
+// rewindCommands are what a person runs for a rewind: the ConfigMap the
+// run's workers read, then the restart. The ledger's record and fence is the
+// executor's (RewindMlRun); by hand, run them only after it.
+func rewindCommands(cluster string, a Action) []string {
+	k := "kubectl --context " + shellQuote(cluster)
+	ns := shellQuote(a.Run.Namespace)
+	env := RewindEnv(a)
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	create := k + " -n " + ns + " create configmap " + shellQuote(RewindConfigMapName(a.Run.Name))
+	for _, key := range keys {
+		create += " --from-literal=" + shellQuote(key+"="+env[key])
+	}
+	create += " --dry-run=client -o yaml | " + k + " apply -f -"
+	return []string{
+		create,
+		k + " -n " + ns + " delete pod -l " + runSelector(*a.Run) + "," + LabelRestartAttempt + "=" + strconv.Itoa(a.Run.Attempt) +
+			" --grace-period=" + strconv.FormatInt(RewindGraceSeconds, 10) + " --wait=false",
+	}
+}
+
+// RewindGraceSeconds is the grace period of the pods a rewind deletes: long enough
+// for the SDK to end its attempt on the ledger, short enough that the gang
+// restarts quickly.
+const RewindGraceSeconds int64 = 30

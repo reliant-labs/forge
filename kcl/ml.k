@@ -335,10 +335,10 @@ schema RecommendationDecision:
 
 # The remediation triggers and actions this release accepts, and the later
 # slices of docs/proposals/ml-remediation.md that own the rest.
-_ML_REMEDIATION_ON: [str] = ["gpu_error", "node_lost"]
-_ML_REMEDIATION_ON_LATER: {str:str} = {"hang": "6", "straggler": "6", "loss_spike": "7"}
-_ML_REMEDIATION_DO: [str] = ["cordon_node", "replace", "resume"]
-_ML_REMEDIATION_DO_LATER: {str:str} = {"restart_workers": "6", "dump": "6", "rewind": "7"}
+_ML_REMEDIATION_ON: [str] = ["gpu_error", "node_lost", "loss_spike"]
+_ML_REMEDIATION_ON_LATER: {str:str} = {"hang": "6", "straggler": "6"}
+_ML_REMEDIATION_DO: [str] = ["cordon_node", "replace", "resume", "rewind"]
+_ML_REMEDIATION_DO_LATER: {str:str} = {"restart_workers": "6", "dump": "6"}
 # A remediation duration: digits and s, m or h, e.g. "90s", "1h30m".
 _ML_REMEDIATION_DURATION_RE: str = r"^([0-9]+[smh])+$"
 # max_cordoned: a percentage of a pool ("10%") or a node count ("2").
@@ -352,21 +352,34 @@ schema RemediationRule:
 
         forge.RemediationRule {on = "gpu_error", do = ["cordon_node", "replace", "resume"]}
         forge.RemediationRule {on = "node_lost", do = ["replace", "resume"], after = "5m", approve = True}
+        forge.RemediationRule {on = "loss_spike", do = ["rewind"], skip_data = True}
 
     `on` is the trigger: "gpu_error" (a GPU health condition, a lost
-    accelerator, or a control-plane XID finding on the node) or "node_lost"
-    (the node is not Ready). `do` is the actions, in order: "cordon_node",
-    "replace" (the run's pods on the node are rescheduled), "resume" (the
-    run restarts from its last checkpoint). `after` is how long the trigger
-    must hold first ("" = at once); `approve` marks the proposal as one a
-    person approves even once `act` ships. "hang", "straggler",
-    "loss_spike", "restart_workers", "dump" and "rewind" ship in later
-    slices (docs/proposals/ml-remediation.md) and are refused until then.
+    accelerator, or a control-plane XID finding on the node), "node_lost"
+    (the node is not Ready) or "loss_spike" (a control-plane loss-spike
+    finding naming a run and the step). `do` is the actions, in order:
+    "cordon_node", "replace" (the run's pods on the node are rescheduled),
+    "resume" (the run restarts from its last checkpoint), "rewind" (only on
+    loss_spike, and alone: a new attempt from the run's newest checkpoint
+    the training-run ledger published before the spike, recorded and fenced
+    on the ledger first; the run's workers restart with FORGE_RESUME_FROM
+    from the ConfigMap forge-rewind-<JobSet name>, which the run's pod
+    template loads with `envFrom: [{configMapRef: {name: ..., optional:
+    true}}]`). `skip_data` (rewind only) skips the data of the steps between
+    that checkpoint and the spike (FORGE_SKIP_DATA). `after` is how long the
+    trigger must hold first ("" = at once); `approve` holds each action for
+    a person's approval. A rule that rewinds defaults to approve = True (a
+    rewind changes the order of the training data, so a person sees it
+    first); declare approve = False to rewind at once. "hang", "straggler",
+    "restart_workers" and "dump" ship in later slices
+    (docs/proposals/ml-remediation.md) and are refused until then.
     """
     on: str
     do: [str]
     after: str = ""
-    approve: bool = False
+    # None: True for a rule that rewinds, else False.
+    approve?: bool = None
+    skip_data: bool = False
 
     check:
         on not in _ML_REMEDIATION_ON_LATER, \
@@ -383,6 +396,12 @@ schema RemediationRule:
             "RemediationRule '${on}' lists action ${_duplicates(do)} twice: name each action once"
         not after or regex.match(after, _ML_REMEDIATION_DURATION_RE), \
             "RemediationRule '${on}'.after '${after}' must be a duration of s, m or h (e.g. \"5m\"), or empty for at once"
+        on != "loss_spike" or do == ["rewind"], \
+            "RemediationRule 'loss_spike' do ${do}: a loss spike's only action is [\"rewind\"] (it restarts the run's workers itself)"
+        on == "loss_spike" or "rewind" not in do, \
+            "RemediationRule '${on}' do rewind: a rewind needs a loss spike's step, so only on = \"loss_spike\" rewinds"
+        not skip_data or "rewind" in do, \
+            "RemediationRule '${on}' skip_data: skip_data is a rewind's, and this rule does not rewind"
 
 schema RemediationExecutor:
     """The in-cluster executor of a forge.Remediation block
@@ -442,15 +461,20 @@ schema Remediation:
     changes nothing. "off" keeps the policy declared but proposes nothing.
     "act" carries the actions out (gpu_error and node_lost; cordon_node,
     replace by deleting the run's pods on the node, resume by checking the
-    next attempt started), within max_actions_per_hour, halting at the cap
+    next attempt started; loss_spike: rewind, fenced on the training-run
+    ledger first, then the run's ConfigMap forge-rewind-<JobSet> and its
+    pods deleted), within max_actions_per_hour, halting at the cap
     until a person resumes it; a rule with approve = True waits for a
     person's approval of each action. act needs `namespaces` (the executor
-    gets a Role in each: delete pods, patch JobSets) and renders the
+    gets a Role in each: delete pods, patch JobSets, create, patch and
+    delete ConfigMaps) and renders the
     ClusterRole forge-ml-remediation-act (patch nodes) and the
     ValidatingAdmissionPolicy forge-ml-remediation, which admits only a
     cordon and forge.dev/ annotations and taints on a Node, the deletion
-    of a Job or JobSet pod, and the forge.dev/remediation annotation on a
-    JobSet. Both are new names, so a hub-converged env's apply is refused
+    of a Job or JobSet pod, the forge.dev/remediation annotation on a
+    JobSet, and a rewind's ConfigMap (named forge-rewind-*, labelled
+    forge.dev/component=ml-rewind, the FORGE_RESUME_FROM, FORGE_RESUME_ATTEMPT,
+    FORGE_SKIP_DATA and FORGE_REWIND_ACTION keys only). Both are new names, so a hub-converged env's apply is refused
     by the cluster until the owner re-runs `forge cluster connect`: that
     re-run (read it first with --dry-run) is the explicit grant. In every mode but "off" it renders the in-cluster
     executor (`executor`, a forge.RemediationExecutor; `executor = False`
@@ -596,6 +620,11 @@ _ml_compact_json = lambda doc: any -> str {
         (_ml_compact_list(v) if typeof(v) == "list" else json.encode(v))) for k, v in doc]) + "}"
 }
 
+# A rule's approve: as declared, else True for a rule that rewinds.
+_ml_rule_approve = lambda r: any -> bool {
+    r.approve if r.approve != None else ("rewind" in r.do)
+}
+
 # output.ml_remediation (see Remediation): one policy document per stack
 # that declares remediation.
 _ml_remediation_render = lambda stacks: [any] -> [any] {
@@ -606,7 +635,9 @@ _ml_remediation_render = lambda stacks: [any] -> [any] {
         "namespaces": s.remediation.namespaces
         "queues": s.remediation.queues
         "gpu_conditions": s.remediation.gpu_conditions
-        "rules": [{"on": r.on, "do": r.do, "after": r.after, "approve": r.approve} for r in s.remediation.rules]
+        # skip_data only when set, so a policy without a rewind keeps its
+        # digest (pkg/mlremediate.Rule omits it when false).
+        "rules": [{"on": r.on, "do": r.do, "after": r.after, "approve": _ml_rule_approve(r)} | ({"skip_data": True} if r.skip_data else {}) for r in s.remediation.rules]
         "max_actions_per_hour": s.remediation.max_actions_per_hour
         "max_cordoned": s.remediation.max_cordoned
         "signal_max_age": s.remediation.signal_max_age

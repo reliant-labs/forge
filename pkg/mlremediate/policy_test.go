@@ -28,11 +28,15 @@ func TestValidate(t *testing.T) {
 		{"mode", func(p *Policy) { p.Mode = "auto" }, `mode "auto"`},
 		{"hang is slice 6", func(p *Policy) { p.Rules[0].On = "hang" }, `"hang" ships in slice 6`},
 		{"straggler is slice 6", func(p *Policy) { p.Rules[0].On = "straggler" }, `"straggler" ships in slice 6`},
-		{"loss_spike is slice 7", func(p *Policy) { p.Rules[0].On = "loss_spike" }, `"loss_spike" ships in slice 7`},
-		{"unknown on", func(p *Policy) { p.Rules[0].On = "fire" }, `"fire": want gpu_error or node_lost`},
+		{"loss_spike rewinds", func(p *Policy) {
+			p.Rules = append(p.Rules, Rule{On: TriggerLossSpike, Do: []string{DoRewind}, SkipData: true, Approve: true})
+		}, ""},
+		{"loss_spike only rewinds", func(p *Policy) { p.Rules[0].On = TriggerLossSpike }, `a loss spike's only action is ["rewind"]`},
+		{"rewind only on loss_spike", func(p *Policy) { p.Rules[0].Do = []string{DoRewind} }, "only on = \"loss_spike\" rewinds"},
+		{"skip_data only with rewind", func(p *Policy) { p.Rules[0].SkipData = true }, "skip_data is a rewind's"},
+		{"unknown on", func(p *Policy) { p.Rules[0].On = "fire" }, `"fire": want gpu_error, node_lost or loss_spike`},
 		{"restart_workers is slice 6", func(p *Policy) { p.Rules[0].Do = []string{"restart_workers"} }, `"restart_workers" ships in slice 6`},
 		{"dump is slice 6", func(p *Policy) { p.Rules[0].Do = []string{"dump"} }, `"dump" ships in slice 6`},
-		{"rewind is slice 7", func(p *Policy) { p.Rules[0].Do = []string{"rewind"} }, `"rewind" ships in slice 7`},
 		{"unknown do", func(p *Policy) { p.Rules[0].Do = []string{"reboot"} }, `"reboot": want`},
 		{"empty do", func(p *Policy) { p.Rules[0].Do = nil }, "has no do"},
 		{"after", func(p *Policy) { p.Rules[0].After = "5 minutes" }, "after"},
@@ -112,5 +116,21 @@ func TestPolicyValidate_Act(t *testing.T) {
 	p.Rules = nil
 	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "no rules") {
 		t.Errorf("act without rules: %v", err)
+	}
+}
+
+// skip_data is omitted when false, so a policy that declares no rewind
+// keeps the digest it had before the key existed (an executor and a control
+// plane on either side of the change agree on it).
+func TestSkipDataKeepsOlderDigests(t *testing.T) {
+	p := DefaultPolicy(cluster)
+	b, _ := json.Marshal(p)
+	if strings.Contains(string(b), "skip_data") {
+		t.Fatalf("a policy without a rewind renders skip_data: %s", b)
+	}
+	p.Rules = append(p.Rules, Rule{On: TriggerLossSpike, Do: []string{DoRewind}, SkipData: true})
+	b, _ = json.Marshal(p)
+	if !strings.Contains(string(b), `"skip_data":true`) {
+		t.Fatalf("skip_data not rendered: %s", b)
 	}
 }

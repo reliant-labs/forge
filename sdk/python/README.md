@@ -134,6 +134,7 @@ run.close()
 | `ml.attempt` (1-based) | `init(attempt=)`, `FORGE_ATTEMPT`, `FORGE_RESTART_ATTEMPT` + 1 (JobSet's 0-based restart attempt), else 1                                                     |
 | rank, world size       | `init(rank=, world_size=)`, torch.distributed when initialised, `RANK` / `WORLD_SIZE` (and `LOCAL_RANK`), else 0 of 1                                         |
 | checkpoint root        | `init(checkpoint_root=)`, `FORGE_CHECKPOINT_ROOT`; `FORGE_CHECKPOINT_DIR` overrides the attempt's own directory, `FORGE_RESUME_FROM` the checkpoint to resume |
+| a rewind               | `FORGE_RESUME_FROM` with `FORGE_RESUME_ATTEMPT` (ML remediation's rewind past a loss spike) applies to that attempt only; `FORGE_SKIP_DATA` (`<from>:<to>`) is `run.skip_data`, the steps whose data to skip |
 
 With `configure=True` (the default) and no global provider set, `init` builds a
 tracer, meter and logger provider from the standard `OTEL_*` env (OTLP/HTTP with the

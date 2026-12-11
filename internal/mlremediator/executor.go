@@ -79,6 +79,10 @@ type Executor struct {
 	// attempt (default 10m).
 	Dynamic       dynamic.Interface
 	ResumeTimeout time.Duration
+	// Ledger is the training-run ledger a loss spike's rewind reads its
+	// candidates from and records and fences through first; nil plans no
+	// rewind from the ledger and fails one in act.
+	Ledger Ledger
 
 	trigger  chan struct{}
 	recorder Recorder
@@ -99,7 +103,20 @@ type Executor struct {
 	cpSawHalt  bool
 	workFresh  bool
 	resumedAt  time.Time
+
+	// The ledger's published checkpoints, by run UID, and when read.
+	ledgerCache map[string]cachedCheckpoints
 }
+
+// cachedCheckpoints is one run's published checkpoints as last read.
+type cachedCheckpoints struct {
+	at  time.Time
+	cps []mlremediate.Checkpoint
+}
+
+// checkpointsTTL is how long a run's checkpoint list is reused between
+// plans: a rewind target older than a checkpoint interval is still fenced.
+const checkpointsTTL = 30 * time.Second
 
 // NeedLeaderElection makes the manager start the executor on the leader
 // only.
@@ -338,12 +355,56 @@ func (e *Executor) Input(ctx context.Context) (mlremediate.Input, error) {
 		in.Pods = append(in.Pods, PodOf(p))
 	}
 	e.mu.Lock()
+	var spiked []string
 	for _, s := range e.signals {
-		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt})
+		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt,
+			RunUID: s.RunUID, Step: int64(s.Step)})
+		if s.RuleID == mlremediate.RuleLossSpike && s.RunUID != "" {
+			spiked = append(spiked, s.RunUID)
+		}
 	}
 	in.Recent = e.recentLocked(in.Now)
 	e.mu.Unlock()
+	in.Checkpoints = e.ledgerCheckpoints(ctx, spiked, in.Now)
 	return in, nil
+}
+
+// ledgerCheckpoints reads the published checkpoints of each spiked run from
+// the ledger, reusing a list read within checkpointsTTL. A run whose list
+// cannot be read gets none: the planner notes it has nothing to rewind to.
+func (e *Executor) ledgerCheckpoints(ctx context.Context, runs []string, now time.Time) map[string][]mlremediate.Checkpoint {
+	if e.Ledger == nil || len(runs) == 0 {
+		return nil
+	}
+	out := map[string][]mlremediate.Checkpoint{}
+	for _, uid := range runs {
+		e.mu.Lock()
+		c, ok := e.ledgerCache[uid]
+		e.mu.Unlock()
+		if ok && now.Sub(c.at) < checkpointsTTL {
+			out[uid] = c.cps
+			continue
+		}
+		got, err := e.Ledger.Checkpoints(ctx, uid)
+		if err != nil {
+			if !errors.Is(err, ErrOffline) {
+				e.Log.Error(err, "read the run's published checkpoints", "run", uid)
+			}
+			continue
+		}
+		cps := make([]mlremediate.Checkpoint, 0, len(got))
+		for _, g := range got {
+			cps = append(cps, g.Checkpoint())
+		}
+		e.mu.Lock()
+		if e.ledgerCache == nil {
+			e.ledgerCache = map[string]cachedCheckpoints{}
+		}
+		e.ledgerCache[uid] = cachedCheckpoints{at: now, cps: cps}
+		e.mu.Unlock()
+		out[uid] = cps
+	}
+	return out
 }
 
 // NodeOf is what the planner reads of a Node, as `forge ml remediation

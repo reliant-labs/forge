@@ -17,7 +17,8 @@ from reliant_forge.train._identity import resolve
 from .train_helpers import Telemetry
 
 ENV_KEYS = ("FORGE_RUN", "FORGE_ATTEMPT", "FORGE_RESTART_ATTEMPT", "RANK", "WORLD_SIZE", "LOCAL_RANK",
-            "FORGE_CHECKPOINT_ROOT", "FORGE_CHECKPOINT_DIR", "FORGE_RESUME_FROM")
+            "FORGE_CHECKPOINT_ROOT", "FORGE_CHECKPOINT_DIR", "FORGE_RESUME_FROM", "FORGE_RESUME_ATTEMPT",
+            "FORGE_SKIP_DATA")
 
 
 @pytest.fixture(autouse=True)
@@ -429,3 +430,27 @@ def test_checkpoint_root_from_env(tel, tmp_path, monkeypatch):
 def test_no_checkpoint_root_is_a_clear_error(tel):
     with pytest.raises(RuntimeError, match="FORGE_CHECKPOINT_ROOT"):
         tel.init().checkpoints
+
+
+def test_rewind_env_applies_to_its_attempt_only(tel, tmp_path, monkeypatch):
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    a1.checkpoints.save(100, b"at-100")
+    a1.checkpoints.save(200, b"at-200")
+    # ML remediation's rewind: attempt 2 resumes from step 100, skipping 100:150.
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    monkeypatch.setenv("FORGE_SKIP_DATA", "100:150")
+    a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
+    assert a2.checkpoints.load() == b"at-100"
+    assert a2.skip_data == (100, 150)
+    # A later restart (the ConfigMap is still mounted) resumes as usual.
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
+    assert a3.checkpoints.latest_published().step == 200
+    assert a3.skip_data is None
+
+
+def test_skip_data_is_validated(tel, monkeypatch):
+    monkeypatch.setenv("FORGE_SKIP_DATA", "150:100")
+    run = tel.init(attempt=1)
+    with pytest.raises(ValueError):
+        run.skip_data

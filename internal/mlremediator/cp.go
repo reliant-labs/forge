@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,10 @@ const (
 	procPull     = "controlplane.v1.MlRemediationService/PullMlRemediationWork"
 	procReport   = "controlplane.v1.MlRemediationService/ReportMlRemediation"
 	procExchange = "controlplane.v1.AccessTokenService/ExchangeFederatedToken"
+	// The ledger's two executor rpcs a rewind needs (control-plane, slice 7
+	// of docs/proposals/ml-remediation.md), on the same ml:remediate token.
+	procCheckpoints = "controlplane.v1.MlRemediationService/ListMlRunCheckpoints"
+	procRewind      = "controlplane.v1.MlRemediationService/RewindMlRun"
 	// ProviderClusterServiceAccount is the FederationProvider value (2) of a
 	// cluster's projected ServiceAccount token, added beside
 	// FEDERATION_PROVIDER_GITHUB_ACTIONS (control-plane#4871).
@@ -70,12 +75,80 @@ type Approval struct {
 	PolicyDigest string    `json:"policyDigest"`
 }
 
-// Signal is one control-plane finding about a node of this cluster.
+// Signal is one control-plane finding about a node of this cluster, or
+// (rule loss-spike) about a run on it.
 type Signal struct {
 	FindingID  string    `json:"findingId"`
 	RuleID     string    `json:"ruleId"`
 	Node       string    `json:"node"`
 	ObservedAt time.Time `json:"observedAt"`
+	// The run a run finding is about, and the step of a loss spike.
+	RunUID       string `json:"runUid,omitempty"`
+	RunName      string `json:"runName,omitempty"`
+	RunNamespace string `json:"runNamespace,omitempty"`
+	Step         Int64  `json:"step,omitempty"`
+}
+
+// Int64 is a proto3 JSON int64: a string on the wire, a number accepted.
+type Int64 int64
+
+// UnmarshalJSON reads "123" or 123.
+func (i *Int64) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		*i = 0
+		return nil
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return fmt.Errorf("int64 %s: %w", b, err)
+	}
+	*i = Int64(v)
+	return nil
+}
+
+// MarshalJSON writes proto3 JSON's string form.
+func (i Int64) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + strconv.FormatInt(int64(i), 10) + `"`), nil
+}
+
+// LedgerCheckpoint is MlRunCheckpoint: one published checkpoint of a run.
+type LedgerCheckpoint struct {
+	CheckpointID   string `json:"checkpointId"`
+	PhaseKey       string `json:"phaseKey"`
+	Step           Int64  `json:"step"`
+	Attempt        int    `json:"attempt"`
+	URI            string `json:"uri"`
+	ManifestDigest string `json:"manifestDigest"`
+	Fence          string `json:"fence"`
+}
+
+// Checkpoint is the planner's view of it.
+func (c LedgerCheckpoint) Checkpoint() mlremediate.Checkpoint {
+	return mlremediate.Checkpoint{ID: c.CheckpointID, PhaseKey: c.PhaseKey, Step: int64(c.Step), Attempt: c.Attempt, URI: c.URI}
+}
+
+// RewindRequest is RewindMlRunRequest without the ids the client fills.
+type RewindRequest struct {
+	ActionID     string `json:"actionId"`
+	RunID        string `json:"runId"`
+	PhaseKey     string `json:"phaseKey"`
+	FromAttempt  int    `json:"fromAttempt"`
+	CheckpointID string `json:"checkpointId"`
+	SpikeStep    Int64  `json:"spikeStep"`
+	SkipData     bool   `json:"skipData"`
+	Namespace    string `json:"namespace"`
+}
+
+// Rewound is RewindMlRunResponse.
+type Rewound struct {
+	Attempt          int              `json:"attempt"`
+	RewoundToStep    Int64            `json:"rewoundToStep"`
+	SkipDataFromStep *Int64           `json:"skipDataFromStep,omitempty"`
+	SkipDataToStep   *Int64           `json:"skipDataToStep,omitempty"`
+	Checkpoint       LedgerCheckpoint `json:"checkpoint"`
+	FencedBelow      int              `json:"fencedBelow"`
+	Orphaned         int              `json:"orphaned"`
 }
 
 // Work is PullMlRemediationWorkResponse.
@@ -289,4 +362,30 @@ func (c *Client) org() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.OrgID
+}
+
+// Checkpoints lists a run's published checkpoints on the training-run
+// ledger (ListMlRunCheckpoints).
+func (c *Client) Checkpoints(ctx context.Context, runUID string) ([]LedgerCheckpoint, error) {
+	var out struct {
+		Checkpoints []LedgerCheckpoint `json:"checkpoints"`
+	}
+	err := c.call(ctx, procCheckpoints, func() any {
+		return map[string]any{"orgId": c.org(), "clusterId": c.ClusterID, "runId": runUID}
+	}, &out)
+	return out.Checkpoints, err
+}
+
+// Rewind records a rewind on the ledger and fences the rewound attempt
+// (RewindMlRun). Idempotent on the action id.
+func (c *Client) Rewind(ctx context.Context, r RewindRequest) (Rewound, error) {
+	var out Rewound
+	err := c.call(ctx, procRewind, func() any {
+		return struct {
+			OrgID     string `json:"orgId,omitempty"`
+			ClusterID string `json:"clusterId"`
+			RewindRequest
+		}{c.org(), c.ClusterID, r}
+	}, &out)
+	return out, err
 }

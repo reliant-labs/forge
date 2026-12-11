@@ -99,12 +99,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	cp := &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
+		ClusterID: os.Getenv("FORGE_CLUSTER_ID"), TokenPath: tokenPath, KeyPath: keyPath}
 	ex := &mlremediator.Executor{
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(), Dynamic: dyn,
-		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
-			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), TokenPath: tokenPath, KeyPath: keyPath},
-		Log: log,
+		CP: cp, Ledger: cp, Log: log,
 	}
 	ctx := ctrl.SetupSignalHandler()
 	if err := ex.Init(ctx); err != nil {

@@ -306,3 +306,27 @@ cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
   (`MlTrainingLedgerService`, the run tables, supersession from the inventory)
   ships separately; until a control plane serves it, the SDK keeps the file
   fence.
+
+## Rewind after a loss spike (ML remediation, optional)
+
+A `forge.Remediation` rule `{on = "loss_spike", do = ["rewind"], skip_data = True}`
+rewinds a run past a loss spike to its newest checkpoint the ledger published
+before the spike. The executor records and fences the rewind on the ledger
+first (the old attempt's publishes are refused from then on), then writes the
+ConfigMap `forge-rewind-<JobSet name>` (for a TrainJob, its name) and deletes
+the run's pods so JobSet restarts it. A rewind waits for a person's approval
+unless the rule says `approve = False`: it changes the order of the training
+data. For the restarted workers to read it, load that ConfigMap in the pod
+spec, optional so the run starts without one:
+
+```python
+containers = [{name = "node", image = "...", envFrom = [
+    {configMapRef = {name = "forge-rewind-" + "<the TrainJob's name>", optional = True}}
+]}]
+```
+
+It carries `FORGE_RESUME_FROM` (the fenced checkpoint's manifest),
+`FORGE_RESUME_ATTEMPT` (the attempt they apply to; a later restart resumes
+from its newest checkpoint as usual) and, with `skip_data`, `FORGE_SKIP_DATA`
+(`<from>:<to>`): `run.skip_data` returns `(from, to)`, and the training loop
+advances its data iterator past what steps from+1 through `to` consumed.

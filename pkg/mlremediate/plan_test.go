@@ -389,3 +389,109 @@ func TestPlanCommandsAndNeeds(t *testing.T) {
 		t.Errorf("shellQuote = %s", got)
 	}
 }
+
+func lossSpikePolicy(skip bool) Policy {
+	p := DefaultPolicy(cluster)
+	p.Mode, p.Namespaces = ModeAct, []string{"research"}
+	p.Rules = []Rule{{On: TriggerLossSpike, Do: []string{DoRewind}, SkipData: skip, Approve: true}}
+	return p
+}
+
+func spike(uid string, step int64, cps ...Checkpoint) Finding {
+	return Finding{ID: "f-" + uid, RuleID: RuleLossSpike, RunUID: uid, Step: step, ObservedAt: now.Add(-time.Minute), Checkpoints: cps}
+}
+
+func ckpt(id string, step int64) Checkpoint {
+	return Checkpoint{ID: id, PhaseKey: "train", Step: step, Attempt: 1, URI: "file:///ckpt/run/attempt-1/step-" + id + "/manifest.json"}
+}
+
+func TestPlanLossSpikeRewindsToTheNewestFencedCheckpointBeforeTheSpike(t *testing.T) {
+	pods := []Pod{jobsetPod("research", "train-0", "gpu-a", "js-1", "train", "2"), jobsetPod("research", "train-1", "gpu-b", "js-1", "train", "2")}
+	r := plan(t, lossSpikePolicy(true), pool(2), pods, func(in *Input) {
+		in.Findings = []Finding{spike("js-1", 250, ckpt("1", 100), ckpt("2", 200), ckpt("3", 300))}
+	})
+	wantActions(t, r, "rewind train train proposed")
+	a := r.Actions[0]
+	if a.Rewind == nil || a.Rewind.Checkpoint.ID != "2" || a.Rewind.SpikeStep != 250 || a.Rewind.FromAttempt != 3 || !a.Rewind.SkipData {
+		t.Fatalf("rewind = %+v", a.Rewind)
+	}
+	if !a.Approve || a.Subject.Kind != "JobSet" || a.Subject.UID != "js-1" || strings.Join(a.Pods, ",") != "train-0,train-1" {
+		t.Fatalf("action = %+v", a)
+	}
+	env := RewindEnv(a)
+	if env[EnvResumeFrom] != "/ckpt/run/attempt-1/step-2/manifest.json" || env[EnvResumeAttempt] != "4" || env[EnvSkipData] != "200:250" || env[EnvRewindAction] != a.ID {
+		t.Fatalf("env = %v", env)
+	}
+	if want := RewindActionID(cluster, a.Subject, "js-1", 250); a.ID != want {
+		t.Fatalf("id = %s, want %s", a.ID, want)
+	}
+	// The attempt the rewind starts plans the same action, not a new rewind.
+	pods[0].Labels[LabelRestartAttempt], pods[1].Labels[LabelRestartAttempt] = "3", "3"
+	again := plan(t, lossSpikePolicy(true), pool(2), pods, func(in *Input) {
+		in.Findings = []Finding{spike("js-1", 250, ckpt("1", 100), ckpt("2", 200), ckpt("3", 300))}
+	})
+	if again.Actions[0].ID != a.ID {
+		t.Fatalf("the next attempt's rewind id = %s, want %s", again.Actions[0].ID, a.ID)
+	}
+	if len(a.Commands) != 2 || !strings.Contains(a.Commands[0], "forge-rewind-train") || !strings.Contains(a.Commands[1], "restart-attempt=2") {
+		t.Fatalf("commands = %q", a.Commands)
+	}
+}
+
+func TestPlanLossSpikeReadsTheLedgerAndHoldsBack(t *testing.T) {
+	pods := []Pod{jobsetPod("research", "train-0", "gpu-a", "js-1", "train", "0")}
+	ledger := func(in *Input) { in.Checkpoints = map[string][]Checkpoint{"js-1": {ckpt("9", 50), ckpt("10", 120)}} }
+
+	// From the ledger's list when the finding carries none; no skip.
+	r := plan(t, lossSpikePolicy(false), pool(2), pods, ledger, func(in *Input) { in.Findings = []Finding{spike("js-1", 130)} })
+	wantActions(t, r, "rewind train train proposed")
+	if a := r.Actions[0]; a.Rewind.Checkpoint.ID != "10" || a.Rewind.SkipData || RewindEnv(a)[EnvSkipData] != "" {
+		t.Fatalf("rewind = %+v", a.Rewind)
+	}
+	// Two spikes of one run: rewind before the first.
+	r = plan(t, lossSpikePolicy(false), pool(2), pods, ledger, func(in *Input) {
+		in.Findings = []Finding{spike("js-1", 130), {ID: "f-0", RuleID: RuleLossSpike, RunUID: "js-1", Step: 60, ObservedAt: now}}
+	})
+	if r.Actions[0].Rewind.Checkpoint.ID != "9" {
+		t.Fatalf("rewind = %+v", r.Actions[0].Rewind)
+	}
+
+	for name, mut := range map[string]func(*Input){
+		"no checkpoint before the spike": func(in *Input) { in.Findings = []Finding{spike("js-1", 40)} },
+		"stale finding": func(in *Input) {
+			f := spike("js-1", 130)
+			f.ObservedAt = now.Add(-time.Hour)
+			in.Findings = []Finding{f}
+		},
+		"run not running": func(in *Input) { in.Findings = []Finding{spike("js-other", 130)} },
+		"a node finding": func(in *Input) {
+			in.Findings = []Finding{{ID: "f", RuleID: "xid-drain-node", Node: "gpu-a", ObservedAt: now}}
+			in.Policy.Rules = lossSpikePolicy(false).Rules
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := plan(t, lossSpikePolicy(false), pool(2), pods, ledger, mut)
+			wantActions(t, r)
+		})
+	}
+
+	// No loss_spike rule: nothing.
+	r = plan(t, DefaultPolicy(cluster), pool(2), pods, ledger, func(in *Input) { in.Findings = []Finding{spike("js-1", 130)} })
+	wantActions(t, r)
+
+	// Another namespace is not selected.
+	other := []Pod{jobsetPod("prod", "train-0", "gpu-a", "js-1", "train", "0")}
+	r = plan(t, lossSpikePolicy(false), pool(2), other, ledger, func(in *Input) { in.Findings = []Finding{spike("js-1", 130)} })
+	if len(r.Actions) != 0 || len(r.NotSelected) != 1 {
+		t.Fatalf("actions %v not selected %v", summary(r), r.NotSelected)
+	}
+
+	// The budget holds a rewind like any other action.
+	p := lossSpikePolicy(false)
+	p.MaxActionsPerHour = 1
+	r = plan(t, p, pool(2), pods, ledger, func(in *Input) {
+		in.Findings = []Finding{spike("js-1", 130)}
+		in.Recent = []Recent{{ID: "x", Do: DoReplace, At: now.Add(-time.Minute)}}
+	})
+	wantActions(t, r, "rewind train train suppressed:budget")
+}

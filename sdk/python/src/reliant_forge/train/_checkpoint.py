@@ -68,7 +68,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 import urllib.parse
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from opentelemetry.trace import Status, StatusCode
 
@@ -744,6 +744,9 @@ class CheckpointStore:
     def latest_published(self) -> Optional[PublishedCheckpoint]:
         """The newest published checkpoint, or the one ``FORGE_RESUME_FROM``
         names (a publish record or a manifest); None when there is none.
+        With ``FORGE_RESUME_ATTEMPT`` (a remediation rewind sets both), the
+        override applies to that attempt only: a later restart resumes from
+        its newest checkpoint as usual.
 
         With a ledger, resume is bound to this run's own storage (decision 8):
         the checkpoint the ledger handed this attempt competes with the records
@@ -753,6 +756,8 @@ class CheckpointStore:
         shard's sha256 matches the manifest. A candidate that fails is
         refused, logged, and the next newest is tried."""
         override = os.environ.get("FORGE_RESUME_FROM", "").strip()
+        if override and not rewind_applies(self.attempt):
+            override = ""  # a rewind's, for an earlier attempt: resume as usual
         if override:
             ckpt = self._read_published(Path(override))
             return self._verified(ckpt) if self.ledger_active else ckpt
@@ -890,3 +895,37 @@ class CheckpointStore:
         self._run._instruments.ckpt_duration.record(time.perf_counter() - start, pa)
         self._run._instruments.ckpt_bytes.add(len(data), pa)
         return state
+
+
+def rewind_applies(attempt: int, env: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether a rewind's environment (``FORGE_RESUME_FROM``,
+    ``FORGE_SKIP_DATA``) applies to ``attempt``: always without
+    ``FORGE_RESUME_ATTEMPT``, else only to the attempt it names. ML
+    remediation's rewind writes them in a ConfigMap the run's pods load, so
+    they outlive the attempt they were meant for."""
+    env = os.environ if env is None else env
+    raw = env.get("FORGE_RESUME_ATTEMPT", "").strip()
+    if not raw:
+        return True
+    try:
+        return int(raw) == attempt
+    except ValueError:
+        raise ValueError(f"FORGE_RESUME_ATTEMPT={raw!r} is not an integer") from None
+
+
+def skip_data_range(attempt: int, env: Optional[Mapping[str, str]] = None) -> Optional[Tuple[int, int]]:
+    """``FORGE_SKIP_DATA`` ("<from>:<to>") as ``(from, to)``: the data of
+    steps from+1 through to is skipped. None when unset or meant for another
+    attempt."""
+    env = os.environ if env is None else env
+    raw = env.get("FORGE_SKIP_DATA", "").strip()
+    if not raw or not rewind_applies(attempt, env):
+        return None
+    lo, sep, hi = raw.partition(":")
+    try:
+        a, b = int(lo), int(hi)
+    except ValueError:
+        a = b = -1
+    if not sep or a < 0 or b <= a:
+        raise ValueError(f"FORGE_SKIP_DATA={raw!r} is not <from>:<to> with 0 <= from < to")
+    return a, b

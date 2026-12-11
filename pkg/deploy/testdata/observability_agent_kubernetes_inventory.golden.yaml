@@ -698,6 +698,8 @@ data:
           - set(log.cache["out"]["metadata"]["labels"]["forge.dev/component-owner"], log.cache["obj"]["metadata"]["labels"]["forge.dev/component-owner"])
             where log.cache["obj"]["metadata"]["labels"]["forge.dev/component-owner"]
             != nil
+          - set(log.cache["out"]["metadata"]["labels"]["forge.dev/spare"], log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"])
+            where log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"] != nil
           - set(log.cache["e0_0"], log.cache["obj"]["spec"]["template"]["spec"]["containers"][0])
           - 'set(log.cache["i0_0"], {"name": log.cache["e0_0"]["name"], "image": log.cache["e0_0"]["image"]})
             where IsMap(log.cache["e0_0"])'
@@ -873,7 +875,7 @@ spec:
   template:
     metadata:
       annotations:
-        forge.dev/config-sha256: 2e8ffa2f6aeb34bcb739b3f787001a6efdef662b6af23ad81d8effc64d68f981
+        forge.dev/config-sha256: 89ecaf5dd012900ee1a8876711a730cb87c8a6e4521d6d783e9c0c4e33433ed2
       labels:
         app.kubernetes.io/managed-by: forge
         app.kubernetes.io/name: cluster-collector

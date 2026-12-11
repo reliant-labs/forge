@@ -177,6 +177,8 @@ processors:
       - set(log.cache["out"]["metadata"]["labels"]["forge.dev/component-owner"], log.cache["obj"]["metadata"]["labels"]["forge.dev/component-owner"])
         where log.cache["obj"]["metadata"]["labels"]["forge.dev/component-owner"]
         != nil
+      - set(log.cache["out"]["metadata"]["labels"]["forge.dev/spare"], log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"])
+        where log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"] != nil
       - set(log.cache["e0_0"], log.cache["obj"]["spec"]["template"]["spec"]["containers"][0])
       - 'set(log.cache["i0_0"], {"name": log.cache["e0_0"]["name"], "image": log.cache["e0_0"]["image"]})
         where IsMap(log.cache["e0_0"])'
@@ -566,6 +568,12 @@ processors:
         != nil and not IsList(log.cache["obj"]["metadata"]["labels"]["forge.dev/component-owner"])
       - flatten(log.cache["out"]["metadata"]["labels"]["forge.dev/component-owner"])
       - delete_matching_keys(log.cache["out"]["metadata"]["labels"]["forge.dev/component-owner"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+      - set(log.cache["out"]["metadata"]["labels"]["forge.dev/spare"], log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"])
+        where log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"] != nil and
+        not IsList(log.cache["obj"]["metadata"]["labels"]["forge.dev/spare"])
+      - flatten(log.cache["out"]["metadata"]["labels"]["forge.dev/spare"])
+      - delete_matching_keys(log.cache["out"]["metadata"]["labels"]["forge.dev/spare"],
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
       - set(log.cache["e0_0"], log.cache["obj"]["spec"]["template"]["spec"]["containers"][0])
       - set(log.cache["i0_0"], {})

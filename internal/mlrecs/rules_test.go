@@ -419,6 +419,34 @@ func TestRules(t *testing.T) {
 			s.Nodes = []corev1.Node{gpuNode("g1", mldiscover.ResourceNVIDIAGPU, "8", npd)}
 			s.Pods = []corev1.Pod{accelPod("ml", "srv", "srv-1", "g1", ctr("srv", "srv:1", "1"))}
 		}), 0, nil},
+		{"spare placeholders hold accelerators on purpose", "accel-unallocated", snap(func(s *mldiscover.Snapshot) {
+			s.Nodes = []corev1.Node{gpuNode("g1", mldiscover.ResourceNVIDIAGPU, "8", npd)}
+			p := accelPod("research", "forge-ml-spare-q", "forge-ml-spare-q-1", "g1", ctr("pause", "registry.k8s.io/pause:3.10", "8"))
+			p.Labels = map[string]string{LabelSpare: "true"}
+			s.Pods = []corev1.Pod{p}
+		}), 0, nil},
+		{"a spare's pause image is no run image", "image-not-warm", snap(func(s *mldiscover.Snapshot) {
+			s.Nodes = []corev1.Node{
+				gpuNode("g1", mldiscover.ResourceNVIDIAGPU, "8", npd, withLabels(mldiscover.LabelEKSNodeGroup, "p"), withImage("registry.k8s.io/pause:3.10", 1)),
+				gpuNode("g2", mldiscover.ResourceNVIDIAGPU, "8", npd, withLabels(mldiscover.LabelEKSNodeGroup, "p")),
+			}
+			p := accelPod("research", "forge-ml-spare-q", "forge-ml-spare-q-1", "g1", ctr("pause", "registry.k8s.io/pause:3.10", "8"))
+			p.Labels = map[string]string{LabelSpare: "true"}
+			s.Pods = []corev1.Pod{p}
+		}), 0, nil},
+		{"spares depleted", "spares-depleted", snap(func(s *mldiscover.Snapshot) {
+			d := deployment("research", "forge-ml-spare-q", "registry.k8s.io/pause:3.10", map[string]string{LabelSpare: "true", labelKueueQueue: "q"})
+			two := int32(2)
+			d.Spec.Replicas, d.Status.ReadyReplicas = &two, 0
+			s.Deployments = []appsv1.Deployment{d}
+		}), 1, func(t *testing.T, f Finding) {
+			if f.Confidence != ConfidenceCertain || !strings.Contains(strings.Join(f.Evidence, "\n"), "Deployment/research/forge-ml-spare-q: 0 of 2 spares ready (queue q)") {
+				t.Errorf("finding: %+v", f)
+			}
+		}},
+		{"spares ready", "spares-depleted", snap(func(s *mldiscover.Snapshot) {
+			s.Deployments = []appsv1.Deployment{deployment("research", "forge-ml-spare-q", "registry.k8s.io/pause:3.10", map[string]string{LabelSpare: "true"})}
+		}), 0, nil},
 		{"image not warm", "image-not-warm", snap(func(s *mldiscover.Snapshot) {
 			s.Nodes = []corev1.Node{
 				gpuNode("g1", mldiscover.ResourceNVIDIAGPU, "8", npd, withLabels(mldiscover.LabelEKSNodeGroup, "p"), withImage("docker.io/library/srv:1", 1)),

@@ -214,6 +214,22 @@ const (
 	AttrContentTruncated = "forge.ai.content.truncated"
 )
 
+// forge.change.* attributes: the Forge Change a span ran under — a prompt
+// shipped as a Change (docs/proposals/llm-agent-observability.md §7) — so
+// every trace, score and cost can be cut by prompt variant. Stamp them on
+// the scope (WithScope(ctx, ChangeAttrs(key, result.Variant, result.Run)...))
+// so the chat span and everything under it carries them.
+const (
+	// AttrChangeKey is the change's key (changes.yaml).
+	AttrChangeKey = "forge.change.key"
+	// AttrChangeVariant is the variant the caller got; the default's name
+	// when the caller got the default.
+	AttrChangeVariant = "forge.change.variant"
+	// AttrChangeRun is the measured run (experiment or rollout) that
+	// decided the variant; absent outside one.
+	AttrChangeRun = "forge.change.run"
+)
+
 // Who a span is for: the same keys pkg/observe stamps on product events
 // (observe.AttrUserID, observe.AttrOrgID), so a user or org is one id across
 // product analytics and AI spans. Opaque ids only, never an email.

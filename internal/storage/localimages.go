@@ -43,20 +43,10 @@ type hostImageRow struct {
 // Desktop restarts leave k3d registries stopped) therefore keeps its images. Anything unparseable is kept; a failed docker
 // call fails the layer rather than guessing.
 func (r Runner) StaleLocalImages(ctx context.Context) ([]StaleLocalImage, error) {
-	livePorts, liveNames, err := r.backedLocalRegistries(ctx)
+	live, err := r.liveLocalRegistries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// A registry registered in the policy was not pruned as dead, so it counts
-	// as live by container name whatever its state.
-	liveAliases := map[string]bool{}
-	for _, reg := range r.Policy.Registries {
-		liveNames[reg.Container] = true
-		for _, alias := range reg.Aliases {
-			liveAliases[alias] = true
-		}
-	}
-
 	used, err := r.containerImageUse(ctx)
 	if err != nil {
 		return nil, err
@@ -75,19 +65,8 @@ func (r Runner) StaleLocalImages(ctx context.Context) ([]StaleLocalImage, error)
 			return nil, fmt.Errorf("parse docker image ls: %w", err)
 		}
 		host, _, ok := strings.Cut(row.Repository, "/")
-		m := localRegistryHost.FindStringSubmatch(host)
-		if !ok || m == nil || row.Tag == "" || row.Tag == "<none>" {
-			continue
-		}
-		if liveAliases[host] {
-			continue
-		}
-		if strings.HasPrefix(host, "k3d-") {
-			name, _, _ := strings.Cut(host, ":")
-			if liveNames[name] {
-				continue
-			}
-		} else if livePorts[m[1]] {
+		local, backed := live.backs(host)
+		if !ok || !local || row.Tag == "" || row.Tag == "<none>" || backed {
 			continue
 		}
 		ref := row.Repository + ":" + row.Tag
@@ -152,6 +131,47 @@ func (r Runner) LocalImages(ctx context.Context, apply bool) error {
 		return fmt.Errorf("could not untag %d image(s): %s", len(failed), strings.Join(failed, "; "))
 	}
 	return nil
+}
+
+// localRegistries is what backs a local registry alias: the host ports and
+// names of every container, running or stopped, and the names and aliases of
+// the registries registered in the policy.
+type localRegistries struct {
+	ports, names, aliases map[string]bool
+}
+
+// liveLocalRegistries reads which local registry aliases are backed.
+func (r Runner) liveLocalRegistries(ctx context.Context) (localRegistries, error) {
+	ports, names, err := r.backedLocalRegistries(ctx)
+	if err != nil {
+		return localRegistries{}, err
+	}
+	// A registry registered in the policy was not pruned as dead, so it counts
+	// as live by container name whatever its state.
+	aliases := map[string]bool{}
+	for _, reg := range r.Policy.Registries {
+		names[reg.Container] = true
+		for _, alias := range reg.Aliases {
+			aliases[alias] = true
+		}
+	}
+	return localRegistries{ports: ports, names: names, aliases: aliases}, nil
+}
+
+// backs reports whether host (a reference's first path component) is a local
+// registry alias, and whether a container or registered registry backs it.
+func (l localRegistries) backs(host string) (local, backed bool) {
+	m := localRegistryHost.FindStringSubmatch(host)
+	switch {
+	case m == nil:
+		return false, false
+	case l.aliases[host]:
+		return true, true
+	case strings.HasPrefix(host, "k3d-"):
+		name, _, _ := strings.Cut(host, ":")
+		return true, l.names[name]
+	}
+	return true, l.ports[m[1]]
 }
 
 // backedLocalRegistries returns the host ports and names of every container,

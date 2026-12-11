@@ -383,6 +383,14 @@ func (p *Plan) applyActions(ctx context.Context, run vulnscan.Runner, bs []*plan
 		return [][]string{}, edits, err
 	}
 	lines := strings.Split(string(data), "\n")
+	// Columns refer to the original file: rewrite each line right to left so
+	// a longer replacement cannot shift the remaining edits on that line.
+	sort.SliceStable(todo, func(i, j int) bool {
+		if todo[i].use.line != todo[j].use.line {
+			return todo[i].use.line < todo[j].use.line
+		}
+		return todo[i].use.col > todo[j].use.col
+	})
 	for _, e := range todo {
 		u := e.use
 		if u.line < 1 || u.line > len(lines) {

@@ -147,6 +147,8 @@ failure on the record the promotion freezes. `audit` admits and records what
 enforce would refuse. The names `health_gate`, `required_gates` and
 `approval_hook` are the ledger's own and cannot be required or supplied.
 
+Any command as a gate: `deploy/gate-run`.
+
 ### `approval_hook`
 
 Plug in your own approval system: a change board, a ticketing workflow, a

@@ -16,7 +16,7 @@ func TestServerIssuesGroupsByTheSfp1FingerprintOverServerErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{ServerFingerprintSQL + " AS fingerprint", ServerFailureFilterSQL, ServerTitleSQL, ServerIssueCulpritSQL,
+	for _, want := range []string{ServerFingerprintSQL + " AS fingerprint", ServerFailureOrCrashFilterSQL, ServerTitleSQL, ServerIssueCulpritSQL,
 		"GROUP BY fingerprint, service", "FROM default.otel_logs", "LIMIT 26", "ResourceAttributes['service.version']", "argMax(TraceId, Timestamp)"} {
 		if !strings.Contains(st.SQL, want) {
 			t.Errorf("statement lacks %q:\n%s", want, st.SQL)
@@ -35,7 +35,8 @@ func TestServerIssuesIncludeWarnServerFailures(t *testing.T) {
 		t.Errorf("ServerErrorFilterSQL changed: %s", ServerErrorFilterSQL)
 	}
 	warn := "SeverityNumber >= 13 AND LogAttributes['" + LogKeyErrorClass + "'] = 'server' AND LogAttributes['" + LogKeyDeadline + "'] != 'caller'"
-	for name, filter := range map[string]string{"ServerFailureFilterSQL": ServerFailureFilterSQL, "IssueRecordFilterSQL": IssueRecordFilterSQL} {
+	for name, filter := range map[string]string{"ServerFailureFilterSQL": ServerFailureFilterSQL, "IssueRecordFilterSQL": IssueRecordFilterSQL,
+		"ServerFailureOrCrashFilterSQL": ServerFailureOrCrashFilterSQL, "IssueRecordOrCrashFilterSQL": IssueRecordOrCrashFilterSQL} {
 		for _, want := range []string{"SeverityNumber >= 17", warn, "ResourceAttributes['rum.sessionId'] = ''"} {
 			if !strings.Contains(filter, want) {
 				t.Errorf("%s lacks %q: %s", name, want, filter)
@@ -46,14 +47,14 @@ func TestServerIssuesIncludeWarnServerFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errs.SQL, ServerFailureFilterSQL) {
+	if !strings.Contains(errs.SQL, ServerFailureOrCrashFilterSQL) {
 		t.Errorf("error issues must read server failures, WARN included:\n%s", errs.SQL)
 	}
 	inc, err := ServerIssueIncidents{Scope: issueScope()}.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(inc.SQL, ServerFailureFilterSQL) {
+	if !strings.Contains(inc.SQL, ServerFailureOrCrashFilterSQL) {
 		t.Errorf("incidents group the issues obs issues lists:\n%s", inc.SQL)
 	}
 }
@@ -65,7 +66,7 @@ func TestServerIssuesSelectErrorsOrOneSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errs.SQL, ServerFailureFilterSQL) || !strings.Contains(errs.SQL, IssueSourceSQL+" = ''") {
+	if !strings.Contains(errs.SQL, ServerFailureOrCrashFilterSQL) || !strings.Contains(errs.SQL, IssueSourceSQL+" = ''") {
 		t.Errorf("errors must exclude sourced records:\n%s", errs.SQL)
 	}
 	src, err := ServerIssues{Scope: issueScope(), Limit: 5, Source: "llm_bug_report"}.Compile()
@@ -80,7 +81,7 @@ func TestServerIssuesSelectErrorsOrOneSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(one.SQL, IssueRecordFilterSQL) {
+	if !strings.Contains(one.SQL, IssueRecordOrCrashFilterSQL) {
 		t.Errorf("one issue's events are read whatever their source:\n%s", one.SQL)
 	}
 	if _, err := (ServerIssues{Scope: issueScope(), Limit: 5, Source: "Bad Source'"}).Compile(); !isInvalid(err) {
@@ -128,7 +129,7 @@ func TestServerIssueStatementsAreFingerprintScopedAndParameterized(t *testing.T)
 	}
 	for name, st := range map[string]Stmt{"events": events, "versions": versions, "co-occurring": co} {
 		// One issue's records are read whatever their issue source.
-		if !strings.Contains(st.SQL, ServerFingerprintSQL) || !strings.Contains(st.SQL, IssueRecordFilterSQL) {
+		if !strings.Contains(st.SQL, ServerFingerprintSQL) || !strings.Contains(st.SQL, IssueRecordOrCrashFilterSQL) {
 			t.Errorf("%s does not use the shared fingerprint and filter:\n%s", name, st.SQL)
 		}
 		assertParameterized(t, st, fp)
@@ -201,5 +202,33 @@ func TestServerIssuesCountAffectedOverTheFirstUnitEveryEventNames(t *testing.T) 
 	versions, err := ServerIssueVersions{Scope: issueScope(), Fingerprint: "0123456789abcdef"}.Compile()
 	if err != nil || !strings.Contains(versions.SQL, AffectedUnitSQL()+" AS affected_unit") {
 		t.Errorf("per-version statement lacks the unit: %v\n%s", err, versions.SQL)
+	}
+}
+
+// A crash a client reports with no severity (OpenTelemetry Android's app.crash,
+// Swift MetricKit diagnostics) is an issue record and counts as an error: a
+// record of unspecified severity that carries exception.type. A severity of its
+// own decides any other record, and the frozen filters stay as they were.
+func TestCrashesWithoutSeverityAreIssueRecords(t *testing.T) {
+	crash := "(SeverityNumber = 0 AND LogAttributes['exception.type'] != '')"
+	for name, filter := range map[string]string{
+		"ServerErrorOrCrashFilterSQL": ServerErrorOrCrashFilterSQL, "ServerFailureOrCrashFilterSQL": ServerFailureOrCrashFilterSQL,
+		"IssueRecordOrCrashFilterSQL": IssueRecordOrCrashFilterSQL,
+	} {
+		if !strings.Contains(filter, crash) || !strings.Contains(filter, "ResourceAttributes['rum.sessionId'] = ''") {
+			t.Errorf("%s lacks the crash predicate or the browser exclusion: %s", name, filter)
+		}
+	}
+	for name, filter := range map[string]string{"ServerFailureFilterSQL": ServerFailureFilterSQL, "IssueRecordFilterSQL": IssueRecordFilterSQL, "IssueEventFilterSQL": IssueEventFilterSQL} {
+		if strings.Contains(filter, crash) {
+			t.Errorf("%s is frozen (v1 API, rendered into released control-plane schema files) and must not change: %s", name, filter)
+		}
+	}
+	errs, err := ServerIssues{Scope: issueScope(), Limit: 5}.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errs.SQL, crash) {
+		t.Errorf("obs issues must group crashes:\n%s", errs.SQL)
 	}
 }

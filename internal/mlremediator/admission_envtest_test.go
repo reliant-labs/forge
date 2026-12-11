@@ -217,6 +217,37 @@ func TestEnvtest_AdmissionPolicy(t *testing.T) {
 	err = exDyn.Resource(gvrJobSet).Namespace("other").Delete(ctx, "train", metav1.DeleteOptions{})
 	denied("a JobSet delete", err)
 
+	// ConfigMaps: only a rewind's (slice 7).
+	if _, err := admin.CoreV1().ConfigMaps("research").Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "app"},
+		Data: map[string]string{"k": "v"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.CoreV1().ConfigMaps("research").Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "forge-rewind-squat"},
+		Data: map[string]string{"k": "v"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	apply := func(ns, name string, labels, data map[string]string) error {
+		body, _ := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
+			"metadata": map[string]any{"name": name, "namespace": ns, "labels": labels}, "data": data})
+		force := true
+		_, err := ex.CoreV1().ConfigMaps(ns).Patch(ctx, name, types.ApplyPatchType, body, metav1.PatchOptions{FieldManager: LeaseName, Force: &force})
+		return err
+	}
+	rewindLabel := map[string]string{mlremediate.LabelComponent: mlremediate.ComponentRewind}
+	rewindEnv := map[string]string{mlremediate.EnvResumeFrom: "/ckpt/m.json", mlremediate.EnvResumeAttempt: "2", mlremediate.EnvSkipData: "200:250"}
+	allowed("apply a rewind's ConfigMap", apply("research", "forge-rewind-train", rewindLabel, rewindEnv))
+	allowed("re-apply it", apply("research", "forge-rewind-train", rewindLabel, map[string]string{mlremediate.EnvResumeFrom: "/ckpt/n.json"}))
+	denied("another key", apply("research", "forge-rewind-train", rewindLabel, map[string]string{"AWS_SECRET_ACCESS_KEY": "x"}))
+	denied("another name", apply("research", "app-config", rewindLabel, rewindEnv))
+	denied("without the label", apply("research", "forge-rewind-other", nil, rewindEnv))
+	denied("outside the declared namespaces", apply("other", "forge-rewind-train", rewindLabel, rewindEnv))
+	denied("take over a ConfigMap that is not a rewind's", apply("research", "forge-rewind-squat", rewindLabel, rewindEnv))
+	denied("delete a ConfigMap that is not a rewind's", ex.CoreV1().ConfigMaps("research").Delete(ctx, "app", metav1.DeleteOptions{}))
+	if _, err := ex.CoreV1().ConfigMaps("research").Get(ctx, "app", metav1.GetOptions{}); !apierrors.IsForbidden(err) {
+		t.Errorf("read another ConfigMap: %v, want forbidden (no get granted)", err)
+	}
+	allowed("delete a rewind's ConfigMap", ex.CoreV1().ConfigMaps("research").Delete(ctx, "forge-rewind-train", metav1.DeleteOptions{}))
+
 	js, _ := adminDyn.Resource(gvrJobSet).Namespace("research").Get(ctx, "train", metav1.GetOptions{})
 	if got := js.GetAnnotations(); got["forge.dev/remediation"] != "act-1" || got["keep"] != "me" {
 		t.Errorf("JobSet annotations = %v", got)

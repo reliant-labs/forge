@@ -8,10 +8,12 @@ import platform
 import sys
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, Mapping, Optional, Union
+from typing import Any, Dict, Iterator, Mapping, Optional, Tuple, Union
 
 from . import _attrs as A
-from ._checkpoint import CheckpointStore
+from ._checkpoint import CheckpointStore, skip_data_range
+from ._dump import ATTR_DUMP_FILES, ATTR_DUMP_REQUEST, EVENT_DUMP, Dump, DumpWatcher
+from ._dump import config_from_env as dump_config
 from ._ledger import config_from_env as ledger_config
 from ._identity import Identity, resolve
 from ._setup import Instruments, Providers, emit_log, resolve_providers
@@ -40,6 +42,7 @@ class Run:
         checkpoint_root: Union[str, os.PathLike, None] = None,
         on_stale: str = "raise",
         ledger: Optional[str] = None,
+        dump_requests: Optional[str] = None,
     ) -> None:
         self.identity = identity
         self._providers = providers
@@ -68,6 +71,13 @@ class Run:
             # Raise EPOCH now, before the first step: from here on every
             # older attempt's publish is fenced.
             self._checkpoints = self._make_store()
+        # Dump requests from forge's remediation executor (_dump.py): watched
+        # only inside a pod, resolved now so a bad mode fails init.
+        self._dumps: Optional[DumpWatcher] = None
+        cfg = dump_config(dump_requests, str(checkpoint_root) if checkpoint_root else None)
+        if cfg is not None:
+            self._dumps = DumpWatcher(cfg, identity.rank, on_dump=self._record_dump)
+            self._dumps.start()
 
     # -- attributes ----------------------------------------------------------
 
@@ -155,6 +165,16 @@ class Run:
                 continue
         emit_log(self._logger, A.EVENT_TRAIN_STEP, body, self._log_attrs({A.ML_TRAIN_STEP: int(step)}))
 
+    def _record_dump(self, dump: Dump) -> None:
+        """One ``ml.attempt.dump`` log record per handled dump request, from
+        every rank (each dumps its own process)."""
+        emit_log(
+            self._logger,
+            EVENT_DUMP,
+            {"request": dump.request, "files": list(dump.files)},
+            self._log_attrs({ATTR_DUMP_REQUEST: dump.request, ATTR_DUMP_FILES: list(dump.files)}),
+        )
+
     def add_tokens(self, n: int) -> None:
         self._instruments.tokens.add(int(n), self._point_attrs())
 
@@ -212,6 +232,16 @@ class Run:
 
     # -- checkpoints ---------------------------------------------------------
 
+    @property
+    def skip_data(self) -> Optional[Tuple[int, int]]:
+        """The steps whose data this attempt skips, ``(from, to)``: after
+        resuming from the checkpoint at step ``from``, advance the data
+        iterator past what steps from+1 through ``to`` consumed, then train on.
+        Set by ML remediation's rewind past a loss spike
+        (``FORGE_SKIP_DATA``, for the attempt ``FORGE_RESUME_ATTEMPT``
+        names); None otherwise."""
+        return skip_data_range(self.identity.attempt)
+
     def _make_store(self) -> CheckpointStore:
         return CheckpointStore(
             self._checkpoint_root,  # type: ignore[arg-type]
@@ -251,6 +281,8 @@ class Run:
         if self._closed:
             return
         self._closed = True
+        if self._dumps is not None:
+            self._dumps.stop()
         if self._checkpoints is not None:
             self._checkpoints.end(exit_kind, exit_detail)
         self.flush()
@@ -309,6 +341,7 @@ def init(
     step_span_every: int = 100,
     on_stale: str = "raise",
     ledger: Optional[str] = None,
+    dump_requests: Optional[str] = None,
     tracer_provider: Any = None,
     meter_provider: Any = None,
     logger_provider: Any = None,
@@ -326,7 +359,11 @@ def init(
     ``ledger`` (``auto``, ``required`` or ``off``; default
     ``FORGE_ML_LEDGER``, else ``auto``) says how checkpoints use the
     training-run ledger when ``FORGE_ML_LEDGER_URL`` and
-    ``FORGE_ML_LEDGER_TOKEN_FILE`` configure one."""
+    ``FORGE_ML_LEDGER_TOKEN_FILE`` configure one. ``dump_requests`` (``auto``
+    or ``off``; default ``FORGE_ML_DUMP_REQUESTS``, else ``auto``) watches
+    this pod's Events for forge's remediation executor's dump requests and
+    dumps the stacks and the NCCL flight recorder when one arrives (only
+    inside a Kubernetes pod; see ``reliant_forge.train._dump``)."""
     ident = resolve(run_id=run_id, attempt=attempt, world_size=world_size, rank=rank)
     resource = {A.ML_RUN_ID: ident.run_id, A.ML_ATTEMPT: ident.attempt, A.ML_WORLD_SIZE: ident.world_size}
     providers = resolve_providers(resource, configure, tracer_provider, meter_provider, logger_provider)
@@ -341,6 +378,7 @@ def init(
         checkpoint_root=checkpoint_root,
         on_stale=on_stale,
         ledger=ledger,
+        dump_requests=dump_requests,
     )
     if total_steps is not None:
         run.set_total_steps(total_steps)

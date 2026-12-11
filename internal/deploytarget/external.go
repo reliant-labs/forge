@@ -231,10 +231,10 @@ type ExternalArtifact struct {
 }
 
 // AddressedByVersion reports a workload whose release identity is its
-// artifact's version rather than an image digest: no image is pinned, and the
+// artifact's version rather than an image digest: no image is declared, and the
 // release names an artifact with a version.
 func (s ExternalSpec) AddressedByVersion() bool {
-	return s.Digest() == "" && s.Artifact != nil && s.Artifact.Version != ""
+	return s.Image == "" && s.Artifact != nil && s.Artifact.Version != ""
 }
 
 // Digest is the sha256 digest Image pins, "" when it pins none.

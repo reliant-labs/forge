@@ -109,6 +109,10 @@ type Executor struct {
 	// eligible by the clock alone, so a quiet cluster, or an executor with
 	// no control plane, must still replan once the deadline passes.
 	Replan time.Duration
+	// Ledger is the training-run ledger a loss spike's rewind reads its
+	// candidates from and records and fences through first; nil plans no
+	// rewind from the ledger and fails one in act.
+	Ledger Ledger
 
 	trigger  chan struct{}
 	recorder Recorder
@@ -124,12 +128,27 @@ type Executor struct {
 	// Act mode's state (act.go).
 	resumes    map[string]*pendingResume
 	failedSeen map[string]bool
+	// notesSeen are the plan notes already logged.
+	notesSeen  map[string]bool
 	halted     bool
 	haltReason string
 	cpSawHalt  bool
 	workFresh  bool
 	resumedAt  time.Time
+
+	// The ledger's published checkpoints, by run UID, and when read.
+	ledgerCache map[string]cachedCheckpoints
 }
+
+// cachedCheckpoints is one run's published checkpoints as last read.
+type cachedCheckpoints struct {
+	at  time.Time
+	cps []mlremediate.Checkpoint
+}
+
+// checkpointsTTL is how long a run's checkpoint list is reused between
+// plans: a rewind target older than a checkpoint interval is still fenced.
+const checkpointsTTL = 30 * time.Second
 
 // NeedLeaderElection makes the manager start the executor on the leader
 // only.
@@ -391,12 +410,56 @@ func (e *Executor) Input(ctx context.Context) (mlremediate.Input, error) {
 		in.Pods = append(in.Pods, PodOf(p))
 	}
 	e.mu.Lock()
+	var spiked []string
 	for _, s := range e.signals {
-		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt})
+		in.Findings = append(in.Findings, mlremediate.Finding{ID: s.FindingID, RuleID: s.RuleID, Node: s.Node, ObservedAt: s.ObservedAt,
+			RunUID: s.RunUID, Rank: s.Rank, Pod: s.Pod, Since: s.Since, Step: int64(s.Step)})
+		if s.RuleID == mlremediate.RuleLossSpike && s.RunUID != "" {
+			spiked = append(spiked, s.RunUID)
+		}
 	}
 	in.Recent = e.recentLocked(in.Now)
 	e.mu.Unlock()
+	in.Checkpoints = e.ledgerCheckpoints(ctx, spiked, in.Now)
 	return in, nil
+}
+
+// ledgerCheckpoints reads the published checkpoints of each spiked run from
+// the ledger, reusing a list read within checkpointsTTL. A run whose list
+// cannot be read gets none: the planner notes it has nothing to rewind to.
+func (e *Executor) ledgerCheckpoints(ctx context.Context, runs []string, now time.Time) map[string][]mlremediate.Checkpoint {
+	if e.Ledger == nil || len(runs) == 0 {
+		return nil
+	}
+	out := map[string][]mlremediate.Checkpoint{}
+	for _, uid := range runs {
+		e.mu.Lock()
+		c, ok := e.ledgerCache[uid]
+		e.mu.Unlock()
+		if ok && now.Sub(c.at) < checkpointsTTL {
+			out[uid] = c.cps
+			continue
+		}
+		got, err := e.Ledger.Checkpoints(ctx, uid)
+		if err != nil {
+			if !errors.Is(err, ErrOffline) {
+				e.Log.Error(err, "read the run's published checkpoints", "run", uid)
+			}
+			continue
+		}
+		cps := make([]mlremediate.Checkpoint, 0, len(got))
+		for _, g := range got {
+			cps = append(cps, g.Checkpoint())
+		}
+		e.mu.Lock()
+		if e.ledgerCache == nil {
+			e.ledgerCache = map[string]cachedCheckpoints{}
+		}
+		e.ledgerCache[uid] = cachedCheckpoints{at: now, cps: cps}
+		e.mu.Unlock()
+		out[uid] = cps
+	}
+	return out
 }
 
 // NodeOf is what the planner reads of a Node, as `forge ml remediation
@@ -417,7 +480,7 @@ func NodeOf(n *corev1.Node) mlremediate.Node {
 // PodOf is what the planner reads of a Pod.
 func PodOf(p *corev1.Pod) mlremediate.Pod {
 	out := mlremediate.Pod{Namespace: p.Namespace, Name: p.Name, UID: string(p.UID), Node: p.Spec.NodeName,
-		Phase: string(p.Status.Phase), Labels: p.Labels}
+		Phase: string(p.Status.Phase), Labels: p.Labels, Created: p.CreationTimestamp.Time}
 	for _, o := range p.OwnerReferences {
 		out.Owners = append(out.Owners, mlremediate.Owner{Kind: o.Kind, Name: o.Name, UID: string(o.UID)})
 	}
@@ -435,6 +498,7 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 		return err
 	}
 	res := mlremediate.Plan(in)
+	e.logNotes(res.Notes)
 	if e.Policy.Mode == mlremediate.ModeAct {
 		e.act(ctx, res, in.Now)
 		return nil
@@ -443,6 +507,25 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 		e.Emit(ctx, r)
 	}
 	return nil
+}
+
+// logNotes logs each plan note once (why a trigger was not planned).
+func (e *Executor) logNotes(notes []string) {
+	e.mu.Lock()
+	var fresh []string
+	if e.notesSeen == nil {
+		e.notesSeen = map[string]bool{}
+	}
+	for _, n := range notes {
+		if !e.notesSeen[n] {
+			e.notesSeen[n] = true
+			fresh = append(fresh, n)
+		}
+	}
+	e.mu.Unlock()
+	for _, n := range fresh {
+		e.Log.Info("plan note", "note", n)
+	}
 }
 
 // proposals are a plan's reports when nothing is carried out: each action

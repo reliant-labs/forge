@@ -43,7 +43,14 @@ func (p *Plan) Apply(ctx context.Context, run vulnscan.Runner) error {
 	sort.SliceStable(order, func(i, j int) bool { return groups[order[i]][0].rank < groups[order[j]][0].rank })
 	for _, m := range order {
 		bs := groups[m]
-		cmds, edits, err := applyManifest(ctx, run, bs)
+		var cmds [][]string
+		var edits []string
+		var err error
+		if bs[0].eco == EcosystemActions {
+			cmds, edits, err = p.applyActions(ctx, run, bs)
+		} else {
+			cmds, edits, err = applyManifest(ctx, run, bs)
+		}
 		for _, b := range bs {
 			b.done = &Bump{Ecosystem: b.eco, Manifest: b.manifest, Package: b.pkg, From: b.from, To: b.to, Direct: b.direct, Commands: cmds, Edits: edits}
 			if err != nil {

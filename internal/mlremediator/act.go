@@ -2,6 +2,8 @@ package mlremediator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +56,10 @@ const (
 	ReasonAwaitApproval = "awaiting_approval"
 	ReasonHalted        = "halted"
 	ReasonResumeTimeout = "resume_timeout"
+	// ReasonDumpRequested is an applied dump's reason: the request is
+	// recorded (an Event on each of the run's pods, reason ForgeRemediation,
+	// action dump), never carried out by the executor.
+	ReasonDumpRequested = "dump_requested: record-only, the executor never execs into a pod"
 	// ReasonAwaitCordon is a replace whose planned cordon has not taken
 	// effect yet (it waits for approval, or its patch failed).
 	ReasonAwaitCordon = "awaiting_cordon"
@@ -204,9 +210,9 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 			return
 		}
 	}
-	// resume changes nothing on the cluster, so it spends no budget (the
-	// planner does not count it either).
-	if a.Do != mlremediate.DoResume && !e.spendBudget(now) {
+	// resume and dump change nothing on the cluster, so they spend no
+	// budget (the planner does not count them either).
+	if a.Do != mlremediate.DoResume && a.Do != mlremediate.DoDump && !e.spendBudget(now) {
 		// The planner counted the same record, so this is a race with an
 		// action applied since: treat it as the cap.
 		e.emitOnce(ctx, a, TransitionSuppressed, ReasonBudget, now)
@@ -229,16 +235,28 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 			e.emitFailed(ctx, a, ReasonNodeSchedulable, now)
 			return
 		}
+	case mlremediate.DoRestartWorkers:
+		err = e.restartWorkers(ctx, a)
+	case mlremediate.DoDump:
+		err = e.requestDump(ctx, a, now)
 	case mlremediate.DoResume:
+		// A resume waits for its own run's restart: the replace of the
+		// run on this node, else the run's restart_workers.
 		replaceID := ""
-		if rep, ok := planned[plannedKey(mlremediate.DoReplace, a.Subject.Name, a.Run)]; ok {
-			if !e.wasApplied(rep.ID) {
-				return // waits for its own run's replace
+		restart, ok := planned[plannedKey(mlremediate.DoReplace, a.Subject.Name, a.Run)]
+		if !ok {
+			restart, ok = planned[plannedKey(mlremediate.DoRestartWorkers, a.Subject.Name, a.Run)]
+		}
+		if ok {
+			if !e.wasApplied(restart.ID) {
+				return
 			}
-			replaceID = rep.ID
+			replaceID = restart.ID
 		}
 		e.queueResume(a, replaceID, now)
 		return
+	case mlremediate.DoRewind:
+		err = e.rewind(ctx, a)
 	default:
 		return
 	}
@@ -246,8 +264,12 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 		e.emitFailed(ctx, a, err.Error(), now)
 		return
 	}
-	e.emitOnce(ctx, a, TransitionApplied, "", now)
-	if a.Do == mlremediate.DoReplace {
+	reason := ""
+	if a.Do == mlremediate.DoDump {
+		reason = ReasonDumpRequested
+	}
+	e.emitOnce(ctx, a, TransitionApplied, reason, now)
+	if a.Do == mlremediate.DoReplace || a.Do == mlremediate.DoRestartWorkers {
 		// Keep recovery pending even if its approval arrives after the
 		// deleted pods disappear from the planner's input.
 		e.mu.Lock()
@@ -347,6 +369,82 @@ func (e *Executor) replace(ctx context.Context, a mlremediate.Action) error {
 	return nil
 }
 
+// restartWorkers deletes the pods of the run's current attempt, so JobSet's
+// failure policy restarts the gang (a hang the failure policy cannot see).
+// It deletes only the pods the plan saw, by UID, as replace does: a pod of a
+// later attempt, one recreated under a planned name (a new UID), or another
+// run's pod is never touched.
+func (e *Executor) restartWorkers(ctx context.Context, a mlremediate.Action) error {
+	if a.Run == nil {
+		return fmt.Errorf("restart_workers without a run")
+	}
+	if done, err := e.jobSetMarked(ctx, a); err == nil && done {
+		return nil
+	}
+	if len(a.PodRefs) != len(a.Pods) {
+		return fmt.Errorf("restart_workers without the planned pods' UIDs: nothing deleted")
+	}
+	grace := replaceGrace
+	for _, ref := range a.PodRefs {
+		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("get pod %s: %w", ref.Name, err)
+		}
+		if ref.UID == "" || string(pod.UID) != ref.UID || !podOfRun(pod, *a.Run) {
+			continue // not the pod the plan named: gone, restarted, or another pod under its name
+		}
+		uid := pod.UID
+		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, ref.Name, metav1.DeleteOptions{
+			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			return fmt.Errorf("delete pod %s: %w", ref.Name, err)
+		}
+	}
+	return nil
+}
+
+// requestDump records a flight-recorder dump request: an Event on each of
+// the run's pods (reason ForgeRemediation, action dump). It changes nothing
+// in the pods: PyTorch's on-demand trigger (TORCH_NCCL_DEBUG_INFO_PIPE_FILE)
+// is a named pipe inside the rank's container, which only pods/exec or a
+// volume the executor does not hold could reach. The ranks dump on their own
+// NCCL timeout (TORCH_NCCL_DUMP_ON_TIMEOUT), and the training SDK may watch
+// these Events to dump on request.
+func (e *Executor) requestDump(ctx context.Context, a mlremediate.Action, now time.Time) error {
+	if a.Run == nil {
+		return fmt.Errorf("dump without a run")
+	}
+	at := metav1.NewTime(now)
+	for _, name := range a.Pods {
+		sum := sha256.Sum256([]byte(a.ID + "\x00" + name))
+		ev := &corev1.Event{
+			ObjectMeta: metav1.ObjectMeta{Name: "forge-remediation-dump." + hex.EncodeToString(sum[:])[:24], Namespace: a.Run.Namespace,
+				Annotations: map[string]string{mlremediate.AnnotationRemediation: a.ID, AnnotationDumpRequest: a.ID}},
+			InvolvedObject:      corev1.ObjectReference{Kind: "Pod", Name: name, Namespace: a.Run.Namespace, APIVersion: "v1"},
+			Reason:              EventReason,
+			Message:             "flight-recorder dump requested by " + a.ID + ": " + a.Reason,
+			Type:                corev1.EventTypeNormal,
+			Source:              corev1.EventSource{Component: EventSource},
+			ReportingController: "forge.dev/" + EventSource,
+			ReportingInstance:   EventSource,
+			Action:              mlremediate.DoDump,
+			FirstTimestamp:      at,
+			LastTimestamp:       at,
+			Count:               1,
+		}
+		if len(ev.Message) > 1024 {
+			ev.Message = ev.Message[:1024]
+		}
+		if _, err := e.Kube.CoreV1().Events(a.Run.Namespace).Create(ctx, ev, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("record the dump request on pod %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
 // podOfRun says whether a live pod still belongs to the planned run: a
 // JobSet's pod by its UID label at the planned attempt or before, a plain
 // Job's by its owner's UID.
@@ -387,10 +485,10 @@ func (e *Executor) queueResume(a mlremediate.Action, replaceID string, now time.
 }
 
 // restoreResumesLocked rebuilds the resumes pending when the executor last
-// stopped, from the replayed record: every applied replace of a rule that
-// declares resume whose resume was neither applied nor timed out. Once
-// replace deleted the run's pods the plan no longer names the run on the
-// faulty node, so without this a restart or a leader change would lose
+// stopped, from the replayed record: every applied replace or
+// restart_workers of a rule that declares resume whose resume was neither
+// applied nor timed out. Once it deleted the run's pods the plan no longer
+// names that attempt, so without this a restart or a leader change would lose
 // the recovery check, its timeout and the JobSet's completion mark. The
 // resume keeps the replace's time as its start. Restoring authorizes
 // nothing: a resume of a rule with approve = True completes only on its own
@@ -404,7 +502,8 @@ func (e *Executor) restoreResumesLocked() {
 		}
 	}
 	for _, r := range e.history {
-		if r.Transition != TransitionApplied || r.Action.Do != mlremediate.DoReplace || r.Action.Run == nil || !e.ruleResumes(r.Action.On) {
+		restart := r.Action.Do == mlremediate.DoReplace || r.Action.Do == mlremediate.DoRestartWorkers
+		if r.Transition != TransitionApplied || !restart || r.Action.Run == nil || !e.ruleResumes(r.Action.On) {
 			continue
 		}
 		res := mlremediate.ResumeFor(e.Policy.Cluster, r.Action)
@@ -619,6 +718,128 @@ func (e *Executor) markJobSet(ctx context.Context, a mlremediate.Action, id stri
 	patch, _ := json.Marshal(ops)
 	_, err = e.Dynamic.Resource(gvrJobSet).Namespace(a.Run.Namespace).Patch(ctx, a.Run.Name, types.JSONPatchType, patch, metav1.PatchOptions{})
 	return err
+}
+
+// ── rewind (slice 7) ──────────────────────────────────────────────────
+
+// rewind carries out a loss spike's rewind, in this order so the fence holds
+// before anything restarts:
+//
+//  1. the JobSet is still the run the plan named (its UID);
+//  2. the ledger records the rewind and fences the rewound attempt
+//     (RewindMlRun): from that commit on, a publish of the old attempt is
+//     refused, so a worker still running cannot publish past the spike;
+//  3. the ConfigMap forge-rewind-<JobSet> (owned by the JobSet, labelled
+//     forge.dev/component=ml-rewind) carries FORGE_RESUME_FROM, the attempt
+//     it applies to and FORGE_SKIP_DATA, which the run's pod template loads
+//     with envFrom (optional), so the next attempt's workers read them;
+//  4. the pods of the rewound attempt are deleted, so JobSet's failure
+//     policy restarts the gang as the next attempt.
+//
+// Every step is idempotent: the ledger answers a retried action id the
+// same, the ConfigMap is applied server-side, and a pod of a later attempt
+// is never deleted.
+func (e *Executor) rewind(ctx context.Context, a mlremediate.Action) error {
+	if a.Run == nil || a.Rewind == nil {
+		return fmt.Errorf("rewind without a run or a checkpoint")
+	}
+	if e.Ledger == nil {
+		return fmt.Errorf("no control plane: a rewind is recorded and fenced on the training-run ledger before the run restarts")
+	}
+	if e.Dynamic == nil {
+		return fmt.Errorf("no dynamic client to read the JobSet")
+	}
+	js, err := e.Dynamic.Resource(gvrJobSet).Namespace(a.Run.Namespace).Get(ctx, a.Run.Name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("get the JobSet: %w", err)
+	}
+	if string(js.GetUID()) != a.Run.UID {
+		return fmt.Errorf("JobSet %s/%s is another run now (uid %s, want %s)", a.Run.Namespace, a.Run.Name, js.GetUID(), a.Run.UID)
+	}
+	rw := *a.Rewind
+	got, err := e.Ledger.Rewind(ctx, RewindRequest{ActionID: a.ID, RunID: a.Run.UID, PhaseKey: rw.Checkpoint.PhaseKey,
+		FromAttempt: rw.FromAttempt, CheckpointID: rw.Checkpoint.ID, SpikeStep: Int64(rw.SpikeStep), SkipData: rw.SkipData,
+		Namespace: a.Run.Namespace})
+	if err != nil {
+		return fmt.Errorf("record the rewind on the ledger: %w", err)
+	}
+	// The ledger's answer is authoritative: its checkpoint and attempt. A
+	// retried action id is answered with the rewind it first recorded, even
+	// when this plan saw a newer attempt (a partial restart the JobSet
+	// already turned into the next attempt): the attempt it opened is
+	// got.Attempt, so the one rewound is got.Attempt - 1 (1-based), restart
+	// attempt got.Attempt - 2.
+	if got.Attempt < 2 {
+		return fmt.Errorf("the ledger's rewind names attempt %d, not an attempt after a rewound one: nothing restarted", got.Attempt)
+	}
+	if got.Checkpoint.CheckpointID != "" {
+		rw.Checkpoint = got.Checkpoint.Checkpoint()
+	}
+	rw.FromAttempt = got.Attempt - 1
+	a.Rewind = &rw
+	if err := e.applyRewindConfigMap(ctx, a, js.GetName(), js.GetUID()); err != nil {
+		return err
+	}
+	return e.restartAttempt(ctx, a, rw.FromAttempt-1)
+}
+
+// applyRewindConfigMap writes the env the rewound attempt's workers read,
+// server-side applied, owned by the JobSet so it goes with the run.
+func (e *Executor) applyRewindConfigMap(ctx context.Context, a mlremediate.Action, jobset string, uid types.UID) error {
+	ctrl := false
+	cm := map[string]any{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]any{
+			"name":        mlremediate.RewindConfigMapName(jobset),
+			"namespace":   a.Run.Namespace,
+			"labels":      map[string]string{mlremediate.LabelComponent: mlremediate.ComponentRewind},
+			"annotations": map[string]string{mlremediate.AnnotationRemediation: a.ID},
+			"ownerReferences": []map[string]any{{"apiVersion": gvrJobSet.GroupVersion().String(), "kind": "JobSet",
+				"name": jobset, "uid": string(uid), "controller": ctrl}},
+		},
+		"data": mlremediate.RewindEnv(a),
+	}
+	body, _ := json.Marshal(cm)
+	force := true
+	if _, err := e.Kube.CoreV1().ConfigMaps(a.Run.Namespace).Patch(ctx, mlremediate.RewindConfigMapName(jobset), types.ApplyPatchType, body,
+		metav1.PatchOptions{FieldManager: LeaseName, Force: &force}); err != nil {
+		return fmt.Errorf("write the rewind's ConfigMap: %w", err)
+	}
+	return nil
+}
+
+// restartAttempt deletes the run's pods of the rewound attempt, so JobSet
+// restarts the gang as the next attempt. attempt is the JobSet restart
+// attempt (0-based) the ledger fenced, never the plan's: a pod is deleted
+// only when it is one the plan saw (its UID, as a precondition) and is
+// still of the run at exactly that attempt, so a retry after a partial
+// restart never deletes the attempt the rewind started.
+func (e *Executor) restartAttempt(ctx context.Context, a mlremediate.Action, attempt int) error {
+	if len(a.PodRefs) != len(a.Pods) {
+		return fmt.Errorf("rewind without the planned pods' UIDs: nothing deleted")
+	}
+	grace := mlremediate.RewindGraceSeconds
+	for _, ref := range a.PodRefs {
+		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("get pod %s: %w", ref.Name, err)
+		}
+		if ref.UID == "" || string(pod.UID) != ref.UID || pod.DeletionTimestamp != nil ||
+			pod.Labels[mlremediate.LabelJobSetUID] != a.Run.UID || pod.Labels[mlremediate.LabelRestartAttempt] != strconv.Itoa(attempt) {
+			continue // gone, going, another pod under its name, or not of the rewound attempt
+		}
+		uid := pod.UID
+		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, ref.Name, metav1.DeleteOptions{
+			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			return fmt.Errorf("delete pod %s: %w", ref.Name, err)
+		}
+	}
+	return nil
 }
 
 // ── the halt (R7) ─────────────────────────────────────────────────────

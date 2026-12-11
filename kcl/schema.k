@@ -9416,7 +9416,7 @@ schema SecretRoller:
     change patches the pod template's `forge.dev/secret-rolled` annotation,
     which rolls the workload the way `kubectl rollout restart` does. The first
     pass only records the versions: a deploy never rolls twice. It writes
-    under its own field manager, so neither a forge deploy nor Flux takes the
+    under its own field manager, so neither `forge env deploy` nor Flux takes the
     annotation back. Nothing watches Secrets cluster-wide.
 
     A rotation therefore reaches the pods within the ExternalSecret's

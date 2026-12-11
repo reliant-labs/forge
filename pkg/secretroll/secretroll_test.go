@@ -153,7 +153,13 @@ func workload(name, follow string) map[string]any {
 func (w *rollerWorld) run() (string, error) {
 	w.t.Helper()
 	cmd := exec.Command("sh", "-c", Script)
-	cmd.Env = append(os.Environ(), "ROLL_NAMESPACE=app", "FAKE_KUBECTL_DIR="+w.dir, "PATH="+filepath.Join(w.dir, "bin")+":"+os.Getenv("PATH"))
+	cmd.Env = cmd.Environ()
+	for i, entry := range cmd.Env {
+		if path, ok := strings.CutPrefix(entry, "PATH="); ok {
+			cmd.Env[i] = "PATH=" + filepath.Join(w.dir, "bin") + ":" + path
+		}
+	}
+	cmd.Env = append(cmd.Env, "ROLL_NAMESPACE=app", "FAKE_KUBECTL_DIR="+w.dir)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

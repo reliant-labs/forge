@@ -173,16 +173,29 @@ func packageJSONHasWorkspaces(path string) bool {
 	return w != "" && w != "null" && w != "[]" && w != "{}"
 }
 
-// dedupeUnitNames makes every unit's name unique (two directories that
-// normalize to one label), appending -2, -3, ….
+// dedupeUnitNames makes names and their KCL identifiers unique, appending
+// -2, -3, … without taking another unit's original name or identifier.
 func dedupeUnitNames(units []buildUnit) {
-	seen := map[string]int{}
+	reservedNames, reservedIdents := map[string]bool{}, map[string]bool{}
+	for _, u := range units {
+		reservedNames[u.Name] = true
+		reservedIdents[workloadIdent(u.Name)] = true
+	}
+	usedNames, usedIdents := map[string]bool{}, map[string]bool{}
 	for i := range units {
-		n := units[i].Name
-		seen[n]++
-		if seen[n] > 1 {
-			units[i].Name = fmt.Sprintf("%s-%d", n, seen[n])
+		base := units[i].Name
+		name := base
+		if usedNames[name] || usedIdents[workloadIdent(name)] {
+			for suffix := 2; ; suffix++ {
+				name = fmt.Sprintf("%s-%d", base, suffix)
+				if !reservedNames[name] && !reservedIdents[workloadIdent(name)] {
+					break
+				}
+			}
 		}
+		units[i].Name = name
+		usedNames[name], usedIdents[workloadIdent(name)] = true, true
+		reservedNames[name], reservedIdents[workloadIdent(name)] = true, true
 	}
 }
 

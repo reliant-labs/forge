@@ -185,7 +185,7 @@ func anyNextSteps(root string, det anyDetection, written bool) []string {
 			lines = append(lines, "      "+l)
 		}
 	}
-	step(cli+" obs tokens create "+env, "an ingest token for the app's OTEL_* variables, so it sends telemetry (shown once; store it as a secret)")
+	step(cli+" obs tokens create "+env+" --name app", "an ingest token for the app's OTEL_* variables, so it sends telemetry (shown once; store it as a secret)")
 	step(cli+" obs check "+env+" --release \"$VERSION\" --wait", "its verdict: exit 0 good, 1 regressed, 2 not proven, 8 too early")
 	step(cli+" skill load deploy/external", "hooks, when you want forge to drive a unit's deploy tool; deploy/record for every CI")
 	return lines

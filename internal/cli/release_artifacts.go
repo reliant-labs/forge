@@ -365,8 +365,9 @@ func goSumHashes(path string) map[string]string {
 // observes — so a URL here could only come from scraping a workflow file or
 // from a new declaration, and inventing either would make the ledger assert
 // something it did not derive. Naming the artifact and its hash is strictly
-// better than not naming it at all; closing the gap needs a publish
-// destination declared in KCL, which is a separate change.
+// better than not naming it at all. A build's declared `outputs` can name
+// it (BuildOutput.uri_cmd, release_outputs_stamp.go); a build variant has no
+// such declaration yet.
 func harvestFileArtifacts(projectDir, outputDir string, entities *KCLEntities) map[string]release.Artifact {
 	out := map[string]release.Artifact{}
 	if entities == nil {

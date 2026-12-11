@@ -428,7 +428,7 @@ func validateNewArgs(kindFlag, bufPlugins, binaryMode string, serviceNames, fron
 		return "", "", "", cliutil.UserErr("forge project new",
 			fmt.Sprintf("invalid --kind %q: valid values are service, cli, library, site, app, observe, any", kindFlag),
 			"",
-			"pass --kind=service for a Connect-RPC server, --kind=cli for a Cobra binary, --kind=library for a pure Go module, or --kind=site for a static site with no backend")
+			"pass --kind=service for a Connect-RPC server, --kind=cli for a Cobra binary, --kind=library for a pure Go module, --kind=site for a static site with no backend, or --kind=app --in-place to adopt an existing app in any language from its Dockerfile")
 	}
 
 	// Validate --buf-plugins. Default 'local' (no BSR auth required); the

@@ -2,7 +2,7 @@
 Negative test — a later-slice trigger names its slice.
 """
 
-# expect: ships in slice 6 of docs/proposals/ml-remediation.md
+# expect: ships in slice 7 of docs/proposals/ml-remediation.md
 
 import forge
 
@@ -14,6 +14,6 @@ output = forge.render(forge.Bundle {
     cluster_target = _gpu
     ml_stacks = [forge.MLStack {
         cluster = _gpu
-        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "hang", do = ["resume"]}]}
+        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "loss_spike", do = ["resume"]}]}
     }]
 })

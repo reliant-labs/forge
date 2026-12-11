@@ -98,6 +98,57 @@ func TestNewAny_WritesDeclarationsNotGo(t *testing.T) {
 	}
 }
 
+func TestNewUnits_NameCollisions(t *testing.T) {
+	for _, kind := range []string{"any", "observe"} {
+		t.Run(kind, func(t *testing.T) {
+			root := writeAppTree(t, map[string]string{
+				"foo/package.json":           `{}`,
+				"foo-2/package.json":         `{}`,
+				"foo_/package.json":          `{}`,
+				"foo__/package.json":         `{}`,
+				"migrate/package.json":       `{}`,
+				"migrate-app/package.json":   `{}`,
+				"migrate-app-2/package.json": `{}`,
+			})
+			units, _ := detectUnits(root, "shop")
+			want := []string{"foo", "foo-2", "foo-3", "foo-4", "migrate", "migrate-app-3", "migrate-app-2"}
+			var names []string
+			idents := map[string]bool{}
+			for _, u := range units {
+				names = append(names, u.Name)
+				id := workloadIdent(u.Name)
+				if idents[id] {
+					t.Errorf("duplicate KCL identifier %q", id)
+				}
+				idents[id] = true
+			}
+			if !slices.Equal(names, want) {
+				t.Fatalf("names = %v, want %v", names, want)
+			}
+			if err := runProjectNew(t, root, "--in-place", "--kind", kind, "--name", "shop", "--envs", "prod"); err != nil {
+				t.Fatal(err)
+			}
+			file := "deploy/envs/prod.yaml"
+			if kind == "any" {
+				file = "deploy/kcl/workloads.k"
+			}
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range want {
+				needle := `- name: "` + name + `"`
+				if kind == "any" {
+					needle = "\n" + workloadIdent(name) + " = fw.Workload {\n    name = \"" + name + "\"\n"
+				}
+				if n := strings.Count(string(raw), needle); n != 1 {
+					t.Errorf("%s contains %q %d times, want once", file, needle, n)
+				}
+			}
+		})
+	}
+}
+
 func TestAnyNextStepsArePasteable(t *testing.T) {
 	root := polyglotRepo(t)
 	det := detectAny(root, "shop", []string{"staging", "prod"})

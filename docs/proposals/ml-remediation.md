@@ -313,7 +313,13 @@ container, reachable only through `pods/exec` or a volume the executor does
 not hold, so the executor records the request as an Event on each of the
 run's pods (annotation `forge.dev/remediation-dump-request`) for a training
 SDK to honour, and the ranks dump on their own NCCL timeout
-(`TORCH_NCCL_DUMP_ON_TIMEOUT`).
+(`TORCH_NCCL_DUMP_ON_TIMEOUT`). forge's Python SDK honours it:
+`reliant_forge.train` polls its own pod's Events and, per request, dumps
+every thread's Python stack and the NCCL flight recorder from inside the
+process (writing the debug pipe itself, or
+`torch._C._distributed_c10d._dump_nccl_trace()`), recorded as an
+`ml.attempt.dump` log record (`sdk/python` README, "Dump requests"). The
+training pod's ServiceAccount needs `events: list` in its namespace.
 
 Restarting the whole gang on a JobSet restart is tier C's mechanism made fast
 by spares, which is §4.6's tier B: the nodes are warm, images are cached and

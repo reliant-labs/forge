@@ -279,7 +279,7 @@ _out = forge.render(forge.Bundle {
     control_plane = forge.ControlPlane {endpoint = %q}
     ml_stacks = [forge.MLStack {cluster = _ct, remediation = forge.Remediation {
         %s
-        executor = forge.RemediationExecutor {image = %q}
+        executor = forge.RemediationExecutor {image = %q, org_id = "org-e2e"}
     }}]
 })
 items = [m for m in _out.manifests if (m.metadata.labels and m.metadata.labels["forge.dev/component"] in ["ml-remediation", "ml-remediation-executor"]) or (m.kind == "Namespace" and m.metadata.name in ["forge-ml", "forge-ml-remediation"])]

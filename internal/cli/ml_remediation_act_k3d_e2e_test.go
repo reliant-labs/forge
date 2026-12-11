@@ -22,17 +22,19 @@ import (
 //     restarts with restart-attempt+1 on another node, the JobSet carries
 //     the completion annotation, and applied reports for cordon_node,
 //     replace and resume reach the stub;
+//
 //  2. a storm past max_actions_per_hour (2, spent by step 1): a fault on the
 //     run's new node is suppressed for the budget, the executor halts (its
 //     Lease carries forge.dev/remediation-halted), the suppressed report
 //     reaches the stub, and nothing more changes;
+//
 //  3. an approval round trip: re-rendered with approve = True and resumed by
 //     removing the Lease annotation (the documented manual resume), the
 //     executor proposes and waits; once the stub hands it approvals for this
 //     policy digest it cordons and replaces, reports applied, and the run
 //     restarts again.
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2EMLRemediationExecutorActChaos ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 50m -run TestE2EMLRemediationExecutorActChaos ./internal/cli/
 func TestE2EMLRemediationExecutorActChaos(t *testing.T) {
 	c := newMLRCluster(t, "fmla", 2)
 	cp := startMLRStubCP(t)

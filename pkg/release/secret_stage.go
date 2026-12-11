@@ -89,6 +89,14 @@ const (
 	// the roll happens only after the Secret holds it.
 	AnnotationSecretPins = "forge.dev/secret-pins"
 
+	// AnnotationSecretFollow marks what FOLLOWS a store's latest version
+	// (StoreSource.follow). On an ExternalSecret it lists the followed store
+	// names (comma-joined, sorted), stamped by KCL. On a consumer's pod
+	// template it lists the Secrets it reads that such an ExternalSecret
+	// writes, stamped by Go beside [AnnotationSecretPins]; the secret roller
+	// (pkg/secretroll) rolls exactly the workloads that carry it.
+	AnnotationSecretFollow = "forge.dev/secret-follow"
+
 	// AnnotationSecretSync on an ExternalSecret says whether a deploy waits for
 	// it. Absent means await it: the Secret is something a workload reads, so
 	// no workload is applied until it has synced.

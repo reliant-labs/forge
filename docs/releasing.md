@@ -442,7 +442,15 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   digest. The workflow attaches `forge-ml-remediator.digest` to the release
   and opens the pin pull request `fix(ml): pin the forge-ml-remediator image
 of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
-  it. The pin request goes through the normal pipeline. The executor's
+  it. The pin request goes through the normal pipeline. **A release that
+  changes no executor input opens no pin**: before pinning, the workflow
+  compares this tag with the tag `kcl/base.k` already pins over the
+  executor's inputs (the Go sources of every forge package
+  `cmd/forge-ml-remediator` links, `go.mod`, `go.sum`, the Dockerfile and
+  the build script; never `kcl/base.k` or the version stamp). So the
+  release that ships a pin, which changes only `kcl/base.k`, attaches its
+  digest and pins nothing, and merging a pin never causes another. The
+  executor's
   control-plane RPCs are additive within major 1, so an executor one release
   older than the CLI that rendered it is supported.
 - **Before the first release** `ML_REMEDIATOR_IMAGE` is empty, and a

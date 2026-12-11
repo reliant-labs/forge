@@ -87,6 +87,8 @@ exec "$REAL_GIT" "$@"
 EOF
 chmod +x "$fx/bin/"*
 export PATH="$fx/bin:$PATH" ML_REMEDIATOR_BUILD="$fx/bin/build" STUB_DIGEST="$d_new"
+# The executor's inputs in the throwaway remote: its sources under src/.
+export ML_REMEDIATOR_INPUTS="src/*.go"
 
 fails=0
 fail() { echo "FAIL: $*" >&2; fails=$((fails + 1)); }
@@ -107,17 +109,32 @@ run() {
 called() { grep -q -- "$1" "$CALLS"; }
 output() { grep -qxF -- "$1" "$GITHUB_OUTPUT"; }
 
-# A remote whose main holds an unpinned kcl/base.k, and the release's checkout.
+# A remote whose main holds an unpinned kcl/base.k and the executor's
+# source, tagged v1.2.3, and the release's checkout.
 "$REAL_GIT" init -q --bare "$fx/origin.git"
 "$REAL_GIT" -C "$fx/origin.git" symbolic-ref HEAD refs/heads/main
 "$REAL_GIT" init -q -b main "$fx/seed"
-mkdir -p "$fx/seed/kcl"
+mkdir -p "$fx/seed/kcl" "$fx/seed/src"
 printf '# base\nML_REMEDIATOR_IMAGE: str = ""\n' > "$fx/seed/kcl/base.k"
+printf 'package main\n' > "$fx/seed/src/main.go"
+echo v1.2.3 > "$fx/seed/VERSION"
 "$REAL_GIT" -C "$fx/seed" add -A
 "$REAL_GIT" -C "$fx/seed" commit -q -m base
 "$REAL_GIT" -C "$fx/seed" push -q "$fx/origin.git" main
+# release <tag> [<file> <content>]: commit the change (if any) on the seed's
+# main, push it, and tag it as a release.
+release() {
+  if [ $# -ge 3 ]; then
+    printf '%s\n' "$3" > "$fx/seed/$2"
+    "$REAL_GIT" -C "$fx/seed" commit -q -am "change $2 for $1"
+    "$REAL_GIT" -C "$fx/seed" push -q "$fx/origin.git" HEAD:main
+  fi
+  "$REAL_GIT" -C "$fx/seed" tag "$1"
+  "$REAL_GIT" -C "$fx/seed" push -q "$fx/origin.git" "refs/tags/$1"
+}
+release v1.2.3
+# The clone carries the v1.2.3 tag release pushed.
 "$REAL_GIT" clone -q "file://$fx/origin.git" "$fx/work"
-"$REAL_GIT" -C "$fx/work" tag v1.2.3
 commit="$("$REAL_GIT" -C "$fx/work" rev-parse HEAD)"
 origin_has() { "$REAL_GIT" -C "$fx/origin.git" rev-parse -q --verify "refs/heads/$1" > /dev/null; }
 
@@ -233,6 +250,24 @@ GH_TOKEN="" ML_REMEDIATOR_REMOTE="file://$fx/origin.git" run 1 finish v1.2.4 "$i
 ML_REMEDIATOR_REMOTE="file://$fx/origin.git" run 0 finish v1.2.3 "$ref" false
 grep -q 'already pins' "$fx/err" || fail "re-run: $(cat "$fx/err")"
 ! called '^gh pr create' || fail "a re-run opened a second pin PR"
+
+# 9. Two successive pin-only releases open no pin: v1.2.4 is main once the
+#    v1.2.3 pin merged plus its version stamp, v1.2.5 the next stamp; neither
+#    changes an executor input, so merging a pin never causes another. Both
+#    still attach their digest. v1.2.6 changes the executor and is pinned.
+release v1.2.4 VERSION v1.2.4
+ML_REMEDIATOR_REMOTE="file://$fx/origin.git" run 0 finish v1.2.4 "$image:v1.2.4@$d_new" false
+grep -q 'v1.2.4 changes no executor input since v1.2.3' "$fx/err" || fail "pin-only v1.2.4: $(cat "$fx/err")"
+called '^gh release upload v1.2.4 ' || fail "pin-only v1.2.4 was not attached"
+! called '^gh pr create' && ! origin_has release/ml-remediator-v1.2.4 || fail "pin-only v1.2.4 opened a pin: $(cat "$CALLS")"
+release v1.2.5 VERSION v1.2.5
+ML_REMEDIATOR_REMOTE="file://$fx/origin.git" run 0 finish v1.2.5 "$image:v1.2.5@$d_new" false
+grep -q 'v1.2.5 changes no executor input since v1.2.3' "$fx/err" || fail "pin-only v1.2.5: $(cat "$fx/err")"
+! called '^gh pr create' && ! origin_has release/ml-remediator-v1.2.5 || fail "pin-only v1.2.5 opened a pin: $(cat "$CALLS")"
+release v1.2.6 src/main.go 'package main // changed'
+ML_REMEDIATOR_REMOTE="file://$fx/origin.git" run 0 finish v1.2.6 "$image:v1.2.6@$d_new" false
+origin_has release/ml-remediator-v1.2.6 || fail "an executor change was not pinned: $(cat "$fx/err")"
+called '^gh pr create --repo reliant-labs/forge --base main --head release/ml-remediator-v1.2.6 ' || fail "v1.2.6 pin PR: $(cat "$CALLS")"
 
 # 8. The workflow runs these steps, in this order, and nothing inline: sign,
 #    then the provenance attestation, then finish (verify, attach, pin). No

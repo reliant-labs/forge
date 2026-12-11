@@ -17,8 +17,9 @@
 #   finish <tag> <ref> <prerelease> verify the signature, the build provenance and
 #                                   both platforms as a consumer would, THEN attach
 #                                   the digest to the release and, for a stable tag
-#                                   only, open the pin pull request. A failed
-#                                   verification attaches and pins nothing.
+#                                   whose executor inputs changed since the tag
+#                                   kcl/base.k pins, open the pin pull request. A
+#                                   failed verification attaches and pins nothing.
 #
 # Outputs are appended to $GITHUB_OUTPUT (stdout outside Actions). Environment:
 #   IMAGE                 the repository (default ghcr.io/reliant-labs/forge-ml-remediator)
@@ -31,6 +32,8 @@
 #   ML_REMEDIATOR_BUILD   the build command (default ./scripts/build-ml-remediator-image.sh,
 #                         in the checkout of the tag)
 #   ML_REMEDIATOR_REMOTE  the pin's push URL (default https://github.com/$GITHUB_REPOSITORY)
+#   ML_REMEDIATOR_INPUTS  the executor's inputs as git pathspecs (default: listed
+#                         from the tag's checkout by executor_inputs)
 set -euo pipefail
 
 IMAGE="${IMAGE:-ghcr.io/reliant-labs/forge-ml-remediator}"
@@ -40,7 +43,7 @@ out="${GITHUB_OUTPUT:-/dev/stdout}"
 tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 digest_re='^sha256:[0-9a-f]{64}$'
 
-usage() { sed -n '2,33p' "$0" >&2; exit 2; }
+usage() { sed -n '2,36p' "$0" >&2; exit 2; }
 die() { echo "::error::$*" >&2; exit 1; }
 notice() { echo "::notice::$*" >&2; }
 
@@ -132,11 +135,53 @@ attach() {
 # shellcheck disable=SC2016 # expanded by git's shell, from the environment
 credential_helper='!f() { test "$1" = get || return 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
 
+# executor_inputs prints, as git pathspecs, what the executor image is built
+# from: the Go sources of every package of this module the binary links
+# (go list, run in the tag's checkout), go.mod and go.sum, the Dockerfile and
+# the build script. kcl/base.k and internal/buildinfo/VERSION are not inputs:
+# the pin and the release's version stamp are what every release changes, so
+# counting them would make each pin's own release open the next pin.
+executor_inputs() {
+  if [ -n "${ML_REMEDIATOR_INPUTS:-}" ]; then
+    echo "$ML_REMEDIATOR_INPUTS"
+    return 0
+  fi
+  local dirs dir out="go.mod go.sum cmd/forge-ml-remediator/Dockerfile scripts/build-ml-remediator-image.sh"
+  dirs="$(go list -deps -f '{{if and (not .Standard) .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}' ./cmd/forge-ml-remediator)" \
+    || die "cannot list the executor's packages"
+  [ -n "$dirs" ] || die "go list named no package of the executor"
+  for dir in $dirs; do
+    out="$out ${dir#"$PWD"/}/*.go"
+  done
+  echo "$out"
+}
+
+# pinned_tag prints the tag of the image kcl/base.k pins ("" when none).
+pinned_tag() {
+  local ref tag
+  ref="$(sed -n -E 's|^ML_REMEDIATOR_IMAGE: str = "(.*)"$|\1|p' kcl/base.k)"
+  tag="${ref#"$IMAGE:"}"
+  tag="${tag%@*}"
+  if [ "$tag" != "$ref" ] && [[ "$tag" =~ $tag_re ]]; then echo "$tag"; fi
+}
+
 pin() {
-  local tag="$1" ref="$2" branch="release/ml-remediator-$1"
+  local tag="$1" ref="$2" inputs="$3" branch="release/ml-remediator-$1" pinned specs
   [ -n "${GH_TOKEN:-}" ] || die "GH_TOKEN is unset: the pin pull request needs it"
   git fetch --depth=1 origin main
   git checkout -B "$branch" FETCH_HEAD
+  # A release that changes no executor input (the pin's own release, or any
+  # release that touched only other code) builds the same executor as the
+  # pinned one: it opens no pin, so merging a pin never causes another.
+  pinned="$(pinned_tag)"
+  if [ -n "$pinned" ] && [ "$pinned" != "$tag" ] \
+    && git fetch --depth=1 origin "refs/tags/$pinned:refs/tags/$pinned" "refs/tags/$tag:refs/tags/$tag"; then
+    read -r -a specs <<< "$inputs" # split, never globbed: git matches the pathspecs
+    if git diff --quiet "refs/tags/$pinned" "refs/tags/$tag" -- "${specs[@]}"; then
+      notice "$tag changes no executor input since $pinned, which kcl/base.k pins: no pin request"
+      return 0
+    fi
+  fi
   sed -i -E "s|^ML_REMEDIATOR_IMAGE: str = \".*\"$|ML_REMEDIATOR_IMAGE: str = \"$ref\"|" kcl/base.k
   if git diff --quiet; then
     notice "kcl/base.k already pins $ref"
@@ -163,7 +208,9 @@ cmd_finish() {
     notice "$tag is a prerelease: kcl/base.k pins only a stable release"
     return 0
   fi
-  pin "$tag" "$ref"
+  local inputs
+  inputs="$(executor_inputs)"
+  pin "$tag" "$ref" "$inputs"
 }
 
 [ $# -ge 1 ] || usage

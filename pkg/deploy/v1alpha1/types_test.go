@@ -462,3 +462,37 @@ func TestDatabaseDashboardsValidateAndDefaults(t *testing.T) {
 		t.Errorf("a declared block was not defaulted: %+v", s.Dashboards)
 	}
 }
+
+// IsDefault and StorageIsDefault recognise what an author who declared no
+// size renders as: the generated KCL fills the default markers (pinned to the
+// Go defaults by TestDefaultMarkersMatchGoDefaults), so the CR carries the
+// default requests with no limits, and the 10 GiB volume.
+func TestSizeLeftToForge(t *testing.T) {
+	for _, c := range []struct {
+		in   Resources
+		want bool
+	}{
+		{Resources{}, true},
+		{Resources{CPURequestMillicores: DefaultCPUMillicores, MemoryRequestBytes: DefaultMemoryBytes}, true},
+		{Resources{CPURequestMillicores: DefaultCPUMillicores, MemoryRequestBytes: DefaultMemoryBytes, CPULimitMillicores: DefaultCPUMillicores}, false},
+		{Resources{CPURequestMillicores: 125, MemoryRequestBytes: 128 << 20}, false},
+		{Resources{CPURequestMillicores: DefaultCPUMillicores}, false},
+	} {
+		if got := c.in.IsDefault(); got != c.want {
+			t.Errorf("%+v.IsDefault() = %v, want %v", c.in, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		in   ManagedDatabaseSpec
+		want bool
+	}{
+		{ManagedDatabaseSpec{}, true},
+		{ManagedDatabaseSpec{StorageGiB: DefaultDatabaseStorageGiB}, true},
+		{ManagedDatabaseSpec{StorageGiB: 1}, false},
+		{ManagedDatabaseSpec{StorageGiB: DefaultDatabaseStorageGiB, StorageAutogrow: &DatabaseStorageAutogrow{MaxGiB: 20}}, false},
+	} {
+		if got := c.in.StorageIsDefault(); got != c.want {
+			t.Errorf("%+v.StorageIsDefault() = %v, want %v", c.in, got, c.want)
+		}
+	}
+}

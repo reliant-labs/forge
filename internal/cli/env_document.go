@@ -21,6 +21,7 @@ import (
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // loadEnvDocument is the render of env when an env document declares it: the
@@ -76,6 +77,10 @@ func envHasDeclaration(projectDir, env, mainK string) bool {
 type envDocumentDeclaration struct {
 	Project    string
 	Monitoring *config.MonitoringConfig
+	// GenAIContent is the document's observability.genai_content as the
+	// release shape carries it; nil when it declares none or both switches
+	// are off (capture off).
+	GenAIContent *release.ShapeGenAIContent
 }
 
 // readEnvDocumentDeclaration reads env's document, validated and lowered;
@@ -94,6 +99,14 @@ func readEnvDocumentDeclaration(projectDir, env string) (envDocumentDeclaration,
 					Endpoint              string `json:"endpoint"`
 					TokenFromControlPlane bool   `json:"token_from_control_plane"`
 				} `json:"destination"`
+				GenAIContent *struct {
+					Messages          string   `json:"messages"`
+					ToolIO            string   `json:"tool_io"`
+					Sample            float64  `json:"sample"`
+					MaxAttributeBytes int      `json:"max_attribute_bytes"`
+					RetentionDays     int      `json:"retention_days"`
+					Redact            []string `json:"redact"`
+				} `json:"genai_content"`
 			} `json:"observability"`
 			ControlPlane *struct {
 				Endpoint string `json:"endpoint"`
@@ -113,6 +126,14 @@ func readEnvDocumentDeclaration(projectDir, env string) (envDocumentDeclaration,
 			m.ControlPlane = cp.Endpoint
 		}
 		d.Monitoring = m
+		// Lowered (envdoc.lowerGenAIContent): defaults filled, switches "on"
+		// or "off", bounds checked. Both off is no capture, sent as none.
+		if g := o.GenAIContent; g != nil && (g.Messages == "on" || g.ToolIO == "on") {
+			d.GenAIContent = &release.ShapeGenAIContent{
+				Messages: g.Messages == "on", ToolIO: g.ToolIO == "on", Sample: g.Sample,
+				MaxAttributeBytes: g.MaxAttributeBytes, RetentionDays: g.RetentionDays, Redact: g.Redact,
+			}
+		}
 	}
 	return d, true, nil
 }

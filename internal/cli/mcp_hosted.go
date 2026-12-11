@@ -913,7 +913,7 @@ func (h *hostedTools) obsInit(ctx context.Context, req *mcp.CallToolRequest, inf
 		return hostedRefused(err)
 	}
 	sess := obsSession{Caller: c.client, OrgID: c.target.OrgID, ControlPlane: h.url}
-	envs, err := registerMonitoredEnvs(ctx, sess, project, envNames, c.console.Console, o)
+	envs, err := registerMonitoredEnvs(ctx, sess, project, envNames, nil, c.console.Console, o)
 	if err != nil {
 		return hostedRefused(err)
 	}

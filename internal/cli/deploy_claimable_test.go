@@ -714,10 +714,16 @@ func TestClaimableIneligibility(t *testing.T) {
 		{"a cron", &KCLEntities{Workloads: []WorkloadEntity{svc("c", "cron")}}, []string{"cron \"c\""}},
 		{"two databases", &KCLEntities{Databases: []DatabaseEntity{small("a"), small("b")}}, []string{"2 databases"}},
 		{"a 1 GiB database", &KCLEntities{Databases: []DatabaseEntity{small("db")}}, nil},
-		// The scaffold default (10 GiB) is what an anonymous database may not
-		// declare, and the refusal names the edit.
-		{"a default 10 GiB database", &KCLEntities{Databases: []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted}}},
-			[]string{`database "db" asks for 10 GiB of storage (at most 1 GiB); the platform provisions 256 MiB of data (1 GiB volume)`, "spec = {storageGiB = 1}"}},
+		// A database that leaves its storage to forge (unset, or the 10 GiB
+		// default the render fills in) declares the plan's own: the platform
+		// provisions its volume whatever is declared.
+		{"an undeclared database", &KCLEntities{Databases: []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted}}}, nil},
+		{"a database at the rendered default", &KCLEntities{Databases: []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted,
+			Spec: v1alpha1.ManagedDatabaseSpec{StorageGiB: v1alpha1.DefaultDatabaseStorageGiB}}}}, nil},
+		// A size someone chose is judged as written, and the refusal names
+		// the field, the value, the cap and the edit.
+		{"a declared 5 GiB database", &KCLEntities{Databases: []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted, Spec: v1alpha1.ManagedDatabaseSpec{StorageGiB: 5}}}},
+			[]string{`database "db" asks for 5 GiB of storage (at most 1 GiB); the platform provisions 256 MiB of data (1 GiB volume)`, "spec = {storageGiB = 1}"}},
 		{"a database with a standby", &KCLEntities{Databases: []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted, Spec: v1alpha1.ManagedDatabaseSpec{StorageGiB: 1, Instances: 2}}}},
 			[]string{`database "db" asks for 2 instances (1 is allowed)`}},
 	}
@@ -730,6 +736,16 @@ func TestClaimableIneligibility(t *testing.T) {
 			if !strings.Contains(got, w) {
 				t.Errorf("%s: reasons %q lack %q", c.name, got, w)
 			}
+		}
+	}
+	// A control plane that predates sizing undeclared databases judges the
+	// default as declared, and forge says so before it builds anything.
+	strict := deploy.ClaimableLimitsFallback()
+	strict.SizesUndeclared = false
+	got := strings.Join(claimableIneligibility(&KCLEntities{Databases: []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted}}}, strict), "|")
+	for _, w := range []string{`database "db" asks for 10 GiB of storage (at most 1 GiB)`, "spec = {storageGiB = 1}"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("older control plane: reasons %q lack %q", got, w)
 		}
 	}
 	err := claimableIneligibleError("prod", deploy.ClaimableLimitsFallback(), []string{"worker \"w\" (only one service may run)"})
@@ -768,9 +784,17 @@ func TestClaimableIneligibilityChecksTheClaimableCaps(t *testing.T) {
 			[]string{`workload "api" asks for 256 MiB of memory (at most 128 MiB, no burst)`}},
 		{"a limit above the cap is a burst", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 128 * mib, MemoryLimitBytes: 1024 * mib}, 1),
 			[]string{"1024 MiB of memory"}},
-		{"the entry shape (250m / 1Gi) is over the caps, with the exact fix", svc(v1alpha1.Resources{}, 1),
-			[]string{"1024 MiB of memory (at most 128 MiB, no burst)",
-				"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"}},
+		// A workload that leaves its size to forge (nothing declared, or the
+		// 250m / 1 GiB request the render fills in) runs at the plan's caps:
+		// the platform provisions exactly them whatever is declared.
+		{"an undeclared size runs at the caps", svc(v1alpha1.Resources{}, 1), nil},
+		{"the rendered default runs at the caps", svc(v1alpha1.Resources{CPURequestMillicores: v1alpha1.DefaultCPUMillicores, MemoryRequestBytes: v1alpha1.DefaultMemoryBytes}, 1), nil},
+		// A size someone chose is judged as written: the refusal names the
+		// field, the value, the cap and the one-line fix.
+		{"a declared size over the caps is refused, with the exact fix", svc(v1alpha1.Resources{CPURequestMillicores: 500, MemoryRequestBytes: 1024 * mib, MemoryLimitBytes: 1024 * mib}, 1),
+			[]string{`workload "api" asks for 500m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 128 MiB, no burst)`,
+				"fix: give it, in its binding (deploy/kcl/<env>/main.k): " +
+					"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"}},
 		// Off the hosted shape band (125m needs exactly 512 MiB there), and
 		// inside the claimable caps: the band is not this plan's rule.
 		{"125m / 64Mi passes: the shape band does not apply", svc(v1alpha1.Resources{CPURequestMillicores: 125, MemoryRequestBytes: 64 * mib}, 1), nil},
@@ -793,8 +817,20 @@ func TestClaimableIneligibilityChecksTheClaimableCaps(t *testing.T) {
 			}
 		}
 	}
+	// A control plane that predates sizing undeclared workloads judges the
+	// default as declared: refused here, with the edit, before any build.
+	strict := deploy.ClaimableLimitsFallback()
+	strict.SizesUndeclared = false
+	got := strings.Join(claimableIneligibility(svc(v1alpha1.Resources{}, 1), strict), "|")
+	for _, w := range []string{"250m of CPU (at most 125m, no burst) and 1024 MiB of memory (at most 128 MiB, no burst)",
+		"resources = fw.Resources {cpuRequestMillicores = 125, cpuLimitMillicores = 125, memoryRequestBytes = forge.mib(128), memoryLimitBytes = forge.mib(128)}"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("older control plane: reasons %q lack %q", got, w)
+		}
+	}
 	err := claimableIneligibleError("prod", deploy.ClaimableLimitsFallback(), claimableIneligibility(svc(v1alpha1.Resources{CPURequestMillicores: 500, MemoryRequestBytes: 256 * mib}, 1), deploy.ClaimableLimitsFallback()))
-	if exitCodeForError(err) != exitRefused || !strings.Contains(err.Error(), "does not fit an anonymous deploy") {
+	if exitCodeForError(err) != exitRefused || !strings.Contains(err.Error(), "does not fit an anonymous deploy") ||
+		!strings.Contains(err.Error(), "deploy/kcl/prod/main.k") {
 		t.Errorf("ineligible error: code=%d %s", exitCodeForError(err), err)
 	}
 }
@@ -822,20 +858,45 @@ func TestClaimableLimitsFromTheControlPlane(t *testing.T) {
 	if got := claimableIneligibility(e, deploy.ClaimableLimitsFallback()); len(got) == 0 {
 		t.Error("the compiled-in copy admitted a shape over its caps")
 	}
+	// These are the rendered scaffold defaults that admission checks before
+	// minting an account or building. Only an advertised sizing capability
+	// may admit them unchanged.
+	e.Workloads[0].Spec.Resources = v1alpha1.Resources{CPURequestMillicores: v1alpha1.DefaultCPUMillicores, MemoryRequestBytes: v1alpha1.DefaultMemoryBytes}
+	e.Databases = []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted,
+		Spec: v1alpha1.ManagedDatabaseSpec{StorageGiB: v1alpha1.DefaultDatabaseStorageGiB}}}
+	for _, sizes := range []bool{false, true} {
+		published.SizesUndeclared = sizes
+		s := claimableLimitsFrom(ep, cloud.ClaimableAvailability{Limits: &published}, true, nil)
+		if got := claimableIneligibility(e, s.limits); (len(got) == 0) != sizes {
+			t.Errorf("published sizes_undeclared=%v: admission reasons %v", sizes, got)
+		}
+	}
+	strict := deploy.ClaimableLimitsFallback()
+	strict.SizesUndeclared = false
 	for name, c := range map[string]struct {
 		av  cloud.ClaimableAvailability
 		ok  bool
 		err error
 		why string
 	}{
-		"offline":      {err: errors.New("dial tcp: no route"), why: "could not ask https://cp.example"},
-		"no rpc":       {ok: false, why: "does not answer GetClaimableAvailability"},
-		"no limits":    {ok: true, why: "does not publish its claimable limits"},
-		"empty limits": {ok: true, av: cloud.ClaimableAvailability{Limits: &cloud.ClaimableLimits{}}, why: "incomplete"},
+		"offline":                {err: errors.New("dial tcp: no route"), why: "could not ask https://cp.example"},
+		"no rpc":                 {ok: false, why: "does not answer GetClaimableAvailability"},
+		"no limits":              {ok: true, why: "does not publish its claimable limits"},
+		"empty limits":           {ok: true, av: cloud.ClaimableAvailability{Limits: &cloud.ClaimableLimits{}}, why: "incomplete"},
+		"incomplete with sizing": {ok: true, av: cloud.ClaimableAvailability{Limits: &cloud.ClaimableLimits{SizesUndeclared: true}}, why: "incomplete"},
 	} {
 		s := claimableLimitsFrom(ep, c.av, c.ok, c.err)
-		if s.published || s.limits != deploy.ClaimableLimitsFallback() {
-			t.Errorf("%s: want the compiled-in copy, got %+v", name, s)
+		if s.published || s.limits != strict {
+			t.Errorf("%s: want the compiled-in caps without sizing support, got %+v", name, s)
+		}
+		got := strings.Join(claimableAdmission("prod", e, s.limits), "\n")
+		for _, want := range []string{
+			`workload "api" asks for 250m of CPU`,
+			`database "db" asks for 10 GiB of storage`,
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: pre-build admission lacks %q: %s", name, want, got)
+			}
 		}
 		if n := s.note(); !strings.Contains(n, "compiled-in copy (offline: ") || !strings.Contains(n, c.why) {
 			t.Errorf("%s: note %q does not say it is offline and why (%q)", name, n, c.why)

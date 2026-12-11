@@ -41,8 +41,8 @@ ml_stacks = [forge.MLStack {
     queue = forge.Install {
         kind = "kueue"
         # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target kueue`.
-        # forge's tested chart (skill deploy/training): TrainJob, JobSet and batch Job integrations;
-        # all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries).
+        # forge's tested chart (skill deploy/training): TrainJob, JobSet, batch Job, Pod and Deployment
+        # integrations; all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries).
         # Apply it after `--target kubeflow-trainer`, so Kueue finds the TrainJob CRD when it starts.
         chart = forge.HelmChart {
             name = "kueue"
@@ -51,8 +51,8 @@ ml_stacks = [forge.MLStack {
             namespace = "kueue-system"
             delivery = "bootstrap"
             values = {managerConfig = {mode = "structured", structuredOverrides = {
-                integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob"]}
-                waitForPodsReady = {enable = True, timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
+                integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "pod", "deployment"]}
+                waitForPodsReady = {timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
             }}}
         }
     }
@@ -91,7 +91,7 @@ _chart = lambda n: str -> any { [h for h in _out.helm_charts if h.name == n][0] 
 assert_charts = sorted([h.name for h in _out.helm_charts]) == ["kubeflow-trainer", "kueue"]
 assert_kueue_tested = _chart("kueue").version == "0.21.0" and _chart("kueue").namespace == "kueue-system" and _chart("kueue").cluster == "k3d-gpu"
 assert_kueue_trainjob_integration = "trainer.kubeflow.org/trainjob" in _chart("kueue").values.managerConfig.structuredOverrides.integrations.frameworks
-assert_kueue_pods_ready = _chart("kueue").values.managerConfig.structuredOverrides.waitForPodsReady.enable == True
+assert_kueue_pods_ready = _chart("kueue").values.managerConfig.structuredOverrides.waitForPodsReady.timeout == "10m" and "enable" not in _chart("kueue").values.managerConfig.structuredOverrides.waitForPodsReady
 assert_trainer_tested = _chart("kubeflow-trainer").version == "2.4.0" and _chart("kubeflow-trainer").namespace == "kubeflow-system"
 assert_trainer_jobset_off = _chart("kubeflow-trainer").values == {jobset = {install = False}}
 assert_projected = [[c.slot, c.mode, c.kind] for c in _out.ml_stacks[0].components if c.slot in ["queue", "training"]] == [["queue", "install", "kueue"], ["training", "adopt", "jobset"], ["training", "install", "kubeflow-trainer"]]

@@ -431,6 +431,16 @@ type HostedEnvRef struct {
 	// one — identity is the caller's token, never this (O-11).
 	DeclaredBy *release.Provenance
 
+	// DocumentObservability is the env DOCUMENT's observability declaration,
+	// sent by `forge obs init` for a monitoring-only env (one no deploy
+	// declares). The control plane stores it BESIDE the declared shape,
+	// never in it, and honours it only while no deploy has declared the env,
+	// so it cannot overwrite what a deploy recorded. Nil sends nothing and
+	// leaves the stored one untouched; a non-nil one with no GenAIContent
+	// clears it. Send it only to a control plane that advertises
+	// [release.CapabilityEnvDocumentObservability]: an older one drops it.
+	DocumentObservability *DocumentObservability
+
 	// ClusterBindings maps each cluster the bundle renders for to the
 	// CONNECTED cluster it deploys to — the control plane's record of where
 	// this environment lands.
@@ -896,6 +906,9 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 			spec["hubConvergedUnits"] = units
 		}
 	}
+	if d := ref.DocumentObservability; d != nil {
+		spec["documentObservability"] = d.wireFields()
+	}
 	if len(ref.ClusterBindings) > 0 {
 		bindings := make([]map[string]any, 0, len(ref.ClusterBindings))
 		for _, b := range ref.ClusterBindings {
@@ -910,6 +923,46 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		return wireEnvironment{}, false, fmt.Errorf("ensure environment %q: the control plane returned no environment id", ref.Name)
 	}
 	return ensured.Environment, ensured.Created, nil
+}
+
+// DocumentObservability is what an env document declares about its env's
+// observability (controlplane.v1.EnvDocumentObservability): today its
+// genai_content, the GenAI content capture it opted in to.
+type DocumentObservability struct {
+	// GenAIContent is the document's genai_content; nil (or both switches
+	// off) declares no capture, which clears a stored declaration.
+	GenAIContent *release.ShapeGenAIContent
+	// DeclaredBy is the declaring run's provenance: a claim, like
+	// HostedEnvRef.DeclaredBy.
+	DeclaredBy *release.Provenance
+	// Path is the env document's project-relative path.
+	Path string
+}
+
+// wireFields is d in proto3 JSON. observability_policy is a
+// google.protobuf.Struct in the release shape's own snake_case JSON.
+func (d DocumentObservability) wireFields() map[string]any {
+	policy := map[string]any{}
+	if c := d.GenAIContent; !c.IsOff() {
+		content := map[string]any{
+			"messages": c.Messages, "tool_io": c.ToolIO, "sample": c.Sample,
+			"max_attribute_bytes": c.MaxAttributeBytes, "retention_days": c.RetentionDays,
+		}
+		if len(c.Redact) > 0 {
+			content["redact"] = append([]string{}, c.Redact...)
+		}
+		policy["genai_content"] = content
+	}
+	out := map[string]any{"observabilityPolicy": policy}
+	if d.DeclaredBy != nil {
+		if by := ProvenanceWireFields(*d.DeclaredBy); len(by) > 0 {
+			out["declaredBy"] = by
+		}
+	}
+	if d.Path != "" {
+		out["documentPath"] = d.Path
+	}
+	return out
 }
 
 // EnvSleep is an env's declared sleep (kcl/schema.k Bundle.sleep, rendered as

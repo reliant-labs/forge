@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -340,6 +342,57 @@ func TestUnusedImagesClassicPullGetsPersistedHostLocalWindow(t *testing.T) {
 	plan, err = next.planUnusedImages(context.Background(), now.Add(51*time.Hour), 48*time.Hour)
 	if err != nil || len(plan.targets) != 0 || plan.young != 1 {
 		t.Fatalf("reappeared image needs a fresh window: plan %+v, err %v", plan, err)
+	}
+}
+
+func TestUnusedImagesRemovedClassicPullGetsFreshWindow(t *testing.T) {
+	img := fakeImage{id: "sha256:classic", tags: []string{"app:classic"}, created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	f := &fakeObjectDaemon{images: []fakeImage{img}}
+	r := objectRunner(t, f, &strings.Builder{})
+	ctx := context.Background()
+	first := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := r.planUnusedImages(ctx, first, 48*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.UnusedImages(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.removedImages, []string{img.id}) || len(f.images) != 0 {
+		t.Fatalf("expired classic-store image was not removed: %v", f.removedImages)
+	}
+	// Re-pull the identical image before any scan can observe its absence.
+	f.images = []fakeImage{img}
+	next := objectRunner(t, f, &strings.Builder{})
+	next.PolicyPath = r.PolicyPath
+	pulled := first.Add(4 * day)
+	for _, elapsed := range []time.Duration{0, 47 * time.Hour, 49 * time.Hour} {
+		plan, err := next.planUnusedImages(ctx, pulled.Add(elapsed), 48*time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if elapsed < 48*time.Hour {
+			if len(plan.targets) != 0 || plan.young != 1 {
+				t.Fatalf("re-pull at %s needs a fresh window: %+v", elapsed, plan)
+			}
+		} else if len(plan.targets) != 1 || !plan.targets[0].Arrived.Equal(pulled) {
+			t.Fatalf("re-pull must expire from its new observation: %+v", plan)
+		}
+	}
+}
+
+func TestUnusedImagesArrivalPersistenceFailurePreventsRemoval(t *testing.T) {
+	f := &fakeObjectDaemon{images: []fakeImage{{id: "sha256:classic", tags: []string{"app:classic"}}}}
+	r := objectRunner(t, f, &strings.Builder{})
+	path := filepath.Join(filepath.Dir(r.PolicyPath), "unused-image-arrivals.json")
+	// A directory at the state path makes persistence fail even as root.
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := r.removeUnusedImage(context.Background(), r.deletes(), UnusedImage{
+		ID: "sha256:classic", Tags: []string{"app:classic"},
+	})
+	if err == nil || outcome != dockerFailed || len(f.removedImages) != 0 {
+		t.Fatalf("failed persistence must retain the image: outcome %v, err %v, removed %v", outcome, err, f.removedImages)
 	}
 }
 

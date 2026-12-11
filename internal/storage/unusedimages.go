@@ -141,6 +141,34 @@ func (r Runner) observeUnusedImages(facts []imageFacts, now time.Time) error {
 	return atomicfile.WriteFile(path, append(b, '\n'), 0o600)
 }
 
+// forgetUnusedImage invalidates an observation before removal so a re-pull of
+// the same ID gets a fresh window even without an intervening scan. Persist
+// first: if this fails, keep the image rather than leave a stale age on disk.
+// A Docker refusal may reset its window too, which is conservative.
+func (r Runner) forgetUnusedImage(id string) error {
+	if r.PolicyPath == "" {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(r.PolicyPath), "unused-image-arrivals.json")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var arrivals map[string]time.Time
+	if err := json.Unmarshal(b, &arrivals); err != nil {
+		return fmt.Errorf("read unused image arrivals: %w", err)
+	}
+	delete(arrivals, id)
+	b, err = json.Marshal(arrivals)
+	if err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, append(b, '\n'), 0o600)
+}
+
 // planUnusedImages lists every tagged image and keeps as targets only those
 // the rules above do not retain. A failed docker call fails the plan: nothing
 // is removed on a guess.
@@ -380,6 +408,9 @@ func (r Runner) removeUnusedImage(ctx context.Context, d deleter, img UnusedImag
 	}
 	if len(added) > 0 {
 		return dockerRefused, fmt.Errorf("tagged %s since the plan", strings.Join(added, ", "))
+	}
+	if err := r.forgetUnusedImage(img.ID); err != nil {
+		return dockerFailed, fmt.Errorf("forget unused image arrival: %w", err)
 	}
 	_, err = r.docker(ctx, "rmi", img.ID)
 	return classifyDockerRemoval(d, what, err)

@@ -342,6 +342,24 @@
     "emitted": false
   },
   {
+    "go": "AttrChangeKey",
+    "name": "ATTR_CHANGE_KEY",
+    "value": "forge.change.key",
+    "emitted": true
+  },
+  {
+    "go": "AttrChangeVariant",
+    "name": "ATTR_CHANGE_VARIANT",
+    "value": "forge.change.variant",
+    "emitted": true
+  },
+  {
+    "go": "AttrChangeRun",
+    "name": "ATTR_CHANGE_RUN",
+    "value": "forge.change.run",
+    "emitted": true
+  },
+  {
     "go": "AttrUserID",
     "name": "ATTR_USER_ID",
     "value": "user.id",

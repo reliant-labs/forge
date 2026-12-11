@@ -96,9 +96,6 @@ var inventoryLabels = []string{
 	"app.kubernetes.io/name", "app.kubernetes.io/instance", "app.kubernetes.io/version",
 	"app.kubernetes.io/component", "app.kubernetes.io/part-of", "app.kubernetes.io/managed-by",
 	"helm.sh/chart", "forge.dev/component-owner",
-	// A forge.Spares placeholder (kcl/ml.k): its accelerators are held idle
-	// on purpose, and control-plane's accel-idle skips what carries it.
-	"forge.dev/spare",
 }
 
 // inventoryNodeLabels are the metadata.labels keys a Node ships beside

@@ -375,3 +375,22 @@ describe("keepSampler", () => {
     );
   });
 });
+
+describe("changeAttributes", () => {
+  it("names the change's key, variant and run, leaving out empty values", () => {
+    expect(
+      genai.changeAttributes("support-system-prompt", "v4", "run-7"),
+    ).toEqual({
+      [genai.ATTR_CHANGE_KEY]: "support-system-prompt",
+      [genai.ATTR_CHANGE_VARIANT]: "v4",
+      [genai.ATTR_CHANGE_RUN]: "run-7",
+    });
+    expect(genai.changeAttributes("k", "v")).toEqual({
+      "forge.change.key": "k",
+      "forge.change.variant": "v",
+    });
+    expect(genai.changeAttributes("k", "", "")).toEqual({
+      "forge.change.key": "k",
+    });
+  });
+});

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// BuildType is the SLSA buildType of the provenance a forge release cut
+// BuildType is the SLSA buildType of the provenance forge env build --release
 // attests: the document that says what each field means.
 const BuildType = "https://github.com/reliant-labs/forge/blob/main/docs/slsa/release-cut-v1.md"
 

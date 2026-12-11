@@ -1,9 +1,9 @@
-# SLSA build type: forge release cut, v1
+# SLSA build type: forge env build --release, v1
 
 `buildType`: `https://github.com/reliant-labs/forge/blob/main/docs/slsa/release-cut-v1.md`
 
 This is the SLSA v1 provenance (`predicateType: https://slsa.dev/provenance/v1`)
-a forge release cut attests beside each image it signs, when an env with no
+`forge env build <env> --release vX` attests beside each image it signs, when an env with no
 control plane declares `delivery_policy.signing` with a `customer` key or
 `keyless` Sigstore (`forge skill load deploy/delivery-policy/signing`). It is
 written with `cosign attest --type slsaprovenance1`, so it is stored as cosign's

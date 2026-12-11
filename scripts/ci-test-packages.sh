@@ -6,6 +6,9 @@
 #   scripts/ci-test-packages.sh guards       exactly the guards
 #   scripts/ci-test-packages.sh unit cli     the union of the named sets (Windows runs this)
 #   scripts/ci-test-packages.sh check        prove the three sets partition `go list ./...`
+#   scripts/ci-test-packages.sh walkers      the packages whose tests walk the module's Go
+#                                            files, found from their sources, each with the
+#                                            -run pattern of its walking tests (walker_set)
 #
 #   scripts/ci-test-packages.sh short I N    the pull-request tier's package shard I of N (0-based)
 #   scripts/ci-test-packages.sh unit-shard I N
@@ -85,6 +88,58 @@ guard_set() { printf '%s\n' "${guards[@]}"; }
 cli_set() { printf '%s\n' "${cli[@]}"; }
 unit_set() { all | grep -vxF -f <(guard_set) -f <(cli_set); }
 
+# walker_set: the packages whose tests walk the module's Go files, found from
+# their sources, not listed, one per line: the import path, a tab, and the
+# -run pattern of its walking tests (^(TestA|TestB)$; empty when a walking
+# file declares no test, a helper the package's other tests call: then the
+# whole package). A guard that reads every package (an inventory, a ban on a
+# call) breaks from a package that neither is nor imports it, so a
+# changed-packages selection never runs it; control-plane's PR check
+# (scripts/pr/check.sh, guards-walkers) runs these on any Go change. A
+# _test.go file walks when it lists files (filepath.WalkDir or Walk, `git
+# ls-files`, or os.ReadDir with parser.ParseFile from "..") and filters on a
+# Go suffix literal (".go", "_test.go", ".connect.go"; a fixture's name such
+# as "main.go" is no filter): the scan of control-plane's tools/ci-affected
+# and reliant's tools/test-affected. A test that walks a tree of its own (a
+# fixture, a rendered project) opts out with ci-test-packages:not-a-tree-walker
+# in a comment.
+walker_set() {
+  local list files=()
+  list=$(go list -f '{{.ImportPath}}{{range .TestGoFiles}} {{$.Dir}}/{{.}}{{end}}{{range .XTestGoFiles}} {{$.Dir}}/{{.}}{{end}}' ./...) || {
+    echo "ci-test-packages: go list failed; cannot find the walkers" >&2
+    return 2
+  }
+  mapfile -t files < <(awk '{ for (i = 2; i <= NF; i++) print $i }' <<<"$list")
+  # One awk over every test file, judged at the next file's first line and
+  # at the end: "<file> <TestA> <TestB>..." per walking file. Then the second
+  # joins them onto their packages.
+  awk -v mark='ci-test-packages:not-a-tree-walker' '
+    function judge() {
+      if (f != "" && !opt && sfx && (walk || ls || (rd && pf && up))) print f tests
+    }
+    FNR == 1 { judge(); f = FILENAME; walk = ls = rd = pf = up = sfx = opt = 0; tests = "" }
+    {
+      if (index($0, "WalkDir(") || index($0, "filepath.Walk(")) walk = 1
+      if (index($0, "\"ls-files\"")) ls = 1
+      if (index($0, "os.ReadDir(")) rd = 1
+      if (index($0, "parser.ParseFile(")) pf = 1
+      if (index($0, "\"..\"")) up = 1
+      if (index($0, mark)) opt = 1
+      if ($0 ~ /"([._][A-Za-z0-9_.]*)?\.go"/) sfx = 1
+      if ($0 ~ /^func Test[A-Za-z0-9_]*\(/ && $0 !~ /^func TestMain\(/) { n = $2; sub(/\(.*/, "", n); tests = tests " " n }
+    }
+    END { judge() }
+  ' "${files[@]}" </dev/null |
+    awk '
+      NR == FNR { file[$1] = 1; t[$1] = ""; for (i = 2; i <= NF; i++) t[$1] = t[$1] (t[$1] == "" ? "" : "|") $i; next }
+      {
+        run = ""; whole = 0; hit = 0
+        for (i = 2; i <= NF; i++) if ($i in file) { hit = 1; if (t[$i] == "") whole = 1; else run = run (run == "" ? "" : "|") t[$i] }
+        if (hit) print $1 "\t" (whole ? "" : "^(" run ")$")
+      }' - <(printf '%s\n' "$list") |
+    sort
+}
+
 # short_set I N: every package, dealt round-robin.
 short_set() {
   local i=$1 n=$2
@@ -125,7 +180,7 @@ unit_shard_set() {
 }
 
 usage() {
-  echo "usage: $0 unit|cli|guards [unit|cli|guards ...] | check | short I N | unit-shard I N" >&2
+  echo "usage: $0 unit|cli|guards [unit|cli|guards ...] | check | walkers | short I N | unit-shard I N" >&2
   exit 2
 }
 
@@ -172,6 +227,10 @@ case "${1:-}" in
       echo "partition ok: $(n "$(unit_set)") unit + $(n "$(cli_set)") cli + $(n "$(guard_set)") guard = $(n "$all_pkgs") packages"
     fi
     exit $status
+    ;;
+  walkers)
+    [[ $# -eq 1 ]] || usage
+    walker_set
     ;;
   short)
     [[ $# -eq 3 ]] || usage

@@ -74,12 +74,18 @@ type Approval struct {
 	PolicyDigest string    `json:"policyDigest"`
 }
 
-// Signal is one control-plane finding about a node of this cluster.
+// Signal is one control-plane finding about a node or a run of this
+// cluster. runUid, rank, pod and since are the run findings' (run-stalled,
+// hang-detected, straggler-rank); a node finding leaves them empty.
 type Signal struct {
 	FindingID  string    `json:"findingId"`
 	RuleID     string    `json:"ruleId"`
 	Node       string    `json:"node"`
 	ObservedAt time.Time `json:"observedAt"`
+	RunUID     string    `json:"runUid,omitempty"`
+	Rank       int       `json:"rank,omitempty"`
+	Pod        string    `json:"pod,omitempty"`
+	Since      time.Time `json:"since,omitempty"`
 }
 
 // Work is PullMlRemediationWorkResponse.

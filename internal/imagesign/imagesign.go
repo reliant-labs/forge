@@ -36,6 +36,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -177,7 +178,7 @@ func (c Cosign) Sign(ctx context.Context, image string, p Policy, predicate []by
 		return Signed{}, fmt.Errorf("cosign sign %s: %w", image, err)
 	}
 	predicatePath := filepath.Join(dir, "provenance.json")
-	if err := os.WriteFile(predicatePath, predicate, 0o600); err != nil {
+	if err := atomicfile.WriteFile(predicatePath, predicate, 0o600); err != nil {
 		return Signed{}, err
 	}
 	attest := append(append(append([]string{"attest", "--yes", "--type", "slsaprovenance1", "--predicate", predicatePath}, keyArgs...), registryArgs...), image)
@@ -257,7 +258,7 @@ func (c Cosign) signingKeyArgs(ctx context.Context, p Policy, dir string) ([]str
 			return nil, err
 		}
 		path := filepath.Join(dir, "oidc-token")
-		if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+		if err := atomicfile.WriteFile(path, []byte(token), 0o600); err != nil {
 			return nil, err
 		}
 		return []string{"--identity-token", path}, nil

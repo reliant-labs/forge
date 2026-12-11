@@ -2012,7 +2012,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	files := mergeReleaseArtifacts(artifacts, harvestFileArtifacts(projectDir, outputDir, entities))
 	// The files each build's `outputs` declare. A declared output that
 	// matched nothing refuses the cut: the author said the release ships it.
-	declared, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities)
+	declared, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities, &declaredOutputStamp{Env: env, Release: version})
 	if err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}

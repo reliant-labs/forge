@@ -451,23 +451,6 @@ const (
 	// It implies nothing and nothing implies it.
 	ScopeMLLedger Scope = "ml:ledger"
 
-	// ScopeMLRemediate is the in-cluster ML remediation executor's
-	// credential (control-plane MlRemediationService: PullMlRemediationWork
-	// and ReportMlRemediation; docs/proposals/ml-remediation.md §7.3). It
-	// pulls the approved actions and control-plane signals for ONE (org,
-	// cluster) and reports what the executor proposed, applied, failed or
-	// suppressed there. It does nothing else: it reads no telemetry, approves
-	// nothing and launches nothing.
-	//
-	// It is a MACHINE credential: it acts as no person, is in no bundle, is
-	// never elevated to on demand and never rides a daemon. The executor
-	// holds it only by exchanging its cluster's projected ServiceAccount
-	// token (ClusterFederatable), or, where the cluster's issuer cannot be
-	// registered, as a key the control plane delivers.
-	//
-	// It implies nothing and nothing implies it.
-	ScopeMLRemediate Scope = "ml:remediate"
-
 	// ScopeObsContentRead reads captured GenAI content: the prompt,
 	// completion and tool input/output bodies an env's LLM spans recorded,
 	// stored apart from the spans themselves (genai_content;
@@ -572,7 +555,6 @@ var AllScopes = []Scope{
 	ScopeObsContentRead,
 	ScopeMLLedger,
 	ScopeSecretUse,
-	ScopeMLRemediate,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

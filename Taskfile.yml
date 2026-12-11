@@ -98,11 +98,6 @@ tasks:
       # docs/releasing.md.
       - ./scripts/release-forge.sh {{.CLI_ARGS}}
 
-  image:ml-remediator:check:
-    desc: "Prove the ML remediation executor's Dockerfile builds: cross-compiles cmd/forge-ml-remediator, builds the image for this machine's architecture and runs it (pushes nothing)"
-    cmds:
-      - ./scripts/build-ml-remediator-image.sh --check
-
   release:web-runtime:
     desc: "Publish @reliantlabs/forge-web-runtime for a commit if what it ships changed (version computed): task release:web-runtime -- [--plan|--dry-run] [--commit <sha>]"
     cmds:

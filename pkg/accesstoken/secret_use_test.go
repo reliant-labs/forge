@@ -16,7 +16,7 @@ func TestSecretUse_IsItsOwnAuthority(t *testing.T) {
 	if !ok || got != ScopeSecretUse {
 		t.Fatalf("ParseScope(secret:use) = %q, %v", got, ok)
 	}
-	if i := slices.Index(AllScopes, ScopeSecretUse); i < 1 || AllScopes[i-1] != ScopeMLLedger {
+	if i := slices.Index(AllScopes, ScopeSecretUse); i != len(AllScopes)-1 || AllScopes[i-1] != ScopeMLLedger {
 		t.Errorf("secret:use is not appended after ml:ledger: %v", AllScopes)
 	}
 	if !SetOf(ScopeSecretUse).Permits(ScopeSecretUse) {

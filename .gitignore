@@ -227,4 +227,3 @@ tmp/
 
 # forge's proto descriptor: derived from proto/ on demand, never committed.
 /gen/forge_descriptor/
-/forge-ml-remediator

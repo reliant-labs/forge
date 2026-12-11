@@ -85,10 +85,6 @@ carries RBAC, escalate and bind are held only on the exact Role/ClusterRole name
 role the render does not name, but it can still rewrite those named roles and bind them. Prefer --apply-scope namespace:<ns>
 where the env fits.
 
-Roles and ClusterRoles the env's render declares on this cluster (what its workloads will hold):
-  ClusterRole acme-reader (applied by the hub)
-    (no rules)
-
 [dry-run] would apply to gke_acme_us-central1_prod:
 
     apiVersion: v1

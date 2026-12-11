@@ -411,5 +411,6 @@ ORM from SQL migrations, typed frontend hooks and tests (`greenfield`,
 - **Rewriting a non-Go service** is a rewrite, not an adoption: do it one
   endpoint group at a time behind the same route, never all at once.
 - **A CLI, installer or desktop app the repo ships** is a `forge.BuildOnly` workload with no `image` whose `ShellBuild` runs your packaging script and lists its `outputs`; each release then records those files' sha256 and size (`deploy/build`).
+- **A mobile app or an edge-function bundle** is the same shape; its output adds `version_cmd` (the build number), `uri_cmd` (where it was published) and `sbom_from` (the SBOM your build wrote), so the release names it the way the store or platform does (`deploy/build`, "give the file its own identity").
 
 **Stop** as soon as the remaining code is cheaper to keep than to move.

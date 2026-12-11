@@ -170,6 +170,69 @@ func TestSecurityScanReadsTheProjectsLicensePolicy(t *testing.T) {
 	}
 }
 
+func TestSecurityScanInvalidPolicyIsIncomplete(t *testing.T) {
+	for _, policy := range []string{
+		"name: demo\nci:\n  license:\n    allowed: [MIT]\n    exceptions:\n      - module: zlib\n",
+		"name: [\n",
+	} {
+		h := newSecurityHarness(t)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte(policy), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rep, code := h.scan(t, dir, securityScanOptions{skip: []string{"actions", "secrets"}})
+		if code != exitUndetermined || rep.Verdict != securityreport.VerdictIncomplete || rep.Coverage.Licenses.Status != securityreport.StatusNotRun || rep.Coverage.Vulnerabilities.Status != securityreport.StatusNotRun {
+			t.Fatalf("exit %d, %+v", code, rep)
+		}
+		if h.scans != 0 {
+			t.Fatal("vulnerability scan ran without its policy")
+		}
+	}
+}
+
+func TestSecurityScanLoadsPackageLicenseExceptions(t *testing.T) {
+	for _, selector := range []string{"lodash", "@scope/lodash", "pkg:npm/lodash", "pkg:npm/%40scope/lodash"} {
+		t.Run(selector, func(t *testing.T) {
+			h := newSecurityHarness(t)
+			name, purl := "lodash", "pkg:npm/lodash@1.0.0"
+			if strings.Contains(selector, "scope") {
+				name, purl = "@scope/lodash", "pkg:npm/%40scope/lodash@1.0.0"
+			}
+			h.deps.syft = func(context.Context, string, []string, []string) ([]byte, error) {
+				return json.Marshal(map[string]any{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []map[string]any{
+					{"type": "library", "name": name, "purl": purl, "licenses": []any{map[string]any{"license": map[string]string{"id": "Zlib"}}}},
+					{"type": "library", "name": "other", "licenses": []any{map[string]any{"license": map[string]string{"id": "Zlib"}}}},
+				}})
+			}
+			dir := t.TempDir()
+			policy := "name: demo\nci:\n  license:\n    allowed: [MIT]\n    exceptions:\n      - module: " + selector + "\n        reason: accepted terms\n"
+			// YAML requires a scoped name's leading @ to be quoted.
+			policy = strings.ReplaceAll(policy, "module: @scope/lodash", "module: \"@scope/lodash\"")
+			if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte(policy), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rep, code := h.scan(t, dir, securityScanOptions{skip: []string{"vulnerabilities", "secrets", "actions"}})
+			if code != exitWrong || rep.Coverage.Licenses.Policy != "allowlist" {
+				t.Fatalf("exit %d, %+v", code, rep)
+			}
+			exempt, blocked := true, false
+			for _, f := range rep.Findings {
+				if f.Kind == securityreport.KindLicense {
+					if f.Package.Name == name {
+						exempt = false
+					}
+					if f.Package.Name == "other" {
+						blocked = f.Action == securityreport.ActionBlock
+					}
+				}
+			}
+			if !exempt || !blocked {
+				t.Fatalf("exception or allowlist lost: %+v", rep.Findings)
+			}
+		})
+	}
+}
+
 func TestSecurityScanRefusesAnUnknownSkip(t *testing.T) {
 	h := newSecurityHarness(t)
 	err := runSecurityScan(context.Background(), io.Discard, io.Discard, h.deps, t.TempDir(), securityScanOptions{skip: []string{"sast"}})

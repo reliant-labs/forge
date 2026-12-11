@@ -398,6 +398,9 @@ type secretRequestsOptions struct {
 
 // stepUpCredentialDecision runs only in a person's terminal. The code is
 // consumed locally and is never included in output or the decision request.
+// The grant CompleteStepUp records belongs to the calling person and this
+// environment alone, for 15 minutes; DecideCredentialRequest's approval on a
+// protected environment requires exactly that grant.
 func (w cloudSecretWriter) stepUpCredentialDecision(ctx context.Context, out io.Writer) error {
 	if !lifecycleInteractive() {
 		return &credentialRequestFailure{code: exitNeedsHuman, msg: credentialDecisionHandoff}
@@ -414,9 +417,24 @@ func (w cloudSecretWriter) stepUpCredentialDecision(ctx context.Context, out io.
 		return fmt.Errorf("read step-up code: %w", err)
 	}
 	if err := w.client.Call(ctx, "controlplane.v1.SecretStoreService/CompleteStepUp", map[string]any{"environmentId": w.environmentID, "code": code}, nil); err != nil {
-		return &credentialRequestFailure{code: exitNeedsHuman, msg: "step-up code was not accepted; nothing was decided. Re-run --step-up for a new code"}
+		return stepUpCompletionError(err)
 	}
 	return nil
+}
+
+// stepUpCompletionError classifies a failed CompleteStepUp. The control plane
+// answers a wrong, expired, used or exhausted code with PermissionDenied (one
+// answer for all four): that is exit 9, a person re-runs --step-up for a new
+// code. Every other error is returned as it is, for runSecretRequests to
+// classify like any credential-request call (an outage or a refused
+// credential is exit 2), so it is never mistaken for a bad code.
+func stepUpCompletionError(err error) error {
+	var ce *cloud.Error
+	if errors.As(err, &ce) && ce.HasCode(cloud.CodePermissionDenied) && !ce.Unauthenticated() {
+		return &credentialRequestFailure{code: exitNeedsHuman, err: ce, msg: ce.Error() + "\n" +
+			"the step-up code was not accepted; nothing was decided. Re-run --step-up for a new code"}
+	}
+	return err
 }
 
 func runSecretRequests(ctx context.Context, envName string, o secretRequestsOptions, out io.Writer) error {

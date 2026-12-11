@@ -334,6 +334,68 @@ func TestSecretRequestsPersonHandoff(t *testing.T) {
 	}
 }
 
+// A failed CompleteStepUp keeps the control plane's error and its exit code: a
+// code the control plane did not accept is 9 (re-run --step-up), while an
+// outage, an unreachable control plane or a refused credential is 2 — never
+// "code not accepted". Nothing is decided either way.
+func TestSecretRequestsStepUpCompletionFailures(t *testing.T) {
+	cases := []struct {
+		name          string
+		status        int
+		body          string
+		want          int
+		wantInMessage string
+	}{
+		{"code not accepted", http.StatusForbidden, `{"code":"permission_denied","message":"that step-up code is not valid; request a new one"}`, exitNeedsHuman, "Re-run --step-up"},
+		{"store down", http.StatusServiceUnavailable, `{"code":"unavailable","message":"step-up is not available here"}`, exitUndetermined, "step-up is not available here"},
+		{"credential refused", http.StatusUnauthorized, `{"code":"unauthenticated","message":"sign in again"}`, exitUndetermined, "sign in again"},
+		{"connection dropped", 0, "", exitUndetermined, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, plane := credentialFixture(t)
+			plane.requests = []map[string]any{{"id": "req-1", "status": "CREDENTIAL_REQUEST_STATUS_PENDING"}}
+			oldInteractive, oldIn := lifecycleInteractive, lifecycleStdin
+			t.Cleanup(func() { lifecycleInteractive, lifecycleStdin = oldInteractive, oldIn })
+			lifecycleInteractive = func() bool { return true }
+			lifecycleStdin = strings.NewReader("123456\n")
+			fake.extra = func(w http.ResponseWriter, path string, body map[string]any) bool {
+				switch path {
+				case "/controlplane.v1.SecretStoreService/BeginStepUp":
+					_, _ = io.WriteString(w, `{"sentTo":"p***@example.com"}`)
+				case "/controlplane.v1.SecretStoreService/CompleteStepUp":
+					if tc.status == 0 {
+						conn, _, err := w.(http.Hijacker).Hijack()
+						if err != nil {
+							t.Fatalf("hijack: %v", err)
+						}
+						_ = conn.Close()
+						return true
+					}
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+				default:
+					return plane.serve(w, path, body)
+				}
+				return true
+			}
+			_, err := runSecretCLI(t, "requests", "--env", "prod", "--approve", "req-1", "--step-up", "--reviewed-digest", "wfc1:reviewed")
+			if got := exitCodeForError(err); got != tc.want {
+				t.Fatalf("exit = %d, want %d: %v", got, tc.want, err)
+			}
+			if tc.want != exitNeedsHuman && strings.Contains(err.Error(), "not accepted") {
+				t.Errorf("an outage reads as a rejected code: %v", err)
+			}
+			if tc.wantInMessage != "" && !strings.Contains(err.Error(), tc.wantInMessage) {
+				t.Errorf("message lacks %q: %v", tc.wantInMessage, err)
+			}
+			if n := len(fake.callsTo(procDecideCredentialRequest)); n != 0 {
+				t.Fatalf("a failed step-up decided the request (%d calls)", n)
+			}
+		})
+	}
+}
+
 // The exit codes the verbs document: a person-only refusal of a decision is 9,
 // an unreachable or unauthenticated control plane 2, any other refusal 1.
 func TestSecretRequestExitCodes(t *testing.T) {

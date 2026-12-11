@@ -25,7 +25,7 @@ import functools
 import inspect
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Optional, Sequence, TypeVar
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, TypeVar
 
 from opentelemetry import context as context_api
 from opentelemetry import trace
@@ -95,6 +95,23 @@ class scoped:
 def _non_empty(attrs: dict, key: str, value: Optional[str]) -> None:
     if value:
         attrs[key] = value
+
+
+def change_attrs(key: str, variant: Optional[str], run: Optional[str] = None) -> Dict[str, str]:
+    """The forge.change.* attributes of a call made under a Forge Change: its
+    key, the variant the caller got (the declared default's name when it got
+    the default) and the measured run that decided it. Empty values are left
+    out. Put them on the scope so every span of the call carries them::
+
+        with genai.scoped(genai.change_attrs("support-system-prompt", variant, run)):
+            with genai.start_chat(provider="anthropic", model=p["model"]) as span:
+                ...
+    """
+    attrs: Dict[str, str] = {}
+    _non_empty(attrs, a.ATTR_CHANGE_KEY, key)
+    _non_empty(attrs, a.ATTR_CHANGE_VARIANT, variant)
+    _non_empty(attrs, a.ATTR_CHANGE_RUN, run)
+    return attrs
 
 
 def _span_name(op: str, subject: Optional[str]) -> str:

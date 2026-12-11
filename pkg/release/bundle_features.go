@@ -333,6 +333,16 @@ const (
 	// stripping it loses only the links: nothing is refused for it. A change
 	// that declares none carries no key, so it needs nothing of the reader.
 	BundleFeatureChangePreviewURL = "shape-change-preview-url"
+
+	// BundleFeatureChangePrompts is ShapeChange.Prompts: a prompt change's
+	// files, content-addressed per variant (changes.yaml `prompts: true`).
+	// A control plane that predates it strict-decodes the shape and would
+	// refuse it whole, so it is sent the changes without it. The variants
+	// (which name the files) still ship, so the change launches and ramps
+	// as any json change; only the digests the console shows, and the
+	// refusal of a variant whose file the release does not carry, wait for
+	// the reader. A change that is not a prompt change carries no key.
+	BundleFeatureChangePrompts = "shape-change-prompts"
 )
 
 // CapabilityServesReleaseURLs is advertised beside the bundle features by a
@@ -525,7 +535,7 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureChangePrompts}
 
 }
 
@@ -773,8 +783,13 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	}
 	if !r.Supports(BundleFeatureChanges) {
 		s.Changes = nil
-	} else if !r.Supports(BundleFeatureChangePreviewURL) {
-		s.Changes = withoutChangePreviewURLs(s.Changes)
+	} else {
+		if !r.Supports(BundleFeatureChangePreviewURL) {
+			s.Changes = withoutChangePreviewURLs(s.Changes)
+		}
+		if !r.Supports(BundleFeatureChangePrompts) {
+			s.Changes = withoutChangePrompts(s.Changes)
+		}
 	}
 	if !r.Supports(BundleFeatureStatusPage) || !r.Supports(BundleFeatureUptimeChecks) {
 		s.StatusPage = nil
@@ -1062,6 +1077,26 @@ func withoutProductFunnels(ts []ShapeFrontendTelemetry) []ShapeFrontendTelemetry
 
 // withoutChangePreviewURLs returns cs with every change's PreviewURL cleared.
 // A copy when any change declares one: cs is not modified.
+// withoutChangePrompts is cs with every change's Prompts dropped, cloned
+// only when one has any.
+func withoutChangePrompts(cs map[string]ShapeChange) map[string]ShapeChange {
+	var out map[string]ShapeChange
+	for key, c := range cs {
+		if c.Prompts == nil {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(cs)
+		}
+		c.Prompts = nil
+		out[key] = c
+	}
+	if out == nil {
+		return cs
+	}
+	return out
+}
+
 func withoutChangePreviewURLs(cs map[string]ShapeChange) map[string]ShapeChange {
 	var out map[string]ShapeChange
 	for key, c := range cs {

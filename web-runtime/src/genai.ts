@@ -164,6 +164,13 @@ export const ATTR_CONTENT_CAPTURED = "forge.ai.content.captured";
 /** A captured body was cut at max_attribute_bytes, stamped at ingest. Never emitted by a helper. */
 export const ATTR_CONTENT_TRUNCATED = "forge.ai.content.truncated";
 
+// The Forge Change a call ran under (a prompt shipped as a Change): put them on
+// the scope with changeAttributes() so every span of the call can be cut by
+// prompt variant.
+export const ATTR_CHANGE_KEY = "forge.change.key";
+export const ATTR_CHANGE_VARIANT = "forge.change.variant";
+export const ATTR_CHANGE_RUN = "forge.change.run";
+
 // Who a span is for. Opaque ids only, never an email.
 export const ATTR_USER_ID = "user.id";
 export const ATTR_ORG_ID = "org.id";
@@ -192,6 +199,27 @@ export function withScope(
     merged[k] = attrs[k];
   }
   return ctx.setValue(SCOPE_KEY, Object.freeze(merged));
+}
+
+/**
+ * The forge.change.* attributes of a call made under a Forge Change: its key,
+ * the variant the caller got (the declared default's name when it got the
+ * default) and the measured run that decided it. Empty values are left out.
+ * Put them on the scope so every span of the call carries them:
+ *
+ *   const r = store.evaluate("support-system-prompt", { targetingKey: userId });
+ *   const ctx = withScope(changeAttributes("support-system-prompt", r.variant || "v3", r.run));
+ */
+export function changeAttributes(
+  key: string,
+  variant?: string,
+  run?: string,
+): Attributes {
+  const out: Attributes = {};
+  if (key) out[ATTR_CHANGE_KEY] = key;
+  if (variant) out[ATTR_CHANGE_VARIANT] = variant;
+  if (run) out[ATTR_CHANGE_RUN] = run;
+  return out;
 }
 
 /** The attributes withScope and the start helpers put in `ctx`. */

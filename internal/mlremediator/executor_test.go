@@ -33,9 +33,11 @@ type stubCP struct {
 	exchanges []exchangeRequest
 	pulls     []pullRequest
 	reports   []Report
-	auth      []string
-	work      Work
-	failNext  int
+	// reportReqs are the report requests, envelope and all.
+	reportReqs []reportRequest
+	auth       []string
+	work       Work
+	failNext   int
 }
 
 func (s *stubCP) handler(t *testing.T) http.Handler {
@@ -75,6 +77,7 @@ func (s *stubCP) handler(t *testing.T) http.Handler {
 				t.Errorf("report body: %v", err)
 			}
 			s.reports = append(s.reports, req.Reports...)
+			s.reportReqs = append(s.reportReqs, req)
 			_ = json.NewEncoder(w).Encode(map[string]any{"accepted": len(req.Reports)})
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -381,6 +384,35 @@ func TestClient_KeyFallback(t *testing.T) {
 	}
 	if len(cp.exchanges) != 0 || cp.auth[0] != "Bearer rlat_key" {
 		t.Errorf("exchanges %d auth %v", len(cp.exchanges), cp.auth)
+	}
+}
+
+// Pull and Report name both clusters: the connected cluster the token is
+// bound to (clusterId) and the policy's cluster, its kube context
+// (policyCluster), which the control plane keys signals and actions by. An
+// executor with no policy cluster sends no policyCluster key at all.
+func TestClient_SendsThePolicyCluster(t *testing.T) {
+	cp := &stubCP{}
+	srv := httptest.NewServer(cp.handler(t))
+	defer srv.Close()
+	key := filepath.Join(t.TempDir(), "key")
+	_ = os.WriteFile(key, []byte("rlat_key"), 0o600)
+	c := &Client{BaseURL: srv.URL, ClusterID: "gpu-east", PolicyCluster: "gke_acme_h100", TokenPath: "/nonexistent", KeyPath: key}
+	if _, err := c.Pull(context.Background(), "", ExecutorInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Report(context.Background(), "d", "act", []Report{{Transition: TransitionProposed}}); err != nil {
+		t.Fatal(err)
+	}
+	if p := cp.pulls[0]; p.ClusterID != "gpu-east" || p.PolicyCluster != "gke_acme_h100" {
+		t.Errorf("pull = %+v", p)
+	}
+	if r := cp.reportReqs[0]; r.ClusterID != "gpu-east" || r.PolicyCluster != "gke_acme_h100" {
+		t.Errorf("report = %+v", r)
+	}
+	raw, _ := json.Marshal(pullRequest{ClusterID: "gpu-east"})
+	if strings.Contains(string(raw), "policyCluster") {
+		t.Errorf("an executor with no policy cluster sends one: %s", raw)
 	}
 }
 

@@ -98,7 +98,7 @@ func run() error {
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(),
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
-			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), TokenPath: tokenPath, KeyPath: keyPath},
+			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath},
 		Log: log,
 	}
 	ctx := ctrl.SetupSignalHandler()

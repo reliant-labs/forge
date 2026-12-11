@@ -3,7 +3,9 @@ package mlremediator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -24,19 +26,25 @@ import (
 //     restart) or whose subject carries forge.dev/remediation=<its id> is
 //     done, and is reported, never repeated;
 //   - act: cordon_node patches spec.unschedulable and the annotation;
-//     replace deletes the run's pods on the node (short grace, UID
-//     precondition), cordoning first when nothing else did; resume waits
-//     for the next attempt (restart-attempt moved, pods Ready) and then
-//     marks the JobSet's completion annotation, with a UID and
-//     resourceVersion precondition;
+//     replace deletes the run's pods on the node, only the pods of the
+//     planned UIDs that still belong to the run (short grace, UID
+//     precondition), and only once the node is cordoned or not Ready as
+//     the API server reads it now: it never cordons on its own, so every
+//     cordon passes the planner's guards and budget; resume waits, after
+//     its own run's replace was applied, for the next attempt (a Ready
+//     replacement of every planned worker) and then marks the JobSet's
+//     completion annotation, with a UID and resourceVersion precondition.
+//     A pending resume is rebuilt from the replayed record after a
+//     restart or a leader change;
 //   - mark: every transition is reported with an occurrence id and recorded
 //     as an Event.
 //
 // Guards, before acting: the planner's invariants (max_cordoned, the last
-// schedulable node) and budget, counted from the local record; a halt (R7)
-// turns every action into a suppressed proposal; a rule with approve = True
-// waits for a pulled approval of this action id, this policy digest, not
-// expired.
+// schedulable node) and budget, counted from the local record; a budget of
+// 0 is propose only (§4.1), so act then proposes as recommend does; a halt
+// (R7) turns every action into a suppressed proposal; a rule with
+// approve = True waits for a pulled approval of this action id, this policy
+// digest, not expired.
 
 // The reasons a report gives.
 const (
@@ -46,7 +54,17 @@ const (
 	ReasonAwaitApproval = "awaiting_approval"
 	ReasonHalted        = "halted"
 	ReasonResumeTimeout = "resume_timeout"
+	// ReasonAwaitCordon is a replace whose planned cordon has not taken
+	// effect yet (it waits for approval, or its patch failed).
+	ReasonAwaitCordon = "awaiting_cordon"
+	// ReasonNodeSchedulable is a replace refused because the node is Ready
+	// and schedulable and nothing in the plan cordons it: the run's pods
+	// would be rescheduled straight back onto it.
+	ReasonNodeSchedulable = "node_schedulable"
 )
+
+// errNodeSchedulable is replace's refusal on a Ready, schedulable node.
+var errNodeSchedulable = errors.New(ReasonNodeSchedulable)
 
 // The JobSet the executor marks on completion.
 var gvrJobSet = schema.GroupVersionResource{Group: "jobset.x-k8s.io", Version: "v1alpha2", Resource: "jobsets"}
@@ -80,17 +98,35 @@ func (e *Executor) haltState() (bool, string) {
 }
 
 // act carries out a plan in mode act and returns nothing: every transition
-// is emitted as it happens.
+// is emitted as it happens. A budget of 0 is propose only (§4.1): the plan
+// is reported as recommend reports it and nothing is carried out.
 func (e *Executor) act(ctx context.Context, res mlremediate.Result, now time.Time) {
+	if e.Policy.MaxActionsPerHour == 0 {
+		for _, r := range proposals(res, now) {
+			e.Emit(ctx, r)
+		}
+		return
+	}
 	e.syncHalt(ctx)
 	planned := map[string]mlremediate.Action{}
 	for _, a := range res.Actions {
-		planned[a.Subject.Name+"\x00"+a.Do] = a
+		planned[plannedKey(a.Do, a.Subject.Name, a.Run)] = a
 	}
 	for _, a := range res.Actions {
 		e.actOne(ctx, a, planned, now)
 	}
 	e.checkResumes(ctx, now)
+}
+
+// plannedKey names an action of a plan: its do, its node and, for a run
+// action, its run, so the runs sharing a failed node never stand in for one
+// another.
+func plannedKey(do, node string, run *mlremediate.Run) string {
+	key := do + "\x00" + node + "\x00"
+	if run != nil {
+		key += run.UID
+	}
+	return key
 }
 
 func (e *Executor) wasApplied(id string) bool {
@@ -179,10 +215,26 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 	case mlremediate.DoCordonNode:
 		err = e.cordon(ctx, a.Subject.Name, a.ID)
 	case mlremediate.DoReplace:
-		_, cordonPlanned := planned[a.Subject.Name+"\x00"+mlremediate.DoCordonNode]
-		err = e.replace(ctx, a, !cordonPlanned)
+		err = e.replace(ctx, a)
+		if errors.Is(err, errNodeSchedulable) {
+			if _, cordonPlanned := planned[plannedKey(mlremediate.DoCordonNode, a.Subject.Name, nil)]; cordonPlanned {
+				// The plan cordons the node, but the cordon has not
+				// taken effect: replace waits for it.
+				e.emitOnce(ctx, a, TransitionProposed, ReasonAwaitCordon, now)
+				return
+			}
+			e.emitFailed(ctx, a, ReasonNodeSchedulable, now)
+			return
+		}
 	case mlremediate.DoResume:
-		e.queueResume(a, planned[a.Subject.Name+"\x00"+mlremediate.DoReplace], now)
+		replaceID := ""
+		if rep, ok := planned[plannedKey(mlremediate.DoReplace, a.Subject.Name, a.Run)]; ok {
+			if !e.wasApplied(rep.ID) {
+				return // waits for its own run's replace
+			}
+			replaceID = rep.ID
+		}
+		e.queueResume(a, replaceID, now)
 		return
 	default:
 		return
@@ -239,47 +291,66 @@ func (e *Executor) cordon(ctx context.Context, node, id string) error {
 }
 
 // replace deletes the run's pods on the node, so its failure policy
-// restarts the gang elsewhere. When the plan cordons nothing (a rule
-// without cordon_node) and the node is still schedulable and Ready, it
-// cordons first, or the pods would come straight back.
-func (e *Executor) replace(ctx context.Context, a mlremediate.Action, cordonFirst bool) error {
+// restarts the gang elsewhere. It acts only once the node is unschedulable
+// or not Ready, read fresh from the API server (errNodeSchedulable
+// otherwise): a cordon that failed or waits for approval never lets the
+// pods come straight back, and replace never cordons on its own, outside
+// the planner's guards and budget. It deletes only the pods the plan saw,
+// by UID: a pod created since under a planned name (another run's, or the
+// next attempt's) is never touched.
+func (e *Executor) replace(ctx context.Context, a mlremediate.Action) error {
 	if a.Run == nil {
 		return fmt.Errorf("replace without a run")
 	}
 	if done, err := e.jobSetMarked(ctx, a); err == nil && done {
 		return nil
 	}
-	if cordonFirst {
-		n, err := e.Kube.CoreV1().Nodes().Get(ctx, a.Subject.Name, metav1.GetOptions{})
-		if err != nil {
-			return fmt.Errorf("get node: %w", err)
-		}
-		if !n.Spec.Unschedulable && nodeReady(n) {
-			if err := e.cordon(ctx, a.Subject.Name, a.ID); err != nil {
-				return err
-			}
-		}
+	n, err := e.Kube.CoreV1().Nodes().Get(ctx, a.Subject.Name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("get node: %w", err)
+	}
+	if !n.Spec.Unschedulable && nodeReady(n) {
+		return errNodeSchedulable
+	}
+	if len(a.PodRefs) != len(a.Pods) {
+		return fmt.Errorf("replace without the planned pods' UIDs: nothing deleted")
 	}
 	grace := replaceGrace
-	for _, name := range a.Pods {
-		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, name, metav1.GetOptions{})
+	for _, ref := range a.PodRefs {
+		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("get pod %s: %w", name, err)
+			return fmt.Errorf("get pod %s: %w", ref.Name, err)
 		}
-		if pod.Spec.NodeName != a.Subject.Name {
-			continue // already rescheduled: not the pod the plan named
+		if ref.UID == "" || string(pod.UID) != ref.UID || pod.Spec.NodeName != a.Subject.Name || !podOfRun(pod, *a.Run) {
+			continue // not the pod the plan named: gone, rescheduled, or another pod under its name
 		}
 		uid := pod.UID
-		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, name, metav1.DeleteOptions{
+		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, ref.Name, metav1.DeleteOptions{
 			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
 		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
-			return fmt.Errorf("delete pod %s: %w", name, err)
+			return fmt.Errorf("delete pod %s: %w", ref.Name, err)
 		}
 	}
 	return nil
+}
+
+// podOfRun says whether a live pod still belongs to the planned run: a
+// JobSet's pod by its UID label at the planned attempt or before, a plain
+// Job's by its owner's UID.
+func podOfRun(p *corev1.Pod, run mlremediate.Run) bool {
+	if run.Kind == "JobSet" {
+		attempt, err := strconv.Atoi(p.Labels[mlremediate.LabelRestartAttempt])
+		return p.Labels[mlremediate.LabelJobSetUID] == run.UID && err == nil && attempt <= run.Attempt
+	}
+	for _, o := range p.OwnerReferences {
+		if o.Kind == "Job" && string(o.UID) == run.UID {
+			return true
+		}
+	}
+	return false
 }
 
 func nodeReady(n *corev1.Node) bool {
@@ -291,7 +362,9 @@ func nodeReady(n *corev1.Node) bool {
 	return false
 }
 
-func (e *Executor) queueResume(a mlremediate.Action, replace mlremediate.Action, now time.Time) {
+// queueResume waits for the run's next attempt; replaceID is the id of
+// the run's own replace ("" when the rule replaces nothing).
+func (e *Executor) queueResume(a mlremediate.Action, replaceID string, now time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.resumes == nil {
@@ -300,7 +373,49 @@ func (e *Executor) queueResume(a mlremediate.Action, replace mlremediate.Action,
 	if _, ok := e.resumes[a.ID]; ok {
 		return
 	}
-	e.resumes[a.ID] = &pendingResume{action: a, replace: replace.ID, since: now}
+	e.resumes[a.ID] = &pendingResume{action: a, replace: replaceID, since: now}
+}
+
+// restoreResumesLocked rebuilds the resumes pending when the executor last
+// stopped, from the replayed record: every applied replace of a rule that
+// declares resume whose resume was neither applied nor timed out. Once
+// replace deleted the run's pods the plan no longer names the run on the
+// faulty node, so without this a restart or a leader change would lose
+// the recovery check, its timeout and the JobSet's completion mark. The
+// resume keeps the replace's time as its start. Hold e.mu.
+func (e *Executor) restoreResumesLocked() {
+	closed := map[string]bool{}
+	for _, r := range e.history {
+		if r.Action.Do == mlremediate.DoResume && (r.Transition == TransitionApplied ||
+			r.Transition == TransitionFailed && r.Reason == ReasonResumeTimeout) {
+			closed[r.Action.ID] = true
+		}
+	}
+	for _, r := range e.history {
+		if r.Transition != TransitionApplied || r.Action.Do != mlremediate.DoReplace || r.Action.Run == nil || !e.ruleResumes(r.Action.On) {
+			continue
+		}
+		res := mlremediate.ResumeFor(e.Policy.Cluster, r.Action)
+		if closed[res.ID] {
+			continue
+		}
+		if e.resumes == nil {
+			e.resumes = map[string]*pendingResume{}
+		}
+		if _, ok := e.resumes[res.ID]; !ok {
+			e.resumes[res.ID] = &pendingResume{action: res, replace: r.Action.ID, since: r.At}
+		}
+	}
+}
+
+// ruleResumes says whether the policy's rule for a trigger declares resume.
+func (e *Executor) ruleResumes(on string) bool {
+	for _, rule := range e.Policy.Rules {
+		if rule.On == on && slices.Contains(rule.Do, mlremediate.DoResume) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkResumes applies each pending resume whose run restarted (the
@@ -345,12 +460,18 @@ func (e *Executor) checkResumes(ctx context.Context, now time.Time) {
 	}
 }
 
-// restarted says whether the run's next attempt is up: for a JobSet, pods
-// of an attempt above the action's, all Ready; for a plain Job, a Ready pod
-// that is not one replace deleted.
+// restarted says whether the run's next attempt is up: every planned
+// worker (its Job and completion index) has a Ready replacement, and every
+// live pod of the next attempt is Ready. For a JobSet the next attempt is
+// the pods of a restart-attempt above the action's; for a plain Job, the
+// pods that are not the planned ones (by UID). A sibling that was never on
+// the faulty node, Ready all along, replaces no planned worker.
 func (e *Executor) restarted(ctx context.Context, a mlremediate.Action) (bool, error) {
 	if a.Run == nil {
 		return false, fmt.Errorf("resume without a run")
+	}
+	if len(a.PodRefs) == 0 {
+		return false, fmt.Errorf("resume without the planned pods")
 	}
 	sel := mlremediate.LabelJobSetUID + "=" + a.Run.UID
 	if a.Run.Kind == "Job" {
@@ -361,10 +482,11 @@ func (e *Executor) restarted(ctx context.Context, a mlremediate.Action) (bool, e
 		return false, err
 	}
 	old := map[string]bool{}
-	for _, p := range a.Pods {
-		old[p] = true
+	waiting := map[string]bool{}
+	for _, r := range a.PodRefs {
+		old[r.UID] = true
+		waiting[workerKey(r)] = true
 	}
-	n := 0
 	for i := range pods.Items {
 		p := &pods.Items[i]
 		if p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
@@ -375,16 +497,20 @@ func (e *Executor) restarted(ctx context.Context, a mlremediate.Action) (bool, e
 			if attempt <= a.Run.Attempt {
 				continue
 			}
-		} else if old[p.Name] {
+		} else if old[string(p.UID)] {
 			continue
 		}
 		if !podReady(p) {
 			return false, nil
 		}
-		n++
+		delete(waiting, workerKey(mlremediate.PodRefOf(PodOf(p))))
 	}
-	return n > 0, nil
+	return len(waiting) == 0, nil
 }
+
+// workerKey names the worker a pod is: its Job and completion index, which
+// its replacement keeps.
+func workerKey(r mlremediate.PodRef) string { return r.Job + "\x00" + r.Index }
 
 func podReady(p *corev1.Pod) bool {
 	for _, c := range p.Status.Conditions {

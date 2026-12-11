@@ -2,6 +2,8 @@ package mlremediator
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
@@ -324,5 +327,333 @@ func TestAct_ResumeTimesOut(t *testing.T) {
 	f := reportsOf(e, TransitionFailed)[mlremediate.DoResume]
 	if f.Reason != ReasonResumeTimeout {
 		t.Errorf("resume = %+v, want failed %s", f, ReasonResumeTimeout)
+	}
+}
+
+// writes are the mutating calls a fake clientset received: node patches
+// and pod deletions.
+func writes(kube *kubefake.Clientset) []string {
+	var out []string
+	for _, a := range kube.Actions() {
+		if v := a.GetVerb(); (v == "patch" || v == "delete") && a.GetResource().Resource != "leases" {
+			out = append(out, v+" "+a.GetResource().Resource)
+		}
+	}
+	return out
+}
+
+func jobSetNamed(name, uid string) *unstructured.Unstructured {
+	u := jobSet(uid)
+	u.SetName(name)
+	return u
+}
+
+// jsPod is a pod of the JobSet name (uid) at an attempt, Running and Ready.
+func jsPod(name, node, js, uid string, attempt int) *corev1.Pod {
+	p := runPod(name, node)
+	p.Labels[mlremediate.LabelJobSetUID], p.Labels[mlremediate.LabelJobSetName] = uid, js
+	p.Labels[mlremediate.LabelRestartAttempt] = strconv.Itoa(attempt)
+	p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	return p
+}
+
+// jobPod is worker index of the plain Indexed Job train-job (uid job-uid),
+// Running and Ready.
+func jobPod(name, node, index string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "research", UID: typesUID("pod-" + name),
+			Labels:          map[string]string{mlremediate.LabelCompletionIdx: index, "batch.kubernetes.io/controller-uid": "job-uid"},
+			OwnerReferences: []metav1.OwnerReference{{Kind: "Job", Name: "train-job", UID: "job-uid", APIVersion: "batch/v1"}}},
+		Spec: corev1.PodSpec{NodeName: node},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning,
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+}
+
+func replaceOnly(on string) func(*mlremediate.Policy) {
+	return func(p *mlremediate.Policy) {
+		p.Rules = []mlremediate.Rule{{On: on, Do: []string{mlremediate.DoReplace, mlremediate.DoResume}}}
+	}
+}
+
+// [B1] A declared max_actions_per_hour of 0 is propose only (§4.1): act
+// reports every action proposed and changes nothing on the cluster.
+func TestAct_ZeroBudgetOnlyProposes(t *testing.T) {
+	e, kube, dyn := newActExecutor(t, &stubCP{}, func(p *mlremediate.Policy) { p.MaxActionsPerHour = 0 })
+	if err := e.PlanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if w := writes(kube); len(w) != 0 {
+		t.Errorf("a zero budget wrote %v", w)
+	}
+	for _, a := range dyn.Actions() {
+		if a.GetVerb() == "patch" {
+			t.Errorf("a zero budget patched the %s", a.GetResource().Resource)
+		}
+	}
+	if applied := reportsOf(e, TransitionApplied); len(applied) != 0 {
+		t.Errorf("applied with a zero budget: %v", applied)
+	}
+	prop := reportsOf(e, TransitionProposed)
+	for _, do := range []string{mlremediate.DoCordonNode, mlremediate.DoReplace, mlremediate.DoResume} {
+		if _, ok := prop[do]; !ok {
+			t.Errorf("%s not proposed: %v", do, e.History())
+		}
+	}
+	if e.Halted() {
+		t.Error("a zero budget halted")
+	}
+}
+
+// [B2] A rule without cordon_node never cordons: on a Ready, schedulable
+// node replace is refused (node_schedulable) whatever the pool, so no
+// cordon escapes the last-schedulable-node and max_cordoned guards or the
+// budget. On a node that is not Ready it replaces without touching the node.
+func TestAct_ReplaceOnlyRuleNeverCordons(t *testing.T) {
+	ctx := context.Background()
+	pool := func(n int) []runtime.Object {
+		objs := []runtime.Object{gpuNode("a", true), runPod("w-0", "a")}
+		for i := 1; i < n; i++ {
+			objs = append(objs, gpuNode(fmt.Sprintf("n%d", i), false))
+		}
+		return objs
+	}
+	for _, tc := range []struct {
+		name string
+		objs []runtime.Object
+	}{
+		{"the last schedulable node of its pool", pool(1)},
+		{"a pool at max_cordoned", func() []runtime.Object {
+			objs := pool(10)
+			objs[2].(*corev1.Node).Spec.Unschedulable = true // 1 of 10 cordoned: 10% allows 1
+			return objs
+		}()},
+		{"a pool with room", pool(3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, kube, _ := newActExecutor(t, &stubCP{}, replaceOnly(mlremediate.TriggerGPUError), tc.objs...)
+			if err := e.PlanOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if w := writes(kube); len(w) != 0 {
+				t.Errorf("wrote %v", w)
+			}
+			if f := reportsOf(e, TransitionFailed)[mlremediate.DoReplace]; f.Reason != ReasonNodeSchedulable {
+				t.Errorf("replace = %+v, want failed %s", f, ReasonNodeSchedulable)
+			}
+		})
+	}
+
+	lost := gpuNode("a", false)
+	lost.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionFalse}}
+	e, kube, _ := newActExecutor(t, &stubCP{}, replaceOnly(mlremediate.TriggerNodeLost), lost, gpuNode("b", false), runPod("w-0", "a"))
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoReplace]; !ok {
+		t.Fatalf("node_lost replace not applied: %v", e.History())
+	}
+	if w := writes(kube); len(w) != 1 || w[0] != "delete pods" {
+		t.Errorf("node_lost wrote %v, want the pod's deletion only", w)
+	}
+}
+
+// [B3] A planned cordon is not a cordon: while it has not taken effect
+// (its patch failed, or only the replace is approved) replace deletes
+// nothing and waits for it.
+func TestAct_ReplaceWaitsForTheCordonToTakeEffect(t *testing.T) {
+	ctx := context.Background()
+	t.Run("failed cordon", func(t *testing.T) {
+		e, kube, _ := newActExecutor(t, &stubCP{}, nil)
+		kube.PrependReactor("patch", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, fmt.Errorf("the API server is unavailable")
+		})
+		if err := e.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := kube.CoreV1().Pods("research").Get(ctx, "w-0", metav1.GetOptions{}); err != nil {
+			t.Fatal("replace deleted the run's pod though the cordon failed")
+		}
+		if p := reportsOf(e, TransitionProposed)[mlremediate.DoReplace]; p.Reason != ReasonAwaitCordon {
+			t.Errorf("replace = %+v, want proposed %s", p, ReasonAwaitCordon)
+		}
+		// The API server recovers: the cordon, then the replace.
+		kube.ReactionChain = kube.ReactionChain[1:]
+		if err := e.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		applied := reportsOf(e, TransitionApplied)
+		if _, ok := applied[mlremediate.DoReplace]; !ok || applied[mlremediate.DoCordonNode].Action.ID == "" {
+			t.Errorf("after the cordon took effect: %v", e.History())
+		}
+	})
+	t.Run("only the replace approved", func(t *testing.T) {
+		e, kube, _ := newActExecutor(t, &stubCP{}, func(p *mlremediate.Policy) {
+			for i := range p.Rules {
+				p.Rules[i].Approve = true
+			}
+		})
+		if err := e.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		id := reportsOf(e, TransitionProposed)[mlremediate.DoReplace].Action.ID
+		e.work = Work{Approved: []Approval{{ActionID: id, PolicyDigest: e.Policy.Digest(),
+			ExpiresAt: time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC)}}}
+		if err := e.PlanOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if w := writes(kube); len(w) != 0 {
+			t.Errorf("an approved replace on an uncordoned node wrote %v", w)
+		}
+		if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoReplace]; ok {
+			t.Error("replace applied while its cordon awaits approval")
+		}
+	})
+}
+
+// [B4] replace deletes only the pod the plan saw: another run's pod
+// created since under the planned name, on the same node, is spared.
+func TestAct_ReplaceSparesASameNamePodOfAnotherRun(t *testing.T) {
+	ctx := context.Background()
+	e, kube, _ := newActExecutor(t, &stubCP{}, nil)
+	if err := kube.CoreV1().Pods("research").Delete(ctx, "w-0", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	other := jsPod("w-0", "a", "other", "other-js-uid", 0)
+	other.UID = "pod-w-0-other"
+	if _, err := kube.CoreV1().Pods("research").Create(ctx, other, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	kube.ClearActions()
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kube.CoreV1().Pods("research").Get(ctx, "w-0", metav1.GetOptions{}); err != nil {
+		t.Fatal("deleted another run's pod that took the planned pod's name")
+	}
+	for _, w := range writes(kube) {
+		if w == "delete pods" {
+			t.Error("deleted a pod the plan did not name")
+		}
+	}
+}
+
+// [B5] Two runs on one failed node: each resume pairs with its own run's
+// replace, and each JobSet is marked with its own replace's id.
+func TestAct_RunsSharingANodeResumeWithTheirOwnReplace(t *testing.T) {
+	ctx := context.Background()
+	e, kube, _ := newActExecutor(t, &stubCP{}, nil, gpuNode("a", true), gpuNode("b", false), gpuNode("c", false),
+		jsPod("p-1", "a", "train-1", "js-1", 0), jsPod("p-2", "a", "train-2", "js-2", 0))
+	dyn := dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{gvrJobSet: "JobSetList"}, jobSetNamed("train-1", "js-1"), jobSetNamed("train-2", "js-2"))
+	e.Dynamic = dyn
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	replaceOf := map[string]string{}
+	for _, r := range e.History() {
+		if r.Transition == TransitionApplied && r.Action.Do == mlremediate.DoReplace {
+			replaceOf[r.Action.Run.Name] = r.Action.ID
+		}
+	}
+	if len(replaceOf) != 2 {
+		t.Fatalf("replaces applied: %v", replaceOf)
+	}
+	for _, p := range []*corev1.Pod{jsPod("p-1-r", "b", "train-1", "js-1", 1), jsPod("p-2-r", "c", "train-2", "js-2", 1)} {
+		if _, err := kube.CoreV1().Pods("research").Create(ctx, p, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"train-1", "train-2"} {
+		js, err := dyn.Resource(gvrJobSet).Namespace("research").Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := js.GetAnnotations()[mlremediate.AnnotationRemediation]; got != replaceOf[name] {
+			t.Errorf("JobSet %s marked %q, want its own replace %s", name, got, replaceOf[name])
+		}
+	}
+}
+
+// [B6] A plain Indexed Job resumes only once the worker on the faulty node
+// is replaced: a sibling elsewhere, Ready all along, does not count.
+func TestAct_IndexedJobResumeWaitsForTheAffectedWorker(t *testing.T) {
+	ctx := context.Background()
+	e, kube, _ := newActExecutor(t, &stubCP{}, nil, gpuNode("a", true), gpuNode("b", false), gpuNode("c", false),
+		jobPod("job-0", "a", "0"), jobPod("job-1", "b", "1"))
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoReplace]; !ok {
+		t.Fatalf("replace not applied: %v", e.History())
+	}
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoResume]; ok {
+		t.Fatal("resume applied on an unaffected sibling before worker 0 was replaced")
+	}
+	repl := jobPod("job-0-r", "c", "0")
+	if _, err := kube.CoreV1().Pods("research").Create(ctx, repl, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoResume]; !ok {
+		t.Errorf("resume not applied once worker 0 was replaced: %v", e.History())
+	}
+}
+
+// [B8] A resume pending when the executor stops (its run's pods deleted,
+// the next attempt not Ready) is rebuilt from the replayed record by the
+// next leader: applied with its original start, the JobSet marked with the
+// replace's id.
+func TestAct_PendingResumeSurvivesARestart(t *testing.T) {
+	ctx := context.Background()
+	ns := "forge-ml-remediation"
+	first, kube, dyn := newActExecutor(t, &stubCP{}, nil)
+	first.recorder.Namespace = ns
+	if err := first.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	replaceID := reportsOf(first, TransitionApplied)[mlremediate.DoReplace].Action.ID
+	var resumeID string
+	for id := range first.resumes {
+		resumeID = id
+	}
+	if replaceID == "" || resumeID == "" {
+		t.Fatalf("before the restart: replace %q, pending resumes %v", replaceID, first.resumes)
+	}
+
+	// The next leader reads the cluster as it is now: a cordoned, no pod of
+	// the run on it.
+	cordoned := gpuNode("a", true)
+	cordoned.Spec.Unschedulable = true
+	next, _, _ := newActExecutor(t, &stubCP{}, nil, cordoned, gpuNode("b", false))
+	next.Kube, next.Dynamic, next.recorder = kube, dyn, Recorder{Kube: kube, Namespace: ns}
+	next.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 3, 0, 0, time.UTC) }
+	next.replay(ctx)
+
+	restarted := jsPod("w-0-r1", "b", "train", "js-uid", 1)
+	if _, err := kube.CoreV1().Pods("research").Create(ctx, restarted, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	res, ok := reportsOf(next, TransitionApplied)[mlremediate.DoResume]
+	if !ok {
+		t.Fatalf("the pending resume was lost across the restart: %v", next.History())
+	}
+	if res.Action.ID != resumeID || res.TimeToResumeSeconds != 180 {
+		t.Errorf("resume %s after %ds, want %s after 180s (from the replace)", res.Action.ID, res.TimeToResumeSeconds, resumeID)
+	}
+	js, _ := dyn.Resource(gvrJobSet).Namespace("research").Get(ctx, "train", metav1.GetOptions{})
+	if got := js.GetAnnotations()[mlremediate.AnnotationRemediation]; got != replaceID {
+		t.Errorf("JobSet marked %q, want the replace %s", got, replaceID)
 	}
 }

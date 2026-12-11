@@ -156,6 +156,10 @@ type Action struct {
 	Run *Run `json:"run"`
 	// Pods are the run's pods on the node (replace and resume).
 	Pods []string `json:"pods"`
+	// PodRefs are those pods as the plan saw them, in the order of Pods:
+	// an executor deletes only the pod of the planned UID, and a resume
+	// waits for a replacement of each planned worker.
+	PodRefs []PodRef `json:"pod_refs"`
 	// State is StateProposed or StateSuppressed.
 	State string `json:"state"`
 	// Suppression is why a suppressed action is held back, "" otherwise.
@@ -169,6 +173,32 @@ type Action struct {
 	// Needs lists the Kubernetes permissions an executor would need ("patch nodes",
 	// "delete pods -n research").
 	Needs []string `json:"needs"`
+}
+
+// PodRef is one pod of a run action, as the plan saw it. Its UID pins the
+// pod an executor may delete (a pod created since under the same name is
+// another pod); its Job and completion index name the worker a resume waits
+// to see replaced.
+type PodRef struct {
+	Name string `json:"name"`
+	UID  string `json:"uid"`
+	// Job is the pod's owner Job, "" when it has none.
+	Job string `json:"job"`
+	// Index is the pod's batch.kubernetes.io/job-completion-index, "" when
+	// its Job is not Indexed.
+	Index string `json:"index"`
+}
+
+// PodRefOf is the [PodRef] of a pod.
+func PodRefOf(p Pod) PodRef {
+	ref := PodRef{Name: p.Name, UID: p.UID, Index: p.Labels[LabelCompletionIdx]}
+	for _, o := range p.Owners {
+		if o.Kind == "Job" {
+			ref.Job = o.Name
+			break
+		}
+	}
+	return ref
 }
 
 // NodeReport is a node with at least one trigger.
@@ -368,7 +398,7 @@ func matchCondition(patterns []string, typ string) bool {
 // runOnNode is one run's pods on a node.
 type runOnNode struct {
 	run  Run
-	pods []string
+	pods []PodRef
 }
 
 func (pl *planner) runsOn(node string) []runOnNode {
@@ -382,15 +412,15 @@ func (pl *planner) runsOn(node string) []runOnNode {
 			continue
 		}
 		if e := byUID[r.UID]; e != nil {
-			e.pods = append(e.pods, pod.Name)
+			e.pods = append(e.pods, PodRefOf(pod))
 			e.run.Attempt = max(e.run.Attempt, r.Attempt)
 			continue
 		}
-		byUID[r.UID] = &runOnNode{run: r, pods: []string{pod.Name}}
+		byUID[r.UID] = &runOnNode{run: r, pods: []PodRef{PodRefOf(pod)}}
 	}
 	out := make([]runOnNode, 0, len(byUID))
 	for _, e := range byUID {
-		sort.Strings(e.pods)
+		sort.Slice(e.pods, func(i, j int) bool { return e.pods[i].Name < e.pods[j].Name })
 		out = append(out, *e)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -581,14 +611,39 @@ func (pl *planner) spend(a *Action) bool {
 	return true
 }
 
-func (pl *planner) action(rule Rule, do string, subject Subject, run *Run, pods []string, reason string, evidence []string) Action {
-	cluster := pl.in.Policy.Cluster
+func (pl *planner) action(rule Rule, do string, subject Subject, run *Run, pods []PodRef, reason string, evidence []string) Action {
+	return newAction(pl.in.Policy.Cluster, rule, do, subject, run, pods, reason, evidence)
+}
+
+// ResumeFor is the resume the planner pairs with a replace action of a
+// rule that declares resume: the same id, reason and commands the plan
+// gives it. An executor rebuilds a pending resume from a replace it
+// recorded, after a restart, once the run's pods are gone from the node
+// and the plan no longer names it. replace must carry its Run.
+func ResumeFor(cluster string, replace Action) Action {
+	var run *Run
+	if replace.Run != nil {
+		r := *replace.Run
+		run = &r
+	}
+	return newAction(cluster, Rule{On: replace.On, Approve: replace.Approve}, DoResume, replace.Subject, run,
+		slices.Clone(replace.PodRefs), replace.Reason, replace.Evidence)
+}
+
+func newAction(cluster string, rule Rule, do string, subject Subject, run *Run, refs []PodRef, reason string, evidence []string) Action {
+	pods := make([]string, len(refs))
+	for i, r := range refs {
+		pods[i] = r.Name
+	}
+	if refs == nil {
+		refs = []PodRef{}
+	}
 	runUID, attempt := "", 0
 	if run != nil {
 		runUID, attempt = run.UID, run.Attempt
 	}
 	id := ActionID(cluster, rule.On, subject, runUID, attempt, do)
-	a := Action{ID: id, On: rule.On, Do: do, Subject: subject, Run: run, Pods: nonNil(pods),
+	a := Action{ID: id, On: rule.On, Do: do, Subject: subject, Run: run, Pods: pods, PodRefs: refs,
 		State: StateProposed, Reason: reason, Approve: rule.Approve, Evidence: slices.Clone(evidence)}
 	k := "kubectl --context " + shellQuote(cluster)
 	switch do {

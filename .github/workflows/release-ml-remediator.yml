@@ -8,10 +8,11 @@
 #   1. checks out the TAG and builds the image there
 #      (scripts/build-ml-remediator-image.sh --push), so the image is built
 #      from the released commit, in Actions;
-#   2. signs the pushed digest keyless with cosign (Fulcio certifies this
+#   2. signs the digest it built keyless with cosign (Fulcio certifies this
 #      workflow's identity, release-ml-remediator.yml@refs/tags/vX.Y.Z, and
 #      Rekor records it), and attests its build provenance (SLSA, through
-#      actions/attest-build-provenance, pushed to the registry beside it);
+#      actions/attest-build-provenance, pushed to the registry beside it):
+#      only a digest built in this run (built == 'true'), never a reused one;
 #   3. verifies both as a consumer would;
 #   4. attaches forge-ml-remediator.digest to the GitHub release and opens the
 #      pin pull request that writes the digest into kcl/base.k
@@ -19,7 +20,10 @@
 #      release carries it. docs/releasing.md, "The ML remediation executor
 #      image", records why the pin trails by one release.
 #
-# A digest is never replaced: a tag already pushed is reported and left as is.
+# A digest is never replaced: a tag already pushed is left as is, and is
+# published only when it already carries this workflow's signature and build
+# provenance from a run on the tag at the tag's commit (else the push step
+# fails). It is never signed or attested again by a run that did not build it.
 #
 # Every step's logic is scripts/release-ml-remediator.sh, taken from this
 # workflow's own commit (so a dispatch for an older tag runs today's steps)
@@ -92,20 +96,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
+      # Before the push step: a reused digest is verified there.
+      - uses: sigstore/cosign-installer@v4
+
       - name: Build and push
         id: push
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: '"$RUNNER_TEMP/release-ml-remediator.sh" push "$TAG"'
 
-      - uses: sigstore/cosign-installer@v4
-
       - name: Sign
+        if: steps.push.outputs.built == 'true'
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: '"$RUNNER_TEMP/release-ml-remediator.sh" sign "$DIGEST"'
 
       - name: Attest build provenance
+        if: steps.push.outputs.built == 'true'
         uses: actions/attest-build-provenance@v3
         with:
           subject-name: ${{ env.IMAGE }}

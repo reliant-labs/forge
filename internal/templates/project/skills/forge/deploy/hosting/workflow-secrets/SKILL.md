@@ -37,8 +37,8 @@ forge secret list   --env staging                                # each secret's
 ## Asking instead of granting: credential requests
 
 An agent, a workflow or anyone without the admin role **requests** access; an
-org owner or admin **approves** it with one press in the Reliant Inbox (or from
-the CLI as a person). A request carries no value and grants nothing until then.
+org owner or admin **approves** it from their own terminal, authenticated as a
+person. A request carries no value and grants nothing until then.
 
 ```bash
 # GRANT: put the workflow on NAME's access list, bound to its definition and hosts
@@ -57,7 +57,15 @@ forge secret requests --env prod --deny <id> --note "..." | --cancel <id>
 - Filing is idempotent; a pending request expires after 7 days.
 - Deciding is a person's act (owner or admin, secret:write, step-up on a
   protected env): a token is refused and the CLI exits 9, so an agent files
-  and stops; the person decides in the Inbox.
+  and stops. Hand the person the request ID and environment, never ask for
+  their credential or code. In their own terminal outside agent/CI credential
+  overrides, the person runs `forge login`, then
+  `forge secret requests --env <env> --id <id>` to review the workflow, hosts,
+  scopes and digest. They run
+  `forge secret requests --env <env> --approve <id> --reviewed-digest <digest>`
+  (omit the digest flag if unbound), or `--deny <id>`. On a protected env,
+  add `--step-up`: it emails a one-time code and prompts for it locally.
+  The code must never be passed through an agent.
 - A deployment declares a minted token instead of requesting one by hand:
   `forge.GeneratedSecret {kind = "access_token", scopes = [...]}` in a
   `forge.StoreSource.generate` on a `forge.HostedStore`, never pinned. forge

@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -236,6 +240,100 @@ func TestSecretRequestsFlagConflicts(t *testing.T) {
 	}
 }
 
+func TestSecretRequestResolutionExitCodes(t *testing.T) {
+	for _, mode := range []string{"unauthenticated", "disconnected", "local", "missing credential", "unknown"} {
+		for _, args := range [][]string{mintArgs, {"requests", "--env", "prod"}, {"requests", "--env", "prod", "--approve", "req-1"}} {
+			t.Run(mode+"/"+args[0]+strings.Join(args[1:], " "), func(t *testing.T) {
+				credentialFixture(t)
+				want := exitUndetermined
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/controlplane.v1.DeployService/ListEnvironments" {
+						t.Errorf("unexpected RPC: %s", r.URL.Path)
+					}
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = io.WriteString(w, `{"code":"unauthenticated","message":"sign in"}`)
+				}))
+				t.Cleanup(srv.Close)
+				if mode == "disconnected" {
+					srv.Close()
+				}
+				newHostedSecretWriter = func(ctx context.Context, env string, _ *KCLEntities, _ bool) (hostedSecretWriter, cloud.Endpoint, error) {
+					ep := cloud.Endpoint{URL: srv.URL}
+					switch mode {
+					case "local":
+						return nil, ep, errors.New("invalid local configuration")
+					case "missing credential":
+						return nil, ep, cloud.ErrNoCredential
+					case "unknown":
+						return nil, ep, errHostedEnvNotFound
+					}
+					client := cloud.NewClient(ep, cloud.Credential{Token: "test"})
+					_, err := (cloudEnvResolver{client: client}).ResolveEnvironmentID(ctx, env)
+					return nil, ep, err
+				}
+				if mode == "local" || mode == "unknown" {
+					want = exitWrong
+					if mode == "unknown" && len(args) == 3 {
+						want = 0 // listing an unknown env is empty
+					}
+				}
+				_, err := runSecretCLI(t, args...)
+				if got := exitCodeForError(err); got != want {
+					t.Fatalf("exit = %d, want %d: %v", got, want, err)
+				}
+			})
+		}
+	}
+}
+
+func TestSecretRequestsPersonHandoff(t *testing.T) {
+	fake, plane := credentialFixture(t)
+	plane.requests = []map[string]any{{"id": "req-1", "status": "CREDENTIAL_REQUEST_STATUS_PENDING"}}
+	oldInteractive, oldIn := lifecycleInteractive, lifecycleStdin
+	t.Cleanup(func() { lifecycleInteractive, lifecycleStdin = oldInteractive, oldIn })
+	lifecycleInteractive = func() bool { return true }
+	lifecycleStdin = strings.NewReader("123456\n")
+	fake.extra = func(w http.ResponseWriter, path string, body map[string]any) bool {
+		switch path {
+		case "/controlplane.v1.SecretStoreService/BeginStepUp":
+			if body["environmentId"] != "env-1" {
+				t.Errorf("step-up env: %v", body)
+			}
+			_, _ = io.WriteString(w, `{"sentTo":"p***@example.com"}`)
+		case "/controlplane.v1.SecretStoreService/CompleteStepUp":
+			if body["environmentId"] != "env-1" || body["code"] != "123456" {
+				t.Errorf("complete step-up: %v", body)
+			}
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			return plane.serve(w, path, body)
+		}
+		return true
+	}
+	out, err := runSecretCLI(t, "requests", "--env", "prod", "--approve", "req-1", "--step-up", "--reviewed-digest", "wfc1:reviewed")
+	if err != nil || strings.Contains(out, "123456") || !strings.Contains(out, "now approved") {
+		t.Fatalf("person decision: %v\n%s", err, out)
+	}
+	calls := fake.callsTo(procDecideCredentialRequest)
+	if len(calls) != 1 || calls[0].Body["reviewedDigest"] != "wfc1:reviewed" {
+		t.Fatalf("decision: %v", calls)
+	}
+	lifecycleInteractive = func() bool { return false }
+	_, err = runSecretCLI(t, "requests", "--env", "prod", "--deny", "req-1", "--step-up")
+	if exitCodeForError(err) != exitNeedsHuman || !strings.Contains(err.Error(), "forge login") || !strings.Contains(err.Error(), "--step-up") {
+		t.Fatalf("agent handoff: %v", err)
+	}
+	if len(fake.callsTo(procDecideCredentialRequest)) != 1 {
+		t.Fatal("noninteractive step-up decided a request")
+	}
+	for _, args := range [][]string{{"requests", "--help"}, {"request", "--help"}} {
+		out, err := runSecretCLI(t, args...)
+		if err != nil || strings.Contains(out, "Reliant Inbox") {
+			t.Fatalf("help: %v\n%s", err, out)
+		}
+	}
+}
+
 // The exit codes the verbs document: a person-only refusal of a decision is 9,
 // an unreachable or unauthenticated control plane 2, any other refusal 1.
 func TestSecretRequestExitCodes(t *testing.T) {
@@ -247,7 +345,7 @@ func TestSecretRequestExitCodes(t *testing.T) {
 		want          int
 		wantInMessage string
 	}{
-		{"token may not decide", "permission_denied", "", http.StatusForbidden, []string{"requests", "--env", "prod", "--approve", "req-1"}, exitNeedsHuman, "Reliant Inbox"},
+		{"token may not decide", "permission_denied", "", http.StatusForbidden, []string{"requests", "--env", "prod", "--approve", "req-1"}, exitNeedsHuman, "forge login"},
 		{"step-up on a protected env", "failed_precondition", "step_up_required", http.StatusBadRequest, []string{"requests", "--env", "prod", "--deny", "req-1"}, exitNeedsHuman, "step-up"},
 		{"stale digest", "failed_precondition", reasonCredentialRequestStale, http.StatusBadRequest, []string{"requests", "--env", "prod", "--approve", "req-1"}, exitWrong, ""},
 		{"filing refused", "invalid_argument", "", http.StatusBadRequest, mintArgs, exitWrong, ""},

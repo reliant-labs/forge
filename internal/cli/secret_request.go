@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,7 +18,7 @@ import (
 // A CREDENTIAL REQUEST asks for authority over one hosted secret on behalf of a
 // workflow; a person decides it. Anyone in the env's org may file one (a person,
 // an agent or a workflow with a token), and it is inert until an org owner or
-// admin approves it, in the Reliant Inbox or with `forge secret requests
+// admin approves it with a person-authenticated `forge secret requests
 // --approve`. Approving a GRANT puts the workflow on the secret's access list;
 // approving a MINT also has the control plane mint a control-plane access token
 // with the requested scopes into the secret, and rotate it from then on. The
@@ -298,7 +300,7 @@ func (f *credentialRequestFailure) ExitCode() int { return f.code }
 //     credential itself (sign in again);
 //   - 9 (exitNeedsHuman): deciding was refused for want of a person — a
 //     signed-in owner or admin holding secret:write, with a fresh step-up on
-//     a protected env. The Reliant Inbox is where that person acts;
+//     a protected env, using their own terminal;
 //   - 1 (exitWrong): every other refusal (an invalid request, an unknown
 //     scope, a request no longer pending, a stale digest, a control plane
 //     that predates credential requests).
@@ -317,9 +319,24 @@ func credentialRequestError(envName string, deciding bool, err error) error {
 	case deciding && (ce.HasCode(cloud.CodePermissionDenied) || ce.HasReason(reasonStepUpRequired)):
 		return &credentialRequestFailure{code: exitNeedsHuman, err: ce, msg: ce.Error() + "\n" +
 			"a credential request is decided by a PERSON: an org owner or admin signed in to Reliant, holding secret:write " +
-			"(and a fresh step-up code on a protected env). Approve or deny it in the Reliant Inbox; a token cannot decide one."}
+			"(and a fresh step-up code on a protected env); a token cannot decide one.\n" + credentialDecisionHandoff}
+
 	}
 	return &credentialRequestFailure{code: exitWrong, msg: ce.Error(), err: ce}
+}
+
+// Opening also performs local rendering and configuration validation. Only
+// authentication and transport failures belong to exit 2 at this stage.
+func credentialRequestOpenError(envName string, err error) error {
+	var ce *cloud.Error
+	var ne net.Error
+	var ue *url.Error
+	if errors.As(err, &ce) || errors.Is(err, cloud.ErrNoCredential) ||
+		errors.As(err, &ne) || errors.As(err, &ue) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return credentialRequestError(envName, false, err)
+	}
+	return err
 }
 
 // secretRequestReport is the `forge secret request --json` document.
@@ -337,7 +354,7 @@ func runSecretRequest(ctx context.Context, envName string, in credentialRequestI
 				"fix: deploy it, or create the secret first: %s secret set --env %s %s", envName, Name(), envName, in.SecretName)}
 	}
 	if err != nil {
-		return err
+		return credentialRequestOpenError(envName, err)
 	}
 	r, created, err := reqs.RequestCredential(ctx, in)
 	if err != nil {
@@ -352,7 +369,8 @@ func runSecretRequest(ctx context.Context, envName string, in credentialRequestI
 		fmt.Fprintf(out, "an identical %s request is already pending: %s (%s in hosted env %q at %s)\n", r.Kind, r.ID, r.SecretName, envName, ep.URL)
 	}
 	writeCredentialRequest(out, r, "  ")
-	fmt.Fprintf(out, "\nnothing is granted until an org owner or admin approves it, in the Reliant Inbox or with:\n  %s secret requests --env %s --approve %s\n", Name(), envName, r.ID)
+	fmt.Fprintf(out, "\nnothing is granted until an org owner or admin approves it in their own terminal:\n  %s secret requests --env %s --approve %s\n", Name(), envName, r.ID)
+	fmt.Fprintln(out, credentialDecisionHandoff)
 	return nil
 }
 
@@ -375,6 +393,30 @@ type secretRequestsOptions struct {
 	reviewedDigest string
 	note           string
 	jsonOut        bool
+	stepUp         bool
+}
+
+// stepUpCredentialDecision runs only in a person's terminal. The code is
+// consumed locally and is never included in output or the decision request.
+func (w cloudSecretWriter) stepUpCredentialDecision(ctx context.Context, out io.Writer) error {
+	if !lifecycleInteractive() {
+		return &credentialRequestFailure{code: exitNeedsHuman, msg: credentialDecisionHandoff}
+	}
+	var challenge struct {
+		SentTo string `json:"sentTo"`
+	}
+	if err := w.client.Call(ctx, "controlplane.v1.SecretStoreService/BeginStepUp", map[string]any{"environmentId": w.environmentID}, &challenge); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Enter the one-time step-up code emailed to %s: ", challenge.SentTo)
+	var code string
+	if _, err := fmt.Fscanln(lifecycleStdin, &code); err != nil {
+		return fmt.Errorf("read step-up code: %w", err)
+	}
+	if err := w.client.Call(ctx, "controlplane.v1.SecretStoreService/CompleteStepUp", map[string]any{"environmentId": w.environmentID, "code": code}, nil); err != nil {
+		return &credentialRequestFailure{code: exitNeedsHuman, msg: "step-up code was not accepted; nothing was decided. Re-run --step-up for a new code"}
+	}
+	return nil
 }
 
 func runSecretRequests(ctx context.Context, envName string, o secretRequestsOptions, out io.Writer) error {
@@ -387,10 +429,25 @@ func runSecretRequests(ctx context.Context, envName string, o secretRequestsOpti
 	case errors.Is(err, errHostedEnvNotFound):
 		return &credentialRequestFailure{code: exitWrong, err: err, msg: fmt.Sprintf("hosted env %q is unknown to the control plane: it has no request %s", envName, id)}
 	case err != nil:
-		return err
+		return credentialRequestOpenError(envName, err)
 	default:
 		switch action {
 		case "approve", "deny":
+			if o.stepUp {
+				stepper, ok := reqs.(interface {
+					stepUpCredentialDecision(context.Context, io.Writer) error
+				})
+				if !ok {
+					return fmt.Errorf("the secret store does not support step-up")
+				}
+				if err := stepper.stepUpCredentialDecision(ctx, out); err != nil {
+					var failure *credentialRequestFailure
+					if errors.As(err, &failure) {
+						return err
+					}
+					return credentialRequestError(envName, true, err)
+				}
+			}
 			r, minted, err := reqs.DecideCredentialRequest(ctx, id, action == "approve", o.reviewedDigest, o.note)
 			if err != nil {
 				return credentialRequestError(envName, true, err)
@@ -487,6 +544,14 @@ func writeIndentedJSON(out io.Writer, doc any) error {
 	return enc.Encode(doc)
 }
 
+const credentialDecisionHandoff = `A person must use their own terminal, outside the agent/CI credential environment:
+  forge login
+  forge secret requests --env <env> --id <id>
+Review the workflow, hosts, scopes and digest, then run:
+  forge secret requests --env <env> --approve <id> --reviewed-digest <digest>
+(or --deny <id>). For a protected env add --step-up and enter the emailed
+one-time code at the prompt. Never give the code or a credential to an agent.`
+
 const credentialRequestExitCodes = `
 Exit codes:
   0  done: filed (or an identical request was already pending), listed, decided
@@ -512,7 +577,7 @@ func newSecretRequestCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		Long: `File a credential request: ask for a workflow to be allowed to use the hosted
 secret NAME. Nothing is granted until a PERSON (an org owner or admin) approves
-it, in the Reliant Inbox or with 'forge secret requests --approve'. A request
+it with a person-authenticated 'forge secret requests --approve'. A request
 carries no value; anyone in the env's org may file one, an agent included.
 
 Without --scopes it is a GRANT: approving puts the workflow on the secret's
@@ -530,6 +595,8 @@ approver must hold every scope.
 
 Filing is idempotent: an identical pending request is returned, not doubled.
 A pending request expires after 7 days.
+
+` + credentialDecisionHandoff + `
 
 --json prints {"env", "created", "request"}; request is the shape
 'forge secret requests --json' lists.
@@ -635,16 +702,18 @@ Metadata only; values are never printed.
 
 Deciding is a PERSON's act: an org owner or admin holding secret:write, with a
 fresh step-up on a protected env. The control plane refuses a token, so from
-an agent or CI the answer is exit 9 and the decision belongs in the Reliant
-Inbox. --reviewed-digest is the workflow version you reviewed; it must equal
+an agent or CI the answer is exit 9: hand off to the person, never their token
+or code. ` + credentialDecisionHandoff + `
+
+--reviewed-digest is the workflow version you reviewed; it must equal
 the request's digest when it binds one (a mismatch is refused as stale).
 Cancel withdraws a pending request you filed (or any, as an admin).
 
 --json prints {"env", "action", "requests", "minted"}: action and minted only
 when deciding (minted is the credential an approved mint created).
 ` + credentialRequestExitCodes + `
-  9  (--approve, --deny) a person must decide it: approve or deny it in the
-     Reliant Inbox, signed in as an org owner or admin`,
+  9  (--approve, --deny) a person must decide it in their own terminal,
+     signed in as an org owner or admin`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			envName, err := requireSecretEnv(env, "requests --env <env>")
 			if err != nil {
@@ -657,6 +726,8 @@ when deciding (minted is the credential an approved mint created).
 				}
 			}
 			switch {
+			case o.stepUp && (o.approve == "" && o.deny == "" || o.jsonOut):
+				return exitCodeError{code: exitWrong, msg: "--step-up requires --approve or --deny, in an interactive terminal without --json"}
 			case n > 1:
 				return exitCodeError{code: exitWrong, msg: "--approve, --deny and --cancel each decide one request: give one"}
 			case n == 1 && (len(o.statuses) > 0 || o.id != ""):
@@ -682,6 +753,7 @@ when deciding (minted is the credential an approved mint created).
 	cmd.Flags().StringVar(&o.approve, "approve", "", "Approve the pending request with this id")
 	cmd.Flags().StringVar(&o.deny, "deny", "", "Deny the pending request with this id")
 	cmd.Flags().StringVar(&o.cancel, "cancel", "", "Withdraw the pending request with this id")
+	cmd.Flags().BoolVar(&o.stepUp, "step-up", false, "With --approve or --deny: email and prompt for a protected environment's one-time code (person's terminal only)")
 	cmd.Flags().StringVar(&o.reviewedDigest, "reviewed-digest", "", "With --approve: the workflow digest you reviewed (the request's, when it binds one)")
 	cmd.Flags().StringVar(&o.note, "note", "", "With --approve or --deny: a note for the filer")
 	cmd.Flags().BoolVar(&o.jsonOut, "json", false, "Emit machine-readable JSON")

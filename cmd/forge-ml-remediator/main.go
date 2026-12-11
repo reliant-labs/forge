@@ -7,7 +7,7 @@
 //
 //	FORGE_ML_REMEDIATION_POLICY  the mounted policy.json (default /etc/forge-ml-remediation/policy.json)
 //	FORGE_CONTROL_PLANE_URL      the control plane; empty runs offline (Events only)
-//	FORGE_ORG_ID                 the org (optional: the token exchange names it)
+//	FORGE_ORG_ID                 the org the token exchange names (required with a control plane)
 //	FORGE_CLUSTER_ID             the connected cluster's name
 //	POD_NAMESPACE, POD_NAME      the downward API: the Lease's namespace and the leader identity
 package main

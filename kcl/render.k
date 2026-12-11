@@ -54,6 +54,8 @@ THE OUTPUT (internal/cli/testdata/render_contract/ pins it per runtime):
     ml_remediation[]          the declared remediation policies
                               (kcl/ml.k Remediation), one per stack that
                               declares one, present only when declared
+    ml_spares[]               the declared hot spares (kcl/ml.k Spares),
+                              one per forge.Spares, present only when declared
     evals[]                   the declared eval suites (kcl/eval.k EvalSuite),
                               present only when declared
     manifests[]               the applyable stream: RuntimeClasses,
@@ -2662,8 +2664,21 @@ _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
             }
             "image": _node_agent(_o, t.cluster).image if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).image else _o.agent.image
             "memoryLimitMiB": _node_agent(_o, t.cluster).memory_limit_mib if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).memory_limit_mib else _o.agent.memory_limit_mib
-        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster)
+        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster, _ml_spare_inventory_objects(b.ml_stacks, t.cluster))
     } for _, t in _targets]
+}
+
+# The InventoryObject a cluster's inventory adds when a stack there declares
+# a Kueue forge.Spares (kcl/ml.k): the placeholder pods by label, with the
+# node each holds, so control-plane's accel-idle can skip them exactly
+# (control-plane#4867). A pods object the inventory declares itself wins.
+_ml_spare_inventory_objects = lambda stacks: [any], cluster: str -> [any] {
+    [InventoryObject {
+        resource = "pods"
+        label_selector = "${ML_SPARE_LABEL}=true"
+        fields = ["spec.nodeName"]
+        labels = [ML_SPARE_LABEL]
+    }] if len([s for s in stacks or [] if s.cluster.cluster == cluster and len([sp for sp in s.spares if sp.queue]) > 0]) > 0 else []
 }
 
 # The KubernetesInventory that applies on a cluster: its forge.NodeAgent's,
@@ -2695,14 +2710,15 @@ _inventory_list_record = lambda l: InventoryList -> {str:} {
 # The `kubernetesInventory` key of a cluster's agent record (kcl/schema.k
 # KubernetesInventory; pkg/deploy.KubernetesInventory): absent unless the
 # inventory that applies there is declared and enabled.
-_k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
+_k8s_inventory_spec = lambda inventory: any, cluster: str, extra: [any] -> {str:} {
     _k = inventory
+    _objects = (_k.objects + [x for x in extra if x.resource not in [o.resource for o in _k.objects]]) if _k else []
     {"kubernetesInventory": {
         "cluster": cluster
         "nodeInterval": _k.node_interval
         "workloadInterval": _k.workload_interval
         "events": _k.events
-        if _k.objects:
+        if _objects:
             "objects": [{
                 "group": o.group
                 "resource": o.resource
@@ -2719,7 +2735,7 @@ _k8s_inventory_spec = lambda inventory: any, cluster: str -> {str:} {
                     "labels": o.labels
                 if o.lists:
                     "lists": [_inventory_list_record(l) for l in o.lists]
-            } for o in _k.objects]
+            } for o in _objects]
         if _k.node_labels:
             "nodeLabels": _k.node_labels
     }} if _k and _k.enabled else {}
@@ -3754,7 +3770,7 @@ _ml_namespaces_of = lambda b: Bundle, entities: [any] -> [any] {
     _pt = _primary_target(b)
     _forge = ["${n.metadata.labels['forge.dev/cluster']}/${n.metadata.name}" for n in _namespaces(b, entities)]
     _declared = ["${g.cluster or (_pt.cluster if _pt else '')}/${m.metadata.name}" for g in b.manifests for m in g.objects if m.kind == "Namespace" and m.metadata and m.metadata.name]
-    _ml_namespaces(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _forge + _declared) if b.ml_stacks else []
+    _ml_namespaces(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _forge + _declared, bool(_ml_cp_url(b))) if b.ml_stacks else []
 }
 
 # The names the ML remediation executor renders under
@@ -3769,9 +3785,10 @@ _ML_REMEDIATOR_TOKEN_DIR: str = "/var/run/secrets/forge.dev/ml-remediator"
 _ML_REMEDIATOR_KEY_DIR: str = "/var/run/secrets/forge.dev/ml-remediator-key"
 
 # What the executor may read in recommend and act (§4.4): the run state, and
-# Events to write its local record.
+# Events to write its local record. It reads Events back only in its own
+# namespace (the Role below): replay trusts no other namespace's Events.
 _ML_REMEDIATION_OBSERVE_RULES: [any] = [
-    {apiGroups = [""], resources = ["nodes", "pods", "events"], verbs = ["get", "list", "watch"]}
+    {apiGroups = [""], resources = ["nodes", "pods"], verbs = ["get", "list", "watch"]}
     {apiGroups = [""], resources = ["events"], verbs = ["create"]}
     {apiGroups = ["batch"], resources = ["jobs"], verbs = ["get", "list", "watch"]}
     {apiGroups = ["jobset.x-k8s.io"], resources = ["jobsets"], verbs = ["get", "list", "watch"]}
@@ -3785,11 +3802,14 @@ _ML_REMEDIATION_OBSERVE_RULES: [any] = [
 # copy of the policy ConfigMap there when that is not the stack's namespace,
 # and the Deployment. The Namespace comes from kcl/ml.k _ml_namespaces.
 _ml_remediation_executor_objects = lambda b: Bundle, owner: str, part_of: str -> [any] {
-    _cp = b.control_plane.endpoint if b.control_plane else ""
-    _no_org = [s.cluster.cluster for s in _ml_remediation_executor_stacks(b.ml_stacks) if _cp and not _ml_remediation_executor(s).org_id]
-    assert not _no_org, "forge.Remediation on ${_no_org} renders an executor that exchanges its ServiceAccount token with the control plane for one (org, cluster), and needs the org id. forge records the org nowhere in the project (it is a property of the credential, not of forge.yaml or forge.ControlPlane). Fix: run `forge cloud cluster connect <name> --context ${_no_org[0] if _no_org else '<context>'} --env ${b.env}`, which prints `organization <id>`, and set it: executor = forge.RemediationExecutor {org_id = \"<id>\"}. Or opt out with executor = False (recommend only)"
-    _stacks = [[s, _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)] for s in _ml_remediation_executor_stacks(b.ml_stacks)]
-    sum([_ml_remediator_stack(p[0], _ml_remediation_executor(p[0]), owner, part_of, _cp, p[1]) for p in _stacks], [])
+    _cp = _ml_cp_url(b)
+    _stacks = [[s, _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)] for s in _ml_remediation_executor_stacks(b.ml_stacks, bool(_cp))]
+    sum([_ml_remediator_stack(p[0], _ml_remediation_executor(p[0], bool(_cp)), owner, part_of, _cp, p[1]) for p in _stacks], [])
+}
+
+# The control plane the executor reports to: the env's, or "" (offline).
+_ml_cp_url = lambda b: Bundle -> str {
+    b.control_plane.endpoint if b.control_plane and b.control_plane.endpoint else ""
 }
 
 _ml_remediator_labels = lambda s: any, owner: str, part_of: str, component: str -> {str:str} {
@@ -3804,6 +3824,11 @@ _ml_remediator_labels = lambda s: any, owner: str, part_of: str, component: str 
 }
 
 _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: str, cluster_id: str -> [any] {
+    # control-plane#4871's workload-identity exchange is bound to an org and
+    # refuses one that names none, so an executor that reports to a control
+    # plane cannot run without it.
+    assert not cp_url or e.org_id.strip(), \
+        "MLStack on cluster '${s.cluster.cluster}': forge.RemediationExecutor reports to the control plane (${cp_url}), whose token exchange needs the organization: set `org_id = \"<org id>\"` on the executor (`forge cloud cluster list --json` shows it), or set `executor = False` to render no executor"
     _ns = e.namespace
     _labels = _ml_remediator_labels(s, owner, part_of, "ml-remediation-executor")
     _policy = _ml_compact_json(_ml_remediation_render([s])[0])
@@ -3835,6 +3860,8 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
                 {apiGroups = ["coordination.k8s.io"], resources = ["leases"], verbs = ["create"]}
                 {apiGroups = ["coordination.k8s.io"], resources = ["leases"], resourceNames = [ML_REMEDIATOR_NAME], verbs = ["get", "update", "patch"]}
                 {apiGroups = [""], resources = ["configmaps"], resourceNames = [ML_REMEDIATION_CONFIG_MAP], verbs = ["get"]}
+                # Its replayable record (internal/mlremediator Recorder).
+                {apiGroups = [""], resources = ["events"], verbs = ["list"]}
             ]
         }
         {
@@ -4039,6 +4066,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + _ml_namespaces_of(b, entities) \
         + (_ml_remediation_config_maps(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + (_ml_remediation_executor_objects(b, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
+        + (_ml_spare_manifests(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \
         + _obs_agent_records(b, _project) \
@@ -4175,6 +4203,10 @@ render = lambda bundle: Bundle -> any {
         # renders as before.
         if _ml_remediation_render(bundle.ml_stacks):
             "ml_remediation": _ml_remediation_render(bundle.ml_stacks)
+        # The declared hot spares (kcl/ml.k Spares), one per forge.Spares.
+        # Absent when none, so an env without renders as before.
+        if _ml_spares_render(bundle.ml_stacks):
+            "ml_spares": _ml_spares_render(bundle.ml_stacks)
         # The declared models (kcl/ml.k Model), which every release cut
         # records by digest. Absent when none, so an env without renders as before.
         if bundle.models:

@@ -9,6 +9,8 @@
 //	FORGE_CONTROL_PLANE_URL      the control plane; empty runs offline (Events only)
 //	FORGE_ORG_ID                 the org the token exchange names (required with a control plane)
 //	FORGE_CLUSTER_ID             the connected cluster's name
+//	FORGE_ML_REMEDIATOR_CREDENTIAL  federated (default) | key: authenticate
+//	                             with the delivered key alone (R3 b)
 //	POD_NAMESPACE, POD_NAME      the downward API: the Lease's namespace and the leader identity
 package main
 
@@ -69,6 +71,7 @@ func run() error {
 	debounce := flag.Duration("debounce", 2*time.Second, "how long a burst of cluster changes is gathered before planning")
 	pullBackoff := flag.Duration("pull-backoff", 10*time.Second, "the wait after a failed pull from the control plane")
 	resumeTimeout := flag.Duration("resume-timeout", 10*time.Minute, "in mode act, how long a resume waits for the run's next attempt before it fails")
+	replan := flag.Duration("replan", 30*time.Second, "how often to plan with no cluster change, so a rule's `after` elapses on a quiet cluster")
 	flag.Parse()
 	if *printVersion {
 		fmt.Println(version())
@@ -109,9 +112,10 @@ func run() error {
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(), Dynamic: dyn,
 		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
 			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath,
+			KeyOnly: os.Getenv("FORGE_ML_REMEDIATOR_CREDENTIAL") == "key",
 			// Above the server's 25 s long poll.
 			HTTP: &http.Client{Timeout: 40 * time.Second}},
-		Debounce: *debounce, PullBackoff: *pullBackoff,
+		Debounce: *debounce, PullBackoff: *pullBackoff, Replan: *replan,
 		ResumeTimeout: *resumeTimeout,
 		Log:           log,
 	}

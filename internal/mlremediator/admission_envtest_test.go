@@ -200,7 +200,7 @@ func TestEnvtest_AdmissionPolicy(t *testing.T) {
 	allowed("delete a Job pod in a declared namespace", ex.CoreV1().Pods("research").Delete(ctx, "worker", metav1.DeleteOptions{}))
 	denied("delete a pod that is no Job's", ex.CoreV1().Pods("research").Delete(ctx, "web", metav1.DeleteOptions{}))
 	denied("delete a Job pod outside the declared namespaces", ex.CoreV1().Pods("other").Delete(ctx, "worker", metav1.DeleteOptions{}))
-	// No Role grants pods/eviction (Forbidden by the authorizer), and the
+	// No Role grants pods/eviction (Kubernetes returns Forbidden), and the
 	// policy refuses one besides.
 	denied("an eviction", ex.PolicyV1().Evictions("research").Evict(ctx, &policyv1.Eviction{ObjectMeta: metav1.ObjectMeta{Name: "evict-me", Namespace: "research"}}))
 

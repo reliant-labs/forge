@@ -156,6 +156,10 @@ func (e *ConnectError) Error() string {
 	return fmt.Sprintf("%s: HTTP %d %s: %s", e.Procedure, e.Status, e.Code, e.Message)
 }
 
+// ErrNoKey is returned, in key-only mode, while the control plane has not yet
+// delivered the executor's key (the Secret forge-ml-remediator-key).
+var ErrNoKey = errors.New("the control plane has not delivered the executor's key yet (Secret forge-ml-remediator-key, credential = \"key\")")
+
 // ErrOffline is returned when no control plane is configured.
 var ErrOffline = errors.New("no control plane configured (FORGE_CONTROL_PLANE_URL is empty)")
 
@@ -179,7 +183,11 @@ type Client struct {
 	// control plane delivers, used instead when it exists (R3 b).
 	TokenPath string
 	KeyPath   string
-	HTTP      *http.Client
+	// KeyOnly authenticates with the delivered key alone (the render's
+	// RemediationExecutor.credential = "key"): before the first delivery
+	// every call fails with ErrNoKey, and the token is never exchanged.
+	KeyOnly bool
+	HTTP    *http.Client
 
 	mu      sync.Mutex
 	token   string
@@ -240,6 +248,9 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 		if b, err := os.ReadFile(c.KeyPath); err == nil && strings.TrimSpace(string(b)) != "" {
 			return strings.TrimSpace(string(b)), nil
 		}
+	}
+	if c.KeyOnly {
+		return "", ErrNoKey
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

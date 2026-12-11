@@ -15,7 +15,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	k8stesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
@@ -203,15 +205,24 @@ func TestAct_BudgetHaltsUntilResumed(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 1, 0, 0, time.UTC) }
-	e.syncHalt(ctx)
+	// The cache has observed the cordon applied before the halt.
+	node, err := kube.CoreV1().Nodes().Get(ctx, "a", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Reader = fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithRuntimeObjects(node, gpuNode("b", false), runPod("w-0", "a")).Build()
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if e.Halted() {
 		t.Fatal("still halted after the annotation was removed")
 	}
-	e.mu.Lock()
-	recent := e.recentLocked(e.now())
-	e.mu.Unlock()
-	if len(recent) != 0 {
-		t.Errorf("the budget did not restart on resume: %v", recent)
+	if _, ok := reportsOf(e, TransitionApplied)[mlremediate.DoReplace]; !ok {
+		t.Fatalf("replace did not proceed after resume: %v", e.History())
+	}
+	if _, err := kube.CoreV1().Pods("research").Get(ctx, "w-0", metav1.GetOptions{}); err == nil {
+		t.Fatal("resume did not delete the run's pod")
 	}
 }
 
@@ -636,7 +647,9 @@ func TestAct_PendingResumeSurvivesARestart(t *testing.T) {
 	next, _, _ := newActExecutor(t, &stubCP{}, nil, cordoned, gpuNode("b", false))
 	next.Kube, next.Dynamic, next.recorder = kube, dyn, Recorder{Kube: kube, Namespace: ns}
 	next.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 3, 0, 0, time.UTC) }
-	next.replay(ctx)
+	if err := next.replay(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	restarted := jsPod("w-0-r1", "b", "train", "js-uid", 1)
 	if _, err := kube.CoreV1().Pods("research").Create(ctx, restarted, metav1.CreateOptions{}); err != nil {
@@ -695,7 +708,9 @@ func TestAct_RestoredResumeNeedsItsOwnApproval(t *testing.T) {
 		next, _, _ := newActExecutor(t, &stubCP{}, approveAll, cordoned, gpuNode("b", false))
 		next.Kube, next.Dynamic, next.recorder = kube, dyn, Recorder{Kube: kube, Namespace: ns}
 		next.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 3, 0, 0, time.UTC) }
-		next.replay(ctx)
+		if err := next.replay(ctx); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := kube.CoreV1().Pods("research").Create(ctx, jsPod("w-0-r1", "b", "train", "js-uid", 1), metav1.CreateOptions{}); err != nil {
 			t.Fatal(err)
 		}

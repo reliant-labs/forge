@@ -101,6 +101,7 @@ This file is a SIBLING of schema.k and workload.k so it references Bundle,
 Workload etc. as bare names; `import .schema` would fork type identity.
 """
 
+import crypto
 import json
 import regex
 import .tiers
@@ -3772,7 +3773,165 @@ _ml_namespaces_of = lambda b: Bundle, entities: [any] -> [any] {
     _pt = _primary_target(b)
     _forge = ["${n.metadata.labels['forge.dev/cluster']}/${n.metadata.name}" for n in _namespaces(b, entities)]
     _declared = ["${g.cluster or (_pt.cluster if _pt else '')}/${m.metadata.name}" for g in b.manifests for m in g.objects if m.kind == "Namespace" and m.metadata and m.metadata.name]
-    _ml_namespaces(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _forge + _declared) if b.ml_stacks else []
+    _ml_namespaces(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _forge + _declared, bool(_ml_cp_url(b))) if b.ml_stacks else []
+}
+
+# The names the ML remediation executor renders under
+# (docs/proposals/ml-remediation.md §2.1, §4.4). Fixed, so `forge cluster
+# connect` pins escalate and bind to exactly these.
+ML_REMEDIATOR_NAME: str = "forge-ml-remediator"
+ML_REMEDIATION_OBSERVE_ROLE: str = "forge-ml-remediation-observe"
+ML_REMEDIATION_ACT_ROLE: str = "forge-ml-remediation-act"
+# The paths the executor reads (cmd/forge-ml-remediator).
+_ML_REMEDIATOR_POLICY_DIR: str = "/etc/forge-ml-remediation"
+_ML_REMEDIATOR_TOKEN_DIR: str = "/var/run/secrets/forge.dev/ml-remediator"
+_ML_REMEDIATOR_KEY_DIR: str = "/var/run/secrets/forge.dev/ml-remediator-key"
+
+# What the executor may read in recommend and act (§4.4): the run state, and
+# Events to write its local record. It reads Events back only in its own
+# namespace (the Role below): replay trusts no other namespace's Events.
+_ML_REMEDIATION_OBSERVE_RULES: [any] = [
+    {apiGroups = [""], resources = ["nodes", "pods"], verbs = ["get", "list", "watch"]}
+    {apiGroups = [""], resources = ["events"], verbs = ["create"]}
+    {apiGroups = ["batch"], resources = ["jobs"], verbs = ["get", "list", "watch"]}
+    {apiGroups = ["jobset.x-k8s.io"], resources = ["jobsets"], verbs = ["get", "list", "watch"]}
+    {apiGroups = ["trainer.kubeflow.org"], resources = ["trainjobs"], verbs = ["get", "list", "watch"]}
+    {apiGroups = ["kueue.x-k8s.io"], resources = ["workloads", "clusterqueues", "localqueues"], verbs = ["get", "list", "watch"]}
+]
+
+# The executor's objects for each stack whose executor renders
+# (kcl/ml.k _ml_remediation_executor): its ServiceAccount, the observe
+# ClusterRole and binding, the Lease Role and binding in its namespace, a
+# copy of the policy ConfigMap there when that is not the stack's namespace,
+# and the Deployment. The Namespace comes from kcl/ml.k _ml_namespaces.
+_ml_remediation_executor_objects = lambda b: Bundle, owner: str, part_of: str -> [any] {
+    _cp = _ml_cp_url(b)
+    _stacks = [[s, _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)] for s in _ml_remediation_executor_stacks(b.ml_stacks, bool(_cp))]
+    sum([_ml_remediator_stack(p[0], _ml_remediation_executor(p[0], bool(_cp)), owner, part_of, _cp, p[1]) for p in _stacks], [])
+}
+
+# The control plane the executor reports to: the env's, or "" (offline).
+_ml_cp_url = lambda b: Bundle -> str {
+    b.control_plane.endpoint if b.control_plane and b.control_plane.endpoint else ""
+}
+
+_ml_remediator_labels = lambda s: any, owner: str, part_of: str, component: str -> {str:str} {
+    {
+        "app.kubernetes.io/name" = ML_REMEDIATOR_NAME
+        "app.kubernetes.io/managed-by" = "forge"
+        "app.kubernetes.io/part-of" = part_of
+        "forge.dev/component-owner" = owner
+        "forge.dev/component" = component
+        "forge.dev/cluster" = s.cluster.cluster
+    }
+}
+
+_ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: str, cluster_id: str -> [any] {
+    # control-plane#4871's workload-identity exchange is bound to an org and
+    # refuses one that names none, so an executor that reports to a control
+    # plane cannot run without it.
+    assert not cp_url or e.org_id.strip(), \
+        "MLStack on cluster '${s.cluster.cluster}': forge.RemediationExecutor reports to the control plane (${cp_url}), whose token exchange needs the organization: set `org_id = \"<org id>\"` on the executor (`forge cloud cluster list --json` shows it), or set `executor = False` to render no executor"
+    _ns = e.namespace
+    _labels = _ml_remediator_labels(s, owner, part_of, "ml-remediation-executor")
+    _policy = _ml_compact_json(_ml_remediation_render([s])[0])
+    _sa = [{kind = "ServiceAccount", name = ML_REMEDIATOR_NAME, namespace = _ns}]
+    [
+        {
+            apiVersion = "v1"
+            kind = "ServiceAccount"
+            metadata = {name = ML_REMEDIATOR_NAME, namespace = _ns, labels = _labels}
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "ClusterRole"
+            metadata = {name = ML_REMEDIATION_OBSERVE_ROLE, labels = _labels}
+            rules = _ML_REMEDIATION_OBSERVE_RULES
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "ClusterRoleBinding"
+            metadata = {name = ML_REMEDIATION_OBSERVE_ROLE, labels = _labels}
+            roleRef = {apiGroup = "rbac.authorization.k8s.io", kind = "ClusterRole", name = ML_REMEDIATION_OBSERVE_ROLE}
+            subjects = _sa
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "Role"
+            metadata = {name = ML_REMEDIATOR_NAME, namespace = _ns, labels = _labels}
+            rules = [
+                {apiGroups = ["coordination.k8s.io"], resources = ["leases"], verbs = ["create"]}
+                {apiGroups = ["coordination.k8s.io"], resources = ["leases"], resourceNames = [ML_REMEDIATOR_NAME], verbs = ["get", "update"]}
+                {apiGroups = [""], resources = ["configmaps"], resourceNames = [ML_REMEDIATION_CONFIG_MAP], verbs = ["get"]}
+                # Its replayable record (internal/mlremediator Recorder).
+                {apiGroups = [""], resources = ["events"], verbs = ["list"]}
+            ]
+        }
+        {
+            apiVersion = "rbac.authorization.k8s.io/v1"
+            kind = "RoleBinding"
+            metadata = {name = ML_REMEDIATOR_NAME, namespace = _ns, labels = _labels}
+            roleRef = {apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = ML_REMEDIATOR_NAME}
+            subjects = _sa
+        }
+    ] + ([{
+        apiVersion = "v1"
+        kind = "ConfigMap"
+        metadata = {name = ML_REMEDIATION_CONFIG_MAP, namespace = _ns, labels = _labels}
+        data = {"policy.json" = _policy}
+    }] if _ns != s.cluster.namespace else []) + [{
+        apiVersion = "apps/v1"
+        kind = "Deployment"
+        metadata = {name = ML_REMEDIATOR_NAME, namespace = _ns, labels = _labels}
+        spec = {
+            replicas = e.replicas
+            selector.matchLabels = {"app.kubernetes.io/name" = ML_REMEDIATOR_NAME}
+            template = {
+                metadata = {
+                    labels = _labels
+                    # A policy change rolls the Deployment.
+                    annotations = {"forge.dev/ml-remediation-policy-sha256" = crypto.sha256(_policy)}
+                }
+                spec = {
+                    serviceAccountName = ML_REMEDIATOR_NAME
+                    securityContext = {runAsNonRoot = True, runAsUser = 65532, runAsGroup = 65532, seccompProfile.type = "RuntimeDefault"}
+                    containers = [{
+                        name = "executor"
+                        image = e.image
+                        args = ["--health-probe-bind-address=:8081"]
+                        env = [
+                            {name = "FORGE_ML_REMEDIATION_POLICY", value = _ML_REMEDIATOR_POLICY_DIR + "/policy.json"}
+                            {name = "FORGE_CONTROL_PLANE_URL", value = cp_url}
+                            {name = "FORGE_CLUSTER_ID", value = cluster_id}
+                            {name = "FORGE_ORG_ID", value = e.org_id}
+                            {name = "POD_NAMESPACE", valueFrom.fieldRef.fieldPath = "metadata.namespace"}
+                            {name = "POD_NAME", valueFrom.fieldRef.fieldPath = "metadata.name"}
+                        ]
+                        ports = [{name = "health", containerPort = 8081}]
+                        livenessProbe = {httpGet = {path = "/healthz", port = "health"}, periodSeconds = 20}
+                        readinessProbe = {httpGet = {path = "/readyz", port = "health"}, periodSeconds = 10}
+                        resources = e.resources
+                        securityContext = {readOnlyRootFilesystem = True, allowPrivilegeEscalation = False, capabilities.drop = ["ALL"]}
+                        volumeMounts = [
+                            {name = "policy", mountPath = _ML_REMEDIATOR_POLICY_DIR, readOnly = True}
+                            {name = "token", mountPath = _ML_REMEDIATOR_TOKEN_DIR, readOnly = True}
+                            {name = "key", mountPath = _ML_REMEDIATOR_KEY_DIR, readOnly = True}
+                        ]
+                    }]
+                    volumes = [
+                        {name = "policy", configMap.name = ML_REMEDIATION_CONFIG_MAP}
+                        # Its identity to the control plane (R3): a projected
+                        # token whose audience is the control plane's URL.
+                        {name = "token", projected.sources = [{serviceAccountToken = {
+                            audience = cp_url or ML_REMEDIATOR_NAME, expirationSeconds = 3600, path = "token"}}]}
+                        # The fallback key (R3 b), when the control plane
+                        # delivers one.
+                        {name = "key", secret = {secretName = ML_REMEDIATOR_NAME + "-key", optional = True}}
+                    ]
+                }
+            }
+        }
+    }]
 }
 
 _manifests = lambda b: Bundle, entities: [any] -> [any] {
@@ -3785,6 +3944,7 @@ _manifests = lambda b: Bundle, entities: [any] -> [any] {
         + _namespaces(b, entities) \
         + _ml_namespaces_of(b, entities) \
         + (_ml_remediation_config_maps(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
+        + (_ml_remediation_executor_objects(b, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + (_ml_spare_manifests(b.ml_stacks, eso_lib.eso_owner(b.project, b.env), _project) if b.ml_stacks else []) \
         + [_place_on_primary(_render_config_map_manifest(cm, _ns, _project), _pt) for cm in b.config_maps] \
         + [_workload_record(e, _project, b.release) for e in entities if e.runtime.type == "cluster" and e.kind != "tool"] \

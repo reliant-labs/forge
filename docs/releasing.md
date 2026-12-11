@@ -406,6 +406,62 @@ If the GitHub release step fails after the tag is pushed, the script prints the
 retry command; build the archives again with
 `scripts/build-release-assets.sh vX.Y.Z dist/` and attach `dist/*` to it.
 
+### The ML remediation executor image
+
+forge publishes one runtime image into customer clusters: the ML remediation
+executor, `ghcr.io/reliant-labs/forge-ml-remediator`
+(`cmd/forge-ml-remediator`, docs/proposals/ml-remediation.md §2.2, R2).
+
+- **Built and signed in Actions.** The release's `published` event runs
+  `.github/workflows/release-ml-remediator.yml`. It checks out the tag,
+  cross-compiles the static binary for linux/amd64 and linux/arm64 and builds
+  the image on distroless static, non-root
+  (`scripts/build-ml-remediator-image.sh --push`, `cmd/forge-ml-remediator/Dockerfile`),
+  pushes `:<vX.Y.Z>`, signs the digest keyless with cosign (identity
+  `release-ml-remediator.yml@refs/tags/vX.Y.Z`, recorded in Rekor), attests
+  its build provenance (`actions/attest-build-provenance`, pushed to the
+  registry), and verifies both; only then does it attach the digest or open
+  the pin request. A tag already pushed is never rebuilt. Each step is a
+  subcommand of `scripts/release-ml-remediator.sh` (from the workflow's own
+  commit), tested hermetically by `scripts/test-release-ml-remediator.sh`;
+  the pin push authenticates through a credential helper reading `GH_TOKEN`
+  from the environment, so the token is in no command's arguments.
+  Backfill or retry: `gh workflow run release-ml-remediator.yml -f version=vX.Y.Z`.
+- **Verify it** as a consumer: `cosign verify ghcr.io/reliant-labs/forge-ml-remediator@sha256:<d>
+--certificate-identity-regexp '^https://github\.com/reliant-labs/forge/\.github/workflows/release-ml-remediator\.yml@refs/tags/'
+--certificate-oidc-issuer https://token.actions.githubusercontent.com`, or
+  `gh attestation verify oci://ghcr.io/reliant-labs/forge-ml-remediator@sha256:<d> --repo reliant-labs/forge`.
+- **The pin trails by one release.** `ML_REMEDIATOR_IMAGE` in `kcl/base.k`
+  is a digest-pinned reference, like `OTEL_COLLECTOR_IMAGE`. The image of
+  release N is built from N's tag, so N's own embedded KCL cannot name its
+  digest. The workflow attaches `forge-ml-remediator.digest` to the release
+  and opens the pin pull request `fix(ml): pin the forge-ml-remediator image
+of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
+  it. The pin request goes through the normal pipeline. **A release that
+  changes no executor input opens no pin**: before pinning, the workflow
+  compares this tag with the tag `kcl/base.k` already pins over the
+  executor's inputs (the Go sources of every forge package
+  `cmd/forge-ml-remediator` links, `go.mod`, `go.sum`, the Dockerfile and
+  the build script; never `kcl/base.k` or the version stamp). So the
+  release that ships a pin, which changes only `kcl/base.k`, attaches its
+  digest and pins nothing, and merging a pin never causes another. The
+  executor's
+  control-plane RPCs are additive within major 1, so an executor one release
+  older than the CLI that rendered it is supported.
+- **Before the first release** `ML_REMEDIATOR_IMAGE` is empty, and a
+  `forge.Remediation` renders its executor only where
+  `forge.RemediationExecutor.image` names an image (a mirror, or one built
+  with `scripts/build-ml-remediator-image.sh --load <ref>`). An empty pin
+  renders nothing rather than a reference that cannot pull. The first pin
+  request turns the executor on by default for every env that declares the
+  block in a mode other than `off` and no `control_plane`. An env with a
+  `control_plane` renders it only when declared as
+  `forge.RemediationExecutor {org_id = "..."}`: the control plane's token
+  exchange needs the org, and a declared executor without it is refused at
+  render.
+- **Local check:** `task image:ml-remediator:check` builds the image for this
+  machine's architecture and runs it. It pushes nothing.
+
 ## 2. Bump the consumers
 
 Pre-launch, reliant and control-plane pin forge by **commit**, not by tag

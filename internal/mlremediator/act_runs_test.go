@@ -127,9 +127,9 @@ func TestAct_RestartWorkersSkipsTheNextAttempt(t *testing.T) {
 	}
 }
 
-// A straggler-rank signal: the rank's node is cordoned (replace cordons
-// first, the rule has no cordon_node), its pod deleted, the other rank's
-// pod kept.
+// A straggler-rank signal: the rank's node is cordoned (the planner cordons
+// before a replace even when the rule lists no cordon_node), its pod
+// deleted, the other rank's pod kept.
 func TestAct_StragglerCordonsAndReplaces(t *testing.T) {
 	objs := []runtime.Object{gpuNode("a", false), gpuNode("b", false), gpuNode("c", false), runPod("w-0", "a"), runPod("w-1", "b")}
 	e, kube, _ := newActExecutor(t, &stubCP{}, func(p *mlremediate.Policy) {
@@ -146,7 +146,8 @@ func TestAct_StragglerCordonsAndReplaces(t *testing.T) {
 		t.Fatalf("replace = %+v", replace.Action)
 	}
 	n, _ := kube.CoreV1().Nodes().Get(ctx, "b", metav1.GetOptions{})
-	if !n.Spec.Unschedulable || n.Annotations[mlremediate.AnnotationRemediation] != replace.Action.ID {
+	cordon := reportsOf(e, TransitionApplied)[mlremediate.DoCordonNode]
+	if !n.Spec.Unschedulable || cordon.Action.ID == "" || n.Annotations[mlremediate.AnnotationRemediation] != cordon.Action.ID {
 		t.Errorf("node b not cordoned: %v %v", n.Spec.Unschedulable, n.Annotations)
 	}
 	if _, err := kube.CoreV1().Pods("research").Get(ctx, "w-1", metav1.GetOptions{}); err == nil {

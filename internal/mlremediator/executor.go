@@ -38,7 +38,8 @@ var (
 
 func typesUID(s string) types.UID { return types.UID(s) }
 
-// LoadPolicy reads and validates the mounted policy document.
+// LoadPolicy reads and validates the mounted policy document, and refuses
+// an act policy the executor cannot carry out (checkActPolicy).
 func LoadPolicy(path string) (mlremediate.Policy, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -51,7 +52,29 @@ func LoadPolicy(path string) (mlremediate.Policy, error) {
 	if err := p.Validate(); err != nil {
 		return mlremediate.Policy{}, fmt.Errorf("the policy %s is invalid: %w", path, err)
 	}
+	if err := checkActPolicy(p); err != nil {
+		return mlremediate.Policy{}, fmt.Errorf("the policy %s cannot be carried out: %w", path, err)
+	}
 	return p, nil
+}
+
+// checkActPolicy refuses mode act without namespaces (the executor acts
+// only in the training namespaces the policy names, a Role in each) or
+// without rules (nothing to carry out): forge.Remediation refuses both at
+// render. It is the executor's check, not Policy.Validate's, whose accepted
+// documents never shrink.
+func checkActPolicy(p mlremediate.Policy) error {
+	if p.Mode != mlremediate.ModeAct {
+		return nil
+	}
+	var errs []error
+	if len(p.Namespaces) == 0 {
+		errs = append(errs, errors.New("mode act needs namespaces: an executor acts only in the training namespaces the policy declares"))
+	}
+	if len(p.Rules) == 0 {
+		errs = append(errs, errors.New("mode act declares no rules: there is nothing to carry out"))
+	}
+	return errors.Join(errs...)
 }
 
 // Executor plans, records and reports. Start it as a leader-elected
@@ -130,6 +153,7 @@ func (e *Executor) Init(ctx context.Context) error {
 	e.trigger = make(chan struct{}, 1)
 	e.recorder = Recorder{Kube: e.Kube, Namespace: e.Namespace}
 	e.reported = map[string]bool{}
+	e.buffer.Max = maxQueuedReports
 	poke := toolscache.ResourceEventHandlerFuncs{
 		AddFunc:    func(any) { e.Poke() },
 		UpdateFunc: func(any, any) { e.Poke() },
@@ -195,21 +219,7 @@ func (e *Executor) Start(ctx context.Context) error {
 			return err
 		}
 	}
-	if rs, err := e.recorder.Replay(ctx); err != nil {
-		e.Log.Error(err, "replay the local record (continuing without it)")
-	} else {
-		e.mu.Lock()
-		for _, r := range rs {
-			if e.reported[r.Key()] {
-				continue
-			}
-			e.reported[r.Key()] = true
-			e.history = append(e.history, r)
-			e.buffer.Add(r)
-		}
-		e.mu.Unlock()
-		e.Log.Info("replayed the local record", "reports", len(rs))
-	}
+	e.replay(ctx)
 	debounce := e.Debounce
 	if debounce <= 0 {
 		debounce = 2 * time.Second
@@ -237,6 +247,30 @@ func (e *Executor) Start(ctx context.Context) error {
 		}
 		e.Flush(ctx)
 	}
+}
+
+// replay restores the local record: the reports (history, budget, the
+// queue to the control plane) and, in act, the resumes still pending.
+func (e *Executor) replay(ctx context.Context) {
+	rs, err := e.recorder.Replay(ctx)
+	if err != nil {
+		e.Log.Error(err, "replay the local record (continuing without it)")
+		return
+	}
+	e.mu.Lock()
+	for _, r := range rs {
+		if e.reported[r.Key()] {
+			continue
+		}
+		e.reported[r.Key()] = true
+		e.history = append(e.history, r)
+		e.buffer.Add(r)
+	}
+	if e.Policy.Mode == mlremediate.ModeAct {
+		e.restoreResumesLocked()
+	}
+	e.mu.Unlock()
+	e.Log.Info("replayed the local record", "reports", len(rs))
 }
 
 func (e *Executor) pullLoop(ctx context.Context) {
@@ -385,19 +419,11 @@ func (e *Executor) PlanOnce(ctx context.Context) error {
 	}
 	res := mlremediate.Plan(in)
 	e.logNotes(res.Notes)
-	var reports []Report
 	if e.Policy.Mode == mlremediate.ModeAct {
 		e.act(ctx, res, in.Now)
-	} else {
-		for _, a := range res.Actions {
-			t := TransitionProposed
-			if a.State == mlremediate.StateSuppressed {
-				t = TransitionSuppressed
-			}
-			reports = append(reports, Report{Action: a, Transition: t, OccurrenceID: OccurrenceOnce, Reason: a.Suppression, At: in.Now})
-		}
+		return nil
 	}
-	for _, r := range reports {
+	for _, r := range proposals(res, in.Now) {
 		e.Emit(ctx, r)
 	}
 	return nil
@@ -420,6 +446,20 @@ func (e *Executor) logNotes(notes []string) {
 	for _, n := range fresh {
 		e.Log.Info("plan note", "note", n)
 	}
+}
+
+// proposals are a plan's reports when nothing is carried out: each action
+// proposed, or suppressed with its reason.
+func proposals(res mlremediate.Result, now time.Time) []Report {
+	var reports []Report
+	for _, a := range res.Actions {
+		t := TransitionProposed
+		if a.State == mlremediate.StateSuppressed {
+			t = TransitionSuppressed
+		}
+		reports = append(reports, Report{Action: a, Transition: t, OccurrenceID: OccurrenceOnce, Reason: a.Suppression, At: now})
+	}
+	return reports
 }
 
 // Emit records a report once (its Event) and queues it for the control

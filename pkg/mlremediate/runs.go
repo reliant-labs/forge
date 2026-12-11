@@ -101,10 +101,12 @@ func (pl *planner) attemptPods(runUID string) (Run, []Pod, bool) {
 	return run, pods, len(pods) > 0
 }
 
-func podNames(pods []Pod) []string {
-	out := make([]string, len(pods))
+// podRefs are the [PodRef]s of pods, in order: a run action carries each
+// pod as the plan saw it (its UID too), so the executor acts on no other.
+func podRefs(pods []Pod) []PodRef {
+	out := make([]PodRef, len(pods))
 	for i, p := range pods {
-		out[i] = p.Name
+		out[i] = PodRefOf(p)
 	}
 	return out
 }
@@ -147,7 +149,7 @@ func (pl *planner) planRunSignal(rule Rule, sig runSignal, res *Result) {
 		reason := fmt.Sprintf("hang of run %s/%s (attempt %d): %s", run.Namespace, run.Name, run.Attempt, strings.Join(evidence, "; "))
 		for _, do := range rule.Do {
 			r := run
-			a := pl.action(rule, do, subject, &r, podNames(pods), reason, evidence)
+			a := pl.action(rule, do, subject, &r, podRefs(pods), reason, evidence)
 			if pl.done[actionKey(a)] {
 				continue
 			}
@@ -163,7 +165,11 @@ func (pl *planner) planRunSignal(rule Rule, sig runSignal, res *Result) {
 
 // planStraggler plans a straggler: the rank's node is the subject; cordon
 // it, replace the run's pods on it (the gang restarts elsewhere), and
-// restart or dump the whole attempt when the rule says so.
+// restart or dump the whole attempt when the rule says so. A replace always
+// follows a cordon of the node: one the rule does not list is planned
+// anyway, through the same guards (max_cordoned, the last schedulable
+// node), since the gang's pods would otherwise be rescheduled straight
+// back onto the slow node, and the executor never cordons on its own.
 func (pl *planner) planStraggler(rule Rule, sig runSignal, run Run, pods []Pod, evidence []string, res *Result) {
 	node := sig.node
 	for _, p := range pods {
@@ -175,16 +181,20 @@ func (pl *planner) planStraggler(rule Rule, sig runSignal, run Run, pods []Pod, 
 		res.Notes = append(res.Notes, fmt.Sprintf("straggler in run %s/%s names no node or live pod: nothing to act on", run.Namespace, run.Name))
 		return
 	}
-	var onNode []string
+	var onNode []PodRef
 	for _, p := range pods {
 		if p.Node == node {
-			onNode = append(onNode, p.Name)
+			onNode = append(onNode, PodRefOf(p))
 		}
 	}
 	subject := Subject{Kind: "Node", Name: node}
 	reason := fmt.Sprintf("straggler in run %s/%s (attempt %d) on node %s: %s", run.Namespace, run.Name, run.Attempt, node, strings.Join(evidence, "; "))
+	dos := rule.Do
+	if slices.Contains(dos, DoReplace) && !slices.Contains(dos, DoCordonNode) {
+		dos = append([]string{DoCordonNode}, dos...)
+	}
 	cordonSuppressed := ""
-	for _, do := range rule.Do {
+	for _, do := range dos {
 		r := run
 		var a Action
 		switch do {
@@ -201,7 +211,7 @@ func (pl *planner) planStraggler(rule Rule, sig runSignal, run Run, pods []Pod, 
 		case DoReplace:
 			a = pl.action(rule, do, subject, &r, onNode, reason, evidence)
 		default:
-			a = pl.action(rule, do, subject, &r, podNames(pods), reason, evidence)
+			a = pl.action(rule, do, subject, &r, podRefs(pods), reason, evidence)
 		}
 		if pl.done[actionKey(a)] {
 			continue

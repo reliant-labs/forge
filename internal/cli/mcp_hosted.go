@@ -132,6 +132,8 @@ var hostedToolInfos = []AccountToolInfo{
 		Description: "Judge the env's current (or named) promotion by its before and after windows (`forge obs check <env> --json`). exit_code 0 good, 1 regressed (see findings, suggested), 2 not proven good, 8 not enough data yet: check later."},
 	{Name: "obs_changes", Title: "What changed", NeedsTarget: true,
 		Description: "What changed in the environment, newest first: releases promoted or rolled back, deploys that failed, and the activity feed. The `forge obs changes <env> --json` document."},
+	{Name: "obs_digest", Title: "Health digest", NeedsTarget: true,
+		Description: "How the env did over a window (default 24h): healthy, regressed or not_enough_signal, the issues first seen and regressed in it, firing alerts, workloads needing a look and the release in force's check (`forge obs digest <env> --json`). exit_code 0 healthy, 1 regressed (see reasons, suggested), 2 not enough signal."},
 	{Name: "releases_list", Title: "Release timeline", NeedsTarget: true,
 		Description: "The environment's release timeline, newest first: promotions (BEHIND marks a rollback), failed and timed-out deploys, who and via what, gates and health verdicts. The `forge env releases list <env> --json` document."},
 	{Name: "release_show", Title: "One release", NeedsTarget: true,
@@ -159,7 +161,7 @@ func HostedInstructions() string { return hostedInstructions }
 
 const hostedInstructions = "This is Reliant Forge (github.com/reliant-labs/forge), signed in to the user's Reliant account — not " +
 	"Atlassian Forge and not Foundry's forge. These tools read and act on what lives in the account: monitoring " +
-	"(obs_status, obs_issues, obs_issue, obs_logs, obs_traces, obs_ops, obs_check, obs_changes), releases (releases_list, " +
+	"(obs_status, obs_issues, obs_issue, obs_logs, obs_traces, obs_ops, obs_check, obs_changes, obs_digest), releases (releases_list, " +
 	"release_show, release_record) and environments (envs_list, obs_init). Each takes `project` (the forge project " +
 	"name, as in the console's https://app.reliantlabs.io/forge/p/<project>) and usually `env`; start with " +
 	"envs_list or obs_status. Every result is the CLI's --json document plus console_url, the page that shows it. " +
@@ -370,6 +372,12 @@ type hostedObsChangesInput struct {
 	hostedTarget
 	Since string `json:"since,omitempty" jsonschema:"how far back to read: 2h, 7d (default 2h)"`
 	Limit int    `json:"limit,omitempty" jsonschema:"most changes to return"`
+}
+
+type hostedObsDigestInput struct {
+	hostedTarget
+	Since string `json:"since,omitempty" jsonschema:"how far back to read: 24h, 7d (default 24h)"`
+	Limit int    `json:"limit,omitempty" jsonschema:"most issues to read (default 25)"`
 }
 
 type hostedReleasesListInput struct {
@@ -593,6 +601,17 @@ func (h *hostedTools) registerObs(srv *mcp.Server, tool *mcp.Tool, info AccountT
 				return a
 			}
 			return obs(newObsChangesCmdWith, args, func(c hostedCall) string { return c.console.Environment(c.target.Env) })(ctx, req, in.hostedTarget)
+		})
+	case "obs_digest":
+		mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in hostedObsDigestInput) (*mcp.CallToolResult, any, error) {
+			args := func() []string {
+				a := flagArg(nil, "--since", in.Since)
+				if in.Limit > 0 {
+					a = append(a, "--limit", fmt.Sprint(in.Limit))
+				}
+				return a
+			}
+			return obs(newObsDigestCmdWith, args, func(c hostedCall) string { return c.console.Home(c.target.Env) })(ctx, req, in.hostedTarget)
 		})
 	default:
 		return false

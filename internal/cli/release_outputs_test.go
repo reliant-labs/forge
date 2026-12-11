@@ -47,7 +47,7 @@ func TestHarvestDeclaredOutputs_HashesEveryMatchedFile(t *testing.T) {
 		shellSvc("api", "ghcr.io/acme/api", "true", "", nil),
 	}}
 
-	got, missing, err := harvestDeclaredOutputs(context.Background(), project, entities)
+	got, missing, err := harvestDeclaredOutputs(context.Background(), project, entities, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestHarvestDeclaredOutputs_UsesResolvedShellSourceSubdir(t *testing.T) {
 	// First resolve for --no-build, then use the same already-resolved path
 	// that a normal build leaves behind.
 	for range 2 {
-		got, missing, err := harvestDeclaredOutputs(context.Background(), project, entities)
+		got, missing, err := harvestDeclaredOutputs(context.Background(), project, entities, nil)
 		if err != nil || len(missing) != 0 {
 			t.Fatalf("harvest: %v; missing %v", err, missing)
 		}
@@ -111,7 +111,7 @@ func TestHarvestDeclaredOutputs_ListsOutputsThatMatchNothing(t *testing.T) {
 	entities := &KCLEntities{Workloads: []WorkloadEntity{
 		filesOnlyShell("acme-cli", "", BuildOutput{Path: "dist/acme.zip"}, BuildOutput{Path: "dist/*.dmg"}),
 	}}
-	got, missing, err := harvestDeclaredOutputs(context.Background(), project, entities)
+	got, missing, err := harvestDeclaredOutputs(context.Background(), project, entities, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestHarvestDeclaredOutputs_ListsOutputsThatMatchNothing(t *testing.T) {
 
 func TestHarvestDeclaredOutputs_RefusesAPathOutsideTheWorkingDirectory(t *testing.T) {
 	entities := &KCLEntities{Workloads: []WorkloadEntity{filesOnlyShell("acme-cli", "", BuildOutput{Path: "../secrets.txt"})}}
-	if _, _, err := harvestDeclaredOutputs(context.Background(), t.TempDir(), entities); err == nil ||
+	if _, _, err := harvestDeclaredOutputs(context.Background(), t.TempDir(), entities, nil); err == nil ||
 		!strings.Contains(err.Error(), "leaves the build's working directory") {
 		t.Fatalf("err = %v, want the escape refused", err)
 	}

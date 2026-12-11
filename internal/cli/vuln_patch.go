@@ -5,7 +5,7 @@ package cli
 // pull request. The patcher is internal/vulnpatch; this file is the input
 // (an env's findings, or a scan of a directory), flags, output and exit codes.
 //
-//	forge vuln patch <env|dir> [<advisory-id>...] [--ecosystem go|npm|pnpm|yarn|pip|poetry|uv|docker]
+//	forge vuln patch <env|dir> [<advisory-id>...] [--ecosystem go|npm|pnpm|yarn|pip|poetry|uv|docker|actions]
 //	                 [--allow-major] [--verify[=<cmd>]] [--pr | --no-pr]
 //	                 [--branch <name>] [--json]
 //
@@ -101,6 +101,10 @@ its major version, with the ecosystem's own tool so lockfiles stay consistent:
          (alpine:3.19.1 -> alpine:3.19.4), else to its tag's newest digest
   go     the Go standard library: the toolchain directive of each go.mod
          (go mod edit -toolchain=) and the golang builder image's tag
+  actions a GitHub Action: the ref of its ` + "`uses: owner/repo@ref`" + ` in every workflow
+         and action.yml, rewritten in place (a tag to the fixed tag; a commit
+         SHA with a ` + "`# vX.Y.Z`" + ` comment to the fixed tag's commit, read with
+         git ls-remote, and the comment moved)
 
 <env> patches the findings of the release the env runs, read from this
 machine's ledger (` + "`forge vuln list <env>`" + ` shows them); a directory (".", "./web")
@@ -139,7 +143,7 @@ with --pr, or a named advisory whose fix needs --allow-major), nothing changed.`
 			return runVulnPatch(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), deps, args[0], args[1:], opts)
 		},
 	}
-	cmd.Flags().StringSliceVar(&opts.ecosystems, "ecosystem", nil, "patch only these ecosystems: go, npm, pnpm, yarn, pip, poetry, uv, docker (repeatable, or comma-separated)")
+	cmd.Flags().StringSliceVar(&opts.ecosystems, "ecosystem", nil, "patch only these ecosystems: go, npm, pnpm, yarn, pip, poetry, uv, docker, actions (repeatable, or comma-separated)")
 	cmd.Flags().BoolVar(&opts.allowMajor, "allow-major", false, "take a fix in a new major version when no fix is in the installed one")
 	cmd.Flags().Var((*optionalString)(&opts.verify), "verify", "after the bump, run the project's gate (or --verify=CMD) and rescan the changed manifests")
 	cmd.Flags().Lookup("verify").NoOptDefVal = verifyGate

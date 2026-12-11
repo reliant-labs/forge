@@ -1168,10 +1168,15 @@ type BuildConfigEntity struct {
 // BuildOutput mirrors the kcl/schema.k BuildOutput: one file, directory or
 // glob a build writes, relative to the build's working directory (a
 // ShellBuild's resolved cwd, else the project root), and the platform it is
-// for ("" when platform-neutral).
+// for ("" when platform-neutral). version_cmd and uri_cmd, run when a release
+// is cut, print the version and URI each matched file is recorded with, and
+// sbom_from names an SBOM the build wrote for it.
 type BuildOutput struct {
-	Path     string `json:"path"`
-	Platform string `json:"platform,omitempty"`
+	Path       string   `json:"path"`
+	Platform   string   `json:"platform,omitempty"`
+	VersionCmd []string `json:"version_cmd,omitempty"`
+	URICmd     []string `json:"uri_cmd,omitempty"`
+	SBOMFrom   string   `json:"sbom_from,omitempty"`
 }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target

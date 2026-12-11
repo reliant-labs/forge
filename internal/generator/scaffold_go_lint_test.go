@@ -139,6 +139,7 @@ func TestComponentScaffolds_GoIsFormattedAndNamedForLint(t *testing.T) {
 func goFilesUnder(t *testing.T, root string) map[string]bool {
 	t.Helper()
 	out := map[string]bool{}
+	// ci-test-packages:not-a-tree-walker: walks a scaffolded project, not forge's tree.
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

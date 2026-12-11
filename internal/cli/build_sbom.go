@@ -119,6 +119,14 @@ type sbomCut struct {
 // the warn-first note above.
 func generateReleaseSBOMs(ctx context.Context, in sbomCut, artifacts map[string]release.Artifact, warn io.Writer) {
 	if sbomPolicyOff(in.Entities) {
+		// Off turns off what forge generates, not what the build declared
+		// it wrote: explicit evidence is never discarded (as `forge
+		// release record --sbom` under the same policy).
+		if !in.NoSBOM {
+			if provided := plannedProvidedSBOMs(ctx, in, artifacts, warn); len(provided) > 0 {
+				recordGeneratedSBOMs(ctx, in, artifacts, provided, warn)
+			}
+		}
 		return
 	}
 	if cloud.ClaimableActive() {
@@ -250,11 +258,35 @@ func notApplicableSummary(reasons []string) string {
 	return fmt.Sprintf("%d not applicable (%s)", len(reasons), strings.Join(parts, ", "))
 }
 
+// plannedProvidedSBOMs is every SBOM a declared output's sbom_from names for
+// an artifact of the cut, read and identified; one that cannot be read is
+// warned and skipped. The provenance_sbom-off half of planReleaseSBOMTargets.
+func plannedProvidedSBOMs(ctx context.Context, in sbomCut, artifacts map[string]release.Artifact, warn io.Writer) []plannedSBOM {
+	declared := declaredOutputFiles(ctx, in.ProjectDir, in.Entities)
+	var out []plannedSBOM
+	for _, name := range sortedArtifactNames(artifacts) {
+		f, ok := declared[name]
+		if !ok || f.Output.SBOMFrom == "" {
+			continue
+		}
+		p, err := readProvidedSBOM(filepath.Join(f.Dir, filepath.FromSlash(f.Output.SBOMFrom)))
+		if err != nil {
+			fmt.Fprintf(warn, "[build] warning: release %s recorded without an SBOM for %s: its declared sbom_from %s: %v\n", in.Version, name, f.Output.SBOMFrom, err)
+			continue
+		}
+		out = append(out, plannedSBOM{name: name, provided: &p})
+	}
+	return out
+}
+
 // plannedSBOM is one target and, once generated, whether it was a cache hit.
+// provided is set instead of target for an SBOM the build wrote itself (a
+// declared output's sbom_from): recorded verbatim, never generated.
 type plannedSBOM struct {
-	name   string
-	target sbom.Target
-	cached bool
+	name     string
+	target   sbom.Target
+	cached   bool
+	provided *providedSBOM
 }
 
 // recordGeneratedSBOMs runs syft over targets, stores each SBOM in the
@@ -275,11 +307,28 @@ func recordGeneratedSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 	if dir := sbomCacheDir(); dir != "" {
 		gen.Cache = &sbom.Cache{Dir: dir}
 	}
-	list := make([]sbom.Target, len(targets))
+	// Generate only what the build did not provide; a provided SBOM is
+	// recorded verbatim beside the generated ones.
+	results := make([]sbom.Result, len(targets))
+	var (
+		list []sbom.Target
+		at   []int
+	)
 	for i, t := range targets {
-		list[i] = t.target
+		if t.provided != nil {
+			p := t.provided
+			results[i] = sbom.Result{Bytes: p.data, Ref: release.SBOMRef{Digest: sbom.Digest(p.data), Format: p.doc.Format,
+				Generator: p.doc.Generator, Source: release.SBOMSourceCIProvided, Status: release.SBOMStatusOK}}
+			continue
+		}
+		list = append(list, t.target)
+		at = append(at, i)
 	}
-	results := gen.Generate(ctx, list)
+	if len(list) > 0 {
+		for j, r := range gen.Generate(ctx, list) {
+			results[at[j]] = r
+		}
+	}
 
 	type hookJob struct {
 		name string
@@ -435,6 +484,8 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 	}
 	sites := hostedSiteDirs(ctx, in, artifacts)
 	var npmDirs, modDirs map[string]string
+	var declared map[string]declaredOutputFile
+	declaredRead := false
 
 	var out []plannedSBOM
 	add := func(name string, t sbom.Target) {
@@ -498,6 +549,25 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 			// release version here would also make every cut a cache miss.
 			add(name, sbom.Target{Kind: kind, Ref: name + "@" + digest, Subject: digest, Platform: sbomPlatform(art.Platforms)})
 		case release.KindFile:
+			if !declaredRead {
+				declared, declaredRead = declaredOutputFiles(ctx, in.ProjectDir, in.Entities), true
+			}
+			if f, ok := declared[name]; ok {
+				// A file a build's `outputs` declared: it is in the build's
+				// working directory, not the build-only binaries' output
+				// directory, and the build may have written its SBOM.
+				if f.Output.SBOMFrom != "" {
+					p, err := readProvidedSBOM(filepath.Join(f.Dir, filepath.FromSlash(f.Output.SBOMFrom)))
+					if err != nil {
+						unavailable(name, release.SBOMSourceCIProvided, fmt.Sprintf("its declared sbom_from %s (in %s): %v", f.Output.SBOMFrom, f.Dir, err))
+						continue
+					}
+					out = append(out, plannedSBOM{name: name, provided: &p})
+					continue
+				}
+				add(name, sbom.Target{Kind: sbom.KindBinary, Ref: f.abs(), Subject: art.Integrity, Version: art.Version})
+				continue
+			}
 			path := fileArtifactPath(in.ProjectDir, in.OutputDir, name)
 			add(name, sbom.Target{Kind: sbom.KindBinary, Ref: path, Subject: art.Integrity, Version: art.Version})
 		case release.KindNPM:

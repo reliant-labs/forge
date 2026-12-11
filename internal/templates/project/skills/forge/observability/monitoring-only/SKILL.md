@@ -52,7 +52,8 @@ An LLM or agent app coming from Langfuse, Helicone, OpenLLMetry or OpenInference
 
 ## The contract forge's own apps follow (follow it and every view lights up)
 
-- **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`). Issues are grouped from those exception events.
+- **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`).
+- **Errors as logs:** issues are grouped from log records at ERROR or above, not from a span's exception event: a failure that is only recorded on its span shows in the trace but opens no issue. Log each failure once at ERROR, inside the request's context, with the same `exception.*` attributes; the grouping keys on them (and on `error.group` when set) — `adopt/monitoring` has the full field list.
 - **Logs:** JSON lines with `trace_id` / `span_id` when a span is active (the SDK's log bridge does it), severity in the standard field. Export logs over OTLP (`OTEL_LOGS_EXPORTER=otlp`) when no agent already ships stdout: never both, or every line ships twice.
 - **Metrics:** the SDK's HTTP/RPC server duration histograms are enough for the RED dashboards; runtime metrics are a bonus.
 - **Never** set attributes under `reliant.*`: the collector deletes them and stamps its own from the token.

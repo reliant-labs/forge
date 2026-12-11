@@ -606,6 +606,19 @@ Everything is proven on CPU-only k3d, with no GPU and no LLM spend.
 | Scale          | **KWOK** (new to the repo): 500 fake GPU nodes, spare admission and preemption under Kueue, the `max_cordoned` invariant when 100 nodes go bad at once                                                                                                                                                                                                                                                                                    | forge e2e, nightly                                                                              |
 | End to end     | The real control plane: a finding → a proposal in the Inbox → approval → the executor pulls and acts → `ml.remediation.applied` and `MlRecovery.automatic = true` on the attempt                                                                                                                                                                                                                                                          | control-plane `e2e/ml_remediation`, registered in `scripts/e2e-nightly.sh` beside `ml_training` |
 
+**The scale lane as built.** `TestE2ENightlyMLRemediationKWOKScale` (forge
+`internal/cli`, nightly only) runs the executor's image in `act` on k3d with
+500 KWOK GPU nodes in one pool and a one-pod JobSet on 200 of them. 100 of
+those nodes go bad at once (an `xid-drain-node` signal each). The executor
+cordons exactly `max_cordoned` (50), never more, and suppresses the other 50.
+It replaces and resumes the 50 runs on healthy nodes (about 25 s each on the
+machine that proved it), and it does not halt. KWOK's stock `pod-delete` stage
+skips the kubelet's `Failed` phase, so the lane replaces it with stages that
+fail a deleted pod first, which is what makes JobSet restart the gang. The
+planner's share is `pkg/mlremediate/scale_test.go` (`-short`, milliseconds).
+Spare admission and preemption under Kueue at this scale wait for the executor
+and `forge.Spares` (#3498) to share a base.
+
 Required cases within those levels:
 
 - Activity/report tests record proposed → approved → applied for one action

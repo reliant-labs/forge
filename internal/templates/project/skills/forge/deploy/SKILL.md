@@ -143,6 +143,7 @@ tool.
 | a frontend's runtime (`OnHost`, `OnHosted`, `OnBucket`, `OnFirebase`), runtime config; a site alone | `deploy/frontends`, `deploy/static-site` |
 | a custom hostname | `deploy/domains` |
 | reading the plan; release gates (`health_gate_*`, signing) | `deploy/plan`, `deploy/delivery-policy` |
+| gate a promotion on any command's exit (`forge gate run <name> -- <cmd>`, then `--gate`) | `deploy/gate-run` |
 | what an env declares, and who applies it (`applier`, `hub_converges`) | `deploy/shape`, `deploy/flux`, `deploy/flux-safe`, `deploy/delivery-units` |
 | routes and per-route traffic policy | `deploy/routes` |
 | extra Kubernetes objects (`Bundle.manifests`), your own chart or YAML | `deploy/byo-yaml` |

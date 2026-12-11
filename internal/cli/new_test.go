@@ -270,6 +270,28 @@ func TestRunNewKindValidation(t *testing.T) {
 	}
 }
 
+// TestRunNewKindInvalidHintNamesEveryKind: the fix an invalid --kind prints is
+// the menu a user (or agent) picks from, so every accepted kind is in it — an
+// existing app's way in (--kind=app --in-place) included, not only the Go ones.
+func TestRunNewKindInvalidHintNamesEveryKind(t *testing.T) {
+	_, _, _, err := validateNewArgs("framework", "local", "", nil, nil)
+	if err == nil {
+		t.Fatal("expected an unknown --kind to be rejected")
+	}
+	_, fix, ok := strings.Cut(err.Error(), "Fix:")
+	if !ok {
+		t.Fatalf("error has no Fix clause: %v", err)
+	}
+	for _, kind := range []string{"service", "cli", "library", "site", "app"} {
+		if !strings.Contains(fix, "--kind="+kind) {
+			t.Errorf("the fix does not name --kind=%s: %s", kind, fix)
+		}
+	}
+	if !strings.Contains(fix, "--kind=app --in-place") {
+		t.Errorf("the fix does not say --kind=app adopts in place: %s", fix)
+	}
+}
+
 // TestRunNewKindCLIRejectsServiceFlag — `--service` is service-only.
 func TestRunNewKindCLIRejectsServiceFlag(t *testing.T) {
 	_, _, _, err := validateNewArgs("cli", "local", "", []string{"api"}, nil)

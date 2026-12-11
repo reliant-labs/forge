@@ -1824,6 +1824,10 @@ var removals = []removal{
 					"pkg/observe/cliev/otlp.go",
 					// Deploy traces encode the same protocol-defined OTLP AnyValue field.
 					"internal/cli/deploy_trace.go",
+					// Check-ins and their documented raw clients encode the same OTLP AnyValue.
+					"internal/cli/obs_checkin.go",
+					"internal/cli/obs_checkin_test.go",
+					"internal/templates/project/skills/forge/observability/heartbeats/SKILL.md",
 					// The telemetry translator's tests read the pinned collector's
 					// file exporter, which writes OTLP/JSON.
 					"pkg/telemetry/collector/otelcol_test.go",

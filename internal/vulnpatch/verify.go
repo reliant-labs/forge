@@ -196,7 +196,7 @@ func (p *Plan) Verify(ctx context.Context, o VerifyOptions) *VerifyResult {
 				// fix did not fix it). Any other version is another copy
 				// of the package, which this finding was not about.
 				got := f.Package.Version
-				if bumpedCopy(r, got, minTo) {
+				if bumpedCopy(r, got, minTo) || p.wroteRef(i, got) {
 					r.Status = StatusStillPresent
 					r.Reason = "the rescan of " + relTo(p.Dir, d) + " still reports it, in " + f.Package.Name + " " + got
 					break scan

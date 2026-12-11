@@ -107,14 +107,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	cp := &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
+		ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath,
+		KeyOnly: os.Getenv("FORGE_ML_REMEDIATOR_CREDENTIAL") == "key",
+		// Above the server's 25 s long poll.
+		HTTP: &http.Client{Timeout: 40 * time.Second}}
 	ex := &mlremediator.Executor{
 		Policy: policy, Version: version(), Identity: identity, Namespace: ns,
 		Cache: mgr.GetCache(), Reader: mgr.GetCache(), Kube: kube, Discovery: kube.Discovery(), Dynamic: dyn,
-		CP: &mlremediator.Client{BaseURL: os.Getenv("FORGE_CONTROL_PLANE_URL"), OrgID: os.Getenv("FORGE_ORG_ID"),
-			ClusterID: os.Getenv("FORGE_CLUSTER_ID"), PolicyCluster: policy.Cluster, TokenPath: tokenPath, KeyPath: keyPath,
-			KeyOnly: os.Getenv("FORGE_ML_REMEDIATOR_CREDENTIAL") == "key",
-			// Above the server's 25 s long poll.
-			HTTP: &http.Client{Timeout: 40 * time.Second}},
+		CP: cp, Ledger: cp,
 		Debounce: *debounce, PullBackoff: *pullBackoff, Replan: *replan,
 		ResumeTimeout: *resumeTimeout,
 		Log:           log,

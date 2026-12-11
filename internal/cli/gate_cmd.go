@@ -66,6 +66,9 @@ Two attachment points, because they answer different questions:
   forge gate record prod --from wait.json what was learned AFTER (appended
                                           to an append-only child record)
 
+Any command can produce the document: ` + "`forge gate run sims -- python sims/run.py`" + `
+runs it and writes its exit status as a gate for either attachment point.
+
 "Was this known before the button was pressed?" is the first question
 asked about a bad release, and merging the two would lose it.
 
@@ -75,6 +78,7 @@ move production.`,
 	}
 	cmd.AddCommand(newGateRecordCmd())
 	cmd.AddCommand(newGateListCmd())
+	cmd.AddCommand(newGateRunCmd())
 	// Without this, cobra accepts `forge gate <typo>` and exits 0 — a
 	// pipeline step that records nothing and reports success.
 	return cmdutil.StrictGroup(cmd)

@@ -26,17 +26,23 @@ import (
 
 // mlrStubCP is a control plane on the host, reached from the cluster as
 // host.k3d.internal: it exchanges any ServiceAccount token naming the org
-// org-e2e, answers pulls
-// with Work (approvals, a halt) the test sets, and records reports.
+// org-e2e, answers pulls with Work (approvals, a halt) the test sets, and
+// records reports. It also holds a stub training-run ledger (slice 7): the
+// run's published checkpoints, the rewinds the executor records, and the
+// fence they raise, which a publish (MlTrainingLedgerService/
+// PublishMlCheckpoint) of a fenced attempt is refused by.
 type mlrStubCP struct {
 	URL string
 
-	mu        sync.Mutex
-	exchanges int
-	pulls     int
-	work      mlremediator.Work
-	reports   []mlremediator.Report
-	srv       *http.Server
+	mu          sync.Mutex
+	exchanges   int
+	pulls       int
+	work        mlremediator.Work
+	reports     []mlremediator.Report
+	checkpoints []mlremediator.LedgerCheckpoint
+	rewinds     []mlremediator.RewindRequest
+	fencedBelow int
+	srv         *http.Server
 }
 
 func startMLRStubCP(t *testing.T) *mlrStubCP {
@@ -85,6 +91,56 @@ func startMLRStubCP(t *testing.T) *mlrStubCP {
 		s.reports = append(s.reports, req.Reports...)
 		s.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": len(req.Reports)})
+	})
+	mux.HandleFunc("/controlplane.v1.MlRemediationService/ListMlRunCheckpoints", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		s.mu.Lock()
+		cps := append([]mlremediator.LedgerCheckpoint{}, s.checkpoints...)
+		s.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"checkpoints": cps})
+	})
+	mux.HandleFunc("/controlplane.v1.MlRemediationService/RewindMlRun", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer rlat_e2e" {
+			http.Error(w, `{"code":"unauthenticated"}`, http.StatusUnauthorized)
+			return
+		}
+		var req mlremediator.RewindRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var cp mlremediator.LedgerCheckpoint
+		for _, c := range s.checkpoints {
+			if c.CheckpointID == req.CheckpointID {
+				cp = c
+			}
+		}
+		if cp.CheckpointID == "" || int64(cp.Step) >= int64(req.SpikeStep) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":"failed_precondition","message":"checkpoint_not_resumable"}`))
+			return
+		}
+		s.rewinds = append(s.rewinds, req)
+		s.fencedBelow = max(s.fencedBelow, req.FromAttempt+1)
+		_ = json.NewEncoder(w).Encode(mlremediator.Rewound{Attempt: req.FromAttempt + 1, RewoundToStep: cp.Step, Checkpoint: cp, FencedBelow: s.fencedBelow})
+	})
+	mux.HandleFunc("/controlplane.v1.MlTrainingLedgerService/PublishMlCheckpoint", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Step    mlremediator.Int64 `json:"step"`
+			Attempt int                `json:"attempt"`
+			URI     string             `json:"uri"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if req.Attempt < s.fencedBelow {
+			w.Header().Set("X-Forge-Error-Reason", "attempt_fenced")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":"failed_precondition","message":"attempt_fenced"}`))
+			return
+		}
+		s.checkpoints = append(s.checkpoints, mlremediator.LedgerCheckpoint{CheckpointID: strconv.Itoa(len(s.checkpoints) + 1),
+			PhaseKey: "train", Step: req.Step, Attempt: req.Attempt, URI: req.URI, Fence: "ledger"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "CHECKPOINT_STATUS_DURABLE"})
 	})
 	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
@@ -250,7 +306,10 @@ spec:
             containers:
             - name: sleep
               image: busybox:1.36
-              command: ["sleep", "3600"]
+              # A rewind's ConfigMap (slice 7), read at container start;
+              # optional, so the run starts without one.
+              envFrom: [{configMapRef: {name: forge-rewind-train, optional: true}}]
+              command: ["sh", "-c", "echo FORGE_RESUME_FROM=$FORGE_RESUME_FROM FORGE_RESUME_ATTEMPT=$FORGE_RESUME_ATTEMPT FORGE_SKIP_DATA=$FORGE_SKIP_DATA; exec sleep 3600"]
 `
 	mlWaitFor(ctx, t, 2*time.Minute, "the JobSet applied", func() (string, bool) {
 		cmd := exec.CommandContext(ctx, "kubectl", "--context", c.kctx, "apply", "-f", "-")

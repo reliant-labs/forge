@@ -370,9 +370,11 @@ deploys from CI instead of a laptop, and probes that mean "ready".
   the control plane refuses a release on prod until staging's verdict for it
   is PASS (needs Tier 2). Add `required_gates = forge.RequiredGates {names =
   ["e2e"]}` to refuse a promote that does not carry your CI's checks as passed
-  (`--gate name=e2e,status=passed`), and `approval_hook = forge.ApprovalHook
+  (`--gate name=e2e,status=passed`, or run the check as `forge gate run e2e --
+  <cmd>` and pass `--gate .forge/gates/e2e.json`), and `approval_hook = forge.ApprovalHook
   {url = "https://…"}` to ask your own approval system first; both are
-  enforced with or without a control plane. `deploy/delivery-policy`.
+  enforced with or without a control plane. `deploy/delivery-policy`,
+  `deploy/gate-run`.
 - **More environments.** `forge env new preview --from staging`; `forge env
   diff`. `deploy/model`.
 - **CI.** forge generates no workflow for a project with no Go module; write
@@ -411,5 +413,6 @@ ORM from SQL migrations, typed frontend hooks and tests (`greenfield`,
 - **Rewriting a non-Go service** is a rewrite, not an adoption: do it one
   endpoint group at a time behind the same route, never all at once.
 - **A CLI, installer or desktop app the repo ships** is a `forge.BuildOnly` workload with no `image` whose `ShellBuild` runs your packaging script and lists its `outputs`; each release then records those files' sha256 and size (`deploy/build`).
+- **A mobile app or an edge-function bundle** is the same shape; its output adds `version_cmd` (the build number), `uri_cmd` (where it was published) and `sbom_from` (the SBOM your build wrote), so the release names it the way the store or platform does (`deploy/build`, "give the file its own identity").
 
 **Stop** as soon as the remaining code is cheaper to keep than to move.

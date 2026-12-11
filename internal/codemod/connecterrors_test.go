@@ -280,6 +280,7 @@ func TestConnectErrors_ScopeRewritesOnlyItsSlice(t *testing.T) {
 	fixture, dir := connectErrorsScratch(t)
 	unchanged := func(except ...string) {
 		t.Helper()
+		// ci-test-packages:not-a-tree-walker: walks its fixture, not forge's tree.
 		err := filepath.WalkDir(fixture, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
 				return err

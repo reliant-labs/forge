@@ -1,6 +1,6 @@
 ---
 name: forge
-description: Load first in any Reliant Forge project — static site, SPA, landing page, docs site, web/mobile app or API. What the project gets with no setup (traces, per-endpoint latency and errors, alerts, release health checks, build-once deploys), the two paths, the commands that print forge's whole surface, the pre-flight checklist that stops you hand-writing what forge already scaffolds, and the rules.
+description: Load first in any Reliant Forge project — static site, SPA, landing page, docs site, web/mobile app or API. What the project gets with no setup (traces, per-endpoint latency and errors, alerts, release health checks, build-once deploys), the four ways in (an existing app in any language among them), the commands that print forge's whole surface, the pre-flight checklist that stops you hand-writing what forge already scaffolds, and the rules.
 ---
 
 # Reliant Forge — start here
@@ -17,7 +17,7 @@ Why forge at all, in about a dozen reasons with the benefits that back them:
 
 pnpm: `frontend/pnpm`.
 
-## Three ways in, all first-class
+## Four ways in, all first-class
 
 **A frontend with no backend of its own** — a landing page, marketing site,
 docs site, SPA or PWA — is a **static site**, and it is a complete forge
@@ -26,10 +26,13 @@ project, not a stripped-down one. It gets dev/staging/prod envs from day 0,
 digest, Reliant Cloud static hosting (the platform owns the bucket, the CDN and the hostname;
 free static hosting covers one organization per person, with no limit on its
 sites, and each env's site is one), custom domains, per-env runtime config without a
-rebuild, and the component library. Adopt an existing Vite or Next.js app in
-place with `forge project new --in-place --kind site`. Either
-way, **load `deploy/static-site` now** — it is the whole path, and the service
-sequence in `greenfield` does not apply. (For a PWA, forge builds, hosts and ships it;
+rebuild, and the component library. Adopt an existing Vite SPA or Next.js static
+export in place with `forge project new --in-place --kind site`. Next.js apps
+using SSR, server actions, middleware or dynamic route handlers need a server
+workload instead: load `frontend/serving` and `adopt/deploy` for Dockerfile/app
+adoption, or keep their existing host. For a static site, **load
+`deploy/static-site` now** — it is the whole path, and the service sequence in
+`greenfield` does not apply. (For a PWA, forge builds, hosts and ships it;
 the service worker and manifest are yours to add.)
 
 **An app with an API** — services, a database, a frontend over generated
@@ -38,11 +41,22 @@ Connect RPC hooks — follows the sequence in `greenfield`.
 **An app that already exists, in any language** — Express, Django, Rails,
 Spring, with its own Dockerfile — is adopted as it is: `forge project new
 --in-place --kind app` writes `forge.yaml` and `deploy/kcl/` declaring its
-Dockerfile, and none of its files change. It need not be deployed by forge at
-all: monitoring (`forge obs init`) and recording the deploys its own CI does
-(`forge release record`) work on their own. **Load `adopt`**: every way into
+Dockerfile, and none of its files change. **Load `adopt`**: every way into
 forge for an existing repo, with estimates; `adopt/deploy` explains what
 `--kind app` writes, then tiers you can stop after.
+
+**Code forge will not build or deploy** — a mobile app, a backend on Supabase
+or Firebase, a service another team ships to its own host — needs no Dockerfile
+and no forge.yaml. Record each deploy or mobile build its own tooling ships with
+`forge release record` (a version alone is enough: `deploy/record`). Server-side
+monitoring (`forge obs init`, then the standard `OTEL_*` variables:
+`observability/monitoring-only`) works independently and provides issues, alerts
+and an `obs check` verdict when telemetry is available. **Never embed the ingest
+bearer token in a mobile client**: mobile telemetry needs an authenticated
+server-side relay that keeps the ingest token on the server, not the direct
+server-monitoring setup in the app. Each is a step the user can stop after; what
+a later step adds (forge-driven deploys, then forge-native code beside the old)
+is in `adopt`. Never call a stack unsupported: name the step that fits.
 
 ## The scaffolded frontend is starter code
 

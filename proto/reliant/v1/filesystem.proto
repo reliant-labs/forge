@@ -1,0 +1,940 @@
+// Copyright (c) 2025 Reliant Labs. All rights reserved.
+syntax = "proto3";
+
+package reliant.v1;
+
+import "forge/v1/forge.proto";
+
+option go_package = "github.com/reliant-labs/reliant/gen/reliant/v1;reliantv1";
+
+// FileNodeType distinguishes files from directories
+enum FileNodeType {
+  FILE_NODE_TYPE_UNSPECIFIED = 0;
+  FILE_NODE_TYPE_FILE = 1;
+  FILE_NODE_TYPE_DIRECTORY = 2;
+}
+
+// FileNodeSymlinkStatus says whether a symbolic link in the file tree can be
+// followed. UNSPECIFIED means the entry is not a symbolic link (or the daemon
+// predates this field).
+enum FileNodeSymlinkStatus {
+  FILE_NODE_SYMLINK_STATUS_UNSPECIFIED = 0;
+  // The link resolves to an existing file or directory.
+  FILE_NODE_SYMLINK_STATUS_RESOLVED = 1;
+  // The link's target does not exist, or the link is part of a cycle of links.
+  FILE_NODE_SYMLINK_STATUS_BROKEN = 2;
+  // The link points at a directory that contains it (itself or an ancestor).
+  FILE_NODE_SYMLINK_STATUS_LOOP = 3;
+  // The link points at a directory the tree does not list: a credential store
+  // (~/.ssh, ~/.aws, ...), or a place outside a confined caller's root.
+  FILE_NODE_SYMLINK_STATUS_DENIED = 4;
+}
+
+// FileViewerKind describes how Reliant should render a file.
+enum FileViewerKind {
+  FILE_VIEWER_KIND_UNSPECIFIED = 0;
+  FILE_VIEWER_KIND_TEXT = 1;
+  FILE_VIEWER_KIND_IMAGE = 2;
+  FILE_VIEWER_KIND_PDF = 3;
+  FILE_VIEWER_KIND_AUDIO = 4;
+  FILE_VIEWER_KIND_VIDEO = 5;
+  FILE_VIEWER_KIND_BINARY = 6;
+}
+
+// FileSystemService handles file system operations within projects
+service FileSystemService {
+  // GetFileTree returns the file tree structure for a project
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc GetFileTree(GetFileTreeRequest) returns (GetFileTreeResponse) {}
+
+  // GetFileContent returns the content of a specific file
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc GetFileContent(GetFileContentRequest) returns (GetFileContentResponse) {}
+
+  // SaveFileContent saves content to a specific file
+  rpc SaveFileContent(SaveFileContentRequest) returns (SaveFileContentResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "file edit through the daemon: git records file changes, and editor saves are high-volume"}
+    };
+  }
+
+  // GetFileMetadata returns metadata for a file or directory
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc GetFileMetadata(GetFileMetadataRequest) returns (GetFileMetadataResponse) {}
+
+  // GetFilePreviewInfo returns preview metadata for a file
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc GetFilePreviewInfo(GetFilePreviewInfoRequest) returns (GetFilePreviewInfoResponse) {}
+
+  // GetFilePreview returns the raw binary content of a previewable file (image, PDF, audio, video).
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc GetFilePreview(GetFilePreviewRequest) returns (GetFilePreviewResponse) {}
+
+  // CreateFileOrFolder creates a new file or folder
+  rpc CreateFileOrFolder(CreateFileOrFolderRequest) returns (CreateFileOrFolderResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "filesystem edit through the daemon: git records the file once it is committed"}
+    };
+  }
+
+  // DeleteFileOrFolder deletes a file or folder
+  rpc DeleteFileOrFolder(DeleteFileOrFolderRequest) returns (DeleteFileOrFolderResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "filesystem edit through the daemon: git records the removal once it is committed"}
+    };
+  }
+
+  // CopyFile copies a file to a new location
+  rpc CopyFile(CopyFileRequest) returns (CopyFileResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "filesystem edit through the daemon: git records the copy once it is committed"}
+    };
+  }
+
+  // SearchFiles searches for text within files in the workspace
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse) {}
+
+  // ReplaceInFiles replaces text in files across the workspace
+  rpc ReplaceInFiles(ReplaceInFilesRequest) returns (ReplaceInFilesResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "bulk file edit through the daemon: git records each changed file once it is committed"}
+    };
+  }
+
+  // ListDirectory lists entries in an arbitrary filesystem directory.
+  // Used by the project picker in browser mode (no Electron). daemon_id
+  // names the machine to browse; unset browses the default machine.
+  // forge:lint-disable-next-line forge-idempotency-read-undeclared: machine-waking read: it dispatches a daemon command that wakes the user's machine, so the demo rule (frontends/web/src/fixtures/shop/index.ts) keeps it off the read-only fixture transport
+  rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse) {}
+
+  // CreateDirectory creates a new directory at an arbitrary absolute path.
+  // Used by the project picker in browser mode to make a "New folder" while
+  // choosing where to open/create a project on the remote daemon.
+  rpc CreateDirectory(CreateDirectoryRequest) returns (CreateDirectoryResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "filesystem edit through the daemon: an empty directory is not even something git records"}
+    };
+  }
+
+  // DownloadFile returns the whole content of a file of any kind (text,
+  // image, spreadsheet, archive, ...), for saving it on the user's device.
+  // It is scoped and guarded exactly like the viewer reads (GetFilePreview),
+  // and refuses a file over 25 MB with FailedPrecondition and the error
+  // reason "file_too_large_to_download".
+  rpc DownloadFile(DownloadFileRequest) returns (DownloadFileResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ---- File upload: a resumable session per file ------------------------
+  //
+  // A file of any type is uploaded into a folder of the workspace in pieces:
+  // BeginFileUpload opens a session on the machine that holds the workspace,
+  // UploadFileChunk appends each piece at its offset, and CommitFileUpload
+  // moves the finished file into place atomically. The pieces are staged on
+  // the machine outside the workspace (~/.reliant/uploads/.partial/), so a
+  // half-uploaded file never appears in the tree or in git status.
+  // GetFileUploadStatus says how much arrived, for resuming after a failure;
+  // AbortFileUpload discards a session.
+
+  // BeginFileUpload opens an upload session. With the FAIL conflict policy
+  // (the default) a file already at the destination is refused up front with
+  // code ALREADY_EXISTS, so the client can ask the user to replace it, keep
+  // both, or cancel before any bytes are sent.
+  rpc BeginFileUpload(BeginFileUploadRequest) returns (BeginFileUploadResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "file upload through the daemon: git records the file once it is committed"}
+    };
+  }
+
+  // UploadFileChunk writes one piece of an upload at its offset.
+  rpc UploadFileChunk(UploadFileChunkRequest) returns (UploadFileChunkResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "file upload through the daemon: one piece of a staged file, high-volume and not yet in the workspace"}
+    };
+  }
+
+  // CommitFileUpload verifies the upload is complete and moves it into place.
+  // With the FAIL policy a file that appeared at the destination meanwhile is
+  // refused with code ALREADY_EXISTS, and the staged upload is kept, so the
+  // client can commit again under another policy.
+  rpc CommitFileUpload(CommitFileUploadRequest) returns (CommitFileUploadResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "file upload through the daemon: git records the file once it is committed"}
+    };
+  }
+
+  // AbortFileUpload discards an upload session and its staged bytes.
+  rpc AbortFileUpload(AbortFileUploadRequest) returns (AbortFileUploadResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "file upload through the daemon: discards staged bytes that never reached the workspace"}
+    };
+  }
+
+  // GetFileUploadStatus reports how many bytes of an upload have arrived.
+  rpc GetFileUploadStatus(GetFileUploadStatusRequest) returns (GetFileUploadStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ---- Large downloads and folders as .zip -------------------------------
+  //
+  // ReadFileRange reads a file in pieces, so a file of any size is
+  // downloaded without being held whole in memory anywhere on the way.
+  // A folder is downloaded as a .zip: PrepareFolderArchive starts zipping it
+  // into a temporary file on the machine (outside the workspace),
+  // GetFolderArchiveStatus reports progress until it is ready,
+  // ReadFileRange fetches it by its archive_id, and ReleaseFolderArchive
+  // deletes it. An archive is reachable only by the id the machine minted
+  // for it, never by a path.
+
+  // ReadFileRange returns up to `length` bytes of a file from `offset`,
+  // scoped and guarded exactly like DownloadFile, or of a prepared folder
+  // archive. Every piece carries the file's version; a request naming
+  // if_version is refused with FailedPrecondition and the error reason
+  // "file_changed_during_download" when the file has changed since, so a
+  // download never stitches two versions together. A machine whose Reliant
+  // predates ranged reads is refused with FailedPrecondition and the reason
+  // "ranged_download_unsupported" (DownloadFile still serves files up to
+  // 25 MB there).
+  rpc ReadFileRange(ReadFileRangeRequest) returns (ReadFileRangeResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // PrepareFolderArchive starts zipping a folder of the workspace on the
+  // machine that holds it, skipping .git, credential stores and symlinks
+  // that lead outside the workspace. It refuses a folder holding more than
+  // the server's limit (max_size; 2 GiB by default) with FailedPrecondition
+  // and the reason "folder_too_large_to_download".
+  rpc PrepareFolderArchive(PrepareFolderArchiveRequest) returns (PrepareFolderArchiveResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "folder download through the daemon: a temporary archive outside the workspace, deleted once fetched"}
+    };
+  }
+
+  // GetFolderArchiveStatus reports how far zipping has got, and the
+  // archive's size once it is ready.
+  rpc GetFolderArchiveStatus(GetFolderArchiveStatusRequest) returns (GetFolderArchiveStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ReleaseFolderArchive stops zipping, if it still runs, and deletes the
+  // archive. Releasing an unknown archive succeeds.
+  rpc ReleaseFolderArchive(ReleaseFolderArchiveRequest) returns (ReleaseFolderArchiveResponse) {
+    option (forge.v1.method) = {
+      activity: {none: "folder download through the daemon: deletes a temporary archive that was never in the workspace"}
+    };
+  }
+
+  // ListMachineDirectory lists a directory ANYWHERE on the machine that holds
+  // the workspace a request names, for the Files tab's machine view: the home
+  // directory, the chat's scratch directory, /tmp, "/". The machine is the
+  // one every other rpc of the request reaches (the project, worktree or
+  // chat's), and the caller must own it: a viewer of a shared chat, or any
+  // user who is not the machine's owner, is refused like an outsider.
+  //
+  // It is read-only. Files it lists open through the viewer rpcs
+  // (GetFileContent, GetFilePreview, DownloadFile, ...) by their absolute
+  // path; nothing outside the workspace is written. Listing a credential
+  // store (~/.ssh, ~/.aws, browser profiles, ...) is PermissionDenied, as the
+  // viewer refuses to open one. A machine whose daemon predates this rpc is
+  // FailedPrecondition with the error reason "machine_browse_unsupported";
+  // a path that is a file is FailedPrecondition with "not_a_directory".
+  rpc ListMachineDirectory(ListMachineDirectoryRequest) returns (ListMachineDirectoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// ============================================
+// Core Types
+// ============================================
+
+// FileNode represents a file or directory in the tree
+message FileNode {
+  string name = 1;
+  string path = 2;
+  FileNodeType type = 3;
+  repeated FileNode children = 4;
+  optional int64 size = 5;
+  optional string modified = 6;
+  // has_children is a hint for DIRECTORY nodes: true when the directory has at
+  // least one entry (respecting show_hidden). Lets the UI render an expand
+  // chevron for lazily-loaded directories without fetching their children.
+  // Only meaningful when children are not eagerly included (depth-limited walks).
+  bool has_children = 7;
+  // symlink_target is set when the entry is a symbolic link: the link's own
+  // text, as readlink reports it. type, size and modified then describe what
+  // the link resolves to, so a link to a directory is a DIRECTORY the UI
+  // expands like any other folder.
+  optional string symlink_target = 8;
+  // symlink_status is set for a symbolic link. A link that is not RESOLVED is
+  // listed but cannot be opened or expanded (has_children is false); the UI
+  // says why.
+  FileNodeSymlinkStatus symlink_status = 9;
+}
+
+// FileMetadata contains detailed information about a file or directory
+message FileMetadata {
+  string name = 1;
+  string path = 2;
+  int64 size = 3;
+  string modified = 4;
+  FileNodeType type = 5;
+  string permissions = 6;
+}
+
+message FilePreviewInfo {
+  string name = 1;
+  string path = 2;
+  int64 size = 3;
+  string modified = 4;
+  FileViewerKind viewer_kind = 5;
+  string mime_type = 6;
+  bool is_binary = 7;
+  bool is_editable = 8;
+}
+
+// ============================================
+// GetFileTree
+// ============================================
+
+message GetFileTreeRequest {
+  string project_id = 1;
+  string path = 2; // Optional path to start from (default: root "/")
+  bool show_hidden = 3; // Whether to show hidden files
+  optional string worktree_id = 4; // Optional worktree to scope the tree
+  optional string chat_id = 5; // Optional chat to resolve worktree from
+  // depth bounds how many levels of children are returned below `path`:
+  //   0  = the server default (2 levels) — NOT unlimited
+  //   N  = N levels of descendants (e.g. 1 = immediate children only)
+  //   -1 = as deep as the server's node budget allows
+  // No value asks for a truly unbounded walk. Every tree is additionally
+  // capped by a hard node budget, and by the server's skip set and the
+  // repository's .gitignore rules; a tree cut short by the budget comes back
+  // with truncated = true.
+  // Directory nodes at the depth boundary carry has_children instead of
+  // eagerly-included children, enabling VS Code-style lazy loading.
+  int32 depth = 6;
+}
+
+message GetFileTreeResponse {
+  repeated FileNode files = 1;
+  // truncated is true when the node budget stopped the walk early, so `files`
+  // is a prefix of the tree rather than the whole of it.
+  bool truncated = 2;
+  // node_count is how many nodes the walk produced, at every level.
+  int32 node_count = 3;
+}
+
+// ProjectCheckoutMissing is attached, as a Connect error detail with code
+// NOT_FOUND, when a request for a project's root finds that the project's
+// directory does not exist on the machine the request reached.
+//
+// Before it, that case came back as a bare INTERNAL ("read dir …: no such file
+// or directory") and the UI rendered the raw text — repeatedly, for every
+// surface that reads the tree. Two very different situations hid behind it,
+// and only one of them is a problem:
+//
+//   - the project is being CLONED onto this machine and the clone has not
+//     landed yet (the queued-clone window right after "Clone from GitHub");
+//   - the project simply is not on this machine — it was cloned onto another
+//     one, or its checkout is gone — and the user can clone it here.
+//
+// The state says which, so the UI can show "Cloning…" for the first and offer
+// "Clone it here" for the second.
+message ProjectCheckoutMissing {
+  string project_id = 1;
+  // The machine the request reached. Empty only when the server could not
+  // tell which machine default resolution picked.
+  string daemon_id = 2;
+  // The project directory that does not exist on that machine.
+  string path = 3;
+  ProjectCheckoutState state = 4;
+  // Why the clone onto this machine failed, for CLONE_FAILED.
+  string install_error = 5;
+  // The repository the project comes from. Empty for a plain folder, which
+  // cannot be cloned anywhere.
+  string remote_url = 6;
+  // The requesting user's other machines that DO have an installed checkout
+  // of the project, oldest install first: where to switch to. Empty when no
+  // other machine of theirs has it, and from a server that predates the
+  // field.
+  repeated string available_daemon_ids = 7;
+}
+
+// ProjectCheckoutState is what is happening to a project's checkout on one
+// machine, from this server's record of clones (project_daemons).
+enum ProjectCheckoutState {
+  PROJECT_CHECKOUT_STATE_UNSPECIFIED = 0;
+  // A clone onto this machine is queued or running; the directory will
+  // appear when it lands.
+  PROJECT_CHECKOUT_STATE_CLONING = 1;
+  // A clone onto this machine ran and failed.
+  PROJECT_CHECKOUT_STATE_CLONE_FAILED = 2;
+  // Nothing is putting the project on this machine.
+  PROJECT_CHECKOUT_STATE_ABSENT = 3;
+}
+
+// ============================================
+// GetFileContent
+// ============================================
+
+message GetFileContentRequest {
+  string project_id = 1;
+  string path = 2;
+  optional string worktree_id = 3;
+  optional string chat_id = 4;
+}
+
+message GetFileContentResponse {
+  string content = 1;
+}
+
+// ============================================
+// SaveFileContent
+// ============================================
+
+message SaveFileContentRequest {
+  string project_id = 1;
+  string path = 2;
+  string content = 3;
+  optional string worktree_id = 4;
+  optional string chat_id = 5;
+}
+
+message SaveFileContentResponse {
+  string message = 1;
+}
+
+// ============================================
+// GetFileMetadata
+// ============================================
+
+message GetFileMetadataRequest {
+  string project_id = 1;
+  string path = 2;
+  optional string worktree_id = 3;
+  optional string chat_id = 4;
+}
+
+message GetFileMetadataResponse {
+  FileMetadata metadata = 1;
+}
+
+// ============================================
+// GetFilePreviewInfo
+// ============================================
+
+message GetFilePreviewInfoRequest {
+  string project_id = 1;
+  string path = 2;
+  optional string worktree_id = 3;
+  optional string chat_id = 4;
+}
+
+message GetFilePreviewInfoResponse {
+  FilePreviewInfo info = 1;
+}
+
+// ============================================
+// CreateFileOrFolder
+// ============================================
+
+message CreateFileOrFolderRequest {
+  string project_id = 1;
+  string path = 2;
+  FileNodeType type = 3;
+  string content = 4; // Optional content for files
+  optional string worktree_id = 5;
+  optional string chat_id = 6;
+}
+
+message CreateFileOrFolderResponse {
+  string message = 1;
+  string path = 2;
+}
+
+// ============================================
+// DeleteFileOrFolder
+// ============================================
+
+message DeleteFileOrFolderRequest {
+  string project_id = 1;
+  string path = 2;
+  optional string worktree_id = 3;
+  optional string chat_id = 4;
+}
+
+message DeleteFileOrFolderResponse {
+  string message = 1;
+}
+
+// ============================================
+// CopyFile
+// ============================================
+
+message CopyFileRequest {
+  string project_id = 1;
+  string source_path = 2;
+  string destination_path = 3;
+  optional string worktree_id = 4;
+  optional string chat_id = 5;
+}
+
+message CopyFileResponse {
+  string message = 1;
+  string destination = 2;
+}
+
+// ============================================
+// SearchFiles
+// ============================================
+
+message SearchFilesRequest {
+  string project_id = 1;
+  string query = 2; // The search query (regex supported)
+  optional string path = 3; // Optional path to search within (default: root)
+  optional string worktree_id = 4;
+  optional string chat_id = 5;
+  optional string file_pattern = 6; // Optional glob pattern to filter files (e.g., "*.ts", "*.go")
+  optional bool case_sensitive = 7; // Whether search is case-sensitive (default: false)
+  optional int32 max_results = 8; // Maximum number of results (default: 100)
+  optional int32 context_lines = 9; // Number of context lines before/after match (default: 2)
+}
+
+message SearchFilesResponse {
+  repeated SearchResult results = 1;
+  int32 total_matches = 2; // Total number of matches found
+  bool truncated = 3; // Whether results were truncated due to max_results
+}
+
+message SearchResult {
+  string path = 1; // Relative file path
+  repeated SearchMatch matches = 2;
+}
+
+message SearchMatch {
+  int32 line_number = 1;
+  string line_content = 2; // The matched line
+  int32 match_start = 3; // Start position of match within line
+  int32 match_end = 4; // End position of match within line
+  repeated string context_before = 5; // Lines before the match
+  repeated string context_after = 6; // Lines after the match
+}
+
+// ============================================
+// ReplaceInFiles
+// ============================================
+
+message ReplaceInFilesRequest {
+  string project_id = 1;
+  string search_text = 2; // Text to search for
+  string replace_text = 3; // Text to replace with
+  optional string path = 4; // Optional path to search within (default: root)
+  optional string worktree_id = 5;
+  optional string chat_id = 6;
+  optional string file_pattern = 7; // Optional glob pattern to filter files
+  optional bool case_sensitive = 8; // Whether search is case-sensitive (default: false)
+  repeated string file_paths = 9; // Optional specific files to replace in (if empty, replaces in all matching files)
+}
+
+message ReplaceInFilesResponse {
+  repeated ReplaceResult results = 1;
+  int32 total_replacements = 2;
+  int32 files_modified = 3;
+}
+
+message ReplaceResult {
+  string path = 1;
+  int32 replacements = 2; // Number of replacements in this file
+  bool success = 3;
+  string error = 4; // Error message if failed
+}
+
+// ============================================
+// ListDirectory
+// ============================================
+
+message ListDirectoryRequest {
+  optional string path = 1; // Absolute path to list. Unset (or empty) means the home directory.
+  // The machine to browse, one of the caller's daemons. Unset (or empty)
+  // browses the user's default machine, as before this field existed. A
+  // machine that is not the caller's is NotFound; one that is offline is
+  // Unavailable, saying so.
+  optional string daemon_id = 2;
+}
+
+message ListDirectoryResponse {
+  string path = 1; // The resolved absolute path that was listed
+  repeated DirectoryEntry entries = 2;
+  // The machine that was listed: the request's daemon_id, echoed. Unset when
+  // the request named none (the default machine). A server older than
+  // ListDirectoryRequest.daemon_id ignores that field, lists the default
+  // machine and leaves this unset, so a client that named a machine and gets
+  // no echo knows the listing is not that machine's and must not show it.
+  optional string daemon_id = 3;
+}
+
+message DirectoryEntry {
+  string name = 1;
+  string path = 2; // Full absolute path
+  bool is_directory = 3;
+  bool is_hidden = 4;
+  bool is_symlink = 5;
+}
+
+// ============================================
+// CreateDirectory
+// ============================================
+
+message CreateDirectoryRequest {
+  string path = 1; // Absolute path of the directory to create (mkdir -p).
+  // The machine to create it on, one of the caller's daemons. Unset (or
+  // empty) uses the user's default machine, as before this field existed.
+  optional string daemon_id = 2;
+}
+
+message CreateDirectoryResponse {
+  string path = 1; // The absolute path that was created.
+  // The machine it was created on: the request's daemon_id, echoed, as in
+  // ListDirectoryResponse.daemon_id. Unset when the request named none.
+  optional string daemon_id = 2;
+}
+
+// ============================================
+// GetFilePreview
+// ============================================
+
+message GetFilePreviewRequest {
+  string project_id = 1;
+  string path = 2;
+  optional string worktree_id = 3;
+  optional string chat_id = 4;
+}
+
+message GetFilePreviewResponse {
+  bytes content = 1; // Raw binary file content
+  string content_type = 2; // MIME type (e.g. "image/png", "application/pdf")
+  string filename = 3; // Base filename for Content-Disposition
+  int64 size = 4; // File size in bytes
+}
+
+// ============================================
+// DownloadFile
+// ============================================
+
+message DownloadFileRequest {
+  string project_id = 1;
+  // The file to download: relative to the workspace, or absolute on the
+  // machine that holds it (as the viewer reads accept).
+  string path = 2;
+  optional string worktree_id = 3;
+  optional string chat_id = 4;
+}
+
+message DownloadFileResponse {
+  bytes content = 1; // The file's raw bytes
+  string content_type = 2; // MIME type; "application/octet-stream" when unknown
+  string filename = 3; // Base filename to save as
+  int64 size = 4; // File size in bytes
+}
+
+// ============================================
+// File upload (BeginFileUpload, UploadFileChunk, CommitFileUpload,
+// AbortFileUpload, GetFileUploadStatus)
+// ============================================
+
+// UploadConflictPolicy says what a committed upload does when a file already
+// exists at its destination.
+enum UploadConflictPolicy {
+  // The same as FAIL.
+  UPLOAD_CONFLICT_POLICY_UNSPECIFIED = 0;
+  // Refuse with code ALREADY_EXISTS and leave the existing file untouched.
+  UPLOAD_CONFLICT_POLICY_FAIL = 1;
+  // Replace the existing file.
+  UPLOAD_CONFLICT_POLICY_OVERWRITE = 2;
+  // Keep both: the upload takes the first free name of the form
+  // "report (1).xlsx", "report (2).xlsx", ...
+  UPLOAD_CONFLICT_POLICY_RENAME = 3;
+}
+
+// UploadDestination says where on the machine an upload lands.
+enum UploadDestination {
+  // The same as WORKSPACE.
+  UPLOAD_DESTINATION_UNSPECIFIED = 0;
+  // A folder of the workspace (BeginFileUploadRequest.directory).
+  UPLOAD_DESTINATION_WORKSPACE = 1;
+  // The machine's uploads folder, outside every workspace:
+  // ~/.reliant/uploads/<uploads_folder>/<filename> in the home directory of
+  // the user the daemon runs as. The daemon resolves that root itself; the
+  // client names only the folder and the file name. A name already taken
+  // there is always kept, the upload taking "report (1).xlsx" (the RENAME
+  // policy, whatever on_conflict says). This is where the chat composer
+  // sends a file it cannot attach (a spreadsheet, an archive), so the agent
+  // can be pointed at its absolute path.
+  UPLOAD_DESTINATION_USER_UPLOADS = 2;
+}
+
+message BeginFileUploadRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  // The workspace-relative folder to upload into; "" or "/" is the workspace
+  // root. It must stay inside the workspace and outside .git. Ignored for
+  // USER_UPLOADS.
+  string directory = 4;
+  // The file's base name: no path separators, no "." or "..".
+  string filename = 5;
+  // The file's total size in bytes. It must not exceed the server's limit
+  // (BeginFileUploadResponse.max_size; 2 GiB by default).
+  int64 size = 6;
+  UploadConflictPolicy on_conflict = 7;
+  // Where the file lands; unset is WORKSPACE. A machine whose daemon
+  // predates USER_UPLOADS refuses it with FAILED_PRECONDITION and the error
+  // reason "machine_needs_update_for_uploads".
+  UploadDestination destination = 8;
+  // USER_UPLOADS only: the folder under ~/.reliant/uploads/ (the chat's id,
+  // say). 1 to 128 ASCII letters, digits, "-" or "_", not starting with "-"
+  // or "_"; never a path.
+  string uploads_folder = 9;
+}
+
+message BeginFileUploadResponse {
+  // The session, opaque to the client; every later call names it.
+  string upload_id = 1;
+  // How many bytes each UploadFileChunk should carry (the last one may carry
+  // fewer). A machine that predates staged uploads takes a small file in a
+  // single chunk, and then chunk_size is the whole file.
+  int32 chunk_size = 2;
+  // The workspace-relative path the file is headed for (for USER_UPLOADS,
+  // its absolute path on the machine). With the RENAME policy the final path
+  // is decided at commit (CommitFileUploadResponse.path).
+  string path = 3;
+  // The largest file this server accepts, in bytes.
+  int64 max_size = 4;
+  // The destination this server opened the session for. A client that asked
+  // for USER_UPLOADS and reads anything else is talking to a server that
+  // predates it, which opened a workspace upload instead: it aborts the
+  // session before sending a byte.
+  UploadDestination destination = 5;
+}
+
+message UploadFileChunkRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  string upload_id = 4;
+  // Where data starts in the file. It must not be beyond the bytes received
+  // so far (a gap is refused with FAILED_PRECONDITION); re-sending a piece
+  // that already arrived is harmless.
+  int64 offset = 5;
+  bytes data = 6;
+}
+
+message UploadFileChunkResponse {
+  // How many bytes of the file have arrived, contiguously from the start.
+  int64 bytes_received = 1;
+  // Set when this chunk itself placed the file: a machine that predates
+  // staged uploads takes a small file in one chunk and writes it at once.
+  // The upload is then complete and needs no CommitFileUpload.
+  optional string committed_path = 2;
+}
+
+message CommitFileUploadRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  string upload_id = 4;
+  // Overrides the policy BeginFileUpload named: after a commit refused with
+  // ALREADY_EXISTS, the client commits again with OVERWRITE or RENAME
+  // without re-sending the bytes.
+  optional UploadConflictPolicy on_conflict = 5;
+}
+
+message CommitFileUploadResponse {
+  // The workspace-relative path the file now has (for USER_UPLOADS, its
+  // absolute path on the machine).
+  string path = 1;
+  int64 size = 2;
+  // False when the upload replaced an existing file (OVERWRITE).
+  bool created = 3;
+  // The absolute path the file now has on the machine, in the machine's own
+  // convention.
+  string absolute_path = 4;
+}
+
+message AbortFileUploadRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  string upload_id = 4;
+}
+
+message AbortFileUploadResponse {}
+
+message GetFileUploadStatusRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  string upload_id = 4;
+}
+
+message GetFileUploadStatusResponse {
+  // False when the machine has no such session (it was committed, aborted,
+  // or swept as stale): the client starts over with BeginFileUpload.
+  bool exists = 1;
+  // How many bytes have arrived, contiguously from the start.
+  int64 bytes_received = 2;
+  // The total size the session was opened with.
+  int64 size = 3;
+}
+
+// ============================================
+// Large downloads and folders as .zip (ReadFileRange, PrepareFolderArchive,
+// GetFolderArchiveStatus, ReleaseFolderArchive)
+// ============================================
+
+message ReadFileRangeRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  // The file to read: relative to the workspace, or absolute on the machine
+  // that holds it (as DownloadFile accepts). Exactly one of path and
+  // archive_id is set.
+  string path = 4;
+  // A folder archive PrepareFolderArchive made, once it is ready.
+  optional string archive_id = 5;
+  // Where the piece starts in the file.
+  int64 offset = 6;
+  // How many bytes to read; the server serves at most 1 MiB a piece, and 0
+  // asks for that much.
+  int32 length = 7;
+  // The version an earlier piece reported. When set and the file is no
+  // longer that version, the read is refused (FailedPrecondition, reason
+  // "file_changed_during_download").
+  optional string if_version = 8;
+}
+
+message ReadFileRangeResponse {
+  // The bytes from offset; fewer than asked only at the end of the file.
+  bytes data = 1;
+  // The file's whole size in bytes.
+  int64 total_size = 2;
+  // The file's identity and version (its size and modification time): the
+  // same for every piece of an unchanged file. Pass it as if_version.
+  string version = 3;
+  // The base name to save as (for an archive, the folder's name + ".zip").
+  string filename = 4;
+  // MIME type; "application/octet-stream" when unknown.
+  string content_type = 5;
+  // Set on the piece that reaches the end of the file.
+  bool eof = 6;
+}
+
+message PrepareFolderArchiveRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  // The workspace-relative folder to zip; "" or "/" is the workspace root.
+  string path = 4;
+}
+
+message PrepareFolderArchiveResponse {
+  // The archive, opaque to the client: GetFolderArchiveStatus,
+  // ReadFileRange and ReleaseFolderArchive name it.
+  string archive_id = 1;
+  // The name to save the archive as: the folder's name + ".zip".
+  string filename = 2;
+  // How many files, and bytes of file content, the archive will hold.
+  int64 total_files = 3;
+  int64 total_bytes = 4;
+  // The most file content a folder archive may hold on this server, in bytes.
+  int64 max_size = 5;
+}
+
+// FolderArchiveState is how far a folder archive has got.
+enum FolderArchiveState {
+  FOLDER_ARCHIVE_STATE_UNSPECIFIED = 0;
+  // The machine is still zipping the folder.
+  FOLDER_ARCHIVE_STATE_RUNNING = 1;
+  // The archive is complete and can be read (ReadFileRange).
+  FOLDER_ARCHIVE_STATE_READY = 2;
+  // Zipping failed; error says why. The archive is gone.
+  FOLDER_ARCHIVE_STATE_FAILED = 3;
+}
+
+message GetFolderArchiveStatusRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  string archive_id = 4;
+}
+
+message GetFolderArchiveStatusResponse {
+  FolderArchiveState state = 1;
+  // Progress: files and bytes of file content zipped so far, of the totals.
+  int64 files_done = 2;
+  int64 files_total = 3;
+  int64 bytes_done = 4;
+  int64 bytes_total = 5;
+  // The archive's size in bytes, once it is READY.
+  int64 archive_size = 6;
+  // Why zipping failed, when FAILED.
+  string error = 7;
+  // Entries left out: symlinks that lead outside the workspace or to a
+  // folder, credential stores, and anything that could not be read.
+  int64 skipped = 8;
+}
+
+message ReleaseFolderArchiveRequest {
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  string archive_id = 4;
+}
+
+message ReleaseFolderArchiveResponse {}
+
+// ============================================
+// ListMachineDirectory
+// ============================================
+
+message ListMachineDirectoryRequest {
+  // The workspace whose machine to browse, as on every other rpc of this
+  // service: the project, and the worktree or chat that places it.
+  string project_id = 1;
+  optional string worktree_id = 2;
+  optional string chat_id = 3;
+  // The directory to list: absolute; "~" or "~/..." for the machine's home
+  // directory; relative to the workspace root (".." is the folder the
+  // workspace is in); unset or empty for the home directory.
+  optional string path = 4;
+}
+
+message ListMachineDirectoryResponse {
+  // The directory listed: absolute and cleaned, symlinks not resolved.
+  string path = 1;
+  // Its entries in name order. Hidden entries are included; the client
+  // filters them.
+  repeated MachineDirectoryEntry entries = 2;
+  // The machine's home directory, absolute.
+  string home_dir = 3;
+  // The request's workspace root on that machine, absolute: where the
+  // project or worktree tree is, for a client mapping an absolute path back
+  // into it.
+  string workspace_root = 4;
+  // True when the directory has more entries than one listing returns
+  // (5000); entries is then the first of them.
+  bool truncated = 5;
+}
+
+message MachineDirectoryEntry {
+  string name = 1;
+  // Absolute path on the machine.
+  string path = 2;
+  // A directory, or a symlink to one.
+  bool is_directory = 3;
+  bool is_symlink = 4;
+  int64 size = 5;
+  // RFC 3339; empty when the entry could not be stat'ed (a dangling symlink).
+  string modified = 6;
+}

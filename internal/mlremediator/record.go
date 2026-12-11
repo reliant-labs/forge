@@ -45,6 +45,10 @@ const (
 	// AnnotationHalted is set on the executor's Lease while a budget halt
 	// holds (R7); removing it resumes the executor.
 	AnnotationHalted = "forge.dev/remediation-halted"
+	// AnnotationDumpRequest is set, to the action id, on the Event that
+	// requests a rank's flight-recorder dump (do = "dump"): what a training
+	// SDK watches for.
+	AnnotationDumpRequest = "forge.dev/remediation-dump-request"
 )
 
 // eventName is deterministic in the report's key, so recording the same
@@ -70,7 +74,8 @@ type Recorder struct {
 // Record writes the report's Events: the replayable copy on the executor's
 // Lease in Namespace, and the descriptive ones on the Node (namespace
 // "default", as kubectl does for a cluster-scoped object) and, for a run
-// action, on the run's JobSet or Job in its namespace.
+// action, on the run's JobSet or Job in its namespace; an action whose
+// subject is the run itself (hang) gets no Node Event.
 func (rec Recorder) Record(ctx context.Context, r Report) error {
 	if rec.Namespace == "" {
 		return errNoNamespace
@@ -92,7 +97,11 @@ func (rec Recorder) Record(ctx context.Context, r Report) error {
 	}
 	targets := []corev1.ObjectReference{
 		{Kind: "Lease", Name: LeaseName, Namespace: rec.Namespace, APIVersion: "coordination.k8s.io/v1"},
-		{Kind: "Node", Name: r.Action.Subject.Name, APIVersion: "v1"},
+	}
+	// A run trigger's action (hang) is about the run, not a node: its
+	// descriptive Event goes on the run alone.
+	if k := r.Action.Subject.Kind; k == "" || k == "Node" {
+		targets = append(targets, corev1.ObjectReference{Kind: "Node", Name: r.Action.Subject.Name, APIVersion: "v1"})
 	}
 	if run := r.Action.Run; run != nil {
 		ref := corev1.ObjectReference{Kind: run.Kind, Name: run.Name, Namespace: run.Namespace, UID: typesUID(run.UID)}
@@ -262,11 +271,12 @@ func (b *Buffer) Dropped() int {
 // recentLocked turns applied reports into the planner's Recent: the budget
 // and max_cordoned count from the local record over the sliding hour (§4.1),
 // and only since a person last resumed a halt (R7: a resume restarts the
-// count). A resume is not an action, so it never counts. Hold e.mu.
+// count). A resume or a dump request changes nothing on the cluster, so it
+// never counts. Hold e.mu.
 func (e *Executor) recentLocked(now time.Time) []mlremediate.Recent {
 	var out []mlremediate.Recent
 	for _, r := range e.history {
-		if r.Transition != TransitionApplied || now.Sub(r.At) > time.Hour || r.Action.Do == mlremediate.DoResume {
+		if r.Transition != TransitionApplied || now.Sub(r.At) > time.Hour || r.Action.Do == mlremediate.DoResume || r.Action.Do == mlremediate.DoDump {
 			continue
 		}
 		if !e.resumedAt.IsZero() && !r.At.After(e.resumedAt) {

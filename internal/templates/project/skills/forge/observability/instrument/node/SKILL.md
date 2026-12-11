@@ -86,13 +86,21 @@ middleware for SERVER spans.
 ```js
 import { initNodeTelemetry } from "@reliantlabs/forge-web-runtime/node";
 
+// Convert obs init's OTLP headers to a map (also accepts URL-encoded values).
+const headers = Object.fromEntries(
+  (process.env.OTEL_EXPORTER_OTLP_HEADERS ?? "").split(",").filter(Boolean).map((entry) => {
+    const separator = entry.indexOf("=");
+    if (separator < 1) throw new Error("Invalid OTEL_EXPORTER_OTLP_HEADERS entry");
+    return [entry.slice(0, separator).trim(), decodeURIComponent(entry.slice(separator + 1).trim())];
+  }),
+);
 const telemetry = initNodeTelemetry({
   serviceName: "billing-worker",
   serviceVersion: process.env.GIT_SHA,
   environment: process.env.DEPLOY_ENV,           // deployment.environment.name
   serviceNamespace: "shop",
   endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
-  headers: { authorization: process.env.OTLP_AUTHORIZATION ?? "" }, // "Bearer <token>", a secret
+  headers,                                    // includes authorization from obs init; a secret
 }); // null when the endpoint is unset: the app must not depend on it
 
 telemetry?.logger.error("invoice sync failed", { err, "error.group": "billing.invoice_sync" });
@@ -117,7 +125,11 @@ An INFO record with `event.name: "product.<name>"` and `product.*` properties:
 logger.info({ "event.name": "product.order_placed", "product.items": 3, "user.id": userId }, "order placed");
 ```
 
-`initNodeTelemetry` users can call `telemetry.logger.info` the same way.
+Route B uses a body-first signature (unlike pino above):
+
+```js
+telemetry?.logger.info("order placed", { "event.name": "product.order_placed", "product.items": 3, "user.id": userId });
+```
 
 ## Bun
 

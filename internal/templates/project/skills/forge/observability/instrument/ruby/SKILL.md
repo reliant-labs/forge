@@ -1,6 +1,6 @@
 ---
 name: observability/instrument/ruby
-description: Instrument a Ruby app (Rails, Sinatra, Rack, Sidekiq) for `forge obs` — opentelemetry-sdk + opentelemetry-exporter-otlp + opentelemetry-instrumentation-all in an initializer with the obs init variables, logs over OTLP with opentelemetry-logs-sdk + opentelemetry-exporter-otlp-logs + the Logger bridge (opentelemetry-instrumentation-logger, not in -all), a Rails.error subscriber that writes ERROR records with exception.* and code.function.name, service.version, product events, and verification.
+description: Instrument a Ruby app (Rails, Sinatra, Rack, Sidekiq) for `forge obs` — opentelemetry-sdk + opentelemetry-exporter-otlp + opentelemetry-instrumentation-all in an initializer with the obs init variables, logs over OTLP with opentelemetry-logs-sdk + opentelemetry-exporter-otlp-logs (explicit emission, no Logger bridge), a Rails.error subscriber that writes ERROR records with exception.* and code.function.name, service.version, product events, and verification.
 emit: both
 applies: any
 ---
@@ -46,31 +46,30 @@ after-fork hook instead of the initializer.
 
 ## Tier 1: issues
 
-Logs go over OTLP with the logs SDK and the bridge for Ruby's `Logger`:
+Logs go over OTLP with the logs SDK and **explicit emission only**:
 
 ```ruby
 gem "opentelemetry-logs-sdk"
 gem "opentelemetry-exporter-otlp-logs"
-gem "opentelemetry-instrumentation-logger"   # not part of opentelemetry-instrumentation-all
 ```
 
 ```ruby
 # the same initializer, before OpenTelemetry::SDK.configure
 require "opentelemetry-logs-sdk"
 require "opentelemetry/exporter/otlp_logs"
-require "opentelemetry/instrumentation/logger"
-# and inside the configure block, beside c.use_all:
-#   c.use "OpenTelemetry::Instrumentation::Logger"
 ```
 
 With the logs SDK loaded, `OpenTelemetry::SDK.configure` sets up an OTLP logs
 exporter from `OTEL_LOGS_EXPORTER` (default `otlp`, over `http/protobuf`).
-The bridge sends every `Logger` line, including `Rails.logger`, with its
-severity and the active trace. It sends the formatted line as the body and no
-attributes, so an exception logged that way has no `exception.type`, and Rails'
-multi-line error output groups poorly. Report errors explicitly instead, from
-Rails' error reporter (Rails 7.1+, which also receives unhandled request and
-job exceptions):
+Do not install or enable `opentelemetry-instrumentation-logger` with this recipe
+(it is not part of `opentelemetry-instrumentation-all`). That bridge exports
+`Rails.logger` exception output as well as the subscriber below, creating two
+issues for one failure. If already installed, remove or disable it before using
+`c.use_all`. `Rails.logger` remains local; export desired non-exception logs
+explicitly with `on_emit`, as in tier 3 below.
+
+Use Rails' error reporter as the only issue-emission path (Rails 7.1+, which
+also receives unhandled request and job exceptions):
 
 ```ruby
 # config/initializers/error_issues.rb

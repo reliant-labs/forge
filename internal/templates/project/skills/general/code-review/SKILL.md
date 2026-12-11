@@ -1,11 +1,38 @@
 ---
 name: code-review
-description: Code review orchestration methodology — triage-based reviewer spawning, finding synthesis, and structured review reporting
+description: Code review orchestration methodology — scope & provenance preflight (branch, commit, staleness, CI), triage-based reviewer spawning, findings tagged verified/inferred/not checked, and structured review reporting
 ---
 
 # Code Review Orchestration
 
 ## Process
+
+### Step 0: Scope & provenance
+A review describes one commit. Pin it before reading code and print it at the top of the report: a reader can only spot a stale finding if they know what you read.
+
+**No `.git`** (a zip, an export, a copied tree): say so first. Branch, commit, history and CI cannot be seen, so every finding describes this snapshot only. Ask for the repository URL and continue only if told to. A GitHub archive's top directory (`<repo>-<branch>`) hints at the branch; report it as a hint.
+
+**A git checkout** — the local branch can be hundreds of commits behind origin:
+```bash
+git fetch --prune origin                # fails? say remote refs may be stale
+git rev-parse --is-shallow-repository   # true: history and counts are incomplete
+def=$(git symbolic-ref --short refs/remotes/origin/HEAD)   # e.g. origin/main; unset? git remote set-head origin --auto
+git log -1 --format='%h %cI %s' HEAD
+git rev-list --left-right --count HEAD...$def   # <ahead> <behind> vs the default branch
+git for-each-ref --sort=-committerdate --count=10 refs/remotes \
+  --format='%(committerdate:short) %(refname:short) %(objectname:short) %(subject)'
+git rev-list --count $def..origin/<branch>      # how far a branch is ahead of the default
+```
+- **Which branch**: the one the request names, or the PR's head. Otherwise, when a recently pushed branch is well ahead of the default, ask which to review; if you cannot ask, review the most active one and name the other in the scope header.
+- **Behind origin**: read the remote ref (`git worktree add --detach <scratch-dir> origin/<branch>`, or `git show`/`git grep` against it). Never pull, reset or switch branches in a checkout you did not create.
+
+**CI** — read it before judging the code:
+```bash
+gh run list --branch <branch> --limit 10 --json workflowName,conclusion,headSha,createdAt
+gh pr list --state open --limit 10 --json number,title,headRefName,updatedAt
+gh pr checks <number>                   # when reviewing a PR
+```
+Report the result on the reviewed commit, and since when it has been failing (the oldest failure in the current run of failures), so pre-existing breakage is not blamed on the change. No `gh`, no auth, or not GitHub: read the CI config and mark CI `not checked` with the reason.
 
 ### Step 1: Triage the Change
 Before reviewing, assess the scope and nature of the change:
@@ -57,6 +84,21 @@ Compile findings into a unified report:
 
 ## Final Report Format
 
+### Scope (always first)
+```
+Scope: <repo URL or path> · <branch> @ <sha> (<commit date>) · fetched <date> | not fetched: <why> | no .git: snapshot only
+Default: <origin/main> @ <sha>; reviewed ref <n> ahead / <m> behind · Other active: <branch> (<date>, <n> ahead)
+CI: <conclusion on the reviewed commit; failing since <date>> | not checked: <why>
+```
+
+### Verification tags
+Tag every finding:
+- **[verified]**: read in code or run at the scoped commit; cite `file:line` or the command.
+- **[inferred]**: reasoned from indirect evidence; name the evidence.
+- **[not checked]**: plausible, not looked at.
+
+An absence claim ("X is not built", "Y has no tests") is `[verified]` only with the search that found nothing, run against the scoped ref. Absence claims are the first to go stale.
+
 ### Executive Summary
 - **Overall Verdict**: APPROVE / APPROVE WITH CHANGES / REQUEST CHANGES / BLOCK
 - **Risk Level**: LOW / MEDIUM / HIGH / CRITICAL
@@ -81,8 +123,12 @@ Acknowledge well-written aspects (brief)
 ### Recommended Test Plan
 Based on findings, what should be tested before merge?
 
+### Recommendations involving Reliant/forge (only if any)
+Last, in their own section, opening with: "These recommend Reliant's own products (forge, Reliant workflows); this review was produced with Reliant tooling." Each names what it would replace and its footing, usually `[inferred]`. They never count toward the findings, the verdict or the risk level.
+
 ## Guidelines
 
+- **Scope before substance** - no scope header, no review; a finding about the wrong commit is worse than none
 - **UX review is conditional** - only apply ux-review-methodology if an app URL was provided in your instructions
 - **Deduplicate findings** - if multiple review dimensions flag the same issue, consolidate
 - **Prioritize ruthlessly** - the final report should be actionable, not overwhelming

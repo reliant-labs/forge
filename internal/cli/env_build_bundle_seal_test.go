@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -127,7 +129,23 @@ func fullyDeclaredShape() release.Shape {
 			Type: release.ChangeTypeBool, Default: "control", Description: "Shorter checkout flow",
 			Variants: map[string]json.RawMessage{"control": json.RawMessage(`false`), "treatment": json.RawMessage(`true`)},
 		}},
+		Evaluators: map[string]release.ShapeEvaluator{"helpfulness": sealTestEvaluator()},
 	}
+}
+
+// sealTestEvaluator is a valid online evaluator: its rubric digest and
+// version computed, as evaluatorsdecl.Load computes them.
+func sealTestEvaluator() release.ShapeEvaluator {
+	rubric := "Score 1 when the reply resolves the question.\n"
+	sum := sha256.Sum256([]byte(rubric))
+	e := release.ShapeEvaluator{
+		Score:      release.ShapeEvaluatorScore{Name: "helpfulness", Type: release.EvaluatorScoreNumeric},
+		Filter:     release.ShapeEvaluatorFilter{Operation: "chat"},
+		Judge:      release.ShapeEvaluatorJudge{Model: "claude-haiku-4-5", Rubric: rubric, RubricPath: "evals/rubrics/helpfulness.md", RubricSHA256: hex.EncodeToString(sum[:])},
+		SampleRate: 0.05,
+	}
+	e.Version = release.EvaluatorVersion(e)
+	return e
 }
 
 // The release shape recorded on the ledger and the shape sealed in the bundle's

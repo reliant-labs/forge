@@ -57,9 +57,11 @@ func LoadPolicy(path string) (mlremediate.Policy, error) {
 // Executor plans, records and reports. Start it as a leader-elected
 // runnable: only the leader plans and reports.
 type Executor struct {
-	Policy    mlremediate.Policy
-	Version   string
-	Identity  string
+	Policy   mlremediate.Policy
+	Version  string
+	Identity string
+	// Namespace is the executor's own namespace: its Lease's, and the only
+	// one its replayable record is written to and read from.
 	Namespace string
 	// Cache reads Nodes, Pods and the run CRDs; Kube writes Events and runs
 	// the self-check; Discovery detects the run CRDs.
@@ -126,7 +128,7 @@ func (e *Executor) Poke() {
 // manager starts.
 func (e *Executor) Init(ctx context.Context) error {
 	e.trigger = make(chan struct{}, 1)
-	e.recorder = Recorder{Kube: e.Kube}
+	e.recorder = Recorder{Kube: e.Kube, Namespace: e.Namespace}
 	e.reported = map[string]bool{}
 	poke := toolscache.ResourceEventHandlerFuncs{
 		AddFunc:    func(any) { e.Poke() },

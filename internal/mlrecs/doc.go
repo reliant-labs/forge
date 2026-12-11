@@ -27,7 +27,7 @@
 // dcgm-nvlink-off, gpu-jobs-bypass-queue, job-not-queued,
 // spot-no-termination-handling, shm-too-small, llm-scales-on-cpu,
 // model-downloaded-per-pod, weights-in-image, no-p2p-cache,
-// image-streaming-off (GKE), accel-unallocated, image-not-warm,
+// image-streaming-off (GKE), accel-unallocated, spares-depleted, image-not-warm,
 // hf-transfer-off, image-volumes-unavailable, kubelet-tracing-off,
 // apiserver-tracing-off, no-continuous-profiling, no-otlp-receiver,
 // collector-no-k8s-events, inference-tracing-off and training-tracing-off.
@@ -41,7 +41,9 @@
 // # Not here
 //
 // These need telemetry over time and arrive with the collector in a later
-// slice: accel-idle (utilisation over time), bad-accelerator's
+// slice: accel-idle (utilisation over time; it must skip pods labelled
+// forge.dev/spare, whose accelerators are held idle on purpose, as every
+// rule here does), bad-accelerator's
 // Xid/ECC/row-remap half (the counters' values), pod-start-slow and the
 // cold start rows it routes to (GPU node provisioning, slow loader),
 // no-checkpointing and nccl-failures (logs), and registry-cross-cloud /

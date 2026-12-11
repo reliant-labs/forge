@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -21,14 +22,21 @@ import (
 // The executor's local record (R6): a Kubernetes Event per reported
 // transition, on the Node (and, for a run action, on the run's JobSet), so
 // `kubectl describe` shows what was done even when the control plane never
-// heard of it.
+// heard of it; and the replayable copy of the report, on the executor's
+// Lease in its own namespace. Only that copy is replayed: Events in the
+// workload namespaces (and in "default", where the Node's land) are writable
+// by tenants, so a report read from one could be forged.
 const (
 	// EventReason is the reason of every Event the executor writes.
 	EventReason = "ForgeRemediation"
 	// EventSource is the reporting component of those Events.
 	EventSource = "forge-ml-remediator"
-	// AnnotationReport holds the report's JSON on its Event, so a restarted
-	// executor can replay it with its original occurrence id.
+	// LeaseName is the executor's leader-election Lease, in its namespace:
+	// the involved object of the replayable report's Event.
+	LeaseName = "forge-ml-remediator"
+	// AnnotationReport holds the report's JSON on its Event in the
+	// executor's namespace, so a restarted executor can replay it with its
+	// original occurrence id.
 	AnnotationReport = "forge.dev/remediation-report"
 	// AnnotationTransition and AnnotationOccurrence name the transition and
 	// its occurrence id, for a person reading the Event.
@@ -50,16 +58,28 @@ func eventName(r Report, subject string) string {
 	return "forge-remediation." + hex.EncodeToString(sum[:])[:24]
 }
 
+// errNoNamespace refuses a record or replay without the executor's
+// namespace: listing Events in "" would read every namespace.
+var errNoNamespace = errors.New("the executor's namespace is unset (POD_NAMESPACE): the replayable record is kept only there")
+
 // Recorder writes and replays the local record.
 type Recorder struct {
 	Kube kubernetes.Interface
+	// Namespace is the executor's own namespace, which only the executor
+	// and cluster administrators write: the replayable copy of each report
+	// is written, and replay reads, only there.
+	Namespace string
 }
 
-// Record writes the report's Events: on the Node (namespace "default", as
-// kubectl does for a cluster-scoped object) and, for a run action, on the
-// run's JobSet or Job in its namespace; an action whose subject is the run
-// itself (hang) gets the run's Event only.
+// Record writes the report's Events: the replayable copy on the executor's
+// Lease in Namespace, and the descriptive ones on the Node (namespace
+// "default", as kubectl does for a cluster-scoped object) and, for a run
+// action, on the run's JobSet or Job in its namespace; an action whose
+// subject is the run itself (hang) gets no Node Event.
 func (rec Recorder) Record(ctx context.Context, r Report) error {
+	if rec.Namespace == "" {
+		return errNoNamespace
+	}
 	body, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -75,9 +95,11 @@ func (rec Recorder) Record(ctx context.Context, r Report) error {
 	if r.Transition == TransitionFailed || r.Transition == TransitionSuppressed {
 		typ = corev1.EventTypeWarning
 	}
-	var targets []corev1.ObjectReference
+	targets := []corev1.ObjectReference{
+		{Kind: "Lease", Name: LeaseName, Namespace: rec.Namespace, APIVersion: "coordination.k8s.io/v1"},
+	}
 	// A run trigger's action (hang) is about the run, not a node: its
-	// Events go on the run alone.
+	// descriptive Event goes on the run alone.
 	if k := r.Action.Subject.Kind; k == "" || k == "Node" {
 		targets = append(targets, corev1.ObjectReference{Kind: "Node", Name: r.Action.Subject.Name, APIVersion: "v1"})
 	}
@@ -101,7 +123,7 @@ func (rec Recorder) Record(ctx context.Context, r Report) error {
 			AnnotationTransition:              r.Transition,
 			AnnotationOccurrence:              r.OccurrenceID,
 		}
-		// The replayable copy rides the first Event only.
+		// The replayable copy rides the Lease's Event only.
 		if i == 0 {
 			ann[AnnotationReport] = string(body)
 		}
@@ -126,25 +148,28 @@ func (rec Recorder) Record(ctx context.Context, r Report) error {
 	return nil
 }
 
-// Replay reads back every report the executor recorded that the cluster
-// still holds. Events expire (the API server's --event-ttl, one hour by
-// default), so this is best effort: a report whose Event expired before it
-// reached the control plane is lost.
+// Replay reads back every report the executor recorded in its namespace
+// that the cluster still holds, and nothing from any other namespace. Events
+// expire (the API server's --event-ttl, one hour by default), so this is
+// best effort: a report whose Event expired before it reached the control
+// plane is lost.
 func (rec Recorder) Replay(ctx context.Context) ([]Report, error) {
+	if rec.Namespace == "" {
+		return nil, errNoNamespace
+	}
 	var out []Report
 	opts := metav1.ListOptions{FieldSelector: fields.OneTermEqualSelector("reason", EventReason).String(), Limit: 500}
 	for {
-		l, err := rec.Kube.CoreV1().Events(metav1.NamespaceAll).List(ctx, opts)
+		l, err := rec.Kube.CoreV1().Events(rec.Namespace).List(ctx, opts)
 		if err != nil {
-			return out, fmt.Errorf("list %s events: %w", EventReason, err)
+			return out, fmt.Errorf("list %s events in %s: %w", EventReason, rec.Namespace, err)
 		}
 		for _, ev := range l.Items {
-			raw := ev.Annotations[AnnotationReport]
-			if raw == "" || ev.Source.Component != EventSource {
+			if !rec.replayable(&ev) {
 				continue
 			}
 			var r Report
-			if json.Unmarshal([]byte(raw), &r) == nil && r.Action.ID != "" {
+			if json.Unmarshal([]byte(ev.Annotations[AnnotationReport]), &r) == nil && r.Action.ID != "" {
 				out = append(out, r)
 			}
 		}
@@ -153,6 +178,14 @@ func (rec Recorder) Replay(ctx context.Context) ([]Report, error) {
 		}
 	}
 	return out, nil
+}
+
+// replayable is an Event the executor wrote as a report's replayable copy:
+// in its namespace, on its Lease, from its source.
+func (rec Recorder) replayable(ev *corev1.Event) bool {
+	o := ev.InvolvedObject
+	return ev.Namespace == rec.Namespace && ev.Annotations[AnnotationReport] != "" && ev.Source.Component == EventSource &&
+		o.Kind == "Lease" && o.Name == LeaseName && o.Namespace == rec.Namespace
 }
 
 // Buffer holds reports not yet accepted by the control plane, bounded: past

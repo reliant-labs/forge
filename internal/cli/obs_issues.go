@@ -137,9 +137,12 @@ func newObsIssuesCmdWith(deps obsDepsFunc) *cobra.Command {
 		Short: "Grouped errors: what is failing, how often, since which release",
 		Long: `List the env's error issues: server failures grouped by fingerprint (sfp1), with
 how often each fired, how many traces it touched and when. A server failure is
-an ERROR log, or a WARN log the error-class policy classed a server failure
+an ERROR log, a WARN log the error-class policy classed a server failure
 (error_class=server: a retryable Aborted, say) other than a caller's own
-deadline (deadline=caller). [env] defaults to dev.
+deadline (deadline=caller), or a crash a client reports with no severity (a
+record of unspecified severity carrying exception.type, as OpenTelemetry
+Android's app.crash and Swift's MetricKit diagnostics are; locally, and on a
+hosted env once its control plane adopts it). [env] defaults to dev.
 
 --source <name> lists the issues of an issue source instead: records of any
 level that carry issue.source=<name> (observe.IssueSource), such as the reports

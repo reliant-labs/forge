@@ -370,9 +370,11 @@ deploys from CI instead of a laptop, and probes that mean "ready".
   the control plane refuses a release on prod until staging's verdict for it
   is PASS (needs Tier 2). Add `required_gates = forge.RequiredGates {names =
   ["e2e"]}` to refuse a promote that does not carry your CI's checks as passed
-  (`--gate name=e2e,status=passed`), and `approval_hook = forge.ApprovalHook
+  (`--gate name=e2e,status=passed`, or run the check as `forge gate run e2e --
+  <cmd>` and pass `--gate .forge/gates/e2e.json`), and `approval_hook = forge.ApprovalHook
   {url = "https://…"}` to ask your own approval system first; both are
-  enforced with or without a control plane. `deploy/delivery-policy`.
+  enforced with or without a control plane. `deploy/delivery-policy`,
+  `deploy/gate-run`.
 - **More environments.** `forge env new preview --from staging`; `forge env
   diff`. `deploy/model`.
 - **CI.** forge generates no workflow for a project with no Go module; write

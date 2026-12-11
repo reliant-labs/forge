@@ -16,16 +16,17 @@ func doctorSpanRow(service string, spans, versioned, inEnv, otherEnvs int, other
 
 type doctorLogCounts struct {
 	logs, errs, groupable, traced, events, versioned, inEnv, otherEnvs int
+	groupableTraced                                                    int
 }
 
 // doctorLogRow is one service's row of the logs statement.
 func doctorLogRow(service string, counts doctorLogCounts, otherEnv, sdk string) []any {
 	n := func(i int) json.Number { return jn(fmt.Sprint(i)) }
-	return []any{service, n(counts.logs), n(counts.errs), n(counts.groupable), n(counts.traced), n(counts.events), n(counts.versioned), n(counts.inEnv), n(counts.otherEnvs), otherEnv, sdk}
+	return []any{service, n(counts.logs), n(counts.errs), n(counts.groupable), n(counts.traced), n(counts.events), n(counts.versioned), n(counts.inEnv), n(counts.otherEnvs), otherEnv, sdk, n(counts.groupableTraced)}
 }
 
 var doctorSpanCols = []obsbackend.Column{{Name: "service"}, {Name: "spans"}, {Name: "versioned"}, {Name: "in_env"}, {Name: "other_envs"}, {Name: "other_env"}, {Name: "sdk_language"}}
-var doctorLogCols = []obsbackend.Column{{Name: "service"}, {Name: "logs"}, {Name: "errors"}, {Name: "errors_groupable"}, {Name: "errors_traced"}, {Name: "events"}, {Name: "versioned"}, {Name: "in_env"}, {Name: "other_envs"}, {Name: "other_env"}, {Name: "sdk_language"}}
+var doctorLogCols = []obsbackend.Column{{Name: "service"}, {Name: "logs"}, {Name: "errors"}, {Name: "errors_groupable"}, {Name: "errors_traced"}, {Name: "events"}, {Name: "versioned"}, {Name: "in_env"}, {Name: "other_envs"}, {Name: "other_env"}, {Name: "sdk_language"}, {Name: "errors_groupable_traced"}}
 
 func doctorRunner(spans, logs [][]any) *scriptedRunner {
 	return &scriptedRunner{answers: []scriptedAnswer{
@@ -69,11 +70,11 @@ func TestObsDoctorJudgesEachServicesTier(t *testing.T) {
 		},
 		[][]any{
 			// api: errors with exception.type and a trace id, events, release attrs: tier 3.
-			doctorLogRow("api", doctorLogCounts{60, 5, 5, 5, 3, 60, 60, 0}, "", "python"),
+			doctorLogRow("api", doctorLogCounts{60, 5, 5, 5, 3, 60, 60, 0, 5}, "", "python"),
 			// worker: ERROR records, but only message text and no trace id.
-			doctorLogRow("worker", doctorLogCounts{20, 4, 0, 0, 0, 20, 20, 0}, "", "nodejs"),
+			doctorLogRow("worker", doctorLogCounts{20, 4, 0, 0, 0, 20, 20, 0, 0}, "", "nodejs"),
 			// web: bridged and traced, but deployment.environment.name is "production", not the env.
-			doctorLogRow("web", doctorLogCounts{10, 2, 2, 2, 0, 10, 0, 1}, "production", "ruby"),
+			doctorLogRow("web", doctorLogCounts{10, 2, 2, 2, 0, 10, 0, 1, 2}, "production", "ruby"),
 		},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
@@ -145,12 +146,46 @@ func TestObsDoctorJudgesEachServicesTier(t *testing.T) {
 	}
 }
 
+func TestObsDoctorDisjointGroupableAndTracedErrors(t *testing.T) {
+	// One ERROR has exception.type but no trace id; the other has a trace id
+	// but no grouping attributes. Neither satisfies the issues contract.
+	sr := doctorRunner(
+		[][]any{doctorSpanRow("api", 1, 1, 1, 0, "", "python")},
+		[][]any{doctorLogRow("api", doctorLogCounts{
+			logs: 2, errs: 2, groupable: 1, traced: 1, groupableTraced: 0,
+			events: 1, versioned: 2, inEnv: 2,
+		}, "", "python")},
+	)
+	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := doctorServices(t, out)["api"]
+	tiers := api["tiers"].(map[string]any)
+	if tiers["issues"] != false || tiers["releases"] != true || tiers["events"] != true || api["tier"] != float64(0) {
+		t.Errorf("disjoint errors must not reach issues or higher cumulative tiers: %v", api)
+	}
+	if got := strings.Join(missingCodes(api), ","); got != "error_logs_untraced" {
+		t.Errorf("missing = %s", got)
+	}
+	summary := decode(t, out)["summary"].(map[string]any)["tiers"].(map[string]any)
+	for _, tier := range []string{"issues", "releases", "events"} {
+		if summary[tier] != float64(0) {
+			t.Errorf("summary promoted disjoint errors to %s: %v", tier, summary)
+		}
+	}
+	want := "countIf(SeverityNumber >= 17 AND (LogAttributes['exception.type'] != '' OR LogAttributes['code.function.name'] != '' OR LogAttributes['error.group'] != '') AND TraceId != '') AS errors_groupable_traced"
+	if len(sr.ran) != 2 || !strings.Contains(sr.ran[1], want) {
+		t.Errorf("logs statement must count the intersection: %v", sr.ran)
+	}
+}
+
 // No ERROR log in the window proves nothing about exception capture: the
 // issues tier is reported missing, never passed.
 func TestObsDoctorNoErrorLogsIsUnprovenNotPassed(t *testing.T) {
 	sr := doctorRunner(
 		[][]any{doctorSpanRow("api", 10, 10, 10, 0, "", "python")},
-		[][]any{doctorLogRow("api", doctorLogCounts{8, 0, 0, 0, 0, 8, 8, 0}, "", "python")},
+		[][]any{doctorLogRow("api", doctorLogCounts{8, 0, 0, 0, 0, 8, 8, 0, 0}, "", "python")},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
 	if err != nil {
@@ -170,7 +205,7 @@ func TestObsDoctorNoErrorLogsIsUnprovenNotPassed(t *testing.T) {
 func TestObsDoctorUnnamedServiceAndLogsOnly(t *testing.T) {
 	sr := doctorRunner(
 		[][]any{doctorSpanRow("unknown_service:node", 5, 5, 5, 0, "", "nodejs")},
-		[][]any{doctorLogRow("cron", doctorLogCounts{3, 1, 1, 0, 0, 3, 3, 0}, "", "")},
+		[][]any{doctorLogRow("cron", doctorLogCounts{3, 1, 1, 0, 0, 3, 3, 0, 0}, "", "")},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev", "--json")
 	if err != nil {
@@ -209,7 +244,7 @@ func TestObsDoctorEmptyEnvSaysSoAndPointsAtInit(t *testing.T) {
 func TestObsDoctorHumanOutput(t *testing.T) {
 	sr := doctorRunner(
 		[][]any{doctorSpanRow("api", 10, 0, 0, 0, "", "python")},
-		[][]any{doctorLogRow("api", doctorLogCounts{4, 1, 1, 1, 0, 0, 0, 0}, "", "python")},
+		[][]any{doctorLogRow("api", doctorLogCounts{4, 1, 1, 1, 0, 0, 0, 0, 1}, "", "python")},
 	)
 	out, _, err := obsRun(t, devFacts(), sr, "doctor", "dev")
 	if err != nil {

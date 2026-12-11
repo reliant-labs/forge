@@ -222,15 +222,44 @@ func runObsStatus(ctx context.Context, d obsDeps, env string, o obsStatusOpts) e
 	if err != nil {
 		return obsFail(d, o.out.JSON, schemaObsStatus, err)
 	}
-	fail := func(err error) error { return obsFail(d, o.out.JSON, schemaObsStatus, err) }
+	doc, c, err := readObsStatus(ctx, d, env, o)
+	if err != nil {
+		return obsFail(d, o.out.JSON, schemaObsStatus, err)
+	}
+	doc.Suggested = c.inst.carrySuggested(statusSuggestions(env, doc))
+	var partial error
+	if len(doc.Unread) > 0 || len(doc.Warnings) > 0 {
+		partial = obsbackend.Undetermined("status for %s is partial: some evidence could not be read (see unread and warnings)", env)
+	}
+	doc.Stamp(schemaObsStatus, partial)
+	if done, err := o.out.Emit(d.Stdout, obsStatusSchema, doc, fields); done || err != nil {
+		if err != nil {
+			return err
+		}
+		return partial
+	}
+	writeStatusText(d.Stdout, d.Now(), doc)
+	printConsoleLink(d.Stdout, doc.Scope.Backend, obsConsole().Home(env))
+	for _, w := range doc.Warnings {
+		fmt.Fprintf(d.Stderr, "warning: %s\n", w)
+	}
+	return partial
+}
+
+// readObsStatus reads every section of env's status concurrently: the
+// document unstamped and with no suggestions, and the flags state open
+// resolved (the dev instance suggestions carry), or the error that nothing
+// about env could be read. `forge obs digest` composes its report from the
+// same reads (obs_digest.go).
+func readObsStatus(ctx context.Context, d obsDeps, env string, o obsStatusOpts) (obsStatusDoc, *obsCommon, error) {
 	rng, err := resolveRange(d.Now(), o.since, o.from, o.to)
 	if err != nil {
-		return fail(err)
+		return obsStatusDoc{}, nil, err
 	}
 	c := &obsCommon{backend: o.backend, inst: o.inst}
 	b, _, err := c.open(ctx, d, env, "status")
 	if err != nil {
-		return fail(err)
+		return obsStatusDoc{}, nil, err
 	}
 	info := b.Info()
 	narrow := obsbackend.Narrow{Range: rng, Services: o.services}
@@ -266,26 +295,9 @@ func runObsStatus(ctx context.Context, d obsDeps, env string, o obsStatusOpts) e
 	}
 	statusReleaseModels(ctx, d, env, &doc)
 	if read == 0 {
-		return fail(obsbackend.Undetermined("nothing about %s could be read", env).Cause(first).With(obsbackend.SuggestedOf(first)...))
+		return obsStatusDoc{}, nil, obsbackend.Undetermined("nothing about %s could be read", env).Cause(first).With(obsbackend.SuggestedOf(first)...)
 	}
-	doc.Suggested = c.inst.carrySuggested(statusSuggestions(env, doc))
-	var partial error
-	if len(doc.Unread) > 0 || len(doc.Warnings) > 0 {
-		partial = obsbackend.Undetermined("status for %s is partial: some evidence could not be read (see unread and warnings)", env)
-	}
-	doc.Stamp(schemaObsStatus, partial)
-	if done, err := o.out.Emit(d.Stdout, obsStatusSchema, doc, fields); done || err != nil {
-		if err != nil {
-			return err
-		}
-		return partial
-	}
-	writeStatusText(d.Stdout, d.Now(), doc)
-	printConsoleLink(d.Stdout, doc.Scope.Backend, obsConsole().Home(env))
-	for _, w := range doc.Warnings {
-		fmt.Fprintf(d.Stderr, "warning: %s\n", w)
-	}
-	return partial
+	return doc, c, nil
 }
 
 // statusSections are the reads b can answer, and the sections it cannot.

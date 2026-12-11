@@ -1,8 +1,8 @@
 """
-Negative test — a later-slice action names its slice.
+Negative test — slice 7: rewind needs loss spike.
 """
 
-# expect: rewind (slice 7)
+# expect: a rewind needs a loss spike
 
 import forge
 

@@ -1,8 +1,8 @@
 """
-Negative test — a later-slice trigger names its slice.
+Negative test — slice 7: skip data needs rewind.
 """
 
-# expect: ships in slice 7 of docs/proposals/ml-remediation.md
+# expect: skip_data is a rewind's
 
 import forge
 
@@ -14,6 +14,6 @@ output = forge.render(forge.Bundle {
     cluster_target = _gpu
     ml_stacks = [forge.MLStack {
         cluster = _gpu
-        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "loss_spike", do = ["resume"]}]}
+        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "gpu_error", do = ["replace"], skip_data = True}]}
     }]
 })

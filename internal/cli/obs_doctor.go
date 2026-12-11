@@ -212,6 +212,7 @@ const doctorLogsSQL = `SELECT ServiceName AS service,
        countIf(SeverityNumber >= 17) AS errors,
        countIf(SeverityNumber >= 17 AND (LogAttributes['exception.type'] != '' OR LogAttributes['code.function.name'] != '' OR LogAttributes['error.group'] != '')) AS errors_groupable,
        countIf(SeverityNumber >= 17 AND TraceId != '') AS errors_traced,
+       countIf(SeverityNumber >= 17 AND (LogAttributes['exception.type'] != '' OR LogAttributes['code.function.name'] != '' OR LogAttributes['error.group'] != '') AND TraceId != '') AS errors_groupable_traced,
        countIf(EventName != '' OR LogAttributes['event.name'] != '') AS events,
        ` + doctorShared + `
 FROM otel_logs
@@ -221,10 +222,10 @@ ORDER BY service`
 
 // doctorRead is what one service's rows say, before it is judged.
 type doctorRead struct {
-	spans, logs, errors, groupable, traced, events int64
-	versioned, inEnv                               int64 // across spans and logs
-	otherEnvs                                      int
-	otherEnv, sdkLanguage                          string
+	spans, logs, errors, groupable, traced, groupableTraced, events int64
+	versioned, inEnv                                                int64 // across spans and logs
+	otherEnvs                                                       int
+	otherEnv, sdkLanguage                                           string
 }
 
 func runObsDoctor(ctx context.Context, d obsDeps, env string, o obsCommon) error {
@@ -345,6 +346,7 @@ func foldDoctorLogs(r *doctorRead, get func(string) any) {
 	r.errors += cellInt(get("errors"))
 	r.groupable += cellInt(get("errors_groupable"))
 	r.traced += cellInt(get("errors_traced"))
+	r.groupableTraced += cellInt(get("errors_groupable_traced"))
 	r.events += cellInt(get("events"))
 	foldDoctorShared(r, get)
 }
@@ -415,7 +417,7 @@ func judgeDoctorService(service string, r doctorRead, env string) obsDoctorServi
 			"set OTEL_SERVICE_NAME to one name per deployable (api, worker, web)")
 	}
 
-	s.Tiers.Issues = r.groupable > 0 && r.traced > 0
+	s.Tiers.Issues = r.groupableTraced > 0
 	switch {
 	case r.logs == 0:
 		gap(1, doctorNoLogs, fmt.Sprintf("%s sent %d spans but no log records: the logger is not bridged to OTLP logs", service, r.spans),
@@ -431,6 +433,9 @@ func judgeDoctorService(service string, r doctorRead, env string) obsDoctorServi
 		if r.traced == 0 {
 			gap(1, doctorUntracedErrors, fmt.Sprintf("%d ERROR records arrived, none with a trace id: an issue cannot link to its trace", r.errors),
 				"log inside the request's span (with its context), so the bridge stamps the active trace_id")
+		} else if r.groupable > 0 && r.groupableTraced == 0 {
+			gap(1, doctorUntracedErrors, "ERROR records with grouping attributes arrived, but none carries a trace id: an issue cannot link to its trace",
+				"log the exception object inside the request's span (with its context), so the same ERROR record carries grouping attributes and the active trace_id")
 		}
 	}
 

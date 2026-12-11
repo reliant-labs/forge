@@ -16,9 +16,11 @@ import (
 // A consumer's pod template carries release.AnnotationSecretPins, one
 // "<secret>/<NAME>=<version>" per pinned name it reads, sorted and joined. Moving
 // a pin changes the value, so the pod template changes, so the controller rolls
-// the workload. That is the entire "reloader": no controller watches Secrets
-// (another cluster-wide Secret watcher, and one that would fight Flux over pod
-// templates), and nothing here restarts anything.
+// the workload. That is the entire "reloader" for a pinned name: no controller
+// watches Secrets (another cluster-wide Secret watcher, and one that would
+// fight Flux over pod templates), and nothing here restarts anything. A
+// FOLLOWED name, which the platform rotates with no deploy, is rolled by the
+// namespace's secret roller instead (secret_follow.go).
 //
 // WHY THE ROLL IS SAFE. The annotation moves with the ExternalSecret in the same
 // stream, and the secret stages (secret_order.go) hold every workload until that

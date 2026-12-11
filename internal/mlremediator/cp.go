@@ -23,10 +23,10 @@ const (
 	procPull     = "controlplane.v1.MlRemediationService/PullMlRemediationWork"
 	procReport   = "controlplane.v1.MlRemediationService/ReportMlRemediation"
 	procExchange = "controlplane.v1.AccessTokenService/ExchangeFederatedToken"
-	// ProviderClusterServiceAccount is the FederationProvider value of a
+	// ProviderClusterServiceAccount is the FederationProvider value (2) of a
 	// cluster's projected ServiceAccount token, added beside
-	// FEDERATION_PROVIDER_GITHUB_ACTIONS.
-	ProviderClusterServiceAccount = "FEDERATION_PROVIDER_CLUSTER_SERVICE_ACCOUNT"
+	// FEDERATION_PROVIDER_GITHUB_ACTIONS (control-plane#4871).
+	ProviderClusterServiceAccount = "FEDERATION_PROVIDER_KUBERNETES_SERVICE_ACCOUNT"
 )
 
 // The transitions a report carries.
@@ -113,13 +113,16 @@ type reportResponse struct {
 }
 
 // exchangeRequest is ExchangeFederatedTokenRequest with the cluster
-// variant's additive fields: provider FEDERATION_PROVIDER_CLUSTER_SERVICE_ACCOUNT,
-// id_token the projected ServiceAccount token, and cluster_id naming the
-// connected cluster whose registered issuer verifies it.
+// variant's additive fields (control-plane#4871): provider
+// FEDERATION_PROVIDER_KUBERNETES_SERVICE_ACCOUNT, id_token the projected
+// ServiceAccount token, and org_id (4) and cluster_id (5) naming the
+// connected cluster whose registered issuer verifies it. The server ignores
+// scopes for this provider and mints ml:remediate alone.
 type exchangeRequest struct {
 	Provider  string   `json:"provider"`
 	IDToken   string   `json:"idToken"`
-	Scopes    []string `json:"scopes"`
+	Scopes    []string `json:"scopes,omitempty"`
+	OrgID     string   `json:"orgId,omitempty"`
 	ClusterID string   `json:"clusterId,omitempty"`
 }
 
@@ -127,6 +130,7 @@ type exchangeResponse struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	OrgID     string    `json:"orgId"`
+	ClusterID string    `json:"clusterId"`
 }
 
 // ConnectError is a non-200 Connect answer.
@@ -227,7 +231,7 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 	}
 	var out exchangeResponse
 	req := exchangeRequest{Provider: ProviderClusterServiceAccount, IDToken: strings.TrimSpace(string(sa)),
-		Scopes: []string{string(accesstoken.ScopeMLRemediate)}, ClusterID: c.ClusterID}
+		Scopes: []string{string(accesstoken.ScopeMLRemediate)}, OrgID: c.OrgID, ClusterID: c.ClusterID}
 	if err := c.post(ctx, procExchange, "", req, &out); err != nil {
 		return "", fmt.Errorf("exchange the ServiceAccount token for ml:remediate: %w", err)
 	}

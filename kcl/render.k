@@ -3871,6 +3871,7 @@ _ml_remediator_stack = lambda s: any, e: any, owner: str, part_of: str, cp_url: 
                             {name = "FORGE_ML_REMEDIATION_POLICY", value = _ML_REMEDIATOR_POLICY_DIR + "/policy.json"}
                             {name = "FORGE_CONTROL_PLANE_URL", value = cp_url}
                             {name = "FORGE_CLUSTER_ID", value = cluster_id}
+                            {name = "FORGE_ORG_ID", value = e.org_id}
                             {name = "POD_NAMESPACE", valueFrom.fieldRef.fieldPath = "metadata.namespace"}
                             {name = "POD_NAME", valueFrom.fieldRef.fieldPath = "metadata.name"}
                         ]

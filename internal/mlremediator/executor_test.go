@@ -136,6 +136,9 @@ func TestPlanOnce_RecommendProposesAndRecordsOnlyEvents(t *testing.T) {
 			t.Errorf("report %d = %s %s %s, want %s proposed once", i, r.Action.ID, r.Transition, r.OccurrenceID, want.Actions[i].ID)
 		}
 	}
+	if ProviderClusterServiceAccount != "FEDERATION_PROVIDER_KUBERNETES_SERVICE_ACCOUNT" {
+		t.Errorf("provider = %s, want control-plane#4871's name", ProviderClusterServiceAccount)
+	}
 	if len(cp.exchanges) != 1 || cp.exchanges[0].Provider != ProviderClusterServiceAccount || cp.exchanges[0].IDToken != "sa-jwt" ||
 		cp.exchanges[0].ClusterID != "gpu" || len(cp.exchanges[0].Scopes) != 1 || cp.exchanges[0].Scopes[0] != "ml:remediate" {
 		t.Errorf("exchange = %+v", cp.exchanges)

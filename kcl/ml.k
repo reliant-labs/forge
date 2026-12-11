@@ -403,6 +403,11 @@ schema RemediationExecutor:
     `resources` value.
     """
     image: str = ML_REMEDIATOR_IMAGE
+    # The control-plane organization id the executor names in its token
+    # exchange (FORGE_ORG_ID). forge cannot know it at render time (the org
+    # is a property of a credential, not of the declaration), so it is
+    # declared here; `forge cloud cluster list --json` shows it.
+    org_id: str = ""
     namespace: str = "forge-ml-remediation"
     replicas: int = 2
     resources: {str:any} = {

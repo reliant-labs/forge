@@ -140,8 +140,8 @@ Subcommands:
             versions this project's go.mod resolves, and check that every
             frontend declares its TypeScript plugin. Name a tool to install
             just it — including the lint tools 'forge lint' gates with
-            (golangci-lint, buf), at forge's pins, and syft, grype, kcl
-            and libkcl, from sha256-verified release binaries.
+            (golangci-lint, buf), at forge's pins, and syft, grype, kcl,
+            cosign and libkcl, from sha256-verified release binaries.
   pins      Print the tool versions this forge pins, for CI to read.
 
 Forge scaffolds buf.gen.yaml with 'local:' plugins by default so that
@@ -163,7 +163,7 @@ func newToolsInstallCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "install [tool...]",
-		Short: "Install codegen tools (protoc-gen-go, protoc-gen-connect-go, goimports), or the named tools (golangci-lint, buf, syft, grype, kcl, libkcl)",
+		Short: "Install codegen tools (protoc-gen-go, protoc-gen-connect-go, goimports), or the named tools (golangci-lint, buf, syft, grype, kcl, cosign, libkcl)",
 		Long: `Install the codegen tools forge needs on PATH for the default
 local:-plugin buf.gen.yaml workflow, plus goimports, which formats every Go
 file forge generates. Name tools to install just those, including the lint

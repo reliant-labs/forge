@@ -5427,8 +5427,13 @@ _flux_delivery_chart = lambda b: Bundle -> any {
 # SIGNING ON A SELF-HOSTED DELIVERY IS AT MOST `audit`. Nothing signs an env's
 # bundles without a control plane yet, so an `enforce` would admit no release
 # at all; it is recorded as asked and resolved to audit, and forge says so.
+# `signing` with a `customer` or `keyless` key is not capped: forge signs the
+# env's images with it and enforces it at promote.
 _flux_delivery_signing_cap = lambda mode: str -> str {
     "audit" if mode == "enforce" else mode
+}
+_flux_delivery_image_signing = lambda p: DeliveryPolicy -> bool {
+    bool(p.signing) and p.signing.key != "org_kms"
 }
 
 _render_flux_delivery = lambda b: Bundle -> {str: any} {
@@ -5451,7 +5456,7 @@ _render_flux_delivery = lambda b: Bundle -> {str: any} {
         "registry": _fd.registry
         # Resolved as the shape records them: unset follows where the env
         # delivers (`off` without a control plane, forge #1653).
-        "signing": {"requested": _sign, "effective": _flux_delivery_signing_cap(_sign)}
+        "signing": {"requested": _sign, "effective": _sign if _flux_delivery_image_signing(_p) else _flux_delivery_signing_cap(_sign)}
         "flux_verify": {"requested": _verify, "effective": _flux_delivery_signing_cap(_verify)}
     }
 }

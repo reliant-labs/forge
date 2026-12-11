@@ -212,6 +212,11 @@ type Tool struct {
 	// goreleaser's layout ("" means goreleaser's): toolpins.Tool's
 	// ArchivePattern, rendered by Asset.
 	AssetPattern string
+	// AssetFormat is toolpins.FormatBinary for a release whose assets are
+	// the executables themselves (cosign): the download is installed as
+	// it is, with nothing to extract, and its executable pin is its
+	// archive pin. "" is an archive (.tar.gz, or .zip on Windows).
+	AssetFormat string
 	// Checksums maps a release asset's file name to its sha256, copied from
 	// the release's checksums file. A platform whose asset is absent has no
 	// verified binary.
@@ -235,7 +240,7 @@ type Tool struct {
 // Windows). pkg/toolpins renders it, so the two never name an archive
 // differently.
 func (t Tool) Asset(goos, goarch string) string {
-	return toolpins.Tool{Name: t.Name, Version: t.Version, ArchivePattern: t.AssetPattern}.ArchiveName(goos, goarch)
+	return toolpins.Tool{Name: t.Name, Version: t.Version, ArchivePattern: t.AssetPattern, ArchiveFormat: t.AssetFormat}.ArchiveName(goos, goarch)
 }
 
 // Binary is the installed file's name on goos: the executable's, or the
@@ -675,7 +680,7 @@ func (f *Fetcher) installRelease(ctx context.Context, t Tool, stage string) erro
 			t.Name, t.Version, ErrChecksum, asset, want, got)
 	}
 	bin := filepath.Join(stage, t.Binary(f.goos()))
-	if err := extractMember(archive, asset, t.Binary(f.goos()), bin, f.executableMode()); err != nil {
+	if err := f.unpack(t, archive, asset, bin); err != nil {
 		return fmt.Errorf("%s %s: %w", t.Name, t.Version, err)
 	}
 	binSum, err := hashFile(bin)
@@ -687,13 +692,26 @@ func (f *Fetcher) installRelease(ctx context.Context, t Tool, stage string) erro
 			"  the archive matched its pin but its executable did not: forge's two pins disagree",
 			t.Name, t.Version, ErrChecksum, t.Binary(f.goos()), asset, wantBin, binSum)
 	}
-	if err := os.Remove(archive); err != nil {
+	if err := os.Remove(archive); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return writeManifest(stage, Installed{
 		Name: t.Name, Version: t.Version, Source: SourceRelease, Platform: f.platform(),
 		URL: url, ArchiveSHA256: want, BinarySHA256: binSum,
 	})
+}
+
+// unpack puts the verified asset's executable at bin: extracted from an
+// archive, or, for a release that publishes bare executables, the asset
+// itself, moved into place with the installed mode.
+func (f *Fetcher) unpack(t Tool, archive, asset, bin string) error {
+	if t.AssetFormat != toolpins.FormatBinary {
+		return extractMember(archive, asset, t.Binary(f.goos()), bin, f.executableMode())
+	}
+	if err := os.Rename(archive, bin); err != nil {
+		return err
+	}
+	return os.Chmod(bin, f.executableMode())
 }
 
 // download writes url's body to dest and returns its sha256.

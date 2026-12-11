@@ -39,8 +39,9 @@ func TestPinsCoverEveryPlatform(t *testing.T) {
 			if !hexSum.MatchString(a.BinarySHA256) {
 				t.Errorf("%s: %s binary_sha256 %q is not lower-case hex", tool.Name, a.Name, a.BinarySHA256)
 			}
-			if a.BinarySHA256 == a.SHA256 {
-				t.Errorf("%s: %s binary_sha256 is the archive's sum, copied into the wrong column", tool.Name, a.Name)
+			// A bare executable's two sums are one; an archive's never are.
+			if (a.Format == FormatBinary) != (a.BinarySHA256 == a.SHA256) {
+				t.Errorf("%s: %s (%s) binary_sha256 %s vs sha256 %s: an archive's executable sum is not its own, a bare executable's is", tool.Name, a.Name, a.Format, a.BinarySHA256, a.SHA256)
 			}
 			if other, dup := seen[a.BinarySHA256]; dup {
 				t.Errorf("%s: %s and %s share a binary_sha256; each platform's executable differs", tool.Name, a.Name, other)
@@ -67,8 +68,17 @@ func TestPinsMatchTheUpstreamChecksumsFiles(t *testing.T) {
 				t.Errorf("%s: %s pinned as %s, but %s says %q", tool.Name, a.Name, a.SHA256, file, got)
 			}
 		}
+		// A bare-executable release's platform builds are
+		// <name>-<goos>-<goarch>[.exe]; anything else it publishes (a
+		// package, a variant build such as cosign's pivkey-pkcs11key) is
+		// not one forge installs.
+		bareExecutable := regexp.MustCompile(`^` + regexp.QuoteMeta(tool.Name) + `-(darwin|linux|windows)-[a-z0-9]+(\.exe)?$`)
 		for name := range upstream {
-			if (strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".zip")) && pinned[name] == "" {
+			isArchive := strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".zip")
+			if tool.ArchiveFormat == FormatBinary {
+				isArchive = bareExecutable.MatchString(name)
+			}
+			if isArchive && pinned[name] == "" {
 				t.Errorf("%s: %s publishes %s, which is not pinned", tool.Name, file, name)
 			}
 		}
@@ -144,8 +154,8 @@ func TestAccessors(t *testing.T) {
 	for _, tool := range All() {
 		names = append(names, tool.Name)
 	}
-	if strings.Join(names, ",") != "grype,kcl,syft" {
-		t.Errorf("All() = %v, want grype, kcl, syft", names)
+	if strings.Join(names, ",") != "cosign,grype,kcl,syft" {
+		t.Errorf("All() = %v, want cosign, grype, kcl, syft", names)
 	}
 }
 
@@ -190,5 +200,38 @@ func TestKCLArchives(t *testing.T) {
 	}
 	if got := Syft().ArchiveName("linux", "riscv64"); got != "syft_1.57.2_linux_riscv64.tar.gz" {
 		t.Errorf("Syft().ArchiveName = %s, want goreleaser's layout", got)
+	}
+}
+
+// cosign publishes bare executables, not archives: each asset is named
+// <name>-<goos>-<goarch>[.exe], is FormatBinary, and its executable sum is
+// its own. Every other tool's naming and format is unchanged by the seam.
+func TestCosignAssetsAreBareExecutables(t *testing.T) {
+	t.Parallel()
+	c, ok := Lookup("cosign")
+	if !ok || c.Version != CosignVersion || c.Repo != "sigstore/cosign" || c.GoPackage != "github.com/sigstore/cosign/v2/cmd/cosign" || c.ArchiveFormat != FormatBinary {
+		t.Fatalf("Lookup(cosign) = %+v, %v", c, ok)
+	}
+	a, ok := c.Archive("linux", "amd64")
+	want := Archive{GOOS: "linux", GOARCH: "amd64", Name: "cosign-linux-amd64", Format: FormatBinary,
+		SHA256:       "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905",
+		BinarySHA256: "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905", Binary: "cosign"}
+	if !ok || a != want {
+		t.Errorf("Archive(linux, amd64) = %+v, %v; want %+v", a, ok, want)
+	}
+	if a, _ := c.Archive("windows", "amd64"); a.Name != "cosign-windows-amd64.exe" || a.Format != FormatBinary || a.Binary != "cosign.exe" {
+		t.Errorf("windows/amd64 asset = %+v", a)
+	}
+	if url, _ := c.ReleaseURL("darwin", "arm64"); url != "https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-darwin-arm64" {
+		t.Errorf("ReleaseURL = %s", url)
+	}
+	if _, ok := c.SHA256("windows", "arm64"); ok {
+		t.Error("cosign pins windows/arm64, which upstream does not publish")
+	}
+	if got := c.ArchiveName("windows", "arm64"); got != "cosign-windows-arm64.exe" {
+		t.Errorf("ArchiveName(windows, arm64) = %s", got)
+	}
+	if a, _ := Grype().Archive("windows", "amd64"); a.Format != FormatZip {
+		t.Errorf("grype's windows archive format = %s, want %s", a.Format, FormatZip)
 	}
 }

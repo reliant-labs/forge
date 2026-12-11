@@ -443,10 +443,31 @@ def test_rewind_env_applies_to_its_attempt_only(tel, tmp_path, monkeypatch):
     a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
     assert a2.checkpoints.load() == b"at-100"
     assert a2.skip_data == (100, 150)
-    # A later restart (the ConfigMap is still mounted) resumes as usual.
+    # A later restart (the ConfigMap is still mounted) resumes as usual, but
+    # never from step 200: the rewind discarded it, and attempt 2 crashed
+    # before saving anything.
     a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
-    assert a3.checkpoints.latest_published().step == 200
+    assert a3.checkpoints.latest_published().step == 100
+    assert a3.checkpoints.load() == b"at-100"
     assert a3.skip_data is None
+
+
+def test_a_rewound_attempt_saves_the_discarded_steps_again(tel, tmp_path, monkeypatch):
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    for step in (100, 200, 300):
+        a1.checkpoints.save(step, f"a1-{step}".encode())
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
+    store = a2.checkpoints
+    # The discarded records leave published/ for orphaned/.
+    assert [c.step for c in store.published()] == [100]
+    assert sorted(p.name for p in (tmp_path / "orphaned").iterdir()) == ["step-200.json", "step-300.json"]
+    assert store.load() == b"a1-100"
+    assert store.save(200, b"a2-200").published
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
+    got = a3.checkpoints.latest_published()
+    assert (got.step, got.attempt) == (200, 2) and a3.checkpoints.load() == b"a2-200"
 
 
 def test_skip_data_is_validated(tel, monkeypatch):

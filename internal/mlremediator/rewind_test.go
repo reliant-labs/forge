@@ -15,12 +15,15 @@ import (
 	"time"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	k8stesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/reliant-labs/forge/pkg/mlremediate"
 )
@@ -36,6 +39,9 @@ type fakeLedger struct {
 	err         error
 	// order records the calls, to prove the fence precedes the restart.
 	order *[]string
+	// replies is each action id's first answer: the ledger is idempotent
+	// on it, so a retry is answered with the rewind first recorded.
+	replies map[string]Rewound
 }
 
 func (f *fakeLedger) Checkpoints(_ context.Context, _ string) ([]LedgerCheckpoint, error) {
@@ -51,17 +57,25 @@ func (f *fakeLedger) Rewind(_ context.Context, r RewindRequest) (Rewound, error)
 		return Rewound{}, f.err
 	}
 	f.rewinds = append(f.rewinds, r)
-	f.fencedBelow = r.FromAttempt + 1
 	if f.order != nil {
 		*f.order = append(*f.order, "ledger.rewind")
 	}
+	if got, ok := f.replies[r.ActionID]; ok {
+		return got, nil
+	}
+	f.fencedBelow = r.FromAttempt + 1
 	var cp LedgerCheckpoint
 	for _, c := range f.cps {
 		if c.CheckpointID == r.CheckpointID {
 			cp = c
 		}
 	}
-	return Rewound{Attempt: r.FromAttempt + 1, RewoundToStep: cp.Step, Checkpoint: cp, FencedBelow: r.FromAttempt + 1}, nil
+	got := Rewound{Attempt: r.FromAttempt + 1, RewoundToStep: cp.Step, Checkpoint: cp, FencedBelow: r.FromAttempt + 1}
+	if f.replies == nil {
+		f.replies = map[string]Rewound{}
+	}
+	f.replies[r.ActionID] = got
+	return got, nil
 }
 
 // publish is a checkpoint write of an attempt: refused once it is fenced.
@@ -168,6 +182,80 @@ func TestAct_RewindFencesThenRestartsFromTheFencedCheckpoint(t *testing.T) {
 	}
 	if len(ledger.rewinds) != 1 || len(*order) != 3 {
 		t.Fatalf("replan repeated the rewind: %v %v", ledger.rewinds, *order)
+	}
+}
+
+// A rewind whose pod deletion partly failed is retried after JobSet turned
+// the partial restart into its next attempt (restart-attempt 1, the same
+// pod names under new UIDs). The plan now names that attempt, but the
+// ledger answers the retried action id with the rewind it recorded (attempt
+// 1 rewound, attempt 2 opened): the executor deletes nothing of restart
+// attempt 1, which is the attempt the rewind started, and the ConfigMap
+// still resumes attempt 2 from step 200.
+func TestAct_RewindRetryAfterPartialRestartSparesTheNewAttempt(t *testing.T) {
+	e, kube, ledger, order := newRewindExecutor(t, false)
+	ctx := context.Background()
+	failOnce := true
+	kube.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.(k8stesting.DeleteAction).GetName() == "w-1" && failOnce {
+			failOnce = false
+			return true, nil, errors.New("the API server is unavailable")
+		}
+		return false, nil, nil
+	})
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f := reportsOf(e, TransitionFailed)[mlremediate.DoRewind]; !strings.Contains(f.Reason, "unavailable") {
+		t.Fatalf("failed = %+v, want the partial deletion's error", f)
+	}
+	if strings.Join(*order, ",") != "ledger.rewind,delete w-0" {
+		t.Fatalf("order = %v", *order)
+	}
+
+	// JobSet restarts the gang as restart-attempt 1: the old w-1 goes, both
+	// workers come back under their names with new UIDs.
+	if err := kube.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("pods"), "research", "w-1"); err != nil {
+		t.Fatal(err)
+	}
+	objs := []runtime.Object{gpuNode("a", false), gpuNode("b", false)}
+	for _, p := range []*corev1.Pod{jsPod("w-0", "a", "train", "js-uid", 1), jsPod("w-1", "b", "train", "js-uid", 1)} {
+		p.UID = typesUID("pod-" + p.Name + "-attempt-1")
+		if _, err := kube.CoreV1().Pods("research").Create(ctx, p, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		objs = append(objs, p)
+	}
+	e.Reader = fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithRuntimeObjects(objs...).Build()
+
+	if err := e.PlanOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	applied := reportsOf(e, TransitionApplied)[mlremediate.DoRewind]
+	if applied.Action.ID == "" {
+		t.Fatalf("the retried rewind was not applied: %+v", e.History())
+	}
+	if len(ledger.rewinds) != 2 || ledger.rewinds[1].ActionID != ledger.rewinds[0].ActionID || ledger.rewinds[1].FromAttempt != 2 {
+		t.Fatalf("ledger rewinds = %+v, want the same action id replanned against attempt 2", ledger.rewinds)
+	}
+	if strings.Join(*order, ",") != "ledger.rewind,delete w-0,ledger.rewind" {
+		t.Fatalf("order = %v, want no pod of the newer attempt deleted", *order)
+	}
+	pods, _ := kube.CoreV1().Pods("research").List(ctx, metav1.ListOptions{})
+	if len(pods.Items) != 2 {
+		t.Fatalf("pods = %d, want both workers of restart attempt 1", len(pods.Items))
+	}
+	for _, p := range pods.Items {
+		if p.Labels[mlremediate.LabelRestartAttempt] != "1" {
+			t.Errorf("pod %s at restart attempt %s", p.Name, p.Labels[mlremediate.LabelRestartAttempt])
+		}
+	}
+	cm, err := kube.CoreV1().ConfigMaps("research").Get(ctx, "forge-rewind-train", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Data[mlremediate.EnvResumeAttempt] != "2" || cm.Data[mlremediate.EnvResumeFrom] != "/ckpt/train/attempt-1/step-200/manifest.json" {
+		t.Fatalf("ConfigMap = %v, want attempt 2 resuming from step 200 as the ledger recorded", cm.Data)
 	}
 }
 

@@ -259,6 +259,9 @@ class CheckpointStore:
         self.published_dir.mkdir(exist_ok=True)
         self._base_dir.mkdir(parents=True, exist_ok=True)
         self.raise_epoch()
+        self._rewound = self._rewind_boundary()
+        if self._rewound is not None and run.identity.rank == 0:
+            self._orphan_rewound()
 
         # The ledger (module docstring). Inert unless configured.
         self._ledger = ledger if ledger is not None else L.config_from_env()
@@ -412,6 +415,63 @@ class CheckpointStore:
         dest = self.root / "orphaned"
         dest.mkdir(exist_ok=True)
         os.replace(rec, dest / name)
+        _fsync_dir(self.published_dir)
+
+    # -- a rewind's boundary -------------------------------------------------
+
+    def _rewind_boundary(self) -> Optional[Tuple[int, int]]:
+        """``(first attempt, step)`` of the ML remediation rewind this attempt
+        runs under: ``FORGE_RESUME_ATTEMPT`` and the step of the checkpoint
+        ``FORGE_RESUME_FROM`` names. The rewind discarded every checkpoint an
+        earlier attempt published past that step (the ledger orphaned them),
+        and the env outlives the rewound attempt (a ConfigMap the run's pods
+        load), so it bounds every later attempt's resume too. None without a
+        rewind, or for an attempt before it."""
+        raw = os.environ.get("FORGE_RESUME_ATTEMPT", "").strip()
+        override = os.environ.get("FORGE_RESUME_FROM", "").strip()
+        if not raw or not override:
+            return None
+        try:
+            first = int(raw)
+        except ValueError:
+            raise ValueError(f"FORGE_RESUME_ATTEMPT={raw!r} is not an integer") from None
+        if self.attempt < first:
+            return None
+        try:
+            step = self._read_published(Path(override)).step
+        except (OSError, ValueError, KeyError, CheckpointError) as e:
+            _log.warning("reliant_forge.train: cannot read the rewind's checkpoint FORGE_RESUME_FROM=%s (%s): "
+                         "checkpoints it discarded are not excluded from resume", override, e)
+            return None
+        return first, step
+
+    def _discarded(self, attempt: int, step: int) -> bool:
+        """Whether a rewind discarded the checkpoint ``attempt`` published at
+        ``step``: an attempt before the rewind's, past its checkpoint."""
+        return self._rewound is not None and attempt < self._rewound[0] and step > self._rewound[1]
+
+    def _orphan_rewound(self) -> None:
+        """Rank 0: move the records of the checkpoints a rewind discarded
+        from ``published/`` to ``orphaned/``, so no attempt resumes from
+        them and the rewound attempt may save those steps again."""
+        for p in sorted(self.published_dir.iterdir()):
+            if not _STEP_FILE.match(p.name):
+                continue
+            try:
+                rec = json.loads(p.read_text())
+                discarded = self._discarded(int(rec["attempt"]), int(rec["step"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if not discarded:
+                continue
+            dest = self.root / "orphaned"
+            dest.mkdir(exist_ok=True)
+            try:
+                os.replace(p, dest / p.name)
+            except FileNotFoundError:
+                continue  # another process moved it
+            _log.info("reliant_forge.train: checkpoint step %s of attempt %s was discarded by the rewind to step %s; "
+                      "moved its record to %s", rec["step"], rec["attempt"], self._rewound[1], dest)
         _fsync_dir(self.published_dir)
 
     def end(self, exit_kind: str, exit_detail: str = "", end_step: Optional[int] = None) -> None:
@@ -731,14 +791,19 @@ class CheckpointStore:
     # -- resume --------------------------------------------------------------
 
     def published(self) -> List[PublishedCheckpoint]:
-        """Every published checkpoint, oldest step first."""
+        """Every published checkpoint, oldest step first, except those a
+        rewind discarded (an earlier attempt's past ``FORGE_RESUME_FROM``'s
+        step, under ``FORGE_RESUME_ATTEMPT``)."""
         out = []
         for p in self.published_dir.iterdir() if self.published_dir.exists() else []:
             if _STEP_FILE.match(p.name):
                 try:
-                    out.append(self._read_published(p))
+                    c = self._read_published(p)
                 except (OSError, ValueError, KeyError, CheckpointError) as e:
                     _log.warning("skipping unreadable publish record %s: %s", p, e)
+                    continue
+                if not self._discarded(c.attempt, c.step):
+                    out.append(c)
         return sorted(out, key=lambda c: c.step)
 
     def latest_published(self) -> Optional[PublishedCheckpoint]:
@@ -746,7 +811,8 @@ class CheckpointStore:
         names (a publish record or a manifest); None when there is none.
         With ``FORGE_RESUME_ATTEMPT`` (a remediation rewind sets both), the
         override applies to that attempt only: a later restart resumes from
-        its newest checkpoint as usual.
+        its newest checkpoint as usual, never from one the rewind discarded
+        (an earlier attempt's past the override's step).
 
         With a ledger, resume is bound to this run's own storage (decision 8):
         the checkpoint the ledger handed this attempt competes with the records
@@ -769,7 +835,7 @@ class CheckpointStore:
             (c.step, 0, str(c.manifest_path), lambda c=c: c) for c in pubs
         ]
         r = self._ledger_resume
-        if r is not None:
+        if r is not None and not self._discarded(r.attempt, r.step):
             cands.append((r.step, 1, r.uri, lambda r=r: self._ledger_manifest(r)))
         for step, _, source, get in sorted(cands, key=lambda c: (c[0], c[1]), reverse=True):
             try:

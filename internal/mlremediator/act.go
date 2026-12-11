@@ -666,18 +666,24 @@ func (e *Executor) rewind(ctx context.Context, a mlremediate.Action) error {
 	if err != nil {
 		return fmt.Errorf("record the rewind on the ledger: %w", err)
 	}
-	// The ledger's answer is authoritative: its checkpoint and attempt.
+	// The ledger's answer is authoritative: its checkpoint and attempt. A
+	// retried action id is answered with the rewind it first recorded, even
+	// when this plan saw a newer attempt (a partial restart the JobSet
+	// already turned into the next attempt): the attempt it opened is
+	// got.Attempt, so the one rewound is got.Attempt - 1 (1-based), restart
+	// attempt got.Attempt - 2.
+	if got.Attempt < 2 {
+		return fmt.Errorf("the ledger's rewind names attempt %d, not an attempt after a rewound one: nothing restarted", got.Attempt)
+	}
 	if got.Checkpoint.CheckpointID != "" {
 		rw.Checkpoint = got.Checkpoint.Checkpoint()
 	}
-	if got.Attempt > 0 {
-		rw.FromAttempt = got.Attempt - 1
-	}
+	rw.FromAttempt = got.Attempt - 1
 	a.Rewind = &rw
 	if err := e.applyRewindConfigMap(ctx, a, js.GetName(), js.GetUID()); err != nil {
 		return err
 	}
-	return e.restartAttempt(ctx, a)
+	return e.restartAttempt(ctx, a, rw.FromAttempt-1)
 }
 
 // applyRewindConfigMap writes the env the rewound attempt's workers read,
@@ -706,25 +712,34 @@ func (e *Executor) applyRewindConfigMap(ctx context.Context, a mlremediate.Actio
 	return nil
 }
 
-// restartAttempt deletes the run's pods of the rewound attempt (UID
-// preconditions), so JobSet restarts the gang as the next attempt.
-func (e *Executor) restartAttempt(ctx context.Context, a mlremediate.Action) error {
-	sel := mlremediate.LabelJobSetUID + "=" + a.Run.UID + "," + mlremediate.LabelRestartAttempt + "=" + strconv.Itoa(a.Run.Attempt)
-	pods, err := e.Kube.CoreV1().Pods(a.Run.Namespace).List(ctx, metav1.ListOptions{LabelSelector: sel})
-	if err != nil {
-		return fmt.Errorf("list the run's pods: %w", err)
+// restartAttempt deletes the run's pods of the rewound attempt, so JobSet
+// restarts the gang as the next attempt. attempt is the JobSet restart
+// attempt (0-based) the ledger fenced, never the plan's: a pod is deleted
+// only when it is one the plan saw (its UID, as a precondition) and is
+// still of the run at exactly that attempt, so a retry after a partial
+// restart never deletes the attempt the rewind started.
+func (e *Executor) restartAttempt(ctx context.Context, a mlremediate.Action, attempt int) error {
+	if len(a.PodRefs) != len(a.Pods) {
+		return fmt.Errorf("rewind without the planned pods' UIDs: nothing deleted")
 	}
 	grace := mlremediate.RewindGraceSeconds
-	for i := range pods.Items {
-		p := &pods.Items[i]
-		if p.DeletionTimestamp != nil {
+	for _, ref := range a.PodRefs {
+		pod, err := e.Kube.CoreV1().Pods(a.Run.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
 			continue
 		}
-		uid := p.UID
-		err := e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{
+		if err != nil {
+			return fmt.Errorf("get pod %s: %w", ref.Name, err)
+		}
+		if ref.UID == "" || string(pod.UID) != ref.UID || pod.DeletionTimestamp != nil ||
+			pod.Labels[mlremediate.LabelJobSetUID] != a.Run.UID || pod.Labels[mlremediate.LabelRestartAttempt] != strconv.Itoa(attempt) {
+			continue // gone, going, another pod under its name, or not of the rewound attempt
+		}
+		uid := pod.UID
+		err = e.Kube.CoreV1().Pods(a.Run.Namespace).Delete(ctx, ref.Name, metav1.DeleteOptions{
 			GracePeriodSeconds: &grace, Preconditions: &metav1.Preconditions{UID: &uid}})
 		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
-			return fmt.Errorf("delete pod %s: %w", p.Name, err)
+			return fmt.Errorf("delete pod %s: %w", ref.Name, err)
 		}
 	}
 	return nil

@@ -327,6 +327,8 @@ containers = [{name = "node", image = "...", envFrom = [
 
 It carries `FORGE_RESUME_FROM` (the fenced checkpoint's manifest),
 `FORGE_RESUME_ATTEMPT` (the attempt they apply to; a later restart resumes
-from its newest checkpoint as usual) and, with `skip_data`, `FORGE_SKIP_DATA`
+from its newest checkpoint as usual, never from one the rewind discarded: an
+earlier attempt's past the rewind's step, whose record the SDK moves to
+`orphaned/`) and, with `skip_data`, `FORGE_SKIP_DATA`
 (`<from>:<to>`): `run.skip_data` returns `(from, to)`, and the training loop
 advances its data iterator past what steps from+1 through `to` consumed.

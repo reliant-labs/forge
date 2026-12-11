@@ -252,7 +252,8 @@ func exitCodeForRefusal(reason string) int {
 	case reasonRolloutInFlight, reasonEnvironmentPinned, reasonPlanUnacknowledged,
 		reasonHealthGateUnproven, reasonHealthGatePending,
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
-		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing:
+		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing,
+		reasonLicenseGateBlocked, reasonLicenseGateUnscanned:
 		return exitRefused
 	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed:
 		return exitWrong

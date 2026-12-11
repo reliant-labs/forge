@@ -2811,6 +2811,7 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
         if e.locations:
             "locations": sorted(e.locations)
     } for e in p.vuln_gate.exemptions if e.packages or e.artifacts or e.locations}
+    _lic = {e.package: {"package": e.package, "reason": e.reason, "expires": e.expires} for e in p.license_gate.exemptions} if p.license_gate else {}
     {
         "trusted_builder": {"mode": p.trusted_builder.mode, "builders": sorted(p.trusted_builder.builders)}
         # Unset signing / flux_verify resolve for where the env delivers:
@@ -2848,6 +2849,13 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
                 "url": p.approval_hook.url if p.approval_hook.url else None
                 "argv": p.approval_hook.argv if p.approval_hook.argv else None
                 "timeout_seconds": p.approval_hook.timeout_seconds
+            }
+        if p.license_gate:
+            "license_gate": {
+                "mode": p.license_gate.mode
+                "allow": sorted(p.license_gate.allow)
+                "deny": sorted(p.license_gate.deny)
+                "exemptions": [_lic[k] for k in sorted(_lic)]
             }
     }
 }

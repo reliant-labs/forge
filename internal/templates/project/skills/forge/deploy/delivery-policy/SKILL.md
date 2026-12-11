@@ -9,7 +9,7 @@ description: What an env's releases must prove before they ship — `forge.Deliv
 ships: who built it, that it is signed, that it has no blocking vulnerabilities,
 that enough people approved it. forge **validates the declaration and records it
 in the release shape**. The control plane enforces it, and forge itself enforces
-the controls it can (below): `vuln_gate` and `provenance_sbom` for an env with
+the controls it can (below): `vuln_gate`, `provenance_sbom` and `license_gate` for an env with
 no control plane, `required_gates` and `approval_hook` wherever the ledger lives.
 
 ```kcl
@@ -65,6 +65,7 @@ in the release path reads those signatures.)
 | `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see below | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env |
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
+| `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a self-hosted promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge, self-hosted only | **enforced by forge**; refused at render with a control plane |
 
 The rule behind the defaults: **a control that cannot block a deploy and costs
 you nothing defaults to `enforce`; a control that can refuse a deploy defaults to
@@ -316,17 +317,5 @@ widen it.
 
 ## In the release shape
 
-`forge env shape <env> --json` shows `shape.delivery_policy`, every control spelled
-out with lists sorted. The field is **omitted when every value is the default**,
-so an env that declares nothing, and one that spells the defaults out, record the
-same shape and hash the same; a reader treats absence as "the defaults", never as
-"off". Any non-default value records the whole policy. It rides in the bundle's
-config blob, so the policy is bound to the bundle digest it was built into.
-
-The Go type is `release.ShapeDeliveryPolicy`; `release.DefaultDeliveryPolicy()`
-is the default a reader resolves absence to (the control-plane default, since the
-control plane is the reader), and a test pins it to the KCL defaults.
-`release.DefaultSelfHostedDeliveryPolicy()` is the no-control-plane default
-(`signing` and `flux_verify` off); a self-hosted env that declares
-`forge.DeliveryPolicy {}` records it, so its shape says plainly that nothing is
-signed.
+`forge env shape <env> --json` shows `shape.delivery_policy`, omitted when every
+value is the default; how it encodes and hashes: `deploy/delivery-policy/shape`.

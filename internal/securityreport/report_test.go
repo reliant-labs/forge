@@ -91,7 +91,7 @@ func TestLicenseDefaultPolicy(t *testing.T) {
 		{"(MIT OR AGPL-3.0) AND BSD-3-Clause", ""},
 		{"GPL-2.0 WITH Classpath-exception-2.0", ActionWarn},
 	} {
-		if got, _ := judgeLicense(tc.expr, nil); got != tc.want {
+		if got, _ := judgeLicense(tc.expr, nil, nil); got != tc.want {
 			t.Errorf("%q: got %q, want %q", tc.expr, got, tc.want)
 		}
 	}
@@ -217,5 +217,25 @@ func TestFinalizeVerdicts(t *testing.T) {
 	r.Finalize()
 	if r.Verdict != VerdictFail || r.Findings[0].Action != ActionBlock || r.Counts[KindLicense][ActionWarn] != 1 {
 		t.Errorf("a blocking finding: %s %+v %v", r.Verdict, r.Findings, r.Counts)
+	}
+}
+
+func TestLicenseDenylist(t *testing.T) {
+	denied := map[string]bool{"agpl-3.0": true}
+	for _, tc := range []struct {
+		expr string
+		want Action
+	}{
+		{"AGPL-3.0-only", ActionBlock},
+		{"MIT OR AGPL-3.0", ""},
+		{"GPL-2.0", ""}, // a deny list replaces the default categories
+	} {
+		if got, _ := judgeLicense(tc.expr, nil, denied); got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.expr, got, tc.want)
+		}
+	}
+	// deny wins over allow.
+	if got, _ := judgeLicense("AGPL-3.0", map[string]bool{"agpl-3.0": true, "mit": true}, denied); got != ActionBlock {
+		t.Errorf("an allowed and denied license: %q", got)
 	}
 }

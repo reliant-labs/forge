@@ -166,6 +166,13 @@ func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string,
 	if err != nil {
 		return nil, nil, err
 	}
+	// The license gate next, on the same terms: refused before anyone is
+	// asked (license_gate_promote.go).
+	licenseGates, err := checkPromotionLicenseGate(ctx, out, ledger, entities.DeliveryPolicy, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	vulnGates = append(vulnGates, licenseGates...)
 	withVuln := in
 	withVuln.Gates = append(append([]release.Gate{}, in.Gates...), vulnGates...)
 	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withVuln, askApprovalHook)

@@ -125,7 +125,10 @@ func DefaultPolicy(cluster string) Policy {
 }
 
 var (
-	durationRE    = regexp.MustCompile(`^[0-9]+(s|m|h)$`)
+	// durationRE is kcl/ml.k's _ML_REMEDIATION_DURATION_RE: one or more
+	// digits-and-unit parts, so every compound duration KCL accepts
+	// ("1h30m") loads (TestDurationREMatchesKCL holds the two together).
+	durationRE    = regexp.MustCompile(`^([0-9]+[smh])+$`)
 	maxCordonedRE = regexp.MustCompile(`^[0-9]+%?$`)
 	namespaceRE   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 	receiverRE    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
@@ -134,10 +137,11 @@ var (
 // Validate refuses a policy the planner cannot honour: an unknown schema or
 // mode, a trigger or action outside the closed sets (one whose slice has not
 // landed is named with its slice), a malformed duration or max_cordoned, a
-// negative budget, a notify entry that is not a receiver name, or mode "act"
-// without namespaces or rules (forge.Remediation refuses both at render).
-// The planner plans "act" exactly as "recommend"; carrying the actions out
-// is the executor's.
+// negative budget, or a notify entry that is not a receiver name. It accepts
+// mode "act" (the document is forward compatible), with or without
+// namespaces and rules; the planner still only proposes. What carrying act
+// out needs is the executor's to refuse (internal/mlremediator LoadPolicy)
+// and forge.Remediation's at render, never this check's.
 func (p Policy) Validate() error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
@@ -187,15 +191,7 @@ func (p Policy) Validate() error {
 			}
 		}
 		if r.After != "" && !durationRE.MatchString(r.After) {
-			bad("rules[%d].after %q: want a duration like 90s, 5m or 1h", i, r.After)
-		}
-	}
-	if p.Mode == ModeAct {
-		if len(p.Namespaces) == 0 {
-			bad("mode act needs namespaces: an executor acts only in the training namespaces the policy declares")
-		}
-		if len(p.Rules) == 0 {
-			bad("mode act declares no rules: there is nothing to carry out")
+			bad("rules[%d].after %q: want a duration like 90s, 5m or 1h30m", i, r.After)
 		}
 	}
 	if p.MaxActionsPerHour < 0 {

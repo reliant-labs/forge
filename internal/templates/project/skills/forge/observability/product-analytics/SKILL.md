@@ -226,6 +226,25 @@ WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
 GROUP BY route ORDER BY visitors DESC LIMIT 20
 ```
 
+A read that attributes (visitor-days and sign-ups by campaign, by source, by
+landing page) starts from `obsbuiltin.AttributionCTEsFor(in)` rather than a copy
+of the dashboard's SQL. Pass the same `obsbuiltin.Input` as _Acquisition_, with
+its `Analytics` and `Activity`: the WITH clause then applies the same channel
+rules and user exclusions (declared IDs and marker events). `AttributionCTEs(rules)`
+uses default activity rules only; `SQLPanel.Compile` binds scope, not activity. Its `first`
+CTE is one row per visitor-day with the first touch (`channel`, `source`,
+`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`,
+`landing`, …), its `su_h` one row per sign-up with the visitor-day `h` it is
+credited to (`''` is Unattributed), and `obsbuiltin.AttributedSignupsJoin` joins
+the two. Follow it with one SELECT, run as a `sql` panel:
+
+```go
+sql := obsbuiltin.AttributionCTEsFor(in) + `
+SELECT f.utm_campaign AS campaign, count() AS signups
+FROM ` + obsbuiltin.AttributedSignupsJoin + `
+WHERE f.utm_campaign != '' GROUP BY campaign ORDER BY signups DESC`
+```
+
 The edge columns (`DayVisitor`, `Country`, `Region`, `DeviceType`, `Browser`,
 `OS`, `Privacy`, `SaltScope`) are `''` on rows stored before the platform added
 them, and `SaltScope = 'local'` marks a day a proxy counted with its own salt

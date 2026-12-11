@@ -421,7 +421,12 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   `release-ml-remediator.yml@refs/tags/vX.Y.Z`, recorded in Rekor), attests
   its build provenance (`actions/attest-build-provenance`, pushed to the
   registry), and verifies both; only then does it attach the digest or open
-  the pin request. A tag already pushed is never rebuilt. Each step is a
+  the pin request. A tag already pushed is never rebuilt, nor signed or
+  attested again by a run that did not build it: it is published only when it
+  already carries this workflow's signature and build provenance from a run on
+  the tag, at the tag's commit, and the run fails otherwise (an image a
+  dispatch built, signed `@refs/heads/main`, is not re-published by a later
+  run; delete its unattached tag from the registry to rebuild it). Each step is a
   subcommand of `scripts/release-ml-remediator.sh` (from the workflow's own
   commit), tested hermetically by `scripts/test-release-ml-remediator.sh`;
   the pin push authenticates through a credential helper reading `GH_TOKEN`
@@ -437,7 +442,15 @@ executor, `ghcr.io/reliant-labs/forge-ml-remediator`
   digest. The workflow attaches `forge-ml-remediator.digest` to the release
   and opens the pin pull request `fix(ml): pin the forge-ml-remediator image
 of vX.Y.Z`, which writes the digest into `kcl/base.k`; release N+1 ships
-  it. The pin request goes through the normal pipeline. The executor's
+  it. The pin request goes through the normal pipeline. **A release that
+  changes no executor input opens no pin**: before pinning, the workflow
+  compares this tag with the tag `kcl/base.k` already pins over the
+  executor's inputs (the Go sources of every forge package
+  `cmd/forge-ml-remediator` links, `go.mod`, `go.sum`, the Dockerfile and
+  the build script; never `kcl/base.k` or the version stamp). So the
+  release that ships a pin, which changes only `kcl/base.k`, attaches its
+  digest and pins nothing, and merging a pin never causes another. The
+  executor's
   control-plane RPCs are additive within major 1, so an executor one release
   older than the CLI that rendered it is supported.
 - **Before the first release** `ML_REMEDIATOR_IMAGE` is empty, and a

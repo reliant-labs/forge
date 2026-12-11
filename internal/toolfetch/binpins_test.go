@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/testkit"
+	"github.com/reliant-labs/forge/pkg/toolpins"
 )
 
 // Every pinned archive has a compiled-in executable pin, and nothing else
@@ -31,8 +32,10 @@ func TestEveryArchivePinHasABinaryPin(t *testing.T) {
 			if !hexSum.MatchString(bin) {
 				t.Errorf("%s: executable pin for %s is %q", tool.Name, asset, bin)
 			}
-			if bin == tool.Checksums[asset] {
-				t.Errorf("%s: executable pin for %s is the archive's sum, copied into the wrong table", tool.Name, asset)
+			// A bare executable (cosign) is its own archive; every
+			// other release's executable differs from the archive.
+			if (tool.AssetFormat == toolpins.FormatBinary) != (bin == tool.Checksums[asset]) {
+				t.Errorf("%s: executable pin for %s is %s and the archive's is %s: they must be one for a bare executable and differ for an archive", tool.Name, asset, bin, tool.Checksums[asset])
 			}
 			if other, dup := seen[bin]; dup {
 				t.Errorf("%s: %s and %s share an executable pin; each platform's binary differs", tool.Name, asset, other)
@@ -75,7 +78,7 @@ func TestInstallRefusesAnExecutableThatMissesItsPin(t *testing.T) {
 //
 //	FORGE_TEST_TOOLFETCH_LIVE=1 go test -run TestPinnedBinaryChecksumsMatchTheirArchives ./internal/toolfetch/
 func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
-	testkit.Slow(t, "downloads every pinned syft, grype and kcl archive")
+	testkit.Slow(t, "downloads every pinned syft, grype, kcl and cosign release asset")
 	if os.Getenv("FORGE_TEST_TOOLFETCH_LIVE") != "1" {
 		t.Skip("set FORGE_TEST_TOOLFETCH_LIVE=1 to download every pinned archive and re-derive the executable pins")
 	}
@@ -96,7 +99,9 @@ func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
 				}
 				bin := tool.Binary(assetGOOS(t, tool, asset))
 				out := filepath.Join(dir, "bin")
-				if err := extractMember(path, asset, bin, out, 0o755); err != nil {
+				if tool.AssetFormat == toolpins.FormatBinary {
+					out = path
+				} else if err := extractMember(path, asset, bin, out, 0o755); err != nil {
 					t.Fatal(err)
 				}
 				if got, err := hashFile(out); err != nil || got != tool.BinaryChecksums[asset] {
@@ -111,7 +116,7 @@ func TestPinnedBinaryChecksumsMatchTheirArchives(t *testing.T) {
 func assetGOOS(t *testing.T, tool Tool, asset string) string {
 	t.Helper()
 	for _, goos := range []string{"darwin", "linux", "windows"} {
-		for _, goarch := range []string{"amd64", "arm64", "ppc64le", "riscv64", "s390x"} {
+		for _, goarch := range []string{"amd64", "arm", "arm64", "ppc64le", "riscv64", "s390x"} {
 			if tool.Asset(goos, goarch) == asset {
 				return goos
 			}

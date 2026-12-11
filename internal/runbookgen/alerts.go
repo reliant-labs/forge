@@ -175,6 +175,18 @@ completes.`,
 		`A cron job did not start a scheduled run. It clears when a later run
 starts.`,
 		"`forge obs workloads <env> --jobs all`: a previous run still going (with no\noverlap allowed), a suspended CronJob, or a cluster that could not schedule\nthe pod."},
+	"ml-remediation-proposed": {scopeProject,
+		`The control plane proposed an ML remediation action (cordon a node, replace
+or resume a run) under the env's forge.Remediation, and it waits for a person.`,
+		"`forge ml remediations --env <env> --state proposed`, then\n`forge ml remediations get <id> --env <env>` for its commands and evidence.\nApprove or decline it in the console before it expires."},
+	"ml-remediation-failed": {scopeProject,
+		`An ML remediation action was attempted and did not take effect, or was
+refused as stale.`,
+		"`forge ml remediations get <id> --env <env> --json`: its reason and evidence.\n`forge ml remediation plan <env>` shows what the planner would do now."},
+	"ml-remediation-storm": {scopeProject,
+		`The env's max_actions_per_hour was reached: the executor halted and every
+later trigger becomes a proposal until a person resumes it.`,
+		"`forge ml remediations --env <env> --state suppressed`. Many faulty nodes at\nonce usually mean a driver rollout or a fabric problem, not bad GPUs: find\nthe cause before resuming."},
 	"deploy-failed": {scopeProject,
 		`A promoted release did not converge.`,
 		"`forge env status <env>`. To roll back, deploy the previous release:\n`forge env deploy <env> <release>`."},

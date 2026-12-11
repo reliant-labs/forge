@@ -27,10 +27,10 @@ var TestedCharts = []TestedChart{
 	{
 		Kind: KindKueue, Name: "kueue", OCI: "oci://registry.k8s.io/kueue/charts/kueue", Version: "0.21.0", Namespace: "kueue-system",
 		Values: `{managerConfig = {mode = "structured", structuredOverrides = {
-    integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob"]}
-    waitForPodsReady = {enable = True, timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
+    integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "pod", "deployment"]}
+    waitForPodsReady = {timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
 }}}`,
-		Note: "TrainJob, JobSet and batch Job integrations; all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries)",
+		Note: "TrainJob, JobSet, batch Job, Pod and Deployment integrations; all-or-nothing admission with PodsReadyTimeout evictions requeued (5 tries)",
 	},
 	{
 		Kind: KindKubeflowTrainer, Name: "kubeflow-trainer", OCI: "oci://ghcr.io/kubeflow/charts/kubeflow-trainer", Version: "2.4.0", Namespace: "kubeflow-system",

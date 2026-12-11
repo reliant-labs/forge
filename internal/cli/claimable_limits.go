@@ -108,7 +108,9 @@ func claimableLimitsFor(env string, e *KCLEntities) claimableLimitsSource {
 	}
 	ep, err := cloud.ResolveEndpoint(env, declarationFromEntities(e))
 	if err != nil {
-		return claimableLimitsSource{limits: deploy.ClaimableLimitsFallback(), why: "no control plane endpoint: " + err.Error()}
+		s := claimableLimitsFrom(cloud.Endpoint{}, cloud.ClaimableAvailability{}, false, err)
+		s.why = "no control plane endpoint: " + err.Error()
+		return s
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), claimableLimitsTimeout)
 	defer cancel()
@@ -122,6 +124,9 @@ func claimableLimitsFor(env string, e *KCLEntities) claimableLimitsSource {
 // published ones, or the compiled-in copy with the reason it was needed.
 func claimableLimitsFrom(ep cloud.Endpoint, av cloud.ClaimableAvailability, ok bool, err error) claimableLimitsSource {
 	s := claimableLimitsSource{limits: deploy.ClaimableLimitsFallback(), endpoint: ep.URL}
+	// Online checks must not assume an older or unreachable server can size
+	// undeclared resources. Only a valid published answer grants that capability.
+	s.limits.SizesUndeclared = false
 	switch {
 	case err != nil:
 		s.why = fmt.Sprintf("could not ask %s: %v", ep.URL, err)

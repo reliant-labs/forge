@@ -858,20 +858,45 @@ func TestClaimableLimitsFromTheControlPlane(t *testing.T) {
 	if got := claimableIneligibility(e, deploy.ClaimableLimitsFallback()); len(got) == 0 {
 		t.Error("the compiled-in copy admitted a shape over its caps")
 	}
+	// These are the rendered scaffold defaults that admission checks before
+	// minting an account or building. Only an advertised sizing capability
+	// may admit them unchanged.
+	e.Workloads[0].Spec.Resources = v1alpha1.Resources{CPURequestMillicores: v1alpha1.DefaultCPUMillicores, MemoryRequestBytes: v1alpha1.DefaultMemoryBytes}
+	e.Databases = []DatabaseEntity{{Name: "db", Runtime: RuntimeHosted,
+		Spec: v1alpha1.ManagedDatabaseSpec{StorageGiB: v1alpha1.DefaultDatabaseStorageGiB}}}
+	for _, sizes := range []bool{false, true} {
+		published.SizesUndeclared = sizes
+		s := claimableLimitsFrom(ep, cloud.ClaimableAvailability{Limits: &published}, true, nil)
+		if got := claimableIneligibility(e, s.limits); (len(got) == 0) != sizes {
+			t.Errorf("published sizes_undeclared=%v: admission reasons %v", sizes, got)
+		}
+	}
+	strict := deploy.ClaimableLimitsFallback()
+	strict.SizesUndeclared = false
 	for name, c := range map[string]struct {
 		av  cloud.ClaimableAvailability
 		ok  bool
 		err error
 		why string
 	}{
-		"offline":      {err: errors.New("dial tcp: no route"), why: "could not ask https://cp.example"},
-		"no rpc":       {ok: false, why: "does not answer GetClaimableAvailability"},
-		"no limits":    {ok: true, why: "does not publish its claimable limits"},
-		"empty limits": {ok: true, av: cloud.ClaimableAvailability{Limits: &cloud.ClaimableLimits{}}, why: "incomplete"},
+		"offline":                {err: errors.New("dial tcp: no route"), why: "could not ask https://cp.example"},
+		"no rpc":                 {ok: false, why: "does not answer GetClaimableAvailability"},
+		"no limits":              {ok: true, why: "does not publish its claimable limits"},
+		"empty limits":           {ok: true, av: cloud.ClaimableAvailability{Limits: &cloud.ClaimableLimits{}}, why: "incomplete"},
+		"incomplete with sizing": {ok: true, av: cloud.ClaimableAvailability{Limits: &cloud.ClaimableLimits{SizesUndeclared: true}}, why: "incomplete"},
 	} {
 		s := claimableLimitsFrom(ep, c.av, c.ok, c.err)
-		if s.published || s.limits != deploy.ClaimableLimitsFallback() {
-			t.Errorf("%s: want the compiled-in copy, got %+v", name, s)
+		if s.published || s.limits != strict {
+			t.Errorf("%s: want the compiled-in caps without sizing support, got %+v", name, s)
+		}
+		got := strings.Join(claimableAdmission("prod", e, s.limits), "\n")
+		for _, want := range []string{
+			`workload "api" asks for 250m of CPU`,
+			`database "db" asks for 10 GiB of storage`,
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: pre-build admission lacks %q: %s", name, want, got)
+			}
 		}
 		if n := s.note(); !strings.Contains(n, "compiled-in copy (offline: ") || !strings.Contains(n, c.why) {
 			t.Errorf("%s: note %q does not say it is offline and why (%q)", name, n, c.why)

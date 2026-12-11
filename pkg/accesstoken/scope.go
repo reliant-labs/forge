@@ -472,6 +472,32 @@ const (
 	// grant for that env, never one of its own. It acts as a person
 	// (RequiresActingUser), so no org automation token can carry it.
 	ScopeObsContentRead Scope = "obs:content:read"
+
+	// ScopeSecretUse runs a command with a stored secret's value injected,
+	// after a person approves each use (reliant's approved exec;
+	// reliant dev-docs/proposals/agent-secret-use.md, section 4). The
+	// command's process sees the value; the agent that asked for it and the
+	// person approving it do not.
+	//
+	// CHECKED ON THE APPROVING PERSON, NEVER ON A TOKEN. A consumer reads it
+	// from the approver's grants when the approval is resolved, so it exists
+	// to be granted and revoked per person, per environment; a token holding
+	// it cannot approve anything (approvals are decided by a person) and so
+	// uses nothing. Hence never on a daemon (the credential an agent runs
+	// with) and never produced by an on-demand exchange.
+	//
+	// ITS OWN SCOPE, NOT secret:read OR secret:write. secret:read never
+	// reaches a persistent environment's values and binds to nothing;
+	// secret:write sets values, and whoever may set a secret need not be
+	// whoever may use it, nor the reverse (an exec user must not be able to
+	// rotate it). It implies nothing and nothing implies it.
+	//
+	// Sensitive: in no bundle and not membership-implied, so a person holds it
+	// only by a grant naming it (a consumer's admin preset includes it, as it
+	// includes secret:write). Like secret:write, a consumer may bind that
+	// grant to one environment (a member grant, not a token binding: a
+	// token's binding would claim a confinement no token use enforces).
+	ScopeSecretUse Scope = "secret:use"
 )
 
 // AllScopes is the closed set, grouped by product, least authority first.
@@ -528,6 +554,7 @@ var AllScopes = []Scope{
 	ScopeRunbooksReview,
 	ScopeObsContentRead,
 	ScopeMLLedger,
+	ScopeSecretUse,
 }
 
 // ParseScope maps a wire string onto a known Scope. An unknown string is an

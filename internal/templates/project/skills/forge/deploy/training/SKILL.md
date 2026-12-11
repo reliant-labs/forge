@@ -28,7 +28,7 @@ uses exactly it):
 
 | Add-on | `forge.HelmChart` | Values that matter |
 | --- | --- | --- |
-| Kueue | `oci://registry.k8s.io/kueue/charts/kueue` `0.21.0`, namespace `kueue-system` | `managerConfig.mode = "structured"`, `structuredOverrides.integrations.frameworks` incl. `trainer.kubeflow.org/trainjob`; `waitForPodsReady` (all-or-nothing start; a gang that is not Ready in `timeout` is evicted `PodsReadyTimeout` and requeued) |
+| Kueue | `oci://registry.k8s.io/kueue/charts/kueue` `0.21.0`, namespace `kueue-system` | `managerConfig.mode = "structured"`, `structuredOverrides.integrations.frameworks` incl. `trainer.kubeflow.org/trainjob`, `pod` and `deployment` (spares need the last two); `waitForPodsReady`, with no `enable` key: the block turns it on, and Kueue 0.21 refuses `enable` and crash-loops (all-or-nothing start; a gang that is not Ready in `timeout` is evicted `PodsReadyTimeout` and requeued) |
 | Kubeflow Trainer | `oci://ghcr.io/kubeflow/charts/kubeflow-trainer` `2.4.0`, namespace `kubeflow-system` | none. It brings **JobSet 0.13.0** as a subchart; where JobSet already runs, adopt it and set `values = {jobset = {install = False}}`. Its built-in runtimes are off by default (their installer is a Helm hook Job): declare a `ClusterTrainingRuntime` yourself |
 
 Both are operators with CRDs: `delivery = "bootstrap"` (the default), applied with
@@ -59,8 +59,8 @@ _ml_stacks = [forge.MLStack {
         chart = forge.HelmChart {
             name = "kueue", oci = "oci://registry.k8s.io/kueue/charts/kueue", version = "0.21.0", namespace = "kueue-system"
             values = {managerConfig = {mode = "structured", structuredOverrides = {
-                integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob"]}
-                waitForPodsReady = {enable = True, timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
+                integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "pod", "deployment"]}
+                waitForPodsReady = {timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
             }}}
         }
     }

@@ -165,7 +165,9 @@ func (e *Executor) actOne(ctx context.Context, a mlremediate.Action, planned map
 			return
 		}
 	}
-	if !e.spendBudget(now) {
+	// resume changes nothing on the cluster, so it spends no budget (the
+	// planner does not count it either).
+	if a.Do != mlremediate.DoResume && !e.spendBudget(now) {
 		// The planner counted the same record, so this is a race with an
 		// action applied since: treat it as the cap.
 		e.emitOnce(ctx, a, TransitionSuppressed, ReasonBudget, now)

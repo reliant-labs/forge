@@ -65,10 +65,11 @@ func reportsOf(e *Executor, transition string) map[string]Report {
 // gpu_error on a: cordon (spec and annotation), the run's pod deleted, and
 // once the next attempt is Ready the resume is applied and the JobSet is
 // marked with the replace's id, under a UID/resourceVersion precondition. A
-// replan repeats nothing.
+// replan repeats nothing. The budget is exactly cordon plus replace: resume
+// changes nothing on the cluster and spends none.
 func TestAct_CordonReplaceResumeMark(t *testing.T) {
 	cp := &stubCP{}
-	e, kube, dyn := newActExecutor(t, cp, nil)
+	e, kube, dyn := newActExecutor(t, cp, func(p *mlremediate.Policy) { p.MaxActionsPerHour = 2 })
 	ctx := context.Background()
 	if err := e.PlanOnce(ctx); err != nil {
 		t.Fatal(err)
@@ -101,6 +102,9 @@ func TestAct_CordonReplaceResumeMark(t *testing.T) {
 	applied = reportsOf(e, TransitionApplied)
 	if _, ok := applied[mlremediate.DoResume]; !ok {
 		t.Fatalf("resume not applied after the restart: %v", e.History())
+	}
+	if e.Halted() {
+		t.Error("halted though only cordon and replace spent the budget")
 	}
 	js, err := dyn.Resource(gvrJobSet).Namespace("research").Get(ctx, "train", metav1.GetOptions{})
 	if err != nil {

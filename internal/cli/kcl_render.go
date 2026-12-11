@@ -235,6 +235,10 @@ type KCLEntities struct {
 	// DeliveryPolicy is Bundle.delivery_policy, every control resolved. Nil
 	// when the env declares none (every control at its default).
 	DeliveryPolicy *release.ShapeDeliveryPolicy `json:"delivery_policy,omitempty"`
+	// Evals are the env's declared eval suites (Bundle.evals, kcl/eval.k):
+	// read by `forge evals` and shown, with their eval:<suite> gates, on the
+	// promotion plan. They render nothing into any cluster.
+	Evals []EvalSuiteEntity `json:"evals,omitempty"`
 	// DataAccess is Bundle.data_access, resolved: the declared db_query
 	// policy, else the default the env's lifecycle implies (open for a local
 	// or ephemeral env, audited otherwise), and the storage policy where it
@@ -1943,6 +1947,7 @@ type kclRenderRaw struct {
 	Workloads                []kclWorkloadRaw                          `json:"workloads,omitempty"`
 	Observability            *ObservabilityEntity                      `json:"observability,omitempty"`
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
+	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
 	ReleaseHealth            *release.ShapeReleaseHealth               `json:"release_health,omitempty"`
 	UptimeChecks             []release.ShapeUptimeCheck                `json:"uptime_checks,omitempty"`
@@ -2418,6 +2423,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		SecretProvider:           raw.SecretProvider,
 		Observability:            raw.Observability,
 		DeliveryPolicy:           raw.DeliveryPolicy,
+		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,
 		ReleaseHealth:            raw.ReleaseHealth,
 		UptimeChecks:             raw.UptimeChecks,

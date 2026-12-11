@@ -262,7 +262,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if floorTarget != nil {
 		checkIn.Project, checkIn.Commit = floorTarget.Project, floorTarget.Git.Commit
 	}
-	policyGates, err := checkPromotionPolicy(ctx, progressWriter(opts.JSON), projectDir, ledger, checkIn)
+	policyGates, planEvals, err := checkPromotionPolicy(ctx, progressWriter(opts.JSON), projectDir, ledger, checkIn)
 	if err != nil {
 		return err
 	}
@@ -303,6 +303,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.Capacity = opts.Capacity
 	plan.Floor = floorVerdict
 	plan.Vulnerabilities = hostedVulnPlan(ctx, ledger, plan.Target.Release)
+	plan.Evals = planEvals
 	guard := guardFor(plan, opts.ExpectCurrent, opts.Supersede)
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)

@@ -260,6 +260,13 @@ content step, stored like any attribute), so until your control plane
 supports it keep content off at the SDK (`observability/llm-migration`,
 "Keep content off").
 
+## Offline evals
+
+`forge evals run / check / record` judge a release or a Change variant (a
+prompt) on a versioned dataset against a baseline, per item, and the verdict's
+`eval:<suite>` gate is shown on every promotion plan, blocking only where an
+env names it in `required_gates`: load `observability/ai/evals`.
+
 ## Not yet
 
 - Estimated cost is on the AI cost dashboard only (`ai-cost`), which the

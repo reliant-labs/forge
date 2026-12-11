@@ -6,12 +6,16 @@ package cli
 // forge.eval-results/v1 block the harness prints between the result markers.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -43,13 +47,18 @@ type mlEvalRunOptions struct {
 	endpoint    string
 	model       string
 	modelDigest string
-	kubeContext string
-	out         string
-	jsonOut     bool
-	keep        bool
-	projectDir  string
-	stdout      io.Writer
-	stderr      io.Writer
+	// The LLM-app subject (decision 10): the release evaluated and the
+	// Change variant it ran with (--change key=variant).
+	release       string
+	releaseDigest string
+	change        string
+	kubeContext   string
+	out           string
+	jsonOut       bool
+	keep          bool
+	projectDir    string
+	stdout        io.Writer
+	stderr        io.Writer
 
 	// kube is the cluster client; nil builds one from the kube context.
 	kube kubernetes.Interface
@@ -57,6 +66,8 @@ type mlEvalRunOptions struct {
 	podLogs func(ctx context.Context, kube kubernetes.Interface, namespace, job string) (string, error)
 	// runID names the run; "" makes one.
 	runID string
+	// execHarness runs an exec harness; nil runs it as a child process.
+	execHarness func(ctx context.Context, dir string, argv, env []string, stderr io.Writer) (string, error)
 }
 
 // evalJobPoll is how often run reads the Job's status.
@@ -87,18 +98,26 @@ kubeconfig's current context.`,
 			return runMLEvalRun(cmd.Context(), args[0], o)
 		},
 	}
+	addEvalRunFlags(cmd, &o)
+	_ = cmd.MarkFlagRequired("endpoint")
+	return cmd
+}
+
+// addEvalRunFlags is the run flags `ml eval run` and `evals run` share.
+func addEvalRunFlags(cmd *cobra.Command, o *mlEvalRunOptions) {
 	f := cmd.Flags()
 	f.StringVar(&o.suite, "suite", "", "the eval suite (Bundle.evals[].name)")
 	f.StringVar(&o.endpoint, "endpoint", "", "the OpenAI-compatible endpoint to evaluate (reachable from the cluster)")
 	f.StringVar(&o.model, "model", "", "the model name to request from the endpoint")
 	f.StringVar(&o.modelDigest, "model-digest", "", "the model's digest (sha256:…), recorded in the results")
+	f.StringVar(&o.release, "release", "", "the release this run evaluates (an app's version), recorded in the results")
+	f.StringVar(&o.releaseDigest, "release-digest", "", "the release's digest (sha256:…), recorded in the results")
+	f.StringVar(&o.change, "change", "", "the Change variant this run evaluates, as `KEY=VARIANT` (a prompt), recorded in the results")
 	f.StringVar(&o.kubeContext, "context", "", "kube context to run the Job in (default: the harness's cluster, else the current context)")
 	f.StringVar(&o.out, "out", "", "write the results here instead of .forge/evals/<env>/<suite>/")
 	f.BoolVar(&o.jsonOut, "json", false, "print a forge.eval-run/v1 document")
 	f.BoolVar(&o.keep, "keep", false, "keep the finished Job (default: delete it once its log is read)")
 	_ = cmd.MarkFlagRequired("suite")
-	_ = cmd.MarkFlagRequired("endpoint")
-	return cmd
 }
 
 type evalRunDoc struct {
@@ -116,6 +135,12 @@ type evalRunDoc struct {
 	Items         int    `json:"items"`
 	EvalSetDigest string `json:"eval_set_digest,omitempty"`
 	ModelDigest   string `json:"model_digest,omitempty"`
+	// Harness is how the harness ran: "job" (an image, in the cluster) or
+	// "exec" (a command, on this machine).
+	Harness string `json:"harness,omitempty"`
+	// Subject is what the results evaluated: a model, a release or a
+	// Change variant (mleval.Subject).
+	Subject *mleval.Subject `json:"subject,omitempty"`
 }
 
 func runMLEvalRun(ctx context.Context, env string, o mlEvalRunOptions) error {
@@ -135,7 +160,11 @@ func runMLEvalRun(ctx context.Context, env string, o mlEvalRunOptions) error {
 		return errors.Join(err, writeJSONDocument(o.stdout, doc))
 	}
 	if err == nil {
-		fmt.Fprintf(o.stdout, "eval %s on %s: %d item(s) from job %s/%s, saved to %s\n", o.suite, env, doc.Items, doc.Namespace, doc.Job, doc.Results)
+		if doc.Harness == "exec" {
+			fmt.Fprintf(o.stdout, "eval %s on %s: %d item(s) from the exec harness, saved to %s\n", o.suite, env, doc.Items, doc.Results)
+		} else {
+			fmt.Fprintf(o.stdout, "eval %s on %s: %d item(s) from job %s/%s, saved to %s\n", o.suite, env, doc.Items, doc.Namespace, doc.Job, doc.Results)
+		}
 	}
 	return err
 }
@@ -156,31 +185,56 @@ func mlEvalRun(ctx context.Context, env string, o mlEvalRunOptions, doc *evalRun
 		o.runID = newEvalRunID()
 	}
 	doc.Run = o.runID
+	in := evalJobInputs{Endpoint: o.endpoint, Model: o.model, ModelDigest: o.modelDigest, RunID: o.runID,
+		Release: o.release, ReleaseDigest: o.releaseDigest}
+	if o.change != "" {
+		if in.ChangeKey, in.ChangeVariant, err = mleval.ParseChange(o.change); err != nil {
+			return exitCodeError{code: exitWrong, msg: "--change: " + err.Error()}
+		}
+	}
+	var block string
+	if len(suite.Harness.Exec) > 0 {
+		doc.Harness = "exec"
+		if block, err = runEvalExecHarness(ctx, o, suite, in); err != nil {
+			return err
+		}
+	} else {
+		doc.Harness = "job"
+		if block, err = runEvalJobHarness(ctx, env, o, suite, in, doc); err != nil {
+			return err
+		}
+	}
+	return finishEvalRun(env, o, suite, in, block, doc)
+}
+
+// runEvalJobHarness runs an image harness as a Job and returns its results
+// block.
+func runEvalJobHarness(ctx context.Context, env string, o mlEvalRunOptions, suite EvalSuiteEntity, in evalJobInputs, doc *evalRunDoc) (string, error) {
 	kubeContext := o.kubeContext
 	if suite.Harness.Cluster != "" {
 		if kubeContext != "" && kubeContext != suite.Harness.Cluster {
-			return exitCodeError{code: exitWrong, msg: fmt.Sprintf("--context %s, but suite %s's harness runs in cluster %s", kubeContext, o.suite, suite.Harness.Cluster)}
+			return "", exitCodeError{code: exitWrong, msg: fmt.Sprintf("--context %s, but suite %s's harness runs in cluster %s", kubeContext, o.suite, suite.Harness.Cluster)}
 		}
 		kubeContext = suite.Harness.Cluster
 	}
 	if o.kube == nil {
 		cfg, name, err := mlcollect.RESTConfig(kubeContext)
 		if err != nil {
-			return exitCodeError{code: exitUndetermined, msg: err.Error()}
+			return "", exitCodeError{code: exitUndetermined, msg: err.Error()}
 		}
 		kubeContext = name
 		if o.kube, err = kubernetes.NewForConfig(cfg); err != nil {
-			return exitCodeError{code: exitUndetermined, msg: err.Error()}
+			return "", exitCodeError{code: exitUndetermined, msg: err.Error()}
 		}
 	}
 	if o.podLogs == nil {
 		o.podLogs = evalPodLogs
 	}
-	job := renderEvalJob(env, suite, evalJobInputs{Endpoint: o.endpoint, Model: o.model, ModelDigest: o.modelDigest, RunID: o.runID})
+	job := renderEvalJob(env, suite, in)
 	doc.Context, doc.Namespace, doc.Job = kubeContext, job.Namespace, job.Name
 	fmt.Fprintf(o.stderr, "eval %s: creating job %s/%s in %s\n", o.suite, job.Namespace, job.Name, evalOrDash(kubeContext))
 	if _, err := o.kube.BatchV1().Jobs(job.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
-		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("create job %s/%s: %v", job.Namespace, job.Name, err)}
+		return "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("create job %s/%s: %v", job.Namespace, job.Name, err)}
 	}
 	if !o.keep {
 		defer func() {
@@ -194,22 +248,98 @@ func mlEvalRun(ctx context.Context, env string, o mlEvalRunOptions, doc *evalRun
 	}
 	failed, err := waitEvalJob(ctx, o.kube, job.Namespace, job.Name, timeout)
 	if err != nil {
-		return err
+		return "", err
 	}
 	log, err := o.podLogs(ctx, o.kube, job.Namespace, job.Name)
 	if err != nil {
-		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("read job %s/%s's log: %v", job.Namespace, job.Name, err)}
+		return "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("read job %s/%s's log: %v", job.Namespace, job.Name, err)}
 	}
 	if failed {
-		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("job %s/%s failed; its log ends:\n%s", job.Namespace, job.Name, evalLogTail(log, 20))}
+		return "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("job %s/%s failed; its log ends:\n%s", job.Namespace, job.Name, evalLogTail(log, 20))}
 	}
 	block, ok := mleval.ExtractResults(log)
 	if !ok {
-		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("job %s/%s printed no results between %q and %q; its log ends:\n%s", job.Namespace, job.Name, mleval.BeginMarker, mleval.EndMarker, evalLogTail(log, 20))}
+		return "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("job %s/%s printed no results between %q and %q; its log ends:\n%s", job.Namespace, job.Name, mleval.BeginMarker, mleval.EndMarker, evalLogTail(log, 20))}
+	}
+	return block, nil
+}
+
+// runEvalExecHarness runs an exec harness (Harness.exec) in the project
+// directory, with no shell, and returns its results block. A path eval set
+// present in the project is checked against the suite's digest first: the
+// results would otherwise be filed under a version they were not run on.
+func runEvalExecHarness(ctx context.Context, o mlEvalRunOptions, suite EvalSuiteEntity, in evalJobInputs) (string, error) {
+	evalSet := suite.EvalSet
+	if !strings.HasPrefix(evalSet, "oci://") {
+		local := evalSet
+		if !filepath.IsAbs(local) {
+			local = filepath.Join(o.projectDir, local)
+		}
+		if data, err := os.ReadFile(local); err == nil {
+			if got := mleval.DatasetDigest(data); got != suite.EvalSetDigest {
+				return "", exitCodeError{code: exitWrong, msg: fmt.Sprintf(
+					"eval set %s is %s, suite %s pins %s: the dataset changed since it was pinned; run `%s evals dataset digest %s` and update eval_set_sha256",
+					suite.EvalSet, got, o.suite, suite.EvalSetDigest, Name(), suite.EvalSet)}
+			}
+			evalSet = local
+		}
+	}
+	env := os.Environ()
+	for _, v := range evalHarnessEnv(suite, in) {
+		if v.Name == "FORGE_EVAL_SET" {
+			v.Value = evalSet
+		}
+		env = append(env, v.Name+"="+v.Value)
+	}
+	timeout := time.Duration(suite.Harness.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = time.Hour
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	run := o.execHarness
+	if run == nil {
+		run = execEvalHarness
+	}
+	fmt.Fprintf(o.stderr, "eval %s: running %s\n", o.suite, strings.Join(suite.Harness.Exec, " "))
+	stdout, err := run(ctx, o.projectDir, suite.Harness.Exec, env, o.stderr)
+	if ctx.Err() == context.DeadlineExceeded {
+		return "", exitCodeError{code: exitTimedOut, msg: fmt.Sprintf("the exec harness did not finish within %s", timeout)}
+	}
+	if err != nil {
+		return "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("the exec harness %s failed: %v; its output ends:\n%s", suite.Harness.Exec[0], err, evalLogTail(stdout, 20))}
+	}
+	block, ok := mleval.ExtractResults(stdout)
+	if !ok {
+		return "", exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("the exec harness printed no results between %q and %q; its output ends:\n%s", mleval.BeginMarker, mleval.EndMarker, evalLogTail(stdout, 20))}
+	}
+	return block, nil
+}
+
+// execEvalHarness runs argv as a child process, stdout captured and stderr
+// passed through.
+func execEvalHarness(ctx context.Context, dir string, argv, env []string, stderr io.Writer) (string, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the env's own declared harness, run with no shell
+	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	err := cmd.Run()
+	return out.String(), err
+}
+
+// finishEvalRun stamps the subject into the results, checks them against
+// the suite, and saves them.
+func finishEvalRun(env string, o mlEvalRunOptions, suite EvalSuiteEntity, in evalJobInputs, block string, doc *evalRunDoc) error {
+	block, err := mleval.StampHeader(block, map[string]string{
+		"release": in.Release, "release_digest": in.ReleaseDigest,
+		"change_key": in.ChangeKey, "change_variant": in.ChangeVariant,
+	})
+	if err != nil {
+		return exitCodeError{code: exitWrong, msg: err.Error()}
 	}
 	results, err := mleval.ParseResults(strings.NewReader(block))
 	if err != nil {
-		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("job %s/%s's results: %v", job.Namespace, job.Name, err)}
+		return exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("the harness's results: %v", err)}
 	}
 	if results.Header.EvalSetDigest != suite.EvalSetDigest {
 		return exitCodeError{code: exitWrong, msg: fmt.Sprintf("the harness evaluated eval set %s, suite %s declares %s", results.Header.EvalSetDigest, o.suite, suite.EvalSetDigest)}
@@ -220,6 +350,7 @@ func mlEvalRun(ctx context.Context, env string, o mlEvalRunOptions, doc *evalRun
 	}
 	doc.Results, doc.Items = path, len(results.Items)
 	doc.EvalSetDigest, doc.ModelDigest = results.Header.EvalSetDigest, results.Header.ModelDigest
+	doc.Subject = results.Header.Subject()
 	return nil
 }
 
@@ -231,6 +362,9 @@ func newEvalRunID() string {
 
 type evalJobInputs struct {
 	Endpoint, Model, ModelDigest, RunID string
+	// The LLM-app subject: FORGE_EVAL_RELEASE, _RELEASE_DIGEST,
+	// _CHANGE_KEY and _CHANGE_VARIANT.
+	Release, ReleaseDigest, ChangeKey, ChangeVariant string
 }
 
 var evalNameUnsafe = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -238,7 +372,7 @@ var evalNameUnsafe = regexp.MustCompile(`[^a-z0-9-]+`)
 // renderEvalJob is the harness Job: one pod, never retried (a retried eval
 // is a second sample of the endpoint, not a fix), bounded by the harness's
 // timeout, and cleaned up by TTL if run never deletes it.
-func renderEvalJob(env string, s renderedEvalSuite, in evalJobInputs) *batchv1.Job {
+func renderEvalJob(env string, s EvalSuiteEntity, in evalJobInputs) *batchv1.Job {
 	suffix := "-" + evalNameUnsafe.ReplaceAllString(strings.ToLower(in.RunID), "-")
 	name := evalNameUnsafe.ReplaceAllString(strings.ToLower("forge-eval-"+s.Name), "-")
 	// Keep the entire run ID, including its random suffix, for long suites.
@@ -256,23 +390,7 @@ func renderEvalJob(env string, s renderedEvalSuite, in evalJobInputs) *batchv1.J
 		evalLabelEnv:       env,
 		evalLabelRun:       evalNameUnsafe.ReplaceAllString(strings.ToLower(in.RunID), "-"),
 	}
-	keys := make([]string, 0, len(s.Harness.Env))
-	for k := range s.Harness.Env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var envVars []corev1.EnvVar
-	for _, k := range keys {
-		envVars = append(envVars, corev1.EnvVar{Name: k, Value: s.Harness.Env[k]})
-	}
-	envVars = append(envVars,
-		corev1.EnvVar{Name: "FORGE_EVAL_ENDPOINT", Value: in.Endpoint},
-		corev1.EnvVar{Name: "FORGE_EVAL_SET", Value: s.EvalSet},
-		corev1.EnvVar{Name: "FORGE_EVAL_SET_DIGEST", Value: s.EvalSetDigest},
-		corev1.EnvVar{Name: "FORGE_EVAL_SUITE", Value: s.Name},
-		corev1.EnvVar{Name: "FORGE_EVAL_MODEL", Value: in.Model},
-		corev1.EnvVar{Name: "FORGE_EVAL_MODEL_DIGEST", Value: in.ModelDigest},
-	)
+	envVars := evalHarnessEnv(s, in)
 	backoff := int32(0)
 	ttl := int32(3600)
 	deadline := int64(s.Harness.TimeoutSeconds)
@@ -304,6 +422,40 @@ func renderEvalJob(env string, s renderedEvalSuite, in evalJobInputs) *batchv1.J
 			},
 		},
 	}
+}
+
+// evalHarnessEnv is the harness's environment: its declared env, sorted,
+// then forge's FORGE_EVAL_* inputs. The subject variables are set only when
+// the run names one, so a harness can tell "no release" from "release \"\"".
+func evalHarnessEnv(s EvalSuiteEntity, in evalJobInputs) []corev1.EnvVar {
+	keys := make([]string, 0, len(s.Harness.Env))
+	for k := range s.Harness.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var envVars []corev1.EnvVar
+	for _, k := range keys {
+		envVars = append(envVars, corev1.EnvVar{Name: k, Value: s.Harness.Env[k]})
+	}
+	envVars = append(envVars,
+		corev1.EnvVar{Name: "FORGE_EVAL_ENDPOINT", Value: in.Endpoint},
+		corev1.EnvVar{Name: "FORGE_EVAL_SET", Value: s.EvalSet},
+		corev1.EnvVar{Name: "FORGE_EVAL_SET_DIGEST", Value: s.EvalSetDigest},
+		corev1.EnvVar{Name: "FORGE_EVAL_SUITE", Value: s.Name},
+		corev1.EnvVar{Name: "FORGE_EVAL_MODEL", Value: in.Model},
+		corev1.EnvVar{Name: "FORGE_EVAL_MODEL_DIGEST", Value: in.ModelDigest},
+	)
+	for _, v := range []corev1.EnvVar{
+		{Name: "FORGE_EVAL_RELEASE", Value: in.Release},
+		{Name: "FORGE_EVAL_RELEASE_DIGEST", Value: in.ReleaseDigest},
+		{Name: "FORGE_EVAL_CHANGE_KEY", Value: in.ChangeKey},
+		{Name: "FORGE_EVAL_CHANGE_VARIANT", Value: in.ChangeVariant},
+	} {
+		if v.Value != "" {
+			envVars = append(envVars, v)
+		}
+	}
+	return envVars
 }
 
 // waitEvalJob polls the Job until it finishes, reporting whether it failed.

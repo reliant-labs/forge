@@ -121,6 +121,9 @@
               "forge.dev/spare": "true"
             }
           },
+          "strategy": {
+            "type": "Recreate"
+          },
           "template": {
             "metadata": {
               "labels": {

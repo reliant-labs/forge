@@ -37,4 +37,6 @@
 // otherwise it passed. Results on different eval-set digests, or with items
 // present on one side only, are not proven as a whole: the comparison is no
 // longer paired on the same set.
+//
+//forge:exclude-contract: pure judging and parsing over results and datasets the caller reads; the exported methods are accessors on those values (Header.Subject, Dataset.Segments), and nothing substitutes the package, so there is no service for a contract to describe
 package mleval

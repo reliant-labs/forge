@@ -46,6 +46,7 @@ anonymous ones only under the rules in
 | Worktrees                                                      | Idle ≥ 24h, unlocked, unused, clean, ignored files all rebuildable, HEAD pushed; removed only by an explicit `forge storage gc --apply` under `worktree_reap` (see Worktrees)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Every unlink a pass makes                                      | At most 50,000 per pass (`max_deletes_per_pass`), paced to 1,000/s (`delete_rate_per_sec`); the pass backs off at the first EMFILE/ENFILE/ENOTCONN/EIO (see Bounded deletion)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Dangling images (untagged)                                     | Remove an image untagged, used by no container (running or stopped) and built over 1h ago; full and automatic passes; at most 100 Docker removals per pass (`max_docker_removals_per_pass`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Unused tagged images                                           | Remove a tagged image no container (running or stopped) was created from, not built or tagged for 2 days (`image_unused`), not pinned and not the newest image of a repository in a live local registry; full passes only (explicit and the daily schedule), never forced; shares `max_docker_removals_per_pass` (see Unused tagged images)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Anonymous Docker volumes                                       | Remove a labelled, 64-hex-named, plain `local` volume no container uses, seen unused for 14 days (`anonymous_volume_unused`, `off` disables); only by an explicit `forge storage gc --apply`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Named Docker volumes, database/PVC/workspace volumes           | Never removed by storage GC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
@@ -509,6 +510,41 @@ the rule that keeps worktrees out of the automatic passes too. The window is the
 recovery period; the explicit run is the consent. To recover one, list
 candidates with `forge storage gc` and mount the volume by name:
 `docker run --rm -v <hash>:/data alpine ls /data`.
+
+### Unused tagged images
+
+`image_unused` (default `48h`) also ages the host's own images, not only the
+images inside k3d's nodes. On a build host on 2026-12-10, 35.7 GB of 47 GB of
+images were tagged images no container used: test tags, a CPU model server, a
+workspace base per daemon. The full pass (`forge storage gc`, explicit or the
+installed daily schedule) removes such an image; `forge storage gc` without
+`--apply` lists each with its tags, size and age. The non-disruptive background
+pass never does: a tagged image can be selected by name, so a stack coming up
+may be about to run it. An image is kept when any of these holds:
+
+- **In use:** a container, running or stopped, was created from it, by image ID
+  or by any of its tags or digest references (`postgres` matches
+  `postgres:latest`).
+- **Pinned:** a policy pin names its ID, one of its references, or the digest
+  of one of its digest references (release digests are pinned on cut).
+- **Current in a local registry:** it is the newest image of a repository
+  whose `localhost:<port>`, `registry.localhost:<port>` or `k3d-<name>:<port>`
+  registry is still backed (the rule in Stale host images). Older images of the
+  same repository are aged like any other.
+- **Recent:** it arrived within `image_unused`. Docker records no last-use time
+  for an image, so the age is the later of its build time (`Created`) and the
+  last time a tag pointed at it here (`Metadata.LastTagTime`: a build or
+  `docker tag`, and under the containerd image store a pull or `docker load`).
+  An image used only as a build's base, or by a container since removed, is
+  aged from its arrival, not its last use; the next build or run re-pulls it.
+
+An image with one tag is removed with `docker rmi <id>`; one with several, by
+naming every tag in one `docker rmi` (`rmi <id>` refuses it without `-f`). Its
+tags are read again first and an image tagged since the plan is kept. Removal
+is never forced: a daemon refusal is reported (`kept unused image …`) and
+retained, not a failure. Longest idle go first, after the dangling images, and
+both count against `max_docker_removals_per_pass`. Being wrong costs a re-pull
+or a rebuild, never data.
 
 ## Existing clusters
 

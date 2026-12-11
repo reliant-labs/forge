@@ -334,6 +334,14 @@ const (
 	// that declares none carries no key, so it needs nothing of the reader.
 	BundleFeatureChangePreviewURL = "shape-change-preview-url"
 
+	// BundleFeatureEvaluators is Shape.Evaluators: the online LLM-as-judge
+	// evaluators the release declares (evals.yaml). A control plane that
+	// predates it strict-decodes the shape and would refuse it whole, so it
+	// is sent the shape without them; nothing is judged there, which is the
+	// default anyway (an evaluator runs only once a person turns it on). A
+	// project that declares none carries no key.
+	BundleFeatureEvaluators = "shape-evaluators"
+
 	// BundleFeatureChangePrompts is ShapeChange.Prompts: a prompt change's
 	// files, content-addressed per variant (changes.yaml `prompts: true`).
 	// A control plane that predates it strict-decodes the shape and would
@@ -512,6 +520,21 @@ const CapabilityManagesEmail = "manages-email"
 // there ([BundleReader.CheckSMTPSubmissionEgress]).
 const CapabilityOpensSMTPSubmissionEgress = "opens-smtp-submission-egress"
 
+// CapabilityEnvDocumentObservability is advertised beside the bundle features
+// by a control plane that stores an env document's observability declaration
+// (EnsureEnvironment's DeployEnvironmentSpec.document_observability) and
+// honours it for an environment no deploy declares: `forge obs init` sends a
+// monitoring-only env's genai_content through it. The control plane keeps it
+// beside the deploy's declared shape, never in it, and prefers the deploy's
+// whenever there is one.
+//
+// An older control plane would drop the unknown field, leaving capture off,
+// while forge reported it declared. So, like [CapabilityManagesEmail], it is
+// deliberately not in [BundleDocFeatures]: a control plane adds it by hand,
+// in the change that stores it, and forge sends the declaration only to one
+// that names it.
+const CapabilityEnvDocumentObservability = "env-document-observability"
+
 // CapabilitySleepsEnvironments is advertised beside the bundle features by a
 // control plane that SLEEPS an environment on its own scale-to-zero setting
 // (DeployEnvironmentSpec.scale_to_zero_enabled and
@@ -535,7 +558,7 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureChangePrompts}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts}
 
 }
 
@@ -790,6 +813,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		if !r.Supports(BundleFeatureChangePrompts) {
 			s.Changes = withoutChangePrompts(s.Changes)
 		}
+	}
+	if !r.Supports(BundleFeatureEvaluators) {
+		s.Evaluators = nil
 	}
 	if !r.Supports(BundleFeatureStatusPage) || !r.Supports(BundleFeatureUptimeChecks) {
 		s.StatusPage = nil

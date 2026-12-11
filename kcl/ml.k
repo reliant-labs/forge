@@ -580,7 +580,8 @@ schema Spares:
         image volume, which pulls it onto the node without running it
         (Kubernetes 1.35+ with containerd 2.1+). `image_volume = False`
         pulls it with an init container running `true` instead, for an
-        older cluster (the image then needs a `true` on its PATH).
+        older cluster (the image then needs a `true` on its PATH that
+        works as non-root UID 65535 with all capabilities dropped).
 
     When a run's pod is deleted on a bad node, its replacement preempts a
     placeholder and binds in seconds; the Deployment re-creates the
@@ -717,6 +718,8 @@ _ml_spare_deployment = lambda s: any, sp: any, labels: {str:str} -> any {
         }
         spec = {
             replicas = sp.nodes
+            # Release held GPUs and anti-affinity slots before replacing spares.
+            strategy = {type = "Recreate"}
             selector = {matchLabels = _pod}
             template = {
                 metadata = {labels = _pod | _kueue}
@@ -736,6 +739,13 @@ _ml_spare_deployment = lambda s: any, sp: any, labels: {str:str} -> any {
                             image = sp.image
                             imagePullPolicy = "IfNotPresent"
                             command = ["true"]
+                            securityContext = {
+                                runAsNonRoot = True
+                                runAsUser = 65535
+                                allowPrivilegeEscalation = False
+                                capabilities = {drop = ["ALL"]}
+                                seccompProfile = {type = "RuntimeDefault"}
+                            }
                         }]
                     containers = [{
                         name = "pause"

@@ -193,6 +193,7 @@ func TestE2EMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 
 	// ── quota for every GPU, one queue ──
 	kubectl("create", "namespace", "research")
+	kubectl("label", "namespace", "research", "pod-security.kubernetes.io/enforce=restricted", "pod-security.kubernetes.io/enforce-version=latest")
 	apply("the queues", fmt.Sprintf(`apiVersion: kueue.x-k8s.io/v1beta2
 kind: ResourceFlavor
 metadata: {name: gpu}
@@ -216,7 +217,7 @@ spec: {clusterQueue: gpus}
 `, 3*gpus))
 
 	// ── the rendered spare, applied as forge renders it ──
-	spareObjs := renderMLSpare(t, kctx, gpus)
+	spareObjs := renderMLSpare(t, kctx, gpus, true)
 	list, _ := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": spareObjs})
 	apply("the rendered spare", string(list))
 	sparePods := func(phase string) []string {
@@ -260,6 +261,12 @@ spec:
             - name: train
               image: busybox:1.36
               command: ["sleep", "3600"]
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65535
+                allowPrivilegeEscalation: false
+                capabilities: {drop: ["ALL"]}
+                seccompProfile: {type: RuntimeDefault}
               resources:
                 limits: {nvidia.com/gpu: %d}
 `, gpus))
@@ -286,6 +293,19 @@ spec:
 		}
 		victimPod, victimNode = pod, node
 	}
+
+	// All three nodes' GPUs are occupied. Change the rendered template to
+	// the init-container fallback: the controller must release the old spare
+	// before its replacement can schedule. Running also proves restricted
+	// admission and successful non-root execution of the prepull init.
+	fallback := renderMLSpare(t, kctx, gpus, false)
+	list, _ = json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "items": fallback})
+	apply("the fallback spare update", string(list))
+	kubectl("-n", "research", "rollout", "status", "deployment/forge-ml-spare-research", "--timeout", "3m")
+	mlWaitFor(ctx, t, time.Minute, "the updated spare Running on the released node", func() (string, bool) {
+		p := sparePods("Running")
+		return strings.Join(p, " "), len(p) == 1 && strings.HasSuffix(p[0], "="+spareNode)
+	})
 
 	// ── what the executor's replace does: cordon, delete the pod ──
 	kubectl("cordon", victimNode)
@@ -343,7 +363,7 @@ spec:
 // renderMLSpare renders a forge.MLStack on kctx adopting Kueue with one
 // Kueue spare (queue research, one node of gpus, pre-pulling
 // mlSparePrepullImage) and returns the spare's objects from manifests.
-func renderMLSpare(t *testing.T, kctx string, gpus int) []map[string]any {
+func renderMLSpare(t *testing.T, kctx string, gpus int, imageVolume bool) []map[string]any {
 	t.Helper()
 	dir := t.TempDir()
 	src := fmt.Sprintf(`import forge
@@ -356,10 +376,10 @@ output = forge.render(forge.Bundle {
         cluster = _c
         accelerators = [forge.Accelerators {vendor = "nvidia"}]
         queue = forge.Adopt {kind = "kueue", namespace = "kueue-system"}
-        spares = [forge.Spares {queue = "research", nodes = 1, gpus_per_node = %d, prepull = True, image = %q}]
+        spares = [forge.Spares {queue = "research", nodes = 1, gpus_per_node = %d, prepull = True, image = %q, image_volume = %s}]
     }]
 })
-`, kctx, gpus, mlSparePrepullImage)
+`, kctx, gpus, mlSparePrepullImage, map[bool]string{true: "True", false: "False"}[imageVolume])
 	if err := os.WriteFile(filepath.Join(dir, "main.k"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}

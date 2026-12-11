@@ -50,6 +50,9 @@ type fakeImage struct {
 	digests []string
 	created time.Time
 	size    uint64
+	// lastTagged is Metadata.LastTagTime; zero renders as the daemon's
+	// zero time, as for a pull under the classic image store.
+	lastTagged time.Time
 }
 
 type fakeVolume struct {
@@ -63,6 +66,12 @@ type fakeVolume struct {
 type fakeObjectContainer struct {
 	imageID string
 	volumes []string
+	// ref is the reference it was created from (.Config.Image); "" means
+	// some/ref:1.
+	ref string
+	// name and hostPorts are what backs a local registry alias.
+	name      string
+	hostPorts []string
 }
 
 // anonLabels is what the daemon puts on every volume it creates without a name.
@@ -88,6 +97,53 @@ func (f *fakeObjectDaemon) image(id string) *fakeImage {
 	return nil
 }
 
+// tagged is the image tag names, or nil.
+func (f *fakeObjectDaemon) tagged(tag string) *fakeImage {
+	for i := range f.images {
+		if slices.Contains(f.images[i].tags, tag) {
+			return &f.images[i]
+		}
+	}
+	return nil
+}
+
+// rmi removes each ref in turn as the daemon does without --force: an ID or
+// an image's last tag deletes the image; another tag only untags it.
+func (f *fakeObjectDaemon) rmi(refs []string) error {
+	var errs []string
+	for _, ref := range refs {
+		if err := f.removeErr[ref]; err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		img, byID := f.image(ref), true
+		if img == nil {
+			img, byID = f.tagged(ref), false
+		}
+		switch {
+		case img == nil:
+			errs = append(errs, "Error response from daemon: No such image: "+ref)
+			continue
+		case byID && len(img.tags) > 1:
+			errs = append(errs, fmt.Sprintf("Error response from daemon: conflict: unable to delete %s (must be forced) - image is referenced in multiple repositories", ref))
+			continue
+		case !byID && len(img.tags) > 1:
+			img.tags = slices.DeleteFunc(img.tags, func(t string) bool { return t == ref })
+			continue
+		case f.daemonGuards && f.imageUsed(img.id):
+			errs = append(errs, fmt.Sprintf("Error response from daemon: conflict: unable to delete %s (must be forced) - image is being used by stopped container c0", ref))
+			continue
+		}
+		id := img.id
+		f.removedImages = append(f.removedImages, id)
+		f.images = slices.DeleteFunc(f.images, func(img fakeImage) bool { return img.id == id })
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "\n"))
+	}
+	return nil
+}
+
 func (f *fakeObjectDaemon) command(_ context.Context, name string, args ...string) ([]byte, error) {
 	joined := strings.Join(args, " ")
 	f.ran = append(f.ran, joined)
@@ -107,6 +163,12 @@ func (f *fakeObjectDaemon) command(_ context.Context, name string, args ...strin
 				fmt.Fprintln(&out, img.id)
 			}
 		}
+	case joined == "image ls --filter dangling=false --no-trunc --quiet":
+		for _, img := range f.images {
+			if len(img.tags) > 0 {
+				fmt.Fprintln(&out, img.id)
+			}
+		}
 	case joined == "ps -aq":
 		if f.failPS {
 			return nil, errors.New("Error response from daemon: ps failed")
@@ -116,8 +178,28 @@ func (f *fakeObjectDaemon) command(_ context.Context, name string, args ...strin
 		}
 	case strings.HasPrefix(joined, "inspect --format {{.Image}} {{.Config.Image}} "):
 		for _, c := range f.containers {
-			fmt.Fprintf(&out, "%s %s\n", c.imageID, "some/ref:1")
+			ref := c.ref
+			if ref == "" {
+				ref = "some/ref:1"
+			}
+			fmt.Fprintf(&out, "%s %s\n", c.imageID, ref)
 		}
+	case strings.HasPrefix(joined, "inspect c"):
+		var rows []map[string]any
+		for _, id := range args[1:] {
+			var i int
+			if _, err := fmt.Sscanf(id, "c%d", &i); err != nil || i >= len(f.containers) {
+				return nil, fmt.Errorf("Error: No such object: %s", id)
+			}
+			c := f.containers[i]
+			bindings := map[string][]map[string]string{}
+			for _, port := range c.hostPorts {
+				bindings["5000/tcp"] = append(bindings["5000/tcp"], map[string]string{"HostPort": port})
+			}
+			rows = append(rows, map[string]any{"Name": "/" + c.name, "HostConfig": map[string]any{"PortBindings": bindings}})
+		}
+		b, _ := json.Marshal(rows)
+		return b, nil
 	case strings.HasPrefix(joined, "inspect --format {{range .Mounts}}"):
 		for _, c := range f.containers {
 			fmt.Fprintln(&out, strings.Join(c.volumes, " "))
@@ -142,19 +224,14 @@ func (f *fakeObjectDaemon) command(_ context.Context, name string, args ...strin
 			b, _ := json.Marshal(map[string]any{
 				"Id": img.id, "Created": img.created.UTC().Format(time.RFC3339Nano),
 				"RepoTags": append([]string{}, img.tags...), "RepoDigests": append([]string{}, img.digests...), "Size": img.size,
+				"LastTagTime": img.lastTagged.UTC().Format(time.RFC3339Nano),
 			})
 			fmt.Fprintln(&out, string(b))
 		}
-	case strings.HasPrefix(joined, "rmi "):
-		id := strings.TrimPrefix(joined, "rmi ")
-		if err := f.removeErr[id]; err != nil {
+	case args[0] == "rmi":
+		if err := f.rmi(args[1:]); err != nil {
 			return nil, err
 		}
-		if f.daemonGuards && f.imageUsed(id) {
-			return nil, fmt.Errorf("Error response from daemon: conflict: unable to delete %s (must be forced) - image is being used by stopped container c0", id)
-		}
-		f.removedImages = append(f.removedImages, id)
-		f.images = slices.DeleteFunc(f.images, func(img fakeImage) bool { return img.id == id })
 	case joined == "volume ls --quiet --filter dangling=true":
 		for _, v := range f.volumes {
 			if f.danglingIgnoresMounts || !f.volumeUsed(v.name) {

@@ -119,6 +119,8 @@ type ShapeInput struct {
 	// Changes are the Forge Changes the project declares (changes.yaml),
 	// keyed by change key, or nil when it declares none.
 	Changes map[string]release.ShapeChange
+	// Evaluators are the project's online evaluators (evals.yaml).
+	Evaluators map[string]release.ShapeEvaluator
 	// HostedFrontends is what the env declares about its hosted static
 	// frontends beyond their StaticSites (forge.Frontend.release_urls), or
 	// nil when every one keeps the defaults.
@@ -187,6 +189,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		Buckets:             in.Buckets,
 		Preview:             in.Preview,
 		Changes:             in.Changes,
+		Evaluators:          in.Evaluators,
 		HostedFrontends:     in.HostedFrontends,
 	}.WithStoreSecrets(in.Store).Canonical()
 }

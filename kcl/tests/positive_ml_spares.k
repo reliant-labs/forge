@@ -64,6 +64,14 @@ assert_one_per_node = _rs.affinity.podAntiAffinity.requiredDuringSchedulingIgnor
 assert_spare_label = _r.spec.template.metadata.labels["forge.dev/spare"] == "true" and _rs.priorityClassName == "forge-ml-spare"
 assert_image_volume = _rs.volumes[0].image.reference == _img and _rs.containers[0].volumeMounts[0].name == "prepull" and "initContainers" not in _rs
 assert_init_fallback = _b.initContainers[0].image == _img and _b.initContainers[0].command == ["true"] and "volumes" not in _b
+assert_init_restricted = _b.initContainers[0].securityContext == {
+    runAsNonRoot = True
+    runAsUser = 65535
+    allowPrivilegeEscalation = False
+    capabilities = {drop = ["ALL"]}
+    seccompProfile = {type = "RuntimeDefault"}
+}
+assert_release_capacity_before_update = all _, d in _dep { d.spec.strategy == {type = "Recreate"} }
 assert_own_priority_class = _dep["forge-ml-spare-a100"].spec.template.spec.priorityClassName == "team-lowest"
 assert_new_namespace = len([m for m in _of("Namespace") if m.metadata.name == "batch"]) == 1
 assert_output = _out.ml_spares == [

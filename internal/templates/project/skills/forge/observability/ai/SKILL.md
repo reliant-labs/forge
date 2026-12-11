@@ -236,7 +236,7 @@ observability = forge.Observability {
 }
 ```
 
-An env document says the same under `observability.genai_content`.
+An env document says the same under `observability.genai_content`; for a monitoring-only env, `forge obs init` declares it to the control plane (re-run it after a change; a deployed env takes its declaration from its deploy).
 
 - **Off by default, enforced at the gateway.** The hosted gateway deletes every
   content attribute (the table is `conventions.ContentKeys`, in KCL
@@ -260,6 +260,40 @@ yet, content is stripped (or, on a control plane that predates the gateway's
 content step, stored like any attribute), so until your control plane
 supports it keep content off at the SDK (`observability/llm-migration`,
 "Keep content off").
+
+## Online evaluators (LLM-as-judge)
+
+Declare evaluators in `evals.yaml` at the project root; forge ships them in
+every env's release shape (`evaluators`, bundle feature `shape-evaluators`):
+
+```yaml
+version: 1
+evaluators:
+  helpfulness:
+    description: Is the reply helpful to a support customer?
+    score: { name: helpfulness, type: numeric } # numeric (0..1) | boolean | categorical (+ categories)
+    filter: { operation: chat, workflow: support } # optional: operation (default chat), workflow, agent, model
+    judge:
+      model: claude-haiku-4-5 # routed by the Reliant LLM gateway
+      rubric: evals/rubrics/helpfulness.md # at most 16 KiB; its text ships in the shape
+    sample_rate: 0.05 # the default the control plane starts from
+```
+
+The declaration is reviewed like code: its `version` (a sha256 over it and the
+rubric) is on every score it writes. Whether it RUNS, its live sample rate and
+its monthly judge budget are control-plane state, **off until a person turns it
+on**; the judge calls bill the org's LLM wallet at the gateway's passthrough
+price. A judge writes `llm_judge` scores into the same scores table as feedback
+and the API, so they show in the lens and in `ai_score` release health. Code
+evaluators stay in your code: write scores with `genai.RecordScore` or
+`ScoresService.CreateScore`.
+
+## Offline evals
+
+`forge evals run / check / record` judge a release or a Change variant (a
+prompt) on a versioned dataset against a baseline, per item, and the verdict's
+`eval:<suite>` gate is shown on every promotion plan, blocking only where an
+env names it in `required_gates`: load `observability/ai/evals`.
 
 ## Not yet
 

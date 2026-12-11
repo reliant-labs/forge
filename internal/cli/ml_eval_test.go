@@ -262,7 +262,7 @@ func TestRenderEvalJob(t *testing.T) {
 	if c.Image != "ghcr.io/acme/eval:1" || strings.Join(c.Args, " ") != "--n 5" {
 		t.Errorf("container = %+v", c)
 	}
-	longSuite := renderedEvalSuite{Suite: mleval.Suite{Name: strings.Repeat("s", 58)}}
+	longSuite := EvalSuiteEntity{Suite: mleval.Suite{Name: strings.Repeat("s", 58)}}
 	var previous string
 	for _, runID := range []string{"20261202t101010-abcdef", "20261202t101010-123456"} {
 		long := renderEvalJob("staging", longSuite, evalJobInputs{RunID: runID})

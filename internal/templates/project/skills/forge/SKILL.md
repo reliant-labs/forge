@@ -26,10 +26,13 @@ project, not a stripped-down one. It gets dev/staging/prod envs from day 0,
 digest, Reliant Cloud static hosting (the platform owns the bucket, the CDN and the hostname;
 free static hosting covers one organization per person, with no limit on its
 sites, and each env's site is one), custom domains, per-env runtime config without a
-rebuild, and the component library. Adopt an existing Vite or Next.js app in
-place with `forge project new --in-place --kind site`. Either
-way, **load `deploy/static-site` now** — it is the whole path, and the service
-sequence in `greenfield` does not apply. (For a PWA, forge builds, hosts and ships it;
+rebuild, and the component library. Adopt an existing Vite SPA or Next.js static
+export in place with `forge project new --in-place --kind site`. Next.js apps
+using SSR, server actions, middleware or dynamic route handlers need a server
+workload instead: load `frontend/serving` and `adopt/deploy` for Dockerfile/app
+adoption, or keep their existing host. For a static site, **load
+`deploy/static-site` now** — it is the whole path, and the service sequence in
+`greenfield` does not apply. (For a PWA, forge builds, hosts and ships it;
 the service worker and manifest are yours to add.)
 
 **An app with an API** — services, a database, a frontend over generated
@@ -44,12 +47,15 @@ forge for an existing repo, with estimates; `adopt/deploy` explains what
 
 **Code forge will not build or deploy** — a mobile app, a backend on Supabase
 or Firebase, a service another team ships to its own host — needs no Dockerfile
-and no forge.yaml. Monitoring (`forge obs init`, then the standard `OTEL_*`
-variables: `observability/monitoring-only`) and recording each deploy or build
-its own tooling ships (`forge release record`, a version alone is enough:
-`deploy/record`) work on their own, and give it issues, alerts and an
-`obs check` verdict per release. Each is a step the user can stop after; what a
-later step adds (forge-driven deploys, then forge-native code beside the old)
+and no forge.yaml. Record each deploy or mobile build its own tooling ships with
+`forge release record` (a version alone is enough: `deploy/record`). Server-side
+monitoring (`forge obs init`, then the standard `OTEL_*` variables:
+`observability/monitoring-only`) works independently and provides issues, alerts
+and an `obs check` verdict when telemetry is available. **Never embed the ingest
+bearer token in a mobile client**: mobile telemetry needs an authenticated
+server-side relay that keeps the ingest token on the server, not the direct
+server-monitoring setup in the app. Each is a step the user can stop after; what
+a later step adds (forge-driven deploys, then forge-native code beside the old)
 is in `adopt`. Never call a stack unsupported: name the step that fits.
 
 ## The scaffolded frontend is starter code

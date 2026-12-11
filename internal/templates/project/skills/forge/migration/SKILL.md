@@ -12,8 +12,10 @@ the last one is this skill.
 |---|---|---|
 | Any language, and the user wants monitoring, release records or forge deploys without changing the code | adopt it as it is, in steps the user can stop after | `adopt` |
 | An app with its own Dockerfile that forge should build and deploy | `forge project new --in-place --kind app` | `adopt/deploy` |
-| A Vite or Next.js frontend | `forge project new --in-place --kind site` | `deploy/static-site` |
-| Code forge will not build (a mobile app, Supabase or Firebase functions, a service shipped elsewhere) | monitoring and recorded deploys only | `observability/monitoring-only`, `deploy/record` |
+| A Vite SPA or Next.js static export | `forge project new --in-place --kind site` after static-export checks | `deploy/static-site` |
+| A Next.js app using SSR, server actions, middleware or dynamic route handlers | a server workload: Dockerfile/app adoption (`forge project new --in-place --kind app`), or keep its existing host | `frontend/serving`, `adopt/deploy` |
+| Server code forge will not build (Supabase or Firebase functions, a service shipped elsewhere) | server-side monitoring and recorded deploys only | `observability/monitoring-only`, `deploy/record` |
+| A mobile app | record builds with `forge release record`; monitoring needs an authenticated server-side relay that keeps the ingest bearer token on the server — never embed it in mobile clients or apply the server `OTEL_*` credentials there | `deploy/record`; `observability/monitoring-only` for the relay only |
 | A Go codebase the user wants on forge-native code (proto, ORM, codegen) | port it, below | this skill |
 
 Porting is the deepest step, never the entry fee: propose it when the user asks

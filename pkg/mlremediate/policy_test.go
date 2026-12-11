@@ -33,12 +33,18 @@ func TestValidate(t *testing.T) {
 		{"schema", func(p *Policy) { p.Schema = "v0" }, `schema "v0"`},
 		{"cluster", func(p *Policy) { p.Cluster = "" }, "cluster is empty"},
 		{"mode", func(p *Policy) { p.Mode = "auto" }, `mode "auto"`},
-		{"hang is slice 6", func(p *Policy) { p.Rules[0].On = "hang" }, `"hang" ships in slice 6`},
-		{"straggler is slice 6", func(p *Policy) { p.Rules[0].On = "straggler" }, `"straggler" ships in slice 6`},
+		{"hang accepted", func(p *Policy) {
+			p.Rules[0] = Rule{On: "hang", Do: []string{"dump", "restart_workers", "resume"}, After: "2m"}
+		}, ""},
+		{"straggler accepted", func(p *Policy) {
+			p.Rules[0] = Rule{On: "straggler", Do: []string{"cordon_node", "replace", "resume"}, After: "15m"}
+		}, ""},
 		{"loss_spike is slice 7", func(p *Policy) { p.Rules[0].On = "loss_spike" }, `"loss_spike" ships in slice 7`},
-		{"unknown on", func(p *Policy) { p.Rules[0].On = "fire" }, `"fire": want gpu_error or node_lost`},
-		{"restart_workers is slice 6", func(p *Policy) { p.Rules[0].Do = []string{"restart_workers"} }, `"restart_workers" ships in slice 6`},
-		{"dump is slice 6", func(p *Policy) { p.Rules[0].Do = []string{"dump"} }, `"dump" ships in slice 6`},
+		{"unknown on", func(p *Policy) { p.Rules[0].On = "fire" }, `"fire": want gpu_error, node_lost, hang or straggler`},
+		{"restart_workers on a node trigger", func(p *Policy) { p.Rules[0].Do = []string{"restart_workers"} }, `acts on a run trigger`},
+		{"dump on a node trigger", func(p *Policy) { p.Rules[0].Do = []string{"dump"} }, `acts on a run trigger`},
+		{"cordon on hang", func(p *Policy) { p.Rules[0] = Rule{On: "hang", Do: []string{"cordon_node"}} }, `a hang names a run`},
+		{"replace on hang", func(p *Policy) { p.Rules[0] = Rule{On: "hang", Do: []string{"replace"}} }, `a hang names a run`},
 		{"rewind is slice 7", func(p *Policy) { p.Rules[0].Do = []string{"rewind"} }, `"rewind" ships in slice 7`},
 		{"unknown do", func(p *Policy) { p.Rules[0].Do = []string{"reboot"} }, `"reboot": want`},
 		{"empty do", func(p *Policy) { p.Rules[0].Do = nil }, "has no do"},

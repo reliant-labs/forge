@@ -125,7 +125,10 @@ func DefaultPolicy(cluster string) Policy {
 }
 
 var (
-	durationRE    = regexp.MustCompile(`^[0-9]+(s|m|h)$`)
+	// durationRE is kcl/ml.k's _ML_REMEDIATION_DURATION_RE: one or more
+	// digits-and-unit parts, so every compound duration KCL accepts
+	// ("1h30m") loads (TestDurationREMatchesKCL holds the two together).
+	durationRE    = regexp.MustCompile(`^([0-9]+[smh])+$`)
 	maxCordonedRE = regexp.MustCompile(`^[0-9]+%?$`)
 	namespaceRE   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 	receiverRE    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
@@ -186,7 +189,7 @@ func (p Policy) Validate() error {
 			}
 		}
 		if r.After != "" && !durationRE.MatchString(r.After) {
-			bad("rules[%d].after %q: want a duration like 90s, 5m or 1h", i, r.After)
+			bad("rules[%d].after %q: want a duration like 90s, 5m or 1h30m", i, r.After)
 		}
 	}
 	if p.MaxActionsPerHour < 0 {

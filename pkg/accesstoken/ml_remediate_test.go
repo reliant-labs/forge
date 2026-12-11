@@ -1,9 +1,11 @@
 package accesstoken
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestMLRemediateScope_ParseAndIsInTheClosedSet(t *testing.T) {
@@ -84,5 +86,80 @@ func TestClusterFederatable_GuardRefusesAWrongRow(t *testing.T) {
 		if ClusterFederatable(s) {
 			t.Errorf("%s (a bundled, personal or member scope) passed the cluster guard", s)
 		}
+	}
+}
+
+// No wildcard resolves to ml:remediate: a person's (unbound or on their
+// daemon), an org automation token's, or an environment-bound one's. Only
+// its cluster's exchange mints it (TestMLRemediate_OnlyTheExchangeShapeMints).
+func TestMLRemediate_NoWildcardResolvesToIt(t *testing.T) {
+	shapes := map[string]Grant{
+		"person, unbound":      {ActingUserID: "u1"},
+		"person, on a daemon":  {ActingUserID: "u1", Resource: &Resource{Kind: ResourceDaemon, ID: "d1"}},
+		"org automation":       {},
+		"environment-bound":    {Resource: &Resource{Kind: ResourceEnvironment, ID: "env1"}},
+		"automation + cluster": {Cluster: "h100"},
+	}
+	for name, g := range shapes {
+		if g.Admissible().Has(ScopeMLRemediate) {
+			t.Errorf("%s: the wildcard resolves to ml:remediate", name)
+		}
+	}
+}
+
+// The exchange's shape (ml:remediate alone, the cluster named, no person, no
+// binding, an expiry) mints; every generic mint of the scope is refused, and
+// no other token may name a cluster.
+func TestMLRemediate_OnlyTheExchangeShapeMints(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	exp := now.Add(time.Hour)
+	exchange := Grant{OrgID: "org", Name: "ml-remediator h100", Scopes: SetOf(ScopeMLRemediate), Cluster: "h100", ExpiresAt: &exp}
+	if err := exchange.Validate(now); err != nil {
+		t.Fatalf("the exchange's grant is refused: %v", err)
+	}
+	cases := map[string]func(g *Grant){
+		"no cluster (a generic org automation mint)": func(g *Grant) { g.Cluster = "" },
+		"blank cluster":                func(g *Grant) { g.Cluster = "  " },
+		"acts as a person":             func(g *Grant) { g.ActingUserID = "u1" },
+		"a person, no cluster":         func(g *Grant) { g.Cluster = ""; g.ActingUserID = "u1" },
+		"with another scope":           func(g *Grant) { g.Scopes = SetOf(ScopeMLRemediate, ScopeDeployRead) },
+		"bound":                        func(g *Grant) { g.Resource = &Resource{Kind: ResourceEnvironment, ID: "env1"} },
+		"ephemeral":                    func(g *Grant) { g.Ephemeral = true; g.Resource = &Resource{Kind: ResourceDaemon, ID: "d1"} },
+		"never expires":                func(g *Grant) { g.ExpiresAt = nil },
+		"a token holding it grants it": func(g *Grant) { g.Cluster = ""; g.GrantorScopes = SetOf(ScopeMLRemediate) },
+	}
+	for name, mut := range cases {
+		g := exchange
+		mut(&g)
+		if err := g.Validate(now); !errors.Is(err, ErrInvalidGrant) {
+			t.Errorf("%s: Validate = %v, want ErrInvalidGrant", name, err)
+		}
+	}
+	other := Grant{OrgID: "org", Name: "ci", Scopes: SetOf(ScopeDeployRead), Cluster: "h100"}
+	if err := other.Validate(now); !errors.Is(err, ErrInvalidGrant) {
+		t.Errorf("a deploy:read token naming a cluster: Validate = %v, want ErrInvalidGrant", err)
+	}
+	if err := (Grant{OrgID: "org", Name: "ci", Scopes: SetOf(ScopeDeployRead)}).Validate(now); err != nil {
+		t.Errorf("a plain automation token is refused: %v", err)
+	}
+}
+
+// A row marked for the cluster class that fails ClusterFederatable's guard is
+// still a whole credential: no wildcard resolves to it and no generic mint
+// carries it.
+func TestMLRemediate_AWrongClusterRowIsMintedByNothingGeneric(t *testing.T) {
+	saved := catalog
+	t.Cleanup(func() { catalog = saved })
+	catalog = slices.Clone(saved)
+	for i := range catalog {
+		if catalog[i].scope == ScopeTestsWrite {
+			catalog[i].clusterFederatable = true
+		}
+	}
+	if (Grant{}).Admissible().Has(ScopeTestsWrite) || (Grant{ActingUserID: "u1"}).Admissible().Has(ScopeTestsWrite) {
+		t.Error("a wildcard resolves to a cluster-class row")
+	}
+	if err := (Grant{OrgID: "org", Name: "ci", Scopes: SetOf(ScopeTestsWrite)}).Validate(time.Time{}); !errors.Is(err, ErrInvalidGrant) {
+		t.Errorf("a generic mint of a cluster-class row: Validate = %v, want ErrInvalidGrant", err)
 	}
 }

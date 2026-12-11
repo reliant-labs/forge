@@ -16,7 +16,9 @@
 #   4. attaches forge-ml-remediator.digest to the GitHub release and opens the
 #      pin pull request that writes the digest into kcl/base.k
 #      (ML_REMEDIATOR_IMAGE). That PR is a `fix(ml)` title, so the next
-#      release carries it. docs/releasing.md, "The ML remediation executor
+#      release carries it. A release that changes no executor input since
+#      the pinned tag (the pin's own release) opens no pin, so a pin never
+#      causes another. docs/releasing.md, "The ML remediation executor
 #      image", records why the pin trails by one release.
 #
 # A digest is never replaced: a tag already pushed is reported and left as is.

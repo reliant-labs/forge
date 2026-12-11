@@ -382,6 +382,9 @@ path from an empty directory to authored protos, in one call.`,
 	rootCmd.AddCommand(newTestCmd()) // `test` records the project's own lanes (test_cmd.go)
 	// `vuln` scans release SBOMs and judges them by the env's vuln_gate (vuln.go).
 	rootCmd.AddCommand(newVulnCmd())
+	// `security` scans any source tree, forge project or not: SBOM,
+	// vulnerabilities, secrets, licenses, Actions pins (security_scan.go).
+	rootCmd.AddCommand(newSecurityCmd())
 	// `ml` is ML in your own clusters; today `ml discover` reads a cluster
 	// read-only and proposes its ml.k (ml.go).
 	rootCmd.AddCommand(newMLCmd())

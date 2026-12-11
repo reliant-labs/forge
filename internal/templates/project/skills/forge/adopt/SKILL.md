@@ -77,6 +77,7 @@ to trust, and the user can stop after any of them.
 |---|---|---|---|---|
 | **Linters** | findings with `file:line` and a fix; a step in their CI | nothing (Go lanes: a Go module) | ~10 min / ~2 min | `adopt/linters` |
 | **Playbooks** | debugging, testing, migration and deploy guidance; MCP tools for your agent | nothing | ~2 min / ~1 min | below |
+| **Supply-chain scan** | `forge security scan`: SBOM, known vulnerabilities, committed secrets, licenses and unpinned GitHub Actions in one report, a suggested fix per finding; a step in their CI | nothing (any language) | ~5 min / ~1 min | `vuln` |
 | **Runtime libraries** | `forge/pkg` (Go), `@reliantlabs/forge-web-runtime` (Node, browser) | a Go module, or Node ≥ 22 | ~15–30 min / ~2 min | `adopt/libraries` |
 | **Monitoring: instrument** | logs, traces and RED metrics in forge's shape, to any OTLP backend | nothing | ~30–60 min / ~5 min | `adopt/monitoring` |
 | **Monitoring: hosted dashboards** | dashboards, issues, alerts, `forge obs` for agents, an `obs check` verdict per `service.version` — for any app, wherever it runs | sign-in | ~15 min with an OTel SDK in place, ~30–60 min without / ~10 min | `observability/monitoring-only` |
@@ -100,6 +101,7 @@ to trust, and the user can stop after any of them.
 
 ```bash
 forge project benefits                                   # what applies to this repo, with estimates
+forge security scan . --json                             # vulnerabilities, secrets, licenses, Actions pins; exit 0 pass, 1 blocks, 2 not scanned
 forge login && forge obs init prod staging               # hosted monitoring (`obs init [env…]`: one or more envs): writes each env's
                                                          #   document (deploy/envs/<env>.yaml; commit it), registers the env,
                                                          #   mints a token per env, prints its OTEL_* variables: endpoint,

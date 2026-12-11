@@ -1,6 +1,6 @@
 ---
 name: forge
-description: Load first in any Reliant Forge project — static site, SPA, landing page, docs site, web/mobile app or API. What the project gets with no setup (traces, per-endpoint latency and errors, alerts, release health checks, build-once deploys), the two paths, the commands that print forge's whole surface, the pre-flight checklist that stops you hand-writing what forge already scaffolds, and the rules.
+description: Load first in any Reliant Forge project — static site, SPA, landing page, docs site, web/mobile app or API. What the project gets with no setup (traces, per-endpoint latency and errors, alerts, release health checks, build-once deploys), the four ways in (an existing app in any language among them), the commands that print forge's whole surface, the pre-flight checklist that stops you hand-writing what forge already scaffolds, and the rules.
 ---
 
 # Reliant Forge — start here
@@ -17,7 +17,7 @@ Why forge at all, in about a dozen reasons with the benefits that back them:
 
 pnpm: `frontend/pnpm`.
 
-## Three ways in, all first-class
+## Four ways in, all first-class
 
 **A frontend with no backend of its own** — a landing page, marketing site,
 docs site, SPA or PWA — is a **static site**, and it is a complete forge
@@ -38,11 +38,19 @@ Connect RPC hooks — follows the sequence in `greenfield`.
 **An app that already exists, in any language** — Express, Django, Rails,
 Spring, with its own Dockerfile — is adopted as it is: `forge project new
 --in-place --kind app` writes `forge.yaml` and `deploy/kcl/` declaring its
-Dockerfile, and none of its files change. It need not be deployed by forge at
-all: monitoring (`forge obs init`) and recording the deploys its own CI does
-(`forge release record`) work on their own. **Load `adopt`**: every way into
+Dockerfile, and none of its files change. **Load `adopt`**: every way into
 forge for an existing repo, with estimates; `adopt/deploy` explains what
 `--kind app` writes, then tiers you can stop after.
+
+**Code forge will not build or deploy** — a mobile app, a backend on Supabase
+or Firebase, a service another team ships to its own host — needs no Dockerfile
+and no forge.yaml. Monitoring (`forge obs init`, then the standard `OTEL_*`
+variables: `observability/monitoring-only`) and recording each deploy or build
+its own tooling ships (`forge release record`, a version alone is enough:
+`deploy/record`) work on their own, and give it issues, alerts and an
+`obs check` verdict per release. Each is a step the user can stop after; what a
+later step adds (forge-driven deploys, then forge-native code beside the old)
+is in `adopt`. Never call a stack unsupported: name the step that fits.
 
 ## The scaffolded frontend is starter code
 

@@ -25,16 +25,18 @@ import (
 //  1. a loss-spike signal at step 250 for the run: the rule rewinds with
 //     skip_data and declares no approve, so it defaults to approve = True:
 //     the executor proposes and waits, changing nothing;
+//
 //  2. approved: the executor records the rewind on the ledger first (to the
 //     fenced checkpoint at step 200, the newest before the spike, never 300),
 //     writes the ConfigMap forge-rewind-train and deletes the run's pods; the
 //     JobSet restarts with restart-attempt 1, and the new attempt's worker
 //     starts with FORGE_RESUME_FROM = step 200's manifest, FORGE_RESUME_ATTEMPT
 //     = 2 and FORGE_SKIP_DATA = 200:250; the rewind is reported applied;
+//
 //  3. the old attempt is fenced: its publish of step 400 is refused
 //     attempt_fenced, and the new attempt's is accepted.
 //
-//	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2EMLRemediationRewind ./internal/cli/
+//     FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 40m -run TestE2EMLRemediationRewind ./internal/cli/
 func TestE2EMLRemediationRewind(t *testing.T) {
 	c := newMLRCluster(t, "fmlw", 1)
 	cp := startMLRStubCP(t)

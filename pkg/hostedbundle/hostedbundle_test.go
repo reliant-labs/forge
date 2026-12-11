@@ -127,7 +127,7 @@ func TestPackSiteIsDeterministicAndFilesOnly(t *testing.T) {
 		t.Fatal("an empty site packs")
 	}
 	if _, err := hostedbundle.PackSite(fstest.MapFS{"x": {Data: []byte("y"), Mode: os.ModeSymlink}}); err == nil {
-		t.Fatal("a symlink packs")
+		t.Fatal("PackSite accepted a symlink")
 	}
 }
 

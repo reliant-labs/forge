@@ -40,6 +40,7 @@ Every verb reads, except these, which change state:
   obs receivers create|delete|test            where the org's alerts are sent
   obs issue resolve|ignore|unresolve|assign|comment   an issue's triage state
   obs dashboards add-panel                    writes a dashboard file in this checkout
+  obs checkin                                 sends a heartbeat's check-in on the env's telemetry
 
 What a control-plane credential needs (a person's ` + "`forge login`" + ` is elevated as
 needed; a CI or agent token must carry the scope):
@@ -54,7 +55,7 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsLogsCmd(), newObsTracesCmd(), newObsTraceCmd(), newObsEndpointsCmd(), newObsOpsCmd(), newObsBlastRadiusCmd(), newObsQueryCmd())
 	cmd.AddCommand(newObsIssuesCmd(), newObsIssueCmd())
 	cmd.AddCommand(newObsSessionsCmd(), newObsSessionCmd(), newObsUsersCmd(), newObsTrafficCmd())
-	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd())
+	cmd.AddCommand(newObsCheckCmd(), newObsChangesCmd(), newObsCheckinCmd())
 	cmd.AddCommand(newObsStatusCmd(), newObsWorkloadsCmd(), newObsTelemetryCmd())
 	cmd.AddCommand(newObsMetricsGroupCmd())
 	cmd.AddCommand(newObsDashboardsCmd())

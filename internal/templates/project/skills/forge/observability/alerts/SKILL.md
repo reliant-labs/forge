@@ -66,6 +66,15 @@ Each is an error naming the rule, at `forge env render` / `shape` / `deploy`, no
 
 The expr check is syntactic. The evaluator re-checks it and runs it read-only with a timeout and row cap; the database grants are the real boundary.
 
+## Heartbeats: jobs forge cannot see
+
+A scheduled job forge does not run (pg_cron, a GitHub Actions schedule, a
+script on a build machine) is declared as a `forge.Heartbeat` on
+`Alerts.heartbeats` and checks in when it finishes (`forge obs checkin <env>
+<name> -- <command>`). The generated `heartbeat` default raises
+`HeartbeatMissed` per heartbeat while it is late or its newest check-in failed:
+`observability/heartbeats`.
+
 ## Routing
 
 `forge.AlertRoute {match, receiver, continue}`: an alert goes to the first route whose `match` labels it carries; `continue = True` keeps matching so one alert can reach several receivers. A **receiver is a name**, resolved by the control plane to a Slack channel, PagerDuty service and so on. With **no routes declared** the shape records `reliant-inapp` then `slack`: in-app plus Slack, **never a pager**. Declaring routes replaces that, and you own paging.

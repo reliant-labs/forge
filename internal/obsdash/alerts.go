@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/reliant-labs/forge/pkg/obsbuiltin"
 )
@@ -79,6 +80,18 @@ type AlertInput struct {
 	Remediation bool `json:"-"`
 	// RemediationClusters limits remediation log queries to the env's active policies.
 	RemediationClusters []string `json:"-"`
+	// Heartbeats are the env's declared check-in monitors (forge.Heartbeat):
+	// an env's fact like UptimeChecks, set by the resolver and never recorded
+	// in the generated file. They arm the heartbeat default.
+	Heartbeats []AlertHeartbeat `json:"-"`
+}
+
+// AlertHeartbeat is one forge.Heartbeat: a job that must check in with an
+// `ok` at least every Every, Grace late at most.
+type AlertHeartbeat struct {
+	Name  string
+	Every time.Duration
+	Grace time.Duration
 }
 
 // AlertCron is one cron job the cron defaults watch: its forge name, and
@@ -265,6 +278,11 @@ const (
 	PlatformServiceAnomaly = "service-anomaly"
 )
 
+// Heartbeat is the default id of the check-in monitor (forge.Heartbeat):
+// HeartbeatMissed, one instance per heartbeat that is late or whose newest
+// check-in failed.
+const Heartbeat = "heartbeat"
+
 // The cron default ids. Both read the Kubernetes events the node agent's
 // cluster collector ships (customer metadata), so they hold wherever that
 // agent runs: Reliant Cloud, or a cluster of the author's own that runs it.
@@ -290,6 +308,8 @@ func hasServices(in AlertInput) bool { return len(in.Services) > 0 }
 func hasUptimeChecks(in AlertInput) bool { return len(in.UptimeChecks) > 0 }
 
 func hasCrons(in AlertInput) bool { return len(in.Crons) > 0 }
+
+func hasHeartbeats(in AlertInput) bool { return len(in.Heartbeats) > 0 }
 
 // The defaults. Where the signal is rpc traffic they read the RPC server
 // METRICS (rpc.server.calls / .errors / .duration, pkg/observe), never spans:
@@ -679,6 +699,17 @@ var alertDefs = []alertDef{
 		annotations: map[string]string{"summary": "{{ $labels.workload }} {{ $labels.reason }} ({{ $value }} times in the window)"},
 		applies:     hasCrons,
 		sql:         cronMissedScheduleSQL,
+	},
+	{
+		AlertDefaultInfo: AlertDefaultInfo{
+			ID: Heartbeat, Alert: "HeartbeatMissed", Title: "A job declared as a heartbeat did not check in on time, or its last run failed",
+			Severity: SeverityWarning, For: "0s", Interval: "1m", Signal: "logs", Requires: "logs",
+			Params: []AlertParam{},
+		},
+		annotations: map[string]string{"summary": "{{ $labels.heartbeat }}: {{ if eq $labels.reason \"failed\" }}its latest check-in reported an error{{ else }}no successful check-in for at least {{ humanizeDuration $value }}{{ end }}"},
+		applies:     hasHeartbeats,
+		envScoped:   true,
+		sql:         heartbeatSQL,
 	},
 	{
 		AlertDefaultInfo: AlertDefaultInfo{
@@ -1454,4 +1485,59 @@ FROM (
 WHERE latest != %[2]s
 ORDER BY workload`, strings.Join(words, ", "), reasons[0], strings.Join(rows, ", "), cronOf, num(window), metaEnv,
 		strings.Join(reasons, ", "), eventObjectKind, sqlQuote(kind))
+}
+
+// The check-in record (forge obs checkin): an OTLP log record whose
+// attributes name the heartbeat and how its run ended.
+const (
+	CheckinNameAttr   = "checkin.name"
+	CheckinStatusAttr = "checkin.status"
+	CheckinOK         = "ok"
+	CheckinError      = "error"
+)
+
+// heartbeatSQL is one row per declared heartbeat that is late (no ok
+// check-in within every + grace: reason missed) or whose newest check-in is
+// an error (reason failed). value is the seconds since its last ok check-in,
+// or the whole lookback when there was none in it. A heartbeat with no
+// check-in at all joins as no row (the epoch, or NULL under join_use_nulls),
+// so it is missed.
+func heartbeatSQL(env string, in AlertInput, _ map[string]float64) string {
+	rows := make([]string, len(in.Heartbeats))
+	names := make([]string, len(in.Heartbeats))
+	var longest int64
+	for i, h := range in.Heartbeats {
+		budget := int64((h.Every + h.Grace) / time.Second)
+		longest = max(longest, budget)
+		rows[i] = "(" + sqlQuote(h.Name) + ", " + strconv.FormatInt(budget, 10) + ")"
+		names[i] = sqlQuote(h.Name)
+	}
+	// The lookback holds every budget, plus an hour so a check-in at the
+	// edge of the longest is still seen.
+	lookback := longest + 3600
+	return fmt.Sprintf(`SELECT heartbeat,
+       if(ok_at < now() - toIntervalSecond(budget), 'missed', 'failed') AS reason,
+       least(dateDiff('second', ok_at, now()), %[1]d) AS value
+FROM (
+    SELECT h.heartbeat AS heartbeat, h.budget AS budget,
+           ifNull(c.last_ok, toDateTime64(0, 9)) AS ok_at,
+           ifNull(c.last_error, toDateTime64(0, 9)) AS error_at
+    FROM (
+        SELECT tupleElement(d, 1) AS heartbeat, tupleElement(d, 2) AS budget
+        FROM (SELECT arrayJoin([%[2]s]) AS d)
+    ) AS h
+    LEFT JOIN (
+        SELECT LogAttributes[%[3]s] AS name,
+               maxIf(Timestamp, LogAttributes[%[4]s] = %[5]s) AS last_ok,
+               maxIf(Timestamp, LogAttributes[%[4]s] = %[6]s) AS last_error
+        FROM otel_logs
+        WHERE Timestamp >= now() - INTERVAL %[1]d SECOND
+          AND LogAttributes[%[3]s] IN (%[7]s)
+          AND ResourceAttributes['deployment.environment.name'] = %[8]s
+        GROUP BY name
+    ) AS c ON c.name = h.heartbeat
+)
+WHERE ok_at < now() - toIntervalSecond(budget) OR error_at > ok_at
+ORDER BY heartbeat`, lookback, strings.Join(rows, ", "), sqlQuote(CheckinNameAttr), sqlQuote(CheckinStatusAttr),
+		sqlQuote(CheckinOK), sqlQuote(CheckinError), strings.Join(names, ", "), sqlQuote(env))
 }

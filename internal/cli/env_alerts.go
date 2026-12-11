@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/config"
@@ -23,6 +24,32 @@ type AlertsEntity struct {
 	// Receivers are the local stack's (forge.AlertReceiver); a hosted env's
 	// receivers live in the control plane.
 	Receivers []AlertReceiverEntity `json:"receivers"`
+	// Heartbeats are the env's check-in monitors (forge.Heartbeat).
+	Heartbeats []AlertHeartbeatEntity `json:"heartbeats,omitempty"`
+}
+
+// AlertHeartbeatEntity is one forge.Heartbeat: durations as KCL checked them.
+type AlertHeartbeatEntity struct {
+	Name  string `json:"name"`
+	Every string `json:"every"`
+	Grace string `json:"grace"`
+}
+
+// alertHeartbeats parses the env's heartbeats' durations.
+func alertHeartbeats(decl *AlertsEntity) ([]obsdash.AlertHeartbeat, error) {
+	var out []obsdash.AlertHeartbeat
+	for _, h := range decl.Heartbeats {
+		every, err := time.ParseDuration(h.Every)
+		if err != nil {
+			return nil, fmt.Errorf("observability.alerts: heartbeat %q: every: %w", h.Name, err)
+		}
+		grace, err := time.ParseDuration(h.Grace)
+		if err != nil {
+			return nil, fmt.Errorf("observability.alerts: heartbeat %q: grace: %w", h.Name, err)
+		}
+		out = append(out, obsdash.AlertHeartbeat{Name: h.Name, Every: every, Grace: grace})
+	}
+	return out, nil
 }
 
 // AlertReceiverEntity is one forge.AlertReceiver.
@@ -110,6 +137,10 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 	}
 	uptimeChecks := uptimeCheckNames(e)
 	telemetryTargets := obsdash.AlertTelemetryTargetsOf(e.Telemetry)
+	heartbeats, err := alertHeartbeats(decl)
+	if err != nil {
+		return nil, nil, err
+	}
 	remediation, policies := remediationAlerting(e)
 	var clusters []string
 	for _, p := range policies {
@@ -135,14 +166,15 @@ func resolveShapeAlerts(ctx context.Context, warn io.Writer, projectDir, envName
 		in.TelemetryTargets = telemetryTargets
 		in.Remediation = remediation
 		in.RemediationClusters = clusters
+		in.Heartbeats = heartbeats
 		if defaults, _, err = obsdash.ResolveAlertDefaultsFor(in, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
-	} else if len(uptimeChecks) > 0 || len(telemetryTargets) > 0 || remediation {
-		// No generated defaults (a static site writes none), but the uptime,
-		// declared-telemetry and remediation defaults read only the env's own
-		// render.
-		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters}, envName, tuning, disabled); err != nil {
+	} else if len(uptimeChecks) > 0 || len(telemetryTargets) > 0 || remediation || len(heartbeats) > 0 {
+		// No generated defaults (a static site, an app forge only monitors),
+		// but the uptime, declared-telemetry, remediation and heartbeat
+		// defaults read only the env's own render.
+		if defaults, _, err = obsdash.ResolveEnvAlertDefaultsFor(obsdash.AlertInput{UptimeChecks: uptimeChecks, TelemetryTargets: telemetryTargets, Remediation: remediation, RemediationClusters: clusters, Heartbeats: heartbeats}, envName, tuning, disabled); err != nil {
 			return nil, nil, err
 		}
 	}

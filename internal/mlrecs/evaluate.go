@@ -82,6 +82,9 @@ var rules = []rule{
 	{Rule{ID: "accel-unallocated", Severity: SeverityLow,
 		Detects: "Ready, schedulable nodes with allocatable accelerators and no pod requesting them, at snapshot time.",
 		Fix:     "If it lasts, scale the pool down with its autoscaler."}, ruleUnallocated},
+	{Rule{ID: "spares-depleted", Severity: SeverityMedium,
+		Detects: "A forge.Spares placeholder Deployment (labelled forge.dev/spare=true) wants replicas and has none ready.",
+		Fix:     "Return the consumed nodes or raise the queue's quota so the placeholders are admitted again."}, ruleSparesDepleted},
 	{Rule{ID: "image-not-warm", Severity: SeverityLow,
 		Detects: "An accelerator image present in node.status.images on some nodes of a pool and absent on others.",
 		Fix:     "Pre-pull it (a pre-pull DaemonSet, kube-fledged) or bake it into the node image."}, ruleImageNotWarm},
@@ -215,7 +218,14 @@ type evalCtx struct {
 }
 
 func newEvalCtx(s *mldiscover.Snapshot, inv *mldiscover.Inventory) *evalCtx {
-	c := &evalCtx{s: s, inv: inv, nodes: map[string]*corev1.Node{}, accelPods: mldiscover.AcceleratorPods(s)}
+	c := &evalCtx{s: s, inv: inv, nodes: map[string]*corev1.Node{}}
+	// A spare placeholder is not a workload: its pause image is not a run
+	// image and its held accelerators are idle on purpose.
+	for _, p := range mldiscover.AcceleratorPods(s) {
+		if p.Labels[LabelSpare] != "true" {
+			c.accelPods = append(c.accelPods, p)
+		}
+	}
 	for i := range s.Nodes {
 		c.nodes[s.Nodes[i].Name] = &s.Nodes[i]
 	}

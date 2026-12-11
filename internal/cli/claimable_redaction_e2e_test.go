@@ -93,7 +93,7 @@ func TestClaimableDeploy_ClaimLinkIsNeverPersistedOrUploaded(t *testing.T) {
 				runErr = cmd.ExecuteContext(context.Background())
 			})
 			if runErr != nil {
-				t.Fatalf("deploy: %v\nstdout:\n%s\nstderr:\n%s", runErr, stdout, stderr)
+				t.Fatalf("deploy: %v\nstdout:\n%s\nstderr:\n%s\ndeploy failed: %v", runErr, stdout, stderr, runErr)
 			}
 			// The person who ran it is shown the link.
 			if !strings.Contains(stdout+stderr, claimRedactionToken) {

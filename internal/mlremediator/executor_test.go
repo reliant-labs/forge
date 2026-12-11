@@ -3,6 +3,7 @@ package mlremediator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,13 @@ func (s *stubCP) handler(t *testing.T) http.Handler {
 			var req exchangeRequest
 			_ = json.Unmarshal(body, &req)
 			s.exchanges = append(s.exchanges, req)
+			// control-plane#4871 binds the exchange to an org: it refuses
+			// one that names none.
+			if req.OrgID == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"org_id is required"}`))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_x", "expiresAt": time.Now().Add(15 * time.Minute), "orgId": "org-1"})
 		case "/" + procPull:
 			s.auth = append(s.auth, r.Header.Get("Authorization"))
@@ -106,7 +114,7 @@ func newTestExecutor(t *testing.T, cp *stubCP, objs ...runtime.Object) (*Executo
 	p := mlremediate.DefaultPolicy("k3d-x")
 	e := &Executor{Policy: p, Version: "v1.2.3", Identity: "pod-a", Namespace: "forge-ml-remediation",
 		Reader: reader, Kube: kube, Log: logr.Discard(),
-		CP:  &Client{BaseURL: srv.URL, ClusterID: "gpu", TokenPath: tok, KeyPath: filepath.Join(dir, "absent")},
+		CP:  &Client{BaseURL: srv.URL, OrgID: "org-1", ClusterID: "gpu", TokenPath: tok, KeyPath: filepath.Join(dir, "absent")},
 		Now: func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) }}
 	if err := e.Init(context.Background()); err != nil {
 		t.Fatal(err)
@@ -140,7 +148,7 @@ func TestPlanOnce_RecommendProposesAndRecordsOnlyEvents(t *testing.T) {
 		t.Errorf("provider = %s, want control-plane#4871's name", ProviderClusterServiceAccount)
 	}
 	if len(cp.exchanges) != 1 || cp.exchanges[0].Provider != ProviderClusterServiceAccount || cp.exchanges[0].IDToken != "sa-jwt" ||
-		cp.exchanges[0].ClusterID != "gpu" || len(cp.exchanges[0].Scopes) != 1 || cp.exchanges[0].Scopes[0] != "ml:remediate" {
+		cp.exchanges[0].OrgID != "org-1" || cp.exchanges[0].ClusterID != "gpu" || len(cp.exchanges[0].Scopes) != 1 || cp.exchanges[0].Scopes[0] != "ml:remediate" {
 		t.Errorf("exchange = %+v", cp.exchanges)
 	}
 	for _, a := range cp.auth {
@@ -156,9 +164,18 @@ func TestPlanOnce_RecommendProposesAndRecordsOnlyEvents(t *testing.T) {
 		}
 	}
 	evs, _ := kube.CoreV1().Events("").List(ctx, metav1.ListOptions{})
-	// cordon on the node; replace and resume on the node and the JobSet.
-	if len(evs.Items) != 5 {
-		t.Errorf("events = %d, want 5", len(evs.Items))
+	// cordon on the node; replace and resume on the node and the JobSet;
+	// and each one's replayable copy on the Lease, in the executor's
+	// namespace only.
+	if len(evs.Items) != 8 {
+		t.Errorf("events = %d, want 8", len(evs.Items))
+	}
+	for _, ev := range evs.Items {
+		replayable := ev.Annotations[AnnotationReport] != ""
+		if replayable != (ev.Namespace == "forge-ml-remediation") || replayable != (ev.InvolvedObject.Kind == "Lease") {
+			t.Errorf("event %s/%s on %s: replayable=%v, want the replayable copy only on the Lease in the executor's namespace",
+				ev.Namespace, ev.Name, ev.InvolvedObject.Kind, replayable)
+		}
 	}
 
 	// A second plan of the same situation reports nothing new.
@@ -182,7 +199,7 @@ func TestReplay_ReusesOccurrenceIDs(t *testing.T) {
 		Transition: TransitionFailed, OccurrenceID: "8c1e0f3e-occ", Reason: "stale", At: e.now()}
 	e.Emit(ctx, failed)
 
-	e2 := &Executor{Policy: e.Policy, Reader: e.Reader, Kube: kube, CP: e.CP, Log: logr.Discard(), Now: e.Now}
+	e2 := &Executor{Policy: e.Policy, Namespace: e.Namespace, Reader: e.Reader, Kube: kube, CP: e.CP, Log: logr.Discard(), Now: e.Now}
 	if err := e2.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +235,96 @@ func TestReplay_ReusesOccurrenceIDs(t *testing.T) {
 	}
 	if got != 1 {
 		t.Errorf("replayed report sent %d times, want 1", got)
+	}
+}
+
+// Events outside the executor's namespace are writable by tenants (an
+// identity that may create Events in its workload namespace, or in
+// "default" where Node Events land), so replay ignores them however
+// faithfully they copy the executor's source and annotations: a forged
+// applied report would otherwise be forwarded under the executor's
+// credential and counted in its budget history.
+func TestReplay_IgnoresForgedEventsOutsideItsNamespace(t *testing.T) {
+	ctx := context.Background()
+	kube := kubefake.NewSimpleClientset()
+	rec := Recorder{Kube: kube, Namespace: "forge-ml-remediation"}
+	genuine := Report{Action: mlremediate.Action{ID: "act-genuine", Do: "cordon_node", Subject: mlremediate.Subject{Kind: "Node", Name: "a"}},
+		Transition: TransitionProposed, OccurrenceID: OccurrenceOnce, At: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+	if err := rec.Record(ctx, genuine); err != nil {
+		t.Fatal(err)
+	}
+	forge := func(ns, name string, involved corev1.ObjectReference) {
+		t.Helper()
+		forged := genuine
+		forged.Action.ID, forged.Transition = "act-forged-"+name, TransitionApplied
+		body, _ := json.Marshal(forged)
+		ev := &corev1.Event{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Annotations: map[string]string{
+				AnnotationReport: string(body), AnnotationTransition: TransitionApplied, AnnotationOccurrence: "occ"}},
+			InvolvedObject: involved, Reason: EventReason, Source: corev1.EventSource{Component: EventSource},
+			ReportingController: "forge.dev/" + EventSource, ReportingInstance: EventSource,
+		}
+		if _, err := kube.CoreV1().Events(ns).Create(ctx, ev, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease := corev1.ObjectReference{Kind: "Lease", Name: LeaseName, Namespace: "forge-ml-remediation", APIVersion: "coordination.k8s.io/v1"}
+	forge("research", "workload-ns", corev1.ObjectReference{Kind: "JobSet", Name: "train", Namespace: "research"})
+	forge("research", "workload-ns-claims-lease", lease)
+	forge("default", "default-ns", corev1.ObjectReference{Kind: "Node", Name: "a"})
+	forge("default", "default-ns-claims-lease", lease)
+	// Even in the executor's namespace, only an Event on its Lease is a
+	// replayable copy.
+	forge("forge-ml-remediation", "own-ns-not-lease", corev1.ObjectReference{Kind: "Pod", Name: "x", Namespace: "forge-ml-remediation"})
+
+	rs, err := rec.Replay(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || rs[0].Key() != genuine.Key() {
+		t.Fatalf("replay = %+v, want only the genuine report", rs)
+	}
+	for _, act := range kube.Actions() {
+		if act.GetVerb() == "list" && act.GetNamespace() != "forge-ml-remediation" {
+			t.Errorf("replay listed events in namespace %q, want only the executor's", act.GetNamespace())
+		}
+	}
+}
+
+// Without its namespace the recorder neither writes a replayable copy nor
+// replays: an empty namespace would list every namespace's Events.
+func TestRecorder_RefusesAnEmptyNamespace(t *testing.T) {
+	ctx := context.Background()
+	kube := kubefake.NewSimpleClientset()
+	rec := Recorder{Kube: kube}
+	r := Report{Action: mlremediate.Action{ID: "act-1", Do: "cordon_node", Subject: mlremediate.Subject{Kind: "Node", Name: "a"}},
+		Transition: TransitionProposed, OccurrenceID: OccurrenceOnce}
+	if err := rec.Record(ctx, r); !errors.Is(err, errNoNamespace) {
+		t.Errorf("Record without a namespace = %v, want errNoNamespace", err)
+	}
+	if _, err := rec.Replay(ctx); !errors.Is(err, errNoNamespace) {
+		t.Errorf("Replay without a namespace = %v, want errNoNamespace", err)
+	}
+	if n := len(kube.Actions()); n != 0 {
+		t.Errorf("the recorder called the API %d times without a namespace", n)
+	}
+}
+
+// A control plane configured without the org fails before the exchange
+// with an error naming the fix; it sends nothing the server would refuse.
+func TestClient_RefusesTheExchangeWithoutAnOrg(t *testing.T) {
+	cp := &stubCP{}
+	srv := httptest.NewServer(cp.handler(t))
+	defer srv.Close()
+	tok := filepath.Join(t.TempDir(), "token")
+	_ = os.WriteFile(tok, []byte("sa-jwt"), 0o600)
+	c := &Client{BaseURL: srv.URL, OrgID: "  ", ClusterID: "gpu", TokenPath: tok}
+	_, err := c.Pull(context.Background(), "", ExecutorInfo{})
+	if !errors.Is(err, ErrNoOrg) || !strings.Contains(err.Error(), "org_id") {
+		t.Fatalf("pull without an org = %v, want ErrNoOrg naming org_id", err)
+	}
+	if len(cp.exchanges) != 0 || len(cp.pulls) != 0 {
+		t.Errorf("sent %d exchanges and %d pulls without an org", len(cp.exchanges), len(cp.pulls))
 	}
 }
 

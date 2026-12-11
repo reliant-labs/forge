@@ -148,6 +148,10 @@ func (e *ConnectError) Error() string {
 // ErrOffline is returned when no control plane is configured.
 var ErrOffline = errors.New("no control plane configured (FORGE_CONTROL_PLANE_URL is empty)")
 
+// ErrNoOrg is returned when a control plane is configured without the org
+// its workload-identity exchange names (control-plane#4871 requires it).
+var ErrNoOrg = errors.New("FORGE_ORG_ID is empty: the control plane's token exchange needs the org; set org_id on forge.RemediationExecutor (`forge cloud cluster list --json` shows it)")
+
 // Client talks to the control plane. An empty BaseURL is offline: every
 // call returns ErrOffline, and the executor keeps its in-cluster duties.
 type Client struct {
@@ -225,6 +229,9 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 	if c.token != "" && time.Until(c.expires) > time.Minute {
 		return c.token, nil
 	}
+	if strings.TrimSpace(c.OrgID) == "" {
+		return "", ErrNoOrg
+	}
 	sa, err := os.ReadFile(c.TokenPath)
 	if err != nil {
 		return "", fmt.Errorf("read the projected ServiceAccount token: %w", err)
@@ -241,9 +248,6 @@ func (c *Client) bearer(ctx context.Context) (string, error) {
 	c.token, c.expires = out.Token, out.ExpiresAt
 	if c.expires.IsZero() {
 		c.expires = time.Now().Add(5 * time.Minute)
-	}
-	if c.OrgID == "" {
-		c.OrgID = out.OrgID
 	}
 	return c.token, nil
 }

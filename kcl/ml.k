@@ -9,6 +9,7 @@ Forge KCL — the ML stack of a cluster you run
     forge.RecommendationDecision  a dismissed recommendation, reasoned and expiring
     forge.Remediation             opt-in node remediation for the cluster's runs (recommend)
     forge.RemediationRule         one trigger and the actions it proposes
+    forge.Spares                  hot spare nodes: Kueue placeholders or tainted standby nodes
 
 The policy the types encode: discover, then adopt, then install only what is
 missing. `forge ml discover` reads the cluster with your kube context
@@ -393,6 +394,7 @@ schema RemediationExecutor:
         executor = forge.RemediationExecutor {
             image = "registry.acme.internal/forge-ml-remediator@sha256:..."   # a mirror
             namespace = "forge-ml-remediation"
+            org_id = "org_123"   # required with a control_plane
         }
 
     In `recommend` it holds read-only permissions and writes nothing but
@@ -406,7 +408,9 @@ schema RemediationExecutor:
     # The control-plane organization id the executor names in its token
     # exchange (FORGE_ORG_ID). forge cannot know it at render time (the org
     # is a property of a credential, not of the declaration), so it is
-    # declared here; `forge cloud cluster list --json` shows it.
+    # declared here; `forge cloud cluster list --json` shows it. Required
+    # when the Bundle declares a control_plane: the exchange refuses an
+    # executor that names no org.
     org_id: str = ""
     namespace: str = "forge-ml-remediation"
     replicas: int = 2
@@ -496,7 +500,9 @@ schema Remediation:
     # The in-cluster executor: rendered by default (True) in every mode but
     # "off"; False opts out (proposals then come from the control plane's
     # planner alone); a forge.RemediationExecutor overrides its image,
-    # namespace, replicas or resources.
+    # namespace, replicas or resources. In an env that declares a
+    # control_plane the executor reports to it, which needs the org: there
+    # it renders only when declared as forge.RemediationExecutor {org_id}.
     executor: RemediationExecutor | bool = True
 
     check:
@@ -526,15 +532,19 @@ _ml_remediation_stacks = lambda stacks: [any] -> [any] {
 }
 
 # The executor of a remediation stack: its RemediationExecutor, or None when
-# it is not rendered (mode off, executor = False, or no image to run).
-_ml_remediation_executor = lambda s: any -> any {
-    _e = s.remediation.executor if typeof(s.remediation.executor) == "RemediationExecutor" else (RemediationExecutor {} if s.remediation.executor else None)
+# it is not rendered (mode off, executor = False, or no image to run). `cp`
+# is whether the env declares a control plane: the implied executor
+# (executor = True) renders only without one, because the control plane's
+# token exchange needs an org_id that only a declared RemediationExecutor
+# carries (a declared one without it is refused at render).
+_ml_remediation_executor = lambda s: any, cp: bool -> any {
+    _e = s.remediation.executor if typeof(s.remediation.executor) == "RemediationExecutor" else (RemediationExecutor {} if s.remediation.executor and not cp else None)
     _e if _e and _e.image and s.remediation.mode != "off" else None
 }
 
 # The stacks whose executor renders.
-_ml_remediation_executor_stacks = lambda stacks: [any] -> [any] {
-    [s for s in _ml_remediation_stacks(stacks) if _ml_remediation_executor(s)]
+_ml_remediation_executor_stacks = lambda stacks: [any], cp: bool -> [any] {
+    [s for s in _ml_remediation_stacks(stacks) if _ml_remediation_executor(s, cp)]
 }
 
 # The ConfigMap name and component label of a remediation policy.
@@ -597,6 +607,247 @@ _ml_remediation_render = lambda stacks: [any] -> [any] {
         "signal_max_age": s.remediation.signal_max_age
         "notify": s.remediation.notify
     } for s in stacks if s.remediation]
+}
+
+schema Spares:
+    """Hot spare nodes the stack's runs restart onto (decision 29 of
+    docs/proposals/reliant-for-ml.md; docs/proposals/ml-remediation.md §5).
+    Set on `MLStack.spares`. Exactly one of `queue` or `standby_selector`.
+
+    A Kueue spare (`queue`) holds `nodes` whole nodes with low-priority
+    placeholder pods admitted through the queue's LocalQueue:
+
+        spares = [forge.Spares {queue = "h100-research", nodes = 2, gpus_per_node = 8}]
+
+    It needs the stack's `queue` slot to be Kueue (adopted or installed)
+    with Kueue's `pod` and `deployment` integrations on: the chart's
+    default, but not forge's TestedCharts values, which name only the
+    training frameworks; an Install that lists frameworks without both is
+    refused (an Adopt's config is not visible to the render), and a
+    LocalQueue named `queue` in `queue_namespace` (default: the stack's
+    ClusterTarget namespace), which the team declares. forge renders, on
+    the stack's cluster:
+
+      * the WorkloadPriorityClass and pod PriorityClass `forge-ml-spare`
+        (kueue.x-k8s.io/v1beta2, the only version Kueue 0.21.0 serves;
+        value ML_SPARE_PRIORITY, the pod class preemptionPolicy Never), so
+        Kueue admits a placeholder only in quota and kube-scheduler preempts
+        it for any run's pod. `priority_class` names your own pod class
+        instead (forge then renders no PriorityClass);
+      * the Deployment `forge-ml-spare-<queue>` of `nodes` replicas, labelled
+        `kueue.x-k8s.io/queue-name: <queue>` (Kueue's deployment integration
+        admits each pod as its own workload). Each pod is labelled
+        `forge.dev/spare: "true"`, has required anti-affinity on
+        kubernetes.io/hostname (one per node), the node_selector of the
+        stack's Accelerators, and a pause container requesting a whole
+        node's accelerators: `gpus_per_node` × the Accelerators `resource`
+        (the KCL cannot read a node's capacity, so it is declared). The
+        stack declares exactly one Accelerators for a Kueue spare;
+      * with `prepull`, `image` (the run image, by digest) mounted as an
+        image volume, which pulls it onto the node without running it
+        (Kubernetes 1.35+ with containerd 2.1+). `image_volume = False`
+        pulls it with an init container running `true` instead, for an
+        older cluster (the image then needs a `true` on its PATH that
+        works as non-root UID 65535 with all capabilities dropped).
+
+    When a run's pod is deleted on a bad node, its replacement preempts a
+    placeholder and binds in seconds; the Deployment re-creates the
+    placeholder, which stays Pending until capacity returns.
+
+    A standby spare (`standby_selector`) renders nothing onto a node and
+    manages no taint: the team keeps the selected nodes tainted
+    `forge.dev/spare=standby:NoSchedule` (its node pool config), and the
+    remediation executor removes the taint from one on `replace`.
+
+    Both render one `output.ml_spares` entry, every key always present,
+    keys only ever added:
+
+        {"cluster", "kind": "kueue" | "standby", "queue", "namespace",
+         "selector", "nodes", "prepull", "image"}
+    """
+    queue?: str
+    standby_selector?: {str:str}
+    nodes: int
+    prepull: bool = False
+    # The run image to pre-pull, by digest.
+    image?: str
+    # The pull path: an image volume (the default) or an init container
+    # running `true`.
+    image_volume: bool = True
+    # A whole node's accelerators: what each placeholder requests.
+    gpus_per_node?: int
+    # The namespace of the queue's LocalQueue, where the placeholders run.
+    queue_namespace?: str
+    # The pod PriorityClass name; the default is forge's own.
+    priority_class?: str
+
+    check:
+        (1 if queue else 0) + (1 if standby_selector else 0) == 1, \
+            "Spares declares both or neither of queue and standby_selector: exactly one. queue for Kueue placeholders, standby_selector for tainted standby nodes"
+        nodes >= 1, \
+            "Spares nodes ${nodes} must be 1 or more"
+        not queue or regex.match(queue, _ML_KIND_RE), \
+            "Spares queue '${queue}' must be a LocalQueue name (an RFC-1123 label)"
+        not standby_selector or all k, v in standby_selector { k and v }, \
+            "Spares standby_selector keys and values must be non-empty"
+        not prepull or image, \
+            "Spares prepull needs image: the run image to pre-pull, by digest (\"repo/train@sha256:...\")"
+        not image or "@sha256:" in image, \
+            "Spares image '${image}' must name a digest (\"repo/train@sha256:...\")"
+        not queue or gpus_per_node, \
+            "Spares queue '${queue}' needs gpus_per_node: each placeholder requests a whole node's accelerators"
+        not gpus_per_node or gpus_per_node >= 1, \
+            "Spares gpus_per_node ${gpus_per_node} must be 1 or more"
+        not standby_selector or not prepull, \
+            "Spares standby_selector cannot prepull: forge renders nothing onto a standby node. Pre-pull with the node pool's image config"
+        not queue_namespace or regex.match(queue_namespace, _ML_KIND_RE), \
+            "Spares queue_namespace '${queue_namespace}' must be a namespace name (an RFC-1123 label)"
+
+# The priority of a spare placeholder: lowest, under every run's.
+ML_SPARE_PRIORITY: int = -1000000
+# The WorkloadPriorityClass and default PriorityClass name of spares.
+ML_SPARE_PRIORITY_CLASS: str = "forge-ml-spare"
+ML_SPARE_COMPONENT: str = "ml-spare"
+# The label every placeholder pod carries; accel-idle skips it.
+ML_SPARE_LABEL: str = "forge.dev/spare"
+# The taint a standby spare carries; the executor removes it on replace.
+ML_SPARE_STANDBY_TAINT: str = "forge.dev/spare=standby:NoSchedule"
+_ML_SPARE_PAUSE_IMAGE: str = "registry.k8s.io/pause:3.10"
+
+_ml_spare_ns = lambda s: any, sp: any -> str {
+    sp.queue_namespace or s.cluster.namespace
+}
+
+# The Kueue integrations a forge.Install of Kueue sets in its structured
+# values (managerConfig.structuredOverrides.integrations.frameworks), or
+# None when it sets none (the chart's default enables pod and deployment).
+_ml_kueue_frameworks = lambda q: any -> any {
+    _v = q.chart.values if typeof(q) == "Install" and q.chart else {}
+    _m = _v.managerConfig if "managerConfig" in _v and typeof(_v.managerConfig) == "dict" else {}
+    _o = _m.structuredOverrides if "structuredOverrides" in _m and typeof(_m.structuredOverrides) == "dict" else {}
+    _i = _o.integrations if "integrations" in _o and typeof(_o.integrations) == "dict" else {}
+    _i.frameworks if "frameworks" in _i else None
+}
+
+# The stacks with at least one Kueue spare.
+_ml_spare_stacks = lambda stacks: [any] -> [any] {
+    [s for s in stacks if len([sp for sp in s.spares if sp.queue]) > 0]
+}
+
+_ml_spare_labels = lambda s: any, owner: str, part_of: str -> {str:str} {
+    {
+        "app.kubernetes.io/managed-by" = "forge"
+        "app.kubernetes.io/part-of" = part_of
+        "forge.dev/component-owner" = owner
+        "forge.dev/component" = ML_SPARE_COMPONENT
+        "forge.dev/cluster" = s.cluster.cluster
+    }
+}
+
+# The Kueue spares' objects on each stack's cluster (see Spares): one
+# WorkloadPriorityClass and pod PriorityClass per cluster, and a
+# Deployment per spare.
+_ml_spare_manifests = lambda stacks: [any], owner: str, part_of: str -> [any] {
+    [{
+        apiVersion = "kueue.x-k8s.io/v1beta2"
+        kind = "WorkloadPriorityClass"
+        metadata = {name = ML_SPARE_PRIORITY_CLASS, labels = _ml_spare_labels(s, owner, part_of)}
+        value = ML_SPARE_PRIORITY
+        description = "forge hot spare placeholders: admitted only in quota no run needs"
+    } for s in _ml_spare_stacks(stacks)] \
+    + [{
+        apiVersion = "scheduling.k8s.io/v1"
+        kind = "PriorityClass"
+        metadata = {name = ML_SPARE_PRIORITY_CLASS, labels = _ml_spare_labels(s, owner, part_of)}
+        value = ML_SPARE_PRIORITY
+        preemptionPolicy = "Never"
+        globalDefault = False
+        description = "forge hot spare placeholders: preempted by any run's pod"
+    } for s in _ml_spare_stacks(stacks) if any sp in s.spares { sp.queue and not sp.priority_class }] \
+    + [_ml_spare_deployment(s, sp, _ml_spare_labels(s, owner, part_of)) for s in stacks for sp in s.spares if sp.queue]
+}
+
+_ml_spare_deployment = lambda s: any, sp: any, labels: {str:str} -> any {
+    _name = "forge-ml-spare-${sp.queue}"
+    _acc = s.accelerators[0]
+    _pod = {"app.kubernetes.io/name" = _name, "forge.dev/spare" = "true"}
+    _kueue = {"kueue.x-k8s.io/queue-name" = sp.queue, "kueue.x-k8s.io/priority-class" = ML_SPARE_PRIORITY_CLASS}
+    _vol = sp.prepull and sp.image_volume
+    _init = sp.prepull and not sp.image_volume
+    _req = {"${_acc.resource}" = str(sp.gpus_per_node)}
+    {
+        apiVersion = "apps/v1"
+        kind = "Deployment"
+        metadata = {
+            name = _name
+            namespace = _ml_spare_ns(s, sp)
+            labels = labels | _pod | _kueue
+        }
+        spec = {
+            replicas = sp.nodes
+            # Release held GPUs and anti-affinity slots before replacing spares.
+            strategy = {type = "Recreate"}
+            selector = {matchLabels = _pod}
+            template = {
+                metadata = {labels = _pod | _kueue}
+                spec = {
+                    priorityClassName = sp.priority_class or ML_SPARE_PRIORITY_CLASS
+                    terminationGracePeriodSeconds = 0
+                    automountServiceAccountToken = False
+                    if _acc.node_selector:
+                        nodeSelector = _acc.node_selector
+                    affinity = {podAntiAffinity = {requiredDuringSchedulingIgnoredDuringExecution = [{
+                        labelSelector = {matchLabels = _pod}
+                        topologyKey = "kubernetes.io/hostname"
+                    }]}}
+                    if _init:
+                        initContainers = [{
+                            name = "prepull"
+                            image = sp.image
+                            imagePullPolicy = "IfNotPresent"
+                            command = ["true"]
+                            securityContext = {
+                                runAsNonRoot = True
+                                runAsUser = 65535
+                                allowPrivilegeEscalation = False
+                                capabilities = {drop = ["ALL"]}
+                                seccompProfile = {type = "RuntimeDefault"}
+                            }
+                        }]
+                    containers = [{
+                        name = "pause"
+                        image = _ML_SPARE_PAUSE_IMAGE
+                        resources = {requests = _req, limits = _req}
+                        securityContext = {
+                            runAsNonRoot = True
+                            runAsUser = 65535
+                            allowPrivilegeEscalation = False
+                            capabilities = {drop = ["ALL"]}
+                            seccompProfile = {type = "RuntimeDefault"}
+                        }
+                        if _vol:
+                            volumeMounts = [{name = "prepull", mountPath = "/prepull", readOnly = True}]
+                    }]
+                    if _vol:
+                        volumes = [{name = "prepull", image = {reference = sp.image, pullPolicy = "IfNotPresent"}}]
+                }
+            }
+        }
+    }
+}
+
+# output.ml_spares (see Spares): one entry per declared spare.
+_ml_spares_render = lambda stacks: [any] -> [any] {
+    [{
+        "cluster": s.cluster.cluster
+        "kind": "kueue" if sp.queue else "standby"
+        "queue": sp.queue or ""
+        "namespace": _ml_spare_ns(s, sp) if sp.queue else ""
+        "selector": sp.standby_selector or {}
+        "nodes": sp.nodes
+        "prepull": sp.prepull
+        "image": sp.image or ""
+    } for s in stacks for sp in s.spares]
 }
 
 schema MLStack:
@@ -695,7 +946,10 @@ schema MLStack:
         `forge-ml-remediation` in `manifests` (see Remediation);
       * `output.ml_remediation`, one forge.dev/ml-remediation/v1 policy
         document per stack that declares `remediation` (see Remediation);
-        absent when none does.
+        absent when none does;
+      * each Kueue `spares` entry: its placeholder Deployment and the
+        `forge-ml-spare` priority classes in `manifests`, and every entry
+        in `output.ml_spares` (see Spares); absent when none is declared.
     """
     # Where the stack lives. `cluster` is the kube context.
     cluster: ClusterTarget
@@ -716,8 +970,19 @@ schema MLStack:
     # Opt-in node remediation for the cluster's runs (forge.Remediation):
     # recommend-only in this release, rendered as output.ml_remediation.
     remediation?: Remediation
+    # Hot spares the runs restart onto (forge.Spares), rendered as Kueue
+    # placeholders or recorded as standby nodes, and as output.ml_spares.
+    spares: [Spares] = []
 
     check:
+        all sp in spares { not sp.queue or (queue and queue.kind == "kueue") }, \
+            "MLStack '${cluster.cluster}' declares Spares queue ${[sp.queue for sp in spares if sp.queue]} but its queue slot is not Kueue: a Kueue spare needs queue = forge.Adopt {kind = \"kueue\"} or forge.Install {kind = \"kueue\"}. Without Kueue, declare forge.Spares {standby_selector = {...}} on nodes tainted forge.dev/spare=standby:NoSchedule"
+        not any sp in spares { sp.queue } or _ml_kueue_frameworks(queue) == None or ("pod" in _ml_kueue_frameworks(queue) and "deployment" in _ml_kueue_frameworks(queue)), \
+            "MLStack '${cluster.cluster}' declares a Kueue spare but its Kueue Install sets integrations.frameworks without \"pod\" and \"deployment\": Kueue then ignores the placeholder Deployment and it holds a node outside quota. Add both to frameworks"
+        all sp in spares { not sp.queue or len(accelerators) == 1 }, \
+            "MLStack '${cluster.cluster}' declares a Kueue spare with ${len(accelerators)} Accelerators: declare exactly one forge.Accelerators, whose resource each placeholder requests"
+        len(_duplicates([sp.queue for sp in spares if sp.queue])) == 0, \
+            "MLStack '${cluster.cluster}' declares spares for queue ${_duplicates([sp.queue for sp in spares if sp.queue])} twice: one forge.Spares per queue. Raise its nodes"
         all k in observed { regex.match(k, _ML_KIND_RE) }, \
             "MLStack '${cluster.cluster}'.observed names ${[k for k in observed if not regex.match(k, _ML_KIND_RE)]}, which are not component kinds (RFC-1123 labels)"
         not observed_at or regex.match(observed_at, _DELIVERY_DATE_RE), \
@@ -819,12 +1084,14 @@ _ml_install_charts = lambda stacks: [any] -> [any] {
 # "<cluster>/<namespace>" pairs the env already renders or declares, and
 # Kubernetes' own namespaces are never rendered. Labelled with the component
 # owner and never pruned: a namespace may hold more than the chart, and
-# deleting it deletes everything in it.
-_ml_namespaces = lambda stacks: [any], owner: str, rendered: [str] -> [any] {
+# deleting it deletes everything in it. `cp` is whether the env declares a
+# control plane (_ml_remediation_executor).
+_ml_namespaces = lambda stacks: [any], owner: str, rendered: [str], cp: bool -> [any] {
     _want = {"${_eso_context(x.chart)}/${x.chart.namespace}": [_eso_context(x.chart), x.chart.namespace] \
         for x in _ml_install_charts(stacks) if x.chart.delivery == "bundle"} \
         | {"${s.cluster.cluster}/${s.cluster.namespace}": [s.cluster.cluster, s.cluster.namespace] for s in _ml_remediation_stacks(stacks)} \
-        | {"${s.cluster.cluster}/${_ml_remediation_executor(s).namespace}": [s.cluster.cluster, _ml_remediation_executor(s).namespace] for s in _ml_remediation_executor_stacks(stacks)}
+        | {"${s.cluster.cluster}/${_ml_remediation_executor(s, cp).namespace}": [s.cluster.cluster, _ml_remediation_executor(s, cp).namespace] for s in _ml_remediation_executor_stacks(stacks, cp)} \
+        | {"${s.cluster.cluster}/${_ml_spare_ns(s, sp)}": [s.cluster.cluster, _ml_spare_ns(s, sp)] for s in stacks for sp in s.spares if sp.queue}
     [{
         apiVersion = "v1"
         kind = "Namespace"
@@ -847,7 +1114,8 @@ _ML_SYSTEM_NAMESPACES: [str] = ["default", "kube-system", "kube-public", "kube-n
 # apply to: targeted contexts.
 _ml_install_contexts = lambda stacks: [any] -> [str] {
     [s.cluster.cluster for s in stacks if len([e for e in _ml_entries(s) if typeof(e.c) == "Install"]) > 0] \
-        + [s.cluster.cluster for s in _ml_remediation_stacks(stacks)]
+        + [s.cluster.cluster for s in _ml_remediation_stacks(stacks)] \
+        + [s.cluster.cluster for s in _ml_spare_stacks(stacks)]
 }
 
 # One component, as output.ml_stacks[].components[] (see MLStack). svc is

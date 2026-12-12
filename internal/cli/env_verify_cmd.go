@@ -348,6 +348,9 @@ type envVerifier struct {
 	liveDiffs   map[string]clusterLiveDiff
 	liveDiffRun bool
 	liveDiffErr error
+	// rel is the promoted release, read once by releaseRecord.
+	rel     *release.Release
+	relRead bool
 }
 
 // expected is the reference forge expects w to run and where that came from:
@@ -415,10 +418,28 @@ func (v *envVerifier) external(w WorkloadEntity) (img, cfg verifyCheck) {
 	if spec.Version == "" {
 		spec.Version = parseImageRef(w.Spec.Image).Tag
 	}
+	// Hooks receive the release's file artifact alongside any image, just as
+	// during deploy. AddressedByVersion decides which identity to compare.
+	spec.Artifact = externalArtifactFor(v.ctx, v.projectDir, w.Name, v.releaseRecord(), v.entities, v.deps.Stderr)
 
 	switch {
 	case w.Runtime.External.Status == nil:
 		img.State, img.Detail = verifyUnverified, "no status hook (forge.OnExternal.status): forge cannot read what is running"
+	case spec.AddressedByVersion():
+		want := spec.Artifact.Version
+		img.Expected = want
+		st, err := v.deps.Hooks.Status(v.ctx, *spec)
+		switch {
+		case err != nil:
+			img.State, img.Detail = verifyError, err.Error()
+		case st.Version == "":
+			img.State, img.Detail = verifyUnverified, "the status hook reported no version; the release identifies "+spec.Artifact.Name+" by version "+want
+		case st.Version == want:
+			img.Running, img.State, img.Detail = st.Version, verifyMatch, "expected "+spec.Artifact.Name+" from promotion "+v.release
+		default:
+			img.Running, img.State = st.Version, verifyDrift
+			img.Detail = fmt.Sprintf("running version %s, expected %s (%s, from promotion %s)", st.Version, want, spec.Artifact.Name, v.release)
+		}
 	default:
 		st, err := v.deps.Hooks.Status(v.ctx, *spec)
 		switch {
@@ -453,6 +474,23 @@ func (v *envVerifier) external(w WorkloadEntity) (img, cfg verifyCheck) {
 		cfg.State, cfg.Detail = verifyMatch, "the plan hook reports no change (exit 0)"
 	}
 	return img, cfg
+}
+
+// releaseRecord is the release the env is promoted to, read once; nil when
+// there is none or it cannot be read (an external workload then has no
+// artifact to compare, and reads as unverified, never as a match).
+func (v *envVerifier) releaseRecord() *release.Release {
+	if v.relRead {
+		return v.rel
+	}
+	v.relRead = true
+	if v.release == "" || v.ledger.Releases == nil {
+		return nil
+	}
+	if rel, err := v.ledger.Releases.Get(v.ctx, v.release); err == nil {
+		v.rel = rel
+	}
+	return v.rel
 }
 
 // cluster checks a forge.OnCluster workload: the running digest off the

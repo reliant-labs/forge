@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -61,6 +63,22 @@ func TestForwarderConfigRendersExports(t *testing.T) {
 // log parsing (never into the config), and a removed export's file is deleted.
 func TestWriteExportCredentials(t *testing.T) {
 	dir := t.TempDir()
+	privateModes := func() {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			return // POSIX permission bits are not enforced on Windows.
+		}
+		base := filepath.Join(dir, clickstack.TelemetryIncludeDir, "exports")
+		for path, want := range map[string]os.FileMode{base: 0o700, filepath.Join(base, "honeycomb"): 0o600, filepath.Join(base, "errors"): 0o600} {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != want {
+				t.Errorf("%s mode = %o, want %o", path, info.Mode().Perm(), want)
+			}
+		}
+	}
 	e := exportsEntities()
 	store := map[string]string{"HONEYCOMB_HEADERS": `{"x-honeycomb-team":"k"}`, "SENTRY_TOKEN": "sentry-token"}
 	changed, err := writeExportCredentials(dir, e, store)
@@ -80,9 +98,26 @@ func TestWriteExportCredentials(t *testing.T) {
 	if got := read("errors"); got != "sentry-token" {
 		t.Errorf("errors credential = %q (no newline may be added)", got)
 	}
+	privateModes()
+	// Simulate files from the older, permissive writer. An unchanged value
+	// must tighten permissions just as rotation does.
+	base := filepath.Join(dir, clickstack.TelemetryIncludeDir, "exports")
+	for _, path := range []string{base, filepath.Join(base, "honeycomb"), filepath.Join(base, "errors")} {
+		if err := os.Chmod(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := writeExportCredentials(dir, e, store); err != nil {
+		t.Fatal(err)
+	}
+	privateModes()
 	store["SENTRY_TOKEN"] = "rotated"
 	if changed, err := writeExportCredentials(dir, e, store); err != nil || !changed {
 		t.Fatalf("a rotated credential: changed=%v err=%v, want a reload", changed, err)
+	}
+	privateModes()
+	if got := read("errors"); got != "rotated" {
+		t.Fatalf("rotated credential = %q", got)
 	}
 	e.Observability.Exports = e.Observability.Exports[:1]
 	if _, err := writeExportCredentials(dir, e, store); err != nil {
@@ -90,6 +125,59 @@ func TestWriteExportCredentials(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, clickstack.TelemetryIncludeDir, "exports", "errors")); !os.IsNotExist(err) {
 		t.Errorf("a removed export's credential file survives: %v", err)
+	}
+}
+
+func TestForwarderComposeUsesCredentialOwner(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no POSIX UID/GID")
+	}
+	groups, err := buildDeployGroups("dev", exportsEntities(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range groups {
+		for _, svc := range group.Services {
+			if svc.Name == "otel-forwarder" {
+				want := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+				if got := svc.Secrets["FORGE_OTEL_USER"]; got != want {
+					t.Fatalf("collector identity = %q, want %q", got, want)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("forwarder was not dispatched")
+}
+
+func TestReconcileLocalExportCredentialsRemovesAll(t *testing.T) {
+	for _, scenario := range []string{"last export", "collector switched", "observability removed", "entities removed"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			e := exportsEntities()
+			if _, err := writeExportCredentials(dir, e, map[string]string{"HONEYCOMB_HEADERS": "{}", "SENTRY_TOKEN": "token"}); err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "last export":
+				e.Observability.Exports = nil
+			case "collector switched":
+				e.Workloads[1].Runtime.Compose.Service = clickstack.Service
+			case "observability removed":
+				e.Observability = nil
+			case "entities removed":
+				e = nil
+			}
+			if changed, err := reconcileLocalExportCredentials(dir, e); err != nil || !changed {
+				t.Fatalf("cleanup: changed=%v err=%v", changed, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, clickstack.TelemetryIncludeDir, "exports")); !os.IsNotExist(err) {
+				t.Fatalf("credential directory survived: %v", err)
+			}
+			if changed, err := reconcileLocalExportCredentials(dir, e); err != nil || changed {
+				t.Fatalf("second cleanup: changed=%v err=%v", changed, err)
+			}
+		})
 	}
 }
 

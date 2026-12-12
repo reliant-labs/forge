@@ -3188,17 +3188,11 @@ func prewarmInfra(ctx context.Context, env string, entities *KCLEntities) error 
 	// The forwarder's exports (Observability.exports) read their credentials
 	// from files written here, from the env's secret store, so a value is
 	// never in the rendered config.
-	if entities != nil && entities.Observability != nil && len(entities.Observability.Exports) > 0 {
-		prov, perr := secretProviderFromEntities(entities, projectDir)
-		if perr != nil {
-			return fmt.Errorf("prepare the local forwarder's exports: secret provider: %w", perr)
-		}
-		credsChanged, cerr := writeExportCredentials(projectDir, entities, prov.All())
-		if cerr != nil {
-			return fmt.Errorf("prepare the local forwarder's exports: %w", cerr)
-		}
-		collectorChanged = collectorChanged || credsChanged
+	credsChanged, err := reconcileLocalExportCredentials(projectDir, entities)
+	if err != nil {
+		return fmt.Errorf("prepare the local forwarder's exports: %w", err)
 	}
+	collectorChanged = collectorChanged || credsChanged
 	// The local Alertmanager's configuration is rendered before compose
 	// mounts it, from the env's alerts and its secret store's receiver keys.
 	if localAlertingOn(entities) {

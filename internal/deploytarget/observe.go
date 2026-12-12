@@ -137,6 +137,11 @@ type ObservedItem struct {
 	// mutable tag rather than by digest.
 	Digest string `json:"digest,omitempty"`
 
+	// Version is the version a provider reports running when the workload
+	// is identified by one rather than by an image digest (a forge.OnExternal
+	// status hook's `version`: an app build number, a deployment id).
+	Version string `json:"version,omitempty"`
+
 	// Replicas is the scale observation, or nil when the tier has no
 	// replica concept. Nil and &ReplicaCounts{} mean different things:
 	// "not applicable" versus "nothing is running".

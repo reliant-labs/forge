@@ -227,6 +227,19 @@ const (
 	// reasonApprovalPending: the approval hook has not decided. exitRefused:
 	// the one of these that waiting (and a retry) fixes.
 	reasonApprovalPending = release.RefusalApprovalPending
+
+	// The image signature check (delivery_policy.signing with a customer
+	// key or keyless Sigstore), judged by forge for an env with no control
+	// plane (image_signing.go).
+	//
+	// reasonSignatureMissing: an image the release ships carries no
+	// signature. exitRefused, as sbom_missing: nothing is wrong with the
+	// bytes yet; sign them (a re-cut where signing can run) and retry.
+	reasonSignatureMissing = release.RefusalSignatureMissing
+	// reasonSignatureInvalid: an image's signatures do not verify under the
+	// env's key or identity. exitWrong: we looked, and the image is not
+	// the one the env trusts.
+	reasonSignatureInvalid = release.RefusalSignatureInvalid
 )
 
 // exitCodeForRefusal maps a refusal REASON to its exit code — the one table
@@ -252,9 +265,10 @@ func exitCodeForRefusal(reason string) int {
 	case reasonRolloutInFlight, reasonEnvironmentPinned, reasonPlanUnacknowledged,
 		reasonHealthGateUnproven, reasonHealthGatePending,
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
-		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing:
+		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
+		reasonLicenseGateBlocked, reasonLicenseGateUnscanned:
 		return exitRefused
-	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed:
+	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid:
 		return exitWrong
 	default:
 		return exitWrong

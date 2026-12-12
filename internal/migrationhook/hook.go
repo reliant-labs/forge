@@ -45,6 +45,9 @@ const (
 	// PhaseCLI is `forge db migrate up` / `status` against the env's
 	// database.
 	PhaseCLI = "cli"
+	// PhaseDeploy is `forge env deploy` applying the migrations a Bundle
+	// `migration_steps` entry names, before any workload of the env moves.
+	PhaseDeploy = "deploy"
 )
 
 // Hook is a project's resolved migration tool: the argv forge runs, with a
@@ -192,7 +195,7 @@ func NewMigrationHint(h Hook, name string) string {
 type Invocation struct {
 	// DSN is the postgres URL of the database to migrate — DATABASE_URL.
 	DSN string
-	// Phase is FORGE_PHASE (PhaseShadow, PhaseCLI).
+	// Phase is FORGE_PHASE (PhaseShadow, PhaseCLI, PhaseDeploy).
 	Phase string
 	// Stdout and Stderr receive the tool's output; nil discards it.
 	Stdout, Stderr io.Writer
@@ -223,6 +226,20 @@ func Check(ctx context.Context, h Hook, inv Invocation) error {
 	return run(ctx, h, "check", h.Check, inv)
 }
 
+// ExitError is a hook command that ran and exited non-zero. Code is its exit
+// status; Argv is the declared argv, unexpanded, so it never carries a value
+// a `${...}` variable stood for.
+type ExitError struct {
+	Tool string
+	Argv []string
+	What string
+	Code int
+}
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("migration tool %s: %#q (%s) exited %d", e.Tool, strings.Join(e.Argv, " "), e.What, e.Code)
+}
+
 func run(ctx context.Context, h Hook, what string, argv []string, inv Invocation) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("database.migrations has no %s command for tool %s", what, h.Tool)
@@ -243,7 +260,7 @@ func run(ctx context.Context, h Hook, what string, argv []string, inv Invocation
 		case errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("migration tool %s: %q not found on PATH — install it, or set database.migrations.%s in forge.yaml to the command to run", h.Tool, args[0], what)
 		case errors.As(err, &ee):
-			return fmt.Errorf("migration tool %s: `%s` (%s) exited %d", h.Tool, strings.Join(argv, " "), what, ee.ExitCode())
+			return &ExitError{Tool: h.Tool, Argv: argv, What: what, Code: ee.ExitCode()}
 		}
 		return fmt.Errorf("migration tool %s: %s: %w", h.Tool, what, err)
 	}

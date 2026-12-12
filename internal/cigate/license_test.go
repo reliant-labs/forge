@@ -26,6 +26,14 @@ func TestPlanLicenseCheck(t *testing.T) {
 			want: "go-licenses check ./... --disallowed_types=forbidden,restricted --ignore example.com/shop",
 		},
 		{
+			name: "non-Go selectors do not affect the Go gate, even when expired",
+			policy: config.CILicenseConfig{Exceptions: []config.CILicenseException{
+				{Module: "pkg:npm/lodash", Reason: "accepted", Expires: "2020-01-01"},
+				{Module: "@scope/lodash", Reason: "accepted", Expires: "2020-01-01"},
+			}},
+			want: "go-licenses check ./... --disallowed_types=forbidden,restricted --ignore example.com/shop",
+		},
+		{
 			name:   "allowed: an allowlist instead of the blocklist",
 			policy: config.CILicenseConfig{Allowed: []string{"Apache-2.0", " MIT ", "BSD-3-Clause"}},
 			want:   "go-licenses check ./... --allowed_licenses=Apache-2.0,MIT,BSD-3-Clause --ignore example.com/shop",

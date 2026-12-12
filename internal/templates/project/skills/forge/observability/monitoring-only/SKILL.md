@@ -17,11 +17,64 @@ For an app forge did **not** build and does **not** deploy: any language, its ow
 ```bash
 forge login                              # a person's sign-in (or RELIANT_TOKEN in CI)
 forge obs init prod staging              # registers the envs, mints one ingest token per env, prints the variables
-forge obs status prod                    # after the app has sent anything
+forge obs init --lang python --write     # writes the language's OpenTelemetry bootstrap (below)
+forge obs doctor prod                    # after the app has sent anything: which tier each service reached
+forge obs status prod
 forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL"
 ```
 
+`forge project new --in-place --kind observe [--envs staging,prod]` is the scaffold equivalent of the env-document step, with no sign-in and no network: it writes only `deploy/envs/<env>.yaml` per env (default prod), the document below plus a `workloads:` list naming each build unit it finds as deployed by your own pipeline (`runtime: {type: external}`), so `forge release record` works on it unedited (`deploy/record`). `--dry-run` prints them. `obs init` then reads them and writes nothing.
+
 `forge obs init` works in a repo with no forge files, and writes no forge.yaml. It declares each env nothing declares yet in its **env document**, `deploy/envs/<env>.yaml` (below): the project, the env and where its telemetry goes. Commit it: every `forge obs` verb reads the project and the control plane from it. In a directory with no forge files it asks first (`--write-config` writes without asking); `--project <name> --no-write` touches nothing. An env document already there is read, never rewritten, so a re-run only mints a fresh token. An env forge.yaml `envs:` already declares (the legacy shorthand) stays in forge.yaml. A Go repo's name-only forge.yaml that does not load gets `module_path:` from `go.mod`. It refuses an env that `deploy/kcl/<env>/` already declares (`forge env deploy` wires that env's telemetry). `--json` prints a `forge.obs.init/v1` document. The ingest token is printed **once**: store the header in the deploy system's secret store, never in the repo. `forge obs tokens list|create|rotate|revoke` manages the rest of its life: a token per CI system or cluster, `rotate --grace 24h` before expiry (the old one keeps working through the grace), `revoke` for a leaked one (the collector drops it within minutes). Minting, rotating and revoking need the `obs:write` permission (owners and admins hold it).
+
+## The bootstrap file: `forge obs init --lang`
+
+The variables alone get spans in. Issues and release verdicts need three more
+things a stock SDK install does not do: `service.version` and
+`deployment.environment.name` on every record, and the language's logger bridged
+to OTLP logs, so a caught exception becomes an ERROR record carrying
+`exception.type`, `exception.message`, `exception.stacktrace`,
+`code.function.name` and the active `trace_id`. `forge obs init --lang` prints a
+bootstrap file that does all of it for the language you name:
+
+```bash
+forge obs init --lang python            # print it (offline: no sign-in, no env registered, no token minted)
+forge obs init --lang node --write      # write instrumentation.js into the current directory
+forge obs init prod --lang go --write   # register prod, print its variables, and write the Go file
+forge obs init prod --write             # the same, the language read from go.mod / package.json / pyproject.toml / Gemfile / *.csproj
+```
+
+| `--lang` | Writes | Install | Load it |
+|---|---|---|---|
+| `python` | `observability.py` | `pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http opentelemetry-instrumentation-logging` | call `setup_observability()` once at startup; log with `logger.exception(...)` |
+| `node` | `instrumentation.js` (`.cjs` when package.json has `"type": "module"`) | `npm i @opentelemetry/sdk-node @opentelemetry/auto-instrumentations-node @opentelemetry/resources` | `node --require ./instrumentation.js app.js`; log through **pino**: `logger.error({ err }, 'message')` |
+| `go` | `internal/observability/observability.go` | `go mod tidy` | `shutdown, err := observability.Setup(ctx)`; log with `observability.LogError(ctx, msg, err)` |
+| `ruby` | `observability.rb` (`config/initializers/` in a Rails app) | `gem install opentelemetry-sdk opentelemetry-exporter-otlp opentelemetry-logs-sdk opentelemetry-exporter-otlp-logs opentelemetry-instrumentation-logger` | require it at boot; report a caught exception with `Observability.record_exception(e, 'message')` |
+| `dotnet` | `Observability.cs` | `dotnet add package OpenTelemetry` and `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `Observability.CreateLoggerFactory(out var tracing)`; log with `logger.LogError(exception, ...)` |
+
+Java needs no file: the OpenTelemetry Java agent (`-javaagent:opentelemetry-javaagent.jar`) instruments the app and its log framework without code. Deno has no snippet yet (`--lang deno` says so).
+
+`--write` never overwrites: a file already there is refused, naming `--force`. A refusal or a bad `--lang` happens before anything is registered, so it never costs a one-time ingest token. The source goes to stdout (redirect it: `forge obs init --lang python > observability.py`); install and load notes go to stderr. `--service` sets the `service.name` the file falls back to when `OTEL_SERVICE_NAME` is unset (default: the directory's name). `--json` adds a `snippet` object (`lang`, `path`, `written`, `install`, `use`, `source`) to the `forge.obs.init/v1` document.
+
+Each file reads the variables above and nothing else: `service.version` from `SERVICE_VERSION`, else `GIT_SHA`, else `GITHUB_SHA` (set one in CI); `deployment.environment.name` from `DEPLOYMENT_ENVIRONMENT`, else from `OTEL_RESOURCE_ATTRIBUTES` as `obs init` prints it. Each was run against a local OTLP receiver and the records it sent inspected: a logged exception arrives at ERROR with its `exception.*` attributes and a `trace_id`. Limits worth knowing: Node's bridge is pino's (winston and bunyan get `trace_id` in their own output but are not exported, so log through pino or add an OpenTelemetry transport), and Python's handler needs the root logger at a level that passes what you log (the file attaches it; the default `WARNING` already passes `logger.exception`).
+
+## `forge obs doctor`: which tier each service reached
+
+After pointing an app at Reliant, `forge obs doctor <env>` reads what actually arrived (over `--since`, default 1h) and says how far each service got and what is missing:
+
+| Tier | Reached when | What it unlocks |
+|---|---|---|
+| 0 `traces` | spans arrive with a `service.name` | endpoints, traces, RED metrics |
+| 1 `issues` | ERROR log records arrive with `exception.type`, `code.function.name` or `error.group`, and a trace id | the issue inbox (a span's exception event alone does not make an issue) |
+| 2 `releases` | every span and log carries `service.version` and a `deployment.environment.name` equal to the env | `forge obs check`, "first seen in" |
+| 3 `events` | log records carry `event.name` | named product and business events |
+
+A service's `tier` is the highest one reached with every lower one; `tiers` says each on its own. An env with no ERROR log in the window proves nothing about exception capture, so tier 1 reads as missing (`no_error_logs`), never as passed: provoke a handled error, then read it again. Each gap in `missing[]` has a stable `code` (`no_traces`, `unnamed_service`, `no_logs_exported`, `no_error_logs`, `error_logs_ungroupable`, `error_logs_untraced`, `no_service_version`, `wrong_environment`, `no_events`), the tier it blocks and a `fix`; `suggested[]` carries the commands, typically `forge obs init --lang <language> --write` (the language is what the service reports in `telemetry.sdk.language`) and the re-run. It reads only (two statements over `otel_traces` and `otel_logs`; `--explain` prints them), exits 0 when the telemetry could be read whatever the tiers, and 2 when it could not (`--json`: schema `forge.obs.doctor/v1`). Browser sessions are not services and are not judged.
+
+```bash
+forge obs doctor prod --since 15m
+forge obs doctor prod --service checkout-api --json
+```
 
 ## The variables (identical in every language)
 
@@ -35,7 +88,9 @@ forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL"
 
 `service.version` is the one value worth wiring with care: set it to what you deploy (a git SHA or release tag, from CI). Release health, the issue inbox's "first seen in" and the version share on every check all key on it. `deployment.environment.name` must equal the forge env name you passed to `obs init`. The organization and environment a span lands in come from the token, never from these attributes, so a mistyped env name mislabels nothing outside its own env.
 
-## Per language
+## Per language (the SDK alone)
+
+`forge obs init --lang <language>` (above) writes what is needed for issues and releases. This table is the bare SDK install, for a language with no snippet or an app that already has its own bootstrap:
 
 | Language | Install | Run |
 |---|---|---|
@@ -46,13 +101,14 @@ forge obs receivers create oncall --type slack --secret "$SLACK_WEBHOOK_URL"
 | Ruby | `gem install opentelemetry-sdk opentelemetry-exporter-otlp opentelemetry-instrumentation-all` | `OpenTelemetry::SDK.configure { \|c\| c.use_all }` in an initializer |
 | Go | `go.opentelemetry.io/otel`, `otlptracehttp`, `otlpmetrichttp`, `otelhttp` / `otelgrpc` | wrap the handlers; or use `forge/pkg/observe`, which reads the same variables |
 
-Every SDK above reads the variables; nothing forge-specific goes in the code. The ingest token is a server-side secret: never ship it to a browser or a mobile app.
+Every SDK above reads the variables; nothing forge-specific goes in the code. The full recipe per runtime (logs for issues, release stamping, events; Deno, PHP, Swift, Android, React Native, Supabase Edge and Cloudflare Workers too) is `observability/instrument/<runtime>`. The ingest token is a server-side secret: never ship it to a browser or a mobile app.
 
 An LLM or agent app coming from Langfuse, Helicone, OpenLLMetry or OpenInference: the same variables, plus what normalises and what does not yet, in `observability/llm-migration`.
 
 ## The contract forge's own apps follow (follow it and every view lights up)
 
-- **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`). Issues are grouped from those exception events.
+- **Spans:** one SERVER span per inbound request with `http.route` (or `rpc.method`) and the response status; errors set the span status to ERROR and record the exception (`exception.type`, `exception.message`, `exception.stacktrace`).
+- **Issues come from log records, not span events:** issues are grouped from log records at ERROR or above, not from a span's exception event: a failure that is only recorded on its span shows in the trace but opens no issue. Log each failure once at ERROR or above, inside the request's context, with the same `exception.*` attributes and, where the SDK can stamp it, `code.function.name` (or a pinned `error.group`). Export logs (below). The grouping key and each runtime's recipe: `observability/instrument`; `adopt/monitoring` has the full field list.
 - **Logs:** JSON lines with `trace_id` / `span_id` when a span is active (the SDK's log bridge does it), severity in the standard field. Export logs over OTLP (`OTEL_LOGS_EXPORTER=otlp`) when no agent already ships stdout: never both, or every line ships twice.
 - **Metrics:** the SDK's HTTP/RPC server duration histograms are enough for the RED dashboards; runtime metrics are a bonus.
 - **Never** set attributes under `reliant.*`: the collector deletes them and stamps its own from the token.

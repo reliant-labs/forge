@@ -150,7 +150,7 @@ func TestExternalHookEnvMatchesKCL(t *testing.T) {
 	if !slices.Equal(kcl, ExternalHookEnvNames()) {
 		t.Errorf("kcl EXTERNAL_HOOK_ENV = %v, Go sets %v: keep them equal", kcl, ExternalHookEnvNames())
 	}
-	set := fullSpec().forgeEnv(HookDeploy, "")
+	set := fullSpec().forgeEnv(HookDeploy, ExternalStatus{})
 	for _, n := range ExternalHookEnvNames() {
 		if _, ok := set[n]; !ok {
 			t.Errorf("documented variable %s is never set for a hook", n)
@@ -172,17 +172,17 @@ func TestExpandHookArgv_OnlyForgeNamesAndOneArgumentEach(t *testing.T) {
 
 func TestHookEnv_ForgeWinsAndPassEnvIsOptIn(t *testing.T) {
 	s := fullSpec()
-	env := s.hookEnv(HookDeploy, extDigestA)
+	env := s.hookEnv(HookDeploy, ExternalStatus{Digest: extDigestA})
 	if env["SHARED"] != "runtime" || env["LOG_LEVEL"] != "" {
 		t.Errorf("pass_env off: workload env leaked into the hook: %v", env)
 	}
 	s.Runtime.PassEnv = true
-	env = s.hookEnv(HookDeploy, extDigestA)
+	env = s.hookEnv(HookDeploy, ExternalStatus{Digest: extDigestA})
 	if env["SHARED"] != "workload" || env["LOG_LEVEL"] != "info" {
 		t.Errorf("pass_env on: want the workload env over the runtime env, got %v", env)
 	}
 	s.WorkloadEnv["FORGE_IMAGE"] = "evil"
-	env = s.hookEnv(HookDeploy, extDigestA)
+	env = s.hookEnv(HookDeploy, ExternalStatus{Digest: extDigestA})
 	if env["FORGE_IMAGE"] != s.Image || env["FORGE_DIGEST"] != extDigestB || env["FORGE_PREVIOUS_DIGEST"] != extDigestA ||
 		env["FORGE_RELEASE"] != "20261111.1" || env["FORGE_VERSION"] != "v1.2.3" || env["FORGE_WORKLOAD"] != "api" ||
 		env["FORGE_ENV"] != "prod" || env["FORGE_PROJECT"] != "acme" || env["FORGE_PROJECT_DIR"] != "/repo" || env["FORGE_HOOK"] != HookDeploy {
@@ -396,5 +396,90 @@ func TestExecHookRunner(t *testing.T) {
 	}
 	if _, err := (ExecHookRunner{}).RunHook(ctx, HookInvocation{Argv: []string{"forge-no-such-hook-binary"}, Stdout: io.Discard, Stderr: io.Discard}); err == nil {
 		t.Error("a missing program must be an error, not an exit code")
+	}
+}
+
+// appSpec is an external workload with no image whose release names one file
+// artifact: an app build addressed by its build number.
+func appSpec() ExternalSpec {
+	s := fullSpec()
+	s.Workload, s.Image = "ios-app", ""
+	s.Runtime.Deploy = []string{"fastlane", "pilot", "upload", "--ipa", "$FORGE_ARTIFACT_FILE", "--build-number", "$FORGE_ARTIFACT_VERSION"}
+	s.Artifact = &ExternalArtifact{Name: "ios-app/build/Acme.ipa", Version: "1234", URI: "https://example.test/1234",
+		Integrity: "sha256:" + strings.Repeat("c", 64), File: "/repo/ios/build/Acme.ipa"}
+	return s
+}
+
+func appStatus(version string) string { return `{"version":"` + version + `","health":"healthy"}` }
+
+// A workload with no image is deployed by its artifact: the hooks are handed
+// the release's file, and the status hook's version (not a digest) is what a
+// deploy reads before and confirms after.
+func TestExternalProvider_DeploysAnArtifactAddressedWorkloadByVersion(t *testing.T) {
+	fake := &fakeHooks{status: []fakeAnswer{{stdout: appStatus("1233")}, {stdout: appStatus("1234")}}}
+	var out bytes.Buffer
+	p := ExternalProvider{Hooks: ExternalHooks{Runner: fake, Stderr: io.Discard}, Out: &out}
+	if err := p.Deploy(context.Background(), extGroup(appSpec())); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.hooksRun(); !slices.Equal(got, []string{HookStatus, HookDeploy, HookHealth, HookStatus}) {
+		t.Fatalf("hooks run = %v", got)
+	}
+	deploy := fake.calls[1]
+	for name, want := range map[string]string{
+		"FORGE_ARTIFACT":           "ios-app/build/Acme.ipa",
+		"FORGE_ARTIFACT_VERSION":   "1234",
+		"FORGE_ARTIFACT_URI":       "https://example.test/1234",
+		"FORGE_ARTIFACT_INTEGRITY": "sha256:" + strings.Repeat("c", 64),
+		"FORGE_ARTIFACT_FILE":      "/repo/ios/build/Acme.ipa",
+		"FORGE_PREVIOUS_VERSION":   "1233",
+		"FORGE_PREVIOUS_DIGEST":    "",
+		"FORGE_IMAGE":              "",
+	} {
+		if got := deploy.Env[name]; got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if !slices.Equal(deploy.Argv, []string{"fastlane", "pilot", "upload", "--ipa", "/repo/ios/build/Acme.ipa", "--build-number", "1234"}) {
+		t.Errorf("deploy argv = %q", deploy.Argv)
+	}
+	if !strings.Contains(out.String(), "running 1234") {
+		t.Errorf("a confirmed deploy names the version now running; printed %q", out.String())
+	}
+}
+
+// A version that did not move is a warning (a store still processing the
+// build), exactly as an unconverged digest is.
+func TestExternalProvider_UnconvergedVersionWarns(t *testing.T) {
+	fake := &fakeHooks{status: []fakeAnswer{{stdout: appStatus("1233")}}}
+	var out bytes.Buffer
+	p := ExternalProvider{Hooks: ExternalHooks{Runner: fake, Stderr: io.Discard}, Out: &out}
+	if err := p.Deploy(context.Background(), extGroup(appSpec())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "status reports 1233 running, not 1234") {
+		t.Errorf("printed %q", out.String())
+	}
+}
+
+// An image-pinned workload stays digest-addressed even when the release also
+// carries a file for it: the image is what runs.
+func TestExternalSpec_AddressedByVersionOnlyWithoutAnImage(t *testing.T) {
+	if !appSpec().AddressedByVersion() {
+		t.Error("an image-less workload with a versioned artifact is addressed by version")
+	}
+	s := fullSpec()
+	s.Artifact = appSpec().Artifact
+	if s.AddressedByVersion() {
+		t.Error("a pinned image wins over the artifact")
+	}
+	s.Image = "ghcr.io/acme/app:v1"
+	if s.AddressedByVersion() {
+		t.Error("a tagged, unpinned image must not use the artifact's version as its identity")
+	}
+	s = appSpec()
+	s.Artifact = nil
+	if s.AddressedByVersion() {
+		t.Error("no artifact, no version identity")
 	}
 }

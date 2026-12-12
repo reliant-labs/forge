@@ -340,18 +340,39 @@ func forwarderHeadersEnv(e *KCLEntities, store map[string]string) map[string]str
 // docker-compose.yml that predates exports needs no new mount).
 const exportCredentialMount = clickstack.TelemetryIncludeMount + "/exports"
 
+// reconcileLocalExportCredentials also runs when exports or the collector have
+// been removed. Cleanup must not depend on a secret provider still being present.
+func reconcileLocalExportCredentials(projectDir string, e *KCLEntities) (bool, error) {
+	var store map[string]string
+	if e != nil && e.Observability != nil && localCollectorService(e) == clickstack.ForwarderService && len(e.Observability.Exports) > 0 {
+		prov, err := secretProviderFromEntities(e, projectDir)
+		if err != nil {
+			return false, fmt.Errorf("secret provider: %w", err)
+		}
+		store = prov.All()
+	}
+	return writeExportCredentials(projectDir, e, store)
+}
+
 // writeExportCredentials writes each export's credential, from the env's
 // secret store, to <TelemetryIncludeDir>/exports/<name>: the file the
 // forwarder's config reads it from, never the config itself. No newline is
-// added. The files sit in the gitignored .forge tree and are world-readable
-// like the alerting receivers' secrets, because the collector container runs
-// as another user. A file whose export was removed is deleted. It reports
+// added. Only the host owner can traverse the directory and read the files;
+// compose runs the forwarder with that owner's UID/GID (FORGE_OTEL_USER).
+// A file whose export was removed is deleted. It reports
 // whether a file a running forwarder had read changed.
 func writeExportCredentials(projectDir string, e *KCLEntities, store map[string]string) (bool, error) {
-	if e == nil || e.Observability == nil || localCollectorService(e) != clickstack.ForwarderService {
-		return false, nil
-	}
 	dir := filepath.Join(projectDir, clickstack.TelemetryIncludeDir, "exports")
+	if e == nil || e.Observability == nil || localCollectorService(e) != clickstack.ForwarderService || len(e.Observability.Exports) == 0 {
+		_, err := os.Stat(dir)
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return true, os.RemoveAll(dir)
+	}
 	want := map[string][]byte{}
 	for _, x := range e.Observability.Exports {
 		if x.Credential == nil {
@@ -363,7 +384,11 @@ func writeExportCredentials(projectDir string, e *KCLEntities, store map[string]
 		}
 		want[x.Name] = []byte(v)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	// Tighten directories left by older versions before examining any files.
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return false, err
 	}
 	changed := false
@@ -371,9 +396,12 @@ func writeExportCredentials(projectDir string, e *KCLEntities, store map[string]
 		p := filepath.Join(dir, name)
 		cur, readErr := os.ReadFile(p) // #nosec G304 -- forge's own file
 		if readErr == nil && bytes.Equal(cur, b) {
+			if err := os.Chmod(p, 0o600); err != nil {
+				return false, err
+			}
 			continue
 		}
-		if err := atomicfile.WriteFile(p, b, 0o644); err != nil {
+		if err := atomicfile.WriteFile(p, b, 0o600); err != nil {
 			return false, err
 		}
 		changed = changed || readErr == nil
@@ -384,7 +412,9 @@ func writeExportCredentials(projectDir string, e *KCLEntities, store map[string]
 	}
 	for _, de := range ents {
 		if _, keep := want[de.Name()]; !keep {
-			_ = os.Remove(filepath.Join(dir, de.Name()))
+			if err := os.Remove(filepath.Join(dir, de.Name())); err != nil {
+				return changed, err
+			}
 			changed = true
 		}
 	}

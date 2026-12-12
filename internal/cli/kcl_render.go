@@ -201,6 +201,10 @@ type KCLEntities struct {
 	// safety for forge's readers, with nothing run or reached. See
 	// SchemaOnlyDatabaseEntity and DatabaseSchemaEntity.
 	SchemaOnlyDatabases []SchemaOnlyDatabaseEntity `json:"schema_only_databases,omitempty"`
+	// MigrationSteps are Bundle.migration_steps: the project's own
+	// migration tool, run by `forge env deploy` before any workload moves
+	// (deploy_migrations.go).
+	MigrationSteps []MigrationStepEntity `json:"migration_steps,omitempty"`
 	// APIs are the APIs the env declares the project serves (forge.API), each
 	// by its contract. Groundwork: validated (validateAPIs) and listed, nothing
 	// generated from them yet. See APIEntity.
@@ -1168,10 +1172,15 @@ type BuildConfigEntity struct {
 // BuildOutput mirrors the kcl/schema.k BuildOutput: one file, directory or
 // glob a build writes, relative to the build's working directory (a
 // ShellBuild's resolved cwd, else the project root), and the platform it is
-// for ("" when platform-neutral).
+// for ("" when platform-neutral). version_cmd and uri_cmd, run when a release
+// is cut, print the version and URI each matched file is recorded with, and
+// sbom_from names an SBOM the build wrote for it.
 type BuildOutput struct {
-	Path     string `json:"path"`
-	Platform string `json:"platform,omitempty"`
+	Path       string   `json:"path"`
+	Platform   string   `json:"platform,omitempty"`
+	VersionCmd []string `json:"version_cmd,omitempty"`
+	URICmd     []string `json:"uri_cmd,omitempty"`
+	SBOMFrom   string   `json:"sbom_from,omitempty"`
 }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
@@ -1992,6 +2001,7 @@ type kclRenderRaw struct {
 	Databases                []DatabaseEntity                          `json:"databases,omitempty"`
 	ExternalDatabases        []ExternalDatabaseEntity                  `json:"external_databases,omitempty"`
 	SchemaOnlyDatabases      []SchemaOnlyDatabaseEntity                `json:"schema_only_databases,omitempty"`
+	MigrationSteps           []MigrationStepEntity                     `json:"migration_steps,omitempty"`
 	APIs                     []APIEntity                               `json:"apis,omitempty"`
 	Buckets                  []BucketEntity                            `json:"buckets,omitempty"`
 	DeclaredBuckets          []release.ShapeBucket                     `json:"declared_buckets,omitempty"`
@@ -2444,6 +2454,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Databases:                raw.Databases,
 		ExternalDatabases:        raw.ExternalDatabases,
 		SchemaOnlyDatabases:      raw.SchemaOnlyDatabases,
+		MigrationSteps:           raw.MigrationSteps,
 		APIs:                     raw.APIs,
 		Buckets:                  raw.Buckets,
 		DeclaredBuckets:          raw.DeclaredBuckets,

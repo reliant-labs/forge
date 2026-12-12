@@ -32,6 +32,9 @@ func toolPins() map[string]string {
 		// Release binaries, each archive sha256-verified (internal/toolfetch).
 		"syft":  templates.SyftVersion,
 		"grype": templates.GrypeVersion,
+		// The image signer a cut signs with and a promote verifies with
+		// (delivery_policy.signing, internal/imagesign).
+		"cosign": toolpins.CosignVersion,
 	}
 }
 
@@ -61,8 +64,9 @@ or by ` + "`forge tools install syft grype`" + `; kcl, the KCL CLI, the same way
 by ` + "`forge tools install kcl`" + `.
 
 --archives prints, as JSON, the release archives of the tools forge
-installs as binaries (syft, grype, kcl): per platform, the archive's name, URL
-and sha256, and the sha256 of the executable inside it — the same data the public Go package
+installs as binaries (syft, grype, kcl, cosign): per platform, the archive's name, URL
+and sha256, and the sha256 of the executable inside it (cosign's assets are the
+executables themselves, format "binary") — the same data the public Go package
 github.com/reliant-labs/forge/pkg/toolpins exports, for a Dockerfile or a CI
 step that installs the same binary forge pins. --json keeps its shape, a
 flat object of tool → version.
@@ -102,7 +106,7 @@ Examples:
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a JSON object of tool → version")
-	cmd.Flags().BoolVar(&archives, "archives", false, "Print the release archives (name, URL, sha256 per platform) of the binary tools, syft, grype and kcl, as JSON")
+	cmd.Flags().BoolVar(&archives, "archives", false, "Print the release archives (name, URL, sha256 per platform) of the binary tools, syft, grype, kcl and cosign, as JSON")
 	return cmd
 }
 

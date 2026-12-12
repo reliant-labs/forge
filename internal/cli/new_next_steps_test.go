@@ -97,6 +97,9 @@ func resolvePasteable(t *testing.T, args []string) string {
 		return strings.TrimPrefix(resolved.CommandPath(), root.Name()+" ")
 	}
 	if !help {
+		if err := resolved.ValidateRequiredFlags(); err != nil {
+			t.Errorf("next-steps command %q lacks required flags: %v", strings.Join(args, " "), err)
+		}
 		if err := resolved.ValidateArgs(resolved.Flags().Args()); err != nil {
 			t.Errorf("next-steps command %q fails %q's own arg validation: %v",
 				strings.Join(args, " "), resolved.CommandPath(), err)

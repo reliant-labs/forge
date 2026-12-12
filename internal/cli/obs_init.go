@@ -758,10 +758,34 @@ func newDocumentMonitoring(cfg *config.ProjectConfig) config.MonitoringConfig {
 // destination; otherwise the telemetry goes to the control plane, which mints
 // its token.
 func writeMonitoringDocument(path, project, env string, m config.MonitoringConfig) error {
+	return writeEnvDocumentFile(path, monitoringDocument("forge obs init", project, env, m, nil))
+}
+
+// externalDocWorkload is a workload a monitoring document names as deployed
+// by the team's own pipeline (`runtime: {type: external}`), so `forge
+// release record` may record into the env. Notes are `# check:` lines
+// written above it.
+type externalDocWorkload struct {
+	Name  string
+	Kind  string // "" leaves the schema's default (service)
+	Notes []string
+}
+
+// monitoringDocument is the monitoring-only env document writeMonitoringDocument
+// writes, as written by writtenBy (the command, named in its header). With
+// workloads it also names what the team's own pipeline deploys, each bound to
+// the external runtime: the record-only shape `forge release record` admits
+// (deploy/record).
+func monitoringDocument(writtenBy, project, env string, m config.MonitoringConfig, workloads []externalDocWorkload) []byte {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# The %s env's declaration, written by `forge obs init`: an env document,\n", env)
+	fmt.Fprintf(&b, "# The %s env's declaration, written by `%s`: an env document,\n", env, writtenBy)
 	b.WriteString("# validated against the env schema (`forge project schema env`). It grows with\n")
-	b.WriteString("# the adoption: add `workloads:` to record deploys (forge skill load deploy/record).\n")
+	if len(workloads) == 0 {
+		b.WriteString("# the adoption: add `workloads:` to record deploys (forge skill load deploy/record).\n")
+	} else {
+		b.WriteString("# the adoption: `workloads:` names what your own pipeline deploys, so `forge\n" +
+			"# release record` can record each deploy (forge skill load deploy/record).\n")
+	}
 	fmt.Fprintf(&b, "# yaml-language-server: $schema=%s\n", envSchemaID)
 	// Quoted: a project or env named `on`, `2026` or `true` is a valid name
 	// that a plain YAML scalar would turn into a boolean or a number.
@@ -776,10 +800,31 @@ func writeMonitoringDocument(path, project, env string, m config.MonitoringConfi
 		}
 		b.WriteString("observability:\n  enabled: true\n  destination: {token_from_control_plane: true}\n")
 	}
+	if len(workloads) > 0 {
+		b.WriteString("# Deployed by your own pipeline, not by forge (the external runtime, no\n" +
+			"# hooks): after it ships, `forge release record --env " + env + " --version <v>`\n" +
+			"# records the deploy. One entry per thing it deploys; rename them freely.\n")
+		b.WriteString("workloads:\n")
+		for _, w := range workloads {
+			for _, n := range w.Notes {
+				fmt.Fprintf(&b, "  # check: %s\n", n)
+			}
+			fmt.Fprintf(&b, "  - name: %s\n", strconv.Quote(w.Name))
+			if w.Kind != "" {
+				fmt.Fprintf(&b, "    kind: %s\n", w.Kind)
+			}
+			b.WriteString("    runtime: {type: external}\n")
+		}
+	}
+	return []byte(b.String())
+}
+
+// writeEnvDocumentFile writes an env document's bytes to path.
+func writeEnvDocumentFile(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // deploy/envs is a checked-in project directory
 		return err
 	}
-	return atomicfile.WriteFile(path, []byte(b.String()), 0o644) //nolint:gosec // an env document is a checked-in project file
+	return atomicfile.WriteFile(path, content, 0o644) //nolint:gosec // an env document is a checked-in project file
 }
 
 // initMonitoring is the monitoring the envs of one init share: one control

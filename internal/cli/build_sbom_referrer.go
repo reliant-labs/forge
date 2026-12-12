@@ -141,10 +141,17 @@ func hostedNamespaceOf(e *KCLEntities, name, uri string) bool {
 //
 // Everything else — a pinned postgres, a vendor image — is not.
 func sbomSubjectPushedByProject(in sbomGenerated, repository string) bool {
-	if in.Built {
+	return repositoryPushedByProject(in.Built, in.Entities, repository)
+}
+
+// repositoryPushedByProject is sbomSubjectPushedByProject's rule for any
+// caller that knows the repository and whether the cut's build state
+// recorded the artifact (built): the referrer, and the image signing a cut
+// and a promote do (image_signing.go).
+func repositoryPushedByProject(built bool, e *KCLEntities, repository string) bool {
+	if built {
 		return true
 	}
-	e := in.Entities
 	if e == nil {
 		return false
 	}

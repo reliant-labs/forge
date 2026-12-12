@@ -206,8 +206,10 @@ app.use((req, res, next) => {
 ## Other languages
 
 Python, Ruby, Java, .NET, PHP: the language's OpenTelemetry
-auto-instrumentation gives the spans and HTTP metrics (`adopt/deploy` Tier 2
-has the package and start command per language). The work left is the contract
+auto-instrumentation gives the spans and HTTP metrics, and
+`observability/instrument/<runtime>` has the packages, the start command, the
+log export issues need and the grouping keys for each (mobile, edge and
+serverless runtimes too). The work left is the contract
 above: the JSON log formatter with those keys, the request-id middleware, the
 level policy, the recovery layer and the two probes. Port forge's Go, keep the
 names.

@@ -14,7 +14,8 @@ import (
 // the queried range.
 //
 // The grouping key is ServerFingerprintSQL and the event filter is
-// ServerFailureFilterSQL (for errors: ERROR records and WARN server failures)
+// ServerFailureOrCrashFilterSQL (for errors: ERROR records, WARN server
+// failures and crashes reported with no severity)
 // or the record's issue source (for the issues of a source), so a local issue
 // and a hosted one carry the same fingerprint for the same record.
 
@@ -58,9 +59,9 @@ func (b *builder) issueConds(s Scope, service, fingerprint, source string) ([]st
 	conds = append(conds, LogNotProbeSQL)
 	switch {
 	case fingerprint != "":
-		conds = append(conds, IssueRecordFilterSQL)
+		conds = append(conds, IssueRecordOrCrashFilterSQL)
 	case source == "":
-		conds = append(conds, ServerFailureFilterSQL, IssueSourceSQL+" = ''")
+		conds = append(conds, ServerFailureOrCrashFilterSQL, IssueSourceSQL+" = ''")
 	default:
 		conds = append(conds, "ResourceAttributes['rum.sessionId'] = ''", IssueSourceSQL+" = "+b.str(source))
 	}

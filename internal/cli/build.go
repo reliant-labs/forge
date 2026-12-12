@@ -2012,7 +2012,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	files := mergeReleaseArtifacts(artifacts, harvestFileArtifacts(projectDir, outputDir, entities))
 	// The files each build's `outputs` declare. A declared output that
 	// matched nothing refuses the cut: the author said the release ships it.
-	declared, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities)
+	declared, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities, &declaredOutputStamp{Env: env, Release: version})
 	if err != nil {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
@@ -2122,6 +2122,12 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// The source history this release adds, while the checkout is at its
 	// commit — see release_commits.go.
 	rel.Commits = captureReleaseCommits(ctx, projectDir, rel, ledger.Releases, os.Stderr)
+	// Sign the images it pushed, when the env's delivery_policy.signing
+	// names a customer key or keyless (image_signing.go). Under enforce a
+	// failure refuses the cut here, before the ledger is written.
+	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built, Hosted: ledger.Hosted}, &rel, ledger); err != nil {
+		return releaseCutOutcome{}, err
+	}
 	vulns := recordCutEvidence(ctx, sbomCut{
 		ProjectDir: projectDir, Env: env, Version: version, OutputDir: outputDir,
 		Entities: entities, Built: built, NoSBOM: opts.noSBOM, CreatedAt: rel.CreatedAt,

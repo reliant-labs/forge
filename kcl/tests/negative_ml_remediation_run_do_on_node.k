@@ -1,8 +1,8 @@
 """
-Negative test — a later-slice action names its slice.
+Negative test — rule 'gpu_error' cannot take do 'restart_workers'.
 """
 
-# expect: rewind (slice 7)
+# expect: acts on a run trigger
 
 import forge
 
@@ -14,6 +14,6 @@ output = forge.render(forge.Bundle {
     cluster_target = _gpu
     ml_stacks = [forge.MLStack {
         cluster = _gpu
-        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "gpu_error", do = ["rewind"]}]}
+        remediation = forge.Remediation {rules = [forge.RemediationRule {on = "gpu_error", do = ["restart_workers"]}]}
     }]
 })

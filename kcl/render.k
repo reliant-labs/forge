@@ -3966,6 +3966,10 @@ _ml_remediator_act = lambda s: any, ns: str, labels: {str:str} -> [any] {
             rules = [
                 {apiGroups = [""], resources = ["pods"], verbs = ["delete"]}
                 {apiGroups = ["jobset.x-k8s.io"], resources = ["jobsets"], verbs = ["patch"]}
+                # A rewind's ConfigMap (forge-rewind-<JobSet>), applied
+                # server-side; no get or list, so no other ConfigMap is read.
+                # The admission policy narrows the writes to that ConfigMap.
+                {apiGroups = [""], resources = ["configmaps"], verbs = ["create", "patch", "delete"]}
             ]
         }
         {
@@ -4005,6 +4009,7 @@ _ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
             {apiGroups = [""], apiVersions = ["v1"], operations = ["DELETE"], resources = ["pods"]}
             {apiGroups = [""], apiVersions = ["v1"], operations = ["CREATE"], resources = ["pods/eviction"]}
             {apiGroups = ["jobset.x-k8s.io"], apiVersions = ["*"], operations = ["CREATE", "UPDATE", "DELETE"], resources = ["jobsets", "jobsets/status"]}
+            {apiGroups = [""], apiVersions = ["v1"], operations = ["CREATE", "UPDATE", "DELETE"], resources = ["configmaps"]}
         ]
         matchConditions = [{name = "the-executor", expression = "request.userInfo.username == '${user}'"}]
         variables = [
@@ -4051,6 +4056,18 @@ _ml_remediation_vap_spec = lambda user: str, namespaces: [str] -> any {
             {
                 expression = "variables.res != 'pods' || (request.namespace in ${_nss} && 'batch.kubernetes.io/job-completion-index' in variables.oldLabels)"
                 message = "forge-ml-remediator may delete only a Job or JobSet pod (one carrying batch.kubernetes.io/job-completion-index) in a declared training namespace"
+            }
+            {
+                expression = "variables.res != 'configmaps' || (request.namespace in ${_nss} && (object != null ? object.metadata.name : oldObject.metadata.name).startsWith('forge-rewind-'))"
+                message = "forge-ml-remediator may write only a rewind's ConfigMap (forge-rewind-<JobSet>) in a declared training namespace"
+            }
+            {
+                expression = "variables.res != 'configmaps' || ((object == null || ('forge.dev/component' in variables.newLabels && variables.newLabels['forge.dev/component'] == 'ml-rewind')) && (oldObject == null || ('forge.dev/component' in variables.oldLabels && variables.oldLabels['forge.dev/component'] == 'ml-rewind')))"
+                message = "forge-ml-remediator may write or delete only a ConfigMap labelled forge.dev/component=ml-rewind, never another one"
+            }
+            {
+                expression = "variables.res != 'configmaps' || object == null || (!has(object.binaryData) && (!has(object.data) || object.data.all(k, k in ['FORGE_RESUME_FROM', 'FORGE_RESUME_ATTEMPT', 'FORGE_SKIP_DATA', 'FORGE_REWIND_ACTION'])))"
+                message = "a rewind's ConfigMap carries only FORGE_RESUME_FROM, FORGE_RESUME_ATTEMPT, FORGE_SKIP_DATA and FORGE_REWIND_ACTION"
             }
             {
                 expression = "variables.res != 'pods/eviction'"
@@ -4966,9 +4983,12 @@ _pgo_is_default = lambda p: PGO -> bool {
 
 # A build's declared outputs (kcl/schema.k BuildOutput). A build that
 # declares none renders no `outputs` key, so every existing render is
-# byte-identical; an output's platform is emitted only when set.
+# byte-identical; an output's optional fields are emitted only when set.
 _render_build_outputs = lambda outputs: [BuildOutput] -> any {
-    [{"path": o.path} | ({"platform": o.platform} if o.platform else {}) for o in outputs]
+    [{"path": o.path} | ({"platform": o.platform} if o.platform else {}) \
+        | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
+        | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
+        | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) for o in outputs]
 }
 
 _render_go_build = lambda b: GoBuild -> any {
@@ -5436,8 +5456,13 @@ _flux_delivery_chart = lambda b: Bundle -> any {
 # SIGNING ON A SELF-HOSTED DELIVERY IS AT MOST `audit`. Nothing signs an env's
 # bundles without a control plane yet, so an `enforce` would admit no release
 # at all; it is recorded as asked and resolved to audit, and forge says so.
+# `signing` with a `customer` or `keyless` key is not capped: forge signs the
+# env's images with it and enforces it at promote.
 _flux_delivery_signing_cap = lambda mode: str -> str {
     "audit" if mode == "enforce" else mode
+}
+_flux_delivery_image_signing = lambda p: DeliveryPolicy -> bool {
+    bool(p.signing) and p.signing.key != "org_kms"
 }
 
 _render_flux_delivery = lambda b: Bundle -> {str: any} {
@@ -5460,7 +5485,7 @@ _render_flux_delivery = lambda b: Bundle -> {str: any} {
         "registry": _fd.registry
         # Resolved as the shape records them: unset follows where the env
         # delivers (`off` without a control plane, forge #1653).
-        "signing": {"requested": _sign, "effective": _flux_delivery_signing_cap(_sign)}
+        "signing": {"requested": _sign, "effective": _sign if _flux_delivery_image_signing(_p) else _flux_delivery_signing_cap(_sign)}
         "flux_verify": {"requested": _verify, "effective": _flux_delivery_signing_cap(_verify)}
     }
 }

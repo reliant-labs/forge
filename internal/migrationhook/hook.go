@@ -237,7 +237,7 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string {
-	return fmt.Sprintf("migration tool %s: `%s` (%s) exited %d", e.Tool, strings.Join(e.Argv, " "), e.What, e.Code)
+	return fmt.Sprintf("migration tool %s: %#q (%s) exited %d", e.Tool, strings.Join(e.Argv, " "), e.What, e.Code)
 }
 
 func run(ctx context.Context, h Hook, what string, argv []string, inv Invocation) error {

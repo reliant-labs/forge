@@ -143,6 +143,31 @@ const sqlWarnServerFailure = `(SeverityNumber >= 13 AND LogAttributes['` + LogKe
 // is just not a page. Not from a browser session.
 const ServerFailureFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlWarnServerFailure + `)`
 
+// sqlCrash selects a crash a client reports with no severity: a log record of
+// unspecified severity (SeverityNumber 0) that carries exception.type. The
+// OpenTelemetry Android agent's app.crash event and the Swift MetricKit crash
+// diagnostics are emitted this way, so without it an app's crashes are never an
+// issue (forge#3526 worked around it with a relay transform that sets FATAL).
+// A record of any other severity is judged by its severity as before: an INFO
+// line that mentions an exception is not a crash.
+const sqlCrash = `(SeverityNumber = 0 AND LogAttributes['exception.type'] != '')`
+
+// The filters with crashes (sqlCrash) added. The filters above are frozen: a
+// Go constant's value is part of the v1 API, and the control plane renders
+// released schema files from them, so each gains crashes as a successor.
+const (
+	// ServerErrorOrCrashFilterSQL is ServerErrorFilterSQL plus crashes: what
+	// counts as an error, a crash included.
+	ServerErrorOrCrashFilterSQL = `(SeverityNumber >= 17 OR ` + sqlCrash + `) AND ResourceAttributes['rum.sessionId'] = ''`
+	// ServerFailureOrCrashFilterSQL is ServerFailureFilterSQL plus crashes:
+	// the records `forge obs issues` groups into error issues.
+	ServerFailureOrCrashFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlWarnServerFailure + ` OR ` + sqlCrash + `)`
+	// IssueRecordOrCrashFilterSQL is IssueRecordFilterSQL plus crashes: every
+	// record an issue is built from. The control plane's ingest view adopts it
+	// in a schema migration of its own.
+	IssueRecordOrCrashFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlWarnServerFailure + ` OR ` + sqlCrash + ` OR LogAttributes['issue.source'] != '')`
+)
+
 // Issue sources. A record carrying issue.source (observe.IssueSource) is an
 // issue event of that source at ANY level: an agent's bug report, say, which
 // must be grouped and triaged like an error without counting as one. Errors

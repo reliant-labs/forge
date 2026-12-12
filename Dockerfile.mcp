@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -ldflags "-s -w -X main.Version=$(cat VERSION) -X main.GitCommit=${COMMIT} -X main.BuildDate=${BUILD_DATE}" \
       -o /out/forge ./cmd/forge
 
-FROM alpine:3.24
+FROM alpine:3.25
 # git: forge reads the project's git state; ca-certificates: deploy_claimable and
 # report_bug call out over HTTPS. lint and generate also need the project's own
 # toolchain (go, buf, ...), which this image does not carry.

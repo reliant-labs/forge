@@ -36,7 +36,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,6 +128,23 @@ func migrationStepsFor(e *KCLEntities, opts deployOptions) (steps []MigrationSte
 	return e.MigrationSteps, ""
 }
 
+// validateMigrationStepDelivery runs before recording a promotion: a remote
+// converger can move workloads as soon as the binding is written, before a
+// client-side migration step has had a chance to run (even in a mixed env).
+func validateMigrationStepDelivery(env string, ledger envLedger) error {
+	e := ledger.Rendered
+	if e == nil {
+		e = ledger.FluxEntities
+	}
+	if e == nil || len(e.MigrationSteps) == 0 {
+		return nil
+	}
+	if ledger.flux() || ledger.Units.AnyHub() || (ledger.Hosted && (!ledger.Mixed || len(ledger.HostedTiers) > 0)) {
+		return fmt.Errorf("env %q declares migration_steps but uses remote workload delivery (Flux, hub or hosted): migrations cannot be guaranteed before workloads move. Run the migration tool in the pipeline before `forge env deploy` instead; nothing was recorded", env)
+	}
+	return nil
+}
+
 // runDeployMigrationSteps runs every migration step of the env, in order,
 // before anything is applied. A failure is returned and stops the deploy; the
 // gate of every step that ran, failed or not, is left in opts.migrations.
@@ -181,7 +200,13 @@ func runMigrationStep(ctx context.Context, envName string, e *KCLEntities, s Mig
 	defer cancel()
 	before, _ := readMigrationHead(ctx, h, dsn)
 	fmt.Fprintf(out, "[deploy] migrations: running %s for database %s (before any workload)\n", h.Tool, s.Database)
-	runErr := migrationhook.Apply(ctx, h, migrationhook.Invocation{DSN: dsn, Phase: migrationhook.PhaseDeploy, Stdout: out, Stderr: os.Stderr})
+	stdout := newMigrationRedactor(out, dsn)
+	stderr := newMigrationRedactor(os.Stderr, dsn)
+	runErr := migrationhook.Apply(ctx, h, migrationhook.Invocation{DSN: dsn, Phase: migrationhook.PhaseDeploy, Stdout: stdout, Stderr: stderr})
+	// Flush only after the child has exited and both output copiers finished:
+	// the pending suffix may be a credential split across writes.
+	_ = stdout.flush()
+	_ = stderr.flush()
 	after, note := readMigrationHead(ctx, h, dsn)
 
 	var ee *migrationhook.ExitError
@@ -215,6 +240,67 @@ func runMigrationStep(ctx context.Context, envName string, e *KCLEntities, s Mig
 		return finish(release.GateStatusFailed, oneLine(err.Error(), 300), err)
 	}
 	return finish(release.GateStatusPassed, fmt.Sprintf("%s applied; %s", h.Tool, headSummary), nil)
+}
+
+// migrationRedactor retains only a possible secret prefix between writes, so
+// even tools writing credentials one byte at a time cannot leak them.
+type migrationRedactor struct {
+	out     io.Writer
+	secrets []string
+	pending string
+}
+
+func newMigrationRedactor(out io.Writer, dsn string) *migrationRedactor {
+	r := &migrationRedactor{out: out, secrets: []string{dsn}}
+	if u, err := url.Parse(dsn); err == nil {
+		if pw, ok := u.User.Password(); ok && pw != "" {
+			r.secrets = append(r.secrets, pw, url.QueryEscape(pw), url.PathEscape(pw))
+		}
+		if pw := u.Query().Get("password"); pw != "" {
+			r.secrets = append(r.secrets, pw, url.QueryEscape(pw), url.PathEscape(pw))
+		}
+	}
+	return r
+}
+
+func (r *migrationRedactor) Write(p []byte) (int, error) {
+	r.pending += string(p)
+	var safe strings.Builder
+	for r.pending != "" {
+		matched, prefix := "", false
+		for _, secret := range r.secrets {
+			if secret == "" {
+				continue
+			}
+			if strings.HasPrefix(r.pending, secret) && len(secret) > len(matched) {
+				matched = secret
+			}
+			if strings.HasPrefix(secret, r.pending) && len(secret) > len(r.pending) {
+				prefix = true
+			}
+		}
+		if prefix {
+			break
+		}
+		if matched != "" {
+			safe.WriteString("<redacted>")
+			r.pending = r.pending[len(matched):]
+		} else {
+			safe.WriteByte(r.pending[0])
+			r.pending = r.pending[1:]
+		}
+	}
+	_, err := io.WriteString(r.out, safe.String())
+	return len(p), err
+}
+
+func (r *migrationRedactor) flush() error {
+	if r.pending == "" {
+		return nil
+	}
+	r.pending = ""
+	_, err := io.WriteString(r.out, "<redacted>")
+	return err
 }
 
 // migrationStepHook is the tool a step runs: the declared database's

@@ -530,6 +530,9 @@ func followRecordedPromotion(ctx context.Context, env, projectDir string, plan *
 // target; the hub check reads the hub's reconciler.
 func preflightFollow(ctx context.Context, env, version, projectDir string, ledger envLedger, plan *promotePlan, opts promoteOptions) error {
 	follow := *opts.Follow
+	if err := validateMigrationStepDelivery(env, ledger); err != nil {
+		return err
+	}
 	// What the env's control plane will converge of this deploy. See
 	// deploy_promote_unpublished.go.
 	converges, err := hostedConvergencePreflight(ctx, env, ledger, follow)

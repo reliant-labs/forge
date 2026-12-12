@@ -15,6 +15,80 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
+func TestDeployRelease_RefusesRemoteMigrationStepsBeforeRecord(t *testing.T) {
+	for _, delivery := range []string{"flux", "hub", "mixed hub", "hosted"} {
+		t.Run(delivery, func(t *testing.T) {
+			_, store := hostedPromoteFixture(t, "v1")
+			e, step := stepEntities(nil, "custom")
+			e.MigrationSteps = []MigrationStepEntity{step}
+			ledger := envLedger{Bindings: store, Releases: store, Hosted: true, Rendered: e}
+			switch delivery {
+			case "flux":
+				ledger.Hosted = false
+				e.FluxDelivery = &FluxDeliveryEntity{}
+				ledger.FluxEntities = e
+			case "hub":
+				ledger.Units = allHubUnits()
+			case "mixed hub":
+				ledger.Mixed = true
+				ledger.Units = unitSplit{Hub: []string{"api"}, Forge: []string{"infra"}, Source: unitSplitDeclared}
+			}
+			_, err := runHostedPromote(t, store, "v2", promoteOptions{Ledger: ledger, Follow: waitByDefault()})
+			if err == nil || !strings.Contains(err.Error(), "migration_steps") {
+				t.Fatalf("want migration delivery refusal, got %v", err)
+			}
+			cur, _, err := store.Current(context.Background(), "prod")
+			if err != nil || cur.Release != "v1" {
+				t.Fatalf("refusal moved the binding: %+v, %v", cur, err)
+			}
+		})
+	}
+}
+
+func TestMigrationRedactor_SplitWrites(t *testing.T) {
+	const dsn = "postgres://app:p%40ssword@localhost/db?password=other-secret"
+	var out bytes.Buffer
+	r := newMigrationRedactor(&out, dsn)
+	for _, b := range []byte("before " + dsn + " p@ssword other-secret after") {
+		if _, err := r.Write([]byte{b}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "before <redacted> <redacted> <redacted> after" {
+		t.Fatalf("redacted output = %q", got)
+	}
+}
+
+func TestRunMigrationStep_RedactsToolOutput(t *testing.T) {
+	const dsn = "postgres://app:secret-password@localhost/db"
+	e, step := stepEntities([]string{"sh", "-c", `printf 'stdout %s password %s\\n' "$DATABASE_URL" "$PGPASSWORD"; printf 'stderr %s password %s\\n' "$DATABASE_URL" "$PGPASSWORD" >&2`}, "custom")
+	var out bytes.Buffer
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	old := os.Stderr
+	os.Stderr = stderr
+	t.Cleanup(func() { os.Stderr = old })
+	gate, err := runMigrationStep(context.Background(), "prod", e, step, mapResolver{"APP_DB_URL": dsn}, t.TempDir(), &out)
+	if err != nil || gate.Status != release.GateStatusPassed {
+		t.Fatalf("gate %+v, err %v", gate, err)
+	}
+	data, err := os.ReadFile(stderr.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []string{out.String(), string(data)} {
+		if strings.Contains(got, dsn) || strings.Contains(got, "secret-password") || !strings.Contains(got, "<redacted>") {
+			t.Fatalf("tool output not redacted: %q", got)
+		}
+	}
+}
+
 // stepEntities is an env declaring one database whose migrations the given
 // tool applies, and a step for it.
 func stepEntities(apply []string, driver string) (*KCLEntities, MigrationStepEntity) {

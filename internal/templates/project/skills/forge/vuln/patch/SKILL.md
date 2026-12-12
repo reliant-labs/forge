@@ -1,6 +1,6 @@
 ---
 name: vuln/patch
-description: `forge vuln patch` — bump vulnerable Go and npm/pnpm/yarn dependencies to the lowest version that fixes them (inside the major unless `--allow-major`) with the ecosystem's own tool, refresh a base image for an OS package, raise the Go toolchain for a standard-library finding, move a Swift package pin (SwiftPM or Xcode Package.resolved) and bump a vulnerable GitHub Action's `uses:` ref in workflows, from an env's findings or a scanned directory; what it skips and why (ambiguous manifests or Dockerfiles, major bumps), `--verify` and `vuln.patch.verify`, `--pr`, the `forge.dev/vuln-patch/v1` JSON and its exit codes. Use when a finding has a fix and you want the bump made, or to automate patching in CI or a workflow.
+description: `forge vuln patch` — bump vulnerable Go and npm/pnpm/yarn dependencies to the lowest version that fixes them (inside the major unless `--allow-major`) with the ecosystem's own tool, refresh a base image for an OS package, raise the Go toolchain for a standard-library finding, move a Swift package pin (SwiftPM or Xcode Package.resolved), bump a Deno project's npm import and bump a vulnerable GitHub Action's `uses:` ref in workflows, from an env's findings or a scanned directory; what it skips and why (ambiguous manifests or Dockerfiles, major bumps), `--verify` and `vuln.patch.verify`, `--pr`, the `forge.dev/vuln-patch/v1` JSON and its exit codes. Use when a finding has a fix and you want the bump made, or to automate patching in CI or a workflow.
 ---
 
 # Fixing findings: `forge vuln patch`
@@ -19,6 +19,7 @@ consistent:
 | OS package (deb, apk, rpm) | the `FROM` of the Dockerfile whose final stage built the image moves to the newest tag of its minor (`alpine:3.19.1` → `alpine:3.19.4`), else to its tag's newest digest | |
 | Go standard library | each `go.mod`'s `toolchain` directive (`go mod edit -toolchain=`) and the golang builder image's tag | |
 | GitHub Action (`--ecosystem actions`) | the ref of its `uses: owner/repo@ref`, in every `.github/workflows/*.yml` and `action.yml` that uses the scanned version, rewritten in place | |
+| Deno (`--ecosystem deno`) | an npm package `deno.json` imports and `deno.lock` pins: `deno add npm:<pkg>@<fix>`, keeping the import's `^`/`~` | skipped: Deno honours no override of a transitive npm package |
 | Swift package (`--ecosystem swiftpm`) | beside a `Package.swift`: `swift package update <pkg>` (fails and restores the pin when resolution excludes the fix or crosses majors without permission); an Xcode project's `Package.resolved`: the pin's version and revision rewritten to the fix and its tag's commit only after `plutil` validates the owning project's direct version requirement; unsupported or excluding requirements fail with instructions to resolve in Xcode | SwiftPM: the same; Xcode: resolve transitive pins in Xcode |
 
 A GitHub Action is bumped by editing the `uses:` line and nothing else of the file

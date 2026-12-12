@@ -18,7 +18,9 @@
 //     go.mod's toolchain directive and golang builder image (gostdlib.go); a
 //     GitHub Action to every workflow or action.yml whose `uses:` names it at
 //     the version the finding names (actions.go); a Swift package to every
-//     Package.resolved that pins it at that version (swift.go). A
+//     Package.resolved that pins it at that version (swift.go); an npm
+//     package a deno.lock pins to the deno.json beside it that imports it
+//     (deno.go). A
 //     finding is bumped everywhere it is needed or nowhere: one the tree
 //     cannot be tied to (no exact copy, manifests of several package
 //     managers, a package.json or requirements file forge could not write
@@ -48,7 +50,9 @@
 //     not admit the fix fails the bump, as does an unauthorized major), and
 //     for an Xcode project's Package.resolved rewritten in place to the fixed
 //     version and the commit of its tag ([SwiftTags]), only after validating
-//     the owning project's requirement with plutil.
+//     the owning project's requirement with plutil. A Deno project's direct
+//     npm import is moved by `deno add npm:<pkg>@<fix>`, keeping its range
+//     operator; a transitive one is skipped, since Deno honours no override.
 //  4. Verify ([Verify]): run the project's gate, then rescan each changed
 //     manifest's directory, and rebuild each changed Dockerfile and rescan
 //     its image; a targeted finding that the rescan of one of its own
@@ -57,10 +61,10 @@
 //
 // Every command runs through a [vulnscan.Runner], so the tests drive the
 // whole flow against fixture trees with a fake go, npm, pnpm, yarn,
-// pip-compile, poetry, uv, swift, plutil, docker, git and gh, and the registry and tag reads. The result is a [Document] (schema
+// pip-compile, poetry, uv, swift, deno, plutil, docker, git and gh, and the registry and tag reads. The result is a [Document] (schema
 // forge.dev/vuln-patch/v1), which the `vuln-patch` Reliant workflow reads to
 // decide whether an agent takes over.
 //
-//forge:lint-disable-next-line forge-exclude-contract-outbound-io: every outbound effect (go, npm, pnpm, yarn, pip-compile, poetry, uv, swift, plutil, docker, git, gh, the verify command) goes through the injectable vulnscan.Runner field the tests fake, and every registry read through the Registry option and every GitHub tag read through the Actions option and every Swift tag read through the Swift option; a contract.go Service would be one implementation with no substitution point
+//forge:lint-disable-next-line forge-exclude-contract-outbound-io: every outbound effect (go, npm, pnpm, yarn, pip-compile, poetry, uv, swift, deno, plutil, docker, git, gh, the verify command) goes through the injectable vulnscan.Runner field the tests fake, and every registry read through the Registry option and every GitHub tag read through the Actions option and every Swift tag read through the Swift option; a contract.go Service would be one implementation with no substitution point
 //forge:exclude-contract: a CLI-driven dependency patcher, not an injected application component
 package vulnpatch

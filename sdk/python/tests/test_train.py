@@ -6,18 +6,21 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import warnings
 
 import pytest
 
 from reliant_forge import train
 from reliant_forge.train import _attrs as A
+from reliant_forge.train._checkpoint import CheckpointStore
 from reliant_forge.train._identity import resolve
 
 from .train_helpers import Telemetry
 
 ENV_KEYS = ("FORGE_RUN", "FORGE_ATTEMPT", "FORGE_RESTART_ATTEMPT", "RANK", "WORLD_SIZE", "LOCAL_RANK",
-            "FORGE_CHECKPOINT_ROOT", "FORGE_CHECKPOINT_DIR", "FORGE_RESUME_FROM")
+            "FORGE_CHECKPOINT_ROOT", "FORGE_CHECKPOINT_DIR", "FORGE_RESUME_FROM", "FORGE_RESUME_ATTEMPT",
+            "FORGE_SKIP_DATA")
 
 
 @pytest.fixture(autouse=True)
@@ -429,3 +432,85 @@ def test_checkpoint_root_from_env(tel, tmp_path, monkeypatch):
 def test_no_checkpoint_root_is_a_clear_error(tel):
     with pytest.raises(RuntimeError, match="FORGE_CHECKPOINT_ROOT"):
         tel.init().checkpoints
+
+
+def test_rewind_env_applies_to_its_attempt_only(tel, tmp_path, monkeypatch):
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    a1.checkpoints.save(100, b"at-100")
+    a1.checkpoints.save(200, b"at-200")
+    # ML remediation's rewind: attempt 2 resumes from step 100, skipping 100:150.
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    monkeypatch.setenv("FORGE_SKIP_DATA", "100:150")
+    a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
+    assert a2.checkpoints.load() == b"at-100"
+    assert a2.skip_data == (100, 150)
+    # A later restart (the ConfigMap is still mounted) resumes as usual, but
+    # never from step 200: the rewind discarded it, and attempt 2 crashed
+    # before saving anything.
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
+    assert a3.checkpoints.latest_published().step == 100
+    assert a3.checkpoints.load() == b"at-100"
+    assert a3.skip_data is None
+    # New checkpoints on the replacement timeline remain eligible.
+    a3.checkpoints.save(150, b"replacement-150")
+    assert tel.init(attempt=4, checkpoint_root=tmp_path).checkpoints.load() == b"replacement-150"
+
+
+def test_a_rewound_attempt_saves_the_discarded_steps_again(tel, tmp_path, monkeypatch):
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    for step in (100, 200, 300):
+        a1.checkpoints.save(step, f"a1-{step}".encode())
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
+    store = a2.checkpoints
+    # The discarded records leave published/ for orphaned/.
+    assert [c.step for c in store.published()] == [100]
+    assert sorted(p.name for p in (tmp_path / "orphaned").iterdir()) == ["step-200.json", "step-300.json"]
+    assert store.load() == b"a1-100"
+    assert store.save(200, b"a2-200").published
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
+    got = a3.checkpoints.latest_published()
+    assert (got.step, got.attempt) == (200, 2) and a3.checkpoints.load() == b"a2-200"
+
+
+def test_orphaning_never_moves_a_record_published_after_it_was_inspected(tel, tmp_path, monkeypatch):
+    """A stale rank-0 initializer (attempt 2, after attempt 3 began) inspects
+    attempt 1's discarded step-200 record; attempt 3 publishes its own step
+    200 right then. The publish waits for the move (both hold the records
+    lock), and the newer record is never moved."""
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    for step in (100, 200):
+        a1.checkpoints.save(step, f"a1-{step}".encode())
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path).checkpoints
+    newer = {"attempt": 3, "step": 200, "manifest": "attempt-3/step-200/manifest.json",
+             "manifest_digest": "sha256:" + "0" * 64}
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    inspect = CheckpointStore._read_record
+    published = threading.Event()
+    publisher = []
+
+    def inspect_then_publish(self, path):
+        rec = inspect(self, path)
+        if path.name == "step-200.json" and not publisher:
+            # Between this inspection and the move, attempt 3 publishes.
+            t = threading.Thread(target=lambda: (a3._write_record(200, newer, replace=True), published.set()))
+            publisher.append(t)
+            t.start()
+            assert not published.wait(0.5), "a publish changed published/ between inspection and removal"
+        return rec
+
+    monkeypatch.setattr(CheckpointStore, "_read_record", inspect_then_publish)
+    tel.init(attempt=2, checkpoint_root=tmp_path).checkpoints
+    publisher[0].join(10)
+    assert published.is_set()
+    assert json.loads((tmp_path / "published" / "step-200.json").read_text()) == newer
+    assert json.loads((tmp_path / "orphaned" / "step-200.json").read_text())["attempt"] == 1
+
+def test_skip_data_is_validated(tel, monkeypatch):
+    monkeypatch.setenv("FORGE_SKIP_DATA", "150:100")
+    run = tel.init(attempt=1)
+    with pytest.raises(ValueError):
+        run.skip_data

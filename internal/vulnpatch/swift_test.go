@@ -71,14 +71,38 @@ const xcodeResolved = `{
 
 const xcodePath = "ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 
+// patchXcode supplies plutil's parsed project with a requirement admitting the fix.
+func patchXcode(t *testing.T, root string, findings []vulnscan.Finding, tags SwiftTags) (Document, *fakeRunner) {
+	t.Helper()
+	fr := &fakeRunner{root: root}
+	p, err := NewPlan(root, findings, Options{Swift: tags})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(ctx context.Context, c vulnscan.Command) error {
+		if err := fr.run(ctx, c); err != nil {
+			return err
+		}
+		if c.Path != "plutil" {
+			return fmt.Errorf("unexpected command %s", c.Path)
+		}
+		_, err := fmt.Fprint(c.Stdout, `{"objects":{"NIO":{"isa":"XCRemoteSwiftPackageReference","repositoryURL":"`+nioURL+`","requirement":{"kind":"upToNextMajorVersion","minimumVersion":"2.29.0"}}}}`)
+		return err
+	}
+	if err := p.Apply(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+	return p.Document("prod", "v1.0.0", false), fr
+}
+
 func TestSwiftXcodePinRewrittenInPlace(t *testing.T) {
 	t.Parallel()
 	root := writeTree(t, map[string]string{xcodePath: xcodeResolved})
 	tags := nioTags()
-	doc, fr := patch(t, root, []vulnscan.Finding{
+	doc, fr := patchXcode(t, root, []vulnscan.Finding{
 		swiftFinding("GHSA-7fj7-39wj-c64f", "swift-nio", "2.29.0", "2.29.1"),
-	}, Options{Swift: tags}, nil, nil)
-	wantCmds(t, fr) // no tool ran: the file is the edit
+	}, tags)
+	wantCmds(t, fr, "ios/App.xcodeproj: plutil -convert json -o - "+filepath.Join(root, "ios/App.xcodeproj/project.pbxproj"))
 	if doc.ExitCode != ExitOK || doc.Summary.Bumped != 1 || !doc.Changed {
 		t.Fatalf("exit %d summary %+v: %+v", doc.ExitCode, doc.Summary, doc.Findings)
 	}
@@ -100,7 +124,7 @@ func TestSwiftVTagIsFound(t *testing.T) {
 	t.Parallel()
 	root := writeTree(t, map[string]string{xcodePath: xcodeResolved})
 	tags := &fakeSwiftTags{commits: map[string]string{nioURL + "@v2.29.1": sha("9")}}
-	doc, _ := patch(t, root, []vulnscan.Finding{swiftFinding("GHSA-1", "swift-nio", "2.29.0", "2.29.1")}, Options{Swift: tags}, nil, nil)
+	doc, _ := patchXcode(t, root, []vulnscan.Finding{swiftFinding("GHSA-1", "swift-nio", "2.29.0", "2.29.1")}, tags)
 	if doc.Summary.Bumped != 1 || !strings.Contains(readFile(t, root, xcodePath), `"version" : "2.29.1"`) || !strings.Contains(readFile(t, root, xcodePath), sha("9")) {
 		t.Fatalf("summary %+v: %s", doc.Summary, readFile(t, root, xcodePath))
 	}
@@ -110,7 +134,7 @@ func TestSwiftVTagIsFound(t *testing.T) {
 func TestSwiftMissingTagFailsWithoutWriting(t *testing.T) {
 	t.Parallel()
 	root := writeTree(t, map[string]string{xcodePath: xcodeResolved})
-	doc, _ := patch(t, root, []vulnscan.Finding{swiftFinding("GHSA-1", "swift-nio", "2.29.0", "2.29.7")}, Options{Swift: nioTags()}, nil, nil)
+	doc, _ := patchXcode(t, root, []vulnscan.Finding{swiftFinding("GHSA-1", "swift-nio", "2.29.0", "2.29.7")}, nioTags())
 	if doc.Summary.Failed != 1 || !strings.Contains(doc.Findings[0].Reason, "has no tag 2.29.7 or v2.29.7") {
 		t.Fatalf("summary %+v: %+v", doc.Summary, doc.Findings)
 	}

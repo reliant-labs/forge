@@ -20,7 +20,7 @@ consistent:
 | Go standard library | each `go.mod`'s `toolchain` directive (`go mod edit -toolchain=`) and the golang builder image's tag | |
 | GitHub Action (`--ecosystem actions`) | the ref of its `uses: owner/repo@ref`, in every `.github/workflows/*.yml` and `action.yml` that uses the scanned version, rewritten in place | |
 | Deno (`--ecosystem deno`) | an npm package `deno.json` imports and `deno.lock` pins: `deno add npm:<pkg>@<fix>`, keeping the import's `^`/`~` | skipped: Deno honours no override of a transitive npm package |
-| Swift package (`--ecosystem swiftpm`) | beside a `Package.swift`: `swift package update <pkg>` (fails when the manifest's requirement does not admit the fix); an Xcode project's `Package.resolved`: the pin's version and revision rewritten in place to the fix and its tag's commit (`git ls-remote <location>`, tag `1.2.3` or `v1.2.3`) | the same |
+| Swift package (`--ecosystem swiftpm`) | beside a `Package.swift`: `swift package update <pkg>` (fails and restores the pin when resolution excludes the fix or crosses majors without permission); an Xcode project's `Package.resolved`: the pin's version and revision rewritten to the fix and its tag's commit only after `plutil` validates the owning project's direct version requirement; unsupported or excluding requirements fail with instructions to resolve in Xcode | SwiftPM: the same; Xcode: resolve transitive pins in Xcode |
 
 A GitHub Action is bumped by editing the `uses:` line and nothing else of the file
 (no YAML re-marshalling). The style of the original is kept: a tag becomes the fixed

@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/deploytarget"
+	"github.com/reliant-labs/forge/internal/kclrender"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -103,6 +105,8 @@ type verifyFixture struct {
 	diffs    []clusterLiveDiff
 	diffErr  error
 	renders  int
+	// releases is the env's release ledger; nil reads none.
+	releases releaseLedger
 }
 
 func (f *verifyFixture) deps() envVerifyDeps {
@@ -112,7 +116,7 @@ func (f *verifyFixture) deps() envVerifyDeps {
 			return f.entities, nil
 		},
 		Ledger: func(context.Context, string, string, *KCLEntities) (envPromotionReader, envLedger, error) {
-			return f.bindings, envLedger{Bindings: f.bindings}, nil
+			return f.bindings, envLedger{Bindings: f.bindings, Releases: f.releases}, nil
 		},
 		Hooks:  deploytarget.ExternalHooks{Runner: f.hooks, Stderr: io.Discard},
 		Lister: f.lister,
@@ -421,5 +425,115 @@ func TestEnvVerify_IsTheParityCommand(t *testing.T) {
 	}
 	if !strings.Contains(found.Long, "NO side effects") || found.Flags().Lookup("image") == nil {
 		t.Errorf("`forge env verify` is not the parity command: %q", found.Short)
+	}
+}
+
+// appRelease is release v1.4.0 recording one file for the image-less
+// ios-app workload: its build, by build number.
+func appRelease(version string) oneRelease {
+	return oneRelease{rel: &release.Release{Version: "v1.4.0", Artifacts: map[string]release.Artifact{
+		"ios-app/build/Acme.ipa": {Kind: release.KindFile, Mode: release.ModeShared, Version: version, Integrity: "sha256:" + strings.Repeat("c", 64)},
+	}}}
+}
+
+func TestEnvVerify_ImageWithArtifactRequiresAPin(t *testing.T) {
+	for _, pinned := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pinned=%t", pinned), func(t *testing.T) {
+			const repo = "ghcr.io/acme/ios-app"
+			pins := map[string]string{}
+			if pinned {
+				pins[repo] = vDigestA
+			}
+			project := t.TempDir()
+			t.Chdir(project)
+			file := filepath.Join(projectDirForKCL(), "build", "Acme.ipa")
+			writeArtifactFixture(t, file, "ipa-bytes")
+			w := externalWorkload("ios-app", repo+":v1", fullHooks)
+			w.Build = BuildConfigEntity{Type: "shell", Shell: &ShellBuild{Cmd: "true"}, Outputs: []BuildOutput{{Path: "build/Acme.ipa"}}}
+			rel := appRelease("1234")
+			a := rel.rel.Artifacts["ios-app/build/Acme.ipa"]
+			a.Integrity, a.URI = sha256Hex(t, "ipa-bytes"), "https://example.test/1234"
+			rel.rel.Artifacts["ios-app/build/Acme.ipa"] = a
+			f := &verifyFixture{
+				entities: &KCLEntities{Project: "acme", Workloads: []WorkloadEntity{w}},
+				bindings: boundTo(pins), releases: rel,
+				hooks: &verifyHooks{status: map[string]string{"ios-app": `{"version":"1234","digest":"` + vDigestA + `","health":"healthy"}`}},
+			}
+			doc, err := runVerify(t, f, envVerifyOptions{})
+			r := rowOf(t, doc, "ios-app")
+			if pinned {
+				if err != nil || r.Image.State != verifyMatch || r.Image.Expected != vDigestA {
+					t.Fatalf("pinned image: row = %+v, err = %v", r, err)
+				}
+			} else if exitCodeForError(err) != exitUndetermined || r.Image.State != verifyUnverified || r.Image.Expected != "" || !strings.Contains(r.Image.Detail, "no expected digest") {
+				t.Fatalf("no promotion pin must not match the artifact version: row = %+v, err = %v", r, err)
+			}
+
+			// Compare verify's read-only hooks with the deploy hook's environment
+			// for the same release, including when an image pin is present.
+			groups, err := buildDeployGroupsForEnv("prod", f.entities, "acme", "v1.4.0", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			groups[0].Services[0].External.ProjectDir = projectDirForKCL()
+			stampExternalRelease(kclrender.WithRelease(context.Background(), "v1.4.0"), f.entities, groups,
+				func(context.Context, string) (*release.Release, error) {
+					return f.releases.Get(context.Background(), "v1.4.0")
+				}, io.Discard)
+			deployHooks := &verifyHooks{}
+			if err := (deploytarget.ExternalHooks{Runner: deployHooks, Stderr: io.Discard}).Deploy(context.Background(), *groups[0].Services[0].External, deploytarget.ExternalStatus{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, hook := range []string{"status", "plan"} {
+				for key, want := range map[string]string{
+					"FORGE_ARTIFACT": "ios-app/build/Acme.ipa", "FORGE_ARTIFACT_VERSION": "1234",
+					"FORGE_ARTIFACT_INTEGRITY": a.Integrity,
+					"FORGE_ARTIFACT_URI":       a.URI, "FORGE_ARTIFACT_FILE": file,
+				} {
+					if got := f.hooks.env["ios-app:"+hook][key]; got != want || got != deployHooks.env["ios-app:deploy"][key] {
+						t.Errorf("%s %s = %q, want %q and deploy parity", hook, key, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A workload with no image is verified by its release artifact's version:
+// the status hook's `version` against the build number the release recorded.
+func TestEnvVerify_ArtifactAddressedWorkloadComparesVersions(t *testing.T) {
+	for _, tc := range []struct {
+		name, running string
+		state         verifyState
+		exit          int
+	}{
+		{"match", "1234", verifyMatch, exitOK},
+		{"drift", "1233", verifyDrift, exitWrong},
+		{"no version", "", verifyUnverified, exitUndetermined},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := `{"health":"healthy"}`
+			if tc.running != "" {
+				status = `{"version":"` + tc.running + `","health":"healthy"}`
+			}
+			rt := deploytarget.ExternalRuntime{Status: []string{"status"}, Plan: []string{"plan"}}
+			f := &verifyFixture{
+				entities: &KCLEntities{Workloads: []WorkloadEntity{externalWorkload("ios-app", "", rt)}},
+				bindings: boundTo(nil),
+				releases: appRelease("1234"),
+				hooks:    &verifyHooks{status: map[string]string{"ios-app": status}, plan: map[string]int{"ios-app": 0}},
+			}
+			doc, err := runVerify(t, f, envVerifyOptions{})
+			r := rowOf(t, doc, "ios-app")
+			if r.Image.State != tc.state || r.Image.Expected != "1234" || r.Image.Running != tc.running {
+				t.Fatalf("row image = %+v", r.Image)
+			}
+			if exitCodeForError(err) != tc.exit {
+				t.Errorf("exit %d (%v), want %d", exitCodeForError(err), err, tc.exit)
+			}
+			if env := f.hooks.env["ios-app:status"]; env["FORGE_ARTIFACT_VERSION"] != "1234" || env["FORGE_ARTIFACT"] != "ios-app/build/Acme.ipa" {
+				t.Errorf("status hook env = %v", env)
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package migrationhook
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -234,4 +235,29 @@ func TestLedgerTables(t *testing.T) {
 func hasKey(m map[string]string, k string) bool {
 	_, ok := m[k]
 	return ok
+}
+
+// A tool that ran and exited non-zero is an *ExitError carrying the code, so
+// a caller that records the run does not parse a message.
+func TestApply_NonZeroExitIsAnExitError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	h := hookFor(t, config.DatabaseConfig{Migrations: config.MigrationsConfig{Tool: config.MigrationToolCustom, Apply: []string{"sh", "-c", "exit 7"}}})
+	err := Apply(context.Background(), h, Invocation{DSN: "postgres://x/y", Phase: PhaseDeploy})
+	var ee *ExitError
+	if !errors.As(err, &ee) || ee.Code != 7 || ee.Tool != "custom" {
+		t.Fatalf("err = %#v, want an *ExitError with code 7", err)
+	}
+	if !strings.Contains(err.Error(), "exited 7") {
+		t.Errorf("message changed: %v", err)
+	}
+}
+
+func TestVars_DeployPhase(t *testing.T) {
+	h := Hook{Tool: config.MigrationToolCustom, Dir: "/m", ProjectDir: "/p"}
+	v, err := Vars(h, Invocation{DSN: "postgres://u:pw@h/db", Phase: PhaseDeploy})
+	if err != nil || v["FORGE_PHASE"] != "deploy" || v["DATABASE_URL"] != "postgres://u:pw@h/db" {
+		t.Fatalf("vars = %v, %v", v, err)
+	}
 }

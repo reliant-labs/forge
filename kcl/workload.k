@@ -426,6 +426,8 @@ EXTERNAL_HOOK_ENV: [str] = [
     "FORGE_ENV", "FORGE_WORKLOAD", "FORGE_PROJECT", "FORGE_PROJECT_DIR",
     "FORGE_IMAGE", "FORGE_DIGEST", "FORGE_VERSION", "FORGE_RELEASE",
     "FORGE_PREVIOUS_DIGEST", "FORGE_HOOK",
+    "FORGE_ARTIFACT", "FORGE_ARTIFACT_VERSION", "FORGE_ARTIFACT_URI",
+    "FORGE_ARTIFACT_INTEGRITY", "FORGE_ARTIFACT_FILE", "FORGE_PREVIOUS_VERSION",
 ]
 
 _hook_problems = lambda name: str, argv: any -> [str] {
@@ -455,7 +457,12 @@ schema OnExternal:
         reads off a cluster); the others are optional. `health` is one of
         healthy | degraded | absent | unknown. `forge env verify` compares
         `digest` to the env's promoted pin; `forge env deploy` reads it
-        first and passes it on as FORGE_PREVIOUS_DIGEST.
+        first and passes it on as FORGE_PREVIOUS_DIGEST (and `version` as
+        FORGE_PREVIOUS_VERSION). A workload with NO image whose release
+        records one file for it (a build's declared output: an app build,
+        a function bundle — see forge.BuildOutput) is identified by that
+        file's version instead: verify and deploy compare `version` with
+        FORGE_ARTIFACT_VERSION, and `digest` may be omitted.
       * `plan` — read-only dry run of a deploy. Exit 0 = no change, 2 =
         changes (the `helm diff --detailed-exitcode` / `terraform plan
         -detailed-exitcode` convention); any other exit is an error. Its
@@ -485,6 +492,17 @@ schema OnExternal:
       FORGE_PREVIOUS_DIGEST  what `status` reported running before this
                              deploy; "" without a status hook
       FORGE_HOOK             status | plan | deploy | health
+      FORGE_ARTIFACT         the release's file artifact for the workload
+                             (`<workload>/<path>`); "" when the release
+                             records none, or several
+      FORGE_ARTIFACT_VERSION its version (BuildOutput.version_cmd's, else
+                             its path)
+      FORGE_ARTIFACT_URI     its URI (BuildOutput.uri_cmd's); "" when none
+      FORGE_ARTIFACT_INTEGRITY  sha256:<hex> of its bytes
+      FORGE_ARTIFACT_FILE    the file in this checkout, only when its bytes
+                             hash to FORGE_ARTIFACT_INTEGRITY; else ""
+      FORGE_PREVIOUS_VERSION the `version` `status` reported before this
+                             deploy
 
     `pass_env = True` also hands the hooks the workload's literal env values
     and every secret-backed entry the env's secret provider resolves by

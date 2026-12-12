@@ -28,7 +28,7 @@ forge db query prod "select count(*) from jobs where crew_id is null" --confirm-
 forge obs issue resolve ISS-7f3a prod --in next
 ```
 
-No deploy to judge, just "something is wrong"? Start with `forge obs status prod`: the services, the new and regressed issues, the alerts, the suspended or unhealthy workloads, whether telemetry is arriving and the release in force, in one document.
+No deploy to judge, just "something is wrong"? Start with `forge obs status prod`: the services, the new and regressed issues, the alerts, the suspended or unhealthy workloads, whether telemetry is arriving and the release in force, in one document. Since yesterday, rather than now: `forge obs digest prod` (`observability/digest`).
 
 ## Backends
 
@@ -53,10 +53,11 @@ Local and cloud compile through ONE query compiler (`forge/pkg/obsquery`), so a 
 | Verb | Answers |
 |---|---|
 | `forge obs status [env]` | What is wrong right now: per-service rate, errors and p95; new and regressed issues; alerts firing or pending (cloud); the workloads suspended or needing a look, and how many there are (cloud: a suspended env serves no traffic and emits no telemetry, so this is what tells it from a quiet one; suggests `forge env start`); when the newest log and span arrived, and whether the telemetry token reached the cluster (cloud); the release in force and the last 5 changes |
+| `forge obs digest [env]` | How did the env do since yesterday: `healthy` (0), `regressed` (1) or `not_enough_signal` (2), with the issues first seen and regressed in the range (default 24h), the firing alerts, the workloads needing a look and the release in force's check, as markdown (default) or `--json`. `--workflow` prints the Reliant workflow that files it on GitHub every morning (`observability/digest`) |
 | `forge obs workloads [env]` | Restarts, crash loops, last termination reason (OOMKilled, Error, ...), ready/desired replicas and the latest Kubernetes warning per workload, plus failed Job runs — the cluster state a hosted user has no kubeconfig for (cloud; `--all`, `--jobs failed\|all\|none`, default 24h, max 7d). Suggests the `obs logs` command narrowed to the worst workload |
 | `forge obs check [env]` | Did the deploy work? Before/after the promotion: error rate, p95 (server spans, else platform ingress), browser errors and page loads, new and regressed issues, alerts, restarts |
 | `forge obs changes [env]` | What changed: promotions, rollbacks, failed deploys and activity, newest first (locally: this machine's ledger and `forge env up` starts) |
-| `forge obs issues [env]` | Grouped server failures: ERROR records and WARN ones with `error_class=server` (not `deadline=caller`) (`--status`, `--since-release`, `--since-deploy`, `--platform server\|browser`, `--assignee <user-id\|me\|none>`, `--sort last\|first\|events`, `--page-token`). Issues that share a cause and first fired together are one INCIDENT and collapse under the first (`+N related`); `--expand-incidents` lists them all, `--incident-window` sets how close "together" is (default 10m). Nothing is merged | Cloud rows carry `assignee`, `incident_key`, `related_count`.
+| `forge obs issues [env]` | Grouped server failures: ERROR records, WARN ones with `error_class=server` (not `deadline=caller`), and crashes a client reports with no severity (unspecified severity + `exception.type`: OpenTelemetry Android `app.crash`, MetricKit; local now, hosted once the control plane adopts it) (`--status`, `--since-release`, `--since-deploy`, `--platform server\|browser`, `--assignee <user-id\|me\|none>`, `--sort last\|first\|events`, `--page-token`). Issues that share a cause and first fired together are one INCIDENT and collapse under the first (`+N related`); `--expand-incidents` lists them all, `--incident-window` sets how close "together" is (default 10m). Nothing is merged | Cloud rows carry `assignee`, `incident_key`, `related_count`.
 | `forge obs issue <id> [env]` | Everything needed to fix one issue: culprit, frames, latest event and its trace, events per version, co-occurring issues, the other issues of its incident, the release live when it was last seen, suspect commits from local git (`--events N`); on a cloud env also its assignee and the newest `--timeline-limit N` (default 10) timeline entries, oldest first: status changes, comments, assignment, linked chats |
 | `forge obs issue resolve\|ignore\|unresolve <id> [env]` | Triage (cloud; needs `obs:triage`): `resolve --in next\|<version>`, `ignore --until 72h` |
 | `forge obs issue comment <id> <text> [env]` | Add a comment (cloud; needs `obs:triage`) |
@@ -118,7 +119,7 @@ forge env releases at prod 2h                # …two hours ago (or `now`)
 
 ## The JSON contract
 
-- **One document on stdout.** It has `ok`, `exit_code` and `error`, computed from the same error the process exits with, plus `schema`: `forge.obs.<verb>/v1` (`status`, `check`, `changes`, `issues`, `issue`, `sessions`, `session`, `logs`, `traces`, `trace`, `endpoints`, `ops`, `blast_radius`, `metrics_list`, `metrics_query` (v2), `metric` (describe), `metric_exemplars`, `query`). A failure is `{schema, ok: false, exit_code, error, suggested[]}`. Progress and warnings go to stderr. `logs --follow --json` is NDJSON and ends with an envelope line.
+- **One document on stdout.** It has `ok`, `exit_code` and `error`, computed from the same error the process exits with, plus `schema`: `forge.obs.<verb>/v1` (`status`, `digest`, `check`, `changes`, `issues`, `issue`, `sessions`, `session`, `logs`, `traces`, `trace`, `endpoints`, `ops`, `blast_radius`, `metrics_list`, `metrics_query` (v2), `metric` (describe), `metric_exemplars`, `query`). A failure is `{schema, ok: false, exit_code, error, suggested[]}`. Progress and warnings go to stderr. `logs --follow --json` is NDJSON and ends with an envelope line.
 - **`query_mode`** is `structured` or `raw` on every document: which path answered.
 - **`scope`** echoes env, backend, env id, time range and services.
 - **Bounded by default.** Lists carry `truncated`, `next_page_token`, and `omitted` where a cap cut items.

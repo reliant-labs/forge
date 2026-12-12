@@ -18,7 +18,7 @@
 //
 // The embed deliberately covers only what a consuming project needs to
 // resolve and render: kcl.mod plus the schema/render sources (root *.k,
-// workloads/, lib/). tests/ and example/ are module-development
+// workloads/, lib/, platforms/). tests/ and example/ are module-development
 // artifacts and are excluded; kcl.mod.lock is derived state.
 package kcl
 
@@ -27,5 +27,5 @@ import "embed"
 // Module is the embedded forge KCL module, rooted at this directory
 // (paths like "kcl.mod", "schema.k", "workloads/expand.k").
 //
-//go:embed kcl.mod *.k workloads/*.k lib/*.k tiers/*.k dashspec/*.k
+//go:embed kcl.mod *.k workloads/*.k lib/*.k tiers/*.k dashspec/*.k platforms/*.k
 var Module embed.FS

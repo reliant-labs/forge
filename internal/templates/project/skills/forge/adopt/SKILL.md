@@ -260,28 +260,8 @@ adapt them, do not obey them blindly.
 
 ## Leaving is easy too
 
-Trust is part of the pitch. Say these, with the commands:
-
-- **Lint lanes, libraries and playbooks** leave nothing behind but a CI step
-  and ordinary imports (Apache-2.0).
-- **Telemetry** is standard OTLP and the standard `OTEL_*` environment: point
-  it elsewhere by changing `OTEL_EXPORTER_OTLP_ENDPOINT`. `forge obs tokens
-  revoke` cuts an ingest token off within minutes.
-- **Recorded deploys**: delete the `forge release record` step; their
-  pipeline never depended on it. Revoking the CI token in the web app
-  (Settings → API tokens) retires it.
-- **External hooks**: `forge.OnExternal` runs their own tool; dropping the
-  binding leaves that tool exactly as it was.
-- **Kubernetes YAML**: `forge env render <env>` prints every object as plain
-  YAML and contacts no cluster.
-- **Deploy history**: `forge ledger where` names the backend, `forge ledger
-  export` writes it as files, `forge release verify` proves each artifact still
-  exists.
-- **Code**: `forge project disown <file>` makes a generated file yours for good.
-- **Secrets, the honest exception**: hosted secrets are write-only by design;
-  the user keeps their own copy, or uses an external provider.
-- **Removing forge**: delete `forge.yaml`, `deploy/kcl/` and `.forge/`; nothing
-  in the app imports forge unless they chose its libraries or codegen.
+Trust is part of the pitch: say how to undo each piece, with its command.
+`adopt/leaving` has the exit for every piece and the one honest exception.
 
 ## Rules for the agent
 

@@ -201,6 +201,10 @@ type KCLEntities struct {
 	// safety for forge's readers, with nothing run or reached. See
 	// SchemaOnlyDatabaseEntity and DatabaseSchemaEntity.
 	SchemaOnlyDatabases []SchemaOnlyDatabaseEntity `json:"schema_only_databases,omitempty"`
+	// MigrationSteps are Bundle.migration_steps: the project's own
+	// migration tool, run by `forge env deploy` before any workload moves
+	// (deploy_migrations.go).
+	MigrationSteps []MigrationStepEntity `json:"migration_steps,omitempty"`
 	// APIs are the APIs the env declares the project serves (forge.API), each
 	// by its contract. Groundwork: validated (validateAPIs) and listed, nothing
 	// generated from them yet. See APIEntity.
@@ -1973,6 +1977,7 @@ type kclRenderRaw struct {
 	Databases                []DatabaseEntity                          `json:"databases,omitempty"`
 	ExternalDatabases        []ExternalDatabaseEntity                  `json:"external_databases,omitempty"`
 	SchemaOnlyDatabases      []SchemaOnlyDatabaseEntity                `json:"schema_only_databases,omitempty"`
+	MigrationSteps           []MigrationStepEntity                     `json:"migration_steps,omitempty"`
 	APIs                     []APIEntity                               `json:"apis,omitempty"`
 	Buckets                  []BucketEntity                            `json:"buckets,omitempty"`
 	DeclaredBuckets          []release.ShapeBucket                     `json:"declared_buckets,omitempty"`
@@ -2425,6 +2430,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		Databases:                raw.Databases,
 		ExternalDatabases:        raw.ExternalDatabases,
 		SchemaOnlyDatabases:      raw.SchemaOnlyDatabases,
+		MigrationSteps:           raw.MigrationSteps,
 		APIs:                     raw.APIs,
 		Buckets:                  raw.Buckets,
 		DeclaredBuckets:          raw.DeclaredBuckets,

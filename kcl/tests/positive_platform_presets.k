@@ -61,8 +61,11 @@ output = forge.render(forge.Bundle {
 })
 _rt = {w.name: w.runtime for w in output.workloads}
 
-assert_supabase_deploy = _rt["edge-functions"].type == "external" and _rt["edge-functions"].deploy == [
-    "supabase", "functions", "deploy", "hello", "billing-webhook", "--project-ref", "abcdefghijklmnopqrst", "--use-api"
+assert_supabase_deploy = _rt["edge-functions"].type == "external" \
+    and _rt["edge-functions"].deploy[:2] == ["python3", "-c"] \
+    and len(_rt["edge-functions"].deploy[2]) > 0 \
+    and _rt["edge-functions"].deploy[3:] == [
+    "", "hello", "billing-webhook", "--project-ref", "abcdefghijklmnopqrst", "--use-api"
 ]
 assert_supabase_no_status = _rt["edge-functions"].status == None
 assert_supabase_own_fields_not_rendered = "project_ref" not in _rt["edge-functions"] and "functions" not in _rt["edge-functions"]

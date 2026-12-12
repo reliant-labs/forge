@@ -336,7 +336,33 @@ func rawCall(t *testing.T, srv *httptest.Server, p wireProtocol) wireExchange {
 		t.Fatal(err)
 	}
 	resp.Header.Del("Date")
+	if strings.HasPrefix(p.contentType, "application/grpc-web") {
+		body = sortGRPCWebTrailerLines(body)
+	}
 	return wireExchange{status: resp.StatusCode, header: resp.Header, trailer: resp.Trailer, body: body}
+}
+
+// sortGRPCWebTrailerLines sorts the lines of each gRPC-Web trailer frame in
+// body. A trailer frame is an HTTP/1 header block, whose field order carries
+// no meaning, and the majors order it differently (v1 by key, connect-go
+// v2.1.0 grpc-status first); every line, multiplicity included, still has to
+// match. The frame length is unchanged, so the envelope prefixes stay as sent.
+func sortGRPCWebTrailerLines(body []byte) []byte {
+	out := slices.Clone(body)
+	for rest := out; len(rest) >= 5; {
+		size := int(binary.BigEndian.Uint32(rest[1:5]))
+		if len(rest) < 5+size {
+			break
+		}
+		if rest[0]&0x80 != 0 {
+			payload := rest[5 : 5+size]
+			lines := strings.SplitAfter(string(payload), "\r\n")
+			slices.Sort(lines)
+			copy(payload, strings.Join(lines, ""))
+		}
+		rest = rest[5+size:]
+	}
+	return out
 }
 
 // diffMetadata lists every key whose values — order and multiplicity

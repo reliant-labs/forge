@@ -72,7 +72,7 @@ const (
 // It is held equal to forge's own go.mod requirement of ModuleV2 by
 // TestV2ScaffoldVersionMatchesForgeGoMod, so a forge bump of connect-go v2
 // moves the scaffold with it.
-const V2ScaffoldVersion = "v2.0.2"
+const V2ScaffoldVersion = "v2.1.0"
 
 // Default is the major a project resolves to with no evidence: forge's
 // historical (and, within forge major 1, permanent) default.

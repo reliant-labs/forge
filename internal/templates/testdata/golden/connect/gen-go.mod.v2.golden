@@ -3,7 +3,7 @@ module github.com/example/demo/gen
 go 1.27
 
 require (
-	connectrpc.com/connect/v2 v2.0.2
+	connectrpc.com/connect/v2 v2.1.0
 	google.golang.org/protobuf v1.36.9
 	// The generated *.pb.go in this module blank-import forge's shared
 	// forgepb package (proto/forge/v1/forge.proto declares

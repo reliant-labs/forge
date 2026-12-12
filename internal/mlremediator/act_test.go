@@ -148,6 +148,31 @@ func TestAct_MarkRefusesAReplacedJobSet(t *testing.T) {
 	}
 }
 
+// A mark that loses a race with the JobSet controller's status write (its
+// resourceVersion test fails) is read again and retried, not dropped.
+func TestAct_MarkRetriesAStaleResourceVersion(t *testing.T) {
+	e, _, dyn := newActExecutor(t, &stubCP{}, nil)
+	failed := 0
+	dyn.PrependReactor("patch", "jobsets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if failed < 2 {
+			failed++
+			return true, nil, fmt.Errorf("the server rejected our request: test operation failed on /metadata/resourceVersion")
+		}
+		return false, nil, nil
+	})
+	a := mlremediate.Action{ID: "x", Run: &mlremediate.Run{UID: "js-uid", Name: "train", Namespace: "research", Kind: "JobSet"}}
+	if err := e.markJobSet(context.Background(), a, "x"); err != nil {
+		t.Fatalf("markJobSet: %v", err)
+	}
+	if failed != 2 {
+		t.Errorf("failed patches = %d, want 2", failed)
+	}
+	js, _ := dyn.Resource(gvrJobSet).Namespace("research").Get(context.Background(), "train", metav1.GetOptions{})
+	if got := js.GetAnnotations()[mlremediate.AnnotationRemediation]; got != "x" {
+		t.Errorf("completion annotation = %q, want x", got)
+	}
+}
+
 // A node someone else cordoned (NVSentinel, a person) is never cordoned
 // again; replace still moves the run off it, without touching the node.
 func TestAct_UpstreamCordonIsNotRepeated(t *testing.T) {

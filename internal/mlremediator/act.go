@@ -692,19 +692,49 @@ func (e *Executor) jobSetMarked(ctx context.Context, a mlremediate.Action) (bool
 	return string(js.GetUID()) == a.Run.UID && js.GetAnnotations()[mlremediate.AnnotationRemediation] == a.ID, nil
 }
 
+// markJobSetAttempts bounds markJobSet's retries of a patch that lost a race.
+const markJobSetAttempts = 5
+
+// errJobSetReplaced is markJobSet's refusal of a JobSet of another UID.
+var errJobSetReplaced = errors.New("JobSet is another run now")
+
 // markJobSet writes the completion annotation with a JSON patch whose test
 // ops pin the JobSet's UID and resourceVersion, so a replaced JobSet (same
-// name, new UID) cannot inherit the record.
+// name, new UID) cannot inherit the record. The JobSet controller writes the
+// JobSet's status as the next attempt's pods turn Ready, which is exactly
+// when the resume applies, so a patch whose resourceVersion went stale is
+// read again and retried; the resume is not re-queued, so one lost race
+// would otherwise leave the run unmarked for good.
 func (e *Executor) markJobSet(ctx context.Context, a mlremediate.Action, id string) error {
 	if e.Dynamic == nil {
 		return nil
 	}
+	var err error
+	for attempt := 0; attempt < markJobSetAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
+			}
+		}
+		if err = e.markJobSetOnce(ctx, a, id); err == nil || errors.Is(err, errJobSetReplaced) {
+			return err
+		}
+	}
+	return err
+}
+
+func (e *Executor) markJobSetOnce(ctx context.Context, a mlremediate.Action, id string) error {
 	js, err := e.Dynamic.Resource(gvrJobSet).Namespace(a.Run.Namespace).Get(ctx, a.Run.Name, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
 	if string(js.GetUID()) != a.Run.UID {
-		return fmt.Errorf("JobSet %s/%s is another run now (uid %s, want %s)", a.Run.Namespace, a.Run.Name, js.GetUID(), a.Run.UID)
+		return fmt.Errorf("%w: %s/%s (uid %s, want %s)", errJobSetReplaced, a.Run.Namespace, a.Run.Name, js.GetUID(), a.Run.UID)
+	}
+	if js.GetAnnotations()[mlremediate.AnnotationRemediation] == id {
+		return nil
 	}
 	ops := []map[string]any{
 		{"op": "test", "path": "/metadata/uid", "value": a.Run.UID},

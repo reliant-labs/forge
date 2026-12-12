@@ -162,7 +162,12 @@ shard_timeout=60m
 # shard LANE I N: shard I (0-based) of N of LANE, as ci.yml's matrix runs it.
 shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
 guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m "${p[@]}"; }
-e2e() { go test -tags e2e -count=1 -timeout 60m -run '^TestE2E' ./internal/cli/; }
+# The e2e lane's hang detector. The whole corpus runs in one process here
+# (Actions splits it across e2e-suite.yml's shards) beside every other lane,
+# and at 41bb6b313ce1 it crossed 60m still making progress (its last
+# subtests 1-43s old, none hung), so it gets the shards' headroom.
+e2e_timeout=90m
+e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' ./internal/cli/; }
 scaffold() { scripts/ci-e2e-scaffold.sh; }
 
 # cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one

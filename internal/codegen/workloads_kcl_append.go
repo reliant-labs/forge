@@ -55,6 +55,37 @@ func AppendWorkloadStanza(projectDir, modulePath, projectName string, c config.C
 	return true, nil
 }
 
+// AppendWorkloadDeclaration is AppendWorkloadStanza for a declaration the
+// caller rendered itself (a workload that is no forge component: `project new
+// --beside` declares a legacy app's Dockerfile workloads beside the Go
+// project's). stanza is a top-level `<ident> = fw.Workload {…}`; it lands
+// above the ALL list, and ident joins the list. Additive only, with
+// AppendWorkloadStanza's no-write cases: applied=false when the file is
+// missing, a workload of that name is already declared, or the ALL list
+// cannot be located unambiguously.
+func AppendWorkloadDeclaration(projectDir, name, ident, stanza string) (applied bool, err error) {
+	path := filepath.Join(projectDir, WorkloadsKCLRelPath)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	content := string(raw)
+	if workloadDeclaredIn(content, name) {
+		return false, nil
+	}
+	updated, ok := addWorkloadDeclaration(content, ident, strings.TrimRight(stanza, "\n")+"\n")
+	if !ok {
+		return false, nil
+	}
+	if err := atomicfile.WriteFile(path, []byte(updated), 0644); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // CRDListEdit is what AppendOperatorCRD did to an operator's `crds` list.
 type CRDListEdit int
 

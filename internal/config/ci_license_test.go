@@ -34,6 +34,15 @@ func TestCILicense_Loads(t *testing.T) {
 	}
 }
 
+func TestCILicense_RejectsMalformedPackageSelectors(t *testing.T) {
+	for _, selector := range []string{"pkg:npm/", "pkg:/lodash", "pkg:npm/lodash*", "@scope/", "@scope/a,b", "pkg:npm/a b"} {
+		_, err := LoadProject([]byte(licenseHead+"    exceptions:\n      - module: \""+selector+"\"\n        reason: accepted\n"), "forge.yaml")
+		if err == nil {
+			t.Errorf("accepted malformed selector %q", selector)
+		}
+	}
+}
+
 func TestCILicense_LoadErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, want string

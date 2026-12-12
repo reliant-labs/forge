@@ -326,6 +326,37 @@ func AppendEnvBinding(projectDir, projectName, env, kind, workloadName string) (
 	return res, nil
 }
 
+// AppendEnvWorkloadLine appends line, a binding the caller rendered, to the
+// end of one env's `_workloads` list (`project new --beside` binds a legacy
+// app's workloads this way, each with the runtime it needs). Like
+// AppendEnvBinding it never rewrites what is there: applied=false, with no
+// write, when the file is missing, the list already names ref (`wl.<ident>`,
+// or the line itself), or the list cannot be located unambiguously.
+func AppendEnvWorkloadLine(projectDir, env, ref, line string) (applied bool, err error) {
+	path := filepath.Join(projectDir, "deploy", "kcl", env, "main.k")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	content := string(raw)
+	locs := envWorkloadsList.FindAllStringSubmatchIndex(content, -1)
+	if len(locs) != 1 {
+		return false, nil
+	}
+	body := content[locs[0][2]:locs[0][3]]
+	if strings.Contains(body, strings.TrimSpace(line)) || ref != "" && identRef(ref).MatchString(StripKCLProse(body)) {
+		return false, nil
+	}
+	updated := content[:locs[0][3]] + line + "\n" + content[locs[0][3]:]
+	if err := atomicfile.WriteFile(path, []byte(updated), 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // EnvDeclaresNoCluster reports whether an env's main.k still carries the
 // scaffold's `_cluster = None`: a workload bound `_on_cluster` there fails
 // the render, naming itself, until the author declares the cluster.

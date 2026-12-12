@@ -205,6 +205,12 @@ type Artifact struct {
 	// the same digests with a newer syft is the same release, never a conflict.
 	// Nil on a release cut before forge recorded SBOMs, or with SBOMs off.
 	SBOM *SBOMRef `json:"sbom,omitempty"`
+	// Signature is evidence too: how the cut signed this image
+	// (delivery_policy.signing with a customer key or keyless Sigstore).
+	// Nil for an artifact the cut did not sign: signing off, a control
+	// plane's env, not an image this project pushed, or a release cut
+	// before forge signed images.
+	Signature *SignatureRef `json:"signature,omitempty"`
 }
 
 // BuildSource is the checkout an artifact was built in: its repository, HEAD
@@ -314,6 +320,12 @@ func (a Artifact) Validate(name string) error {
 	if err := a.SBOM.validate(); err != nil {
 		return bad("%v", err)
 	}
+	if a.Signature != nil && a.Kind != KindOCI {
+		return bad("only an image is signed (signature)")
+	}
+	if err := a.Signature.validate(); err != nil {
+		return bad("%v", err)
+	}
 	return nil
 }
 
@@ -329,11 +341,12 @@ func (a Artifact) SharedDigest() (string, bool) {
 }
 
 // sameIdentity compares the fields that name the bytes. Platforms, Size,
-// BuiltFrom, InputsDigest, CarriedFrom and SBOM are informational and
-// deliberately excluded: re-stating a release with a different platform list,
-// a file whose size a ledger did not keep, the same digests built in another
-// checkout or carried from an earlier release, or an SBOM a newer generator
-// wrote, has not claimed different bytes.
+// BuiltFrom, InputsDigest, CarriedFrom, SBOM and Signature are informational
+// and deliberately excluded: re-stating a release with a different platform
+// list, a file whose size a ledger did not keep, the same digests built in
+// another checkout or carried from an earlier release, an SBOM a newer
+// generator wrote, or a signature a re-cut wrote, has not claimed different
+// bytes.
 func (a Artifact) sameIdentity(b Artifact) bool {
 	if a.Kind != b.Kind || a.Mode != b.Mode || a.Version != b.Version ||
 		a.Integrity != b.Integrity || a.URI != b.URI {
@@ -508,6 +521,11 @@ func (r Release) Validate() error {
 		for _, name := range r.ArtifactNames() {
 			if r.Artifacts[name].SBOM != nil {
 				return fmt.Errorf("%w: release %q is a snapshot release and cannot carry an SBOM on artifact %q: a snapshot release's SBOMs are recorded beside its document", ErrInvalid, r.Version, name)
+			}
+			// The same for a signature record, which a snapshot cut
+			// never writes.
+			if r.Artifacts[name].Signature != nil {
+				return fmt.Errorf("%w: release %q is a snapshot release and cannot carry a signature record on artifact %q", ErrInvalid, r.Version, name)
 			}
 		}
 	}

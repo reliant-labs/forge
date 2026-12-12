@@ -1,0 +1,1093 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/987c48d195ae-2086544/lanes/forge-gate.l9cMpP/unit-1.log
+=== FAIL go github.com/reliant-labs/forge/internal/connectmajor TestV2ScaffoldVersionMatchesForgeGoMod (unit-1.json)
+=== RUN   TestV2ScaffoldVersionMatchesForgeGoMod
+=== PAUSE TestV2ScaffoldVersionMatchesForgeGoMod
+=== CONT  TestV2ScaffoldVersionMatchesForgeGoMod
+    scaffold_version_test.go:36: forge's go.mod requires connectrpc.com/connect/v2 v2.1.0, but V2ScaffoldVersion is v2.0.2
+--- FAIL: TestV2ScaffoldVersionMatchesForgeGoMod (0.01s)
+=== FAIL go github.com/reliant-labs/forge/internal/connectmajor (unit-1.json)
+FAIL
+coverage: 83.3% of statements
+FAIL	github.com/reliant-labs/forge/internal/connectmajor	0.092s
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/kind/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-message: admin only\r\ngrpc-status: 7\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-status: 7\r\ngrpc-message: admin only\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/kind/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-message: admin only\r\ngrpc-status: 7\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-status: 7\r\ngrpc-message: admin only\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/kind (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind (0.08s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-message: not yet\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-status: 9\r\ngrpc-message: not yet\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-message: not yet\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-status: 9\r\ngrpc-message: not yet\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_kind (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_kind
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_kind (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-message: aborted\r\ngrpc-status: 10\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-status: 10\r\ngrpc-message: aborted\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-message: aborted\r\ngrpc-status: 10\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-status: 10\r\ngrpc-message: aborted\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/bare_sentinel (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/bare_sentinel
+--- FAIL: TestWireParity_InterceptorV1AndV2/bare_sentinel (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-message: internal server error\r\ngrpc-status: 13\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-status: 13\r\ngrpc-message: internal server error\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-message: internal server error\r\ngrpc-status: 13\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-status: 13\r\ngrpc-message: internal server error\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/unrecognised_error (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/unrecognised_error
+--- FAIL: TestWireParity_InterceptorV1AndV2/unrecognised_error (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/context_deadline/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/context_deadline/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-message: deadline exceeded\r\ngrpc-status: 4\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-status: 4\r\ngrpc-message: deadline exceeded\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/context_deadline/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/context_deadline/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/context_deadline/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-message: deadline exceeded\r\ngrpc-status: 4\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-status: 4\r\ngrpc-message: deadline exceeded\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/context_deadline/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/context_deadline (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/context_deadline
+--- FAIL: TestWireParity_InterceptorV1AndV2/context_deadline (0.08s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/with_cause/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_cause/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-message: billing is unavailable\r\ngrpc-status: 14\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-status: 14\r\ngrpc-message: billing is unavailable\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_cause/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/with_cause/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_cause/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-message: billing is unavailable\r\ngrpc-status: 14\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-status: 14\r\ngrpc-message: billing is unavailable\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_cause/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/with_cause (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_cause
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_cause (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/with_detail/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_detail/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-message: bad sku\r\ngrpc-status: 3\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-status: 3\r\ngrpc-message: bad sku\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_detail/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/with_detail/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_detail/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-message: bad sku\r\ngrpc-status: 3\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-status: 3\r\ngrpc-message: bad sku\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_detail/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/with_detail (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_detail
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_detail (0.10s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-message: handler for Do not yet implemented\r\ngrpc-status: 12\r\nx-forge-error-reason: forge_scaffold_stub\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-status: 12\r\ngrpc-message: handler for Do not yet implemented\r\nx-forge-error-reason: forge_scaffold_stub\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-message: handler for Do not yet implemented\r\ngrpc-status: 12\r\nx-forge-error-reason: forge_scaffold_stub\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-status: 12\r\ngrpc-message: handler for Do not yet implemented\r\nx-forge-error-reason: forge_scaffold_stub\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/scaffold_stub (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/scaffold_stub
+--- FAIL: TestWireParity_InterceptorV1AndV2/scaffold_stub (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-message: push rejected\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-status: 9\r\ngrpc-message: push rejected\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-message: push rejected\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-status: 9\r\ngrpc-message: push rejected\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/handler-built_connect_error (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/handler-built_connect_error
+--- FAIL: TestWireParity_InterceptorV1AndV2/handler-built_connect_error (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason (0.09s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call
+--- FAIL: TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call (0.12s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call (0.12s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/repeated_metadata_values (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/repeated_metadata_values
+--- FAIL: TestWireParity_InterceptorV1AndV2/repeated_metadata_values (0.08s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response (0.08s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response
+--- FAIL: TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response (0.10s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor_twice/grpc-web_server_stream (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor_twice/grpc-web_server_stream (0.00s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers (0.05s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr TestWireParity_InterceptorV1AndV2 (unit-1.json)
+=== RUN   TestWireParity_InterceptorV1AndV2
+--- FAIL: TestWireParity_InterceptorV1AndV2 (1.65s)
+=== FAIL go github.com/reliant-labs/forge/pkg/svcerr (unit-1.json)
+FAIL
+coverage: 90.9% of statements
+FAIL	github.com/reliant-labs/forge/pkg/svcerr	1.972s
+### /home/workspace/.cache/main-gate/forge/logs/987c48d195ae-2086544/lanes/forge-gate.l9cMpP/unit-1.log: its last bytes
+::group::unit shard 1 of 2: 151 packages
+github.com/reliant-labs/forge/pkg/pgtest
+github.com/reliant-labs/forge/internal/cluster
+github.com/reliant-labs/forge/internal/cli/lint
+github.com/reliant-labs/forge/internal/devidentity
+github.com/reliant-labs/forge/internal/bundle
+github.com/reliant-labs/forge/internal/fmtguard
+github.com/reliant-labs/forge/internal/codemod
+github.com/reliant-labs/forge/internal/linter/contract
+github.com/reliant-labs/forge/pkg/migratekit
+github.com/reliant-labs/forge/internal/kclrender
+github.com/reliant-labs/forge/internal/obsbackend
+github.com/reliant-labs/forge/pkg/deploy
+github.com/reliant-labs/forge/internal/cloud
+github.com/reliant-labs/forge/internal/generator/contract
+github.com/reliant-labs/forge/pkg/seedplan
+github.com/reliant-labs/forge/pkg/oauth2
+github.com/reliant-labs/forge/pkg/lease
+github.com/reliant-labs/forge/pkg/orm
+github.com/reliant-labs/forge/internal/testbudget
+github.com/reliant-labs/forge/pkg/cloudcred
+github.com/reliant-labs/forge/internal/consumercanary
+github.com/reliant-labs/forge/internal/linter/migrationlint
+github.com/reliant-labs/forge/pkg/crud
+github.com/reliant-labs/forge/internal/bugreport
+github.com/reliant-labs/forge/internal/depsurface
+github.com/reliant-labs/forge/internal/frontenddeps
+github.com/reliant-labs/forge/kcl
+github.com/reliant-labs/forge/pkg/deploy/eso
+github.com/reliant-labs/forge/pkg/schemadef
+github.com/reliant-labs/forge/internal/kclmigrate
+github.com/reliant-labs/forge/internal/naming
+github.com/reliant-labs/forge/internal/repowalk
+github.com/reliant-labs/forge/internal/shadowdb
+github.com/reliant-labs/forge/pkg/diagnostics
+github.com/reliant-labs/forge/internal/contractcheck
+github.com/reliant-labs/forge/internal/npmoverlay
+github.com/reliant-labs/forge/pkg/dbquery/kubedial
+github.com/reliant-labs/forge/pkg/lifecyclekit
+github.com/reliant-labs/forge/pkg/testkit
+github.com/reliant-labs/forge/cmd/contractlint
+github.com/reliant-labs/forge/cmd/forge-ml-remediator
+github.com/reliant-labs/forge/internal/apigate
+github.com/reliant-labs/forge/internal/atomicfile
+github.com/reliant-labs/forge/internal/buildinfo
+github.com/reliant-labs/forge/internal/buildtarget
+github.com/reliant-labs/forge/internal/claimablecaps
+github.com/reliant-labs/forge/internal/cli/audittype
+github.com/reliant-labs/forge/internal/cli/component
+github.com/reliant-labs/forge/internal/cli/factory
+github.com/reliant-labs/forge/internal/clickstack
+github.com/reliant-labs/forge/internal/closedset
+github.com/reliant-labs/forge/internal/config
+github.com/reliant-labs/forge/internal/connectmajor
+github.com/reliant-labs/forge/internal/contractsrc
+github.com/reliant-labs/forge/internal/database
+github.com/reliant-labs/forge/internal/debug/dlvapi
+github.com/reliant-labs/forge/internal/derivecontract
+github.com/reliant-labs/forge/internal/devtelemetry
+github.com/reliant-labs/forge/internal/envdoc
+github.com/reliant-labs/forge/internal/evaluatorsdecl
+github.com/reliant-labs/forge/internal/flux
+github.com/reliant-labs/forge/internal/forgepinhook
+github.com/reliant-labs/forge/internal/gitsource
+github.com/reliant-labs/forge/internal/hostedimage
+github.com/reliant-labs/forge/internal/imagesign
+github.com/reliant-labs/forge/internal/kclmod
+github.com/reliant-labs/forge/internal/kcltest
+github.com/reliant-labs/forge/internal/kubeconfig
+github.com/reliant-labs/forge/internal/libkcl
+github.com/reliant-labs/forge/internal/linter/callerpath
+github.com/reliant-labs/forge/internal/linter/forgeconv
+github.com/reliant-labs/forge/internal/linter/staticexport
+github.com/reliant-labs/forge/internal/linter/testwait
+github.com/reliant-labs/forge/internal/mergeproperty
+github.com/reliant-labs/forge/internal/migrationhook
+github.com/reliant-labs/forge/internal/mlcollect
+github.com/reliant-labs/forge/internal/mleval
+github.com/reliant-labs/forge/internal/mlremediator
+github.com/reliant-labs/forge/internal/modelpack
+github.com/reliant-labs/forge/internal/npmoverlay/cmd/npm-overlay
+github.com/reliant-labs/forge/internal/obsout
+github.com/reliant-labs/forge/internal/openfiles
+github.com/reliant-labs/forge/internal/otelcoltest
+github.com/reliant-labs/forge/internal/pathshadow
+github.com/reliant-labs/forge/internal/pkgdirective
+github.com/reliant-labs/forge/internal/projectstore
+github.com/reliant-labs/forge/internal/releasecompose
+github.com/reliant-labs/forge/internal/runbookcloud
+github.com/reliant-labs/forge/internal/runbookgen
+github.com/reliant-labs/forge/internal/sbomoci
+github.com/reliant-labs/forge/internal/schemagen
+github.com/reliant-labs/forge/internal/secrets
+github.com/reliant-labs/forge/internal/shellbuildtokens
+github.com/reliant-labs/forge/internal/sitecrawl
+github.com/reliant-labs/forge/internal/skillcatalog
+github.com/reliant-labs/forge/internal/sqllex
+github.com/reliant-labs/forge/internal/suspect
+github.com/reliant-labs/forge/internal/testcollect
+github.com/reliant-labs/forge/internal/testflakes
+github.com/reliant-labs/forge/internal/testlocal
+github.com/reliant-labs/forge/internal/testretry
+github.com/reliant-labs/forge/internal/toolcache
+github.com/reliant-labs/forge/internal/toolpin
+github.com/reliant-labs/forge/internal/trimpathguard
+github.com/reliant-labs/forge/internal/vulnscan
+github.com/reliant-labs/forge/pkg/accesstoken
+github.com/reliant-labs/forge/pkg/agentua
+github.com/reliant-labs/forge/pkg/alerting/chquery
+github.com/reliant-labs/forge/pkg/apikey
+github.com/reliant-labs/forge/pkg/appkit/operatorkit
+github.com/reliant-labs/forge/pkg/audit
+github.com/reliant-labs/forge/pkg/blobstore
+github.com/reliant-labs/forge/pkg/changes/openfeature
+github.com/reliant-labs/forge/pkg/components/native
+github.com/reliant-labs/forge/pkg/contractkit
+github.com/reliant-labs/forge/pkg/credentials
+github.com/reliant-labs/forge/pkg/crypto
+github.com/reliant-labs/forge/pkg/dbanalyze
+github.com/reliant-labs/forge/pkg/dbgrants
+github.com/reliant-labs/forge/pkg/devidp
+github.com/reliant-labs/forge/pkg/flux
+github.com/reliant-labs/forge/pkg/fluxdelivery/internal/gentemplate
+github.com/reliant-labs/forge/pkg/forgepb
+github.com/reliant-labs/forge/pkg/gocache
+github.com/reliant-labs/forge/pkg/hostedbundle
+github.com/reliant-labs/forge/pkg/kcleval
+github.com/reliant-labs/forge/pkg/llmprice/internal/refresh
+github.com/reliant-labs/forge/pkg/middleware
+github.com/reliant-labs/forge/pkg/mlremediate
+github.com/reliant-labs/forge/pkg/mountkit
+github.com/reliant-labs/forge/pkg/netguard
+github.com/reliant-labs/forge/pkg/observe/chtrace
+github.com/reliant-labs/forge/pkg/observe/dbtrace
+github.com/reliant-labs/forge/pkg/observe/genai/conventions
+github.com/reliant-labs/forge/pkg/observe/natsotel
+github.com/reliant-labs/forge/pkg/observe/temporalotel
+github.com/reliant-labs/forge/pkg/profilequery
+github.com/reliant-labs/forge/pkg/redact
+github.com/reliant-labs/forge/pkg/resmetrics
+github.com/reliant-labs/forge/pkg/retry/retrytest
+github.com/reliant-labs/forge/pkg/secretgen
+github.com/reliant-labs/forge/pkg/selfupdate
+github.com/reliant-labs/forge/pkg/selfupdate/sigstore
+github.com/reliant-labs/forge/pkg/servicecatalog
+github.com/reliant-labs/forge/pkg/siteaudit
+github.com/reliant-labs/forge/pkg/statuspage
+github.com/reliant-labs/forge/pkg/svcerr
+github.com/reliant-labs/forge/pkg/telemetry
+github.com/reliant-labs/forge/pkg/testreport
+github.com/reliant-labs/forge/pkg/topology
+github.com/reliant-labs/forge/schema
+::endgroup::
+skipping quarantined tests: ^(TestResolveCredentialFor_RefusedExchangeIsNoCredential)$
+forge test capture: lane unit-race: /home/workspace/.cache/main-gate/forge/src/scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/987c48d195ae-2086544/lanes/forge-gate.l9cMpP/runs/unit-1/unit-race)
+unit shard 1/2: 643s wall (compile, link and tests)
+PASS
+coverage: 88.3% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/contract	40.103s	coverage: 88.3% of statements
+PASS
+coverage: 84.7% of statements
+ok  	github.com/reliant-labs/forge/internal/codemod	62.569s	coverage: 84.7% of statements
+PASS
+coverage: 91.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	59.632s	coverage: 91.7% of statements
+PASS
+coverage: 81.9% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/lint	132.888s	coverage: 81.9% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/fmtguard	138.905s	coverage: [no statements]
+PASS
+coverage: 85.3% of statements
+ok  	github.com/reliant-labs/forge/internal/cloud	24.292s	coverage: 85.3% of statements
+PASS
+coverage: 87.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kclrender	112.095s	coverage: 87.8% of statements
+PASS
+coverage: 86.5% of statements
+ok  	github.com/reliant-labs/forge/internal/generator/contract	29.343s	coverage: 86.5% of statements
+PASS
+coverage: 91.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/seedplan	20.753s	coverage: 91.3% of statements
+PASS
+coverage: 85.4% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/oauth2	7.690s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cluster	211.901s	coverage: 85.4% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/lease	7.445s	coverage: 92.2% of statements
+PASS
+coverage: 77.2% of statements
+ok  	github.com/reliant-labs/forge/internal/obsbackend	99.202s	coverage: 77.2% of statements
+PASS
+coverage: 92.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testbudget	6.357s	coverage: 92.2% of statements
+PASS
+PASS
+coverage: 79.8% of statements
+coverage: 84.5% of statements
+PASS
+coverage: 91.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/cloudcred	6.653s	coverage: 84.5% of statements
+ok  	github.com/reliant-labs/forge/internal/consumercanary	4.251s	coverage: 79.8% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/migrationlint	3.239s	coverage: 91.5% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/orm	13.702s	coverage: 94.3% of statements
+PASS
+coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/depsurface	3.372s	coverage: 80.0% of statements
+PASS
+coverage: 90.2% of statements
+ok  	github.com/reliant-labs/forge/internal/bugreport	6.395s	coverage: 90.2% of statements
+PASS
+coverage: 94.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/crud	7.977s	coverage: 94.5% of statements
+PASS
+coverage: 91.1% of statements
+PASS
+coverage: 82.7% of statements
+ok  	github.com/reliant-labs/forge/kcl	4.142s	coverage: 91.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy/eso	3.541s	coverage: 82.7% of statements
+PASS
+coverage: 94.5% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/naming	2.668s	coverage: 94.5% of statements
+ok  	github.com/reliant-labs/forge/internal/frontenddeps	10.426s	coverage: 87.5% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 84.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/schemadef	7.176s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/internal/repowalk	2.797s	coverage: 84.0% of statements
+PASS
+coverage: 98.5% of statements
+PASS
+coverage: 85.1% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/diagnostics	2.209s	coverage: 98.5% of statements
+ok  	github.com/reliant-labs/forge/internal/contractcheck	1.615s	coverage: 85.1% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmigrate	8.141s	coverage: 86.0% of statements
+PASS
+coverage: 88.7% of statements
+PASS
+coverage: 89.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/lifecyclekit	2.362s	coverage: 88.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbquery/kubedial	2.730s	coverage: 89.1% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/internal/npmoverlay	5.359s	coverage: 94.3% of statements
+PASS
+coverage: 86.2% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	4.386s	coverage: 86.2% of statements
+PASS
+coverage: 86.8% of statements
+ok  	github.com/reliant-labs/forge/internal/devidentity	240.364s	coverage: 86.8% of statements
+	github.com/reliant-labs/forge/cmd/forge-ml-remediator		coverage: 0.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 83.1% of statements
+ok  	github.com/reliant-labs/forge/cmd/contractlint	9.958s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/atomicfile	1.460s	coverage: 83.1% of statements
+PASS
+coverage: 81.3% of statements
+PASS
+coverage: 90.7% of statements
+ok  	github.com/reliant-labs/forge/internal/shadowdb	18.799s	coverage: 81.3% of statements
+ok  	github.com/reliant-labs/forge/internal/buildinfo	1.892s	coverage: 90.7% of statements
+	github.com/reliant-labs/forge/internal/claimablecaps		coverage: 0.0% of statements
+?   	github.com/reliant-labs/forge/internal/cli/audittype	[no test files]
+PASS
+coverage: 93.0% of statements
+PASS
+coverage: 91.4% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/deploy	117.129s	coverage: 93.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/component	2.243s	coverage: 91.4% of statements
+	github.com/reliant-labs/forge/internal/clickstack		coverage: 0.0% of statements
+PASS
+coverage: 83.6% of statements
+ok  	github.com/reliant-labs/forge/internal/cli/factory	1.113s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/closedset	1.367s	coverage: 83.6% of statements
+PASS
+coverage: 88.9% of statements
+PASS
+coverage: 89.6% of statements
+ok  	github.com/reliant-labs/forge/internal/apigate	11.015s	coverage: 88.9% of statements
+FAIL
+ok  	github.com/reliant-labs/forge/internal/buildtarget	7.287s	coverage: 89.6% of statements
+coverage: 83.3% of statements
+FAIL	github.com/reliant-labs/forge/internal/connectmajor	0.092s
+PASS
+coverage: 93.1% of statements
+PASS
+coverage: 82.1% of statements
+ok  	github.com/reliant-labs/forge/internal/contractsrc	1.085s	coverage: 93.1% of statements
+	github.com/reliant-labs/forge/internal/debug/dlvapi		coverage: 0.0% of statements
+PASS
+coverage: 87.0% of statements
+PASS
+coverage: 88.7% of statements
+PASS
+coverage: 83.5% of statements
+ok  	github.com/reliant-labs/forge/internal/config	2.256s	coverage: 82.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/devtelemetry	1.179s	coverage: 87.0% of statements
+?   	github.com/reliant-labs/forge/internal/forgepinhook	[no test files]
+ok  	github.com/reliant-labs/forge/internal/evaluatorsdecl	1.051s	coverage: 88.7% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/envdoc	1.676s	coverage: 83.5% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/flux	1.016s	coverage: 100.0% of statements
+PASS
+coverage: 78.4% of statements
+ok  	github.com/reliant-labs/forge/internal/database	2.961s	coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/hostedimage	1.033s	coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/gitsource	1.268s	coverage: 78.4% of statements
+PASS
+coverage: 85.9% of statements
+PASS
+coverage: 82.1% of statements
+ok  	github.com/reliant-labs/forge/internal/kclmod	1.064s	coverage: 85.9% of statements
+PASS
+coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/imagesign	1.101s	coverage: 82.1% of statements
+PASS
+coverage: 87.9% of statements
+PASS
+coverage: 70.8% of statements
+ok  	github.com/reliant-labs/forge/internal/kubeconfig	1.016s	coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/callerpath	1.029s	coverage: 87.9% of statements
+ok  	github.com/reliant-labs/forge/internal/libkcl	1.505s	coverage: 70.8% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 88.2% of statements
+PASS
+coverage: 90.5% of statements
+ok  	github.com/reliant-labs/forge/internal/kcltest	4.138s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/testwait	1.048s	coverage: 88.2% of statements
+PASS
+coverage: 88.0% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/staticexport	1.268s	coverage: 90.5% of statements
+PASS
+coverage: 88.1% of statements
+ok  	github.com/reliant-labs/forge/internal/linter/forgeconv	2.192s	coverage: 88.0% of statements
+PASS
+coverage: 86.3% of statements
+ok  	github.com/reliant-labs/forge/internal/migrationhook	2.022s	coverage: 88.1% of statements
+PASS
+coverage: 84.8% of statements
+ok  	github.com/reliant-labs/forge/internal/derivecontract	11.792s	coverage: 86.3% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/internal/mergeproperty	3.860s	coverage: 84.8% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/internal/mleval	1.589s	coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/internal/mlcollect	2.575s	coverage: 91.4% of statements
+PASS
+coverage: 90.0% of statements
+ok  	github.com/reliant-labs/forge/internal/obsout	1.031s	coverage: 90.0% of statements
+PASS
+coverage: 91.3% of statements
+PASS
+coverage: 89.2% of statements
+PASS
+coverage: 81.8% of statements
+ok  	github.com/reliant-labs/forge/internal/pathshadow	1.042s	coverage: 91.3% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/openfiles	1.924s	coverage: 89.2% of statements
+PASS
+coverage: 75.0% of statements
+ok  	github.com/reliant-labs/forge/internal/otelcoltest	2.036s	coverage: 81.8% of statements
+ok  	github.com/reliant-labs/forge/internal/pkgdirective	1.023s	coverage: 100.0% of statements
+PASS
+coverage: 81.0% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/internal/projectstore	1.022s	coverage: 75.0% of statements
+PASS
+coverage: 82.6% of statements
+PASS
+coverage: 89.4% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookcloud	1.097s	coverage: 81.0% of statements
+ok  	github.com/reliant-labs/forge/internal/releasecompose	1.379s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/npmoverlay/cmd/npm-overlay	4.676s	coverage: 94.3% of statements
+PASS
+coverage: 86.6% of statements
+PASS
+coverage: 99.3% of statements
+ok  	github.com/reliant-labs/forge/internal/modelpack	5.040s	coverage: 82.6% of statements
+PASS
+coverage: 89.8% of statements
+ok  	github.com/reliant-labs/forge/internal/runbookgen	1.197s	coverage: 89.4% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/sbomoci	1.248s	coverage: 86.6% of statements
+ok  	github.com/reliant-labs/forge/internal/schemagen	1.073s	coverage: 99.3% of statements
+ok  	github.com/reliant-labs/forge/internal/secrets	1.059s	coverage: 89.8% of statements
+PASS
+coverage: 80.8% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/internal/shellbuildtokens	1.050s	coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/internal/sitecrawl	1.099s	coverage: 80.8% of statements
+ok  	github.com/reliant-labs/forge/internal/sqllex	1.030s	coverage: 100.0% of statements
+PASS
+coverage: 27.3% of statements
+PASS
+coverage: 92.4% of statements
+ok  	github.com/reliant-labs/forge/internal/skillcatalog	2.213s	coverage: 27.3% of statements
+ok  	github.com/reliant-labs/forge/internal/suspect	1.353s	coverage: 92.4% of statements
+PASS
+coverage: 84.5% of statements
+ok  	github.com/reliant-labs/forge/internal/testlocal	1.164s	coverage: 84.5% of statements
+PASS
+coverage: 95.3% of statements
+PASS
+coverage: 87.5% of statements
+ok  	github.com/reliant-labs/forge/internal/toolcache	1.122s	coverage: 95.3% of statements
+ok  	github.com/reliant-labs/forge/internal/toolpin	1.061s	coverage: 87.5% of statements
+PASS
+coverage: 88.8% of statements
+PASS
+coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/vulnscan	1.384s	coverage: 88.8% of statements
+PASS
+coverage: 68.8% of statements
+PASS
+coverage: 85.6% of statements
+PASS
+coverage: 96.6% of statements
+ok  	github.com/reliant-labs/forge/internal/trimpathguard	2.586s	coverage: [no statements]
+ok  	github.com/reliant-labs/forge/internal/mlremediator	16.113s	coverage: 68.8% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/internal/testcollect	6.348s	coverage: 85.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/accesstoken	1.256s	coverage: 96.6% of statements
+ok  	github.com/reliant-labs/forge/internal/testflakes	6.646s	coverage: 86.0% of statements
+PASS
+coverage: 92.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/agentua	1.293s	coverage: 92.1% of statements
+PASS
+coverage: 87.2% of statements
+ok  	github.com/reliant-labs/forge/internal/testretry	16.889s	coverage: 87.2% of statements
+PASS
+coverage: 84.6% of statements
+ok  	github.com/reliant-labs/forge/internal/bundle	302.412s	coverage: 84.6% of statements
+PASS
+PASS
+coverage: 97.4% of statements
+coverage: 100.0% of statements
+PASS
+coverage: 93.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/chquery	1.040s	coverage: 100.0% of statements
+PASS
+ok  	github.com/reliant-labs/forge/pkg/apikey	1.038s	coverage: 97.4% of statements
+coverage: 92.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/appkit/operatorkit	1.130s	coverage: 93.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/audit	2.014s	coverage: 92.3% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 84.6% of statements
+PASS
+coverage: 98.4% of statements
+PASS
+coverage: 90.6% of statements
+PASS
+coverage: 95.5% of statements
+PASS
+coverage: 91.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/changes/openfeature	1.047s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/components/native	1.024s	coverage: 84.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/contractkit	1.028s	coverage: 98.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/credentials	1.146s	coverage: 90.6% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/crypto	1.030s	coverage: 95.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/blobstore	1.981s	coverage: 91.4% of statements
+	github.com/reliant-labs/forge/pkg/forgepb		coverage: 0.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/flux	1.017s	coverage: 100.0% of statements
+PASS
+coverage: 96.4% of statements
+PASS
+coverage: 83.0% of statements
+PASS
+coverage: 92.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/gocache	1.022s	coverage: 96.4% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/hostedbundle	1.215s	coverage: 83.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbanalyze	2.838s	coverage: 92.0% of statements
+	github.com/reliant-labs/forge/pkg/llmprice/internal/refresh		coverage: 0.0% of statements
+PASS
+coverage: 91.4% of statements
+PASS
+coverage: 93.3% of statements
+PASS
+coverage: 94.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/kcleval	1.221s	coverage: 100.0% of statements
+PASS
+coverage: 93.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/middleware	1.248s	coverage: 91.4% of statements
+PASS
+coverage: 91.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/dbgrants	4.296s	coverage: 93.3% of statements
+PASS
+coverage: 92.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/mlremediate	1.153s	coverage: 94.8% of statements
+PASS
+coverage: 97.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/netguard	1.147s	coverage: 93.1% of statements
+PASS
+coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/chtrace	1.029s	coverage: 91.0% of statements
+PASS
+coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/dbtrace	1.051s	coverage: 92.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/genai/conventions	1.170s	coverage: 97.8% of statements
+PASS
+coverage: 81.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/natsotel	1.019s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/mountkit	2.820s	coverage: 87.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/devidp	6.741s	coverage: 81.0% of statements
+PASS
+coverage: 85.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/fluxdelivery/internal/gentemplate	8.267s	coverage: 85.7% of statements
+PASS
+coverage: 100.0% of statements
+PASS
+coverage: 80.0% of statements
+PASS
+coverage: 96.5% of statements
+PASS
+coverage: 90.0% of statements
+PASS
+coverage: 89.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/retry/retrytest	1.024s	coverage: 100.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/observe/temporalotel	1.031s	coverage: 80.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/redact	1.104s	coverage: 96.5% of statements
+ok  	github.com/reliant-labs/forge/pkg/resmetrics	1.166s	coverage: 90.0% of statements
+PASS
+coverage: 94.4% of statements
+PASS
+coverage: 90.6% of statements
+PASS
+coverage: 91.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/secretgen	1.615s	coverage: 89.9% of statements
+PASS
+coverage: 82.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/siteaudit	1.162s	coverage: 94.4% of statements
+ok  	github.com/reliant-labs/forge/pkg/statuspage	1.143s	coverage: 90.6% of statements
+PASS
+coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate/sigstore	1.491s	coverage: 91.8% of statements
+PASS
+coverage: 91.0% of statements
+PASS
+coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/pkg/servicecatalog	2.008s	coverage: 82.0% of statements
+PASS
+coverage: 75.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/telemetry	1.125s	coverage: 86.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/topology	1.036s	coverage: 91.0% of statements
+FAIL
+coverage: 90.9% of statements
+FAIL	github.com/reliant-labs/forge/pkg/svcerr	1.972s
+ok  	github.com/reliant-labs/forge/pkg/testreport	1.485s	coverage: 94.3% of statements
+ok  	github.com/reliant-labs/forge/schema	1.058s	coverage: 75.0% of statements
+PASS
+coverage: 80.8% of statements
+ok  	github.com/reliant-labs/forge/pkg/selfupdate	14.443s	coverage: 80.8% of statements
+PASS
+coverage: 91.6% of statements
+ok  	github.com/reliant-labs/forge/pkg/profilequery	19.115s	coverage: 91.6% of statements
+PASS
+coverage: 81.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/pgtest	628.669s	coverage: 81.9% of statements
+
+::group::output of failed tests
+=== RUN   TestV2ScaffoldVersionMatchesForgeGoMod
+=== PAUSE TestV2ScaffoldVersionMatchesForgeGoMod
+=== CONT  TestV2ScaffoldVersionMatchesForgeGoMod
+    scaffold_version_test.go:36: forge's go.mod requires connectrpc.com/connect/v2 v2.1.0, but V2ScaffoldVersion is v2.0.2
+--- FAIL: TestV2ScaffoldVersionMatchesForgeGoMod (0.01s)
+=== RUN   TestWireParity_InterceptorV1AndV2
+=== RUN   TestWireParity_InterceptorV1AndV2/kind
+=== RUN   TestWireParity_InterceptorV1AndV2/kind/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-message: admin only\r\ngrpc-status: 7\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-status: 7\r\ngrpc-message: admin only\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-message: admin only\r\ngrpc-status: 7\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00*grpc-status: 7\r\ngrpc-message: admin only\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind (0.08s)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata
+=== RUN   TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00mgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\nx-forge-error-scopes: a,b\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_kind
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-message: not yet\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-status: 9\r\ngrpc-message: not yet\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-message: not yet\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00'grpc-status: 9\r\ngrpc-message: not yet\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_kind (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/bare_sentinel
+=== RUN   TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-message: aborted\r\ngrpc-status: 10\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-status: 10\r\ngrpc-message: aborted\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-message: aborted\r\ngrpc-status: 10\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00(grpc-status: 10\r\ngrpc-message: aborted\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/bare_sentinel (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/unrecognised_error
+=== RUN   TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-message: internal server error\r\ngrpc-status: 13\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-status: 13\r\ngrpc-message: internal server error\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-message: internal server error\r\ngrpc-status: 13\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x006grpc-status: 13\r\ngrpc-message: internal server error\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/unrecognised_error (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/context_deadline
+=== RUN   TestWireParity_InterceptorV1AndV2/context_deadline/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-message: deadline exceeded\r\ngrpc-status: 4\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-status: 4\r\ngrpc-message: deadline exceeded\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/context_deadline/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/context_deadline/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-message: deadline exceeded\r\ngrpc-status: 4\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x001grpc-status: 4\r\ngrpc-message: deadline exceeded\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/context_deadline/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/context_deadline (0.08s)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_cause
+=== RUN   TestWireParity_InterceptorV1AndV2/with_cause/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-message: billing is unavailable\r\ngrpc-status: 14\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-status: 14\r\ngrpc-message: billing is unavailable\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_cause/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_cause/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-message: billing is unavailable\r\ngrpc-status: 14\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x007grpc-status: 14\r\ngrpc-message: billing is unavailable\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_cause/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_cause (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_detail
+=== RUN   TestWireParity_InterceptorV1AndV2/with_detail/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-message: bad sku\r\ngrpc-status: 3\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-status: 3\r\ngrpc-message: bad sku\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_detail/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/with_detail/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-message: bad sku\r\ngrpc-status: 3\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\x9egrpc-status: 3\r\ngrpc-message: bad sku\r\ngrpc-status-details-bin: CAMSB2JhZCBza3UaOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_detail/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/with_detail (0.10s)
+=== RUN   TestWireParity_InterceptorV1AndV2/scaffold_stub
+=== RUN   TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-message: handler for Do not yet implemented\r\ngrpc-status: 12\r\nx-forge-error-reason: forge_scaffold_stub\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-status: 12\r\ngrpc-message: handler for Do not yet implemented\r\nx-forge-error-reason: forge_scaffold_stub\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-message: handler for Do not yet implemented\r\ngrpc-status: 12\r\nx-forge-error-reason: forge_scaffold_stub\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00ngrpc-status: 12\r\ngrpc-message: handler for Do not yet implemented\r\nx-forge-error-reason: forge_scaffold_stub\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/scaffold_stub (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/handler-built_connect_error
+=== RUN   TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-message: push rejected\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-status: 9\r\ngrpc-message: push rejected\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-message: push rejected\r\ngrpc-status: 9\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00-grpc-status: 9\r\ngrpc-message: push rejected\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/handler-built_connect_error (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason (0.09s)
+=== RUN   TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call
+=== RUN   TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call (0.12s)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-message: upstream says no\r\ngrpc-status: 5\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00\xb3grpc-status: 5\r\ngrpc-message: upstream says no\r\ngrpc-status-details-bin: CAUSEHVwc3RyZWFtIHNheXMgbm8aOAovdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucHJvdG9idWYuU3RyaW5nVmFsdWUSBQoDc2t1\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call (0.12s)
+=== RUN   TestWireParity_InterceptorV1AndV2/repeated_metadata_values
+=== RUN   TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/repeated_metadata_values (0.08s)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Pgrpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response (0.08s)
+=== RUN   TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response
+=== RUN   TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-message: note not found\r\ngrpc-status: 5\r\nx-forge-error-reason: note_missing\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00Rgrpc-status: 5\r\ngrpc-message: note not found\r\nx-forge-error-reason: note_missing\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response (0.10s)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor/grpc-web_server_stream (0.00s)
+=== RUN   TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor_twice/grpc-web_server_stream
+    v2_wire_parity_test.go:426: the v2 wire differs from v1's:
+          body: v1 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-message: no\r\ngrpc-status: 7\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n", v2 "\x00\x00\x00\x00\x00\x80\x00\x00\x00_grpc-status: 7\r\ngrpc-message: no\r\nx-value: same\r\nx-value: same\r\nx-value: same\r\nx-value: other\r\n"
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor_twice/grpc-web_server_stream (0.00s)
+--- FAIL: TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers (0.05s)
+--- FAIL: TestWireParity_InterceptorV1AndV2 (1.65s)
+::endgroup::
+::error::FAIL internal/connectmajor TestV2ScaffoldVersionMatchesForgeGoMod
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/bare_sentinel
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/bare_sentinel/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/context_deadline
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/context_deadline/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/context_deadline/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/forwarded_remote_error_with_reason/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/handler-built_connect_error
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/handler-built_connect_error/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/kind
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/kind/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/kind/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/kind_with_reason_and_metadata/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_already_on_the_response/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/metadata_beside_the_same_value_in_the_stream's_trailers/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/reason_beside_a_reason_already_on_the_response/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/repeated_metadata_values
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/repeated_metadata_values/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/scaffold_stub
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/scaffold_stub/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/unrecognised_error
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/unrecognised_error/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/with_cause
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/with_cause/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/with_cause/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/with_detail
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/with_detail/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/with_detail/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_kind
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_kind/interceptor_twice/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor/grpc-web_server_stream
+::error::FAIL pkg/svcerr TestWireParity_InterceptorV1AndV2/wrapped_remote_error_from_a_real_upstream_call/interceptor_twice/grpc-web_server_stream
+

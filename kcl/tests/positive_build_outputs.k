@@ -80,6 +80,18 @@ _ios = fw.Workload {
     }
 }
 
+# Files only, shipped by the author's tooling: an OnExternal workload with no
+# image whose artifact is its declared output (addressed by its version).
+_bundle = fw.Workload {
+    name = "edge-bundle"
+    kind = "tool"
+    runtime = forge.OnExternal {deploy = ["./deploy.sh", "$FORGE_ARTIFACT_FILE"]}
+    build = forge.ShellBuild {
+        cmd = "tar czf dist/functions.tgz functions"
+        outputs = [forge.BuildOutput {path = "dist/functions.tgz", version_cmd = ["git", "rev-parse", "--short", "HEAD"]}]
+    }
+}
+
 # Outputs on a cluster workload never drop its image.
 _api = fw.Workload {
     name = "api"
@@ -91,7 +103,7 @@ _api = fw.Workload {
 
 output = forge.render(forge.Bundle {
     project = "acme"
-    workloads = [_cli, _agent, _installer, _legacy, _api, _ios]
+    workloads = [_cli, _agent, _installer, _legacy, _api, _ios, _bundle]
 })
 _w = {w.name: w for w in output.workloads}
 
@@ -113,4 +125,5 @@ assert_ios_identity = _w["ios-app"].build.outputs == [{
     "sbom_from": "build/sbom.cdx.json"
 }]
 assert_ios_files_only = _w["ios-app"].image == ""
+assert_external_files_only = _w["edge-bundle"].image == "" and _w["edge-bundle"].build_image == None and _w["edge-bundle"].runtime.type == "external"
 assert_cluster_keeps_image = _w["api"].image == "localhost:5051/api" and _w["api"].build.outputs == [{"path": "sbom.json"}]

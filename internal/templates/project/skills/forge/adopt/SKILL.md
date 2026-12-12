@@ -204,18 +204,11 @@ an assumption (no Dockerfile, migrations outside `db/migrations`, a polyrepo),
 say so and revise the number out loud. **When the honest estimate is long, say
 so.** "Easy" is a claim the numbers must back.
 
-**Worked example.** Two Express services, one already on `pino`; GitHub
-Actions deploys with Helm; Postgres with goose files under `db/migrations`
-named `*.up.sql`; the user wants monitoring, and linters too.
-
-- Linters: 5 + 5 (CI step) = **~10 min**
-- Monitoring: 25 + 10 (second service) − 5 (Express middleware) = **~30 min**,
-  verify **~15 min**
-- Hosted dashboards on top: `forge obs init prod` and a check **~10 min**, and the
-  variables go in the same Helm values; then `forge release record` after the
-  Helm job **~10 min**, so each deploy gets a verdict.
-- Total **~75 min of agent time; ~15 min of yours** (sign in, set the
-  variables and one CI secret in the Helm values and the repo; read the diffs).
+**Example:** two Express services (one on `pino`), Helm via GitHub Actions,
+goose `db/migrations/*.up.sql`. Linters incl. CI: 5 + 5 = **10 min**;
+monitoring: 25 + 10 − 5 = **30**, verification **15**; hosted dashboards **10**;
+record deploys **10**. Total **~75 min agent / ~15 min user** (sign in, set
+Helm variables and a CI secret, review diffs).
 
 ## The phrasing template
 

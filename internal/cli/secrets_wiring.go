@@ -200,6 +200,15 @@ func secretRefsForLaunch(e *KCLEntities) []secrets.SecretRef {
 		h := e.Observability.Destination.HeadersSecret
 		refs = append(refs, secrets.SecretRef{EnvName: h.Key, SecretName: h.Name, SecretKey: h.Key})
 	}
+	// Each export's credential too: a missing one would start a forwarder
+	// whose export is refused by its backend with nothing on screen saying why.
+	if localCollectorService(e) == clickstack.ForwarderService && e.Observability != nil {
+		for _, x := range e.Observability.Exports {
+			if x.Credential != nil {
+				refs = append(refs, secrets.SecretRef{EnvName: x.Credential.Key, SecretName: x.Credential.Name, SecretKey: x.Credential.Key})
+			}
+		}
+	}
 	for _, fe := range e.Frontends {
 		for _, ev := range fe.EffectiveEnvVars() {
 			if ev.SecretRef == "" || ev.Name == "" {

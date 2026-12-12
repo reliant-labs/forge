@@ -1836,10 +1836,14 @@ type ObservabilityEntity struct {
 	// ports: the compose Alertmanager's and the evaluator's (its in-app
 	// sink). Zero when the env runs no local loop (no ports declared, or a
 	// destination instead of the local ClickStack).
-	AlertmanagerPort int                        `json:"alertmanager_port,omitempty"`
-	AlertsPort       int                        `json:"alerts_port,omitempty"`
-	Destination      *ObservabilityDestEntity   `json:"destination,omitempty"`
-	Signals          ObservabilitySignalsEntity `json:"signals"`
+	AlertmanagerPort int                      `json:"alertmanager_port,omitempty"`
+	AlertsPort       int                      `json:"alerts_port,omitempty"`
+	Destination      *ObservabilityDestEntity `json:"destination,omitempty"`
+	// Exports are Observability.exports, signals resolved: the extra
+	// places the local forwarder (and the node agent) sends telemetry to
+	// besides Destination.
+	Exports []ObservabilityExportEntity `json:"exports,omitempty"`
+	Signals ObservabilitySignalsEntity  `json:"signals"`
 	// Policy is the resolved opt-out, recorded in the release shape.
 	Policy   *ObservabilityPolicyEntity `json:"policy,omitempty"`
 	Sampling struct {
@@ -1915,6 +1919,26 @@ type ObservabilityDestEntity struct {
 	// plane delivers (a ControlPlaneSecret forge declared); TokenSecret then
 	// names where it lands.
 	TokenFromControlPlane bool `json:"token_from_control_plane,omitempty"`
+}
+
+// ObservabilityExportEntity is one Observability.exports entry
+// (kcl/schema.k TelemetryExport).
+type ObservabilityExportEntity struct {
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`
+	Signals  []string `json:"signals"`
+	Endpoint string   `json:"endpoint,omitempty"`
+	Protocol string   `json:"protocol,omitempty"`
+	// Credential names the secret-store key (locally) or Secret key (on a
+	// cluster) holding the export's credential.
+	Credential *struct {
+		Name string `json:"name"`
+		Key  string `json:"key"`
+	} `json:"credential,omitempty"`
+	OrgSlug            string `json:"org_slug,omitempty"`
+	URL                string `json:"url,omitempty"`
+	AutoCreateProjects bool   `json:"auto_create_projects,omitempty"`
+	Site               string `json:"site,omitempty"`
 }
 
 // ObservabilitySignalsEntity is Observability.signals.

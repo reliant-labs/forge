@@ -138,6 +138,15 @@ type ObservabilityAgentSpec struct {
 	// (kcl/schema.k KubernetesInventory; observability_kubernetes.go). Nil,
 	// the default, renders neither.
 	KubernetesInventory *KubernetesInventory `json:"kubernetesInventory,omitempty"`
+	// Exports are the extra places the telemetry is sent besides the
+	// destination (kcl/schema.k TelemetryExport; observability_exports.go):
+	// one exporter each, added to the pipelines that carry its signals. A
+	// pointer, so the spec stays comparable.
+	Exports *[]TelemetryExport `json:"exports,omitempty"`
+
+	// exportCredentialDir, set by WithExportCredentialFiles, is the directory
+	// each export's credential is read from as a file.
+	exportCredentialDir string
 }
 
 // declaredTelemetry is s.Telemetry, nil when it declares none.
@@ -169,6 +178,9 @@ func (s ObservabilityAgentSpec) validate() error {
 	}
 	if s.HeadersSecret != nil && s.TokenSecret != nil {
 		errs = append(errs, errors.New("headersSecret and tokenSecret both set the Authorization header: declare one"))
+	}
+	if err := s.validateExports(); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
@@ -320,23 +332,22 @@ func (s ObservabilityAgentSpec) pipelines(traceRecv, metricRecv, logRecv, profil
 		}
 		return p
 	}
-	exp := strs(s.exporterName())
 	out := map[string]any{}
 	if s.Signals.Traces {
 		// No sampling here, on purpose: the ratio is head-sampled in the SDK, so
 		// a trace reaches the collector whole or not at all. A per-collector
 		// decision would split a trace that spans nodes.
-		out["traces"] = map[string]any{"receivers": strs(traceRecv...), "processors": strs(withBatch(pre)...), "exporters": exp}
+		out["traces"] = map[string]any{"receivers": strs(traceRecv...), "processors": strs(withBatch(pre)...), "exporters": s.exportersFor("traces")}
 	}
 	if s.Signals.Metrics {
-		out["metrics"] = map[string]any{"receivers": strs(metricRecv...), "processors": strs(withBatch(pre)...), "exporters": exp}
+		out["metrics"] = map[string]any{"receivers": strs(metricRecv...), "processors": strs(withBatch(pre)...), "exporters": s.exportersFor("metrics")}
 	}
 	if s.Signals.Logs && len(logRecv) > 0 {
-		out["logs"] = map[string]any{"receivers": strs(logRecv...), "processors": strs(withBatch(pre)...), "exporters": exp}
+		out["logs"] = map[string]any{"receivers": strs(logRecv...), "processors": strs(withBatch(pre)...), "exporters": s.exportersFor("logs")}
 	}
 	if s.Signals.Profiles {
 		// Not batched: a profile is large and already self-contained.
-		out["profiles"] = map[string]any{"receivers": strs(profileRecv...), "processors": strs(pre...), "exporters": exp}
+		out["profiles"] = map[string]any{"receivers": strs(profileRecv...), "processors": strs(pre...), "exporters": strs(s.exporterName())}
 	}
 	return out
 }
@@ -450,6 +461,9 @@ func (s ObservabilityAgentSpec) AgentConfigFor(ctx ObservabilityContext) (string
 		"operators":         logOps,
 	}
 	exporters := map[string]any{s.exporterName(): s.exporter()}
+	for id, def := range s.exportExporters() {
+		exporters[id] = def
+	}
 	extensions := map[string]any{
 		"health_check": map[string]any{"endpoint": "0.0.0.0:13133"},
 		"file_storage": map[string]any{"directory": "/var/lib/otel-agent", "create_directory": true},
@@ -503,12 +517,12 @@ func (s ObservabilityAgentSpec) agentPipelines(tel *collector.Fragment) map[stri
 	if s.Signals.Metrics {
 		// kubeletstats is pulled, not pushed: its own pipeline, same exporter.
 		all["metrics/node"] = map[string]any{
-			"receivers": strs("kubeletstats"), "processors": strs(concatStrings(node, nodeTel, []string{"batch"})...), "exporters": strs(s.exporterName()),
+			"receivers": strs("kubeletstats"), "processors": strs(concatStrings(node, nodeTel, []string{"batch"})...), "exporters": s.exportersFor("metrics"),
 		}
 	}
 	if s.Signals.Logs {
 		all["logs"] = map[string]any{
-			"receivers": strs("filelog"), "processors": strs(concatStrings(node, logsTel, []string{"transform/line_resource", "batch"})...), "exporters": strs(s.exporterName()),
+			"receivers": strs("filelog"), "processors": strs(concatStrings(node, logsTel, []string{"transform/line_resource", "batch"})...), "exporters": s.exportersFor("logs"),
 		}
 	}
 	return all
@@ -598,11 +612,16 @@ func (s ObservabilityAgentSpec) ForwarderConfigWith(logs ForwarderLogs) (string,
 	if lp, ok := pipelines["logs"].(map[string]any); ok && len(logs.Pipeline) > 0 {
 		lp["processors"] = strs(append(append([]string{"memory_limiter"}, logs.Pipeline...), "batch")...)
 	}
+	fwdExporters := map[string]any{s.exporterName(): exp}
+	for id, def := range s.exportExporters() {
+		// No persistent queue locally, as for the destination.
+		fwdExporters[id] = def
+	}
 	cfg := map[string]any{
 		"extensions": map[string]any{"health_check": map[string]any{"endpoint": "0.0.0.0:13133"}},
 		"receivers":  receivers,
 		"processors": processors,
-		"exporters":  map[string]any{s.exporterName(): exp},
+		"exporters":  fwdExporters,
 		"service": map[string]any{
 			"extensions": strs("health_check"),
 			"pipelines":  pipelines,
@@ -715,6 +734,7 @@ func RenderObservabilityAgent(s ObservabilityAgentSpec, ctx ObservabilityContext
 			SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: s.HeadersSecret.Name}, Key: s.HeadersSecret.Key},
 		}})
 	}
+	env = append(env, s.exportEnv()...)
 	volumeMounts := []corev1.VolumeMount{
 		{Name: "config", MountPath: "/etc/otel", ReadOnly: true},
 		{Name: "pod-logs", MountPath: "/var/log/pods", ReadOnly: true},

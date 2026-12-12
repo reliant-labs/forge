@@ -116,6 +116,12 @@ func buildDeployGroups(envName string, entities *KCLEntities, fallbackNamespace 
 				// variable (the store key is the author's) and gets nothing
 				// else from the store.
 				svcSecrets = forwarderHeadersEnv(entities, secretEnv)
+				if svcSecrets == nil {
+					svcSecrets = make(map[string]string)
+				}
+				if os.Getuid() >= 0 && os.Getgid() >= 0 {
+					svcSecrets["FORGE_OTEL_USER"] = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+				}
 			}
 			raw = append(raw, deploytarget.RawService{
 				Name:    w.Name,

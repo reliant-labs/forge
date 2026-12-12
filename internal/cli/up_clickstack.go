@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"net/url"
 	"os"
@@ -266,7 +267,32 @@ func forwarderConfig(o *ObservabilityEntity, logs deploy.ForwarderLogs) (string,
 	if h := o.Destination.HeadersSecret; h != nil {
 		spec.HeadersSecret = &deploy.ObservabilitySecretKey{Name: h.Name, Key: h.Key}
 	}
+	if exports := forwarderExports(o); len(exports) > 0 {
+		spec.Exports = &exports
+		spec = spec.WithExportCredentialFiles(exportCredentialMount)
+	}
 	return spec.ForwarderConfigWith(logs)
+}
+
+// forwarderExports is Observability.exports as the forwarder renders them. An
+// otlp export on this machine is reached through the host alias, like the
+// destination.
+func forwarderExports(o *ObservabilityEntity) []deploy.TelemetryExport {
+	var out []deploy.TelemetryExport
+	for _, x := range o.Exports {
+		e := deploy.TelemetryExport{
+			Name: x.Name, Kind: x.Kind, Signals: x.Signals, Protocol: x.Protocol, Endpoint: x.Endpoint,
+			OrgSlug: x.OrgSlug, URL: x.URL, AutoCreateProjects: x.AutoCreateProjects, Site: x.Site,
+		}
+		if x.Kind == deploy.ExportKindOTLP {
+			e.Endpoint = hostReachableEndpoint(x.Endpoint)
+		}
+		if x.Credential != nil {
+			e.Credential = &deploy.ObservabilitySecretKey{Name: x.Credential.Name, Key: x.Credential.Key}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // forwarderHostAlias is the name the forwarder container reaches the host by
@@ -307,4 +333,90 @@ func forwarderHeadersEnv(e *KCLEntities, store map[string]string) map[string]str
 		return nil
 	}
 	return map[string]string{deploy.ForwarderHeadersEnv: v}
+}
+
+// exportCredentialMount is where the forwarder container sees the export
+// credential files: inside the .forge/logs mount it already has (so a
+// docker-compose.yml that predates exports needs no new mount).
+const exportCredentialMount = clickstack.TelemetryIncludeMount + "/exports"
+
+// reconcileLocalExportCredentials also runs when exports or the collector have
+// been removed. Cleanup must not depend on a secret provider still being present.
+func reconcileLocalExportCredentials(projectDir string, e *KCLEntities) (bool, error) {
+	var store map[string]string
+	if e != nil && e.Observability != nil && localCollectorService(e) == clickstack.ForwarderService && len(e.Observability.Exports) > 0 {
+		prov, err := secretProviderFromEntities(e, projectDir)
+		if err != nil {
+			return false, fmt.Errorf("secret provider: %w", err)
+		}
+		store = prov.All()
+	}
+	return writeExportCredentials(projectDir, e, store)
+}
+
+// writeExportCredentials writes each export's credential, from the env's
+// secret store, to <TelemetryIncludeDir>/exports/<name>: the file the
+// forwarder's config reads it from, never the config itself. No newline is
+// added. Only the host owner can traverse the directory and read the files;
+// compose runs the forwarder with that owner's UID/GID (FORGE_OTEL_USER).
+// A file whose export was removed is deleted. It reports
+// whether a file a running forwarder had read changed.
+func writeExportCredentials(projectDir string, e *KCLEntities, store map[string]string) (bool, error) {
+	dir := filepath.Join(projectDir, clickstack.TelemetryIncludeDir, "exports")
+	if e == nil || e.Observability == nil || localCollectorService(e) != clickstack.ForwarderService || len(e.Observability.Exports) == 0 {
+		_, err := os.Stat(dir)
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return true, os.RemoveAll(dir)
+	}
+	want := map[string][]byte{}
+	for _, x := range e.Observability.Exports {
+		if x.Credential == nil {
+			continue
+		}
+		v := store[x.Credential.Key]
+		if v == "" {
+			return false, fmt.Errorf("export %q: the secret store has no value for %q (forge secret set --env <env> %s)", x.Name, x.Credential.Key, x.Credential.Key)
+		}
+		want[x.Name] = []byte(v)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	// Tighten directories left by older versions before examining any files.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return false, err
+	}
+	changed := false
+	for name, b := range want {
+		p := filepath.Join(dir, name)
+		cur, readErr := os.ReadFile(p) // #nosec G304 -- forge's own file
+		if readErr == nil && bytes.Equal(cur, b) {
+			if err := os.Chmod(p, 0o600); err != nil {
+				return false, err
+			}
+			continue
+		}
+		if err := atomicfile.WriteFile(p, b, 0o600); err != nil {
+			return false, err
+		}
+		changed = changed || readErr == nil
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return changed, err
+	}
+	for _, de := range ents {
+		if _, keep := want[de.Name()]; !keep {
+			if err := os.Remove(filepath.Join(dir, de.Name())); err != nil {
+				return changed, err
+			}
+			changed = true
+		}
+	}
+	return changed, nil
 }

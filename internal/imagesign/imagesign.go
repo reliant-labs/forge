@@ -130,9 +130,6 @@ type Cosign struct {
 	// Token fetches GitHub Actions' OIDC token; nil asks the Actions token
 	// endpoint over HTTP (identityToken).
 	Token TokenSource
-	// TempDir holds the identity token and predicate files for the length
-	// of one run; "" is os.TempDir().
-	TempDir string
 }
 
 // Identity is who a verified signature names: a keyless signature's
@@ -162,7 +159,7 @@ func (c Cosign) Sign(ctx context.Context, image string, p Policy, predicate []by
 	if err != nil {
 		return Signed{}, err
 	}
-	dir, err := os.MkdirTemp(c.TempDir, "forge-imagesign-")
+	dir, err := os.MkdirTemp("", "forge-imagesign-")
 	if err != nil {
 		return Signed{}, err
 	}

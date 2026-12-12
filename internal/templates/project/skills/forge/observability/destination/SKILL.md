@@ -5,7 +5,7 @@ description: Where an environment's telemetry goes — the typed `forge.Observab
 
 # Observability destination
 
-An environment declares **where its telemetry goes**. Forge renders the plumbing for the runtime. Apps keep exporting OTLP to a local endpoint and never learn the backend.
+An environment declares **where its telemetry goes**; forge renders the plumbing. Apps export OTLP to a local endpoint and never learn the backend.
 
 ```
 app ──OTLP──▶ local endpoint (forge-generated) ──▶ destination (declared per env)
@@ -24,7 +24,7 @@ observability = forge.Observability {
 }
 ```
 
-`headers_secret` is read when the agent starts. For a credential that gets renewed, declare `token_secret = forge.ObservabilitySecretRef {name = "otlp-token", key = "token"}` instead (the key holds just the token).
+More backends: `.../exports`. `headers_secret` is read at agent start. For a renewed credential, declare `token_secret = forge.ObservabilitySecretRef {name = "otlp-token", key = "token"}` instead (the key holds just the token).
 
 ## The fields
 
@@ -127,11 +127,11 @@ required_secrets = [forge.ExternalSecret {
 }]
 ```
 
-The deploy preflight then checks it exists in the cluster. For a local k3d env use a `rendered_secrets` entry in that namespace. For the local forwarder the value is the secret-store key: `forge secret set --env dev <key>` (value on stdin); `forge env up` refuses to start without it.
+The deploy preflight checks it exists in the cluster. For a local k3d env use a `rendered_secrets` entry in that namespace. For the local forwarder the value is the secret-store key: `forge secret set --env dev <key>` (value on stdin); `forge env up` refuses to start without it.
 
 ## Logs: one path
 
-If the node agent (cluster) or the local collector (host) ships logs, leave `OTEL_LOGS_EXPORTER` unset. Setting it to `otlp` while `signals.logs` is on is refused at render, because every line would be stored twice. Turn `signals.logs` off to ship logs from the app instead.
+If the node agent (cluster) or the local collector (host) ships logs, leave `OTEL_LOGS_EXPORTER` unset. Setting it to `otlp` while `signals.logs` is on is refused at render (every line would be stored twice). Turn `signals.logs` off to ship logs from the app instead.
 
 A line read from stdout has no SDK resource of its own, so every JSON line carries the process resource under `"resource"`: `service.name`, `service.version`, `service.namespace`, `deployment.environment.name` and `service.instance.id`. These are the values the traces and metrics carry (Setup's resource), pre-encoded once per logger. The collectors forge renders (node agent, local forwarder, `deploy/observability/otel-collector.yaml`) lift those keys into the log record's **resource**. A key a trusted source already set wins: the pod's labels on a cluster, the file's path locally. A line without the object is unchanged and has **no version**: a panic, a runtime fatal error, plain text, an image forge did not build. Text output (`LOG_FORMAT=text`) is not stamped. Pass `observe.NewLogHandler` the `Config` you pass `Setup`.
 

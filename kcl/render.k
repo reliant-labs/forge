@@ -1005,6 +1005,94 @@ _headers_secret_msg = lambda o: any -> str {
 }
 
 # ---------------------------------------------------------------------------
+# Observability.exports (forge.TelemetryExport): extra places the env's
+# telemetry is sent besides `destination`. Every collector forge renders for
+# the env (the node agent on a cluster, the forwarder `forge env up` runs)
+# gets one exporter per export, added to the pipelines that carry its signals.
+# ---------------------------------------------------------------------------
+
+_export_signal_on = lambda s: any, signal: str -> bool {
+    (signal == "traces" and s.traces) or (signal == "metrics" and s.metrics) or (signal == "logs" and s.logs)
+}
+
+# The signals an export carries: the ones it names, else every signal its kind
+# supports that the env ships. A NAMED signal the env switched off is refused
+# by Observability's check, never dropped here.
+_export_signals = lambda s: any, e: any -> [str] {
+    list(e.signals) if e.signals else [x for x in _export_kind_signals(e.kind) if _export_signal_on(s, x)]
+}
+
+_exports_unshipped_msg = lambda exports: [any], s: any -> str {
+    _bad = [x.name + " (" + ", ".join([y for y in x.signals if not _export_signal_on(s, y)]) + ")" for x in exports if len([y for y in x.signals if not _export_signal_on(s, y)]) > 0]
+    "Observability.exports ${_bad} name a signal the env does not ship (Observability.signals): turn it on or drop it from the export"
+}
+
+_exports_empty_msg = lambda exports: [any], s: any -> str {
+    "Observability.exports ${[x.name for x in exports if len(_export_signals(s, x)) == 0]} would carry no signal: every signal its kind supports is switched off in Observability.signals"
+}
+
+# Each export's credential must be supplied where the node agent reads it, or
+# the DaemonSet never starts. Nothing to check without a cluster workload (no
+# agent) or without exports.
+_exports_supplied = lambda credential_sources: [any], o: any, required: [any], rendered: [any], delivered: [any] -> bool {
+    _need = bool(o and o.enabled and o.exports and len(_cluster_targets(credential_sources)) > 0)
+    (not _need) or all e in o.exports {
+        (not e.credential) or any s in required { s.name == e.credential.name and s.namespace == o.agent.namespace and e.credential.key in s.keys } \
+            or any s in rendered { s.name == e.credential.name and s.namespace == o.agent.namespace and e.credential.key in s.keys } \
+            or any s in delivered { s.name == e.credential.name and _cps_ns(s) == o.agent.namespace and e.credential.key in CONTROL_PLANE_SECRET_KINDS[s.kind] }
+    }
+}
+
+_exports_supplied_msg = lambda o: any -> str {
+    _missing = [e for e in o.exports if e.credential] if o and o.exports else []
+    ("Bundle.observability.exports credential(s) ${[e.name + ': ' + e.credential.name + ' (key ' + e.credential.key + ')' for e in _missing]} not all supplied for the node agent in namespace '${o.agent.namespace}', which reads each through a secretKeyRef (a missing one leaves the DaemonSet in CreateContainerConfigError). Declare it so the deploy can check it: `required_secrets = [forge.ExternalSecret {name = \"<secret>\", namespace = \"${o.agent.namespace}\", keys = [\"<key>\"]}]` for a Secret you provision out of band, or a `rendered_secrets` entry in that namespace for a local env") if _missing else ""
+}
+
+_exports_hosted_msg = lambda o: any, hosted: [str] -> str {
+    ("Bundle.observability.exports ${[e.name for e in o.exports]} cannot be forwarded from an env with hosted (forge.OnHosted) workloads (${hosted}): their telemetry goes to the platform's gateway, whose build has no exporter to fan out to Sentry, Datadog or another OTLP backend, so the exports would reach only part of the env and silently miss the rest. Move the exports to an env that runs on your own cluster or compose, or drop them here") if o and o.exports else ""
+}
+
+# The projection of one export in `output.observability.exports`, as
+# `forge env up` reads it for the local forwarder: signals resolved.
+_render_export = lambda s: any, e: any -> any {
+    {
+        "name": e.name
+        "kind": e.kind
+        "signals": _export_signals(s, e)
+        "endpoint": e.endpoint or None
+        "protocol": (e.protocol or "http/protobuf") if e.kind == "otlp" else None
+        "credential": {
+            "name": e.credential.name
+            "key": e.credential.key
+        } if e.credential else None
+        "org_slug": e.org_slug or None
+        "url": e.url or None
+        "auto_create_projects": e.auto_create_projects
+        "site": e.site or None
+    }
+}
+
+# The same export as the ObservabilityAgent record carries it (Go:
+# pkg/deploy TelemetryExport).
+_export_record = lambda s: any, e: any -> any {
+    {
+        "name": e.name
+        "kind": e.kind
+        "signals": _export_signals(s, e)
+        "endpoint": e.endpoint or None
+        "protocol": (e.protocol or "http/protobuf") if e.kind == "otlp" else None
+        "credential": {
+            "name": e.credential.name
+            "key": e.credential.key
+        } if e.credential else None
+        "orgSlug": e.org_slug or None
+        "url": e.url or None
+        "autoCreateProjects": e.auto_create_projects
+        "site": e.site or None
+    }
+}
+
+# ---------------------------------------------------------------------------
 # forge.ControlPlaneSecret: a Secret the declared control plane supplies and
 # renews. The author's declarations plus the ones forge derives.
 # ---------------------------------------------------------------------------
@@ -2667,7 +2755,7 @@ _obs_agent_records = lambda b: Bundle, part_of: str -> [any] {
             }
             "image": _node_agent(_o, t.cluster).image if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).image else _o.agent.image
             "memoryLimitMiB": _node_agent(_o, t.cluster).memory_limit_mib if _node_agent(_o, t.cluster) and _node_agent(_o, t.cluster).memory_limit_mib else _o.agent.memory_limit_mib
-        } | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster, _ml_spare_inventory_objects(b.ml_stacks, t.cluster))
+        } | ({"exports": [_export_record(_o.signals, x) for x in _o.exports]} if _o.exports else {}) | _tel_agent_spec(b, t.cluster) | _k8s_inventory_spec(_agent_inventory(_o, t.cluster), t.cluster, _ml_spare_inventory_objects(b.ml_stacks, t.cluster))
     } for _, t in _targets]
 }
 
@@ -3049,6 +3137,10 @@ _render_observability = lambda b: Bundle -> any {
             } if _obs_token_secret(_o) else None
             "token_from_control_plane": _o.destination.token_from_control_plane
         } if _o.destination else None
+        # The extra exports, signals resolved: rendered only when declared,
+        # so an env without them renders as it did before the field.
+        if _o.exports:
+            "exports": [_render_export(_o.signals, x) for x in _o.exports]
         "signals": {
             "traces": _o.signals.traces
             "metrics": _o.signals.metrics

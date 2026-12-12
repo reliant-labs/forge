@@ -8463,6 +8463,102 @@ schema ObservabilityDestination:
         not (headers_secret and token_secret), \
             "ObservabilityDestination sets both headers_secret and token_secret; both write the Authorization header. Use token_secret for a bearer token that is renewed in place (no restart), headers_secret for headers that never change"
 
+# The signals an export of each kind can carry: Sentry's exporter takes traces
+# and logs only; OTLP and Datadog take all three. Profiles are not exported.
+_export_kind_signals = lambda kind: str -> [str] {
+    ["traces", "logs"] if kind == "sentry" else ["traces", "metrics", "logs"]
+}
+
+schema TelemetryExport:
+    """An extra place an environment's telemetry is sent, IN ADDITION to
+    `Observability.destination` (which stays the one that backs `forge obs`).
+    Listed in `Observability.exports`; forge renders each as an exporter and
+    adds it to the collector pipelines that carry its signals, in every
+    collector forge renders for the env: the local forwarder
+    (`forge env up`) and the cluster node agent.
+
+        exports = [
+            forge.TelemetryExport {
+                name = "honeycomb", kind = "otlp", endpoint = "https://api.honeycomb.io"
+                credential = forge.ObservabilitySecretRef {name = "honeycomb", key = "headers"}
+            }
+            forge.TelemetryExport {
+                name = "errors", kind = "sentry", org_slug = "acme", signals = ["traces", "logs"]
+                credential = forge.ObservabilitySecretRef {name = "sentry-export", key = "token"}
+            }
+        ]
+
+    `kind` picks the exporter and what `credential` holds:
+
+      * "otlp"    an OTLP/HTTP (or gRPC) backend: Honeycomb, Grafana Cloud,
+                  Datadog's OTLP intake, PostHog Logs (endpoint
+                  `https://us.i.posthog.com/i`, signals ["logs"]), ...
+                  `credential` is optional and holds a JSON object of header
+                  name to value, like `destination.headers_secret`.
+                  Traces, metrics, logs.
+      * "sentry"  Sentry's collector exporter (alpha): `org_slug` is required
+                  and `credential` holds an auth token with project:read and
+                  org:read (project:write with `auto_create_projects`). Sentry
+                  routes by `service.name`, one project per service.
+                  Traces and logs.
+      * "datadog" Datadog's exporter: `credential` holds the API key, `site`
+                  the region (default datadoghq.com). Traces, metrics, logs.
+
+    `signals` selects which of those the export gets; unset, every signal the
+    kind supports that the env ships. A signal the kind cannot carry, or the
+    env switched off, is refused rather than dropped. Profiles are never
+    exported.
+
+    `credential` is a reference, never a value: on a cluster the agent reads
+    it through a secretKeyRef from its own namespace
+    (`Observability.agent.namespace`); on a developer machine it names the
+    entry in the env's gitignored secret store (`forge secret set --env <env>
+    <key>`), which `forge env up` hands to the local forwarder.
+
+    An export is sent on a bounded in-memory queue of its own, so a slow or
+    failing backend loses its own data after a while and never holds back
+    `destination`. Needs a `destination`; refused in an env with hosted
+    (forge.OnHosted) workloads.
+    """
+    name: str
+    kind: "otlp" | "sentry" | "datadog"
+    signals: [str] = []
+    credential?: ObservabilitySecretRef
+    # kind "otlp"
+    endpoint?: str
+    protocol?: "http/protobuf" | "grpc"
+    # kind "sentry"
+    org_slug?: str
+    url?: str
+    auto_create_projects: bool = False
+    # kind "datadog"
+    site?: str
+
+    check:
+        regex.match(name, r"^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$"), \
+            "TelemetryExport.name '${name}' must be 1 to 32 lowercase letters, digits and '-', starting with a letter and not ending in '-': it names the exporter and the credential's file or variable"
+        all s in signals { s in _export_kind_signals(kind) }, \
+            "TelemetryExport '${name}' (kind ${kind}) lists signals ${signals}, but a ${kind} export carries only ${_export_kind_signals(kind)}"
+        len(_duplicates(signals)) == 0, "TelemetryExport '${name}'.signals names a signal twice"
+        kind != "otlp" or (endpoint and regex.match(endpoint, r"^https?://[^/ ]+(:[0-9]+)?(/[^ ]*)?$")), \
+            "TelemetryExport '${name}' (kind otlp) needs an absolute http(s) OTLP `endpoint` (e.g. https://api.honeycomb.io)"
+        kind == "otlp" or (not endpoint and not protocol), \
+            "TelemetryExport '${name}' (kind ${kind}) sets endpoint or protocol, which only kind otlp reads"
+        kind != "sentry" or (org_slug and regex.match(org_slug, r"^[a-z0-9_-]{1,50}$")), \
+            "TelemetryExport '${name}' (kind sentry) needs `org_slug`: the Sentry organization slug (lowercase letters, digits, '-' and '_')"
+        kind == "sentry" or (not org_slug and not url and not auto_create_projects), \
+            "TelemetryExport '${name}' (kind ${kind}) sets org_slug, url or auto_create_projects, which only kind sentry reads"
+        not url or regex.match(url, r"^https://[^/ ]+(:[0-9]+)?(/[^ ]*)?$"), \
+            "TelemetryExport '${name}'.url '${url}' must be an absolute https URL (e.g. https://sentry.io)"
+        kind != "sentry" or credential, \
+            "TelemetryExport '${name}' (kind sentry) needs `credential`: the Secret key holding a Sentry auth token"
+        kind != "datadog" or credential, \
+            "TelemetryExport '${name}' (kind datadog) needs `credential`: the Secret key holding the Datadog API key"
+        kind == "datadog" or not site, \
+            "TelemetryExport '${name}' (kind ${kind}) sets site, which only kind datadog reads"
+        not site or regex.match(site, r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"), \
+            "TelemetryExport '${name}'.site '${site}' must be a Datadog site host (e.g. datadoghq.com, datadoghq.eu, us5.datadoghq.com)"
+
 schema ObservabilitySignals:
     """Which signals the env ships. A disabled signal is switched off at the
     app (`OTEL_<SIGNAL>_EXPORTER=none`) and left out of the collector's
@@ -9278,6 +9374,9 @@ schema Observability:
     """
     enabled: bool = True
     destination?: ObservabilityDestination
+    # Extra places the telemetry is sent besides `destination`, which stays the
+    # one `forge obs` reads. See TelemetryExport.
+    exports: [TelemetryExport] = []
     dev_telemetry: str = "auto"
     local_port: int = 0
     profiles_port: int = 0
@@ -9338,6 +9437,16 @@ schema Observability:
             "Observability.signals.profiles = True with the local ClickStack needs profiles_port: ClickStack's own collector cannot store profiles, so they go to docker-compose.yml's `otel-profiles` collector. Set profiles_port to the port it publishes (a fresh `forge project new` scaffolds that service), or leave signals.profiles unset"
         not enabled or sampling.traces_ratio >= 1.0 or destination, \
             "Observability.sampling.traces_ratio < 1.0 needs a destination: sampling runs in the collector that forwards, and the local ClickStack stores everything"
+        len(_duplicates([x.name for x in exports])) == 0, \
+            "Observability.exports names an export twice (${_duplicates([x.name for x in exports])}): an export's name is unique within the env, it names the collector's exporter and the credential's file or variable"
+        not enabled or len(exports) == 0 or destination, \
+            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports"
+        enabled or len(exports) == 0, \
+            "Observability.exports is declared with enabled = False: there is no telemetry to send. Drop the exports or set enabled = True"
+        all x in exports { all s in x.signals { _export_signal_on(signals, s) } }, \
+            _exports_unshipped_msg(exports, signals)
+        all x in exports { len(_export_signals(signals, x)) > 0 }, \
+            _exports_empty_msg(exports, signals)
 
 schema Manifests:
     """Raw Kubernetes objects forge applies with the env: the ONE home for
@@ -11050,6 +11159,15 @@ schema Bundle:
         # which `forge env up` checks before it starts anything.
         _headers_secret_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
             _headers_secret_msg(observability)
+        # EXPORTS. Each export's credential is read by the node agent through a
+        # secretKeyRef, so it must be supplied exactly as the destination's is.
+        # And an env with hosted workloads cannot fan out at all: the platform
+        # gateway their telemetry goes to has no exporter to forward with, so
+        # forge refuses rather than export only the part it runs.
+        _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
+            _exports_supplied_msg(observability)
+        not (observability and observability.enabled and observability.exports) or not _hosted_names(workloads, [], frontends), \
+            _exports_hosted_msg(observability, _hosted_names(workloads, [], frontends))
         # ONE LOG SHIPPING PATH. The node agent (cluster) and the local
         # collector (host) already ship container/process logs; a workload that
         # also exports OTLP logs would store every line twice.

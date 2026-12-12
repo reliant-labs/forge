@@ -1,0 +1,48 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/8c33aff1d646-3163746/lanes/forge-gate.a8Gyf2/guards.log
+=== FAIL go TestNoDeadClaims (guards.log)
+--- FAIL: TestNoDeadClaims (186.04s)
+    deadcodeguard_test.go:178: 1 dead claim(s) — code that asserts something its own data refutes.
+        
+          [phantom-field] internal/imagesign.Cosign.TempDir (internal/imagesign/imagesign.go:135): read by production code 1× and written by production code 0× — every read observes the zero value; the only writers are 1 test site(s), so those tests exercise a data shape production cannot produce
+                production reads: internal/imagesign/imagesign.go:165
+                test-only writes: internal/imagesign/imagesign_test.go:70
+        
+          phantom-field: the field can only ever hold its zero value, so every branch,
+          format string and heuristic downstream of it is decoration. Either write the
+          field on the real path, or delete the field AND everything that reads it.
+          If the only writers are tests, those tests are green on a shape production
+          cannot produce — that is a false green, not coverage.
+        
+          noop-func: the parameters are a claim nothing backs. Delete the function and
+          the argument computation at every call site with it.
+        
+          Do NOT quarantine a new finding to make this green. The quarantine records
+          defects that predate the guard; adding to it is the disease, not the cure.
+        
+### /home/workspace/.cache/main-gate/forge/logs/8c33aff1d646-3163746/lanes/forge-gate.a8Gyf2/guards.log: its last bytes
+--- FAIL: TestNoDeadClaims (186.04s)
+    deadcodeguard_test.go:178: 1 dead claim(s) — code that asserts something its own data refutes.
+        
+          [phantom-field] internal/imagesign.Cosign.TempDir (internal/imagesign/imagesign.go:135): read by production code 1× and written by production code 0× — every read observes the zero value; the only writers are 1 test site(s), so those tests exercise a data shape production cannot produce
+                production reads: internal/imagesign/imagesign.go:165
+                test-only writes: internal/imagesign/imagesign_test.go:70
+        
+          phantom-field: the field can only ever hold its zero value, so every branch,
+          format string and heuristic downstream of it is decoration. Either write the
+          field on the real path, or delete the field AND everything that reads it.
+          If the only writers are tests, those tests are green on a shape production
+          cannot produce — that is a false green, not coverage.
+        
+          noop-func: the parameters are a claim nothing backs. Delete the function and
+          the argument computation at every call site with it.
+        
+          Do NOT quarantine a new finding to make this green. The quarantine records
+          defects that predate the guard; adding to it is the disease, not the cure.
+        
+FAIL
+FAIL	github.com/reliant-labs/forge/internal/deadcodeguard	201.797s
+ok  	github.com/reliant-labs/forge/internal/removalguard	20.153s
+ok  	github.com/reliant-labs/forge/internal/tierguard	323.901s
+ok  	github.com/reliant-labs/forge/internal/writeguard	1.089s
+FAIL
+

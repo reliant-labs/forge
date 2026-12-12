@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -54,8 +55,10 @@ type CILicenseConfig struct {
 // notes on the row any module the project requires that an entry reaches that
 // way.
 type CILicenseException struct {
-	// Module is the module path (github.com/foo/bar). Every package under it
-	// is skipped; the dependencies they import are still checked.
+	// Module is a Go module path (github.com/foo/bar); the Go gate skips
+	// packages under it, but still checks their dependencies. Security scan
+	// also accepts an exact package name (including @scope/name) or a purl
+	// prefix (pkg:npm/lodash). Non-Go selectors do not affect the Go gate.
 	Module string `yaml:"module"`
 	// Reason says why this module is acceptable: the license and the terms
 	// the project uses it under, not a ticket number.
@@ -83,6 +86,11 @@ func (e CILicenseException) Expired(now time.Time) bool {
 	t, ok := e.ExpiresAt()
 	return ok && now.After(t.AddDate(0, 0, 1))
 }
+
+// licensePackageSelector adds scoped package names and package-URL prefixes
+// for security scan. Unscoped names already pass CheckImportPath. Require a
+// type and a name in a purl; never accept whitespace, comma lists or wildcards.
+var licensePackageSelector = regexp.MustCompile(`^(@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+|pkg:[a-z][a-z0-9.+-]*/[A-Za-z0-9@%._~+-]+(/[A-Za-z0-9@%._~+-]+)*)$`)
 
 // validateCILicense holds ci.license to the shape the gate can honor: license
 // names go-licenses can take in one comma list, and exceptions that each name
@@ -128,7 +136,7 @@ func validateCILicense(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 		case mod == "":
 			issue(field("module"), entry, where+" has no `module`",
 				"name the one module this exception exempts (github.com/foo/bar). An exception never names a license: add an acceptable license to ci.license.allowed instead.")
-		case module.CheckImportPath(mod) != nil:
+		case module.CheckImportPath(mod) != nil && !licensePackageSelector.MatchString(mod):
 			issue(field("module"), entry, fmt.Sprintf("%s: %q is not a module path: %v", where, ex.Module, module.CheckImportPath(mod)),
 				"use the module path exactly as go.mod requires it (github.com/foo/bar).")
 		default:

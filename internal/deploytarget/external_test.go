@@ -473,6 +473,10 @@ func TestExternalSpec_AddressedByVersionOnlyWithoutAnImage(t *testing.T) {
 	if s.AddressedByVersion() {
 		t.Error("a pinned image wins over the artifact")
 	}
+	s.Image = "ghcr.io/acme/app:v1"
+	if s.AddressedByVersion() {
+		t.Error("a tagged, unpinned image must not use the artifact's version as its identity")
+	}
 	s = appSpec()
 	s.Artifact = nil
 	if s.AddressedByVersion() {

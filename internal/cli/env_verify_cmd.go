@@ -418,11 +418,9 @@ func (v *envVerifier) external(w WorkloadEntity) (img, cfg verifyCheck) {
 	if spec.Version == "" {
 		spec.Version = parseImageRef(w.Spec.Image).Tag
 	}
-	if ref == "" {
-		// No image to compare: a release that names the workload's file
-		// artifact (an app build, a bundle) is compared by its version.
-		spec.Artifact = externalArtifactFor(v.ctx, v.projectDir, w.Name, v.releaseRecord(), v.entities, v.deps.Stderr)
-	}
+	// Hooks receive the release's file artifact alongside any image, just as
+	// during deploy. AddressedByVersion decides which identity to compare.
+	spec.Artifact = externalArtifactFor(v.ctx, v.projectDir, w.Name, v.releaseRecord(), v.entities, v.deps.Stderr)
 
 	switch {
 	case w.Runtime.External.Status == nil:

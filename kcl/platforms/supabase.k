@@ -21,6 +21,12 @@ release; the Supabase CLI ships it.
 `deploy` can be replaced outright. The CLI reads SUPABASE_ACCESS_TOKEN from the
 inherited environment (set it in CI, never in `env`, which is literal KCL).
 
+The default deploy requires Python 3.9+ and the release's integrity-verified
+FORGE_ARTIFACT_FILE: a gzip tar bundle containing `supabase/functions` (and any
+config or imports it needs). It rechecks the bytes, extracts only regular files
+and directories into a temporary directory, and deploys there, never from the
+checkout. Missing or mismatched bundles fail before invoking Supabase.
+
 No `status` is set: Supabase versions each function itself and reports
 nothing forge's release can be compared with, so `forge env verify` reports
 the workload unverified rather than guessing. A project that stamps its build
@@ -40,17 +46,46 @@ schema Functions(forge.OnExternal):
     # The functions to deploy; empty deploys every function in the project's
     # supabase/functions directory.
     functions: [str] = []
-    # The directory that holds `supabase/` (`--workdir`); "" is the hook's
-    # working_dir (the project root by default).
+    # The relative directory in the release bundle that holds `supabase/`;
+    # "" is the bundle root, never the checkout.
     workdir: str = ""
     # Bundle through the Management API instead of Docker, so a CI runner
     # needs no Docker daemon.
     use_api: bool = True
-    # Delete functions the project has that the checkout does not.
+    # Delete functions the project has that the release bundle does not.
     prune: bool = False
 
-    deploy = ["supabase", "functions", "deploy"] + functions + ["--project-ref", project_ref] \
-        + (["--workdir", workdir] if workdir else []) \
+    deploy = ["python3", "-c", r"""
+import hashlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+artifact = os.environ.get("FORGE_ARTIFACT_FILE", "")
+if not artifact:
+    sys.exit("Supabase deploy requires the integrity-verified release bundle (FORGE_ARTIFACT_FILE)")
+data = Path(artifact).read_bytes()
+if "sha256:" + hashlib.sha256(data).hexdigest() != os.environ.get("FORGE_ARTIFACT_INTEGRITY"):
+    sys.exit("Supabase release bundle integrity mismatch")
+with tempfile.TemporaryDirectory(prefix="forge-supabase-") as directory:
+    root = Path(directory).resolve()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as bundle:
+        members = bundle.getmembers()
+        for member in members:
+            target = (root / member.name).resolve()
+            if not target.is_relative_to(root) or not (member.isfile() or member.isdir()):
+                sys.exit("Unsafe path or entry in Supabase release bundle: " + member.name)
+        bundle.extractall(root, members=members)
+    workdir = (root / sys.argv[1]).resolve()
+    if not workdir.is_relative_to(root) or not (workdir / "supabase/functions").is_dir():
+        sys.exit("Supabase release bundle must contain supabase/functions under workdir")
+    result = subprocess.run(["supabase", "functions", "deploy"] + sys.argv[2:] + ["--workdir", str(workdir)], cwd=workdir)
+    sys.exit(result.returncode)
+""", workdir] + functions + ["--project-ref", project_ref] \
         + (["--use-api"] if use_api else []) \
         + (["--prune"] if prune else [])
 

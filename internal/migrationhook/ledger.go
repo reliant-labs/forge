@@ -232,6 +232,22 @@ func (l Ledger) Diverged(have Ledger) string {
 	return ""
 }
 
+// Head is the highest migration version the ledger records as applied: the
+// newest of Applied (a flyway repeatable has no version and is skipped) and
+// Through. "" when it records none, which is "no head", never a guess.
+func (l Ledger) Head() string {
+	head := l.Through
+	for _, v := range l.Applied {
+		if strings.HasPrefix(v, RepeatablePrefix) {
+			continue
+		}
+		if head == "" || CompareVersions(v, head) > 0 {
+			head = v
+		}
+	}
+	return head
+}
+
 // Empty reports whether the ledger records nothing applied.
 func (l Ledger) Empty() bool {
 	return len(l.Applied) == 0 && l.Through == ""

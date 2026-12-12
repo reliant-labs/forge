@@ -247,6 +247,7 @@ forge frontend sourcemaps push	cmd	allow-version-skew:bool base-path:string buil
 forge gate	group	allow-version-skew:bool project-dir/C:string
 forge gate list	cmd	allow-version-skew:bool json:bool project-dir/C:string promotion:string
 forge gate record	cmd	allow-version-skew:bool from:string json:bool name:string no-run:bool project-dir/C:string promotion:string release:string run-id:string run-url:string status:string summary:string url:string
+forge gate run	cmd	allow-version-skew:bool out:string project-dir/C:string record:string timeout:duration
 forge generate	cmd	allow-version-skew:bool check:bool dry-run:bool explain-drift:bool explain:bool force-cleanup:bool force/f:bool heal:bool help-dev:bool keep-on-build-failure:bool no-cache:bool no-revert:bool plan:bool project-dir/C:string scope:stringSlice skip-compile-check:bool skip-config-check:bool skip-pre-checks:bool skip-validate:bool steps:string strict:bool templates-only:bool timings:bool verbose/v:bool watch/w:bool
 forge kcl	group	allow-version-skew:bool project-dir/C:string
 forge kcl eval	cmd	allow-version-skew:bool format:string materialize:bool option/D:stringArray process-rooted:bool project-dir/C:string render-active-options:string render-active:bool render-context:string render-env:string render-preview-report:string select/S:stringArray
@@ -305,8 +306,9 @@ forge obs dashboards	group	allow-version-skew:bool control-plane:string project-
 forge obs dashboards add-panel	cmd	allow-version-skew:bool control-plane:string id:string panel:string project-dir/C:string project:string replace:bool title:string
 forge obs dashboards audit	cmd	all:bool allow-version-skew:bool backend:string control-plane:string dashboard:string fields:string json:bool no-probe:bool panel:string probe-window:duration project-dir/C:string project:string since:duration
 forge obs dashboards check	cmd	against:string allow-version-skew:bool backend:string control-plane:string output/o:string project-dir/C:string project:string since:duration strict:bool
+forge obs doctor	cmd	all-instances:bool allow-version-skew:bool backend:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration to:string user:string
 forge obs endpoints	cmd	all-instances:bool allow-version-skew:bool backend:string control-plane:string explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration sort:string to:string top:int user:string
-forge obs init	cmd	allow-version-skew:bool control-plane:string json:bool no-write:bool org:string project-dir/C:string project:string service:string token-name:string ttl:duration write-config:bool
+forge obs init	cmd	allow-version-skew:bool control-plane:string force:bool json:bool lang:string no-write:bool org:string project-dir/C:string project:string service:string token-name:string ttl:duration write-config:bool write:bool
 forge obs issue	group	all-instances:bool allow-version-skew:bool backend:string control-plane:string events:int explain:bool fields:string filter:stringArray from:string instance:string json:bool limit:int print-sql:bool project-dir/C:string project:string service:stringArray since:duration timeline-limit:int to:string user:string
 forge obs issue assign	cmd	allow-version-skew:bool backend:string control-plane:string fields:string json:bool project-dir/C:string project:string
 forge obs issue comment	cmd	allow-version-skew:bool backend:string control-plane:string fields:string json:bool project-dir/C:string project:string
@@ -390,6 +392,7 @@ forge release bundle	cmd	allow-version-skew:bool dir:string json:bool live-diff:
 forge release gate	group	allow-version-skew:bool project-dir/C:string
 forge release gate list	cmd	allow-version-skew:bool json:bool project-dir/C:string promotion:string
 forge release gate record	cmd	allow-version-skew:bool from:string json:bool name:string no-run:bool project-dir/C:string promotion:string release:string run-id:string run-url:string status:string summary:string url:string
+forge release gate run	cmd	allow-version-skew:bool out:string project-dir/C:string record:string timeout:duration
 forge release interrupted	cmd	allow-version-skew:bool json:bool project-dir/C:string
 forge release ledger	group	allow-version-skew:bool project-dir/C:string
 forge release ledger export	cmd	allow-version-skew:bool dir:string env:string project-dir/C:string

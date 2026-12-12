@@ -1,6 +1,6 @@
 ---
 name: vuln/patch
-description: `forge vuln patch` — bump vulnerable Go and npm/pnpm/yarn dependencies to the lowest version that fixes them (inside the major unless `--allow-major`) with the ecosystem's own tool, refresh a base image for an OS package and raise the Go toolchain for a standard-library finding, from an env's findings or a scanned directory; what it skips and why (Python, ambiguous manifests or Dockerfiles, major bumps), `--verify` and `vuln.patch.verify`, `--pr`, the `forge.dev/vuln-patch/v1` JSON and its exit codes. Use when a finding has a fix and you want the bump made, or to automate patching in CI or a workflow.
+description: `forge vuln patch` — bump vulnerable Go and npm/pnpm/yarn dependencies to the lowest version that fixes them (inside the major unless `--allow-major`) with the ecosystem's own tool, refresh a base image for an OS package, raise the Go toolchain for a standard-library finding, move a Swift package pin (SwiftPM or Xcode Package.resolved) and bump a vulnerable GitHub Action's `uses:` ref in workflows, from an env's findings or a scanned directory; what it skips and why (ambiguous manifests or Dockerfiles, major bumps), `--verify` and `vuln.patch.verify`, `--pr`, the `forge.dev/vuln-patch/v1` JSON and its exit codes. Use when a finding has a fix and you want the bump made, or to automate patching in CI or a workflow.
 ---
 
 # Fixing findings: `forge vuln patch`
@@ -15,8 +15,22 @@ consistent:
 | npm | `npm install <pkg>@<fix>` | an `overrides` entry |
 | pnpm | `pnpm update <pkg>@<fix>` | `pnpm.overrides` |
 | yarn | `yarn up <pkg>@<fix>` (`yarn upgrade` on yarn 1) | `resolutions` |
+| PyPI (pip, pip-compile, poetry, uv) | the `<pkg>==<fix>` pin rewritten in the requirements file, or the tool's own update (`pip-compile --upgrade-package`, `poetry update`, `uv lock --upgrade-package`) | the same |
 | OS package (deb, apk, rpm) | the `FROM` of the Dockerfile whose final stage built the image moves to the newest tag of its minor (`alpine:3.19.1` → `alpine:3.19.4`), else to its tag's newest digest | |
 | Go standard library | each `go.mod`'s `toolchain` directive (`go mod edit -toolchain=`) and the golang builder image's tag | |
+| GitHub Action (`--ecosystem actions`) | the ref of its `uses: owner/repo@ref`, in every `.github/workflows/*.yml` and `action.yml` that uses the scanned version, rewritten in place | |
+| Swift package (`--ecosystem swiftpm`) | beside a `Package.swift`: `swift package update <pkg>` (fails and restores the pin when resolution excludes the fix or crosses majors without permission); an Xcode project's `Package.resolved`: the pin's version and revision rewritten to the fix and its tag's commit only after `plutil` validates the owning project's direct version requirement; unsupported or excluding requirements fail with instructions to resolve in Xcode | SwiftPM: the same; Xcode: resolve transitive pins in Xcode |
+
+A GitHub Action is bumped by editing the `uses:` line and nothing else of the file
+(no YAML re-marshalling). The style of the original is kept: a tag becomes the fixed
+release's exact tag (`v35` → `v35.3.1`: the floating tag may not have been moved to
+the fix), and a commit SHA with a trailing `# vX.Y.Z` comment moves to the commit of
+the fixed release's tag, read with `git ls-remote https://github.com/<owner>/<repo>`,
+with the comment moved too. Pinning a tag to a SHA is a policy, not a fix, so it is
+not done here. A floating tag reads as its first release (`v35` is 35.0.0): a fix in
+35.x is taken, one only in 46.x is a major bump (`--allow-major`). A SHA with no
+version comment, a `uses:` of a local path (`./`) or a `docker://` image, and a fix
+tag the repository does not have are never guessed: skipped or failed with the reason.
 
 ```bash
 forge vuln patch prod                        # the findings of the release prod runs (its ledger: this machine's, or its control plane's)
@@ -29,10 +43,9 @@ forge vuln patch prod --json                 # forge.dev/vuln-patch/v1 (forge pr
 With no advisory ids it patches every finding that has a fix and no exemption
 (it says how many exempt or unfixable ones it left out); a named id is patched
 whatever its exemption. Nothing is guessed: a finding it cannot tie to one manifest,
-or one Dockerfile, a fix only in a new major (without `--allow-major`; for a base
-image or the Go toolchain a new minor, alpine 3.20 or Go 1.23, already counts as one),
-or a Python package is reported **skipped** with the reason. Python (pip, pip-compile,
-poetry, uv) is a follow-up, forge#2510, not on main yet.
+or one Dockerfile, or a fix only in a new major (without `--allow-major`; for a base
+image or the Go toolchain a new minor, alpine 3.20 or Go 1.23, already counts as one)
+is reported **skipped** with the reason.
 
 `--verify` runs the project's gate after the bump, then rescans each changed
 manifest's directory, and rebuilds each changed Dockerfile (`docker build --pull

@@ -178,13 +178,20 @@ func WriteAppScaffold(dir string, spec AppSpec, harness Harness) error {
 	if err != nil {
 		return err
 	}
+	return writeAdoptionFiles(dir, spec.ProjectName, files, harness)
+}
+
+// writeAdoptionFiles writes an in-place adoption's files (--kind app, --kind
+// any) into dir, the harness's agent files when one was asked for (the
+// any-language memory, ProjectMemoryData.Container), and the .gitignore block.
+func writeAdoptionFiles(dir, projectName string, files []AppFile, harness Harness) error {
 	for _, f := range files {
 		if err := writeSiteFile(dir, filepath.FromSlash(f.Path), f.Content); err != nil {
 			return err
 		}
 	}
 	if harness != "" {
-		data := ProjectMemoryData{Name: spec.ProjectName, CLI: cliName(), Container: true}
+		data := ProjectMemoryData{Name: projectName, CLI: cliName(), Container: true}
 		for _, f := range harness.Normalized().agentFiles() {
 			dest := filepath.Join(dir, f.path)
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -211,56 +218,73 @@ func appWorkloadsK(spec AppSpec) string {
 		"field (Tier 1), and what to add next.\n\"\"\"\n")
 	b.WriteString("import forge\nimport forge.workloads as fw\nimport forge.tiers\n")
 	for _, w := range spec.Workloads {
-		b.WriteString("\n")
-		for _, n := range w.Notes {
-			fmt.Fprintf(&b, "# check: %s\n", n)
-		}
-		fmt.Fprintf(&b, "%s = fw.Workload {\n", w.Ident)
-		fmt.Fprintf(&b, "    name = %s\n", kclStr(w.Name))
-		fmt.Fprintf(&b, "    kind = %s\n", kclStr(w.Kind))
-		if w.Build != nil {
-			fmt.Fprintf(&b, "    # Bare: hosting puts the build under <registry>/<org>/%s/%s.\n", spec.ProjectName, w.Image)
-			fmt.Fprintf(&b, "    image = %s\n", kclStr(w.Image))
-			fmt.Fprintf(&b, "    build = %s\n", kclDockerBuild(*w.Build))
-		} else {
-			b.WriteString("    # A third-party image, registry host included: at release cut hosting\n" +
-				"    # copies it into your org's registry and pins it by digest.\n")
-			fmt.Fprintf(&b, "    image = %s\n", kclStr(w.Image))
-		}
-		if len(w.Command) > 0 {
-			// args, not command: compose's `command` replaces the image's CMD
-			// and keeps its ENTRYPOINT, and so does a workload's args.
-			fmt.Fprintf(&b, "    args = %s  # check: %s\n", kclList(w.Command), w.CommandSource)
-		}
-		if w.Port > 0 {
-			fmt.Fprintf(&b, "    ports = [fw.Port {name = \"http\", port = %d, expose = %s}]  # %s\n", w.Port, kclBool(w.Expose), w.PortSource)
-		}
-		if env := w.declaredEnv(); len(env) > 0 {
-			fmt.Fprintf(&b, "    env = %s\n", kclEnvDict(env, "    "))
-		}
-		if w.Port > 0 {
-			b.WriteString("    # Up once it accepts connections. With a health endpoint, probe it, naming\n" +
-				"    # both paths (liveness is the one whose failure restarts the pod):\n" +
-				"    # tiers.Probes {readinessPath = \"/health\", livenessPath = \"/health\"}.\n" +
-				"    probes = tiers.Probes {tcp = True}\n")
-		}
-		b.WriteString("}\n")
+		b.WriteString("\n" + appWorkloadStanza(spec, w, "tiers.Probes"))
 	}
-	if m := spec.Migrate; m != nil {
-		owner := spec.workload(m.Workload)
-		b.WriteString("\n# Schema migrations, from the same image, before every rollout. The image\n" +
-			"# must carry the migration tool. Keep migrations backward-compatible: the\n" +
-			"# running release serves while they apply.\n")
-		b.WriteString("migrate = fw.Workload {\n    name = \"migrate\"\n    kind = \"job\"\n")
-		fmt.Fprintf(&b, "    image = %s.image\n    build = %s.build\n", owner.Ident, owner.Ident)
-		fmt.Fprintf(&b, "    command = %s  # check: %s\n", kclList(m.Command), m.Source)
-		if len(owner.declaredEnv()) > 0 {
-			// The job runs the owner's image with the owner's configuration
-			// (FLASK_APP, DJANGO_SETTINGS_MODULE, APP_ENV, ...).
-			fmt.Fprintf(&b, "    env = %s.env\n", owner.Ident)
-		}
-		b.WriteString("    before = [fw.BEFORE_ALL]\n}\n")
+	if spec.Migrate != nil {
+		b.WriteString("\n" + appMigrateStanza(spec, "migrate", "migrate"))
 	}
+	return b.String()
+}
+
+// appWorkloadStanza is w's declaration in workloads.k, its `# check:` notes
+// above it. probes is the Probes schema as the file imports it
+// (tiers.Probes, or fw.Probes in a file that does not import forge.tiers).
+func appWorkloadStanza(spec AppSpec, w AppWorkload, probes string) string {
+	var b strings.Builder
+	for _, n := range w.Notes {
+		fmt.Fprintf(&b, "# check: %s\n", n)
+	}
+	fmt.Fprintf(&b, "%s = fw.Workload {\n", w.Ident)
+	fmt.Fprintf(&b, "    name = %s\n", kclStr(w.Name))
+	fmt.Fprintf(&b, "    kind = %s\n", kclStr(w.Kind))
+	if w.Build != nil {
+		fmt.Fprintf(&b, "    # Bare: hosting puts the build under <registry>/<org>/%s/%s.\n", spec.ProjectName, w.Image)
+		fmt.Fprintf(&b, "    image = %s\n", kclStr(w.Image))
+		fmt.Fprintf(&b, "    build = %s\n", kclDockerBuild(*w.Build))
+	} else {
+		b.WriteString("    # A third-party image, registry host included: at release cut hosting\n" +
+			"    # copies it into your org's registry and pins it by digest.\n")
+		fmt.Fprintf(&b, "    image = %s\n", kclStr(w.Image))
+	}
+	if len(w.Command) > 0 {
+		// args, not command: compose's `command` replaces the image's CMD
+		// and keeps its ENTRYPOINT, and so does a workload's args.
+		fmt.Fprintf(&b, "    args = %s  # check: %s\n", kclList(w.Command), w.CommandSource)
+	}
+	if w.Port > 0 {
+		fmt.Fprintf(&b, "    ports = [fw.Port {name = \"http\", port = %d, expose = %s}]  # %s\n", w.Port, kclBool(w.Expose), w.PortSource)
+	}
+	if env := w.declaredEnv(); len(env) > 0 {
+		fmt.Fprintf(&b, "    env = %s\n", kclEnvDict(env, "    "))
+	}
+	if w.Port > 0 {
+		b.WriteString("    # Up once it accepts connections. With a health endpoint, probe it, naming\n" +
+			"    # both paths (liveness is the one whose failure restarts the pod):\n" +
+			"    # " + probes + " {readinessPath = \"/health\", livenessPath = \"/health\"}.\n" +
+			"    probes = " + probes + " {tcp = True}\n")
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// appMigrateStanza is the pre-rollout migration job's declaration, named
+// name (KCL identifier ident), from its owner's image.
+func appMigrateStanza(spec AppSpec, name, ident string) string {
+	m := spec.Migrate
+	owner := spec.workload(m.Workload)
+	var b strings.Builder
+	b.WriteString("# Schema migrations, from the same image, before every rollout. The image\n" +
+		"# must carry the migration tool. Keep migrations backward-compatible: the\n" +
+		"# running release serves while they apply.\n")
+	fmt.Fprintf(&b, "%s = fw.Workload {\n    name = %s\n    kind = \"job\"\n", ident, kclStr(name))
+	fmt.Fprintf(&b, "    image = %s.image\n    build = %s.build\n", owner.Ident, owner.Ident)
+	fmt.Fprintf(&b, "    command = %s  # check: %s\n", kclList(m.Command), m.Source)
+	if len(owner.declaredEnv()) > 0 {
+		// The job runs the owner's image with the owner's configuration
+		// (FLASK_APP, DJANGO_SETTINGS_MODULE, APP_ENV, ...).
+		fmt.Fprintf(&b, "    env = %s.env\n", owner.Ident)
+	}
+	b.WriteString("    before = [fw.BEFORE_ALL]\n}\n")
 	return b.String()
 }
 

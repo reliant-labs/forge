@@ -79,6 +79,9 @@ func newNewCmd() *cobra.Command { //nolint:funlen // one cobra command: its flag
 		connectFlag string
 		// envs is --envs: the environments a service project is born with.
 		envs []string
+		// beside is --beside: a legacy app the service project declares
+		// beside its own workloads (the strangler path).
+		beside string
 	)
 
 	cmd := &cobra.Command{
@@ -119,6 +122,25 @@ Pick a project kind with --kind:
                             CI) and none of the app's files change, except a
                             forge block appended to .gitignore. --dry-run
                             prints the files instead.
+  --kind observe            The app already here, in any language, with
+                            --in-place: hosted monitoring and recorded deploys
+                            and nothing else. Writes only deploy/envs/<env>.yaml
+                            per env (the env document 'forge obs init' reads),
+                            naming each build unit as a workload your own
+                            pipeline deploys. No forge.yaml, no deploy/kcl, no
+                            Dockerfile, no network. --envs names the envs
+                            (default prod).
+  --kind any                Every build unit of a polyglot repo, with --in-place:
+                            a Dockerfile, package.json, pyproject.toml /
+                            requirements.txt, Gemfile, deno.json, Package.swift
+                            / *.xcodeproj, build.gradle, go.mod or
+                            supabase/config.toml at the root or in a top-level
+                            directory becomes one workload in forge.yaml +
+                            deploy/kcl, RECORD-ONLY in every env
+                            (forge.OnExternal, no hooks): your pipeline builds
+                            and deploys, 'forge release record' records it.
+                            forge builds only the Dockerfile'd ones, and only
+                            when asked. --envs names the envs (default prod).
 
 Use --disable to turn features off at creation time. Each is pinned off in
 forge.yaml's features: block, so a later change to the tree does not turn it
@@ -183,6 +205,8 @@ Example:
   cd my-vite-app && forge project new --in-place --kind site --name landing   # adopt an existing site
   cd my-express-app && forge project new --in-place --kind app --dry-run      # see what adopting an app writes
   cd my-django-app && forge project new --in-place --kind app --name shop     # adopt an app in any language
+  cd my-app && forge project new --in-place --kind observe --envs staging,prod # monitoring + recorded deploys only
+  cd my-monorepo && forge project new --in-place --kind any --dry-run         # every build unit, record-only
   forge project new --in-place --mod github.com/example/my-project
   forge project new --in-place --name my-project --mod github.com/example/my-project
   forge project new --in-place --name my-project --service orders --dry-run   # list what it would write, keep and run
@@ -242,6 +266,12 @@ checkout stop being the same source; drop the bridge with
 				return err
 			}
 			defer func() { newDeployedEnvs = nil }()
+			if kind := strings.ToLower(strings.TrimSpace(kindFlag)); kind == projectKindObserve || kind == projectKindAny {
+				if newKindEnvs, err = resolveKindEnvs(cmd.Flags().Changed("envs"), envs, kind); err != nil {
+					return err
+				}
+				defer func() { newKindEnvs = nil }()
+			}
 			newAuthMode, err = resolveNewAuthMode(cmd.Flags().Changed("auth-mode"), authMode, kindFlag, frontendNames)
 			if err != nil {
 				return err
@@ -253,6 +283,8 @@ checkout stop being the same source; drop the bridge with
 			}
 			defer func() { newConnectMajor = 0 }()
 			newDryRun = dryRun
+			newBesideFlag = strings.TrimSpace(beside)
+			defer func() { newBesideFlag = "" }()
 			newHarnessExplicit = cmd.Flags().Changed("harness")
 			defer func() { newDryRun, newHarnessExplicit = false, false }()
 			return runNew(cmd.Context(), projectName, projectPath, modulePath, kindFlag, serviceNames, frontendNames, goVersion, inPlace, force, disableFeatures, harness, skipTools, bufPlugins, binaryMode, frontendWorkspaces, linkForgeRequested(linkForge), verbose, verify, newFrontendOptions{output: frontendOutput, routes: frontendRoutes, kind: strings.ToLower(strings.TrimSpace(frontendKind))})
@@ -261,8 +293,8 @@ checkout stop being the same source; drop the bridge with
 
 	cmd.Flags().StringVarP(&projectPath, "path", "p", ".", "Path where to create the project")
 	cmd.Flags().StringVar(&modulePath, "mod", "", "Go module path (e.g., github.com/example/my-project). Defaults to example.com/<name>, so a first project needs no flag; set it to the path you will publish under")
-	cmd.Flags().StringVar(&kindFlag, "kind", "", "Project kind: service (default), cli, library, site (a static site with no backend: a new starter app, or with --in-place the Vite/Next.js app already here), app (with --in-place: the app already here, in any language, deployed from its own Dockerfile — forge.yaml and deploy/kcl only)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print the plan and write nothing. --kind app and --kind site print what was detected and every file with its content; a service, cli or library project lists every file it would write, keep or (--force) replace, and the steps a real run takes after")
+	cmd.Flags().StringVar(&kindFlag, "kind", "", "Project kind: service (default), cli, library, site (a static site with no backend: a new starter app, or with --in-place the Vite/Next.js app already here), app (with --in-place: the app already here, in any language, deployed from its own Dockerfile — forge.yaml and deploy/kcl only), observe (with --in-place: monitoring and recorded deploys only — deploy/envs/<env>.yaml per env, nothing else), any (with --in-place: every build unit of a polyglot repo as a record-only workload — forge.yaml and deploy/kcl)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print the plan and write nothing. --kind app, site, observe and any print what was detected and every file with its content; a service, cli or library project lists every file it would write, keep or (--force) replace, and the steps a real run takes after")
 	cmd.Flags().StringSliceVar(&serviceNames, "service", nil, "Name(s) of initial Go services (repeatable or comma-separated). Name services after domain entities (item, order), not the binary. Omit to scaffold zero services and add them later via 'forge scaffold service <entity>'")
 	cmd.Flags().StringSliceVar(&frontendNames, "frontend", nil, "Name(s) of Next.js frontends (can be repeated or comma-separated). With --kind site: the one name the site's frontend is declared under (default web)")
 	cmd.Flags().StringVar(&frontendKind, "frontend-kind", "", "With --kind site: the starter a new site gets — nextjs (default; a static export, one HTML file per route) or vite-spa (a single-page app)")
@@ -283,7 +315,8 @@ checkout stop being the same source; drop the bridge with
 	cmd.Flags().BoolVar(&verify, "verify", false, "Compile the scaffold before returning: the bootstrap generate then ends with its go build check and a render of every deploy env (adds ~1s warm, ~40s on a cold build cache, and saturates the CPU while it runs). Off by default: the scaffold is deterministic and forge's own e2e corpus compiles it, and your first go build or forge generate pays for the same compile")
 	cmd.Flags().BoolVar(&claimable, "claimable", false, "Scaffold prod for an ANONYMOUS deploy: forge env deploy prod --claimable then publishes with no account and prints a claim link. prod declares control_plane = forge.ControlPlane {claimable = True} and sizes its hosted services and jobs to the claimable plan ("+deploy.ClaimableLimitsFallback().WorkloadShape()+", request and limit) instead of the billed shape band. A static site needs nothing extra")
 	cmd.Flags().StringVar(&connectFlag, "connect", "", "connect-go major of a service project: v2 (default; connectrpc.com/connect/v2) or v1 (connectrpc.com/connect). Chooses what go.mod requires; from then on forge generate reads the major from go.mod (a direct require of connectrpc.com/connect/v2 is v2). With --in-place and no --connect, the existing go.mod's major is kept")
-	cmd.Flags().StringSliceVar(&envs, "envs", nil, "Environments a service project is born with (comma-separated): dev, plus any of staging and prod, each hosted on Reliant Cloud (forge.OnHosted). Default: dev,staging,prod. --envs dev scaffolds the local loop alone, for a project that deploys nowhere yet or deploys with its own tooling (a Helm chart, its own CI): no hosted bindings, and no deploy workflow with nothing to deploy. 'forge env new <name> --from dev' adds an env later")
+	cmd.Flags().StringSliceVar(&envs, "envs", nil, "Environments a service project is born with (comma-separated): dev, plus any of staging and prod, each hosted on Reliant Cloud (forge.OnHosted). Default: dev,staging,prod. --envs dev scaffolds the local loop alone, for a project that deploys nowhere yet or deploys with its own tooling (a Helm chart, its own CI): no hosted bindings, and no deploy workflow with nothing to deploy. 'forge env new <name> --from dev' adds an env later. With --kind observe or --kind any: the envs the app is deployed to, any names (default prod)")
+	cmd.Flags().StringVar(&beside, "beside", "", "With --kind service: the strangler path. A legacy app the new Go project does not replace yet, as a directory inside the project (e.g. legacy). Its Dockerfile or compose workloads, read as --kind app reads them, are declared in deploy/kcl/workloads.k and bound in every env beside the Go API: hosted on Reliant Cloud with the env's managed database, and in dev on the host or through its compose file. Not the project root (the Go image builds from ./Dockerfile) and not outside it (an image builds from a context inside the project)")
 	cmd.Flags().StringVar(&authMode, "auth-mode", "", "Sign-in system of a service project with a --frontend: native (default — managed identity, the dev IdP, sign-in pages and a route guard) or none (no sign-in at all: no identity, no dev IdP, a public frontend; forge scaffold births entity rpcs auth_required: false). Either way the API fails closed: an rpc answers anonymous callers only when its proto declares auth_required: false")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Stream every step's raw output — the package manager's install, the bootstrap generate, go mod tidy, git — instead of one line per step with the output kept in .forge/logs/project-new.log (also: git's explanation when the initial commit is skipped for want of a git identity)")
 
@@ -389,13 +422,13 @@ func validateNewArgs(kindFlag, bufPlugins, binaryMode string, serviceNames, fron
 		kind = config.ProjectKindService
 	}
 	switch kind {
-	case config.ProjectKindService, config.ProjectKindCLI, config.ProjectKindLibrary, projectKindSite, projectKindApp:
+	case config.ProjectKindService, config.ProjectKindCLI, config.ProjectKindLibrary, projectKindSite, projectKindApp, projectKindObserve, projectKindAny:
 		// ok
 	default:
 		return "", "", "", cliutil.UserErr("forge project new",
-			fmt.Sprintf("invalid --kind %q: valid values are service, cli, library, site, app", kindFlag),
+			fmt.Sprintf("invalid --kind %q: valid values are service, cli, library, site, app, observe, any", kindFlag),
 			"",
-			"pass --kind=service for a Connect-RPC server, --kind=cli for a Cobra binary, --kind=library for a pure Go module, or --kind=site for a static site with no backend")
+			"pass --kind=service for a Connect-RPC server, --kind=cli for a Cobra binary, --kind=library for a pure Go module, --kind=site for a static site with no backend, or --kind=app --in-place to adopt an existing app in any language from its Dockerfile")
 	}
 
 	// Validate --buf-plugins. Default 'local' (no BSR auth required); the
@@ -477,6 +510,22 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	if err != nil {
 		return err
 	}
+	if newBesideFlag != "" && kindNormalized != config.ProjectKindService {
+		return cliutil.UserErr("forge project new --beside",
+			fmt.Sprintf("--beside declares a legacy app beside a Go service project; got --kind %s", kindNormalized), "",
+			"drop --beside, or use --kind service (the default)")
+	}
+	if kindNormalized == projectKindObserve || kindNormalized == projectKindAny {
+		if newClaimable {
+			return cliutil.UserErr("forge project new --kind "+kindNormalized,
+				"--claimable sizes a hosted prod for an anonymous deploy; --kind "+kindNormalized+" hosts nothing", "",
+				"drop --claimable (--kind app --claimable deploys an app's Dockerfile with no account)")
+		}
+		if kindNormalized == projectKindObserve {
+			return runNewObserve(newObserveInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, dryRun: newDryRun, envs: newKindEnvs})
+		}
+		return runNewAny(newAnyInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, harness: harness, dryRun: newDryRun, envs: newKindEnvs})
+	}
 	if kindNormalized == projectKindApp {
 		return runNewApp(newAppInput{
 			projectName: projectName,
@@ -513,11 +562,23 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	if err != nil {
 		return err
 	}
+	// --beside: read the legacy app before anything is written.
+	var beside *besideDetection
+	if newBesideFlag != "" {
+		if inPlace && fileExists(filepath.Join(targetPath, "Dockerfile")) && !fileExists(filepath.Join(targetPath, "go.mod")) {
+			return cliutil.UserErr("forge project new --beside",
+				fmt.Sprintf("%s has a Dockerfile and no Go module: the Go project's image builds from ./Dockerfile, so it would build that one. Nothing was written", targetPath), "",
+				besideLayoutHint())
+		}
+		if beside, err = detectBeside(targetPath, newBesideFlag, projectName); err != nil {
+			return err
+		}
+	}
 	// A directory whose ROOT is a frontend app, and which is no Go module, is
 	// a static site. The service scaffold would write a Go server beside it
 	// and never declare the app; say so instead, unless --kind or --service
 	// asked for a backend explicitly.
-	if inPlace && strings.TrimSpace(kindFlag) == "" && len(serviceNames) == 0 && len(frontendNames) == 0 {
+	if inPlace && strings.TrimSpace(kindFlag) == "" && len(serviceNames) == 0 && len(frontendNames) == 0 && beside == nil {
 		if err := refuseNonGoInPlaceTarget(targetPath); err != nil {
 			return err
 		}
@@ -619,10 +680,20 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 		force:      force,
 	}
 	if newDryRun {
-		return previewNewProject(ctx, os.Stdout, files, newProjectPlanSteps{
+		if err := previewNewProject(ctx, os.Stdout, files, newProjectPlanSteps{
 			skipTools: skipTools,
 			linkForge: linkForge,
-		})
+		}); err != nil {
+			return err
+		}
+		if beside != nil {
+			printBesideSummary(beside)
+			fmt.Println("\n  appended to deploy/kcl/workloads.k:")
+			for _, d := range generator.BesideDeclarations(beside.det.spec) {
+				fmt.Printf("\n%s", d.Stanza)
+			}
+		}
+		return nil
 	}
 
 	announceNewProject(projectName, targetPath, serviceNames, frontendNames)
@@ -646,11 +717,15 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	steps := cliutil.NewStepRunner(Name()+" project new", verbose)
 	defer steps.Close() //nolint:errcheck // the log is best-effort
 	var merged inPlaceMergeResult
+	var besideNotes []string
 	err = steps.Run(cliutil.Step{
 		Title: "project files",
 		Run: func() error {
 			var werr error
-			merged, werr = writeScaffoldFiles(files)
+			if merged, werr = writeScaffoldFiles(files); werr != nil || beside == nil {
+				return werr
+			}
+			besideNotes, werr = applyBeside(targetPath, beside)
 			return werr
 		},
 	})
@@ -693,6 +768,12 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	if genErr == nil {
 		fmt.Printf("\n✅ Project '%s' created successfully!\n", projectName)
 		printNewNextSteps(projectName, inPlace, kindNormalized, serviceNames, len(frontendNames) > 0)
+		if beside != nil {
+			printBesideSummary(beside)
+			for _, n := range besideNotes {
+				fmt.Println("  - " + n)
+			}
+		}
 		if hint := mcpRestartHint(targetPath, hadMCP); hint != "" {
 			fmt.Printf("\n%s\n", hint)
 		}
@@ -1676,6 +1757,9 @@ var newScaffoldEnvs = []string{"dev", "staging", "prod"}
 func resolveNewEnvs(changed bool, values []string, kindFlag string, claimable bool) ([]string, error) {
 	if !changed {
 		return nil, nil
+	}
+	if kind := strings.ToLower(strings.TrimSpace(kindFlag)); kind == projectKindObserve || kind == projectKindAny {
+		return nil, nil // resolveKindEnvs: the envs the app is deployed to
 	}
 	if kind := strings.ToLower(strings.TrimSpace(kindFlag)); kind != "" && kind != config.ProjectKindService {
 		return nil, cliutil.UserErr("forge project new",

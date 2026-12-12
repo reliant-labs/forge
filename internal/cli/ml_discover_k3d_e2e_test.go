@@ -141,11 +141,13 @@ func TestE2EMLDiscoverAgainstFakeGPUs(t *testing.T) {
 		_ = exec.CommandContext(cleanup, "docker", "network", "rm", "k3d-"+name).Run()
 	})
 
-	createCtx, cancelCreate := context.WithTimeout(ctx, 150*time.Second)
+	// The budget newMLRCluster's clusters get: on the gate's shared host a
+	// k3s server can take more than 120s to come up.
+	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
 		"--servers", "1", "--agents", "0", "--no-lb",
-		"--wait", "--timeout", "120s",
+		"--wait", "--timeout", "150s",
 		// A shared dev box's disk is often past kubelet's default eviction
 		// threshold, which evicts the test's pods for DiskPressure; this
 		// test measures discovery, not the host's disk.

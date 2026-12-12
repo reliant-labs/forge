@@ -159,20 +159,36 @@ func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string,
 		gates, err := checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
 		return gates, evals, err
 	}
-	// The vulnerability checks first: a release they refuse is refused
-	// before the approval hook asks anyone about it, and the hook sees
-	// their verdict among the gates it is sent.
+	// The image signatures first, then the vulnerability checks: a release
+	// they refuse is refused before the approval hook asks anyone about it,
+	// and the hook sees their verdicts among the gates it is sent.
+	var evidence []release.Gate
+	signing, err := checkPromotionSignatures(ctx, out, ledger, entities, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	if signing != nil {
+		evidence = append(evidence, *signing)
+	}
 	vulnGates, err := checkPromotionVulnGates(ctx, out, projectDir, ledger, entities.DeliveryPolicy, in)
 	if err != nil {
 		return nil, nil, err
 	}
-	withVuln := in
-	withVuln.Gates = append(append([]release.Gate{}, in.Gates...), vulnGates...)
-	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withVuln, askApprovalHook)
+	evidence = append(evidence, vulnGates...)
+	// The license gate next, on the same terms: refused before anyone is
+	// asked (license_gate_promote.go).
+	licenseGates, err := checkPromotionLicenseGate(ctx, out, ledger, entities.DeliveryPolicy, in)
 	if err != nil {
 		return nil, nil, err
 	}
-	return append(vulnGates, gates...), evals, nil
+	evidence = append(evidence, licenseGates...)
+	withEvidence := in
+	withEvidence.Gates = append(append([]release.Gate{}, in.Gates...), evidence...)
+	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withEvidence, askApprovalHook)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(evidence, gates...), evals, nil
 }
 
 // promotePlanEval is one declared eval suite on the promotion plan

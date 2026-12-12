@@ -27,6 +27,14 @@ type Options struct {
 	// Registry answers what a base image refresh asks of an image's
 	// registry (OS packages, the Go builder image); nil is LiveRegistry.
 	Registry Registry
+	// Actions answers which commit a GitHub Action's release tag names;
+	// nil reads the repository with git ls-remote, through the Runner
+	// Apply is given.
+	Actions ActionTags
+	// Swift answers which commit a Swift package's release tag names, for a
+	// Package.resolved rewritten in place; nil reads the repository with git
+	// ls-remote, through the Runner Apply is given.
+	Swift SwiftTags
 }
 
 func (o Options) wants(e Ecosystem) bool {
@@ -61,6 +69,9 @@ type Plan struct {
 	failed  map[int]bool // results whose bump failed
 
 	registry    Registry
+	actionTags  ActionTags
+	swiftTags   SwiftTags
+	commitCache map[string]tagCommit
 	tagCache    map[string][]string
 	digestCache map[string]string
 }
@@ -83,6 +94,13 @@ type plannedBump struct {
 	// go.mod or go.work toolchain directive bump.
 	line      int
 	toolchain bool
+	// uses are a GitHub Action bump's `uses:` lines in its file.
+	uses []actionUse
+	// written are the refs Apply wrote, for Verify to tell the bumped copy
+	// of a SHA-pinned action from another one.
+	written []string
+	// swift is a SwiftPM bump's pin and how it is moved.
+	swift *swiftBump
 }
 
 // index is every manifest in the tree.
@@ -93,6 +111,8 @@ type index struct {
 	goWork      bool
 	python      []*pyManifest
 	pyOther     []string // Python lockfiles with no patcher (Pipfile.lock, pdm.lock)
+	actions     []*actionFile
+	swift       []*swiftResolved
 }
 
 // skipDirs are never searched for manifests: vendored and installed
@@ -110,10 +130,21 @@ func scan(dir string) (*index, []string, error) {
 			return err
 		}
 		if d.IsDir() {
-			if path != dir && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			if path != dir && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".") && d.Name() != ".github") {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if rel := relTo(dir, path); isActionFile(rel) {
+			af, err := readActionFile(dir, path)
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("%s: unreadable, ignored: %v", rel, err))
+				return nil
+			}
+			idx.actions = append(idx.actions, af)
+			return nil
+		} else if _, inGithub := githubRoot(rel); inGithub {
+			return nil // .github holds workflows and actions, no other manifest
 		}
 		switch d.Name() {
 		case "go.mod":
@@ -123,6 +154,13 @@ func scan(dir string) (*index, []string, error) {
 				return nil
 			}
 			idx.goMods = append(idx.goMods, m)
+		case "Package.resolved":
+			sr, err := readSwiftResolved(dir, path)
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("%s: unreadable, ignored: %v", relTo(dir, path), err))
+				return nil
+			}
+			idx.swift = append(idx.swift, sr)
 		case "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock":
 			l, err := readJSLockfile(dir, path)
 			if err != nil {
@@ -170,6 +208,8 @@ func NewPlanContext(ctx context.Context, dir string, findings []vulnscan.Finding
 	if p.registry == nil {
 		p.registry = LiveRegistry()
 	}
+	p.actionTags = opts.Actions
+	p.swiftTags = opts.Swift
 	for _, f := range findings {
 		p.add(ctx, f, idx, opts)
 	}
@@ -209,6 +249,16 @@ func (p *Plan) add(ctx context.Context, f vulnscan.Finding, idx *index, opts Opt
 	}
 	if !f.Fixable() {
 		r.Reason = fmt.Sprintf("no fixed version (fix state: %s)", orUnknown(f.FixState))
+		p.Results = append(p.Results, r)
+		return
+	}
+	if kind == kindActions {
+		p.resolveAction(&r, f, idx, opts, len(p.Results))
+		p.Results = append(p.Results, r)
+		return
+	}
+	if kind == kindSwift {
+		p.resolveSwift(&r, f, idx, opts, len(p.Results))
 		p.Results = append(p.Results, r)
 		return
 	}
@@ -477,6 +527,8 @@ const (
 	kindJS
 	kindOS
 	kindPython
+	kindActions
+	kindSwift
 )
 
 // classify says which patcher a package belongs to, from its SBOM type or
@@ -498,6 +550,10 @@ func classify(p vulnscan.Package) (packageKind, Ecosystem) {
 		return kindOS, EcosystemDocker
 	case "python", "pypi":
 		return kindPython, ""
+	case "github-action", "github":
+		return kindActions, EcosystemActions
+	case "swift":
+		return kindSwift, EcosystemSwiftPM
 	}
 	return kindOther, ""
 }

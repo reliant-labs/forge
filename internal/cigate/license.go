@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 
 	"github.com/reliant-labs/forge/internal/config"
 )
@@ -95,7 +96,9 @@ func planLicenseCheck(root string, policy config.CILicenseConfig, now time.Time)
 	var reach, live []string
 	for _, ex := range policy.Exceptions {
 		mod := strings.TrimSpace(ex.Module)
-		if mod == "" {
+		// Security scan also accepts package names and purls. Those that
+		// cannot be Go import paths must not affect this Go-only gate.
+		if mod == "" || module.CheckImportPath(mod) != nil {
 			continue
 		}
 		if ex.Expired(now) {

@@ -172,8 +172,9 @@ Record each answer; they feed the rubric.
 
 ## Estimate and present the plan
 
-After the survey, load `adopt/estimating` for the time rubric, worked example
-and phrasing template before quoting a number. State agent and user time
+After the survey, load `adopt/estimates` for the agent/user time rubric,
+scaling modifiers, billing caveats and worked example, and `adopt/estimating`
+for the phrasing template before quoting a number. State agent and user time
 separately, include the undo path, and wait for approval before changing anything.
 
 ## Playbooks: forge's skills and MCP server in any repo

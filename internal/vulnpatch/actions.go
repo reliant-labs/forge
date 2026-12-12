@@ -387,7 +387,7 @@ func (p *Plan) applyActions(ctx context.Context, run vulnscan.Runner, bs []*plan
 	// a longer replacement cannot shift the remaining edits on that line.
 	sort.SliceStable(todo, func(i, j int) bool {
 		if todo[i].use.line != todo[j].use.line {
-			return todo[i].use.line < todo[j].use.line
+			return todo[i].use.line > todo[j].use.line
 		}
 		return todo[i].use.col > todo[j].use.col
 	})

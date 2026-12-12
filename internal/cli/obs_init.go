@@ -52,6 +52,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/obsbackend"
+	"github.com/reliant-labs/forge/internal/obssnippet"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -77,6 +78,10 @@ type obsInitOpts struct {
 	writeConfig bool
 	noWrite     bool
 	jsonOut     bool
+	// lang, write and force are the bootstrap snippet (obs_init_snippet.go).
+	lang  string
+	write bool
+	force bool
 	// declaredBy is the checkout's provenance, sent with an env document's
 	// declaration (set by runObsInit, not a flag).
 	declaredBy *release.Provenance
@@ -96,6 +101,8 @@ type obsInitDoc struct {
 	ConfigPath  string       `json:"config_path,omitempty"`
 	WroteFiles  []string     `json:"wrote_files,omitempty"`
 	Envs        []obsInitEnv `json:"envs"`
+	// Snippet is the language's bootstrap file, with --lang (or --write).
+	Snippet *obsInitSnippet `json:"snippet,omitempty"`
 }
 
 // obsInitEnv is one env's result.
@@ -217,7 +224,28 @@ forge.yaml ` + "`envs:`" + ` declares (the legacy shorthand) stays in forge.yaml
   forge obs init prod --json   # the same, as a document
 
 Rotate or revoke a token with ` + "`forge obs tokens`" + `; route alerts with ` + "`forge obs receivers`" + `.
-Language-by-language setup: ` + Name() + ` skill load observability/monitoring-only.`,
+Language-by-language setup: ` + Name() + ` skill load observability/monitoring-only.
+
+The variables alone get traces in. For issues and release verdicts the app also
+needs service.version, deployment.environment.name and its logger bridged to
+OTLP logs, so a caught exception becomes an ERROR record with exception.type and
+code.function.name. --lang prints a bootstrap file that does all of it:
+
+  forge obs init --lang python            print the Python bootstrap (offline: no sign-in, no token)
+  forge obs init --lang node --write      write instrumentation.js into the current directory
+  forge obs init prod --lang go --write   register prod, print its variables, and write the Go file
+  forge obs init prod --write             the same, the language read from go.mod / package.json / ...
+
+Languages: ` + strings.Join(obssnippet.Languages(), ", ") + `. Java needs no file (the OpenTelemetry Java agent does
+it); Deno has no snippet yet. A bare --lang with no env prints (or, with --write,
+writes) the file and registers nothing; with an env it registers it first. The file
+is written in the current directory (a Rails app's Ruby file goes in
+config/initializers); an existing file is never overwritten without --force. Source
+goes to stdout, so ` + "`forge obs init --lang python > observability.py`" + ` works; notes go
+to stderr. With --json the document gains a "snippet" object.
+
+Then read what arrived: ` + Name() + ` obs doctor <env> says which tier each service reached
+(traces, issues, releases, events) and what is missing.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runObsInit(cmd.Context(), defaultObsInitDeps(cmd), args, o)
 		},
@@ -230,6 +258,9 @@ Language-by-language setup: ` + Name() + ` skill load observability/monitoring-o
 	f.BoolVar(&o.writeConfig, "write-config", false, "write the env document (deploy/envs/<env>.yaml) without asking")
 	f.BoolVar(&o.noWrite, "no-write", false, "write no file: no env document, no forge.yaml (name the project with --project)")
 	f.BoolVar(&o.jsonOut, "json", false, "print the result as a "+obsInitSchema+" document")
+	f.StringVar(&o.lang, "lang", "", "print the OpenTelemetry bootstrap for this language ("+strings.Join(obssnippet.Languages(), "|")+"); with no env, registers nothing")
+	f.BoolVar(&o.write, "write", false, "write the --lang bootstrap file into the current directory (the language is read from the repo's manifests when --lang is omitted)")
+	f.BoolVar(&o.force, "force", false, "with --write, replace the bootstrap file if it already exists")
 	return cmd
 }
 
@@ -237,6 +268,16 @@ Language-by-language setup: ` + Name() + ` skill load observability/monitoring-o
 func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts) error {
 	if o.writeConfig && o.noWrite {
 		return obsbackend.Wrong("--write-config and --no-write contradict each other")
+	}
+	if o.force && !o.write {
+		return obsbackend.Wrong("--force replaces a file --write would write: give --write too")
+	}
+	snippet, err := planInitSnippet(d, o)
+	if err != nil {
+		return err
+	}
+	if snippet != nil && len(args) == 0 {
+		return runObsInitSnippetOnly(d, snippet, o)
 	}
 	cfgPath, cfg, err := initConfig()
 	if err != nil && cfgPath != "" && !o.noWrite {
@@ -316,7 +357,7 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 		for _, env := range envs {
 			doc.Envs = append(doc.Envs, obsInitEnv{Env: env, Declaration: declaredIn[env], OTelEnv: otelEnv(ep, "", env, project, o.service)})
 		}
-		return writeObsInit(d, doc, o, ep)
+		return finishObsInit(d, doc, o, ep, snippet)
 	}
 
 	cp := monitoringControlPlane(mon)
@@ -345,7 +386,7 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 		registered[i].Declaration = declaredIn[registered[i].Env]
 	}
 	doc.Envs = append(doc.Envs, registered...)
-	return writeObsInit(d, doc, o, "")
+	return finishObsInit(d, doc, o, "", snippet)
 }
 
 // registerMonitoredEnvs is the control-plane half of `forge obs init`, shared

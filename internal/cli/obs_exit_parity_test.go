@@ -36,6 +36,7 @@ var obsParityVerbs = []struct {
 	{"endpoints", []string{"endpoints", "prod"}},
 	{"ops", []string{"ops", "prod"}},
 	{"query", []string{"query", "prod", "--sql", "select 1"}},
+	{"doctor", []string{"doctor", "prod"}},
 	{"dashboards audit", []string{"dashboards", "audit", "prod"}},
 	{"issues", []string{"issues", "prod"}},
 	{"issue", []string{"issue", "ISS-1", "prod"}},

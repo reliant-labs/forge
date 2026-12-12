@@ -134,7 +134,8 @@ type SecretsCoverage struct {
 // LicenseCoverage is the license judgement.
 type LicenseCoverage struct {
 	ScannerCoverage
-	// Policy is "allowlist" (forge.yaml ci.license.allowed) or "default"
+	// Policy is "allowlist" (forge.yaml ci.license.allowed, or a license
+	// gate's allow), "denylist" (a license gate's deny alone) or "default"
 	// (forbidden licenses block, restricted ones warn).
 	Policy string `json:"policy,omitempty"`
 	// Known is the packages with a license the SBOM records, and Unknown

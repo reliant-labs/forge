@@ -91,7 +91,7 @@ func TestLicenseDefaultPolicy(t *testing.T) {
 		{"(MIT OR AGPL-3.0) AND BSD-3-Clause", ""},
 		{"GPL-2.0 WITH Classpath-exception-2.0", ActionWarn},
 	} {
-		if got, _ := judgeLicense(tc.expr, nil); got != tc.want {
+		if got, _ := judgeLicense(tc.expr, nil, nil); got != tc.want {
 			t.Errorf("%q: got %q, want %q", tc.expr, got, tc.want)
 		}
 	}
@@ -217,5 +217,46 @@ func TestFinalizeVerdicts(t *testing.T) {
 	r.Finalize()
 	if r.Verdict != VerdictFail || r.Findings[0].Action != ActionBlock || r.Counts[KindLicense][ActionWarn] != 1 {
 		t.Errorf("a blocking finding: %s %+v %v", r.Verdict, r.Findings, r.Counts)
+	}
+}
+
+func TestLicenseCombinedAllowDenyChoices(t *testing.T) {
+	allowed, denied := licenseSet("MIT"), licenseSet("MIT")
+	if got, _ := judgeLicense("MIT OR AGPL-3.0", allowed, denied); got != ActionBlock {
+		t.Fatalf("disjoint choices passed: %q", got)
+	}
+	if got, _ := judgeLicense("MIT OR AGPL-3.0 OR Apache-2.0", licenseSet("AGPL-3.0", "Apache-2.0"), denied); got != "" {
+		t.Fatalf("acceptable choice refused: %q", got)
+	}
+}
+
+func TestLicenseMultipleCycloneDXEntries(t *testing.T) {
+	components, err := ParseCycloneDX([]byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"example","licenses":[{"expression":"MIT OR Apache-2.0"},{"license":{"id":"AGPL-3.0"}}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, _, _ := LicenseFindings(components, LicensePolicy{}, time.Now())
+	if len(findings) != 1 || findings[0].Action != ActionBlock {
+		t.Fatalf("required forbidden license bypassed: %+v", findings)
+	}
+}
+
+func TestLicenseDenylist(t *testing.T) {
+	denied := map[string]bool{"agpl-3.0": true}
+	for _, tc := range []struct {
+		expr string
+		want Action
+	}{
+		{"AGPL-3.0-only", ActionBlock},
+		{"MIT OR AGPL-3.0", ""},
+		{"GPL-2.0", ""}, // a deny list replaces the default categories
+	} {
+		if got, _ := judgeLicense(tc.expr, nil, denied); got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.expr, got, tc.want)
+		}
+	}
+	// deny wins over allow.
+	if got, _ := judgeLicense("AGPL-3.0", map[string]bool{"agpl-3.0": true, "mit": true}, denied); got != ActionBlock {
+		t.Errorf("an allowed and denied license: %q", got)
 	}
 }

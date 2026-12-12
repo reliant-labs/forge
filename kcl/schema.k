@@ -7788,6 +7788,68 @@ schema VulnPolicy:
         len(exemptions) == len({_vuln_exemption_identity(e): 1 for e in exemptions}), \
             "VulnPolicy.exemptions names an advisory twice with the same scope (packages, artifacts, locations): ${[e.id for e in exemptions if len([x for x in exemptions if _vuln_exemption_identity(x) == _vuln_exemption_identity(e)]) > 1]}"
 
+_license_date_ok = lambda d: str -> bool {
+    _year = int(d[:4]) if regex.match(d, _DELIVERY_DATE_RE) else 0
+    _month = int(d[5:7]) if regex.match(d, _DELIVERY_DATE_RE) else 0
+    _day = int(d[8:]) if regex.match(d, _DELIVERY_DATE_RE) else 0
+    _leap = _year % 4 == 0 and (_year % 100 != 0 or _year % 400 == 0)
+    _days = [31, 29 if _leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    regex.match(d, _DELIVERY_DATE_RE) and 1 <= _month <= 12 and 1 <= _day <= (_days[_month - 1] if 1 <= _month <= 12 else 0)
+}
+
+schema LicenseExemption:
+    """One package accepted whatever its license: time-boxed, with its reason,
+    as a VulnExemption is.
+
+        forge.LicenseExemption {package = "pkg:pypi/psycopg2", reason = "LGPL, dynamically linked, unmodified", expires = "2027-06-30"}
+
+    `package` is a package name ("psycopg2") or a purl prefix
+    ("pkg:npm/left-pad", "pkg:golang/github.com/acme/"). An exemption past
+    `expires` stops applying.
+    """
+    package: str
+    reason: str
+    expires: str
+
+    check:
+        _vuln_scope_entry_ok(package), "LicenseExemption.package '${package}' is empty, space-padded or multi-line"
+        reason.strip() != "", "LicenseExemption '${package}' needs a reason: the license and the terms you use it under"
+        _license_date_ok(expires), \
+            "LicenseExemption '${package}'.expires '${expires}' must be a YYYY-MM-DD date: an exemption is time-boxed, it cannot be open-ended"
+
+schema LicensePolicy:
+    """The licenses what a release ships may carry, read from each shipping
+    artifact's SBOM at promote.
+
+        license_gate = forge.LicensePolicy {}                                   # go-licenses' categories
+        license_gate = forge.LicensePolicy {deny = ["AGPL-3.0", "SSPL-1.0"]}
+        license_gate = forge.LicensePolicy {allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC"]}
+
+    `allow`, when not empty, is the only licenses that pass; `deny` refuses
+    the licenses it names whatever `allow` says. With both empty, the licenses
+    go-licenses classifies forbidden (AGPL, the non-commercial Creative
+    Commons, ...) refuse and the restricted ones (GPL, LGPL, ...) warn. Names
+    are SPDX ids, compared without case and without -only / -or-later; an
+    expression (`MIT OR GPL-3.0`) passes when one choice does. A package whose
+    SBOM records no license is counted, never judged.
+
+    Declaring it is the opt-in: default mode `enforce`. forge judges it at the
+    promotion of an env with no control plane (`forge env deploy`, `forge env
+    promote`); an env that delivers through a control plane cannot declare it
+    yet, because no control plane judges it.
+    """
+    mode: ControlMode = "enforce"
+    allow: [str] = []
+    deny: [str] = []
+    exemptions: [LicenseExemption] = []
+
+    check:
+        all l in [*allow, *deny] { _vuln_scope_entry_ok(l) }, "LicensePolicy has an empty, space-padded or multi-line allow / deny entry"
+        len([l for l in allow if l in deny]) == 0, "LicensePolicy names ${[l for l in allow if l in deny]} in both allow and deny"
+        len(allow) == len({l: 1 for l in allow}) and len(deny) == len({l: 1 for l in deny}), "LicensePolicy names a license twice in allow or deny"
+        len(exemptions) == len({e.package: 1 for e in exemptions}), \
+            "LicensePolicy.exemptions names a package twice: ${[e.package for e in exemptions if len([x for x in exemptions if x.package == e.package]) > 1]}"
+
 schema BundleKinds:
     """Narrow what a bundle may contain, beyond the baseline.
 
@@ -8002,6 +8064,9 @@ schema DeliveryPolicy:
     # Your approval system, asked before a promotion is written. UNSET = none.
     # See ApprovalHook.
     approval_hook?: ApprovalHook
+    # The licenses what a release ships may carry. UNSET = no gate. See
+    # LicensePolicy.
+    license_gate?: LicensePolicy
 
     check:
         # An ENFORCING control cannot be satisfied when what it checks is never
@@ -8013,6 +8078,8 @@ schema DeliveryPolicy:
             "DeliveryPolicy: trusted_builder is \"enforce\" but provenance_sbom is \"off\": the builder is read from the provenance, which would not exist, so no artifact could pass. Set trusted_builder to \"audit\" or \"off\", or turn provenance_sbom on"
         provenance_sbom.mode != "off" or _delivery_vuln_gate_mode({provenance_sbom = provenance_sbom, vuln_gate = vuln_gate}) != "enforce", \
             "DeliveryPolicy: vuln_gate is \"enforce\" but provenance_sbom is \"off\": the gate scans the SBOM, which would not exist, so no release could pass. Set vuln_gate to \"audit\" or \"off\", or turn provenance_sbom on"
+        provenance_sbom.mode != "off" or not license_gate or license_gate.mode != "enforce", \
+            "DeliveryPolicy: license_gate is \"enforce\" but provenance_sbom is \"off\": the gate reads the SBOM, which would not exist, so no release could pass. Set license_gate to \"audit\" or \"off\", or turn provenance_sbom on"
 
 # signing / flux_verify resolved for where the env delivers: the declaration,
 # else `audit` with a control plane and `off` without one.
@@ -11081,6 +11148,8 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
+        not delivery_policy or not control_plane or not delivery_policy.license_gate, \
+            "Bundle.delivery_policy declares license_gate, but this env delivers through a control_plane, which does not judge it yet: forge judges license_gate at the promotion of an env with no control plane. Remove it here, and run `forge security scan` in CI for the same verdict"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \

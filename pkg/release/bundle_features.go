@@ -220,6 +220,13 @@ const (
 	// one to a control plane that ENFORCES them
 	// ([CapabilityEnforcesPromotionChecks], [BundleReader.UnenforcedChecks]).
 	BundleFeaturePromotionChecks = "shape-promotion-checks"
+	// BundleFeatureLicenseGate is ShapeDeliveryPolicy.LicenseGate: the
+	// licenses what a release ships may carry. forge judges it at the
+	// promotion of an env whose ledger is on this machine; no control plane
+	// judges it yet, and forge.Bundle refuses it on an env with one, so a
+	// shape carrying it is written only to a reader that names the feature
+	// (forge's own ledgers), and stripped for any other.
+	BundleFeatureLicenseGate = "shape-license-gate"
 	// BundleFeatureReleaseProbes is Shape.ReleaseProbes, and the release-probe
 	// finding codes (HealthProbeFailed, HealthProbeLatency) in
 	// ShapeReleaseHealth.FailOn. A control plane that predates it probes
@@ -570,7 +577,7 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate}
 
 }
 
@@ -846,6 +853,14 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		pol := *s.DeliveryPolicy
 		pol.RequiredGates, pol.ApprovalHook = nil, nil
 		s.DeliveryPolicy = &pol
+	}
+	if !r.Supports(BundleFeatureLicenseGate) && s.DeliveryPolicy != nil && s.DeliveryPolicy.LicenseGate != nil {
+		pol := *s.DeliveryPolicy
+		pol.LicenseGate = nil
+		s.DeliveryPolicy = &pol
+		if pol.IsDefault() {
+			s.DeliveryPolicy = nil // all that differed from the default was what the reader cannot decode
+		}
 	}
 	if !r.Supports(BundleFeatureStorage) {
 		s.Buckets = nil

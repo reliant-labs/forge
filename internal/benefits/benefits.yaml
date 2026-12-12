@@ -5771,12 +5771,17 @@ limits:
       - skill: deploy/hosting
       - path: pkg/deploy/v1alpha1/profile.go
   - id: codegen-is-go
-    title: Generated backends are Go
+    title: Codegen is Go and TypeScript
     claim: >-
       The typed API, ORM, handlers and tests forge generates are Go over Connect
       RPC, with TypeScript clients; a backend in another language deploys from
       its Dockerfile with environments, releases, hosting and OpenTelemetry
       monitoring, but none of the generated code.
+    instead: >-
+      adopt the existing code as it is (monitoring, recorded deploys,
+      forge-driven deploys of its Dockerfile: each step works in any language
+      and can be the last, see `adopt`), and write new services beside it in
+      forge-native Go when the generated code is worth having.
     evidence:
       - skill: authoring
       - skill: adopt

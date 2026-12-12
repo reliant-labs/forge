@@ -41,6 +41,7 @@ func TestWalkCacheTracksScannedInputsNotSkippedState(t *testing.T) {
 	}
 	write("input/value", "original")
 	write(".forge/cache", "old")
+	// ci-test-packages:not-a-tree-walker: the probe walks a copied fixture tree, not forge's tree.
 	write("probe_test.go", `package repowalk
 import (
  "io/fs"

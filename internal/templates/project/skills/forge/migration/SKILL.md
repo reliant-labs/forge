@@ -1,11 +1,29 @@
 ---
 name: migration
-description: Migrate an existing project to forge — pre-flight, project shape, module path strategy, package porting order, common gotchas.
+description: Bring an existing project to forge. Which way fits (most apps keep their code and language — that is `adopt`), then the port of a Go codebase onto forge-native code — pre-flight, project shape, module path strategy, package porting order, common gotchas.
 ---
 
 # Migrating an Existing Project to Forge
 
-Use this skill when porting an existing Go codebase onto a forge-generated scaffold. For greenfield work see `forge`. An app in another language (Express, Django, Rails, …) is not ported: it is adopted as it is, by its own Dockerfile, in tiers — load `adopt`.
+**Most existing projects are adopted, not ported.** Pick the row first; only
+the last one is this skill.
+
+| The project | The way in | Load |
+|---|---|---|
+| Any language, and the user wants monitoring, release records or forge deploys without changing the code | adopt it as it is, in steps the user can stop after | `adopt` |
+| An app with its own Dockerfile that forge should build and deploy | `forge project new --in-place --kind app` | `adopt/deploy` |
+| A Vite SPA or Next.js static export | `forge project new --in-place --kind site` after static-export checks | `deploy/static-site` |
+| A Next.js app using SSR, server actions, middleware or dynamic route handlers | a server workload: Dockerfile/app adoption (`forge project new --in-place --kind app`), or keep its existing host | `frontend/serving`, `adopt/deploy` |
+| Server code forge will not build (Supabase or Firebase functions, a service shipped elsewhere) | server-side monitoring and recorded deploys only | `observability/monitoring-only`, `deploy/record` |
+| A mobile app | record builds with `forge release record`; monitoring needs an authenticated server-side relay that keeps the ingest bearer token on the server — never embed it in mobile clients or apply the server `OTEL_*` credentials there | `deploy/record`; `observability/monitoring-only` for the relay only |
+| A Go codebase the user wants on forge-native code (proto, ORM, codegen) | port it, below | this skill |
+
+Porting is the deepest step, never the entry fee: propose it when the user asks
+for it or when new code is being written anyway. A codebase in another language
+(Express, Django, Rails, …) is never ported to Go to "fit" forge; it is adopted,
+and new services can be written forge-native beside it.
+
+The rest of this skill ports an existing Go codebase onto a forge-generated scaffold. For greenfield work see `forge`.
 
 ## Pre-flight
 

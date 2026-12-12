@@ -134,6 +134,41 @@ never uploads them: publishing stays the build's (or CI's) job. Any GoBuild,
 DockerBuild or ShellBuild may declare outputs (an image build that also writes
 an SBOM keeps its image); a RemoteBuild cannot.
 
+### A mobile app, an edge bundle: give the file its own identity
+
+A file's release version is its path unless the output says otherwise. An
+`.ipa`, an `.aab` or a function bundle is asked for by a build number or a
+store URL, which no hash carries, so declare the commands that print them:
+
+```
+build = forge.ShellBuild {
+    cwd = "ios"
+    cmd = "bundle exec fastlane build"
+    outputs = [forge.BuildOutput {
+        path = "build/Acme.ipa"
+        version_cmd = ["agvtool", "what-version", "-terse"]   # -> the file's version
+        uri_cmd = ["./scripts/testflight-url.sh"]             # -> the file's URI
+        sbom_from = "build/sbom.cdx.json"                     # the SBOM the build wrote
+    }]
+}
+```
+
+Both commands are argv (no shell; use `["sh", "-c", "…"]` for one), run once
+per matched file in the build's working directory, and only when a release is
+cut (`--release`, also with `--no-build`), never on a plain build. They see
+`FORGE_RELEASE`, `FORGE_ENV`, `FORGE_WORKLOAD`, `FORGE_OUTPUT_PATH`,
+`FORGE_OUTPUT_FILE` and `FORGE_OUTPUT_INTEGRITY`. Each must exit 0 and print
+one non-empty line, or the cut is refused naming the workload and the command.
+The version and URI are part of the release's identity: re-cutting the same
+release must print the same values, or it is a conflict.
+
+`sbom_from` (relative to the same directory) is recorded as the file's SBOM,
+source `ci-provided`, in place of syft's description of the file; it is
+recorded even under `provenance_sbom = forge.Control {mode = "off"}`, which
+turns off only what forge generates. An unreadable `sbom_from` records the
+SBOM unavailable with the reason and warns; it does not fail the cut. Without
+`sbom_from`, forge describes the file where the build wrote it.
+
 ## The hosted registry takes your control-plane credential
 
 A hosted env's images go to the PLATFORM registry with your control-plane

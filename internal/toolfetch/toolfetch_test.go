@@ -634,3 +634,56 @@ func TestKCLPinResolves(t *testing.T) {
 		t.Error("Tools() has no kcl: `forge tools install kcl` cannot install it")
 	}
 }
+
+// cosign publishes bare executables (cosign-<os>-<arch>[.exe]), not
+// archives. A Tool with AssetFormat FormatBinary downloads the asset, holds
+// it to its one pin, and installs it under the tool's own name with the
+// installed mode; a substituted asset installs nothing.
+func TestEnsureBareExecutableRelease(t *testing.T) {
+	t.Parallel()
+	tool := Tool{Name: "cosign", Version: "v1.2.3", Repo: "acme/cosign", AssetPattern: "{name}-{goos}-{goarch}{exe}", AssetFormat: toolpins.FormatBinary,
+		Checksums: map[string]string{}, BinaryChecksums: map[string]string{}}
+	asset := tool.Asset("linux", "amd64")
+	if asset != "cosign-linux-amd64" || tool.Asset("windows", "amd64") != "cosign-windows-amd64.exe" {
+		t.Fatalf("Asset = %s / %s, want cosign's own layout", asset, tool.Asset("windows", "amd64"))
+	}
+	tool.Checksums[asset] = sum([]byte(fakeBinary))
+	tool.BinaryChecksums[asset] = sum([]byte(fakeBinary))
+	rel := newRelease(t)
+	rel.serve(tool, "linux", "amd64", []byte(fakeBinary))
+
+	t.Run("installs", func(t *testing.T) {
+		t.Parallel()
+		f := rel.fetcher(t, "linux")
+		in, err := f.Ensure(context.Background(), tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.Source != SourceRelease || !strings.HasSuffix(in.URL, "/acme/cosign/releases/download/v1.2.3/cosign-linux-amd64") || filepath.Base(in.Path) != "cosign" {
+			t.Errorf("installed %+v", in)
+		}
+		if got, err := os.ReadFile(in.Path); err != nil || string(got) != fakeBinary {
+			t.Errorf("binary = %q, %v", got, err)
+		}
+		if fi, err := os.Stat(in.Path); err != nil || fi.Mode().Perm() != f.executableMode().Perm() {
+			t.Errorf("mode = %v (%v), want %v", fi.Mode().Perm(), err, f.executableMode().Perm())
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(in.Path)); len(entries) != 2 {
+			t.Errorf("entry holds %d files, want the executable and its manifest: %v", len(entries), entries)
+		}
+		assertNoStaging(t, f.CacheDir)
+	})
+	t.Run("refuses a substituted asset", func(t *testing.T) {
+		t.Parallel()
+		bad := tool
+		bad.Checksums = map[string]string{asset: sum([]byte("another build"))}
+		bad.BinaryChecksums = map[string]string{asset: sum([]byte("another build"))}
+		f := rel.fetcher(t, "linux")
+		if _, err := f.Ensure(context.Background(), bad); !errors.Is(err, ErrChecksum) {
+			t.Fatalf("err = %v, want ErrChecksum", err)
+		}
+		if _, ok := f.Find(bad); ok {
+			t.Error("an asset that missed its pin was installed")
+		}
+	})
+}

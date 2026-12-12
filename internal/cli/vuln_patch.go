@@ -107,8 +107,9 @@ its major version, with the ecosystem's own tool so lockfiles stay consistent:
          git ls-remote, and the comment moved)
   swiftpm a Swift package pinned in a Package.resolved: swift package update
          <pkg> beside a Package.swift (failed when its requirement does not
-         admit the fix); an Xcode project's Package.resolved pin rewritten in
-         place to the fixed version and its tag's commit (git ls-remote)
+         admit the fix or resolution crosses majors without --allow-major);
+         Xcode pins require manual resolution with Xcode (forge refuses an
+         unvalidated project requirement)
 
 <env> patches the findings of the release the env runs, read from this
 machine's ledger (` + "`forge vuln list <env>`" + ` shows them); a directory (".", "./web")

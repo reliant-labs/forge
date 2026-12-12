@@ -224,7 +224,7 @@ func (p *Plan) resolveSwift(r *Result, f vulnscan.Finding, idx *index, opts Opti
 	r.Target = strings.TrimPrefix(target, "v")
 	for _, h := range hits {
 		r.Manifests = append(r.Manifests, h.file.rel)
-		b := &plannedBump{eco: EcosystemSwiftPM, manifest: h.file.rel, dir: h.file.dir, pkg: h.pin.identity, from: f.Package.Version, to: r.Target, direct: true, swift: &swiftBump{pin: h.pin, spm: h.file.manifest}}
+		b := &plannedBump{eco: EcosystemSwiftPM, manifest: h.file.rel, dir: h.file.dir, pkg: h.pin.identity, from: f.Package.Version, to: r.Target, direct: true, swift: &swiftBump{pin: h.pin, spm: h.file.manifest, allowMajor: opts.AllowMajor}}
 		p.planSwift(b, at)
 	}
 	r.Status, r.Reason = StatusBumped, ""
@@ -235,7 +235,8 @@ type swiftBump struct {
 	pin swiftPin
 	// spm: SwiftPM owns the file (`swift package update`); else it is
 	// rewritten in place.
-	spm bool
+	spm        bool
+	allowMajor bool
 }
 
 // planSwift adds b, merging it into a bump of the same pin in the same file
@@ -258,7 +259,15 @@ func (p *Plan) planSwift(b *plannedBump, result int) {
 func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][]string, []string, error) {
 	first := bs[0]
 	if first.swift.spm {
-		return applySwiftPM(ctx, run, bs)
+		cmds, edits, err := applySwiftPM(ctx, run, bs)
+		if err == nil {
+			for _, b := range bs {
+				for _, i := range b.results {
+					p.Results[i].Target = b.to
+				}
+			}
+		}
+		return cmds, edits, err
 	}
 	tags := p.swiftTags
 	if tags == nil {
@@ -271,6 +280,9 @@ func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*planne
 	}
 	edits := []string{}
 	for _, b := range bs {
+		if err := validateXcodeRequirement(ctx, run, path, b); err != nil {
+			return [][]string{}, edits, err
+		}
 		tag, sha, err := p.swiftCommitOf(ctx, tags, b.swift.pin.location, b.to)
 		if err != nil {
 			return [][]string{}, edits, err
@@ -288,10 +300,88 @@ func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*planne
 	return [][]string{}, edits, nil
 }
 
+// validateXcodeRequirement delegates OpenStep plist parsing to Apple's tool.
+// Workspace and transitive requirements cannot be proven from one project;
+// refuse them rather than writing a pin Xcode might discard.
+func validateXcodeRequirement(ctx context.Context, run vulnscan.Runner, resolved string, b *plannedBump) error {
+	refuse := func(reason string) error {
+		return fmt.Errorf("%s: cannot validate Xcode requirement for %s: %s; resolve the fixed version with Xcode and check the owning project's package requirement", b.manifest, b.pkg, reason)
+	}
+	project := filepath.Dir(resolved)
+	for !strings.HasSuffix(project, ".xcodeproj") {
+		parent := filepath.Dir(project)
+		if parent == project {
+			return refuse("no owning .xcodeproj")
+		}
+		project = parent
+	}
+	var out, stderr bytes.Buffer
+	if err := run(ctx, vulnscan.Command{Path: "plutil", Args: []string{"-convert", "json", "-o", "-", filepath.Join(project, "project.pbxproj")}, Dir: project, Stdout: &out, Stderr: &stderr}); err != nil {
+		return refuse(fmt.Sprintf("plutil failed: %v: %s", err, Tail(stderr.String(), 400)))
+	}
+	var doc struct {
+		Objects map[string]struct {
+			ISA         string `json:"isa"`
+			URL         string `json:"repositoryURL"`
+			Requirement struct {
+				Kind    string `json:"kind"`
+				Version string `json:"version"`
+				Minimum string `json:"minimumVersion"`
+				Maximum string `json:"maximumVersion"`
+			} `json:"requirement"`
+		} `json:"objects"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		return refuse("plutil did not return a readable project: " + err.Error())
+	}
+	found := false
+	for _, obj := range doc.Objects {
+		if obj.ISA != "XCRemoteSwiftPackageReference" || swiftRepoPath(obj.URL) != swiftRepoPath(b.swift.pin.location) {
+			continue
+		}
+		found = true
+		r := obj.Requirement
+		admits := false
+		switch r.Kind {
+		case "exactVersion":
+			admits = canonical(r.Version) != "" && compareVersions(b.to, r.Version) == 0
+		case "upToNextMajorVersion", "upToNextMinorVersion":
+			if canonical(r.Minimum) != "" && compareVersions(b.to, r.Minimum) >= 0 {
+				low, target := strings.Split(canonical(r.Minimum), "."), strings.Split(canonical(b.to), ".")
+				admits = low[0] == target[0] && (r.Kind == "upToNextMajorVersion" || low[1] == target[1])
+			}
+		case "versionRange":
+			admits = canonical(r.Minimum) != "" && canonical(r.Maximum) != "" && compareVersions(b.to, r.Minimum) >= 0 && compareVersions(b.to, r.Maximum) < 0
+		}
+		if !admits {
+			return refuse(fmt.Sprintf("requirement %q excludes %s or is unsupported", r.Kind, b.to))
+		}
+	}
+	if !found {
+		return refuse("no direct repository requirement (transitive pins need Xcode resolution)")
+	}
+	return nil
+}
+
 // applySwiftPM runs `swift package update` for the bumps' packages, then
 // checks that SwiftPM reached each target.
 func applySwiftPM(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][]string, []string, error) {
 	first := bs[0]
+	path := filepath.Join(first.dir, "Package.resolved")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	before, err := readSwiftResolved(first.dir, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	restore := func(cause error) error {
+		if err := atomicfile.WriteFile(path, original, 0o644); err != nil {
+			return errors.Join(cause, fmt.Errorf("restore Package.resolved: %w", err))
+		}
+		return cause
+	}
 	args := []string{"package", "update"}
 	for _, b := range bs {
 		args = append(args, b.pkg)
@@ -300,26 +390,42 @@ func applySwiftPM(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) (
 	cmds := [][]string{argv}
 	var out bytes.Buffer
 	if err := run(ctx, vulnscan.Command{Path: "swift", Args: args, Dir: first.dir, Stdout: &out, Stderr: &out}); err != nil {
-		return cmds, nil, fmt.Errorf("%s: %v\n%s", strings.Join(argv, " "), err, Tail(out.String(), 2000))
+		return cmds, nil, restore(fmt.Errorf("%s: %v\n%s", strings.Join(argv, " "), err, Tail(out.String(), 2000)))
 	}
 	sr, err := readSwiftResolved(first.dir, filepath.Join(first.dir, "Package.resolved"))
 	if err != nil {
-		return cmds, nil, fmt.Errorf("read Package.resolved after swift package update: %w", err)
+		return cmds, nil, restore(fmt.Errorf("read Package.resolved after swift package update: %w", err))
 	}
 	var short []string
-	for _, b := range bs {
+	// SwiftPM may also update other pins. Enforce the major policy on the
+	// complete resolution, not only the requested packages.
+	if !first.swift.allowMajor {
+		for _, old := range before.pins {
+			for _, pin := range sr.pins {
+				if old.identity == pin.identity && old.version != "" && (canonical(pin.version) == "" || semverMajorNum(old.version) != semverMajorNum(pin.version)) {
+					short = append(short, fmt.Sprintf("%s resolved from %s to %s across majors without --allow-major; Package.resolved restored", pin.identity, old.version, pin.version))
+				}
+			}
+		}
+	}
+	actual := make([]string, len(bs))
+	for i, b := range bs {
 		got := ""
 		for _, pin := range sr.pins {
 			if pin.identity == b.pkg {
 				got = pin.version
 			}
 		}
-		if got == "" || compareVersions(got, b.to) < 0 {
+		actual[i] = got
+		if canonical(got) == "" || compareVersions(got, b.to) < 0 {
 			short = append(short, fmt.Sprintf("%s resolved to %q, below %s: Package.swift's requirement of %s does not admit the fix; raise it", b.pkg, got, b.to, b.pkg))
 		}
 	}
 	if len(short) > 0 {
-		return cmds, nil, errors.New(strings.Join(short, "; "))
+		return cmds, nil, restore(errors.New(strings.Join(short, "; ")))
+	}
+	for i, b := range bs {
+		b.to = actual[i]
 	}
 	return cmds, nil, nil
 }

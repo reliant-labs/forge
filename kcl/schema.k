@@ -3850,12 +3850,51 @@ schema BuildOutput:
     A `--release` build refuses a declared output that matches no file (a
     release records only bytes that exist); a plain build warns. Forge
     hashes the files and never uploads them: publishing stays the build's
-    (or CI's) job."""
+    (or CI's) job.
+
+    An artifact that is not an image — a mobile app, an edge-function
+    bundle — has its own identity, and a release can carry it:
+
+        build = forge.ShellBuild {
+            cwd = "ios"
+            cmd = "bundle exec fastlane build"
+            outputs = [forge.BuildOutput {
+                path = "build/Acme.ipa"
+                version_cmd = ["agvtool", "what-version", "-terse"]
+                uri_cmd = ["./scripts/testflight-url.sh"]
+                sbom_from = "build/sbom.cdx.json"
+            }]
+        }
+
+    `version_cmd` prints the file's version (a build number, a bundle
+    version) and `uri_cmd` where it is published; each becomes the release's
+    version or URI for every file the output matched, in place of the
+    file's path. Both are argv, run once per matched file when a release is
+    cut (never on a plain build), in the build's working directory, with
+    FORGE_RELEASE, FORGE_ENV, FORGE_WORKLOAD, FORGE_OUTPUT_PATH (the file,
+    relative), FORGE_OUTPUT_FILE (absolute) and FORGE_OUTPUT_INTEGRITY
+    ("sha256:<hex>") set. Each must print one non-empty line and exit 0, or
+    the cut is refused. Both are part of the release's identity, so they
+    must print the same value when the same release is cut again.
+
+    `sbom_from` names an SBOM (CycloneDX or SPDX JSON) the build wrote for
+    the output, relative to the same directory; forge records it as the
+    file's SBOM (source ci-provided) instead of describing the file
+    itself, which an archive or app bundle rarely lets it do well."""
     # A file, directory or glob, relative to the build's working directory.
     path: str
     # The OS/arch the file is for ("darwin/arm64", "windows/amd64"), recorded
     # with it in the release. Informational; "" for a platform-neutral file.
     platform: str = ""
+    # Prints the file's version (a build number); the release records it in
+    # place of the file's path. Run at the cut; see the docstring.
+    version_cmd: [str] = []
+    # Prints where the file is published (a URL, a store build page); the
+    # release records it as the file's URI. Run at the cut.
+    uri_cmd: [str] = []
+    # An SBOM the build wrote describing this output, relative to the
+    # build's working directory; recorded as the file's SBOM.
+    sbom_from: str = ""
 
     check:
         path.strip() != "", "BuildOutput.path is required: the file, directory or glob the build writes"
@@ -3867,6 +3906,14 @@ schema BuildOutput:
             "BuildOutput.path '${path}' names the whole working directory; name the files the release ships (e.g. \"dist/*.tar.gz\")"
         not platform or regex.match(platform, r"^[a-z0-9]+/[a-z0-9_]+(/[a-z0-9]+)?$"), \
             "BuildOutput.platform '${platform}' is not an os/arch pair such as \"linux/amd64\" or \"darwin/arm64\""
+        not version_cmd or version_cmd[0].strip() != "", \
+            "BuildOutput.version_cmd names no program: its first element is the command forge runs (e.g. [\"agvtool\", \"what-version\", \"-terse\"])"
+        not uri_cmd or uri_cmd[0].strip() != "", \
+            "BuildOutput.uri_cmd names no program: its first element is the command forge runs"
+        not sbom_from.startswith("/") and not sbom_from.startswith("\\") and not regex.match(sbom_from, r"^[A-Za-z]:"), \
+            "BuildOutput.sbom_from '${sbom_from}' is absolute; it is relative to the build's working directory, like path"
+        ".." not in sbom_from.replace("\\", "/").split("/"), \
+            "BuildOutput.sbom_from '${sbom_from}' leaves the build's working directory (`..`)"
 
 schema Build:
     """Base build concept. Concrete build types (GoBuild / DockerBuild /
@@ -7554,9 +7601,15 @@ schema Signing:
     Default mode `audit`: with a control plane, the platform signs every
     recorded bundle with the org's key (an OpenBao transit key) and verifies
     it server-side, recording the verdict without blocking. `enforce` also
-    refuses a promotion of an unsigned bundle. An env with no control plane
-    has nothing that signs yet: `signing` unset is `off` there, and
-    `enforce` is refused.
+    refuses a promotion of an unsigned bundle.
+
+    An env with no control plane: `signing` unset is `off` there. With
+    `customer` or `keyless`, forge itself signs each image its cut pushed
+    (cosign, with a SLSA provenance attestation) and verifies them at
+    promote: `audit` records an image it could not sign or verify and
+    admits, `enforce` refuses the cut that cannot sign and the promotion
+    whose images do not verify. Its bundles are not signed, and `org_kms`
+    (a key only a control plane holds) cannot be enforced there.
     """
     mode: ControlMode = "audit"
     key: "org_kms" | "customer" | "keyless" = "org_kms"
@@ -7861,7 +7914,8 @@ schema DeliveryPolicy:
     trusted_builder: TrustedBuilder = TrustedBuilder {}
     # UNSET FOLLOWS WHERE THE ENV DELIVERS: `audit` with a control plane
     # (the platform signs, and verifies server-side), `off` without one
-    # (nothing signs a self-hosted env's bundles yet). Resolved at render.
+    # (nothing signs a self-hosted env's bundles yet; declared with a
+    # `customer` or `keyless` key, forge signs its images). Resolved at render.
     signing?: Signing
     # `enforce` (owner, 2026-11-26: secure by default): every cut writes an
     # SBOM per artifact, so a release that has none is refused a promotion
@@ -7914,11 +7968,13 @@ _delivery_vuln_gate_mode = lambda p -> str {
 }
 
 # The signing controls an env with no control plane declares as enforce:
-# nothing there signs, so none of them could ever pass.
+# nothing there signs its bundles, so none of them could ever pass. `signing`
+# with a `customer` or `keyless` key is the exception: forge signs the env's
+# images with it at the cut and verifies them at promote.
 # (A check message is evaluated even when its condition holds, so this takes
 # an unset policy too and answers [].)
 _delivery_self_hosted_enforced = lambda p -> [str] {
-    [] if not p else (["signing"] if p.signing and p.signing.mode == "enforce" else []) \
+    [] if not p else (["signing"] if p.signing and p.signing.mode == "enforce" and p.signing.key == "org_kms" else []) \
         + (["flux_verify"] if p.flux_verify and p.flux_verify.mode == "enforce" else []) \
         + ([v for v in _delivery_enforced_verifiers(p.flux_verify, p.admission_verify, p.signed_promotions) if v != "flux_verify"] if not p.signing else [])
 }
@@ -10950,7 +11006,7 @@ schema Bundle:
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
-            "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane), or deliver through a control plane"
+            "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \
             "Bundle.hub_converges = ${hub_converges} needs control_plane = forge.ControlPlane {}: the control plane's hub is what converges the units it lists"
         not (hub_converges and lifecycle), \

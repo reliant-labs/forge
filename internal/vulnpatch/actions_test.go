@@ -240,6 +240,23 @@ func TestActionSubpathAndReusableWorkflowMatchTheirRepository(t *testing.T) {
 	}
 }
 
+func TestActionMultipleFlowUsesOnOneLine(t *testing.T) {
+	t.Parallel()
+	body := "steps: [{uses: octo/tools@v1}, {uses: octo/tools@v1}]\n"
+	root := writeTree(t, map[string]string{".github/workflows/ci.yml": body})
+	tags := &fakeActions{commits: map[string]string{"octo/tools@v1.4.2": sha("d")}}
+	doc, _ := patch(t, root, []vulnscan.Finding{
+		actionFinding("GHSA-y", "octo/tools", "v1", "1.4.2"),
+	}, Options{Actions: tags}, nil, nil)
+	if doc.ExitCode != ExitOK || doc.Summary.Bumped != 1 {
+		t.Fatalf("exit %d: %+v", doc.ExitCode, doc.Findings)
+	}
+	want := "steps: [{uses: octo/tools@v1.4.2}, {uses: octo/tools@v1.4.2}]\n"
+	if got := readFile(t, root, ".github/workflows/ci.yml"); got != want {
+		t.Errorf("workflow = %q, want %q", got, want)
+	}
+}
+
 func TestActionLocalAndDockerUsesAreNeverTouched(t *testing.T) {
 	t.Parallel()
 	body := "steps:\n  - uses: ./tj-actions/changed-files@v35\n  - uses: docker://tj-actions/changed-files@v35\n  - run: echo uses tj-actions/changed-files@v35\n"

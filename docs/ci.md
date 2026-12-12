@@ -54,6 +54,10 @@ header says why its lanes are shaped the way they are; read it before moving a c
 `mockheaderguard`, `ciguard`, `vacuousguard`, `trimpathguard`, `pkgguard`, and the named tests in `goexec`, `templates`
 and `cli`); `scripts/ci-golangci-changed.sh` over the changed packages; `forge ci verify-generated` when a generator
 input changed; and `go test -short` over `scripts/ci-changed-packages.sh` (the changed packages and their importers).
+On any Go change it also runs the walking tests of `scripts/ci-test-packages.sh walkers` (`guards-walkers`): the
+packages whose tests walk the module's Go files, found from their sources rather than listed, because the package a
+change breaks such a guard from neither is nor imports it. A test that walks a tree of its own (a fixture, a rendered
+project) opts out with `ci-test-packages:not-a-tree-walker` in a comment.
 The tiers below are the shape of forge's own CI as it stands in `ci.yml`; the "merge tier" is the fast tier those
 jobs make up. It no longer runs on a merge group (none exists), and the pieces `check.sh` does not call (the Windows
 changed-packages job, the flake gate, the KCL render tests, the license allowlists) run only where `ci.yml` still

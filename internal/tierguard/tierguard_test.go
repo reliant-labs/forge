@@ -635,6 +635,7 @@ func TestForgeOwnedFilesRouteThroughTheTier1Chokepoint(t *testing.T) {
 	banner := []byte("forge-owned:")
 
 	var offenders []string
+	// ci-test-packages:not-a-tree-walker: walks rendered projects, not forge's tree.
 	err := filepath.Walk(a.Root, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || !info.Mode().IsRegular() {
 			return nil

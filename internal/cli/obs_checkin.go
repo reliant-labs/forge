@@ -291,5 +291,24 @@ func sendCheckin(ctx context.Context, r checkinRecord, at time.Time) error {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return obsbackend.Undetermined("the OTLP logs endpoint %s refused the check-in: HTTP %d %s", endpoint, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
+	var result struct {
+		PartialSuccess struct {
+			RejectedLogRecords json.Number `json:"rejectedLogRecords"`
+		} `json:"partialSuccess"`
+	}
+	// OTLP int64 fields may be JSON numbers or decimal strings. An empty
+	// successful response is also accepted for existing ingest endpoints.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&result); err != nil && !errors.Is(err, io.EOF) {
+		return obsbackend.Undetermined("could not decode the OTLP logs response from %s", endpoint).Cause(err)
+	}
+	if n := result.PartialSuccess.RejectedLogRecords; n != "" {
+		rejected, err := n.Int64()
+		if err != nil {
+			return obsbackend.Undetermined("invalid rejectedLogRecords in the OTLP logs response from %s", endpoint).Cause(err)
+		}
+		if rejected != 0 {
+			return obsbackend.Undetermined("the OTLP logs endpoint %s rejected the check-in: rejectedLogRecords=%d", endpoint, rejected)
+		}
+	}
 	return nil
 }

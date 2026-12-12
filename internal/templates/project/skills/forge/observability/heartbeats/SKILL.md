@@ -34,6 +34,13 @@ observability = forge.Observability {
 Render refuses a duplicate name, a bad name and a duration that is not one
 (`1d` is refused: write `24h`).
 
+Heartbeats arm immediately: a name with no successful check-in is missed on
+its first evaluation, not after a window measured from declaration. Before
+enabling the monitor, run the job successfully and send its initial `ok`
+check-in (using the same env and name). Then declare and deploy the heartbeat
+within `every` + `grace` of that check-in. The budget starts at the last `ok`,
+not at deployment.
+
 ## Check in
 
 When the job finishes it sends ONE OTLP log record on the env's telemetry, with
@@ -134,7 +141,7 @@ instance per heartbeat (label `heartbeat`), while:
 
 | `reason` | When |
 |---|---|
-| `missed` | no `ok` check-in in the last `every` + `grace`, including a heartbeat that never checked in (so it fires once the first window passes after you declare it) |
+| `missed` | no `ok` check-in in the last `every` + `grace`, including a heartbeat that never checked in (missed immediately on its first evaluation) |
 | `failed` | its newest check-in is `error` |
 
 `value` is the seconds since the last `ok` check-in (the whole lookback when

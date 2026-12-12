@@ -147,6 +147,42 @@ func TestObsCheckinUnsentIsAWarningForACommand(t *testing.T) {
 	}
 }
 
+func TestObsCheckinOTLPResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		unsent     bool
+	}{
+		{"empty", "", false},
+		{"accepted", `{}`, false},
+		{"zero", `{"partialSuccess":{"rejectedLogRecords":"0"}}`, false},
+		{"warning", `{"partialSuccess":{"errorMessage":"warning"}}`, false},
+		{"rejected string", `{"partialSuccess":{"rejectedLogRecords":"1"}}`, true},
+		{"rejected number", `{"partialSuccess":{"rejectedLogRecords":1}}`, true},
+		{"malformed", `{`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			t.Cleanup(srv.Close)
+			withCheckinEnv(t, map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": srv.URL})
+			_, errOut, err := runCheckin(t, "prod", "nightly")
+			wantExit := 0
+			if tc.unsent {
+				wantExit = 2
+			}
+			if got := exitCodeForError(err); got != wantExit {
+				t.Fatalf("exit = %d (%v), want %d", got, err, wantExit)
+			}
+			if tc.unsent && strings.Contains(errOut, "checked in") {
+				t.Errorf("unsent check-in reported success: %s", errOut)
+			}
+		})
+	}
+}
+
 func TestObsCheckinRefusals(t *testing.T) {
 	cs, srv := newCheckinServer(t, http.StatusOK)
 	withCheckinEnv(t, map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": srv.URL})

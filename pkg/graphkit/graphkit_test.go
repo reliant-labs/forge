@@ -207,14 +207,13 @@ func TestSupervise_ReadyNodesJoinTheProbes(t *testing.T) {
 	for {
 		rec := httptest.NewRecorder()
 		readyz.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-		if rec.Code == http.StatusOK {
-			if !strings.Contains(rec.Body.String(), `"name":"pool"`) {
-				t.Fatalf("/readyz = %s, want the pool's check", rec.Body)
-			}
+		// Until Supervise registers the graph's checks, /readyz is ready
+		// with none: wait for the pool's check to join, not for a 200.
+		if rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), `"name":"pool"`) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("/readyz never became ready: %d %s", rec.Code, rec.Body)
+			t.Fatalf("/readyz never became ready with the pool's check: %d %s", rec.Code, rec.Body)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

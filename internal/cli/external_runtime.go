@@ -16,6 +16,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/secrets"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // hookSecretResolver is what pass_env needs of the env's secret provider:
@@ -80,10 +81,31 @@ func externalWorkloadEnv(w WorkloadEntity, prov hookSecretResolver, warn io.Writ
 }
 
 // stampExternalRelease fills in what only the deploy knows: the image tag
-// (FORGE_VERSION) and the release the env is promoted to (FORGE_RELEASE, from
-// the render context the deploy armed with kclrender.WithRelease).
-func stampExternalRelease(ctx context.Context, groups []deploytarget.ServiceGroup) {
-	release := kclrender.Release(ctx)
+// (FORGE_VERSION), the release the env is promoted to (FORGE_RELEASE, from
+// the render context the deploy armed with kclrender.WithRelease), and the
+// file artifact that release carries for each workload (FORGE_ARTIFACT_*).
+// readRelease reads the release from the env's ledger; it is called at most
+// once, only when an external workload is deployed to a release, and nil
+// reads none.
+func stampExternalRelease(ctx context.Context, entities *KCLEntities, groups []deploytarget.ServiceGroup, readRelease func(context.Context, string) (*release.Release, error), warn io.Writer) {
+	version := kclrender.Release(ctx)
+	var (
+		rel  *release.Release
+		read bool
+	)
+	releaseRecord := func() *release.Release {
+		if read || version == "" || readRelease == nil {
+			return rel
+		}
+		read = true
+		r, err := readRelease(ctx, version)
+		if err != nil || r == nil {
+			fmt.Fprintf(warn, "warning: could not read release %s's artifacts for its external workloads (FORGE_ARTIFACT_* are empty): %v\n", version, err)
+			return nil
+		}
+		rel = r
+		return rel
+	}
 	for gi := range groups {
 		for si := range groups[gi].Services {
 			s := groups[gi].Services[si].External
@@ -94,10 +116,63 @@ func stampExternalRelease(ctx context.Context, groups []deploytarget.ServiceGrou
 				s.Version = groups[gi].ImageTag
 			}
 			if s.Release == "" {
-				s.Release = release
+				s.Release = version
+			}
+			if s.Artifact == nil {
+				s.Artifact = externalArtifactFor(ctx, s.ProjectDir, s.Workload, releaseRecord(), entities, warn)
 			}
 		}
 	}
+}
+
+// envReleaseReader reads a release from env's ledger, for stampExternalRelease.
+func envReleaseReader(envName string) func(context.Context, string) (*release.Release, error) {
+	return func(ctx context.Context, version string) (*release.Release, error) {
+		ledger, err := ledgerFor(ctx, projectDirForKCL(), envName)
+		if err != nil {
+			return nil, err
+		}
+		return ledger.Releases.Get(ctx, version)
+	}
+}
+
+// externalArtifactFor is the file artifact rel carries for workload — the one
+// file its build's declared outputs recorded (`<workload>/<path>`) — or nil
+// when it carries none. A workload whose outputs recorded several files has
+// no one artifact to hand a hook, so it gets none and the files are named on
+// warn: forge does not guess which one a deploy means.
+//
+// File is the file in this checkout only when its bytes are the release's:
+// a deploy run from a checkout that rebuilt it since must not hand a hook
+// different bytes under the release's name.
+func externalArtifactFor(ctx context.Context, projectDir, workload string, rel *release.Release, entities *KCLEntities, warn io.Writer) *deploytarget.ExternalArtifact {
+	if rel == nil {
+		return nil
+	}
+	var names []string
+	for name, a := range rel.Artifacts {
+		if a.Kind == release.KindFile && strings.HasPrefix(name, workload+"/") {
+			names = append(names, name)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return nil
+	case 1:
+	default:
+		sort.Strings(names)
+		fmt.Fprintf(warn, "warning: %s: release %s records %d files for it (%s); FORGE_ARTIFACT_* name one, so they are empty — declare the file the deploy ships as the workload's only output\n",
+			workload, rel.Version, len(names), strings.Join(names, ", "))
+		return nil
+	}
+	a := rel.Artifacts[names[0]]
+	art := &deploytarget.ExternalArtifact{Name: names[0], Version: a.Version, URI: a.URI, Integrity: a.Integrity}
+	if f, ok := declaredOutputFiles(ctx, projectDir, entities)[names[0]]; ok {
+		if sum, ok := sha256File(f.abs()); ok && sum == a.Integrity {
+			art.File = f.abs()
+		}
+	}
+	return art
 }
 
 // externalHookSecretProvider is the env's secret provider for pass_env, or nil

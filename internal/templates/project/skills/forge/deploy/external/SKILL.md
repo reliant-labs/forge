@@ -111,9 +111,43 @@ names forge sets are substituted; `$HOME` reaches your tool untouched.
 | `FORGE_RELEASE` | the release the env is promoted to |
 | `FORGE_PREVIOUS_DIGEST` | what `status` reported running before this deploy ("" without `status`) |
 | `FORGE_HOOK` | `status`, `plan`, `deploy` or `health` |
+| `FORGE_ARTIFACT` | the release's file for the workload (`<workload>/<path>`); "" when it records none, or several |
+| `FORGE_ARTIFACT_VERSION`, `_URI`, `_INTEGRITY` | that file's version, URI and `sha256:…` as the release recorded them |
+| `FORGE_ARTIFACT_FILE` | the file in this checkout, only when its bytes hash to `FORGE_ARTIFACT_INTEGRITY` (else "") |
+| `FORGE_PREVIOUS_VERSION` | the `version` `status` reported before this deploy |
 
 Precedence: your `env`, then (with `pass_env`) the workload's env, then
 `FORGE_*`, which always wins.
+
+### No image: a release identified by its artifact's version
+
+An app build, an edge-function bundle or anything else with no container image
+is a workload with **no `image`** whose build declares the file as an output,
+with a `version_cmd` for its build number (`deploy/build`, "give the file its
+own identity"). Each release then records that one file for the workload, and
+`OnExternal` addresses it by **version** instead of digest:
+
+- `deploy` gets `FORGE_ARTIFACT_FILE` and `FORGE_ARTIFACT_VERSION`, e.g.
+  `deploy = ["fastlane", "pilot", "upload", "--ipa", "$FORGE_ARTIFACT_FILE"]`.
+  The file is handed over only when this checkout's copy is the release's
+  bytes. Build and deploy in one run (`forge env deploy prod` builds first), or
+  upload from `uri_cmd`'s location instead.
+- `status` prints `{"version": "<build number running>"}`. `digest` may be
+  left out. `forge env verify` compares it with the release's
+  `FORGE_ARTIFACT_VERSION` (match, drift, or unverified when `status` prints no
+  `version`), and `forge env deploy` reads it before the deploy
+  (`FORGE_PREVIOUS_VERSION`) and after it.
+
+If the build declares several files for the workload (an `.ipa` and its
+dSYMs), the `FORGE_ARTIFACT_*` variables are left empty and the files are
+named in a warning. Declare the shipped file as the workload's only output and
+put the rest on a sibling `BuildOnly` workload. A pinned image always wins: an
+image-bearing workload stays digest-addressed.
+
+There is no `rollback` hook. As everywhere in forge, recovery is a roll
+forward: `forge env deploy prod <previous release>` runs `deploy` again with
+the earlier file. For a store build that cannot be un-shipped, that means
+shipping a new one.
 
 ## Adopting forge on a project something else deploys (~1 hour)
 

@@ -212,3 +212,22 @@ func TestReadLedger(t *testing.T) {
 		t.Error("ReadLedger of a custom tool: want an error, forge cannot read its history")
 	}
 }
+
+func TestLedgerHead(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		l    Ledger
+		want string
+	}{
+		{"nothing applied", Ledger{}, ""},
+		{"highest applied, numerically", Ledger{Applied: []string{"2", "10", "9"}}, "10"},
+		{"a baseline above the rows", Ledger{Applied: []string{"1"}, Through: "5"}, "5"},
+		{"golang-migrate's current version", Ledger{Through: "20240101120000"}, "20240101120000"},
+		{"a repeatable has no version", Ledger{Applied: []string{"3", RepeatablePrefix + "R__views.sql"}}, "3"},
+		{"only a repeatable", Ledger{Applied: []string{RepeatablePrefix + "R__views.sql"}}, ""},
+	} {
+		if got := tc.l.Head(); got != tc.want {
+			t.Errorf("%s: Head = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

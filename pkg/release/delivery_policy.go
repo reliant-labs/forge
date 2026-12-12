@@ -79,6 +79,11 @@ type ShapeDeliveryPolicy struct {
 	// asked approve / deny / pending before a promotion to this env is
 	// written. Nil is no hook. Bundle feature [BundleFeaturePromotionChecks].
 	ApprovalHook *ShapeApprovalHook `json:"approval_hook,omitempty"`
+	// LicenseGate is forge.LicensePolicy: the licenses what a release ships
+	// may carry (license_gate.go). Nil is no gate, and how a policy that
+	// declares none encodes. forge judges it at a self-hosted promote; it is
+	// the bundle feature [BundleFeatureLicenseGate].
+	LicenseGate *ShapeLicenseGate `json:"license_gate,omitempty"`
 }
 
 // ShapeRequiredGates is the required-gates control: a promotion to this env is
@@ -417,6 +422,10 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 		h.Argv = append([]string(nil), p.ApprovalHook.Argv...)
 		out.ApprovalHook = &h
 	}
+	if p.LicenseGate != nil {
+		g := p.LicenseGate.canonical()
+		out.LicenseGate = &g
+	}
 	return out
 }
 
@@ -556,6 +565,15 @@ func (p ShapeDeliveryPolicy) validate() error {
 		}
 	default:
 		return bad("signing key %q (expected %s, %s or %s)", s.Key, SigningKeyOrgKMS, SigningKeyCustomer, SigningKeyKeyless)
+	}
+
+	if p.LicenseGate != nil {
+		if err := p.LicenseGate.validate(); err != nil {
+			return err
+		}
+		if p.LicenseGate.Mode == DeliveryEnforce && p.ProvenanceSBOM.Mode == DeliveryOff {
+			return bad("license_gate is enforce but provenance_sbom is off: the gate reads the SBOM")
+		}
 	}
 
 	v := p.VulnGate

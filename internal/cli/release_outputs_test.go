@@ -12,6 +12,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/buildtarget"
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -222,5 +223,40 @@ func TestCompositionConsumers_SkipAFilesOnlyWorkload(t *testing.T) {
 	}
 	if len(consumers) != 1 || consumers[0].Key.Workload != "installer" {
 		t.Fatalf("consumers = %+v, want only the image-bearing workload", consumers)
+	}
+}
+
+// An OnExternal workload with no image whose build declares outputs is
+// files-only too (kcl/render.k _files_only): its artifact is the file, which
+// its hooks ship by version, so the build resolves no image and the release
+// requires none.
+func TestBuildExternal_ExternalFilesOnlyWorkloadResolvesNoImage(t *testing.T) {
+	oldBuild, oldDigest, oldSource, oldStorage := externalShellBuild, externalImageDigestResolver, externalSourceCapture, checkBuildStorageFn
+	t.Cleanup(func() {
+		externalShellBuild, externalImageDigestResolver, externalSourceCapture, checkBuildStorageFn = oldBuild, oldDigest, oldSource, oldStorage
+	})
+	var lookups atomic.Int32
+	checkBuildStorageFn = func(string) error { return nil }
+	externalShellBuild = func(_ context.Context, spec buildtarget.Spec) buildtarget.BuildResult {
+		return buildtarget.BuildResult{Service: spec.Service, Tag: spec.Tag}
+	}
+	externalImageDigestResolver = func(context.Context, string) (string, []string, error) {
+		lookups.Add(1)
+		return "", nil, os.ErrNotExist
+	}
+	externalSourceCapture = func(context.Context, string, string, string) *buildtarget.Source { return nil }
+
+	project := t.TempDir()
+	svc := filesOnlyShell("ios-app", "", BuildOutput{Path: "build/Acme.ipa", VersionCmd: []string{"agvtool", "what-version", "-terse"}})
+	svc.Runtime = RuntimeEntity{Type: RuntimeExternal, External: &deploytarget.ExternalRuntime{Deploy: []string{"./upload.sh"}}}
+	results := buildExternalServices(context.Background(), []WorkloadEntity{svc}, buildOptions{env: "prod"}, "v1", project)
+	if len(results) != 1 || results[0].err != nil {
+		t.Fatalf("results = %+v", results)
+	}
+	if n := lookups.Load(); n != 0 {
+		t.Errorf("resolved an image digest %d time(s) for a workload that pushed none", n)
+	}
+	if gaps := releaseCoverageGaps(&KCLEntities{Workloads: []WorkloadEntity{svc}}, map[string]release.Artifact{}, "prod"); len(gaps) != 0 {
+		t.Errorf("a release requires an image of a files-only external workload: %q", gaps)
 	}
 }

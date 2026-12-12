@@ -69,6 +69,14 @@ func dispatchHostedDeploy(ctx context.Context, projectDir, envName string, opts 
 	if opts.frontendsOnly {
 		return true, fmt.Errorf("--frontends-only is not supported on hosted env %q", envName)
 	}
+	if len(entities.MigrationSteps) > 0 {
+		// Refused rather than skipped: an env the control plane converges
+		// alone has no stage on this machine for the step to run in, and a
+		// deploy that quietly left the schema behind is the failure the
+		// step exists to prevent.
+		return true, fmt.Errorf("env %q declares migration_steps, but nothing of it is applied from this machine (its control plane converges every workload), so there is no stage to run them in before the workloads move.\n"+
+			"  fix: run the migration tool in the pipeline before `forge env deploy`, or bind a workload of the env to a runtime forge applies (forge.OnExternal, forge.OnCluster)", envName)
+	}
 	groups, err := buildDeployGroups(envName, entities, "")
 	if err != nil {
 		return true, err

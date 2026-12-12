@@ -1196,6 +1196,70 @@ schema Database:
             "database '${name}' sets orm or migration_safety but no migrations: they describe the schema its migrations declare, so set `migrations = forge.DatabaseMigrations {...}` too"
 
 # ---------------------------------------------------------------------------
+# Migrations as a deploy step: the project's own tool, before any workload.
+# ---------------------------------------------------------------------------
+
+# The databases a step names that declare no migrations under a tool other
+# than forge's own migrator.
+_unmigrated_steps = lambda steps: [any], dbs: [any] -> [str] {
+    [st.database for st in steps if len([d for d in dbs if d.name == st.database and d.migrations.driver != "forge"]) == 0]
+}
+
+schema MigrationStep:
+    """Run a database's own migration tool at `forge env deploy`, before any
+    workload of the env is applied, and record what it left. Set on
+    `Bundle.migration_steps`.
+
+        schema_only_databases = [forge.Database {
+            name = "app"
+            migrations = forge.DatabaseMigrations {driver = "custom", dir = "supabase/migrations",
+                apply = ["./scripts/migrate.sh"]}  # reads DATABASE_URL
+        }]
+        migration_steps = [forge.MigrationStep {database = "app", database_url = "SUPABASE_DB_URL"}]
+
+    For a database forge does not run (Supabase, RDS, a Rails, Prisma or
+    Alembic app): the tool is the one the database already declares in its
+    `migrations` (goose, atlas, flyway, dbmate, golang-migrate or `custom`
+    with your own `apply`). forge runs it with FORGE_PHASE=deploy and the
+    URL in DATABASE_URL, never on an argv.
+
+      * `database`: a database of this env that declares `migrations` and a
+        driver other than forge (databases, external_databases or
+        schema_only_databases).
+      * `database_url`: the NAME of the secret (`forge secret set --env <env>
+        NAME`) or process environment variable (a CI secret) holding the
+        postgres URL to migrate. The URL is never rendered or recorded.
+      * `gate`: the gate the verdict is recorded under on the promotion,
+        default `migrations`.
+      * `timeout_seconds`: the tool's ceiling, default 900.
+
+    A step that fails stops the deploy BEFORE any workload moves. Its verdict
+    is recorded as a gate on the promotion whatever happened: tool, argv,
+    exit code, duration, and the ledger head the tool's own history table
+    reports (`head_known: false` and why, for a tool forge cannot read: a
+    head is never guessed). `forge gate list <env>` shows it, and a later
+    env can require it by name (`delivery_policy.required_gates`, passed to
+    its promotion with `--gate`). The gate is post-promote evidence: the
+    promotion is written before the apply, so this deploy's own gate is not
+    what its own required_gates judges.
+
+    Run only by a whole-env `forge env deploy` that applies something from
+    this machine; --target and --frontends-only leave the schema alone, and
+    an env its control plane converges alone refuses the declaration.
+    """
+    database: str
+    database_url: str
+    gate: str = "migrations"
+    timeout_seconds: int = 900
+
+    check:
+        regex.match(database_url, r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"), \
+            "MigrationStep.database_url '${database_url}' must be the NAME of a secret or environment variable (letters, digits, _), not the URL itself: the connection string carries a password and a step's declaration is recorded"
+        regex.match(gate, _REQUIRED_GATE_RE) and gate not in _RESERVED_GATE_NAMES, \
+            "MigrationStep.gate '${gate}' is not a usable gate name (letters, digits, . _ : / -, at most 64; health_gate, required_gates and approval_hook are the ledger's own)"
+        1 <= timeout_seconds <= 14400, "MigrationStep.timeout_seconds ${timeout_seconds} must be 1..14400"
+
+# ---------------------------------------------------------------------------
 # An API the project serves: its contract, proto or OpenAPI.
 # ---------------------------------------------------------------------------
 
@@ -7724,6 +7788,68 @@ schema VulnPolicy:
         len(exemptions) == len({_vuln_exemption_identity(e): 1 for e in exemptions}), \
             "VulnPolicy.exemptions names an advisory twice with the same scope (packages, artifacts, locations): ${[e.id for e in exemptions if len([x for x in exemptions if _vuln_exemption_identity(x) == _vuln_exemption_identity(e)]) > 1]}"
 
+_license_date_ok = lambda d: str -> bool {
+    _year = int(d[:4]) if regex.match(d, _DELIVERY_DATE_RE) else 0
+    _month = int(d[5:7]) if regex.match(d, _DELIVERY_DATE_RE) else 0
+    _day = int(d[8:]) if regex.match(d, _DELIVERY_DATE_RE) else 0
+    _leap = _year % 4 == 0 and (_year % 100 != 0 or _year % 400 == 0)
+    _days = [31, 29 if _leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    regex.match(d, _DELIVERY_DATE_RE) and 1 <= _month <= 12 and 1 <= _day <= (_days[_month - 1] if 1 <= _month <= 12 else 0)
+}
+
+schema LicenseExemption:
+    """One package accepted whatever its license: time-boxed, with its reason,
+    as a VulnExemption is.
+
+        forge.LicenseExemption {package = "pkg:pypi/psycopg2", reason = "LGPL, dynamically linked, unmodified", expires = "2027-06-30"}
+
+    `package` is a package name ("psycopg2") or a purl prefix
+    ("pkg:npm/left-pad", "pkg:golang/github.com/acme/"). An exemption past
+    `expires` stops applying.
+    """
+    package: str
+    reason: str
+    expires: str
+
+    check:
+        _vuln_scope_entry_ok(package), "LicenseExemption.package '${package}' is empty, space-padded or multi-line"
+        reason.strip() != "", "LicenseExemption '${package}' needs a reason: the license and the terms you use it under"
+        _license_date_ok(expires), \
+            "LicenseExemption '${package}'.expires '${expires}' must be a YYYY-MM-DD date: an exemption is time-boxed, it cannot be open-ended"
+
+schema LicensePolicy:
+    """The licenses what a release ships may carry, read from each shipping
+    artifact's SBOM at promote.
+
+        license_gate = forge.LicensePolicy {}                                   # go-licenses' categories
+        license_gate = forge.LicensePolicy {deny = ["AGPL-3.0", "SSPL-1.0"]}
+        license_gate = forge.LicensePolicy {allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC"]}
+
+    `allow`, when not empty, is the only licenses that pass; `deny` refuses
+    the licenses it names whatever `allow` says. With both empty, the licenses
+    go-licenses classifies forbidden (AGPL, the non-commercial Creative
+    Commons, ...) refuse and the restricted ones (GPL, LGPL, ...) warn. Names
+    are SPDX ids, compared without case and without -only / -or-later; an
+    expression (`MIT OR GPL-3.0`) passes when one choice does. A package whose
+    SBOM records no license is counted, never judged.
+
+    Declaring it is the opt-in: default mode `enforce`. forge judges it at the
+    promotion of an env with no control plane (`forge env deploy`, `forge env
+    promote`); an env that delivers through a control plane cannot declare it
+    yet, because no control plane judges it.
+    """
+    mode: ControlMode = "enforce"
+    allow: [str] = []
+    deny: [str] = []
+    exemptions: [LicenseExemption] = []
+
+    check:
+        all l in [*allow, *deny] { _vuln_scope_entry_ok(l) }, "LicensePolicy has an empty, space-padded or multi-line allow / deny entry"
+        len([l for l in allow if l in deny]) == 0, "LicensePolicy names ${[l for l in allow if l in deny]} in both allow and deny"
+        len(allow) == len({l: 1 for l in allow}) and len(deny) == len({l: 1 for l in deny}), "LicensePolicy names a license twice in allow or deny"
+        len(exemptions) == len({e.package: 1 for e in exemptions}), \
+            "LicensePolicy.exemptions names a package twice: ${[e.package for e in exemptions if len([x for x in exemptions if x.package == e.package]) > 1]}"
+
 schema BundleKinds:
     """Narrow what a bundle may contain, beyond the baseline.
 
@@ -7938,6 +8064,9 @@ schema DeliveryPolicy:
     # Your approval system, asked before a promotion is written. UNSET = none.
     # See ApprovalHook.
     approval_hook?: ApprovalHook
+    # The licenses what a release ships may carry. UNSET = no gate. See
+    # LicensePolicy.
+    license_gate?: LicensePolicy
 
     check:
         # An ENFORCING control cannot be satisfied when what it checks is never
@@ -7949,6 +8078,8 @@ schema DeliveryPolicy:
             "DeliveryPolicy: trusted_builder is \"enforce\" but provenance_sbom is \"off\": the builder is read from the provenance, which would not exist, so no artifact could pass. Set trusted_builder to \"audit\" or \"off\", or turn provenance_sbom on"
         provenance_sbom.mode != "off" or _delivery_vuln_gate_mode({provenance_sbom = provenance_sbom, vuln_gate = vuln_gate}) != "enforce", \
             "DeliveryPolicy: vuln_gate is \"enforce\" but provenance_sbom is \"off\": the gate scans the SBOM, which would not exist, so no release could pass. Set vuln_gate to \"audit\" or \"off\", or turn provenance_sbom on"
+        provenance_sbom.mode != "off" or not license_gate or license_gate.mode != "enforce", \
+            "DeliveryPolicy: license_gate is \"enforce\" but provenance_sbom is \"off\": the gate reads the SBOM, which would not exist, so no release could pass. Set license_gate to \"audit\" or \"off\", or turn provenance_sbom on"
 
 # signing / flux_verify resolved for where the env delivers: the declaration,
 # else `audit` with a control plane and `off` without one.
@@ -10575,6 +10706,10 @@ schema Bundle:
     # ORM read, for a database this env neither runs nor reaches. Nothing is
     # rendered for them. See Database.
     schema_only_databases: [Database] = []
+    # The project's own migration tool, run by `forge env deploy` before any
+    # workload of the env and recorded as a gate on the promotion. See
+    # MigrationStep.
+    migration_steps: [MigrationStep] = []
     # The APIs the project serves, each declared by its contract (forge.API:
     # proto or OpenAPI). Groundwork: validated and listed, nothing generated
     # from them yet. See API.
@@ -10911,6 +11046,14 @@ schema Bundle:
             "Bundle.schema_only_databases ${[d.name for d in schema_only_databases if not d.migrations]} declare no migrations: a schema-only database declares its schema, so set `migrations = forge.DatabaseMigrations {...}`"
         all d in schema_only_databases { regex.match(d.name, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") and len(d.name) <= 63 }, \
             "Bundle.schema_only_databases ${[d.name for d in schema_only_databases if not (regex.match(d.name, r'^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') and len(d.name) <= 63)]}: a database name is an RFC-1123 label of at most 63 characters (`forge db --db` names it)"
+        # A migration step names a database of this env that declares
+        # migrations under a tool other than forge's own migrator.
+        len(_unmigrated_steps(migration_steps, _schema_databases(databases, external_databases, schema_only_databases))) == 0, \
+            "Bundle.migration_steps ${_unmigrated_steps(migration_steps, _schema_databases(databases, external_databases, schema_only_databases))} name a database that declares no `migrations` with a driver other than forge: declare it on databases, external_databases or schema_only_databases with `migrations = forge.DatabaseMigrations {driver = ...}`; a step runs YOUR tool"
+        len(_duplicates([st.database for st in migration_steps])) == 0, \
+            "Bundle.migration_steps: a database is migrated by one step: ${_duplicates([st.database for st in migration_steps])}"
+        len(_duplicates([st.gate for st in migration_steps])) == 0, \
+            "Bundle.migration_steps: two steps record under one gate name: ${_duplicates([st.gate for st in migration_steps])}"
         # An API names itself uniquely, and the database it serves from is one
         # the env declares.
         len(_duplicates([a.name for a in apis])) == 0, \
@@ -11066,6 +11209,8 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
+        not delivery_policy or not control_plane or not delivery_policy.license_gate, \
+            "Bundle.delivery_policy declares license_gate, but this env delivers through a control_plane, which does not judge it yet: forge judges license_gate at the promotion of an env with no control plane. Remove it here, and run `forge security scan` in CI for the same verdict"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \

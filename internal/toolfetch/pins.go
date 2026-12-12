@@ -10,6 +10,13 @@ var Syft = fromPin(toolpins.Syft())
 // to `go install` (see Fetcher.Ensure).
 var Grype = fromPin(toolpins.Grype())
 
+// Cosign is the image signer forge pins (toolpins.Cosign): a cut signs and
+// attests the images it pushed with it, and a promote verifies them, for an
+// env whose delivery_policy.signing names a customer key or keyless Sigstore.
+// cosign publishes bare executables, not archives (AssetFormat), and no
+// windows/arm64 build: there forge falls back to `go install`.
+var Cosign = fromPin(toolpins.Cosign())
+
 // KCL is the KCL CLI forge pins (toolpins.KCL), the release of the KCL
 // runtime forge embeds. forge renders through that runtime, and runs the CLI
 // only to resolve a kcl.mod's git, OCI or registry dependencies
@@ -66,7 +73,7 @@ var LibKCL = Tool{
 
 // Tools is every tool this package pins, in the order `forge tools install`
 // lists them.
-func Tools() []Tool { return []Tool{Syft, Grype, KCL} }
+func Tools() []Tool { return []Tool{Syft, Grype, KCL, Cosign} }
 
 // Libraries are the native libraries this package pins: LibKCL. They install
 // like Tools (`forge tools install libkcl`), but are not executables, so
@@ -84,7 +91,7 @@ func FirstUseTools() []Tool { return []Tool{Syft, Grype} }
 // were made); this package only installs them.
 func fromPin(p toolpins.Tool) Tool {
 	t := Tool{
-		Name: p.Name, Version: p.Version, Repo: p.Repo, GoPackage: p.GoPackage, AssetPattern: p.ArchivePattern,
+		Name: p.Name, Version: p.Version, Repo: p.Repo, GoPackage: p.GoPackage, AssetPattern: p.ArchivePattern, AssetFormat: p.ArchiveFormat,
 		Checksums: map[string]string{}, BinaryChecksums: map[string]string{},
 	}
 	for _, a := range p.Archives {

@@ -1,11 +1,12 @@
 // Package toolpins is the single source of truth for the non-Go tools forge
 // installs as pinned upstream release binaries: syft (SBOM generation),
-// grype (vulnerability scanning) and kcl (the KCL CLI). For each one it records the name, the
+// grype (vulnerability scanning), kcl (the KCL CLI) and cosign (image
+// signing and verification). For each one it records the name, the
 // release version, where releases are published, and every release archive
 // forge has a sha256 for, per GOOS/GOARCH.
 //
 // forge itself installs these through its tool cache (`forge tools install
-// syft grype kcl`; syft and grype also on first use); this package is for everything else that
+// syft grype kcl cosign`; syft, grype and cosign also on first use); this package is for everything else that
 // must run the SAME binary forge pins — a worker image that scans SBOMs
 // forge uploaded (control-plane), a CI step, a Dockerfile generator:
 //
@@ -34,13 +35,17 @@ package toolpins
 import "strings"
 
 // The pinned versions, as release tags. They are also Syft().Version,
-// Grype().Version and KCL().Version.
+// Grype().Version, KCL().Version and Cosign().Version.
 const (
 	SyftVersion  = "v1.57.2"
 	GrypeVersion = "v0.122.1"
 	// KCLVersion is the KCL CLI release, the same tag as the kcl-lang.io
 	// runtime forge embeds (KCL releases its repositories in lockstep).
 	KCLVersion = "v0.13.3"
+	// CosignVersion is the newest cosign v2 release. v2 still writes the
+	// `sha256-<hex>.sig` / `.att` tags every v2 and v3 verifier reads (v3
+	// defaults to the new bundle format, which a v2 verifier cannot).
+	CosignVersion = "v2.6.6"
 )
 
 // DefaultBaseURL is where releases are published. ReleaseURL joins it with
@@ -61,6 +66,10 @@ const GoreleaserArchivePattern = "{name}_{bare_version}_{goos}_{goarch}.{format}
 const (
 	FormatTarGz = "tar.gz"
 	FormatZip   = "zip"
+	// FormatBinary is a release asset that IS the executable, not an
+	// archive holding it (cosign publishes `cosign-linux-amd64`). Its
+	// SHA256 and BinarySHA256 are the same value.
+	FormatBinary = "binary"
 )
 
 // Tool is one pinned upstream release.
@@ -86,8 +95,14 @@ type Tool struct {
 	// {version} the tag as written, {bare_version} the tag without its
 	// leading "v", {goos} and {goarch} the platform and {format} FormatTarGz
 	// or FormatZip. Archive.Name is already the rendered name; ArchiveName
-	// renders it for a platform forge pins no archive for.
+	// renders it for a platform forge pins no archive for. {exe} is ".exe"
+	// on Windows and "" elsewhere, for a release that names its bare
+	// executables (FormatBinary).
 	ArchivePattern string `json:"archive_pattern,omitempty"`
+	// ArchiveFormat is FormatBinary for a release whose assets are the
+	// executables themselves; "" is the default, FormatTarGz (FormatZip on
+	// Windows).
+	ArchiveFormat string `json:"archive_format,omitempty"`
 }
 
 // Archive is one release archive of a Tool, for one platform.
@@ -98,7 +113,7 @@ type Archive struct {
 	// Name is the release asset's file name:
 	// "grype_0.122.1_linux_amd64.tar.gz", "kcl-v0.13.3-linux-amd64.tar.gz".
 	Name string `json:"name"`
-	// Format is FormatTarGz or FormatZip.
+	// Format is FormatTarGz, FormatZip or FormatBinary.
 	Format string `json:"format"`
 	// SHA256 is the archive's sha256, lower-case hex, copied from the
 	// release's own checksums file.
@@ -127,6 +142,8 @@ type Archive struct {
 //     installer refuses an archive whose executable misses this value, and
 //     internal/toolfetch's TestPinnedBinaryChecksumsMatchTheirArchives
 //     (FORGE_TEST_TOOLFETCH_LIVE=1) re-derives every one from the release.
+//   - A FormatBinary asset is the executable: its BinarySHA256 is its
+//     SHA256, checked by `sha256sum <asset>` after the download.
 
 // Syft returns the pinned syft release.
 func Syft() Tool {
@@ -184,8 +201,33 @@ func KCL() Tool {
 	)
 }
 
+// Cosign returns the pinned cosign release (sigstore/cosign). Its assets are
+// the bare executables (FormatBinary, `cosign-<goos>-<goarch>[.exe]`), and it
+// publishes no windows/arm64 build: there forge falls back to `go install`.
+func Cosign() Tool {
+	t := Tool{
+		Name: "cosign", Version: CosignVersion, Repo: "sigstore/cosign", GoPackage: "github.com/sigstore/cosign/v2/cmd/cosign",
+		ArchivePattern: "{name}-{goos}-{goarch}{exe}", ArchiveFormat: FormatBinary,
+	}
+	return t.withArchives(
+		// Each row: GOOS, GOARCH, then the asset's sha256 from
+		// cosign_checksums.txt twice: the asset is the executable (see
+		// pinsHowTo). The pivkey-pkcs11key builds (cgo, for hardware keys)
+		// and the .deb/.rpm/.apk packages are not pinned.
+		"darwin", "amd64", "0e7ec41153e375c4c3a6f56d79553463ac5ddf4ba62fc43a577875e096686208", "0e7ec41153e375c4c3a6f56d79553463ac5ddf4ba62fc43a577875e096686208",
+		"darwin", "arm64", "0f2d189dcedbd5da8025072ab7ba27d76687164bf5f60ea3601050cc173363e4", "0f2d189dcedbd5da8025072ab7ba27d76687164bf5f60ea3601050cc173363e4",
+		"linux", "amd64", "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905", "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905",
+		"linux", "arm", "90676f488b430282b0665632a7d435165b661c91d643955715ce0df6653f6c1a", "90676f488b430282b0665632a7d435165b661c91d643955715ce0df6653f6c1a",
+		"linux", "arm64", "542d347f063b024a68bdf6f84927f5093b9684c843021a04b0ecdf2fef9e39d7", "542d347f063b024a68bdf6f84927f5093b9684c843021a04b0ecdf2fef9e39d7",
+		"linux", "ppc64le", "8c41f8c40a077635f5783db08197bb161b678f1dbdb77461edc84a9b553c7693", "8c41f8c40a077635f5783db08197bb161b678f1dbdb77461edc84a9b553c7693",
+		"linux", "riscv64", "2f11dc952f4d8dc89709c1f8740b2b12979009315397789953de9c291ed6ca22", "2f11dc952f4d8dc89709c1f8740b2b12979009315397789953de9c291ed6ca22",
+		"linux", "s390x", "e5ab033cdc3ae9890699a0f5d04836c6ddfe28c7c47d75674538833a6ac7bb53", "e5ab033cdc3ae9890699a0f5d04836c6ddfe28c7c47d75674538833a6ac7bb53",
+		"windows", "amd64", "6f0a35ed946e51204e695516bf5c5c16523e40cdc82845d30fbeb123dfc616ce", "6f0a35ed946e51204e695516bf5c5c16523e40cdc82845d30fbeb123dfc616ce",
+	)
+}
+
 // All returns every pinned tool, sorted by name.
-func All() []Tool { return []Tool{Grype(), KCL(), Syft()} }
+func All() []Tool { return []Tool{Cosign(), Grype(), KCL(), Syft()} }
 
 // Lookup returns the pinned tool named name.
 func Lookup(name string) (Tool, bool) {
@@ -247,6 +289,10 @@ func (t Tool) Binary(goos string) string { return binaryName(t.Name, goos) }
 // goos/goarch, whether or not forge pins one: t.ArchivePattern rendered, by
 // default goreleaser's <name>_<version without v>_<goos>_<goarch>.<tar.gz|zip>.
 func (t Tool) ArchiveName(goos, goarch string) string {
+	exe := ""
+	if goos == "windows" {
+		exe = ".exe"
+	}
 	pattern := t.ArchivePattern
 	if pattern == "" {
 		pattern = GoreleaserArchivePattern
@@ -257,11 +303,15 @@ func (t Tool) ArchiveName(goos, goarch string) string {
 		"{version}", t.Version,
 		"{goos}", goos,
 		"{goarch}", goarch,
-		"{format}", formatFor(goos),
+		"{format}", t.formatFor(goos),
+		"{exe}", exe,
 	).Replace(pattern)
 }
 
-func formatFor(goos string) string {
+func (t Tool) formatFor(goos string) string {
+	if t.ArchiveFormat == FormatBinary {
+		return FormatBinary
+	}
 	if goos == "windows" {
 		return FormatZip
 	}
@@ -290,7 +340,7 @@ func (t Tool) withArchives(quads ...string) Tool {
 		t.Archives = append(t.Archives, Archive{
 			GOOS: goos, GOARCH: goarch,
 			Name:         t.ArchiveName(goos, goarch),
-			Format:       formatFor(goos),
+			Format:       t.formatFor(goos),
 			SHA256:       quads[i+2],
 			BinarySHA256: quads[i+3],
 			Binary:       binaryName(t.Name, goos),

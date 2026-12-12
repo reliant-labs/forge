@@ -177,7 +177,7 @@ export function log(severity: "INFO" | "WARN" | "ERROR", body: string, attrs: Re
   queue.push({ timeUnixNano: `${Date.now()}000000`, severityNumber, severityText: severity,
     body: { stringValue: body }, attributes: kv(attrs) });
 }
-export function logError(body: string, err: unknown, group?: string) {
+export function logError(body: string, err: unknown, group: string) {
   const e = err instanceof Error ? err : new Error(String(err));
   log("ERROR", body, { "exception.type": e.name, "exception.message": e.message,
     "exception.stacktrace": e.stack, "error.group": group });
@@ -197,8 +197,14 @@ export async function flush(endpoint: string, headers: Record<string, string>) {
 ```
 
 `log("INFO", "product.signup_completed", {"event.name": "product.signup_completed", "product.plan": "pro"})`
-is a product event. A JavaScript `Error` built from a thrown string has the type
-`Error`, so the message joins the group key; pass `group` for a stable issue.
+is a product event. JavaScript `Error` is not treated as a generic error by
+forge: `exception.message` does **not** join its group key. Without an explicit
+group, the body, exception type and function (or scope) determine the issue;
+a fixed body can conflate unrelated `Error`s. This sender therefore requires
+`group`: use a meaningful failure identity such as `checkout.charge_failed`,
+not one group for all errors. A global handler can derive it from an application
+stack frame (see `observability/instrument/react-native`). Never use ids or
+user input in a group; stack-based groups may change across bundled releases.
 
 ## Verify, observed not assumed
 

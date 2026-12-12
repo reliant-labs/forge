@@ -39,9 +39,19 @@ resource["service.name"] = "mobile";
 resource["service.version"] = `${Application.nativeApplicationVersion}+${Application.nativeBuildVersion}`;
 resource["deployment.environment.name"] = "prod";
 
+function errorGroup(error: Error): string {
+  // Adapt this predicate to your bundle's stack format; verify on a release build.
+  const frame = error.stack?.split("\n").slice(1).find((line) =>
+    /(?:src\/|app\/|index\.android\.bundle|main\.jsbundle)/.test(line)
+    && !/node_modules\/|telemetry\./.test(line));
+  // No usable frame: retain the failure identity, not one blanket "js error" group.
+  // If messages contain ids or user input, replace this fallback with an app-owned
+  // classifier of known failures before shipping.
+  return `mobile.js:${error.name}:${frame?.trim() ?? error.message}`;
+}
 const previous = ErrorUtils.getGlobalHandler();
 ErrorUtils.setGlobalHandler((error, isFatal) => {
-  logError(isFatal ? "fatal js error" : "js error", error);
+  logError(isFatal ? "fatal js error" : "js error", error, errorGroup(error));
   void flush(RELAY, {});                                   // best effort before the app may die
   previous(error, isFatal);                                // keep React Native's own handling
 });
@@ -52,8 +62,11 @@ AppState.addEventListener("change", (state) => {
 setInterval(() => void flush(RELAY, {}), 15_000);
 ```
 
-The group key is the message, `exception.type` and the scope, so render-error
-boundaries should call `logError` with a fixed message and a `group`.
+The explicit `error.group` above separates failures by type and application
+frame, even though the log body is fixed. Verify that unrelated ordinary
+`Error`s produce different groups; `exception.message` alone does not separate
+them. Render-error boundaries should pass a meaningful failure-specific group
+to `logError`, not a blanket group for the whole boundary.
 Unhandled promise rejections do not reach `ErrorUtils` on every engine; wrap
 async entry points (`useEffect` bodies, event handlers) or report from your
 data layer's error callback.

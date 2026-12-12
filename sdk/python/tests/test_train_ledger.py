@@ -26,7 +26,8 @@ from .train_helpers import Telemetry
 
 ENV_KEYS = ("FORGE_RUN", "FORGE_ATTEMPT", "FORGE_RESTART_ATTEMPT", "RANK", "WORLD_SIZE", "LOCAL_RANK",
             "FORGE_CHECKPOINT_ROOT", "FORGE_CHECKPOINT_DIR", "FORGE_RESUME_FROM", "FORGE_ML_LEDGER",
-            "FORGE_ML_LEDGER_URL", "FORGE_ML_LEDGER_TOKEN_FILE", "FORGE_ML_LEDGER_TIMEOUT", "FORGE_INCARNATION")
+            "FORGE_ML_LEDGER_URL", "FORGE_ML_LEDGER_TOKEN_FILE", "FORGE_ML_LEDGER_TIMEOUT", "FORGE_INCARNATION",
+            "FORGE_RESUME_ATTEMPT", "FORGE_SKIP_DATA")
 
 
 @pytest.fixture(autouse=True)
@@ -307,6 +308,29 @@ def test_required_mode_never_falls_back(tel, tmp_path, ledger_env, monkeypatch):
     assert not (root / "published" / "step-1.json").exists() and not (root / "pending").exists()
 
 
+def test_rewind_boundary_survives_crash_with_published_ledger_records(tel, tmp_path, ledger_env, fake, monkeypatch):
+    a1 = tel.init(attempt=1, checkpoint_root=tmp_path)
+    a1.checkpoints.save(100, b"safe")
+    a1.checkpoints.save(300, b"discarded")
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(tmp_path / "published" / "step-100.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    a2 = tel.init(attempt=2, checkpoint_root=tmp_path)
+    assert a2.checkpoints.load() == b"safe"
+    # No replacement save before the crash. The discarded record left
+    # published/, and even a stale ledger answer (this fake still hands out
+    # step 300) must not resurrect the discarded timeline.
+    assert not (tmp_path / "published" / "step-300.json").exists()
+    assert (tmp_path / "orphaned" / "step-300.json").exists()
+    monkeypatch.delenv("FORGE_RESUME_FROM")
+    monkeypatch.delenv("FORGE_RESUME_ATTEMPT")
+    a3 = tel.init(attempt=3, checkpoint_root=tmp_path)
+    assert a3.checkpoints.load() == b"safe"
+    assert [c.step for c in a3.checkpoints.published()] == [100]
+    a3.checkpoints.save(250, b"replacement")
+    a4 = tel.init(attempt=4, checkpoint_root=tmp_path)
+    assert a4.checkpoints.load() == b"replacement"
+
+
 # -- resume bound to the run's own storage ---------------------------------------
 
 
@@ -384,6 +408,28 @@ def test_resume_override_outside_root_is_refused(tel, tmp_path, ledger_env, monk
         run.checkpoints.load()
 
 
+def test_a_rewind_boundary_outside_the_root_is_refused_and_changes_nothing(tel, tmp_path, ledger_env, monkeypatch,
+                                                                          caplog):
+    """A rewind's FORGE_RESUME_FROM must pass resume's root and integrity
+    checks before its boundary is recorded or anything orphaned: one outside
+    this run's root is refused, and published/ and rewinds/ stay as they
+    were."""
+    root = _root(tmp_path)
+    a1 = tel.init(attempt=1, checkpoint_root=root)
+    for step in (100, 200, 300):
+        a1.checkpoints.save(step, f"a1-{step}".encode())
+    saved = tel.init(attempt=1, checkpoint_root=tmp_path / "other").checkpoints.save(50, b"outside")
+    before = {p.name: p.read_bytes() for p in (root / "published").iterdir()}
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(saved.path / "manifest.json"))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    caplog.set_level(logging.WARNING, logger="reliant_forge.train")
+    store = tel.init(attempt=2, checkpoint_root=root).checkpoints
+    assert any("refusing the rewind's checkpoint" in r.message and "outside" in r.message for r in caplog.records)
+    assert {p.name: p.read_bytes() for p in (root / "published").iterdir()} == before
+    assert not (root / "rewinds").exists() and not (root / "orphaned").exists()
+    with pytest.raises(train.CheckpointError, match="manifest lies outside"):
+        store.latest_published()
+
 def test_explicit_checkpoint_with_shard_outside_root_is_refused(tel, tmp_path, ledger_env):
     run = tel.init(attempt=1, checkpoint_root=_root(tmp_path))
     saved = run.checkpoints.save(1, b"outside")
@@ -423,6 +469,44 @@ def test_resume_falls_back_past_a_corrupt_shard(tel, tmp_path, ledger_env, fake,
     ckpt = a2.checkpoints.latest_published()
     assert ckpt.step == 1 and a2.checkpoints.load() == b"old"
     assert sum("does not match its sha256" in r.message for r in caplog.records) == 2  # the ledger's and the record's
+
+
+@pytest.mark.parametrize("rewound_store_built", [True, False])
+def test_a_rewind_discards_later_checkpoints_for_every_later_attempt(tel, tmp_path, ledger_env, fake, monkeypatch,
+                                                                       rewound_store_built):
+    """ML remediation rewinds attempt 1 from step 300 to step 100 (a loss
+    spike at 150). The rewound attempt 2 crashes before it saves anything,
+    whether or not it got as far as building its store; attempt 3, the
+    rewind's env still mounted, resumes step 100 and never attempt 1's
+    discarded step 300, whose record is still on disk."""
+    root = _root(tmp_path)
+    a1 = tel.init(attempt=1, checkpoint_root=root)
+    for step in (100, 200, 300):
+        a1.checkpoints.save(step, f"a1-{step}".encode())
+    # RewindMlRun: the ledger fences attempt 1 and orphans its steps past 100.
+    with fake.ledger.lock:
+        for key in [k for k in fake.ledger.published if k[1] > 100]:
+            fake.ledger.orphaned.append(fake.ledger.published.pop(key))
+        fake.ledger.phase("run-uid")["superseded_below"] = 2
+    rec = json.loads((root / "published" / "step-100.json").read_text())
+    monkeypatch.setenv("FORGE_RESUME_FROM", str(root / rec["manifest"]))
+    monkeypatch.setenv("FORGE_RESUME_ATTEMPT", "2")
+    monkeypatch.setenv("FORGE_SKIP_DATA", "100:150")
+    if rewound_store_built:
+        a2 = tel.init(attempt=2, checkpoint_root=root)
+        assert a2.checkpoints.load() == b"a1-100"
+    else:
+        assert (root / "published" / "step-300.json").exists()
+    a3 = tel.init(attempt=3, checkpoint_root=root)
+    got = a3.checkpoints.latest_published()
+    assert (got.step, got.attempt) == (100, 1) and a3.checkpoints.load() == b"a1-100"
+    assert [c.step for c in a3.checkpoints.published()] == [100]
+    assert not (root / "published" / "step-300.json").exists()
+    # The discarded steps are free again: attempt 3 publishes its own step 200.
+    assert a3.checkpoints.save(200, b"a3-200").published
+    a4 = tel.init(attempt=4, checkpoint_root=root)
+    got = a4.checkpoints.latest_published()
+    assert (got.step, got.attempt) == (200, 3) and a4.checkpoints.load() == b"a3-200"
 
 
 def test_the_ledger_refuses_a_publish_outside_the_declared_root(tmp_path, fake):

@@ -198,11 +198,13 @@ func (s *Store) CutRelease(r release.Release) (created bool, err error) {
 			// the record is appended again with them filled in — never
 			// replaced — exactly as RecordReleaseMigrations backfills a
 			// manifest.
-			// Test evidence is backfilled by the same rule
-			// (release.BackfillTests).
+			// Test evidence and image signature records are
+			// backfilled by the same rule (release.BackfillTests,
+			// release.BackfillSignatures).
 			filled, sboms := release.BackfillSBOMs(existing, r)
 			filled, tests := release.BackfillTests(filled, r)
-			if sboms || tests {
+			filled, signatures := release.BackfillSignatures(filled, r)
+			if sboms || tests || signatures {
 				return appendRecord(s.path(releasesFile), filled)
 			}
 			return nil

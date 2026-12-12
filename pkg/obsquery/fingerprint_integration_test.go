@@ -447,3 +447,68 @@ func TestServerIssuesIncludeWarnServerFailuresOnClickHouse(t *testing.T) {
 func paramCtx(ctx context.Context, st obsquery.Stmt) context.Context {
 	return clickhouse.Context(ctx, clickhouse.WithParameters(clickhouse.Parameters(st.Params)))
 }
+
+// A crash reported with no severity is selected by the crash-aware filters and
+// by nothing frozen; an INFO record that carries an exception is not a crash.
+func TestCrashesWithoutSeverityOnClickHouse(t *testing.T) {
+	c := startClickHouse(t)
+	ctx := context.Background()
+	if err := c.Exec(ctx, `CREATE TABLE otel_logs (
+		Timestamp DateTime64(9), TraceId String, SeverityNumber UInt8, ServiceName LowCardinality(String), ScopeName String, Body String,
+		ResourceAttributes Map(LowCardinality(String), String), LogAttributes Map(LowCardinality(String), String)
+	) ENGINE = MergeTree ORDER BY Timestamp`); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 11, 11, 18, 15, 0, 0, time.UTC)
+	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(sev uint8, name string, res map[string]string, attrs ...string) {
+		m := map[string]string{"name": name}
+		for i := 0; i+1 < len(attrs); i += 2 {
+			m[attrs[i]] = attrs[i+1]
+		}
+		if err := batch.Append(base, "", sev, "corewake-android", "io.opentelemetry.crash", "", res, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := map[string]string{"deployment.environment.name": "prod"}
+	browser := map[string]string{"deployment.environment.name": "prod", "rum.sessionId": "s1"}
+	add(0, "app.crash", app, "event.name", "app.crash", "exception.type", "java.lang.IllegalStateException", "exception.message", "boom")
+	add(0, "no-severity-no-exception", app)
+	add(9, "info-with-exception", app, "exception.type", "java.io.IOException")
+	add(0, "browser-crash", browser, "exception.type", "TypeError")
+	add(17, "error", app, "exception.type", "x")
+	if err := batch.Send(); err != nil {
+		t.Fatal(err)
+	}
+	names := func(where string) string {
+		t.Helper()
+		rows, err := c.Query(ctx, "SELECT LogAttributes['name'] AS n FROM otel_logs WHERE "+where+" ORDER BY n")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, where)
+		}
+		defer rows.Close()
+		var got []string
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, n)
+		}
+		return strings.Join(got, ",")
+	}
+	for filter, want := range map[string]string{
+		obsquery.ServerErrorOrCrashFilterSQL:   "app.crash,error",
+		obsquery.ServerFailureOrCrashFilterSQL: "app.crash,error",
+		obsquery.IssueRecordOrCrashFilterSQL:   "app.crash,error",
+		obsquery.ServerErrorFilterSQL:          "error",
+		obsquery.IssueRecordFilterSQL:          "error",
+	} {
+		if got := names(filter); got != want {
+			t.Errorf("%s selects %s, want %s", filter, got, want)
+		}
+	}
+}

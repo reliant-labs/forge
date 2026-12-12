@@ -1,6 +1,7 @@
 package vulnpatch
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -121,6 +122,92 @@ func TestDenoMajorOnlyFixIsSkipped(t *testing.T) {
 	doc, _ := patch(t, root, []vulnscan.Finding{denoFinding("GHSA-c", "chalk", "2.4.2", "5.0.0")}, Options{}, nil, nil)
 	if doc.Summary.Skipped != 1 || !strings.Contains(doc.Findings[0].Reason, "major") {
 		t.Fatalf("%+v", doc.Findings)
+	}
+}
+
+func TestDenoDirectAndTransitiveVersions(t *testing.T) {
+	t.Parallel()
+	for _, format := range []string{"3", "5"} {
+		for _, rng := range []string{"^1.0.0", "~1.0.0"} {
+			for _, transitive := range []string{"2.0.0", "1.1.0", "1.0.1"} {
+				t.Run(format+"/"+rng+"/"+transitive, func(t *testing.T) {
+					body := fmt.Sprintf(`"specifiers":{"npm:foo@%s":"1.0.0"},"npm":{"foo@1.0.0":{},"foo@%s":{}}`, rng, transitive)
+					if format == "3" {
+						body = `"packages":{` + strings.Replace(body, `:"1.0.0"`, `:"npm:foo@1.0.0"`, 1) + `}`
+					}
+					root := writeTree(t, map[string]string{
+						"edge/deno.lock": `{"version":"` + format + `",` + body + `}`,
+						"edge/deno.json": fmt.Sprintf(`{"imports":{"foo":"npm:foo@%s"}}`, rng),
+					})
+					f := denoFinding("GHSA-foo", "foo", transitive, transitive[:len(transitive)-1]+"2")
+					doc, fr := patch(t, root, []vulnscan.Finding{f}, Options{}, nil, nil)
+					wantCmds(t, fr)
+					if doc.Summary.Skipped != 1 || !strings.Contains(doc.Findings[0].Reason, "transitive in edge/deno.lock") {
+						t.Fatalf("transitive copy: %+v", doc.Findings)
+					}
+					f.Package.Version, f.FixedIn = "1.0.0", []string{"1.0.2"}
+					doc, fr = patch(t, root, []vulnscan.Finding{f}, Options{}, nil, nil)
+					wantCmds(t, fr, "edge: deno add npm:foo@"+rng[:1]+"1.0.2")
+					if doc.Summary.Bumped != 1 {
+						t.Fatalf("direct copy: %+v", doc.Findings)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestDenoUnrecordedRangeResolutionIsSkipped(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"edge/deno.lock": `{"version":"5","npm":{"foo@1.0.0":{},"foo@2.0.0":{}}}`,
+		"edge/deno.json": `{"imports":{"foo":"npm:foo@^1.0.0"}}`,
+	})
+	doc, fr := patch(t, root, []vulnscan.Finding{denoFinding("GHSA-foo", "foo", "2.0.0", "2.0.1")}, Options{}, nil, nil)
+	wantCmds(t, fr)
+	if doc.Summary.Skipped != 1 || !strings.Contains(doc.Findings[0].Reason, "direct resolution cannot be established") {
+		t.Fatalf("%+v", doc.Findings)
+	}
+}
+
+func TestDenoMixedProjectsAndLocations(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"transitive", "inline"} {
+		for _, locations := range []string{"both", "direct", "unsupported", "none", "missing"} {
+			t.Run(kind+"/"+locations, func(t *testing.T) {
+				files := map[string]string{
+					"edge/deno.lock": denoLockV5, "edge/deno.json": denoJSON,
+					"other/deno.lock": denoLockV5,
+				}
+				if kind == "transitive" {
+					files["other/deno.json"] = `{"imports":{"chalk":"npm:chalk@2.4.2"}}`
+				}
+				root := writeTree(t, files)
+				f := denoFinding("GHSA-l", "lodash", "4.17.20", "4.17.21")
+				switch locations {
+				case "both":
+					f.Locations = []string{"/edge/deno.lock", "other/deno.lock"}
+				case "unsupported":
+					f.Locations = []string{"/other/deno.lock"}
+				case "none":
+					f.Locations = nil
+				case "missing":
+					f.Locations = []string{"/missing/deno.lock"}
+				}
+				doc, fr := patch(t, root, []vulnscan.Finding{f}, Options{}, nil, nil)
+				if locations == "direct" {
+					wantCmds(t, fr, "edge: deno add npm:lodash@^4.17.21")
+					if doc.Summary.Bumped != 1 || strings.Join(doc.Findings[0].Manifests, ",") != "edge/deno.json,edge/deno.lock" {
+						t.Fatalf("%+v", doc.Findings)
+					}
+					return
+				}
+				wantCmds(t, fr)
+				if doc.Summary.Skipped != 1 || (locations != "missing" && !strings.Contains(doc.Findings[0].Reason, "other/deno.lock")) {
+					t.Fatalf("%+v", doc.Findings)
+				}
+			})
+		}
 	}
 }
 

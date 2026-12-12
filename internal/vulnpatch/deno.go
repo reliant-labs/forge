@@ -50,6 +50,8 @@ type denoLock struct {
 	// imports are deno.json's npm imports: package name -> the range
 	// written after "npm:<name>@" ("4.17.20", "^4.17.20", "").
 	imports map[string]string
+	// specifiers maps npm import specifiers to their resolved versions.
+	specifiers map[string]string
 	// config is the deno.json beside it, relative to the tree; "" when none
 	// (or a deno.jsonc, which is not read).
 	config string
@@ -63,15 +65,20 @@ func readDenoLock(root, abs string) (*denoLock, error) {
 		return nil, err
 	}
 	var doc struct {
-		NPM      map[string]json.RawMessage `json:"npm"`
-		Packages struct {
-			NPM map[string]json.RawMessage `json:"npm"`
+		NPM        map[string]json.RawMessage `json:"npm"`
+		Specifiers map[string]string          `json:"specifiers"`
+		Packages   struct {
+			NPM        map[string]json.RawMessage `json:"npm"`
+			Specifiers map[string]string          `json:"specifiers"`
 		} `json:"packages"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
-	dl := &denoLock{rel: relTo(root, abs), abs: abs, dir: filepath.Dir(abs), npm: map[string][]string{}, imports: map[string]string{}}
+	dl := &denoLock{rel: relTo(root, abs), abs: abs, dir: filepath.Dir(abs), npm: map[string][]string{}, imports: map[string]string{}, specifiers: doc.Specifiers}
+	if dl.specifiers == nil {
+		dl.specifiers = doc.Packages.Specifiers
+	}
 	for key := range doc.NPM {
 		dl.addNPM(key)
 	}
@@ -178,8 +185,17 @@ func (p *Plan) resolveDeno(r *Result, f vulnscan.Finding, idx *index, opts Optio
 		return
 	}
 	var direct []*denoLock
-	var transitive, inline []string
+	var unsupported []string
 	for _, d := range idx.deno {
+		if len(f.Locations) > 0 {
+			matches := false
+			for _, loc := range f.Locations {
+				matches = matches || strings.TrimPrefix(filepath.ToSlash(loc), "/") == d.rel
+			}
+			if !matches {
+				continue
+			}
+		}
 		pinned := false
 		for _, v := range d.npm[name] {
 			pinned = pinned || v == version
@@ -189,20 +205,17 @@ func (p *Plan) resolveDeno(r *Result, f vulnscan.Finding, idx *index, opts Optio
 		}
 		rng, imported := d.imports[name]
 		switch {
-		case imported && (rng == "" || rangeAdmitsInstalled(rng, version)):
+		case imported && d.resolvesImport(name, rng, version):
 			direct = append(direct, d)
 		case d.config == "":
-			inline = append(inline, d.rel)
+			unsupported = append(unsupported, fmt.Sprintf("%s has no deno.json beside it to import %s through: an inline npm: import is an edit of the code", d.rel, name))
 		default:
-			transitive = append(transitive, d.rel)
+			unsupported = append(unsupported, fmt.Sprintf("%s %s is transitive in %s (or its direct resolution cannot be established): Deno honours no override of a transitive npm package, so bump the dependency that pulls it in", name, version, d.rel))
 		}
 	}
 	switch {
-	case len(direct) == 0 && len(transitive) > 0:
-		r.Reason = fmt.Sprintf("%s %s is transitive in %s: Deno honours no override of a transitive npm package, so bump the dependency that pulls it in", name, version, strings.Join(transitive, ", "))
-		return
-	case len(direct) == 0 && len(inline) > 0:
-		r.Reason = fmt.Sprintf("%s has no deno.json beside it to import %s through: an inline npm: import is an edit of the code", strings.Join(inline, ", "), name)
+	case len(unsupported) > 0:
+		r.Reason = strings.Join(unsupported, "; ")
 		return
 	case len(direct) == 0:
 		r.Reason = fmt.Sprintf("no deno.lock in the tree pins %s at %s", name, version)
@@ -225,18 +238,26 @@ func (p *Plan) resolveDeno(r *Result, f vulnscan.Finding, idx *index, opts Optio
 	r.Status, r.Reason = StatusBumped, ""
 }
 
-// rangeAdmitsInstalled reports whether the import's range is the one the
-// installed version came from, as far as its leading version says: an
-// exact pin must equal it; a ^ or ~ range must not start above it.
-func rangeAdmitsInstalled(rng, installed string) bool {
-	op, v := rangeOperator(rng)
-	if op == "" && !looksVersion(v) {
-		return true // a dist-tag or an unusual range: deno resolved it
+// resolvesImport uses the lock's actual resolution, not just range membership:
+// even two versions within the same range can be direct and transitive copies.
+func (d *denoLock) resolvesImport(name, rng, installed string) bool {
+	spec := "npm:" + name
+	if rng != "" {
+		spec += "@" + rng
 	}
-	if op == "" {
-		return v == installed
+	if resolved, ok := d.specifiers[spec]; ok {
+		// Format 3 uses npm:name@version; later formats use just version.
+		if n, v, ok := parseNPMSpecifier(resolved); ok {
+			if n != name {
+				return false
+			}
+			resolved = v
+		}
+		return strings.SplitN(resolved, "_", 2)[0] == installed
 	}
-	return compareVersions(v, installed) <= 0
+	// Without a recorded resolution only an exact pin proves which copy
+	// is direct. Tags, partial versions and ranges are ambiguous.
+	return looksVersion(rng) && rng == installed
 }
 
 // rangeOperator splits "^4.17.20" into "^" and "4.17.20".

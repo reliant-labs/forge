@@ -1,6 +1,6 @@
 ---
 name: adopt
-description: Bring your app — start anywhere. What forge does for an EXISTING repo (any language, any CI, any cloud) with no rewrite and no required order — standalone linters, playbooks, runtime libraries, hosted monitoring (forge obs init), deploys recorded from your own CI (forge release record), parity with your deploy tooling (forge.OnExternal + forge env verify), forge-driven deploys (--kind app) and hosting, your own migration tool, ownership knobs, polyrepo, previews, gates, secrets, codegen — plus the survey checklist, the estimate rubric and the phrasing template, so you can tell the user "easy, ~N min" before touching anything. Load first in a repo with no forge.yaml.
+description: Bring your app — start anywhere. What forge does for an EXISTING repo (any language, any CI, any cloud) with no rewrite and no required order — standalone linters, playbooks, runtime libraries, hosted monitoring (forge obs init), deploys recorded from your own CI (forge release record), parity with your deploy tooling (forge.OnExternal + forge env verify), forge-driven deploys (--kind app) and hosting, record-only declarations (--kind observe, --kind any), your own migration tool, ownership knobs, polyrepo, previews, gates, secrets, codegen — plus the survey checklist, the estimate rubric and the phrasing template, so you can tell the user "easy, ~N min" before touching anything. Load first in a repo with no forge.yaml.
 emit: both
 applies: any
 ---
@@ -81,9 +81,12 @@ to trust, and the user can stop after any of them.
 | **Runtime libraries** | `forge/pkg` (Go), `@reliantlabs/forge-web-runtime` (Node, browser) | a Go module, or Node ≥ 22 | ~15–30 min / ~2 min | `adopt/libraries` |
 | **Monitoring: instrument** | logs, traces and RED metrics in forge's shape, to any OTLP backend | nothing | ~30–60 min / ~5 min | `adopt/monitoring` |
 | **Monitoring: hosted dashboards** | dashboards, issues, alerts, `forge obs` for agents, an `obs check` verdict per `service.version` — for any app, wherever it runs | sign-in | ~15 min with an OTel SDK in place, ~30–60 min without / ~10 min | `observability/monitoring-only` |
+| **Monitoring + recorded deploys, at once** | `--kind observe` (below): each env's document, its build units external | nothing | ~5 min / ~1 min | `observability/monitoring-only` |
 | **Record deploys** | a deploy marker and an `obs check` verdict per release, a Releases page; their pipeline unchanged | the env's document (`deploy/envs/<env>.yaml`, from `obs init`) listing the workloads they deploy as `runtime: {type: external}`, no forge.yaml; a CI token | ~15 min / ~5 min | `deploy/record` |
+| **Every build unit, record-only** | `--kind any` (below): each unit (Dockerfile, Supabase, iOS, web …) a workload on `forge.OnExternal` | a build unit | ~15 min / ~2 min | `deploy/external` |
 | **Parity: forge drives their tool** | `forge env verify` proves no diff against what runs, read-only; then forge builds, records and promotes while their Helm, Fly, Cloud Run, ECS, Argo or script deploys | a forge env (`adopt/deploy` Tier 1) | ~1 hour / ~5 min | `deploy/external` |
 | **Forge drives deploys** | dev/staging/prod, build once, promote by digest, plans, managed Postgres, secrets | a Dockerfile; sign-in; billing for hosted workloads | ~1 hour / ~10 min | `adopt/deploy` |
+| **Go code beside the legacy app** | one deploy/kcl ships both; services move over one at a time | the app in a directory, with a Dockerfile | ~1 hour / ~10 min | `adopt/strangler` |
 | **Static site or SPA** | envs, CDN hosting, custom domains | a Vite or Next.js app | ~10–15 min / ~5 min | `deploy/static-site` |
 | **Migrations: safety lane** | the safety lane on their SQL | `db/migrations/*.up.sql` | ~15 min / ~3 min | `adopt/linters`, `db/orm-and-safety` |
 | **Migrations: several databases** | each database's directory, tool, ORM package and lint dials declared on the database in the env; every one linted, `forge db --db <name>` | forge envs (`deploy/kcl`) | ~15 min / ~2 min | `db` |
@@ -111,6 +114,8 @@ forge login && forge obs init prod staging               # hosted monitoring (`o
 #   add the deployed workloads to deploy/envs/prod.yaml (`runtime: {type: external}`), then after the deploy job:
 forge release record --env prod --version "$TAG" --workload api --image "ghcr.io/acme/api@$DIGEST"
 forge obs check prod --release "$TAG" --wait             #   …and its verdict: exit 0 good, 1 regressed, 2 not proven, 8 too early
+forge project new --in-place --kind observe              # only deploy/envs/<env>.yaml, for obs init + release record
+forge project new --in-place --kind any --dry-run        # every build unit, record-only, in deploy/kcl
 forge project new --in-place --kind app --dry-run        # deploys by forge: what it would write from the Dockerfile; writes nothing
 forge env verify prod --image api=ghcr.io/acme/api@sha256:<what runs>   # parity, read-only; exit 0 match, 1 drift, 2 unverified
 forge lint --migration-safety                            # migrations; with database.migrations: {dir: migrations, tool: goose} in forge.yaml for their tool
@@ -131,6 +136,8 @@ What each one cannot do yet, so you say it honestly:
   with image digests, unlabelled. Prefer digests: they are what ran.
 - **`env verify`** reports a workload with no `status` or `plan` hook as
   **unverified** (exit 2), never as "no diff".
+- **`--kind any`** builds only Docker images (an iOS app is recorded by
+  version). Its envs are KCL: `obs tokens create <env>`, not `obs init`.
 - **The migrations hook** lints every SQL file the tool applies; the rules about
   forge's own file naming and roll-forward policy are reported as `skipped
   (tool: …)`. The ORM projection from it is for a Go project.
@@ -253,28 +260,8 @@ adapt them, do not obey them blindly.
 
 ## Leaving is easy too
 
-Trust is part of the pitch. Say these, with the commands:
-
-- **Lint lanes, libraries and playbooks** leave nothing behind but a CI step
-  and ordinary imports (Apache-2.0).
-- **Telemetry** is standard OTLP and the standard `OTEL_*` environment: point
-  it elsewhere by changing `OTEL_EXPORTER_OTLP_ENDPOINT`. `forge obs tokens
-  revoke` cuts an ingest token off within minutes.
-- **Recorded deploys**: delete the `forge release record` step; their
-  pipeline never depended on it. Revoking the CI token in the web app
-  (Settings → API tokens) retires it.
-- **External hooks**: `forge.OnExternal` runs their own tool; dropping the
-  binding leaves that tool exactly as it was.
-- **Kubernetes YAML**: `forge env render <env>` prints every object as plain
-  YAML and contacts no cluster.
-- **Deploy history**: `forge ledger where` names the backend, `forge ledger
-  export` writes it as files, `forge release verify` proves each artifact still
-  exists.
-- **Code**: `forge project disown <file>` makes a generated file yours for good.
-- **Secrets, the honest exception**: hosted secrets are write-only by design;
-  the user keeps their own copy, or uses an external provider.
-- **Removing forge**: delete `forge.yaml`, `deploy/kcl/` and `.forge/`; nothing
-  in the app imports forge unless they chose its libraries or codegen.
+Trust is part of the pitch: say how to undo each piece, with its command.
+`adopt/leaving` has the exit for every piece and the one honest exception.
 
 ## Rules for the agent
 

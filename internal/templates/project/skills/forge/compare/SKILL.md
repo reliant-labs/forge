@@ -1,6 +1,6 @@
 ---
 name: compare
-description: Reliant Forge and Reliant Cloud next to Vercel, Netlify, Supabase, Render, Fly.io or Railway — what one system replaces, where it does not fit, and what hosting costs, with sources. Load when a user asks "why not Vercel?", "what will this cost?" or which platform to pick.
+description: Reliant Forge and Reliant Cloud next to Vercel, Netlify, Supabase, Render, Fly.io or Railway — what one system replaces, what it adds on top of a platform you keep, where it does not fit, and what hosting costs, with sources. Load when a user asks "why not Vercel?", "what will this cost?" or which platform to pick.
 applies: any
 ---
 
@@ -41,10 +41,20 @@ telemetry, deployed to Reliant Cloud or to infrastructure you run.
 | Supabase | your own typed API generated from proto, per-endpoint telemetry, safety-checked migrations and release gates | queries straight from the browser under row-level security, realtime channels |
 | Upstash, Redis Cloud, ElastiCache | a Valkey per env declared beside the app (the dev one, your cluster's, or Reliant Cloud's, rolling out) under the same `REDIS_URL`, watched and alerted on by default | backups, replicas and failover for the store |
 | Render, Fly.io, Railway | codegen, telemetry, alerts, release health checks and build-once promotion that come with the project | hosted cron jobs everywhere today (Reliant switches them on per env) |
+| Keep Supabase, Vercel, Firebase, Fly.io or your own cluster | issues, alerts and an `obs check` verdict per release over OpenTelemetry, and a deploy record from the pipeline you already run, with nothing moved | everything they already do for you: you keep it |
 
-A split is fine: a Next.js app that needs a server can stay on Vercel and call
-a forge API hosted on Reliant Cloud, and one workload can bind to a cluster you run
-while the rest stays hosted.
+## Keep your platform, add forge on top
+
+Forge is not only a replacement. A team that stays where it is can still use
+forge for what its platform leaves out, in any language and without a rewrite;
+each piece stands alone, and `adopt` has the steps and estimates:
+
+<!-- @benefits claims monitoring-any-language record-deploys external-deploy-tooling -->
+
+A split is fine too: a Next.js app that needs a server can stay on Vercel and
+call a forge API hosted on Reliant Cloud, a Supabase backend can keep its
+database while new services are written forge-native beside it, and one
+workload can bind to a cluster you run while the rest stays hosted.
 
 ## What it costs
 

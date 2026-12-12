@@ -210,10 +210,11 @@ func runSecurityScan(ctx context.Context, out, errOut io.Writer, deps securitySc
 	rep := &securityreport.Report{Schema: securityreport.Schema, Dir: dir, GeneratedAt: now.UTC()}
 
 	var cfg *config.ProjectConfig
-	if _, err := os.Stat(filepath.Join(abs, config.ProjectConfigFile)); err == nil {
-		if cfg, err = config.LoadProjectDir(abs); err != nil {
-			rep.Notes = append(rep.Notes, fmt.Sprintf("%s did not load, so its exemptions and license policy are not applied: %v", config.ProjectConfigFile, err))
-			cfg = nil
+	var policyErr error
+	if _, err := os.Stat(filepath.Join(abs, config.ProjectConfigFile)); !os.IsNotExist(err) {
+		cfg, policyErr = config.LoadProjectDir(abs)
+		if policyErr != nil {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("%s did not load: %v", config.ProjectConfigFile, policyErr))
 		}
 	}
 
@@ -224,7 +225,7 @@ func runSecurityScan(ctx context.Context, out, errOut io.Writer, deps securitySc
 		rep.Coverage.Licenses.ScannerCoverage = skipped
 		rep.Coverage.Actions.ScannerCoverage = skipped
 	}
-	run := &securityScanRun{deps: deps, errOut: errOut, rep: rep, cfg: cfg, abs: abs, dir: dir, skip: skip, opts: opts, now: now}
+	run := &securityScanRun{deps: deps, errOut: errOut, rep: rep, cfg: cfg, policyErr: policyErr, abs: abs, dir: dir, skip: skip, opts: opts, now: now}
 	if rep.Coverage.SBOM.Status != securityreport.StatusSkipped {
 		run.sbom(ctx)
 	}
@@ -254,15 +255,16 @@ func runSecurityScan(ctx context.Context, out, errOut io.Writer, deps securitySc
 
 // securityScanRun is one scan: its inputs, and the report it fills.
 type securityScanRun struct {
-	deps   securityScanDeps
-	errOut io.Writer
-	rep    *securityreport.Report
-	cfg    *config.ProjectConfig
-	abs    string // the tree, absolute
-	dir    string // the tree as the caller named it
-	skip   map[string]bool
-	opts   securityScanOptions
-	now    time.Time
+	deps      securityScanDeps
+	errOut    io.Writer
+	rep       *securityreport.Report
+	cfg       *config.ProjectConfig
+	policyErr error  // a present but unreadable/invalid policy cannot use defaults
+	abs       string // the tree, absolute
+	dir       string // the tree as the caller named it
+	skip      map[string]bool
+	opts      securityScanOptions
+	now       time.Time
 }
 
 // sbom describes the tree with syft, then runs each judgement that reads
@@ -316,12 +318,16 @@ func (r *securityScanRun) sbom(ctx context.Context) {
 
 	if skip[securityScanVulns] {
 		rep.Coverage.Vulnerabilities = securityreport.ScannerCoverage{Status: securityreport.StatusSkipped, Reason: "--skip"}
+	} else if r.policyErr != nil {
+		rep.Coverage.Vulnerabilities = securityreport.ScannerCoverage{Status: securityreport.StatusNotRun, Reason: r.policyErr.Error()}
 	} else {
 		r.vulns(ctx, sbom)
 	}
 
 	if skip[securityScanLicenses] {
 		rep.Coverage.Licenses.ScannerCoverage = securityreport.ScannerCoverage{Status: securityreport.StatusSkipped, Reason: "--skip"}
+	} else if r.policyErr != nil {
+		rep.Coverage.Licenses.ScannerCoverage = securityreport.ScannerCoverage{Status: securityreport.StatusNotRun, Reason: r.policyErr.Error()}
 	} else {
 		findings, cov, notes := securityreport.LicenseFindings(components, securityLicensePolicy(cfg), now)
 		rep.Coverage.Licenses = cov

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The license gate: what an env's delivery policy declares about the
@@ -83,12 +84,13 @@ func (g ShapeLicenseGate) validate() error {
 	}
 	seen := map[string]bool{}
 	for _, e := range g.Exemptions {
+		_, dateErr := time.Parse(time.DateOnly, e.Expires)
 		switch {
 		case strings.TrimSpace(e.Package) == "":
 			return bad("exemption names no package")
 		case strings.TrimSpace(e.Reason) == "":
 			return bad("exemption of %s has no reason", e.Package)
-		case !deliveryDateRE.MatchString(e.Expires):
+		case !deliveryDateRE.MatchString(e.Expires) || dateErr != nil:
 			return bad("exemption of %s expires %q (expected YYYY-MM-DD): an exemption is time-boxed", e.Package, e.Expires)
 		case seen[e.Package]:
 			return bad("exempts %s twice", e.Package)

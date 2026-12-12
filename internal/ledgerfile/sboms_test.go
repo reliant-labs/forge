@@ -378,3 +378,42 @@ func TestRecordReleaseSBOM(t *testing.T) {
 		t.Fatalf("SBOM = %+v", got.Artifacts[api].SBOM)
 	}
 }
+
+// An image signature record is evidence, backfilled by the same rule: a
+// re-cut that signed fills a record that has none (or only "unsigned"), and
+// never replaces a signed one.
+func TestCutReleaseBackfillsSignatureButNeverReplaces(t *testing.T) {
+	t.Parallel()
+	s := openTest(t)
+	const api = "ghcr.io/acme/api"
+	withSig := func(ref *release.SignatureRef) release.Release {
+		r := ociRelease("v1.0.0")
+		a := r.Artifacts[api]
+		a.Signature = ref
+		r.Artifacts[api] = a
+		return r
+	}
+	signed := func(tag string) *release.SignatureRef {
+		return &release.SignatureRef{Status: release.SignatureStatusSigned, Key: release.SigningKeyKeyless, Signatures: []string{api + ":" + tag + ".sig"}}
+	}
+	if _, err := s.CutRelease(withSig(&release.SignatureRef{Status: release.SignatureStatusUnsigned, Reason: "no OIDC token"})); err != nil {
+		t.Fatal(err)
+	}
+	if created, err := s.CutRelease(withSig(signed("first"))); err != nil || created {
+		t.Fatalf("re-cut that signed: created=%v err=%v (want a retry)", created, err)
+	}
+	got, err := s.Release("v1.0.0")
+	if err != nil || !got.Artifacts[api].Signature.Signed() {
+		t.Fatalf("signature not backfilled: %+v, %v", got.Artifacts[api].Signature, err)
+	}
+	if _, err := s.CutRelease(withSig(signed("second"))); err != nil {
+		t.Fatalf("re-cut with another signature: %v", err)
+	}
+	got, _ = s.Release("v1.0.0")
+	if sigs := got.Artifacts[api].Signature.Signatures; len(sigs) != 1 || !strings.HasSuffix(sigs[0], "first.sig") {
+		t.Fatalf("the recorded signature was replaced: %v", sigs)
+	}
+	if n := releaseLines(t, s); n != 2 {
+		t.Fatalf("%d release lines, want 2: the cut and one backfill", n)
+	}
+}

@@ -242,14 +242,12 @@ durable answer is an exemption.
 
 ## Fixing findings: `forge vuln patch`
 
-`forge vuln patch <env|dir>` bumps each vulnerable Go and npm/pnpm/yarn dependency
-to the lowest version that fixes it inside its major, with the ecosystem's own tool,
-moves a base image's `FROM` for an OS package and raises the Go toolchain for a
-standard-library finding;
-`--verify` runs your gate (`vuln.patch.verify` in forge.yaml) and rescans; `--pr`
+`forge vuln patch <env|dir>` bumps each vulnerable dependency to the lowest version
+that fixes it inside its major, with the ecosystem's own tool: Go, npm/pnpm/yarn,
+PyPI, a base image's `FROM` for an OS package, the Go toolchain, a GitHub Action's
+`uses:` ref. `--verify` runs your gate (`vuln.patch.verify`) and rescans; `--pr`
 opens the pull request. Exit 0 patched, 1 a bump or the verification failed, 2
-nothing deterministic to do, 4 refused. Ecosystems, what is skipped, the verify
-command and every flag: `vuln/patch`.
+nothing deterministic to do, 4 refused. Ecosystems, skips, flags: `vuln/patch`.
 
 ## Deploys your own CI does
 

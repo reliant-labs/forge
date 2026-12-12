@@ -26,9 +26,12 @@ func TestLicenseGateCanonicalAndValidate(t *testing.T) {
 		"allow and deny": func(g *ShapeLicenseGate) { g.Allow = []string{"AGPL-3.0"} },
 		"padded":         func(g *ShapeLicenseGate) { g.Deny = []string{" MIT"} },
 		"no reason":      func(g *ShapeLicenseGate) { g.Exemptions = []ShapeLicenseExempt{{Package: "a", Expires: "2027-01-01"}} },
-		"open-ended":     func(g *ShapeLicenseGate) { g.Exemptions = []ShapeLicenseExempt{{Package: "a", Reason: "r"}} },
-		"twice":          func(g *ShapeLicenseGate) { g.Exemptions = append(g.Exemptions, g.Exemptions[0]) },
-		"empty package":  func(g *ShapeLicenseGate) { g.Exemptions = []ShapeLicenseExempt{{Reason: "r", Expires: "2027-01-01"}} },
+		"impossible date": func(g *ShapeLicenseGate) {
+			g.Exemptions = []ShapeLicenseExempt{{Package: "a", Reason: "r", Expires: "2027-02-31"}}
+		},
+		"open-ended":    func(g *ShapeLicenseGate) { g.Exemptions = []ShapeLicenseExempt{{Package: "a", Reason: "r"}} },
+		"twice":         func(g *ShapeLicenseGate) { g.Exemptions = append(g.Exemptions, g.Exemptions[0]) },
+		"empty package": func(g *ShapeLicenseGate) { g.Exemptions = []ShapeLicenseExempt{{Reason: "r", Expires: "2027-01-01"}} },
 	} {
 		q := p
 		g := *p.LicenseGate

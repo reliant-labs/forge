@@ -34,6 +34,19 @@ func judgeLicense(t *testing.T, gate release.ShapeLicenseGate, rel *release.Rele
 	return g, out.String(), err
 }
 
+func TestLicenseGatePolicyRejectsInvalidExpiry(t *testing.T) {
+	for _, expires := range []string{"2027-02-31", ""} {
+		g := release.ShapeLicenseGate{Mode: release.DeliveryEnforce, Exemptions: []release.ShapeLicenseExempt{{Package: "ghostscript-wrapper", Reason: "accepted", Expires: expires}}}
+		if p := licenseGatePolicy(g); len(p.Exceptions) != 0 {
+			t.Fatalf("invalid expiry %q became an exception: %+v", expires, p.Exceptions)
+		}
+		_, _, err := judgeLicense(t, g, sbomRelease(true))
+		if got := licenseRefusal(t, err); got != reasonLicenseGateBlocked {
+			t.Fatalf("invalid expiry %q bypassed enforcement: %s", expires, got)
+		}
+	}
+}
+
 func licenseRefusal(t *testing.T, err error) string {
 	t.Helper()
 	var refused *promoteRefusedError

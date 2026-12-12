@@ -128,12 +128,13 @@ run.close()
 
 ### Identity
 
-| Value                  | From (first wins)                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ml.run.id`            | `init(run_id=)`, `FORGE_RUN` (the JobSet uid), else a generated id with a warning (an untracked run cannot be joined to its JobSet)                           |
-| `ml.attempt` (1-based) | `init(attempt=)`, `FORGE_ATTEMPT`, `FORGE_RESTART_ATTEMPT` + 1 (JobSet's 0-based restart attempt), else 1                                                     |
-| rank, world size       | `init(rank=, world_size=)`, torch.distributed when initialised, `RANK` / `WORLD_SIZE` (and `LOCAL_RANK`), else 0 of 1                                         |
-| checkpoint root        | `init(checkpoint_root=)`, `FORGE_CHECKPOINT_ROOT`; `FORGE_CHECKPOINT_DIR` overrides the attempt's own directory, `FORGE_RESUME_FROM` the checkpoint to resume |
+| Value                  | From (first wins)                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ml.run.id`            | `init(run_id=)`, `FORGE_RUN` (the JobSet uid), else a generated id with a warning (an untracked run cannot be joined to its JobSet)                                                                                                                                                                                |
+| `ml.attempt` (1-based) | `init(attempt=)`, `FORGE_ATTEMPT`, `FORGE_RESTART_ATTEMPT` + 1 (JobSet's 0-based restart attempt), else 1                                                                                                                                                                                                          |
+| rank, world size       | `init(rank=, world_size=)`, torch.distributed when initialised, `RANK` / `WORLD_SIZE` (and `LOCAL_RANK`), else 0 of 1                                                                                                                                                                                              |
+| checkpoint root        | `init(checkpoint_root=)`, `FORGE_CHECKPOINT_ROOT`; `FORGE_CHECKPOINT_DIR` overrides the attempt's own directory, `FORGE_RESUME_FROM` the checkpoint to resume                                                                                                                                                      |
+| a rewind               | `FORGE_RESUME_FROM` with `FORGE_RESUME_ATTEMPT` (ML remediation's rewind past a loss spike) applies to that attempt only, and no later attempt resumes a checkpoint the rewind discarded (an earlier attempt's past that step); `FORGE_SKIP_DATA` (`<from>:<to>`) is `run.skip_data`, the steps whose data to skip |
 
 With `configure=True` (the default) and no global provider set, `init` builds a
 tracer, meter and logger provider from the standard `OTEL_*` env (OTLP/HTTP with the
@@ -239,6 +240,38 @@ setting nothing changes.
   collective: call it from every rank, as `save()`.
 - Every save span carries `ml.checkpoint.fence` (`ledger`, `file` or `none`) and, once
   the ledger answered, `ml.attempt.epoch`. `run.close()` records how the attempt ended.
+
+### Dump requests
+
+forge's ML remediation executor answers a hung or straggling run with a `dump`
+action by recording a request, never by entering the pod: a Kubernetes Event on
+each of the run's pods (reason `ForgeRemediation`, action `dump`, annotation
+`forge.dev/remediation-dump-request: <action id>`). Inside a pod, `train.init()`
+starts a daemon thread that polls its own pod's Events and, for each request it
+has not handled, dumps from inside the process:
+
+- the Python stacks of every thread (`faulthandler`), always;
+- PyTorch's NCCL flight recorder when torch runs NCCL: by writing PyTorch's debug
+  pipe when `TORCH_NCCL_DEBUG_INFO_PIPE_FILE` is set (PyTorch then writes its dump to
+  `TORCH_NCCL_DEBUG_INFO_TEMP_FILE<rank>`), else
+  `torch._C._distributed_c10d._dump_nccl_trace()` beside the stacks. A CPU (gloo) run
+  has no flight recorder; its stacks stand alone.
+
+The files go to `<dump dir>/<action id>/rank-<rank>.stacks.txt` (and
+`.nccl_trace.pkl`), and each dump is one `ml.attempt.dump` log record
+(`ml.attempt.dump.request`, `ml.attempt.dump.files`). A request recorded before the
+process started is not dumped: it was meant for an earlier container.
+
+The watch reads the API server with the pod's ServiceAccount token, which needs one
+rule in the training namespace: `events: list`. Without it the watch logs one
+warning and stops; it never fails training.
+
+| Variable                    | Meaning                                                                                             |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| `FORGE_ML_DUMP_REQUESTS`    | `auto` (default: on inside a pod) or `off`; `init(dump_requests=...)` overrides it                  |
+| `FORGE_ML_DUMP_DIR`         | where dumps go (default `<FORGE_CHECKPOINT_ROOT>/dumps` for a local root, else `<tmp>/forge-dumps`) |
+| `FORGE_ML_DUMP_POLL`        | seconds between polls (default 15)                                                                  |
+| `POD_NAME`, `POD_NAMESPACE` | the pod (default `HOSTNAME` and the ServiceAccount's namespace)                                     |
 
 ### Hugging Face Trainer
 

@@ -108,7 +108,14 @@ func LicenseFindings(components []Component, policy LicensePolicy, now time.Time
 			continue
 		}
 		cov.Known++
-		expr := strings.Join(c.Licenses, " AND ")
+		expr := c.Licenses[0]
+		if len(c.Licenses) > 1 {
+			parts := make([]string, len(c.Licenses))
+			for i, license := range c.Licenses {
+				parts[i] = "(" + license + ")"
+			}
+			expr = strings.Join(parts, " AND ")
+		}
 		cov.Licenses[expr]++
 		action, why := judgeLicense(expr, allowed, denied)
 		if action == "" {
@@ -149,24 +156,22 @@ func LicenseFindings(components []Component, policy LicensePolicy, now time.Time
 // judgeLicense is the action for one license expression, and why; "" passes.
 // A license that can be chosen around (an OR) is judged by its best choice.
 func judgeLicense(expr string, allowed, denied map[string]bool) (Action, string) {
-	if len(denied) > 0 {
-		if ok, _ := evalLicense(expr, func(id string) bool { return !denied[normalizeLicense(id)] }); !ok {
-			return ActionBlock, "denied by the policy"
-		}
-		if len(allowed) == 0 {
-			return "", ""
-		}
-	}
-	if len(allowed) > 0 {
-		ok, parsed := evalLicense(expr, func(id string) bool { return allowed[normalizeLicense(id)] })
+	if len(allowed) > 0 || len(denied) > 0 {
+		ok, parsed := evalLicense(expr, func(id string) bool {
+			id = normalizeLicense(id)
+			return (len(allowed) == 0 || allowed[id]) && !denied[id]
+		})
 		switch {
 		case ok:
 			return "", ""
+		case len(denied) > 0:
+			return ActionBlock, "no license choice satisfies the allow and deny policy"
 		case !parsed:
 			return ActionWarn, "not an SPDX expression forge can judge against ci.license.allowed; check it by hand"
 		}
 		return ActionBlock, "not in ci.license.allowed"
 	}
+	// The default policy judges an OR by its most permissive alternative.
 	if ok, _ := evalLicense(expr, func(id string) bool { return !forbiddenLicenses[normalizeLicense(id)] }); !ok {
 		return ActionBlock, "a forbidden license (go-licenses' classification)"
 	}

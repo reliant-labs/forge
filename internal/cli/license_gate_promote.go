@@ -197,11 +197,11 @@ func judgeLicenseGate(out io.Writer, in licensePromoteInput) (*release.Gate, err
 func licenseGatePolicy(g release.ShapeLicenseGate) securityreport.LicensePolicy {
 	p := securityreport.LicensePolicy{Allowed: g.Allow, Denied: g.Deny}
 	for _, e := range g.Exemptions {
-		ex := securityreport.LicenseException{Package: e.Package, Reason: e.Reason}
-		if t, err := time.Parse(time.DateOnly, e.Expires); err == nil {
-			ex.Expires = t
+		t, err := time.Parse(time.DateOnly, e.Expires)
+		if err != nil {
+			continue // Invalid dates never become unlimited exceptions.
 		}
-		p.Exceptions = append(p.Exceptions, ex)
+		p.Exceptions = append(p.Exceptions, securityreport.LicenseException{Package: e.Package, Reason: e.Reason, Expires: t})
 	}
 	return p
 }

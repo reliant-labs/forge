@@ -302,6 +302,25 @@ their slice lands (relaxing a refusal later is additive):
 | `dump`            | Trigger the NCCL flight-recorder dump through the mechanism the pinned PyTorch documents (verify); never `pods/exec`                                                                                                                                                                           | 6     |
 | `rewind`          | A new attempt from an older checkpoint with a skipped data range; needs the ledger table and fencing (ml-mvp §3.3, decision 25)                                                                                                                                                                | 7     |
 
+**Slice 6 as built.** `hang` fires on a fresh control-plane finding
+`run-stalled` or `hang-detected`, `straggler` on `straggler-rank`; each
+names the run by `runUid` (a straggler also `rank`, `pod`, `node`), and
+`after` counts from the finding's `since`. A finding that began before the
+run's current attempt was created is about an earlier attempt and is not
+planned. `dump` is **record-only**: PyTorch's on-demand trigger
+(`TORCH_NCCL_DEBUG_INFO_PIPE_FILE`) is a named pipe inside the rank's
+container, reachable only through `pods/exec` or a volume the executor does
+not hold, so the executor records the request as an Event on each of the
+run's pods (annotation `forge.dev/remediation-dump-request`) for a training
+SDK to honour, and the ranks dump on their own NCCL timeout
+(`TORCH_NCCL_DUMP_ON_TIMEOUT`). forge's Python SDK honours it:
+`reliant_forge.train` polls its own pod's Events and, per request, dumps
+every thread's Python stack and the NCCL flight recorder from inside the
+process (writing the debug pipe itself, or
+`torch._C._distributed_c10d._dump_nccl_trace()`), recorded as an
+`ml.attempt.dump` log record (`sdk/python` README, "Dump requests"). The
+training pod's ServiceAccount needs `events: list` in its namespace.
+
 Restarting the whole gang on a JobSet restart is tier C's mechanism made fast
 by spares, which is §4.6's tier B: the nodes are warm, images are cached and
 Kueue's quota stays reserved, so the stages that cost minutes (reschedule,
@@ -586,6 +605,19 @@ Everything is proven on CPU-only k3d, with no GPU and no LLM spend.
 | Cluster, forge | k3d + fake-gpu-operator 0.2.1 + Kueue 0.21.0 + JobSet 0.13.0 and a CPU PyTorch gloo JobSet. Triggers: a patched node condition (`kubectl patch node --subresource=status`), a fake device marked unhealthy (allocatable drops), a planted `NVRM: Xid 79` kernel line (`internal/k3dkmsg`) read by NPD. Asserts: cordon, the replacement pod on the spare node, the restart-attempt label moved, the reports a stub control plane received | forge `TestE2EMLRemediation*` (tag e2e), beside `internal/cli/ml_discover_k3d_e2e_test.go`      |
 | Scale          | **KWOK** (new to the repo): 500 fake GPU nodes, spare admission and preemption under Kueue, the `max_cordoned` invariant when 100 nodes go bad at once                                                                                                                                                                                                                                                                                    | forge e2e, nightly                                                                              |
 | End to end     | The real control plane: a finding → a proposal in the Inbox → approval → the executor pulls and acts → `ml.remediation.applied` and `MlRecovery.automatic = true` on the attempt                                                                                                                                                                                                                                                          | control-plane `e2e/ml_remediation`, registered in `scripts/e2e-nightly.sh` beside `ml_training` |
+
+**The scale lane as built.** `TestE2ENightlyMLRemediationKWOKScale` (forge
+`internal/cli`, nightly only) runs the executor's image in `act` on k3d with
+500 KWOK GPU nodes in one pool and a one-pod JobSet on 200 of them. 100 of
+those nodes go bad at once (an `xid-drain-node` signal each). The executor
+cordons exactly `max_cordoned` (50), never more, and suppresses the other 50.
+It replaces and resumes the 50 runs on healthy nodes (about 25 s each on the
+machine that proved it), and it does not halt. KWOK's stock `pod-delete` stage
+skips the kubelet's `Failed` phase, so the lane replaces it with stages that
+fail a deleted pod first, which is what makes JobSet restart the gang. The
+planner's share is `pkg/mlremediate/scale_test.go` (`-short`, milliseconds).
+Spare admission and preemption under Kueue at this scale wait for the executor
+and `forge.Spares` (#3498) to share a base.
 
 Required cases within those levels:
 

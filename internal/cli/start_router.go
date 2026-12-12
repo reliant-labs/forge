@@ -32,6 +32,7 @@ it prints. Load a skill only when a row names one.
 | A forge project (forge.yaml) | ` + "`forge env deploy prod --claimable`" + `, or without the flag when signed in |
 | Next.js with server actions, middleware or API routes | ` + "`forge skill load frontend/serving`" + ` |
 | A Go module with no Dockerfile | ` + "`forge skill load migration`" + ` |
+| Code forge will not build, any language (a mobile app, Supabase functions, a service shipped elsewhere) | ` + "`forge skill load adopt`" + ` |
 
 The first claimable deploy adopts the app where it stands: it adds forge.yaml
 and deploy/kcl/, leaves the app's own files alone, then installs, builds and

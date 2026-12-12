@@ -12,6 +12,8 @@ import (
 //
 //   - ControlPlane — the outbound connection (PullMlRemediationWork,
 //     ReportMlRemediation), implemented by *Client.
+//   - Ledger       — the training-run ledger's rewind rpcs
+//     (ListMlRunCheckpoints, RewindMlRun), also *Client.
 //   - Service      — the executor itself, implemented by *Executor.
 //   - Inspector    — its state (history, queue, halt), also *Executor.
 //   - LocalRecord  — the Events record and its replay, implemented by
@@ -29,6 +31,16 @@ type ControlPlane interface {
 	// Report sends transitions; the server dedupes per (actionId,
 	// transition, occurrenceId).
 	Report(ctx context.Context, digest, mode string, rs []Report) error
+}
+
+// Ledger is the training-run ledger a rewind reads and fences through, on
+// the executor's ml:remediate token.
+type Ledger interface {
+	// Checkpoints lists a run's published (fenced, durable) checkpoints.
+	Checkpoints(ctx context.Context, runUID string) ([]LedgerCheckpoint, error)
+	// Rewind opens the next attempt from a checkpoint and fences the
+	// rewound one, before the run's workers restart.
+	Rewind(ctx context.Context, r RewindRequest) (Rewound, error)
 }
 
 // Service is the executor: a leader-elected runnable that plans, records and
@@ -90,6 +102,7 @@ type ReportQueue interface {
 
 var (
 	_ ControlPlane = (*Client)(nil)
+	_ Ledger       = (*Client)(nil)
 	_ Service      = (*Executor)(nil)
 	_ Inspector    = (*Executor)(nil)
 	_ LocalRecord  = Recorder{}

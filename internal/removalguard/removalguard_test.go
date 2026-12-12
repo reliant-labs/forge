@@ -1832,6 +1832,9 @@ var removals = []removal{
 					// file exporter, which writes OTLP/JSON.
 					"pkg/telemetry/collector/otelcol_test.go",
 					"pkg/telemetry/collector/pods_test.go",
+					// The instrument skill's fetch-only OTLP/JSON log sender, for
+					// runtimes with no OpenTelemetry SDK (React Native, edge functions).
+					"internal/templates/project/skills/forge/observability/instrument/SKILL.md",
 				},
 			},
 			{

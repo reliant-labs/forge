@@ -46,9 +46,12 @@ func (p *Plan) Apply(ctx context.Context, run vulnscan.Runner) error {
 		var cmds [][]string
 		var edits []string
 		var err error
-		if bs[0].eco == EcosystemActions {
+		switch bs[0].eco {
+		case EcosystemActions:
 			cmds, edits, err = p.applyActions(ctx, run, bs)
-		} else {
+		case EcosystemSwiftPM:
+			cmds, edits, err = p.applySwift(ctx, run, bs)
+		default:
 			cmds, edits, err = applyManifest(ctx, run, bs)
 		}
 		for _, b := range bs {

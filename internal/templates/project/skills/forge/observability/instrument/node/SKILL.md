@@ -119,7 +119,8 @@ job (`deploy/record`) for an exact one.
 
 ## Tier 3: product events
 
-An INFO record with `event.name: "product.<name>"` and `product.*` properties:
+An INFO record with `event.name: "product.<name>"` and `product.*` properties.
+Route A with pino uses an object-first signature:
 
 ```js
 logger.info({ "event.name": "product.order_placed", "product.items": 3, "user.id": userId }, "order placed");

@@ -67,7 +67,7 @@ func exits(code int, stderr string) func([]string) ([]byte, error) {
 }
 
 func newCosign(f *fakeCosign, env map[string]string) Cosign {
-	return Cosign{Bin: "/tools/cosign", Version: "v2.6.6", Runner: f, Getenv: func(k string) string { return env[k] }, TempDir: os.TempDir()}
+	return Cosign{Bin: "/tools/cosign", Version: "v2.6.6", Runner: f, Getenv: func(k string) string { return env[k] }}
 }
 
 // A customer key signs with --key and keeps the signature out of the public

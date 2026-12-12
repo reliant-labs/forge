@@ -1987,9 +1987,14 @@ _shell_builds_no_image = lambda w: any -> bool {
         and _bound_runtime(w).type == "build-only")
 }
 
+# A workload whose artifact is the files its build declares, not an image:
+# built and never run (BuildOnly), or shipped by the author's tooling
+# (OnExternal: an app build, a function bundle, addressed by the file's
+# version — deploy/external). It renders no image, so nothing is pushed,
+# resolved or required to name a registry for it.
 _files_only = lambda w: any -> bool {
     bool(w.build and not w.image and w.build.outputs and w.build.type in ["go", "shell"] \
-        and _bound_runtime(w).type == "build-only")
+        and _bound_runtime(w).type in ["build-only", "external"])
 }
 
 # The build identity: the registry-less artifact plus the tag the workload's

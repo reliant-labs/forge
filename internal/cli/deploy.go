@@ -2299,7 +2299,7 @@ func applyDeployGroups(ctx context.Context, in deployApplyInput) error {
 		})
 		registry := deploytarget.NewRegistry()
 		registry.Register(deploytarget.K8sClusterProvider{ApplyOptsBuilder: builder})
-		stampExternalRelease(ctx, in.groups)
+		stampExternalRelease(ctx, in.topologyOrEntities(), in.groups, envReleaseReader(in.envName), os.Stderr)
 		return dispatchDeployGroupsBeforeClusters(ctx, registry, in.groups,
 			ensureDevDatabaseHook(in.cfg, in.topologyOrEntities(), in.envName, in.dryRun))
 	}

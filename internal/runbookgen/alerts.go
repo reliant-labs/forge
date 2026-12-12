@@ -175,6 +175,15 @@ completes.`,
 		`A cron job did not start a scheduled run. It clears when a later run
 starts.`,
 		"`forge obs workloads <env> --jobs all`: a previous run still going (with no\noverlap allowed), a suspended CronJob, or a cluster that could not schedule\nthe pod."},
+	"heartbeat": {scopeProject,
+		`A declared heartbeat has no ok check-in within its every + grace window,
+including one that never checked in, or its newest check-in reports error.
+The alert's ` + "`heartbeat`" + ` label names the job; ` + "`reason`" + ` is missed or failed.
+The next ok check-in clears it.`,
+		`Check the job's scheduler and logs: did it run, and did it succeed? Then
+check its OTLP endpoint and ingest headers, the env and checkin name, and
+whether it sent an ok check-in. ` + "`forge obs logs <env>`" + ` shows the check-in
+records; the env's forge.Alerts.heartbeats declares every and grace.`},
 	"ml-remediation-proposed": {scopeProject,
 		`The control plane proposed an ML remediation action (cordon a node, replace
 or resume a run) under the env's forge.Remediation, and it waits for a person.`,

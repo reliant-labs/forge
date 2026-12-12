@@ -251,3 +251,40 @@ func TestResolveShapeAlerts_DisabledPlatformDefaultIsRecordedOff(t *testing.T) {
 		t.Errorf("DeployFailed = %+v", by["DeployFailed"])
 	}
 }
+
+// An env's heartbeats compile into HeartbeatMissed, scoped to the env, with or
+// without the project's generated defaults: an app forge only monitors (or a
+// static site) has none, and its external jobs still check in.
+func TestResolveShapeAlerts_HeartbeatsRecordHeartbeatMissed(t *testing.T) {
+	doc := `{"output": {"observability": {"enabled": true, "signals": {}, "alerts": {"rules": [], "defaults": {}, "routes": [], "receivers": [],
+		"heartbeats": [{"name": "nightly", "every": "24h", "grace": "30m"}, {"name": "sims", "every": "6h", "grace": "10m"}]}}}}`
+	e, err := parseKCLEntities([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hb := e.Observability.Alerts.Heartbeats; len(hb) != 2 || hb[0].Every != "24h" || hb[1].Grace != "10m" {
+		t.Fatalf("heartbeats decoded as %+v", hb)
+	}
+	for name, dir := range map[string]string{"no generated defaults": t.TempDir(), "generated defaults": writeAlertDefaults(t, alertProject())} {
+		t.Run(name, func(t *testing.T) {
+			got, _, err := resolveShapeAlerts(context.Background(), io.Discard, dir, "prod", e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var hb *release.ShapeAlert
+			for i := range got {
+				if got[i].Alert == "HeartbeatMissed" {
+					hb = &got[i]
+				}
+			}
+			if hb == nil || hb.Source != release.AlertSourceDefault || hb.DefaultID != obsdash.Heartbeat {
+				t.Fatalf("no HeartbeatMissed default in %+v", got)
+			}
+			for _, want := range []string{"('nightly', 88200)", "('sims', 22200)", "deployment.environment.name'] = 'prod'"} {
+				if !strings.Contains(hb.Expr, want) {
+					t.Errorf("expr lacks %s:\n%s", want, hb.Expr)
+				}
+			}
+		})
+	}
+}

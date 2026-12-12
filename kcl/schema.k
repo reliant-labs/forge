@@ -9365,6 +9365,61 @@ schema AlertReceiver:
         len(severities) > 0 or len(always_alertnames) > 0, \
             "AlertReceiver '${name}': severities and always_alertnames are both empty, so nothing would reach it"
 
+_HEARTBEAT_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
+
+schema Heartbeat:
+    """A job that must report in on a schedule: a check-in monitor for work
+    forge does not run or cannot see run, such as a pg_cron job, a GitHub
+    Actions schedule, a Supabase cron, a nightly simulation on a laptop. It is
+    declared on `Alerts.heartbeats`:
+
+        alerts = forge.Alerts {
+            heartbeats = [
+                forge.Heartbeat {name = "nightly-recompute", every = "24h", grace = "30m"}
+                forge.Heartbeat {name = "balance-sims", every = "6h", grace = "1h"}
+            ]
+        }
+
+    The job checks in when it finishes, as one OTLP log record on the env's
+    telemetry (attributes `checkin.name` = name, `checkin.status` = ok or
+    error): `forge obs checkin <env> <name> -- <command>` runs the command and
+    sends it, or any OTLP client sends it itself (the `observability/heartbeats`
+    skill has the record, and a curl and a pg_cron call).
+
+    The generated default `heartbeat` raises HeartbeatMissed, one instance per
+    heartbeat (label `heartbeat`), while it is late or failing:
+
+      * reason `missed`  — no `ok` check-in in the last `every` + `grace`
+        (including one that never checked in)
+      * reason `failed`  — its newest check-in is `error`
+
+    It clears with the next `ok` check-in. Tune it like any default
+    (`defaults = {"heartbeat": forge.AlertDefault {labels = {severity = "critical"}}}`)
+    and route on the `heartbeat` label.
+
+    Fields:
+      * `name`  — the job's name, as it checks in: lowercase letters, digits,
+        `_`, `.`, `-`; unique within the env.
+      * `every` — the longest normal gap between two runs (`24h` for a daily
+        job). A duration in s, m and h.
+      * `grace` — how late a run may be before it counts as missed. Default 10m.
+    """
+    name: str
+    every: str
+    grace: str = "10m"
+
+    check:
+        regex.match(name, _HEARTBEAT_NAME_RE), \
+            "Heartbeat.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
+        regex.match(every, _ALERT_DURATION_RE), \
+            "Heartbeat '${name}': every '${every}' is not a duration (use e.g. 1h, 24h, 90m)"
+        not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) >= 60, \
+            "Heartbeat '${name}': every '${every}' is below 1m, the alert evaluation floor"
+        regex.match(grace, _ALERT_DURATION_RE), \
+            "Heartbeat '${name}': grace '${grace}' is not a duration (use e.g. 10m, 1h)"
+        not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) <= 30 * 86400, \
+            "Heartbeat '${name}': every '${every}' is over 30 days (720h), longer than telemetry is kept to judge it by"
+
 schema Alerts:
     """The env's alerting declaration, on `Observability.alerts`: your rules,
     the tuning of forge's generated defaults, the routes and, for an env forge
@@ -9384,13 +9439,19 @@ schema Alerts:
 
     `receivers` (forge.AlertReceiver) are the local stack's: hosted envs'
     receivers live in the control plane console.
+
+    `heartbeats` (forge.Heartbeat) are jobs that must check in on a schedule;
+    a late or failing one raises HeartbeatMissed.
     """
     rules: [AlertRule] = []
     defaults: {str:AlertDefault} = {}
     routes: [AlertRoute] = []
     receivers: [AlertReceiver] = []
+    heartbeats: [Heartbeat] = []
 
     check:
+        len({h.name: 1 for h in heartbeats}) == len(heartbeats), \
+            "Alerts.heartbeats names a heartbeat twice: a heartbeat name is unique within an env"
         len({r.alert: 1 for r in rules}) == len(rules), \
             "Alerts.rules names ${_alert_dups(rules)} twice: an alert name is unique within an env"
         len(routes) == 0 or any r in routes {len(r.match) == 0}, \

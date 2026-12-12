@@ -170,34 +170,12 @@ Record each answer; they feed the rubric.
 10. **Who must click.** Which steps need a human: `forge login`, a CI secret,
     a DNS record, a billing link.
 
-## The estimate rubric
+## Estimate and present the plan
 
-Before quoting a number, load `adopt/estimates` for the agent/user time rubric,
-scaling modifiers, billing caveats and worked example; apply the survey above.
-
-## The phrasing template
-
-Present the plan before changing anything, then wait for a yes.
-
-```
-I looked at the repo: [N services, language/framework, CI, deploy method,
-migration tool, existing observability].
-
-Adding [piece] here is easy — about [T] min of my time and [U] min of yours
-(you mostly [approve a diff / set an env var / paste a token]):
-
-  1. [step] (~[m] min) — [what you can see afterwards]
-  2. [step] (~[m] min) — [...]
-
-It is additive: [one small PR / these N files]; nothing in your layout moves,
-and you can stop after any step. To undo it: [the exit for this piece].
-
-Shall I start with step 1?
-```
-
-Never write "easy" without the numbers, or the numbers without the undo line.
-After each step, verify (each sub-skill says how), report what you saw, and only
-then offer the next piece.
+After the survey, load `adopt/estimates` for the agent/user time rubric,
+scaling modifiers, billing caveats and worked example, and `adopt/estimating`
+for the phrasing template before quoting a number. State agent and user time
+separately, include the undo path, and wait for approval before changing anything.
 
 ## Playbooks: forge's skills and MCP server in any repo
 

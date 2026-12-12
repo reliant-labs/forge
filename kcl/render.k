@@ -3114,7 +3114,7 @@ _render_observability = lambda b: Bundle -> any {
         # defaulted), the tuning of the generated defaults, and the routes. Go
         # resolves the defaults and, absent routes, the in-app + Slack fan-out.
         # A Telemetry's alerts join the env's rules (_tel_alert_rules).
-        if _o.alerts.rules or _o.alerts.defaults or _o.alerts.routes or _o.alerts.receivers or _tel_rules:
+        if _o.alerts.rules or _o.alerts.defaults or _o.alerts.routes or _o.alerts.receivers or _o.alerts.heartbeats or _tel_rules:
             "alerts": _render_alerts(_o.alerts, _tel_rules)
         # The project's Events funnels and counts (forge generate merges every
         # env's into the Product dashboard). Omitted when undeclared.
@@ -3158,6 +3158,8 @@ _render_alerts = lambda a: Alerts, extra: [any] = [] -> any {
             "severities": r.severities
             "always_alertnames": r.always_alertnames
         } for r in a.receivers]
+        if a.heartbeats:
+            "heartbeats": [{"name": h.name, "every": h.every, "grace": h.grace} for h in a.heartbeats]
     }
 }
 

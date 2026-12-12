@@ -86,7 +86,7 @@ jobs:
           ref: ${{ steps.tag.outputs.tag }}
           persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -118,7 +118,7 @@ jobs:
 
       - name: Attest build provenance
         if: steps.push.outputs.built == 'true'
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}

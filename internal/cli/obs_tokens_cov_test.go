@@ -38,7 +38,10 @@ func covARunObsAdmin(t *testing.T, caller cloudCaller, connectErr error, args ..
 		},
 		Stdout: &out,
 	}
-	t.Cleanup(func() { obsAdminDepsOverride = prev })
+	// --project sets a package-level flag: restore it, or every later test in
+	// the package reads "shop" as its project.
+	prevProject := obsProjectFlag
+	t.Cleanup(func() { obsAdminDepsOverride, obsProjectFlag = prev, prevProject })
 	cmd := newTestRootCmd(t)
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -337,7 +340,10 @@ func TestObsAdminSessionNeedsAProject(t *testing.T) {
 		t.Error("must not connect without a project")
 		return obsSession{}, nil
 	}, Stdout: &bytes.Buffer{}}
-	t.Cleanup(func() { obsAdminDepsOverride = prev })
+	// --project sets a package-level flag: restore it, or every later test in
+	// the package reads "shop" as its project.
+	prevProject := obsProjectFlag
+	t.Cleanup(func() { obsAdminDepsOverride, obsProjectFlag = prev, prevProject })
 	cmd := newTestRootCmd(t)
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})

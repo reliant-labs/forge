@@ -3154,6 +3154,10 @@ _render_observability = lambda b: Bundle -> any {
         # so an env without them renders as it did before the field.
         if _o.exports:
             "exports": [_render_export(_o.signals, x) for x in _o.exports]
+        # The mobile apps that report into the env (forge.ClientApp): rendered
+        # only when declared, so an env without them renders as before.
+        if _o.client_apps:
+            "client_apps": [{"name": a.name, "platform": a.platform, "app_id": a.app_id} for a in _o.client_apps]
         "signals": {
             "traces": _o.signals.traces
             "metrics": _o.signals.metrics

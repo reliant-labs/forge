@@ -7835,8 +7835,8 @@ schema LicensePolicy:
 
     Declaring it is the opt-in: default mode `enforce`. forge judges it at the
     promotion of an env with no control plane (`forge env deploy`, `forge env
-    promote`); an env that delivers through a control plane cannot declare it
-    yet, because no control plane judges it.
+    promote`); a control plane judges it at its promote, and forge refuses to
+    declare it to one that does not advertise `enforces-license-gate`.
     """
     mode: ControlMode = "enforce"
     allow: [str] = []
@@ -11393,8 +11393,6 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or not control_plane or not delivery_policy.license_gate, \
-            "Bundle.delivery_policy declares license_gate, but this env delivers through a control_plane, which does not judge it yet: forge judges license_gate at the promotion of an env with no control plane. Remove it here, and run `forge security scan` in CI for the same verdict"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \

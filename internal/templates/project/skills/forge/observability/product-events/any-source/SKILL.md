@@ -44,7 +44,7 @@ observability = forge.Observability {
   count's `group_by` and every funnel step's `where` key (the project's and
   the frontends'), so the dashboards keep working. `properties` is refused
   under any other mode. List keys without the `product.` prefix.
-- **Frontends are capped at it.** A frontend's own `Analytics.mode` (below)
+- **Frontends are capped at it.** A frontend's own `forge.Analytics.mode` (`observability/product-events`)
   renders as the lower of the two: an `aggregate` env runs a `full` frontend's
   browser as `aggregate`.
 - **What it does not do:** it does not rewrite log bodies or span names, so

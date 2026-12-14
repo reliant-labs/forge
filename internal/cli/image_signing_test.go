@@ -26,27 +26,57 @@ type fakeImageSigner struct {
 	subject    string
 	// provenance answers VerifyProvenance per image: an error, or a
 	// statement; absent, the statement signingRelease's cut attests.
-	provenanceErr map[string]error
-	provenance    map[string]imagesign.Provenance
-	provenanced   []string
-	attested      map[string][]byte // image → the predicate Sign attested
+	provenanceErr        map[string]error
+	provenance           map[string]imagesign.Provenance
+	provenanceCandidates map[string][]imagesign.Provenance
+	provenanced          []string
+	attested             map[string][]byte // image → the predicate Sign attested
 }
 
-func (f *fakeImageSigner) VerifyProvenance(_ context.Context, image string, _ imagesign.Policy) (imagesign.Provenance, error) {
+func (f *fakeImageSigner) VerifyProvenance(_ context.Context, image string, _ imagesign.Policy) ([]imagesign.Provenance, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.provenanced = append(f.provenanced, image)
 	if err := f.provenanceErr[image]; err != nil {
-		return imagesign.Provenance{}, err
+		return nil, err
+	}
+	if ps, ok := f.provenanceCandidates[image]; ok {
+		return ps, nil
 	}
 	if p, ok := f.provenance[image]; ok {
-		return p, nil
+		return []imagesign.Provenance{p}, nil
 	}
 	if pred, ok := f.attested[image]; ok {
 		_, digest, _ := strings.Cut(image, "@")
-		return imagesign.ProvenanceOf(digest, pred)
+		p, err := imagesign.ProvenanceOf(digest, pred)
+		return []imagesign.Provenance{p}, err
 	}
-	return signTestProvenance(), nil
+	return []imagesign.Provenance{signTestProvenance()}, nil
+}
+
+func TestVerifySubjectProvenanceAcceptsAnyMatchingRelease(t *testing.T) {
+	t.Parallel()
+	matching := signTestProvenance()
+	other := matching
+	other.Release = "v1.1.0"
+	s := signSubject{repository: "ghcr.io/acme/api", digests: []string{signTestDigestAPI}}
+	for _, tc := range []struct {
+		name       string
+		candidates []imagesign.Provenance
+		want       error
+	}{
+		{"older first", []imagesign.Provenance{other, matching}, nil},
+		{"older last", []imagesign.Provenance{matching, other}, nil},
+		{"no match", []imagesign.Provenance{other}, errProvenanceMismatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeImageSigner{provenanceCandidates: map[string][]imagesign.Provenance{s.images()[0]: tc.candidates}}
+			why, err := verifySubjectProvenance(context.Background(), f, imagesign.Policy{}, s, signingRelease())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("verify provenance = %q, %v; want %v", why, err, tc.want)
+			}
+		})
+	}
 }
 
 // signTestProvenance is what signingRelease's cut attests.

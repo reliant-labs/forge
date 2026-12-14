@@ -50,7 +50,7 @@ func TestVerifyProvenanceReadsTheCutsStatement(t *testing.T) {
 			t.Fatalf("%s: %v", p.Key, err)
 		}
 		want := Provenance{Subject: testDigest, BuilderID: BuilderID, BuildType: BuildType, Project: "acme", Env: "staging", Release: "v1.2.0", SourceRepo: "https://github.com/acme/api", SourceCommit: strings.Repeat("c", 40)}
-		if got != want {
+		if len(got) != 1 || got[0] != want {
 			t.Errorf("%s: provenance = %+v, want %+v", p.Key, got, want)
 		}
 	}
@@ -60,6 +60,30 @@ func TestVerifyProvenanceReadsTheCutsStatement(t *testing.T) {
 	}
 	if argv := strings.Join(f.runs[1], " "); !strings.Contains(argv, "--certificate-identity-regexp ^(?:"+keyless.OIDCSubject+")$ --certificate-oidc-issuer "+keyless.OIDCIssuer) {
 		t.Errorf("keyless argv: %s", argv)
+	}
+}
+
+func TestVerifyProvenanceReturnsEveryRelease(t *testing.T) {
+	t.Parallel()
+	for _, versions := range [][]string{{"v1.1.0", "v1.2.0"}, {"v1.2.0", "v1.1.0"}} {
+		t.Run(strings.Join(versions, " then "), func(t *testing.T) {
+			var out []byte
+			for _, version := range versions {
+				pred, err := ProvenancePredicate(BuildInput{Project: "acme", Env: "staging", Release: version, CutAt: time.Unix(0, 0)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, envelopeLine(t, release.SLSAProvenancePredicateType, testDigest, pred)...)
+			}
+			f := &fakeCosign{answer: map[string]func([]string) ([]byte, error){"verify-attestation": func([]string) ([]byte, error) { return out, nil }}}
+			got, err := newCosign(f, nil).VerifyProvenance(context.Background(), testImage, customer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 2 || got[0].Release != versions[0] || got[1].Release != versions[1] {
+				t.Fatalf("provenance = %+v, want releases %v", got, versions)
+			}
+		})
 	}
 }
 

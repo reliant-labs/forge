@@ -37,17 +37,18 @@ type Provenance struct {
 
 // VerifyProvenance verifies image's SLSA provenance attestation under p
 // (`cosign verify-attestation --type slsaprovenance1`) and returns what the
-// verified statement says. ErrNoProvenance is a verdict (cosign looked and
+// verified statements say, including candidates for different releases of
+// the same digest. ErrNoProvenance is a verdict (cosign looked and
 // found none it trusts); any other error is a verification that could not
 // run (an unreachable registry or Sigstore, missing credentials).
 //
 // What the statement SAYS is the caller's to judge (that it names the
 // release being promoted, built by forge from its commit): cosign proves
 // only that the env's signer attested it, about this digest.
-func (c Cosign) VerifyProvenance(ctx context.Context, image string, p Policy) (Provenance, error) {
+func (c Cosign) VerifyProvenance(ctx context.Context, image string, p Policy) ([]Provenance, error) {
 	_, digest, _ := strings.Cut(image, "@")
 	if _, _, err := SignatureTags(image); err != nil {
-		return Provenance{}, err
+		return nil, err
 	}
 	args := []string{"verify-attestation", "--type", "slsaprovenance1"}
 	switch p.Key {
@@ -56,7 +57,7 @@ func (c Cosign) VerifyProvenance(ctx context.Context, image string, p Policy) (P
 	case release.SigningKeyKeyless:
 		args = append(args, "--certificate-identity-regexp", p.subjectRegexp(), "--certificate-oidc-issuer", p.OIDCIssuer)
 	default:
-		return Provenance{}, fmt.Errorf("signing key %q is not one forge verifies images for", p.Key)
+		return nil, fmt.Errorf("signing key %q is not one forge verifies images for", p.Key)
 	}
 	args = append(append(args, registryArgs(image)...), image)
 	out, err := c.run(ctx, args)
@@ -68,25 +69,26 @@ func (c Cosign) VerifyProvenance(ctx context.Context, image string, p Policy) (P
 		switch {
 		case exit.Code == exitImageWithoutSignature, exit.Code == exitNoMatchingSignature, exit.Code == exitNoCertificateFoundOnSignature,
 			strings.Contains(exit.Stderr, "no matching attestations"):
-			return Provenance{}, fmt.Errorf("%w: %s", ErrNoProvenance, lastLines(exit.Stderr, 1))
+			return nil, fmt.Errorf("%w: %s", ErrNoProvenance, lastLines(exit.Stderr, 1))
 		}
 	}
 	if err != nil {
-		return Provenance{}, fmt.Errorf("cosign verify-attestation %s: %w", image, err)
+		return nil, fmt.Errorf("cosign verify-attestation %s: %w", image, err)
 	}
 	return provenanceFor(out, digest)
 }
 
-// provenanceFor reads the SLSA v1 statement about digest out of `cosign
+// provenanceFor reads all SLSA v1 statements about digest out of `cosign
 // verify-attestation`'s output: one DSSE envelope per line per verified
 // attestation, its payload an in-toto statement. A verified attestation of
 // another predicate type, or about another digest, is not provenance of this
 // image.
-func provenanceFor(out []byte, digest string) (Provenance, error) {
+func provenanceFor(out []byte, digest string) ([]Provenance, error) {
 	hexDigest := strings.TrimPrefix(digest, "sha256:")
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 0, 64*1024), 16<<20)
 	sawEnvelope := false
+	var candidates []Provenance
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 || line[0] != '{' {
@@ -110,15 +112,18 @@ func provenanceFor(out []byte, digest string) (Provenance, error) {
 		if !st.about(hexDigest) {
 			continue
 		}
-		return st.provenance("sha256:" + hexDigest), nil
+		candidates = append(candidates, st.provenance("sha256:"+hexDigest))
 	}
 	if err := sc.Err(); err != nil {
-		return Provenance{}, fmt.Errorf("read cosign verify-attestation's output: %w", err)
+		return nil, fmt.Errorf("read cosign verify-attestation's output: %w", err)
+	}
+	if len(candidates) > 0 {
+		return candidates, nil
 	}
 	if !sawEnvelope {
-		return Provenance{}, fmt.Errorf("read cosign verify-attestation's output: no attestation envelope in %d byte(s)", len(out))
+		return nil, fmt.Errorf("read cosign verify-attestation's output: no attestation envelope in %d byte(s)", len(out))
 	}
-	return Provenance{}, fmt.Errorf("%w: the verified attestations hold no %s statement about %s", ErrNoProvenance, release.SLSAProvenancePredicateType, digest)
+	return nil, fmt.Errorf("%w: the verified attestations hold no %s statement about %s", ErrNoProvenance, release.SLSAProvenancePredicateType, digest)
 }
 
 // statement is the part of an in-toto v1 statement with a SLSA v1

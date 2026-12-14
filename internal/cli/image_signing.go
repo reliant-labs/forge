@@ -60,7 +60,7 @@ import (
 type imageSigner interface {
 	Sign(ctx context.Context, image string, p imagesign.Policy, predicate []byte) (imagesign.Signed, error)
 	Verify(ctx context.Context, image string, p imagesign.Policy) (imagesign.Identity, error)
-	VerifyProvenance(ctx context.Context, image string, p imagesign.Policy) (imagesign.Provenance, error)
+	VerifyProvenance(ctx context.Context, image string, p imagesign.Policy) ([]imagesign.Provenance, error)
 	Tool() string
 }
 
@@ -475,7 +475,14 @@ func verifySubjectProvenance(ctx context.Context, signer imageSigner, p imagesig
 		case err != nil:
 			return err.Error(), err
 		}
-		if why := provenanceMismatch(prov, rel); why != "" {
+		why := "none of its verified provenance statements describe this release"
+		for _, candidate := range prov {
+			why = provenanceMismatch(candidate, rel)
+			if why == "" {
+				break
+			}
+		}
+		if why != "" {
 			return image + ": " + why, errProvenanceMismatch
 		}
 	}

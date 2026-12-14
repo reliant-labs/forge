@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reliant-labs/forge/pkg/licensegate"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -37,7 +38,7 @@ func judgeLicense(t *testing.T, gate release.ShapeLicenseGate, rel *release.Rele
 func TestLicenseGatePolicyRejectsInvalidExpiry(t *testing.T) {
 	for _, expires := range []string{"2027-02-31", ""} {
 		g := release.ShapeLicenseGate{Mode: release.DeliveryEnforce, Exemptions: []release.ShapeLicenseExempt{{Package: "ghostscript-wrapper", Reason: "accepted", Expires: expires}}}
-		if p := licenseGatePolicy(g); len(p.Exceptions) != 0 {
+		if p := licensegate.PolicyOf(g); len(p.Exceptions) != 0 {
 			t.Fatalf("invalid expiry %q became an exception: %+v", expires, p.Exceptions)
 		}
 		_, _, err := judgeLicense(t, g, sbomRelease(true))

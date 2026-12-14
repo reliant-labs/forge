@@ -10,8 +10,8 @@ package cli
 // so forge.Bundle refuses one on an env that delivers through a control
 // plane, and forge judges nothing here for such an env.
 //
-// THE JUDGEMENT is internal/securityreport's, the one `forge security scan`
-// applies to a source tree: deny refuses the licenses it names, a non-empty
+// THE JUDGEMENT is pkg/licensegate's, the one `forge security scan` applies
+// to a source tree and a control plane applies at its promote: deny refuses the licenses it names, a non-empty
 // allow refuses every other, and with neither, go-licenses' forbidden
 // licenses refuse and its restricted ones warn. A package whose SBOM records
 // no license is counted, never judged. An artifact with no SBOM this ledger
@@ -27,10 +27,9 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/reliant-labs/forge/internal/securityreport"
+	"github.com/reliant-labs/forge/pkg/licensegate"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -86,7 +85,8 @@ func checkPromotionLicenseGate(ctx context.Context, out io.Writer, ledger envLed
 
 // judgeLicenseGate judges the release's shipping artifacts by the gate, and
 // returns the gate to record: a refusal under enforce, an audit note, or a
-// pass. Nil when the gate is off.
+// pass. Nil when the gate is off. The judgement is pkg/licensegate's, the one
+// a control plane that judges license_gate applies too.
 func judgeLicenseGate(out io.Writer, in licensePromoteInput) (*release.Gate, error) {
 	mode := in.Gate.Mode
 	if mode == release.DeliveryOff || in.Release == nil {
@@ -103,113 +103,52 @@ func judgeLicenseGate(out io.Writer, in licensePromoteInput) (*release.Gate, err
 	if in.Now != nil {
 		now = in.Now()
 	}
-	policy := licenseGatePolicy(in.Gate)
 
-	var blocking, warning, unscanned, notes []string
-	unknown := 0
 	ships := shippingArtifacts(in.Release)
 	slices.Sort(ships)
+	artifacts := make([]licensegate.Artifact, 0, len(ships)+1)
 	for _, name := range ships {
-		ref := in.Release.Artifacts[name].SBOM
-		if !ref.HasSBOM() {
-			why := "no SBOM"
-			if ref != nil && ref.Reason != "" {
-				why = ref.Reason
-			}
-			unscanned = append(unscanned, name+" ("+why+")")
-			continue
-		}
-		data, err := in.SBOM(ref.Digest)
-		if err != nil {
-			unscanned = append(unscanned, fmt.Sprintf("%s (its SBOM %s is not in this ledger: %v)", name, ref.Digest, err))
-			continue
-		}
-		components, err := securityreport.ParseCycloneDX(data)
-		if err != nil {
-			unscanned = append(unscanned, fmt.Sprintf("%s (%v)", name, err))
-			continue
-		}
-		findings, cov, n := securityreport.LicenseFindings(components, policy, now)
-		unknown += cov.Unknown
-		notes = append(notes, n...)
-		for _, f := range findings {
-			line := fmt.Sprintf("%s: %s %s (%s)", name, f.Package.Name, f.Package.Version, f.ID)
-			if f.Action == securityreport.ActionBlock {
-				blocking = append(blocking, line)
-			} else {
-				warning = append(warning, line)
-			}
-		}
+		artifacts = append(artifacts, readLicenseArtifact(name, in.Release.Artifacts[name].SBOM, in.SBOM))
 	}
 	if len(ships) == 0 && !allArtifactsNotApplicable(in.Release) {
-		unscanned = append(unscanned, "release "+in.Version+" (it names no artifact an SBOM describes)")
+		artifacts = append(artifacts, licensegate.Artifact{Name: "release " + in.Version, Unscanned: "it names no artifact an SBOM describes"})
 	}
-
-	gate := release.Gate{
-		Name: licenseGateGateName, Status: release.GateStatusPassed,
-		Details: map[string]any{"mode": string(mode), "outcome": "passed", "unknown_license": unknown},
-	}
-	if len(blocking) > 0 {
-		gate.Details["blocking"] = blocking
-	}
-	if len(warning) > 0 {
-		gate.Details["warning"] = warning
-	}
-	if len(unscanned) > 0 {
-		gate.Details["unscanned"] = unscanned
-	}
-	if len(notes) > 0 {
-		gate.Details["notes"] = notes
-	}
-	switch {
-	case len(blocking) > 0:
-		gate.Status = release.GateStatusFailed
-		gate.Summary = fmt.Sprintf("%d package(s) under a license the gate refuses: %s", len(blocking), firstN(blocking, 5))
-	case len(unscanned) > 0:
-		gate.Status = release.GateStatusFailed
-		gate.Summary = "licenses not read: " + strings.Join(unscanned, ", ")
-	default:
-		gate.Summary = fmt.Sprintf("%d artifact(s): nothing refused; %d warning(s), %d package(s) with no license recorded", len(ships), len(warning), unknown)
-		for _, w := range warning {
+	ev := licensegate.Evaluate(in.Gate, artifacts, now)
+	gate := ev.Gate()
+	if !ev.Refuses() {
+		for _, w := range ev.Warning {
 			fmt.Fprintf(out, "[deploy] Note: %s's license_gate warns: %s\n", in.Env, w)
 		}
 		return &gate, nil
 	}
-
 	if mode == release.DeliveryEnforce {
-		reason := reasonLicenseGateBlocked
-		if len(blocking) == 0 {
-			reason = reasonLicenseGateUnscanned
-		}
-		return nil, &promoteRefusedError{Reason: reason, Detail: fmt.Sprintf(
+		return nil, &promoteRefusedError{Reason: ev.Reason(), Detail: fmt.Sprintf(
 			"%s's delivery_policy.license_gate is enforce, and release %s has %s.\n"+
 				"  Replace the package, exempt it (forge.LicenseExemption {package, reason, expires} in license_gate.exemptions), "+
 				"or set license_gate's mode to \"audit\"; `forge security scan` shows the same verdict on the source tree",
-			in.Env, in.Version, gate.Summary)}
+			in.Env, in.Version, ev.Summary())}
 	}
-	gate.Details["outcome"] = "audit"
-	gate.Summary = "AUDIT (would refuse): " + gate.Summary
 	fmt.Fprintf(out, "[deploy] Note: %s's license_gate would refuse this promotion: %s\n", in.Env, gate.Summary)
 	return &gate, nil
 }
 
-// licenseGatePolicy is the gate as the shared judgement reads it.
-func licenseGatePolicy(g release.ShapeLicenseGate) securityreport.LicensePolicy {
-	p := securityreport.LicensePolicy{Allowed: g.Allow, Denied: g.Deny}
-	for _, e := range g.Exemptions {
-		t, err := time.Parse(time.DateOnly, e.Expires)
-		if err != nil {
-			continue // Invalid dates never become unlimited exceptions.
+// readLicenseArtifact is one shipping artifact as the gate judges it: the
+// packages of its SBOM in this ledger, or why they could not be read.
+func readLicenseArtifact(name string, ref *release.SBOMRef, sbom func(digest string) ([]byte, error)) licensegate.Artifact {
+	if !ref.HasSBOM() {
+		why := "no SBOM"
+		if ref != nil && ref.Reason != "" {
+			why = ref.Reason
 		}
-		p.Exceptions = append(p.Exceptions, securityreport.LicenseException{Package: e.Package, Reason: e.Reason, Expires: t})
+		return licensegate.Artifact{Name: name, Unscanned: why}
 	}
-	return p
-}
-
-// firstN joins the first n entries, and says how many more there are.
-func firstN(items []string, n int) string {
-	if len(items) <= n {
-		return strings.Join(items, "; ")
+	data, err := sbom(ref.Digest)
+	if err != nil {
+		return licensegate.Artifact{Name: name, Unscanned: fmt.Sprintf("its SBOM %s is not in this ledger: %v", ref.Digest, err)}
 	}
-	return strings.Join(items[:n], "; ") + fmt.Sprintf("; and %d more", len(items)-n)
+	components, err := licensegate.ParseCycloneDX(data)
+	if err != nil {
+		return licensegate.Artifact{Name: name, Unscanned: err.Error()}
+	}
+	return licensegate.Artifact{Name: name, Components: components}
 }

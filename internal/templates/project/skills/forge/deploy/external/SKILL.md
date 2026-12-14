@@ -182,7 +182,7 @@ bundle ("not verifiable without a build" when none is recorded yet).
 
 ## Platform presets: `forge.platforms.*`
 
-Three platforms ship as presets: KCL schemas that **are** `forge.OnExternal`
+Six platforms ship as presets: KCL schemas that **are** `forge.OnExternal`
 with `deploy` filled in. Every OnExternal field (`status`, `plan`, `health`,
 `env`, `timeout`, …) can be set beside the preset's own, and `deploy` can be
 replaced outright. Credentials come from the hook's inherited environment
@@ -192,6 +192,9 @@ replaced outright. Credentials come from the hook's inherited environment
 import forge.platforms.supabase
 import forge.platforms.fly
 import forge.platforms.testflight
+import forge.platforms.vercel
+import forge.platforms.render
+import forge.platforms.googleplay
 
 wl.edge | {runtime = supabase.Functions {project_ref = "abcdefghijklmnopqrst"}}  # supabase functions deploy … --use-api; SUPABASE_ACCESS_TOKEN
 wl.api  | {runtime = fly.App {app = "acme-api"}}                                 # fly deploy --app acme-api --image $FORGE_IMAGE; FLY_API_TOKEN
@@ -199,15 +202,26 @@ wl.ios  | {runtime = testflight.Upload {                                        
     apple_id = "1234567890", bundle_id = "com.acme.app", short_version = "2.4.0"
     api_key = "ABC123DEFG", api_issuer = "69a6de7f-…"
 }}
+wl.web  | {runtime = vercel.Project {org_id = "team_AbC123", project_id = "prj_XyZ789"}}  # vercel deploy --prebuilt --prod; VERCEL_TOKEN
+wl.worker | {runtime = render.Service {service_id = "srv-abc123"}}               # render deploys create srv-abc123 --image $FORGE_IMAGE --wait; RENDER_API_KEY
+wl.android | {runtime = googleplay.Upload {package_name = "com.acme.app"}}       # fastlane supply --aab=$FORGE_ARTIFACT_FILE --track=internal; SUPPLY_JSON_KEY(_DATA)
 ```
 
-`supabase.Functions` and `testflight.Upload` ship a workload with **no image**
-whose build declares the file (see "No image" above). `fly.App` ships the
-release's image. None of them sets `status`, because none of these CLIs prints
-what forge's release can be compared with. `forge env verify` therefore
-reports them unverified until you add a `status` that prints
-`{"version": …}` or `{"digest": …}`. The docstrings in `kcl/platforms/*.k`
-list every field.
+`supabase.Functions`, `testflight.Upload`, `vercel.Project` and
+`googleplay.Upload` ship a workload with **no image** whose build declares
+the file (see "No image" above): a gzip tar of `supabase/functions`, the
+`.ipa`, a gzip tar of `vercel build`'s `.vercel/output` (built for the same
+Vercel environment), and the `.aab` with its versionCode as `version_cmd`.
+The two bundle presets recheck the bytes against the release and deploy
+from a temporary extraction, never from the checkout. `fly.App` and
+`render.Service` ship the release's image; a Render service must be
+image-backed, with the workload's image repository. `googleplay.Upload`
+uploads only the bundle (no listing metadata) to the `internal` track by
+default; promotion and staged rollouts stay in Play Console. None of the six
+sets `status`, because none of these CLIs prints what forge's release can be
+compared with. `forge env verify` therefore reports them unverified until
+you add a `status` that prints `{"version": …}` or `{"digest": …}`. The
+docstrings in `kcl/platforms/*.k` list every field.
 
 ## Recipes
 

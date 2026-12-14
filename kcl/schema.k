@@ -9462,6 +9462,9 @@ schema AlertReceiver:
             "AlertReceiver '${name}': severities and always_alertnames are both empty, so nothing would reach it"
 
 _HEARTBEAT_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
+# A heartbeat schedule: five cron fields, or a descriptor whose runs are at
+# most 31 days apart (the full parse, and the gap check, run at render in Go).
+_HEARTBEAT_SCHEDULE_RE: str = r"^(@(hourly|daily|midnight|weekly|monthly)|\S+( \S+){4})$"
 
 schema Heartbeat:
     """A job that must report in on a schedule: a check-in monitor for work
@@ -9493,28 +9496,50 @@ schema Heartbeat:
     (`defaults = {"heartbeat": forge.AlertDefault {labels = {severity = "critical"}}}`)
     and route on the `heartbeat` label.
 
+    A job on a fixed schedule can declare the schedule instead of `every`;
+    then each run the schedule names is due, and missed when no `ok` check-in
+    has arrived since it once `grace` has passed:
+
+        forge.Heartbeat {name = "weekday-sync", schedule = "0 6 * * 1-5", timezone = "Europe/Berlin", grace = "1h"}
+
+    `every = "72h"` would notice a missed Tuesday run of that job only on
+    Friday (its longest gap is Friday to Monday).
+
     Fields:
       * `name`  — the job's name, as it checks in: lowercase letters, digits,
         `_`, `.`, `-`; unique within the env.
       * `every` — the longest normal gap between two runs (`24h` for a daily
-        job). A duration in s, m and h.
+        job). A duration in s, m and h. Set `every` or `schedule`, not both.
+      * `schedule` — the job's cron expression: five fields (minute hour
+        day-of-month month day-of-week, e.g. `0 3 * * *`) or @hourly, @daily,
+        @midnight, @weekly, @monthly. Two runs may be at most 31 days apart
+        (a monthly job fits); the env must keep logs that long plus `grace`.
+      * `timezone` — the IANA zone `schedule` is read in. Default UTC.
       * `grace` — how late a run may be before it counts as missed. Default 10m.
     """
     name: str
-    every: str
+    every?: str
+    schedule?: str
+    timezone: str = "UTC"
     grace: str = "10m"
 
     check:
         regex.match(name, _HEARTBEAT_NAME_RE), \
             "Heartbeat.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
-        regex.match(every, _ALERT_DURATION_RE), \
+        (every and not schedule) or (schedule and not every), \
+            "Heartbeat '${name}': set every (a duration, e.g. 24h) or schedule (a cron expression, e.g. \"0 3 * * *\"), exactly one"
+        not every or regex.match(every, _ALERT_DURATION_RE), \
             "Heartbeat '${name}': every '${every}' is not a duration (use e.g. 1h, 24h, 90m)"
-        not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) >= 60, \
+        not every or not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) >= 60, \
             "Heartbeat '${name}': every '${every}' is below 1m, the alert evaluation floor"
         regex.match(grace, _ALERT_DURATION_RE), \
             "Heartbeat '${name}': grace '${grace}' is not a duration (use e.g. 10m, 1h)"
-        not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) <= 30 * 86400, \
+        not every or not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) <= 30 * 86400, \
             "Heartbeat '${name}': every '${every}' is over 30 days (720h), longer than telemetry is kept to judge it by"
+        not schedule or regex.match(schedule, _HEARTBEAT_SCHEDULE_RE), \
+            "Heartbeat '${name}': schedule '${schedule}' must be a five-field cron expression (e.g. \"0 3 * * *\") or @hourly, @daily, @midnight, @weekly, @monthly"
+        schedule or timezone == "UTC", \
+            "Heartbeat '${name}': timezone is the zone of schedule; a heartbeat with every has none"
 
 schema Alerts:
     """The env's alerting declaration, on `Observability.alerts`: your rules,

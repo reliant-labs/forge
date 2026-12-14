@@ -20,6 +20,7 @@ observability = forge.Observability {
         heartbeats = [
             forge.Heartbeat {name = "nightly-recompute", every = "24h", grace = "30m"}
             forge.Heartbeat {name = "balance-sims", every = "6h", grace = "1h"}
+            forge.Heartbeat {name = "weekday-sync", schedule = "0 6 * * 1-5", timezone = "Europe/Berlin", grace = "1h"}
         ]
     }
 }
@@ -29,17 +30,29 @@ observability = forge.Observability {
 |---|---|
 | `name` | what the job checks in as: lowercase letters, digits, `_`, `.`, `-`; unique in the env |
 | `every` | the longest normal gap between two runs (`24h` for a daily job); s, m and h |
+| `schedule` | instead of `every`: the job's cron expression (`0 6 * * 1-5`, or `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`). Each run it names is due, and missed when no `ok` arrives after it within `grace` |
+| `timezone` | the IANA zone `schedule` is read in (default `UTC`) |
 | `grace` | how late a run may be before it counts as missed (default `10m`) |
 
-Render refuses a duplicate name, a bad name and a duration that is not one
-(`1d` is refused: write `24h`).
+Set `every` or `schedule`, not both. A schedule suits an uneven one: a weekday
+job's longest gap is Friday to Monday, so `every = "72h"` would notice a missed
+Tuesday run only on Friday, where `schedule` notices it an hour after 06:00.
+Give `schedule` the job's own cron line, in the zone its scheduler runs in
+(GitHub Actions and pg_cron: UTC).
+
+Render refuses a duplicate name, a bad name, a duration that is not one (`1d`
+is refused: write `24h`), `@every` as a schedule (that is `every`), a zone that
+is not an IANA name, and a schedule whose runs can be more than 31 days apart
+(a monthly job fits). The env must keep logs as long as its longest gap plus
+`grace`.
 
 Heartbeats arm immediately: a name with no successful check-in is missed on
 its first evaluation, not after a window measured from declaration. Before
 enabling the monitor, run the job successfully and send its initial `ok`
 check-in (using the same env and name). Then declare and deploy the heartbeat
-within `every` + `grace` of that check-in. The budget starts at the last `ok`,
-not at deployment.
+within `every` + `grace` of that check-in (with a schedule: before its next run
+is due and `grace` has passed). The budget starts at the last `ok`, not at
+deployment.
 
 ## Check in
 
@@ -141,7 +154,7 @@ instance per heartbeat (label `heartbeat`), while:
 
 | `reason` | When |
 |---|---|
-| `missed` | no `ok` check-in in the last `every` + `grace`, including a heartbeat that never checked in (missed immediately on its first evaluation) |
+| `missed` | no `ok` check-in in the last `every` + `grace` (with a schedule: since the last run that was due at least `grace` ago), including a heartbeat that never checked in (missed immediately on its first evaluation) |
 | `failed` | its newest check-in is `error` |
 
 `value` is the seconds since the last `ok` check-in (the whole lookback when

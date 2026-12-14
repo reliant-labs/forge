@@ -3251,7 +3251,7 @@ _render_alerts = lambda a: Alerts, extra: [any] = [] -> any {
             "always_alertnames": r.always_alertnames
         } for r in a.receivers]
         if a.heartbeats:
-            "heartbeats": [{"name": h.name, "every": h.every, "grace": h.grace} for h in a.heartbeats]
+            "heartbeats": [{"name": h.name, "every": h.every, "grace": h.grace} if not h.schedule else {"name": h.name, "schedule": h.schedule, "timezone": h.timezone, "grace": h.grace} for h in a.heartbeats]
     }
 }
 

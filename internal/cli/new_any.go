@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/cliutil"
+	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/generator"
 )
 
@@ -52,9 +53,12 @@ func runNewAny(in newAnyInput) error {
 	det := detectAny(targetPath, name, in.envs)
 	if len(det.units) == 0 {
 		return cliutil.UserErr("forge project new --kind any",
-			fmt.Sprintf("%s has no build unit forge recognizes (a Dockerfile, package.json, pyproject.toml, requirements.txt, Gemfile, deno.json, Package.swift, an .xcodeproj, build.gradle, go.mod or supabase/config.toml, at the root or in a top-level directory). Nothing was written", targetPath),
+			fmt.Sprintf("%s has no build unit forge recognizes (%s, at the root or in a top-level directory). Nothing was written", targetPath, unitMarkerNames()),
 			"",
 			"for monitoring and recorded deploys with nothing to declare, run "+Name()+" project new --in-place --kind observe")
+	}
+	if err := refuseEnvDocuments(targetPath, in.envs); err != nil {
+		return err
 	}
 	var harness generator.Harness
 	if newHarnessExplicit && in.harness != "" {
@@ -76,7 +80,7 @@ func runNewAny(in newAnyInput) error {
 		}
 		fmt.Printf("\n----- .gitignore (appended in a \"# --- forge ---\" block, only the lines it lacks) -----\n%s", generator.AppGitignore)
 		fmt.Println()
-		printAnyNextSteps(targetPath, det, false)
+		printAnyNextSteps(targetPath, det, kindWriteCommand(projectKindAny, name, in.envs, in.force, false))
 		return nil
 	}
 
@@ -99,7 +103,31 @@ func runNewAny(in newAnyInput) error {
 	for _, line := range inPlaceMergeSummary(merged) {
 		fmt.Println(line)
 	}
-	printAnyNextSteps(targetPath, det, true)
+	printAnyNextSteps(targetPath, det, "")
+	return nil
+}
+
+// refuseEnvDocuments refuses an env an env document already declares
+// (deploy/envs/<env>.yaml, from --kind observe or obs init): --kind any
+// declares every env in deploy/kcl/<env>/main.k, and an env declared in both
+// places renders nowhere ("env declared twice"). An env whose main.k is
+// already there is the merge's to keep, not this check's.
+func refuseEnvDocuments(root string, envs []string) error {
+	for _, env := range envs {
+		doc, err := envdoc.Path(root, env)
+		if err != nil {
+			return err
+		}
+		if doc == "" || fileExists(filepath.Join(root, "deploy", "kcl", env, "main.k")) {
+			continue
+		}
+		return cliutil.UserErr("forge project new --kind any",
+			fmt.Sprintf("%s already declares env %s, and --kind any would declare it again in deploy/kcl/%s/main.k: an env is declared in ONE place, so neither would render. Nothing was written", envDocumentRel(root, env), env, env),
+			"",
+			"keep the env document (it already records deploys: "+Name()+" release record --env "+env+"); "+
+				"or, for what only KCL declares (forge.platforms presets, builds), move the document aside, run this again, carry what it declared (observability, alerts, workloads) into deploy/kcl/"+env+"/main.k and delete it; "+
+				"or name other envs with --envs")
+	}
 	return nil
 }
 
@@ -108,7 +136,7 @@ func detectAny(root, project string, envs []string) anyDetection {
 	units, skipped := detectUnits(root, project)
 	det := anyDetection{units: units, skipped: skipped, spec: generator.AnySpec{ProjectName: project, Envs: envs}}
 	for _, u := range units {
-		au := generator.AnyUnit{Name: u.Name, Ident: workloadIdent(u.Name), Kind: u.Kind, Port: u.Port, Hooks: u.Hooks}
+		au := generator.AnyUnit{Name: u.Name, Ident: workloadIdent(u.Name), Kind: u.Kind, Port: u.Port, Hooks: u.Hooks, Preset: u.Preset}
 		if u.Dockerfile != "" {
 			au.Build = &generator.AppBuild{Dockerfile: u.Dockerfile, Context: u.Dir}
 			au.Notes = append(au.Notes, fmt.Sprintf("%s: forge can build and push its image (forge env build); your pipeline deploys it", u.Marker))
@@ -157,23 +185,24 @@ func printAnyDetection(det anyDetection) {
 	}
 }
 
-func printAnyNextSteps(root string, det anyDetection, written bool) {
+func printAnyNextSteps(root string, det anyDetection, writeCmd string) {
 	fmt.Println()
-	for _, line := range anyNextSteps(root, det, written) {
+	for _, line := range anyNextSteps(root, det, writeCmd) {
 		fmt.Println(line)
 	}
 }
 
 // anyNextSteps is what to do with the files --kind any wrote (or would):
-// review, render, record each deploy from CI, monitor, judge. Every forge
+// review, render, record each deploy from CI, monitor, judge. writeCmd is the
+// command that writes them after a dry run ("" once written). Every forge
 // command in it resolves in the command tree (TestAnyNextStepsArePasteable).
-func anyNextSteps(root string, det anyDetection, written bool) []string {
+func anyNextSteps(root string, det anyDetection, writeCmd string) []string {
 	cli := Name()
 	env := det.spec.Envs[len(det.spec.Envs)-1]
 	lines := []string{"Next steps:"}
 	step := func(cmd, why string) { lines = append(lines, "  "+cmd, "      ↳ "+why) }
-	if !written {
-		step(cli+" project new --in-place --kind any", "write these files; commit them (deploy/kcl/kcl.mod.lock too)")
+	if writeCmd != "" {
+		step(writeCmd, "write these files; commit them (deploy/kcl/kcl.mod.lock too)")
 	}
 	lines = append(lines, "  review deploy/kcl/workloads.k and deploy/kcl/<env>/main.k: every `# check:` line is a guess")
 	step(cli+" env render "+env, "what "+env+" declares: every workload external, nothing forge applies")

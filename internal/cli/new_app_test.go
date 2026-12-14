@@ -248,7 +248,7 @@ func TestAppNextStepsArePasteable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := appNextSteps(det, false)
+	lines := appNextSteps(det, kindWriteCommand("app", "notes", nil, false, false))
 	want := map[string]bool{"env render": false, "env up": false, "env deploy": false, "secret set": false, "obs check": false, "skill load": false, "project new": false}
 	for _, line := range lines {
 		for _, args := range pasteableInvocations(line, Name()) {

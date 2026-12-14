@@ -195,7 +195,7 @@ func TestResolveKindEnvs(t *testing.T) {
 func TestObserveNextStepsArePasteable(t *testing.T) {
 	root := polyglotRepo(t)
 	plan := []observeEnv{{env: "staging"}, {env: "prod"}}
-	lines := observeNextSteps(root, plan, false)
+	lines := observeNextSteps(root, plan, kindWriteCommand(projectKindObserve, "shop", []string{"staging", "prod"}, false, false))
 	want := map[string]bool{"project new": false, "login": false, "obs init": false, "release record": false, "obs check": false, "skill load": false}
 	for _, line := range lines {
 		for _, args := range pasteableInvocations(line, Name()) {
@@ -219,8 +219,36 @@ func TestObserveNextStepsArePasteable(t *testing.T) {
 		t.Errorf("a repo with .github/workflows gets no GitHub Actions recipe:\n%s", all)
 	}
 	// An env deploy/kcl declares is not one obs init takes.
-	lines = observeNextSteps(root, []observeEnv{{env: "staging", inKCL: true, keptBy: "deploy/kcl"}, {env: "prod"}}, true)
+	lines = observeNextSteps(root, []observeEnv{{env: "staging", inKCL: true, keptBy: "deploy/kcl"}, {env: "prod"}}, "")
 	if all := strings.Join(lines, "\n"); strings.Contains(all, "obs init staging") {
 		t.Errorf("next steps send a deploy/kcl env to obs init:\n%s", all)
+	}
+}
+
+// A dry run's "write these files" command is the dry run itself without
+// --dry-run: pasting it must write what was shown. It once dropped --name
+// and --envs, so the paste wrote a prod-only document under the directory's
+// name.
+func TestKindDryRunWriteCommandKeepsTheFlags(t *testing.T) {
+	root := polyglotRepo(t)
+	out := captureStdout(t, func() {
+		if err := runProjectNew(t, root, "--in-place", "--kind", "observe", "--name", "shop", "--envs", "staging,prod", "--dry-run"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	want := Name() + " project new --in-place --kind observe --name shop --envs staging,prod\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("observe dry run does not print %q:\n%s", want, out)
+	}
+	out = captureStdout(t, func() {
+		if err := runProjectNew(t, root, "--in-place", "--kind", "any", "--name", "shop", "--envs", "dev,prod", "--dry-run"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if want := Name() + " project new --in-place --kind any --name shop --envs dev,prod\n"; !strings.Contains(out, want) {
+		t.Fatalf("any dry run does not print %q:\n%s", want, out)
+	}
+	if got := kindWriteCommand("app", "notes", nil, true, true); got != Name()+" project new --in-place --kind app --name notes --force --claimable" {
+		t.Errorf("app write command = %q", got)
 	}
 }

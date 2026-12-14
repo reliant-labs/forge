@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
 
@@ -152,7 +153,7 @@ func TestNewUnits_NameCollisions(t *testing.T) {
 func TestAnyNextStepsArePasteable(t *testing.T) {
 	root := polyglotRepo(t)
 	det := detectAny(root, "shop", []string{"staging", "prod"})
-	lines := anyNextSteps(root, det, false)
+	lines := anyNextSteps(root, det, kindWriteCommand(projectKindAny, "shop", []string{"staging", "prod"}, false, false))
 	want := map[string]bool{"project new": false, "env render": false, "login": false, "release record": false, "obs tokens create": false, "obs check": false, "skill load": false}
 	for _, line := range lines {
 		for _, args := range pasteableInvocations(line, Name()) {
@@ -199,5 +200,91 @@ func TestNewAny_PolyglotRendersRecordOnly(t *testing.T) {
 		if _, err := admitDeclaredEnv(t.Context(), root, env); err != nil {
 			t.Errorf("release record refuses %s: %v", env, err)
 		}
+	}
+}
+
+// An iOS app with a generated .xcodeproj (XcodeGen's project.yml at the
+// root) beside Supabase Edge Functions kept in backend/functions: both are
+// units, each bound with the preset for its tool. A project.yml that is not
+// an XcodeGen spec, a nested Package.swift and a functions/ tree with no
+// Deno entry point are not.
+func TestDetectUnits_GeneratedXcodeProjectAndDenoFunctions(t *testing.T) {
+	root := writeAppTree(t, map[string]string{
+		"project.yml":                           "name: Acme\noptions:\n  deploymentTarget:\n    iOS: \"17.0\"\ntargets:\n  Acme:\n    type: application\n    platform: iOS\n    sources: [App]\n",
+		"App/AcmeApp.swift":                     "import SwiftUI\n",
+		"Packages/AcmeCore/Package.swift":       "// swift-tools-version:6.0\n",
+		"backend/functions/get-config/index.ts": "import { json } from \"../_shared/http.ts\";\nDeno.serve(async (req) => json({}));\n",
+		"backend/functions/_shared/http.ts":     "export const json = (b: unknown) => new Response(JSON.stringify(b));\n",
+		"backend/migrations/001_init.sql":       "create table t (id int);\n",
+		"ops/project.yml":                       "name: not-an-xcode-project\nowner: ops\n",
+		"cloud/functions/hello/index.ts":        "export const hello = () => 'hi';\n",
+	})
+	units, _ := detectUnits(root, "acme")
+	byName := map[string]buildUnit{}
+	var names []string
+	for _, u := range units {
+		byName[u.Name] = u
+		names = append(names, u.Name)
+	}
+	if want := []string{"acme", "backend"}; !slices.Equal(names, want) {
+		t.Fatalf("units = %v, want %v", names, want)
+	}
+	if app := byName["acme"]; app.Marker != "project.yml" || app.Kind != "tool" || !strings.Contains(app.What, "XcodeGen") || !strings.Contains(app.Preset, "testflight.Upload") {
+		t.Errorf("app unit = %+v, want the XcodeGen spec with the TestFlight preset", app)
+	}
+	if fns := byName["backend"]; fns.Marker != "backend/functions/get-config/index.ts" || !strings.Contains(fns.Preset, "supabase.Functions") {
+		t.Errorf("functions unit = %+v, want the Deno functions layout with the Supabase preset", fns)
+	}
+
+	files, err := generatorRenderAny(t, detectAny(root, "acme", []string{"prod"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainK := files["deploy/kcl/prod/main.k"]
+	for _, want := range []string{"runtime = supabase.Functions {", "runtime = testflight.Upload {", `"supabase", "functions", "deploy", "--yes"`} {
+		if !strings.Contains(mainK, want) {
+			t.Errorf("prod/main.k lacks %q:\n%s", want, mainK)
+		}
+	}
+	if !strings.Contains(unitMarkerNames(), "project.yml") || !strings.Contains(unitMarkerNames(), "functions/<name>/index.ts") {
+		t.Errorf("the no-unit refusal does not name the new markers: %s", unitMarkerNames())
+	}
+}
+
+// generatorRenderAny renders det's files, keyed by path.
+func generatorRenderAny(t *testing.T, det anyDetection) (map[string]string, error) {
+	t.Helper()
+	files, err := generator.RenderAnyScaffold(det.spec, "")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, f := range files {
+		out[f.Path] = string(f.Content)
+	}
+	return out, nil
+}
+
+// An env --kind observe (or obs init) already declared in deploy/envs is
+// not declared again in KCL: both together render nowhere ("env declared
+// twice"), so --kind any refuses, dry run included, and writes nothing.
+func TestNewAny_RefusesAnEnvAnEnvDocumentDeclares(t *testing.T) {
+	root := polyglotRepo(t)
+	if err := runProjectNew(t, root, "--in-place", "--kind", "observe", "--name", "shop", "--envs", "prod"); err != nil {
+		t.Fatal(err)
+	}
+	before := treeFiles(t, root)
+	for _, dry := range []bool{true, false} {
+		err := runNewAny(newAnyInput{projectPath: root, projectName: "shop", inPlace: true, dryRun: dry, envs: []string{"prod"}})
+		if err == nil || !strings.Contains(err.Error(), "deploy/envs/prod.yaml") || !strings.Contains(err.Error(), "ONE place") {
+			t.Fatalf("dry run %v: %v, want a refusal naming deploy/envs/prod.yaml", dry, err)
+		}
+	}
+	if after := treeFiles(t, root); !slices.Equal(before, after) {
+		t.Fatalf("the refusal wrote files: %v", after)
+	}
+	// Another env is still declared.
+	if err := runNewAny(newAnyInput{projectPath: root, projectName: "shop", inPlace: true, envs: []string{"staging"}}); err != nil {
+		t.Fatalf("staging: %v", err)
 	}
 }

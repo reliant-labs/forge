@@ -5,10 +5,11 @@ package cli
 // by the env's delivery_policy.license_gate (forge.LicensePolicy).
 //
 // WHERE. checkPromotionPolicy runs it after vuln_gate and provenance_sbom and
-// before the approval hook, for an env whose ledger is on this machine — the
-// only kind that can declare it: no control plane judges a license gate yet,
-// so forge.Bundle refuses one on an env that delivers through a control
-// plane, and forge judges nothing here for such an env.
+// before the approval hook, for an env whose ledger is on this machine. An env
+// that delivers through a control plane is judged by the control plane, in
+// its promotion transaction, with the same judgement; forge declares a gate
+// only to one that advertises release.CapabilityEnforcesLicenseGate
+// (BundleReader.CheckLicenseGate), and judges nothing here for such an env.
 //
 // THE JUDGEMENT is pkg/licensegate's, the one `forge security scan` applies
 // to a source tree and a control plane applies at its promote: deny refuses the licenses it names, a non-empty
@@ -65,8 +66,8 @@ func checkPromotionLicenseGate(ctx context.Context, out io.Writer, ledger envLed
 	}
 	m, ok := ledger.Releases.(machineReleaseLedger)
 	if !ok {
-		// Only a machine ledger can declare one (forge.Bundle refuses it
-		// with a control plane), and only it holds the SBOM bytes here.
+		// A control plane judges its own promotions, and only a machine
+		// ledger holds the SBOM bytes here.
 		return nil, nil
 	}
 	rel, err := ledger.Releases.Get(ctx, in.Version)

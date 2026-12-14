@@ -577,7 +577,7 @@ const CapabilitySleepsEnvironments = "sleeps-environments"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureTelemetryExports}
 
 }
 
@@ -779,6 +779,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	}
 	if !r.CollectsTelemetry() {
 		s.Telemetry = nil
+	}
+	if !r.Supports(BundleFeatureTelemetryExports) {
+		s.TelemetryExports = nil
 	}
 	if !r.Supports(BundleFeatureExternalDatabases) {
 		s.ExternalDatabases = nil

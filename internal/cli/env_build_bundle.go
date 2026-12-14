@@ -554,6 +554,7 @@ func bundleShapeInputOf(doc envShapeDoc) bundle.ShapeInput {
 		Databases:           doc.Shape.Databases,
 		ExternalDatabases:   doc.Shape.ExternalDatabases,
 		Telemetry:           doc.Shape.Telemetry,
+		TelemetryExports:    doc.Shape.TelemetryExports,
 		Applier:             doc.Shape.Applier,
 		Units:               doc.Shape.Units,
 		HostInfra:           doc.Shape.HostInfra,

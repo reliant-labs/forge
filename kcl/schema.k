@@ -9555,6 +9555,49 @@ schema Alerts:
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
 
+_CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
+_CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+
+schema ClientApp:
+    """A mobile app that reports into this env: an iOS, Android or React
+    Native build forge does not ship, but whose crashes, errors and sessions
+    `forge obs` reads. It is declared on `Observability.client_apps`:
+
+        observability = forge.Observability {
+            client_apps = [
+                forge.ClientApp {name = "corewake-ios", platform = "ios", app_id = "com.corewake.app"}
+            ]
+        }
+
+    An app cannot hold the env's ingest token: anything in a binary is public.
+    On Reliant Cloud `forge obs client-key <env> <name>` asks the control plane
+    for the app's PUBLISHABLE ingest key (like a Sentry DSN) and prints the
+    OTLP endpoint to build into the app. The key can only write telemetry into
+    this env, and the platform stamps every record it carries with the app's
+    identity: `service.name` = name, `forge.client_app` = name,
+    `forge.client_app.platform` and `forge.client_app.id`, whatever the app
+    sent. Revoking it (the console) stops it; a new build carries the next.
+
+    Fields:
+      * `name`     — the app's service.name and the key's name: lowercase
+        letters, digits, `_`, `.`, `-`; unique within the env.
+      * `platform` — "ios", "android" or "react-native".
+      * `app_id`   — the bundle identifier (iOS) or application id / package
+        name (Android) the store ships it under. It is a label stamped on the
+        telemetry, not a check: a native client cannot prove what it is.
+    """
+    name: str
+    platform: str
+    app_id: str
+
+    check:
+        platform in ["ios", "android", "react-native"], \
+            "ClientApp '${name}': platform '${platform}' must be ios, android or react-native"
+        regex.match(name, _CLIENT_APP_NAME_RE), \
+            "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
+        regex.match(app_id, _CLIENT_APP_ID_RE), \
+            "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
+
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.
 
@@ -9654,8 +9697,15 @@ schema Observability:
     # agent runs on the clusters forge workloads run on, configured by
     # `agent` alone.
     node_agents: [NodeAgent] = []
+    # Mobile apps that report into this env (forge.ClientApp): each gets a
+    # publishable ingest key on Reliant Cloud (`forge obs client-key`).
+    client_apps: [ClientApp] = []
 
     check:
+        len(_duplicates([a.name for a in client_apps])) == 0, \
+            "Observability.client_apps names an app twice (${', '.join(_duplicates([a.name for a in client_apps]))}): an app's name is its service.name and its key's name, unique within the env"
+        enabled or len(client_apps) == 0, \
+            "Observability.client_apps is declared with enabled = False: there is no pipeline for the apps to report into. Drop them or set enabled = True"
         not agent.kubernetes_inventory or not agent.kubernetes_inventory.enabled or signals.logs, \
             "Observability.agent.kubernetes_inventory ships the cluster's objects as logs, and signals.logs = False drops every log. Turn logs on or drop kubernetes_inventory"
         signals.logs or not any a in node_agents { a.kubernetes_inventory and a.kubernetes_inventory.enabled }, \

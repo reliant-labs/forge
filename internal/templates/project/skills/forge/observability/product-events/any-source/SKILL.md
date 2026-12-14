@@ -51,4 +51,7 @@ observability = forge.Observability {
   keep identifiers out of message text; the platform's per-tab browser session
   (`rum.sessionId`) and an `org.id` are kept; user counts read zero in an
   aggregate env, by design (visitors still count by the edge hash).
+  The platform is Reliant's hosted ingest: telemetry an env sends to its own
+  `destination` (a self-hosted backend) is not rewritten by forge's
+  collectors.
 

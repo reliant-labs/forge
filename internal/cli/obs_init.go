@@ -32,9 +32,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -120,6 +122,10 @@ type obsInitEnv struct {
 	// capture from its env document; absent when the env has none (a legacy
 	// forge.yaml env, a self-hosted backend, the hosted tool).
 	GenAIContent *obsInitGenAIContent `json:"genai_content,omitempty"`
+	// Analytics is the product-analytics ceiling init declared for the env
+	// from its env document ("aggregate" or "off", enforced by the platform
+	// at ingest); absent for identified and full.
+	Analytics *release.ShapeAnalytics `json:"analytics,omitempty"`
 }
 
 // obsInitGenAIContent is one env's content-capture declaration, as init sent
@@ -147,6 +153,7 @@ const (
 type obsInitDocument struct {
 	path         string
 	genAIContent *release.ShapeGenAIContent
+	analytics    *release.ShapeAnalytics
 }
 
 // obsInitToken is the minted token's metadata. The JWT is in OTelEnv only.
@@ -370,7 +377,7 @@ func runObsInit(ctx context.Context, d obsInitDeps, args []string, o obsInitOpts
 	documents := map[string]obsInitDocument{}
 	for _, dl := range decls {
 		if dl.source == envDeclDocument {
-			documents[dl.env] = obsInitDocument{path: dl.path, genAIContent: dl.document.GenAIContent}
+			documents[dl.env] = obsInitDocument{path: dl.path, genAIContent: dl.document.GenAIContent, analytics: dl.document.Analytics}
 		}
 	}
 	if len(documents) > 0 {
@@ -409,6 +416,14 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 		return nil, err
 	}
 	declares, negotiationErr := declaresDocumentObservability(ctx, sess, documents)
+	// A product-analytics ceiling is a privacy guarantee, not a best-effort
+	// setting: unlike genai_content (whose absence captures nothing), a
+	// ceiling the control plane does not enforce would let the app store
+	// the identifiers it forbids. Refused before any env is registered or
+	// any token minted, never reported as "not sent".
+	if err := requireAnalyticsEnforcement(ctx, sess, documents); err != nil {
+		return nil, err
+	}
 	out := make([]obsInitEnv, 0, len(envs))
 	for _, env := range envs {
 		ref := deploytarget.HostedEnvRef{Project: project, Name: env, Kind: deploytarget.HostedEnvSelfManaged}
@@ -421,7 +436,7 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 			switch {
 			case declares:
 				ref.DocumentObservability = &deploytarget.DocumentObservability{
-					GenAIContent: doc.genAIContent, DeclaredBy: o.declaredBy, Path: doc.path}
+					GenAIContent: doc.genAIContent, Analytics: doc.analytics, DeclaredBy: o.declaredBy, Path: doc.path}
 			case negotiationErr != nil:
 				content.Status, content.Reason = genAIContentNotSent, "could not negotiate "+
 					release.CapabilityEnvDocumentObservability+" with the control plane "+sess.ControlPlane+
@@ -445,7 +460,7 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 				"its operator sets telemetry_token.local_telemetry_endpoint", sess.ControlPlane)
 		}
 		out = append(out, obsInitEnv{
-			Env: env, EnvironmentID: id,
+			Env: env, EnvironmentID: id, Analytics: documents[env].analytics,
 			Token:        &obsInitToken{ID: tok.Token.ID, Name: tok.Token.Name, ExpiresAt: tok.Token.ExpiresAt},
 			OTelEnv:      otelEnv(tok.OTLPEndpoint, tok.OTLPHeaders, env, project, o.service),
 			DashboardURL: console.Dashboards(env),
@@ -453,6 +468,32 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 		})
 	}
 	return out, nil
+}
+
+// requireAnalyticsEnforcement refuses documents that declare a
+// product-analytics ceiling unless the control plane both stores an env
+// document's observability (release.CapabilityEnvDocumentObservability) and
+// enforces the ceiling at ingest (release.CapabilityEnforcesAnalyticsPrivacy).
+// It asks only when a document declares one.
+func requireAnalyticsEnforcement(ctx context.Context, sess obsSession, documents map[string]obsInitDocument) error {
+	mode := ""
+	for _, env := range slices.Sorted(maps.Keys(documents)) {
+		if a := documents[env].analytics; a != nil {
+			mode = a.Mode
+			break
+		}
+	}
+	if mode == "" {
+		return nil
+	}
+	reader, err := deploytarget.HostedBundleReader(ctx, sess.Caller)
+	if err != nil {
+		return fmt.Errorf("could not ask the control plane %s whether it enforces observability.analytics.mode: %w", sess.ControlPlane, err)
+	}
+	if !reader.Supports(release.CapabilityEnvDocumentObservability) || !reader.Supports(release.CapabilityEnforcesAnalyticsPrivacy) {
+		return release.AnalyticsPrivacyUnenforcedError(mode)
+	}
+	return nil
 }
 
 // declaresDocumentObservability reports whether init may send documents'

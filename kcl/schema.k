@@ -5339,7 +5339,50 @@ schema ProjectAnalytics:
     domain is declared, since the app (which knows emails) emits the marker.
     `exclude_user_ids` leaves users out by their opaque id (the events'
     user id, never an email) in every environment.
+
+    PRIVACY FOR EVERY SOURCE. `mode` is the most this environment stores of
+    product analytics, whatever sent it: a forge frontend, a native app, an
+    edge function, a backend in any language (a product event is an OTLP log
+    record with `event.name = "product.<name>"`; the product-events skill has
+    the contract). It is enforced by the platform at ingest, so a client
+    cannot upgrade itself:
+
+      * "identified" — the default. What the sources send is stored.
+      * "full"       — as identified on the server; a frontend may also
+                       persist a visitor id once the app has consent
+                       (Analytics.mode).
+      * "aggregate"  — counts with no person behind them. Before anything is
+                       stored, the platform deletes every user, session and
+                       persistent visitor id and the client address from the
+                       env's telemetry (logs, spans and metrics alike, so an
+                       error is not stored with a user id either), and every
+                       product property not listed in `properties`. Visitors
+                       are counted only by the platform's daily edge hash.
+      * "off"        — no product event is stored; identifiers are deleted
+                       as for aggregate.
+
+        observability = forge.Observability {
+            analytics = forge.ProjectAnalytics {
+                mode = "aggregate"
+                properties = ["error_code"]          # sync_failed by code, nothing else
+                counts = [forge.Count {id = "sync-failures", event = "sync_failed", group_by = ["error_code"]}]
+            }
+        }
+
+    A count's `group_by` and a funnel step's `where` keys are kept too, so
+    the dashboards keep working. A frontend's own `Analytics.mode` is capped
+    at this one. Recorded in the release shape (`observability_policy`):
+    deploying an "aggregate" or "off" env to a control plane that does not
+    enforce it fails, rather than store what it forbids. Message bodies are
+    not rewritten: keep identifiers out of log text.
     """
+    # The most this environment stores of product analytics from any
+    # source: "off" | "aggregate" | "identified" | "full". Enforced at ingest.
+    mode: str = "identified"
+    # The product properties "aggregate" keeps, beside every count's
+    # group_by and every funnel step's where keys. Every other property is
+    # deleted at ingest.
+    properties: [str] = []
     funnels: [Funnel] = []
     counts: [Count] = []
     # Product events that name a user without being something the user did
@@ -5365,6 +5408,14 @@ schema ProjectAnalytics:
             "ProjectAnalytics.not_activity and .exclude_users_with must be product event names: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit"
         len(not_activity) <= 50 and len(exclude_users_with) <= 50, "ProjectAnalytics lists at most 50 not_activity and 50 exclude_users_with events"
         len(exclude_user_ids) <= 100, "ProjectAnalytics.exclude_user_ids lists ${len(exclude_user_ids)} ids: at most 100"
+        mode in _ANALYTICS_MODES, \
+            "ProjectAnalytics.mode '${mode}' must be 'off' | 'aggregate' | 'identified' | 'full'"
+        not properties or mode == "aggregate", \
+            "ProjectAnalytics.properties lists the product properties \"aggregate\" keeps, and mode is '${mode}' (identified and full keep every property, off stores no product event). Drop properties or set mode = \"aggregate\""
+        all p in properties { regex.match(p, _ANALYTICS_EVENT_RE) and not p.startswith("product.") }, \
+            "ProjectAnalytics.properties must be property keys: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit (no `product.` prefix needed)"
+        len(properties) <= 50 and len({p: True for p in properties}) == len(properties), \
+            "ProjectAnalytics.properties lists at most 50 properties, each once"
         all u in exclude_user_ids { u.strip() != "" and u.strip() == u and len(u) <= 128 and "@" not in u }, \
             "ProjectAnalytics.exclude_user_ids are opaque user ids of at most 128 characters with no surrounding space, never an email: an event's user id is the provider's subject"
 
@@ -5456,8 +5507,10 @@ schema Analytics:
     dashboards' product funnels).
 
     `mode` is the MOST the app allows a browser; a browser runs in the lowest
-    of it, the consent the app signalled, and its own privacy signals (GPC or
-    DNT always caps it at `aggregate`):
+    of it, the environment's own ceiling (`Observability.analytics.mode`,
+    forge.ProjectAnalytics, which the platform enforces at ingest for every
+    source), the consent the app signalled, and its own privacy signals (GPC
+    or DNT always caps it at `aggregate`):
 
       * "off"        — the browser sends no product events.
       * "aggregate"  — strictly anonymous (an opt-down): nothing is stored on

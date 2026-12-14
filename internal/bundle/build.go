@@ -827,6 +827,8 @@ func docDeadlineSeconds(doc parsedDoc) int {
 // checkReaderHonours refuses what the recording backend would record and not
 // act on:
 //
+//   - a backend that does not enforce a declared product-analytics ceiling
+//     would store the identifiers it forbids;
 //   - a backend that converges one identity per env must never be handed a
 //     bundle declaring several (Limit would strip them silently);
 //   - a backend that does not route named same-origin APIs would publish a
@@ -843,6 +845,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 		return err
 	}
 	if err := r.CheckIdentities(shape); err != nil {
+		return err
+	}
+	if err := r.CheckAnalyticsPrivacy(shape); err != nil {
 		return err
 	}
 	if err := r.CheckNamedSiteAPIs(staticSitesWithNamedAPIs(docs)); err != nil {

@@ -177,3 +177,48 @@ func TestEnsureHostedEnvironment_RefusesSeveralIdentitiesToAControlPlaneThatConv
 		t.Errorf("a control plane that converges several identities was not sent them: %s", got)
 	}
 }
+
+// A product-analytics ceiling is refused to a control plane that does not
+// enforce it — the ensure is never sent, rather than sent with the ceiling
+// stripped (which would store the user ids it forbids) — and sent whole to
+// one that does.
+func TestEnsureHostedEnvironment_RefusesAnAnalyticsCeilingToAControlPlaneThatDoesNotEnforceIt(t *testing.T) {
+	shape := &release.Shape{Kind: release.EnvSelfManaged, ObservabilityPolicy: &release.ShapeObservabilityPolicy{
+		Enabled: true, Analytics: &release.ShapeAnalytics{Mode: release.AnalyticsModeAggregate, Properties: []string{"error_code"}}}}
+	ref := HostedEnvRef{Name: "prod", Kind: HostedEnvSelfManaged, Shape: shape}
+	for name, features := range map[string][]string{
+		"predates it":             nil,
+		"decodes, not enforces":   release.BundleDocFeatures(),
+		"enforces, cannot decode": {release.CapabilityEnforcesAnalyticsPrivacy},
+	} {
+		c := &capsCaller{features: features}
+		_, _, err := EnsureHostedEnvironment(context.Background(), c, ref)
+		if err == nil || !strings.Contains(err.Error(), release.CapabilityEnforcesAnalyticsPrivacy) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if c.ensured != nil {
+			t.Errorf("%s: the ensure was sent", name)
+		}
+	}
+	c := &capsCaller{features: append(release.BundleDocFeatures(), release.CapabilityEnforcesAnalyticsPrivacy)}
+	if _, _, err := EnsureHostedEnvironment(context.Background(), c, ref); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentShape(t, c); !strings.Contains(got, `"analytics":{"mode":"aggregate","properties":["error_code"]}`) {
+		t.Errorf("a control plane that enforces the ceiling was not sent it: %s", got)
+	}
+}
+
+// An env document's ceiling travels in the document's observability_policy,
+// properties sorted, and a document without one sends none (a clear).
+func TestDocumentObservabilityWireCarriesTheAnalyticsCeiling(t *testing.T) {
+	d := DocumentObservability{Analytics: &release.ShapeAnalytics{Mode: release.AnalyticsModeAggregate, Properties: []string{"screen", "error_code"}}}
+	got, _ := json.Marshal(d.wireFields()["observabilityPolicy"])
+	if want := `{"analytics":{"mode":"aggregate","properties":["error_code","screen"]}}`; string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got, _ = json.Marshal(DocumentObservability{}.wireFields()["observabilityPolicy"])
+	if string(got) != `{}` {
+		t.Errorf("no declaration sent %s, want {}", got)
+	}
+}

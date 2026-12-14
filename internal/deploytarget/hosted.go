@@ -666,6 +666,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declare
 	if err := reader.CheckScopedVulnExemptions(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// A product-analytics ceiling sent to a control plane that does not
+	// enforce it would be stripped or ignored, and identifiers stored:
+	// refused, never stripped.
+	if err := reader.CheckAnalyticsPrivacy(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// A release-URL opt-out sent to a control plane that serves them but
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {
@@ -932,6 +938,10 @@ type DocumentObservability struct {
 	// GenAIContent is the document's genai_content; nil (or both switches
 	// off) declares no capture, which clears a stored declaration.
 	GenAIContent *release.ShapeGenAIContent
+	// Analytics is the document's product-analytics ceiling; nil declares
+	// none (identified), which clears a stored one. Send it only to a
+	// control plane that advertises release.CapabilityEnforcesAnalyticsPrivacy.
+	Analytics *release.ShapeAnalytics
 	// DeclaredBy is the declaring run's provenance: a claim, like
 	// HostedEnvRef.DeclaredBy.
 	DeclaredBy *release.Provenance
@@ -952,6 +962,13 @@ func (d DocumentObservability) wireFields() map[string]any {
 			content["redact"] = append([]string{}, c.Redact...)
 		}
 		policy["genai_content"] = content
+	}
+	if a := d.Analytics; a != nil {
+		analytics := map[string]any{"mode": a.Mode}
+		if len(a.Properties) > 0 {
+			analytics["properties"] = slices.Sorted(slices.Values(a.Properties))
+		}
+		policy["analytics"] = analytics
 	}
 	out := map[string]any{"observabilityPolicy": policy}
 	if d.DeclaredBy != nil {

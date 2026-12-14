@@ -62,6 +62,7 @@ var bundleFeatureKeys = map[string][]string{
 	BundleFeatureStorage:              {"shape.buckets", "shape.data_access.storage"},
 	BundleFeaturePromotionChecks:      {"shape.delivery_policy.required_gates", "shape.delivery_policy.approval_hook"},
 	BundleFeatureLicenseGate:          {"shape.delivery_policy.license_gate"},
+	BundleFeatureAnalyticsPrivacy:     {"shape.observability_policy.analytics"},
 	BundleFeaturePreview:              {"shape.preview"},
 	BundleFeatureGenAIContent:         {"shape.observability_policy.genai_content"},
 	BundleFeatureChanges:              {"shape.changes"},

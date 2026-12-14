@@ -62,6 +62,9 @@ func Lower(doc map[string]any, opts Options) error {
 	if err := lowerGenAIContent(doc); err != nil {
 		return err
 	}
+	if err := checkAnalyticsMode(doc); err != nil {
+		return err
+	}
 	statedTag, tag := statedImageTag(doc, env), imageTag(doc, env, opts)
 	doc["image_tag"] = tag
 	workloads, _ := doc["workloads"].([]any)
@@ -225,6 +228,59 @@ func lowerGenAIContent(doc map[string]any) error {
 		} else if _, err := regexp.Compile(s); err != nil {
 			problems = append(problems, fmt.Sprintf("observability.genai_content.redact[%d] is not an RE2 pattern", i))
 		}
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// analyticsPropertyRE is kcl/schema.k _ANALYTICS_EVENT_RE: a product
+// property key.
+var analyticsPropertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+
+// checkAnalyticsMode holds a declared observability.analytics.mode and
+// .properties to kcl/schema.k ProjectAnalytics' checks, which a document never
+// runs through. It matters more than most: the mode is a privacy ceiling the
+// platform enforces, and a misspelled one ("aggregated") would otherwise read as
+// the default, identified, storing every user id the author meant to forbid.
+func checkAnalyticsMode(doc map[string]any) error {
+	o, _ := doc["observability"].(map[string]any)
+	a, ok := o["analytics"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	mode := "identified"
+	if v, present := a["mode"]; present && v != nil {
+		s, _ := v.(string)
+		switch s {
+		case "off", "aggregate", "identified", "full":
+			mode = s
+		default:
+			return fmt.Errorf("observability.analytics.mode must be \"off\", \"aggregate\", \"identified\" or \"full\"")
+		}
+	}
+	props, _ := a["properties"].([]any)
+	if v, present := a["properties"]; present && v != nil && props == nil {
+		return fmt.Errorf("observability.analytics.properties must be a list of property keys")
+	}
+	var problems []string
+	if len(props) > 0 && mode != "aggregate" {
+		problems = append(problems, fmt.Sprintf("observability.analytics.properties lists the product properties \"aggregate\" keeps, and mode is %q: drop properties or set mode: aggregate", mode))
+	}
+	if len(props) > 50 {
+		problems = append(problems, "observability.analytics.properties lists at most 50 properties")
+	}
+	seen := map[string]bool{}
+	for i, p := range props {
+		s, _ := p.(string)
+		switch {
+		case !analyticsPropertyRE.MatchString(s) || strings.HasPrefix(s, "product."):
+			problems = append(problems, fmt.Sprintf("observability.analytics.properties[%d] is not a property key: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit, no `product.` prefix", i))
+		case seen[s]:
+			problems = append(problems, fmt.Sprintf("observability.analytics.properties[%d] repeats %q", i, s))
+		}
+		seen[s] = true
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))

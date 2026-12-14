@@ -726,10 +726,67 @@ func shapeObservabilityPolicyOf(e *KCLEntities) *release.ShapeObservabilityPolic
 	}
 	retention := shapeRetentionOf(e)
 	content := shapeGenAIContentOf(e)
-	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil && content == nil {
+	analytics := shapeAnalyticsOf(e)
+	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil && content == nil && analytics == nil {
 		return nil
 	}
-	return &release.ShapeObservabilityPolicy{Enabled: p.Enabled, Disabled: p.Disabled, OptIn: p.OptIn, Retention: retention, GenAIContent: content}
+	return &release.ShapeObservabilityPolicy{Enabled: p.Enabled, Disabled: p.Disabled, OptIn: p.OptIn, Retention: retention, GenAIContent: content, Analytics: analytics}
+}
+
+// shapeAnalyticsOf is the product-analytics ceiling the env declared
+// (ProjectAnalytics.mode), or nil for "identified" and "full", which store
+// what the sources send.
+func shapeAnalyticsOf(e *KCLEntities) *release.ShapeAnalytics {
+	if e == nil || e.Observability == nil {
+		return nil
+	}
+	var frontendFunnels []FunnelEntity
+	for _, f := range e.Frontends {
+		if f.Telemetry != nil {
+			frontendFunnels = append(frontendFunnels, f.Telemetry.Funnels...)
+		}
+	}
+	return analyticsPolicyOf(e.Observability.Analytics, frontendFunnels)
+}
+
+// analyticsPolicyOf is a ProjectAnalytics declaration as the release shape
+// records it. Under "aggregate" the kept properties are the declared ones
+// plus every property the env's dashboards read: each count's group_by and
+// each funnel step's where key (the project's, and frontendFunnels'), so
+// declaring the mode never silently empties a panel. Shared by the KCL render
+// and the env document, so both record the same policy.
+func analyticsPolicyOf(a *ProjectAnalyticsEntity, frontendFunnels []FunnelEntity) *release.ShapeAnalytics {
+	if a == nil {
+		return nil
+	}
+	switch a.Mode {
+	case release.AnalyticsModeOff:
+		return &release.ShapeAnalytics{Mode: release.AnalyticsModeOff}
+	case release.AnalyticsModeAggregate:
+	default:
+		return nil
+	}
+	keep := map[string]bool{}
+	for _, p := range a.Properties {
+		keep[p] = true
+	}
+	for _, c := range a.Counts {
+		for _, g := range c.GroupBy {
+			keep[g] = true
+		}
+	}
+	for _, f := range slices.Concat(a.Funnels, frontendFunnels) {
+		for _, st := range f.StepFilters {
+			for k := range st.Where {
+				keep[k] = true
+			}
+		}
+	}
+	var props []string
+	if len(keep) > 0 {
+		props = slices.Sorted(maps.Keys(keep))
+	}
+	return &release.ShapeAnalytics{Mode: release.AnalyticsModeAggregate, Properties: props}
 }
 
 // shapeGenAIContentOf is the GenAI content capture the env declared, or nil

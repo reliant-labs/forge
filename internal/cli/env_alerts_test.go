@@ -288,3 +288,42 @@ func TestResolveShapeAlerts_HeartbeatsRecordHeartbeatMissed(t *testing.T) {
 		})
 	}
 }
+
+// A heartbeat with a cron schedule (render.k: schedule and timezone, no every)
+// compiles into the same HeartbeatMissed rule, judged against its last due
+// run; one the schedule parser refuses fails the resolve, naming the
+// heartbeat, instead of shipping a rule that never fires.
+func TestResolveShapeAlerts_ScheduledHeartbeat(t *testing.T) {
+	resolve := func(heartbeat string) (string, error) {
+		t.Helper()
+		e, err := parseKCLEntities([]byte(`{"output": {"observability": {"enabled": true, "signals": {}, "alerts": {"rules": [], "defaults": {}, "routes": [], "receivers": [],
+			"heartbeats": [` + heartbeat + `]}}}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := resolveShapeAlerts(context.Background(), io.Discard, t.TempDir(), "prod", e)
+		for _, a := range got {
+			if a.Alert == "HeartbeatMissed" {
+				return a.Expr, err
+			}
+		}
+		return "", err
+	}
+	expr, err := resolve(`{"name": "weekday-sync", "schedule": "0 6 * * 1-5", "timezone": "Europe/Berlin", "grace": "1h"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"('weekday-sync', toInt64(toUnixTimestamp(now()))", "toHour(t, 'Europe/Berlin')"} {
+		if !strings.Contains(expr, want) {
+			t.Errorf("expr lacks %s:\n%s", want, expr)
+		}
+	}
+	for heartbeat, want := range map[string]string{
+		`{"name": "eom", "schedule": "0 0 31 * *", "timezone": "UTC", "grace": "1h"}`:        `heartbeat "eom": schedule "0 0 31 * *": two runs can be`,
+		`{"name": "tz", "schedule": "0 3 * * *", "timezone": "Mars/Olympus", "grace": "1h"}`: `heartbeat "tz": timezone "Mars/Olympus" is not an IANA time zone`,
+	} {
+		if _, err := resolve(heartbeat); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", heartbeat, err, want)
+		}
+	}
+}

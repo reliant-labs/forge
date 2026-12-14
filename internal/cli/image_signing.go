@@ -19,8 +19,14 @@ package cli
 // AT THE PROMOTE (checkPromotionSignatures). Beside vuln_gate and
 // required_gates, before forge's own promotion write, every image the release
 // ships that this project pushes is verified in its registry (`cosign
-// verify`), never from the record. enforce refuses signature_missing (exit 4)
-// or signature_invalid (exit 1), and a verification that could not run is
+// verify`), never from the record, and so is its SLSA provenance attestation
+// (`cosign verify-attestation`), whose statement must describe THIS release:
+// forge's cut as the builder, the version, the project and the source commit
+// the release records. A signature alone proves who signed the digest; the
+// provenance is what ties the digest to the release being promoted, so an
+// image re-tagged into another release is caught. enforce refuses
+// signature_missing or provenance_missing (exit 4), signature_invalid or
+// provenance_invalid (exit 1), and a verification that could not run is
 // undetermined (exit 2): could not determine is never a pass. audit records a
 // `signing` gate and admits.
 //
@@ -54,6 +60,7 @@ import (
 type imageSigner interface {
 	Sign(ctx context.Context, image string, p imagesign.Policy, predicate []byte) (imagesign.Signed, error)
 	Verify(ctx context.Context, image string, p imagesign.Policy) (imagesign.Identity, error)
+	VerifyProvenance(ctx context.Context, image string, p imagesign.Policy) (imagesign.Provenance, error)
 	Tool() string
 }
 
@@ -329,14 +336,29 @@ func judgeImageSignatures(ctx context.Context, out io.Writer, in signingPromoteI
 		return nil, nil
 	}
 	signer, signerErr := newImageSigner(ctx)
-	var verified, missing, invalid, unverifiable []string
+	var verified, missing, invalid, unverifiable, noProvenance, wrongProvenance, notAttested []string
 	identities := map[string]bool{}
 	for _, s := range subjects {
 		why, verdict := verifySubject(ctx, signer, signerErr, in.Policy, s, identities)
+		if verdict == nil {
+			// The provenance is checked where the cut attested it. An image
+			// only your own CI signed (build-images.yml signs keyless) has
+			// a signature the policy accepts and no forge provenance to
+			// verify; it is named on the gate, not refused.
+			if rec := in.Release.Artifacts[s.name].Signature; rec.Signed() && len(rec.Attestations) > 0 {
+				why, verdict = verifySubjectProvenance(ctx, signer, in.Policy, s, in.Release)
+			} else {
+				notAttested = append(notAttested, s.name)
+			}
+		}
 		switch verdict {
 		case nil:
 			verified = append(verified, s.name)
 			continue
+		case imagesign.ErrNoProvenance:
+			noProvenance = append(noProvenance, s.name+" ("+why+")")
+		case errProvenanceMismatch:
+			wrongProvenance = append(wrongProvenance, s.name+" ("+why+")")
 		case imagesign.ErrNoSignature:
 			if rec := in.Release.Artifacts[s.name].Signature; rec != nil && rec.Reason != "" {
 				why += "; the cut recorded it unsigned: " + rec.Reason
@@ -351,8 +373,13 @@ func judgeImageSignatures(ctx context.Context, out io.Writer, in signingPromoteI
 
 	gate := release.Gate{
 		Name: release.SigningGateName, Status: release.GateStatusPassed,
-		Summary: fmt.Sprintf("%d image(s) signed by %s", len(verified), in.Policy),
+		Summary: fmt.Sprintf("%d image(s) signed by %s, with SLSA provenance of this release", len(verified), in.Policy),
 		Details: map[string]any{"mode": string(in.Signing.Mode), "key": in.Policy.Key, "verified": verified, "outcome": "passed"},
+	}
+	if len(notAttested) > 0 {
+		gate.Summary = fmt.Sprintf("%d image(s) signed by %s; %d with SLSA provenance of this release (%s: signed outside the cut, no provenance to verify)",
+			len(verified), in.Policy, len(verified)-len(notAttested), strings.Join(notAttested, ", "))
+		gate.Details["provenance_not_attested"] = notAttested
 	}
 	if in.Policy.Key == release.SigningKeyCustomer {
 		gate.Details["key_ref"] = in.Policy.KeyRef
@@ -360,15 +387,21 @@ func judgeImageSignatures(ctx context.Context, out io.Writer, in signingPromoteI
 		gate.Details["oidc_issuer"], gate.Details["oidc_subject"] = in.Policy.OIDCIssuer, in.Policy.OIDCSubject
 		gate.Details["identities"] = sortedKeys(identities)
 	}
-	if len(missing)+len(invalid)+len(unverifiable) == 0 {
+	if len(missing)+len(invalid)+len(unverifiable)+len(noProvenance)+len(wrongProvenance) == 0 {
 		return &gate, nil
 	}
 	gate.Details["missing"], gate.Details["invalid"], gate.Details["unverifiable"] = missing, invalid, unverifiable
+	gate.Details["provenance_missing"], gate.Details["provenance_invalid"] = noProvenance, wrongProvenance
 	var parts []string
 	for _, p := range []struct {
 		what  string
 		names []string
-	}{{"unsigned", missing}, {"signed, but not by the env's key or identity", invalid}, {"could not be verified", unverifiable}} {
+	}{
+		{"unsigned", missing}, {"signed, but not by the env's key or identity", invalid},
+		{"signed, but with no SLSA provenance the env's signer attested", noProvenance},
+		{"signed, but its provenance describes another build", wrongProvenance},
+		{"could not be verified", unverifiable},
+	} {
 		if len(p.names) > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s: %s", len(p.names), p.what, strings.Join(p.names, ", ")))
 		}
@@ -380,13 +413,17 @@ func judgeImageSignatures(ctx context.Context, out io.Writer, in signingPromoteI
 		switch {
 		case len(invalid) > 0:
 			return nil, &promoteRefusedError{Reason: reasonSignatureInvalid, Detail: detail}
+		case len(wrongProvenance) > 0:
+			return nil, &promoteRefusedError{Reason: reasonProvenanceInvalid, Detail: detail}
 		case len(missing) > 0:
 			return nil, &promoteRefusedError{Reason: reasonSignatureMissing, Detail: detail}
+		case len(noProvenance) > 0:
+			return nil, &promoteRefusedError{Reason: reasonProvenanceMissing, Detail: detail}
 		}
 		return nil, undeterminedf("%s; nothing was promoted: could not determine is never a pass. Retry once the registry (and, keyless, Sigstore) is reachable from this machine", detail)
 	}
 	gate.Status = release.GateStatusFailed
-	if len(missing)+len(invalid) == 0 {
+	if len(missing)+len(invalid)+len(noProvenance)+len(wrongProvenance) == 0 {
 		gate.Status = release.GateStatusError
 	}
 	gate.Summary = "AUDIT (would refuse): " + summary
@@ -417,4 +454,50 @@ func verifySubject(ctx context.Context, signer imageSigner, signerErr error, p i
 		}
 	}
 	return "", nil
+}
+
+// errProvenanceMismatch is the verdict for a verified provenance that does
+// not describe the release being promoted.
+var errProvenanceMismatch = errors.New("the image's provenance describes another build")
+
+// verifySubjectProvenance verifies every digest's SLSA provenance and checks
+// that the statement describes rel: forge's cut as the builder, under its
+// build type, for this version and project, from the commit rel records. A
+// field the release does not record (no commit) is not checked; one the
+// statement leaves out while the release records it is a mismatch, since the
+// cut writes every field it knows.
+func verifySubjectProvenance(ctx context.Context, signer imageSigner, p imagesign.Policy, s signSubject, rel *release.Release) (string, error) {
+	for _, image := range s.images() {
+		prov, err := signer.VerifyProvenance(ctx, image, p)
+		switch {
+		case errors.Is(err, imagesign.ErrNoProvenance):
+			return "no provenance on " + image + ": " + err.Error(), imagesign.ErrNoProvenance
+		case err != nil:
+			return err.Error(), err
+		}
+		if why := provenanceMismatch(prov, rel); why != "" {
+			return image + ": " + why, errProvenanceMismatch
+		}
+	}
+	return "", nil
+}
+
+// provenanceMismatch says how prov fails to describe rel, "" when it does.
+func provenanceMismatch(prov imagesign.Provenance, rel *release.Release) string {
+	var commit string
+	if rel.Provenance != nil {
+		commit = rel.Provenance.Commit
+	}
+	for _, c := range []struct{ field, got, want string }{
+		{"builder", prov.BuilderID, imagesign.BuilderID},
+		{"build type", prov.BuildType, imagesign.BuildType},
+		{"release", prov.Release, rel.Version},
+		{"project", prov.Project, rel.Project},
+		{"source commit", prov.SourceCommit, commit},
+	} {
+		if c.want != "" && c.got != c.want {
+			return fmt.Sprintf("its provenance names %s %q, but this release's is %q", c.field, emptyAs(c.got, "(none)"), c.want)
+		}
+	}
+	return ""
 }

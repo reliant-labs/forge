@@ -45,4 +45,11 @@ func TestCosignLiveCustomerKey(t *testing.T) {
 	if _, err := c.Verify(ctx, image, other); !errors.Is(err, ErrInvalidSignature) {
 		t.Fatalf("verify with another key: %v, want ErrInvalidSignature", err)
 	}
+	prov, err := c.VerifyProvenance(ctx, image, p)
+	if err != nil || prov.BuilderID != BuilderID || prov.BuildType != BuildType {
+		t.Fatalf("verify-attestation with the signing key: %+v, %v", prov, err)
+	}
+	if _, err := c.VerifyProvenance(ctx, image, other); !errors.Is(err, ErrNoProvenance) {
+		t.Fatalf("verify-attestation with another key: %v, want ErrNoProvenance", err)
+	}
 }

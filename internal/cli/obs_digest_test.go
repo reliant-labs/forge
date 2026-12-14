@@ -332,6 +332,53 @@ func TestObsDigestWorkflowPrintsTheTemplate(t *testing.T) {
 	}
 }
 
+// publish: pr keeps the report as a file on a forge-obs/ branch through
+// git_publish, never the default branch, and checks health_path before it
+// reaches a shell. The engine and the scenarios (pr_mode_*) prove the paths;
+// this pins the guards in the template itself, in the -short tier.
+func TestObsDigestWorkflowPublishesHealthFileByPullRequest(t *testing.T) {
+	var wf struct {
+		Inputs map[string]struct {
+			Default any `yaml:"default"`
+		} `yaml:"inputs"`
+		Nodes []struct {
+			ID   string         `yaml:"id"`
+			Type string         `yaml:"type"`
+			Uses string         `yaml:"uses"`
+			Args map[string]any `yaml:"args"`
+		} `yaml:"nodes"`
+	}
+	if err := yaml.Unmarshal([]byte(obsDigestWorkflow), &wf); err != nil {
+		t.Fatal(err)
+	}
+	if wf.Inputs["publish"].Default != "issue" || wf.Inputs["health_path"].Default != "ops/HEALTH.md" {
+		t.Errorf("inputs publish / health_path = %+v / %+v, want defaults issue and ops/HEALTH.md", wf.Inputs["publish"], wf.Inputs["health_path"])
+	}
+	var publish, prCreate int
+	for _, n := range wf.Nodes {
+		if n.Type == "git_publish" {
+			publish++
+			if fmt.Sprint(n.Args["allow"]) != "[forge-obs/*]" || n.Args["branch"] != "{{ nodes.facts.health_branch }}" {
+				t.Errorf("git_publish %s: allow %v branch %v, want only forge-obs/* and the health branch", n.ID, n.Args["allow"], n.Args["branch"])
+			}
+		}
+		if n.Uses == "github/pr.create@1" {
+			prCreate++
+		}
+		if n.Type == "run" && strings.Contains(fmt.Sprint(n.Args["command"]), "git push") {
+			t.Errorf("node %s pushes from a shell: a credential would reach it", n.ID)
+		}
+	}
+	if publish != 1 || prCreate != 1 {
+		t.Errorf("git_publish nodes = %d, pr.create nodes = %d; want one each", publish, prCreate)
+	}
+	for _, guard := range []string{"inputs.publish in ['issue', 'pr']", "inputs.health_path.matches(", "!inputs.health_path.startsWith('.git/')"} {
+		if !strings.Contains(obsDigestWorkflow, guard) {
+			t.Errorf("facts does not check %s before a shell sees it", guard)
+		}
+	}
+}
+
 // The workflow validates against the Reliant engine and its scenarios
 // (testdata/obs-digest/scenarios) pass on it, when the reliant CLI is here.
 func TestObsDigestWorkflowValidatesAndItsScenariosPass(t *testing.T) {

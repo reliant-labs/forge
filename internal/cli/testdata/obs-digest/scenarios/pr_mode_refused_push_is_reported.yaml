@@ -1,0 +1,27 @@
+description: With publish pr, a refused push (the branch moved since it was read, or a ruleset) opens no pull request and ends the run failed, naming the refusal.
+inputs:
+  repository: acme/shop
+  publish: pr
+events:
+- node: digest
+  output: {exit_code: 0, stdout: '{"schema":"forge.obs.digest/v1","ok":true,"exit_code":0,"health":"healthy","new_issues":[],"regressed_issues":[],"open_issues":[]}', stderr: ''}
+- node: report
+  output: {exit_code: 0, stdout: "# Health: prod", stderr: ''}
+- node: find
+  output: {is_error: false, data: {items: []}}
+- node: repo_info
+  output: {is_error: false, data: {default_branch: main}}
+- node: wt
+  output: {path: /work/wt, branch: forge-obs-health-prod}
+- node: wdir
+  output: {exit_code: 0, stdout: /work/wt, stderr: ''}
+- node: write_health
+  output: {exit_code: 0, stdout: '', stderr: ''}
+- node: health_branch
+  output: {is_error: false, data: {exists: true, sha: '2222222222222222222222222222222222222222'}}
+- node: publish_health
+  output: {pushed: false, refused: true, lease_refused: true, refusal: 'the branch is at 4444444, not 2222222'}
+expect:
+  outcome: failed
+  completed: [not_filed]
+  not_reached: [health_pr_open, health_pr, update_digest, create_digest, done]

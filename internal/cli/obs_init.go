@@ -421,7 +421,7 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 	// ceiling the control plane does not enforce would let the app store
 	// the identifiers it forbids. Refused before any env is registered or
 	// any token minted, never reported as "not sent".
-	if err := requireAnalyticsEnforcement(ctx, sess, documents); err != nil {
+	if err := requireAnalyticsEnforcement(ctx, sess, documents, declares); err != nil {
 		return nil, err
 	}
 	out := make([]obsInitEnv, 0, len(envs))
@@ -474,8 +474,9 @@ func registerMonitoredEnvs(ctx context.Context, sess obsSession, project string,
 // product-analytics ceiling unless the control plane both stores an env
 // document's observability (release.CapabilityEnvDocumentObservability) and
 // enforces the ceiling at ingest (release.CapabilityEnforcesAnalyticsPrivacy).
-// It asks only when a document declares one.
-func requireAnalyticsEnforcement(ctx context.Context, sess obsSession, documents map[string]obsInitDocument) error {
+// It asks only when a document declares one and the original negotiation
+// confirmed that its observability declaration will be sent.
+func requireAnalyticsEnforcement(ctx context.Context, sess obsSession, documents map[string]obsInitDocument, declares bool) error {
 	mode := ""
 	for _, env := range slices.Sorted(maps.Keys(documents)) {
 		if a := documents[env].analytics; a != nil {
@@ -485,6 +486,9 @@ func requireAnalyticsEnforcement(ctx context.Context, sess obsSession, documents
 	}
 	if mode == "" {
 		return nil
+	}
+	if !declares {
+		return release.AnalyticsPrivacyUnenforcedError(mode)
 	}
 	reader, err := deploytarget.HostedBundleReader(ctx, sess.Caller)
 	if err != nil {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -40,6 +41,43 @@ func TestObsInit_DeclaresTheDocumentsAnalyticsCeiling(t *testing.T) {
 	}
 	if e := initDoc(t, out).Envs[0]; e.Analytics == nil || e.Analytics.Mode != release.AnalyticsModeAggregate {
 		t.Errorf("analytics result = %+v", e.Analytics)
+	}
+}
+
+// A transient negotiation failure must not be hidden by a later successful
+// lookup: the declaration would still be omitted, so init must fail closed.
+func TestObsInit_RefusesAnalyticsAfterFailedDocumentNegotiation(t *testing.T) {
+	for _, mode := range []string{"aggregate", "off"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			writeEnvDocument(t, dir, "prod.yaml", minimalMonitoringDocument+"  analytics:\n    mode: \""+mode+"\"\n")
+			cp := withCapabilities(fakeInitControlPlane(), release.CapabilityEnvDocumentObservability, release.CapabilityEnforcesAnalyticsPrivacy)
+			lookups := 0
+			cp.refuse = func(procedure, _ string) error {
+				if procedure == "controlplane.v1.DeployService/GetCapabilities" {
+					lookups++
+					if lookups == 1 {
+						return errors.New("temporarily unavailable")
+					}
+				}
+				return nil
+			}
+			out, err := runInit(t, dir, cp, noTTY, nil, "prod", "--json")
+			if err == nil || !strings.Contains(err.Error(), "analytics") {
+				t.Fatalf("obs init err = %v, want an analytics refusal\n%s", err, out)
+			}
+			if lookups != 1 {
+				t.Errorf("capability lookups = %d, want refusal after the first failure", lookups)
+			}
+			if n := len(ensureBodies(cp)); n != 0 {
+				t.Errorf("%d env(s) registered before the refusal", n)
+			}
+			for _, c := range cp.calls {
+				if strings.Contains(c.procedure, "CreateIngestToken") {
+					t.Error("a token was minted before the refusal")
+				}
+			}
+		})
 	}
 }
 

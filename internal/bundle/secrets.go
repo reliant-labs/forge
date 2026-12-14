@@ -82,7 +82,7 @@ func refuseInLayer(layer []byte) error {
 		if nerr != nil {
 			return fmt.Errorf("%w: layer does not read back as a tar: %w", ErrSecretValue, nerr)
 		}
-		if hdr.Typeflag != tar.TypeReg {
+		if hdr.Typeflag != tar.TypeReg || isRunbookPage(hdr.Name) {
 			continue
 		}
 		data, rerr := io.ReadAll(tr)
@@ -106,6 +106,16 @@ func refuseInLayer(layer []byte) error {
 			}
 		}
 	}
+}
+
+// isRunbookPage reports whether a layer entry is a runbook page
+// (runbooks/<name>.md): frontmatter and a markdown body, never applied and
+// never a Kubernetes document, so it is not read as YAML. A markdown body is
+// not YAML (a "> **Removed.**" line fails to decode), and reading it as YAML
+// refused every bundle that carried repo pages. runbooks/index.json is still
+// read.
+func isRunbookPage(name string) bool {
+	return strings.HasPrefix(name, release.BundleRunbooksPath+"/") && strings.HasSuffix(name, ".md")
 }
 
 // refuseInConfig checks the BundleDoc blob: the shape's objects are hashes,

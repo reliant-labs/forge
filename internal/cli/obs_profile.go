@@ -61,7 +61,7 @@ needed; a CI or agent token must carry the scope):
 	cmd.AddCommand(newObsDashboardsCmd())
 	cmd.AddCommand(newObsInitCmd(), newObsTokensCmd(), newObsReceiversCmd())
 	cmd.AddCommand(newObsCheckinCmd())
-	cmd.AddCommand(newObsClientKeyCmd())
+	cmd.AddCommand(newObsClientKeyCmd(), newObsBuildsCmd())
 	cmd.PersistentFlags().StringVar(&obsProjectFlag, "project", "",
 		"the forge project name, for a repo with no forge.yaml (default: forge.yaml `name`)")
 	cmd.PersistentFlags().StringVar(&obsControlPlaneFlag, "control-plane", "",

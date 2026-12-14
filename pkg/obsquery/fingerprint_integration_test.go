@@ -480,6 +480,8 @@ func TestCrashesWithoutSeverityOnClickHouse(t *testing.T) {
 	add(9, "info-with-exception", app, "exception.type", "java.io.IOException")
 	add(0, "browser-crash", browser, "exception.type", "TypeError")
 	add(17, "error", app, "exception.type", "x")
+	add(13, "warn-server", app, obsquery.LogKeyErrorClass, "server", "exception.type", "y")
+	add(9, "sourced", app, obsquery.LogKeyIssueSource, "llm_bug_report")
 	if err := batch.Send(); err != nil {
 		t.Fatal(err)
 	}
@@ -502,10 +504,12 @@ func TestCrashesWithoutSeverityOnClickHouse(t *testing.T) {
 	}
 	for filter, want := range map[string]string{
 		obsquery.ServerErrorOrCrashFilterSQL:   "app.crash,error",
-		obsquery.ServerFailureOrCrashFilterSQL: "app.crash,error",
-		obsquery.IssueRecordOrCrashFilterSQL:   "app.crash,error",
+		obsquery.ServerFailureOrCrashFilterSQL: "app.crash,error,warn-server",
+		obsquery.IssueRecordOrCrashFilterSQL:   "app.crash,error,sourced,warn-server",
+		obsquery.IssueEventOrCrashFilterSQL:    "app.crash,error,sourced",
 		obsquery.ServerErrorFilterSQL:          "error",
-		obsquery.IssueRecordFilterSQL:          "error",
+		obsquery.IssueRecordFilterSQL:          "error,sourced,warn-server",
+		obsquery.IssueEventFilterSQL:           "error,sourced",
 	} {
 		if got := names(filter); got != want {
 			t.Errorf("%s selects %s, want %s", filter, got, want)

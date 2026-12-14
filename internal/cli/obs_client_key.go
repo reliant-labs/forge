@@ -120,6 +120,9 @@ func resolveClientApp(ctx context.Context, env, name string, o obsClientKeyOpts)
 	var declared *obsbackend.ClientApp
 	for i := range apps {
 		if apps[i].Name == name {
+			if declared != nil {
+				return obsbackend.ClientApp{}, obsbackend.Wrong("env %s declares client app %q twice", env, name)
+			}
 			declared = &apps[i]
 		}
 	}
@@ -131,9 +134,9 @@ func resolveClientApp(ctx context.Context, env, name string, o obsClientKeyOpts)
 		if app.AppID != "" && app.AppID != declared.AppID {
 			return obsbackend.ClientApp{}, obsbackend.Wrong("--app-id %s disagrees with env %s's declaration of %s (app_id %s): drop the flag, or change the declaration", app.AppID, env, name, declared.AppID)
 		}
-		return *declared, nil
+		app = *declared
 	}
-	if app.Platform == "" || app.AppID == "" {
+	if declared == nil && (app.Platform == "" || app.AppID == "") {
 		msg := fmt.Sprintf("env %s declares no client app %q: declare it on Observability.client_apps (forge.ClientApp {name, platform, app_id}), or pass --platform and --app-id", env, name)
 		if lookupErr != nil {
 			msg += fmt.Sprintf(" (the declaration could not be read: %v)", lookupErr)

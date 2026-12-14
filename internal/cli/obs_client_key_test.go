@@ -78,12 +78,15 @@ func TestObsClientKeyRefusesWrongRequests(t *testing.T) {
 		args []string
 		want string
 	}{
-		"undeclared, no flags":   {nil, nil, "declares no client app"},
-		"only a platform":        {nil, []string{"--platform", "ios"}, "pass --platform and --app-id"},
-		"bad platform":           {nil, []string{"--platform", "flutter", "--app-id", "com.x"}, "must be one of ios, android, react-native"},
-		"bad app id":             {nil, []string{"--platform", "ios", "--app-id", "com x"}, "bundle identifier"},
-		"flag disagrees (plat)":  {[]obsbackend.ClientApp{corewakeIOS}, []string{"--platform", "android"}, "disagrees with env prod's declaration"},
-		"flag disagrees (appid)": {[]obsbackend.ClientApp{corewakeIOS}, []string{"--app-id", "com.other"}, "disagrees with env prod's declaration"},
+		"declared bad platform":   {[]obsbackend.ClientApp{{Name: corewakeIOS.Name, Platform: "flutter", AppID: corewakeIOS.AppID}}, nil, "must be one of"},
+		"declared missing app id": {[]obsbackend.ClientApp{{Name: corewakeIOS.Name, Platform: "ios"}}, nil, "bundle identifier"},
+		"declared duplicate":      {[]obsbackend.ClientApp{corewakeIOS, corewakeIOS}, nil, "twice"},
+		"undeclared, no flags":    {nil, nil, "declares no client app"},
+		"only a platform":         {nil, []string{"--platform", "ios"}, "pass --platform and --app-id"},
+		"bad platform":            {nil, []string{"--platform", "flutter", "--app-id", "com.x"}, "must be one of ios, android, react-native"},
+		"bad app id":              {nil, []string{"--platform", "ios", "--app-id", "com x"}, "bundle identifier"},
+		"flag disagrees (plat)":   {[]obsbackend.ClientApp{corewakeIOS}, []string{"--platform", "android"}, "disagrees with env prod's declaration"},
+		"flag disagrees (appid)":  {[]obsbackend.ClientApp{corewakeIOS}, []string{"--app-id", "com.other"}, "disagrees with env prod's declaration"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			withClientApps(t, tc.apps, nil)

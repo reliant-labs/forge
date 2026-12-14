@@ -142,6 +142,14 @@ func TestSpanExceptionIssuesOnClickHouse(t *testing.T) {
 			spanRow{at: at(i), trace: tr, span: tr + "-c", parent: tr + "-s", svc: "py", name: "create_order", kind: "Internal", status: "Error", exc: e},
 			spanRow{at: at(i), trace: tr, span: tr + "-g", parent: tr + "-c", svc: "py", name: "parse_amount", kind: "Internal", status: "Error", exc: e})
 	}
+	// A -> B -> C: only A and C record the propagating exception. B is
+	// manually instrumented and records neither an exception nor error status.
+	// Only C may contribute an issue event, just like the adjacent case above.
+	e := exc("ValueError", "invalid literal for int() with base 10: 'def'")
+	spans = append(spans,
+		spanRow{at: at(2), trace: "py-2", span: "py-2-s", svc: "py", name: "POST /orders", kind: "Server", status: "Error", attrs: map[string]string{"http.route": "/orders"}, exc: e},
+		spanRow{at: at(2), trace: "py-2", span: "py-2-c", parent: "py-2-s", svc: "py", name: "create_order", kind: "Internal", status: "Unset"},
+		spanRow{at: at(2), trace: "py-2", span: "py-2-g", parent: "py-2-c", svc: "py", name: "parse_amount", kind: "Internal", status: "Error", exc: e})
 	// go: the server span records the wrapped error, the database span the
 	// cause, and forge's interceptor logs the cause's type on the server span.
 	// The log wins: one issue, the log's.
@@ -188,9 +196,9 @@ func TestSpanExceptionIssuesOnClickHouse(t *testing.T) {
 		t.Fatalf("want 4 issues (py's span exception, go's log, api's log, py2's span exception), got %d:\n%s", len(issues), strings.Join(names, "\n"))
 	}
 	py := got["py"]
-	if py.events != 2 || py.typ != "ValueError" || py.culprit != "parse_amount" ||
+	if py.events != 3 || py.typ != "ValueError" || py.culprit != "parse_amount" ||
 		py.title != "ValueError: invalid literal for int() with base <n>: <str>" {
-		t.Errorf("py: want one ValueError issue of 2 events at the innermost span parse_amount, got %+v", py)
+		t.Errorf("py: want one ValueError issue of 3 events at the innermost span parse_amount, got %+v", py)
 	}
 	if g := got["go"]; g.title != "*pgconn.PgError: rpc failed" || g.events != 1 {
 		t.Errorf("go: the logged failure must win over its span events, got %+v", g)
@@ -222,7 +230,7 @@ func TestSpanExceptionIssuesOnClickHouse(t *testing.T) {
 		}
 	}
 	rows.Close()
-	if strings.Join(spanIDs, ",") != "py-1-g,py-0-g" {
+	if strings.Join(spanIDs, ",") != "py-2-g,py-1-g,py-0-g" {
 		t.Errorf("events are on spans %v, want the innermost of each request, newest first", spanIDs)
 	}
 }

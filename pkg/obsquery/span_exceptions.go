@@ -48,8 +48,9 @@ import (
 //     root). forge's database tracer fails a query span on every error, the
 //     unique violation a handler turns into AlreadyExists included; the
 //     request's own span says whether the failure escaped.
-//  3. It is the innermost: no child span of the same service also failed with
-//     an exception. An exception propagating out through nested spans is
+//  3. It is the innermost: no descendant span of the same service also failed
+//     with an exception, even across spans without exception events.
+//     An exception propagating out through nested spans is
 //     recorded on each (Python's start_as_current_span does), and a wrapped
 //     error is recorded again by each layer that wraps it (Go); the innermost
 //     record is where it began.
@@ -222,8 +223,17 @@ func issueRecordsSQL(logs, traces, from, to string, envID bool) string {
 		"    AND " + sqlSpanFailedWithException + " AND ResourceAttributes['rum.sessionId'] = ''\n" +
 		// 2: the service's work in the trace failed.
 		"    AND (TraceId, ServiceName) IN (SELECT TraceId, ServiceName FROM " + traces + " WHERE " + lookup + " AND " + sqlSpanFailed + " AND " + sqlSpanEntry + ")\n" +
-		// 3: the innermost.
-		"    AND (TraceId, SpanId, ServiceName) NOT IN (SELECT TraceId, ParentSpanId, ServiceName FROM " + traces + " WHERE " + lookup + " AND " + sqlSpanFailedWithException + " AND ParentSpanId != '')\n" +
+		// 3: walk every parent link, not just exception-bearing spans. Keep a
+		// path so malformed cyclic telemetry cannot recurse indefinitely.
+		"    AND (TraceId, SpanId, ServiceName) NOT IN (\n" +
+		"      WITH RECURSIVE exception_ancestors AS (\n" +
+		"        SELECT TraceId, ParentSpanId AS SpanId, ServiceName, [seed.SpanId] AS path FROM " + traces + " AS seed WHERE " + lookup + " AND " + sqlSpanFailedWithException + " AND ParentSpanId != ''\n" +
+		"        UNION ALL\n" +
+		"        SELECT p.TraceId, p.ParentSpanId AS SpanId, p.ServiceName, arrayPushBack(a.path, p.SpanId) AS path\n" +
+		"        FROM (SELECT TraceId, SpanId, ParentSpanId, ServiceName FROM " + traces + " WHERE " + lookup + ") AS p\n" +
+		"        INNER JOIN exception_ancestors AS a ON (p.TraceId, p.SpanId, p.ServiceName) = (a.TraceId, a.SpanId, a.ServiceName)\n" +
+		"        WHERE p.ParentSpanId != '' AND NOT has(a.path, p.SpanId)\n" +
+		"      ) SELECT TraceId, SpanId, ServiceName FROM exception_ancestors)\n" +
 		// 4: the log record wins.
 		"    AND (TraceId, ServiceName) NOT IN (SELECT TraceId, ServiceName FROM " + logs + " WHERE " + lookup + " AND TraceId != '' AND (" + IssueRecordsCoverSQL + "))\n" +
 		// 5: no release probe's.

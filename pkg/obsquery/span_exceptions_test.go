@@ -71,7 +71,9 @@ func TestServerIssueStatementsReadSpanExceptionRecords(t *testing.T) {
 			"has(`Events.Name`, 'exception')",
 			// 2, 3, 4 and 5 of the rules
 			"(TraceId, ServiceName) IN (SELECT TraceId, ServiceName FROM default.otel_traces",
-			"(TraceId, SpanId, ServiceName) NOT IN (SELECT TraceId, ParentSpanId, ServiceName FROM default.otel_traces",
+			"WITH RECURSIVE exception_ancestors AS (",
+			"INNER JOIN exception_ancestors AS a ON (p.TraceId, p.SpanId, p.ServiceName) = (a.TraceId, a.SpanId, a.ServiceName)",
+			"WHERE p.ParentSpanId != '' AND NOT has(a.path, p.SpanId)",
 			"(TraceId, ServiceName) NOT IN (SELECT TraceId, ServiceName FROM default.otel_logs",
 			IssueRecordsCoverSQL,
 			"SpanAttributes['forge.probe'] = 'true'",

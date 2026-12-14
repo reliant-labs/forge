@@ -190,7 +190,7 @@ token acts for nobody and is refused FailedPrecondition (exit 2); name a user id
 	o.register(cmd, 24*time.Hour, obsquery.DefaultIssueLimit)
 	f := cmd.Flags()
 	f.StringArrayVar(&o.statuses, "status", nil, "only issues in this state: "+strings.Join(obsbackend.IssueStatuses, ", ")+" (repeatable; default the open ones)")
-	f.StringVar(&o.platform, "platform", "", "server | browser")
+	f.StringVar(&o.platform, "platform", "", "server | browser | ios | android | react-native (a mobile platform lists the issues of the env's forge.ClientApps of it)")
 	f.StringVar(&o.source, "source", "", "list the issues of this issue source (issue.source) instead of errors, e.g. llm_bug_report")
 	f.StringVar(&o.sinceRelease, "since-release", "", "only issues first seen in this release version (hosted env)")
 	f.StringVar(&o.sinceDeploy, "since-deploy", "", "only issues first seen at or after this promotion id (hosted env)")
@@ -209,9 +209,9 @@ func (o obsIssuesOpts) validate() error {
 		}
 	}
 	switch o.platform {
-	case "", obsbackend.PlatformServer, obsbackend.PlatformBrowser:
+	case "", obsbackend.PlatformServer, obsbackend.PlatformBrowser, obsbackend.PlatformIOS, obsbackend.PlatformAndroid, obsbackend.PlatformReactNative:
 	default:
-		return obsbackend.Wrong("--platform %q is not a platform; use server or browser", o.platform)
+		return obsbackend.Wrong("--platform %q is not a platform; use server, browser, ios, android or react-native", o.platform)
 	}
 	if o.source != "" && !obsquery.ValidIssueSource(o.source) {
 		return obsbackend.Wrong("--source %q is not an issue source name (lowercase letters, digits, '_', '.', '-')", o.source)
@@ -281,14 +281,24 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 	if unassigned {
 		assignee = ""
 	}
+	// A mobile platform is the env's apps of it, which both backends group
+	// with the server's issues (obs_client_apps.go).
+	platform, apps := o.platform, o.facts.ClientApps
+	if isClientPlatform(platform) {
+		if err := narrowToClientPlatform(&n, apps, env, platform); err != nil {
+			return fail(err)
+		}
+		platform = obsbackend.PlatformServer
+	}
 	res, err := r.ListIssues(ctx, obsbackend.ListIssuesRequest{
-		Narrow: n, Statuses: o.statuses, Platform: o.platform, Source: o.source, SinceRelease: o.sinceRelease, SincePromotion: o.sinceDeploy,
+		Narrow: n, Statuses: o.statuses, Platform: platform, Source: o.source, SinceRelease: o.sinceRelease, SincePromotion: o.sinceDeploy,
 		Sort: o.sort, Limit: o.out.Limit, PageToken: pageToken, IncidentWindow: o.incidentWindow,
 		Assignee: assignee, Unassigned: unassigned,
 	})
 	if err != nil {
 		return fail(err)
 	}
+	res.Issues = labelClientIssues(res.Issues, apps, o.platform)
 	doc := obsIssuesDoc{Scope: obsScope(b.Info(), n), QueryMode: QueryModeStructured, Sort: o.sort, Issues: []obsIssueRowDoc{}}
 	if n.Explain {
 		doc.Statements = res.Statements

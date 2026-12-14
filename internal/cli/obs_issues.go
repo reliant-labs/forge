@@ -142,7 +142,11 @@ an ERROR log, a WARN log the error-class policy classed a server failure
 deadline (deadline=caller), or a crash a client reports with no severity (a
 record of unspecified severity carrying exception.type, as OpenTelemetry
 Android's app.crash and Swift's MetricKit diagnostics are; locally, and on a
-hosted env once its control plane adopts it). [env] defaults to dev.
+hosted env once its control plane adopts it). Locally it is also a failed
+request's exception recorded only on its span: the innermost failed span's
+exception event, when the service's entry span failed and the service logged
+no failure in that trace (a hosted env groups these once its control plane
+adopts it). [env] defaults to dev.
 
 --source <name> lists the issues of an issue source instead: records of any
 level that carry issue.source=<name> (observe.IssueSource), such as the reports

@@ -14,7 +14,10 @@ import (
 // is not a browser (ServerErrorFilterSQL). forge/pkg/observe stamps every such
 // record with its call site and the kind of failure it carries; the
 // fingerprint hashes those, never a line number (lines move between releases
-// and would split an issue):
+// and would split an issue). A failed span's exception that no log record
+// reports is projected into the same row shape, its span name in place of the
+// logger scope and its message in place of the body, and fingerprinted by the
+// same rules (span_exceptions.go):
 //
 //	group_key = error.group, when the record names one (observe.ErrorGroup)
 //	          | join(US,

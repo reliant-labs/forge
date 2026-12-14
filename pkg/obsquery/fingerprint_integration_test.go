@@ -257,15 +257,11 @@ func TestServerFingerprintCorpusMatchesSQL(t *testing.T) {
 func TestServerIssuesSeparateCausesAndFormIncidentsOnClickHouse(t *testing.T) {
 	c := startClickHouse(t)
 	ctx := context.Background()
-	if err := c.Exec(ctx, `CREATE TABLE otel_logs (
-		Timestamp DateTime64(9), TraceId String, SeverityNumber UInt8, ServiceName LowCardinality(String), ScopeName String, Body String,
-		ResourceAttributes Map(LowCardinality(String), String), LogAttributes Map(LowCardinality(String), String)
-	) ENGINE = MergeTree ORDER BY Timestamp`); err != nil {
-		t.Fatal(err)
-	}
+	// The server-issue statements read otel_traces too (span exception records).
+	createIssueTables(t, c)
 	base := time.Date(2026, 10, 23, 12, 12, 0, 0, time.UTC)
 	res := map[string]string{"deployment.environment.name": "dev"}
-	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs")
+	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs (Timestamp, TraceId, SeverityNumber, ServiceName, ScopeName, Body, ResourceAttributes, LogAttributes)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,15 +354,11 @@ func TestServerIssuesSeparateCausesAndFormIncidentsOnClickHouse(t *testing.T) {
 func TestServerIssuesIncludeWarnServerFailuresOnClickHouse(t *testing.T) {
 	c := startClickHouse(t)
 	ctx := context.Background()
-	if err := c.Exec(ctx, `CREATE TABLE otel_logs (
-		Timestamp DateTime64(9), TraceId String, SeverityNumber UInt8, ServiceName LowCardinality(String), ScopeName String, Body String,
-		ResourceAttributes Map(LowCardinality(String), String), LogAttributes Map(LowCardinality(String), String)
-	) ENGINE = MergeTree ORDER BY Timestamp`); err != nil {
-		t.Fatal(err)
-	}
+	// The server-issue statements read otel_traces too (span exception records).
+	createIssueTables(t, c)
 	base := time.Date(2026, 11, 11, 18, 15, 0, 0, time.UTC)
 	res := map[string]string{"deployment.environment.name": "dev"}
-	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs")
+	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs (Timestamp, TraceId, SeverityNumber, ServiceName, ScopeName, Body, ResourceAttributes, LogAttributes)")
 	if err != nil {
 		t.Fatal(err)
 	}

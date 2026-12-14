@@ -149,7 +149,7 @@ reading Supabase's goes through Supabase's API or a read-only role.
 
 ## Rung 5
 
-A port off Supabase: `migration`, `greenfield`. Rarely worth it while
+A port off Supabase: `migration/port-go`, `greenfield`. Rarely worth it while
 Supabase's Auth and Storage do the job.
 
 ## Where you stand

@@ -166,6 +166,15 @@ const (
 	// record an issue is built from. The control plane's ingest view adopts it
 	// in a schema migration of its own.
 	IssueRecordOrCrashFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlWarnServerFailure + ` OR ` + sqlCrash + ` OR LogAttributes['issue.source'] != '')`
+	// IssueEventOrCrashFilterSQL is IssueEventFilterSQL plus crashes: server
+	// errors, crashes reported with no severity and sourced records, but NOT
+	// WARN server failures. It is for a store that keeps no severity per
+	// event, where every row it selects counts as an error: the control
+	// plane's server_error_events, which feeds hosted release health and
+	// NewIssue alerts. There a WARN failure (a retryable code) would page,
+	// and nothing downstream could tell it from an ERROR, so the hosted view
+	// adopts this filter, not IssueRecordOrCrashFilterSQL.
+	IssueEventOrCrashFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlCrash + ` OR LogAttributes['issue.source'] != '')`
 )
 
 // Issue sources. A record carrying issue.source (observe.IssueSource) is an

@@ -36,7 +36,9 @@ carries.
 
 ## Path B: telemetry from inside the function
 
-Put the fetch-only sender from `observability/instrument` ("A fetch-only
+`forge obs init --lang deno --write` writes a ready `supabase/functions/_shared/telemetry.ts`
+(SERVER spans too, flushed with `EdgeRuntime.waitUntil`; it reads the `OTEL_*` names).
+Or put the fetch-only sender from `observability/instrument` ("A fetch-only
 OTLP/JSON log sender") in `supabase/functions/_shared/telemetry.ts` and wrap each handler:
 
 ```ts

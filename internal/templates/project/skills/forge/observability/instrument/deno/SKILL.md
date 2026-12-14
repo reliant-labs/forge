@@ -11,6 +11,14 @@ Deno 2 has OpenTelemetry built in: no SDK to install. The contract and the
 tiers are in `observability/instrument`. Supabase Edge Functions run on a
 different runtime: `observability/instrument/supabase-edge`.
 
+Two paths, never both at once (every request would arrive twice): the
+built-in OpenTelemetry below, configured by variables alone, or
+`forge obs init --lang deno --write`, which writes `telemetry.ts`: a
+`fetch`-only sender of SERVER spans named by the route you pass
+(`Deno.serve(serve("/orders/:id", handler))`) and of log records with
+`exception.*`, `error.group` and product events, which `console` cannot carry.
+The same file runs on Deno Deploy and Supabase Edge.
+
 ## Tier 0: traces
 
 ```bash

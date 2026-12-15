@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -353,4 +356,128 @@ plugins:
 	if err := checkGoTemplateSkipsVendoredProtos(t.TempDir(), "buf.gen.yaml", []byte("version: v2\n"+goPlugins)); err != nil {
 		t.Errorf("a project with no vendored protos was refused: %v", err)
 	}
+}
+
+// A reader's extraction (refreshStale false) must not rewrite a tracked stale
+// copy — `forge project upgrade --check` is a dry run — yet still vendors a
+// missing one buf needs, and reports what it left for the caller.
+func TestEnsureVendoredProtosMode_ReaderLeavesAStaleCopyAlone(t *testing.T) {
+	dir := t.TempDir()
+	writeProto(t, dir, "proto/config/v1/config.proto", configProtoImportingForge)
+	writeProto(t, dir, "proto/services/a/v1/a.proto", "syntax = \"proto3\";\npackage services.a.v1;\nimport \"buf/validate/validate.proto\";\n")
+	stale, _ := staleForgeProto(t)
+	writeProto(t, dir, assets.ForgeProtoVendorRelPath, stale)
+
+	var out bytes.Buffer
+	left, err := ensureVendoredProtosMode(dir, &out, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(assets.ForgeProtoVendorRelPath))); string(got) != stale {
+		t.Error("a reader rewrote the stale vendored forge.proto")
+	}
+	if out.Len() != 0 {
+		t.Errorf("a reader reported a refresh it did not make: %q", out.String())
+	}
+	if len(left) != 1 || left[0] != assets.ForgeProtoVendorRelPath {
+		t.Errorf("left stale = %v, want [%s]", left, assets.ForgeProtoVendorRelPath)
+	}
+	if !exists(t, dir, assets.ValidateProtoVendorRelPath) {
+		t.Error("a reader must still vendor a missing copy a proto imports")
+	}
+
+	// The generate form refreshes it, as before.
+	left, err = ensureVendoredProtosMode(dir, &out, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 || !strings.Contains(out.String(), "Refreshed "+assets.ForgeProtoVendorRelPath) {
+		t.Errorf("generate mode: left=%v out=%q", left, out.String())
+	}
+}
+
+// An on-demand extraction compiles against the project's stale copy and
+// leaves it byte-identical; when that fails because of the stale copy it
+// refreshes and retries once, and a failure with nothing stale is returned
+// as is, with no retry.
+func TestExtractOnDemand_StaleCopyIsLeftThenRefreshedOnlyOnFailure(t *testing.T) {
+	setup := func(t *testing.T) (dir, stale string) {
+		dir = t.TempDir()
+		writeProto(t, dir, "proto/config/v1/config.proto", configProtoImportingForge)
+		stale, _ = staleForgeProto(t)
+		writeProto(t, dir, assets.ForgeProtoVendorRelPath, stale)
+		return dir, stale
+	}
+	read := func(dir string) string {
+		b, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(assets.ForgeProtoVendorRelPath)))
+		return string(b)
+	}
+	// fake stands in for buf: it vendors like the real extraction, then
+	// fails when failWhenStale and the copy it left is stale.
+	fake := func(calls *[]bool, failWhenStale bool) func(string, io.Writer, io.Writer, bool) ([]string, error) {
+		return func(dir string, out, errOut io.Writer, refresh bool) ([]string, error) {
+			*calls = append(*calls, refresh)
+			left, err := ensureVendoredProtosMode(dir, out, refresh)
+			if err != nil {
+				return nil, err
+			}
+			if failWhenStale && len(left) > 0 {
+				_, _ = io.WriteString(errOut, "buf: unknown option\n")
+				return left, errors.New("buf failed")
+			}
+			return left, nil
+		}
+	}
+
+	t.Run("succeeds against the stale copy", func(t *testing.T) {
+		dir, stale := setup(t)
+		var calls []bool
+		var out, errOut bytes.Buffer
+		if err := extractOnDemand(dir, &out, &errOut, fake(&calls, false)); err != nil {
+			t.Fatal(err)
+		}
+		if read(dir) != stale {
+			t.Error("an on-demand read rewrote the stale vendored forge.proto")
+		}
+		if len(calls) != 1 || calls[0] {
+			t.Errorf("calls = %v, want one non-refreshing call", calls)
+		}
+	})
+
+	t.Run("refreshes and retries once when the stale copy fails the extraction", func(t *testing.T) {
+		dir, stale := setup(t)
+		var calls []bool
+		var out, errOut bytes.Buffer
+		if err := extractOnDemand(dir, &out, &errOut, fake(&calls, true)); err != nil {
+			t.Fatal(err)
+		}
+		if read(dir) == stale {
+			t.Error("the fallback did not refresh the stale copy")
+		}
+		if len(calls) != 2 || calls[0] || !calls[1] {
+			t.Errorf("calls = %v, want [false true]", calls)
+		}
+		if !strings.Contains(out.String(), "Refreshed "+assets.ForgeProtoVendorRelPath) {
+			t.Errorf("the fallback refresh was not reported: %q", out.String())
+		}
+		if strings.Contains(errOut.String(), "unknown option") {
+			t.Errorf("the recovered first attempt's diagnostics leaked: %q", errOut.String())
+		}
+	})
+
+	t.Run("a failure with no stale copy is returned without a retry", func(t *testing.T) {
+		dir := t.TempDir()
+		writeProto(t, dir, "proto/config/v1/config.proto", configProtoImportingForge)
+		boom := errors.New("syntax error")
+		var calls int
+		var out, errOut bytes.Buffer
+		err := extractOnDemand(dir, &out, &errOut, func(_ string, _, errW io.Writer, _ bool) ([]string, error) {
+			calls++
+			_, _ = io.WriteString(errW, "buf: bad\n")
+			return nil, boom
+		})
+		if !errors.Is(err, boom) || calls != 1 {
+			t.Errorf("err=%v calls=%d, want the failure after one call", err, calls)
+		}
+	})
 }

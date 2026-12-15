@@ -50,6 +50,7 @@ import (
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/kclplugin"
 	"github.com/reliant-labs/forge/internal/kclrender"
+	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/secrets"
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
@@ -1900,6 +1901,9 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// Attestation is forge.ClientApp.attestation, rendered only when its mode
+	// is audit or enforce.
+	Attestation *obsbackend.ClientAppAttestation `json:"attestation,omitempty"`
 }
 
 // GenAIContentEntity is forge.GenAIContent as rendered: the switches are

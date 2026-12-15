@@ -37,10 +37,13 @@ const (
 	ClientCrashFreeUsers    = "crash_free_users"
 	ClientCrashFreeExits    = "crash_free_exits"
 	ClientCrashFreeDrop     = "crash_free_drop"
+	// ClientNewCrashIssue is a crash issue no earlier build had: a crash
+	// site this build introduced (JudgeClientNewCrashes).
+	ClientNewCrashIssue = "new_crash_issue"
 )
 
 // ClientFindings is every client finding code, in a stable order.
-var ClientFindings = []string{ClientCrashFreeSessions, ClientCrashFreeUsers, ClientCrashFreeExits, ClientCrashFreeDrop}
+var ClientFindings = []string{ClientCrashFreeSessions, ClientCrashFreeUsers, ClientCrashFreeExits, ClientCrashFreeDrop, ClientNewCrashIssue}
 
 // Why a client check is INCONCLUSIVE.
 const (
@@ -67,6 +70,10 @@ type ClientPolicy struct {
 	// MaxDrop is how far, as a fraction, a build's crash-free rate may fall
 	// below the previous build's. Default 0.01 (one point); 0 compares none.
 	MaxDrop float64 `json:"max_drop"`
+	// NewCrashIssueMinEvents is how many events a crash issue the build
+	// introduced needs to fail it. 0 (the default) reports every new crash
+	// issue as a warning and fails none.
+	NewCrashIssueMinEvents int `json:"new_crash_issue_min_events,omitempty"`
 }
 
 // DefaultClientPolicy is a forge.ClientApp's release_health when it declares
@@ -84,6 +91,9 @@ func (p ClientPolicy) Validate() error {
 	}
 	if p.MinSessions < 1 {
 		return fmt.Errorf("min_sessions %d must be at least 1", p.MinSessions)
+	}
+	if p.NewCrashIssueMinEvents < 0 {
+		return fmt.Errorf("new_crash_issue_min_events %d must not be negative", p.NewCrashIssueMinEvents)
 	}
 	return nil
 }
@@ -180,3 +190,35 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 }
 
 func clientPct(f float64) string { return fmt.Sprintf("%.2f%%", f*100) }
+
+// ClientNewCrash is a crash issue a build introduced: its records are of the
+// judged build and of no build first seen before it.
+type ClientNewCrash struct {
+	// ID is the issue's id where the backend has one to give (a local
+	// issue's); Fingerprint its grouping key.
+	ID, Fingerprint string
+	Title           string
+	// Events are its crash records in the judged build.
+	Events int64
+}
+
+// JudgeClientNewCrashes adds a new_crash_issue finding to r for each crash
+// issue the build introduced: a warning, or, with NewCrashIssueMinEvents set
+// and reached, a failure. A failure fails the build whatever its adoption: a
+// crash it introduced is evidence, not a rate that needs a cohort.
+func JudgeClientNewCrashes(p ClientPolicy, build string, crashes []ClientNewCrash, r *ClientReport) {
+	for _, c := range crashes {
+		ref := c.ID
+		if ref == "" {
+			ref = c.Fingerprint
+		}
+		f := Finding{Code: ClientNewCrashIssue, Ref: ref, Value: float64(c.Events), Threshold: float64(p.NewCrashIssueMinEvents), Policy: PolicyWarn,
+			Message: fmt.Sprintf("build %s: new crash issue %s (%d events): %s", build, ref, c.Events, c.Title)}
+		if p.NewCrashIssueMinEvents > 0 && c.Events >= int64(p.NewCrashIssueMinEvents) {
+			f.Policy = PolicyFail
+			f.Message += fmt.Sprintf(", at least new_crash_issue_min_events %d", p.NewCrashIssueMinEvents)
+			r.Verdict, r.ReasonCode, r.Reason = Fail, "", ""
+		}
+		r.Findings = append(r.Findings, f)
+	}
+}

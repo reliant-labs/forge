@@ -149,4 +149,18 @@ SELECT %s, 0, '%s', '', map('service.name','%s','deployment.environment.name','d
 	if err != nil || len(events.Events) != 3 {
 		t.Errorf("ListIssueEvents = %d events, %v", len(events.Events), err)
 	}
+
+	// The crash issues obs check --client reads group as the list does, by
+	// the same rekey, and carry the list's ids.
+	crashes, err := obsbackend.ClientCrashIssues(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "shop"})
+	if err != nil {
+		t.Fatalf("ClientCrashIssues: %v\n%+v", err, crashes.Statements)
+	}
+	ids := map[string]uint64{}
+	for _, c := range crashes.Rows {
+		ids[crashes.IssueID(c.Fingerprint)] += c.Events
+	}
+	if ids[a.ID] != 3 || ids[b.ID] != 1 || ids[grouped.ID] != 1 || len(ids) != 3 {
+		t.Errorf("crash issues = %v, want %s:3 %s:1 %s:1", ids, a.ID, b.ID, grouped.ID)
+	}
 }

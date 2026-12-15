@@ -104,7 +104,7 @@ initialization_failure exits are crashes, the user's and the system's are not.
 
 A rate is shown only when there is something to divide (CRASH-FREE "-" means
 no sessions, no user identity or no process exit for that build). Crashes
-are counted whatever their stack; `obs client-symbols upload` makes their
+are counted whatever their stack; obs client-symbols upload makes their
 issues group by symbolicated frames.
 
 ` + obsBuildsSchema.Help(),

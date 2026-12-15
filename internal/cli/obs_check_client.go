@@ -47,6 +47,51 @@ type obsCheckClientDoc struct {
 	Policy   releasehealth.ClientPolicy `json:"policy"`
 	// Range is the range the builds were read over.
 	Range obsCheckRange `json:"range"`
+	// NewCrashIssues are the crash issues the judged build introduced: its
+	// crashes no build first seen before it had, over the telemetry's whole
+	// retention (clientCheckMaxWindow).
+	NewCrashIssues []obsNewCrashDoc `json:"new_crash_issues,omitempty"`
+}
+
+// obsNewCrashDoc is a crash issue a build introduced.
+type obsNewCrashDoc struct {
+	// IssueID is the issue's id where the backend gives one (a local issue's).
+	IssueID     string    `json:"issue_id,omitempty"`
+	Fingerprint string    `json:"fingerprint"`
+	Title       string    `json:"title"`
+	Events      uint64    `json:"events"`
+	FirstSeen   time.Time `json:"first_seen"`
+}
+
+// judgeNewCrashes finds the crash issues build introduced and adds a
+// new_crash_issue finding for each (releasehealth.JudgeClientNewCrashes).
+// "Introduced" needs history the check's window may not hold, so it reads the
+// app's builds and crash issues over the telemetry's retention.
+func judgeNewCrashes(ctx context.Context, b obsbackend.Backend, now time.Time, app string, p releasehealth.ClientPolicy, build string, r *releasehealth.ClientReport) ([]obsNewCrashDoc, error) {
+	n := obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-clientCheckMaxWindow), To: now}, Services: []string{app}}
+	history, err := obsbackend.ClientBuilds(ctx, b, obsbackend.ClientBuildsRequest{Narrow: n, App: app, Limit: obsbackend.MaxClientBuildsLimit})
+	if err != nil {
+		return nil, err
+	}
+	firstSeen := map[string]time.Time{}
+	for _, hb := range history.Builds {
+		if !hb.FirstSeen.IsZero() {
+			firstSeen[hb.Build] = hb.FirstSeen
+		}
+	}
+	crashes, err := obsbackend.ClientCrashIssues(ctx, b, obsbackend.ClientBuildsRequest{Narrow: n, App: app})
+	if err != nil {
+		return nil, err
+	}
+	var docs []obsNewCrashDoc
+	var found []releasehealth.ClientNewCrash
+	for _, c := range obsquery.NewCrashIssues(crashes.Rows, firstSeen, build) {
+		id := crashes.IssueID(c.Fingerprint)
+		docs = append(docs, obsNewCrashDoc{IssueID: id, Fingerprint: c.Fingerprint, Title: c.Title, Events: c.Events, FirstSeen: c.FirstSeen})
+		found = append(found, releasehealth.ClientNewCrash{ID: id, Fingerprint: c.Fingerprint, Title: c.Title, Events: int64(c.Events)})
+	}
+	releasehealth.JudgeClientNewCrashes(p, build, found, r)
+	return docs, nil
 }
 
 // validateClientCheck refuses the flags that judge a promotion.
@@ -90,8 +135,10 @@ func clientPolicy(app obsbackend.ClientApp, thresholds []string) (releasehealth.
 			p.MaxDrop, err = strconv.ParseFloat(value, 64)
 		case "min_sessions":
 			p.MinSessions, err = strconv.Atoi(value)
+		case "new_crash_issue_min_events":
+			p.NewCrashIssueMinEvents, err = strconv.Atoi(value)
 		default:
-			return p, obsbackend.Wrong("--threshold %s: with --client the thresholds are crash_free_sessions_min, crash_free_users_min, min_sessions and max_drop", name)
+			return p, obsbackend.Wrong("--threshold %s: with --client the thresholds are crash_free_sessions_min, crash_free_users_min, min_sessions, max_drop and new_crash_issue_min_events", name)
 		}
 		if err != nil {
 			return p, obsbackend.Wrong("--threshold %s=%s: %v", name, value, err)
@@ -180,7 +227,14 @@ func obsCheckClient(ctx context.Context, d obsDeps, env string, o obsCheckOpts) 
 			return bad(err)
 		}
 		report, judged, previous := judgeClientBuilds(policy, res.Builds, o.build)
+		var newCrashes []obsNewCrashDoc
+		if judged != nil {
+			if newCrashes, err = judgeNewCrashes(ctx, b, now, o.client, policy, judged.Build, &report); err != nil {
+				return bad(err)
+			}
+		}
 		doc = clientCheckDoc(b.Info(), n, app, policy, report, judged, previous, env)
+		doc.Client.NewCrashIssues = newCrashes
 		if !o.wait || !clientReportPending(report) {
 			break
 		}
@@ -259,6 +313,6 @@ func writeClientCheckText(w io.Writer, doc obsCheckDoc) {
 	for _, f := range doc.Findings {
 		fmt.Fprintf(w, "%s  %s\n", strings.ToUpper(f.Policy), f.Message)
 	}
-	fmt.Fprintf(w, "policy: crash_free_sessions_min %v, crash_free_users_min %v, min_sessions %d, max_drop %v\n",
-		c.Policy.CrashFreeSessionsMin, c.Policy.CrashFreeUsersMin, c.Policy.MinSessions, c.Policy.MaxDrop)
+	fmt.Fprintf(w, "policy: crash_free_sessions_min %v, crash_free_users_min %v, min_sessions %d, max_drop %v, new_crash_issue_min_events %d\n",
+		c.Policy.CrashFreeSessionsMin, c.Policy.CrashFreeUsersMin, c.Policy.MinSessions, c.Policy.MaxDrop, c.Policy.NewCrashIssueMinEvents)
 }

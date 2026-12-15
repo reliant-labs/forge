@@ -3174,6 +3174,7 @@ _render_observability = lambda b: Bundle -> any {
                     "crash_free_users_min": a.release_health.crash_free_users_min
                     "min_sessions": a.release_health.min_sessions
                     "max_drop": a.release_health.max_drop
+                    "new_crash_issue_min_events": a.release_health.new_crash_issue_min_events
                 }
             } for a in _o.client_apps]
         "signals": {

@@ -27,7 +27,9 @@ func stubClientSymbols(t *testing.T, e *KCLEntities) {
 	obsClientAppsLookup = func(context.Context, string) ([]obsbackend.ClientApp, error) {
 		return []obsbackend.ClientApp{{Name: "shop", Platform: "ios", AppID: "com.example.shop"}}, nil
 	}
-	t.Cleanup(func() { clientSymbolsRender, clientSymbolsDemangle, obsClientAppsLookup = prevRender, prevDemangle, prevApps })
+	t.Cleanup(func() {
+		clientSymbolsRender, clientSymbolsDemangle, obsClientAppsLookup = prevRender, prevDemangle, prevApps
+	})
 }
 
 // An env whose observability is not hosted keeps the build's debug files

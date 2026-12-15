@@ -28,6 +28,7 @@ package obsquery
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -327,4 +328,80 @@ func MergeClientExits(builds []ClientBuild, exits []ClientExits) []ClientBuild {
 		builds[i].Exits, builds[i].CrashExits, builds[i].Payloads = e.Exits, e.CrashExits, e.Payloads
 	}
 	return builds
+}
+
+// ClientCrashIssuesColumns names ClientCrashIssuesSQL's select list, in order.
+var ClientCrashIssuesColumns = []string{"fingerprint", "build", "events", "first_seen", "title"}
+
+// ClientCrashIssuesSQL is one row per (crash issue, build) of the app's crash
+// records (ClientCrashSQL): how many of the issue's crashes each build had,
+// and when first. fingerprint is the issue's grouping key: ServerFingerprintSQL,
+// or IssueFingerprintSQL with the app's symbolicated stacks re-keyed (its
+// parameters are then bound beside the scope's).
+func ClientCrashIssuesSQL(fingerprint string) string {
+	return `SELECT ` + fingerprint + ` AS fingerprint, ` + ClientBuildSQL + ` AS build, count() AS events,
+       min(Timestamp) AS first_seen, argMax(` + ServerTitleSQL + `, Timestamp) AS title
+FROM otel_logs
+WHERE ` + clientWhere("Timestamp") + ` AND ` + ClientCrashSQL + ` AND NOT ` + sqlAppExit + `
+GROUP BY fingerprint, build
+HAVING build != ''
+ORDER BY events DESC, fingerprint, build`
+}
+
+// ClientCrashIssueBuild is one row of ClientCrashIssuesSQL.
+type ClientCrashIssueBuild struct {
+	Fingerprint, Build string
+	Events             uint64
+	FirstSeen          time.Time
+	Title              string
+}
+
+// ParseClientCrashIssues reads ClientCrashIssuesSQL's rows.
+func ParseClientCrashIssues(rows Rows) ([]ClientCrashIssueBuild, error) {
+	defer rows.Close()
+	var out []ClientCrashIssueBuild
+	for rows.Next() {
+		var c ClientCrashIssueBuild
+		if err := rows.Scan(&c.Fingerprint, &c.Build, &c.Events, &c.FirstSeen, &c.Title); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// NewCrashIssues are the crash issues build introduced: issues with crashes
+// in build and in no build first seen before it. firstSeen is every build's
+// first sighting (ClientBuild.FirstSeen over the same history); a build it
+// does not know is taken as older, so an issue is called new only on
+// evidence. The result is the build's rows, most events first.
+func NewCrashIssues(rows []ClientCrashIssueBuild, firstSeen map[string]time.Time, build string) []ClientCrashIssueBuild {
+	at, ok := firstSeen[build]
+	if !ok {
+		return nil
+	}
+	older := map[string]bool{}
+	mine := map[string]ClientCrashIssueBuild{}
+	for _, r := range rows {
+		if r.Build == build {
+			mine[r.Fingerprint] = r
+			continue
+		}
+		if fs, known := firstSeen[r.Build]; !known || fs.Before(at) {
+			older[r.Fingerprint] = true
+		}
+	}
+	var out []ClientCrashIssueBuild
+	for fp, r := range mine {
+		if !older[fp] {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Events != out[j].Events {
+			return out[i].Events > out[j].Events
+		}
+		return out[i].Fingerprint < out[j].Fingerprint
+	})
+	return out
 }

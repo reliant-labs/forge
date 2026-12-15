@@ -78,3 +78,23 @@ func TestLocalIssueIDsOfBothGroupings(t *testing.T) {
 		t.Error("an unknown prefix was accepted")
 	}
 }
+
+// A crash issue is new in a build when no build first seen before it had it;
+// a build the history does not know counts as older.
+func TestNewCrashIssues(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	first := map[string]time.Time{"410": t0, "411": t0.Add(24 * time.Hour), "412": t0.Add(48 * time.Hour), "413": t0.Add(72 * time.Hour)}
+	rows := []ClientCrashIssueBuild{
+		{Fingerprint: "old", Build: "411", Events: 9}, {Fingerprint: "old", Build: "412", Events: 2},
+		{Fingerprint: "new", Build: "412", Events: 5}, {Fingerprint: "new", Build: "413", Events: 50},
+		{Fingerprint: "newer", Build: "412", Events: 7},
+		{Fingerprint: "unknown", Build: "412", Events: 1}, {Fingerprint: "unknown", Build: "399", Events: 1},
+	}
+	got := NewCrashIssues(rows, first, "412")
+	if len(got) != 2 || got[0].Fingerprint != "newer" || got[1].Fingerprint != "new" || got[1].Events != 5 {
+		t.Fatalf("NewCrashIssues = %+v, want newer (7) and new (5)", got)
+	}
+	if got := NewCrashIssues(rows, first, "999"); got != nil {
+		t.Errorf("an unknown build introduced %+v", got)
+	}
+}

@@ -9606,17 +9606,22 @@ schema ClientAppReleaseHealth:
         INCONCLUSIVE (low_adoption): check again as adoption grows.
       * `max_drop` — how far a build's crash-free rate may fall below the
         previous build's (default 0.01, one point); 0 compares none.
+      * `new_crash_issue_min_events` — how many events a crash issue the
+        build introduced (no earlier build had it) needs to fail the build.
+        0 (the default) reports each as a warning and fails none.
     """
     crash_free_sessions_min: float = 0.99
     crash_free_users_min: float = 0.0
     min_sessions: int = 100
     max_drop: float = 0.01
+    new_crash_issue_min_events: int = 0
 
     check:
         0 <= crash_free_sessions_min <= 1, "ClientAppReleaseHealth.crash_free_sessions_min ${crash_free_sessions_min} must be a fraction from 0 to 1"
         0 <= crash_free_users_min <= 1, "ClientAppReleaseHealth.crash_free_users_min ${crash_free_users_min} must be a fraction from 0 to 1"
         0 <= max_drop <= 1, "ClientAppReleaseHealth.max_drop ${max_drop} must be a fraction from 0 to 1"
         min_sessions >= 1, "ClientAppReleaseHealth.min_sessions ${min_sessions} must be at least 1"
+        new_crash_issue_min_events >= 0, "ClientAppReleaseHealth.new_crash_issue_min_events ${new_crash_issue_min_events} must not be negative"
 
 schema ClientApp:
     """A mobile app that reports into this env: an iOS, Android or React

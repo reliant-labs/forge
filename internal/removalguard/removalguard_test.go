@@ -470,6 +470,28 @@ var removals = []removal{
 				Paths:  []string{"docs/proposals/ml-remediation.md"},
 			},
 			{
+				Name: "Kubernetes RBAC on the ML cluster surface",
+				Reason: "forge's ML packages discover, recommend and remediate training clusters: the RBAC they name is " +
+					"the ServiceAccount, Role and ClusterRole permissions an executor or collector holds on the cluster, " +
+					"often in prose whose Kubernetes noun is on a neighbouring line (\"Needs is the RBAC an executor would " +
+					"need\", \"No executor, no RBAC.\"). Every PR of the ML remediation series needed its own per-file " +
+					"allowance (forge#3457, #3474, #3477; forge bug f039d025). Scoped to the ML packages, their CLI " +
+					"files and render-contract fixtures, the ml skills and the ML proposals: application RBAC never lived " +
+					"in any of them, and a re-introduction lands in handlers, middleware, frontend or the other skills, " +
+					"which stay guarded.",
+				Token: regexp.MustCompile(`(?i)\brbac\b`),
+				Paths: []string{
+					"internal/mlremediator/",
+					"internal/mlcollect/",
+					"internal/mldiscover/",
+					"internal/mlrecs/",
+					"internal/cli/ml_*.go",
+					"internal/cli/testdata/render_contract/ml-*",
+					"internal/templates/project/skills/forge/ml/",
+					"docs/proposals/ml-*.md",
+				},
+			},
+			{
 				Name:    "Kubernetes permissions observed by ML discovery",
 				Reason:  "ML discovery reads Kubernetes objects with the caller's existing cluster permissions; these comments and forbidden-response fixtures describe that read boundary, and the recommendation fixture preserves kube-apiserver's authorization-mode argument. None implements application authorization. Scoped to the specific phrases and files so other role machinery stays guarded.",
 				Token:   regexp.MustCompile(`\bRBAC\b`),
@@ -1835,6 +1857,8 @@ var removals = []removal{
 					// The instrument skill's fetch-only OTLP/JSON log sender, for
 					// runtimes with no OpenTelemetry SDK (React Native, edge functions).
 					"internal/templates/project/skills/forge/observability/instrument/SKILL.md",
+					// The Deno snippet encodes log bodies and attributes as OTLP/JSON AnyValue too.
+					"internal/obssnippet/snippets/deno/telemetry.ts.tmpl",
 				},
 			},
 			{

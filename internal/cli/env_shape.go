@@ -486,6 +486,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Databases:           shapeDatabasesOf(entities),
 		ExternalDatabases:   shapeExternalDatabasesOf(entities),
 		Telemetry:           shapeTelemetry,
+		TelemetryExports:    shapeTelemetryExportsOf(entities),
 		Applier:             shapeApplierOf(entities),
 		Units:               split.ShapeUnits(),
 		HostInfra:           len(entities.Infra) > 0,
@@ -726,10 +727,67 @@ func shapeObservabilityPolicyOf(e *KCLEntities) *release.ShapeObservabilityPolic
 	}
 	retention := shapeRetentionOf(e)
 	content := shapeGenAIContentOf(e)
-	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil && content == nil {
+	analytics := shapeAnalyticsOf(e)
+	if p.Enabled && len(p.Disabled) == 0 && len(p.OptIn) == 0 && retention == nil && content == nil && analytics == nil {
 		return nil
 	}
-	return &release.ShapeObservabilityPolicy{Enabled: p.Enabled, Disabled: p.Disabled, OptIn: p.OptIn, Retention: retention, GenAIContent: content}
+	return &release.ShapeObservabilityPolicy{Enabled: p.Enabled, Disabled: p.Disabled, OptIn: p.OptIn, Retention: retention, GenAIContent: content, Analytics: analytics}
+}
+
+// shapeAnalyticsOf is the product-analytics ceiling the env declared
+// (ProjectAnalytics.mode), or nil for "identified" and "full", which store
+// what the sources send.
+func shapeAnalyticsOf(e *KCLEntities) *release.ShapeAnalytics {
+	if e == nil || e.Observability == nil {
+		return nil
+	}
+	var frontendFunnels []FunnelEntity
+	for _, f := range e.Frontends {
+		if f.Telemetry != nil {
+			frontendFunnels = append(frontendFunnels, f.Telemetry.Funnels...)
+		}
+	}
+	return analyticsPolicyOf(e.Observability.Analytics, frontendFunnels)
+}
+
+// analyticsPolicyOf is a ProjectAnalytics declaration as the release shape
+// records it. Under "aggregate" the kept properties are the declared ones
+// plus every property the env's dashboards read: each count's group_by and
+// each funnel step's where key (the project's, and frontendFunnels'), so
+// declaring the mode never silently empties a panel. Shared by the KCL render
+// and the env document, so both record the same policy.
+func analyticsPolicyOf(a *ProjectAnalyticsEntity, frontendFunnels []FunnelEntity) *release.ShapeAnalytics {
+	if a == nil {
+		return nil
+	}
+	switch a.Mode {
+	case release.AnalyticsModeOff:
+		return &release.ShapeAnalytics{Mode: release.AnalyticsModeOff}
+	case release.AnalyticsModeAggregate:
+	default:
+		return nil
+	}
+	keep := map[string]bool{}
+	for _, p := range a.Properties {
+		keep[p] = true
+	}
+	for _, c := range a.Counts {
+		for _, g := range c.GroupBy {
+			keep[g] = true
+		}
+	}
+	for _, f := range slices.Concat(a.Funnels, frontendFunnels) {
+		for _, st := range f.StepFilters {
+			for k := range st.Where {
+				keep[k] = true
+			}
+		}
+	}
+	var props []string
+	if len(keep) > 0 {
+		props = slices.Sorted(maps.Keys(keep))
+	}
+	return &release.ShapeAnalytics{Mode: release.AnalyticsModeAggregate, Properties: props}
 }
 
 // shapeGenAIContentOf is the GenAI content capture the env declared, or nil
@@ -931,6 +989,65 @@ func shapeTelemetryOf(envName string, e *KCLEntities, limits release.TelemetryLi
 		return nil, err
 	}
 	return release.ShapeTelemetryOf(e.Telemetry), nil
+}
+
+// shapeTelemetryExportsOf projects the env's Observability.exports into what
+// the shape records when the env runs anything hosted that emits telemetry
+// (hasHostedTelemetrySource): that telemetry reaches the platform's gateway,
+// not a collector forge renders, so the gateway forwards it to the exports
+// (release.ShapeTelemetryExport). The credential is recorded by the export's
+// credential.key, the name of the value in the env's secret store that the
+// gateway reads, as the local forwarder reads the same key from the local
+// store; never a value. Nil when the env has no such source, or no export, so the shape
+// encodes as it did before the field; such an env's exports are rendered into
+// forge's own collectors only. Shape.Validate holds each one to the hosted
+// rules (https, a public host, a secret-store name).
+func shapeTelemetryExportsOf(e *KCLEntities) []release.ShapeTelemetryExport {
+	if e == nil || e.Observability == nil || !e.Observability.Enabled || len(e.Observability.Exports) == 0 || !hasHostedTelemetrySource(e) {
+		return nil
+	}
+	out := make([]release.ShapeTelemetryExport, 0, len(e.Observability.Exports))
+	for _, x := range e.Observability.Exports {
+		item := release.ShapeTelemetryExport{
+			Name: x.Name, Kind: x.Kind, Signals: slices.Clone(x.Signals),
+			Endpoint: x.Endpoint, Protocol: x.Protocol,
+			OrgSlug: x.OrgSlug, URL: x.URL, AutoCreateProjects: x.AutoCreateProjects, Site: x.Site,
+		}
+		if x.Credential != nil {
+			item.Credential = x.Credential.Key
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// hasHostedTelemetrySource reports whether the env runs anything whose
+// telemetry goes to the platform's gateway: a hosted workload, frontend or
+// database or key-value store. A hosted bucket or mail sender emits no
+// telemetry of the env's. Which of those signals the gateway
+// forwards is the control plane's to say (CapabilityForwardsTelemetryExports).
+func hasHostedTelemetrySource(e *KCLEntities) bool {
+	for _, w := range e.Workloads {
+		if w.OnRuntime(RuntimeHosted) {
+			return true
+		}
+	}
+	for _, f := range e.Frontends {
+		if f.Runtime.Type == FrontendRuntimeHosted {
+			return true
+		}
+	}
+	for _, d := range e.Databases {
+		if d.Hosted() {
+			return true
+		}
+	}
+	for _, s := range e.KeyValueStores {
+		if s.Hosted() {
+			return true
+		}
+	}
+	return false
 }
 
 // checkHostedTelemetry joins base (telemetry.Validate's verdict, or nil) and

@@ -240,6 +240,14 @@ const (
 	// env's key or identity. exitWrong: we looked, and the image is not
 	// the one the env trusts.
 	reasonSignatureInvalid = release.RefusalSignatureInvalid
+	// reasonProvenanceMissing: an image's signature verifies, but no SLSA
+	// provenance attestation does. exitRefused, as signature_missing:
+	// re-cut where signing (and attesting) can run.
+	reasonProvenanceMissing = release.RefusalProvenanceMissing
+	// reasonProvenanceInvalid: an image's verified provenance names another
+	// release, project, commit or builder. exitWrong: we looked, and the
+	// image is not what this release says it ships.
+	reasonProvenanceInvalid = release.RefusalProvenanceInvalid
 )
 
 // exitCodeForRefusal maps a refusal REASON to its exit code — the one table
@@ -266,9 +274,9 @@ func exitCodeForRefusal(reason string) int {
 		reasonHealthGateUnproven, reasonHealthGatePending,
 		reasonRequiredGateMissing, reasonApprovalDenied, reasonApprovalPending,
 		reasonVulnGateBlocked, reasonVulnGateUnscanned, reasonSBOMMissing, reasonSignatureMissing,
-		reasonLicenseGateBlocked, reasonLicenseGateUnscanned:
+		reasonLicenseGateBlocked, reasonLicenseGateUnscanned, reasonProvenanceMissing:
 		return exitRefused
-	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid:
+	case reasonBundleMissing, reasonHealthGateRegressed, reasonBelowRollbackFloor, reasonRequiredGateFailed, reasonSignatureInvalid, reasonProvenanceInvalid:
 		return exitWrong
 	default:
 		return exitWrong

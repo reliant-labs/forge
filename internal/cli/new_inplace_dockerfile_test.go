@@ -86,3 +86,56 @@ func TestProjectMemoryForAnAdoptedApp(t *testing.T) {
 		}
 	}
 }
+
+// Bug 83c47908: an explicit Go service scaffold (--kind service, or a
+// --service) in place over another app's Dockerfile kept that Dockerfile, and
+// the project image — which always builds ./Dockerfile — shipped the Node app
+// as the Go server. It is refused before anything is written, dry run
+// included, naming --beside, --kind app and --force; --force replaces the
+// Dockerfile with forge's Go one.
+func TestProjectNewInPlaceServiceOverAForeignDockerfileIsRefused(t *testing.T) {
+	for name, args := range map[string][]string{
+		"--kind service":           {"--in-place", "--kind", "service", "--name", "realworld", "--skip-tools"},
+		"--service":                {"--in-place", "--service", "order", "--name", "realworld", "--skip-tools"},
+		"--kind service --dry-run": {"--in-place", "--kind", "service", "--name", "realworld", "--skip-tools", "--dry-run"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := expressApp(t)
+			err := runProjectNew(t, root, args...)
+			if err == nil {
+				t.Fatal("want a refusal: the Go image would build the app's ./Dockerfile")
+			}
+			for _, want := range []string{"./Dockerfile", "--beside legacy", "--kind app", "--force"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("refusal does not name %q: %v", want, err)
+				}
+			}
+			entries, rerr := os.ReadDir(root)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			if len(entries) != 3 {
+				t.Errorf("the refusal must come before anything is written; the app now holds %d entries", len(entries))
+			}
+		})
+	}
+}
+
+// With --force the user asked for forge's files over theirs: the Go
+// scaffold's Dockerfile replaces the app's, so the image is the Go server.
+func TestProjectNewInPlaceServiceForceReplacesAForeignDockerfile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a whole service scaffold; runs in task test")
+	}
+	root := expressApp(t)
+	if err := runProjectNew(t, root, "--in-place", "--kind", "service", "--name", "realworld", "--skip-tools", "--force", "--envs", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "FROM node:20-slim") || !strings.Contains(string(body), "FROM golang:") {
+		t.Errorf("--force kept the app's Dockerfile:\n%s", body)
+	}
+}

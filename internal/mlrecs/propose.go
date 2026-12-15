@@ -163,6 +163,8 @@ func suggestionsFor(f Finding, inv *mldiscover.Inventory) []suggestion {
 			out = append(out, suggestion{[]string{f.ID}, slotTraining, "", mldiscover.KindKubeflowTrainer, false})
 		}
 		return out
+	case "ray-operator-missing":
+		return []suggestion{{[]string{f.ID}, slotTraining, "", mldiscover.KindKubeRay, false}}
 	case "no-p2p-cache":
 		return []suggestion{{[]string{f.ID}, slotPullCache, "", mldiscover.KindSpegel, false}}
 	case "dcgm-profiling-off", "accel-error-counters-off", "dcgm-nvlink-off", "dcgm-pod-attribution-off":
@@ -423,7 +425,7 @@ func (p *proposer) component(c mldiscover.Component, scrape bool) []string {
 			if t, ok := installScrape(chart, ns); ok && scrape {
 				p.telemetry = append(p.telemetry, telemetryEntry{lines: p.scrape(c.Kind, ns, t)})
 			}
-			return p.install(p.forCluster(chart), ns, p.fullValues(c.Kind), nil)
+			return p.install(p.forCluster(chart), ns, p.fullValues(c.Kind), forgeOwnedReason, nil)
 		}
 	}
 	return p.adopt(c, scrape)
@@ -576,18 +578,43 @@ func (p *proposer) trainerSubchart(c mldiscover.Component) bool {
 	return false
 }
 
+// forgeOwnedReason is the reason written on the Install of an adopt-only
+// kind forge already installed: the proposal cannot know the one it was
+// installed with, so it says so for the owner to restate.
+const forgeOwnedReason = "forge installed it on this cluster (found running with forge's labels); restate here why forge, not its owner, runs it"
+
+// suggestionReason is the reason an adopt-only kind's suggested Install
+// carries: the finding that suggests it.
+func suggestionReason(s suggestion) string {
+	if s.kind == mldiscover.KindKubeRay {
+		return "Ray objects exist on this cluster and no KubeRay operator reconciles them (finding ray-operator-missing)"
+	}
+	return "suggested by " + strings.Join(s.findingIDs, ", ")
+}
+
 // install renders a forge.Install of a pinned chart. full writes the
 // chart values forge installs with; a found forge-owned component that a
 // reconfigure finding says lacks them is written without until the
 // finding's diff applies. A tested chart's values are its KCL source,
-// written as is. notes are comment lines written after the kind.
-func (p *proposer) install(chart Chart, namespace string, full bool, notes []string) []string {
+// written as is. reason is written for an adopt-only kind, whose Install
+// the KCL refuses without one. notes are comment lines written after the
+// kind.
+func (p *proposer) install(chart Chart, namespace string, full bool, reason string, notes []string) []string {
 	out := []string{"forge.Install {", "    kind = " + strconv.Quote(chart.Kind)}
+	if adoptOnly[chart.Kind] {
+		out = append(out,
+			"    # "+chart.Kind+" is adopt-only by policy: the KCL refuses this Install without a reason.",
+			"    reason = "+strconv.Quote(reason))
+	}
 	if chart.Delivery == DeliveryBootstrap {
 		out = append(out, fmt.Sprintf("    # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target %s`.", chart.Name))
 	}
 	if chart.Note != "" {
-		for _, l := range wrap("forge's tested chart (skill deploy/training): "+chart.Note+".", 96) {
+		skill := "deploy/training"
+		if chart.Kind == mldiscover.KindKubeRay {
+			skill = "deploy/ray"
+		}
+		for _, l := range wrap("forge's tested chart (skill "+skill+"): "+chart.Note+".", 96) {
 			out = append(out, "    # "+l)
 		}
 	}
@@ -736,7 +763,7 @@ func (p *proposer) emitSuggestion(indent int, s suggestion, prefix string) {
 		// finds the CRD when it starts.
 		notes = append(notes, "Apply it after `--target kubeflow-trainer`, so Kueue finds the TrainJob CRD when it starts.")
 	}
-	ls := p.install(p.forCluster(chart), ns, true, notes)
+	ls := p.install(p.forCluster(chart), ns, true, suggestionReason(s), notes)
 	ls[0] = prefix + ls[0]
 	p.lines(indent, !on, ls)
 }

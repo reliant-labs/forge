@@ -93,20 +93,29 @@ also reaches users over days, so short before/after windows say little even
 with server spans. What `obs check` judges well is the **backend** release
 that ships beside an app release; record and check that one in its own env.
 
-## Rung 2: gate — in CI, today
+## Rung 2: forge uploads the build, and gates
 
-forge cannot drive a store submission: `forge env deploy` refuses a release
-that names no container image. Gate the pipeline on exit codes instead:
+A TestFlight upload can be forge's: the app is a workload whose
+`forge.ShellBuild` builds the `.ipa` and declares it in `outputs` with
+`version_cmd` (the build number), bound to `forge.platforms.testflight.Upload`
+(`deploy/external`, "Platform presets"). `forge env deploy ios` cuts the
+release and uploads exactly its `.ipa`; an env with no image deploys this
+way. Review, external testing and the store release stay in App Store
+Connect, and a build cannot be un-shipped. Run it on the macOS machine that
+builds. A Google Play upload is the same shape: the `.aab` declared with its
+versionCode as `version_cmd`, bound to `forge.platforms.googleplay.Upload`,
+which uploads exactly the release's bundle with `fastlane supply` to the
+`internal` track by default and leaves promotion to Play Console. Gate the
+pipeline on exit codes as well:
 
 | Before | Command | Blocks on |
 |---|---|---|
 | the upload | `forge vuln scan .` | exit 1: a known-exploited or fixable critical vulnerability in a lockfile |
 | widening a phased release | your crash-free threshold, read from `forge obs issues ios --json` | the app's new issues |
 
-An `.ipa` or `.aab` you want hashed per release can be a `forge.BuildOnly`
-workload whose `forge.ShellBuild` runs the build and lists it in `outputs`:
-the release records its sha256 and size (`deploy/build`). It is a record of
-what was built, not a deploy.
+An `.ipa` or `.aab` you only want hashed per release can be a
+`forge.BuildOnly` workload whose `forge.ShellBuild` runs the build and lists
+it in `outputs`: the release records its sha256 and size (`deploy/build`).
 
 ## Rung 3: host the backend
 

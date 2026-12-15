@@ -29,7 +29,7 @@ and a team that only wants deploy markers starts at rung 1.
 | **2 Gate & drive** | forge builds, cuts and promotes; your Helm, Fly, Cloud Run, ECS, Argo or script deploys the frozen digest; `env verify` proves parity first; promotions refused without staging's PASS, your CI's checks, or a clean `vuln_gate` | `forge env verify prod` | `deploy/external`, `deploy/delivery-policy` |
 | **3 Host** | Reliant Cloud from the app's own Dockerfile: envs, build once and promote by digest, managed Postgres, secrets | `forge project new --in-place --kind app --dry-run` | `adopt/deploy`, `deploy/hosting` |
 | **4 Grow beside** | new code forge-native (generated API, ORM, typed hooks) in the same envs, releases and dashboards as the legacy app | `forge project new <name> --service <entity>` | `adopt/strangler` |
-| **5 Native** | the old code ported, one service per PR, only where it pays | `forge project new --in-place --kind service` (a Go server) | `migration`, `greenfield` |
+| **5 Native** | the old code ported, one service per PR, only where it pays | `forge project new --in-place --kind service` (a Go server) | `migration/port-go`, `greenfield` |
 
 `adopt/deploy`'s tiers are the same journey seen from rung 3: its Tier 1
 (Ship it) is rung 3, Tier 2 (See it) is rung 0 for an app forge hosts, Tier 3
@@ -47,7 +47,7 @@ ladder from outside in; use the tiers once forge hosts the app.
 | batch, scheduled, pipeline, simulation or ML jobs | `adopt/data-ml-jobs` |
 | any other server with a Dockerfile | `adopt/deploy` |
 | a Vite or Next.js app with no server | `deploy/static-site` |
-| a Go server | `migration` |
+| a Go server | `migration/port-go` |
 | several repositories | `deploy/polyrepo` |
 
 Survey first (`adopt`, Survey) and run `forge project benefits`: it lists
@@ -94,9 +94,9 @@ once.
 
 | You have | What works today | What does not, yet |
 |---|---|---|
-| a deploy that ships no container image (a store build, `supabase db push`, a function bundle, a DAG folder) | rung 0 and 1: a version-only `forge release record` after it, `--sbom-source .` for the SBOM; gate in CI on `obs check` / `vuln scan` exit codes | rung 2: `forge env deploy` refuses a release that names no container image ("contains no container images to deploy"), so forge cannot drive that deploy through a hook |
-| a file you build and publish (an installer, an archive, an `.aab`) | a `forge.BuildOnly` workload with no `image` whose `forge.ShellBuild` lists `outputs`: each release records the file's sha256 and size (`deploy/build`) | promoting it into an env, as above |
-| a schedule forge does not run (pg_cron, an orchestrator, a CI schedule) | log an ERROR with `exception.*` when a run fails, so it becomes an issue | detecting a run that never happened: there is no check-in primitive |
+| a deploy that ships no container image (a store build, a function bundle, a DAG folder) | rung 0 and 1: a version-only `forge release record` after it, `--sbom-source .` for the SBOM. Rung 2: declare the file as the workload's `forge.ShellBuild` output (with `version_cmd`) and bind it to `forge.OnExternal`; `forge env deploy` cuts the release and the hook ships that file (`FORGE_ARTIFACT_FILE`), even in an env with no image at all. Supabase Edge Functions and TestFlight have presets (`deploy/external`, "Platform presets") | `supabase db push` as a hook: migrations are a deploy step of their own (`deploy/external`) |
+| a file you build and publish (an installer, an archive, an `.aab`) | a `forge.BuildOnly` workload with no `image` whose `forge.ShellBuild` lists `outputs`: each release records the file's sha256 and size (`deploy/build`); bound to `forge.OnExternal`, a hook publishes it, as above | — |
+| a schedule forge does not run (pg_cron, an orchestrator, a CI schedule) | log an ERROR with `exception.*` when a run fails, so it becomes an issue; a `forge.Heartbeat` per job raises `HeartbeatMissed` when its check-in does not arrive (`observability/heartbeats`) | — |
 | a schedule forge runs (`kind = "cron"` / `"job"`) | `obs check` judges an env of crons and jobs alone by its runs (`observability/check`) | — |
 | a mobile app | telemetry through a relay the team runs, which holds the token; version-only records per store release | forge browser telemetry for React Native / Expo |
 

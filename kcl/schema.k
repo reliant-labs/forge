@@ -5167,6 +5167,34 @@ _window_seconds = lambda w: str -> int {
 _ANALYTICS_EVENT_RE = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
 _ANALYTICS_ID_RE = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 _ANALYTICS_MODES = ["off", "aggregate", "identified", "full"]
+# A product property key as a count's group_by and a funnel step's where name
+# it: what track() stores.
+_ANALYTICS_PROP_RE = r"^[a-z0-9_.]{1,64}$"
+# The most distinct product properties an "aggregate" env keeps
+# (_analytics_kept_properties): pkg/release maxAnalyticsProperties, which the
+# release shape is validated against, and the control plane's bound
+# (obspolicy.MaxAnalyticsProperties), past which it holds the env to off.
+_ANALYTICS_MAX_KEPT = 200
+
+# The product properties an "aggregate" env keeps, each once: the declared
+# ones, every count's group_by and every funnel step's where key, the
+# project's and its frontends'. The release shape records the same set
+# (internal/cli analyticsPolicyOf). Empty for any other mode, or none.
+_analytics_kept_properties = lambda o: any, frontends: [Frontend] -> [str] {
+    _a = o.analytics if o and o.analytics else None
+    _funnels = (_a.funnels if _a else []) + [f for fe in frontends for f in (fe.telemetry.funnels if fe.telemetry else [])]
+    _keys = _a.properties + [g for c in _a.counts for g in c.group_by] + [k for f in _funnels for s in f.steps for k in ({} if typeof(s) == "str" else s.where)] if _a and _a.mode == "aggregate" else []
+    sorted({p: True for p in _keys})
+}
+
+# The kept properties the platform cannot keep: a count's group_by or a
+# funnel step's where key may start with '_' or '.' (_ANALYTICS_PROP_RE), or
+# carry the `product.` prefix the kept list is stored without, and the control
+# plane refuses either in a ceiling (obspolicy analyticsPropertyRE), holding
+# the env to off. pkg/release analyticsPropertyRE is the same rule.
+_analytics_unkeepable = lambda o: any, frontends: [Frontend] -> [str] {
+    [p for p in _analytics_kept_properties(o, frontends) if not regex.match(p, _ANALYTICS_EVENT_RE) or p.startswith("product.")]
+}
 
 schema Step:
     """One funnel step that is more than an event name: the event, the props
@@ -5194,7 +5222,7 @@ schema Step:
         regex.match(event, _ANALYTICS_EVENT_RE), \
             "Step.event '${event}' is not a product event name: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit"
         len(where) <= 8, "Step '${event}'.where sets ${len(where)} props: at most 8"
-        all k, v in where { regex.match(k, r"^[a-z0-9_.]{1,64}$") and len(v) <= 256 }, \
+        all k, v in where { regex.match(k, _ANALYTICS_PROP_RE) and len(v) <= 256 }, \
             "Step '${event}'.where must name props as track() stores them (lowercase letters, digits, '_' and '.') with values of at most 256 characters"
         not within or regex.match(within, _WINDOW_RE), \
             "Step '${event}'.within '${within}' is not a window: a number and a unit of s, m, h or d, like \"14d\""
@@ -5299,7 +5327,7 @@ schema Count:
         regex.match(event, _ANALYTICS_EVENT_RE), \
             "Count '${id}'.event '${event}' is not a product event name"
         len(group_by) <= 4, "Count '${id}'.group_by names ${len(group_by)} props: at most 4"
-        all g in group_by { regex.match(g, r"^[a-z0-9_.]{1,64}$") }, \
+        all g in group_by { regex.match(g, _ANALYTICS_PROP_RE) }, \
             "Count '${id}'.group_by must name props as track() stores them (lowercase letters, digits, '_' and '.')"
         len({g: True for g in group_by}) == len(group_by), "Count '${id}'.group_by repeats a prop"
 
@@ -5339,7 +5367,53 @@ schema ProjectAnalytics:
     domain is declared, since the app (which knows emails) emits the marker.
     `exclude_user_ids` leaves users out by their opaque id (the events'
     user id, never an email) in every environment.
+
+    PRIVACY FOR EVERY SOURCE. `mode` is the most this environment stores of
+    product analytics, whatever sent it: a forge frontend, a native app, an
+    edge function, a backend in any language (a product event is an OTLP log
+    record with `event.name = "product.<name>"`; the product-events skill has
+    the contract). It is enforced by the platform at ingest, so a client
+    cannot upgrade itself:
+
+      * "identified" — the default. What the sources send is stored.
+      * "full"       — as identified on the server; a frontend may also
+                       persist a visitor id once the app has consent
+                       (Analytics.mode).
+      * "aggregate"  — counts with no person behind them. Before anything is
+                       stored, the platform deletes every user, session and
+                       persistent visitor id and the client address from the
+                       env's telemetry (logs, spans and metrics alike, so an
+                       error is not stored with a user id either), and every
+                       product property not listed in `properties`. Visitors
+                       are counted only by the platform's daily edge hash.
+      * "off"        — no product event is stored; identifiers are deleted
+                       as for aggregate.
+
+        observability = forge.Observability {
+            analytics = forge.ProjectAnalytics {
+                mode = "aggregate"
+                properties = ["error_code"]          # sync_failed by code, nothing else
+                counts = [forge.Count {id = "sync-failures", event = "sync_failed", group_by = ["error_code"]}]
+            }
+        }
+
+    A count's `group_by` and a funnel step's `where` keys are kept too, so
+    the dashboards keep working. The platform keeps at most 200 distinct
+    properties, each starting with a letter or digit and without a
+    `product.` prefix; an "aggregate" env keeping more, or any other key, is
+    refused here. A frontend's own `Analytics.mode` is capped
+    at this one. Recorded in the release shape (`observability_policy`):
+    deploying an "aggregate" or "off" env to a control plane that does not
+    enforce it fails, rather than store what it forbids. Message bodies are
+    not rewritten: keep identifiers out of log text.
     """
+    # The most this environment stores of product analytics from any
+    # source: "off" | "aggregate" | "identified" | "full". Enforced at ingest.
+    mode: str = "identified"
+    # The product properties "aggregate" keeps, beside every count's
+    # group_by and every funnel step's where keys. Every other property is
+    # deleted at ingest.
+    properties: [str] = []
     funnels: [Funnel] = []
     counts: [Count] = []
     # Product events that name a user without being something the user did
@@ -5365,6 +5439,14 @@ schema ProjectAnalytics:
             "ProjectAnalytics.not_activity and .exclude_users_with must be product event names: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit"
         len(not_activity) <= 50 and len(exclude_users_with) <= 50, "ProjectAnalytics lists at most 50 not_activity and 50 exclude_users_with events"
         len(exclude_user_ids) <= 100, "ProjectAnalytics.exclude_user_ids lists ${len(exclude_user_ids)} ids: at most 100"
+        mode in _ANALYTICS_MODES, \
+            "ProjectAnalytics.mode '${mode}' must be 'off' | 'aggregate' | 'identified' | 'full'"
+        not properties or mode == "aggregate", \
+            "ProjectAnalytics.properties lists the product properties \"aggregate\" keeps, and mode is '${mode}' (identified and full keep every property, off stores no product event). Drop properties or set mode = \"aggregate\""
+        all p in properties { regex.match(p, _ANALYTICS_EVENT_RE) and not p.startswith("product.") }, \
+            "ProjectAnalytics.properties must be property keys: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit (no `product.` prefix needed)"
+        len(properties) <= 50 and len({p: True for p in properties}) == len(properties), \
+            "ProjectAnalytics.properties lists at most 50 properties, each once"
         all u in exclude_user_ids { u.strip() != "" and u.strip() == u and len(u) <= 128 and "@" not in u }, \
             "ProjectAnalytics.exclude_user_ids are opaque user ids of at most 128 characters with no surrounding space, never an email: an event's user id is the provider's subject"
 
@@ -5456,8 +5538,10 @@ schema Analytics:
     dashboards' product funnels).
 
     `mode` is the MOST the app allows a browser; a browser runs in the lowest
-    of it, the consent the app signalled, and its own privacy signals (GPC or
-    DNT always caps it at `aggregate`):
+    of it, the environment's own ceiling (`Observability.analytics.mode`,
+    forge.ProjectAnalytics, which the platform enforces at ingest for every
+    source), the consent the app signalled, and its own privacy signals (GPC
+    or DNT always caps it at `aggregate`):
 
       * "off"        — the browser sends no product events.
       * "aggregate"  — strictly anonymous (an opt-down): nothing is stored on
@@ -8700,12 +8784,18 @@ schema TelemetryExport:
     it through a secretKeyRef from its own namespace
     (`Observability.agent.namespace`); on a developer machine it names the
     entry in the env's gitignored secret store (`forge secret set --env <env>
-    <key>`), which `forge env up` hands to the local forwarder.
+    <key>`), which `forge env up` hands to the local forwarder. For hosted
+    (forge.OnHosted) workloads the platform's gateway forwards, and `key`
+    names the value in the env's hosted secret store (`forge env secret set
+    --env <env> <key>`, letters, digits and `_`).
 
     An export is sent on a bounded in-memory queue of its own, so a slow or
     failing backend loses its own data after a while and never holds back
-    `destination`. Needs a `destination`; refused in an env with hosted
-    (forge.OnHosted) workloads.
+    `destination`. Needs a `destination` unless every workload and frontend
+    is forge.OnHosted. An env with hosted workloads records its exports in the
+    release, and deploys only to a control plane whose gateway forwards them
+    (it advertises `forwards-telemetry-exports`); there the endpoint must be
+    https and name a public host.
     """
     name: str
     kind: "otlp" | "sentry" | "datadog"
@@ -9762,8 +9852,6 @@ schema Observability:
             "Observability.sampling.traces_ratio < 1.0 needs a destination: sampling runs in the collector that forwards, and the local ClickStack stores everything"
         len(_duplicates([x.name for x in exports])) == 0, \
             "Observability.exports names an export twice (${_duplicates([x.name for x in exports])}): an export's name is unique within the env, it names the collector's exporter and the credential's file or variable"
-        not enabled or len(exports) == 0 or destination, \
-            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports"
         enabled or len(exports) == 0, \
             "Observability.exports is declared with enabled = False: there is no telemetry to send. Drop the exports or set enabled = True"
         all x in exports { all s in x.signals { _export_signal_on(signals, s) } }, \
@@ -11175,6 +11263,15 @@ schema Bundle:
     tests: Tests = Tests {}
 
     check:
+        # The release shape's analytics properties are bounded
+        # (pkg/release maxAnalyticsProperties); refused here, naming the
+        # sources, rather than as an invalid shape at deploy.
+        len(_analytics_kept_properties(observability, frontends)) <= _ANALYTICS_MAX_KEPT, \
+            "Observability.analytics.mode = \"aggregate\" keeps ${len(_analytics_kept_properties(observability, frontends))} distinct product properties (its properties, every count's group_by and every funnel step's where key, the project's and the frontends'): at most ${_ANALYTICS_MAX_KEPT}. Group counts and filter funnel steps by fewer distinct props, or drop properties"
+        # Every kept key must be one the platform keeps; an "identified" or
+        # "full" env keeps every property, so its dashboards may read any.
+        not _analytics_unkeepable(observability, frontends), \
+            "Observability.analytics.mode = \"aggregate\" keeps every count's group_by and every funnel step's where key, and the platform cannot keep ${', '.join(_analytics_unkeepable(observability, frontends))}: a kept product property starts with a letter or digit and has no `product.` prefix. Rename the prop where track() sends it and where the dashboards read it, or leave this env's mode at \"identified\""
         # A PERSISTENT env (no lifecycle, not a preview) is production as far
         # as forge knows, and an instrumented build there is a decision, not
         # a default.
@@ -11496,13 +11593,18 @@ schema Bundle:
             _headers_secret_msg(observability)
         # EXPORTS. Each export's credential is read by the node agent through a
         # secretKeyRef, so it must be supplied exactly as the destination's is.
-        # And an env with hosted workloads cannot fan out at all: the platform
-        # gateway their telemetry goes to has no exporter to forward with, so
-        # forge refuses rather than export only the part it runs.
+        # A collector forge renders fans out what it forwards to `destination`,
+        # so exports need one unless forge renders no collector for the env:
+        # every source hosted, with no node agent or cluster/local telemetry.
+        # The platform's gateway forwards hosted exports instead, recorded
+        # in the release shape (Shape.TelemetryExports) and refused at deploy
+        # by a control plane that does not forward exports
+        # (forwards-telemetry-exports), never here: the render cannot know
+        # which control plane it deploys to.
         _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
             _exports_supplied_msg(observability)
-        not (observability and observability.enabled and observability.exports) or not _hosted_names(workloads, [], frontends), \
-            _exports_hosted_msg(observability, _hosted_names(workloads, [], frontends))
+        not (observability and observability.enabled and observability.exports) or observability.destination or _exports_all_hosted(_agent_workloads, infra, frontends, databases, key_value_stores, observability, manifests, ml_stacks), \
+            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports. (An env with exclusively hosted sources and no node agents or cluster/local telemetry needs none: the platform's gateway forwards its telemetry.)"
         # ONE LOG SHIPPING PATH. The node agent (cluster) and the local
         # collector (host) already ship container/process logs; a workload that
         # also exports OTLP logs would store every line twice.

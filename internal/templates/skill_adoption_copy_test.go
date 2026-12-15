@@ -44,11 +44,12 @@ func TestForgeStartHereSkill_CodeForgeWillNotBuildIsAWayIn(t *testing.T) {
 	}
 }
 
-// `migration` is what an agent loads when asked to "migrate X to forge". It
-// must send an app that keeps its code to `adopt` before it teaches a Go port.
+// `migration/port-go` (formerly `migration`, which still loads it) is what an
+// agent loads when asked to "migrate X to forge". It must send an app that
+// keeps its code to `adopt` before it teaches a Go port.
 func TestMigrationSkill_RoutesToAdoptBeforeThePort(t *testing.T) {
 	t.Parallel()
-	body := skillBody(t, "forge/migration/SKILL.md")
+	body := skillBody(t, "forge/migration/port-go/SKILL.md")
 	router := strings.Index(body, "Most existing projects are adopted, not ported")
 	port := strings.Index(body, "## Pre-flight")
 	if router < 0 || port < 0 || router > port {
@@ -56,7 +57,7 @@ func TestMigrationSkill_RoutesToAdoptBeforeThePort(t *testing.T) {
 	}
 	for _, want := range []string{"`adopt`", "`adopt/deploy`", "`observability/monitoring-only`", "Porting is the deepest step, never the entry fee"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("migration/SKILL.md lost %q", want)
+			t.Errorf("migration/port-go/SKILL.md lost %q", want)
 		}
 	}
 }

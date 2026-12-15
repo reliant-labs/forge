@@ -5,12 +5,12 @@ description: What an env's releases must prove before they ship — `forge.Deliv
 
 # Delivery policy
 
-`Bundle.delivery_policy` declares each env's release requirements: builder,
-signature, no blocking vulnerabilities, and enough approvals. forge **validates
-and records the declaration in the release shape**. The control plane enforces it, and forge itself enforces
-the controls it can (below): `vuln_gate`, `provenance_sbom`, `license_gate` and image
-`signing` with your own key for an env with no control plane, `required_gates` and
-`approval_hook` wherever the ledger lives.
+`Bundle.delivery_policy` declares per-env release requirements: builder, signatures,
+no blocking vulnerabilities and enough approvals. forge **validates and records
+these declarations in the release shape**. The control plane enforces them; forge
+enforces the controls it can (below): `vuln_gate`, `provenance_sbom`, `license_gate`
+and image `signing` with your own key for an env with no control plane, and
+`required_gates` and `approval_hook` wherever the ledger lives.
 
 ```kcl
 delivery_policy = forge.DeliveryPolicy {

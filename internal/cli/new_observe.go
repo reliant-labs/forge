@@ -62,6 +62,29 @@ func resolveKindEnvs(changed bool, values []string, kind string) ([]string, erro
 	return out, nil
 }
 
+// kindWriteCommand is the command a --dry-run of an in-place --kind prints as
+// its first next step: the dry run's own flags, resolved — the name, the
+// target path, explicit harness, envs (for observe and any), --force and
+// --claimable when given — so pasting it writes exactly the files the dry run
+// showed, not the defaults'.
+func kindWriteCommand(kind, name, targetPath, harness string, envs []string, force, claimable bool) string {
+	cmd := Name() + " project new --in-place --kind " + shellWord(kind) + " --name " + shellWord(name)
+	cmd += " --path " + shellWord(targetPath)
+	if harness != "" {
+		cmd += " --harness " + shellWord(harness)
+	}
+	if len(envs) > 0 {
+		cmd += " --envs " + shellWord(strings.Join(envs, ","))
+	}
+	if force {
+		cmd += " --force"
+	}
+	if claimable {
+		cmd += " --claimable"
+	}
+	return cmd
+}
+
 // newObserveInput carries what runNewObserve needs from the `project new` flags.
 type newObserveInput struct {
 	projectName string
@@ -70,6 +93,7 @@ type newObserveInput struct {
 	force       bool
 	dryRun      bool
 	envs        []string
+	harness     string
 }
 
 // observeEnv is what --kind observe does with one env.
@@ -139,7 +163,11 @@ func runNewObserve(in newObserveInput) error {
 			}
 			fmt.Printf("\n----- %s -----\n%s", oe.path, monitoringDocument(writtenBy, project, oe.env, mon, workloads))
 		}
-		printObserveNextSteps(root, plan, false)
+		harness := ""
+		if newHarnessExplicit {
+			harness = in.harness
+		}
+		printObserveNextSteps(root, plan, kindWriteCommand(projectKindObserve, project, root, harness, in.envs, in.force, false))
 		return nil
 	}
 
@@ -161,7 +189,7 @@ func runNewObserve(in newObserveInput) error {
 	fmt.Println("   wrote only the env documents below — no forge.yaml, no deploy/kcl, no Dockerfile, none of the app's files changed")
 	fmt.Println()
 	printObserveSummary(units, plan, workloads)
-	printObserveNextSteps(root, plan, true)
+	printObserveNextSteps(root, plan, "")
 	return nil
 }
 
@@ -226,8 +254,8 @@ func observeWorkloads(units []buildUnit, project string) []externalDocWorkload {
 	out := make([]externalDocWorkload, 0, len(units))
 	for _, u := range units {
 		w := externalDocWorkload{Name: u.Name, Notes: []string{fmt.Sprintf("%s, from %s", u.What, u.Marker)}}
-		if u.Kind == "worker" {
-			w.Kind = "worker"
+		if u.Kind == "worker" || u.Kind == "tool" {
+			w.Kind = u.Kind
 		}
 		out = append(out, w)
 	}
@@ -253,18 +281,19 @@ func printObserveSummary(units []buildUnit, plan []observeEnv, workloads []exter
 	}
 }
 
-func printObserveNextSteps(root string, plan []observeEnv, written bool) {
+func printObserveNextSteps(root string, plan []observeEnv, writeCmd string) {
 	fmt.Println()
-	for _, line := range observeNextSteps(root, plan, written) {
+	for _, line := range observeNextSteps(root, plan, writeCmd) {
 		fmt.Println(line)
 	}
 }
 
 // observeNextSteps is what to do with the documents --kind observe wrote
 // (or would): sign in, register the envs, send telemetry, record deploys,
-// judge them. Every forge command in it resolves in the command tree
+// judge them. writeCmd is the command that writes them after a dry run (""
+// once written). Every forge command in it resolves in the command tree
 // (TestObserveNextStepsArePasteable).
-func observeNextSteps(root string, plan []observeEnv, written bool) []string {
+func observeNextSteps(root string, plan []observeEnv, writeCmd string) []string {
 	cli := Name()
 	envs := make([]string, 0, len(plan))
 	for _, oe := range plan {
@@ -280,8 +309,8 @@ func observeNextSteps(root string, plan []observeEnv, written bool) []string {
 	}
 	lines := []string{"Next steps:"}
 	step := func(cmd, why string) { lines = append(lines, "  "+cmd, "      ↳ "+why) }
-	if !written {
-		step(cli+" project new --in-place --kind observe", "write these files; commit them")
+	if writeCmd != "" {
+		step(writeCmd, "write these files; commit them")
 	}
 	step(cli+" login", "a person's sign-in (no account yet? it makes one)")
 	if len(envs) > 0 {

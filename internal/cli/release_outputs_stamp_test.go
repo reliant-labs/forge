@@ -250,3 +250,48 @@ func TestGenerateReleaseSBOMs_RecordsADeclaredOutputsProvidedSBOM(t *testing.T) 
 		})
 	}
 }
+
+// A bundle of Deno source (Supabase Edge Functions) whose files import npm:
+// specifiers inline, with no deno.lock: syft's SBOM of the bundle lists none
+// of those packages. The cut records the SBOM with a coverage note naming the
+// files, and warns, as `release record --sbom-source` does for a tree.
+func TestGenerateReleaseSBOMs_NotesUnlockedDenoImportsInADeclaredOutput(t *testing.T) {
+	dir := newLedgerTestProject(t, "sbomdeno")
+	fake := &cutSyft{}
+	useFakeSyft(t, fake, t.TempDir())
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "functions", "hello", "index.ts"),
+		"import postgres from \"npm:postgres@3.4.5\";\nDeno.serve(() => new Response(\"hi\"));\n")
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "dist", "functions.tar.gz"), "bundle")
+	entities := &KCLEntities{Workloads: []WorkloadEntity{
+		filesOnlyShell("functions", "supabase", BuildOutput{Path: "dist/functions.tar.gz"}),
+	}}
+	artifacts, _, err := harvestDeclaredOutputs(context.Background(), dir, entities, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	for n := range artifacts {
+		name = n
+	}
+	var warn bytes.Buffer
+	generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: dir, Env: "prod", Version: "v1.0.0", Entities: entities}, artifacts, &warn)
+
+	ref := artifacts[name].SBOM
+	if ref == nil || ref.Status != release.SBOMStatusOK || !strings.Contains(ref.Coverage, "functions/hello/index.ts") {
+		t.Fatalf("SBOM of %s = %+v, want ok with a note naming the unlocked Deno file (warnings: %s)", name, ref, warn.String())
+	}
+	if !strings.Contains(warn.String(), "is incomplete") {
+		t.Errorf("no warning: %s", warn.String())
+	}
+
+	// A deno.lock above the source pins them: nothing to say.
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "deno.lock"), `{"version":"4"}`)
+	artifacts, _, err = harvestDeclaredOutputs(context.Background(), dir, entities, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: dir, Env: "prod", Version: "v1.0.1", Entities: entities}, artifacts, &bytes.Buffer{})
+	if ref := artifacts[name].SBOM; ref == nil || ref.Coverage != "" {
+		t.Errorf("with a deno.lock: %+v", ref)
+	}
+}

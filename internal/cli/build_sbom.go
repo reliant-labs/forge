@@ -17,6 +17,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/sbom"
+	"github.com/reliant-labs/forge/internal/securityreport"
 	"github.com/reliant-labs/forge/internal/toolfetch"
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -287,6 +288,10 @@ type plannedSBOM struct {
 	target   sbom.Target
 	cached   bool
 	provided *providedSBOM
+	// coverage is what the generated SBOM will not list
+	// (release.SBOMRef.Coverage): Deno source with unlocked imports in the
+	// directory a declared file output was built from.
+	coverage string
 }
 
 // recordGeneratedSBOMs runs syft over targets, stores each SBOM in the
@@ -342,6 +347,10 @@ func recordGeneratedSBOMs(ctx context.Context, in sbomCut, artifacts map[string]
 		if !r.Ref.HasSBOM() {
 			setArtifactSBOM(artifacts, name, ref)
 			continue
+		}
+		if cov := targets[i].coverage; cov != "" {
+			ref.Coverage = cov
+			fmt.Fprintf(warn, "[build] warning: release %s: the SBOM of %s is incomplete: %s\n", in.Version, name, cov)
 		}
 		digest, err := store.PutSBOM(r.Bytes)
 		if err == nil && digest != ref.Digest {
@@ -565,7 +574,7 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 					out = append(out, plannedSBOM{name: name, provided: &p})
 					continue
 				}
-				add(name, sbom.Target{Kind: sbom.KindBinary, Ref: f.abs(), Subject: art.Integrity, Version: art.Version})
+				out = append(out, declaredFileSBOMTarget(name, f, art))
 				continue
 			}
 			path := fileArtifactPath(in.ProjectDir, in.OutputDir, name)
@@ -598,6 +607,19 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 		}
 	}
 	return out, refused
+}
+
+// declaredFileSBOMTarget is syft over a declared output file. A bundle of Deno
+// source (Supabase Edge Functions) that imports npm:/jsr: specifiers inline
+// lists none of them in any file syft reads, so the directory it was built
+// from is checked and the SBOM says so, as `release record --sbom-source`
+// does for a tree.
+func declaredFileSBOMTarget(name string, f declaredOutputFile, art release.Artifact) plannedSBOM {
+	return plannedSBOM{
+		name:     name,
+		target:   sbom.Target{Name: name, Kind: sbom.KindBinary, Ref: f.abs(), Subject: art.Integrity, Version: art.Version},
+		coverage: securityreport.UnlockedDenoImports(f.Dir),
+	}
 }
 
 // sbomPolicyOff reports whether the env declares provenance_sbom off.

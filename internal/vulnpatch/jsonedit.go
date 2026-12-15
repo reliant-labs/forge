@@ -9,8 +9,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-
-	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // setPackageJSON sets entries in the object at path of a package.json
@@ -18,7 +16,7 @@ import (
 // needed. Every other key keeps its place and value, so the diff is the
 // override and nothing else; the file is re-indented the way it was
 // indented.
-func setPackageJSON(file string, path []string, entries map[string]string) error {
+func setPackageJSON(fx effects, file string, path []string, entries map[string]string) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -28,7 +26,7 @@ func setPackageJSON(file string, path []string, entries map[string]string) error
 		return fmt.Errorf("%s: %w", file, err)
 	}
 	// An existing file keeps its permission bits (atomicfile copies them).
-	return atomicfile.WriteFile(file, out, 0o644)
+	return fx.writeFile(file, out)
 }
 
 func setJSON(data []byte, path []string, entries map[string]string) ([]byte, error) {

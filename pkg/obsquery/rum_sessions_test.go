@@ -223,7 +223,8 @@ func sessionRow(id, svc string, startedMs int64, errs uint64, replay uint8) []an
 		time.UnixMilli(startedMs).UTC(), time.UnixMilli(startedMs + 5000).UTC(), uint64(2), uint64(3), errs, replay,
 		"DE", "Berlin", "Berlin", "",
 		"Electron", "41.10.7", "macOS", "15.1.0", "desktop", "146.0.7680.216", "1.8.16", "41.0.0",
-		uint32(1440), uint32(900), uint32(2560), uint32(1440)}
+		uint32(1440), uint32(900), uint32(2560), uint32(1440),
+		replay, time.UnixMilli(startedMs + 1000*int64(replay)).UTC(), time.UnixMilli(startedMs + 3000*int64(replay)).UTC(), replay}
 }
 
 func TestParseSessions(t *testing.T) {
@@ -442,5 +443,97 @@ func TestSessionClientFilters(t *testing.T) {
 	}
 	if _, err := (SessionQuery{Scope: sc, Browser: strings.Repeat("x", 1000)}).Compile(); err == nil {
 		t.Error("an oversized browser filter compiled")
+	}
+}
+
+// Every session read joins its recording: the span of its stored replay and
+// whether a full snapshot of it is whole, read from rum_replay for the page's
+// sessions only and never from Body. The type is read only from a table that
+// stores it; the playable filter and the bot filter compile to nothing a table
+// without their columns would fail on.
+func TestSessionReplayColumns(t *testing.T) {
+	for _, typed := range []bool{false, true} {
+		sc := rumScope()
+		sc.ReplayEventType = typed
+		for name, compile := range map[string]func() (Stmt, error){
+			"list":   SessionQuery{Scope: sc, HasError: true}.Compile,
+			"lookup": SessionLookup{Scope: sc, SessionID: "s1"}.Compile,
+		} {
+			st, err := compile()
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertParameterized(t, st)
+			for _, want := range []string{"WITH page AS (", "FROM t_org_a.rum_replay", "SessionId IN (SELECT SessionId FROM page)",
+				"LEFT JOIN", "AS replay_recorded", "AS replay_started", "AS replay_ended", "AS replay_playable", "max(EnvId) = {", "EnvId = {"} {
+				if !strings.Contains(st.SQL, want) {
+					t.Errorf("%s (typed %v) lacks %q:\n%s", name, typed, want, st.SQL)
+				}
+			}
+			if strings.Contains(st.SQL, "startsWith(Body") || strings.Contains(st.SQL, "JSONExtract") {
+				t.Errorf("%s reads replay bodies:\n%s", name, st.SQL)
+			}
+			if got := strings.Contains(st.SQL, "EventType"); got != typed {
+				t.Errorf("%s with ReplayEventType=%v names EventType: %v\n%s", name, typed, got, st.SQL)
+			}
+			if i, j := strings.Index(st.SQL, "AS screen_height"), strings.Index(st.SQL, "AS replay_recorded"); i < 0 || j < i {
+				t.Errorf("%s: the recording columns must follow the session columns", name)
+			}
+		}
+	}
+
+	sc := rumScope()
+	st, err := SessionQuery{Scope: sc, ReplayPlayable: true}.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(st.SQL, "max(HasReplay) = 1") || strings.Contains(st.SQL, "replay_full OR replay_legacy") {
+		t.Errorf("playable without the type column is has_replay:\n%s", st.SQL)
+	}
+	sc.ReplayEventType = true
+	if st, err = (SessionQuery{Scope: sc, ReplayPlayable: true}).Compile(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(st.SQL, "max(HasReplay) = 1") || !strings.Contains(st.SQL, ") WHERE replay_full OR replay_legacy)") {
+		t.Errorf("playable filter:\n%s", st.SQL)
+	}
+
+	if st, err = (SessionQuery{Scope: rumScope(), ExcludeBots: true}).Compile(); err != nil || strings.Contains(st.SQL, "max(Client)") {
+		t.Errorf("excluding bots without the client columns must leave every session: %v\n%s", err, st.SQL)
+	}
+	sc.SessionClient = true
+	if st, err = (SessionQuery{Scope: sc, ExcludeBots: true}).Compile(); err != nil || !strings.Contains(st.SQL, "tupleElement(max(Client), 5) != 'bot'") {
+		t.Errorf("exclude bots: %v\n%s", err, st.SQL)
+	}
+
+	plain := SessionQuery{Scope: sc}.Fingerprint()
+	for name, q := range map[string]SessionQuery{"playable": {Scope: sc, ReplayPlayable: true}, "bots": {Scope: sc, ExcludeBots: true}} {
+		if q.Fingerprint() == plain {
+			t.Errorf("%s is not part of the page token", name)
+		}
+	}
+	typedFp := sc
+	typedFp.ReplayEventType = false
+	if (SessionQuery{Scope: typedFp}).Fingerprint() != plain {
+		t.Error("ReplayEventType must not be part of the page token")
+	}
+}
+
+func TestParseSessionRecording(t *testing.T) {
+	s, err := ParseSession(&catalogTestRows{rows: [][]any{sessionRow("s1", "web", 1000, 0, 1)}}, rumScope().Envs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.ReplayPlayable || !s.ReplayStarted.Equal(time.UnixMilli(2000)) || !s.ReplayEnded.Equal(time.UnixMilli(4000)) || s.ReplayDuration() != 2*time.Second {
+		t.Errorf("recording = playable %v, %s..%s", s.ReplayPlayable, s.ReplayStarted, s.ReplayEnded)
+	}
+	// no replay row joined: the epoch the join fills in is no recording
+	row := sessionRow("s2", "web", 1000, 0, 0)
+	row[len(row)-3], row[len(row)-2] = time.Unix(0, 0).UTC(), time.Unix(0, 0).UTC()
+	if s, err = ParseSession(&catalogTestRows{rows: [][]any{row}}, rumScope().Envs); err != nil {
+		t.Fatal(err)
+	}
+	if s.ReplayPlayable || !s.ReplayStarted.IsZero() || !s.ReplayEnded.IsZero() || s.ReplayDuration() != 0 {
+		t.Errorf("no recording = %+v", s)
 	}
 }

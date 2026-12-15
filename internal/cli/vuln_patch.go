@@ -7,7 +7,7 @@ package cli
 //
 //	forge vuln patch <env|dir> [<advisory-id>...] [--ecosystem go|npm|pnpm|yarn|pip|poetry|uv|docker|actions|swiftpm|deno]
 //	                 [--allow-major] [--verify[=<cmd>]] [--pr | --no-pr]
-//	                 [--branch <name>] [--json]
+//	                 [--branch <name>] [--dry-run] [--json]
 //
 // Exit codes (the patch column of the vuln table, exitcodes.go): 0 every
 // requested finding bumped (and verified, with --verify); 1 a bump or the
@@ -47,6 +47,7 @@ type vulnPatchOptions struct {
 	pr         bool
 	noPR       bool
 	branch     string
+	dryRun     bool
 	asJSON     bool
 }
 
@@ -138,6 +139,12 @@ Dockerfile (docker build --pull --no-cache, the project as context) and rescans
 its image: a finding still reported is still_present. With no docker, a
 Dockerfile fix is skipped (no docker to verify).
 
+--dry-run resolves the same plan and prints the commands each bump would run
+and the edits it would write (Bumps in --json, with every bump's status
+planned), running and writing nothing; read-only lookups (git ls-remote for a
+tag's commit, plutil reading an Xcode project) still run, so the preview
+resolves what the patch would. It cannot be combined with --verify or --pr.
+
 --pr refuses a tree with uncommitted changes, and, when the bump verified,
 commits it on forge/vuln-patch/<date>-<commit>, pushes, and opens the pull
 request with gh as you. --no-pr (the default) leaves the tree changed.
@@ -158,6 +165,7 @@ with --pr, or a named advisory whose fix needs --allow-major), nothing changed.`
 	cmd.Flags().BoolVar(&opts.pr, "pr", false, "commit on a new branch, push, and open a pull request with gh (refuses a dirty tree)")
 	cmd.Flags().BoolVar(&opts.noPR, "no-pr", false, "leave the tree changed and open nothing (the default)")
 	cmd.Flags().StringVar(&opts.branch, "branch", "", "with --pr, the branch to commit on (default forge/vuln-patch/<date>-<commit>)")
+	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "print the commands and edits each bump would make, and change nothing")
 	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "print the forge.dev/vuln-patch/v1 document (forge project schema vuln-patch)")
 	return cmd
 }
@@ -186,6 +194,12 @@ func runVulnPatch(ctx context.Context, out, errOut io.Writer, deps vulnPatchDeps
 	}
 	if opts.branch != "" && !opts.pr {
 		return fmt.Errorf("--branch names the branch --pr commits on; add --pr")
+	}
+	if opts.dryRun && opts.pr {
+		return fmt.Errorf("--dry-run changes nothing, so --pr has nothing to commit: drop one")
+	}
+	if opts.dryRun && opts.verify != "" {
+		return fmt.Errorf("--verify runs after a bump, and --dry-run makes none: drop one")
 	}
 	var ecos []vulnpatch.Ecosystem
 	for _, e := range opts.ecosystems {
@@ -266,29 +280,15 @@ func runVulnPatch(ctx context.Context, out, errOut io.Writer, deps vulnPatchDeps
 			plan.Refuse(reason)
 		}
 	}
-	if len(plan.Refusals) == 0 {
-		if err := plan.Apply(ctx, deps.exec); err != nil {
+	switch {
+	case len(plan.Refusals) > 0:
+	case opts.dryRun:
+		if err := plan.Preview(ctx, deps.exec); err != nil {
 			return err
 		}
-		if opts.verify != "" && plan.Changes() {
-			command, source := verifyCommand(opts.verify, projectDir, tree)
-			plan.Verify(ctx, vulnpatch.VerifyOptions{
-				Command: command, Source: source, Run: deps.exec,
-				Rescan: func(ctx context.Context, dir string) ([]vulnscan.Finding, error) {
-					s, err := scanner.Scan(ctx, "dir:"+dir)
-					if err != nil {
-						return nil, err
-					}
-					return s.Findings, nil
-				},
-				ScanImage: func(ctx context.Context, image string) ([]vulnscan.Finding, error) {
-					s, err := scanner.Scan(ctx, "docker:"+image)
-					if err != nil {
-						return nil, err
-					}
-					return s.Findings, nil
-				},
-			})
+	default:
+		if err := applyPatchPlan(ctx, deps, plan, scanner, opts.verify, projectDir, tree); err != nil {
+			return err
 		}
 	}
 	doc := plan.Document(envName, in.Release, opts.allowMajor)
@@ -311,6 +311,36 @@ func runVulnPatch(ctx context.Context, out, errOut io.Writer, deps vulnPatchDeps
 		writePatchDocument(out, doc)
 	}
 	return patchExit(doc)
+}
+
+// applyPatchPlan applies the plan and, with --verify (verify != ""), runs
+// the gate and rescans what changed with scanner.
+func applyPatchPlan(ctx context.Context, deps vulnPatchDeps, plan *vulnpatch.Plan, scanner *vulnscan.Scanner, verify, projectDir, tree string) error {
+	if err := plan.Apply(ctx, deps.exec); err != nil {
+		return err
+	}
+	if verify == "" || !plan.Changes() {
+		return nil
+	}
+	command, source := verifyCommand(verify, projectDir, tree)
+	plan.Verify(ctx, vulnpatch.VerifyOptions{
+		Command: command, Source: source, Run: deps.exec,
+		Rescan: func(ctx context.Context, dir string) ([]vulnscan.Finding, error) {
+			s, err := scanner.Scan(ctx, "dir:"+dir)
+			if err != nil {
+				return nil, err
+			}
+			return s.Findings, nil
+		},
+		ScanImage: func(ctx context.Context, image string) ([]vulnscan.Finding, error) {
+			s, err := scanner.Scan(ctx, "docker:"+image)
+			if err != nil {
+				return nil, err
+			}
+			return s.Findings, nil
+		},
+	})
+	return nil
 }
 
 func ecosystemList() string {
@@ -488,9 +518,16 @@ func writePatchDocument(w io.Writer, doc vulnpatch.Document) {
 		}
 		_ = tw.Flush()
 	}
+	if doc.DryRun {
+		writePatchPreview(w, doc.Bumps)
+	}
 	for _, b := range doc.Bumps {
 		if b.Error != "" {
-			_, _ = fmt.Fprintf(w, "\nfailed in %s:\n%s\n", b.Manifest, b.Error)
+			verb := "failed"
+			if doc.DryRun {
+				verb = "would fail"
+			}
+			_, _ = fmt.Fprintf(w, "\n%s in %s:\n%s\n", verb, b.Manifest, b.Error)
 		}
 	}
 	if v := doc.Verify; v != nil {
@@ -517,8 +554,31 @@ func writePatchDocument(w io.Writer, doc vulnpatch.Document) {
 	for _, n := range doc.Refusals {
 		_, _ = fmt.Fprintf(w, "refused: %s\n", n)
 	}
-	if !doc.Changed {
+	switch {
+	case doc.DryRun:
+		_, _ = fmt.Fprintln(w, "dry run: nothing was run or written")
+	case !doc.Changed:
 		_, _ = fmt.Fprintln(w, "the tree was not changed")
+	}
+}
+
+// writePatchPreview prints, per manifest, the commands a --dry-run would run
+// and the edits it would write. Every bump of one manifest shares them, so
+// each manifest is printed once.
+func writePatchPreview(w io.Writer, bumps []vulnpatch.Bump) {
+	seen := map[string]bool{}
+	for _, b := range bumps {
+		if seen[b.Manifest] || b.Error != "" {
+			continue
+		}
+		seen[b.Manifest] = true
+		_, _ = fmt.Fprintf(w, "\nwould change %s (%s):\n", b.Manifest, b.Ecosystem)
+		for _, c := range b.Commands {
+			_, _ = fmt.Fprintf(w, "  run   %s\n", strings.Join(c, " "))
+		}
+		for _, e := range b.Edits {
+			_, _ = fmt.Fprintf(w, "  edit  %s\n", e)
+		}
 	}
 }
 

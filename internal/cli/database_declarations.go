@@ -61,7 +61,8 @@ type DatabaseMigrationsEntity struct {
 	// Dir is the repository-relative directory holding the migrations.
 	Dir string `json:"dir"`
 	// Driver is the tool that applies them: forge, golang-migrate, goose,
-	// atlas, flyway, dbmate or custom.
+	// atlas, flyway, dbmate, prisma, drizzle, alembic, django, rails, knex,
+	// sequelize or custom.
 	Driver string `json:"driver"`
 	// Apply, Status and Check are argv (no shell) overriding a built-in
 	// driver's; see config.MigrationsConfig.

@@ -151,7 +151,7 @@ gen/db/v1/cycle_run.pb.orm.go:55:18: undefined: orm.TypeDoublePrecision`,
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := goBuildValidateFixHint(tc.errOutput, originOf)
+			got := goBuildValidateFixHint(tc.errOutput, originOf, nil)
 			if strings.Contains(got, "hand-written") && originOf(errorLineFile(tc.errOutput)) == originReconciled {
 				t.Errorf("a reconciled file must not be called hand-written: %q", got)
 			}
@@ -179,7 +179,7 @@ func TestGoBuildValidateFixHint_OrmSkewBeatsOtherClassifiers(t *testing.T) {
 	// reference. The orm marker wins.
 	mixed := `gen/db/v1/foo.pb.orm.go:42:18: undefined: orm.TypeDoublePrecision
 internal/bootstrap.go:90:5: imports pkg/config: foo.go:1:1: package config`
-	got := goBuildValidateFixHint(mixed, nil)
+	got := goBuildValidateFixHint(mixed, nil, nil)
 	if !strings.Contains(got, "forge/pkg pin is older") {
 		t.Errorf("orm.Type* classifier did not win against pkg/config classifier:\n  got: %q", got)
 	}

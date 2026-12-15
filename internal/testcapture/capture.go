@@ -80,6 +80,10 @@ type CaptureOptions struct {
 	Now          func() time.Time
 	// Begin creates the run when there is none yet.
 	Begin BeginOptions
+	// Quarantine, when set, is the quarantine list a failed `go test -json`
+	// stream is judged against: when every failure is a quarantined
+	// test's, capture exits 0 (quarantine.go). nil judges nothing.
+	Quarantine *Quarantine
 }
 
 func (o *CaptureOptions) defaults() {
@@ -121,12 +125,19 @@ type CaptureResult struct {
 	StartErr error
 	// LaneDir is the lane's directory; "" when nothing was recorded.
 	LaneDir string
+	// CommandExitCode is the command's own exit status; it differs from
+	// ExitCode only when Quarantine forgave the failure.
+	CommandExitCode int
+	// Quarantine is the judgment of a failed stream; zero when the command
+	// passed or nothing was judged.
+	Quarantine Forgiveness
 }
 
 // Capture runs the command and records it as a lane of a run. The command's
-// exit status is the result, always: a record that cannot be written is a
-// warning on stderr (and in capture.json, when that can be written), never a
-// different verdict.
+// exit status is the result: a record that cannot be written is a warning on
+// stderr (and in capture.json, when that can be written), never a different
+// verdict. The one exception is a failure that was only quarantined tests'
+// (CaptureOptions.Quarantine), which exits 0.
 func Capture(ctx context.Context, opts CaptureOptions) CaptureResult {
 	if ctx == nil {
 		ctx = context.Background()
@@ -295,7 +306,21 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 	if st != nil {
 		st.flush()
 	}
-	return CaptureResult{ExitCode: code, StartErr: err}
+	return c.forgive(CaptureResult{ExitCode: code, CommandExitCode: code, StartErr: err}, st)
+}
+
+// forgive judges a failed command's stream against the quarantine list and,
+// when every failure was a quarantined test's, turns the result into a pass.
+func (c *capture) forgive(res CaptureResult, st *stream) CaptureResult {
+	if res.ExitCode == 0 || res.StartErr != nil || st == nil || st.judge == nil {
+		return res
+	}
+	res.Quarantine = st.judge.verdict(res.ExitCode, c.opts.Command)
+	res.Quarantine.report(c.opts.Stderr, c.opts.Now())
+	if res.Quarantine.Forgiven {
+		res.ExitCode = 0
+	}
+	return res
 }
 
 // inheritedArtifactRun returns a canonical, project-owned run or no destination.
@@ -412,10 +437,12 @@ func (c *capture) run(ctx context.Context) CaptureResult {
 	} else {
 		c.copyResults(format)
 	}
+	res := c.forgive(CaptureResult{ExitCode: code, CommandExitCode: code, StartErr: startErr, LaneDir: c.laneDir}, st)
+	c.lane.Quarantined = res.Quarantine.laneQuarantined(o.Now())
 	c.lane.Coverage = scanCoverage(c.laneDir, c.lane.ResultsFile)
 	c.lane.Warnings = c.warnings
 	c.record()
-	return CaptureResult{ExitCode: code, StartErr: startErr, LaneDir: c.laneDir}
+	return res
 }
 
 // record writes capture.json and adds the lane to run.json.
@@ -495,6 +522,9 @@ type stream struct {
 	scrub   Scrubber
 	stats   testreport.StreamStats
 	failed  bool
+	// judge reads the stream for quarantine forgiveness; nil without a
+	// quarantine list.
+	judge *judge
 }
 
 // newStream is a stream that renders the command's stdout and stores nothing.
@@ -507,6 +537,9 @@ func (c *capture) newStream() *stream {
 		}
 	}
 	s := &stream{c: c, out: c.opts.Stdout, raw: mode == RenderRaw}
+	if c.opts.Quarantine.Len() > 0 {
+		s.judge = newJudge(c.opts.Quarantine)
+	}
 	if !s.raw {
 		s.render = NewRenderer(c.opts.Stdout, mode == RenderVerbose)
 	}
@@ -572,6 +605,13 @@ func (s *stream) line(raw []byte, newline bool) {
 	}
 	if keep {
 		s.store(stored)
+	}
+	if s.judge != nil {
+		if isEvent {
+			s.judge.event(ev)
+		} else {
+			s.judge.text(string(raw))
+		}
 	}
 
 	switch {

@@ -145,7 +145,8 @@ the managed database from the env if the command detected Postgres:
 `supabase db push` still owns the schema.
 
 Moving the database itself to forge's managed Postgres means leaving
-Supabase Auth, Storage, RLS and Realtime behind: a port, not an adoption.
+Supabase Auth, Storage, RLS and Realtime behind: an import, not an adoption
+(rung 5).
 
 ## Rung 4: forge-native services that trust Supabase Auth
 
@@ -161,8 +162,11 @@ reading Supabase's goes through Supabase's API or a read-only role.
 
 ## Rung 5
 
-A port off Supabase: `migration/port-go`, `greenfield`. Rarely worth it while
-Supabase's Auth and Storage do the job.
+A move off Supabase: `forge project import supabase` imports the schema, the
+data, the Auth users (password hashes and GitHub/Google links kept), the
+Storage objects, and the RLS policies that map onto declared row ownership,
+and lists the rest (`migration/supabase`). Rarely worth it while Supabase's
+Auth and Storage do the job.
 
 ## Where you stand
 

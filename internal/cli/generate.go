@@ -636,6 +636,12 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 	// no-op when no such command is running.
 	_, _ = protofmt.Settle(context.Background(), ctx.AbsPath)
 
+	// Temp files an interrupted run left are not part of the tree: drop them
+	// before it is fingerprinted, and again when the run ends
+	// (generate_stale_temps.go).
+	sweepStaleAtomicTemps(os.Stdout, ctx.AbsPath)
+	defer sweepStaleAtomicTemps(os.Stdout, ctx.AbsPath)
+
 	// Fingerprint the tree BEFORE any step can write. Three claims are
 	// checked against it rather than asserted from the journal alone: a
 	// failed run's "your tree is back to its pre-run state", a successful

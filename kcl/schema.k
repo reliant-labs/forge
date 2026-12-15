@@ -5172,8 +5172,9 @@ _ANALYTICS_MODES = ["off", "aggregate", "identified", "full"]
 _ANALYTICS_PROP_RE = r"^[a-z0-9_.]{1,64}$"
 # The most distinct product properties an "aggregate" env keeps
 # (_analytics_kept_properties): pkg/release maxAnalyticsProperties, which the
-# release shape is validated against.
-_ANALYTICS_MAX_KEPT = 1000
+# release shape is validated against, and the control plane's bound
+# (obspolicy.MaxAnalyticsProperties), past which it holds the env to off.
+_ANALYTICS_MAX_KEPT = 200
 
 # The product properties an "aggregate" env keeps, each once: the declared
 # ones, every count's group_by and every funnel step's where key, the
@@ -5184,6 +5185,15 @@ _analytics_kept_properties = lambda o: any, frontends: [Frontend] -> [str] {
     _funnels = (_a.funnels if _a else []) + [f for fe in frontends for f in (fe.telemetry.funnels if fe.telemetry else [])]
     _keys = _a.properties + [g for c in _a.counts for g in c.group_by] + [k for f in _funnels for s in f.steps for k in ({} if typeof(s) == "str" else s.where)] if _a and _a.mode == "aggregate" else []
     sorted({p: True for p in _keys})
+}
+
+# The kept properties the platform cannot keep: a count's group_by or a
+# funnel step's where key may start with '_' or '.' (_ANALYTICS_PROP_RE), or
+# carry the `product.` prefix the kept list is stored without, and the control
+# plane refuses either in a ceiling (obspolicy analyticsPropertyRE), holding
+# the env to off. pkg/release analyticsPropertyRE is the same rule.
+_analytics_unkeepable = lambda o: any, frontends: [Frontend] -> [str] {
+    [p for p in _analytics_kept_properties(o, frontends) if not regex.match(p, _ANALYTICS_EVENT_RE) or p.startswith("product.")]
 }
 
 schema Step:
@@ -5388,7 +5398,10 @@ schema ProjectAnalytics:
         }
 
     A count's `group_by` and a funnel step's `where` keys are kept too, so
-    the dashboards keep working. A frontend's own `Analytics.mode` is capped
+    the dashboards keep working. The platform keeps at most 200 distinct
+    properties, each starting with a letter or digit and without a
+    `product.` prefix; an "aggregate" env keeping more, or any other key, is
+    refused here. A frontend's own `Analytics.mode` is capped
     at this one. Recorded in the release shape (`observability_policy`):
     deploying an "aggregate" or "off" env to a control plane that does not
     enforce it fails, rather than store what it forbids. Message bodies are
@@ -11255,6 +11268,10 @@ schema Bundle:
         # sources, rather than as an invalid shape at deploy.
         len(_analytics_kept_properties(observability, frontends)) <= _ANALYTICS_MAX_KEPT, \
             "Observability.analytics.mode = \"aggregate\" keeps ${len(_analytics_kept_properties(observability, frontends))} distinct product properties (its properties, every count's group_by and every funnel step's where key, the project's and the frontends'): at most ${_ANALYTICS_MAX_KEPT}. Group counts and filter funnel steps by fewer distinct props, or drop properties"
+        # Every kept key must be one the platform keeps; an "identified" or
+        # "full" env keeps every property, so its dashboards may read any.
+        not _analytics_unkeepable(observability, frontends), \
+            "Observability.analytics.mode = \"aggregate\" keeps every count's group_by and every funnel step's where key, and the platform cannot keep ${', '.join(_analytics_unkeepable(observability, frontends))}: a kept product property starts with a letter or digit and has no `product.` prefix. Rename the prop where track() sends it and where the dashboards read it, or leave this env's mode at \"identified\""
         # A PERSISTENT env (no lifecycle, not a preview) is production as far
         # as forge knows, and an instrumented build there is a decision, not
         # a default.

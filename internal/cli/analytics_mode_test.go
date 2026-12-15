@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/release"
@@ -124,10 +125,9 @@ func TestProjectAnalyticsWithoutAModeRendersAsBefore_FromRealKCL(t *testing.T) {
 	}
 }
 
-// analyticsShapeFromKCL renders an env declaring observability.analytics (and
-// any frontends) and returns its release shape's analytics, after the shape
-// validated: what the env would deploy.
-func analyticsShapeFromKCL(t *testing.T, analytics, frontends string) *release.ShapeAnalytics {
+// renderAnalyticsKCL renders an env declaring observability.analytics (and
+// any frontends, whose directory is frontends/web).
+func renderAnalyticsKCL(t *testing.T, analytics, frontends string) (*KCLEntities, error) {
 	t.Helper()
 	dir := workloadURLProject(t, "dev", `    project = "acme"
     observability = forge.Observability {
@@ -138,7 +138,15 @@ func analyticsShapeFromKCL(t *testing.T, analytics, frontends string) *release.S
 	if err := os.MkdirAll(filepath.Join(dir, "frontends", "web"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	entities, err := RenderKCL(t.Context(), dir, "dev")
+	return RenderKCL(t.Context(), dir, "dev")
+}
+
+// analyticsShapeFromKCL renders an env declaring observability.analytics (and
+// any frontends) and returns its release shape's analytics, after the shape
+// validated: what the env would deploy.
+func analyticsShapeFromKCL(t *testing.T, analytics, frontends string) *release.ShapeAnalytics {
+	t.Helper()
+	entities, err := renderAnalyticsKCL(t, analytics, frontends)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,36 +161,62 @@ func analyticsShapeFromKCL(t *testing.T, analytics, frontends string) *release.S
 }
 
 // A count's group_by and a funnel step's where key may start with '_' or '.'
-// (kcl/schema.k _ANALYTICS_PROP_RE); the release shape keeps them as
-// declared, and still validates.
-func TestProjectAnalyticsUnderscoreDashboardKeysReachAValidShape_FromRealKCL(t *testing.T) {
+// (kcl/schema.k _ANALYTICS_PROP_RE), which the control plane cannot keep in a
+// ceiling: an "aggregate" env reading one is refused at render, naming the
+// keys, never rendered into a shape the platform holds to off. An
+// "identified" env keeps every property, so the same dashboards render.
+func TestProjectAnalyticsUnkeepableDashboardKeysRefusedAtDeclaration_FromRealKCL(t *testing.T) {
 	if testing.Short() {
 		t.Skip("renders KCL; runs in the full tier")
 	}
-	got := analyticsShapeFromKCL(t, `forge.ProjectAnalytics {
-            mode = "aggregate"
-            counts = [forge.Count {id = "variants", event = "checkout", group_by = ["_variant"]}]
-        }`, `forge.Frontend {
+	const frontend = `forge.Frontend {
             name = "web", path = "frontends/web", type = "vite", port = 5173
             runtime = forge.OnHost {}
             telemetry = forge.BrowserTelemetry {funnels = [forge.Funnel {
                 id = "signup", by = "person", window = "7d"
                 steps = ["visit", forge.Step {event = "signup", where = {".source" = "ad"}}]
             }]}
-        }`)
-	if want := []string{".source", "_variant"}; !reflect.DeepEqual(got.Properties, want) {
-		t.Errorf("kept properties = %v, want %v", got.Properties, want)
+        }`
+	analytics := func(mode string) string {
+		return `forge.ProjectAnalytics {
+            mode = "` + mode + `"
+            counts = [forge.Count {id = "variants", event = "checkout", group_by = ["_variant", "plan"]}]
+        }`
+	}
+	_, err := renderAnalyticsKCL(t, analytics("aggregate"), frontend)
+	if err == nil || !strings.Contains(err.Error(), "the platform cannot keep .source, _variant:") {
+		t.Errorf("aggregate render err = %v, want a refusal naming .source and _variant", err)
+	}
+	entities, err := renderAnalyticsKCL(t, analytics("identified"), frontend)
+	if err != nil {
+		t.Fatalf("identified render: %v", err)
+	}
+	if pol := shapeObservabilityPolicyOf(entities); pol != nil && pol.Analytics != nil {
+		t.Errorf("identified shape analytics = %+v, want none", pol.Analytics)
 	}
 }
 
-// The kept union may exceed what any one source allows: 50 declared
-// properties, 50 counts of four group_by keys each and a funnel step's eight
-// where keys are 258 properties, all of which the shape keeps.
-func TestProjectAnalyticsUnionOver200PropertiesReachesAValidShape_FromRealKCL(t *testing.T) {
+// The kept union may exceed what any one source allows (50 declared
+// properties, counts of four group_by keys each, a funnel step's eight where
+// keys), but not the control plane's 200: exactly 200 renders a valid shape,
+// 258 is refused at render.
+func TestProjectAnalyticsKeptUnionBoundedAtDeclaration_FromRealKCL(t *testing.T) {
 	if testing.Short() {
 		t.Skip("renders KCL; runs in the full tier")
 	}
 	got := analyticsShapeFromKCL(t, `forge.ProjectAnalytics {
+            mode = "aggregate"
+            properties = ["p${i}" for i in range(50)]
+            counts = [forge.Count {id = "c${i}", event = "e", group_by = ["g${i}_${j}" for j in range(4)]} for i in range(36)]
+            funnels = [forge.Funnel {
+                id = "f", by = "person", window = "7d"
+                steps = ["a", forge.Step {event = "b", where = {"w${j}": "x" for j in range(6)}}]
+            }]
+        }`, "")
+	if len(got.Properties) != 200 {
+		t.Errorf("kept %d properties, want 200", len(got.Properties))
+	}
+	_, err := renderAnalyticsKCL(t, `forge.ProjectAnalytics {
             mode = "aggregate"
             properties = ["p${i}" for i in range(50)]
             counts = [forge.Count {id = "c${i}", event = "e", group_by = ["g${i}_${j}" for j in range(4)]} for i in range(50)]
@@ -191,7 +225,7 @@ func TestProjectAnalyticsUnionOver200PropertiesReachesAValidShape_FromRealKCL(t 
                 steps = ["a", forge.Step {event = "b", where = {"w${j}": "x" for j in range(8)}}]
             }]
         }`, "")
-	if len(got.Properties) != 258 {
-		t.Errorf("kept %d properties, want 258", len(got.Properties))
+	if err == nil || !strings.Contains(err.Error(), "keeps 258 distinct product properties") {
+		t.Errorf("render err = %v, want the 258-property union refused", err)
 	}
 }

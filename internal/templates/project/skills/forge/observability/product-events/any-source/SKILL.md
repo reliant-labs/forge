@@ -44,6 +44,21 @@ observability = forge.Observability {
   count's `group_by` and every funnel step's `where` key (the project's and
   the frontends'), so the dashboards keep working. `properties` is refused
   under any other mode. List keys without the `product.` prefix.
+- **What an `aggregate` env may keep** is what the platform keeps, checked
+  where the env is declared (the KCL render, or an env document's lowering),
+  never discovered at ingest:
+  - at most **200** distinct properties in all (the declared ones, every
+    group_by and every where key, each counted once); `properties` itself
+    lists at most 50;
+  - each key up to 128 letters, digits, `_`, `.`, `:` and `-`, **starting
+    with a letter or digit**, and **not** starting with `product.`.
+
+  A count's `group_by` and a funnel step's `where` key may start with `_` or
+  `.` (or be `product.`-prefixed) in an `identified` or `full` env, which keeps
+  every property; under `aggregate` the same key is refused with the keys
+  named (`the platform cannot keep _variant: ...`). Rename the prop where
+  `track()` sends it and where the dashboards read it. A ceiling the platform
+  could not keep would otherwise be held to `off`, storing no product event.
 - **Frontends are capped at it.** A frontend's own `forge.Analytics.mode` (`observability/product-events`)
   renders as the lower of the two: an `aggregate` env runs a `full` frontend's
   browser as `aggregate`.

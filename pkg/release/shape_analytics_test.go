@@ -42,10 +42,17 @@ func TestShapeAnalyticsValidate(t *testing.T) {
 		"empty mode":                 {},
 		"off keeps nothing":          {Mode: AnalyticsModeOff, Properties: []string{"error_code"}},
 		"bad key":                    {Mode: AnalyticsModeAggregate, Properties: []string{"has space"}},
-		"uppercase after '_'":        {Mode: AnalyticsModeAggregate, Properties: []string{"_Variant"}},
-		"long '_' key":               {Mode: AnalyticsModeAggregate, Properties: []string{"_" + strings.Repeat("x", 64)}},
 		"twice":                      {Mode: AnalyticsModeAggregate, Properties: []string{"a", "a"}},
 		"too many":                   {Mode: AnalyticsModeAggregate, Properties: many},
+		// What the control plane refuses (obspolicy.Analytics.validate) and
+		// would hold the env to off for: more than 200 properties, a key
+		// that does not start with a letter or digit, a key over 128
+		// characters, and the `product.` prefix the list is stored without.
+		"201 properties":    {Mode: AnalyticsModeAggregate, Properties: many[:201]},
+		"'_' key":           {Mode: AnalyticsModeAggregate, Properties: []string{"_variant"}},
+		"'.' key":           {Mode: AnalyticsModeAggregate, Properties: []string{".source"}},
+		"129-character key": {Mode: AnalyticsModeAggregate, Properties: []string{"k" + strings.Repeat("x", 128)}},
+		"`product.` prefix": {Mode: AnalyticsModeAggregate, Properties: []string{"product.plan"}},
 	} {
 		if err := analyticsShape(a).Validate(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: Validate = %v, want ErrInvalid", name, err)
@@ -55,10 +62,9 @@ func TestShapeAnalyticsValidate(t *testing.T) {
 		"aggregate":            {Mode: AnalyticsModeAggregate},
 		"aggregate with props": {Mode: AnalyticsModeAggregate, Properties: []string{"error_code", "screen", "plan:tier"}},
 		"off":                  {Mode: AnalyticsModeOff},
-		// A count's group_by and a funnel step's where key may start with
-		// '_' or '.' (kcl/schema.k _ANALYTICS_PROP_RE).
-		"dashboard keys": {Mode: AnalyticsModeAggregate, Properties: []string{"_variant", ".source", "utm.campaign"}},
-		"at the bound":   {Mode: AnalyticsModeAggregate, Properties: many[:maxAnalyticsProperties]},
+		"dotted keys":          {Mode: AnalyticsModeAggregate, Properties: []string{"utm.campaign", "plan-tier", "a_.:-"}},
+		"128-character key":    {Mode: AnalyticsModeAggregate, Properties: []string{"k" + strings.Repeat("x", 127)}},
+		"200 properties":       {Mode: AnalyticsModeAggregate, Properties: many[:200]},
 	} {
 		if err := analyticsShape(a).Validate(); err != nil {
 			t.Errorf("%s: %v", name, err)

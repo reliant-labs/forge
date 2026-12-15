@@ -45,7 +45,8 @@ package cli
 // It is skipped when --allow-version-skew or FORGE_ALLOW_VERSION_SKEW is set
 // (the explicit "run THIS forge"; the skew warning and refusals then apply),
 // when this forge is already a delegate, and when this forge is a local build
-// of forge being run against a published-tag pin (devAgainstTag). When the
+// of forge being run against a published-tag pin it is not older than
+// (devAgainstTag). When the
 // pinned forge cannot be had — offline, an unpublished version, a checkout
 // that does not build — the command FAILS with the reason. It never falls back
 // to running this forge: that fallback is how a stale forge rewrote a project.

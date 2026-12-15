@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/vulnscan"
 )
 
@@ -22,16 +23,67 @@ var ErrRefused = errors.New("refused")
 // tool's output) and the next manifest still runs: one broken module must
 // not hide what the others needed.
 func (p *Plan) Apply(ctx context.Context, run vulnscan.Runner) error {
+	return p.apply(ctx, effects{run: run})
+}
+
+// Preview is Apply with every change withheld: each manifest's bumps go
+// through the same code, which records the commands it would run and the
+// edits it would write, and runs and writes nothing. Commands that only read
+// (plutil reading an Xcode project, git ls-remote resolving a tag's commit)
+// still run, so a preview resolves and validates exactly what Apply would.
+// A planned bump's result becomes StatusPlanned; one that would fail
+// (an Xcode requirement that excludes the fix, a tag that does not exist)
+// becomes StatusFailed with the reason, as Apply would report it.
+func (p *Plan) Preview(ctx context.Context, run vulnscan.Runner) error {
+	if err := p.apply(ctx, effects{run: run, dry: true}); err != nil {
+		return err
+	}
+	p.dryRun = true
+	for i := range p.Results {
+		if r := &p.Results[i]; r.Status == StatusBumped {
+			r.Status = StatusPlanned
+		}
+	}
+	return nil
+}
+
+// effects is how applying a plan changes the tree: Apply runs each tool and
+// writes each edit; Preview (dry) records them and touches nothing. Read-only
+// commands go through run directly either way.
+type effects struct {
+	run vulnscan.Runner
+	dry bool
+}
+
+// mutate runs a command that changes the tree (go get, npm install, deno
+// add, swift package update, ...); a dry run only records it.
+func (fx effects) mutate(ctx context.Context, c vulnscan.Command) error {
+	if fx.dry {
+		return nil
+	}
+	return fx.run(ctx, c)
+}
+
+// writeFile replaces a file the patcher edits itself; a dry run writes
+// nothing. atomicfile keeps the existing file's permission bits.
+func (fx effects) writeFile(path string, data []byte) error {
+	if fx.dry {
+		return nil
+	}
+	return atomicfile.WriteFile(path, data, 0o644)
+}
+
+func (p *Plan) apply(ctx context.Context, fx effects) error {
 	if len(p.Refusals) > 0 {
 		return fmt.Errorf("%w: %s", ErrRefused, strings.Join(p.Refusals, "; "))
 	}
-	if p.applied {
+	if p.applied || p.dryRun {
 		return errors.New("plan already applied")
 	}
-	p.applied = true
-	if run == nil {
-		run = vulnscan.Exec
+	if fx.run == nil {
+		fx.run = vulnscan.Exec
 	}
+	p.applied = !fx.dry
 	var order []string
 	groups := map[string][]*plannedBump{}
 	for _, b := range p.bumps {
@@ -48,13 +100,13 @@ func (p *Plan) Apply(ctx context.Context, run vulnscan.Runner) error {
 		var err error
 		switch bs[0].eco {
 		case EcosystemActions:
-			cmds, edits, err = p.applyActions(ctx, run, bs)
+			cmds, edits, err = p.applyActions(ctx, fx, bs)
 		case EcosystemSwiftPM:
-			cmds, edits, err = p.applySwift(ctx, run, bs)
+			cmds, edits, err = p.applySwift(ctx, fx, bs)
 		case EcosystemDeno:
-			cmds, edits, err = applyDeno(ctx, run, bs)
+			cmds, edits, err = applyDeno(ctx, fx, bs)
 		default:
-			cmds, edits, err = applyManifest(ctx, run, bs)
+			cmds, edits, err = applyManifest(ctx, fx, bs)
 		}
 		for _, b := range bs {
 			b.done = &Bump{Ecosystem: b.eco, Manifest: b.manifest, Package: b.pkg, From: b.from, To: b.to, Direct: b.direct, Commands: cmds, Edits: edits}
@@ -74,6 +126,9 @@ func (p *Plan) Apply(ctx context.Context, run vulnscan.Runner) error {
 		if p.failed[i] {
 			r.Status = StatusFailed
 			r.Reason = "the bump failed: " + p.bumpErrors(i)
+			if fx.dry {
+				r.Reason = "the bump would fail: " + p.bumpErrors(i)
+			}
 		}
 	}
 	return nil
@@ -95,23 +150,23 @@ func (p *Plan) bumpErrors(result int) string {
 }
 
 // applyManifest bumps every package of one manifest; bs share it.
-func applyManifest(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) (cmds [][]string, edits []string, err error) {
+func applyManifest(ctx context.Context, fx effects, bs []*plannedBump) (cmds [][]string, edits []string, err error) {
 	first := bs[0]
 	if first.py != nil {
-		return applyPython(ctx, run, bs)
+		return applyPython(ctx, fx, bs)
 	}
 	exec := func(name string, args ...string) error {
 		argv := append([]string{name}, args...)
 		cmds = append(cmds, argv)
 		var out bytes.Buffer
-		err := run(ctx, vulnscan.Command{Path: name, Args: args, Dir: first.dir, Stdout: &out, Stderr: &out})
+		err := fx.mutate(ctx, vulnscan.Command{Path: name, Args: args, Dir: first.dir, Stdout: &out, Stderr: &out})
 		if err != nil {
 			return fmt.Errorf("%s: %v\n%s", strings.Join(argv, " "), err, Tail(out.String(), 2000))
 		}
 		return nil
 	}
 	if first.eco == EcosystemDocker {
-		edits, err := applyDockerfile(bs)
+		edits, err := applyDockerfile(fx, bs)
 		return [][]string{}, edits, err
 	}
 	if first.eco == EcosystemGo {
@@ -151,7 +206,7 @@ func applyManifest(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) 
 	if len(overrides) > 0 {
 		path := overridePath[first.eco]
 		pkgJSON := filepath.Join(first.dir, "package.json")
-		if err := setPackageJSON(pkgJSON, path, overrides); err != nil {
+		if err := setPackageJSON(fx, pkgJSON, path, overrides); err != nil {
 			return cmds, edits, fmt.Errorf("set %s in package.json: %w", strings.Join(path, "."), err)
 		}
 		for _, k := range sortedKeys(overrides) {

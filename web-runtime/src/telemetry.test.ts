@@ -2001,8 +2001,40 @@ describe("initBrowserTelemetry replay wiring", () => {
     });
   }
 
-  it("starts the recorder only for a sampled session", async () => {
-    stubDomWithStorage("0");
+  it("hands the sample rate to the recorder, which decides per RUM session: no draw per tab, stored or made", async () => {
+    // A decision an older runtime held for this tab is not read: the
+    // session's id decides (sessionSampled), the same in every tab.
+    for (const held of ["0", "1"] as const) {
+      init.mockReset();
+      stubDomWithStorage(held);
+      const store = (
+        window as unknown as {
+          sessionStorage: { setItem(k: string, v: string): void };
+        }
+      ).sessionStorage;
+      const setItem = vi.spyOn(store, "setItem");
+      const { t, k } = await load();
+      k.grantAnalyticsConsent();
+      await t.initBrowserTelemetry({
+        serviceName: "web",
+        endpoint: "/_otel",
+        analytics: "full",
+        replay: true,
+        replaySampleRate: 0.5,
+      });
+      expect(init.mock.calls[0]?.[0]).toMatchObject({
+        disableReplay: false,
+        replaySampleRate: 0.5,
+      });
+      expect(setItem).not.toHaveBeenCalledWith(
+        "forge.replay.sampled",
+        expect.anything(),
+      );
+    }
+  });
+
+  it("starts no recorder at a sample rate of 0", async () => {
+    stubDomWithStorage();
     const { t, k } = await load();
     k.grantAnalyticsConsent();
     await t.initBrowserTelemetry({
@@ -2010,26 +2042,30 @@ describe("initBrowserTelemetry replay wiring", () => {
       endpoint: "/_otel",
       analytics: "full",
       replay: true,
-      replaySampleRate: 0.5,
+      replaySampleRate: 0,
     });
     expect(
       (init.mock.calls[0]?.[0] as Record<string, unknown>).disableReplay,
     ).toBe(true);
+  });
 
-    init.mockReset();
-    stubDomWithStorage("1");
-    const again = await load();
-    again.k.grantAnalyticsConsent();
-    await again.t.initBrowserTelemetry({
+  it("starts no recorder in a known crawler, even in the full tier", async () => {
+    stubDomWithStorage();
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    });
+    const { t, k } = await load();
+    k.grantAnalyticsConsent();
+    await t.initBrowserTelemetry({
       serviceName: "web",
       endpoint: "/_otel",
       analytics: "full",
       replay: true,
-      replaySampleRate: 0.5,
     });
     expect(
       (init.mock.calls[0]?.[0] as Record<string, unknown>).disableReplay,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("records no replay below the full tier, and keeps no sampling decision", async () => {

@@ -2,8 +2,8 @@ package cli
 
 // `forge db` under the migrations hook (forge.yaml `database.migrations.tool`).
 //
-// A project that keeps goose, atlas, flyway, dbmate, golang-migrate or a
-// command of its own gets the verbs that mean the same thing whatever applies
+// A project that keeps goose, atlas, flyway, dbmate, golang-migrate, prisma,
+// drizzle, alembic, django, rails, knex, sequelize or a command of its own gets the verbs that mean the same thing whatever applies
 // the migrations — `migrate up` and `migrate status` (and `version`, its
 // script-facing twin) run the project's tool through internal/migrationhook,
 // and `reset` re-migrates with it — and a refusal naming the tool's own
@@ -18,7 +18,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/reliant-labs/forge/internal/database"
 	"github.com/reliant-labs/forge/internal/migrationhook"
 )
 
@@ -56,6 +58,9 @@ func projectMigrationHook(migDir string) (migrationhook.Hook, bool, error) {
 func runHookMigrate(w io.Writer, h migrationhook.Hook, dsn string, status bool) error {
 	inv := migrationhook.Invocation{DSN: dsn, Phase: migrationhook.PhaseCLI, Stdout: w, Stderr: os.Stderr}
 	if status {
+		if len(h.Status) == 0 && h.HasLedger() {
+			return printHookLedger(w, h, dsn)
+		}
 		_, _ = fmt.Fprintf(w, "Migration status from %s (forge.yaml database.migrations.tool):\n", h.Tool)
 		return migrationhook.Status(context.Background(), h, inv)
 	}
@@ -64,6 +69,42 @@ func runHookMigrate(w io.Writer, h migrationhook.Hook, dsn string, status bool) 
 		return err
 	}
 	_, _ = fmt.Fprintf(w, "✅ %s applied the migrations\n", h.Tool)
+	return nil
+}
+
+// printHookLedger is `migrate status` for a tool with no status command of
+// its own (drizzle-kit has none): what forge reads from the tool's history
+// table, the same reading the deploy and seed gates trust.
+func printHookLedger(w io.Writer, h migrationhook.Hook, dsn string) error {
+	ctx := context.Background()
+	db, err := database.ConnectDB(ctx, dsn)
+	if err != nil {
+		return fmt.Errorf("connect to read %s's history: %w", h.Tool, err)
+	}
+	defer func() { _ = db.Close() }()
+	l, exists, err := h.ReadLedger(ctx, db)
+	if err != nil {
+		return err
+	}
+	table := l.Table.Name
+	if l.Table.Schema != "" {
+		table = l.Table.Schema + "." + table
+	}
+	_, _ = fmt.Fprintf(w, "Migration status from %s's history table %s (forge.yaml database.migrations.tool):\n", h.Tool, table)
+	if !exists {
+		_, _ = fmt.Fprintf(w, "  no history table: nothing applied\n")
+		return nil
+	}
+	_, _ = fmt.Fprintf(w, "  applied: %d\n", len(l.Applied))
+	if head := l.Head(); head != "" {
+		_, _ = fmt.Fprintf(w, "  head:    %s\n", head)
+	}
+	if l.Dirty != "" {
+		_, _ = fmt.Fprintf(w, "  FAILED part-way: %s (repair it with %s, then migrate again)\n", l.Dirty, h.Tool)
+	}
+	if len(l.Applied) > 0 {
+		_, _ = fmt.Fprintf(w, "  %s\n", strings.Join(l.Applied, "\n  "))
+	}
 	return nil
 }
 

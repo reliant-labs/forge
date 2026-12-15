@@ -1041,7 +1041,7 @@ _DATABASE_DIALECTS_SUPPORTED = ["postgres"]
 _DATABASE_DIALECTS_KNOWN = ["postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle", "cockroachdb"]
 # The tools DatabaseMigrations.driver accepts: forge.yaml's
 # `database.migrations.tool` under its declaration name.
-_MIGRATION_DRIVERS = ["forge", "golang-migrate", "goose", "atlas", "flyway", "dbmate", "custom"]
+_MIGRATION_DRIVERS = ["forge", "golang-migrate", "goose", "atlas", "flyway", "dbmate", "prisma", "drizzle", "alembic", "django", "rails", "knex", "sequelize", "custom"]
 # The severity dials of DatabaseMigrationSafety.
 _MIGRATION_SAFETY_SEVERITIES = ["error", "warn", "off"]
 
@@ -1078,13 +1078,16 @@ schema DatabaseMigrations:
 
     It is forge.yaml's `database.migrations:` block, declared per database:
     `driver` is that block's `tool`. A team that already runs goose, atlas,
-    flyway, dbmate, golang-migrate or a command of its own keeps it; forge
+    flyway, dbmate, golang-migrate, prisma, drizzle, alembic, django, rails,
+    knex, sequelize or a command of its own keeps it; forge
     runs that tool wherever it would have applied its own migrator (the
     shadow database the ORM and the seeder read, `forge db migrate up`).
 
-      * `dir`: the repository-relative directory holding the migrations.
+      * `dir`: the repository-relative directory holding the migrations
+        (django: the directory holding manage.py, which may be the root).
       * `driver`: forge (the default), golang-migrate, goose, atlas, flyway,
-        dbmate or custom.
+        dbmate, prisma, drizzle, alembic, django, rails, knex, sequelize or
+        custom.
       * `apply`, `status`, `check`: argv (no shell) that apply every pending
         migration to $DATABASE_URL, report what is applied, and exit 0 only
         when the database is fully migrated. They override a built-in
@@ -1099,7 +1102,7 @@ schema DatabaseMigrations:
     $check?: [str]
 
     check:
-        _is_repo_rel_path(dir), \
+        _is_repo_rel_path(dir) or (driver == "django" and _repo_rel_path(dir) == "."), \
             "DatabaseMigrations.dir '${dir}' is not a directory inside the repository: use a relative path with no '..' segment, such as \"db/migrations\""
         driver in _MIGRATION_DRIVERS, \
             "DatabaseMigrations.driver '${driver}' is not one of ${_MIGRATION_DRIVERS}: `custom` runs your own `apply` argv"
@@ -5450,17 +5453,45 @@ schema ProjectAnalytics:
         all u in exclude_user_ids { u.strip() != "" and u.strip() == u and len(u) <= 128 and "@" not in u }, \
             "ProjectAnalytics.exclude_user_ids are opaque user ids of at most 128 characters with no surrounding space, never an email: an event's user id is the provider's subject"
 
+schema AdConversion:
+    """An ad platform's conversion action a goal is reported to, server-side,
+    by a conversion forwarder (forge/pkg/conversions).
+
+        forge.AdConversion {platform = "google_ads", action = "customers/123/conversionActions/456"}
+        forge.AdConversion {platform = "meta", action = "CompleteRegistration"}
+
+    `action` is the platform's own name for the conversion: a Google Ads
+    conversion action resource name, or a Meta event name. Declaring one
+    sends nothing by itself; a forwarder that holds the platform's credentials
+    and the person's ad-measurement consent does.
+    """
+    # The ad platform: "google_ads" or "meta".
+    platform: "google_ads" | "meta"
+    # The platform's conversion action (Google Ads) or event name (Meta).
+    action: str
+
+    check:
+        action.strip() != "" and action.strip() == action and len(action) <= 256, \
+            "AdConversion.action must be a non-empty platform conversion name of at most 256 characters, with no surrounding whitespace"
+        platform != "google_ads" or regex.match(action, r"^customers/[0-9]+/conversionActions/[0-9]+$"), \
+            "AdConversion.action '${action}' is not a Google Ads conversion action resource name (\"customers/<id>/conversionActions/<id>\")"
+
 schema Goal:
     """A conversion the built-in Product dashboard counts: one product event,
     or a route a visitor reaches. Exactly one of `event` and `route`.
 
         forge.Goal {id = "checkout", event = "purchase"}
         forge.Goal {id = "pricing", title = "Saw pricing", route = "/pricing"}
+        forge.Goal {id = "signup", event = "user_signed_up", ad_conversions = [
+            forge.AdConversion {platform = "meta", action = "CompleteRegistration"}
+        ]}
 
     A goal is not an event: it names one. Its row on the dashboard shows the
     persons who reached it, the total, and the conversion rate (goal persons
     over visitors). A route goal matches the automatic `page_viewed` event's
     normalised `route`, where an id segment reads `:id` ("/orders/:id").
+    `ad_conversions` names the ad platforms' conversions an event goal is also
+    reported as (forge/pkg/conversions).
     """
     # The goal's stable id, unique within a frontend's analytics.
     id: str
@@ -5470,6 +5501,8 @@ schema Goal:
     event?: str
     # The page route that completes the goal: a path starting with "/".
     route?: str
+    # The ad platforms' conversions this goal is reported as, at most one per platform.
+    ad_conversions?: [AdConversion]
 
     check:
         regex.match(id, _ANALYTICS_ID_RE), \
@@ -5480,6 +5513,10 @@ schema Goal:
             "Goal '${id}'.event '${event}' is not a product event name: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit"
         not route or (route.startswith("/") and len(route) <= 256 and not regex.match(route, r".*[?#\s].*")), \
             "Goal '${id}'.route '${route}' is not a route: a path starting with \"/\", at most 256 characters, with no query, fragment or whitespace"
+        not ad_conversions or bool(event), \
+            "Goal '${id}' reports ad_conversions but has no `event`: a server-side conversion is a product event, not a route"
+        not ad_conversions or len({c.platform: True for c in ad_conversions}) == len(ad_conversions), \
+            "Goal '${id}'.ad_conversions names a platform twice: at most one conversion per platform"
 
 schema Channel:
     """A custom acquisition channel rule. A visit whose first page view

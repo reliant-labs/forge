@@ -25,6 +25,11 @@ dependencies {
 }
 ```
 
+The agent 1.9.0 needs `compileSdk = 37` (its AAR declares `minCompileSdk=37`);
+it was run on an emulator with AGP 9.5.3, Gradle 9.9.4 and JDK 17. The
+`BuildConfig` fields below exist only with `buildFeatures { buildConfig = true }`
+(off by default since AGP 8).
+
 ```kotlin
 class App : Application() {
     lateinit var rum: OpenTelemetryRum
@@ -32,6 +37,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         val info = packageManager.getPackageInfo(packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         rum = OpenTelemetryRumInitializer.initialize(
             context = this,
             configuration = {
@@ -40,7 +46,7 @@ class App : Application() {
                 }
                 resource {
                     put("service.name", "android")
-                    put("service.version", "${info.versionName}+${PackageInfoCompat.getLongVersionCode(info)}")
+                    put("service.version", "${info.versionName}+$versionCode")
                     put("deployment.environment.name", BuildConfig.DEPLOY_ENV)
                     put("service.namespace", "shop")
                 }
@@ -54,13 +60,24 @@ By default the agent names the service after the app's label and sets
 `service.version` to `versionName` alone; override both as above, so each
 build is its own release. It records activity and fragment lifecycles, ANRs,
 slow and frozen frames, network changes, startup, and crashes, buffers to disk
-while offline and batches exports. OkHttp calls become CLIENT spans that carry
-`traceparent` to your backend:
+while offline and batches exports. OkHttp calls made through this call
+factory become CLIENT spans that carry `traceparent` to your backend; it needs
+`implementation("io.opentelemetry.instrumentation:opentelemetry-okhttp-3.0")`
+(no version: the agent brings the instrumentation BOM that pins it):
 
 ```kotlin
 val client = OkHttpTelemetry.builder(rum.openTelemetry).build()
-    .newCallFactory(OkHttpClient.Builder().build())
+    .createCallFactory(OkHttpClient.Builder().build())
 ```
+
+**A dev relay on plain http** (the emulator reaches the host as `10.0.2.2`)
+is refused by Android's default network security policy, and every export
+fails with `CLEARTEXT communication to 10.0.2.2 not permitted`. Permit it in
+the debug build only: `src/debug/res/xml/network_security_config.xml` with
+`<domain-config cleartextTrafficPermitted="true"><domain>10.0.2.2</domain></domain-config>`,
+referenced by `android:networkSecurityConfig` in `src/debug/AndroidManifest.xml`.
+The agent's manifest already adds `INTERNET`. Exports leave in batches,
+about 20 seconds apart.
 
 An app sends no SERVER spans, so its own requests are never "endpoints" in
 forge; your backend's spans are.
@@ -69,7 +86,10 @@ forge; your backend's spans are.
 
 The crash instrumentation (on by default with the agent) writes each uncaught
 exception as a log record with event name `app.crash`, `exception.type` (the
-class), `exception.message` and `exception.stacktrace`. It sets **no
+class), `exception.message` and `exception.stacktrace`. The process is dying,
+so the record is written to disk and sent at the next launch. The class is the outermost exception's: a throw in `Activity.onCreate`
+arrives as `java.lang.RuntimeException` ("Unable to start activity ...") with
+the cause in the message and stack. It sets **no
 severity**, so forge would not make an issue of it; the relay's
 `transform/crashes` sets FATAL. Crashes then group by exception class and
 message. A release build obfuscated by R8 reports obfuscated class and method

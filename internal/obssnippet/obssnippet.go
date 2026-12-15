@@ -58,7 +58,7 @@ var langs = []Lang{
 		Path:     "Telemetry.kt",
 		Install:  `in the app module's build.gradle.kts: implementation(platform("io.opentelemetry.android:opentelemetry-android-bom:1.9.0-alpha")) and implementation("io.opentelemetry.android:android-agent") (1.9.0 needs compileSdk 37)`,
 		Use:      "first in Application.onCreate: Telemetry.start(this, relay = BuildConfig.OTEL_RELAY_URL, environment = BuildConfig.DEPLOY_ENV); report caught errors with Telemetry.error(\"message\", e, group = \"area.failure\")",
-		Then:     "give it your relay's URL and the env name (BuildConfig fields per build type); the relay, an OpenTelemetry Collector you run, holds the ingest token, which never ships in an APK (forge skill load observability/instrument)",
+		Then:     "give it your relay's URL and the env name as BuildConfig fields per build type (AGP 8+ generates BuildConfig only with buildFeatures { buildConfig = true }); a relay on plain http, such as a dev relay at http://10.0.2.2 from the emulator, needs a debug-only network security config that permits cleartext to that host, or Android refuses every export; the relay, an OpenTelemetry Collector you run, holds the ingest token, which never ships in an APK (forge skill load observability/instrument)",
 		template: "snippets/android/Telemetry.kt.tmpl",
 	},
 	{

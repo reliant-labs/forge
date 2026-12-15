@@ -1110,7 +1110,8 @@ func Evaluate(in Input) Report {
 // that it barely served.
 func (r Report) unproven() bool {
 	return len(r.StandingCritical) > 0 || r.AlertStateUnread != "" || r.WindowNotLive != "" || r.RolloutIncomplete != "" ||
-		slices.ContainsFunc(r.NotEvaluated, AIHolds) || slices.ContainsFunc(r.NotEvaluated, InferenceHolds)
+		slices.ContainsFunc(r.NotEvaluated, AIHolds) || slices.ContainsFunc(r.NotEvaluated, InferenceHolds) ||
+		slices.ContainsFunc(r.NotEvaluated, SourceHolds)
 }
 
 // requestsProve reports whether r's request and browser evidence alone, with
@@ -1501,6 +1502,8 @@ func InconclusiveCode(r Report) string {
 		return ReasonAINotEvaluated
 	case len(r.InferenceHeld()) > 0 && r.requestsProve():
 		return ReasonInferenceNotEvaluated
+	case len(r.SourceHeld()) > 0 && r.requestsProve():
+		return ReasonSourceNotEvaluated
 	case r.Runs != nil && r.NoRequestTelemetry():
 		return ReasonNoRuns
 	case r.NoRequestTelemetry():
@@ -1547,6 +1550,13 @@ func InconclusiveWhy(r Report) string {
 			notes[i] = strings.TrimSpace(strings.TrimPrefix(e, NotEvaluatedInference))
 		}
 		return "the requests would pass the release, but its inference figures could not be judged: " + strings.Join(notes, "; ")
+	}
+	if held := r.SourceHeld(); len(held) > 0 && r.requestsProve() {
+		notes := make([]string, len(held))
+		for i, e := range held {
+			notes[i] = strings.TrimSuffix(e, sourceGated)
+		}
+		return "the requests would pass the release, but fail_on names findings the telemetry source cannot judge: " + strings.Join(notes, "; ")
 	}
 	if r.Runs != nil && r.NoRequestTelemetry() {
 		return noRunsWhy(r)

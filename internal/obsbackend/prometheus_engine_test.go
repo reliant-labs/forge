@@ -352,6 +352,31 @@ func TestPrometheusBackendAgainstPrometheus(t *testing.T) {
 		}
 	})
 
+	t.Run("a finding the source cannot judge holds only when fail_on names it explicitly", func(t *testing.T) {
+		// The default fail_on gates new_issue: listed, holds nothing.
+		if r := judge(t, "pass"); r.Verdict != releasehealth.Pass || len(r.SourceHeld()) != 0 {
+			t.Fatalf("default fail_on: %s, held %v", r.Verdict, r.SourceHeld())
+		}
+		// The env's own release_health names it.
+		b := engineBackend(base, "pass", p)
+		b.FailOnExplicit = []string{release.HealthErrorRate, release.HealthNewIssue}
+		res, err := b.ReleaseHealth(ctx, engineRequest(now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := res.Report
+		if r.Verdict != releasehealth.Inconclusive || releasehealth.InconclusiveCode(r) != releasehealth.ReasonSourceNotEvaluated {
+			t.Fatalf("explicit new_issue: %s (%s), not_evaluated %v", r.Verdict, releasehealth.InconclusiveCode(r), r.NotEvaluated)
+		}
+		// So does this call's --fail-on.
+		req := engineRequest(now)
+		req.Options.FailOn = []string{release.HealthErrorRate, release.HealthBrowserErrors}
+		res, err = engineBackend(base, "pass", p).ReleaseHealth(ctx, req)
+		if err != nil || releasehealth.InconclusiveCode(res.Report) != releasehealth.ReasonSourceNotEvaluated {
+			t.Fatalf("--fail-on browser_errors: %s, %v", res.Report.Verdict, err)
+		}
+	})
+
 	t.Run("no kube-state-metrics in the namespace: restarts not evaluated", func(t *testing.T) {
 		b := engineBackend(base, "pass", p)
 		b.Namespaces = []string{"absent"}

@@ -38,6 +38,10 @@ type Prometheus struct {
 	// Promotions reads the env's release ledger, oldest first: what picks
 	// the promotion a check judges. Nil: a check names its instant (--since).
 	Promotions func(ctx context.Context) ([]release.Promotion, error)
+	// FailOnExplicit are the codes the env's release_health.fail_on names
+	// itself (ReadSource.FailOnExplicit): a finding this source cannot judge
+	// holds the verdict only when it is one of them (decision 4).
+	FailOnExplicit []string
 }
 
 // Info implements Backend.

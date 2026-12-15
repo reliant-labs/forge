@@ -20,6 +20,7 @@ package obsbackend
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -53,12 +54,23 @@ var requestMetrics = []requestMetric{
 		bucket: "http_server_request_duration_seconds_bucket", endpoint: "http_route"},
 }
 
-// The figures the source cannot answer at all: it holds no logs, so no issue
-// can be read.
-var prometheusNoLogs = []string{
-	release.HealthNewIssue + ": not evaluated (the prometheus source holds no logs)",
-	release.HealthRegressedIssue + ": not evaluated (the prometheus source holds no logs)",
+// The findings a Prometheus can never judge, and why: it holds no logs (so no
+// issue), no spans (so no per-op figures) and no browser telemetry. The
+// control-plane features (probes, site audits) are not listed: a self-hosted
+// env has none to judge.
+var prometheusUnanswered = map[string]string{
+	release.HealthNewIssue:              "the prometheus source holds no logs",
+	release.HealthRegressedIssue:        "the prometheus source holds no logs",
+	release.HealthChangedOpErrors:       "the prometheus source holds no spans",
+	release.HealthChangedOpLatency:      "the prometheus source holds no spans",
+	release.HealthBrowserErrors:         "the prometheus source holds no browser telemetry",
+	release.HealthBrowserFailedRequests: "the prometheus source holds no browser telemetry",
+	release.HealthBrowserPageLoad:       "the prometheus source holds no browser telemetry",
 }
+
+// prometheusNoLogs are Evaluate's own not_evaluated entries: issues are not
+// judged here, so an issue alert counts as an alert (issue_alerts.go).
+var prometheusNoLogs = []string{release.HealthNewIssue, release.HealthRegressedIssue}
 
 // ReleaseHealth implements HealthReader.
 func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (HealthResult, error) {
@@ -97,20 +109,20 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 	if err != nil {
 		return out, err
 	}
-	notEvaluated := append([]string(nil), prometheusNoLogs...)
+	unanswered := maps.Clone(prometheusUnanswered)
 	alerts, history, why, err := p.alertHistory(ctx, &out, scope, win, th)
 	if err != nil {
 		return out, err
 	}
 	if why != "" {
-		notEvaluated = append(notEvaluated, release.HealthAlertFiring+": not evaluated ("+why+")")
+		unanswered[release.HealthAlertFiring] = why
 	}
 	workloads, why, err := p.restarts(ctx, &out, scope, win.After)
 	if err != nil {
 		return out, err
 	}
 	if why != "" {
-		notEvaluated = append(notEvaluated, release.HealthWorkloadRestarts+": not evaluated ("+why+")")
+		unanswered[release.HealthWorkloadRestarts] = why
 	}
 	out.Report = releasehealth.Evaluate(releasehealth.Input{
 		Subject:      subject,
@@ -120,7 +132,12 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 		AlertHistory: history,
 		Workloads:    workloads,
 		Thresholds:   th,
-		NotEvaluated: notEvaluated,
+		NotEvaluated: prometheusNoLogs,
+	})
+	// What the source could not judge, each with its reason; one that the
+	// env's fail_on names explicitly holds the verdict (decision 4).
+	out.Report = releasehealth.WithSourceCapabilities(out.Report, releasehealth.SourceCapabilities{
+		Source: BackendPrometheus, Unanswered: unanswered, FailOnExplicit: p.FailOnExplicit,
 	})
 	return out, nil
 }

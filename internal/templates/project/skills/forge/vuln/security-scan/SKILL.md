@@ -64,6 +64,7 @@ jobs:
 | ref | `--ref`, else the job's branch (a pull request's head branch), else the checkout's |
 | default branch | `--default-branch`, else ref == the GitHub Actions event's `repository.default_branch`, else `origin/HEAD` |
 | commit, run URL | the checkout's `HEAD`; the Actions run |
+| control plane, project binding | the scanned tree's forge project (the forge.yaml at or above `[dir]`): the control plane its envs declare, else Reliant Cloud; a tree in no forge project goes to Reliant Cloud. Never the project forge runs from |
 
 Only a **default-branch** scan becomes the project's current source scan; a pull
 request's branch is recorded and never replaces it. A tree with uncommitted

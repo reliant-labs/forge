@@ -574,7 +574,15 @@ func projectTestControlPlane(ctx context.Context) (*cloud.Declaration, error) {
 	if err != nil {
 		return nil, err
 	}
-	envs, err := ListEnvs(filepath.Dir(cfgPath))
+	return projectControlPlane(ctx, filepath.Dir(cfgPath), "test runs")
+}
+
+// projectControlPlane is the control plane the project at projectDir (the
+// directory holding its forge.yaml) records `what` on, per project: the one
+// its envs declare, else Reliant cloud. It reads that project's envs whatever
+// directory forge runs from.
+func projectControlPlane(ctx context.Context, projectDir, what string) (*cloud.Declaration, error) {
+	envs, err := ListEnvs(projectDir)
 	if err != nil {
 		return nil, err
 	}
@@ -584,7 +592,7 @@ func projectTestControlPlane(ctx context.Context) (*cloud.Declaration, error) {
 		skipped []string
 	)
 	for _, env := range envs {
-		t, err := resolveObsTarget(ctx, env)
+		t, err := resolveObsTargetIn(ctx, projectDir, env)
 		if err != nil {
 			skipped = append(skipped, env)
 			continue
@@ -610,7 +618,7 @@ func projectTestControlPlane(ctx context.Context) (*cloud.Declaration, error) {
 		for i, d := range found {
 			names[i] = d.Endpoint
 		}
-		return nil, fmt.Errorf("this project's envs declare %d control planes (%s), and test runs are recorded per project on one", len(found), strings.Join(names, ", "))
+		return nil, fmt.Errorf("this project's envs declare %d control planes (%s), and %s are recorded per project on one", len(found), strings.Join(names, ", "), what)
 	case len(skipped) > 0:
 		return nil, fmt.Errorf("no env that rendered declares a control plane, and %s did not render: one of those may declare it", strings.Join(skipped, ", "))
 	}

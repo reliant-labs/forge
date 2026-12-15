@@ -19,7 +19,9 @@ import (
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/securityreport"
+	"github.com/reliant-labs/forge/pkg/credentials"
 )
 
 const scanCommit = "0123456789abcdef0123456789abcdef01234567"
@@ -37,6 +39,9 @@ type fakeSourceSBOMs struct {
 	records []map[string]any
 	docs    [][]byte
 	bearers []string
+	// projectIDs is each upload's Forge-Project-ID: the binding it was
+	// recorded under.
+	projectIDs []string
 }
 
 func (f *fakeSourceSBOMs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +57,7 @@ func (f *fakeSourceSBOMs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.bearers = append(f.bearers, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	f.projectIDs = append(f.projectIDs, r.Header.Get("Forge-Project-ID"))
 	if f.answer == "forbidden" {
 		connectErr(http.StatusForbidden, cloud.CodePermissionDenied, "this credential lacks deploy:write or sbom:write")
 		return
@@ -121,7 +127,7 @@ func newUploadHarness(t *testing.T) *uploadHarness {
 	t.Setenv(cloud.DefaultTokenEnv, "rlat_test")
 	prevCP, prevEnv := securityUploadControlPlane, securityUploadEnv
 	t.Cleanup(func() { securityUploadControlPlane, securityUploadEnv = prevCP, prevEnv })
-	securityUploadControlPlane = func(context.Context) (*cloud.Declaration, error) {
+	securityUploadControlPlane = func(context.Context, string) (*cloud.Declaration, error) {
 		return &cloud.Declaration{Endpoint: srv.URL}, nil
 	}
 	securityUploadEnv = func(k string) string { return h.env[k] }
@@ -291,5 +297,121 @@ func TestSecurityScanUploadFlagsNeedUpload(t *testing.T) {
 		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "add --upload") {
 			t.Errorf("%v without --upload: %v", args, err)
 		}
+	}
+}
+
+// productionUploadControlPlane is the resolution newUploadHarness stubs.
+var productionUploadControlPlane = securityUploadControlPlane
+
+// sourceScanCP is a fake control plane a project declares, and this
+// machine's sign-in to it (a person's session, bound to the project): only
+// the control planes a test signs in to are reachable, so an upload meant
+// for any other one is refused before it leaves.
+type sourceScanCP struct {
+	fake *fakeSourceSBOMs
+	url  string
+}
+
+func newSourceScanCP(t *testing.T) sourceScanCP {
+	t.Helper()
+	cp := sourceScanCP{fake: &fakeSourceSBOMs{answer: "ok"}}
+	srv := httptest.NewServer(cp.fake)
+	t.Cleanup(srv.Close)
+	cp.url = srv.URL
+	path, err := cloud.CredentialsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := credentials.Store(path, cp.url, cloud.HumanClientID, credentials.Credential{Kind: "human", Token: "session@" + cp.url}); err != nil {
+		t.Fatal(err)
+	}
+	return cp
+}
+
+// sourceScanProject is a forge project named name whose env declares cp,
+// bound to it as project id "id-<name>".
+func sourceScanProject(t *testing.T, name string, cp sourceScanCP) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: "+name+"\nmodule_path: example.com/"+name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMonitoringDocument(filepath.Join(dir, "deploy", "envs", "prod.yaml"), name, "prod", config.MonitoringConfig{Enabled: true, ControlPlane: cp.url}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := credentials.Normalize(cp.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, _ := json.Marshal(map[string]string{key: "id-" + name})
+	if err := os.MkdirAll(filepath.Join(dir, ".forge"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, hostedProjectBindingFile), binding, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// newScannedProjectHarness is the upload harness resolving the control
+// plane for real, with no FORGE_CONTROL_PLANE_TOKEN: each control plane's
+// credential is the sign-in newSourceScanCP stores for it alone.
+func newScannedProjectHarness(t *testing.T) *uploadHarness {
+	t.Helper()
+	h := newUploadHarness(t)
+	securityUploadControlPlane = productionUploadControlPlane
+	t.Setenv(cloud.DefaultTokenEnv, "")
+	return h
+}
+
+// A tree is recorded on the control plane ITS project declares, under its
+// binding and with its credential, wherever forge runs from: inside another
+// project (whose own control plane hears nothing), or outside any project.
+func TestSecurityScanUploadGoesToTheScannedProjectsControlPlane(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		caller func(t *testing.T, callerCP sourceScanCP) string
+	}{
+		{"from inside another project", func(t *testing.T, callerCP sourceScanCP) string {
+			return sourceScanProject(t, "caller", callerCP)
+		}},
+		{"from outside any project", func(t *testing.T, _ sourceScanCP) string { return t.TempDir() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newScannedProjectHarness(t)
+			callerCP, scannedCP := newSourceScanCP(t), newSourceScanCP(t)
+			t.Chdir(tc.caller(t, callerCP))
+			scanned := sourceScanProject(t, "scanned", scannedCP)
+
+			rep, code := h.upload(t, scanned, securityUploadOptions{})
+			if code != 0 || rep.Upload.Status != securityreport.UploadOK || rep.Upload.Endpoint != scannedCP.url || rep.Upload.Project != "scanned" {
+				t.Fatalf("exit %d, upload %+v; want it recorded as scanned's on %s", code, rep.Upload, scannedCP.url)
+			}
+			if n := len(callerCP.fake.records) + len(callerCP.fake.bearers); n != 0 {
+				t.Fatalf("the caller's control plane got %d requests for another project's SBOM", n)
+			}
+			if len(scannedCP.fake.records) != 1 || scannedCP.fake.records[0]["project"] != "scanned" ||
+				scannedCP.fake.bearers[0] != "session@"+scannedCP.url || scannedCP.fake.projectIDs[0] != "id-scanned" {
+				t.Fatalf("scanned's control plane recorded %v with bearer %v, project ids %v", scannedCP.fake.records, scannedCP.fake.bearers, scannedCP.fake.projectIDs)
+			}
+		})
+	}
+}
+
+// A tree in no forge project (any stack, named by --project) is recorded on
+// Reliant cloud, never on the control plane of the project forge runs from.
+func TestSecurityScanUploadOfATreeInNoProjectIgnoresTheCallersProject(t *testing.T) {
+	h := newScannedProjectHarness(t)
+	callerCP := newSourceScanCP(t)
+	t.Chdir(sourceScanProject(t, "caller", callerCP))
+
+	// Not signed in to Reliant cloud, so the upload is refused before it
+	// leaves this machine: what is asserted is where it was headed.
+	rep, code := h.upload(t, t.TempDir(), securityUploadOptions{project: "ios-app"})
+	if code != exitRefused || rep.Upload.Status != securityreport.UploadRefused || rep.Upload.Endpoint != cloud.DefaultEndpoint {
+		t.Fatalf("exit %d, upload %+v; want it headed for %s", code, rep.Upload, cloud.DefaultEndpoint)
+	}
+	if n := len(callerCP.fake.records) + len(callerCP.fake.bearers); n != 0 {
+		t.Fatalf("the caller's control plane got %d requests for a tree outside its project", n)
 	}
 }

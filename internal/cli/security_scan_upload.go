@@ -22,6 +22,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cloud"
 	"github.com/reliant-labs/forge/internal/securityreport"
 	"github.com/reliant-labs/forge/pkg/accesstoken"
@@ -46,10 +47,17 @@ type securityUploadOptions struct {
 	token            string
 }
 
-// securityUploadControlPlane is the control plane a source scan is recorded
-// on: the one the project's envs declare, else Reliant cloud, as for test
-// runs. A seam: tests point it at a fake.
-var securityUploadControlPlane = projectTestControlPlane
+// securityUploadControlPlane is the control plane a source scan of a tree in
+// the project at projectDir is recorded on: the one that project's envs
+// declare, else Reliant cloud, as for test runs. projectDir "" is a tree in
+// no forge project (any stack): Reliant cloud, never the project forge runs
+// from. A seam: tests point it at a fake.
+var securityUploadControlPlane = func(ctx context.Context, projectDir string) (*cloud.Declaration, error) {
+	if projectDir == "" {
+		return &cloud.Declaration{Endpoint: cloud.DefaultEndpoint}, nil
+	}
+	return projectControlPlane(ctx, projectDir, "source scans")
+}
 
 // securityUploadEnv reads the environment (GitHub Actions' variables). A seam.
 var securityUploadEnv = os.Getenv
@@ -122,7 +130,11 @@ func (r *securityScanRun) sendSourceSBOM(ctx context.Context) *securityreport.Up
 		fmt.Fprintln(r.errOut, "forge security scan: note: "+src.note)
 	}
 
-	decl, err := securityUploadControlPlane(ctx)
+	// The destination, its credential's env var and the project binding are
+	// the SCANNED tree's project's (the forge.yaml at or above it), never
+	// the one forge runs from: its SBOM goes where its own project says.
+	projectDir := cmdutil.FindProjectRootFrom(r.abs)
+	decl, err := securityUploadControlPlane(ctx, projectDir)
 	if err != nil {
 		return fail(securityreport.UploadFailed, "%v", err)
 	}
@@ -131,7 +143,7 @@ func (r *securityScanRun) sendSourceSBOM(ctx context.Context) *securityreport.Up
 		return fail(securityreport.UploadFailed, "%v", err)
 	}
 	ep.ProjectName = up.Project
-	if pid := boundProjectID(ep); pid != "" {
+	if pid := boundProjectIDIn(projectDir, ep); pid != "" {
 		ep.ProjectID = pid
 	}
 	up.Endpoint = ep.URL

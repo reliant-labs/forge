@@ -183,7 +183,10 @@ documents under deploy/envs name. The ref is --ref, else the branch the job or
 checkout is on; it is the default branch when it is the one the GitHub Actions
 event names (else origin/HEAD), or with --default-branch. Only a default-branch
 scan becomes the project's current one. A tree with uncommitted changes is not
-uploaded. The credential is forge release record's: --token,
+uploaded. The control plane is the one the scanned tree's forge project (the
+forge.yaml at or above it) declares, else Reliant Cloud; a tree in no forge
+project goes to Reliant Cloud. The project forge runs from never decides it.
+The credential is forge release record's: --token,
 FORGE_CONTROL_PLANE_TOKEN, ` + "`forge login`" + `, or in a GitHub Actions job granted
 "permissions: id-token: write" the job's own identity (sbom:write, minted on a
 protected ref). The outcome is the document's "upload" and one line on stderr.

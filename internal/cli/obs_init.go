@@ -1296,3 +1296,21 @@ func boundProjectID(ep cloud.Endpoint) string {
 	}
 	return bound.ProjectID
 }
+
+// boundProjectIDIn is boundProjectID for the project at projectDir (the
+// directory holding its forge.yaml) rather than the one forge runs from; ""
+// when projectDir is "" (no project), or it is not ep's project.
+func boundProjectIDIn(projectDir string, ep cloud.Endpoint) string {
+	if projectDir == "" {
+		return ""
+	}
+	cfg, err := config.LoadProjectDir(projectDir)
+	if err != nil || cfg == nil || cfg.Name != ep.ProjectName {
+		return ""
+	}
+	id, err := hostedProjectBinding(projectDir, ep.URL)
+	if err != nil {
+		return ""
+	}
+	return id
+}

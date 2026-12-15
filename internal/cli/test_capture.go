@@ -2,6 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -9,23 +12,28 @@ import (
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/testcapture"
+	"github.com/reliant-labs/forge/internal/testflakes"
+	"github.com/reliant-labs/forge/pkg/testreport"
 )
 
 // newTestCaptureCmd is `forge test capture`: run one lane's command unchanged
-// and record it. Its contract is the exit status — the command's own, always —
+// and record it. Its contract is the exit status — the command's own —
 // because it wraps every lane a project gates on: a capture that turned a red
-// lane green, or a green one red, would be worse than no record.
+// lane green, or a green one red, would be worse than no record. The one
+// deliberate exception is a red that was only quarantined tests' failures,
+// which the quarantine list says not to gate on (testcapture/quarantine.go).
 func newTestCaptureCmd() *cobra.Command {
 	var (
-		run, lane, results, format, render string
-		noRecord                           bool
+		run, lane, results, format, render, quarantine string
+		noRecord                                       bool
 	)
 	cmd := &cobra.Command{
-		Use:   "capture (--run <dir> --lane <name> [--results <file>] | --no-record) -- <command> [args...]",
+		Use:   "capture (--run <dir> --lane <name> [--results <file>] | --no-record) [--quarantine on|off] -- <command> [args...]",
 		Short: "Run a test lane's command unchanged and record its results (plumbing)",
 		Long: `Runs <command> exactly as given (no shell, stdin and environment passed
 through) and exits with its exit status: 128+n when signal n killed it, 127
-when it was not found. Signals sent to capture are forwarded to it.
+when it was not found. Signals sent to capture are forwarded to it. The one
+exception is a failure that was only quarantined tests' (below).
 
 The command's stdout is read as a ` + "`go test -json`" + ` stream: each line is stored,
 secret-scrubbed, in <run>/<lane>/results.json, and printed as the text ` + "`go test`" + `
@@ -47,6 +55,25 @@ Nothing about the record changes the exit status. An unwritable run, a full
 disk or a bad --lane is a warning on stderr; the command runs regardless.
 Without --run, FORGE_TEST_RUN is the run, else a new one is begun. With
 FORGE_TESTS=off the command runs and nothing is recorded.
+
+A quarantined test still runs and is recorded, and its failure does not fail
+the lane. When the command fails and every failure in its ` + "`go test -json`" + `
+stream is a test ci/quarantine/go/ names (a subtest's failure counts as its
+top-level test's), capture exits 0 and prints, on stderr, one line per test:
+
+  QUARANTINED FAIL <package> <Test> (owner <who>, expires <when>[, OVERDUE])
+
+The record keeps the failure (results.json, and capture.json's exit_code; its
+"quarantined" lists the forgiven tests), so flake scoring still sees it. The
+judgment is conservative: a build failure, a package that failed with no
+failing test, package-level output it cannot explain, a test that never
+finished with nothing to say why, any panic or timeout, a cut-off stream, an
+exit status other than 1 or a -failfast run keeps the command's status. A
+panic or timeout is never forgiven, even in a quarantined test: it ends the
+package's test binary, so the package's later tests did not run, and a skip
+is not a pass. An overdue entry is still forgiven; ` + "`forge lint`" + `'s
+quarantine-overdue rule reports it. --quarantine off (or
+FORGE_TEST_QUARANTINE=off) judges nothing.
 
 --no-record runs and prints the command the same way and records nothing (no
 run, no lane; --lane is not needed): the inner loop, ` + "`task test:short`" + `, which
@@ -83,6 +110,7 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 					ProjectRoot:  root,
 					ForgeVersion: buildinfo.Version(),
 				},
+				Quarantine: captureQuarantine(cmd.ErrOrStderr(), testRoot(), quarantine, results != "", os.Getenv),
 			})
 			return captureVerdict(res, lane, args)
 		},
@@ -95,7 +123,52 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 	cmd.Flags().StringVar(&format, "format", "", "Format of --results: go-json, junit or vitest (default: detected)")
 	cmd.Flags().BoolVar(&noRecord, "no-record", false, "Run and print the command, record nothing (the inner loop: task test:short)")
 	cmd.Flags().StringVar(&render, "render", testcapture.RenderAuto, "How a go test -json stream is printed: auto (verbose when the command passes -v), text, verbose or raw")
+	cmd.Flags().StringVar(&quarantine, "quarantine", "on", "on: a failure that was only quarantined tests' (ci/quarantine/go/) exits 0; off: the command's status, always (also FORGE_TEST_QUARANTINE=off)")
 	return cmd
+}
+
+// captureQuarantine is the quarantine list capture judges a failed stream
+// against, or nil: --quarantine off, FORGE_TEST_QUARANTINE=off, a --results
+// lane (its stdout is not a go test -json stream), or no ci/quarantine/go/.
+// An unreadable entry is a warning and is left out: it forgives nothing.
+func captureQuarantine(stderr io.Writer, root, mode string, results bool, getenv func(string) string) *testcapture.Quarantine {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "on", "":
+	case "off":
+		return nil
+	default:
+		fmt.Fprintf(stderr, "forge test capture: warning: --quarantine %q is not on or off; forgiving nothing\n", mode)
+		return nil
+	}
+	if results || testcapture.QuarantineOff(getenv) {
+		return nil
+	}
+	if root == "" {
+		root = "." // no forge.yaml: the working directory, as quarantine add uses
+	}
+	if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(testflakes.QuarantineDir), string(testreport.LangGo))); err != nil || !fi.IsDir() {
+		return nil
+	}
+	entries, errs := testflakes.QuarantineList(root)
+	for _, err := range errs {
+		fmt.Fprintf(stderr, "forge test capture: warning: quarantine list: %v\n", err)
+	}
+	module, _ := testflakes.ModulePath(root)
+	var tests []testcapture.QuarantinedTest
+	for _, e := range entries {
+		if e.Lang != testreport.LangGo {
+			continue
+		}
+		pkg := e.ImportPath(module)
+		if pkg == "" {
+			fmt.Fprintf(stderr, "forge test capture: warning: %s names no package and there is no go.mod to place it; it forgives nothing\n", e.Path)
+			continue
+		}
+		tests = append(tests, testcapture.QuarantinedTest{
+			Package: pkg, Test: e.Test, Owner: e.Owner, Issue: e.Issue, Path: e.Path, ExpiresAt: e.ExpiresAt,
+		})
+	}
+	return testcapture.NewQuarantine(tests)
 }
 
 // captureVerdict turns the command's exit status into capture's own.

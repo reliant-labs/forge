@@ -99,6 +99,11 @@ type DocumentCheck struct {
 	// it was recorded at.
 	Cached   bool   `json:"cached"`
 	CachedAt string `json:"cached_at,omitempty"`
+	// QuarantinedFailures counts the quarantined tests whose failures
+	// `forge test capture` forgave in a pass: without them the row would
+	// have failed. QuarantinedOverdue counts those past their expires_at.
+	QuarantinedFailures int `json:"quarantined_failures,omitempty"`
+	QuarantinedOverdue  int `json:"quarantined_overdue,omitempty"`
 	// Note is the table's note: why it skipped, how it was narrowed.
 	Note string `json:"note,omitempty"`
 	// Log is the check's output file, project-relative when under the root.
@@ -154,6 +159,7 @@ func NewDocument(rep Report, in DocumentInput) Document {
 			Blocking:   res.Status == Fail || (res.Status == Skip && !res.Allowed),
 			DurationMS: res.Duration.Milliseconds(), QueuedMS: res.Queued.Milliseconds(),
 			Cached: res.Cached != "", CachedAt: res.Cached,
+			QuarantinedFailures: res.Quarantined, QuarantinedOverdue: res.QuarantinedOverdue,
 			Note: res.Note, Log: res.Log, Findings: []Finding{},
 		}
 		if res.Status == Fail {

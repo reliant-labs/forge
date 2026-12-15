@@ -1,11 +1,49 @@
 ---
 name: debug
-description: Debug methodology — triage running-system evidence, guarded data reads, parallel investigation, and synthesis.
+description: Debug methodology — pin the commit you read against the one running and CI (staleness preflight), triage running-system evidence, guarded data reads, parallel investigation, and synthesis with findings tagged verified/inferred/not checked.
 emit: both
 applies: any
 ---
 
 # Debug Methodology
+
+## Step 0: Which code, which commit, which release
+
+Before reading code, pin its commit, the running commit and existing CI failures.
+A stale checkout's "bug" is a guess.
+
+```bash
+git fetch --prune origin                # fails? say remote refs may be stale
+def=$(git symbolic-ref --short refs/remotes/origin/HEAD)   # e.g. origin/main
+git log -1 --format='%h %cI %s' HEAD
+git rev-list --left-right --count HEAD...$def   # <ahead> <behind> vs the default branch
+gh run list --branch <branch> --limit 10 --json workflowName,conclusion,headSha,createdAt
+```
+
+- **Read the code that runs.** For a deployed bug, find the running commit
+  first (a release, an image tag, the deploy log) and read that ref
+  (`git worktree add --detach <scratch-dir> <sha>`, or `git show <sha>:<path>`).
+  Never pull, reset or switch branches in a checkout you did not create.
+- **CI**: report since when it has been failing (the oldest failure in the
+  current run), so pre-existing breakage is not blamed on the change. No `gh`
+  or not GitHub: CI is `not checked`, with the reason. No `.git` (a copied
+  tree): say the findings describe this snapshot only.
+
+<!-- @forge-only:start -->
+`forge obs status <env> --json` and `forge env releases at <env> <time-or-trace-id>`
+name promotions, not proven running code. Check `current_release.unsettled`
+(status), `unsettled` (at), and rollout/apply outcomes. Failed or unfinished?
+Use `forge env releases list <env>` and `forge env releases show <env> <version>`
+to find the workload's last successful apply (completed by the queried time).
+Scoped/partial deploys can mix versions; a failed apply may change some replicas.
+Confirm the workload's image/commit at runtime or report `running: unknown: <why>`.
+<!-- @forge-only:end -->
+
+Open the report with `Scope: <repo> · <branch> @ <sha> (<date>) · running: <release or sha> | unknown: <why> · CI: <state>`,
+and tag every claim **[verified]** (read or run at that commit; cite `file:line`
+or the command), **[inferred]** (name the evidence) or **[not checked]**. An
+absence claim ("nothing logs this") is `[verified]` only with the search that
+found nothing, run against the scoped ref.
 
 ## Triage First
 
@@ -96,7 +134,7 @@ rows. Each step should narrow the hypothesis:
 binary name. Use the name status actually returned. Prefer complete `suggested`
 commands from the result, but verify their env/backend before running them.
 Use `forge env releases at <env> <time-or-trace-id>` to relate evidence to the
-release live then. `forge obs check <env>` judges a deploy, not an arbitrary
+promotion then; verify the running workload per Step 0. `forge obs check <env>` judges a deploy, not an arbitrary
 application-flow invariant. Reading issues is not triage: do not resolve,
 ignore, assign or comment during a read-only investigation.
 
@@ -295,51 +333,8 @@ and the trace — the server's `traceresponse`, else the browser's `traceparent`
 failed` line. Cancelled calls are left out. No such line? The frontend's
 runtime predates it (needs the release after 0.13.10).
 
-Three caveats that will otherwise mislead you:
-
-- **Dev only.** The receiving endpoint is a `apply: "serve"` Vite plugin (or a
-  Next.js route that 404s in production), and `installDevLogging` no-ops
-  outside dev. An empty log in a deployed environment is expected, not a bug.
-- **A project may have opted out.** It is ordinary scaffolded code the project
-  owns — one call in `src/main.tsx` / `src/app/providers.tsx` and one plugin
-  entry. If the file has no `[browser:` lines at all, check those two places
-  before concluding the code never ran.
-- **Lines arrive in batches, up to ~250ms late.** Forwarding coalesces console
-  calls into one POST per quarter-second (errors flush immediately, and the
-  buffer is beaconed on page unload), so `tail -f` lags slightly behind the
-  browser. That is the fix for one-request-per-line saturating the browser's
-  six-connections-per-origin pool and slowing the app's own RPCs.
-
-### If the log shows empty `[browser:...]` lines, the endpoint is out of date
-
-The endpoint is a **scaffold-once file the project owns**, so `forge generate`
-will not update it — and a `@reliantlabs/forge-web-runtime` upgraded through npm
-can outrun it. A pre-batch endpoint parses `{"entries":[…]}` as a single line,
-finds no `msg`, and prints one empty line for the whole batch.
-
-The client detects this (a 2xx with no `X-Forge-Devlog` response header), falls
-back to one request per line so nothing is lost, and says so once:
-
-```
-[browser:warn] [forge-devlog] this dev server's /__forge/log endpoint predates batched posts; update it
-```
-
-To fix it, make the endpoint understand both shapes — a `{"entries":[…]}` batch
-and a bare `{"level","msg"}` — print one `[browser:<level>] <msg>` line per
-entry in a single `console.log`, and answer `X-Forge-Devlog: 2`. On Vite the
-runtime ships that endpoint itself: `forgeDevLog()` from
-`@reliantlabs/forge-web-runtime/vite` (in the web-runtime releases after
-0.13.19), added to `plugins` in vite.config.ts, replaces a scaffolded
-`src/lib/devlog-plugin.ts`. A project keeps working on its own copy, and that
-copy is how a frontend on an older runtime gets the endpoint. On Next.js the
-current version is `src/app/%5F_forge/log/route.ts`; copy it from a freshly
-scaffolded frontend.
-
-Related failure modes that produce the same silence: a malformed or oversized
-post now prints `[browser:warn] [forge-devlog] dropped …` rather than being
-swallowed, and a client that could not deliver a batch prepends
-`[forge-devlog] dropped N lines (<reason>)` to the next one. If you see none of
-those and no `[browser:` lines at all, the forwarder is not installed.
+Empty `[browser:...]` lines, no lines at all, a deployed env with an empty log,
+or lines arriving late: `forge skill load debug/frontend-logs`.
 
 Use chrome-devtools MCP tools (snapshots, console, network) when you need to
 DRIVE the UI or inspect live DOM/network state — the log file tells you what
@@ -352,6 +347,7 @@ The three investigation tracks above each have a dedicated forge sub-skill with 
 - `reproduce` — runtime evidence collection and e2e reproduction.
 - `isolate` — top-down bisection from e2e to unit test.
 - `investigate` — hypothesis formation and code tracing.
+- `frontend-logs` — the dev log forwarder's caveats: dev only, opted out, batched, and an out-of-date endpoint.
 - `multi-cluster-e2e` — a workload stuck `Pending` / not-ready, or a flow that fails only in a k3d multi-cluster e2e env: read the pod status before the network, hold the pod up on failure, and the nested-cluster image-pull / host-gateway-DNS / path-MTU gotchas.
 
 For local ClickStack endpoints and live pprof, load `forge skill load debug/telemetry`.

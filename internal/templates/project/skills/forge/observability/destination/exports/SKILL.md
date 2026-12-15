@@ -1,6 +1,6 @@
 ---
 name: observability/destination/exports
-description: Send an env's telemetry to more places than `destination` — `Observability.exports = [forge.TelemetryExport {name, kind = "otlp" | "sentry" | "datadog", signals, credential}]` (Honeycomb, Grafana, Sentry, Datadog, PostHog Logs) rendered as extra exporters in the node agent and the local forwarder; credentials by reference, hosted envs refused.
+description: Send an env's telemetry to more places than `destination` — `Observability.exports = [forge.TelemetryExport {name, kind = "otlp" | "sentry" | "datadog", signals, credential}]` (Honeycomb, Grafana, Sentry, Datadog, PostHog Logs) rendered as extra exporters in the node agent and the local forwarder; credentials by reference; hosted envs deploy only to a control plane that advertises `forwards-telemetry-exports`.
 ---
 
 # Exports: send telemetry to more places
@@ -40,7 +40,7 @@ Each export becomes one exporter in **every collector forge renders for the env*
 - `signals` unset means every signal the kind supports that the env ships. Naming a signal the kind cannot carry (metrics on `sentry`) or the env switched off is refused, never dropped. Profiles are never exported.
 - **Secrets are references.** On a cluster the agent reads each credential through a `secretKeyRef` in `agent.namespace`, so the supply rules in Secrets must resolve in `observability/destination` apply to every export (`required_secrets` / `rendered_secrets`). Locally the `key` is the env's secret store (`forge secret set --env dev <key>`); `forge env up` refuses to start without it, and writes the value to a gitignored file under `.forge/logs/.telemetry/exports/` that the forwarder reads. The rendered config never holds a value.
 - An export has a bounded in-memory queue of its own: a slow or failing backend loses its own data after a couple of minutes and never holds back the destination. Sentry's exporter cannot retry (one batch can route to several projects) and routes by `service.name`, one Sentry project per service.
-- Needs a `destination`, a unique `name` per export (it names the exporter and the credential variable), and `enabled = True`.
+- Needs a `destination` (unless every workload and frontend is `forge.OnHosted`, below), a unique `name` per export (it names the exporter and the credential variable), and `enabled = True`.
 
 ## Post-deploy verification and rollback
 
@@ -52,4 +52,20 @@ Live backend delivery and authentication are not proven by rendering or collecto
 
 **Rollback:** if any export fails authentication/delivery or destination delivery degrades, remove the added entries from `Observability.exports` (or set `exports = []` to disable all exports), leaving `destination` unchanged. Re-render and reapply the cluster configuration through the same deployment path and restart the node-agent collector so it loads the updated configuration; locally rerun `forge env up <env>` to reconcile and restart the forwarder. Verify the export pipelines are gone, then send a new marker and confirm fresh telemetry still reaches the destination. Do not disable observability or remove the destination to roll back an export.
 
-**Hosted (`forge.OnHosted`) envs cannot fan out yet.** Their telemetry goes to the platform's shared gateway, whose build has no `otlp`/`sentry`/`datadog` exporter, so an env with a hosted workload or frontend that declares `exports` is refused at render, naming the exports and the hosted workloads. Put the exports in an env that runs on your own cluster or compose. The gateway's own fan-out is control-plane work, not forge's.
+## Hosted (`forge.OnHosted`) envs
+
+A hosted workload's telemetry goes to the platform's shared gateway, not to a collector forge renders, so the gateway is what forwards it. The env's exports are recorded in the release shape (`telemetry_exports`, references only) and the env needs no `destination` when every workload and frontend is hosted:
+
+```python
+observability = forge.Observability {
+    exports = [forge.TelemetryExport {
+        name = "honeycomb", kind = "otlp", endpoint = "https://api.honeycomb.io"
+        credential = forge.ObservabilitySecretRef {name = "honeycomb", key = "HONEYCOMB_HEADERS"}
+    }]
+}
+```
+
+- `credential.key` names the value in the env's **hosted secret store**: `forge env secret set --env prod HONEYCOMB_HEADERS` (letters, digits and `_`). The release records only that name, never the value; a control plane that forwards exports reads the value from the store. `credential.name` is what a cluster agent reads, if the env also runs one.
+- The shape refuses what the shared gateway must not do with your credential: an endpoint (or Sentry `url`) that is not `https`, carries userinfo, is an IP address, or names a host that resolves only inside a network (`localhost`, a single label, `*.local`, `*.internal`, `*.svc`, `*.cluster.local`). `forge env shape` / `forge env deploy` say which.
+- **The control plane must forward them.** `forge env deploy` refuses an env with hosted workloads and exports unless the control plane advertises `forwards-telemetry-exports` (from `DeployService/GetCapabilities`), naming the exports and the capability; it never deploys with the exports silently dropped. Until it does, put the exports in an env that runs on your own cluster or compose.
+- A mixed env (hosted plus cluster, host or compose workloads) still needs a `destination` for the part forge runs: its collectors forward that part, the gateway the hosted part.

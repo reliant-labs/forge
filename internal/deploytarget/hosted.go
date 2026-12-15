@@ -666,6 +666,11 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declare
 	if err := reader.CheckScopedVulnExemptions(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Hosted telemetry exports sent to a control plane whose gateway does not
+	// forward them would forward nothing: refused, never stripped.
+	if err := reader.CheckTelemetryExports(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// A license gate sent to a control plane that does not judge it would be
 	// recorded and admit everything: refused, never stripped.
 	if err := reader.CheckLicenseGate(declared); err != nil {

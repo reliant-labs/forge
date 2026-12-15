@@ -116,13 +116,21 @@ func FindProjectRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return FindProjectRootFrom(dir), nil
+}
+
+// FindProjectRootFrom walks upward from dir looking for a forge.yaml, and
+// returns the directory holding it, or "" when there is none. It is
+// FindProjectRoot for a directory a command was NAMED (a scanned tree, say)
+// rather than the one it runs from.
+func FindProjectRootFrom(dir string) string {
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "forge.yaml")); err == nil {
-			return dir, nil
+			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", nil
+			return ""
 		}
 		dir = parent
 	}

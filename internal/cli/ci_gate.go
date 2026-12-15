@@ -24,6 +24,7 @@ import (
 	"github.com/reliant-labs/forge/internal/goexec"
 	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/pkg/hostslot"
+	"github.com/reliant-labs/forge/pkg/testreport"
 )
 
 // newCIGateCmd builds `forge ci gate`: the local CI gate. A scaffolded
@@ -81,6 +82,14 @@ func newCIGateCmd() *cobra.Command {
 			"skip, waived, deferred, na), duration_ms, queued_ms, cached, and for a failed check\n" +
 			"the findings {path, line, column, level, message} read from its log (go test, go\n" +
 			"vet / golangci-lint / buf `file:line:` lines, tsc). The exit status is unchanged.\n\n" +
+			"Test results are uploaded: the runs the test rows record (unit-tests, integration-tests)\n" +
+			"go to the project's control plane as `forge test report --upload` sends them, when\n" +
+			"forge.yaml's tests.upload says so (in CI by default) or --upload-tests asks; one line\n" +
+			"after the table, and --json's tests_upload, say what was uploaded. An upload that cannot\n" +
+			"happen never fails the gate unless --upload-tests=required (exit 4); a gate whose test\n" +
+			"rows all came from the verdict cache records, and uploads, nothing. --tests-event\n" +
+			"main|release|pr|local marks the runs (default: what --event implies: push is main, a\n" +
+			"pull request or merge group is pr), as `forge test report --event` does.\n\n" +
 			"Environment: CI_SKIP, CI_ONLY (checks or groups to run, with what they depend on),\n" +
 			"CI_FULL, CI_BASE, CI_NO_CACHE, CI_REPORT (also write the Markdown table to a file),\n" +
 			"CI_LOG_DIR, FORGE_CI_CACHE_DIR.",
@@ -92,7 +101,8 @@ func newCIGateCmd() *cobra.Command {
 			"  CI_FULL=1 forge ci gate test        # the whole unit suite on a branch\n" +
 			"  forge ci gate --tier queue --base <group base sha> --json   # a merge group, for a check run\n" +
 			"  forge ci gate test --event push --json                       # the test lane as a push to main runs it\n" +
-			"  forge ci gate --plan --files internal/a/a.go,docs/x.md       # what-if: what would those changes run, and why",
+			"  forge ci gate --plan --files internal/a/a.go,docs/x.md       # what-if: what would those changes run, and why\n" +
+			"  forge ci gate --upload-tests=required --tests-event main     # a main gate outside CI: its test runs must reach the control plane",
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -113,6 +123,10 @@ func newCIGateCmd() *cobra.Command {
 	f.StringVar(&flags.event, "event", "", "Pick the tier from a GitHub event name: pull_request, merge_group, push, schedule, workflow_dispatch (an action suffix such as pull_request.synchronize is ignored)")
 	f.BoolVar(&flags.json, "json", false, "Print a "+cigate.DocumentSchema+" document on stdout; progress and the table go to stderr")
 	cmd.MarkFlagsMutuallyExclusive("tier", "event")
+	f.Var(uploadFlag{&flags.uploadTests}, "upload-tests", "Upload the runs the test rows record to the control plane (default: in CI, or with tests.upload: always; --upload-tests=required: exit 4 when they cannot be)")
+	f.Lookup("upload-tests").NoOptDefVal = "true"
+	f.BoolVar(&flags.noUploadTests, "no-upload-tests", false, "Upload no test run, even in CI")
+	f.StringVar(&flags.testsEvent, "tests-event", "", "Mark the uploaded test runs: main, release, pr or local (default: what --event implies)")
 	f.BoolVar(&flags.plan, "plan", false, "Print the affected-mode decision (packages, build set, why each, per changed file) and exit without running anything")
 	f.StringSliceVar(&flags.files, "files", nil, "With --plan: judge these changed files instead of the diff against the base (a what-if)")
 	cmd.MarkFlagsMutuallyExclusive("list", "json")
@@ -136,6 +150,10 @@ type gateFlags struct {
 	skip, only                        []string
 	jobs                              int
 	report, base, tier, event         string
+	// uploadTests is --upload-tests (an uploadFlag value), noUploadTests
+	// --no-upload-tests, testsEvent --tests-event (ci_gate_upload.go).
+	uploadTests, testsEvent string
+	noUploadTests           bool
 }
 
 // gateRun is what one gate invocation produced, for the --json document.
@@ -148,6 +166,8 @@ type gateRun struct {
 	dirs         map[string]string
 	// affected is the unit lane's affected-mode decision, when one was made.
 	affected *cigate.Affected
+	// testsUpload is the test runs' upload, when one was attempted.
+	testsUpload *testreport.Upload
 }
 
 // runCIGate runs the gate. Under --json the human output goes to stderr and the
@@ -167,7 +187,7 @@ func runCIGate(cmd *cobra.Command, args []string, flags gateFlags) error {
 	}
 	doc := cigate.NewDocument(run.rep, cigate.DocumentInput{
 		Tier: run.tier, Err: err, Ran: run.ran, Root: run.root, Module: run.module, Dirs: run.dirs,
-		Affected: run.affected,
+		Affected: run.affected, TestsUpload: run.testsUpload,
 	})
 	enc := json.NewEncoder(cmd.OutOrStdout())
 	enc.SetIndent("", "  ")
@@ -284,19 +304,28 @@ func runGate(cmd *cobra.Command, args []string, flags gateFlags, out io.Writer) 
 	if tiered {
 		fmt.Fprintf(out, "tier: %s — %s\n", tier.Name, tier.About)
 	}
+	uploads, err := beginGateTestsUpload(cmd.Context(), out, root, cfg, flags)
+	if err != nil {
+		return run, cliutil.UserErr("forge ci gate", err.Error(), "", "`forge ci gate --help` says what --upload-tests and --tests-event take")
+	}
 	decided := &cigate.Affected{}
 	rep := executeGate(cmd, out, gateExec{
 		affected: decided,
 		root:     root, cfg: cfg, frontends: frontendDirs(ciData), ciFrontends: ciData.Frontends, plan: plan, flags: flags, tier: tier, tiered: tiered,
+		testRun: uploads.env(),
 	})
 	run.rep, run.ran = rep, true
 	if decided.Full || decided.BaseRef != "" {
 		run.affected = decided
 	}
+	uploadErr := uploads.finish(context.WithoutCancel(cmd.Context()), out, root)
+	if uploads != nil {
+		run.testsUpload = uploads.result
+	}
 	if rep.Failed() {
 		return run, gateFailure{}
 	}
-	return run, nil
+	return run, uploadErr
 }
 
 // gateExec is what executeGate runs.
@@ -313,6 +342,9 @@ type gateExec struct {
 	tiered      bool
 	// affected, when set, receives the affected-mode decision.
 	affected *cigate.Affected
+	// testRun joins the test rows' lanes to the gate's test run
+	// (ci_gate_upload.go); "" joins none.
+	testRun string
 }
 
 // executeGate runs the planned checks: verdict cache, affected mode, host
@@ -351,6 +383,7 @@ func executeGate(cmd *cobra.Command, out io.Writer, in gateExec) cigate.Report {
 		env: env, skips: in.plan.skips, cache: cache, full: flags.full, tierForce: tierForce, decided: in.affected,
 	})
 	selected = cigate.WithFlakeBase(selected, base)
+	selected = cigate.WithTestRun(selected, in.testRun)
 
 	opt := cigate.Options{
 		Out:      out,

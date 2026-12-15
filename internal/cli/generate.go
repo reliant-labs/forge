@@ -136,9 +136,10 @@ Hooks:
   name and means the same. Neither is about the clone's merge driver for
   generated files: generate leaves git config alone and says once when the
   clone has no usable driver ('forge merge-driver install' wires it), unless
-  forge.yaml says git: {merge_driver: auto}, or says nothing in a clone that
-  already has forge's driver: then it keeps the driver pointed at the pinned
-  forge ('manual' stops that). FORGE_NO_MERGE_DRIVER=1 silences both.
+  forge.yaml says git: {merge_driver: auto}: then it keeps the driver pointed
+  at the pinned forge. When it says nothing, a driver the clone already has is
+  rewired only if it cannot run ('manual' stops that).
+  FORGE_NO_MERGE_DRIVER=1 silences both.
 
 Scoped:
   --scope <dir> (repeatable) refreshes only the derived contract files of

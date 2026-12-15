@@ -1731,6 +1731,12 @@ type ProjectAnalyticsEntity struct {
 	NotActivity      []string `json:"not_activity,omitempty"`
 	ExcludeUsersWith []string `json:"exclude_users_with,omitempty"`
 	ExcludeUserIDs   []string `json:"exclude_user_ids,omitempty"`
+	// Mode is the env's product-analytics ceiling for every source ("off",
+	// "aggregate" or "full"); empty is the default, "identified".
+	Mode string `json:"mode,omitempty"`
+	// Properties are the product properties "aggregate" keeps beside the
+	// counts' group_by and the funnel steps' where keys.
+	Properties []string `json:"properties,omitempty"`
 }
 
 // CountEntity mirrors kcl/schema.k Count.

@@ -665,8 +665,12 @@ func TestEnsureBareExecutableRelease(t *testing.T) {
 		if got, err := os.ReadFile(in.Path); err != nil || string(got) != fakeBinary {
 			t.Errorf("binary = %q, %v", got, err)
 		}
-		if fi, err := os.Stat(in.Path); err != nil || fi.Mode().Perm() != f.executableMode().Perm() {
-			t.Errorf("mode = %v (%v), want %v", fi.Mode().Perm(), err, f.executableMode().Perm())
+		// Windows keeps no mode bits (a file reads back 0666 or 0444): its
+		// ACL is the access control there, checked by the acl tests.
+		if fi, err := os.Stat(in.Path); err != nil {
+			t.Error(err)
+		} else if f.enforcesModes() && fi.Mode().Perm() != f.executableMode().Perm() {
+			t.Errorf("mode = %v, want %v", fi.Mode().Perm(), f.executableMode().Perm())
 		}
 		if entries, _ := os.ReadDir(filepath.Dir(in.Path)); len(entries) != 2 {
 			t.Errorf("entry holds %d files, want the executable and its manifest: %v", len(entries), entries)

@@ -5,10 +5,9 @@ description: What an env's releases must prove before they ship — `forge.Deliv
 
 # Delivery policy
 
-`Bundle.delivery_policy` declares, per env, what a release must prove before it
-ships: who built it, that it is signed, that it has no blocking vulnerabilities,
-that enough people approved it. forge **validates the declaration and records it
-in the release shape**. The control plane enforces it, and forge itself enforces
+`Bundle.delivery_policy` declares each env's release requirements: builder,
+signature, no blocking vulnerabilities, and enough approvals. forge **validates
+and records the declaration in the release shape**. The control plane enforces it, and forge itself enforces
 the controls it can (below): `vuln_gate`, `provenance_sbom`, `license_gate` and image
 `signing` with your own key for an env with no control plane, `required_gates` and
 `approval_hook` wherever the ledger lives.
@@ -23,7 +22,7 @@ delivery_policy = forge.DeliveryPolicy {
 }
 ```
 
-Unset is valid: every control is at its default. Name only what you change.
+Unset uses defaults. Name only changed controls.
 The SBOMs and scans behind `vuln_gate` and `provenance_sbom`, and every `forge vuln` verb: `vuln`.
 
 ## Modes

@@ -55,6 +55,12 @@ func TestTestReportUploadEventMarksTheRuns(t *testing.T) {
 			if b["source"] != c.source || branch != c.branch || sentCI != c.sendsCI {
 				t.Errorf("source %v branch %q ci %v; want %s %q %v", b["source"], branch, sentCI, c.source, c.branch, c.sendsCI)
 			}
+			// The mark itself goes up as the run's asserted event, and
+			// no event key at all for none.
+			event, sentEvent := b["event"]
+			if sentEvent != (c.event != "") || (sentEvent && event != c.event) {
+				t.Errorf("event %v (sent %v); want %q", event, sentEvent, c.event)
+			}
 		})
 	}
 

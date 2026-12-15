@@ -321,3 +321,85 @@ func TestSlowStats(t *testing.T) {
 		}
 	}
 }
+
+// --slow --event asks ListTestRuns for the mark's runs and counts only runs
+// that carry it: a control plane that predates the mark ignores the filter,
+// and its unmarked runs are left out with a note, never counted as the
+// mark's. The local record keeps no mark, so --event never falls back to it.
+func TestTestReportSlowFiltersOnEvent(t *testing.T) {
+	slowProject(t)
+	ignoresFilter := false
+	fake := &fakeSlowCaller{reply: func(proc string, req map[string]any) (any, error) {
+		run := func(id, event string) map[string]any {
+			r := map[string]any{"runId": id, "lane": "unit", "source": "TEST_RUN_SOURCE_CI", "ingestState": "TEST_RUN_INGEST_STATE_INGESTED", "createdAt": slowAt(24)}
+			if event != "" {
+				r["event"] = event
+			}
+			return r
+		}
+		switch proc {
+		case procDeployCapabilities:
+			return map[string]any{"testFeatures": []string{hostedTestFeatureResults}}, nil
+		case procListTestRuns:
+			if ignoresFilter {
+				return map[string]any{"runs": []any{run("old1", ""), run("old2", "")}}, nil
+			}
+			if req["event"] != "release" {
+				return nil, fmt.Errorf("ListTestRuns without the release filter: %v", req)
+			}
+			return map[string]any{"runs": []any{run("rel", "release")}}, nil
+		case procGetTestRun:
+			if req["runId"] != "rel" {
+				return nil, fmt.Errorf("GetTestRun of %v: not a release run", req["runId"])
+			}
+			return map[string]any{"slowest": []any{map[string]any{"test": slowKey("TestA"), "durationMs": "4000"}}}, nil
+		case procGetTest:
+			return map[string]any{"flake": map[string]any{"state": "TEST_FLAKE_STATE_HEALTHY"}, "outcomes": []any{
+				map[string]any{"runId": "rel", "lane": "unit", "status": "TEST_CASE_STATUS_PASS", "durationMs": "4000", "at": slowAt(24)},
+			}}, nil
+		}
+		return nil, fmt.Errorf("unexpected %s", proc)
+	}}
+	testSlowControlPlane = func(context.Context) (*slowRemote, error) {
+		return &slowRemote{client: fake, project: "shop", url: "https://cp.test"}, nil
+	}
+
+	doc, code := slowReport(t, "--event", "release")
+	if code != exitOK || doc.Source != slowSourceControlPlane || doc.Event != "release" || doc.Runs != 1 {
+		t.Fatalf("exit %d: %+v", code, doc)
+	}
+	if len(doc.Tests) != 1 || doc.Tests[0].ID.Name != "TestA" || doc.Tests[0].MedianMS != 4000 || len(doc.Notes) != 0 {
+		t.Errorf("tests %+v notes %v: want TestA from the release run alone", doc.Tests, doc.Notes)
+	}
+	if lists := fake.reqs[procListTestRuns]; len(lists) != 1 || lists[0]["event"] != "release" {
+		t.Errorf("ListTestRuns requests %v: want the release filter", lists)
+	}
+	out, code := trRun(t, newTestReportCmd(), "--slow", "--event", "release")
+	if code != exitOK || !strings.Contains(out, "every lane, release runs") {
+		t.Errorf("text (exit %d):\n%s", code, out)
+	}
+
+	// An older control plane answers every run, none marked.
+	ignoresFilter = true
+	doc, code = slowReport(t, "--event", "release")
+	if code != exitOK || doc.Source != slowSourceControlPlane || doc.Runs != 0 || len(doc.Tests) != 0 {
+		t.Fatalf("an older control plane: exit %d %+v; want no run counted, and never the local record", code, doc)
+	}
+	if len(doc.Notes) != 1 || !strings.Contains(doc.Notes[0], "2 run(s) in the window carry no release mark") {
+		t.Errorf("notes %v: want the unmarked runs named", doc.Notes)
+	}
+
+	// No control plane to read: undetermined, not the local record's runs
+	// of every mark.
+	testSlowControlPlane = func(context.Context) (*slowRemote, error) {
+		return nil, errors.New("this test declares no control plane")
+	}
+	if doc, code := slowReport(t, "--event", "release"); code != exitUndetermined || doc.Source == slowSourceLocal {
+		t.Errorf("--event without a control plane: exit %d source %q", code, doc.Source)
+	}
+	for _, args := range [][]string{{"--slow", "--event", "release", "--source", "local"}, {"--slow", "--event", "nightly"}} {
+		if _, code := trRun(t, newTestReportCmd(), args...); code == exitOK {
+			t.Errorf("%v was accepted", args)
+		}
+	}
+}

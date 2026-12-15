@@ -37,6 +37,7 @@ import (
 
 	"github.com/reliant-labs/forge/pkg/dbgrants"
 	"github.com/reliant-labs/forge/pkg/dbquery/kubedial"
+	"github.com/reliant-labs/forge/pkg/deploy"
 )
 
 // dbClusterConnTweak, when set, adjusts the connection config before it is
@@ -82,7 +83,8 @@ func resolveDBQueryCluster(ctx context.Context, o dbQueryOptions, e *KCLEntities
 	if err != nil {
 		return dbQueryTarget{}, exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("database %q in %s: %v", db.Name, o.env, err)}
 	}
-	kdb := kubedial.Database{Namespace: db.Namespace, Name: db.Name, Instances: db.Spec.WithDefaults().Instances}
+	database, _ := deploy.ManagedDatabaseIdentifiers(db.Name, db.Spec)
+	kdb := kubedial.Database{Namespace: db.Namespace, Name: db.Name, Instances: db.Spec.WithDefaults().Instances, PostgresDatabase: database}
 	creds, err := client.Credentials(ctx, kdb)
 	var cfg *pgx.ConnConfig
 	if err == nil {

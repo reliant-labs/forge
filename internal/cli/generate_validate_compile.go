@@ -36,11 +36,6 @@ import (
 // package's compile error lands in its JSON Error field and propagates to
 // every dependent's DepsErrors, so nothing has to be scraped from stderr.
 //
-// That list compiles, into the build cache, every package the cache does not
-// hold yet. A tree that passes is screened first (generate_validate_screen.go):
-// the project's packages the cache lacks are type-checked in process instead,
-// and only a tree the screen cannot pass is compiled whole, as above.
-//
 // The _test.go files are type-checked in process instead
 // (generate_validate_testcheck.go), against the export data that list just
 // produced. They used to be compiled by the same go list with -test, and the
@@ -94,34 +89,12 @@ type listedPackage struct {
 	XTestImports []string          `json:"XTestImports"`
 	ImportMap    map[string]string `json:"ImportMap"`
 	Module       *listedModule     `json:"Module"`
-
-	// The fields below are listed only to screen the tree (screenFields,
-	// generate_validate_screen.go).
-	Stale        bool     `json:"Stale"`
-	Standard     bool     `json:"Standard"`
-	Imports      []string `json:"Imports"`
-	SFiles       []string `json:"SFiles"`
-	CFiles       []string `json:"CFiles"`
-	CXXFiles     []string `json:"CXXFiles"`
-	MFiles       []string `json:"MFiles"`
-	FFiles       []string `json:"FFiles"`
-	SwigFiles    []string `json:"SwigFiles"`
-	SwigCXXFiles []string `json:"SwigCXXFiles"`
-
-	// exportData is the export data the screen wrote for a package it
-	// type-checked instead of compiling. go list never sets it.
-	exportData []byte
 }
 
 // listedModule is the part of cmd/go's Module the test type check reads.
 type listedModule struct {
 	GoVersion string `json:"GoVersion"`
-	Main      bool   `json:"Main"`
 }
-
-// checked reports whether p has export data: compiled by go list, or
-// type-checked by the screen.
-func (p *listedPackage) checked() bool { return p.Export != "" || p.exportData != nil }
 
 // listedPackageError is cmd/go's PackageError as `go list -json` renders it.
 type listedPackageError struct {
@@ -200,26 +173,14 @@ func compileTreeWith(projectDir string, tests bool, flags, env []string) (compil
 // The test variants it reports are the ones with an error, built by
 // checkTestVariants in go list's shape (ForTest set, the diagnostics in
 // Error), so classifyCompile reads them as it read go list -test's.
-//
-// The tree is screened first (screenTree): the project's packages the build
-// cache does not hold are type-checked in process instead of compiled into
-// it. Only a tree the screen cannot pass — a load error, a type error, a
-// shape the type checker does not cover — is compiled whole, as before, so
-// every failure is the compiler's report.
 func compileTreePackages(projectDir string, tests bool, flags, env []string) (compileReport, []*listedPackage, error) {
 	fields := compileFields
 	if tests {
 		fields = testCheckFields
 	}
-	pkgs, err := screenTree(projectDir, fields, flags, env)
+	pkgs, err := listCompiled(projectDir, fields, flags, env, "./...")
 	if err != nil {
 		return compileReport{}, nil, err
-	}
-	if pkgs == nil {
-		pkgs, err = listCompiled(projectDir, fields, flags, env, "./...")
-		if err != nil {
-			return compileReport{}, nil, err
-		}
 	}
 	if tests {
 		variants, err := checkTestVariants(projectDir, pkgs, flags, env)
@@ -234,17 +195,7 @@ func compileTreePackages(projectDir string, tests bool, flags, env []string) (co
 // listCompiled runs `go list -e -export -deps -json=<fields>` with flags over
 // patterns in projectDir and decodes every package it reports.
 func listCompiled(projectDir, fields string, flags, env []string, patterns ...string) ([]*listedPackage, error) {
-	return listPackages(projectDir, true, fields, flags, env, patterns...)
-}
-
-// listPackages is listCompiled, compiling (-export) only when export is set:
-// without it go list loads the packages and compiles nothing.
-func listPackages(projectDir string, export bool, fields string, flags, env []string, patterns ...string) ([]*listedPackage, error) {
-	args := []string{"list", "-e"}
-	if export {
-		args = append(args, "-export")
-	}
-	args = append(args, "-deps", noPGO, "-json="+fields)
+	args := []string{"list", "-e", "-export", "-deps", noPGO, "-json=" + fields}
 	args = append(args, flags...)
 	args = append(args, patterns...)
 	cmd := exec.Command("go", args...)

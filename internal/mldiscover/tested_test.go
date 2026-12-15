@@ -1,6 +1,7 @@
 package mldiscover
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,16 @@ func pinLine(c TestedChart) string {
 		src = `repo = "` + c.Repo + `", chart = "` + c.Chart + `"`
 	}
 	return `name = "` + c.Name + `", ` + src + `, version = "` + c.Version + `", namespace = "` + c.Namespace + `"`
+}
+
+// metricsLines is how a skill and its KCL fixture write a tested chart's
+// forge.Telemetry selector and scrape.
+func metricsLines(m TestedMetrics) []string {
+	out := []string{fmt.Sprintf("forge.MetricsScrape {port = %d, allow = %q}", m.Port, m.Allow)}
+	for k, v := range m.Selector {
+		out = append(out, fmt.Sprintf("%q = %q", k, v))
+	}
+	return out
 }
 
 // The deploy/training and deploy/ray skills' templates, and the KCL tests
@@ -50,6 +61,13 @@ func TestSkillsPinTheTestedCharts(t *testing.T) {
 					t.Errorf("%s does not carry the tested %s values line %q", path, c.Kind, line)
 				}
 			}
+			if m := c.Metrics; m != nil {
+				for _, want := range metricsLines(*m) {
+					if !strings.Contains(src, want) {
+						t.Errorf("%s does not scrape the tested %s metrics: want %s", path, c.Kind, want)
+					}
+				}
+			}
 		}
 	}
 	for _, c := range TestedCharts {
@@ -62,5 +80,35 @@ func TestSkillsPinTheTestedCharts(t *testing.T) {
 	}
 	if _, ok := TestedChartFor("nope"); ok {
 		t.Error("an unknown kind has a tested chart")
+	}
+}
+
+// No resource is in two add-ons' inventories, so the union of any add-ons'
+// objects declares each resource once, as the inventory requires; and an
+// add-on brings only add-ons that have a row.
+func TestTestedInventoryDeclaresEachResourceOnce(t *testing.T) {
+	seen := map[string]string{}
+	for _, a := range TestedInventory {
+		for _, o := range a.Objects {
+			if other, ok := seen[o.Resource]; ok {
+				t.Errorf("%s and %s both declare %s", other, a.Kind, o.Resource)
+			}
+			seen[o.Resource] = a.Kind
+			if o.Mode != "watch" && o.Mode != "pull" {
+				t.Errorf("%s %s: mode %q", a.Kind, o.Resource, o.Mode)
+			}
+		}
+		for _, b := range a.Brings {
+			if _, ok := TestedInventoryFor(b); !ok {
+				t.Errorf("%s brings %s, which has no inventory row", a.Kind, b)
+			}
+		}
+	}
+	var got []string
+	for _, o := range InventoryObjectsFor(KindKubeflowTrainer) {
+		got = append(got, o.Resource)
+	}
+	if strings.Join(got, ",") != "jobsets,jobs,pods,trainjobs" {
+		t.Errorf("Kubeflow Trainer's objects = %v, want JobSet's then its own", got)
 	}
 }

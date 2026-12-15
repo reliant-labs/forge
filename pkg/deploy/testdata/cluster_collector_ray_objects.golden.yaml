@@ -37,7 +37,8 @@ processors:
     log_statements:
     - conditions:
       - log.attributes["k8s.resource.name"] != "workloads" and log.attributes["k8s.resource.name"]
-        != "rayjobs" and log.attributes["k8s.resource.name"] != "rayclusters"
+        != "rayjobs" and log.attributes["k8s.resource.name"] != "rayclusters" and
+        log.attributes["k8s.resource.name"] != "rayservices"
       context: log
       statements:
       - set(log.cache["raw"], log.body)
@@ -292,17 +293,20 @@ processors:
       - log.attributes["k8s.resource.name"] == "workloads"
       - log.attributes["k8s.resource.name"] == "rayjobs"
       - log.attributes["k8s.resource.name"] == "rayclusters"
+      - log.attributes["k8s.resource.name"] == "rayservices"
       context: log
       statements:
       - set(log.cache["raw"], log.body)
       - set(log.body, {})
       - set(log.cache["obj"], log.cache["raw"]["object"]) where ((log.attributes["k8s.resource.name"]
         == "workloads" or log.attributes["k8s.resource.name"] == "rayjobs" or log.attributes["k8s.resource.name"]
-        == "rayclusters") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+        == "rayclusters" or log.attributes["k8s.resource.name"] == "rayservices")
+        and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
         and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
       - set(log.cache["obj"], log.cache["raw"]) where not ((log.attributes["k8s.resource.name"]
         == "workloads" or log.attributes["k8s.resource.name"] == "rayjobs" or log.attributes["k8s.resource.name"]
-        == "rayclusters") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+        == "rayclusters" or log.attributes["k8s.resource.name"] == "rayservices")
+        and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
         and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
       - set(log.cache["r"], log.attributes["k8s.resource.name"])
       - set(log.cache["out"]["kind"], log.cache["obj"]["kind"]) where log.cache["obj"]["kind"]
@@ -1125,6 +1129,67 @@ processors:
         == "rayclusters"
       - delete_matching_keys(log.cache["out"]["status"]["desiredMemory"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where log.cache["r"] == "rayclusters"
+      - set(log.cache["out"]["spec"]["upgradeStrategy"]["type"], log.cache["obj"]["spec"]["upgradeStrategy"]["type"])
+        where log.cache["obj"]["spec"]["upgradeStrategy"]["type"] != nil and not IsList(log.cache["obj"]["spec"]["upgradeStrategy"]["type"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["spec"]["upgradeStrategy"]["type"]) where log.cache["r"]
+        == "rayservices"
+      - delete_matching_keys(log.cache["out"]["spec"]["upgradeStrategy"]["type"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["status"]["serviceStatus"], log.cache["obj"]["status"]["serviceStatus"])
+        where log.cache["obj"]["status"]["serviceStatus"] != nil and not IsList(log.cache["obj"]["status"]["serviceStatus"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["status"]["serviceStatus"]) where log.cache["r"]
+        == "rayservices"
+      - delete_matching_keys(log.cache["out"]["status"]["serviceStatus"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["status"]["numServeEndpoints"], log.cache["obj"]["status"]["numServeEndpoints"])
+        where log.cache["obj"]["status"]["numServeEndpoints"] != nil and not IsList(log.cache["obj"]["status"]["numServeEndpoints"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["status"]["numServeEndpoints"]) where log.cache["r"]
+        == "rayservices"
+      - delete_matching_keys(log.cache["out"]["status"]["numServeEndpoints"], "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["status"]["activeServiceStatus"]["rayClusterName"], log.cache["obj"]["status"]["activeServiceStatus"]["rayClusterName"])
+        where log.cache["obj"]["status"]["activeServiceStatus"]["rayClusterName"]
+        != nil and not IsList(log.cache["obj"]["status"]["activeServiceStatus"]["rayClusterName"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["status"]["activeServiceStatus"]["rayClusterName"])
+        where log.cache["r"] == "rayservices"
+      - delete_matching_keys(log.cache["out"]["status"]["activeServiceStatus"]["rayClusterName"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["status"]["activeServiceStatus"]["applicationStatuses"],
+        log.cache["obj"]["status"]["activeServiceStatus"]["applicationStatuses"])
+        where log.cache["obj"]["status"]["activeServiceStatus"]["applicationStatuses"]
+        != nil and not IsList(log.cache["obj"]["status"]["activeServiceStatus"]["applicationStatuses"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["status"]["activeServiceStatus"]["applicationStatuses"])
+        where log.cache["r"] == "rayservices"
+      - delete_matching_keys(log.cache["out"]["status"]["activeServiceStatus"]["applicationStatuses"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["status"]["pendingServiceStatus"]["rayClusterName"],
+        log.cache["obj"]["status"]["pendingServiceStatus"]["rayClusterName"]) where
+        log.cache["obj"]["status"]["pendingServiceStatus"]["rayClusterName"] != nil
+        and not IsList(log.cache["obj"]["status"]["pendingServiceStatus"]["rayClusterName"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["status"]["pendingServiceStatus"]["rayClusterName"])
+        where log.cache["r"] == "rayservices"
+      - delete_matching_keys(log.cache["out"]["status"]["pendingServiceStatus"]["rayClusterName"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["status"]["pendingServiceStatus"]["applicationStatuses"],
+        log.cache["obj"]["status"]["pendingServiceStatus"]["applicationStatuses"])
+        where log.cache["obj"]["status"]["pendingServiceStatus"]["applicationStatuses"]
+        != nil and not IsList(log.cache["obj"]["status"]["pendingServiceStatus"]["applicationStatuses"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["status"]["pendingServiceStatus"]["applicationStatuses"])
+        where log.cache["r"] == "rayservices"
+      - delete_matching_keys(log.cache["out"]["status"]["pendingServiceStatus"]["applicationStatuses"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
       - set(log.cache["out"]["metadata"]["labels"]["kueue.x-k8s.io/queue-name"], log.cache["obj"]["metadata"]["labels"]["kueue.x-k8s.io/queue-name"])
         where log.cache["obj"]["metadata"]["labels"]["kueue.x-k8s.io/queue-name"]
         != nil and not IsList(log.cache["obj"]["metadata"]["labels"]["kueue.x-k8s.io/queue-name"])
@@ -1147,6 +1212,24 @@ processors:
       - delete_matching_keys(log.cache["out"]["metadata"]["labels"]["ray.io/originated-from-crd"],
         "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
         where log.cache["r"] == "rayclusters"
+      - set(log.cache["out"]["metadata"]["labels"]["app.kubernetes.io/version"], log.cache["obj"]["metadata"]["labels"]["app.kubernetes.io/version"])
+        where log.cache["obj"]["metadata"]["labels"]["app.kubernetes.io/version"]
+        != nil and not IsList(log.cache["obj"]["metadata"]["labels"]["app.kubernetes.io/version"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["metadata"]["labels"]["app.kubernetes.io/version"])
+        where log.cache["r"] == "rayservices"
+      - delete_matching_keys(log.cache["out"]["metadata"]["labels"]["app.kubernetes.io/version"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
+      - set(log.cache["out"]["metadata"]["labels"]["forge.dev/workload"], log.cache["obj"]["metadata"]["labels"]["forge.dev/workload"])
+        where log.cache["obj"]["metadata"]["labels"]["forge.dev/workload"] != nil
+        and not IsList(log.cache["obj"]["metadata"]["labels"]["forge.dev/workload"])
+        and log.cache["r"] == "rayservices"
+      - flatten(log.cache["out"]["metadata"]["labels"]["forge.dev/workload"]) where
+        log.cache["r"] == "rayservices"
+      - delete_matching_keys(log.cache["out"]["metadata"]["labels"]["forge.dev/workload"],
+        "(^|\\.)(annotations|args|binaryData|command|data|env|envFrom|managedFields|message|note|stringData)(\\.|$)")
+        where log.cache["r"] == "rayservices"
       - set(log.cache["e2_0"], log.cache["obj"]["metadata"]["ownerReferences"][0])
         where (log.cache["r"] == "workloads" or log.cache["r"] == "rayclusters")
       - set(log.cache["i2_0"], {})
@@ -1790,15 +1873,18 @@ processors:
         == "rayclusters"
       - set(log.body["type"], log.cache["raw"]["type"]) where ((log.attributes["k8s.resource.name"]
         == "workloads" or log.attributes["k8s.resource.name"] == "rayjobs" or log.attributes["k8s.resource.name"]
-        == "rayclusters") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+        == "rayclusters" or log.attributes["k8s.resource.name"] == "rayservices")
+        and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
         and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
       - set(log.body["object"], log.cache["out"]) where ((log.attributes["k8s.resource.name"]
         == "workloads" or log.attributes["k8s.resource.name"] == "rayjobs" or log.attributes["k8s.resource.name"]
-        == "rayclusters") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+        == "rayclusters" or log.attributes["k8s.resource.name"] == "rayservices")
+        and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
         and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
       - set(log.body, log.cache["out"]) where not ((log.attributes["k8s.resource.name"]
         == "workloads" or log.attributes["k8s.resource.name"] == "rayjobs" or log.attributes["k8s.resource.name"]
-        == "rayclusters") and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
+        == "rayclusters" or log.attributes["k8s.resource.name"] == "rayservices")
+        and IsMap(log.cache["raw"]["object"]) and IsString(log.cache["raw"]["type"])
         and IsMatch(log.cache["raw"]["type"], "^(ADDED|MODIFIED|DELETED|BOOKMARK|ERROR)$"))
 receivers:
   k8sobjects:
@@ -1827,6 +1913,9 @@ receivers:
     - group: ray.io
       mode: watch
       name: rayclusters
+    - group: ray.io
+      mode: watch
+      name: rayservices
 service:
   extensions:
   - health_check

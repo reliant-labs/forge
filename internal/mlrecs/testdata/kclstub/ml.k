@@ -113,3 +113,28 @@ schema Telemetry:
         not selector or all k, v in selector { k and v }, "Telemetry.selector keys and values must be non-empty"
         not namespaces or all n in namespaces { regex.match(n, r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$") }, "Telemetry.namespaces must be RFC-1123 labels"
         metrics, "Telemetry declares nothing to collect"
+
+# A stand-in for kcl/schema.k's InventoryObject and InventoryList: the
+# fields the proposal's ml_inventory_objects writes, with their defaults.
+schema InventoryList:
+    path: str
+    fields: [str] = []
+    max: int = 8
+    lists: [InventoryList] = []
+
+    check:
+        path, "InventoryList.path is required"
+        max > 0, "InventoryList.max must be positive"
+
+schema InventoryObject:
+    group: str = ""
+    resource: str
+    mode: "watch" | "pull" = "watch"
+    label_selector: str = ""
+    fields: [str] = []
+    labels: [str] = []
+    lists: [InventoryList] = []
+
+    check:
+        resource, "InventoryObject.resource is required"
+        resource not in ["nodes", "daemonsets", "deployments", "events"], "InventoryObject '${resource}' is already collected"

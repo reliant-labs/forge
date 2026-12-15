@@ -195,6 +195,66 @@ func TestVulnPatchEnvPatchesWhatItCanAndHandsTheRestOver(t *testing.T) {
 	}
 }
 
+// --dry-run (dogfood 5b9dc282: `vuln patch` had no way to see what it would
+// do before doing it): the same plan, with the commands and edits each bump
+// would make in the document and on the screen, and nothing run or written.
+func TestVulnPatchDryRunPrintsThePlanAndChangesNothing(t *testing.T) {
+	h := newPatchHarness(t)
+	pkgPath := filepath.Join(h.dir, "web/package.json")
+	before, _ := os.ReadFile(pkgPath)
+	doc, _, stderr, code := h.patch("prod", "--dry-run")
+	if code != exitUndetermined {
+		t.Fatalf("exit %d, want 2 (the OS package has no patcher, as without --dry-run): %s", code, stderr)
+	}
+	want := map[string]string{
+		"CVE-2026-4738 zlib":               "skipped",
+		"GHSA-96hv-2xvq-fx4p ws":           "planned",
+		"GHSA-chx6-hx7r-mcp5 react-router": "planned",
+	}
+	if got := statuses(doc); !reflect.DeepEqual(got, want) {
+		t.Errorf("statuses = %v, want %v", got, want)
+	}
+	if !doc.DryRun || doc.Changed || doc.Summary.Planned != 2 || doc.Summary.Bumped != 0 {
+		t.Errorf("doc head = dry_run=%v changed=%v summary=%+v", doc.DryRun, doc.Changed, doc.Summary)
+	}
+	if len(h.cmds) != 0 {
+		t.Errorf("a dry run ran %v", h.cmds)
+	}
+	if after, _ := os.ReadFile(pkgPath); string(after) != string(before) {
+		t.Errorf("a dry run wrote package.json:\n%s", after)
+	}
+	if len(doc.Bumps) != 2 {
+		t.Fatalf("bumps = %+v", doc.Bumps)
+	}
+	b := doc.Bumps[0]
+	wantCmds := [][]string{{"npm", "install"}, {"npm", "install", "react-router@7.18.0"}}
+	if b.Manifest != "web/package-lock.json" || !reflect.DeepEqual(b.Commands, wantCmds) ||
+		!reflect.DeepEqual(b.Edits, []string{`package.json overrides["ws"] = "8.21.0"`}) {
+		t.Errorf("bump = %+v, want the commands %v and the override edit", b, wantCmds)
+	}
+
+	// The text report names each command and edit, and says nothing changed.
+	var out bytes.Buffer
+	writePatchDocument(&out, doc)
+	for _, line := range []string{
+		"PLANNED", "would change web/package-lock.json (npm):",
+		"  run   npm install react-router@7.18.0",
+		`  edit  package.json overrides["ws"] = "8.21.0"`,
+		"dry run: nothing was run or written",
+	} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("text report lacks %q:\n%s", line, out.String())
+		}
+	}
+
+	// It previews; it does not commit or verify.
+	for _, extra := range []string{"--pr", "--verify"} {
+		if _, _, stderr, code := newPatchHarness(t).patch("prod", "--dry-run", extra); code == 0 || !strings.Contains(stderr, "--dry-run") {
+			t.Errorf("--dry-run %s: exit %d %s, want a refusal naming --dry-run", extra, code, stderr)
+		}
+	}
+}
+
 func TestVulnPatchVerify(t *testing.T) {
 	h := newPatchHarness(t)
 	doc, _, stderr, code := h.patch("prod", "GHSA-96hv-2xvq-fx4p", "--verify")

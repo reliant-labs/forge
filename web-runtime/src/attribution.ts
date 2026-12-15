@@ -38,9 +38,28 @@
 // carries that site's own view). A marketing site that attributes acquisition
 // to the FIRST campaign that brought a visitor passes `attributionTouch:
 // "first"`: once a record is stored, later visits never replace it.
+//
+// ── Ad click ids (the `ads` purpose) ─────────────────────────────────────
+//
+// An ad network's click id (`gclid`, `gbraid`, `wbraid`; Meta's `fbclid`,
+// kept as its `fbc` form) is what a server-side conversion upload names the
+// click by. It is a separate consent purpose from analytics: the app calls
+// grantAdsConsent() once its consent manager says yes to ad measurement.
+// Only then, and only while attribution runs (the `full` tier) in a browser
+// sending no GPC / DNT, does the runtime keep the click ids the visit
+// arrived with, in their own record (AD_CLICKS_STORAGE_KEY), apart from the
+// campaign. They are never put on an event: getAttribution, user_identified
+// and page_viewed (which names only the network) stay as they were. They
+// leave the browser only on a first-party link (withAttribution, to this
+// page's host or one of `sites`), with `ads=1` saying the purpose was
+// granted, and from there in the app's own signup handoff to its server.
+// A visit carrying a click id always replaces the stored ones (last click),
+// whatever the campaign's touch. revokeAdsConsent() erases them; leaving the
+// `full` tier erases them with the rest.
 // Dependency-free apart from track.ts, like it.
 import {
   analyticsTier,
+  browserPrivacyOptOut,
   isTelemetryDisabled,
   noteAnalyticsStorageKey,
 } from "./track.js";
@@ -60,6 +79,99 @@ export const UTM_PARAMS = [
   "utm_term",
   "utm_content",
 ] as const;
+
+/** localStorage key of the captured ad click ids (the `ads` purpose). */
+export const AD_CLICKS_STORAGE_KEY = "forge.ad_clicks";
+
+/**
+ * The ad click ids kept under the `ads` purpose, as stored and as handed on:
+ * Google's `gclid`, `gbraid` and `wbraid`, and Meta's `fbc` (`fbclid` in a
+ * landing URL is turned into it on capture).
+ */
+export const AD_CLICK_PARAMS = ["gclid", "gbraid", "wbraid", "fbc"] as const;
+
+/** The link parameter saying the `ads` purpose was granted where the click ids were kept. */
+export const ADS_CONSENT_PARAM = "ads";
+
+/** Ad click ids. Every field is optional. */
+export type AdClicks = Partial<
+  Record<(typeof AD_CLICK_PARAMS)[number], string>
+>;
+
+/** A Google click id (gclid, gbraid, wbraid): opaque, URL-safe. */
+const GOOGLE_CLICK_RE = /^[A-Za-z0-9_-]{1,256}$/;
+/** Meta's raw click id as a landing URL carries it. */
+const FBCLID_RE = /^[A-Za-z0-9_-]{1,256}$/;
+/** Meta's `fbc`: `fb.<subdomain index>.<ms>.<fbclid>`. */
+const FBC_RE = /^fb\.[0-9]\.[0-9]{10,13}\.[A-Za-z0-9_-]{1,256}$/;
+
+/**
+ * Meta's `fbc` value for a raw `fbclid` first seen at `atMs`:
+ * `fb.1.<atMs>.<fbclid>`; undefined for anything that is not a click id.
+ * Pure; exported for tests and for a server that receives a raw fbclid.
+ */
+export function fbcFromFbclid(
+  fbclid: string,
+  atMs: number,
+): string | undefined {
+  const id = typeof fbclid === "string" ? fbclid.trim() : "";
+  if (!FBCLID_RE.test(id) || !Number.isFinite(atMs) || atMs <= 0) {
+    return undefined;
+  }
+  return `fb.1.${Math.floor(atMs)}.${id}`;
+}
+
+/**
+ * The ad click ids in a query string: `gclid`, `gbraid`, `wbraid` and `fbc`
+ * as given, `fbclid` turned into `fbc` (an explicit `fbc` wins). Malformed
+ * values are dropped. Pure; exported for tests.
+ */
+export function parseAdClicks(
+  search: string,
+  nowMs: number = Date.now(),
+): AdClicks {
+  const out: AdClicks = {};
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(search);
+  } catch {
+    return out;
+  }
+  for (const key of ["gclid", "gbraid", "wbraid"] as const) {
+    const v = params.get(key)?.trim();
+    if (v && GOOGLE_CLICK_RE.test(v)) {
+      out[key] = v;
+    }
+  }
+  const fbc = params.get("fbc")?.trim();
+  if (fbc && FBC_RE.test(fbc)) {
+    out.fbc = fbc;
+  } else {
+    const converted = fbcFromFbclid(params.get("fbclid") ?? "", nowMs);
+    if (converted) {
+      out.fbc = converted;
+    }
+  }
+  return out;
+}
+
+function cleanAdClicks(raw: unknown): AdClicks {
+  const out: AdClicks = {};
+  if (typeof raw !== "object" || raw === null) {
+    return out;
+  }
+  for (const key of ["gclid", "gbraid", "wbraid"] as const) {
+    const v = (raw as Record<string, unknown>)[key];
+    if (typeof v === "string" && GOOGLE_CLICK_RE.test(v)) {
+      out[key] = v;
+    }
+  }
+  const fbc = (raw as Record<string, unknown>).fbc;
+  if (typeof fbc === "string" && FBC_RE.test(fbc)) {
+    out.fbc = fbc;
+  }
+  return out;
+}
 
 /** Longest captured attribution value. */
 export const MAX_ATTRIBUTION_VALUE_CHARS = 128;
@@ -93,6 +205,7 @@ export type Attribution = { rid?: string; ref?: string; lp?: string } & Partial<
 interface Store {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 let active = false;
@@ -100,6 +213,8 @@ let visitorKey = VISITOR_ID_STORAGE_KEY;
 let memory: Attribution = {};
 let memoryVisitorId: string | undefined;
 let memoryIdentified: string | undefined;
+let adsConsent = false;
+let memoryAdClicks: AdClicks = {};
 
 function storage(): Store | null {
   try {
@@ -315,7 +430,83 @@ export function captureAttribution(options?: {
   } else {
     memory = readStoredAttribution();
   }
+  captureAdClicks(search);
   return visitorId();
+}
+
+// Keep the ad click ids search carries, when the `ads` purpose allows: a
+// visit with any replaces what was stored (last click), one with none keeps it.
+function captureAdClicks(search: string): void {
+  if (!adsConsentGranted()) {
+    return;
+  }
+  const incoming = parseAdClicks(search);
+  if (Object.keys(incoming).length === 0) {
+    return;
+  }
+  memoryAdClicks = incoming;
+  write(AD_CLICKS_STORAGE_KEY, JSON.stringify(incoming));
+}
+
+function readStoredAdClicks(): AdClicks {
+  const raw = read(AD_CLICKS_STORAGE_KEY);
+  if (!raw) {
+    return memoryAdClicks;
+  }
+  try {
+    return cleanAdClicks(JSON.parse(raw));
+  } catch {
+    return memoryAdClicks;
+  }
+}
+
+/**
+ * Whether the `ads` purpose is in effect: grantAdsConsent() was called on
+ * this page load, attribution is running (the `full` tier) and the browser
+ * sends no GPC / DNT. Never throws.
+ */
+export function adsConsentGranted(): boolean {
+  return (
+    adsConsent && active && !isTelemetryDisabled() && !browserPrivacyOptOut()
+  );
+}
+
+/**
+ * The person agreed to ad measurement (the `ads` purpose): from now on the
+ * ad click ids a visit arrives with are kept, starting with this page's own
+ * URL. In effect only with attribution running (analytics `full`) and no
+ * GPC / DNT (adsConsentGranted). Like analytics consent it is not
+ * remembered: call it on every page load once your consent manager says
+ * yes. Never throws.
+ */
+export function grantAdsConsent(): void {
+  adsConsent = true;
+  if (typeof window !== "undefined") {
+    captureAdClicks(window.location?.search ?? "");
+  }
+}
+
+/**
+ * The person withdrew ad measurement: the kept click ids are erased and no
+ * more are kept; the rest of attribution is untouched. Never throws.
+ */
+export function revokeAdsConsent(): void {
+  adsConsent = false;
+  memoryAdClicks = {};
+  try {
+    storage()?.removeItem?.(AD_CLICKS_STORAGE_KEY);
+  } catch {
+    // Blocked storage holds none.
+  }
+}
+
+/**
+ * The ad click ids kept under the `ads` purpose, or `{}` when it is not in
+ * effect. For an app's own first-party handoff to its server (a signup
+ * request); never put them on an event.
+ */
+export function getAdClicks(): AdClicks {
+  return adsConsentGranted() ? readStoredAdClicks() : {};
 }
 
 /** The captured attribution, or `{}` before captureAttribution. */
@@ -412,6 +603,20 @@ export function withAttribution(
   if (stored.lp) {
     add.lp = stored.lp;
   }
+  // Ad click ids only to a first-party destination, and with `ads=1`.
+  const clicks = getAdClicks();
+  if (
+    Object.keys(clicks).length > 0 &&
+    passesVisitTo(parsed.hostname, options?.sites ?? [])
+  ) {
+    for (const key of AD_CLICK_PARAMS) {
+      const v = clicks[key];
+      if (v) {
+        add[key] = v;
+      }
+    }
+    add[ADS_CONSENT_PARAM] = "1";
+  }
   for (const [key, value] of Object.entries(add)) {
     if (!parsed.searchParams.has(key)) {
       parsed.searchParams.set(key, value);
@@ -426,7 +631,9 @@ export type WithAttributionOptions = {
    * Below the `full` tier, the other sites a link may carry this visit's
    * `utm_*` and referrer host to: a host (`app.example.com`) or a parent
    * domain (`example.com`, which also admits every subdomain of it). The
-   * page's own host always may. Ignored in `full`.
+   * page's own host always may. In `full` it names the sites a link may
+   * carry the ad click ids to (the `ads` purpose); the rest of attribution
+   * goes on every link there.
    */
   sites?: readonly string[];
 };
@@ -533,6 +740,7 @@ export function stopAttribution(): void {
   memory = {};
   memoryVisitorId = undefined;
   memoryIdentified = undefined;
+  memoryAdClicks = {};
 }
 
 /** Test seam. */
@@ -542,4 +750,6 @@ export function resetAttributionState(): void {
   memory = {};
   memoryVisitorId = undefined;
   memoryIdentified = undefined;
+  adsConsent = false;
+  memoryAdClicks = {};
 }

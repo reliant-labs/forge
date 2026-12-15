@@ -102,7 +102,22 @@ type SessionSummary struct {
 	PageViews    uint64
 	Interactions uint64
 	Errors       uint64
-	HasReplay    bool
+	// HasReplay says a full snapshot of the session's replay arrived (its first
+	// chunk, at least). ReplayPlayable says whether what is stored can be played.
+	HasReplay bool
+	// ReplayStarted and ReplayEnded are the timestamps of the first and last
+	// replay event stored for the session, in the days the read covers: the
+	// recording's own span, which can start well after the session did (the
+	// recorder starts on a sampled page load) or end before it. Both zero when
+	// nothing was recorded.
+	ReplayStarted, ReplayEnded time.Time
+	// ReplayPlayable says the stored replay holds a complete full snapshot (every
+	// chunk of an rrweb FullSnapshot event), so ReadReplay serves something a
+	// player can draw. A recording whose only full snapshot lost a chunk (the tab
+	// closed mid-upload) has HasReplay but not ReplayPlayable. Without
+	// Scope.ReplayEventType, and for a session whose replay was stored before the
+	// table recorded event types, it is HasReplay.
+	ReplayPlayable bool
 	// Where the session's browser was, derived at ingest by the platform from the
 	// address it connected from (resource attributes geo.country.iso_code,
 	// geo.region.name and geo.locality.name), kept together as one tuple so the
@@ -168,10 +183,73 @@ func clientTupleCols(s Scope) string {
 // Duration is how long the session was observed.
 func (s SessionSummary) Duration() time.Duration { return s.Ended.Sub(s.Started) }
 
+// ReplayDuration is how long the stored recording spans (ReplayStarted to
+// ReplayEnded); 0 without one.
+func (s SessionSummary) ReplayDuration() time.Duration { return s.ReplayEnded.Sub(s.ReplayStarted) }
+
+// replayExtent summarizes rum_replay per session over the rows conds select:
+// replay_started and replay_ended (its first and last event), replay_full (a
+// complete full snapshot of at most MaxReplayEventBytes is stored: what
+// ReadReplay would serve and a player can start from), replay_legacy (a row
+// stored before rum_replay.EventType, whose type nobody read) and
+// replay_recorded (1). Only the small columns are read: Body's size comes from
+// its size stream, and the type from EventType. Without Scope.ReplayEventType
+// every row is legacy, so a reader falls back to HasReplay.
+func (b *builder) replayExtent(s Scope, conds []string) string {
+	full, legacy := "toUInt8(0)", "toUInt8(1)"
+	if s.ReplayEventType {
+		full = "max(Chunk = 1 AND EventType = " + strconv.Itoa(ReplayEventTypeFullSnapshot) + ")"
+		legacy = "max(EventType = " + strconv.Itoa(ReplayEventTypeUnknown) + ")"
+	}
+	return "SELECT ServiceName, SessionId, min(ts) AS replay_started, max(ts) AS replay_ended,\n" +
+		"         max(is_full AND is_complete) AS replay_full, max(is_legacy) AS replay_legacy, toUInt8(1) AS replay_recorded\n" +
+		"  FROM (SELECT ServiceName, SessionId, Timestamp AS ts,\n" +
+		"               (" + replayEventComplete + " AND sum(length(Body)) <= " + strconv.Itoa(MaxReplayEventBytes) + ") AS is_complete,\n" +
+		"               " + full + " AS is_full, " + legacy + " AS is_legacy\n" +
+		"        FROM " + b.table(s, "rum_replay") + " " + where(conds) + "\n" +
+		"        GROUP BY ServiceName, SessionId, Timestamp, EventIndex)\n" +
+		"  GROUP BY ServiceName, SessionId"
+}
+
+// replayConds bound a rum_replay read to the days a session read covers
+// (sessionDays) and to the scope's environments and services.
+func (b *builder) replayConds(s Scope) []string {
+	c := []string{
+		"toDate(Timestamp) >= subtractDays(toDate(" + b.nanoTime(s.Start) + "), 1)",
+		"toDate(Timestamp) <= toDate(" + b.nanoTime(s.End) + ")",
+	}
+	if e := b.browserEnvCond("EnvId", s); e != "" {
+		c = append(c, e)
+	}
+	if sv := b.serviceIn(s.Services); sv != "" {
+		c = append(c, sv)
+	}
+	return c
+}
+
+// withReplay wraps a session statement (columns: sessionCols, its own ORDER BY
+// and LIMIT) so each row also carries its recording (replayCols), read from
+// rum_replay for the statement's sessions only. order re-sorts the joined rows.
+func (b *builder) withReplay(s Scope, sessions, order string) string {
+	conds := append(b.replayConds(s), "SessionId IN (SELECT SessionId FROM page)")
+	return "WITH page AS (\n" + sessions + "\n)\n" +
+		"SELECT page.*, " + replayCols + "\n" +
+		"FROM page LEFT JOIN (\n" + b.replayExtent(s, conds) + "\n) AS r ON page.ServiceName = r.ServiceName AND page.SessionId = r.SessionId\n" +
+		"ORDER BY " + order
+}
+
+// replayCols are the columns withReplay adds after sessionCols, in the order
+// scanSession reads them. A session with no replay row joins nothing: 0 and
+// the epoch, which scanSession reads as no recording. A session with a legacy
+// row is playable when it has a replay at all, as before the column existed.
+const replayCols = "r.replay_recorded AS replay_recorded, r.replay_started AS replay_started, r.replay_ended AS replay_ended,\n" +
+	"       toUInt8(if(r.replay_legacy, page.has_replay, r.replay_full)) AS replay_playable"
+
 // sessionCols is the select list of the session statements, in the order
 // scanSession reads: session_id, service, version, env_id, user_id, entry_path,
 // started, ended, page_views, interactions, errors, has_replay, country, region,
-// city, client_address, then the client (clientTupleCols). Without
+// city, client_address, then the client (clientTupleCols); withReplay appends
+// replayCols. Without
 // Scope.SessionGeo the location four are constants, and without
 // Scope.SessionClient the client ones: the tables predate them, and the columns
 // are named only when they exist.
@@ -199,11 +277,17 @@ func scanSession(rows Rows, names map[string]string) (SessionSummary, error) {
 		country, region, city string
 		addr                  string
 		c                     ClientInfo
+		recorded, playable    uint8
+		rStarted, rEnded      time.Time
 	)
 	if err := rows.Scan(&id, &svc, &ver, &env, &us, &entry, &started, &ended, &pv, &ia, &er, &replay, &country, &region, &city, &addr,
 		&c.BrowserName, &c.BrowserVersion, &c.OSName, &c.OSVersion, &c.DeviceType, &c.ChromiumVersion, &c.DesktopVersion, &c.ElectronVersion,
-		&c.ViewportWidth, &c.ViewportHeight, &c.ScreenWidth, &c.ScreenHeight); err != nil {
+		&c.ViewportWidth, &c.ViewportHeight, &c.ScreenWidth, &c.ScreenHeight,
+		&recorded, &rStarted, &rEnded, &playable); err != nil {
 		return s, err
+	}
+	if recorded == 0 {
+		rStarted, rEnded = time.Time{}, time.Time{}
 	}
 	// The Electron a desktop renderer runs on is in its User-Agent, which the
 	// platform parsed; the page's own report is the fallback.
@@ -213,6 +297,7 @@ func scanSession(rows Rows, names map[string]string) (SessionSummary, error) {
 	return SessionSummary{
 		SessionID: id, Service: svc, Version: ver, EnvID: env, EnvName: names[env], UserID: us, EntryPath: entry,
 		Started: started, Ended: ended, PageViews: pv, Interactions: ia, Errors: er, HasReplay: replay != 0,
+		ReplayStarted: rStarted, ReplayEnded: rEnded, ReplayPlayable: playable != 0,
 		Country: country, Region: region, City: city, ClientAddress: addr, Client: c,
 	}, nil
 }
@@ -224,6 +309,16 @@ type SessionQuery struct {
 	// HasError keeps sessions with at least one browser error; HasReplay those
 	// with recorded replay.
 	HasError, HasReplay bool
+	// ReplayPlayable keeps sessions whose replay a player can draw
+	// (SessionSummary.ReplayPlayable): HasReplay, minus the recordings whose
+	// every full snapshot lost a chunk.
+	ReplayPlayable bool
+	// ExcludeBots leaves out sessions whose client the platform typed a bot
+	// (ClientInfo.DeviceType "bot"): a crawler that renders the page is no
+	// visitor, and one whose renderer draws the same random numbers every visit
+	// reuses one session id for days. Without Scope.SessionClient no session has
+	// a client, so it leaves out none.
+	ExcludeBots bool
 	// UserID keeps sessions of that user id; empty keeps all.
 	UserID string
 	// PathContains keeps sessions whose entry path contains it, case-insensitive.
@@ -256,6 +351,12 @@ func (q SessionQuery) Fingerprint() string {
 		if f[1] != "" {
 			parts = append(parts, f[0]+":"+f[1])
 		}
+	}
+	if q.ReplayPlayable {
+		parts = append(parts, "playable")
+	}
+	if q.ExcludeBots {
+		parts = append(parts, "nobots")
 	}
 	return fingerprint(parts...)
 }
@@ -294,7 +395,8 @@ func (b *builder) sessionDays(s Scope) []string {
 	}
 }
 
-// Compile builds the list statement. Columns: sessionCols. At most limit+1 rows.
+// Compile builds the list statement. Columns: sessionCols, then replayCols. At
+// most limit+1 rows.
 func (q SessionQuery) Compile() (Stmt, error) {
 	if err := q.Scope.validate(MaxRangeSessions); err != nil {
 		return Stmt{}, err
@@ -325,8 +427,18 @@ func (q SessionQuery) Compile() (Stmt, error) {
 	if q.HasError {
 		having = append(having, "sum(Errors) > 0")
 	}
-	if q.HasReplay {
+	if q.HasReplay || q.ReplayPlayable {
 		having = append(having, "max(HasReplay) = 1")
+	}
+	if q.ReplayPlayable && q.Scope.ReplayEventType {
+		// The sessions whose replay holds a complete full snapshot, or holds a
+		// legacy row (stored before EventType: playable is HasReplay there).
+		having = append(having, "(ServiceName, SessionId) IN (SELECT ServiceName, SessionId FROM (\n"+
+			b.replayExtent(q.Scope, b.replayConds(q.Scope))+"\n) WHERE replay_full OR replay_legacy)")
+	}
+	if q.ExcludeBots && q.Scope.SessionClient {
+		// Client is (browser, version, os, version, device type, ...).
+		having = append(having, "tupleElement(max(Client), 5) != 'bot'")
 	}
 	if q.UserID != "" {
 		having = append(having, "max(UserId) = "+b.str(q.UserID))
@@ -356,7 +468,7 @@ func (q SessionQuery) Compile() (Stmt, error) {
 		"GROUP BY ServiceName, SessionId\n" +
 		"HAVING " + strings.Join(having, "\n  AND ") + "\n" +
 		"ORDER BY started DESC, ServiceName DESC, SessionId DESC\nLIMIT " + strconv.Itoa(q.limit()+1)
-	return b.stmt(sql), nil
+	return b.stmt(b.withReplay(q.Scope, sql, "page.started DESC, page.ServiceName DESC, page.SessionId DESC")), nil
 }
 
 // SessionPage is one page of ListSessions.
@@ -411,7 +523,8 @@ type SessionLookup struct {
 	SessionID string
 }
 
-// Compile builds the statement. Columns: sessionCols. At most one row.
+// Compile builds the statement. Columns: sessionCols, then replayCols. At most
+// one row.
 func (q SessionLookup) Compile() (Stmt, error) {
 	if err := q.Scope.validate(MaxRangeSessions); err != nil {
 		return Stmt{}, err
@@ -431,7 +544,7 @@ func (q SessionLookup) Compile() (Stmt, error) {
 	if e := b.browserEnvCond("max(EnvId)", q.Scope); e != "" {
 		sql += "HAVING " + e + "\n"
 	}
-	return b.stmt(sql + "ORDER BY started DESC\nLIMIT 1"), nil
+	return b.stmt(b.withReplay(q.Scope, sql+"ORDER BY started DESC\nLIMIT 1", "page.started DESC")), nil
 }
 
 // ParseSession reads the rows of SessionLookup.Compile. envs resolve the

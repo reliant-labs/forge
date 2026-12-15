@@ -1026,7 +1026,7 @@ func hostedBenefits(in benefitsArgs) *mcp.CallToolResult {
 		return hostedRefused(fmt.Errorf("no benefit category %q; use one of: %s", in.Category, categoryIDs(reg)))
 	}
 	// No repo here: what applies to any repo (scope any), or everything.
-	return structuredResult(buildBenefitsReport(reg, false, in.All, in.Category), "")
+	return structuredResult(buildBenefitsReport(reg, false, in.All, in.Category, nil), "")
 }
 
 func hostedWhy(in whyArgs) *mcp.CallToolResult {

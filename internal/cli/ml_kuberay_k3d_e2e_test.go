@@ -16,6 +16,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // rayE2EImage is the Ray image the deploy/ray skill's template runs (CPU).
@@ -244,11 +245,18 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 // takes. k3d's import of the image by name fails on a host whose docker keeps
 // the multi-platform index with one platform pulled ("not a file and couldn't
 // be found in the container runtime").
+//
+// A stopped container created from the image holds it until the test ends: a
+// host image no container uses can be removed between the pull and the save
+// (`forge storage gc`'s unused images, internal/storage/unusedimages.go). On
+// the main gate that left the import with the same "not a file" error. docker
+// create pulls the image again should it have gone before the hold.
 func rayE2EImageArchive(ctx context.Context, t *testing.T, dir string) string {
 	t.Helper()
-	if exec.CommandContext(ctx, "docker", "image", "inspect", rayE2EImage).Run() != nil {
-		runCluster(ctx, t, nil, "docker", "pull", "--platform", "linux/amd64", rayE2EImage)
-	}
+	testhost.RequireImages(t, rayE2EImage)
+	holder := fmt.Sprintf("fray-image-hold-%d", time.Now().UnixNano()%1_000_000_000)
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", holder).Run() })
+	runCluster(ctx, t, nil, "docker", "create", "--name", holder, "--platform", "linux/amd64", rayE2EImage, "true")
 	archive := filepath.Join(dir, "ray.tar")
 	runCluster(ctx, t, nil, "docker", "save", "--platform", "linux/amd64", "-o", archive, rayE2EImage)
 	return archive

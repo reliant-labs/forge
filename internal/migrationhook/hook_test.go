@@ -96,8 +96,10 @@ func TestResolve_PresetsAndOverrides(t *testing.T) {
 			continue
 		}
 		h := hookFor(t, config.DatabaseConfig{Migrations: config.MigrationsConfig{Tool: tool}})
-		if len(h.Apply) == 0 || len(h.Status) == 0 {
-			t.Errorf("%s: built-in tool has no default apply/status: %v / %v", tool, h.Apply, h.Status)
+		// A tool with no status command of its own (drizzle-kit) is
+		// reported from its ledger by `forge db migrate status`.
+		if len(h.Apply) == 0 || (len(h.Status) == 0 && !h.HasLedger()) {
+			t.Errorf("%s: built-in tool has no default apply, or neither a status command nor a ledger: %v / %v", tool, h.Apply, h.Status)
 		}
 	}
 	h := hookFor(t, config.DatabaseConfig{Migrations: config.MigrationsConfig{Tool: "goose", Apply: []string{"make", "migrate"}}})
@@ -169,6 +171,78 @@ func TestDigest_TracksEveryFile(t *testing.T) {
 	}
 }
 
+// Every built-in tool has a preset apply, and forge can read its history.
+func TestBuiltInToolsHavePresetAndLedger(t *testing.T) {
+	for _, tool := range config.MigrationTools() {
+		if tool == config.MigrationToolForge || tool == config.MigrationToolCustom {
+			continue
+		}
+		apply, _ := Preset(tool)
+		if len(apply) == 0 {
+			t.Errorf("%s: no preset apply", tool)
+		}
+		h := Hook{Tool: tool, Apply: apply}
+		if !h.HasLedger() {
+			t.Errorf("%s: forge cannot read its history", tool)
+		}
+		if hint := NewMigrationHint(h, "add_orders"); !strings.Contains(hint, "add_orders") {
+			t.Errorf("%s: new-migration hint %q does not name the migration", tool, hint)
+		}
+	}
+}
+
+// SQLAlchemy refuses postgres://, so alembic is handed postgresql://; every
+// other tool keeps the URL as given.
+func TestVars_AlembicSchemeAndOthersUnchanged(t *testing.T) {
+	dsn := "postgres://u:p@localhost:5432/app?sslmode=disable"
+	a := hookFor(t, config.DatabaseConfig{Migrations: config.MigrationsConfig{Tool: "alembic", Dir: "alembic/versions"}})
+	v, err := Vars(a, Invocation{DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v["DATABASE_URL"] != "postgresql://u:p@localhost:5432/app?sslmode=disable" {
+		t.Errorf("alembic DATABASE_URL = %q, want the postgresql:// scheme", v["DATABASE_URL"])
+	}
+	p := hookFor(t, config.DatabaseConfig{Migrations: config.MigrationsConfig{Tool: "prisma", Dir: "prisma/migrations"}})
+	if v, _ := Vars(p, Invocation{DSN: dsn}); v["DATABASE_URL"] != dsn {
+		t.Errorf("prisma DATABASE_URL = %q, want it unchanged", v["DATABASE_URL"])
+	}
+}
+
+// django's dir holds manage.py and every app: only the files of an app's
+// migrations/ package count, and build output never does.
+func TestDigest_DjangoCountsOnlyMigrationPackages(t *testing.T) {
+	h := hookFor(t, config.DatabaseConfig{Migrations: config.MigrationsConfig{Tool: "django", Dir: "."}})
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(h.Dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("manage.py", "x")
+	write("shop/models.py", "x")
+	write("shop/migrations/0001_initial.py", "a")
+	write("shop/migrations/__pycache__/0001_initial.cpython-312.pyc", "b")
+	write("node_modules/pkg/migrations/0001.py", "c")
+	d1, n, err := Digest(h)
+	if err != nil || n != 1 {
+		t.Fatalf("Digest = %d files, %v; want the one migration", n, err)
+	}
+	write("shop/models.py", "changed")
+	write("shop/migrations/__pycache__/0001_initial.cpython-312.pyc", "rebuilt")
+	if d2, _, _ := Digest(h); d2 != d1 {
+		t.Error("a model or a .pyc changed the digest; only migrations may")
+	}
+	write("shop/migrations/0002_total.py", "d")
+	if d3, n, _ := Digest(h); n != 2 || d3 == d1 {
+		t.Errorf("a new migration must change the digest (n=%d)", n)
+	}
+}
+
 func TestApply_RunsTheCommandWithTheContract(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake tool is a sh script")
@@ -224,6 +298,17 @@ func TestLedgerTables(t *testing.T) {
 		{tool: config.MigrationToolDbmate, apply: []string{"dbmate", "--migrations-table", "dbmate_versions", "migrate"}, schema: "public", table: "dbmate_versions", want: true},
 		{tool: config.MigrationToolGolangMigrate, apply: []string{"migrate", "-database", "postgres://h/db?x-migrations-table=mig_versions&sslmode=disable", "up"}, schema: "public", table: "mig_versions", want: true},
 		{tool: config.MigrationToolCustom, schema: "public", table: "goose_db_version"},
+		{tool: config.MigrationToolPrisma, schema: "public", table: "_prisma_migrations", want: true},
+		{tool: config.MigrationToolDrizzle, schema: "drizzle", table: "__drizzle_migrations", want: true},
+		{tool: config.MigrationToolDrizzle, schema: "public", table: "__drizzle_migrations"},
+		{tool: config.MigrationToolAlembic, schema: "public", table: "alembic_version", want: true},
+		{tool: config.MigrationToolDjango, schema: "public", table: "django_migrations", want: true},
+		{tool: config.MigrationToolDjango, schema: "public", table: "django_content_type"},
+		{tool: config.MigrationToolRails, schema: "public", table: "schema_migrations", want: true},
+		{tool: config.MigrationToolRails, schema: "public", table: "ar_internal_metadata", want: true},
+		{tool: config.MigrationToolKnex, schema: "public", table: "knex_migrations", want: true},
+		{tool: config.MigrationToolKnex, schema: "public", table: "knex_migrations_lock", want: true},
+		{tool: config.MigrationToolSequelize, schema: "public", table: "SequelizeMeta", want: true},
 	} {
 		h := Hook{Tool: tc.tool, Apply: tc.apply}
 		if got := h.IsLedgerTable(tc.schema, tc.table); got != tc.want {

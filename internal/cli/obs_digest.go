@@ -181,7 +181,9 @@ A regression is reported whatever else could not be read.
 --workflow prints a Reliant workflow that runs the digest on a schedule, keeps
 one GitHub issue per env holding the markdown, and opens one GitHub issue per
 new or regressed obs issue (once: it finds its own by the issue id in the
-title):
+title). Its input publish: pr keeps the report as a file instead
+(health_path, default ops/HEALTH.md), on the branch forge-obs/health-<env>
+with one pull request open from it; the default branch is never pushed:
 
   ` + Name() + ` obs digest --workflow > .reliant/workflows/obs-digest.yaml
 

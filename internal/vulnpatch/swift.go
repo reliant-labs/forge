@@ -256,10 +256,10 @@ func (p *Plan) planSwift(b *plannedBump, result int) {
 }
 
 // applySwift bumps the pins of one Package.resolved.
-func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][]string, []string, error) {
+func (p *Plan) applySwift(ctx context.Context, fx effects, bs []*plannedBump) ([][]string, []string, error) {
 	first := bs[0]
 	if first.swift.spm {
-		cmds, edits, err := applySwiftPM(ctx, run, bs)
+		cmds, edits, err := applySwiftPM(ctx, fx, bs)
 		if err == nil {
 			for _, b := range bs {
 				for _, i := range b.results {
@@ -271,7 +271,7 @@ func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*planne
 	}
 	tags := p.swiftTags
 	if tags == nil {
-		tags = LiveSwiftTags(run)
+		tags = LiveSwiftTags(fx.run)
 	}
 	path := filepath.Join(p.Dir, filepath.FromSlash(first.manifest))
 	data, err := os.ReadFile(path)
@@ -280,7 +280,7 @@ func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*planne
 	}
 	edits := []string{}
 	for _, b := range bs {
-		if err := validateXcodeRequirement(ctx, run, path, b); err != nil {
+		if err := validateXcodeRequirement(ctx, fx.run, path, b); err != nil {
 			return [][]string{}, edits, err
 		}
 		tag, sha, err := p.swiftCommitOf(ctx, tags, b.swift.pin.location, b.to)
@@ -293,8 +293,7 @@ func (p *Plan) applySwift(ctx context.Context, run vulnscan.Runner, bs []*planne
 		}
 		edits = append(edits, fmt.Sprintf("%s: %s %s (%s) -> %s (%s, tag %s)", first.manifest, b.pkg, b.from, shortSHA(b.swift.pin.revision), b.to, shortSHA(sha), tag))
 	}
-	// atomicfile keeps the existing file's permission bits.
-	if err := atomicfile.WriteFile(path, data, 0o644); err != nil {
+	if err := fx.writeFile(path, data); err != nil {
 		return [][]string{}, edits, err
 	}
 	return [][]string{}, edits, nil
@@ -365,7 +364,7 @@ func validateXcodeRequirement(ctx context.Context, run vulnscan.Runner, resolved
 
 // applySwiftPM runs `swift package update` for the bumps' packages, then
 // checks that SwiftPM reached each target.
-func applySwiftPM(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][]string, []string, error) {
+func applySwiftPM(ctx context.Context, fx effects, bs []*plannedBump) ([][]string, []string, error) {
 	first := bs[0]
 	path := filepath.Join(first.dir, "Package.resolved")
 	original, err := os.ReadFile(path)
@@ -388,8 +387,12 @@ func applySwiftPM(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) (
 	}
 	argv := append([]string{"swift"}, args...)
 	cmds := [][]string{argv}
+	if fx.dry {
+		// What SwiftPM resolves is known only once it has run.
+		return cmds, nil, nil
+	}
 	var out bytes.Buffer
-	if err := run(ctx, vulnscan.Command{Path: "swift", Args: args, Dir: first.dir, Stdout: &out, Stderr: &out}); err != nil {
+	if err := fx.run(ctx, vulnscan.Command{Path: "swift", Args: args, Dir: first.dir, Stdout: &out, Stderr: &out}); err != nil {
 		return cmds, nil, restore(fmt.Errorf("%s: %v\n%s", strings.Join(argv, " "), err, Tail(out.String(), 2000)))
 	}
 	sr, err := readSwiftResolved(first.dir, filepath.Join(first.dir, "Package.resolved"))

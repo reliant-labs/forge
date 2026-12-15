@@ -39,7 +39,16 @@ forge vuln patch . CVE-2026-1234             # scan a directory first; patch onl
 forge vuln patch ./web --ecosystem npm --allow-major
 forge vuln patch prod --verify --pr          # verify, then commit on forge/vuln-patch/<date>-<commit>, push, open a PR with gh
 forge vuln patch prod --json                 # forge.dev/vuln-patch/v1 (forge project schema vuln-patch)
+forge vuln patch . --dry-run                 # the commands and edits each bump would make; nothing is run or written
 ```
+
+`--dry-run` resolves the same plan and stops before changing anything: each bump's
+`commands` and `edits` (in `--json`, or printed per manifest) are what the patch would
+run and write, every bump's status is `planned`, and the document carries
+`"dry_run": true`. Read-only lookups still run (`git ls-remote` for an Action's tag
+commit, `plutil` reading an Xcode project), so a bump that would fail is reported
+`failed` with the reason. The exit code is the one the patch would choose. It does not
+combine with `--verify` or `--pr`.
 
 With no advisory ids it patches every finding that has a fix and no exemption
 (it says how many exempt or unfixable ones it left out); a named id is patched

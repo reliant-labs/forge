@@ -35,8 +35,13 @@ type Ledger struct {
 	// Dirty is the migration recorded as failed part-way, "" when none:
 	// golang-migrate's dirty flag, a flyway migration (versioned or
 	// repeatable) whose last run did not succeed, an atlas revision with an
-	// error or fewer statements applied than it has.
+	// error or fewer statements applied than it has, a prisma migration
+	// started and neither finished nor rolled back.
 	Dirty string
+	// InApplyOrder is set when Applied's keys are not versions that order
+	// (an alembic revision hash, a django app.migration name): Head is then
+	// the last applied, never the greatest by CompareVersions.
+	InApplyOrder bool
 }
 
 // RepeatablePrefix marks a flyway repeatable migration (R__*.sql) in
@@ -89,23 +94,8 @@ func (h Hook) ReadLedger(ctx context.Context, db ledgerQuerier) (l Ledger, exist
 
 	// Every query yields (migration, ok, kind, sum, repeatable) in the
 	// order the tool applied them.
-	var query string
-	switch h.Tool {
-	case config.MigrationToolGolangMigrate:
-		// One row: the current version, and ok is its dirty flag.
-		query = `SELECT version::text, dirty, '', '', false FROM ` + ident + ` ORDER BY version DESC LIMIT 1`
-	case config.MigrationToolGoose:
-		// Replayed in order: a later is_applied=false row is a down.
-		query = `SELECT version_id::text, is_applied, '', '', false FROM ` + ident + ` WHERE version_id <> 0 ORDER BY id`
-	case config.MigrationToolDbmate:
-		query = `SELECT version::text, true, '', '', false FROM ` + ident + ` ORDER BY version`
-	case config.MigrationToolFlyway:
-		// A repeatable has no version: it is its script, re-run (a new
-		// row) whenever its checksum changes.
-		query = `SELECT COALESCE(version, script), success, type, COALESCE(checksum::text, ''), version IS NULL FROM ` + ident + ` ORDER BY installed_rank`
-	case config.MigrationToolAtlas:
-		query = `SELECT version, applied >= total AND COALESCE(error, '') = '', type::text, COALESCE(hash, ''), false FROM ` + ident + ` WHERE version NOT LIKE '.%' ORDER BY version`
-	default:
+	query, ok := ledgerQuery(h.Tool, ident)
+	if !ok {
 		return l, false, fmt.Errorf("forge cannot read the history of migration tool %s", h.Tool)
 	}
 	rows, err = db.QueryContext(ctx, query)
@@ -154,6 +144,12 @@ func (h Hook) ReadLedger(ctx context.Context, db ledgerQuerier) (l Ledger, exist
 				l.Through = maxVersion(l.Through, key)
 				continue
 			}
+		case config.MigrationToolPrisma:
+			// A rolled-back attempt applied nothing; a later attempt of
+			// the same migration is its own row.
+			if kind == "ROLLED_BACK" {
+				continue
+			}
 		}
 		if repeatable {
 			key = RepeatablePrefix + key
@@ -168,7 +164,9 @@ func (h Hook) ReadLedger(ctx context.Context, db ledgerQuerier) (l Ledger, exist
 	}
 	// goose's false is a down (the version is not applied); flyway's and
 	// atlas's is a migration whose last run failed part-way.
-	failedMeansDirty := h.Tool == config.MigrationToolFlyway || h.Tool == config.MigrationToolAtlas
+	failedMeansDirty := h.Tool == config.MigrationToolFlyway || h.Tool == config.MigrationToolAtlas ||
+		h.Tool == config.MigrationToolPrisma
+	l.InApplyOrder = h.Tool == config.MigrationToolAlembic || h.Tool == config.MigrationToolDjango
 	for _, k := range order {
 		r := last[k]
 		switch {
@@ -186,6 +184,50 @@ func (h Hook) ReadLedger(ctx context.Context, db ledgerQuerier) (l Ledger, exist
 		}
 	}
 	return l, true, nil
+}
+
+// ledgerQuery is the query that reads tool's history table ident: one row
+// per migration, (migration, ok, kind, sum, repeatable), in apply order.
+// false when forge cannot read the tool's history.
+func ledgerQuery(tool, ident string) (string, bool) {
+	switch tool {
+	case config.MigrationToolGolangMigrate:
+		// One row: the current version, and ok is its dirty flag.
+		return `SELECT version::text, dirty, '', '', false FROM ` + ident + ` ORDER BY version DESC LIMIT 1`, true
+	case config.MigrationToolGoose:
+		// Replayed in order: a later is_applied=false row is a down.
+		return `SELECT version_id::text, is_applied, '', '', false FROM ` + ident + ` WHERE version_id <> 0 ORDER BY id`, true
+	case config.MigrationToolDbmate:
+		return `SELECT version::text, true, '', '', false FROM ` + ident + ` ORDER BY version`, true
+	case config.MigrationToolFlyway:
+		// A repeatable has no version: it is its script, re-run (a new
+		// row) whenever its checksum changes.
+		return `SELECT COALESCE(version, script), success, type, COALESCE(checksum::text, ''), version IS NULL FROM ` + ident + ` ORDER BY installed_rank`, true
+	case config.MigrationToolAtlas:
+		return `SELECT version, applied >= total AND COALESCE(error, '') = '', type::text, COALESCE(hash, ''), false FROM ` + ident + ` WHERE version NOT LIKE '.%' ORDER BY version`, true
+	case config.MigrationToolPrisma:
+		// A row is one attempt. finished_at is set when it succeeded;
+		// rolled_back_at when a person resolved a failed one as rolled back
+		// (`prisma migrate resolve --rolled-back`), after which a retry is a
+		// new row. checksum is the sha256 of the migration.sql it ran.
+		return `SELECT migration_name, finished_at IS NOT NULL, CASE WHEN rolled_back_at IS NOT NULL THEN 'ROLLED_BACK' ELSE '' END, COALESCE(checksum, ''), false FROM ` + ident + ` ORDER BY started_at, migration_name`, true
+	case config.MigrationToolDrizzle:
+		// created_at is the migration's folderMillis from the journal, the
+		// key drizzle orders by; hash is the sha256 of its SQL.
+		return `SELECT created_at::text, true, '', COALESCE(hash, ''), false FROM ` + ident + ` ORDER BY created_at`, true
+	case config.MigrationToolAlembic:
+		// alembic records only its current head revision(s), not a history.
+		return `SELECT version_num, true, '', '', false FROM ` + ident + ` ORDER BY version_num`, true
+	case config.MigrationToolDjango:
+		return `SELECT app || '.' || name, true, '', '', false FROM ` + ident + ` ORDER BY id`, true
+	case config.MigrationToolRails:
+		return `SELECT version::text, true, '', '', false FROM ` + ident + ` ORDER BY version`, true
+	case config.MigrationToolKnex:
+		return `SELECT name, true, '', '', false FROM ` + ident + ` ORDER BY id`, true
+	case config.MigrationToolSequelize:
+		return `SELECT name, true, '', '', false FROM ` + ident + ` ORDER BY name`, true
+	}
+	return "", false
 }
 
 // Behind returns the first migration l records as applied that have does
@@ -234,8 +276,15 @@ func (l Ledger) Diverged(have Ledger) string {
 
 // Head is the highest migration version the ledger records as applied: the
 // newest of Applied (a flyway repeatable has no version and is skipped) and
-// Through. "" when it records none, which is "no head", never a guess.
+// Through, or the last applied when the keys do not order (InApplyOrder).
+// "" when it records none, which is "no head", never a guess.
 func (l Ledger) Head() string {
+	if l.InApplyOrder {
+		if len(l.Applied) == 0 {
+			return ""
+		}
+		return l.Applied[len(l.Applied)-1]
+	}
 	head := l.Through
 	for _, v := range l.Applied {
 		if strings.HasPrefix(v, RepeatablePrefix) {

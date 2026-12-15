@@ -1,6 +1,7 @@
 package llmprice
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"strings"
@@ -177,4 +178,88 @@ func TestSQLKeyNamesTheTenantTableAndEveryPrefix(t *testing.T) {
 	if got := SQLRate("k", ColOutputPerToken); got != "joinGet('llm_prices', 'OutputPerToken', k)" {
 		t.Errorf("SQLRate = %s", got)
 	}
+}
+
+// Claude Sonnet 5.5, which the gateway serves, is not in LiteLLM v1.104.0's
+// table: Default prices it from supplement.json at Anthropic's list price,
+// naming Anthropic as the source.
+func TestDefaultPricesClaudeSonnet55FromTheSupplement(t *testing.T) {
+	if _, ok := mustParseVendored(t).Get("claude-sonnet-5-5"); ok {
+		t.Skip("LiteLLM's table prices claude-sonnet-5-5 now; TestSupplementOnlyFillsGaps says what to delete")
+	}
+	for _, c := range []struct{ provider, model string }{
+		{"anthropic", "claude-sonnet-5-5"},
+		{"gcp.vertex_ai", "claude-sonnet-5-5"},
+		{"", "anthropic/claude-sonnet-5-5"},
+	} {
+		p, ok := Default().Lookup(c.provider, c.model)
+		if !ok {
+			t.Fatalf("Lookup(%q, %q): not priced", c.provider, c.model)
+		}
+		// platform.claude.com/docs/en/about-claude/pricing, 2026-12-15: $2
+		// input, $10 output, $0.10 cache hits, $2.50 5-minute cache writes per MTok.
+		if p.Model != "claude-sonnet-5-5" || !near(p.InputPerToken, 2e-6) || !near(p.OutputPerToken, 1e-5) ||
+			!near(p.CacheReadPerToken, 1e-7) || !near(p.CacheWritePerToken, 2.5e-6) {
+			t.Errorf("Lookup(%q, %q) = %+v", c.provider, c.model, p)
+		}
+		if p.Source != "anthropic@2026-12-15" {
+			t.Errorf("Source = %q", p.Source)
+		}
+	}
+	if Default().Version() != "litellm@v1.104.0" {
+		t.Errorf("Version = %q: the supplement does not change the table's release", Default().Version())
+	}
+}
+
+// A supplement entry is for a gap only: once a refresh brings its model into
+// LiteLLM's table, the entry is dead and must go.
+func TestSupplementOnlyFillsGaps(t *testing.T) {
+	var f struct {
+		Models map[string]json.RawMessage `json:"models"`
+	}
+	if err := json.Unmarshal(supplementJSON, &f); err != nil {
+		t.Fatal(err)
+	}
+	base := mustParseVendored(t)
+	for key := range f.Models {
+		if _, ok := base.Get(key); ok {
+			t.Errorf("LiteLLM's table prices %s: delete its entry from supplement.json", key)
+		}
+	}
+}
+
+func TestSupplementNeverReplacesAndRefusesAnUncitedOrPartialEntry(t *testing.T) {
+	base := func() *Table {
+		return &Table{version: "litellm@vtest", prices: map[string]Price{"m": {Model: "m", InputPerToken: 1, Source: "litellm@vtest"}}}
+	}
+	tb := base()
+	if err := tb.supplement([]byte(`{"models": {"m": {"input": 9, "output": 9, "cache_read": 9, "cache_write": 9, "source": "x@1", "cite": "u"},
+		"n": {"provider": "anthropic", "mode": "chat", "input": 2e-6, "output": 1e-5, "cache_read": 1e-7, "cache_write": 2.5e-6, "source": "anthropic@1", "cite": "u"}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := tb.Get("m"); p.InputPerToken != 1 || p.Source != "litellm@vtest" {
+		t.Errorf("m = %+v: a supplement replaced LiteLLM's price", p)
+	}
+	if p, ok := tb.Get("n"); !ok || p.Source != "anthropic@1" || !near(p.CacheWritePerToken, 2.5e-6) {
+		t.Errorf("n = %+v, %v", p, ok)
+	}
+	for _, bad := range []string{
+		`{"models": {"n": {"input": 1, "output": 1, "cache_read": 1, "cache_write": 1, "source": "x@1"}}}`,
+		`{"models": {"n": {"input": 1, "output": 1, "cache_read": 1, "cache_write": 1, "cite": "u"}}}`,
+		`{"models": {"n": {"input": 1, "output": 1, "cache_read": 1, "source": "x@1", "cite": "u"}}}`,
+		`{"models": {"n": {"input": -1, "output": 1, "cache_read": 1, "cache_write": 1, "source": "x@1", "cite": "u"}}}`,
+	} {
+		if err := base().supplement([]byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func mustParseVendored(t *testing.T) *Table {
+	t.Helper()
+	tb, err := Parse(vendored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tb
 }

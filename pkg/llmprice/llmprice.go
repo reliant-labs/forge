@@ -17,6 +17,12 @@
 // and its batch, flex and priority rates are not applied, so a call past a
 // tier is estimated at the base rate.
 //
+// A model the gateway serves before LiteLLM's table at that tag prices it
+// gets a rate from supplement.json: the vendor's published list price, with
+// the page it was read from. A supplement entry applies only while LiteLLM's
+// table lacks its key, and its Price.Source names the vendor and the date it
+// was read ("anthropic@2026-12-15"), not the LiteLLM release.
+//
 // Rates are per token in US dollars, as LiteLLM states them. Readers that
 // compute at query time (the AI hub's sql panels) read them from a tenant
 // table filled from Table.Prices (TenantTable and its columns), so a
@@ -36,6 +42,9 @@ import (
 
 //go:embed litellm_prices.json
 var vendored []byte
+
+//go:embed supplement.json
+var supplementJSON []byte
 
 // SourceLiteLLM is Price.Source's prefix for a vendored rate:
 // "litellm@<tag>".
@@ -59,7 +68,8 @@ type Price struct {
 	OutputPerToken     float64
 	CacheReadPerToken  float64
 	CacheWritePerToken float64
-	// Source is where the rates came from: "litellm@v1.104.0", or SourceOverride.
+	// Source is where the rates came from: "litellm@v1.104.0", a supplement
+	// entry's vendor and date ("anthropic@2026-12-15"), or SourceOverride.
 	Source string
 }
 
@@ -98,17 +108,60 @@ var (
 	defaultTable *Table
 )
 
-// Default is the vendored LiteLLM table. It panics if the vendored file
-// does not parse, which the package's tests rule out.
+// Default is the vendored LiteLLM table, with supplement.json's prices for
+// the models it lacks. It panics if either file does not parse, which the
+// package's tests rule out.
 func Default() *Table {
 	defaultOnce.Do(func() {
 		t, err := Parse(vendored)
 		if err != nil {
 			panic(fmt.Sprintf("llmprice: vendored litellm_prices.json: %v", err))
 		}
+		if err := t.supplement(supplementJSON); err != nil {
+			panic(fmt.Sprintf("llmprice: supplement.json: %v", err))
+		}
 		defaultTable = t
 	})
 	return defaultTable
+}
+
+// supplement adds each entry of a supplement.json whose key t does not
+// price. Every entry names its source and cites the page its rates were read
+// from, and states all four rates: a gap is filled at the vendor's price or
+// not at all.
+func (t *Table) supplement(data []byte) error {
+	var f struct {
+		Models map[string]struct {
+			Provider   string   `json:"provider"`
+			Mode       string   `json:"mode"`
+			Input      *float64 `json:"input"`
+			Output     *float64 `json:"output"`
+			CacheRead  *float64 `json:"cache_read"`
+			CacheWrite *float64 `json:"cache_write"`
+			Source     string   `json:"source"`
+			Cite       string   `json:"cite"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return err
+	}
+	for key, m := range f.Models {
+		if _, ok := t.prices[key]; ok {
+			continue
+		}
+		if m.Source == "" || m.Cite == "" {
+			return fmt.Errorf("%q names no source or cites no page", key)
+		}
+		rates := []*float64{m.Input, m.Output, m.CacheRead, m.CacheWrite}
+		for _, v := range rates {
+			if v == nil || !usable(*v) {
+				return fmt.Errorf("%q lacks a rate or has an unusable one", key)
+			}
+		}
+		t.prices[key] = Price{Model: key, Provider: m.Provider, Mode: m.Mode, InputPerToken: *m.Input, OutputPerToken: *m.Output,
+			CacheReadPerToken: *m.CacheRead, CacheWritePerToken: *m.CacheWrite, Source: m.Source}
+	}
+	return nil
 }
 
 // Parse reads a table in the vendored file's format (written by

@@ -1,6 +1,6 @@
 ---
 name: vuln/security-scan
-description: `forge security scan [dir]` — every supply-chain check forge pins, over any repository in any language with no forge project: syft's SBOM (Go, npm, Deno, PyPI, SwiftPM, CocoaPods, Gradle, Cargo, GitHub Actions, …), grype's vulnerabilities judged by the default vuln_gate, gitleaks secrets (files or --history), licenses against forge.yaml ci.license or go-licenses' categories, and GitHub Actions uses: not pinned to a commit; one forge.dev/security-report/v1 report with suggested[] fixes per finding (`forge vuln patch` where the patcher routes it), --skip, and exit codes 0/1/2. Use to scan a repo forge does not build, or as a security step in any CI.
+description: `forge security scan [dir]` — every supply-chain check forge pins, over any repository in any language with no forge project: syft's SBOM (Go, npm, Deno, PyPI, SwiftPM, CocoaPods, Gradle, Cargo, GitHub Actions, …), grype's vulnerabilities judged by the default vuln_gate, gitleaks secrets (files or --history), licenses against forge.yaml ci.license or go-licenses' categories, and GitHub Actions uses: not pinned to a commit; one forge.dev/security-report/v1 report with suggested[] fixes per finding (`forge vuln patch` where the patcher routes it), --skip, and exit codes 0/1/2; `--upload` records the SBOM on Reliant Cloud's vulnerability portfolio as the project's source scan (rescanned daily, no release or env). Use to scan a repo forge does not build, or as a security step in any CI.
 ---
 
 # Any repository, every check: `forge security scan`
@@ -37,6 +37,47 @@ A lockfile rarely records a license, so packages without one are counted
 ran and nothing blocks; 1: a finding blocks; 2: a scanner could not run (no
 gitleaks and no Go to build it, no database offline): **never a pass**. Run it
 as a step in any CI; cache the database as in "The vulnerability database".
+
+## Upload: the portfolio for a repository with no forge deploy
+
+`--upload` records the tree's SBOM on the control plane as the project's
+**source scan** (`VulnerabilityService.RecordSourceSBOM`): no release, no env. The
+control plane scans it with its own grype, shows its findings as the project's
+`source` row on the vulnerability portfolio (counted apart from any env's), and
+rescans the project's current one daily against new advisories.
+
+```yaml
+# .github/workflows/security.yml — a native app, or a backend hosted elsewhere
+on: { push: { branches: [main] } }
+permissions: { contents: read, id-token: write }   # the job's identity, exchanged for sbom:write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+      - run: forge security scan . --upload --project ios-app
+```
+
+| What it records | From |
+|---|---|
+| project | `--project`, else forge.yaml `name`, else the project `deploy/envs/*.yaml` name |
+| ref | `--ref`, else the job's branch (a pull request's head branch), else the checkout's |
+| default branch | `--default-branch`, else ref == the GitHub Actions event's `repository.default_branch`, else `origin/HEAD` |
+| commit, run URL | the checkout's `HEAD`; the Actions run |
+
+Only a **default-branch** scan becomes the project's current source scan; a pull
+request's branch is recorded and never replaces it. A tree with uncommitted
+changes to tracked files is not uploaded (no commit describes it). The credential
+is `forge release record`'s: `--token`, `FORGE_CONTROL_PLANE_TOKEN`, `forge login`,
+or in a job granted `id-token: write` the job's own identity (`sbom:write`, minted
+on a protected ref only); a token needs `sbom:write` or `deploy:write`.
+
+The outcome is the document's `upload` (`status` ok / refused / failed, `digest`,
+`created`, `scan_state`, `error`) and one line on stderr; it never changes the
+verdict. A scan that would exit 0 exits **4** when the upload was refused (no
+sign-in or scope, or a control plane that does not take source SBOMs yet:
+"RecordSourceSBOM is not served") and **2** when it failed; a scan that exits 1
+or 2 keeps its code.
 
 ## Next
 

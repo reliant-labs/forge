@@ -55,6 +55,8 @@ type securityScanOptions struct {
 	history        bool
 	remoteLicenses bool
 	skip           []string
+	// upload, and what it names (security_scan_upload.go).
+	upload securityUploadOptions
 }
 
 // securityScanDeps are the seams the scan uses; tests replace them.
@@ -71,6 +73,9 @@ type securityScanDeps struct {
 	patchRoute func(ctx context.Context, dir string, findings []vulnscan.Finding) securityreport.PatchRoute
 	// isGitWorkTree reports whether dir is inside a git work tree.
 	isGitWorkTree func(dir string) bool
+	// git runs git in dir and returns its trimmed stdout (--upload reads
+	// the branch, the commit and whether the tree is clean).
+	git func(ctx context.Context, dir string, args ...string) (string, error)
 }
 
 func defaultSecurityScanDeps() securityScanDeps {
@@ -116,6 +121,7 @@ func defaultSecurityScanDeps() securityScanDeps {
 		},
 		patchRoute:    planPatchRoute,
 		isGitWorkTree: isGitWorkTree,
+		git:           testGitLine,
 	}
 }
 
@@ -168,9 +174,25 @@ deterministic route for it in this tree, and the manual bump otherwise.
 --json prints the forge.dev/security-report/v1 document. --skip leaves a scanner
 out (repeatable: vulnerabilities, secrets, licenses, actions).
 
+--upload records the tree's SBOM on the control plane as the project's source
+scan (RecordSourceSBOM), with no release and no environment: run it in the
+repository's CI on its default branch and the project's vulnerabilities show on
+Reliant Cloud's vulnerability portfolio, rescanned daily against new advisories.
+The project is --project, else forge.yaml's name, else the project the env
+documents under deploy/envs name. The ref is --ref, else the branch the job or
+checkout is on; it is the default branch when it is the one the GitHub Actions
+event names (else origin/HEAD), or with --default-branch. Only a default-branch
+scan becomes the project's current one. A tree with uncommitted changes is not
+uploaded. The credential is forge release record's: --token,
+FORGE_CONTROL_PLANE_TOKEN, ` + "`forge login`" + `, or in a GitHub Actions job granted
+"permissions: id-token: write" the job's own identity (sbom:write, minted on a
+protected ref). The outcome is the document's "upload" and one line on stderr.
+
 Exit codes: 0 nothing blocks and every scanner ran; 1 a finding blocks; 2 a
 scanner could not run (missing tool, offline database): an unscanned tree is
-never a pass.`,
+never a pass. With --upload, a scan that would exit 0 exits 4 when the upload
+was refused (no sign-in or scope, or a control plane that does not take source
+SBOMs yet) and 2 when it failed; a scan that exits 1 or 2 keeps its code.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
@@ -184,6 +206,22 @@ never a pass.`,
 	cmd.Flags().BoolVar(&opts.history, "history", false, "scan every commit of the checkout for secrets, not only the files on disk")
 	cmd.Flags().BoolVar(&opts.remoteLicenses, "remote-licenses", false, "ask the npm, PyPI and Go module registries for licenses the lockfiles do not record (network)")
 	cmd.Flags().StringSliceVar(&opts.skip, "skip", nil, "leave a scanner out: vulnerabilities, secrets, licenses, actions (repeatable, or comma-separated)")
+	cmd.Flags().BoolVar(&opts.upload.enabled, "upload", false, "record the tree's SBOM on the control plane as the project's source scan (shown on the vulnerability portfolio, rescanned daily)")
+	cmd.Flags().StringVar(&opts.upload.project, "project", "", "with --upload: the project to record it under (default: forge.yaml's name, else the env documents' project)")
+	cmd.Flags().StringVar(&opts.upload.ref, "ref", "", "with --upload: the branch scanned (default: the CI job's or the checkout's branch)")
+	cmd.Flags().BoolVar(&opts.upload.defaultBranch, "default-branch", false, "with --upload: record the ref as the repository's default branch (default: detected from the GitHub Actions event, else origin/HEAD)")
+	cmd.Flags().StringVar(&opts.upload.token, "token", "", "with --upload: a control-plane token with sbom:write or deploy:write (default: FORGE_CONTROL_PLANE_TOKEN, forge login, or the GitHub Actions job's identity)")
+	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		opts.upload.defaultBranchSet = cmd.Flags().Changed("default-branch")
+		if !opts.upload.enabled {
+			for _, f := range []string{"project", "ref", "default-branch", "token"} {
+				if cmd.Flags().Changed(f) {
+					return fmt.Errorf("--%s is an --upload option: add --upload", f)
+				}
+			}
+		}
+		return nil
+	}
 	return cmd
 }
 
@@ -226,7 +264,7 @@ func runSecurityScan(ctx context.Context, out, errOut io.Writer, deps securitySc
 		rep.Coverage.Actions.ScannerCoverage = skipped
 	}
 	run := &securityScanRun{deps: deps, errOut: errOut, rep: rep, cfg: cfg, policyErr: policyErr, abs: abs, dir: dir, skip: skip, opts: opts, now: now}
-	if rep.Coverage.SBOM.Status != securityreport.StatusSkipped {
+	if rep.Coverage.SBOM.Status != securityreport.StatusSkipped || opts.upload.enabled {
 		run.sbom(ctx)
 	}
 
@@ -237,6 +275,9 @@ func runSecurityScan(ctx context.Context, out, errOut io.Writer, deps securitySc
 	}
 
 	rep.Finalize()
+	if opts.upload.enabled {
+		run.upload(ctx)
+	}
 	if opts.asJSON {
 		if err := writeVulnJSON(out, rep); err != nil {
 			return err
@@ -248,7 +289,12 @@ func runSecurityScan(ctx context.Context, out, errOut io.Writer, deps securitySc
 	case securityreport.ExitFail:
 		return &exitCodeError{code: exitWrong, verdict: true, msg: "security scan: a finding blocks"}
 	case securityreport.ExitIncomplete:
+		if rep.Verdict == securityreport.VerdictPass {
+			return &exitCodeError{code: exitUndetermined, verdict: true, msg: "security scan: upload failed: " + rep.Upload.Error}
+		}
 		return &exitCodeError{code: exitUndetermined, verdict: true, msg: "security scan: not scanned: " + strings.Join(rep.NotRun(), "; ")}
+	case exitRefused:
+		return &exitCodeError{code: exitRefused, verdict: true, msg: "security scan: upload refused: " + rep.Upload.Error}
 	}
 	return nil
 }
@@ -265,6 +311,10 @@ type securityScanRun struct {
 	skip      map[string]bool
 	opts      securityScanOptions
 	now       time.Time
+	// sbomDoc is syft's CycloneDX document of the tree, and sbomGenerator
+	// what made it ("syft@v1.57.2"): what --upload sends.
+	sbomDoc       []byte
+	sbomGenerator string
 }
 
 // sbom describes the tree with syft, then runs each judgement that reads
@@ -312,6 +362,11 @@ func (r *securityScanRun) sbom(ctx context.Context) {
 	components, err := securityreport.ParseCycloneDX(sbom)
 	if err != nil {
 		notRun(err.Error())
+		return
+	}
+	r.sbomDoc, r.sbomGenerator = sbom, "syft@"+version
+	if rep.Coverage.SBOM.Status == securityreport.StatusSkipped {
+		// Produced for --upload alone: nothing else reads it.
 		return
 	}
 	rep.Coverage.SBOM = securityreport.SBOMCoverageOf(components, "syft "+version)

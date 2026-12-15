@@ -166,7 +166,10 @@ forge vuln patch prod --verify               # bump what prod's findings name to
 `forge security scan [dir]` runs every supply-chain check forge pins (SBOM,
 vulnerabilities, secrets, licenses, GitHub Actions pins) over any source tree,
 no forge project needed, into one `forge.dev/security-report/v1` report with a
-suggested fix per finding. Scanners, policy and exits: `vuln/security-scan`.
+suggested fix per finding. `--upload` records its SBOM on the control plane as
+the project's source scan, so a repository with no forge deploy shows on the
+vulnerability portfolio and is rescanned daily. Scanners, policy, upload and
+exits: `vuln/security-scan`.
 
 ## Local build output, offline: `forge vuln gate`
 

@@ -81,8 +81,10 @@
 // forge.yaml `forge_version` pins differ, Resolve refuses and names both pins:
 // otherwise a field one side's schema added or removed surfaces as a KCL error
 // at the imported project's line numbers, which reads as a bug in that
-// project rather than as a version problem. FORGE_ALLOW_VERSION_SKEW
-// (internal/forgecompat) overrides, as it does for the binary-vs-pin skew.
+// project rather than as a version problem. FORGE_ALLOW_IMPORT_SKEW
+// (internal/forgecompat) overrides this check alone; the refusal offers only
+// it. FORGE_ALLOW_VERSION_SKEW still overrides it too, but that one also
+// means "run THIS forge, not the pin", so it is never the advice here.
 //
 // # Names
 //
@@ -432,9 +434,9 @@ func (r *resolver) checkForgeSkew(res Resolved, at string) error {
 	if res.ForgePin == "" || r.importerPin == "" || forgecompat.SameForge(res.ForgePin, r.importerPin) {
 		return nil
 	}
-	if forgecompat.SkewOverridden() {
+	if knob := forgecompat.ImportSkewOverride(); knob != "" {
 		fmt.Fprintf(os.Stderr, "warning: forge project %q (%s) pins forge %s, this project pins %s; rendering anyway (%s is set)\n",
-			res.Name, at, res.ForgePin, r.importerPin, forgecompat.SkewOverrideEnv)
+			res.Name, at, res.ForgePin, r.importerPin, knob)
 		return nil
 	}
 	if res.IsGit() {
@@ -446,8 +448,8 @@ func (r *resolver) checkForgeSkew(res Resolved, at string) error {
 			"  Make the pins agree, the imported repository FIRST — upgrading forge moves the dependency before its consumer:\n"+
 			"    1. in %s, pin forge %s (forge.yaml forge_version) and push a commit or tag;\n"+
 			"    2. here, move `ref` (and `commit`) of [%s] %s in %s to it, and render again.\n"+
-			"  Or keep %s as it is and pin this project's forge to %s. (%s=1 renders anyway.)",
-			res.Name, at, res.ForgePin, r.importerPin, res.Repo, r.importerPin, TableName, res.Name, res.DeclaredIn, res.Repo, res.ForgePin, forgecompat.SkewOverrideEnv)
+			"  Or keep %s as it is and pin this project's forge to %s. (%s=1 renders anyway, still under this project's pinned forge.)",
+			res.Name, at, res.ForgePin, r.importerPin, res.Repo, r.importerPin, TableName, res.Name, res.DeclaredIn, res.Repo, res.ForgePin, forgecompat.ImportSkewOverrideEnv)
 	}
 	return fmt.Errorf("refusing to import forge project %q: version skew.\n"+
 		"  %s pins forge %s (its forge.yaml forge_version)\n"+
@@ -457,8 +459,8 @@ func (r *resolver) checkForgeSkew(res Resolved, at string) error {
 		"  Make the pins agree, the imported project FIRST — upgrading forge moves the dependency before its consumer:\n"+
 		"    1. in %s itself, pin forge %s (forge.yaml forge_version and go.mod) and publish that commit;\n"+
 		"    2. here, go get %s@<that commit or tag>, and render again.\n"+
-		"  Or keep %s as it is and pin this project's forge to %s. (%s=1 renders anyway.)",
-		res.Name, at, res.ForgePin, r.importerPin, res.Module, r.importerPin, res.Module, res.Module, res.ForgePin, forgecompat.SkewOverrideEnv)
+		"  Or keep %s as it is and pin this project's forge to %s. (%s=1 renders anyway, still under this project's pinned forge.)",
+		res.Name, at, res.ForgePin, r.importerPin, res.Module, r.importerPin, res.Module, res.Module, res.ForgePin, forgecompat.ImportSkewOverrideEnv)
 }
 
 func describeAt(r Resolved) string {

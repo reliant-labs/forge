@@ -224,16 +224,27 @@ func TestResolveRefusesAnUnrequiredModule(t *testing.T) {
 
 func TestResolveRefusesForgeVersionSkew(t *testing.T) {
 	t.Setenv(forgecompat.SkewOverrideEnv, "")
+	t.Setenv(forgecompat.ImportSkewOverrideEnv, "")
 	root := t.TempDir()
 	write(t, filepath.Join(root, "producer"), producerFiles(producerMod, pinB))
 	kclRoot := importer(t, root, "require "+producerMod+" v1.2.3\n\nreplace "+producerMod+" => ../producer\n", pinA)
 
 	_, err := Resolve(kclRoot)
-	wantErr(t, err, "version skew", pinA, pinB, producerMod)
+	wantErr(t, err, "version skew", pinA, pinB, producerMod, forgecompat.ImportSkewOverrideEnv+"=1")
+	// The refusal must not offer the binary-vs-pin override: it also stops
+	// the hand-off to the pinned forge, so following that advice ran an
+	// older embedded forge over the project (reliant report 44de130b).
+	if strings.Contains(err.Error(), forgecompat.SkewOverrideEnv) {
+		t.Errorf("the import-skew refusal offers %s, which also skips the pinned forge:\n%v", forgecompat.SkewOverrideEnv, err)
+	}
 
-	t.Setenv(forgecompat.SkewOverrideEnv, "1")
-	if _, err := Resolve(kclRoot); err != nil {
-		t.Fatalf("%s must let a skewed import through: %v", forgecompat.SkewOverrideEnv, err)
+	for _, knob := range []string{forgecompat.ImportSkewOverrideEnv, forgecompat.SkewOverrideEnv} {
+		t.Run(knob, func(t *testing.T) {
+			t.Setenv(knob, "1")
+			if _, err := Resolve(kclRoot); err != nil {
+				t.Fatalf("%s must let a skewed import through: %v", knob, err)
+			}
+		})
 	}
 }
 

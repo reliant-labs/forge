@@ -233,7 +233,7 @@ func TestObsSessionsCloudJSONGoldenAndRequestShape(t *testing.T) {
 	}
 	obsGolden(t, "sessions.cloud.json", out)
 	body := fc.calls[0].body
-	for _, want := range []string{`"orgId":"org-1"`, `"envIds":["env-prod"]`, `"services":["reliant-web"]`, `"hasError":true`, `"hasReplay":true`, `"replayPlayable":true`,
+	for _, want := range []string{`"orgId":"org-1"`, `"envIds":["env-prod"]`, `"services":["reliant-web"]`, `"hasError":true`, `"hasReplay":true`,
 		`"userId":"user-42"`, `"pathContains":"/jobs"`, `"pageSize":10`, `"pageToken":"tok1"`, `"timeRange":{"start":"2026-10-21T12:00:00Z","end":"2026-10-22T12:00:00Z"}`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("request lacks %s:\n%s", want, body)
@@ -245,6 +245,61 @@ func TestObsSessionsCloudJSONGoldenAndRequestShape(t *testing.T) {
 	}
 	if sc := doc["scope"].(map[string]any); sc["backend"] != "cloud" || sc["env_id"] != "env-prod" {
 		t.Errorf("scope = %v", sc)
+	}
+}
+
+func TestObsSessionsReplayFiltersPreserveIncompleteRecordings(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		flags     []string
+		hasReplay bool
+		playable  bool
+		wantCount int
+	}{
+		{"recorded", []string{"--has-replay"}, true, false, 1},
+		{"playable", []string{"--replay-playable"}, false, true, 0},
+		{"both", []string{"--has-replay", "--replay-playable"}, true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fc := &fakeCloudCaller{replies: map[string]string{}}
+			// Model a backend with an incomplete recording: HasReplay keeps
+			// it, while ReplayPlayable excludes it before pagination.
+			fc.refuse = func(procedure, body string) error {
+				if procedure != procListSessions {
+					return nil
+				}
+				var req struct {
+					HasReplay      bool `json:"hasReplay"`
+					ReplayPlayable bool `json:"replayPlayable"`
+				}
+				if err := json.Unmarshal([]byte(body), &req); err != nil {
+					return err
+				}
+				if req.HasReplay != tc.hasReplay || req.ReplayPlayable != tc.playable {
+					t.Errorf("filter request = %s", body)
+				}
+				fc.replies[procedure] = `{"sessions":[]}`
+				if !req.ReplayPlayable {
+					fc.replies[procedure] = `{"sessions":[{"sessionId":"` + sessID + `","hasReplay":true,"replayPlayable":false}]}`
+				}
+				return nil
+			}
+			args := append([]string{"sessions", "prod", "--json"}, tc.flags...)
+			out, _, err := obsRunCloud(t, fc, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sessions := decode(t, out)["sessions"].([]any)
+			if len(sessions) != tc.wantCount {
+				t.Fatalf("sessions = %v, want %d", sessions, tc.wantCount)
+			}
+			if tc.wantCount > 0 {
+				s := sessions[0].(map[string]any)
+				if s["id"] != sessID || s["has_replay"] != true || s["replay_playable"] != false {
+					t.Errorf("incomplete recording = %v", s)
+				}
+			}
+		})
 	}
 }
 

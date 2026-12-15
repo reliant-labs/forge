@@ -85,6 +85,7 @@ type obsSessionsDoc struct {
 type obsSessionsOpts struct {
 	obsCommon
 	hasError, hasReplay bool
+	replayPlayable      bool
 	excludeBots         bool
 	user, path          string
 	pageToken           string
@@ -103,7 +104,8 @@ id (last column). [env] defaults to dev; --since defaults to 24h (at most 30d).
 
 A recording is often shorter than its session and starts later (the recorder
 starts on a sampled page load): replay_offset_ms and replay_duration_ms in
---json say where it sits in the session.
+--json say where it sits in the session. --has-replay includes recorded replays
+with incomplete snapshots; --replay-playable only selects replays the console can play.
 
 Read one with ` + "`" + Name() + ` obs session <id>` + "`" + `: a text timeline of what the user did.
 
@@ -131,7 +133,8 @@ shows none. Their spans stay readable in traces, and
 	o.register(cmd, 24*time.Hour, obsquery.DefaultSessionLimit)
 	f := cmd.Flags()
 	f.BoolVar(&o.hasError, "has-error", false, "only sessions with at least one browser error")
-	f.BoolVar(&o.hasReplay, "has-replay", false, "only sessions with a replay the console can play (a recording whose every full snapshot lost a chunk is left out)")
+	f.BoolVar(&o.hasReplay, "has-replay", false, "only sessions with a recorded replay, including incomplete snapshots")
+	f.BoolVar(&o.replayPlayable, "replay-playable", false, "only sessions with a replay the console can play (a recording whose every full snapshot lost a chunk is left out)")
 	f.BoolVar(&o.excludeBots, "exclude-bots", false, "leave out sessions whose client the platform typed a bot (a crawler)")
 	f.StringVar(&o.user, "user", "", "only this user id (the userId the app identified the session with)")
 	f.StringVar(&o.path, "path", "", "only sessions whose entry path contains this, case-insensitive")
@@ -193,7 +196,7 @@ func runObsSessions(ctx context.Context, d obsDeps, env string, o obsSessionsOpt
 		return fail(err)
 	}
 	res, err := r.ListSessions(ctx, obsbackend.ListSessionsRequest{
-		Narrow: n, HasError: o.hasError, HasReplay: o.hasReplay, ReplayPlayable: o.hasReplay, ExcludeBots: o.excludeBots,
+		Narrow: n, HasError: o.hasError, HasReplay: o.hasReplay, ReplayPlayable: o.replayPlayable, ExcludeBots: o.excludeBots,
 		UserID: o.user, PathContains: o.path,
 		Limit: o.out.Limit, PageToken: pageToken,
 	})

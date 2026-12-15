@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -347,9 +348,45 @@ func TestObsDigestWorkflowPublishesHealthFileByPullRequest(t *testing.T) {
 			Uses string         `yaml:"uses"`
 			Args map[string]any `yaml:"args"`
 		} `yaml:"nodes"`
+		Edges []struct {
+			From  string `yaml:"from"`
+			Cases []struct {
+				Condition string   `yaml:"condition"`
+				To        []string `yaml:"to"`
+			} `yaml:"cases"`
+			Default string `yaml:"default"`
+		} `yaml:"edges"`
 	}
 	if err := yaml.Unmarshal([]byte(obsDigestWorkflow), &wf); err != nil {
 		t.Fatal(err)
+	}
+	// An existing health branch is replaced only after health_owned found
+	// nothing but the workflow's own commits on it: a person's commit made
+	// before the run is kept (the lease alone guards only the run itself).
+	// Only a branch that does not exist goes straight to the push.
+	var toPublish []string
+	existingChecked := false
+	for _, e := range wf.Edges {
+		for _, c := range e.Cases {
+			if slices.Contains(c.To, "publish_health") {
+				toPublish = append(toPublish, e.From+" if "+c.Condition)
+			}
+			if e.From == "health_branch" && strings.Contains(c.Condition, "exists") && slices.Equal(c.To, []string{"health_commits"}) {
+				existingChecked = true
+			}
+		}
+		if e.Default == "publish_health" {
+			toPublish = append(toPublish, e.From+" by default")
+		}
+	}
+	if !existingChecked {
+		t.Errorf("health_branch does not send an existing branch to health_commits")
+	}
+	if want := []string{"health_branch by default", "health_owned if nodes.health_owned.owned == true"}; !slices.Equal(toPublish, want) {
+		t.Errorf("edges into publish_health = %q, want %q", toPublish, want)
+	}
+	if !strings.Contains(obsDigestWorkflow, "uses: github/compare@1") || !strings.Contains(obsDigestWorkflow, "startsWith('docs(health): ' + inputs.env + ' is ')") {
+		t.Errorf("health_owned does not check the health branch's commits against the workflow's own commit message")
 	}
 	if wf.Inputs["publish"].Default != "issue" || wf.Inputs["health_path"].Default != "ops/HEALTH.md" {
 		t.Errorf("inputs publish / health_path = %+v / %+v, want defaults issue and ops/HEALTH.md", wf.Inputs["publish"], wf.Inputs["health_path"])

@@ -22,9 +22,12 @@
 # on the branch forge-obs/health-<env>, cut fresh from the default branch, and
 # keeps one pull request open from it. It never pushes the default branch: the
 # push goes through Reliant's git publish, which refuses it (and protected and
-# release branches), and replaces the health branch only if it is still at the
-# commit this run read. Merge the pull request when you want the file on the
-# default branch; the next run opens a new one. Step 3 runs in both modes.
+# release branches). It replaces the health branch only when every commit on
+# it beyond the default branch is one of this workflow's own, and only if it is
+# still at the commit this run checked: a person's commit there is left in
+# place and the run ends failed. Merge the pull request when you want the
+# file on the default branch; the next run opens a new one. Step 3 runs in
+# both modes.
 #
 # The digest runs with this machine's forge sign-in (`reliant forge login`, or
 # the Reliant session the machine already has): a person's, or a token with
@@ -280,8 +283,35 @@ nodes:
       owner: "{{ nodes.facts.owner }}"
       repo: "{{ nodes.facts.repo }}"
       branch: "{{ nodes.facts.health_branch }}"
-  # Replaces the health branch only if it is still at the commit just read
-  # (a lease); a new branch is a plain push. Never the default branch.
+  # The commits the existing health branch holds beyond the default branch.
+  # The push below replaces the branch with one cut fresh from the default
+  # branch, so it goes ahead only when each of them is one of this workflow's
+  # own "docs(health): <env> is ..." commits: a person's commit there is kept,
+  # never overwritten, and the run ends failed naming it.
+  - id: health_commits
+    type: action
+    uses: github/compare@1
+    with:
+      owner: "{{ nodes.facts.owner }}"
+      repo: "{{ nodes.facts.repo }}"
+      base: "{{ nodes.repo_info.data.default_branch }}"
+      head: "{{ string(nodes.health_branch.data.sha) }}"
+      limit: 100
+  - id: health_owned
+    type: compute
+    outputs:
+      foreign: >-
+        {{ nodes.health_commits.data.?commits.orValue([])
+        .filter(c, !string(c.?message.orValue('')).startsWith('docs(health): ' + inputs.env + ' is '))
+        .map(c, string(c.sha).substring(0, 7) + ' ' + untrustedText(string(c.?message.orValue('')), 80))
+        + (nodes.health_commits.data.?has_more.orValue(true) ? ['more than 100 commits'] : []) }}
+      owned: >-
+        {{ !nodes.health_commits.data.?has_more.orValue(true)
+        && nodes.health_commits.data.?commits.orValue([]).all(c,
+          string(c.?message.orValue('')).startsWith('docs(health): ' + inputs.env + ' is ')) }}
+  # Replaces the health branch only if it is still at the commit checked above
+  # (a lease), so a commit pushed during the run is refused too; a new branch
+  # is a plain push. Never the default branch.
   - id: publish_health
     type: git_publish
     args:
@@ -325,6 +355,10 @@ nodes:
         : nodes.?wdir.exit_code.orValue(1) != 0 ? 'this project is not a checkout of ' + inputs.repository
         : nodes.?write_health.exit_code.orValue(1) != 0 ? 'could not write ' + inputs.health_path
         : nodes.?health_branch.is_error.orValue(true) ? 'could not read the branch ' + nodes.facts.health_branch
+        : nodes.?health_commits.is_error.orValue(false) ? 'could not read the commits on ' + nodes.facts.health_branch
+        : !nodes.?health_owned.owned.orValue(true) ? nodes.facts.health_branch + ' holds commits this workflow did not make ('
+          + nodes.?health_owned.foreign.orValue([]).join('; ')
+          + '), so it was left as it is: merge or close its pull request and delete the branch, and the next run cuts it fresh'
         : nodes.?publish_health.refused.orValue(true) ? 'the push of ' + nodes.facts.health_branch + ' was refused: ' + nodes.?publish_health.refusal.orValue('')
         : nodes.?health_pr_open.is_error.orValue(false) ? 'could not search for the open pull request'
         : nodes.?health_pr.is_error.orValue(false) ? 'could not open the pull request'
@@ -413,7 +447,19 @@ edges:
     cases:
       - condition: nodes.health_branch.is_error == true
         to: [route]
+      - condition: nodes.health_branch.data.?exists.orValue(false) == true
+        to: [health_commits]
     default: publish_health
+  - from: health_commits
+    cases:
+      - condition: nodes.health_commits.is_error == true
+        to: [route]
+    default: health_owned
+  - from: health_owned
+    cases:
+      - condition: nodes.health_owned.owned == true
+        to: [publish_health]
+    default: route
   - from: publish_health
     cases:
       - condition: nodes.publish_health.refused != true

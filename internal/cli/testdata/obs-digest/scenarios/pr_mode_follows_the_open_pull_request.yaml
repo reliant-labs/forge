@@ -1,4 +1,4 @@
-description: With publish pr and the health branch already there with its pull request open, the run replaces the branch under a lease on its head and opens no second pull request.
+description: With publish pr and the health branch already there, holding only this workflow's own commit, with its pull request open, the run replaces the branch under a lease on its head and opens no second pull request.
 inputs:
   repository: acme/shop
   publish: pr
@@ -20,12 +20,14 @@ events:
   output: {exit_code: 0, stdout: '', stderr: ''}
 - node: health_branch
   output: {is_error: false, data: {exists: true, sha: '2222222222222222222222222222222222222222'}}
+- node: health_commits
+  output: {is_error: false, data: {status: diverged, ahead_by: 1, behind_by: 3, total_commits: 1, has_more: false, commits: [{sha: '2222222222222222222222222222222222222222', author: null, message: 'docs(health): prod is healthy'}]}}
 - node: publish_health
   output: {pushed: true, refused: false, branch: forge-obs/health-prod, sha: '3333333333333333333333333333333333333333'}
 - node: health_pr_open
   output: {is_error: false, data: {items: [{number: 12, title: 'docs(health): the prod health digest'}]}}
 expect:
   outcome: completed
-  completed: [publish_health, done]
+  completed: [health_commits, health_owned, publish_health, done]
   skipped: [health_pr]
   not_reached: [update_digest, create_digest, not_filed]

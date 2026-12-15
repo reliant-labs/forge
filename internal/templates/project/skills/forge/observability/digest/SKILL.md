@@ -109,9 +109,13 @@ one. The obs issues of step 3 are filed as before.
 
 It never pushes the default branch. The push is Reliant's `git_publish`, which
 refuses the default, protected and release branches and anything outside
-`forge-obs/*`, keeps the credential out of every shell, and replaces the health
-branch only if it is still at the commit the run read (a lease): a person's
-commit there is refused, not overwritten, and the run ends failed saying so.
+`forge-obs/*`, and keeps the credential out of every shell. An existing health
+branch is replaced only when every commit on it beyond the default branch is
+one of the workflow's own (`docs(health): <env> is …`), and only if it is still
+at the commit the run checked (a lease): a person's commit there, made before
+the run or during it, is left in place, not overwritten, and the run ends
+failed naming it. Merge or close the pull request and delete the branch to
+hand it back to the workflow.
 It needs the project to be a checkout of `repository`, since the file is
 written in a worktree of it. `forge obs digest <env> > HEALTH.md` is still the
 local copy.

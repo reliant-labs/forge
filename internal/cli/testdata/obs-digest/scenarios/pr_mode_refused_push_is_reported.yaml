@@ -19,6 +19,8 @@ events:
   output: {exit_code: 0, stdout: '', stderr: ''}
 - node: health_branch
   output: {is_error: false, data: {exists: true, sha: '2222222222222222222222222222222222222222'}}
+- node: health_commits
+  output: {is_error: false, data: {status: diverged, ahead_by: 1, behind_by: 3, total_commits: 1, has_more: false, commits: [{sha: '2222222222222222222222222222222222222222', author: null, message: 'docs(health): prod is healthy'}]}}
 - node: publish_health
   output: {pushed: false, refused: true, lease_refused: true, refusal: 'the branch is at 4444444, not 2222222'}
 expect:

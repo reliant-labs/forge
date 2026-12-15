@@ -136,7 +136,7 @@ the ledger copy; `vuln: {attach_sbom: false}` in forge.yaml stops trying.
 |---|---|
 | `--sbom <workload>=<path>` (repeatable) | the SBOM your pipeline already produced, CycloneDX or SPDX 2.x JSON, verbatim (`source: ci-provided`, the format the document states, the digest of the bytes as given). A workload the record does not name, or a file that is not an SBOM, refuses the record before anything is cut |
 | `--no-sbom` | no SBOMs: each workload shows as not scanned (`skipped: --no-sbom`) |
-| `--sbom-source <dir>` | version-only records: syft scans that source tree's lockfiles (dev dependencies excluded, `source: lockfile`) and the SBOM is recorded on the release itself (`source_sbom`), not on an artifact. It adds nothing to the release's identity, so the same version recorded with or without the flag is the same release, and a later record with it fills in an SBOM an earlier one lacked (never replacing one) |
+| `--sbom-source <dir>` | version-only records: syft scans that source tree's lockfiles (dev dependencies excluded, `source: lockfile`) and the SBOM is recorded on the release itself (`source_sbom`), not on an artifact. It adds nothing to the release's identity, so the same version recorded with or without the flag is the same release, and a later record with it fills in an SBOM an earlier one lacked (never replacing one). Deno source importing `npm:`/`jsr:`/https specifiers with no `deno.lock` in its directory or above is in no SBOM: the record warns, and the entry's `notes` names the files (commit a `deno.lock` to cover them) |
 
 **An env that declares `provenance_sbom` off** (`forge.Control {mode =
 "off"}`) turns off the default only: no SBOM is generated from `--image`,
@@ -307,7 +307,7 @@ verdict cannot tell the new release's traffic from the old.
 `--json` prints one object: `project`, `env`, `version`, `commit`, `workloads`
 (name → ref@digest), `ledger` (`hosted` | `machine`), `location`,
 `release_created`, `promoted`, `promotion_id`, `run_url`, `console_url`, and
-`sboms`: one `{workload, digest, status, source, format, referrer, reason}` per recorded
+`sboms`: one `{workload, digest, status, source, format, referrer, reason, notes}` per recorded
 artifact (`status` `ok`, or `unavailable` with the `reason`). The release's
 source SBOM (`--sbom-source`) is the entry whose `workload` is `""`.
 

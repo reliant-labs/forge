@@ -25,6 +25,13 @@
       "description": "AllowMajor reports --allow-major.",
       "type": "boolean"
     },
+    "dry_run": {
+      "description": "DryRun reports --dry-run: Bumps are the commands and edits the patch would make, each requested finding's status is planned (or skipped, or failed when the bump would fail), and nothing was run or written.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "changed": {
       "description": "Changed reports that the patcher changed the tree.",
       "type": "boolean"
@@ -37,7 +44,7 @@
       }
     },
     "bumps": {
-      "description": "Bumps are the version changes applied, one per package per manifest.",
+      "description": "Bumps are the version changes applied (with --dry-run, the ones that would be), one per package per manifest.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Bump"
@@ -136,7 +143,7 @@
           "type": "boolean"
         },
         "commands": {
-          "description": "Commands are the commands run for its manifest, each as argv (every bump of one manifest shares them).",
+          "description": "Commands are the commands run for its manifest, each as argv (every bump of one manifest shares them); with --dry-run, the commands that would run.",
           "type": "array",
           "items": {
             "type": "array",
@@ -287,7 +294,7 @@
           }
         },
         "status": {
-          "description": "Status is fixed, still_present, bumped, failed or skipped.",
+          "description": "Status is fixed, still_present, bumped, failed or skipped; planned in a --dry-run document.",
           "type": "string"
         },
         "reason": {
@@ -336,6 +343,13 @@
           ]
         },
         "skipped": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "planned": {
+          "description": "Planned counts the bumps a --dry-run would make.",
           "type": [
             "integer",
             "null"

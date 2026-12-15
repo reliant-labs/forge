@@ -823,6 +823,13 @@ func TestConnConfigForAddr(t *testing.T) {
 		t.Log("note: pgx defaults are populated by ParseConfig")
 	}
 
+	// A restored database keeps its source's Postgres database, which the
+	// caller names; the Cluster name does not derive it.
+	restored := Database{Namespace: "env-1", Name: "ledger-pit", Instances: 1, PostgresDatabase: "ledger"}
+	if cfg, err := ConnConfigForAddr(restored, creds, "localhost:6543", ""); err != nil || cfg.Database != "ledger" {
+		t.Errorf("restored: %v, db=%v; want the source's database ledger", err, cfg)
+	}
+
 	if cfg, err := ConnConfigForAddr(db, creds, "10.0.0.5:5432", SSLModeRequire); err != nil || cfg.TLSConfig == nil || !cfg.TLSConfig.InsecureSkipVerify {
 		t.Errorf("require: %v %+v", err, cfg)
 	}

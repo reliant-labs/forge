@@ -544,13 +544,14 @@ func recordReleaseIn(ctx context.Context, o releaseRecordOptions, sc recordScope
 	sbomRun := recordSBOMRun{projectDir: sc.projectDir, project: project, env: env,
 		version: version, createdAt: createdAt, declared: declared, plan: sbomPlan}
 	stored := recordReleaseSBOMs(ctx, sbomRun, artifacts, errOut)
-	in.sourceSBOM = recordSourceSBOM(ctx, sbomRun, errOut)
+	var sourceNotes []string
+	in.sourceSBOM, sourceNotes = recordSourceSBOM(ctx, sbomRun, errOut)
 	res, err := recordReleaseInto(ctx, target, in)
 	if err != nil {
 		return res, err
 	}
 	attachRecordReferrers(ctx, target, sbomRun, artifacts, stored, errOut)
-	res.SBOMs = append(sourceSBOMEntry(in.sourceSBOM), recordSBOMEntries(artifacts)...)
+	res.SBOMs = append(sourceSBOMEntry(in.sourceSBOM, sourceNotes), recordSBOMEntries(artifacts)...)
 	return res, nil
 }
 

@@ -292,7 +292,7 @@ func (p *Plan) planDeno(b *plannedBump, result int) {
 
 // applyDeno runs `deno add` for one project's bumps, keeping each import's
 // range operator.
-func applyDeno(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][]string, []string, error) {
+func applyDeno(ctx context.Context, fx effects, bs []*plannedBump) ([][]string, []string, error) {
 	first := bs[0]
 	args := []string{"add"}
 	for _, b := range bs {
@@ -301,7 +301,7 @@ func applyDeno(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][
 	}
 	argv := append([]string{"deno"}, args...)
 	var out bytes.Buffer
-	if err := run(ctx, vulnscan.Command{Path: "deno", Args: args, Dir: first.dir, Stdout: &out, Stderr: &out}); err != nil {
+	if err := fx.mutate(ctx, vulnscan.Command{Path: "deno", Args: args, Dir: first.dir, Stdout: &out, Stderr: &out}); err != nil {
 		return [][]string{argv}, nil, fmt.Errorf("%s: %v\n%s", strings.Join(argv, " "), err, Tail(out.String(), 2000))
 	}
 	return [][]string{argv}, nil, nil

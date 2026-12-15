@@ -319,6 +319,16 @@ false`, a 401 or 403, and any answer naming nobody (another non-2xx, a
   replaces the stored ones (last touch); `attributionTouch: "first"` keeps the
   first for good, for a marketing site attributing acquisition.
 
+  Ad click ids are a consent purpose of their own. `grantAdsConsent()` (each
+  page load, once your consent manager says yes to ad measurement) keeps the
+  visit's `gclid`, `gbraid`, `wbraid` and Meta's `fbc` (`fbclid` is turned into
+  it) under `forge.ad_clicks`, only while attribution runs and never under GPC
+  or DNT. A new click replaces the stored ids (last click). They are on no
+  event: `getAdClicks()` reads them for your own signup handoff to your server
+  (a server-side conversion upload, forge `pkg/conversions`), and
+  `withAttribution(url, { sites })` adds them with `ads=1` only to a link to this
+  host or one of `sites`. `revokeAdsConsent()` erases them.
+
   `enableAttribution({ search })` (from `/telemetry`, deprecated) raises the
   default mode to `full` and grants consent. `search` is the landing URL's
   query string kept from page load, for when a client-side navigation has

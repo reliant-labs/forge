@@ -88,6 +88,11 @@ type Input struct {
 	// environment), or a declared forge.UptimeCheck. Cards draws the Uptime
 	// dashboard only for one.
 	Uptime bool
+	// LLMPriceVerified says the platform's llmprice.TenantTable has
+	// llmprice.ColVerified. The AI cost dashboard (AICost) then calls a
+	// headline figure "estimated, unverified" only while a list price behind
+	// it is not verified; without it, while any list price is behind it.
+	LLMPriceVerified bool
 }
 
 // Dashboards are the built-in product dashboards for in, in the hub's tab

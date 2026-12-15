@@ -532,46 +532,49 @@ func graphComposeEdgesLazy(src string, nodes []*graphNode) (map[string][]string,
 	for _, n := range nodes {
 		isNode[n.Name] = true
 	}
-	for name, fd := range graphComposeMethods(file) {
+	h := newGraphComposeHelpers(file, isNode)
+	for name, fd := range h.methods {
 		x, ok := strings.CutPrefix(name, "new")
 		if !ok || !isNode[x] {
 			continue
 		}
-		recv := ""
-		if len(fd.Recv.List[0].Names) == 1 {
-			recv = fd.Recv.List[0].Names[0].Name
-		}
 		seen := map[string]bool{}
-		called := map[*ast.SelectorExpr]bool{}
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-					called[sel] = true
-				}
-			}
-			return true
-		})
 		lazySeen := map[string]bool{}
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
+		// The constructor's body, then each helper it reaches
+		// (composition_graph_helpers.go): an accessor a helper calls is
+		// the constructor's edge, lazy when the helper is.
+		bodies, _ := h.bodies(fd)
+		for _, b := range bodies {
+			called := map[*ast.SelectorExpr]bool{}
+			ast.Inspect(b.body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+						called[sel] = true
+					}
+				}
 				return true
-			}
-			id, ok := sel.X.(*ast.Ident)
-			if !ok || id.Name != recv || !isNode[sel.Sel.Name] {
+			})
+			ast.Inspect(b.body, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				id, ok := sel.X.(*ast.Ident)
+				if !ok || id.Name != b.recv || !isNode[sel.Sel.Name] {
+					return true
+				}
+				name := sel.Sel.Name
+				switch {
+				case called[sel] && !b.lazy && !seen[name]:
+					seen[name] = true
+					out[x] = append(out[x], name)
+				case (!called[sel] || b.lazy) && !lazySeen[name]:
+					lazySeen[name] = true
+					lazy[x] = append(lazy[x], name)
+				}
 				return true
-			}
-			name := sel.Sel.Name
-			switch {
-			case called[sel] && !seen[name]:
-				seen[name] = true
-				out[x] = append(out[x], name)
-			case !called[sel] && !lazySeen[name]:
-				lazySeen[name] = true
-				lazy[x] = append(lazy[x], name)
-			}
-			return true
-		})
+			})
+		}
 	}
 	// The generated controller manager registers every declared operator.
 	// Its membership is an intrinsic dependency even when a disowned

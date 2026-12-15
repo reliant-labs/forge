@@ -592,6 +592,11 @@ type ServiceHealth struct {
 	// Browser is a frontend's own browser telemetry over both windows, judged
 	// beside the server figures. Nil when the service sent none.
 	Browser *BrowserHealth `json:"browser,omitempty"`
+	// TimeOnly says the after window was judged by time alone, every
+	// version's traffic, because its series carry no version label and the
+	// source opts into that (a Prometheus source's judge_by = "time"): an old
+	// version still serving would be judged as the release.
+	TimeOnly bool `json:"time_only,omitempty"`
 }
 
 // EndpointHealth is one endpoint's before and after.

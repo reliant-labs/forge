@@ -19,9 +19,11 @@ package obsbackend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -104,13 +106,17 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 	if err != nil {
 		return out, err
 	}
+
 	version := subject.Release
-	services, err := p.services(ctx, &out, families, scope, win, th, version)
+	services, versionNotes, err := p.services(ctx, &out, families, scope, win, th, version)
 	if err != nil {
 		return out, err
 	}
 	unanswered := maps.Clone(prometheusUnanswered)
 	alerts, history, why, err := p.alertHistory(ctx, &out, scope, win, th)
+	if errors.Is(err, promread.ErrTooManySeries) {
+		alerts, history, why, err = nil, nil, "too many series", nil
+	}
 	if err != nil {
 		return out, err
 	}
@@ -118,6 +124,9 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 		unanswered[release.HealthAlertFiring] = why
 	}
 	workloads, why, err := p.restarts(ctx, &out, scope, win.After)
+	if errors.Is(err, promread.ErrTooManySeries) {
+		workloads, why, err = nil, "too many series", nil
+	}
 	if err != nil {
 		return out, err
 	}
@@ -132,7 +141,7 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 		AlertHistory: history,
 		Workloads:    workloads,
 		Thresholds:   th,
-		NotEvaluated: prometheusNoLogs,
+		NotEvaluated: append(slices.Clone(prometheusNoLogs), versionNotes...),
 	})
 	// What the source could not judge, each with its reason; one that the
 	// env's fail_on names explicitly holds the verdict (decision 4).
@@ -216,43 +225,68 @@ func (p Prometheus) requestFamilies(ctx context.Context, scope promread.Selector
 	return out, nil
 }
 
+// NotEvaluatedVersion prefixes the not_evaluated entries about a service
+// whose series carry no version label (decision 5).
+const NotEvaluatedVersion = "version:"
+
 // services reads every service's figures over both windows: per service and
 // per endpoint, each endpoint's baseline_window figures, and the release's
 // share of the after window. A service in two families is read from the
-// first.
-func (p Prometheus) services(ctx context.Context, out *HealthResult, families []requestMetric, scope promread.Selector, win releasehealth.Windows, th releasehealth.Thresholds, version string) ([]releasehealth.ServiceHealth, error) {
+// first. notes are the version entries (decision 5): a service whose after
+// window has calls with no version label is, by default, not judged on the
+// unversioned calls (naming the relabel rule), and with judge_by = "time" is
+// judged on every version's calls and marked time-only. Either way its
+// version share is not evaluated: unversioned calls cannot prove a rollout
+// complete.
+func (p Prometheus) services(ctx context.Context, out *HealthResult, families []requestMetric, scope promread.Selector, win releasehealth.Windows, th releasehealth.Thresholds, version string) ([]releasehealth.ServiceHealth, []string, error) {
 	svc := p.serviceLabel()
 	byService := map[string]*releasehealth.ServiceHealth{}
-	var order []string
+	var order, notes []string
 	baselineWin := releasehealth.Range{From: win.Before.To.Add(-th.BaselineWindow), To: win.Before.To}
 	for _, m := range families {
 		before, err := p.red(ctx, out, m, scope, win.Before, "", []string{svc})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		after, err := p.red(ctx, out, m, scope, win.After, version, []string{svc})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		groups := []string{svc, m.endpoint}
 		var beforeEP, afterEP, baselineEP map[string]releasehealth.WindowStats
 		whole := true
-		if m.endpoint != "" {
-			groups := []string{svc, m.endpoint}
-			if beforeEP, err = p.red(ctx, out, m, scope, win.Before, "", groups); err != nil {
-				return nil, err
+		if beforeEP, err = p.red(ctx, out, m, scope, win.Before, "", groups); err == nil {
+			if afterEP, err = p.red(ctx, out, m, scope, win.After, version, groups); err == nil {
+				baselineEP, err = p.red(ctx, out, m, scope, baselineWin, "", groups)
 			}
-			if afterEP, err = p.red(ctx, out, m, scope, win.After, version, groups); err != nil {
-				return nil, err
-			}
-			if baselineEP, err = p.red(ctx, out, m, scope, baselineWin, "", groups); err != nil {
-				return nil, err
-			}
-			whole = len(beforeEP) <= obsquery.MaxREDEndpoints && len(afterEP) <= obsquery.MaxREDEndpoints
 		}
+		switch {
+		case errors.Is(err, promread.ErrTooManySeries):
+			// Too many endpoints to judge one by one: the service-level
+			// figures are judged instead, for both windows alike.
+			whole, err = false, nil
+		case err != nil:
+			return nil, nil, err
+		}
+		whole = whole && len(beforeEP) <= obsquery.MaxREDEndpoints && len(afterEP) <= obsquery.MaxREDEndpoints
 		var shares map[string]*float64
+		var unversioned, versioned map[string]float64
 		if version != "" {
-			if shares, err = p.versionShares(ctx, out, m, scope, win.After, version); err != nil {
-				return nil, err
+			if shares, unversioned, versioned, err = p.versionShares(ctx, out, m, scope, win.After, version); err != nil {
+				return nil, nil, err
+			}
+		}
+		// judge_by = "time": the unversioned services' after window is every
+		// version's.
+		var afterAll, afterAllEP map[string]releasehealth.WindowStats
+		if p.Source.JudgeBy == JudgeByTime && len(unversioned) > 0 {
+			if afterAll, err = p.red(ctx, out, m, scope, win.After, "", []string{svc}); err != nil {
+				return nil, nil, err
+			}
+			if whole {
+				if afterAllEP, err = p.red(ctx, out, m, scope, win.After, "", groups); err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 		names := map[string]bool{}
@@ -262,24 +296,42 @@ func (p Prometheus) services(ctx context.Context, out *HealthResult, families []
 		for k := range after {
 			names[k] = true
 		}
+		for k := range unversioned {
+			names[k] = true
+		}
 		for name := range names {
 			if _, ok := byService[name]; ok {
 				continue // read from a preferred family
 			}
 			s := &releasehealth.ServiceHealth{Service: name, Before: before[name], After: after[name], Signal: releasehealth.SignalMetrics, VersionShare: shares[name]}
+			aEP := afterEP
+			if u := unversioned[name]; u > 0 {
+				s.VersionShare = nil
+				label := fmt.Sprintf("no %s label on %s", p.versionLabel(), m.calls)
+				switch {
+				case p.Source.JudgeBy == JudgeByTime:
+					s.After, s.TimeOnly, aEP = afterAll[name], true, afterAllEP
+					notes = append(notes, fmt.Sprintf("%s %s: judged by time only, not version-scoped (%s; judge_by = \"time\")", NotEvaluatedVersion, name, label))
+				case versioned[name] == 0:
+					notes = append(notes, fmt.Sprintf("%s %s: not evaluated (%s: relabel the pod label app.kubernetes.io/version to %s, or set judge_by = \"time\")", NotEvaluatedVersion, name, label, p.versionLabel()))
+				default:
+					notes = append(notes, fmt.Sprintf("%s %s: version share not evaluated (%.0f%% of its calls carry %s)", NotEvaluatedVersion, name, 100*u/(u+versioned[name]), label))
+				}
+			}
 			if whole {
-				s.Endpoints = endpointsOf(name, beforeEP, afterEP, baselineEP)
+				s.Endpoints = endpointsOf(name, beforeEP, aEP, baselineEP)
 			}
 			byService[name] = s
 			order = append(order, name)
 		}
 	}
 	sort.Strings(order)
+	sort.Strings(notes)
 	services := make([]releasehealth.ServiceHealth, 0, len(order))
 	for _, name := range order {
 		services = append(services, *byService[name])
 	}
-	return services, nil
+	return services, notes, nil
 }
 
 // endpointsOf pairs one service's endpoints across the windows. The maps are
@@ -382,41 +434,47 @@ func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric,
 }
 
 // versionShares is each service's share of the after window's calls served
-// by version, over every version in the same scope. A service with no calls
-// has no share.
-func (p Prometheus) versionShares(ctx context.Context, out *HealthResult, m requestMetric, scope promread.Selector, w releasehealth.Range, version string) (map[string]*float64, error) {
-	shares := map[string]*float64{}
+// by version, over every version in the same scope, and its calls that carry
+// no version label (unversioned) or one (versioned). A service with no
+// versioned calls has no share.
+func (p Prometheus) versionShares(ctx context.Context, out *HealthResult, m requestMetric, scope promread.Selector, w releasehealth.Range, version string) (shares map[string]*float64, unversioned, versioned map[string]float64, err error) {
+	shares, unversioned, versioned = map[string]*float64{}, map[string]float64{}, map[string]float64{}
 	if w.To.Sub(w.From) < time.Second {
-		return shares, nil
+		return shares, unversioned, versioned, nil
 	}
 	svc, ver := p.serviceLabel(), p.versionLabel()
 	by, err := promread.By(svc, ver)
 	if err != nil {
-		return nil, Wrong("%v", err)
+		return nil, nil, nil, Wrong("%v", err)
 	}
 	rng, at := windowArgs(w)
 	rows, err := p.vector(ctx, out, "version share", fmt.Sprintf("sum %s (increase(%s%s))", by, metric(m.calls, scope), rng), at)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	total, target := map[string]float64{}, map[string]float64{}
+	target := map[string]float64{}
 	for _, r := range rows {
 		name := r.labels[svc]
-		if name == "" {
+		if name == "" || r.value <= 0 {
 			continue
 		}
-		total[name] += r.value
-		if r.labels[ver] == version {
+		switch v := r.labels[ver]; v {
+		case "":
+			unversioned[name] += r.value
+		case version:
 			target[name] += r.value
+			versioned[name] += r.value
+		default:
+			versioned[name] += r.value
 		}
 	}
-	for name, t := range total {
+	for name, t := range versioned {
 		if t > 0 {
 			s := target[name] / t
 			shares[name] = &s
 		}
 	}
-	return shares, nil
+	return shares, unversioned, versioned, nil
 }
 
 // restarts reads the container restarts in the env's namespaces over the

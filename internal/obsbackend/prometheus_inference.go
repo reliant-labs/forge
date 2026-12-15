@@ -17,6 +17,7 @@ package obsbackend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -71,10 +72,78 @@ func (p Prometheus) InferenceHealth(ctx context.Context, r releasehealth.Report)
 	if err == nil {
 		var after map[string]releasehealth.InferenceWindow
 		if after, err = p.inferenceWindow(ctx, names, scope, r.After, r.Subject.Release); err == nil {
-			return joinInference(before, after, r.Subject.Release, metrics), ""
+			var timeOnly map[string]bool
+			if timeOnly, err = p.unversionedInference(ctx, names, scope, r, after); err == nil {
+				return joinInference(before, after, r.Subject.Release, metrics, timeOnly), ""
+			}
 		}
 	}
+	if errors.Is(err, promread.ErrTooManySeries) {
+		return nil, releasehealth.NotEvaluatedInference + " not evaluated (too many series)"
+	}
 	return nil, fmt.Sprintf("%s the inference metrics could not be read: %v", releasehealth.NotEvaluatedInference, err)
+}
+
+// unversionedInference applies decision 5 to the inference servers whose
+// after-window series carry no version label, in after (in place): with
+// judge_by = "time" their after figures are every version's (the services
+// returned, time-only); otherwise a server with no versioned series reads
+// every finding unread, naming the label, so each is not evaluated
+// ("inference: inference_ttft: not evaluated (no service_version label on
+// vllm:time_to_first_token_seconds)").
+func (p Prometheus) unversionedInference(ctx context.Context, names map[obsquery.InferenceSLI]string, scope promread.Selector, r releasehealth.Report, after map[string]releasehealth.InferenceWindow) (map[string]bool, error) {
+	if r.Subject.Release == "" || r.After.To.Sub(r.After.From) < time.Second {
+		return nil, nil
+	}
+	svc, ver := p.serviceLabel(), p.versionLabel()
+	by, _ := promread.By(svc)
+	rng, at := windowArgs(r.After)
+	e2e := names[obsquery.InferenceE2E]
+	rows, err := p.vector(ctx, nil, "unversioned inference requests",
+		fmt.Sprintf("sum %s (increase(%s%s))", by, metric(e2e+"_count", scope.With(promread.Eq(ver, ""))), rng), at)
+	if err != nil {
+		return nil, err
+	}
+	var unversioned []string
+	for _, row := range rows {
+		if row.labels[svc] != "" && row.value > 0 {
+			unversioned = append(unversioned, row.labels[svc])
+		}
+	}
+	if len(unversioned) == 0 {
+		return nil, nil
+	}
+	if p.Source.JudgeBy == JudgeByTime {
+		all, err := p.inferenceWindow(ctx, names, scope, r.After, "")
+		if err != nil {
+			return nil, err
+		}
+		timeOnly := map[string]bool{}
+		for _, s := range unversioned {
+			if w, ok := all[s]; ok {
+				after[s], timeOnly[s] = w, true
+			}
+		}
+		return timeOnly, nil
+	}
+	sliMetric := map[string]obsquery.InferenceSLI{
+		release.HealthInferenceTTFT: obsquery.InferenceTTFT, release.HealthInferenceITL: obsquery.InferenceITL,
+		release.HealthInferenceLatency: obsquery.InferenceE2E, release.HealthInferenceErrorRate: obsquery.InferenceFinished,
+		release.HealthInferenceThroughput: obsquery.InferenceGenTokens, release.HealthInferenceKVCache: obsquery.InferenceKVCache,
+	}
+	for _, s := range unversioned {
+		if _, ok := after[s]; ok {
+			continue // its versioned series are judged
+		}
+		unread := map[string]string{}
+		for code, sli := range sliMetric {
+			if n, ok := names[sli]; ok {
+				unread[code] = fmt.Sprintf("no %s label on %s", ver, n)
+			}
+		}
+		after[s] = releasehealth.InferenceWindow{Unread: unread}
+	}
+	return nil, nil
 }
 
 // inferenceWindow reads one window's figures per service. version, when set,
@@ -183,7 +252,7 @@ func (p Prometheus) inferenceWindow(ctx context.Context, names map[obsquery.Infe
 }
 
 // joinInference pairs each service's windows, ordered by service.
-func joinInference(before, after map[string]releasehealth.InferenceWindow, version string, metrics []string) []releasehealth.InferenceHealth {
+func joinInference(before, after map[string]releasehealth.InferenceWindow, version string, metrics []string, timeOnly map[string]bool) []releasehealth.InferenceHealth {
 	names := map[string]bool{}
 	for s := range before {
 		names[s] = true
@@ -198,7 +267,7 @@ func joinInference(before, after map[string]releasehealth.InferenceWindow, versi
 	sort.Strings(svcs)
 	out := make([]releasehealth.InferenceHealth, 0, len(svcs))
 	for _, s := range svcs {
-		h := releasehealth.InferenceHealth{Service: s, Before: before[s], Metrics: metrics}
+		h := releasehealth.InferenceHealth{Service: s, Before: before[s], Metrics: metrics, TimeOnly: timeOnly[s]}
 		if a, ok := after[s]; ok {
 			h.After, h.AfterVersion = a, version
 		}

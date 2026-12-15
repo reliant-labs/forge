@@ -51,6 +51,9 @@ func ticks(from, to time.Time) []time.Time {
 // of calls at or under each bucket bound.
 func (s engineSeed) traffic(scenario, version string, from, to time.Time, perStep, errFrac float64, latency []float64) {
 	labels := map[string]string{"scenario": scenario, "service_name": "api", "service_version": version, "procedure": "/shop.v1.Shop/List"}
+	if version == "" {
+		delete(labels, "service_version") // a plain scrape with no relabel rule
+	}
 	var calls, errs []promtest.Point
 	var hist []promtest.HistogramPoint
 	for i, t := range ticks(from, to) {
@@ -72,6 +75,9 @@ func (s engineSeed) traffic(scenario, version string, from, to time.Time, perSte
 // one request a second, ttft its time to first token.
 func (s engineSeed) inference(scenario, version string, from, to time.Time, ttft float64) {
 	labels := map[string]string{"scenario": scenario, "service_name": "opt", "service_version": version}
+	if version == "" {
+		delete(labels, "service_version")
+	}
 	with := func(k, v string) map[string]string {
 		l := map[string]string{k: v}
 		for a, b := range labels {
@@ -230,6 +236,9 @@ func TestPrometheusBackendAgainstPrometheus(t *testing.T) {
 	s.traffic("flapping", "v2", afterFrom, afterTo, 30, 0.005, fastLatency)
 	s.firing("flapping", "QueueBacklog", p.Add(-25*time.Minute), p.Add(-22*time.Minute))
 	s.firing("flapping", "QueueBacklog", p.Add(-8*time.Minute), p.Add(12*time.Minute))
+	// unversioned: a plain scrape, no service_version label at all.
+	s.traffic("unversioned", "", p.Add(-14*time.Minute), afterTo, 30, 0.005, fastLatency)
+	s.inference("unversioned", "", p.Add(-14*time.Minute), afterTo, 0.2)
 	s.ruler(p.Add(-45*time.Minute), now)
 
 	base := promtest.Start(t, s.Seed)
@@ -374,6 +383,59 @@ func TestPrometheusBackendAgainstPrometheus(t *testing.T) {
 		res, err = engineBackend(base, "pass", p).ReleaseHealth(ctx, req)
 		if err != nil || releasehealth.InconclusiveCode(res.Report) != releasehealth.ReasonSourceNotEvaluated {
 			t.Fatalf("--fail-on browser_errors: %s, %v", res.Report.Verdict, err)
+		}
+	})
+
+	t.Run("series with no version label: not judged by default", func(t *testing.T) {
+		r := judge(t, "unversioned")
+		if len(r.Services) != 1 || r.Services[0].After.Requests != 0 || r.Services[0].VersionShare != nil || r.Services[0].TimeOnly {
+			t.Fatalf("services %+v", r.Services)
+		}
+		if r.Verdict == releasehealth.Pass {
+			t.Fatalf("unversioned traffic passed the release")
+		}
+		want := "version: api: not evaluated (no service_version label on rpc_server_calls_total: relabel the pod label app.kubernetes.io/version to service_version"
+		if !slices.ContainsFunc(r.NotEvaluated, func(e string) bool { return strings.HasPrefix(e, want) }) {
+			t.Errorf("not_evaluated %v lacks %q", r.NotEvaluated, want)
+		}
+		b := engineBackend(base, "unversioned", p)
+		hs, note := b.InferenceHealth(ctx, r)
+		if note != "" || len(hs) != 1 || hs[0].TimeOnly || hs[0].After.Unread[release.HealthInferenceTTFT] != "no service_version label on vllm:time_to_first_token_seconds" {
+			t.Fatalf("inference %+v, note %q", hs, note)
+		}
+		judged := releasehealth.WithInference(r, hs, note, map[string]string{})
+		judged = releasehealth.Rejudge(judged, []string{release.HealthErrorRate, release.HealthInferenceTTFT})
+		judged = releasehealth.WithInference(judged, hs, note, nil)
+		if !slices.Contains(judged.NotEvaluated, "inference: inference_ttft: not evaluated (no service_version label on vllm:time_to_first_token_seconds)") {
+			t.Errorf("not_evaluated %v", judged.NotEvaluated)
+		}
+	})
+
+	t.Run("series with no version label: judge_by = time judges them by the window, marked", func(t *testing.T) {
+		b := engineBackend(base, "unversioned", p)
+		b.Source.JudgeBy = obsbackend.JudgeByTime
+		res, err := b.ReleaseHealth(ctx, engineRequest(now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := res.Report
+		if len(r.Services) != 1 || !r.Services[0].TimeOnly || r.Services[0].After.Requests < 1000 || r.Services[0].VersionShare != nil {
+			t.Fatalf("services %+v", r.Services)
+		}
+		if r.Verdict != releasehealth.Pass {
+			t.Errorf("verdict %s: %v", r.Verdict, r.NotEvaluated)
+		}
+		if !slices.ContainsFunc(r.NotEvaluated, func(e string) bool {
+			return strings.HasPrefix(e, "version: api: judged by time only, not version-scoped (no service_version label on rpc_server_calls_total")
+		}) {
+			t.Errorf("not_evaluated %v", r.NotEvaluated)
+		}
+		hs, note := b.InferenceHealth(ctx, r)
+		if note != "" || len(hs) != 1 || !hs[0].TimeOnly || hs[0].After.Requests < 500 || hs[0].AfterVersion != "v2" {
+			t.Fatalf("inference %+v, note %q", hs, note)
+		}
+		if judged := releasehealth.WithInference(r, hs, note, nil); findingOf(judged, release.HealthInferenceTTFT) != nil || judged.Verdict != releasehealth.Pass {
+			t.Errorf("time-only inference: %s %+v", judged.Verdict, judged.Findings)
 		}
 	})
 

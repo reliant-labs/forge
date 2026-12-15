@@ -851,8 +851,8 @@ func reportKeptBuildFailure(w io.Writer, failures ...error) {
 // hintKeepOnBuildFailure follows the rollback of a run whose compile check
 // failed with the flag that keeps the output instead. A migration that
 // ports hand-written code after generating (connect-go v2) fails exactly
-// here, and the rollback undoes the output it needs; the flag is how to
-// keep it. Only the failures the flag keeps get the hint — a compile
+// here, as does a handler written ahead of the deps method it calls, and
+// the rollback undoes the output they need; the flag is how to keep it. Only the failures the flag keeps get the hint — a compile
 // failure, a root tidy that cannot resolve an import (tidy trips over the
 // same not-yet-ported import first), and a post generate hook that ran and
 // failed (a hook that compiles part of the tree fails first): no other
@@ -868,8 +868,9 @@ func hintKeepOnBuildFailure(w io.Writer, stepErr error) {
 	if !errors.As(stepErr, &ve) && !(errors.As(stepErr, &he) && he.Phase == "post") && !errors.As(stepErr, &te) {
 		return
 	}
-	fmt.Fprintf(w, "   Not expected to compile yet (a migration that ports hand-written code after generating, "+
-		"such as connect-go v2)? `%s generate --keep-on-build-failure` keeps the generated files and reports "+
+	fmt.Fprintf(w, "   Not expected to compile yet (hand-written code written ahead of what it calls, such as a handler "+
+		"calling a deps method its interface does not declare yet, or a migration that ports hand-written code after "+
+		"generating, such as connect-go v2)? `%s generate --keep-on-build-failure` keeps the generated files and reports "+
 		"these errors instead of rolling back.\n", Name())
 }
 
@@ -1775,7 +1776,7 @@ func goBuildValidateFailure(projectDir, errOutput string, runErr error) *validat
 	}
 	fix := goBuildValidateFixHint(errOutput, func(rel string) goSourceOrigin {
 		return goSourceOriginOf(filepath.Join(projectDir, rel))
-	})
+	}, findUndeclaredMethods(projectDir, errOutput))
 	return &validateBuildError{
 		Output: errOutput,
 		err: cliutil.WrapUserErr("forge generate (validate generated code)",
@@ -2033,13 +2034,16 @@ func contractDerivedSource(file string) string {
 //     (compose.go) may hold a line forge injected. Guessing a remedy from
 //     the message ("ensure all referenced types are imported") is what
 //     this replaced: it was wrong for the usual case, a hand-written file
-//     calling something this generate did not emit.
+//     calling something this generate did not emit. Except when that
+//     hand-written error calls a method its own package's interface does
+//     not declare: undeclared (findUndeclaredMethods) names the interface
+//     file to add it in (a forge:deps deps.go), not the caller.
 //
 //  4. No coordinate at all — generic "ensure imports / re-run generate".
 //
 // Extracted from runGoBuildValidate so unit tests can pin the hint
 // selection without spinning up a tmpdir project + a real go build.
-func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSourceOrigin) string {
+func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSourceOrigin, undeclared []undeclaredMethod) string {
 	if errOutput == "" {
 		return "ensure all referenced types are imported and re-run 'forge generate'"
 	}
@@ -2088,6 +2092,11 @@ func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSource
 				"was derived from (the component's Deps and constructor, or internal/app/providers.go) and re-run " +
 				"'forge generate'; if those are correct, this is a forge bug worth reporting. If the line is your " +
 				"own, fix it in place"
+		}
+		// A call to a method the package's own interface lacks is fixed
+		// in the interface's file, not at the call (generate_undeclared_methods.go).
+		if len(undeclared) > 0 && undeclaredMethodErr.MatchString(errs[0]) {
+			return undeclaredMethodsHint(undeclared)
 		}
 		return file + " is hand-written, not generated: fix the compiler error quoted above in it, " +
 			"then re-run 'forge generate'"

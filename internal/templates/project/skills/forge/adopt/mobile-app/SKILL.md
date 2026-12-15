@@ -102,8 +102,11 @@ A TestFlight upload can be forge's: the app is a workload whose
 release and uploads exactly its `.ipa`; an env with no image deploys this
 way. Review, external testing and the store release stay in App Store
 Connect, and a build cannot be un-shipped. Run it on the macOS machine that
-builds. Google Play has no preset yet: bind its upload command as an
-`OnExternal` `deploy` hook. Gate the pipeline on exit codes as well:
+builds. A Google Play upload is the same shape: the `.aab` declared with its
+versionCode as `version_cmd`, bound to `forge.platforms.googleplay.Upload`,
+which uploads exactly the release's bundle with `fastlane supply` to the
+`internal` track by default and leaves promotion to Play Console. Gate the
+pipeline on exit codes as well:
 
 | Before | Command | Blocks on |
 |---|---|---|

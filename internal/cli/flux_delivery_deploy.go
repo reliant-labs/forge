@@ -368,10 +368,13 @@ func fluxDeliveryBundleObjects(f bundle.Fetched, kubeContext string) ([]bundle.R
 
 // beforeRecordFluxDelivery is step 2: re-grant if the preflight decided to,
 // push the bundle where the env's Flux pulls it, then sign it there when the
-// env's policy says so (flux_delivery_signing.go). It returns the gate the
-// promotion records the bundle signature's verdict under, nil when nothing
-// signs this env's bundles.
-func beforeRecordFluxDelivery(ctx context.Context, env string, rel *fluxDeliveryRelease, notice func(string, ...any)) (*release.Gate, error) {
+// env's policy says so (flux_delivery_signing.go). It returns gates, the
+// promotion's gates, with the bundle signature's verdict added when the
+// deploy signs this env's bundles.
+func beforeRecordFluxDelivery(ctx context.Context, env string, rel *fluxDeliveryRelease, gates []release.Gate, notice func(string, ...any)) ([]release.Gate, error) {
+	if err := refuseReservedFluxVerifyGate(env, rel, gates); err != nil {
+		return nil, err
+	}
 	if rel.grants.Regrant {
 		notice("\nGranting env %s's delivery identities what release %s needs (re-running the bootstrap with your credential)\n", env, rel.version)
 		if err := regrantFluxDelivery(ctx, env, rel); err != nil {
@@ -382,7 +385,11 @@ func beforeRecordFluxDelivery(ctx context.Context, env string, rel *fluxDelivery
 	if err := pushFluxDeliveryBundle(ctx, rel); err != nil {
 		return nil, fmt.Errorf("%w\n\nNOTHING WAS RECORDED: env %q's binding did not move", err, env)
 	}
-	return signFluxDeliveryBundle(ctx, env, rel, notice)
+	gate, err := signFluxDeliveryBundle(ctx, env, rel, notice)
+	if err != nil || gate == nil {
+		return gates, err
+	}
+	return append(gates, *gate), nil
 }
 
 // regrantFluxDelivery re-runs the bootstrap chart's install, its grants

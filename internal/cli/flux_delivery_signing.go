@@ -136,25 +136,13 @@ func signFluxDeliveryBundle(ctx context.Context, env string, rel *fluxDeliveryRe
 		return nil, nil
 	}
 	ref := rel.pushTo + "@" + rel.digest
-	verdict, why, signed := publishBundleSignature(ctx, ref, s.policy)
+	why, signed, verdict := publishBundleSignature(ctx, ref, s.policy)
 	if verdict == nil && s.mode == fluxdelivery.VerifyEnforce && s.policy.Key == release.SigningKeyCustomer {
 		if verdict = writeVerifyKey(ctx, rel.fd, s.policy); verdict != nil {
 			why = verdict.Error()
 		}
 	}
-
-	gate := release.Gate{
-		Name: release.FluxVerifyGateName, Status: release.GateStatusPassed,
-		Summary: fmt.Sprintf("bundle %s signed by %s, as env %s's Flux verifies it", shortDigest(rel.digest), s.policy, env),
-		Details: map[string]any{
-			"mode": s.mode, "key": s.policy.Key, "bundle": ref, "signed_now": signed, "outcome": "passed",
-		},
-	}
-	if s.policy.Key == release.SigningKeyCustomer {
-		gate.Details["key_ref"] = s.policy.KeyRef
-	} else {
-		gate.Details["oidc_issuer"], gate.Details["oidc_subject"] = s.policy.OIDCIssuer, s.policy.OIDCSubject
-	}
+	gate := fluxVerifyGate(env, ref, rel.digest, s, signed)
 	if verdict == nil {
 		if signed {
 			notice("Signed release %s's bundle %s with %s\n", rel.version, shortDigest(rel.digest), s.policy)
@@ -164,16 +152,7 @@ func signFluxDeliveryBundle(ctx context.Context, env string, rel *fluxDeliveryRe
 
 	summary := fmt.Sprintf("release %s's bundle %s is not verified under %s: %s", rel.version, shortDigest(rel.digest), s.policy, why)
 	if s.mode == fluxdelivery.VerifyEnforce {
-		detail := fmt.Sprintf("%s's delivery_policy.flux_verify is enforce, so its Flux would refuse this bundle, and %s. "+
-			"Nothing was recorded: env %s's binding did not move", env, summary, env)
-		switch {
-		case errors.Is(verdict, imagesign.ErrInvalidSignature):
-			return nil, &promoteRefusedError{Reason: reasonSignatureInvalid, Detail: detail}
-		case errors.Is(verdict, imagesign.ErrNoSignature):
-			return nil, &promoteRefusedError{Reason: reasonSignatureMissing, Detail: detail}
-		}
-		return nil, undeterminedf("%s. Could not determine is never a pass: retry once the registry (and, keyless, Sigstore) "+
-			"is reachable and the signing key or identity is usable from this machine", detail)
+		return nil, fluxVerifyRefusal(env, summary, verdict)
 	}
 	gate.Status = release.GateStatusFailed
 	if !errors.Is(verdict, imagesign.ErrInvalidSignature) && !errors.Is(verdict, imagesign.ErrNoSignature) {
@@ -185,34 +164,66 @@ func signFluxDeliveryBundle(ctx context.Context, env string, rel *fluxDeliveryRe
 	return &gate, nil
 }
 
+// fluxVerifyGate is the passed flux_verify gate for the bundle at ref.
+func fluxVerifyGate(env, ref, digest string, s *fluxBundleSigning, signed bool) release.Gate {
+	gate := release.Gate{
+		Name: release.FluxVerifyGateName, Status: release.GateStatusPassed,
+		Summary: fmt.Sprintf("bundle %s signed by %s, as env %s's Flux verifies it", shortDigest(digest), s.policy, env),
+		Details: map[string]any{
+			"mode": s.mode, "key": s.policy.Key, "bundle": ref, "signed_now": signed, "outcome": "passed",
+		},
+	}
+	if s.policy.Key == release.SigningKeyCustomer {
+		gate.Details["key_ref"] = s.policy.KeyRef
+	} else {
+		gate.Details["oidc_issuer"], gate.Details["oidc_subject"] = s.policy.OIDCIssuer, s.policy.OIDCSubject
+	}
+	return gate
+}
+
+// fluxVerifyRefusal is an enforcing flux_verify's refusal of a bundle whose
+// verdict is not verified.
+func fluxVerifyRefusal(env, summary string, verdict error) error {
+	detail := fmt.Sprintf("%s's delivery_policy.flux_verify is enforce, so its Flux would refuse this bundle, and %s. "+
+		"Nothing was recorded: env %s's binding did not move", env, summary, env)
+	switch {
+	case errors.Is(verdict, imagesign.ErrInvalidSignature):
+		return &promoteRefusedError{Reason: reasonSignatureInvalid, Detail: detail}
+	case errors.Is(verdict, imagesign.ErrNoSignature):
+		return &promoteRefusedError{Reason: reasonSignatureMissing, Detail: detail}
+	}
+	return undeterminedf("%s. Could not determine is never a pass: retry once the registry (and, keyless, Sigstore) "+
+		"is reachable and the signing key or identity is usable from this machine", detail)
+}
+
 // publishBundleSignature makes ref carry a signature that verifies under p:
-// nil when it already did or now does (signed reports a signature written by
-// this run), else the verdict (imagesign.ErrNoSignature, ErrInvalidSignature,
-// or an error that is no verdict) and why.
-func publishBundleSignature(ctx context.Context, ref string, p imagesign.Policy) (verdict error, why string, signed bool) {
+// a nil verdict when it already did or now does (signed reports a signature
+// written by this run), else the verdict (imagesign.ErrNoSignature,
+// ErrInvalidSignature, or an error that is no verdict) and why.
+func publishBundleSignature(ctx context.Context, ref string, p imagesign.Policy) (why string, signed bool, verdict error) {
 	signer, err := newBundleSigner(ctx)
 	if err != nil {
-		return err, err.Error(), false
+		return err.Error(), false, err
 	}
 	_, err = signer.Verify(ctx, ref, p)
 	if err == nil {
-		return nil, "", false
+		return "", false, nil
 	}
 	if !errors.Is(err, imagesign.ErrNoSignature) && !errors.Is(err, imagesign.ErrInvalidSignature) {
 		// The registry (or Sigstore) did not answer: signing would not
 		// reach it either.
-		return err, err.Error(), false
+		return err.Error(), false, err
 	}
 	if _, serr := signer.SignArtifact(ctx, ref, p); serr != nil {
 		switch {
 		case errors.Is(serr, imagesign.ErrInvalidSignature):
-			return imagesign.ErrInvalidSignature, serr.Error(), false
+			return serr.Error(), false, imagesign.ErrInvalidSignature
 		case errors.Is(err, imagesign.ErrInvalidSignature):
-			return err, err.Error() + "; signing it failed: " + serr.Error(), false
+			return err.Error() + "; signing it failed: " + serr.Error(), false, err
 		}
-		return imagesign.ErrNoSignature, "unsigned, and signing it failed: " + serr.Error(), false
+		return "unsigned, and signing it failed: " + serr.Error(), false, imagesign.ErrNoSignature
 	}
-	return nil, "", true
+	return "", true, nil
 }
 
 // writeVerifyKey writes the customer key's public half where the env's

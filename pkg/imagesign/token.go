@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/observe"
 )
 
 // The environment keyless signing reads its OIDC identity token from.
@@ -74,15 +76,13 @@ func actionsToken(ctx context.Context, requestURL, requestToken, audience string
 	q := u.Query()
 	q.Set("audience", audience)
 	u.RawQuery = q.Encode()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "bearer "+requestToken)
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := observe.NewHTTPClient(observe.HTTPClientOptions{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return "", err
 	}

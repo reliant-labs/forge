@@ -19,14 +19,14 @@ any repo with no `forge.yaml`; `forge project new --in-place` adopts a
 Dockerfile app and detects its migration command). The gaps are the steps a
 real migration takes, in the order a team takes them:
 
-| Step a team takes | Today | Gap |
-|---|---|---|
-| 1. See its errors and deploy regressions | `OTEL_*` variables, `forge obs`, `forge release record` | None. Under-advertised |
-| 2. Lint and analyze its migrations | goose, atlas, flyway, dbmate, golang-migrate, or `tool: custom` | **Prisma, Drizzle, Alembic, Django, Rails, Knex and Sequelize, which most non-Go teams use, are not first-class** |
-| 3. Move compute, keep the database | Deploy the Dockerfile as a hosted workload | **A hosted workload cannot reach an outside Postgres** (outbound is TCP 80/443 only) |
-| 4. Move the database | Managed Postgres exists | **No import**: nothing copies an existing database into managed Postgres, and the managed database is unreachable from outside by design |
-| 5. Keep a Next.js server | `output: standalone` as a workload | No site-with-server shape (see the SSR proposal) |
-| 6. Write new services in forge-native Go beside the old app | Works | None |
+| Step a team takes                                           | Today                                                           | Gap                                                                                                                                      |
+| ----------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. See its errors and deploy regressions                    | `OTEL_*` variables, `forge obs`, `forge release record`         | None. Under-advertised                                                                                                                   |
+| 2. Lint and analyze its migrations                          | goose, atlas, flyway, dbmate, golang-migrate, or `tool: custom` | **Prisma, Drizzle, Alembic, Django, Rails, Knex and Sequelize, which most non-Go teams use, are not first-class**                        |
+| 3. Move compute, keep the database                          | Deploy the Dockerfile as a hosted workload                      | **A hosted workload cannot reach an outside Postgres** (outbound is TCP 80/443 only)                                                     |
+| 4. Move the database                                        | Managed Postgres exists                                         | **No import**: nothing copies an existing database into managed Postgres, and the managed database is unreachable from outside by design |
+| 5. Keep a Next.js server                                    | `output: standalone` as a workload                              | No site-with-server shape (see the SSR proposal)                                                                                         |
+| 6. Write new services in forge-native Go beside the old app | Works                                                           | None                                                                                                                                     |
 
 Steps 3 and 4 are the blockers: a team cannot move its app to Reliant Cloud
 without either keeping its database where it is (blocked by egress) or moving
@@ -40,7 +40,7 @@ it (no import).
 - **A preset** apply and status command (`npx prisma migrate deploy`,
   `alembic upgrade head`, `python manage.py migrate`, `bin/rails db:migrate`,
   …), run with `DATABASE_URL` set, so the shadow database, `forge db migrate
-  up` and deploy-time migrations use the team's own tool unchanged.
+up` and deploy-time migrations use the team's own tool unchanged.
 - **A ledger reader** for the tool's history table (`_prisma_migrations`,
   `drizzle.__drizzle_migrations`, `alembic_version`, `django_migrations`,
   `schema_migrations`, `knex_migrations`, `SequelizeMeta`), so forge can tell

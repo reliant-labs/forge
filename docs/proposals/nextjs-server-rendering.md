@@ -11,9 +11,9 @@ The public docs say Reliant Cloud "hosts frontends as static exports only,
 with no server-side rendering". That is half true:
 
 - **Static export** (`output: static`, the scaffold default) is a hosted
-  *site*: files behind the CDN, `/_api` on the same origin, free tier.
+  _site_: files behind the CDN, `/_api` on the same origin, free tier.
 - **A Next.js server** (`output: standalone`) already runs on Reliant Cloud as
-  a hosted *workload* from its Dockerfile, like any container. What it does
+  a hosted _workload_ from its Dockerfile, like any container. What it does
   not get is the site's shape: it has its own hostname, no CDN in front of its
   hashed assets, and no `/_api` on its origin, so the sign-in cookie and the
   browser's API calls need extra work (a Next.js rewrite to the API's
@@ -36,11 +36,11 @@ cheaper and faster, and stays our default.
 
 ## Options
 
-| Option | Work | What the user gets | Verdict |
-|---|---|---|---|
-| **A. Document and scaffold the standalone workload path** | Small: a guide, a scaffold flag that writes the rewrite for `/_api` to the API and cookie forwarding for server fetches, a lint that catches a standalone frontend bound as a site | SSR on Reliant today, own hostname, no CDN for assets | **Do now.** Unblocks adoption immediately |
-| **B. A site with a server** | Medium (control plane): the site's host routes `/_api/*` to the API (as today), hashed assets and `public/` files to the CDN bucket, and every other path to the frontend's workload. One origin, one cookie, CDN for assets, SSR for pages | The Vercel shape on Reliant, with the release, telemetry and gates forge already gives | **Do when the first customer needs SSR on a custom domain**, or as part of the adoption push. The routing table already exists for `/_api` |
-| **C. Full Vercel parity** (ISR across replicas, edge middleware, image optimization at the edge, per-route caching) | Large | Feature parity with a company whose whole product is this | **No.** Keep the split: a Next.js app that needs this stays on Vercel and calls a forge API on Reliant. Say so plainly |
+| Option                                                                                                              | Work                                                                                                                                                                                                                                        | What the user gets                                                                     | Verdict                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **A. Document and scaffold the standalone workload path**                                                           | Small: a guide, a scaffold flag that writes the rewrite for `/_api` to the API and cookie forwarding for server fetches, a lint that catches a standalone frontend bound as a site                                                          | SSR on Reliant today, own hostname, no CDN for assets                                  | **Do now.** Unblocks adoption immediately                                                                                                  |
+| **B. A site with a server**                                                                                         | Medium (control plane): the site's host routes `/_api/*` to the API (as today), hashed assets and `public/` files to the CDN bucket, and every other path to the frontend's workload. One origin, one cookie, CDN for assets, SSR for pages | The Vercel shape on Reliant, with the release, telemetry and gates forge already gives | **Do when the first customer needs SSR on a custom domain**, or as part of the adoption push. The routing table already exists for `/_api` |
+| **C. Full Vercel parity** (ISR across replicas, edge middleware, image optimization at the edge, per-route caching) | Large                                                                                                                                                                                                                                       | Feature parity with a company whose whole product is this                              | **No.** Keep the split: a Next.js app that needs this stays on Vercel and calls a forge API on Reliant. Say so plainly                     |
 
 ### Option B in more detail
 
@@ -50,11 +50,11 @@ becomes legal and renders two things from one declaration: a static release
 exactly as a static site is) and a workload running `node server.js`. The
 site's host routes:
 
-| Path | Goes to |
-|---|---|
-| `/_api/*`, `/_api/@<name>/*` | the API workload (unchanged) |
-| `/_next/static/*`, files that exist in `public/` | the CDN and bucket (cached a year, hashed) |
-| everything else | the frontend workload (never cached by the CDN unless the response says `public`) |
+| Path                                             | Goes to                                                                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `/_api/*`, `/_api/@<name>/*`                     | the API workload (unchanged)                                                      |
+| `/_next/static/*`, files that exist in `public/` | the CDN and bucket (cached a year, hashed)                                        |
+| everything else                                  | the frontend workload (never cached by the CDN unless the response says `public`) |
 
 ISR and the data cache stay per-replica (Next's default file cache) and are
 documented as such; a shared cache handler can come later. The frontend

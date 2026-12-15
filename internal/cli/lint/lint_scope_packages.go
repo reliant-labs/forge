@@ -217,3 +217,75 @@ func hasGoMod(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "go.mod"))
 	return err == nil
 }
+
+// A scope that names single .go files hands golangci-lint each file's whole
+// package, and every pass — the default one and one per build tag
+// (golangci_build_tags.go) — type-checks and analyzes that package in full.
+// In forge's internal/cli (~2,000 files, ~590k lines, with e2e and
+// integration files) `forge lint --scope internal/cli/<one file>.go` ran
+// three such passes, one after another on a loaded host, for ~10 minutes
+// (forge bug report 8e768a6e); only one of them could report on the file.
+//
+// So a pass runs on a package a scope reaches only through named files when
+// one of those files is in that pass's build and not already in the default
+// build: the default pass for a file the default build compiles, a tag's pass
+// for a file only that tag compiles. A package a scope DIRECTORY reaches
+// keeps every pass, as before. The unscoped run still lints every package
+// under every tag.
+
+// scopedGoFiles returns, for a package directory dir ("./a/b", "." —
+// relative to modDir, as package patterns are), the .go files the scope names
+// in it, and whether a scope directory reaches dir (then the whole package is
+// in scope).
+func (s *lintScope) scopedGoFiles(modDir, dir string) (files []string, wholeDir bool) {
+	if s == nil {
+		return nil, true
+	}
+	for _, p := range s.paths {
+		abs := filepath.Join(s.root, filepath.FromSlash(p))
+		rel, err := filepath.Rel(modDir, abs)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		rel = filepath.ToSlash(rel)
+		fi, err := os.Stat(abs)
+		if err != nil {
+			continue
+		}
+		if fi.IsDir() {
+			if patternReaches("./"+rel+"/...", dir) {
+				return nil, true
+			}
+			continue
+		}
+		if strings.HasSuffix(rel, ".go") && patternReaches("./"+path.Dir(rel), dir) {
+			files = append(files, abs)
+		}
+	}
+	return files, false
+}
+
+// passReaches reports whether a golangci-lint pass whose build is tags (the
+// config's run.build-tags, plus the pass's own tag for a tag pass) must lint
+// package dir for the scope: the scope reaches the whole package, or names a
+// file in it that the pass builds and the default build — configTags — does
+// not already lint. For the default pass tags is configTags and the second
+// condition is dropped.
+func (s *lintScope) passReaches(modDir, dir string, configTags, tags []string, defaultPass bool) bool {
+	files, whole := s.scopedGoFiles(modDir, dir)
+	if whole {
+		return true
+	}
+	inBuild := func(file string, tags []string) bool {
+		ctx := build.Default
+		ctx.BuildTags = tags
+		ok, _ := ctx.MatchFile(filepath.Dir(file), filepath.Base(file))
+		return ok
+	}
+	for _, f := range files {
+		if inBuild(f, tags) && (defaultPass || !inBuild(f, configTags)) {
+			return true
+		}
+	}
+	return false
+}

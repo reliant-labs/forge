@@ -92,6 +92,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/cliutil"
@@ -1183,6 +1184,14 @@ func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
 	// The default pass skips patterns holding only tagged files, which
 	// golangci-lint refuses; their tag's pass below lints them.
 	pkgs, runDefault := defaultPassPackages(rc.moduleDir(), pkgPatterns, configTags)
+	if rc.scope != nil {
+		// A package reached only through named files is linted by the
+		// passes that build one of them (lint_scope_packages.go).
+		pkgs = slices.DeleteFunc(pkgs, func(p string) bool {
+			return !strings.HasSuffix(p, "...") && !rc.scope.passReaches(rc.moduleDir(), p, configTags, configTags, true)
+		})
+		runDefault = runDefault && len(pkgs) > 0
+	}
 	if runDefault {
 		passes = append(passes, golangciGateArgs(rc, pkgs))
 	}
@@ -1196,8 +1205,16 @@ func collectGolangciLintJSON(rc *lintRunCtx) ([]lintJSONFinding, bool) {
 		if inConfig[set.tag] {
 			continue
 		}
-		tags := strings.Join(append(append([]string{}, configTags...), set.tag), ",")
-		passes = append(passes, golangciRunArgs([]string{"--build-tags=" + tags}, set.dirs))
+		tags := append(append([]string{}, configTags...), set.tag)
+		if rc.scope != nil {
+			set.dirs = slices.DeleteFunc(set.dirs, func(d string) bool {
+				return !rc.scope.passReaches(rc.moduleDir(), d, configTags, tags, false)
+			})
+			if len(set.dirs) == 0 {
+				continue
+			}
+		}
+		passes = append(passes, golangciRunArgs([]string{"--build-tags=" + strings.Join(tags, ",")}, set.dirs))
 	}
 	// The passes are independent, so they run at once when the CPU share
 	// allows (golangci_passes.go); their findings merge in this order.

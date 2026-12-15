@@ -52,11 +52,17 @@
 // no option to turn any of that off while replay is on; an app that needs
 // unmasked replay passes its own SDK options.
 //
-// `replaySampleRate` (0..1, default 1) records only that share of SESSIONS. The
-// SDK has no session sampler, so the decision is made here, once, and held in
-// sessionStorage for the tab's session. Replay runs only in the `full`
+// `replaySampleRate` (0..1, default 1) records only that share of SESSIONS.
+// The decision is a function of the RUM session id (sessionSampled in
+// replay-recorder.ts), made by the recorder when it starts and again whenever
+// the session changes, so every page load and tab of one session agree. (It
+// was a draw held in sessionStorage, per TAB, while the session is per
+// browser: a session's tabs disagreed, and its recording began only with the
+// first tab that happened to be sampled.) Replay runs only in the `full`
 // analytics tier (below): it is per-person recording, which the cookieless
-// tiers never do.
+// tiers never do. Nor does it run in a known crawler (crawler.ts): Googlebot's
+// renderer gives every visit the same session id, which made days-long
+// "sessions" of unrelated visits.
 //
 // ── Replay costs the page little ─────────────────────────────────────────
 //
@@ -273,6 +279,7 @@ import {
   captureClicks,
   elementXPath,
 } from "./click-capture.js";
+import { runningInCrawler } from "./crawler.js";
 import {
   type EarlyErrors,
   type HeldError,
@@ -473,8 +480,10 @@ export interface BrowserTelemetryConfig {
   replay?: boolean;
   /**
    * The share of sessions to record when `replay` is true, 0..1. Default 1
-   * (every session). Decided once per session and held in sessionStorage. A
-   * value that is not a number records nothing. An app with its own policy
+   * (every session). Decided per RUM session from its id, so every page load
+   * and tab of one session agree, and a session recorded at one rate is
+   * recorded at any higher one. A value that is not a number records
+   * nothing. An app with its own policy
    * (every session of a new user, a fraction of the rest) computes the rate
    * it wants for this session and passes it here.
    */
@@ -926,11 +935,14 @@ async function start(
       abandon();
       return false;
     }
-    // Replay records a person: only in the full tier, which is also the only
-    // one allowed to keep the sampling decision in sessionStorage.
+    // Replay records a person: only in the full tier. Which of its sessions
+    // are recorded is the recorder's call, by session id (buildSdkOptions
+    // hands it replaySampleRate), so it is never drawn per page here.
     const replay =
       analyticsTier() === "full" &&
-      decideReplay(config, sessionStorageOrNull(), Math.random);
+      config.replay === true &&
+      !replayBlocked() &&
+      clampRate(config.replaySampleRate) > 0;
     // Before init: the SDK reads its session cookie as it starts. In memory
     // below the full tier; on the device in it.
     const rum = keepRumSession();
@@ -1811,9 +1823,10 @@ export function buildSdkOptions(
   pageOrigin: string,
   clientAttributes: Record<string, string> = {},
 ): Record<string, unknown> {
-  // `config.replay` is the FINAL decision here. initBrowserTelemetry resolves
-  // replaySampleRate into it (decideReplay) before calling this.
-  const replay = config.replay === true && !replayPrivacyOptOut();
+  // `config.replay` is the decision for this page (initBrowserTelemetry
+  // resolves the analytics tier into it); which sessions record is the
+  // recorder's, by `replaySampleRate` below.
+  const replay = config.replay === true && !replayBlocked();
   const resourceAttributes: Record<string, string> = { ...clientAttributes };
   if (config.serviceVersion) {
     resourceAttributes["service.version"] = config.serviceVersion;
@@ -1881,6 +1894,8 @@ export function buildSdkOptions(
     // (replay-recorder.ts). Not HyperDX options: the runtime's client reads
     // them (sdk-client.ts).
     replayStart: config.replayStart === "interaction" ? "interaction" : "load",
+    // The share of RUM sessions the recorder records, decided per session id.
+    replaySampleRate: clampRate(config.replaySampleRate),
     replayFlushIntervalMs:
       typeof config.replayFlushIntervalMs === "number" &&
       config.replayFlushIntervalMs > 0
@@ -1963,7 +1978,12 @@ export interface ReplaySampling {
 export const REPLAY_BLOCK_SELECTOR =
   "img, picture, video, audio, iframe, object, embed";
 
-/** Where a replay sampling decision is held for the tab's session. */
+/**
+ * Where decideReplay holds a sampling decision for the tab's session.
+ *
+ * @deprecated initBrowserTelemetry no longer stores a decision: it samples
+ * by RUM session id (see decideReplay).
+ */
 export const REPLAY_SAMPLE_KEY = "forge.replay.sampled";
 
 /** The slice of Storage the sampling decision needs. */
@@ -1976,15 +1996,21 @@ interface DecisionStore {
  * Whether this session records a replay: config.replay, then the sample rate,
  * drawn once and remembered in `store` so a reload (or a route change that
  * re-runs init) never re-rolls into a session that only half-recorded. With no
- * usable store the draw is made each load. Browser DNT/GPC preferences always
- * win over an opt-in or a stored draw; exported for tests.
+ * usable store the draw is made each load. Browser DNT/GPC preferences, and a
+ * known crawler, always win over an opt-in or a stored draw.
+ *
+ * @deprecated initBrowserTelemetry no longer calls it. A draw per tab
+ * disagreed between the tabs and page loads of one RUM session, so the
+ * recorder now decides by the session id itself (sessionSampled in
+ * replay-recorder.ts), with `replaySampleRate` as given. Kept, working, for
+ * callers of v1.
  */
 export function decideReplay(
   config: Pick<BrowserTelemetryConfig, "replay" | "replaySampleRate">,
   store: DecisionStore | null,
   random: () => number,
 ): boolean {
-  if (config.replay !== true || replayPrivacyOptOut()) {
+  if (config.replay !== true || replayBlocked()) {
     return false;
   }
   const rate = clampRate(config.replaySampleRate);
@@ -2017,6 +2043,12 @@ export function decideReplay(
 // ordinary error/trace telemetry. An unreadable preference fails closed.
 function replayPrivacyOptOut(): boolean {
   return browserPrivacyOptOut();
+}
+
+// No replay where the browser's preferences say no, nor in a crawler
+// (crawler.ts): not a person, and one session id for all its visits.
+function replayBlocked(): boolean {
+  return replayPrivacyOptOut() || runningInCrawler();
 }
 
 // Unset is "every session"; anything that is not a number is a bug, and a bug
@@ -2074,14 +2106,6 @@ function localStorageOrNull(): Storage | null {
     return window.localStorage ?? null;
   } catch {
     // Blocked storage throws on access.
-    return null;
-  }
-}
-
-function sessionStorageOrNull(): DecisionStore | null {
-  try {
-    return window.sessionStorage;
-  } catch {
     return null;
   }
 }

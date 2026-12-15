@@ -19,7 +19,8 @@
 //     own chunk, and an app without replay never loads it.
 //   - Records are batched (ReplayBatcher) and flushed every
 //     REPLAY_FLUSH_INTERVAL_MS, within a second once REPLAY_TAIL_MAX_BYTES are
-//     held, and at once when REPLAY_MAX_PENDING_BYTES are.
+//     held, and at once when REPLAY_MAX_PENDING_BYTES are. A full snapshot is
+//     sent the moment it is recorded. A batch never splits an event.
 //   - A batch is encoded as OTLP/JSON (encodeReplayRequest: one native
 //     JSON.stringify) and gzipped with CompressionStream, both in a Worker
 //     (ReplayTransport). Where a Worker cannot run (a CSP without
@@ -28,8 +29,33 @@
 //     JSON goes uncompressed.
 //   - When the page is hidden (`visibilitychange`) or left (`pagehide`), what
 //     is held is sent at once, with fetch keepalive, so it outlives the page.
+//     See "Leaving the page" below for what fits.
 //   - With `start: "interaction"` nothing is loaded or recorded until the
 //     person first interacts, and then only after that frame has painted.
+//   - `sampled` decides per RUM session whether it is recorded, so every page
+//     load and tab of one session agree (sessionSampled: a function of the
+//     session id, not a draw per page).
+//
+// ── Leaving the page ─────────────────────────────────────────────────────
+//
+// A browser lets a page's keepalive requests carry 64 KiB in flight, all
+// together; anything else in flight when the page goes is cancelled. A full
+// snapshot is often several hundred KB of JSON (a few tens gzipped), and a
+// replay cannot play without it, so:
+//
+//   - it is sent at once, gzipped in the Worker, with keepalive when its
+//     gzipped bytes fit what this transport's own keepalive requests leave
+//     of the budget (the Worker is started before rrweb takes it);
+//   - when the page leaves, an event is sent whole or not at all: what is
+//     held goes now, uncompressed, only as whole events that fit the budget
+//     left; a batch still being gzipped is taken over only if it fits whole,
+//     and otherwise keeps encoding and is sent, gzipped and with keepalive,
+//     if the page lives long enough (a navigation usually does; a closed
+//     tab may not). Nothing newer is sent ahead of it, so the snapshot keeps
+//     the budget it needs and no event arrives without the ones before it.
+//
+// Half an event plays nothing and is counted as a replay by the read path, so
+// the transport would rather send no part of an event than some of it.
 //
 // ── What HyperDX's replay player reads ───────────────────────────────────
 //
@@ -73,12 +99,20 @@ export const REPLAY_MAX_PENDING_BYTES = 512 * 1024;
 export const REPLAY_TAIL_MAX_BYTES = 48 * 1024;
 
 /**
- * How soon (ms) a full snapshot is sent once taken. It is most of a session's
- * bytes and the one record a replay cannot play without, so it goes gzipped in
- * the background straight away rather than wait for the interval and risk
- * leaving, uncompressed and best effort, with the page.
+ * How soon (ms) held records are sent once REPLAY_TAIL_MAX_BYTES are held.
+ * A full snapshot no longer waits even this long: it is most of a session's
+ * bytes and the one record a replay cannot play without, so it is sent,
+ * gzipped in the background, the moment it is recorded (see "Leaving the
+ * page" in the header). The name is kept for compatibility.
  */
 export const REPLAY_SNAPSHOT_FLUSH_MS = 1_000;
+
+/**
+ * How often (ms) a recorder whose RUM session is not sampled checks whether
+ * the session has changed to one that is. The SDK itself renews its session
+ * once a minute; this only reads the id it holds.
+ */
+export const REPLAY_SESSION_CHECK_MS = 10_000;
 
 /**
  * The largest record body; a longer event is split into chunks, which the
@@ -111,6 +145,34 @@ export const WORKER_TIMEOUT_MS = 10_000;
 
 /** When recording starts. */
 export type ReplayStart = "load" | "interaction";
+
+/**
+ * Whether the RUM session `sessionId` is in a replay sample of `rate` (0..1):
+ * a function of the id alone (32-bit FNV-1a, as a share of 2^32), so every
+ * page load and tab of one session decide the same, and a session in the
+ * sample at one rate is in it at any higher one. No id records only at
+ * rate 1.
+ */
+export function sessionSampled(
+  sessionId: string | undefined,
+  rate: number,
+): boolean {
+  if (typeof rate !== "number" || Number.isNaN(rate) || rate <= 0) {
+    return false;
+  }
+  if (rate >= 1) {
+    return true;
+  }
+  if (!sessionId) {
+    return false;
+  }
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < sessionId.length; i++) {
+    hash ^= sessionId.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0) / 0x1_0000_0000 < rate;
+}
 
 /** One OTLP log record of the recorder. */
 export interface ReplayRecord {
@@ -214,11 +276,12 @@ self.onmessage = async (e) => {
 // ── Batching ─────────────────────────────────────────────────────────────
 
 /**
- * How a batch leaves. "background": encoded and gzipped off the main thread.
- * "hidden": the same, sent with keepalive, because the page was just hidden
- * and may not come back (a phone backgrounding the app). "leaving": encoded
- * now and sent uncompressed with keepalive, because the page is being
- * unloaded and nothing asynchronous will finish.
+ * How a batch leaves. "background": encoded and gzipped off the main thread,
+ * with keepalive when it fits the budget. "hidden": the same; the page was
+ * just hidden and may not come back (a phone backgrounding the app).
+ * "leaving": the page is being unloaded: whole events that fit the keepalive
+ * budget are sent now, uncompressed; the rest is gzipped and sent if the
+ * page lives long enough (see "Leaving the page" in the header).
  */
 export type FlushMode = "background" | "hidden" | "leaving";
 
@@ -255,8 +318,21 @@ export class ReplayBatcher {
   }
 
   add(record: ReplayRecord): void {
-    this.pending.push(record);
-    this.bytes += record.body.length;
+    this.addAll([record]);
+  }
+
+  /**
+   * Holds one event's records (its chunks) together: the thresholds are
+   * checked once they are all held, so no batch ends inside an event.
+   */
+  addAll(records: ReplayRecord[]): void {
+    if (records.length === 0) {
+      return;
+    }
+    for (const record of records) {
+      this.pending.push(record);
+      this.bytes += record.body.length;
+    }
     if (this.bytes >= this.maxBytes) {
       this.flush("background");
     } else if (this.bytes >= this.tailBytes) {
@@ -345,8 +421,9 @@ type Encoded = { body: BodyInit; gzip: boolean; bytes: number };
 /**
  * Sends batches of records to the logs URL. In the background the batch is
  * encoded and gzipped off the main thread (see the header); when the page is
- * leaving it is encoded now, uncompressed, and sent with keepalive in requests
- * of at most KEEPALIVE_MAX_BYTES, so it outlives the page.
+ * leaving, whole events that fit the keepalive budget are encoded now and
+ * sent uncompressed with keepalive, so they outlive the page, and the rest is
+ * gzipped behind what is already encoding (see "Leaving the page").
  */
 export class ReplayTransport {
   private worker: WorkerLike | null | undefined;
@@ -363,12 +440,19 @@ export class ReplayTransport {
   private closed = false;
   // Set once the page is being unloaded (a "leaving" send): see post().
   private unloading = false;
-  // Batches encoding in the background: taken over by flushInFlight() when
-  // the page is unloaded before they finish.
+  // Batches encoding in the background, oldest first, each with the resource
+  // it was sent with: taken over by flushInFlight() when the page is
+  // unloaded before they finish and they fit the keepalive budget whole.
   private readonly inFlight = new Set<{
     records: ReplayRecord[];
+    resource: Record<string, unknown>;
     taken: boolean;
   }>();
+  // Body bytes of this transport's keepalive requests not yet settled: the
+  // browser's keepalive budget is for requests in flight.
+  private keepaliveInFlight = 0;
+  // Settles once the batch sent last has been posted, or dropped.
+  private lastPosted: Promise<void> = Promise.resolve();
   private readonly doFetch: FetchFn;
 
   constructor(private readonly options: ReplayTransportOptions) {
@@ -382,12 +466,21 @@ export class ReplayTransport {
     if (this.closed || records.length === 0) {
       return;
     }
+    const resource = this.options.resource();
     if (mode === "leaving") {
       this.unloading = true;
-      this.sendNow(records);
+      this.sendLeaving(records, resource);
       return;
     }
-    void this.sendInBackground(records);
+    void this.sendInBackground(records, resource);
+  }
+
+  /**
+   * Starts the encoding Worker now, so the first batch (a full snapshot) is
+   * not also waiting for it to load.
+   */
+  warm(): void {
+    this.ensureWorker();
   }
 
   /** The page came back from the back-forward cache: it lives again. */
@@ -396,19 +489,27 @@ export class ReplayTransport {
   }
 
   /**
-   * The page is being unloaded: every batch still being encoded is sent now,
-   * uncompressed, with keepalive, and its background result is dropped, so
-   * each batch is sent once.
+   * The page is being unloaded: each batch still being encoded, oldest
+   * first, is sent now, uncompressed, with keepalive, if it fits the budget
+   * whole, and its background result is dropped, so each batch is sent once.
+   * The first that does not fit keeps encoding (its gzipped bytes may still
+   * fit, and go if the page lives), and so does every batch after it.
    */
   flushInFlight(): void {
     this.unloading = true;
     for (const batch of this.inFlight) {
-      if (!batch.taken) {
-        batch.taken = true;
-        this.sendNow(batch.records);
+      if (batch.taken) {
+        continue;
       }
+      if (
+        this.fittingPrefix(batch.records, batch.resource) < batch.records.length
+      ) {
+        return;
+      }
+      batch.taken = true;
+      this.inFlight.delete(batch);
+      this.postNow(batch.records, batch.resource);
     }
-    this.inFlight.clear();
   }
 
   /** Nothing is sent from here on, and nothing still encoding is. */
@@ -428,69 +529,114 @@ export class ReplayTransport {
     this.worker = null;
   }
 
-  private sendNow(records: ReplayRecord[]): void {
-    const resource = this.options.resource();
-    // Requests of at most KEEPALIVE_MAX_BYTES, while the keepalive budget
-    // lasts; whatever does not fit goes without keepalive (best effort: it
-    // arrives when the page is only hidden, not when it is gone). A group is
-    // sized by the request it encodes to, exactly: the empty request's UTF-8
-    // bytes, plus each record's own encoded bytes (its body JSON-escaped, as
-    // UTF-8) and a comma between them, since logRecords is one JSON array.
-    // A body's length in characters is not that: escaping and multi-byte
-    // text can double it. Every record fits a request of its own
-    // (MAX_CHUNK_CHARS), so every request is within the cap; only what is
-    // past the page's whole keepalive budget goes without it.
-    const empty = utf8Length(encodeReplayRequest(resource, REPLAY_SCOPE, []));
-    let budget = KEEPALIVE_MAX_BYTES;
-    let group: ReplayRecord[] = [];
-    let groupBytes = empty;
-    const post = () => {
-      if (group.length === 0) {
-        return;
-      }
-      const json = encodeReplayRequest(resource, REPLAY_SCOPE, group);
-      const bytes = utf8Length(json);
-      const keepalive = bytes <= budget;
-      if (keepalive) {
-        budget -= bytes;
-      }
-      this.post({ body: json, gzip: false, bytes }, keepalive);
-      group = [];
-      groupBytes = empty;
-    };
-    for (const record of records) {
-      const size =
-        utf8Length(encodeReplayRequest(resource, REPLAY_SCOPE, [record])) -
-        empty;
-      if (group.length > 0 && groupBytes + 1 + size > KEEPALIVE_MAX_BYTES) {
-        post();
-      }
-      groupBytes += (group.length > 0 ? 1 : 0) + size;
-      group.push(record);
-    }
-    post();
+  private keepaliveBudget(): number {
+    return Math.max(0, KEEPALIVE_MAX_BYTES - this.keepaliveInFlight);
   }
 
-  private async sendInBackground(records: ReplayRecord[]): Promise<void> {
-    const batch = { records, taken: false };
+  // Leaving: whole events that fit the keepalive budget go now, in one
+  // request; the rest is gzipped and sent if the page lives. Behind a batch
+  // still encoding, everything waits its turn: sent ahead, it would spend
+  // the budget that batch (usually the snapshot) needs.
+  private sendLeaving(
+    records: ReplayRecord[],
+    resource: Record<string, unknown>,
+  ): void {
+    let rest = records;
+    if (![...this.inFlight].some((batch) => !batch.taken)) {
+      const fit = this.fittingPrefix(records, resource);
+      if (fit > 0) {
+        this.postNow(records.slice(0, fit), resource);
+        rest = records.slice(fit);
+      }
+    }
+    if (rest.length > 0) {
+      void this.sendInBackground(rest, resource);
+    }
+  }
+
+  /**
+   * How many of `records`, from the first, make whole events whose one
+   * uncompressed request fits the keepalive budget left. Its size is exact:
+   * the empty request's UTF-8 bytes, plus each record's own encoded bytes
+   * (its body JSON-escaped, as UTF-8) and a comma between them, since
+   * logRecords is one JSON array. A body's length in characters is not
+   * that: escaping and multi-byte text can double it.
+   */
+  private fittingPrefix(
+    records: ReplayRecord[],
+    resource: Record<string, unknown>,
+  ): number {
+    const budget = this.keepaliveBudget();
+    const empty = utf8Length(encodeReplayRequest(resource, REPLAY_SCOPE, []));
+    let bytes = empty;
+    let fit = 0;
+    let at = 0;
+    while (at < records.length) {
+      let end = at + 1;
+      while (end < records.length && !startsEvent(records, end)) {
+        end++;
+      }
+      let eventBytes = 0;
+      for (let i = at; i < end; i++) {
+        eventBytes +=
+          utf8Length(
+            encodeReplayRequest(resource, REPLAY_SCOPE, [records[i]!]),
+          ) -
+          empty +
+          (i > 0 ? 1 : 0);
+      }
+      if (bytes + eventBytes > budget) {
+        break;
+      }
+      bytes += eventBytes;
+      fit = end;
+      at = end;
+    }
+    return fit;
+  }
+
+  // One uncompressed keepalive request, sized by fittingPrefix to fit.
+  private postNow(
+    records: ReplayRecord[],
+    resource: Record<string, unknown>,
+  ): void {
+    const json = encodeReplayRequest(resource, REPLAY_SCOPE, records);
+    this.post({ body: json, gzip: false, bytes: utf8Length(json) }, true);
+  }
+
+  private async sendInBackground(
+    records: ReplayRecord[],
+    resource: Record<string, unknown>,
+  ): Promise<void> {
+    const batch = { records, resource, taken: false };
     this.inFlight.add(batch);
-    const resource = this.options.resource();
-    let encoded: Encoded;
+    // Batches are posted in the order they were sent, whichever finishes
+    // encoding first: a small one never spends the keepalive budget ahead
+    // of the snapshot before it.
+    const before = this.lastPosted;
+    let posted = () => {};
+    this.lastPosted = new Promise<void>((resolve) => (posted = resolve));
     try {
-      encoded = await this.encodeInWorker(resource, records);
-    } catch {
-      if (this.closed) {
+      let encoded: Encoded;
+      try {
+        encoded = await this.encodeInWorker(resource, records);
+      } catch {
+        if (this.closed) {
+          return;
+        }
+        encoded = await this.encodeOnMain(resource, records);
+      }
+      await before;
+      this.inFlight.delete(batch);
+      if (this.closed || batch.taken) {
+        // Withdrawn while it was encoding: it never leaves. Taken over by
+        // flushInFlight(): it already left.
         return;
       }
-      encoded = await this.encodeOnMain(resource, records);
+      this.post(encoded, encoded.bytes <= this.keepaliveBudget());
+    } finally {
+      posted();
     }
-    this.inFlight.delete(batch);
-    if (this.closed || batch.taken) {
-      // Withdrawn while it was encoding: it never leaves. Taken over by
-      // flushInFlight(): it already left.
-      return;
-    }
-    this.post(encoded, encoded.bytes <= KEEPALIVE_MAX_BYTES);
   }
 
   private post(encoded: Encoded, keepalive: boolean): void {
@@ -510,8 +656,18 @@ export class ReplayTransport {
       keepalive,
     };
     const sentUnloading = this.unloading;
+    const counted = keepalive ? encoded.bytes : 0;
+    this.keepaliveInFlight += counted;
+    let settled = false;
+    const settle = () => {
+      if (!settled) {
+        settled = true;
+        this.keepaliveInFlight -= counted;
+      }
+    };
     try {
-      this.doFetch(this.options.url, init).catch(() => {
+      this.doFetch(this.options.url, init).then(settle, () => {
+        settle();
         // Over the keepalive budget the browser refuses the request: retry
         // without it, which arrives unless the page is already gone. Never
         // for a request sent or rejected while the page unloads: the browser
@@ -524,6 +680,7 @@ export class ReplayTransport {
         }
       });
     } catch {
+      settle();
       // Telemetry must never break the app.
     }
   }
@@ -631,7 +788,11 @@ export class ReplayTransport {
       return { body: json, gzip: false, bytes: utf8Length(json) };
     }
     try {
-      const yieldNow = this.options.yieldToMain ?? defaultYield;
+      // A page being unloaded has no input left to answer: gzip straight
+      // through, so the batch is ready while the page still runs.
+      const yieldNow = this.unloading
+        ? () => Promise.resolve()
+        : (this.options.yieldToMain ?? defaultYield);
       const bytes = new TextEncoder().encode(json);
       const stream = new CompressionStream("gzip");
       const out = new Response(stream.readable).arrayBuffer();
@@ -678,6 +839,17 @@ function defaultYield(): Promise<void> {
     return scheduler.yield().catch(() => {});
   }
   return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// Whether records[i] begins an event rather than continuing the one before:
+// an event's chunks are consecutive, numbered from 1, under one rr-web.event.
+function startsEvent(records: ReplayRecord[], i: number): boolean {
+  const record = records[i]!.attributes;
+  const previous = records[i - 1]!.attributes;
+  return (
+    record["rr-web.chunk"] === 1 ||
+    record["rr-web.event"] !== previous["rr-web.event"]
+  );
 }
 
 function utf8Length(s: string): number {
@@ -849,6 +1021,14 @@ export interface ReplayRecorderOptions {
   resource(): Record<string, unknown>;
   /** The RUM session id now. A change takes a full snapshot. */
   sessionId(): string | undefined;
+  /**
+   * Whether a RUM session is recorded: asked before recording starts and
+   * again whenever the session changes, so the decision is the session's,
+   * not the page's. Default: every session. initBrowserTelemetry passes
+   * sessionSampled at its replaySampleRate. A session not recorded loads no
+   * rrweb; the recorder starts if the page's session changes to one that is.
+   */
+  sampled?: (sessionId: string | undefined) => boolean;
   /** The `rum.rr-web` tracer, for `record init` and rate-limit warnings. */
   tracer?: Tracer;
   start?: ReplayStart;
@@ -857,15 +1037,19 @@ export interface ReplayRecorderOptions {
   /** Test seams. */
   loadRecord?: () => Promise<RrwebRecord>;
   transport?: Pick<ReplayTransport, "send" | "close"> &
-    Partial<Pick<ReplayTransport, "flushInFlight" | "restored">>;
+    Partial<Pick<ReplayTransport, "flushInFlight" | "restored" | "warm">>;
   now?: () => number;
 }
 
 /** A recorder initBrowserTelemetry starts, and stops for good on withdrawal. */
 export interface ReplayRecorder {
-  /** Resolves once rrweb is recording, or never started (false). */
+  /**
+   * Resolves once rrweb is recording (true), or when it did not start
+   * (false): it could not, it was stopped first, or the session is not
+   * sampled (it may still start later, if the session changes).
+   */
   readonly started: Promise<boolean>;
-  /** Sends what is held now, as when the page is hidden. */
+  /** Sends what is held now, as when the page is left. */
   flush(): void;
   /** Final: see "Withdrawal" in the header. */
   stop(): void;
@@ -881,39 +1065,67 @@ export function startReplayRecorder(
   options: ReplayRecorderOptions,
 ): ReplayRecorder {
   const now = options.now ?? Date.now;
+  // The session the held records were recorded in. A batch carries it as
+  // its `rum.sessionId`, whatever the SDK's session is by the time the batch
+  // is sent: a session that changed is flushed first, under its own id.
+  let recordingSession: string | undefined;
   const transport =
     options.transport ??
     new ReplayTransport({
       url: options.url,
       apiKey: options.apiKey,
-      resource: options.resource,
+      resource: () => {
+        const resource = options.resource();
+        return recordingSession === undefined
+          ? resource
+          : { ...resource, "rum.sessionId": recordingSession };
+      },
     });
   const batcher = new ReplayBatcher({
     flushIntervalMs: options.flushIntervalMs,
     send: (records, mode) => transport.send(records, mode),
   });
+  const inSample = (session: string | undefined): boolean => {
+    try {
+      return options.sampled ? options.sampled(session) : true;
+    } catch {
+      return false;
+    }
+  };
+  const hidden = () => typeof document !== "undefined" && document.hidden;
   let stopped = false;
+  let rrweb: RrwebRecord | undefined;
   let stopRecording: (() => void) | undefined;
   let limiter: MutationRateLimiter | undefined;
   let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+  // Each recording (one rrweb record() call) is a generation: an emit from
+  // one that was paused is ignored.
+  let generation = 0;
+  // The session last seen, recorded or not: a change is re-decided.
+  let lastSession: string | undefined;
+  let sessionStart = 0;
+  let eventCounter = 1;
+  let logCounter = 1;
+  let watchTimer: ReturnType<typeof setInterval> | undefined;
   const undo: Array<() => void> = [];
 
-  // Unloaded: what is held, and what is still encoding, goes now.
+  // Unloaded: what is still encoding, then what is held, goes now.
   const leave = () => {
     if (!stopped) {
-      batcher.flush("leaving");
       transport.flushInFlight?.();
+      batcher.flush("leaving");
     }
   };
   // Hidden: what is held goes, gzipped, with keepalive. If the page is being
   // unloaded, pagehide follows and takes over whatever has not finished.
   const onVisibility = () => {
-    if (
-      !stopped &&
-      typeof document !== "undefined" &&
-      document.visibilityState === "hidden"
-    ) {
+    if (stopped || typeof document === "undefined") {
+      return;
+    }
+    if (document.visibilityState === "hidden") {
       batcher.flush("hidden");
+    } else if (watchTimer !== undefined) {
+      checkSession();
     }
   };
   if (
@@ -939,26 +1151,86 @@ export function startReplayRecorder(
     undo.push(() => window.removeEventListener?.("pageshow", back));
   }
 
-  const begin = async (): Promise<boolean> => {
-    let record: RrwebRecord;
-    try {
-      record = await (options.loadRecord ?? loadRrwebRecord)();
-    } catch (err) {
-      if (options.debug) {
-        console.debug("[telemetry] replay recorder did not load:", err);
+  // Not recording: watch for the session to change to one that is sampled.
+  const watch = () => {
+    if (watchTimer === undefined && !stopped) {
+      watchTimer = setInterval(checkSession, REPLAY_SESSION_CHECK_MS);
+    }
+  };
+  const unwatch = () => {
+    clearInterval(watchTimer);
+    watchTimer = undefined;
+  };
+  const checkSession = () => {
+    if (stopped || hidden()) {
+      return;
+    }
+    const session = options.sessionId();
+    if (session === lastSession) {
+      return;
+    }
+    lastSession = session;
+    if (inSample(session)) {
+      unwatch();
+      void record();
+    }
+  };
+
+  // Recording stops until a sampled session: rrweb stops (after this task:
+  // it may be rrweb's own emit that found the change), the rest waits.
+  const pause = () => {
+    generation++;
+    clearTimeout(snapshotTimer);
+    limiter?.stop();
+    limiter = undefined;
+    const stop = stopRecording;
+    stopRecording = undefined;
+    setTimeout(() => {
+      try {
+        stop?.();
+      } catch {
+        // Telemetry must never break the app.
       }
+    }, 0);
+    watch();
+  };
+
+  const begin = async (): Promise<boolean> => {
+    lastSession = options.sessionId();
+    if (!inSample(lastSession)) {
+      watch();
       return false;
+    }
+    return record();
+  };
+
+  const record = async (): Promise<boolean> => {
+    if (!rrweb) {
+      try {
+        rrweb = await (options.loadRecord ?? loadRrwebRecord)();
+      } catch (err) {
+        if (options.debug) {
+          console.debug("[telemetry] replay recorder did not load:", err);
+        }
+        return false;
+      }
     }
     if (stopped) {
       return false;
     }
+    const rr = rrweb;
+    const gen = ++generation;
+    // Before rrweb takes its snapshot: the snapshot is not also waiting
+    // for the Worker to load.
+    transport.warm?.();
     const tracer = options.tracer;
     tracer?.startSpan("record init").end();
-    let lastSession = options.sessionId();
-    let sessionStart = now();
-    let eventCounter = 1;
-    let logCounter = 1;
-    limiter = new MutationRateLimiter(record.mirror, {
+    lastSession = options.sessionId();
+    recordingSession = lastSession;
+    sessionStart = now();
+    eventCounter = 1;
+    logCounter = 1;
+    const rateLimiter = new MutationRateLimiter(rr.mirror, {
       onBlockedNode: (id, node) => {
         const at = now();
         const span = tracer?.startSpan("console.warn", { startTime: at });
@@ -974,12 +1246,13 @@ export function startReplayRecorder(
         }
         clearTimeout(snapshotTimer);
         snapshotTimer = setTimeout(() => {
-          if (!stopped) {
-            record.takeFullSnapshot();
+          if (!stopped && gen === generation) {
+            rr.takeFullSnapshot();
           }
         }, 1000);
       },
     });
+    limiter = rateLimiter;
     // A new session's events wait here until its full snapshot is recorded:
     // a replay cannot play an incremental event before its baseline. rrweb
     // 2.x emits the snapshot synchronously, back through emit, so this holds
@@ -997,24 +1270,34 @@ export function startReplayRecorder(
       }
     };
     const emit = (source: RrwebEvent) => {
-      if (stopped) {
+      if (stopped || gen !== generation) {
         return;
       }
       try {
         const session = options.sessionId();
         if (session !== lastSession) {
-          if (typeof document !== "undefined" && document.hidden) {
+          if (hidden()) {
             return;
           }
+          // What is held was recorded in the session before: it goes now,
+          // under that session's id.
+          batcher.flush("background");
           lastSession = session;
+          held = null;
+          clearTimeout(heldTimer);
+          if (!inSample(session)) {
+            recordingSession = undefined;
+            pause();
+            return;
+          }
+          recordingSession = session;
           sessionStart = now();
           eventCounter = 1;
           logCounter = 1;
           held = [source];
-          clearTimeout(heldTimer);
           heldTimer = setTimeout(release, SNAPSHOT_WAIT_MS);
           try {
-            record.takeFullSnapshot();
+            rr.takeFullSnapshot();
           } catch {
             release();
           }
@@ -1034,21 +1317,22 @@ export function startReplayRecorder(
     };
     const add = (source: RrwebEvent) => {
       try {
-        if (stopped) {
+        if (stopped || gen !== generation) {
           return;
         }
         if (source.timestamp > sessionStart + MAX_RECORDING_MS) {
           return;
         }
-        const event = limiter?.throttle(source);
+        const event = rateLimiter.throttle(source);
         if (!event) {
           return;
         }
         const eventIndex = eventCounter++;
         const json = limitMessageSize(JSON.stringify(event));
         const total = Math.max(1, Math.ceil(json.length / MAX_CHUNK_CHARS));
+        const records: ReplayRecord[] = [];
         for (let i = 0; i < total; i++) {
-          batcher.add({
+          records.push({
             time: event.timestamp,
             body: json.slice(i * MAX_CHUNK_CHARS, (i + 1) * MAX_CHUNK_CHARS),
             attributes: {
@@ -1059,8 +1343,10 @@ export function startReplayRecorder(
             },
           });
         }
+        batcher.addAll(records);
         if (event.type === FULL_SNAPSHOT) {
-          batcher.flushWithin(REPLAY_SNAPSHOT_FLUSH_MS);
+          // At once: see "Leaving the page" in the header.
+          batcher.flush("background");
         }
       } catch {
         // Telemetry must never break the app.
@@ -1068,7 +1354,7 @@ export function startReplayRecorder(
     };
     try {
       stopRecording =
-        record({
+        rr({
           maskAllInputs: true,
           maskTextSelector: "*",
           ...options.rrweb,
@@ -1078,7 +1364,7 @@ export function startReplayRecorder(
       if (options.debug) {
         console.debug("[telemetry] replay recorder did not start:", err);
       }
-      limiter.stop();
+      rateLimiter.stop();
       return false;
     }
     if (stopped) {
@@ -1138,6 +1424,7 @@ export function startReplayRecorder(
       batcher.drop();
       transport.close();
       clearTimeout(snapshotTimer);
+      unwatch();
       limiter?.stop();
       try {
         stopRecording?.();

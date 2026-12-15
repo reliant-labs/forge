@@ -17,7 +17,8 @@
 // chart ([Charts]). Never a second
 // DCGM exporter beside one that runs (two break each other's profiling
 // counters); never an upgrade or reconfiguration of what forge did not
-// install; never KubeRay.
+// install; KubeRay (adopt-only by policy) only where Ray objects exist that
+// no operator reconciles, and always with a reason.
 //
 // # Rules evaluated from a snapshot alone
 //

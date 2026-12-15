@@ -190,10 +190,12 @@ func TestResolveGitPinFetchFailureNamesThePin(t *testing.T) {
 // moves the ref rather than a go.mod require.
 func TestResolveGitPinRefusesForgeSkew(t *testing.T) {
 	t.Setenv(forgecompat.SkewOverrideEnv, "")
+	t.Setenv(forgecompat.ImportSkewOverrideEnv, "")
 	projectDir, kclRoot := gitImporter(t, pinA, `repo = "`+infraRepo+`", ref = "v1.4.0"`)
 	sources := testSources(t, projectDir, &infraFetcher{files: producerFiles("unused", pinB), commit: infraCommit}, nil)
 	_, _, err := resolveGit(t, kclRoot, sources)
-	wantErr(t, err, "version skew", pinA, pinB, "move `ref` (and `commit`) of [forge_projects] infra")
+	wantErr(t, err, "version skew", pinA, pinB, "move `ref` (and `commit`) of [forge_projects] infra",
+		forgecompat.ImportSkewOverrideEnv+"=1")
 }
 
 // The imported repository must be a forge project — its forge.yaml may sit

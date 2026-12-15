@@ -4857,11 +4857,13 @@ _otel_endpoint_declared = lambda f: Frontend -> bool {
 #   IDENTIFY_USER        "false" only; unset means the signed-in user is stamped
 #   RPC_FORENSICS        "false" only; unset means a failed RPC's span carries
 #                        its redacted request shape
-#   ANALYTICS_MODE       telemetry.analytics.mode, only when it is not the
-#                        default "identified" and browser telemetry is not
-#                        off; unset means identified
+#   ANALYTICS_MODE       telemetry.analytics.mode capped at the env's
+#                        Observability.analytics.mode, only when it is not
+#                        the default "identified" and browser telemetry is
+#                        not off; unset means identified
 _telemetry_runtime_config = lambda f: Frontend, bundle: Bundle -> {str:str} {
     _t = f.telemetry
+    _analytics_mode = _capped_analytics_mode(_t.analytics.mode if _t and _t.analytics else "identified", _env_analytics_mode(bundle))
     assert not _frontend_replay_on(f) or not _frontend_hosted(f) or bundle.observability, \
         "Frontend '${f.name}' sets telemetry.replay = True, but this environment declares no `observability`: the platform keeps replay events only for an env whose observability policy opts in to replay. Declare `observability = forge.Observability {...}` in this env (telemetry.replay then opts it in)."
     ({OTEL_ENDPOINT = _HOSTED_OTEL_PATH} if _frontend_hosted(f) and not _otel_endpoint_declared(f) and not _obs_browser_off(bundle) else {}) \
@@ -4871,7 +4873,7 @@ _telemetry_runtime_config = lambda f: Frontend, bundle: Bundle -> {str:str} {
         | ({PAGE_VIEWS = "false"} if _t and not _t.page_views else {}) \
         | ({IDENTIFY_USER = "false"} if _t and not _t.identify_user else {}) \
         | ({RPC_FORENSICS = "false"} if _t and not _t.rpc_forensics else {}) \
-        | ({ANALYTICS_MODE = _t.analytics.mode} if _t and _t.analytics and _t.analytics.mode != "identified" and not _obs_browser_off(bundle) else {})
+        | ({ANALYTICS_MODE = _analytics_mode} if _analytics_mode != "identified" and not _obs_browser_off(bundle) else {})
 }
 
 # The framework's build/dev variable for the browser ingest path.
@@ -5301,8 +5303,23 @@ _render_project_analytics = lambda a: ProjectAnalytics -> any {
             "group_by": c.group_by
         } for c in a.counts]
     } | ({"not_activity": a.not_activity} if a.not_activity else {}) | ({"exclude_users_with": a.exclude_users_with} if a.exclude_users_with else {}) \
-      | ({"exclude_user_ids": a.exclude_user_ids} if a.exclude_user_ids else {})
+      | ({"exclude_user_ids": a.exclude_user_ids} if a.exclude_user_ids else {}) \
+      | ({"mode": a.mode} if a.mode != "identified" else {}) | ({"properties": a.properties} if a.properties else {})
 }
+
+# The env's product-analytics ceiling (ProjectAnalytics.mode): "identified"
+# when it declares none.
+_env_analytics_mode = lambda b: Bundle -> str {
+    b.observability.analytics.mode if b.observability and b.observability.analytics else "identified"
+}
+
+# A frontend's analytics mode capped at the env's: an "off" or "aggregate"
+# env lowers every frontend to it; "identified" and "full" cap nothing (full
+# is a browser-only upgrade the server stores as identified).
+_capped_analytics_mode = lambda fmode: str, emode: str -> str {
+    emode if emode in ["off", "aggregate"] and _ANALYTICS_RANK[emode] < _ANALYTICS_RANK[fmode] else fmode
+}
+_ANALYTICS_RANK = {"off": 0, "aggregate": 1, "identified": 2, "full": 3}
 
 # Render an Analytics to its stable dict form. `activation` and
 # `activation_window` render null when unset, so forge generate, which merges

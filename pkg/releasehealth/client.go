@@ -13,8 +13,9 @@ package releasehealth
 //     CrashFreeSessionsMin;
 //   - crash_free_users: the share of its users with no crash is below
 //     CrashFreeUsersMin (when set and the telemetry names users);
-//   - crash_free_exits: with no session telemetry, MetricKit's share of exits
-//     that were no crash is below CrashFreeSessionsMin;
+//   - crash_free_exits: MetricKit's share of exits that were no crash is below
+//     CrashFreeSessionsMin (judged beside the sessions, each with its own
+//     min_sessions);
 //   - crash_free_drop: its crash-free rate is more than MaxDrop below the
 //     previous build's, when both have MinSessions.
 //
@@ -23,7 +24,10 @@ package releasehealth
 // more of it. No session telemetry and no MetricKit exits at all is
 // ReasonNoClientTelemetry.
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // The client check's finding codes. They are not release.HealthFindings: a
 // release's recorded fail_on never names them, and every one fails the build.
@@ -91,16 +95,18 @@ type ClientFigures struct {
 	Exits, CrashExits         float64
 }
 
-// crashFree is the build's crash-free rate and the count it is over: from
-// sessions when it has any, else from MetricKit's exits. source names which.
-func (f ClientFigures) crashFree() (rate, over float64, source string) {
+// rates are the build's crash-free rates by source: from sessions, and from
+// MetricKit's exits, each with the count it is over (0 when it has none).
+func (f ClientFigures) rates() (sessions, sessionsOver, exits, exitsOver float64) {
 	if f.Sessions > 0 {
-		return 1 - min(float64(f.CrashedSessions), float64(f.Sessions))/float64(f.Sessions), float64(f.Sessions), "sessions"
+		sessionsOver = float64(f.Sessions)
+		sessions = 1 - min(float64(f.CrashedSessions), sessionsOver)/sessionsOver
 	}
 	if f.Exits > 0 {
-		return 1 - min(f.CrashExits, f.Exits)/f.Exits, f.Exits, "exits"
+		exitsOver = f.Exits
+		exits = 1 - min(f.CrashExits, f.Exits)/f.Exits
 	}
-	return 0, 0, ""
+	return sessions, sessionsOver, exits, exitsOver
 }
 
 // ClientReport is a judged build.
@@ -113,43 +119,56 @@ type ClientReport struct {
 }
 
 // JudgeClient judges build against p, and against previous (the build before
-// it; nil when there is none).
+// it; nil when there is none). Sessions and MetricKit's exits are judged each
+// on its own when it has min_sessions: a crash MetricKit reports (a day later,
+// with no session) never marks a session crashed, so an iOS app reporting its
+// crashes only through MetricKit shows crash-free sessions it does not have,
+// and its exits are what catch it.
 func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) ClientReport {
 	r := ClientReport{Findings: []Finding{}}
-	rate, over, source := build.crashFree()
+	sessions, sessionsOver, exits, exitsOver := build.rates()
+	need := float64(p.MinSessions)
 	switch {
-	case source == "":
+	case sessionsOver == 0 && exitsOver == 0:
 		r.Verdict, r.ReasonCode = Inconclusive, ReasonNoClientTelemetry
 		r.Reason = fmt.Sprintf("build %s sent no session telemetry (session.id) and no MetricKit exits: nothing to judge it by", build.Build)
 		return r
-	case over < float64(p.MinSessions):
+	case sessionsOver < need && exitsOver < need:
 		r.Verdict, r.ReasonCode = Inconclusive, ReasonLowAdoption
-		r.Reason = fmt.Sprintf("build %s has %.0f %s, below min_sessions %d: check again as adoption grows", build.Build, over, source, p.MinSessions)
+		r.Reason = fmt.Sprintf("build %s has %.0f sessions and %.0f MetricKit exits, below min_sessions %d: check again as adoption grows", build.Build, sessionsOver, exitsOver, p.MinSessions)
 		return r
 	}
 	fail := func(code string, value, threshold float64, msg string) {
 		r.Findings = append(r.Findings, Finding{Code: code, Ref: build.Build, Value: value, Threshold: threshold, Policy: PolicyFail, Message: msg})
 	}
-	if source == "sessions" && rate < p.CrashFreeSessionsMin {
-		fail(ClientCrashFreeSessions, rate, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %d sessions were crash-free, below %s",
-			build.Build, clientPct(rate), build.Sessions, clientPct(p.CrashFreeSessionsMin)))
+	if sessionsOver >= need && sessions < p.CrashFreeSessionsMin {
+		fail(ClientCrashFreeSessions, sessions, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %d sessions were crash-free, below %s",
+			build.Build, clientPct(sessions), build.Sessions, clientPct(p.CrashFreeSessionsMin)))
 	}
-	if source == "exits" && rate < p.CrashFreeSessionsMin {
-		fail(ClientCrashFreeExits, rate, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %.0f MetricKit exits were no crash, below %s",
-			build.Build, clientPct(rate), build.Exits, clientPct(p.CrashFreeSessionsMin)))
+	if exitsOver >= need && exits < p.CrashFreeSessionsMin {
+		fail(ClientCrashFreeExits, exits, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %.0f MetricKit exits were no crash, below %s",
+			build.Build, clientPct(exits), build.Exits, clientPct(p.CrashFreeSessionsMin)))
 	}
 	if p.CrashFreeUsersMin > 0 && build.Users >= uint64(p.MinSessions) {
-		users := 1 - min(float64(build.CrashedUsers), float64(build.Users))/float64(build.Users)
+		users := 1 - math.Min(float64(build.CrashedUsers), float64(build.Users))/float64(build.Users)
 		if users < p.CrashFreeUsersMin {
 			fail(ClientCrashFreeUsers, users, p.CrashFreeUsersMin, fmt.Sprintf("build %s: %s of %d users were crash-free, below %s",
 				build.Build, clientPct(users), build.Users, clientPct(p.CrashFreeUsersMin)))
 		}
 	}
 	if previous != nil && p.MaxDrop > 0 {
-		prev, prevOver, prevSource := previous.crashFree()
-		if prevSource == source && prevOver >= float64(p.MinSessions) && prev-rate > p.MaxDrop {
-			fail(ClientCrashFreeDrop, prev-rate, p.MaxDrop, fmt.Sprintf("build %s: crash-free %s fell from %s (build %s) to %s, more than %s",
-				build.Build, source, clientPct(prev), previous.Build, clientPct(rate), clientPct(p.MaxDrop)))
+		prevSessions, prevSessionsOver, prevExits, prevExitsOver := previous.rates()
+		drop := func(source string, prev, now float64) {
+			if prev-now > p.MaxDrop {
+				fail(ClientCrashFreeDrop, prev-now, p.MaxDrop, fmt.Sprintf("build %s: crash-free %s fell from %s (build %s) to %s, more than %s",
+					build.Build, source, clientPct(prev), previous.Build, clientPct(now), clientPct(p.MaxDrop)))
+			}
+		}
+		switch {
+		case sessionsOver >= need && prevSessionsOver >= need:
+			drop("sessions", prevSessions, sessions)
+		case exitsOver >= need && prevExitsOver >= need:
+			drop("exits", prevExits, exits)
 		}
 	}
 	r.Verdict = Pass

@@ -269,8 +269,8 @@ Exit status:
 A MOBILE APP's build (--client <app>, a forge.ClientApp) has no promotion: a
 store rollout reaches users over days, beside the old build. It is judged by
 its adoption over --window (default 7d, ending now, at most 30d): its
-crash-free sessions (or MetricKit's crash-free exits with no session
-telemetry) and users against the app's release_health, and its crash-free
+crash-free sessions, MetricKit's crash-free exits (iOS; each judged when it
+has min_sessions) and users against the app's release_health, and its crash-free
 rate against the build before it (findings crash_free_sessions,
 crash_free_users, crash_free_exits, crash_free_drop; all fail). --build picks
 the build (default: the newest seen); --threshold crash_free_sessions_min=,

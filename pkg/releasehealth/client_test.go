@@ -32,7 +32,10 @@ func TestJudgeClient(t *testing.T) {
 		"too few users are not judged": {ClientPolicy{CrashFreeSessionsMin: 0.9, CrashFreeUsersMin: 0.99, MinSessions: 100}, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 30, Users: 20, CrashedUsers: 10}, nil, Pass, "", nil},
 		"MetricKit exits without sessions": {p, ClientFigures{Build: "410", Exits: 2000, CrashExits: 60}, nil, Fail, "",
 			[]string{ClientCrashFreeExits}},
-		"sessions are not compared with exits": {p, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 9}, &ClientFigures{Build: "411", Exits: 5000}, Pass, "", nil},
+		"MetricKit catches the crashes sessions miss": {p, ClientFigures{Build: "412", Sessions: 1000, Exits: 2000, CrashExits: 60}, nil, Fail, "",
+			[]string{ClientCrashFreeExits}},
+		"exits below min_sessions are not judged": {p, ClientFigures{Build: "412", Sessions: 1000, Exits: 50, CrashExits: 40}, nil, Pass, "", nil},
+		"sessions are not compared with exits":    {p, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 9}, &ClientFigures{Build: "411", Exits: 5000}, Pass, "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := JudgeClient(tc.p, tc.build, tc.prev)

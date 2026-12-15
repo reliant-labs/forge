@@ -284,3 +284,16 @@ func enclosingBrace(code string, off int) int {
 	}
 	return -1
 }
+
+// NextConfigExport reads dir's next.config: file is its name ("" when the
+// frontend has none, which is Next's default server build), exports whether it
+// sets `output: "export"` (a conditional arm counts, as in the lint). It is
+// the one reading of that setting, for callers outside the lint that need to
+// tell a static export from a server build.
+func NextConfigExport(dir string) (file string, exports bool) {
+	cfg := loadNextConfig(dir)
+	if cfg == nil {
+		return "", false
+	}
+	return cfg.rel, outputExportRE.MatchString(cfg.code)
+}

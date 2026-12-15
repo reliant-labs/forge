@@ -233,19 +233,21 @@ _Enforced · Forge, on any infrastructure_
 
 ### Adopt any stack in place
 
-`forge project new --in-place --kind any` declares each build unit of a polyglot repo (a Dockerfile, package.json, pyproject.toml, Gemfile, deno.json, Package.swift, build.gradle, go.mod or supabase/config.toml) as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
+One detector (`forge project detect`) names each build unit of a repo (a Dockerfile; a Next.js, Astro, Vite, SvelteKit, Remix, Nuxt, Eleventy, Hugo or plain HTML site; a Node, Django, FastAPI, Flask, Rails, Ruby, Go or Rust service; Supabase, Xcode, XcodeGen, Tuist, Swift package, Gradle or Deno) with the build forge suggests and how it runs, saying which ports and start commands are guesses and whether Reliant Cloud runs the unit with no further config today (a Dockerfile, a Next.js static export, a Vite app). `forge project new --in-place --kind any` declares each unit as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
 
 _Enforced · Forge, on any infrastructure_
 
 **Works in any repo** (no forge.yaml). **Start:** `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`. **Agent time:** ~10 min.
 
-**Use:** `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
+**Use:** `forge project detect` (`--json` for the forge.detect/v1 document) reads the repo and changes nothing; `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
 
 **Why:** Every workload starts RECORD-ONLY (forge.OnExternal with no hooks): your pipeline keeps building and deploying, and `forge release record` records what it shipped. Hooks or a preset (`deploy/external`) hand forge the deploy one workload at a time.
 
 **Evidence:**
 
 - command `forge project new --kind`
+- command `forge project detect`
+- source [`internal/stackdetect`](../internal/stackdetect)
 - source [`internal/cli/new_any.go`](../internal/cli/new_any.go)
 - source [`internal/cli/new_observe.go`](../internal/cli/new_observe.go)
 - skill `adopt/any-stack` (`forge skill load adopt/any-stack`)

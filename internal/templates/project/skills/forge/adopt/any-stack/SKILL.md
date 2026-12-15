@@ -51,7 +51,15 @@ ladder from outside in; use the tiers once forge hosts the app.
 | several repositories | `deploy/polyrepo` |
 
 Survey first (`adopt`, Survey) and run `forge project benefits`: it lists
-what applies to this repo, with estimates.
+what applies to this repo, with estimates. `forge project detect` (read-only,
+no forge.yaml; `--json` is the `forge.detect/v1` document) names each build
+unit: a Dockerfile; a Next.js, Astro, Vite, SvelteKit, Remix, Nuxt, Eleventy,
+Hugo or plain HTML site; a Node, Django, FastAPI, Flask, Rails, Ruby, Go or
+Rust service; Supabase, Xcode, XcodeGen, Tuist, a Swift package, Gradle or
+Deno. Each comes with the build forge suggests and how it runs. A port or start
+command it did not read from the repo is labelled a guess, and `hosted` is true
+only where Reliant Cloud runs the unit with no further config today: a
+Dockerfile, a Next.js static export, a Vite app.
 
 ## Each rung, briefly
 

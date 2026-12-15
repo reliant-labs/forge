@@ -25,6 +25,13 @@ import (
 //go:embed exporter_schema.sql
 var exporterSchema string
 
+// ExporterSchemaIfNotExists is the exporter's tables as statements that leave
+// an existing table alone, for a test run against a ClickHouse it did not
+// start (internal/obsdash's FORGE_ALERT_CLICKHOUSE container).
+func ExporterSchemaIfNotExists() string {
+	return strings.ReplaceAll(exporterSchema, "CREATE TABLE default.", "CREATE TABLE IF NOT EXISTS default.")
+}
+
 // TraceID is the seeded trace that fails in the database.
 const TraceID = "0af7651916cd43dd8448eb211c80319c"
 

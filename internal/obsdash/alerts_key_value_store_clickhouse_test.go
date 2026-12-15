@@ -23,10 +23,7 @@ import (
 // (password "pw") whose default database has otel_metrics_gauge and
 // otel_metrics_sum.
 func TestKeyValueStoreAlertsOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := AlertClickHouse(t)
 	raw, err := os.ReadFile(filepath.Join("..", "cli", "testdata", "render_contract", "key-value-store-telemetry.json"))
 	if err != nil {
 		t.Fatal(err)

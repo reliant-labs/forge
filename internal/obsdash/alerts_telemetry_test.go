@@ -2,7 +2,6 @@ package obsdash
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -152,10 +151,7 @@ func TestGoldenTelemetryAlertSQL(t *testing.T) {
 // (password "pw") whose default database has otel_metrics_gauge and
 // otel_metrics_sum.
 func TestTelemetryAlertsOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := AlertClickHouse(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "TSV")

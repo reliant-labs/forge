@@ -28,10 +28,13 @@ const (
 	KindMapping = "mapping"
 	// KindSourceMap is a JavaScript source map (React Native).
 	KindSourceMap = "sourcemap"
+	// KindELF is an unstripped ELF library (Android NDK: libshop.so of one
+	// ABI), resolving native frames by the build-id they carry.
+	KindELF = "elf"
 )
 
 // Kinds is every debug file kind, in a stable order.
-var Kinds = []string{KindDSYM, KindMapping, KindSourceMap}
+var Kinds = []string{KindDSYM, KindMapping, KindSourceMap, KindELF}
 
 // Manifest lists one build's debug files: manifest.json at the root of the
 // directory (self-hosted) or the artifact layer (hosted) that holds them.
@@ -52,24 +55,36 @@ type ManifestFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
-	// Name is the binary a dSYM describes (dsym), or the bundle file a
-	// source map is for, as the stack names it (sourcemap:
-	// index.android.bundle, main.jsbundle).
+	// Name is the binary a dSYM describes (dsym), the library an ELF file is
+	// (elf: libshop.so), or the bundle file a source map is for, as the
+	// stack names it (sourcemap: index.android.bundle, main.jsbundle).
 	Name string `json:"name,omitempty"`
-	// Images are the slices of a dSYM's DWARF file (dsym).
+	// Images are the slices of a dSYM's DWARF file (dsym), or the one image
+	// of an ELF library (elf).
 	Images []ManifestImage `json:"images,omitempty"`
-	// Names is the path of the file of demangled Swift names for a dSYM
-	// (`<mangled>\t<demangled>` lines), when the upload could demangle them.
+	// Names is the path of the file of demangled names for a dSYM (Swift)
+	// or an ELF library (C++), `<mangled>\t<demangled>` lines, when the
+	// upload could demangle them.
 	Names string `json:"names,omitempty"`
 }
 
-// ManifestImage is one slice of a dSYM.
+// ManifestImage is one slice of a dSYM, or an ELF library.
 type ManifestImage struct {
+	// UUID is a dSYM slice's LC_UUID (upper case, dashed), or an ELF
+	// library's GNU build-id (lowercase hex, as Android prints it).
 	UUID string `json:"uuid"`
+	// Arch is a dSYM slice's architecture (arm64, x86_64), or an ELF
+	// library's Android ABI (arm64-v8a, armeabi-v7a, x86_64, x86).
 	Arch string `json:"arch"`
 }
 
 // Validate refuses a manifest a Build could not be read from.
+//
+// A file of a kind this reader does not know is accepted and ignored: a
+// build's frames of that kind stay unresolved, and the rest of the build
+// still resolves. A newer upload (a kind added after this reader) then
+// degrades to what this reader can read instead of refusing the whole
+// build. Readers before forge's KindELF refuse such a manifest.
 func (m Manifest) Validate() error {
 	if m.Schema != ManifestSchema {
 		return fmt.Errorf("manifest schema %q is not %q", m.Schema, ManifestSchema)
@@ -91,9 +106,12 @@ func (m Manifest) Validate() error {
 			if len(f.Images) == 0 {
 				return fmt.Errorf("manifest dsym %s lists no image", f.Path)
 			}
-		case KindMapping, KindSourceMap:
-		default:
-			return fmt.Errorf("manifest file %s has unknown kind %q", f.Path, f.Kind)
+		case KindELF:
+			if len(f.Images) != 1 || f.Images[0].UUID == "" || f.Name == "" {
+				return fmt.Errorf("manifest elf %s must name its library and list its one build-id", f.Path)
+			}
+		case "":
+			return fmt.Errorf("manifest file %s has no kind", f.Path)
 		}
 	}
 	return nil
@@ -108,7 +126,8 @@ type Build struct {
 
 	mu       sync.Mutex
 	images   map[string]*AppleImage // by UUID
-	loaded   map[string]error       // dSYM path -> its load error
+	elfs     map[string]*ELFImage   // by build-id
+	loaded   map[string]error       // dSYM or ELF path -> its load error
 	mapping  *R8Mapping
 	mapErr   error
 	mapTried bool
@@ -128,7 +147,10 @@ func OpenBuild(fsys fs.FS) (*Build, error) {
 	if err := m.Validate(); err != nil {
 		return nil, err
 	}
-	return &Build{Manifest: m, fsys: fsys, images: map[string]*AppleImage{}, loaded: map[string]error{}, maps: map[string]*SourceMap{}}, nil
+	return &Build{
+		Manifest: m, fsys: fsys, images: map[string]*AppleImage{}, elfs: map[string]*ELFImage{},
+		loaded: map[string]error{}, maps: map[string]*SourceMap{},
+	}, nil
 }
 
 // Result is a symbolicated stack.
@@ -180,6 +202,10 @@ func (b *Build) Symbolicate(st Stack, typ string) Result {
 	case FormatJS:
 		for _, f := range st.Frames {
 			res.Stack.Frames = append(res.Stack.Frames, b.jsFrame(f, missing))
+		}
+	case FormatNDK:
+		for _, f := range st.Frames {
+			res.Stack.Frames = append(res.Stack.Frames, b.ndkFrames(f, missing)...)
 		}
 	default:
 		res.Stack.Frames = append(res.Stack.Frames, st.Frames...)
@@ -288,21 +314,10 @@ func (b *Build) appleImage(uuid, binary string) *AppleImage {
 }
 
 func (b *Build) loadDSYM(f ManifestFile) error {
-	fh, err := b.fsys.Open(f.Path)
+	ra, err := b.openReaderAt(f.Path)
 	if err != nil {
 		return err
 	}
-	ra, ok := fh.(io.ReaderAt)
-	if !ok {
-		data, err := io.ReadAll(fh)
-		_ = fh.Close()
-		if err != nil {
-			return err
-		}
-		ra = bytes.NewReader(data)
-	}
-	// The file stays open while the build is in use: debug/macho reads
-	// sections lazily. A Build lives as long as one symbolication pass.
 	info, err := ReadAppleDebugInfo(ra, f.Name)
 	if err != nil {
 		return err
@@ -316,6 +331,129 @@ func (b *Build) loadDSYM(f ManifestFile) error {
 		b.images[img.UUID] = img
 	}
 	return nil
+}
+
+// openReaderAt opens a build file for a debug/macho or debug/elf reader.
+// The file stays open while the build is in use: they read sections lazily.
+// A Build lives as long as one symbolication pass.
+func (b *Build) openReaderAt(p string) (io.ReaderAt, error) {
+	fh, err := b.fsys.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	if ra, ok := fh.(io.ReaderAt); ok {
+		return ra, nil
+	}
+	data, err := io.ReadAll(fh)
+	_ = fh.Close()
+	if err != nil {
+		return nil, err
+	}
+	return bytes.NewReader(data), nil
+}
+
+// ndkFrames resolves one Android native frame through the build's ELF
+// library of its build-id (by name only when the frame carries none). A
+// frame of the app's own library (under /data/app, or in its APK) that no
+// uploaded library resolves names what to upload; a system library's
+// frame (/system, /apex) is left as reported.
+func (b *Build) ndkFrames(f Frame, missing map[string]bool) []Frame {
+	r := f.raw
+	img := b.elfImage(r.uuid, r.binary, abiOfPath(r.file))
+	if img == nil {
+		if ndkAppLibrary(r.file) || b.elfLibrary(r.binary) {
+			id := r.uuid
+			if id == "" {
+				id = "its build"
+			}
+			missing[fmt.Sprintf("unstripped %s (BuildId %s)", r.binary, id)] = true
+		}
+		return []Frame{f}
+	}
+	frames := img.frames(r.offset)
+	if len(frames) == 0 {
+		return []Frame{f}
+	}
+	return frames
+}
+
+// elfLibrary reports whether the build holds an ELF library of that name.
+func (b *Build) elfLibrary(name string) bool {
+	for _, f := range b.Manifest.Files {
+		if f.Kind == KindELF && f.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// elfImage finds the library a native frame belongs to: by build-id, else
+// (a frame that names none, from an Android before 10) by name, preferring
+// the ABI the frame's path places it in, then arm64-v8a.
+func (b *Build) elfImage(buildID, name, abi string) *ELFImage {
+	var file *ManifestFile
+	rank := 0
+	for i := range b.Manifest.Files {
+		f := &b.Manifest.Files[i]
+		if f.Kind != KindELF || len(f.Images) != 1 {
+			continue
+		}
+		im := f.Images[0]
+		if buildID != "" {
+			if strings.EqualFold(im.UUID, buildID) {
+				file = f
+				break
+			}
+			continue
+		}
+		if f.Name != name {
+			continue
+		}
+		r := 1
+		switch im.Arch {
+		case abi:
+			r = 3
+		case "arm64-v8a":
+			r = 2
+		}
+		if r > rank {
+			file, rank = f, r
+		}
+	}
+	if file == nil {
+		return nil
+	}
+	id := strings.ToLower(file.Images[0].UUID)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if img, ok := b.elfs[id]; ok {
+		return img
+	}
+	if err, tried := b.loaded[file.Path]; tried && err != nil {
+		return nil
+	}
+	img, err := b.loadELF(*file)
+	b.loaded[file.Path] = err
+	if err != nil {
+		return nil
+	}
+	b.elfs[id] = img
+	return img
+}
+
+func (b *Build) loadELF(f ManifestFile) (*ELFImage, error) {
+	ra, err := b.openReaderAt(f.Path)
+	if err != nil {
+		return nil, err
+	}
+	img, err := ReadELFDebugInfo(ra, f.Name)
+	if err != nil {
+		return nil, err
+	}
+	if f.Names != "" {
+		img.names = readNames(b.fsys, f.Names)
+	}
+	return img, nil
 }
 
 // readNames reads a `<mangled>\t<demangled>` file; a missing or bad one is

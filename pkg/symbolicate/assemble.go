@@ -22,9 +22,10 @@ import (
 // whole DerivedData) from being filed.
 const MaxBuildBytes int64 = 2 << 30
 
-// Demangler turns mangled Swift names into readable ones. Assemble calls it
-// with every Swift linkage name of a dSYM; the names it returns are stored
-// beside the dSYM, so the readers never need a demangler of their own.
+// Demangler turns mangled names into readable ones. Assemble calls it with
+// every Swift linkage name of a dSYM (Demangle) or C++ linkage name of an ELF
+// library (DemangleCXX); the names it returns are stored beside the file, so
+// the readers never need a demangler of their own.
 type Demangler func(mangled []string) (map[string]string, error)
 
 // AssembleOptions configures Assemble.
@@ -32,23 +33,32 @@ type AssembleOptions struct {
 	// Demangle demangles Swift names; nil keeps the DWARF names (a frame
 	// then reads `Cart.checkout`, not `Cart.checkout(discount:)`).
 	Demangle Demangler
-	// Warn receives what was skipped (a dSYM's names that could not be
-	// demangled). Nil discards it.
+	// DemangleCXX demangles the C++ (Itanium) names of an ELF library; nil
+	// keeps the DWARF names (`shop::Cart::total`, not
+	// `shop::Cart::total(shop::Cart const*, int)`, which llvm-symbolizer
+	// and ndk-stack print).
+	DemangleCXX Demangler
+	// Warn receives what was skipped (names that could not be demangled, a
+	// stripped library in a directory). Nil discards it.
 	Warn func(string)
 }
 
 // Assemble files the debug files at inputs into dir, which must not exist,
-// and writes its manifest.json. An input is a .dSYM bundle, a directory
-// holding .dSYM bundles (an Xcode archive's dSYMs folder), a dSYM's DWARF
-// file, an R8/ProGuard mapping.txt or a JavaScript source map; any other
-// file is refused (ErrNotDebugFile), and so is a build past MaxBuildBytes.
+// and writes its manifest.json. An input is a .dSYM bundle, a dSYM's DWARF
+// file, an unstripped ELF library (libshop.so, or AGP's libshop.so.dbg), a
+// directory holding .dSYM bundles or libraries (an Xcode archive's dSYMs
+// folder, Gradle's merged_native_libs), an R8/ProGuard mapping.txt or a
+// JavaScript source map; any other file is refused (ErrNotDebugFile), and so
+// is a build past MaxBuildBytes. A stripped library is refused when named,
+// and skipped (with a warning) when a directory holds it beside unstripped
+// ones.
 func Assemble(dir, app, build string, inputs []string, opts AssembleOptions) (Manifest, error) {
 	m := Manifest{Schema: ManifestSchema, App: app, Build: build}
 	if app == "" || build == "" {
 		return m, errors.New("name the app and the build")
 	}
 	if len(inputs) == 0 {
-		return m, errors.New("name at least one debug file: a .dSYM, a mapping.txt or a source map")
+		return m, errors.New("name at least one debug file: a .dSYM, an unstripped .so, a mapping.txt or a source map")
 	}
 	files, err := expandInputs(inputs)
 	if err != nil {
@@ -56,7 +66,7 @@ func Assemble(dir, app, build string, inputs []string, opts AssembleOptions) (Ma
 	}
 	var total int64
 	for _, f := range files {
-		st, err := os.Stat(f)
+		st, err := os.Stat(f.path)
 		if err != nil {
 			return m, err
 		}
@@ -76,13 +86,18 @@ func Assemble(dir, app, build string, inputs []string, opts AssembleOptions) (Ma
 		warn = func(string) {}
 	}
 	seen := map[string]string{}
-	for _, src := range files {
+	for _, in := range files {
+		src := in.path
 		data, err := os.ReadFile(src)
 		if err != nil {
 			return m, err
 		}
-		mf, extra, err := classify(src, data, opts.Demangle, warn)
+		mf, extra, err := classify(src, data, opts, warn)
 		if err != nil {
+			if in.inDir && errors.Is(err, errNoDWARF) {
+				warn(fmt.Sprintf("skipped %v", err))
+				continue
+			}
 			return m, err
 		}
 		if prev, dup := seen[mf.Path]; dup {
@@ -100,6 +115,9 @@ func Assemble(dir, app, build string, inputs []string, opts AssembleOptions) (Ma
 			}
 		}
 		m.Files = append(m.Files, mf)
+	}
+	if len(m.Files) == 0 {
+		return m, fmt.Errorf("%w: every library the inputs hold is stripped: name the unstripped ones", ErrNotDebugFile)
 	}
 	mappings := 0
 	for _, f := range m.Files {
@@ -121,17 +139,25 @@ func Assemble(dir, app, build string, inputs []string, opts AssembleOptions) (Ma
 	return m, os.WriteFile(filepath.Join(dir, ManifestName), append(b, '\n'), 0o644)
 }
 
+// debugInput is one file Assemble reads; inDir is true for a file a
+// directory input held (it may skip a stripped library there).
+type debugInput struct {
+	path  string
+	inDir bool
+}
+
 // expandInputs turns the inputs into files: a .dSYM bundle into its DWARF
-// files, a directory into the DWARF files of the .dSYM bundles under it.
-func expandInputs(inputs []string) ([]string, error) {
-	var out []string
+// files, a directory into the DWARF files of the .dSYM bundles under it and
+// the ELF libraries (*.so, *.so.dbg) in it.
+func expandInputs(inputs []string) ([]debugInput, error) {
+	var out []debugInput
 	for _, in := range inputs {
 		st, err := os.Stat(in)
 		if err != nil {
 			return nil, err
 		}
 		if !st.IsDir() {
-			out = append(out, in)
+			out = append(out, debugInput{path: in})
 			continue
 		}
 		found := 0
@@ -147,11 +173,15 @@ func expandInputs(inputs []string) ([]string, error) {
 				}
 				for _, e := range entries {
 					if !e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-						out = append(out, filepath.Join(dwarfDir, e.Name()))
+						out = append(out, debugInput{path: filepath.Join(dwarfDir, e.Name()), inDir: true})
 						found++
 					}
 				}
 				return filepath.SkipDir
+			}
+			if d.Type().IsRegular() && isELFLibraryName(d.Name()) {
+				out = append(out, debugInput{path: p, inDir: true})
+				found++
 			}
 			return nil
 		})
@@ -159,16 +189,22 @@ func expandInputs(inputs []string) ([]string, error) {
 			return nil, err
 		}
 		if found == 0 {
-			return nil, fmt.Errorf("%w: directory %s holds no .dSYM bundle", ErrNotDebugFile, in)
+			return nil, fmt.Errorf("%w: directory %s holds no .dSYM bundle and no .so library", ErrNotDebugFile, in)
 		}
 	}
 	return out, nil
 }
 
+// isELFLibraryName reports whether a file name is a native library's or
+// AGP's debug file of one.
+func isELFLibraryName(name string) bool {
+	return strings.HasSuffix(name, ".so") || strings.HasSuffix(name, ".so.dbg")
+}
+
 // classify reads one file, refuses it when it is no debug file, and says
-// where in the build it goes; extra are files stored beside it (a dSYM's
-// demangled names).
-func classify(src string, data []byte, demangle Demangler, warn func(string)) (ManifestFile, map[string][]byte, error) {
+// where in the build it goes; extra are files stored beside it (the
+// demangled names of a dSYM or an ELF library).
+func classify(src string, data []byte, opts AssembleOptions, warn func(string)) (ManifestFile, map[string][]byte, error) {
 	base := filepath.Base(src)
 	switch {
 	case isMachO(data):
@@ -181,23 +217,34 @@ func classify(src string, data []byte, demangle Demangler, warn func(string)) (M
 			mf.Images = append(mf.Images, ManifestImage{UUID: img.UUID, Arch: img.Arch})
 		}
 		var extra map[string][]byte
-		if demangle != nil {
+		if opts.Demangle != nil {
 			if names := swiftNames(info); len(names) > 0 {
-				dm, err := demangle(names)
-				if err != nil {
-					warn(fmt.Sprintf("%s: Swift names not demangled (%v): frames read their DWARF names", src, err))
-				} else if len(dm) > 0 {
-					var buf bytes.Buffer
-					keys := make([]string, 0, len(dm))
-					for k := range dm {
-						keys = append(keys, k)
-					}
-					sort.Strings(keys)
-					for _, k := range keys {
-						fmt.Fprintf(&buf, "%s\t%s\n", k, dm[k])
-					}
-					mf.Names = path.Join("dsym", info.Images[0].UUID, base+".names")
-					extra = map[string][]byte{mf.Names: buf.Bytes()}
+				mf.Names = path.Join("dsym", info.Images[0].UUID, base+".names")
+				extra = demangledNames(src, "Swift", names, opts.Demangle, mf.Names, warn)
+				if extra == nil {
+					mf.Names = ""
+				}
+			}
+		}
+		return mf, extra, nil
+	case isELF(data):
+		name := elfModuleName(base)
+		img, err := ReadELFDebugInfo(bytes.NewReader(data), name)
+		if err != nil {
+			return ManifestFile{}, nil, fmt.Errorf("%s: %w", src, err)
+		}
+		dir := path.Join("elf", img.BuildID)
+		mf := ManifestFile{
+			Kind: KindELF, Name: name, Path: path.Join(dir, name),
+			Images: []ManifestImage{{UUID: img.BuildID, Arch: img.Arch}},
+		}
+		var extra map[string][]byte
+		if opts.DemangleCXX != nil {
+			if names := cxxNames(img.data); len(names) > 0 {
+				mf.Names = path.Join(dir, name+".names")
+				extra = demangledNames(src, "C++", names, opts.DemangleCXX, mf.Names, warn)
+				if extra == nil {
+					mf.Names = ""
 				}
 			}
 		}
@@ -215,10 +262,60 @@ func classify(src string, data []byte, demangle Demangler, warn func(string)) (M
 		return ManifestFile{Kind: KindSourceMap, Name: name, Path: path.Join("sourcemap", name+".map")}, nil, nil
 	default:
 		if _, err := ReadR8Mapping(bytes.NewReader(data)); err != nil {
-			return ManifestFile{}, nil, fmt.Errorf("%s: %w: a debug file is a .dSYM (or its DWARF file), an R8/ProGuard mapping.txt or a JavaScript source map", src, ErrNotDebugFile)
+			return ManifestFile{}, nil, fmt.Errorf("%s: %w: a debug file is a .dSYM (or its DWARF file), an unstripped .so, an R8/ProGuard mapping.txt or a JavaScript source map", src, ErrNotDebugFile)
 		}
 		return ManifestFile{Kind: KindMapping, Path: "mapping/mapping.txt"}, nil, nil
 	}
+}
+
+// demangledNames demangles names and returns the names file to store at p
+// (`<mangled>\t<demangled>` lines, sorted), or nil when nothing was
+// demangled; a demangler that fails is a warning, not a refusal: frames
+// then read their DWARF names.
+func demangledNames(src, lang string, names []string, demangle Demangler, p string, warn func(string)) map[string][]byte {
+	dm, err := demangle(names)
+	if err != nil {
+		warn(fmt.Sprintf("%s: %s names not demangled (%v): frames read their DWARF names", src, lang, err))
+		return nil
+	}
+	if len(dm) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(dm))
+	for k := range dm {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var buf bytes.Buffer
+	for _, k := range keys {
+		fmt.Fprintf(&buf, "%s\t%s\n", k, dm[k])
+	}
+	return map[string][]byte{p: buf.Bytes()}
+}
+
+// cxxNames are the C++ (Itanium-mangled) linkage names of a library's
+// functions.
+func cxxNames(d *dwarf.Data) []string {
+	seen := map[string]bool{}
+	r := d.Reader()
+	for {
+		e, err := r.Next()
+		if err != nil || e == nil {
+			break
+		}
+		if e.Tag != dwarf.TagSubprogram {
+			continue
+		}
+		if n := linkageName(e); strings.HasPrefix(n, "_Z") {
+			seen[n] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for n := range seen {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func looksJSON(b []byte) bool {

@@ -36,3 +36,11 @@ internal/templates/frontend/site/*/public/og.png
 # DWARF's paths are prefix-mapped to /src.
 pkg/symbolicate/testdata/apple/Shop
 pkg/symbolicate/testdata/apple/Avg
+
+# Android NDK libraries (ELF, arm64-v8a): real NDK r27c clang output for
+# gen/ndk/shop.cpp (DWARF 4, DWARF 5, and the first one llvm-strip'ed), what
+# pkg/symbolicate's tests resolve native frames through and check against
+# ndk-stack. The root .gitignore ignores *.so: they are added with -f.
+pkg/symbolicate/testdata/ndk/libshop.so
+pkg/symbolicate/testdata/ndk/dwarf5/libshop.so
+pkg/symbolicate/testdata/ndk/stripped/libshop.so

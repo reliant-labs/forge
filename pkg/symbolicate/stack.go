@@ -2,6 +2,7 @@ package symbolicate
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,14 +21,19 @@ const (
 	FormatJava = "java"
 	// FormatJS is a JavaScript engine's error.stack (Hermes, JSC, V8).
 	FormatJS = "js"
+	// FormatNDK is an Android native backtrace as debuggerd prints it in a
+	// tombstone and logcat:
+	// `#01 pc 00000000000017d0  /data/app/…/lib/arm64/libshop.so (Java_…+12) (BuildId: d917…)`.
+	FormatNDK = "ndk"
 )
 
 // Frame is one frame of a stack. The Raw fields are what the app reported;
 // the rest is what symbolication made of it, or the raw frame read as it is
 // when nothing resolved it.
 type Frame struct {
-	// Module is the binary (iOS), the bundle file (React Native) or empty
-	// (Java, whose class is part of Function).
+	// Module is the binary (iOS), the library (Android native: libshop.so),
+	// the bundle file (React Native) or empty (Java, whose class is part of
+	// Function).
 	Module string `json:"module,omitempty"`
 	// Function is the function's display name: `Cart.checkout(discount:)`,
 	// `com.example.Cart.checkout`, `checkout`.
@@ -63,6 +69,9 @@ type rawFrame struct {
 	// Apple: the binary, its UUID (MetricKit only) and the offset of the
 	// address into the binary's __TEXT segment; or a symbol and the offset
 	// from it, when that is all callStackSymbols printed.
+	// Android native: the library, its build-id, the pc (an address in the
+	// library's own ELF address space) and the symbol and offset debuggerd
+	// found for it; file is the library's path on the device.
 	binary, uuid string
 	offset       uint64
 	hasOffset    bool
@@ -107,7 +116,7 @@ func ParseStack(text string) (Stack, bool) {
 		}
 		return Stack{}, false
 	}
-	for _, parse := range []func(string) (Stack, bool){parseApple, parseJava, parseJS} {
+	for _, parse := range []func(string) (Stack, bool){parseNDK, parseApple, parseJava, parseJS} {
 		if s, ok := parse(t); ok {
 			return s, true
 		}
@@ -238,6 +247,109 @@ func parseApple(t string) (Stack, bool) {
 
 func rawAppleFrame(r rawFrame) Frame {
 	return Frame{Module: r.binary, Function: r.symbol, raw: r}
+}
+
+// --- Android native ------------------------------------------------------------
+
+// ndkFrameRE is the start of one native frame, wherever the line puts it (a
+// logcat line prefixes it): index, pc, and the rest, which parseNDKRest reads.
+var ndkFrameRE = regexp.MustCompile(`(?:^|\s)#(\d+)\s+pc\s+(?:0x)?([0-9a-fA-F]+)\s+(\S.*?)\s*$`)
+
+// ndkBuildIDRE ends a frame that names its library's build-id.
+var ndkBuildIDRE = regexp.MustCompile(`\s*\(BuildId: ([0-9a-fA-F]+)\)$`)
+
+// ndkOffsetRE ends a frame of a library mapped from inside a file (an APK
+// that stores it uncompressed).
+var ndkOffsetRE = regexp.MustCompile(`\s*\(offset 0x[0-9a-fA-F]+\)$`)
+
+// parseNDK reads a native backtrace. Every pc is the address in its
+// library's ELF address space that a debugger or llvm-symbolizer resolves
+// as it is: debuggerd (libunwindstack's Unwinder) already moved each
+// caller's return address back into its call instruction, so unlike an
+// Apple frame no frame is a return address.
+func parseNDK(t string) (Stack, bool) {
+	out := Stack{Format: FormatNDK}
+	for _, line := range strings.Split(t, "\n") {
+		m := ndkFrameRE.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		pc, err := strconv.ParseUint(m[2], 16, 64)
+		if err != nil {
+			continue
+		}
+		r := parseNDKRest(m[3])
+		r.offset, r.hasOffset = pc, true
+		r.text = strings.TrimSpace(line[strings.Index(line, "#"+m[1]):])
+		f := Frame{Module: r.binary, raw: r}
+		if r.symbol != "" {
+			f.Function = fmt.Sprintf("%s+%d", r.symbol, r.symbolOffset)
+		} else {
+			f.Function = fmt.Sprintf("%s +0x%x", r.binary, pc)
+		}
+		out.Frames = append(out.Frames, f)
+	}
+	return out, len(out.Frames) > 0
+}
+
+// parseNDKRest reads what follows a frame's pc, peeling from the right what
+// debuggerd appends to the library's path, in its order:
+// `<path>[ (offset 0x…)][ (<function>+<offset>)][ (BuildId: <hex>)]`. The
+// function is read by its balanced parentheses: a demangled C++ name holds
+// its own (`(shop::Cart::total(shop::Cart const*, int)+20)`).
+func parseNDKRest(s string) rawFrame {
+	var r rawFrame
+	if m := ndkBuildIDRE.FindStringSubmatchIndex(s); m != nil {
+		r.uuid = strings.ToLower(s[m[2]:m[3]])
+		s = s[:m[0]]
+	}
+	if sym, off, rest, ok := cutNDKFunction(s); ok {
+		r.symbol, r.symbolOffset, s = sym, off, rest
+	}
+	if m := ndkOffsetRE.FindStringIndex(s); m != nil {
+		s = s[:m[0]]
+	}
+	r.file = strings.TrimSpace(s)
+	name := r.file
+	if i := strings.LastIndex(name, "!"); i >= 0 {
+		// base.apk!lib/arm64-v8a/libshop.so: a library the APK stores.
+		name = name[i+1:]
+	}
+	r.binary = baseName(name)
+	return r
+}
+
+// cutNDKFunction cuts a trailing ` (<function>+<decimal offset>)` off s.
+func cutNDKFunction(s string) (sym string, off uint64, rest string, ok bool) {
+	if !strings.HasSuffix(s, ")") {
+		return "", 0, s, false
+	}
+	depth := 0
+	for i := len(s) - 1; i >= 0; i-- {
+		switch s[i] {
+		case ')':
+			depth++
+		case '(':
+			depth--
+		}
+		if depth != 0 {
+			continue
+		}
+		if i == 0 || (s[i-1] != ' ' && s[i-1] != '\t') {
+			return "", 0, s, false
+		}
+		inner := s[i+1 : len(s)-1]
+		plus := strings.LastIndex(inner, "+")
+		if plus <= 0 {
+			return "", 0, s, false
+		}
+		n, err := strconv.ParseUint(inner[plus+1:], 10, 64)
+		if err != nil {
+			return "", 0, s, false
+		}
+		return inner[:plus], n, strings.TrimRight(s[:i], " \t"), true
+	}
+	return "", 0, s, false
 }
 
 // --- Java --------------------------------------------------------------------

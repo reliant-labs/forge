@@ -37,6 +37,37 @@ R8 8.5.35 (`com.android.tools:r8` from maven.google.com) in
 them from a kept `Main`. `stack.txt` is the R8 output's own crash, and
 `retraced.txt` is `com.android.tools.r8.retrace.Retrace mapping.txt stack.txt`.
 
+## ndk/
+
+Android NDK r27c (27.2.12479018, the darwin zip from
+`https://dl.google.com/android/repository/android-ndk-r27c-darwin.zip`):
+
+```bash
+NDK=/path/to/android-ndk-r27c ./ndk/build.sh
+```
+
+builds `ndk/shop.cpp` with the NDK's clang for arm64-v8a
+(`--target=aarch64-linux-android24 -O2 -fvisibility=hidden`, prefix maps to
+`/src` and `/ndk`) into `../ndk/libshop.so` (`-g`: DWARF 4, the NDK's
+default), `../ndk/dwarf5/libshop.so` (`-gdwarf-5`) and
+`../ndk/stripped/libshop.so` (the first through `llvm-strip
+--strip-unneeded`, what Gradle packages). The build is deterministic: the same
+NDK writes the same build-ids.
+
+`abort.txt` and `trap.txt` are backtraces in debuggerd's tombstone format
+(`tombstone_proto_to_text.cpp`) written by `build.sh` over libshop.so's own
+addresses, not captured from a device: the pcs are the `bl abort` in
+`checkout` (with `Cart::total` inlined into it), the `bl` calls in
+`Store::buy` and `Java_com_example_shop_Cart_checkout`, and the `brk` that
+`Ledger::post` (inlined into `Java_com_example_shop_Ledger_post`) traps on. A
+caller's pc is its call instruction, which is what debuggerd prints:
+libunwindstack's `Unwinder` subtracts the pc adjustment (4 on arm64) from
+every frame after the first (`frame->rel_pc = rel_pc - pc_adjustment`). The
+libc and libart frames are a device's, illustrative. `*_ndk_stack.txt` is
+`ndk-stack -sym <dir with libshop.so> -i <backtrace>` (llvm-symbolizer
+underneath), the frames the tests expect; `build.sh` also checks that the
+DWARF 5 build resolves to the same ones.
+
 ## js/
 
 ```bash

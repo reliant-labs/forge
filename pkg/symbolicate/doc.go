@@ -4,13 +4,15 @@
 //
 // A release build of an app reports stacks nobody can read: an iOS crash is a
 // list of (binary UUID, offset) pairs, an Android crash names classes R8
-// renamed to `a.b.c`, a React Native error names positions in a minified (or
-// Hermes bytecode) bundle. The build's debug files say what those were:
+// renamed to `a.b.c` (a native one, pcs in stripped libraries), a React
+// Native error names positions in a minified (or Hermes bytecode) bundle. The build's debug files say what those were:
 //
 //	platform       debug file                          frames it resolves
 //	ios            the dSYM of each binary (per UUID)   MetricKit call stack trees, crash
 //	                                                    report and callStackSymbols lines
 //	android        R8/ProGuard mapping.txt              Java/Kotlin stack traces
+//	android (NDK)  each unstripped .so (per build-id)   native backtraces as debuggerd
+//	                                                    prints them (tombstones, logcat)
 //	react-native   the bundle's source map              Hermes, JSC and V8 stack lines
 //
 // One build's debug files are a [Build], read from an fs.FS holding a
@@ -40,9 +42,10 @@
 //
 // # What is an error
 //
-// Nothing in a stack is an error: a frame of a binary with no uploaded dSYM, a
-// class the mapping does not name or a position no source map covers is
-// returned as reported, with Symbolicated false. The functions that read
+// Nothing in a stack is an error: a frame of a binary with no uploaded dSYM
+// (or a library with no uploaded unstripped .so), a class the mapping does
+// not name or a position no source map covers is returned as reported, with
+// Symbolicated false. The functions that read
 // debug files return an error for a file that is not one ([ErrNotDebugFile]
 // wraps it), which is what an upload refuses.
 package symbolicate

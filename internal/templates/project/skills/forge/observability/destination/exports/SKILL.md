@@ -67,5 +67,22 @@ observability = forge.Observability {
 
 - `credential.key` names the value in the env's **hosted secret store**: `forge env secret set --env prod HONEYCOMB_HEADERS` (letters, digits and `_`). The release records only that name, never the value; a control plane that forwards exports reads the value from the store. `credential.name` is what a cluster agent reads, if the env also runs one.
 - The shape refuses what the shared gateway must not do with your credential: an endpoint (or Sentry `url`) that is not `https`, carries userinfo, is an IP address, or names a host that resolves only inside a network (`localhost`, a single label, `*.local`, `*.internal`, `*.svc`, `*.cluster.local`). `forge env shape` / `forge env deploy` say which.
-- **The control plane must forward them.** `forge env deploy` refuses an env with hosted workloads and exports unless the control plane advertises `forwards-telemetry-exports` (from `DeployService/GetCapabilities`), naming the exports and the capability; it never deploys with the exports silently dropped. Until it does, put the exports in an env that runs on your own cluster or compose.
+- **The control plane must forward them.** `forge env deploy` refuses an env with hosted workloads and exports unless the control plane advertises `forwards-telemetry-exports` (from `DeployService/GetCapabilities`), naming the exports and the capability; it never deploys with the exports silently dropped. Reliant Cloud advertises it only while its export path is live (every gateway pod forks into the export tier and that tier is serving), so the refusal can also mean the path is down right now: deploy again later, or put the exports in an env that runs on your own cluster or compose.
 - A mixed env (hosted plus cluster, host or compose workloads) still needs a `destination` for the part forge runs: its collectors forward that part, the gateway the hosted part.
+
+### What the platform sends, by kind
+
+The platform's export tier, not the contrib exporters in the table above, sends a hosted env's exports. It dials public addresses only (a name that resolves to a private, loopback, link-local or metadata address is refused at connect time), never follows a redirect, and never sends through a proxy.
+
+| `kind` | Sent as | Differences from a collector you run |
+|---|---|---|
+| `otlp` | OTLP/HTTP (gzip'd protobuf) to `endpoint` + `/v1/<signal>`, or gRPC with `protocol = "grpc"`; the credential's headers | A header the transport owns (`Host`, `Content-Type`, `Content-Encoding`, ...) in the credential is refused. |
+| `sentry` | OTLP/HTTP to each project's ingest host, from its DSN | Routes by `service.name` (a value that is not a Sentry project slug is dropped); a missing project is created only with `auto_create_projects`; a batch for several projects is retried per project, so nothing is sent twice. |
+| `datadog` | OTLP/HTTP to `https://otlp.<site>/v1/<signal>` with `dd-api-key` | Metrics are converted to delta (Datadog's OTLP intake drops cumulative counters and histograms while answering 2xx): a counter's first point after a restart is held as its base. APM trace metrics are not computed: the export carries sampled traces. |
+
+- Use `kind = "datadog"` for Datadog metrics on a hosted env: `kind = "otlp"` aimed at Datadog's intake sends your SDK's cumulative counters, which Datadog drops.
+- An export receives what the platform stores: after the browser scrub, the GenAI content strip and the env's analytics ceiling, and traces after tail sampling. Profiles and platform data are never exported.
+- A slow or failing backend drops its own data (each export has its own queue); it never delays the platform store or another export.
+- Exported bytes are metered per env and hour (recorded for the org, not billed yet).
+- **Rotation:** set the new value with `forge env secret set`; the platform reads it again within 5 minutes, with no redeploy.
+- **Verify** as above (a marker in each backend), from the hosted app's own traffic.

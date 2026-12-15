@@ -2413,6 +2413,18 @@ benefits:
           dependence, leaked state, a timing assumption) merges and surfaces
           weeks later in someone else's change (`forge test flakes gate`;
           advisory until `lint.rules: {flake-check: error}`)
+      - id: quarantine-overdue
+        lane: ""
+        bug_class: >-
+          A flaky test quarantined and never deleted or fixed: its failures
+          stop failing the lane, so past its entry's expiry it is a test that
+          runs, fails and is ignored (warns, then gates; delete or fix the
+          test and remove its `ci/quarantine/` entry)
+      - id: quarantine-unowned
+        lane: ""
+        bug_class: >-
+          A quarantine entry that names nobody to delete or fix its test, so
+          nobody does (`forge test quarantine add --owner`)
       - id: forgeconv-handler-tests-use-tdd
         lane: --tests
         bug_class: >-

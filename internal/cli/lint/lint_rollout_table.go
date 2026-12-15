@@ -405,6 +405,10 @@ var newRules = []rolloutGroup{
 	// it only where lists nest (new in v1.33.0); before that it validated,
 	// so the render keeps it and warns, and this rule is where it gates.
 	{IntroducedIn: "v1.33.0", Grace: &rolloutGrace{Until: "v1.34.0", Reason: "Before nested inventory lists, a field or list path into a declared list validated and silently shipped nothing; warn for a release so each project can declare it under the list (or remove it) before the rule gates"}, Rules: []string{ruleInventoryDeadDeclaration}},
+	// forge lint: a ci/quarantine/ entry past its expires_at, or naming no
+	// owner (lint_quarantine.go). quarantine-unowned is a warning at any
+	// pin; the row is what lets lint.rules raise it.
+	{IntroducedIn: "v1.34.0", Grace: &rolloutGrace{Until: "v1.35.0", Reason: "Quarantine entries were never judged by lint, and many projects hold entries already past their 48h expiry; warn for a release so each owner can delete or fix the test and remove its entry before an overdue entry fails forge lint"}, Rules: []string{ruleQuarantineOverdue, ruleQuarantineUnowned}},
 	// forge lint --runbooks (docs/proposals/runbooks.md §7): runbook pages
 	// judged against the project. The two link rules are info at any pin;
 	// the row is what lets lint.rules raise them. It merged (#3438) after the

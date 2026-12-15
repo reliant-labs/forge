@@ -118,6 +118,11 @@ type Database struct {
 	Namespace string
 	Name      string
 	Instances int32
+	// PostgresDatabase is the Postgres database a connection opens,
+	// deploy.ManagedDatabaseIdentifiers of the ManagedDatabase. Empty derives
+	// it from Name, which is wrong for a restored database: that one keeps
+	// its source's database.
+	PostgresDatabase string
 }
 
 // Target is the Service a read of this database goes to.

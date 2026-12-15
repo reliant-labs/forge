@@ -1041,7 +1041,7 @@ _DATABASE_DIALECTS_SUPPORTED = ["postgres"]
 _DATABASE_DIALECTS_KNOWN = ["postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle", "cockroachdb"]
 # The tools DatabaseMigrations.driver accepts: forge.yaml's
 # `database.migrations.tool` under its declaration name.
-_MIGRATION_DRIVERS = ["forge", "golang-migrate", "goose", "atlas", "flyway", "dbmate", "custom"]
+_MIGRATION_DRIVERS = ["forge", "golang-migrate", "goose", "atlas", "flyway", "dbmate", "prisma", "drizzle", "alembic", "django", "rails", "knex", "sequelize", "custom"]
 # The severity dials of DatabaseMigrationSafety.
 _MIGRATION_SAFETY_SEVERITIES = ["error", "warn", "off"]
 
@@ -1078,13 +1078,16 @@ schema DatabaseMigrations:
 
     It is forge.yaml's `database.migrations:` block, declared per database:
     `driver` is that block's `tool`. A team that already runs goose, atlas,
-    flyway, dbmate, golang-migrate or a command of its own keeps it; forge
+    flyway, dbmate, golang-migrate, prisma, drizzle, alembic, django, rails,
+    knex, sequelize or a command of its own keeps it; forge
     runs that tool wherever it would have applied its own migrator (the
     shadow database the ORM and the seeder read, `forge db migrate up`).
 
-      * `dir`: the repository-relative directory holding the migrations.
+      * `dir`: the repository-relative directory holding the migrations
+        (django: the directory holding manage.py, which may be the root).
       * `driver`: forge (the default), golang-migrate, goose, atlas, flyway,
-        dbmate or custom.
+        dbmate, prisma, drizzle, alembic, django, rails, knex, sequelize or
+        custom.
       * `apply`, `status`, `check`: argv (no shell) that apply every pending
         migration to $DATABASE_URL, report what is applied, and exit 0 only
         when the database is fully migrated. They override a built-in
@@ -1099,7 +1102,7 @@ schema DatabaseMigrations:
     $check?: [str]
 
     check:
-        _is_repo_rel_path(dir), \
+        _is_repo_rel_path(dir) or (driver == "django" and _repo_rel_path(dir) == "."), \
             "DatabaseMigrations.dir '${dir}' is not a directory inside the repository: use a relative path with no '..' segment, such as \"db/migrations\""
         driver in _MIGRATION_DRIVERS, \
             "DatabaseMigrations.driver '${driver}' is not one of ${_MIGRATION_DRIVERS}: `custom` runs your own `apply` argv"

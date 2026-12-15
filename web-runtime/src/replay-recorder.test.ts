@@ -19,6 +19,7 @@ import {
   REPLAY_FLUSH_INTERVAL_MS,
   REPLAY_MAX_PENDING_BYTES,
   REPLAY_SCOPE,
+  REPLAY_SESSION_CHECK_MS,
   REPLAY_SNAPSHOT_FLUSH_MS,
   REPLAY_TAIL_MAX_BYTES,
   SNAPSHOT_WAIT_MS,
@@ -27,6 +28,7 @@ import {
   type RrwebRecord,
   ReplayTransport,
   replayWorkerSource,
+  sessionSampled,
   startReplayRecorder,
   type WorkerLike,
 } from "./replay-recorder.js";
@@ -147,6 +149,39 @@ describe("encodeReplayRequest", () => {
   });
 });
 
+describe("sessionSampled", () => {
+  const ids = Array.from({ length: 4000 }, (_, i) =>
+    (i * 2654435761).toString(16).padStart(32, "0"),
+  );
+
+  it("decides by the session id alone, the same on every page load", () => {
+    for (const id of ids.slice(0, 50)) {
+      expect(sessionSampled(id, 0.3)).toBe(sessionSampled(id, 0.3));
+    }
+  });
+
+  it("samples about the share asked, and a session in at one rate is in at any higher one", () => {
+    const share = (rate: number) =>
+      ids.filter((id) => sessionSampled(id, rate)).length / ids.length;
+    expect(share(0.1)).toBeGreaterThan(0.07);
+    expect(share(0.1)).toBeLessThan(0.13);
+    expect(share(0.5)).toBeGreaterThan(0.45);
+    expect(share(0.5)).toBeLessThan(0.55);
+    for (const id of ids) {
+      if (sessionSampled(id, 0.1)) expect(sessionSampled(id, 0.5)).toBe(true);
+    }
+  });
+
+  it("records every session at 1, none at 0 or a rate that is not a number, and no unknown session below 1", () => {
+    expect(sessionSampled("abc", 1)).toBe(true);
+    expect(sessionSampled(undefined, 1)).toBe(true);
+    expect(sessionSampled("abc", 0)).toBe(false);
+    expect(sessionSampled("abc", Number.NaN)).toBe(false);
+    expect(sessionSampled("abc", "1" as unknown as number)).toBe(false);
+    expect(sessionSampled(undefined, 0.99)).toBe(false);
+  });
+});
+
 describe("ReplayBatcher", () => {
   it(`sends what it holds ${REPLAY_FLUSH_INTERVAL_MS} ms after the first record, in one batch`, () => {
     vi.useFakeTimers();
@@ -214,6 +249,17 @@ describe("ReplayBatcher", () => {
     expect(sent).toEqual([1, 1]);
   });
 
+  it("never ends a batch inside an event: an event's records are held together", () => {
+    vi.useFakeTimers();
+    const sent: number[] = [];
+    const b = new ReplayBatcher({
+      send: (records) => sent.push(records.length),
+    });
+    const half = "x".repeat(REPLAY_MAX_PENDING_BYTES / 2);
+    b.addAll([record(half), record(half), record(half)]);
+    expect(sent).toEqual([3]);
+  });
+
   it("flushes on demand in the mode asked, and drops what it holds on drop()", () => {
     vi.useFakeTimers();
     const sent: string[] = [];
@@ -249,6 +295,12 @@ function textOf(init: RequestInit): string {
     return body;
   }
   return gunzipSync(Buffer.from(body as ArrayBuffer)).toString("utf8");
+}
+
+function bodiesOf(sent: Sent): string[] {
+  return (
+    JSON.parse(textOf(sent.init)) as OtlpRequest
+  ).resourceLogs[0]!.scopeLogs[0]!.logRecords.map((r) => r.body.stringValue);
 }
 
 // A Worker that runs the real program on the message, as a browser's would.
@@ -355,41 +407,45 @@ describe("ReplayTransport", () => {
     expect(textOf(sent[0]!.init)).toContain("plain");
   });
 
-  it("when the page is leaving, sends now with keepalive, in requests within the keepalive budget", () => {
+  it("when the page is leaving, sends now, with keepalive, the whole events that fit the budget, and gzips the rest", async () => {
     const { sent, fn } = fakeFetch();
     const t = new ReplayTransport({
       url: URL_,
       resource,
       fetch: fn,
-      createWorker: () => {
-        throw new Error("never used when leaving");
-      },
+      createWorker: () => null,
     });
     const big = "y".repeat(20 * 1024);
-    // ~100 KB: more than one keepalive request, more than the whole budget.
+    // ~100 KB: more than the whole keepalive budget, uncompressed.
     t.send(
       [1, 2, 3, 4, 5].map((i) => record(`${big}${i}`, 1, i)),
       "leaving",
     );
-    // Synchronous: every request is issued before send() returns.
-    expect(sent.length).toBeGreaterThan(1);
-    let keepaliveBytes = 0;
-    for (const { init } of sent) {
-      const bytes = (init.body as string).length;
-      if (init.keepalive) {
-        keepaliveBytes += bytes;
-        expect(bytes).toBeLessThanOrEqual(KEEPALIVE_MAX_BYTES);
-      }
-    }
-    expect(keepaliveBytes).toBeLessThanOrEqual(KEEPALIVE_MAX_BYTES);
-    expect(sent.some((s) => s.init.keepalive === false)).toBe(true);
-    const all = sent.map((s) => textOf(s.init)).join();
-    for (const i of [1, 2, 3, 4, 5]) expect(all).toContain(`${big}${i}`);
+    // Synchronous: what fits is issued before send() returns, as one
+    // uncompressed keepalive request of whole events.
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.init.keepalive).toBe(true);
+    expect((sent[0]!.init.body as string).length).toBeLessThanOrEqual(
+      KEEPALIVE_MAX_BYTES,
+    );
+    expect(bodiesOf(sent[0]!)).toEqual([`${big}1`, `${big}2`]);
+    // The rest goes gzipped, a fraction of the bytes, so it fits too.
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(
+      (sent[1]!.init.headers as Record<string, string>)["content-encoding"],
+    ).toBe("gzip");
+    expect(sent[1]!.init.keepalive).toBe(true);
+    expect(bodiesOf(sent[1]!)).toEqual([`${big}3`, `${big}4`, `${big}5`]);
   });
 
-  it("when the page is leaving, sizes each request by its encoded UTF-8 bytes, so escaped or multi-byte text never pushes a group over the keepalive cap", () => {
+  it("when the page is leaving, sizes what fits by its encoded UTF-8 bytes, so escaped or multi-byte text never pushes a request over the keepalive cap", async () => {
     const { sent, fn } = fakeFetch();
-    const t = new ReplayTransport({ url: URL_, resource, fetch: fn });
+    const t = new ReplayTransport({
+      url: URL_,
+      resource,
+      fetch: fn,
+      createWorker: () => null,
+    });
     // 16 Ki characters each, 32 KiB each once encoded: a quote is escaped to
     // two bytes, an é is two bytes of UTF-8. Counted in characters the two
     // fit one request; encoded, together they are over the cap.
@@ -397,22 +453,122 @@ describe("ReplayTransport", () => {
     const accented = "é".repeat(16 * 1024);
     t.send([record(quoted, 1, 1), record(accented, 1, 2)], "leaving");
     const utf8 = (s: string) => new TextEncoder().encode(s).length;
-    expect(sent).toHaveLength(2);
-    for (const { init } of sent) {
-      expect(utf8(init.body as string)).toBeLessThanOrEqual(
-        KEEPALIVE_MAX_BYTES,
-      );
-    }
+    expect(sent).toHaveLength(1);
+    expect(utf8(sent[0]!.init.body as string)).toBeLessThanOrEqual(
+      KEEPALIVE_MAX_BYTES,
+    );
     // The first fits the whole budget, so it outlives the page.
     expect(sent[0]!.init.keepalive).toBe(true);
-    const bodies = sent.flatMap((s) =>
-      (
-        JSON.parse(textOf(s.init)) as OtlpRequest
-      ).resourceLogs[0]!.scopeLogs[0]!.logRecords.map(
-        (r) => r.body.stringValue,
-      ),
-    );
-    expect(bodies).toEqual([quoted, accented]);
+    expect(bodiesOf(sent[0]!)).toEqual([quoted]);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(bodiesOf(sent[1]!)).toEqual([accented]);
+  });
+
+  it("when the page is leaving, never sends part of an event: one too big for the budget goes whole, gzipped", async () => {
+    const { sent, fn } = fakeFetch();
+    const t = new ReplayTransport({
+      url: URL_,
+      resource,
+      fetch: fn,
+      createWorker: () => null,
+    });
+    // A full snapshot of 6 chunks (~96 KB): past the budget uncompressed.
+    const snapshot = [1, 2, 3, 4, 5, 6].map((chunk) => ({
+      ...record(`${chunk}`.repeat(MAX_CHUNK_CHARS), 1, chunk),
+      attributes: {
+        "rr-web.offset": chunk + 1,
+        "rr-web.event": 2,
+        "rr-web.chunk": chunk,
+        "rr-web.total-chunks": 6,
+      },
+    }));
+    t.send([record("meta", 1, 1), ...snapshot], "leaving");
+    // The Meta event before it fits, and goes now; no chunk of the snapshot
+    // does.
+    expect(sent).toHaveLength(1);
+    expect(bodiesOf(sent[0]!)).toEqual(["meta"]);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    // The snapshot, all of it, in one gzipped request: whole or not at all.
+    expect(
+      (sent[1]!.init.headers as Record<string, string>)["content-encoding"],
+    ).toBe("gzip");
+    expect(bodiesOf(sent[1]!)).toEqual(snapshot.map((r) => r.body));
+    expect(sent[1]!.init.keepalive).toBe(true);
+  });
+
+  it("on unload, a batch still encoding that does not fit whole keeps encoding, goes gzipped with keepalive, and nothing newer goes ahead of it", async () => {
+    const { sent, fn } = fakeFetch();
+    const worker = inlineWorker();
+    let hold = true;
+    const queued: unknown[] = [];
+    const gated: WorkerLike = {
+      postMessage: (m) => (hold ? queued.push(m) : worker.postMessage(m)),
+      addEventListener: (type, l) => worker.addEventListener(type, l),
+      terminate: () => {},
+    };
+    const t = new ReplayTransport({
+      url: URL_,
+      resource,
+      fetch: fn,
+      createWorker: () => gated,
+    });
+    const snapshot = [1, 2, 3, 4, 5, 6].map((chunk) => ({
+      ...record("s".repeat(MAX_CHUNK_CHARS), 1, chunk),
+      attributes: {
+        "rr-web.offset": chunk,
+        "rr-web.event": 1,
+        "rr-web.chunk": chunk,
+        "rr-web.total-chunks": 6,
+      },
+    }));
+    t.send(snapshot, "background");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(sent).toEqual([]);
+    t.flushInFlight();
+    // Small, and it would fit now: it waits behind the snapshot instead.
+    t.send([record("after", 2, 7)], "leaving");
+    expect(sent).toEqual([]);
+    hold = false;
+    for (const m of queued) worker.postMessage(m);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => s.init.keepalive)).toEqual([true, true]);
+    expect(bodiesOf(sent[0]!)).toEqual(snapshot.map((r) => r.body));
+    expect(bodiesOf(sent[1]!)).toEqual(["after"]);
+  });
+
+  it("gives a gzipped batch keepalive only within what its own keepalive requests still in flight leave", async () => {
+    const pending: Array<() => void> = [];
+    const sent: Sent[] = [];
+    const fn = vi.fn((url: string, init: RequestInit) => {
+      sent.push({ url, init });
+      return new Promise<unknown>((resolve) => pending.push(() => resolve({})));
+    });
+    const t = new ReplayTransport({
+      url: URL_,
+      resource,
+      fetch: fn,
+      createWorker: () => null,
+    });
+    // ~57 KB uncompressed: fits, and holds most of the budget until it settles.
+    const filler = "f".repeat(28 * 1024);
+    t.send([record(filler, 1, 1), record(filler, 1, 2)], "leaving");
+    expect(sent.map((s) => s.init.keepalive)).toEqual([true]);
+    // Pseudo-random letters: gzipped, still far more than what is left.
+    let seed = 1;
+    const noise = Array.from({ length: 12 * 1024 }, () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return String.fromCharCode(97 + ((seed >> 16) % 26));
+    }).join("");
+    t.restored();
+    t.send([record(noise, 1, 3)], "background");
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]!.init.keepalive).toBe(false);
+    // Once the first settles, the budget is whole again.
+    for (const settle of pending.splice(0)) settle();
+    await new Promise((r) => setTimeout(r, 0));
+    t.send([record(noise, 1, 4)], "background");
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2]!.init.keepalive).toBe(true);
   });
 
   it("fits any one record of at most MAX_CHUNK_CHARS in a keepalive request, however its text encodes", () => {
@@ -733,7 +889,7 @@ describe("startReplayRecorder", () => {
       slimDOMOptions: "all",
     });
     state.emit!({ type: 4, timestamp: Date.now(), data: { href: "x" } });
-    state.emit!({ type: 2, timestamp: Date.now(), data: {} });
+    state.emit!({ type: 3, timestamp: Date.now(), data: {} });
     expect(batches).toEqual([]);
     page.hide();
     expect(batches).toHaveLength(1);
@@ -819,7 +975,7 @@ describe("startReplayRecorder", () => {
     rec.stop();
   });
 
-  it(`sends a full snapshot in the background within ${REPLAY_SNAPSHOT_FLUSH_MS} ms, not at the interval`, async () => {
+  it("sends a full snapshot in the background the moment it is recorded, not at the interval", async () => {
     vi.useFakeTimers();
     stubPage();
     const { state, record } = fakeRrweb();
@@ -833,7 +989,7 @@ describe("startReplayRecorder", () => {
     await rec.started;
     state.emit!({ type: 4, timestamp: Date.now(), data: {} });
     state.emit!({ type: 2, timestamp: Date.now(), data: {} });
-    await vi.advanceTimersByTimeAsync(REPLAY_SNAPSHOT_FLUSH_MS);
+    // Synchronously: no wait in which the page could leave first.
     expect(batches.map((b) => [b.mode, b.records.length])).toEqual([
       ["background", 2],
     ]);
@@ -868,9 +1024,10 @@ describe("startReplayRecorder", () => {
     // This fake takes no snapshot: the new session's event waits for one, then goes anyway.
     await vi.advanceTimersByTimeAsync(SNAPSHOT_WAIT_MS);
     rec.flush();
+    // The first session's event went, under its id, before the new one's.
     expect(
-      batches[0]!.records.map((r) => r.attributes["rr-web.event"]),
-    ).toEqual([1, 1]);
+      batches.map((b) => b.records.map((r) => r.attributes["rr-web.event"])),
+    ).toEqual([[1], [1]]);
     rec.stop();
   });
 
@@ -1051,6 +1208,178 @@ describe("startReplayRecorder", () => {
     expect(state.stops).toBe(1);
     expect(closed()).toBe(1);
     expect(page.listening()).toBe(0);
+  });
+
+  it("starts the Worker before rrweb takes its first snapshot", async () => {
+    stubPage();
+    const { state, record } = fakeRrweb();
+    const { transport } = fakeTransport();
+    const order: string[] = [];
+    const rec = startReplayRecorder({
+      ...base,
+      sessionId: () => "s1",
+      loadRecord: async () =>
+        Object.assign((o: Record<string, unknown>) => {
+          order.push("record");
+          return (record as unknown as (o: unknown) => () => void)(o);
+        }, record),
+      transport: { ...transport, warm: () => order.push("warm") },
+    });
+    expect(await rec.started).toBe(true);
+    expect(order).toEqual(["warm", "record"]);
+    expect(state.emit).toBeDefined();
+    rec.stop();
+  });
+
+  it("records a session only when it is sampled: no rrweb for one that is not, until the page's session changes to one that is", async () => {
+    vi.useFakeTimers();
+    stubPage();
+    const { state, record } = fakeRrweb();
+    const loadRecord = vi.fn(async () => record);
+    const { batches, transport } = fakeTransport();
+    let session = "out";
+    const rec = startReplayRecorder({
+      ...base,
+      sessionId: () => session,
+      sampled: (id) => id === "in",
+      loadRecord,
+      transport,
+    });
+    expect(await rec.started).toBe(false);
+    await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS * 3);
+    expect(loadRecord).not.toHaveBeenCalled();
+    session = "in";
+    await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS);
+    expect(loadRecord).toHaveBeenCalledTimes(1);
+    expect(state.emit).toBeDefined();
+    state.emit!({ type: 3, timestamp: Date.now(), data: {} });
+    rec.flush();
+    expect(batches.flatMap((b) => b.records)).toHaveLength(1);
+    rec.stop();
+  });
+
+  it.each([false, true])(
+    "rechecks sampling after a deferred load (watching first: %s)",
+    async (watchingFirst) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+      stubPage();
+      const { state, record } = fakeRrweb();
+      const { batches, transport } = fakeTransport();
+      const warm = vi.fn();
+      let resolveLoad!: (value: typeof record) => void;
+      const loaded = new Promise<typeof record>((resolve) => {
+        resolveLoad = resolve;
+      });
+      const loadRecord = vi.fn(() => loaded);
+      let session = watchingFirst ? "out-1" : "in-1";
+      const rec = startReplayRecorder({
+        ...base,
+        sessionId: () => session,
+        sampled: (id) => id?.startsWith("in") === true,
+        loadRecord,
+        transport: { ...transport, warm },
+      });
+      if (watchingFirst) {
+        expect(await rec.started).toBe(false);
+        session = "in-1";
+        await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS);
+      }
+      expect(loadRecord).toHaveBeenCalledTimes(1);
+      session = "out-2";
+      resolveLoad(record);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await rec.started).toBe(false);
+      await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS * 3);
+      expect(state.emit).toBeUndefined();
+      expect(warm).not.toHaveBeenCalled();
+      rec.flush();
+      expect(batches).toEqual([]);
+
+      // Watching resumes, and the loaded recorder is reused for a sampled session.
+      session = "in-2";
+      await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS);
+      expect(loadRecord).toHaveBeenCalledTimes(1);
+      expect(warm).toHaveBeenCalledTimes(1);
+      expect(state.emit).toBeDefined();
+      state.emit!({ type: 3, timestamp: Date.now(), data: {} });
+      rec.flush();
+      expect(batches.flatMap((b) => b.records)).toHaveLength(1);
+      rec.stop();
+    },
+  );
+
+  it("when the session changes to one not sampled, sends what the old one held and stops rrweb until a sampled one", async () => {
+    vi.useFakeTimers();
+    stubPage();
+    const { state, record } = fakeRrweb();
+    const { batches, transport } = fakeTransport();
+    let session = "in-1";
+    const rec = startReplayRecorder({
+      ...base,
+      sessionId: () => session,
+      sampled: (id) => id?.startsWith("in") === true,
+      loadRecord: async () => record,
+      transport,
+    });
+    expect(await rec.started).toBe(true);
+    const emit = state.emit!;
+    emit({ type: 3, timestamp: Date.now(), data: { n: 1 } });
+    session = "out";
+    emit({ type: 3, timestamp: Date.now(), data: { n: 2 } });
+    // The old session's record went at once; the new session's did not.
+    expect(batches.map((b) => b.records.length)).toEqual([1]);
+    expect(state.snapshots).toBe(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.stops).toBe(1);
+    emit({ type: 3, timestamp: Date.now(), data: { n: 3 } });
+    rec.flush();
+    expect(batches.map((b) => b.records.length)).toEqual([1]);
+    // A sampled session again: rrweb records anew, numbered from 1.
+    session = "in-2";
+    await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS);
+    expect(state.emit).not.toBe(emit);
+    state.emit!({ type: 3, timestamp: Date.now(), data: { n: 4 } });
+    emit({ type: 3, timestamp: Date.now(), data: { n: 5 } });
+    rec.flush();
+    expect(
+      batches[1]!.records.map((r) => [
+        r.attributes["rr-web.event"],
+        JSON.parse(r.body).data.n,
+      ]),
+    ).toEqual([[1, 4]]);
+    rec.stop();
+  });
+
+  it("stamps each batch with the session its records were recorded in, whatever the SDK's session is when it is sent", async () => {
+    vi.useFakeTimers();
+    stubPage();
+    const { sent, fn } = fakeFetch();
+    vi.stubGlobal("fetch", fn);
+    vi.stubGlobal("CompressionStream", undefined);
+    const { state, record } = fakeRrweb();
+    let session = "s1";
+    const rec = startReplayRecorder({
+      ...base,
+      // The SDK's resource names the session it holds NOW.
+      resource: () => ({ "rum.sessionId": session, "service.name": "web" }),
+      sessionId: () => session,
+      loadRecord: async () => record,
+    });
+    await rec.started;
+    state.emit!({ type: 3, timestamp: Date.now(), data: {} });
+    session = "s2";
+    state.emit!({ type: 3, timestamp: Date.now(), data: {} });
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_WAIT_MS);
+    rec.flush();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const sessions = sent.map((s) => {
+      const attrs = (JSON.parse(textOf(s.init)) as OtlpRequest).resourceLogs[0]!
+        .resource.attributes;
+      return attrs.find((a) => a.key === "rum.sessionId")?.value;
+    });
+    expect(sessions).toEqual([{ stringValue: "s1" }, { stringValue: "s2" }]);
+    rec.stop();
   });
 
   it("resolves started to false, and throws nothing, when rrweb cannot load", async () => {

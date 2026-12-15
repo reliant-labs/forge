@@ -69,7 +69,15 @@ func sessionSummary(s obsquery.SessionSummary) SessionSummary {
 		ID: s.SessionID, Service: s.Service, Version: s.Version, UserID: s.UserID, EntryPath: s.EntryPath,
 		Started: s.Started.UTC(), Ended: s.Ended.UTC(),
 		PageViews: int64(s.PageViews), Interactions: int64(s.Interactions), Errors: int64(s.Errors), HasReplay: s.HasReplay,
+		ReplayPlayable: s.ReplayPlayable, ReplayStarted: utcOrZero(s.ReplayStarted), ReplayEnded: utcOrZero(s.ReplayEnded),
 	}
+}
+
+func utcOrZero(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	return t.UTC()
 }
 
 // ListSessions implements SessionReader.
@@ -80,6 +88,7 @@ func (l Local) ListSessions(ctx context.Context, req ListSessionsRequest) (ListS
 	}
 	q := obsquery.SessionQuery{
 		Scope: l.sessionScope(req.Narrow), HasError: req.HasError, HasReplay: req.HasReplay,
+		ReplayPlayable: req.ReplayPlayable, ExcludeBots: req.ExcludeBots,
 		UserID: req.UserID, PathContains: req.PathContains, Limit: req.Limit, Cursor: cursor,
 	}
 	st, err := q.Compile()

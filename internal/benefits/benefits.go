@@ -81,6 +81,44 @@ const (
 	ScopeForgeProject Scope = "forge-project"
 )
 
+// Stack is a kind of code a scope: any benefit needs in the repository: a
+// lint lane that reads Go source, a library imported from Node. A benefit
+// with no Needs works whatever the repo is written in.
+type Stack string
+
+const (
+	// StackGo is a Go module (go.mod or go.work).
+	StackGo Stack = "go"
+	// StackNode is a Node package (package.json).
+	StackNode Stack = "node"
+)
+
+// stackNouns name each stack the way a sentence about a repo does.
+var stackNouns = map[Stack]string{StackGo: "a Go module", StackNode: "a Node package (package.json)"}
+
+// Noun is s as a sentence names it: "a Go module".
+func (s Stack) Noun() string {
+	if n, ok := stackNouns[s]; ok {
+		return n
+	}
+	return string(s)
+}
+
+// NeedsMet reports whether a repository holding stacks has every stack b
+// needs. stacks nil means unknown (no repository to look at): everything is
+// offered.
+func (b Benefit) NeedsMet(stacks map[Stack]bool) bool {
+	if stacks == nil {
+		return true
+	}
+	for _, s := range b.Needs {
+		if !stacks[s] {
+			return false
+		}
+	}
+	return true
+}
+
 // externalRepos are the sibling repositories an `external:` evidence item may
 // name. Their files are not in this checkout, so the item is format-checked
 // only.
@@ -181,8 +219,13 @@ type Benefit struct {
 	// Estimate is the agent's time from that first step to the first value
 	// the user sees ("~5 min", "~1 hour"). Both are set exactly when Scope
 	// is any. Markdown, rendered verbatim.
-	Adopt    string     `yaml:"adopt,omitempty" json:"adopt,omitempty"`
-	Estimate string     `yaml:"estimate,omitempty" json:"estimate,omitempty"`
+	Adopt    string `yaml:"adopt,omitempty" json:"adopt,omitempty"`
+	Estimate string `yaml:"estimate,omitempty" json:"estimate,omitempty"`
+	// Needs are the stacks a scope: any benefit needs in the repository (a
+	// Go module for a lint lane that reads Go source); empty when it works
+	// whatever the repo is written in. `forge project benefits` lists an
+	// entry whose stack the repo lacks apart, rather than as working there.
+	Needs    []Stack    `yaml:"needs,omitempty" json:"needs,omitempty"`
 	Evidence []Evidence `yaml:"evidence" json:"evidence"`
 	// Rules lists the gradable lint rule ids a lint family covers.
 	Rules []Rule `yaml:"rules,omitempty" json:"rules,omitempty"`
@@ -511,7 +554,15 @@ func validateScope(b Benefit, fail func(format string, args ...any)) {
 		if b.Adopt != "" || b.Estimate != "" {
 			fail("adopt and estimate are only for scope: any (the recipe for a repo that is not a forge project)")
 		}
+		if len(b.Needs) > 0 {
+			fail("needs is only for scope: any (what a repo with no forge.yaml must hold)")
+		}
 		return
+	}
+	for _, s := range b.Needs {
+		if _, ok := stackNouns[s]; !ok {
+			fail("needs %q is not one of go, node", s)
+		}
 	}
 	if b.Status == StatusInProgress {
 		fail("an in-progress entry may not be scope: any (the front door offers only what ships)")

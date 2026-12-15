@@ -22,11 +22,12 @@ type GitConfig struct {
 	//	        clone's driver is missing or unusable, and how to install it.
 	//	auto    every writing command wires and repairs it, as forge did
 	//	        before v1.8 (forge#2232).
-	//	unset   auto in a clone that already has forge's driver (wired by an
-	//	        earlier forge, or by `forge merge-driver install`), so a
-	//	        clone that relied on writing commands keeping it working
-	//	        still does; manual in a clone that has none. Set `manual` to
-	//	        stop writing commands touching a clone that has one.
+	//	unset   manual, except that in a clone that already has forge's
+	//	        driver (wired by an earlier forge, or by `forge merge-driver
+	//	        install`) a writing command repairs the driver when its
+	//	        command cannot run, so a clone that relied on writing
+	//	        commands keeping it working still does. While it can run,
+	//	        nothing is written. Set `manual` to stop even the repair.
 	//
 	//	git:
 	//	  merge_driver: auto
@@ -77,6 +78,6 @@ func validateGitConfig(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 		line, col := findNodePos(root, []string{"git", "merge_driver"})
 		return []validationIssue{{line: line, column: col,
 			msg: fmt.Sprintf("git.merge_driver %q is not %q or %q", v, MergeDriverManual, MergeDriverAuto),
-			fix: "`manual`: only `forge merge-driver install` wires the driver; `auto`: every writing command does; unset: `auto` in a clone that already has forge's driver, `manual` otherwise."}}
+			fix: "`manual`: only `forge merge-driver install` wires the driver; `auto`: every writing command does; unset: `manual`, but a driver the clone already has is repaired when it cannot run."}}
 	}
 }

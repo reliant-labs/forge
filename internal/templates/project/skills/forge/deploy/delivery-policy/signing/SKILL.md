@@ -137,13 +137,15 @@ verify such an env's images itself.
     Revoking it yourself is safe: the next verification mints a replacement.
   - **Google Artifact Registry** (`<location>-docker.pkg.dev`): grant the
     control plane's verifier service account read on **your** repository.
-    Its email is the service account your control plane's operator
-    publishes:
+    On Reliant Cloud that account is
+    `image-signature-verifier@reliant-labs-475814.iam.gserviceaccount.com`
+    (a self-run control plane's operator publishes its own); a refused
+    verdict also names the account and the exact command for the repository:
 
     ```bash
     gcloud artifacts repositories add-iam-policy-binding <repository> \
       --location <location> --project <your-project> \
-      --member serviceAccount:<the verifier's service account email> \
+      --member serviceAccount:image-signature-verifier@reliant-labs-475814.iam.gserviceaccount.com \
       --role roles/artifactregistry.reader
     ```
 

@@ -945,6 +945,11 @@ type Report struct {
 	// of it ([MinVersionShare]). Either makes a PASS INCONCLUSIVE.
 	WindowNotLive     string `json:"window_not_live,omitempty"`
 	RolloutIncomplete string `json:"rollout_incomplete,omitempty"`
+	// LiveByTraffic says why the after window is judged as the release's
+	// although the promotion's deploy gates say no attempt shipped it: the
+	// release served at least [MinVersionShare] of the window's measured
+	// traffic ([WithLiveAt]). Empty otherwise.
+	LiveByTraffic string `json:"live_by_traffic,omitempty"`
 	// IssueWindowVersions are each issue's after-window events by
 	// service.version, keyed by issue id, for the issues the judge read them
 	// for: what attributes an issue to the judged release or to another

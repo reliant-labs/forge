@@ -60,6 +60,15 @@ type testReportOptions struct {
 	format   string
 	asJSON   bool
 	upload   string
+	// event marks the uploaded runs (test_event.go).
+	event string
+	// slow, with its window, lane, size and source, is --slow
+	// (test_report_slow.go).
+	slow   bool
+	since  string
+	lane   string
+	top    int
+	source string
 }
 
 // newTestReportCmd is `forge test report`: one commit's runs, merged, judged
@@ -104,6 +113,15 @@ tests.upload: always (tests.upload: never turns it off). A control plane that
 does not record test runs yet, or an upload that fails, is one line on stderr
 and changes no exit code, unless --upload=required.
 
+--event main|release|pr|local marks the uploaded runs: what kind of run
+they are, for a gate outside any CI provider (a main gate, a release lane).
+main, release and pr record them as CI runs, and main names the default
+branch when the run recorded none; local records them as local runs. The
+mark is the upload's "event" in --json and on its stderr line.
+
+--slow ranks the slowest top-level tests over a window instead of reporting
+runs: ` + slowHelp + `
+
 --gate-json writes the same gate document ` + "`forge ci verify-test-run --gate-json`" + `
 writes, with its zero-evidence and mass-skip checks, so a deploy's tests gate
 keeps its meaning.`,
@@ -111,10 +129,16 @@ keeps its meaning.`,
   forge test report --commit HEAD --base origin/main
   forge test report --json
   forge test report --format lcov > lcov.info
-  forge test report --gate-json gates/test.json`,
+  forge test report --gate-json gates/test.json
+  forge test report --upload --event main
+  forge test report --slow --since 30d
+  forge test report --slow --lane unit --top 10 --json`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.sel.refs = args
+			if o.slow {
+				return runTestSlow(cmd, o)
+			}
 			return runTestReport(cmd, o)
 		},
 	}
@@ -125,6 +149,12 @@ keeps its meaning.`,
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "Same as --format json")
 	cmd.Flags().Var(uploadFlag{&o.upload}, "upload", "Record the report's clean-tree lane runs on the control plane (default: in CI, or with tests.upload: always; --upload=required: exit 4 when they cannot be recorded; --upload=false: never)")
 	cmd.Flags().Lookup("upload").NoOptDefVal = "true"
+	cmd.Flags().StringVar(&o.event, "event", "", "Mark the uploaded runs: main, release, pr or local (main, release and pr record them as CI runs; main also on the default branch when they name none)")
+	cmd.Flags().BoolVar(&o.slow, "slow", false, "Rank the slowest top-level tests over --since instead: runs seen, median and p90 time, failures and flake state")
+	cmd.Flags().StringVar(&o.since, "since", "30d", "With --slow: the window, back from now (30d, 72h)")
+	cmd.Flags().StringVar(&o.lane, "lane", "", "With --slow: only this lane's runs (unit, integration, e2e, ...)")
+	cmd.Flags().IntVar(&o.top, "top", 20, "With --slow: how many tests to list")
+	cmd.Flags().StringVar(&o.source, "source", slowSourceAuto, "With --slow: where the runs are read: auto (the control plane when signed in and it records test runs, else the local record), control-plane or local")
 	return cmd
 }
 
@@ -145,6 +175,15 @@ func runTestReport(cmd *cobra.Command, o testReportOptions) error {
 	}
 	if o.sel.commit != "" && len(o.sel.refs) > 0 {
 		return errors.New("name runs or --commit, not both")
+	}
+	for _, f := range []string{"since", "lane", "top", "source"} {
+		if cmd.Flags().Changed(f) {
+			return fmt.Errorf("--%s is a --slow flag; add --slow", f)
+		}
+	}
+	event, err := parseTestEvent("--event", o.event)
+	if err != nil {
+		return err
 	}
 
 	ctx := cmd.Context()
@@ -205,7 +244,7 @@ func runTestReport(cmd *cobra.Command, o testReportOptions) error {
 		rep.Error = fmt.Sprintf("zero evidence: every test skipped in %s, so its pass proves nothing", strings.Join(zero, ", "))
 		rep.OK = false
 	}
-	if err := applyTestUpload(ctx, errOut, rep, o.upload, testUploadInput{root: root, runs: runs, a: a}); err != nil {
+	if err := applyTestUpload(ctx, errOut, rep, o.upload, testUploadInput{root: root, runs: runs, a: a, event: event}); err != nil {
 		return err
 	}
 	rep.Suggested = reportSuggestions(rep, a, o)

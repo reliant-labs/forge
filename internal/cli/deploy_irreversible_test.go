@@ -56,7 +56,7 @@ func TestRefuseIrreversibleRollback(t *testing.T) {
 	}
 	const why = "App Store Connect refuses a build number it has seen"
 
-	err := refuseIrreversibleRollback(ctx, plan(promoteDirectionBehind, "v2", "v1"), storeBuildEntities(why), rels)
+	err := refuseIrreversibleRollback(ctx, plan(promoteDirectionBehind, "v2", "v1"), storeBuildEntities(why), rels, nil)
 	if code := exitCodeForError(err); code != exitWrong {
 		t.Fatalf("a rollback of an irreversible build = %v (exit %d), want exit %d", err, code, exitWrong)
 	}
@@ -91,7 +91,7 @@ func TestRefuseIrreversibleRollback(t *testing.T) {
 		{"no render", plan(promoteDirectionBehind, "v2", "v1"), nil},
 	}
 	for _, c := range cases {
-		if err := refuseIrreversibleRollback(ctx, c.plan, c.entities, rels); err != nil {
+		if err := refuseIrreversibleRollback(ctx, c.plan, c.entities, rels, nil); err != nil {
 			t.Errorf("%s: refused: %v", c.name, err)
 		}
 	}
@@ -171,5 +171,110 @@ func TestRunPromote_RollbackOfAnIrreversibleWorkload(t *testing.T) {
 	}
 	if got := current(); got != "v3" {
 		t.Fatalf("a deploy below the floor moved prod to %s", got)
+	}
+}
+
+// After a scoped deploy the env's binding and what each workload runs
+// differ, and an irreversible workload is judged by what IT runs. Both
+// deploys below handed the app an earlier build while the env-level check
+// saw no rollback: a whole deploy of the release a scoped rollback left the
+// env bound to (NO MOVE for the env), and a deploy AHEAD of that binding but
+// behind the app.
+func TestRunPromote_IrreversibleIsJudgedPerWorkloadAfterAScopedDeploy(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for i, v := range []string{"v1", "v2", "v3"} {
+		if err := testCutRelease(t, dir, storeBuildRelease(v, "4"+v[1:], i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const why = "App Store Connect refuses a build number it has seen"
+	run := func(v string, targets ...string) error {
+		ledger := declaredLedger(t, dir, "prod")
+		ledger.Rendered = storeBuildEntities(why)
+		var err error
+		captureStdout(t, func() {
+			err = runPromote(context.Background(), v, "prod", promoteOptions{
+				ProjectDir: dir, Git: allCommitsPresent(), Ledger: ledger, Targets: targets,
+			})
+		})
+		return err
+	}
+	current := func() string {
+		cur, _, _ := testBindings(t, dir).Current(context.Background(), "prod")
+		return cur.Release
+	}
+	refused := func(err error, what string) {
+		t.Helper()
+		if code := exitCodeForError(err); code != exitWrong || !strings.Contains(err.Error(), "ios-app runs") || !strings.Contains(err.Error(), "from v3") {
+			t.Fatalf("%s = %v (exit %d), want refused: ios-app runs v3's build", what, err, code)
+		}
+	}
+	for _, v := range []string{"v1", "v2", "v3"} {
+		if err := run(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Roll api alone back to v2: the env is bound to v2, the app runs v3.
+	if err := run("v2", "api"); err != nil {
+		t.Fatalf("scoped rollback of api: %v", err)
+	}
+	refused(run("v2"), "a whole deploy of v2 (NO MOVE for the env, BEHIND for the app)")
+	if got := current(); got != "v2" {
+		t.Fatalf("a refused deploy moved prod to %s", got)
+	}
+
+	// Roll api further back, to v1; then v2 is AHEAD of the env's binding
+	// and still behind the app.
+	if err := run("v1", "api"); err != nil {
+		t.Fatalf("scoped rollback of api: %v", err)
+	}
+	refused(run("v2"), "a whole deploy of v2 (AHEAD of the env, BEHIND for the app)")
+
+	// What the app runs is admitted: v3 moves api forward and the app nowhere.
+	if err := run("v3"); err != nil {
+		t.Fatalf("a deploy of the release the app already runs: %v", err)
+	}
+	if got := current(); got != "v3" {
+		t.Fatalf("prod on %s, want v3", got)
+	}
+}
+
+// workloadRunsFromLedger reads each workload's release from the history:
+// the newest promotion that moved it.
+func TestWorkloadRunsFromLedger(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for i, v := range []string{"v1", "v2"} {
+		if err := testCutRelease(t, dir, storeBuildRelease(v, "4"+v[1:], i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	bindings := testBindings(t, dir)
+	runs := workloadRunsFromLedger(ctx, bindings, dir, "prod")
+	if v, known := runs("ios-app"); v != "" || !known {
+		t.Fatalf("never promoted: runs = %q, %v; want none, known", v, known)
+	}
+	ledger := declaredLedger(t, dir, "prod")
+	ledger.Rendered = storeBuildEntities("")
+	for _, step := range []struct {
+		v       string
+		targets []string
+	}{{"v1", nil}, {"v2", []string{"api"}}} {
+		captureStdout(t, func() {
+			if err := runPromote(ctx, step.v, "prod", promoteOptions{ProjectDir: dir, Git: allCommitsPresent(), Ledger: ledger, Targets: step.targets}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	runs = workloadRunsFromLedger(ctx, bindings, dir, "prod")
+	for workload, want := range map[string]string{"api": "v2", "ios-app": "v1"} {
+		if v, known := runs(workload); v != want || !known {
+			t.Errorf("%s runs %q (known %v), want %q", workload, v, known, want)
+		}
+	}
+	if runs := workloadRunsFromLedger(ctx, struct{ bindingStore }{bindings}, dir, "prod"); runs != nil {
+		t.Error("a ledger that cannot list history must leave the judgement to the env's binding")
 	}
 }

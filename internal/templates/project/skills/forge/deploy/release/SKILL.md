@@ -80,7 +80,11 @@ platform, keyed `<workload>/<path>`; `deploy/build`). A files-only
 `forge.BuildOnly` workload (no `image`) ships no image, so nothing about it
 is deployed: the release names its bytes, and a cut whose declared output
 matched no file is refused. `forge env releases show <env> <v>` lists a
-release's files; publishing them is your build's or CI's job.
+release's files and where forge kept a copy of each (`COPY`: the platform
+registry for a control-plane env, else this machine's ledger), which is what
+lets a later deploy of the release, a rollback included, hand a hook the same
+bytes from any checkout (`deploy/external/rollback`). Publishing them is your build's
+or CI's job.
 
 ### Models
 

@@ -113,7 +113,7 @@ names forge sets are substituted; `$HOME` reaches your tool untouched.
 | `FORGE_HOOK` | `status`, `plan`, `deploy` or `health` |
 | `FORGE_ARTIFACT` | the release's file for the workload (`<workload>/<path>`); "" when it records none, or several |
 | `FORGE_ARTIFACT_VERSION`, `_URI`, `_INTEGRITY` | that file's version, URI and `sha256:…` as the release recorded them |
-| `FORGE_ARTIFACT_FILE` | the file in this checkout, only when its bytes hash to `FORGE_ARTIFACT_INTEGRITY` (else "") |
+| `FORGE_ARTIFACT_FILE` | a file holding exactly the release's bytes (they hash to `FORGE_ARTIFACT_INTEGRITY`): this checkout's, else the copy the cut kept; "" when neither exists |
 | `FORGE_PREVIOUS_VERSION` | the `version` `status` reported before this deploy |
 
 Precedence: your `env`, then (with `pass_env`) the workload's env, then
@@ -149,29 +149,10 @@ image-bearing workload stays digest-addressed.
 Rolling back is deploying an earlier release, as for every runtime:
 `forge env deploy prod <previous release>` (`direction BEHIND` in the plan,
 refused below the env's rollback floor, `deploy/rollback-floor`) runs `deploy`
-again with that release's image (`FORGE_IMAGE` at its digest) or file
-(`FORGE_ARTIFACT_*`). There is no separate `rollback` hook. Per platform:
-
-| Preset | Rolling back |
-|---|---|
-| `fly.App`, `render.Service`, any image workload | redeploys the earlier digest |
-| `supabase.Functions`, `vercel.Project` | redeploys the earlier bundle; needs its bytes (below) |
-| `testflight.Upload`, `googleplay.Upload` | **refused** (`irreversible`): the store refuses a build number it has seen |
-
-A file is handed over only when this checkout holds the release's bytes, and
-forge keeps no copy of them. Rolling back from a checkout that built something
-newer leaves `FORGE_ARTIFACT_FILE` empty and the deploy warns first: have the
-hook fetch `FORGE_ARTIFACT_URI` (record one with `uri_cmd` where CI publishes
-the file), or run it from a checkout that built that release.
-
-`irreversible = "<why>"` on any `OnExternal` declares that a shipped artifact
-can never be taken back. A deploy that would hand the workload an EARLIER
-release's artifact is then refused before anything is written (exit 1,
-`--json` `error_reason: irreversible_rollback`), with the scoped deploy that
-rolls back the rest of the env as its `next_actions`
-(`forge env deploy prod <previous> --target <the others>`); ship a newer build
-of the app instead. A workload whose artifact is the same in both releases
-moves nothing and is admitted.
+again with that release's image or file; a file comes from the copy the cut
+kept, so it runs from any checkout. Store uploads (`irreversible`) refuse it.
+Per-platform table, the file copies, `keep_copy` and `irreversible`:
+`deploy/external/rollback`.
 
 ## Adopting forge on a project something else deploys (~1 hour)
 

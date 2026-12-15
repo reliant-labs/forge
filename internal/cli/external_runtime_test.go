@@ -78,7 +78,7 @@ func TestBuildDeployGroups_ExternalGroup(t *testing.T) {
 	if len(groups) != 1 || groups[0].ProviderID != deploytarget.ExternalProviderID || len(groups[0].Services) != 2 {
 		t.Fatalf("groups = %+v", groups)
 	}
-	stampExternalRelease(kclrender.WithRelease(context.Background(), "v1.2.3"), entities, groups, nil, io.Discard)
+	stampExternalRelease(kclrender.WithRelease(context.Background(), "v1.2.3"), entities, groups, nil, false, io.Discard)
 	api := groups[0].Services[0].External
 	if api.Workload != "api" || api.EnvName != "prod" || api.Version != "v1.2.3" || api.Release != "v1.2.3" || api.Digest() != "sha256:aa" {
 		t.Errorf("api spec = %+v", api)
@@ -93,6 +93,7 @@ func TestBuildDeployGroups_ExternalGroup(t *testing.T) {
 // several files name none.
 func TestExternalArtifactFor(t *testing.T) {
 	project := t.TempDir()
+	ensureLedgerReady(t, project)
 	writeArtifactFixture(t, filepath.Join(project, "ios", "build", "Acme.ipa"), "ipa-bytes")
 	entities := &KCLEntities{Workloads: []WorkloadEntity{
 		{Name: "ios-app", Build: BuildConfigEntity{Type: "shell", Shell: &ShellBuild{Cmd: "true", Cwd: "ios"}, Outputs: []BuildOutput{{Path: "build/Acme.ipa"}}}},
@@ -105,7 +106,7 @@ func TestExternalArtifactFor(t *testing.T) {
 		"web/dist/app.tgz":       file(sha256Hex(t, "other")),
 	}}
 	var warn bytes.Buffer
-	got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, &warn)
+	got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, true, &warn)
 	want := &deploytarget.ExternalArtifact{Name: "ios-app/build/Acme.ipa", Version: "1234", URI: "https://x/1234",
 		Integrity: sha256Hex(t, "ipa-bytes"), File: filepath.Join(project, "ios", "build", "Acme.ipa")}
 	if !reflect.DeepEqual(got, want) {
@@ -120,7 +121,7 @@ func TestExternalArtifactFor(t *testing.T) {
 	// checkout's bytes are not the release's, so no file is handed over, and
 	// the deploy says so before the hook runs, naming where the bytes are.
 	rel.Artifacts["ios-app/build/Acme.ipa"] = file(sha256Hex(t, "the released bytes"))
-	if got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, &warn); got == nil || got.File != "" {
+	if got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, true, &warn); got == nil || got.File != "" {
 		t.Fatalf("a checkout file that is not the release's was handed to the hook: %+v", got)
 	}
 	if w := warn.String(); !strings.Contains(w, "FORGE_ARTIFACT_FILE is empty") || !strings.Contains(w, "https://x/1234") || !strings.Contains(w, "release v1") {
@@ -130,13 +131,13 @@ func TestExternalArtifactFor(t *testing.T) {
 	// Two files for one workload: no guess.
 	rel.Artifacts["ios-app/build/Acme.dSYM.zip"] = file(sha256Hex(t, "dsym"))
 	warn.Reset()
-	if got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, &warn); got != nil {
+	if got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, true, &warn); got != nil {
 		t.Fatalf("two files: got %+v, want none", got)
 	}
 	if !strings.Contains(warn.String(), "records 2 files") {
 		t.Errorf("warned %q", warn.String())
 	}
-	if got := externalArtifactFor(context.Background(), project, "api", rel, entities, &warn); got != nil {
+	if got := externalArtifactFor(context.Background(), project, "api", rel, entities, true, &warn); got != nil {
 		t.Errorf("a workload the release records no file for got %+v", got)
 	}
 }
@@ -160,7 +161,7 @@ func TestStampExternalRelease_HandsTheReleaseArtifactToTheHooks(t *testing.T) {
 			"ios-app/build/Acme.ipa": {Kind: release.KindFile, Mode: release.ModeShared, Version: "1234", Integrity: "sha256:" + strings.Repeat("c", 64)},
 		}}, nil
 	}
-	stampExternalRelease(kclrender.WithRelease(context.Background(), "v2"), entities, groups, reader, io.Discard)
+	stampExternalRelease(kclrender.WithRelease(context.Background(), "v2"), entities, groups, reader, false, io.Discard)
 	byName := map[string]*deploytarget.ExternalSpec{}
 	for _, s := range groups[0].Services {
 		byName[s.Name] = s.External

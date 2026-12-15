@@ -69,6 +69,10 @@ type showFile struct {
 	Size int64 `json:"size,omitempty"`
 	// Platforms is the OS/arch the file is for, when the build declared one.
 	Platforms []string `json:"platforms,omitempty"`
+	// Copy is where forge kept the file's bytes for a later deploy of the
+	// release (a rollback), or why it kept none; nil for a file recorded
+	// before forge kept copies.
+	Copy *release.FileCopy `json:"copy,omitempty"`
 }
 
 type showCommit struct {
@@ -307,7 +311,7 @@ func releaseFiles(r release.Release) []showFile {
 		if a.Kind != release.KindFile {
 			continue
 		}
-		f := showFile{Name: name, Path: name, SHA256: strings.TrimPrefix(a.Integrity, "sha256:"), Size: a.Size, Platforms: a.Platforms}
+		f := showFile{Name: name, Path: name, SHA256: strings.TrimPrefix(a.Integrity, "sha256:"), Size: a.Size, Platforms: a.Platforms, Copy: a.Copy}
 		// A declared output is keyed `<workload>/<path>` and versioned by
 		// its path (harvestDeclaredOutputs).
 		if a.Version != "" && strings.HasSuffix(name, "/"+a.Version) {
@@ -491,9 +495,9 @@ func renderReleasesShow(w io.Writer, doc releasesShowDoc) {
 		fmt.Fprintf(w, "\nfiles\n")
 		rows := make([][]string, 0, len(doc.Files))
 		for _, f := range doc.Files {
-			rows = append(rows, []string{f.Name, humanFileSize(f.Size), emptyDash(strings.Join(f.Platforms, ",")), emptyDash(shortHex(f.SHA256))})
+			rows = append(rows, []string{f.Name, humanFileSize(f.Size), emptyDash(strings.Join(f.Platforms, ",")), emptyDash(shortHex(f.SHA256)), fileCopyCell(f.Copy)})
 		}
-		obsout.Table(w, []string{"FILE", "SIZE", "PLATFORM", "SHA256"}, rows, 80)
+		obsout.Table(w, []string{"FILE", "SIZE", "PLATFORM", "SHA256", "COPY"}, rows, 80)
 	}
 
 	if len(doc.Models) > 0 {
@@ -556,4 +560,20 @@ func shortArtifactID(id string) string {
 		return id[:i+1] + shortDigest(id[i+1:])
 	}
 	return shortDigest(id)
+}
+
+// fileCopyCell is a file's COPY column: where a rollback's deploy finds its
+// bytes, or that it finds none.
+func fileCopyCell(c *release.FileCopy) string {
+	switch {
+	case c == nil:
+		return "-"
+	case c.Store == release.FileCopyRegistry:
+		return c.Ref
+	case c.Store == release.FileCopyMachine:
+		return "the cutting machine's ledger"
+	case c.Store == release.FileCopyNone:
+		return "none: " + c.Reason
+	}
+	return c.Store
 }

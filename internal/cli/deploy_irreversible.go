@@ -12,9 +12,11 @@ package cli
 // store's error instead of forge's.
 //
 // So a workload that declares `irreversible` is judged with the plan, before
-// any approval or write, the way a rollback floor is: when the deploy moves
-// the env BEHIND and would hand the workload a different artifact than the one
-// the env runs now, it is refused with the workload's own reason. The rest of
+// any approval or write, the way a rollback floor is: when the deploy would
+// hand the workload an earlier release's artifact than the one IT runs now —
+// per workload, from the env's promotion history, because a scoped deploy
+// leaves workloads on different releases — it is refused with the workload's
+// own reason. The rest of
 // the env can still roll back without it (`--target`), and a workload whose
 // artifact did not change between the two releases moves nothing and is
 // admitted. A floor is the wrong tool here: a floor binds the whole env, while
@@ -36,14 +38,25 @@ type releaseGetter interface {
 	Get(ctx context.Context, version string) (*release.Release, error)
 }
 
-// refuseIrreversibleRollback refuses a backwards deploy that would move an
+// refuseIrreversibleRollback refuses a deploy that would move an
 // irreversible workload to an earlier release's artifact. entities is the
-// env's render (nil when the env has none: nothing to judge). The two
-// releases are read only when the plan is BEHIND and an irreversible workload
-// is in scope; a release the ledger cannot read proves nothing shipped, and is
-// no refusal.
-func refuseIrreversibleRollback(ctx context.Context, plan promotePlan, entities *KCLEntities, releases releaseGetter) error {
-	if plan.Direction != promoteDirectionBehind || entities == nil || releases == nil {
+// env's render (nil when the env has none: nothing to judge); runs answers
+// which release each workload actually runs (workloadRunsFromLedger; nil
+// judges every workload by the env's own binding).
+//
+// PER WORKLOAD, NOT PER ENV. After a scoped deploy (`--target`) the env's
+// binding names the release its targets moved to, while every other
+// workload still runs the one before — so the env's direction says nothing
+// about the app. `deploy prod v2 --target api` from v3 leaves the app on v3
+// and the env bound to v2; a whole deploy of v2 is then NO MOVE for the env
+// and a rollback for the app. So each irreversible workload is judged against
+// the release IT runs: backwards when the target was cut before that release
+// (by the plan's own direction when the workload runs the env's release).
+//
+// The releases are read only when an irreversible workload is in scope; a
+// release the ledger cannot read proves nothing shipped, and is no refusal.
+func refuseIrreversibleRollback(ctx context.Context, plan promotePlan, entities *KCLEntities, releases releaseGetter, runs workloadRuns) error {
+	if plan.Direction == promoteDirectionInitial || entities == nil || releases == nil {
 		return nil
 	}
 	inScope := func(name string) bool {
@@ -66,28 +79,47 @@ func refuseIrreversibleRollback(ctx context.Context, plan promotePlan, entities 
 	if len(judged) == 0 {
 		return nil
 	}
-	// What the env RUNS: the bound release, or the live one when the bound
-	// one's apply failed.
-	running := plan.Current.Release
+	// What the env RUNS by its binding: the bound release, or the live one
+	// when the bound one's apply failed.
+	envRuns := plan.Current.Release
 	if plan.Current.NotApplied {
-		running = plan.Current.LiveRelease
-	}
-	if running == "" {
-		return nil
-	}
-	current, err := releases.Get(ctx, running)
-	if err != nil || current == nil {
-		return nil
+		envRuns = plan.Current.LiveRelease
 	}
 	target, err := releases.Get(ctx, plan.Target.Release)
 	if err != nil || target == nil {
 		return nil
+	}
+	read := map[string]*release.Release{}
+	get := func(version string) *release.Release {
+		if r, ok := read[version]; ok {
+			return r
+		}
+		r, err := releases.Get(ctx, version)
+		if err != nil {
+			r = nil
+		}
+		read[version] = r
+		return r
 	}
 	var (
 		refusals []string
 		blocked  = map[string]bool{}
 	)
 	for _, w := range judged {
+		running, known := "", false
+		if runs != nil {
+			running, known = runs(w.Name)
+		}
+		if !known {
+			running = envRuns
+		}
+		if running == "" || running == target.Version {
+			continue
+		}
+		current := get(running)
+		if current == nil || !releaseIsBehind(plan, envRuns, *current, *target) {
+			continue
+		}
 		have := workloadArtifactIdentity(*current, w)
 		want := workloadArtifactIdentity(*target, w)
 		if have == "" || have == want {
@@ -118,6 +150,81 @@ func refuseIrreversibleRollback(ctx context.Context, plan promotePlan, entities 
 	}
 	sort.Strings(blockedNames)
 	return &irreversibleRollbackError{Env: plan.Env, Version: target.Version, Workloads: blockedNames, Rest: rest, clauses: refusals}
+}
+
+// releaseIsBehind reports whether target is an earlier release than running,
+// the release one workload runs. For the env's own release the plan has
+// already decided it (by commit ancestry, else cut time), and its verdict is
+// used so the refusal never disagrees with the plan's direction line; for
+// any other release it is decided by cut time. A direction neither can tell
+// is not a rollback: nothing proves the store has seen a later build.
+func releaseIsBehind(plan promotePlan, envRuns string, running, target release.Release) bool {
+	if running.Version == envRuns {
+		return plan.Direction == promoteDirectionBehind
+	}
+	if running.CreatedAt.IsZero() || target.CreatedAt.IsZero() {
+		return false
+	}
+	return target.CreatedAt.Before(running.CreatedAt)
+}
+
+// workloadRuns answers the release a workload runs, as far as the env's
+// promotion history says: known is false when the history cannot say (no
+// history reader, an unreadable ledger, or a history longer than is read), and
+// version is "" for a workload no promotion has ever moved.
+type workloadRuns func(workload string) (version string, known bool)
+
+// workloadRunsHistoryPages bounds how much history workloadRunsFromLedger
+// reads: a workload last moved more than this many promotions ago is judged
+// by the env's binding, as before.
+const workloadRunsHistoryPages = 4
+
+// workloadRunsFromLedger reads env's promotion history (once, lazily) and
+// answers per workload: the newest promotion that MOVED it (every component
+// for a whole deploy, only its targets for a scoped one) and whose apply did
+// not fail. The same rule the plan's live release follows for the whole env
+// (lastAppliedPromotion), per workload.
+func workloadRunsFromLedger(ctx context.Context, bindings bindingStore, projectDir, env string) workloadRuns {
+	reader, ok := bindings.(bindingHistoryReader)
+	if !ok {
+		return nil
+	}
+	var (
+		loaded   bool
+		history  []release.Promotion
+		complete bool
+	)
+	load := func() {
+		loaded = true
+		q := historyQuery{Limit: maxHistoryLimit}
+		for range workloadRunsHistoryPages {
+			page, err := reader.HistoryPage(ctx, env, q)
+			if err != nil {
+				history, complete = nil, false
+				return
+			}
+			history = append(history, page.Promotions...)
+			if page.Next == "" {
+				complete = true
+				return
+			}
+			q.Before = page.Next
+		}
+	}
+	return func(workload string) (string, bool) {
+		if !loaded {
+			load()
+		}
+		for _, p := range history {
+			if p.Moved(workload) && !applyOf(projectDir, env, p).Failed {
+				return p.Release, true
+			}
+		}
+		if complete {
+			return "", true
+		}
+		return "", false
+	}
 }
 
 // ReasonIrreversibleRollback is the --json error_reason of a backwards deploy

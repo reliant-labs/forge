@@ -479,7 +479,7 @@ func TestEnvVerify_ImageWithArtifactRequiresAPin(t *testing.T) {
 			stampExternalRelease(kclrender.WithRelease(context.Background(), "v1.4.0"), f.entities, groups,
 				func(context.Context, string) (*release.Release, error) {
 					return f.releases.Get(context.Background(), "v1.4.0")
-				}, io.Discard)
+				}, false, io.Discard)
 			deployHooks := &verifyHooks{}
 			if err := (deploytarget.ExternalHooks{Runner: deployHooks, Stderr: io.Discard}).Deploy(context.Background(), *groups[0].Services[0].External, deploytarget.ExternalStatus{}); err != nil {
 				t.Fatal(err)

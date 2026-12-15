@@ -1181,7 +1181,17 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// KeepCopy says whether the cut keeps a copy of the output's bytes, so
+	// a later deploy of the release (a rollback from a checkout that never
+	// built it) hands the hook those bytes. Default true; false when your
+	// pipeline publishes the file itself (uri_cmd). Read it through
+	// KeepsCopy: unset is true.
+	KeepCopy *bool `json:"keep_copy,omitempty"`
 }
+
+// KeepsCopy reports whether the cut keeps a copy of the output's bytes
+// (release.FileCopy): keep_copy, default true.
+func (o BuildOutput) KeepsCopy() bool { return o.KeepCopy == nil || *o.KeepCopy }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
 // package (e.g. "./cmd/trader"); the rest are the cross-compile + flag

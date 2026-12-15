@@ -132,6 +132,11 @@ type wireArtifact struct {
 	// plane storing it exactly like BuiltFrom. Until it does, a hosted
 	// release comes back without it: informational, never identity.
 	Size wireInt64 `json:"size,omitempty"`
+	// Copy is where forge kept a file artifact's bytes (release.FileCopy),
+	// sent ahead of the control plane storing it exactly like BuiltFrom.
+	// Until it does, a hosted release comes back without it and a deploy
+	// finds the copy by the repository the cut pushed it to.
+	Copy *release.FileCopy `json:"copy,omitempty"`
 }
 
 type wireRelease struct {
@@ -683,6 +688,7 @@ func releaseToWire(r release.Release) []wireArtifact {
 			Name: name, Kind: string(a.Kind), Mode: string(a.Mode),
 			Platforms: a.Platforms, Version: a.Version, Integrity: a.Integrity, URI: a.URI,
 			InputsDigest: a.InputsDigest, CarriedFrom: a.CarriedFrom, Size: wireInt64(a.Size),
+			Copy: a.Copy,
 		}
 		if a.Source != nil {
 			s := wireSource(*a.Source)
@@ -771,6 +777,13 @@ func releaseFromWire(w wireRelease) (release.Release, error) {
 			if row.BuiltFrom != nil {
 				b := release.BuildSource(*row.BuiltFrom)
 				a.BuiltFrom = &b
+			}
+			// Evidence too: a copy record that does not validate is
+			// dropped, and the deploy looks where the cut pushes copies.
+			if row.Copy != nil && release.Kind(row.Kind) == release.KindFile {
+				if row.Copy.Validate() == nil {
+					a.Copy = row.Copy
+				}
 			}
 		}
 		if row.Digest != "" {
@@ -1231,10 +1244,12 @@ func (s *hostedStore) Cut(ctx context.Context, r release.Release) (bool, error) 
 		// report itself, and an older one's strict decoder predates the
 		// field (release.TestOlderDecoderIgnoresTests).
 		doc.Tests = nil
-		// A file artifact's size is left out of the document for the same
-		// reason: a server pinned to a forge that predates the field would
-		// refuse the whole cut. It is informational (the hash is the
-		// identity), so a snapshot release records files without it.
+		// A file artifact's size and copy are left out of the document for
+		// the same reason: a server pinned to a forge that predates the
+		// fields would refuse the whole cut. They are informational (the
+		// hash is the identity), so a snapshot release records files
+		// without them; a deploy finds the copy by the repository the cut
+		// pushed it to (materializeReleaseFile).
 		doc.Artifacts = artifactsWithoutSize(r.Artifacts)
 		req = map[string]any{"version": r.Version, "project": r.Project, "snapshotRelease": doc}
 	}
@@ -1469,8 +1484,10 @@ func (s *hostedStore) releasePage(ctx context.Context, limit int, before string)
 	return resp.Releases, resp.Next, nil
 }
 
-// artifactsWithoutSize is a copy of artifacts with every Size cleared, for a
-// document a strict decoder that predates the field reads.
+// artifactsWithoutSize is a copy of artifacts with every Size and file Copy
+// cleared, for a document a strict decoder that predates those fields reads.
+// Both are evidence, never identity, so the release the document names is
+// the same release.
 func artifactsWithoutSize(artifacts map[string]release.Artifact) map[string]release.Artifact {
 	if artifacts == nil {
 		return nil
@@ -1478,6 +1495,7 @@ func artifactsWithoutSize(artifacts map[string]release.Artifact) map[string]rele
 	out := make(map[string]release.Artifact, len(artifacts))
 	for name, a := range artifacts {
 		a.Size = 0
+		a.Copy = nil
 		out[name] = a
 	}
 	return out

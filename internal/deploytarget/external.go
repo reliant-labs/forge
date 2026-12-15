@@ -232,8 +232,10 @@ type ExternalArtifact struct {
 	Name string
 	// Version, URI and Integrity are the release's record of it.
 	Version, URI, Integrity string
-	// File is the file in this checkout, set only when its bytes hash to
-	// Integrity: a hook handed a path uploads the release's bytes or none.
+	// File holds the release's bytes, set only when they hash to Integrity:
+	// the file in this checkout, else the copy the cut kept, fetched and
+	// verified (release.FileCopy). A hook handed a path uploads the
+	// release's bytes or none.
 	File string
 }
 

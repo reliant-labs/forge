@@ -3913,8 +3913,9 @@ schema BuildOutput:
 
     A `--release` build refuses a declared output that matches no file (a
     release records only bytes that exist); a plain build warns. Forge
-    hashes the files and never uploads them: publishing stays the build's
-    (or CI's) job.
+    does not publish the files — that stays the build's (or CI's) job —
+    but keeps a copy of each for later deploys of the release
+    (`keep_copy`, below).
 
     An artifact that is not an image — a mobile app, an edge-function
     bundle — has its own identity, and a release can carry it:
@@ -3944,7 +3945,19 @@ schema BuildOutput:
     `sbom_from` names an SBOM (CycloneDX or SPDX JSON) the build wrote for
     the output, relative to the same directory; forge records it as the
     file's SBOM (source ci-provided) instead of describing the file
-    itself, which an archive or app bundle rarely lets it do well."""
+    itself, which an archive or app bundle rarely lets it do well.
+
+    `keep_copy` (default True): at the cut forge keeps a copy of every
+    matched file, by its hash, so any later deploy of the release — a
+    rollback from a checkout that never built it included — hands the
+    workload's hook exactly those bytes as FORGE_ARTIFACT_FILE. An env
+    whose ledger is a control plane keeps it in the platform registry
+    (`<org>/<project>/<workload>-files`); any other env in this machine's
+    ledger. Set it False when your pipeline already publishes the file
+    (uri_cmd records where) and a hook fetches it from FORGE_ARTIFACT_URI.
+    A workload whose platform never takes a build back
+    (`forge.OnExternal.irreversible`) gets no copy: nothing could deploy
+    it again."""
     # A file, directory or glob, relative to the build's working directory.
     path: str
     # The OS/arch the file is for ("darwin/arm64", "windows/amd64"), recorded
@@ -3959,6 +3972,9 @@ schema BuildOutput:
     # An SBOM the build wrote describing this output, relative to the
     # build's working directory; recorded as the file's SBOM.
     sbom_from: str = ""
+    # Keep a copy of the bytes at the cut, so a later deploy of the release
+    # (a rollback) gets them back; see the docstring.
+    keep_copy: bool = True
 
     check:
         path.strip() != "", "BuildOutput.path is required: the file, directory or glob the build writes"

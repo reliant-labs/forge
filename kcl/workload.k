@@ -499,8 +499,11 @@ schema OnExternal:
                              its path)
       FORGE_ARTIFACT_URI     its URI (BuildOutput.uri_cmd's); "" when none
       FORGE_ARTIFACT_INTEGRITY  sha256:<hex> of its bytes
-      FORGE_ARTIFACT_FILE    the file in this checkout, only when its bytes
-                             hash to FORGE_ARTIFACT_INTEGRITY; else ""
+      FORGE_ARTIFACT_FILE    a file holding exactly those bytes: the one in
+                             this checkout when it hashes to
+                             FORGE_ARTIFACT_INTEGRITY, else the copy the cut
+                             kept (BuildOutput.keep_copy), fetched and
+                             verified; "" when neither exists
       FORGE_PREVIOUS_VERSION the `version` `status` reported before this
                              deploy
 

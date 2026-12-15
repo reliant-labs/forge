@@ -170,6 +170,8 @@ func gradableRules() []string {
 		callerpath.RuleID,
 		// the flake gate (`forge ci gate`'s flake-check step)
 		RuleFlakeCheck,
+		// the quarantine list's graveyard guard (lint_quarantine.go)
+		ruleQuarantineOverdue, ruleQuarantineUnowned,
 		// golangci-lint's build-tag passes (rolled out as one unit)
 		rolloutGolangciBuildTags,
 	}

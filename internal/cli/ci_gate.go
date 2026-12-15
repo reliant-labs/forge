@@ -66,6 +66,14 @@ func newCIGateCmd() *cobra.Command {
 			"On a committed tree, a check that PASSED on this exact tree before (any worktree of the\n" +
 			"repository, same forge and pinned tools) is not run again: its row reads\n" +
 			"`PASS (cached <sha>)`. CI_NO_CACHE=1 or --no-cache runs everything.\n\n" +
+			"Shared verdicts (off by default): --shared-verdicts[=<remote>] (or forge.yaml\n" +
+			"ci.gate.shared_verdicts) also reuses a PASS another machine published for this exact\n" +
+			"tree, from git notes on the tree (refs/notes/forge-ci-verdicts at origin by default):\n" +
+			"its row reads `PASS (shared <sha> @<host>)`. --publish-verdicts pushes this run's\n" +
+			"PASSes there. The shared key is the cache key without anything machine-local: forge is\n" +
+			"named by its clean source revision (a dirty or revision-less forge build does not share).\n" +
+			"Whoever can push that ref can assert a PASS for any tree: let only a trusted gate\n" +
+			"(main's, a release's) publish. `forge ci verdict` keeps whole-gate verdicts there too.\n\n" +
 			"On a branch, unit-tests runs only the Go packages the branch's changes reach (affected\n" +
 			"mode), and falls back to the whole suite when anything but Go source changed, on the\n" +
 			"default branch, or with CI_FULL=1 / --full. The mode and why are printed.\n" +
@@ -106,6 +114,9 @@ func newCIGateCmd() *cobra.Command {
 	f.BoolVar(&flags.groups, "groups", false, "Print each check's output in a GitHub Actions ::group:: (automatic under GITHUB_ACTIONS)")
 	f.IntVar(&flags.jobs, "jobs", 0, "Light checks to run at once (default: half the CPUs, 2-8); heavy checks are bounded by host slots")
 	f.BoolVar(&flags.noCache, "no-cache", false, "Run every check even when this tree already passed it (also CI_NO_CACHE=1)")
+	f.Var((*optionalString)(&flags.sharedVerdicts), "shared-verdicts", "Also reuse PASSes other machines published for this tree, from this git remote's notes (bare: ci.gate.shared_verdicts.remote, else origin; off: never)")
+	f.Lookup("shared-verdicts").NoOptDefVal = sharedVerdictsDefault
+	f.BoolVar(&flags.publishVerdicts, "publish-verdicts", false, "Push the PASSes this run earned to the shared verdicts (implies --shared-verdicts; only a trusted gate should publish)")
 	f.BoolVar(&flags.full, "full", false, "Run the whole unit suite on a branch instead of the affected packages (also CI_FULL=1)")
 	f.StringVar(&flags.report, "report", "", "Also write the Markdown summary to this file (also CI_REPORT)")
 	f.StringVar(&flags.base, "base", "", "Ref a branch's changes are measured from for affected unit tests (default origin/<default branch>; a stacked branch names its parent; also CI_BASE)")
@@ -136,7 +147,15 @@ type gateFlags struct {
 	skip, only                        []string
 	jobs                              int
 	report, base, tier, event         string
+	// sharedVerdicts is --shared-verdicts: "" unset, a remote,
+	// sharedVerdictsDefault (bare) or "off".
+	sharedVerdicts  string
+	publishVerdicts bool
 }
+
+// sharedVerdictsDefault is a bare --shared-verdicts: the configured remote,
+// else origin.
+const sharedVerdictsDefault = "default"
 
 // gateRun is what one gate invocation produced, for the --json document.
 type gateRun struct {
@@ -333,6 +352,9 @@ func executeGate(cmd *cobra.Command, out io.Writer, in gateExec) cigate.Report {
 	defer stop()
 
 	cache := openGateCache(ctx, out, root, in.frontends, env, flags.noCache)
+	if cache != nil {
+		shareGateVerdicts(ctx, out, cache, gateSharing(cfg, flags))
+	}
 	var verdicts cigate.Verdicts
 	if cache != nil {
 		verdicts = cache
@@ -381,8 +403,16 @@ func executeGate(cmd *cobra.Command, out io.Writer, in gateExec) cigate.Report {
 	if cache != nil {
 		if n, why := cache.Flush(context.WithoutCancel(ctx)); why != "" {
 			fmt.Fprintln(out, "verdict cache: nothing stored — "+why)
-		} else if n > 0 {
-			fmt.Fprintf(out, "verdict cache: stored %d new PASS verdict(s) for %s\n", n, cache.Commit())
+		} else {
+			if n > 0 {
+				fmt.Fprintf(out, "verdict cache: stored %d new PASS verdict(s) for %s\n", n, cache.Commit())
+			}
+			if n, why := cache.Publish(context.WithoutCancel(ctx)); why != "" {
+				fmt.Fprintln(stderr, "⚠️  shared verdicts: nothing published — "+why)
+			} else if n > 0 {
+				remote, ref, _ := cache.Shared()
+				fmt.Fprintf(out, "shared verdicts: published %d PASS verdict(s) to %s %s\n", n, remote, ref)
+			}
 		}
 	}
 	publishGateReport(stderr, rep, flags.report)
@@ -404,6 +434,64 @@ func openGateCache(ctx context.Context, out io.Writer, root string, frontends, e
 	}
 	fmt.Fprintf(out, "verdict cache: on — a check that passed on this tree (%s) before is not run again; %s=1 runs everything\n", cache.Commit(), cigate.NoCacheEnv)
 	return cache
+}
+
+// gateSharingPlan is what --shared-verdicts, --publish-verdicts and
+// ci.gate.shared_verdicts resolve to.
+type gateSharingPlan struct {
+	on, publish bool
+	remote, ref string
+	// from says what turned it on, for the status line.
+	from string
+}
+
+// gateSharing resolves the flags over forge.yaml: a flag wins, the config
+// block turns sharing on by being there, and both default off.
+func gateSharing(cfg *config.ProjectConfig, flags gateFlags) gateSharingPlan {
+	var p gateSharingPlan
+	if sv := cfg.CI.Gate.SharedVerdicts; sv != nil {
+		p = gateSharingPlan{on: true, publish: sv.Publish, remote: sv.Remote, ref: sv.Ref, from: "forge.yaml ci.gate.shared_verdicts"}
+	}
+	switch flags.sharedVerdicts {
+	case "":
+	case "off":
+		return gateSharingPlan{}
+	case sharedVerdictsDefault:
+		p.on, p.from = true, "--shared-verdicts"
+	default:
+		p.on, p.remote, p.from = true, flags.sharedVerdicts, "--shared-verdicts"
+	}
+	if flags.publishVerdicts {
+		p.on, p.publish = true, true
+		if p.from == "" {
+			p.from = "--publish-verdicts"
+		}
+	}
+	if p.remote == "" {
+		p.remote = "origin"
+	}
+	return p
+}
+
+// shareGateVerdicts turns on shared verdicts for the run when asked,
+// printing whether they are on and why not.
+func shareGateVerdicts(ctx context.Context, out io.Writer, cache *cigate.VerdictCache, p gateSharingPlan) {
+	if !p.on {
+		return
+	}
+	judge, why := buildinfo.SharedIdentity()
+	forge, _ := forgeExecCommand()
+	n, why := cache.Share(ctx, cigate.SharedInput{Judge: judge, JudgeWhy: why, ForgeArgv: forge, Remote: p.remote, Ref: p.ref, Publish: p.publish})
+	if why != "" {
+		fmt.Fprintf(out, "shared verdicts: off — %s (%s)\n", why, p.from)
+		return
+	}
+	mode := "read"
+	if p.publish {
+		mode = "read and publish"
+	}
+	fmt.Fprintf(out, "shared verdicts: on (%s, %s %s) — %d PASS verdict(s) recorded for this tree; only a trusted gate should publish\n",
+		mode, p.remote, cigate.NotesRef(p.ref), n)
 }
 
 // publishGateReport writes the Markdown table to --report / CI_REPORT and

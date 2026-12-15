@@ -40,6 +40,12 @@ type Document struct {
 	Affected *DocumentAffected `json:"affected,omitempty"`
 }
 
+// Values of DocumentCheck.CachedFrom.
+const (
+	CachedFromLocal  = "local"
+	CachedFromShared = "shared"
+)
+
 // Verdicts of a Document.
 const (
 	VerdictPass  = "pass"
@@ -94,6 +100,11 @@ type DocumentCheck struct {
 	// it was recorded at.
 	Cached   bool   `json:"cached"`
 	CachedAt string `json:"cached_at,omitempty"`
+	// CachedFrom says which store answered a cached pass: local (this
+	// machine's verdict cache) or shared (--shared-verdicts); CachedHost
+	// is the machine a shared pass was earned on.
+	CachedFrom string `json:"cached_from,omitempty"`
+	CachedHost string `json:"cached_host,omitempty"`
 	// Note is the table's note: why it skipped, how it was narrowed.
 	Note string `json:"note,omitempty"`
 	// Log is the check's output file, project-relative when under the root.
@@ -147,6 +158,12 @@ func NewDocument(rep Report, in DocumentInput) Document {
 			DurationMS: res.Duration.Milliseconds(), QueuedMS: res.Queued.Milliseconds(),
 			Cached: res.Cached != "", CachedAt: res.Cached,
 			Note: res.Note, Log: res.Log, Findings: []Finding{},
+		}
+		switch {
+		case res.SharedFrom != "":
+			row.CachedFrom, row.CachedHost = CachedFromShared, res.SharedFrom
+		case res.Cached != "":
+			row.CachedFrom = CachedFromLocal
 		}
 		if res.Status == Fail {
 			row.Tail = res.Tail

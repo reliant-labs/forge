@@ -1084,10 +1084,32 @@ type CIGateConfig struct {
 	// Unset is every test package whose binary links a changed package
 	// (full transitive reach). See CIGateAffectedReach.
 	AffectedReach *CIGateAffectedReach `yaml:"affected_reach,omitempty"`
+	// SharedVerdicts, when set, turns on shared verdicts: the gate reuses a
+	// check's PASS another machine published for this exact tree, from git
+	// notes on the tree (`forge ci gate --shared-verdicts`). Unset (the
+	// default) keeps verdicts on this machine. See CIGateSharedVerdicts.
+	SharedVerdicts *CIGateSharedVerdicts `yaml:"shared_verdicts,omitempty"`
 	// ExtraChecks are the project's own rows. By default each runs in the
 	// `checks` lane, so the scaffolded CI job (`task ci:checks`) and a
 	// developer's `task ci` run the same ones.
 	ExtraChecks []CIGateCheck `yaml:"extra_checks,omitempty"`
+}
+
+// CIGateSharedVerdicts is ci.gate.shared_verdicts: where the gate reads
+// (and, with Publish, writes) verdicts shared across machines.
+//
+// Trust: whoever can push Ref to Remote can assert a PASS for any tree. Only
+// a trusted gate (main's, a release's) should publish; every other gate
+// should only read.
+type CIGateSharedVerdicts struct {
+	// Remote is the git remote the notes are fetched from and pushed to.
+	// Default origin.
+	Remote string `yaml:"remote,omitempty"`
+	// Ref is the notes ref. Default refs/notes/forge-ci-verdicts.
+	Ref string `yaml:"ref,omitempty"`
+	// Publish makes every gate run push the PASSes it earned
+	// (`--publish-verdicts`). Default false.
+	Publish bool `yaml:"publish,omitempty"`
 }
 
 // CIGateCheck is one project-owned check in `forge ci gate`.

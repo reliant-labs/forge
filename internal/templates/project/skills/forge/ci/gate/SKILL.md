@@ -172,6 +172,12 @@ joins the key; otherwise the cache is off for the run.
 - Never cached: `vuln-go` / `vuln-npm` (advisories change daily), `deps-<fe>`,
   and any extra with `cache: false` (network, sibling checkouts, clocks).
 
+- **Shared verdicts** (off by default): `--shared-verdicts` / `--publish-verdicts`
+  or forge.yaml `ci.gate.shared_verdicts` reuse a PASS another machine published
+  for this tree (`PASS (shared <sha> @<host>)`), from git notes on the tree; and
+  `forge ci verdict show|record` keeps whole-gate verdicts there for a gate
+  script. Key, trust model and `--exclude`: `ci/gate/shared`.
+
 ## Unit tests on a branch: affected mode
 
 On a non-default branch, `unit-tests` runs `task test -- <packages>` for only the
@@ -279,7 +285,8 @@ stable; new fields may be added.
 }
 ```
 
-- `status`: `pass` (ran, or `cached` with `cached_at`), `fail`, `skip` (could
+- `status`: `pass` (ran, or `cached` with `cached_at`, `cached_from` local or
+  shared, and for shared the `cached_host`), `fail`, `skip` (could
   not run: a skip is not a pass), `waived` (`CI_SKIP`), `deferred` (the tier
   leaves it to another), `na` (nothing to look at). `blocking` is true for
   `fail` and `skip`: the rows that make the gate red.

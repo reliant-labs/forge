@@ -108,7 +108,7 @@ new service's issues, then delete the legacy code path.
 When no route reaches it: remove its routes, then its `fw.Workload` and
 `migrate` job, then its database binding (a managed database is retained,
 not dropped, when its declaration goes). Its releases stay in the ledger.
-That is rung 5 (`migration`), reached one endpoint group at a time.
+That is rung 5 (`migration/port-go`), reached one endpoint group at a time.
 
 ## When not to do this
 

@@ -230,6 +230,14 @@ const (
 	// the gate stripped. An off gate is stripped for a reader that does not
 	// decode it.
 	BundleFeatureLicenseGate = "shape-license-gate"
+	// BundleFeatureAnalyticsPrivacy is ShapeObservabilityPolicy.Analytics: the
+	// product-analytics ceiling ("aggregate" or "off") the env holds every
+	// source to. A control plane that predates it refuses the key. It is
+	// stripped by LimitShape like any feature, but no producer lets it get
+	// that far: decoding the key is not enforcing it, so a declaration is
+	// refused to a reader that does not also advertise
+	// [CapabilityEnforcesAnalyticsPrivacy] ([BundleReader.CheckAnalyticsPrivacy]).
+	BundleFeatureAnalyticsPrivacy = "shape-analytics-privacy"
 	// BundleFeatureReleaseProbes is Shape.ReleaseProbes, and the release-probe
 	// finding codes (HealthProbeFailed, HealthProbeLatency) in
 	// ShapeReleaseHealth.FailOn. A control plane that predates it probes
@@ -593,7 +601,7 @@ const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureTelemetryExports}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports}
 
 }
 
@@ -894,6 +902,13 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		pol.GenAIContent = nil
 		s.ObservabilityPolicy = &pol
 	}
+	// Reached only by a caller that skipped CheckAnalyticsPrivacy (or a
+	// browse-only reader): every producer refuses the declaration first.
+	if !r.Supports(BundleFeatureAnalyticsPrivacy) && s.ObservabilityPolicy != nil && s.ObservabilityPolicy.Analytics != nil {
+		pol := *s.ObservabilityPolicy
+		pol.Analytics = nil
+		s.ObservabilityPolicy = &pol
+	}
 	if r.Supports(BundleFeatureFrontendTelemetry) {
 		if !r.Supports(BundleFeatureFunnelPerson) {
 			s.FrontendTelemetry = withoutProductFunnels(s.FrontendTelemetry)
@@ -947,6 +962,45 @@ func (r *BundleReader) CheckScopedVulnExemptions(s Shape) error {
 		return nil
 	}
 	return fmt.Errorf("this env declares scoped vulnerability exemptions, but this control plane does not advertise %q and %q; upgrade the control plane to occurrence-aware scoped evaluation before using this policy", BundleFeatureVulnScopedExemptions, CapabilityEvaluatesScopedVulnExemptions)
+}
+
+// CapabilityEnforcesAnalyticsPrivacy is advertised beside the bundle features
+// by a control plane whose ingest ENFORCES ShapeObservabilityPolicy.Analytics
+// on every source of the env's telemetry (its gateway deletes identifiers and
+// unlisted product properties under "aggregate", and product events under
+// "off", before anything is stored), and that honours the same declaration
+// sent from an env document (HostedEnvRef.DocumentObservability). Like
+// [CapabilityEnforcesPromotionChecks] it is deliberately not in
+// [BundleDocFeatures]: that list means "decodes" and is advertised verbatim
+// on every pin bump, which would claim an enforcement the ingest does not
+// perform. A control plane adds it by hand, in the change that enforces it.
+const CapabilityEnforcesAnalyticsPrivacy = "enforces-analytics-privacy"
+
+// CheckAnalyticsPrivacy refuses a shape declaring a product-analytics ceiling
+// ("aggregate" or "off") to a reader that does not both decode and enforce
+// it: one that decodes it alone would record a privacy guarantee its ingest
+// never applies, and one that predates it would be sent the shape with the
+// declaration stripped. A shape without one, and the nil reader (this
+// forge's own machine ledger), always pass. Callers run it before anything is
+// written, before LimitShape can strip the declaration.
+func (r *BundleReader) CheckAnalyticsPrivacy(s Shape) error {
+	if s.ObservabilityPolicy == nil || s.ObservabilityPolicy.Analytics == nil {
+		return nil
+	}
+	if r.Supports(BundleFeatureAnalyticsPrivacy) && r.Supports(CapabilityEnforcesAnalyticsPrivacy) {
+		return nil
+	}
+	return AnalyticsPrivacyUnenforcedError(s.ObservabilityPolicy.Analytics.Mode)
+}
+
+// AnalyticsPrivacyUnenforcedError is the refusal of a declared analytics mode
+// to a control plane that does not enforce it, shared by the deploy and the
+// env-document paths so both say the same thing.
+func AnalyticsPrivacyUnenforcedError(mode string) error {
+	return fmt.Errorf("this env declares observability.analytics.mode = %q, and this control plane does not enforce it at ingest "+
+		"(it does not advertise %q and %q), so user ids and product properties would be stored anyway. "+
+		"Upgrade the control plane, or declare the mode on a control plane that enforces it",
+		mode, BundleFeatureAnalyticsPrivacy, CapabilityEnforcesAnalyticsPrivacy)
 }
 
 // CheckLicenseGate refuses a shape whose delivery policy declares a license

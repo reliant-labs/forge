@@ -85,58 +85,64 @@ func graphComposeInputReads(src string, nodes []*graphNode) map[string]map[strin
 	for _, n := range nodes {
 		isNode[n.Name] = true
 	}
-	for name, fd := range graphComposeMethods(file) {
+	h := newGraphComposeHelpers(file, isNode)
+	for name, fd := range h.methods {
 		x, ok := strings.CutPrefix(name, "new")
 		if !ok || !isNode[x] || len(fd.Recv.List[0].Names) != 1 {
 			continue
 		}
-		recv := fd.Recv.List[0].Names[0].Name
-		// g.Probes as the receiver of a method other than Front — a node
-		// adding a route (Handle) or a check (AddReadyCheck) — uses the
-		// probe surface without serving it, so it does not count as a read
-		// of "Probes" (which is what drops the root's probe listener). Nor
-		// does comparing it with nil, the guard before such a call.
-		registersOnly := map[*ast.SelectorExpr]bool{}
-		isRecvProbes := func(e ast.Expr) (*ast.SelectorExpr, bool) {
-			sel, ok := e.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Probes" {
-				return nil, false
+		// The constructor's body, then each helper it reaches
+		// (composition_graph_helpers.go).
+		bodies, _ := h.bodies(fd)
+		for _, b := range bodies {
+			recv := b.recv
+			// g.Probes as the receiver of a method other than Front — a node
+			// adding a route (Handle) or a check (AddReadyCheck) — uses the
+			// probe surface without serving it, so it does not count as a read
+			// of "Probes" (which is what drops the root's probe listener). Nor
+			// does comparing it with nil, the guard before such a call.
+			registersOnly := map[*ast.SelectorExpr]bool{}
+			isRecvProbes := func(e ast.Expr) (*ast.SelectorExpr, bool) {
+				sel, ok := e.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Probes" {
+					return nil, false
+				}
+				id, ok := sel.X.(*ast.Ident)
+				return sel, ok && id.Name == recv
 			}
-			id, ok := sel.X.(*ast.Ident)
-			return sel, ok && id.Name == recv
-		}
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			if cmp, ok := n.(*ast.BinaryExpr); ok && (cmp.Op == token.EQL || cmp.Op == token.NEQ) {
-				for _, pair := range [][2]ast.Expr{{cmp.X, cmp.Y}, {cmp.Y, cmp.X}} {
-					if sel, ok := isRecvProbes(pair[0]); ok {
-						if id, isIdent := pair[1].(*ast.Ident); isIdent && id.Name == "nil" {
-							registersOnly[sel] = true
+			ast.Inspect(b.body, func(n ast.Node) bool {
+				if cmp, ok := n.(*ast.BinaryExpr); ok && (cmp.Op == token.EQL || cmp.Op == token.NEQ) {
+					for _, pair := range [][2]ast.Expr{{cmp.X, cmp.Y}, {cmp.Y, cmp.X}} {
+						if sel, ok := isRecvProbes(pair[0]); ok {
+							if id, isIdent := pair[1].(*ast.Ident); isIdent && id.Name == "nil" {
+								registersOnly[sel] = true
+							}
 						}
 					}
 				}
-			}
-			if outer, ok := n.(*ast.SelectorExpr); ok && outer.Sel.Name != "Front" {
-				if inner, ok := outer.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "Probes" {
-					if id, ok := inner.X.(*ast.Ident); ok && id.Name == recv {
-						registersOnly[inner] = true
+				if outer, ok := n.(*ast.SelectorExpr); ok && outer.Sel.Name != "Front" {
+					if inner, ok := outer.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "Probes" {
+						if id, ok := inner.X.(*ast.Ident); ok && id.Name == recv {
+							registersOnly[inner] = true
+						}
 					}
 				}
-			}
-			return true
-		})
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok || registersOnly[sel] {
 				return true
-			}
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == recv && reservedGraphNames[sel.Sel.Name] {
-				if out[x] == nil {
-					out[x] = map[string]bool{}
+			})
+			ast.Inspect(b.body, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok || registersOnly[sel] {
+					return true
 				}
-				out[x][sel.Sel.Name] = true
-			}
-			return true
-		})
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == recv && reservedGraphNames[sel.Sel.Name] {
+					if out[x] == nil {
+						out[x] = map[string]bool{}
+					}
+					out[x][sel.Sel.Name] = true
+				}
+				return true
+			})
+		}
 	}
 	return out
 }

@@ -242,7 +242,7 @@ _Enforced · Forge, on any infrastructure_
 - source [`internal/cli/new_app_test.go`](../internal/cli/new_app_test.go)
 - command `forge project migrate import`
 - skill `adopt` (`forge skill load adopt`)
-- skill `migration` (`forge skill load migration`)
+- skill `migration/port-go` (`forge skill load migration/port-go`)
 - skill `migration-service` (`forge skill load migration-service`)
 - skill `migration-cli` (`forge skill load migration-cli`)
 - skill `migration-upgrade` (`forge skill load migration-upgrade`)

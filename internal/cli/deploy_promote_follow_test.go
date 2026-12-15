@@ -144,11 +144,8 @@ func TestDeployRelease_WaitsOnThePromotionTheWriteReturned(t *testing.T) {
 	if wait.env[0] != "prod" {
 		t.Errorf("the wait ran against env %q", wait.env[0])
 	}
-	// The deploy's threshold is live (serving), never the stability gate:
-	// holding for the server's window made every deploy two minutes slower
-	// to answer the question `forge env status --wait` is the verb for.
-	if !wait.calls[0].UntilServing {
-		t.Errorf("a deploy's wait must complete at serving (UntilServing), not hold for the stability window")
+	if wait.calls[0].UntilServing {
+		t.Error("the default deploy must wait through the stability window to SUCCEEDED")
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -63,6 +64,9 @@ func Lower(doc map[string]any, opts Options) error {
 		return err
 	}
 	if err := lowerGenAIContent(doc); err != nil {
+		return err
+	}
+	if err := checkAnalyticsMode(doc); err != nil {
 		return err
 	}
 	statedTag, tag := statedImageTag(doc, env), imageTag(doc, env, opts)
@@ -271,6 +275,109 @@ func lowerGenAIContent(doc map[string]any) error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// analyticsPropertyRE is kcl/schema.k _ANALYTICS_EVENT_RE: a product
+// property key.
+var analyticsPropertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+
+// checkAnalyticsMode holds a declared observability.analytics.mode and
+// .properties to kcl/schema.k ProjectAnalytics' checks, which a document never
+// runs through. It matters more than most: the mode is a privacy ceiling the
+// platform enforces, and a misspelled one ("aggregated") would otherwise read as
+// the default, identified, storing every user id the author meant to forbid.
+func checkAnalyticsMode(doc map[string]any) error {
+	o, _ := doc["observability"].(map[string]any)
+	a, ok := o["analytics"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	mode := "identified"
+	if v, present := a["mode"]; present && v != nil {
+		s, _ := v.(string)
+		switch s {
+		case "off", "aggregate", "identified", "full":
+			mode = s
+		default:
+			return fmt.Errorf("observability.analytics.mode must be \"off\", \"aggregate\", \"identified\" or \"full\"")
+		}
+	}
+	props, _ := a["properties"].([]any)
+	if v, present := a["properties"]; present && v != nil && props == nil {
+		return fmt.Errorf("observability.analytics.properties must be a list of property keys")
+	}
+	var problems []string
+	if len(props) > 0 && mode != "aggregate" {
+		problems = append(problems, fmt.Sprintf("observability.analytics.properties lists the product properties \"aggregate\" keeps, and mode is %q: drop properties or set mode: aggregate", mode))
+	}
+	if len(props) > 50 {
+		problems = append(problems, "observability.analytics.properties lists at most 50 properties")
+	}
+	seen := map[string]bool{}
+	for i, p := range props {
+		s, _ := p.(string)
+		switch {
+		case !analyticsPropertyRE.MatchString(s) || strings.HasPrefix(s, "product."):
+			problems = append(problems, fmt.Sprintf("observability.analytics.properties[%d] is not a property key: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit, no `product.` prefix", i))
+		case seen[s]:
+			problems = append(problems, fmt.Sprintf("observability.analytics.properties[%d] repeats %q", i, s))
+		}
+		seen[s] = true
+	}
+	if mode == "aggregate" {
+		problems = append(problems, checkAnalyticsKept(a, seen)...)
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// maxAnalyticsKept is kcl/schema.k _ANALYTICS_MAX_KEPT: the most distinct
+// product properties an "aggregate" env keeps, the control plane's bound.
+const maxAnalyticsKept = 200
+
+// checkAnalyticsKept holds an "aggregate" document to the Bundle checks over
+// what it keeps (kcl/schema.k _analytics_kept_properties): its properties
+// (declared, already checked and collected in kept) plus every count's
+// group_by and every funnel step's where key. The control plane refuses a
+// ceiling keeping a key it cannot keep, or more than maxAnalyticsKept.
+func checkAnalyticsKept(analytics map[string]any, kept map[string]bool) []string {
+	var problems []string
+	keep := func(field, key string) {
+		if kept[key] {
+			return
+		}
+		kept[key] = true
+		if !analyticsPropertyRE.MatchString(key) || strings.HasPrefix(key, "product.") {
+			problems = append(problems, fmt.Sprintf("%s keeps %q, which the platform cannot keep: a kept product property starts with a letter or digit and has no `product.` prefix; rename the prop, or leave mode at identified", field, key))
+		}
+	}
+	counts, _ := analytics["counts"].([]any)
+	for i, raw := range counts {
+		c, _ := raw.(map[string]any)
+		groupBy, _ := c["group_by"].([]any)
+		for _, g := range groupBy {
+			s, _ := g.(string)
+			keep(fmt.Sprintf("observability.analytics.counts[%d].group_by", i), s)
+		}
+	}
+	funnels, _ := analytics["funnels"].([]any)
+	for i, raw := range funnels {
+		f, _ := raw.(map[string]any)
+		steps, _ := f["step_filters"].([]any)
+		for j, rawStep := range steps {
+			st, _ := rawStep.(map[string]any)
+			where, _ := st["where"].(map[string]any)
+			for _, k := range slices.Sorted(maps.Keys(where)) {
+				keep(fmt.Sprintf("observability.analytics.funnels[%d].step_filters[%d].where", i, j), k)
+			}
+		}
+	}
+	if len(kept) > maxAnalyticsKept {
+		problems = append(problems, fmt.Sprintf("observability.analytics mode aggregate keeps %d distinct product properties (its properties, every count's group_by and every funnel step's where key): at most %d", len(kept), maxAnalyticsKept))
+	}
+	return problems
 }
 
 func setDefault(m map[string]any, k string, v any) {

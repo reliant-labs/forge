@@ -7,22 +7,42 @@ import (
 	"testing"
 )
 
-// The deploy/training skill's template and the KCL test that renders it
-// (kcl/tests/positive_ml_training_template.k) pin exactly the tested
-// charts: a version bump here moves both, or this fails.
-func TestTrainingSkillPinsTheTestedCharts(t *testing.T) {
-	for _, path := range []string{
-		filepath.Join("..", "templates", "project", "skills", "forge", "deploy", "training", "SKILL.md"),
-		filepath.Join("..", "..", "kcl", "tests", "positive_ml_training_template.k"),
+// pinLine is how a skill's template and its KCL fixture write a tested
+// chart's forge.HelmChart identity.
+func pinLine(c TestedChart) string {
+	src := `oci = "` + c.OCI + `"`
+	if c.Repo != "" {
+		src = `repo = "` + c.Repo + `", chart = "` + c.Chart + `"`
+	}
+	return `name = "` + c.Name + `", ` + src + `, version = "` + c.Version + `", namespace = "` + c.Namespace + `"`
+}
+
+// The deploy/training and deploy/ray skills' templates, and the KCL tests
+// that render them (kcl/tests/positive_ml_training_template.k,
+// positive_ml_ray_template.k), pin exactly the tested charts they use: a
+// version or values bump here moves them, or this fails.
+func TestSkillsPinTheTestedCharts(t *testing.T) {
+	skill := func(name string) string {
+		return filepath.Join("..", "templates", "project", "skills", "forge", "deploy", name, "SKILL.md")
+	}
+	fixture := func(name string) string { return filepath.Join("..", "..", "kcl", "tests", name) }
+	training := []string{KindKueue, KindKubeflowTrainer}
+	ray := []string{KindKueue, KindKubeRay}
+	for path, kinds := range map[string][]string{
+		skill("training"): training, fixture("positive_ml_training_template.k"): training,
+		skill("ray"): ray, fixture("positive_ml_ray_template.k"): ray,
 	} {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		src := string(b)
-		for _, c := range TestedCharts {
-			want := `name = "` + c.Name + `", oci = "` + c.OCI + `", version = "` + c.Version + `", namespace = "` + c.Namespace + `"`
-			if !strings.Contains(src, want) {
+		for _, kind := range kinds {
+			c, ok := TestedChartFor(kind)
+			if !ok {
+				t.Fatalf("no tested %s chart", kind)
+			}
+			if want := pinLine(c); !strings.Contains(src, want) {
 				t.Errorf("%s does not pin the tested %s chart: want %s", path, c.Kind, want)
 			}
 			for _, line := range strings.Split(c.Values, "\n") {
@@ -30,6 +50,11 @@ func TestTrainingSkillPinsTheTestedCharts(t *testing.T) {
 					t.Errorf("%s does not carry the tested %s values line %q", path, c.Kind, line)
 				}
 			}
+		}
+	}
+	for _, c := range TestedCharts {
+		if (c.OCI == "") == (c.Repo == "") || (c.Repo != "") != (c.Chart != "") {
+			t.Errorf("tested %s chart: set exactly one of OCI and Repo (with Chart): %+v", c.Kind, c)
 		}
 	}
 	if _, ok := TestedChartFor(KindKueue); !ok {

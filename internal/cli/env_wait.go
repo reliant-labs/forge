@@ -113,13 +113,10 @@ type envWaitOptions struct {
 	StableFor time.Duration
 	// UntilServing completes the wait at STABILIZING — every pinned
 	// workload serving the promotion's bytes — instead of holding for the
-	// server's stability window until SUCCEEDED. It is the DEPLOY'S
-	// threshold ("published and serving", control-plane design §3.2; the
-	// hosted provider's own wait uses the same one): sitting out the window
-	// would make every deploy two minutes slower to answer the release-gate
-	// question, and `forge env status <env> --wait` (UntilServing false) is
-	// the verb that asks it. The platform keeps observing through the window
-	// either way; only the CLI stops waiting.
+	// server's stability window until SUCCEEDED. This is opt-in via deploy's
+	// --until-serving; the default deploy and status waits retain the full
+	// stability gate. The platform keeps observing through the window either
+	// way; only the CLI stops waiting.
 	UntilServing bool
 	// FailFast exits on the first degraded observation.
 	FailFast bool

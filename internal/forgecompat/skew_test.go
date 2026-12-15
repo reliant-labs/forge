@@ -154,3 +154,26 @@ func TestSkewOverriddenReadsAnExplicitOffAsOff(t *testing.T) {
 		}
 	}
 }
+
+// The import-skew knob is its own switch, read like SkewOverrideEnv, and the
+// old knob still lifts the import check (v1): ImportSkewOverride names
+// whichever is set, preferring the import-only one.
+func TestImportSkewOverrideNamesTheKnobThatIsSet(t *testing.T) {
+	for _, c := range []struct{ importSkew, versionSkew, want string }{
+		{"", "", ""},
+		{"0", "off", ""},
+		{"1", "", ImportSkewOverrideEnv},
+		{"", "1", SkewOverrideEnv},
+		{"yes", "1", ImportSkewOverrideEnv},
+	} {
+		t.Setenv(ImportSkewOverrideEnv, c.importSkew)
+		t.Setenv(SkewOverrideEnv, c.versionSkew)
+		if got := ImportSkewOverride(); got != c.want {
+			t.Errorf("%s=%q %s=%q: ImportSkewOverride() = %q, want %q", ImportSkewOverrideEnv, c.importSkew, SkewOverrideEnv, c.versionSkew, got, c.want)
+		}
+		// The import knob never means "run this forge".
+		if SkewOverridden() != (c.versionSkew == "1") {
+			t.Errorf("%s=%q %s=%q: SkewOverridden() = %v", ImportSkewOverrideEnv, c.importSkew, SkewOverrideEnv, c.versionSkew, SkewOverridden())
+		}
+	}
+}

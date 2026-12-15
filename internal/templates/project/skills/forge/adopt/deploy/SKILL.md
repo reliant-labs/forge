@@ -28,7 +28,7 @@ of them**: each one is complete, and each later one costs more.
 
 Not this skill: a Vite or Next.js app with no server is a **static site**
 (`forge project new --in-place --kind site --name <name>`, then `deploy/static-site`).
-A Go server with its own protos is Tier 4 from the start (`migration`).
+A Go server with its own protos is Tier 4 from the start (`migration/port-go`).
 Your pipeline keeps deploying? `--kind observe` (monitoring and recorded
 deploys only) and `--kind any` (every build unit, record-only) are in `adopt`.
 Never run `forge project new --in-place` with no `--kind` in the app: in a
@@ -415,10 +415,10 @@ ORM from SQL migrations, typed frontend hooks and tests (`greenfield`,
 - **A Go server already here.** Adopt it in place with `forge project new
   --in-place --kind service`, and mark every proto service whose handlers
   still live elsewhere `// forge:unmanaged`. Then move one service per PR
-  (`migration`, `migration-service`).
+  (`migration/port-go`, `migration-service`).
 - **Rewriting a non-Go service** is a rewrite, not an adoption: do it one
   endpoint group at a time behind the same route, never all at once.
 - **A CLI, installer or desktop app the repo ships** is a `forge.BuildOnly` workload with no `image` whose `ShellBuild` runs your packaging script and lists its `outputs`; each release then records those files' sha256 and size (`deploy/build`).
-- **A mobile app or an edge-function bundle** is the same shape; its output adds `version_cmd` (the build number), `uri_cmd` (where it was published) and `sbom_from` (the SBOM your build wrote), so the release names it the way the store or platform does (`deploy/build`, "give the file its own identity"); bound to `forge.OnExternal`, its hooks get it as `FORGE_ARTIFACT_FILE` / `FORGE_ARTIFACT_VERSION` and `forge env verify` compares the version `status` reports (`deploy/external`). Supabase Edge Functions, Fly.io and TestFlight have ready presets: `forge.platforms.supabase.Functions`, `forge.platforms.fly.App` and `forge.platforms.testflight.Upload` (`deploy/external`, "Platform presets").
+- **A mobile app or an edge-function bundle** is the same shape; its output adds `version_cmd` (the build number), `uri_cmd` (where it was published) and `sbom_from` (the SBOM your build wrote), so the release names it the way the store or platform does (`deploy/build`, "give the file its own identity"); bound to `forge.OnExternal`, its hooks get it as `FORGE_ARTIFACT_FILE` / `FORGE_ARTIFACT_VERSION` and `forge env verify` compares the version `status` reports (`deploy/external`). Supabase Edge Functions, Fly.io, TestFlight, Vercel, Render and Google Play have ready presets: `forge.platforms.supabase.Functions`, `forge.platforms.fly.App`, `forge.platforms.testflight.Upload`, `forge.platforms.vercel.Project`, `forge.platforms.render.Service` and `forge.platforms.googleplay.Upload` (`deploy/external`, "Platform presets").
 
 **Stop** as soon as the remaining code is cheaper to keep than to move.

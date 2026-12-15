@@ -226,7 +226,7 @@ func TestEnvWait_TimeoutSaysRetryTheWaitNotRePromote(t *testing.T) {
 	}
 }
 
-// TestEnvWait_UntilServingCompletesAtStabilizing is the deploy's threshold:
+// TestEnvWait_UntilServingCompletesAtStabilizing is the opt-in deploy threshold:
 // every pinned workload serving the release is done, without sitting out the
 // server's stability window. The same STABILIZING read is a timeout for the
 // gate (TestEnvWait_ExitCodes), which is the whole difference between the two.

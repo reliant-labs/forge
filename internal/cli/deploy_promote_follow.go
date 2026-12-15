@@ -79,6 +79,9 @@ type promoteFollowOptions struct {
 	// FailFast exits 1 on the first DEGRADED observation instead of
 	// waiting out Timeout.
 	FailFast bool
+	// UntilServing opts out of the hosted stability window. By default the
+	// health gate waits through SUCCEEDED, not just STABILIZING.
+	UntilServing bool
 	// Wait blocks THROUGH a queued deploy. When the control plane accepts
 	// the promotion but holds it on a human action (billing), the default
 	// is to report the queue — what it waits on and where to act — and exit
@@ -144,6 +147,9 @@ func validatePromoteFollow(o promoteFollowOptions) error {
 	if o.NoWait && o.Timeout != 0 {
 		return errors.New("--timeout bounds the health gate and --no-wait removes it: pass one. " +
 			"A deploy that does not wait has nothing to time out")
+	}
+	if o.NoWait && o.UntilServing {
+		return errors.New("--until-serving tunes the hosted health gate and --no-wait removes it: pass one")
 	}
 	if o.NoWait && o.Wait {
 		return errors.New("--wait blocks until the deploy is live (through a queue on billing) and --no-wait " +
@@ -327,11 +333,8 @@ func followPromote(ctx context.Context, env string, plan promotePlan, ledger env
 		// plane that held it without saying so on the write) is reported
 		// the same way — unless --wait asked to wait through it.
 		StopOnHold: !o.Wait,
-		// The deploy's threshold: live, not stable (UntilServing). The
-		// publish above already waited until serving, so this read
-		// confirms it against the promotion the write returned rather
-		// than sitting out the server's stability window.
-		UntilServing: true,
+		// Keep the stability gate unless the caller explicitly opts out.
+		UntilServing: o.UntilServing,
 		// The deploy's --json owns stdout, so the wait must not write a
 		// second document to it. Its outcome rides out on the error,
 		// which plan.stamp folds into the deploy's envelope, so the exit
@@ -556,6 +559,6 @@ func followHubConverged(ctx context.Context, env string, plan promotePlan, held 
 		Timeout:      o.Timeout,
 		FailFast:     o.FailFast,
 		StopOnHold:   !o.Wait,
-		UntilServing: true,
+		UntilServing: o.UntilServing,
 	})
 }

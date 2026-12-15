@@ -103,6 +103,9 @@ type ShapeInput struct {
 	// Telemetry is the env's hosted telemetry targets (release.ShapeTelemetryOf),
 	// or nil when it declares none.
 	Telemetry []release.ShapeTelemetry
+	// TelemetryExports are the env's Observability.exports when it runs
+	// hosted workloads, credentials by secret-store name, or nil.
+	TelemetryExports []release.ShapeTelemetryExport
 
 	// Applier is the env's declared applier (release.ApplierForge or
 	// release.ApplierFlux), or "".
@@ -183,6 +186,7 @@ func (in ShapeInput) shapeWith(objects []release.ShapeObject) release.Shape {
 		Databases:           in.Databases,
 		ExternalDatabases:   in.ExternalDatabases,
 		Telemetry:           in.Telemetry,
+		TelemetryExports:    in.TelemetryExports,
 		Applier:             in.Applier,
 		Units:               in.Units,
 		HostInfra:           in.HostInfra,

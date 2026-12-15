@@ -5,7 +5,7 @@ description: Migrate a CLI / library project to forge — --kind cli, second bin
 
 # Migrate a CLI or Library Project
 
-Use this skill when the existing project is a Cobra CLI binary, a code generator, an ops tool, or a pure Go library. For network-facing apps see `migration-service`. For prerequisites and the overall flow see `migration`.
+Use this skill when the existing project is a Cobra CLI binary, a code generator, an ops tool, or a pure Go library. For network-facing apps see `migration-service`. For prerequisites and the overall flow see `migration/port-go`.
 
 **A CLI/binary is not a wiring-free special case.** It uses the SAME paved path as a server: proto-driven typed `internal/config`, the cmdkit lib (DB open, logger, flag/env binding, report envelope), and `obs`-injected logging. Do NOT hand-roll `os.Getenv`, ad-hoc `slog.Logger`s, hardcoded timeouts, or hand-rolled shutdown — those are the symptoms of a missing paved path, not a CLI convention. `contract.go` is optional for a trivial CLI; the config/logger/shutdown paved path is not.
 
@@ -136,4 +136,4 @@ $(go env GOPATH)/bin/<name>-next --help    # smoke
 
 - **Server-shaped projects** — see `migration-service`.
 - **Designing the contract** (a `//forge:contract` struct, or `contract.go` for a strategy interface) for non-trivial packages — see `contracts`.
-- **Pre-flight, module path strategy, what to do when forge itself is wrong** — see `migration`.
+- **Pre-flight, module path strategy, what to do when forge itself is wrong** — see `migration/port-go`.

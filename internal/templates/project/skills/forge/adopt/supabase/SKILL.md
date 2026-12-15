@@ -65,11 +65,15 @@ Store the token as a secret where each source runs (`supabase secrets set`
 for functions, the drain's header in the dashboard). Never put it in
 `NEXT_PUBLIC_*`, `VITE_*` or any bundle a browser downloads.
 
-**pg_cron.** forge does not run the schedule, so nothing notices a run that
-did not happen. A failing job's statement error lands in the Postgres logs;
-through a drain, check with `forge obs issues prod` that it arrives as an
-issue (issues come from records at ERROR or above). `cron.job_run_details`
-stays the record of every run.
+**pg_cron.** forge does not run the schedule, so each job checks in: declare
+a `forge.Heartbeat` per job in the env and send its check-in from the job
+itself (`net.http_post` with `pg_net`, which Supabase has), and
+`HeartbeatMissed` fires when a run does not happen or fails
+(`observability/heartbeats` has the declaration and the SQL). A failing
+job's statement error also lands in the Postgres logs; through a drain,
+check with `forge obs issues prod` that it arrives as an issue (issues come
+from records at ERROR or above). `cron.job_run_details` stays the record of
+every run.
 
 ## Rung 1: record each push
 
@@ -106,11 +110,19 @@ Function's `service.version` to the same `$GITHUB_SHA`, or `obs check` cannot
 tell the new release's requests from the old. `forge obs changes prod` shows
 the marker.
 
-## Rung 2: gate — in CI, today
+## Rung 2: forge ships the functions, and gates
 
-`forge env deploy` refuses a release that names no container image, so forge
-cannot drive `supabase db push` through a `forge.OnExternal` hook. Gate in
-the pipeline instead, on exit codes:
+The Edge Functions become a workload forge builds into a bundle and ships
+with `forge.platforms.supabase.Functions` (`deploy/external`, "Platform
+presets"): the build tars `supabase/functions` (functions kept elsewhere, such
+as `backend/functions`, are copied under `supabase/functions` in the bundle),
+and `forge env deploy prod` cuts the release, then runs `supabase functions
+deploy` on exactly that bundle, so the release records what shipped. The
+preset confirms with `--yes` and speaks Supabase CLI 2 and 3. An env of only
+such workloads (functions, an app upload) deploys with no image.
+
+`supabase db push` stays a step of its own, before the functions deploy
+(the preset does not migrate). Gate in the pipeline on exit codes:
 
 | Gate | Command | Blocks on |
 |---|---|---|
@@ -149,7 +161,7 @@ reading Supabase's goes through Supabase's API or a read-only role.
 
 ## Rung 5
 
-A port off Supabase: `migration`, `greenfield`. Rarely worth it while
+A port off Supabase: `migration/port-go`, `greenfield`. Rarely worth it while
 Supabase's Auth and Storage do the job.
 
 ## Where you stand
@@ -162,6 +174,6 @@ and a verdict per push; an SBOM of what shipped.
 releases and secrets, while Supabase keeps the data; rung 4 lets new code be
 forge-native and still sign users in through Supabase.
 
-**What staying here costs:** forge gates only through your CI's exit codes,
-not through promotions it refuses; a missed pg_cron run goes unnoticed; Log
-Drains need a paid Supabase plan.
+**What staying here costs:** forge gates the database push only through
+your CI's exit codes, not through promotions it refuses; Log Drains need a
+paid Supabase plan.

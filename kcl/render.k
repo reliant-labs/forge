@@ -1048,8 +1048,18 @@ _exports_supplied_msg = lambda o: any -> str {
     ("Bundle.observability.exports credential(s) ${[e.name + ': ' + e.credential.name + ' (key ' + e.credential.key + ')' for e in _missing]} not all supplied for the node agent in namespace '${o.agent.namespace}', which reads each through a secretKeyRef (a missing one leaves the DaemonSet in CreateContainerConfigError). Declare it so the deploy can check it: `required_secrets = [forge.ExternalSecret {name = \"<secret>\", namespace = \"${o.agent.namespace}\", keys = [\"<key>\"]}]` for a Secret you provision out of band, or a `rendered_secrets` entry in that namespace for a local env") if _missing else ""
 }
 
-_exports_hosted_msg = lambda o: any, hosted: [str] -> str {
-    ("Bundle.observability.exports ${[e.name for e in o.exports]} cannot be forwarded from an env with hosted (forge.OnHosted) workloads (${hosted}): their telemetry goes to the platform's gateway, whose build has no exporter to fan out to Sentry, Datadog or another OTLP backend, so the exports would reach only part of the env and silently miss the rest. Move the exports to an env that runs on your own cluster or compose, or drop them here") if o and o.exports else ""
+# Only exempt an env with exclusively hosted sources. Workloads includes
+# implicit ML agents and explicit NodeAgents (_obs_workloads); databases,
+# stores and independently declared telemetry can also need a collector.
+# Hosted telemetry goes to the gateway and Shape.TelemetryExports instead.
+_exports_all_hosted = lambda workloads: [any], infra: [any], frontends: [any], databases: [any], stores: [any], o: any, manifests: [any], stacks: [any] -> bool {
+    len(workloads) + len(frontends) + len(databases) + len(stores) > 0 and len(infra) == 0 \
+        and all w in workloads { w.runtime and w.runtime.type == "hosted" } \
+        and all f in frontends { f.runtime and f.runtime.type == "hosted" } \
+        and all d in databases { d.runtime and d.runtime.type == "hosted" } \
+        and all s in stores { s.runtime.type == "hosted" } \
+        and not o.telemetry and all g in manifests { not g.telemetry } \
+        and len(_ml_telemetry(stacks, True, [])) == 0
 }
 
 # The projection of one export in `output.observability.exports`, as

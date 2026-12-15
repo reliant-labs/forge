@@ -398,8 +398,8 @@ hand-copy it into `proto/services/` and scaffold a server: every method
 
 A service this project declares and SERVES, but whose handlers live outside
 forge's `internal/handlers/<svc>/` model — the in-place adoption case
-(`migration`). Mark it with a full-line comment above the declaration (only
-comment and blank lines may sit between):
+(`migration/port-go`). Mark it with a full-line comment above the declaration
+(only comments and blank lines between):
 
 ```proto
 // forge:unmanaged — handlers still in internal/grpc/services.

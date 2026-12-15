@@ -118,8 +118,8 @@ const (
 	JudgeByTime = "time"
 )
 
-// Read source kinds, as Facts.Read declares them: each is also the backend
-// that reads it.
+// ReadPrometheus is the read source kind of a declared
+// Observability.read.prometheus; it is also the backend that reads it.
 const ReadPrometheus = BackendPrometheus
 
 // Kind is the declared source's kind; "" when none is.

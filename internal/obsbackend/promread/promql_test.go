@@ -80,8 +80,14 @@ func TestMetricRefusesWhatIsNotAName(t *testing.T) {
 	if _, err := Metric("up", Selector{{Name: "a b", Op: OpEq, Value: "x"}}); err == nil {
 		t.Error("a matcher name that is not a label name was accepted")
 	}
-	if _, err := Metric("up", Selector{{Name: "a", Op: "=~", Value: ".*"}}); err == nil {
-		t.Error("a regex operator was accepted")
+	if _, err := Metric("up", Selector{{Name: "a", Op: "!~", Value: ".*"}}); err == nil {
+		t.Error("an operator forge does not write was accepted")
+	}
+	if got, _ := Metric("up", Selector{Re("code", "5..")}); got != `{__name__="up",code=~"5.."}` {
+		t.Errorf("Re = %s", got)
+	}
+	if got, _ := MetricMatching("vllm:.*", Selector{Eq("a", "x")}); got != `{__name__=~"vllm:.*",a="x"}` {
+		t.Errorf("MetricMatching = %s", got)
 	}
 	if got, _ := Metric("up", Selector{Neq("service_version", "")}); got != `{__name__="up",service_version!=""}` {
 		t.Errorf("Neq empty = %s", got)

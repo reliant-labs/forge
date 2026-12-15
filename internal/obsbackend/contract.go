@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
 // Backend is what a `forge obs` verb reads telemetry through. The local
@@ -132,6 +133,15 @@ type OpsReader interface {
 //forge:contract
 type AIReader interface {
 	AI(ctx context.Context, req AIRequest) (AIResult, error)
+}
+
+// InferenceReader reads the inference servers' figures over a judged report's
+// two windows, per service: what `forge obs check` judges the inference
+// findings by. A backend that implements it is read through it rather than
+// through pkg/obsquery's ClickHouse panels; only the prometheus backend does.
+// note, when set, says why there are none.
+type InferenceReader interface {
+	InferenceHealth(ctx context.Context, r releasehealth.Report) (hs []releasehealth.InferenceHealth, note string)
 }
 
 // AlertReader lists the env's active alerts, firing or pending. Only the

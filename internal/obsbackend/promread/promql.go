@@ -41,6 +41,9 @@ func Quote(s string) string { return strconv.Quote(s) }
 const (
 	OpEq  = "="
 	OpNeq = "!="
+	// OpRe is a regex match. Only forge's own fixed patterns use it (a
+	// status class), never a declared value.
+	OpRe = "=~"
 )
 
 // Matcher is one label matcher: a validated name, an operator and a value
@@ -58,6 +61,10 @@ func Eq(name, value string) Matcher { return Matcher{Name: name, Op: OpEq, Value
 // Neq matches series whose label name differs from value; with value "",
 // series that carry the label.
 func Neq(name, value string) Matcher { return Matcher{Name: name, Op: OpNeq, Value: value} }
+
+// Re matches series whose label name fully matches the RE2 pattern. The
+// pattern is quoted like any value; callers pass only fixed patterns.
+func Re(name, pattern string) Matcher { return Matcher{Name: name, Op: OpRe, Value: pattern} }
 
 func (m Matcher) String() string { return m.Name + m.Op + Quote(m.Value) }
 
@@ -99,8 +106,8 @@ func (s Selector) Validate() error {
 		if !ValidLabelName(m.Name) {
 			return fmt.Errorf("%q is not a label name", m.Name)
 		}
-		if m.Op != OpEq && m.Op != OpNeq {
-			return fmt.Errorf("matcher %s: operator %q is not = or !=", m.Name, m.Op)
+		if m.Op != OpEq && m.Op != OpNeq && m.Op != OpRe {
+			return fmt.Errorf("matcher %s: operator %q is not =, != or =~", m.Name, m.Op)
 		}
 	}
 	return nil
@@ -118,6 +125,19 @@ func Metric(name string, s Selector) (string, error) {
 	}
 	parts := make([]string, 0, len(s)+1)
 	parts = append(parts, "__name__="+Quote(name))
+	for _, m := range s {
+		parts = append(parts, m.String())
+	}
+	return "{" + strings.Join(parts, ",") + "}", nil
+}
+
+// MetricMatching renders a selector of every metric whose name fully matches
+// the RE2 pattern, under s: the alias probe's `{__name__=~"vllm:.*"}`.
+func MetricMatching(pattern string, s Selector) (string, error) {
+	if err := s.Validate(); err != nil {
+		return "", err
+	}
+	parts := []string{"__name__=~" + Quote(pattern)}
 	for _, m := range s {
 		parts = append(parts, m.String())
 	}

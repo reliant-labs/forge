@@ -353,12 +353,24 @@ func takePressureTurn(dir string) bool {
 	return true
 }
 
+// pressureLine is the notice a held bulk waiter prints. It names the reason
+// the gate actually holds it for: pressure above the threshold (saturated),
+// or pressure below it but above half of it (warm), where bulk waiters are
+// released one per pressureSpacing machine-wide and this one has not had its
+// turn yet. Printing "saturated, 20.8% > 40%" for the second read as an
+// inverted comparison (forge bug 480da43d).
 func pressureLine(p Pressure, cur float64, waited time.Duration) string {
-	return fmt.Sprintf("⏳ forge: holding a bulk heavy command while the machine's CPUs are saturated "+
-		"(CPU pressure %s%% > %s%%, %s waited, %s at most; %s). "+
+	why := fmt.Sprintf("the machine's CPUs are saturated (CPU pressure %s%% > %s%%", trimFloat(cur), trimFloat(p.Threshold))
+	if cur <= p.Threshold {
+		why = fmt.Sprintf("the machine's CPUs are busy: CPU pressure %s%% is under the %s%% threshold but over half of it, "+
+			"so bulk commands start one per %s machine-wide and this one awaits its turn (", trimFloat(cur), trimFloat(p.Threshold), pressureSpacing)
+	} else {
+		why += ", "
+	}
+	return fmt.Sprintf("⏳ forge: holding a bulk heavy command while %s%s waited, %s at most; %s). "+
 		"Scoped work (the tests or lint of the packages you changed) runs in the express lane and does not wait: %s=%s. "+
 		"A whole-repo test suite or e2e run that the PR pipeline runs anyway can be left to it.",
-		trimFloat(cur), trimFloat(p.Threshold), waited.Round(time.Second), p.MaxWait, p.Source, EnvLane, LaneExpress)
+		why, waited.Round(time.Second), p.MaxWait, p.Source, EnvLane, LaneExpress)
 }
 
 // lookupEnvOK is lookupEnv that also says whether key is set at all.

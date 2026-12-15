@@ -309,3 +309,21 @@ func TestCgroupPriorityWeight(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// TestPressureLine_NamesWhyItHolds pins the held waiter's notice to the reason
+// the gate holds it (forge bug 480da43d): above the threshold it is saturated;
+// under it (but over half of it) the waiter is only awaiting its staggered
+// turn, and the line must not claim the pressure exceeds the threshold.
+func TestPressureLine_NamesWhyItHolds(t *testing.T) {
+	p := Pressure{Threshold: 40, MaxWait: 5 * time.Minute, Source: "test"}
+	if got := pressureLine(p, 55.5, 0); !strings.Contains(got, "saturated (CPU pressure 55.5% > 40%, 0s waited") {
+		t.Errorf("above the threshold: %q, want it named saturated with the comparison", got)
+	}
+	warm := pressureLine(p, 20.8, 0)
+	if strings.Contains(warm, ">") || strings.Contains(warm, "saturated") {
+		t.Errorf("under the threshold: %q claims saturation", warm)
+	}
+	if !strings.Contains(warm, "20.8% is under the 40% threshold") || !strings.Contains(warm, "awaits its turn (0s waited") {
+		t.Errorf("under the threshold: %q, want the warm turn named", warm)
+	}
+}

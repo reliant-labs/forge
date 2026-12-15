@@ -41,6 +41,15 @@ const (
 	// bootstrap writes into the delivery namespace; an input names it as
 	// source.pullSecret (FLUX_DELIVERY_PULL_SECRET).
 	SelfHostedPullSecret = "forge-delivery-pull"
+	// SelfHostedVerifySecret holds the public key a self-hosted source's
+	// spec.verify checks the bundle's signature with, as
+	// [SelfHostedVerifyKey]: written by forge's deploy before an enforcing
+	// input names it as verify.secretRef (a customer key only; keyless
+	// verification names an identity instead).
+	SelfHostedVerifySecret = "forge-delivery-verify"
+	// SelfHostedVerifyKey is SelfHostedVerifySecret's data key. Flux's
+	// cosign verifier reads every key that ends in ".pub".
+	SelfHostedVerifyKey = "cosign.pub"
 	// EnvLabel carries the env on every self-hosted delivery object
 	// (FLUX_DELIVERY_ENV_LABEL).
 	EnvLabel = "forge.dev/delivery-env"

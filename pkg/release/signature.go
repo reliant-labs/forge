@@ -71,6 +71,12 @@ const (
 	// promotion. A caller-supplied gate of this name is refused while the
 	// check runs.
 	SigningGateName = "signing"
+	// FluxVerifyGateName is the gate a self-hosted (`applier = "flux"`)
+	// env's deploy records the verdict on the bundle it published under:
+	// signed and verified by the key or identity delivery_policy.signing
+	// trusts, as the env's Flux verifies it (delivery_policy.flux_verify).
+	// A caller-supplied gate of this name is refused while the check runs.
+	FluxVerifyGateName = "flux_verify"
 	// RefusalSignatureMissing: signing is enforce, and an image the release
 	// ships carries no signature.
 	RefusalSignatureMissing = "signature_missing"

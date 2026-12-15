@@ -99,6 +99,15 @@ func (p Policy) String() string {
 // repository whose ref merely contains that text.
 func (p Policy) subjectRegexp() string { return "^(?:" + p.OIDCSubject + ")$" }
 
+// MatchOIDCIdentity is a keyless policy's identity as Flux's OCIRepository
+// spec.verify.matchOIDCIdentity takes it: two regular expressions, which
+// Flux matches unanchored, so both are anchored here. Flux then admits
+// exactly the signatures [Cosign.Verify] admits: the issuer itself, and the
+// subject matched against the whole certificate identity.
+func (p Policy) MatchOIDCIdentity() (issuer, subject string) {
+	return "^" + regexp.QuoteMeta(p.OIDCIssuer) + "$", p.subjectRegexp()
+}
+
 // verifyArgs are the flags that say whose signature verifies: a customer
 // key's public half (the declared PEM, written to a file in dir, else
 // key_ref's, which cosign reads from the KMS), or a keyless identity.
@@ -202,6 +211,21 @@ func (c Cosign) Tool() string { return "cosign@" + c.Version }
 // would refuse (an identity token for another subject, the public half of
 // another key).
 func (c Cosign) Sign(ctx context.Context, image string, p Policy, predicate []byte) (Signed, error) {
+	return c.sign(ctx, image, p, predicate)
+}
+
+// SignArtifact signs ref (`<repository>@sha256:<hex>`), any OCI artifact, with
+// no attestation beside it, then verifies the signature under p. It is how a
+// self-hosted env's Flux bundle is signed: Flux's OCIRepository spec.verify
+// checks the signature alone, with the same key or identity [Cosign.Verify]
+// uses.
+func (c Cosign) SignArtifact(ctx context.Context, ref string, p Policy) (Signed, error) {
+	return c.sign(ctx, ref, p, nil)
+}
+
+// sign signs image, attests predicate beside it when there is one, and
+// verifies the signature under p.
+func (c Cosign) sign(ctx context.Context, image string, p Policy, predicate []byte) (Signed, error) {
 	sigTag, attTag, err := SignatureTags(image)
 	if err != nil {
 		return Signed{}, err
@@ -221,19 +245,49 @@ func (c Cosign) Sign(ctx context.Context, image string, p Policy, predicate []by
 	if _, err := c.run(ctx, sign); err != nil {
 		return Signed{}, fmt.Errorf("cosign sign %s: %w", image, err)
 	}
-	predicatePath := filepath.Join(dir, "provenance.json")
-	if err := atomicfile.WriteFile(predicatePath, predicate, 0o600); err != nil {
-		return Signed{}, err
-	}
-	attest := append(append(append([]string{"attest", "--yes", "--type", "slsaprovenance1", "--predicate", predicatePath}, keyArgs...), registryArgs...), image)
-	if _, err := c.run(ctx, attest); err != nil {
-		return Signed{}, fmt.Errorf("cosign attest %s: %w", image, err)
+	if predicate == nil {
+		attTag = ""
+	} else {
+		predicatePath := filepath.Join(dir, "provenance.json")
+		if err := atomicfile.WriteFile(predicatePath, predicate, 0o600); err != nil {
+			return Signed{}, err
+		}
+		attest := append(append(append([]string{"attest", "--yes", "--type", "slsaprovenance1", "--predicate", predicatePath}, keyArgs...), registryArgs...), image)
+		if _, err := c.run(ctx, attest); err != nil {
+			return Signed{}, fmt.Errorf("cosign attest %s: %w", image, err)
+		}
 	}
 	id, err := c.Verify(ctx, image, p)
 	if err != nil {
 		return Signed{}, fmt.Errorf("signed %s, but its signature does not verify under delivery_policy.signing (%s), so a promote would refuse it: %w", image, p, err)
 	}
 	return Signed{Signature: sigTag, Attestation: attTag, Identity: id}, nil
+}
+
+// PublicKey is the PEM a customer-key signature verifies with: the declared
+// public key ([Policy.PublicKey]) when there is one, else the public half of
+// KeyRef, which `cosign public-key` reads from the KMS with the caller's
+// credentials. A verifier that holds only a public key (Flux's
+// OCIRepository spec.verify) is handed this.
+func (c Cosign) PublicKey(ctx context.Context, p Policy) (string, error) {
+	if p.Key != release.SigningKeyCustomer {
+		return "", fmt.Errorf("signing key %q has no public key: only a customer key does", p.Key)
+	}
+	if p.PublicKey != "" {
+		return p.PublicKey, nil
+	}
+	if p.KeyRef == "" {
+		return "", fmt.Errorf("a customer key policy needs key_ref or public_key to read a public key from")
+	}
+	out, err := c.run(ctx, []string{"public-key", "--key", p.KeyRef})
+	if err != nil {
+		return "", fmt.Errorf("cosign public-key --key %s: %w", p.KeyRef, err)
+	}
+	pem := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(pem, "-----BEGIN PUBLIC KEY-----") {
+		return "", fmt.Errorf("cosign public-key --key %s printed no PEM public key", p.KeyRef)
+	}
+	return pem + "\n", nil
 }
 
 // Verify checks image's signatures under p and returns the identity the

@@ -154,11 +154,38 @@ registry. It needs no RBAC write anywhere.
 flux-delivery` re-derives them from the checkout's render; a grant the render
 no longer needs is removed by the same run.
 
-**Signing is at most `audit`.** Nothing signs a self-hosted env's bundles yet.
-Left unset, `delivery_policy`'s `signing` and `flux_verify` resolve to `off`
-for an env with no control plane; an env that asks for `enforce` gets `audit`,
-and `forge env render`, `forge env shape` and the bootstrap say so. An env that
-asks for `audit` or `off` keeps what it asked.
+**Signed bundles need a key you control.** Left unset, `delivery_policy`'s
+`signing` and `flux_verify` resolve to `off` for an env with no control plane.
+With the org's key (`signing.key = "org_kms"`, the default) nothing signs a
+self-hosted env's bundles: only a control plane holds that key, so an env that
+asks for `enforce` gets `audit`, and `forge env render`, `forge env shape` and
+the bootstrap say so.
+
+Sign with a key you control — `signing.key = "customer"` (your KMS key) or
+`"keyless"` (Sigstore, your CI's OIDC identity) — and set `flux_verify`:
+
+```python
+delivery_policy = forge.DeliveryPolicy {
+    signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k"}
+    flux_verify = forge.Control {mode = "enforce"}
+}
+```
+
+Each deploy then signs the bundle where it publishes it (the delivery
+repository, by digest, right after the push and before the record) with that
+key, verifies it as the env's Flux will, and skips a bundle that already
+verifies. `enforce` renders the OCIRepository's `spec.verify` (provider
+`cosign`; a customer key's public half in the Secret `forge-delivery-verify`
+the deploy writes into the delivery namespace, or keyless `matchOIDCIdentity`
+anchored to the policy's issuer and subject), so the env's Flux refuses an
+unsigned or tampered bundle whoever points it; a bundle the deploy cannot get
+verified refuses the deploy before anything is recorded (`signature_missing`,
+`signature_invalid`, exit 2 when the registry or Sigstore did not answer).
+`audit` signs and records the verdict as the promotion's `flux_verify` gate,
+and renders no `spec.verify`. Keyless, the signer is the identity the DEPLOY
+runs as, so `oidc_subject` must trust your deploy workflow too. The deploy
+needs the key: KMS sign access (or a token) on the machine or CI job that
+runs `forge env deploy`.
 
 What the render refuses: `applier = "flux"` beside a `control_plane` (that env
 is delivered by its hub: `hub_converges`), on an env that targets more or fewer

@@ -333,6 +333,9 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			}
 			return err
 		}
+		if err := refuseReservedFluxVerifyGate(env, plan.flux, gates); err != nil {
+			return err
+		}
 	}
 
 	// THE CONFIRMATION GATE (O-13). The plan is printed and approved before
@@ -407,8 +410,14 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// the record: a failure leaves the ledger untouched
 	// (flux_delivery_deploy.go).
 	if !opts.DryRun && plan.flux != nil && opts.Follow != nil {
-		if err := beforeRecordFluxDelivery(ctx, env, plan.flux, opts.Follow.notice); err != nil {
+		bundleGate, err := beforeRecordFluxDelivery(ctx, env, plan.flux, opts.Follow.notice)
+		if err != nil {
 			return err
+		}
+		// The bundle signature's verdict (flux_delivery_signing.go)
+		// rides the promotion beside the policy's own gates.
+		if bundleGate != nil {
+			gates = append(gates, *bundleGate)
 		}
 	}
 	if !opts.DryRun {

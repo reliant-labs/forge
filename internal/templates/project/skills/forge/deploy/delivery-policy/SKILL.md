@@ -59,7 +59,7 @@ skip it) for one with it. Load `deploy/delivery-policy/signing`.
 |---|---|---|---|---|---|
 | `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge at the cut (images, `customer`/`keyless`), and at the promote: forge before its promotion write (no control plane), the control plane in its promotion transaction (with one) | **bundles: enforced** (control plane). **Images: signed by forge, enforced** with their SLSA provenance (`signature_missing` / `signature_invalid` / `provenance_missing` / `provenance_invalid`, and on a control plane `signature_unverified`) by forge on a self-hosted env and by a control plane that advertises `enforces-image-signing` |
 | `provenance_sbom` | **enforce** | secure by default: every cut writes one. Warn first (below) | every artifact a release ships has an SBOM (`vuln` skill); a self-hosted promotion of a release that lacks one is refused `sbom_missing`; SLSA provenance is attested beside an image forge signs (`signing`), not verified yet | forge, before its promotion write, for an env with no control plane (rollout row `sbom-required`); provenance: forge F15, control-plane C13 | **SBOM half: enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet. **Provenance half: recorded, not enforced yet** |
-| `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify` | control-plane converger | **enforced** (control plane) |
+| `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify`. On an `applier = "flux"` env signing with a `customer` or `keyless` key, forge's deploy signs the bundle it publishes and writes the env's own `spec.verify` (`deploy/flux/self-hosted`) | control-plane converger; forge's deploy and the env's Flux (`applier = "flux"`) | **enforced** (control plane; self-hosted Flux with your own key) |
 | `trusted_builder` | **audit** | enforcing refuses an artifact built on a laptop or an unlisted CI, so it can block a deploy | RecordBundle refuses a bundle whose provenance names a builder or repo not allowed; the registry issues push tokens to builder identities only | forge F14 (`--builder`); control-plane C14 | recorded, not enforced yet |
 | `admission_verify` | **audit** | a pod without a valid signature cannot start; turning this on before every running image is signed takes the env down | the env's namespaces are opted in to Sigstore policy-controller; unsigned images are denied (`audit`: warn only) | forge F17 (policy render); control-plane C15 | recorded, not enforced yet |
 | `signed_promotions` | **audit** | the converger refuses an unsigned or replayed promotion; a signing outage then blocks every deploy | a promotion is an in-toto statement signed by the org's pipeline identity; the converger and a webhook verify it, including `previous_digest` | forge F18; control-plane C13, C16 | recorded, not enforced yet |
@@ -85,11 +85,14 @@ and scans it itself, as lint and tests gate a change. Both warn first (below);
 
 **Where the env delivers decides `signing` and `flux_verify`.** Unset, they are
 `audit` for an env with `control_plane = forge.ControlPlane {}`, and **`off`** for
-one without: nothing signs a self-hosted env's bundles yet (`forge env deploy`
-applies directly). A self-hosted env may declare `audit` (it only records
-"unverifiable"); declaring `enforce` for either, or an enforcing verifier with
-`signing` unset, is refused at render — except `signing` with a `customer` or
-`keyless` key, which forge enforces on the env's images itself. The platform also caps every
+one without: nothing signs a self-hosted env's bundles with the org's key
+(`forge env deploy` applies directly, or points the env's own Flux). A
+self-hosted env may declare `audit` (it only records "unverifiable"); declaring
+`enforce` for either, or an enforcing verifier with `signing` unset, is refused
+at render — except `signing` with a `customer` or `keyless` key, which forge
+enforces on the env's images itself, and `flux_verify` beside it on an
+`applier = "flux"` env, whose bundles forge signs with that key and whose Flux
+verifies them (`deploy/flux/self-hosted`). The platform also caps every
 env at its own ceiling (`DELIVERY_SIGNING_MAX_MODE`, `audit` until it has signed
 every rollback target), so `enforce` on a hosted env takes effect when the
 platform raises it; until then the env runs as audit.
@@ -242,7 +245,7 @@ Turning `signing` off alone is accepted, because `flux_verify` defaults to
 
 | Declared, with no `control_plane` | Why it is refused |
 |---|---|
-| `flux_verify` = `enforce`, or `signing` = `enforce` with `key = "org_kms"` (the default) | nothing signs a self-hosted env's bundles yet, and only a control plane holds the org's key |
+| `flux_verify` = `enforce`, unless the env declares `applier = "flux"` and signs with a `customer` or `keyless` key; `signing` = `enforce` with `key = "org_kms"` (the default) | only a control plane holds the org's key, so nothing else would sign the env's bundles |
 | `admission_verify` or `signed_promotions` = `enforce` with `signing` unset | `signing` is `off` there, so nothing would carry a signature |
 
 | Declared, WITH a `control_plane` | Why it is refused |

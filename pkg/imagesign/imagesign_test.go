@@ -326,3 +326,61 @@ func regexpMust(t *testing.T, expr string) *regexp.Regexp {
 	}
 	return re
 }
+
+// SignArtifact signs a bundle as Sign signs an image, without the
+// attestation (Flux's spec.verify checks the signature alone), and verifies
+// the signature before it returns.
+func TestSignArtifactSignsAndVerifiesWithoutAttesting(t *testing.T) {
+	t.Parallel()
+	f := &fakeCosign{answer: map[string]func([]string) ([]byte, error){"verify": verifiedAs("")}}
+	signed, err := newCosign(f, nil).SignArtifact(context.Background(), testImage, customer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRuns(t, f.runs, [][]string{
+		{"sign", "--yes", "--key", customer.KeyRef, "--tlog-upload=false", testImage},
+		{"verify", "--output", "json", "--key", customer.KeyRef, "--insecure-ignore-tlog=true", testImage},
+	})
+	hex := strings.TrimPrefix(testDigest, "sha256:")
+	if signed.Signature != "ghcr.io/acme/api:sha256-"+hex+".sig" || signed.Attestation != "" {
+		t.Errorf("signed = %+v", signed)
+	}
+	f = &fakeCosign{answer: map[string]func([]string) ([]byte, error){"verify": exits(12, "no matching signatures")}}
+	if _, err := newCosign(f, nil).SignArtifact(context.Background(), testImage, customer); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("a signature its policy would not admit: %v, want ErrInvalidSignature", err)
+	}
+}
+
+// A customer key's public half is the declared PEM when there is one (cosign
+// never runs), else what `cosign public-key` reads from the KMS.
+func TestPublicKey(t *testing.T) {
+	t.Parallel()
+	const pem = "-----BEGIN PUBLIC KEY-----\nMFkw\n-----END PUBLIC KEY-----"
+	f := &fakeCosign{}
+	declared := customer
+	declared.PublicKey = pem + "\n"
+	if got, err := newCosign(f, nil).PublicKey(context.Background(), declared); err != nil || got != pem+"\n" || len(f.runs) != 0 {
+		t.Fatalf("declared: %q, %v after %v", got, err, f.runs)
+	}
+	f = &fakeCosign{answer: map[string]func([]string) ([]byte, error){"public-key": func([]string) ([]byte, error) { return []byte(pem + "\n\n"), nil }}}
+	if got, err := newCosign(f, nil).PublicKey(context.Background(), customer); err != nil || got != pem+"\n" {
+		t.Fatalf("from key_ref: %q, %v", got, err)
+	}
+	assertRuns(t, f.runs, [][]string{{"public-key", "--key", customer.KeyRef}})
+	if _, err := newCosign(&fakeCosign{}, nil).PublicKey(context.Background(), keyless); err == nil {
+		t.Fatal("a keyless policy has no public key")
+	}
+}
+
+// Flux matches matchOIDCIdentity's expressions unanchored; anchored, they
+// admit what Verify admits and nothing that merely contains it.
+func TestMatchOIDCIdentityIsAnchored(t *testing.T) {
+	t.Parallel()
+	issuer, subject := keyless.MatchOIDCIdentity()
+	if issuer != `^https://token\.actions\.githubusercontent\.com$` || subject != keyless.subjectRegexp() {
+		t.Fatalf("issuer %q subject %q", issuer, subject)
+	}
+	if regexpMust(t, issuer).MatchString("https://token.actions.githubusercontent.com.evil.example") {
+		t.Error("an issuer that only starts with the trusted one matched")
+	}
+}

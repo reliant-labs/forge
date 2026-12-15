@@ -5575,11 +5575,13 @@ _flux_delivery_chart = lambda b: Bundle -> any {
     flux_delivery_lib.flux_delivery_chart(b.env, _flux_delivery_ns(b.flux_delivery, b.project, b.env), _fd.apply_identities, _fd.values, _fd.placement, _fd.distribution)
 }
 
-# SIGNING ON A SELF-HOSTED DELIVERY IS AT MOST `audit`. Nothing signs an env's
-# bundles without a control plane yet, so an `enforce` would admit no release
-# at all; it is recorded as asked and resolved to audit, and forge says so.
-# `signing` with a `customer` or `keyless` key is not capped: forge signs the
-# env's images with it and enforces it at promote.
+# SIGNING ON A SELF-HOSTED DELIVERY IS AT MOST `audit` with the org's key.
+# Only a control plane holds it, so an `enforce` would admit no release at
+# all; it is recorded as asked and resolved to audit, and forge says so.
+# `signing` with a `customer` or `keyless` key is not capped, and neither is
+# `flux_verify` beside it: forge signs the env's images with that key at the
+# cut and enforces them at promote, and signs each bundle it publishes for the
+# env's Flux, whose OCIRepository then verifies it (spec.verify).
 _flux_delivery_signing_cap = lambda mode: str -> str {
     "audit" if mode == "enforce" else mode
 }
@@ -5608,7 +5610,7 @@ _render_flux_delivery = lambda b: Bundle -> {str: any} {
         # Resolved as the shape records them: unset follows where the env
         # delivers (`off` without a control plane, forge #1653).
         "signing": {"requested": _sign, "effective": _sign if _flux_delivery_image_signing(_p) else _flux_delivery_signing_cap(_sign)}
-        "flux_verify": {"requested": _verify, "effective": _flux_delivery_signing_cap(_verify)}
+        "flux_verify": {"requested": _verify, "effective": _verify if _flux_delivery_image_signing(_p) else _flux_delivery_signing_cap(_verify)}
     }
 }
 

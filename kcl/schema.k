@@ -8064,7 +8064,9 @@ schema DeliveryPolicy:
     # (`sbom_missing`). Warn first: the rollout row `sbom-required`.
     provenance_sbom: Control = Control {mode = "enforce"}
     # Unset follows `signing`'s rule: `audit` with a control plane, `off`
-    # without one. `enforce` writes OCIRepository spec.verify on the hub.
+    # without one. `enforce` writes OCIRepository spec.verify on the hub, and
+    # on an `applier = "flux"` env signing with a `customer` or `keyless` key
+    # (forge signs each bundle it publishes there with that key).
     flux_verify?: Control
     admission_verify: Control = Control {mode = "audit"}
     signed_promotions: Control = Control {mode = "audit"}
@@ -8117,13 +8119,22 @@ _delivery_vuln_gate_mode = lambda p -> str {
 # The signing controls an env with no control plane declares as enforce:
 # nothing there signs its bundles, so none of them could ever pass. `signing`
 # with a `customer` or `keyless` key is the exception: forge signs the env's
-# images with it at the cut and verifies them at promote.
+# images with it at the cut and verifies them at promote. So is `flux_verify`
+# on an `applier = "flux"` env signing with such a key: forge signs each
+# bundle it publishes for the env's Flux with it, and that Flux verifies it.
 # (A check message is evaluated even when its condition holds, so this takes
 # an unset policy too and answers [].)
-_delivery_self_hosted_enforced = lambda p -> [str] {
+_delivery_self_hosted_enforced = lambda p, flux: bool -> [str] {
     [] if not p else (["signing"] if p.signing and p.signing.mode == "enforce" and p.signing.key == "org_kms" else []) \
-        + (["flux_verify"] if p.flux_verify and p.flux_verify.mode == "enforce" else []) \
+        + (["flux_verify"] if p.flux_verify and p.flux_verify.mode == "enforce" and not (flux and _delivery_signs_with_own_key(p)) else []) \
         + ([v for v in _delivery_enforced_verifiers(p.flux_verify, p.admission_verify, p.signed_promotions) if v != "flux_verify"] if not p.signing else [])
+}
+
+# Whether the env signs with a key the user controls (a `customer` key or
+# keyless Sigstore), which forge signs with itself, with or without a control
+# plane.
+_delivery_signs_with_own_key = lambda p -> bool {
+    bool(p and p.signing and p.signing.mode != "off" and p.signing.key in ["customer", "keyless"])
 }
 
 # The signature-verifying controls set to enforce, in declaration order.
@@ -11415,8 +11426,8 @@ schema Bundle:
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
         not delivery_policy or not control_plane or not delivery_policy.signing or delivery_policy.signing.key != "customer" or delivery_policy.signing.mode != "enforce" or delivery_policy.signing.public_key, \
             "Bundle.delivery_policy.signing enforces a customer key on an env with a control_plane, and declares no public_key: the control plane verifies the env's images with the key's public half and holds no credentials for ${delivery_policy.signing.key_ref if delivery_policy and delivery_policy.signing and delivery_policy.signing.key_ref else 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
-        not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
-            "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
+        not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy, applier == "flux")) == 0, \
+            "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy, applier == 'flux'))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}${', deliver through the env\'s own Flux (applier = \"flux\") and sign with your own key (signing.key = \"customer\" or \"keyless\"): forge signs each bundle it publishes and that Flux verifies it' if 'flux_verify' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \
             "Bundle.hub_converges = ${hub_converges} needs control_plane = forge.ControlPlane {}: the control plane's hub is what converges the units it lists"
         not (hub_converges and lifecycle), \

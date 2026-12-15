@@ -101,9 +101,13 @@ only your own CI signed has no forge provenance: its signature counts, and the
 `enforce` refuses a rollback to a release cut before signing was on. Turn it on
 with `audit`, read the verdicts, then enforce.
 
-**Not yet:** a self-hosted env's bundles are not signed (`flux_verify = enforce`
-is refused there); `trusted_builder` does not read the provenance; and a
-composition (snapshot) cut does not sign its images.
+**Bundles, self-hosted:** an `applier = "flux"` env that declares `flux_verify`
+has each bundle signed with the same key by the deploy that publishes it, and
+with `flux_verify = enforce` its Flux verifies it (`deploy/flux/self-hosted`).
+An env that `forge env deploy` applies directly has no bundle source to verify.
+
+**Not yet:** `trusted_builder` does not read the provenance; and a composition
+(snapshot) cut does not sign its images.
 
 ## Images, on an env with a control plane
 

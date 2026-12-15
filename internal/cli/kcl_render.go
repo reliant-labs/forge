@@ -1886,6 +1886,46 @@ type ObservabilityEntity struct {
 	// (forge.ClientApp); `forge obs client-key` mints each one's publishable
 	// ingest key.
 	ClientApps []ClientAppEntity `json:"client_apps,omitempty"`
+	// Read is Observability.read: a store the env's operators run that
+	// `forge obs check` queries directly (forge.ObservabilityRead); nil when
+	// none is declared.
+	Read *ObservabilityReadEntity `json:"read,omitempty"`
+}
+
+// ObservabilityReadEntity is forge.ObservabilityRead as rendered: one source
+// per kind, never a credential value.
+type ObservabilityReadEntity struct {
+	// Prometheus is a PromQL HTTP API (forge.PrometheusRead).
+	Prometheus *PrometheusReadEntity `json:"prometheus,omitempty"`
+	// FailOnExplicit are the finding codes the env's release_health.fail_on
+	// names itself rather than by default, sorted: a check the source cannot
+	// answer holds the verdict only when it is one of them. Empty when
+	// fail_on is the default.
+	FailOnExplicit []string `json:"fail_on_explicit,omitempty"`
+}
+
+// PrometheusReadEntity is forge.PrometheusRead as rendered.
+type PrometheusReadEntity struct {
+	// URL is the server's base URL: https://, or http:// on loopback.
+	URL string `json:"url"`
+	// TokenEnv names the environment variable holding the bearer token
+	// (forge.ReadCredential); "" sends none.
+	TokenEnv string `json:"token_env,omitempty"`
+	// Tenant is the Mimir/Cortex tenant (X-Scope-OrgID); "" sends none.
+	Tenant string `json:"tenant,omitempty"`
+	// Selector are extra label = value matchers every query carries.
+	Selector map[string]string `json:"selector,omitempty"`
+	// Labels name the labels carrying a series' service and version.
+	Labels PrometheusLabelsEntity `json:"labels"`
+	// JudgeBy is what a series without the version label is judged by:
+	// "version" (not judged) or "time" (by the window alone).
+	JudgeBy string `json:"judge_by,omitempty"`
+}
+
+// PrometheusLabelsEntity is forge.PrometheusLabels.
+type PrometheusLabelsEntity struct {
+	Service string `json:"service"`
+	Version string `json:"version"`
 }
 
 // ClientAppEntity is one forge.ClientApp: a mobile app forge does not ship

@@ -330,6 +330,9 @@ func (c *obsCommon) open(ctx context.Context, d obsDeps, env, _ string) (obsback
 	if err != nil {
 		return nil, dec, err
 	}
+	if dec.Backend == obsbackend.BackendPrometheus {
+		return nil, dec, obsbackend.Undetermined("env %s declares observability.read.prometheus (%s), which this forge does not read yet", env, facts.Read.Host())
+	}
 	if dec.Backend == obsbackend.BackendLocal {
 		b := d.Local(env)
 		inst, err := c.inst.resolve(ctx, env, nil, d.InstanceRecords)

@@ -307,7 +307,7 @@ site_audit in not_evaluated, which changes nothing else.
 	f := cmd.Flags()
 	o.out.Register(f, 0)
 	_ = f.MarkHidden("limit")
-	f.StringVar(&o.backend, "backend", "", "local | cloud (default: from the env's declaration)")
+	f.StringVar(&o.backend, "backend", "", "local | cloud | prometheus (default: from the env's declaration)")
 	f.StringVar(&o.release, "release", "", "judge the promotion of this release version (default: the env's current one)")
 	f.StringVar(&o.promotion, "promotion", "", "judge this promotion id")
 	f.DurationVar(&o.window, "window", 0, "width of each window (default: the env's release_health.window, 15m; max 6h)")

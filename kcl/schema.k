@@ -8650,6 +8650,126 @@ schema ObservabilityDestination:
         not (headers_secret and token_secret), \
             "ObservabilityDestination sets both headers_secret and token_secret; both write the Authorization header. Use token_secret for a bearer token that is renewed in place (no restart), headers_secret for headers that never change"
 
+schema ObservabilityRead:
+    """Where `forge obs check` reads this env's telemetry when no Reliant
+    control plane stores it: a backend the env's own operators run, queried
+    directly from the machine or CI job that runs the check, with the
+    operator's own credential. Set on `Observability.read`.
+
+        observability = forge.Observability {
+            read = forge.ObservabilityRead {
+                prometheus = forge.PrometheusRead {
+                    url = "https://prometheus.internal.example.com"
+                    credential = forge.ReadCredential {token_env = "FORGE_PROMETHEUS_TOKEN"}
+                }
+            }
+        }
+
+    One source per kind. `prometheus` is any server of the PromQL HTTP API
+    (Prometheus, Thanos, Mimir, VictoriaMetrics): it answers the metric
+    checks (request rate, error rate and latency from request metrics,
+    every inference SLI, firing alerts, workload restarts). What it cannot
+    answer (issues, changed ops, browser and AI checks need logs or spans)
+    is reported not evaluated, per check.
+
+    Refused on an env whose telemetry the control plane stores (anything on
+    forge.OnHosted, or `destination.token_from_control_plane`): two read
+    paths for one env would give two answers. Beside a `control_plane` that
+    only keeps the env's ledger (a self-managed env), `read` serves the
+    telemetry and the ledger stays on the control plane.
+    """
+    prometheus?: PrometheusRead
+
+    check:
+        prometheus, "ObservabilityRead declares no source: set prometheus = forge.PrometheusRead {url = \"https://...\"}"
+
+# The hosts a read source may be reached on over plain http: this machine (an
+# operator's own `kubectl port-forward`).
+_READ_LOOPBACK_HOSTS: [str] = ["localhost", "127.0.0.1", "[::1]"]
+
+# A Prometheus label name (data model): never a raw PromQL fragment.
+_PROM_LABEL_NAME_RE = r"^[a-zA-Z_][a-zA-Z0-9_]*$"
+
+# An environment variable name a credential is read from.
+_READ_ENV_VAR_RE = r"^[A-Za-z_][A-Za-z0-9_]*$"
+
+schema PrometheusRead:
+    """A PromQL HTTP API `forge obs check` queries for this env's metrics:
+    only its read endpoints (`/api/v1/query`, `/api/v1/series`, label
+    values, build info), never the admin, write or rules APIs.
+
+        prometheus = forge.PrometheusRead {
+            url = "https://prometheus.internal.example.com"
+            credential = forge.ReadCredential {token_env = "FORGE_PROMETHEUS_TOKEN"}
+            tenant = "team-a"                          # Mimir/Cortex X-Scope-OrgID; not a secret
+            selector = {cluster = "prod-eu"}           # extra label matchers on every query
+            labels = forge.PrometheusLabels {service = "service_name", version = "service_version"}
+        }
+
+    `url` is reachable from wherever the check runs (a CI runner inside the
+    network, a VPN, a public endpoint behind auth). It is https:// unless
+    its host is loopback (localhost, 127.0.0.1, [::1]), and carries no user
+    info, query or trailing slash: a credential never sits in KCL.
+
+    `selector` narrows every query to this env's series, as label = value
+    pairs (validated label names, values quoted by forge, never PromQL). It
+    must not name the version label: the version is what a check compares.
+
+    `labels` names the labels that carry each series' service and release
+    version. The defaults are the names an OTel collector's Prometheus
+    exporter writes from `service.name` and `service.version`; a plain
+    scrape needs one relabel rule (the pod label
+    `app.kubernetes.io/version` -> `service_version`).
+
+    `judge_by` says what a series without the version label is judged by.
+    "version" (the default): a version-scoped check is not evaluated for it,
+    naming the relabel rule. "time": it is judged by the time window alone,
+    and the report says "time-only, not version-scoped" (an old version
+    still serving after a failed rollout would be judged as the release).
+    """
+    url: str
+    credential?: ReadCredential
+    tenant?: str
+    selector: {str:str} = {}
+    labels: PrometheusLabels = PrometheusLabels {}
+    judge_by: "version" | "time" = "version"
+
+    check:
+        regex.match(url, _LLM_URL_PATTERN), \
+            "PrometheusRead.url '${url}' must be a URL like https://host[:port][/path], with no user info, query or trailing slash"
+        url.startswith("https://") or _llm_url_host(url) in _READ_LOOPBACK_HOSTS, \
+            "PrometheusRead.url '${url}' is plain http: the query and its credential would cross the network in clear. Use https://, or reach the server on this machine (http://localhost:9090 through `kubectl port-forward`)"
+        not tenant or regex.match(tenant, r"^[A-Za-z0-9!._*'()-]{1,150}$"), \
+            "PrometheusRead.tenant '${tenant}' must be 1..150 of letters, digits and !._*'()- (a Mimir/Cortex tenant id)"
+        all k in selector { regex.match(k, _PROM_LABEL_NAME_RE) and not k.startswith("__") }, \
+            "PrometheusRead.selector names ${[k for k in selector if not regex.match(k, _PROM_LABEL_NAME_RE) or k.startswith('__')]}: a key is a Prometheus label name (^[a-zA-Z_][a-zA-Z0-9_]*$, not starting with __)"
+        all k, v in selector { v != "" }, \
+            "PrometheusRead.selector gives ${[k for k, v in selector if v == '']} an empty value, which matches series WITHOUT the label: name a value"
+        labels.version not in selector, \
+            "PrometheusRead.selector names the version label '${labels.version}': a check compares versions, so the selector must leave every version in scope"
+
+schema PrometheusLabels:
+    """The Prometheus labels that carry a series' service and release
+    version (PrometheusRead.labels)."""
+    service: str = "service_name"
+    version: str = "service_version"
+
+    check:
+        regex.match(service, _PROM_LABEL_NAME_RE) and regex.match(version, _PROM_LABEL_NAME_RE), \
+            "PrometheusLabels: service '${service}' and version '${version}' must be Prometheus label names (^[a-zA-Z_][a-zA-Z0-9_]*$)"
+        service != version, "PrometheusLabels: service and version name the same label '${service}'"
+
+schema ReadCredential:
+    """Where the operator's read credential for a read source comes from:
+    never its value. `token_env` names the environment variable that holds
+    a bearer token, read where `forge obs check` runs (the operator's shell,
+    a CI secret); it is never rendered, cached or printed."""
+    token_env: str
+
+    check:
+        regex.match(token_env, _READ_ENV_VAR_RE), \
+            "ReadCredential.token_env '${token_env}' must be an environment variable name (^[A-Za-z_][A-Za-z0-9_]*$)"
+
 # The signals an export of each kind can carry: Sentry's exporter takes traces
 # and logs only; OTLP and Datadog take all three. Profiles are not exported.
 _export_kind_signals = lambda kind: str -> [str] {
@@ -9693,9 +9813,23 @@ schema Observability:
     `forge env up` renders the Alertmanager configuration from `alerts` with
     the control plane's own renderer. Unset, alerts are only checked
     (`forge obs alerts check`).
+
+    `read` names a store the env's operators run that `forge obs check`
+    queries directly, for an env no Reliant control plane stores telemetry
+    for (see ObservabilityRead):
+
+        observability = forge.Observability {
+            read = forge.ObservabilityRead {
+                prometheus = forge.PrometheusRead {url = "https://prometheus.internal.example.com"}
+            }
+        }
     """
     enabled: bool = True
     destination?: ObservabilityDestination
+    # A store `forge obs check` reads this env's telemetry from directly
+    # (see ObservabilityRead). Unset: the local ClickStack or the control
+    # plane, as before.
+    read?: ObservabilityRead
     # Extra places the telemetry is sent besides `destination`, which stays the
     # one `forge obs` reads. See TelemetryExport.
     exports: [TelemetryExport] = []
@@ -9745,6 +9879,10 @@ schema Observability:
             "Observability.node_agents declares two forge.NodeAgents on cluster ${', '.join(_duplicates([a.target.cluster for a in node_agents]))}: a cluster runs one node agent, configured by one NodeAgent. Merge them"
         enabled or len(telemetry) == 0, \
             "Observability.telemetry is declared with enabled = False: there is no pipeline to collect it into. Drop it or set enabled = True"
+        enabled or not read, \
+            "Observability.read is declared with enabled = False: the env's telemetry is off, so there is nothing of it to read. Drop read or set enabled = True"
+        not (read and destination and destination.token_from_control_plane), \
+            "Observability.read is declared beside destination.token_from_control_plane: this env's telemetry is stored by the control plane, which is its read path, and a second read path would give a second answer. Drop read, or send the telemetry to your own store"
         all t in telemetry { t.service_name }, \
             "Observability.telemetry: each entry needs a service_name — there is no workload to default it from"
         all t in telemetry { t.selector or t.address }, \
@@ -11218,6 +11356,11 @@ schema Bundle:
         # publish to.
         control_plane or not _hosted_names(workloads, databases + buckets + key_value_stores, frontends), \
             "${_hosted_names(workloads, databases + buckets + key_value_stores, frontends)} run on the hosted runtime (forge.OnHosted), which needs control_plane = forge.ControlPlane {} on the Bundle (Reliant cloud, or set endpoint): that is where they are published"
+        # A HOSTED ENV IS READ THROUGH ITS CONTROL PLANE. Its telemetry is the
+        # platform's to store, so a declared read source would be a second
+        # answer for the same env (selfhosted-metrics decision 6).
+        not (observability and observability.read) or not _hosted_names(workloads, databases + buckets + key_value_stores + emails, frontends), \
+            "Observability.read is declared, but ${_hosted_names(workloads, databases + buckets + key_value_stores + emails, frontends)} run on forge.OnHosted, whose telemetry the control plane stores and reads: `forge obs check` reads a hosted env through its control plane. Drop read"
         # A database binds a runtime, or lands on the env's cluster_target.
         all db in databases { _db_runtime(db) or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ManagedDatabase ${[db.name for db in databases if not _db_runtime(db)]} binds no runtime: set `runtime = forge.OnCluster {target = ...}` or `forge.OnHosted {}` on it (a database runs on a cluster or on the control plane, never on a host)"

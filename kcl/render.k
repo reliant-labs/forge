@@ -3226,6 +3226,36 @@ _render_observability = lambda b: Bundle -> any {
         # env's into the Product dashboard). Omitted when undeclared.
         if _o.analytics:
             "analytics": _render_project_analytics(_o.analytics)
+        # The read source `forge obs check` queries directly (forge.ObservabilityRead):
+        # rendered only when declared, so an env without it renders as before.
+        if _o.read:
+            "read": _render_obs_read(_o.read, b.release_health)
+    }
+}
+
+# Observability.read, resolved: where each source is and how its series are
+# labelled, never a credential value (only the env var that holds it).
+# `fail_on_explicit` is the codes the env's release_health.fail_on names
+# itself, not by default: a check the source cannot answer holds the verdict
+# only when fail_on names it (selfhosted-metrics decision 4), and the shape's
+# fail_on cannot tell a declared list from the default (warn_on folds into
+# it). A fail_on equal to the default names nothing explicitly.
+_render_obs_read = lambda r: ObservabilityRead, h: any -> any {
+    _p = r.prometheus
+    {
+        if _p:
+            "prometheus": {
+                "url": _p.url
+                if _p.credential:
+                    "token_env": _p.credential.token_env
+                if _p.tenant:
+                    "tenant": _p.tenant
+                if _p.selector:
+                    "selector": _p.selector
+                "labels": {"service": _p.labels.service, "version": _p.labels.version}
+                "judge_by": _p.judge_by
+            }
+        "fail_on_explicit": sorted([c for c in h.fail_on if c not in h.warn_on]) if h and sorted(h.fail_on) != sorted(ReleaseHealth {}.fail_on) else []
     }
 }
 

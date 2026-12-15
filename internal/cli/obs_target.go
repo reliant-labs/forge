@@ -39,7 +39,7 @@ import (
 )
 
 const (
-	obsTargetVersion = 7
+	obsTargetVersion = 8
 	// obsTargetMaxAge bounds how long a stamp is trusted even when every input
 	// it names is unchanged: a main.k may read a file outside deploy/kcl, which
 	// the stamp cannot see.
@@ -103,6 +103,7 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 		for _, a := range o.ClientApps {
 			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID})
 		}
+		f.Read = readSourceOf(o.Read)
 	}
 	t := obsTarget{Facts: f}
 	if e.ControlPlane != nil {
@@ -110,6 +111,21 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 		t.TokenEnv = e.ControlPlane.TokenEnv
 	}
 	return t
+}
+
+// readSourceOf lowers a rendered Observability.read into the fact Resolve
+// reads; nil when none is declared.
+func readSourceOf(r *ObservabilityReadEntity) *obsbackend.ReadSource {
+	if r == nil || r.Prometheus == nil {
+		return nil
+	}
+	p := r.Prometheus
+	src := &obsbackend.PrometheusSource{URL: p.URL, TokenEnv: p.TokenEnv, Tenant: p.Tenant, Selector: p.Selector,
+		ServiceLabel: p.Labels.Service, VersionLabel: p.Labels.Version, JudgeBy: p.JudgeBy}
+	if src.JudgeBy == "" {
+		src.JudgeBy = obsbackend.JudgeByVersion
+	}
+	return &obsbackend.ReadSource{Prometheus: src, FailOnExplicit: r.FailOnExplicit}
 }
 
 // obsTargetFile is the on-disk record. Its own type, so the cache format does
@@ -136,6 +152,8 @@ type obsTargetFile struct {
 	RunWorkloads []string `json:"run_workloads,omitempty"`
 	// ClientApps is Facts.ClientApps.
 	ClientApps []obsbackend.ClientApp `json:"client_apps,omitempty"`
+	// Read is Facts.Read: where its credential comes from, never its value.
+	Read *obsbackend.ReadSource `json:"read,omitempty"`
 }
 
 func obsTargetPath(projectDir, env string) string {
@@ -243,7 +261,7 @@ func readObsTarget(projectDir, env, fingerprint string) (obsTarget, bool) {
 		Facts: obsbackend.Facts{
 			Env: env, Declared: f.Declared, Enabled: f.Enabled, Destination: f.Destination,
 			HasHosted: f.HasHosted, HasLocal: f.HasLocal, HasCluster: f.HasCluster, LocalLifecycle: f.LocalLifecycle, NoLocalStore: f.NoLocalStore, ControlPlane: f.ControlPlane, ReleaseHealth: f.Health,
-			SelfInstrumented: f.SelfInstrumented, RunWorkloads: f.RunWorkloads, ClientApps: f.ClientApps,
+			SelfInstrumented: f.SelfInstrumented, RunWorkloads: f.RunWorkloads, ClientApps: f.ClientApps, Read: f.Read,
 		},
 	}, true
 }
@@ -259,6 +277,7 @@ func writeObsTarget(projectDir, env, fingerprint string, t obsTarget) {
 		Declared: t.Facts.Declared, Enabled: t.Facts.Enabled, Destination: t.Facts.Destination,
 		HasHosted: t.Facts.HasHosted, HasLocal: t.Facts.HasLocal, HasCluster: t.Facts.HasCluster, LocalLifecycle: t.Facts.LocalLifecycle, NoLocalStore: t.Facts.NoLocalStore, ControlPlane: t.Facts.ControlPlane, TokenEnv: t.TokenEnv,
 		Health: t.Facts.ReleaseHealth, SelfInstrumented: t.Facts.SelfInstrumented, RunWorkloads: t.Facts.RunWorkloads, ClientApps: t.Facts.ClientApps,
+		Read: t.Facts.Read,
 	})
 	if err != nil {
 		return

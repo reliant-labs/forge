@@ -16,6 +16,9 @@ import (
 const (
 	BackendLocal = "local"
 	BackendCloud = "cloud"
+	// BackendPrometheus reads the env's declared Prometheus-compatible
+	// source (Observability.read.prometheus) directly.
+	BackendPrometheus = "prometheus"
 )
 
 // Info says what a backend is bound to.

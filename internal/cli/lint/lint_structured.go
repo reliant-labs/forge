@@ -30,7 +30,9 @@
 //   - scopeByFile — the lane runs project-wide and reports only findings
 //     whose file is under the scope. A finding with no file cannot be
 //     attributed to any slice, so it is kept: hiding an error the scope
-//     cannot place would be a false green.
+//     cannot place would be a false green. A by-file lane that can only
+//     report on one kind of file (buf lint: protos) declares it, and a scope
+//     holding none skips the lane (lint_scope_kinds.go).
 //   - scopeWholeProject — the lane's verdict is about the project as a
 //     whole and cannot be attributed to files: frontend lint (the
 //     frontend's own `npm run lint` over the whole frontend) and
@@ -104,6 +106,8 @@ type lintScope struct {
 	// findings the run reports too, without running or fixing anything
 	// there (lint_scope_service.go).
 	companions []string
+	// held memoizes holds by kind: several lanes ask about one kind.
+	held map[string]bool
 }
 
 // parseLintScope validates the --scope values. Each must exist and lie
@@ -392,6 +396,14 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 				o.unscoped = true
 				outcomes.add(o)
 				continue
+			case scopeByFile:
+				// A lane that can only report on one kind of file has
+				// nothing to say about a scope holding none (lint_scope_kinds.go).
+				if k := step.reportsOn; k != nil && !rc.scope.holds(*k) {
+					o.skipMsg = kindSkipMsg(*k, step.name)
+					outcomes.add(o)
+					continue
+				}
 			case scopeByPackages:
 				pkgs := rc.scope.goPackages()
 				if len(pkgs) == 0 {

@@ -45,7 +45,7 @@ func TestHookTestShapeRunsInTheConventionsLane(t *testing.T) {
 		return nil, ErrProjectConfigNotFound
 	})
 
-	conv, gated, err := collectConventionsJSON(forgeconv.LintOptions{})
+	conv, gated, err := collectConventionsJSON(forgeconv.LintOptions{}, nil)
 	if err != nil {
 		t.Fatalf("collectConventionsJSON: %v", err)
 	}

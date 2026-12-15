@@ -90,7 +90,7 @@ func noDirective(string) string { return "" }
 
 func conventionFindings(t *testing.T, strict bool) []forgeconv.Finding {
 	t.Helper()
-	res, _, _, err := collectConventionFindings(forgeconv.LintOptions{Strict: strict})
+	res, _, _, err := collectConventionFindings(forgeconv.LintOptions{Strict: strict}, nil)
 	if err != nil {
 		t.Fatalf("collectConventionFindings: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestConventionLane_LintRulesRegradesEveryRule(t *testing.T) {
 		"forgeconv-internal-package-contract-names": "off",
 	}}.EffectiveRules()
 
-	js, gated, err := collectConventionsJSON(forgeconv.LintOptions{Strict: true})
+	js, gated, err := collectConventionsJSON(forgeconv.LintOptions{Strict: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestConventionLaneRunsAllocatePortSpacing(t *testing.T) {
 	factory.SetProjectStoreLoader(func() (*projectstore.Store, error) {
 		return nil, ErrProjectConfigNotFound
 	})
-	res, _, hasAny, err := collectConventionFindings(forgeconv.LintOptions{})
+	res, _, hasAny, err := collectConventionFindings(forgeconv.LintOptions{}, nil)
 	if err != nil {
 		t.Fatalf("collectConventionFindings: %v", err)
 	}

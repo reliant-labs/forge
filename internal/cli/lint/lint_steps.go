@@ -131,6 +131,12 @@ type linterStep struct {
 	// zero value is invalid, so a new lane must decide.
 	scope scopeMode
 
+	// reportsOn, on a scopeByFile lane, is the only kind of file its
+	// findings can name: a --scope holding no such file skips the lane
+	// rather than running it over the whole project to report nothing
+	// (lint_scope_kinds.go). nil means its findings can land anywhere.
+	reportsOn *fileKind
+
 	// gatesIn, when set, narrows gates for this project: a lane the
 	// project dialled to advisory (lint.frontend.typecheck: warn) does not
 	// fail the run when it could NOT run either, since its findings could
@@ -261,9 +267,10 @@ func lintPipeline() []linterStep {
 
 		// 4. Buf lint.
 		{
-			name:  "buf lint",
-			gates: true,
-			scope: scopeByFile,
+			name:      "buf lint",
+			gates:     true,
+			scope:     scopeByFile,
+			reportsOn: &kindProto,
 			// Always runs: with no buf.yaml there is nothing to lint and the
 			// lane passes trivially; with one and no buf on PATH the lane
 			// FAILS (errBufMissing) rather than skipping — a gating lane
@@ -280,9 +287,10 @@ func lintPipeline() []linterStep {
 		// passed" and the commit hook cannot disagree
 		// (lint_proto_format.go). Gates through the warn-first rollout.
 		{
-			name:  "proto-format lint",
-			gates: true,
-			scope: scopeByFile,
+			name:      "proto-format lint",
+			gates:     true,
+			scope:     scopeByFile,
+			reportsOn: &kindProto,
 			shouldRun: func(rc *lintRunCtx) (bool, string) {
 				return rc.cwd != "" && fileExists(filepath.Join(rc.cwd, "buf.yaml")), ""
 			},
@@ -395,8 +403,11 @@ func lintPipeline() []linterStep {
 				}
 				return false, ""
 			},
+			// Mixed: proto, Go, frontend and KCL rules, so the lane runs
+			// only the parts whose files the scope holds
+			// (conventionPartsFor).
 			collect: func(rc *lintRunCtx) ([]lintJSONFinding, bool, error) {
-				return collectConventionsJSON(forgeconv.LintOptions{Strict: rc.strict})
+				return collectConventionsJSON(forgeconv.LintOptions{Strict: rc.strict}, rc.scope)
 			},
 		},
 
@@ -407,6 +418,8 @@ func lintPipeline() []linterStep {
 			name:  "scaffold ownership lint",
 			gates: true,
 			scope: scopeByFile,
+			// scaffolds.LintRoot reads Go files only.
+			reportsOn: &kindGo,
 			shouldRun: func(rc *lintRunCtx) (bool, string) {
 				return true, ""
 			},
@@ -697,6 +710,8 @@ func lintPipeline() []linterStep {
 			name:  "closed-sets lint",
 			gates: true,
 			scope: scopeByFile,
+			// Its findings sit on the migration that declares the set.
+			reportsOn: &kindSQL,
 			shouldRun: func(rc *lintRunCtx) (bool, string) {
 				return rc.cwd != "" && dirExists(migrationsDirFor(rc.cfg)), ""
 			},

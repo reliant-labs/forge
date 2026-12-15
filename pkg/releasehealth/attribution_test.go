@@ -193,8 +193,15 @@ func TestAttribution(t *testing.T) {
 		},
 		{
 			name:    "no attempt has shipped: the window is the previous release's",
+			apply:   func() Report { return WithLiveAt(prodReport(), time.Time{}, LiveNotShipped) },
+			verdict: Inconclusive, notLive: "no attempt of this promotion has shipped", rollout: "served 0.1%", unattributed: "not the live release's",
+		},
+		{
+			// forge bug 8404088e: prod served the release on every pod while
+			// its promotion's gates recorded only failed attempts.
+			name:    "no attempt has shipped by its gates, but the release served the window: it is judged",
 			apply:   func() Report { return WithLiveAt(fullRollout(), time.Time{}, LiveNotShipped) },
-			verdict: Inconclusive, notLive: "no attempt of this promotion has shipped", unattributed: "not the live release's",
+			verdict: Fail, failing: []string{release.HealthRegressedIssue},
 		},
 		{
 			name:    "unknown live time changes nothing",
@@ -397,3 +404,27 @@ func TestAfterEndsFollowsTheWindowsStart(t *testing.T) {
 // version counts live on the Report (IssueWindowVersions), never on Issue.
 // This does not compile if Issue gains a field that makes it not comparable.
 var _ = Issue{} == Issue{}
+
+// TestWithLiveAtTrustsTrafficOverUnshippedGates pins what a report says when
+// the promotion's gates record no shipped attempt but the after window's
+// traffic is the release's (forge bugs 8404088e, 5ab94cd2): the window is
+// judged, and LiveByTraffic says why.
+func TestWithLiveAtTrustsTrafficOverUnshippedGates(t *testing.T) {
+	r := WithLiveAt(fullRollout(), time.Time{}, LiveNotShipped)
+	if r.WindowNotLive != "" {
+		t.Errorf("WindowNotLive = %q, want empty: the release served the window", r.WindowNotLive)
+	}
+	if !strings.Contains(r.LiveByTraffic, "served 100.0% of the after window's measured traffic") {
+		t.Errorf("LiveByTraffic = %q, want the release's share named", r.LiveByTraffic)
+	}
+	if s, ok := ServedByRelease(fullRollout()); !ok || s != 1 {
+		t.Errorf("ServedByRelease(full rollout) = %v, %v, want 1, true", s, ok)
+	}
+	low := WithLiveAt(prodReport(), time.Time{}, LiveNotShipped)
+	if low.LiveByTraffic != "" || low.WindowNotLive == "" {
+		t.Errorf("a release that barely served the window: LiveByTraffic = %q, WindowNotLive = %q; want only WindowNotLive", low.LiveByTraffic, low.WindowNotLive)
+	}
+	if _, ok := ServedByRelease(Report{}); ok {
+		t.Error("ServedByRelease with no measured share = true, want false")
+	}
+}

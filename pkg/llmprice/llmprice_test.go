@@ -263,3 +263,32 @@ func mustParseVendored(t *testing.T) *Table {
 	}
 	return tb
 }
+
+// An estimate is unverified unless it is the customer's own override or a
+// platform marked the price verified; the vendored table verifies nothing.
+func TestIsUnverifiedEstimate(t *testing.T) {
+	p, ok := Default().Get("claude-sonnet-4-5")
+	if !ok || !p.IsUnverifiedEstimate() || p.Verified {
+		t.Errorf("a vendored price = %+v: want unverified", p)
+	}
+	p.Verified = true
+	if p.IsUnverifiedEstimate() {
+		t.Error("a verified price is called unverified")
+	}
+	tb, err := Default().WithOverrides([]Override{{Model: "claude-sonnet-4-5", InputPerMTok: 2, OutputPerMTok: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, _ := tb.Get("claude-sonnet-4-5"); o.IsUnverifiedEstimate() {
+		t.Error("an override is called unverified")
+	}
+}
+
+func TestSQLUnverified(t *testing.T) {
+	if got, want := SQLUnverified("k", false), "joinGet('llm_prices', 'Source', k) != 'override'"; got != want {
+		t.Errorf("without the column = %s, want %s", got, want)
+	}
+	if got, want := SQLUnverified("k", true), "(joinGet('llm_prices', 'Source', k) != 'override' AND NOT joinGet('llm_prices', 'Verified', k))"; got != want {
+		t.Errorf("with the column = %s, want %s", got, want)
+	}
+}

@@ -53,6 +53,11 @@ const SourceLiteLLM = "litellm"
 // SourceOverride is Price.Source of a rate a customer declared.
 const SourceOverride = "override"
 
+// UnverifiedEstimate is the caveat a reader shows on a cost figure that
+// holds an estimate at a price for which IsUnverifiedEstimate is true:
+// "estimated, unverified".
+const UnverifiedEstimate = "estimated, unverified"
+
 // Price is one model's resolved list rates, in US dollars per token. A
 // cache class the catalog does not price is priced at the input rate, as
 // the gateway's own list-price estimates do.
@@ -71,7 +76,17 @@ type Price struct {
 	// Source is where the rates came from: "litellm@v1.104.0", a supplement
 	// entry's vendor and date ("anthropic@2026-12-15"), or SourceOverride.
 	Source string
+	// Verified says a check compared estimates at exactly these rates with
+	// what the provider or gateway billed for the same calls, and they
+	// agreed. Nothing in this package verifies a price: a platform that runs
+	// such a check sets it (and ColVerified in its TenantTable).
+	Verified bool
 }
+
+// IsUnverifiedEstimate says an estimate at p is a list price no one has
+// verified: p is not a customer's override and not Verified. A reader shows
+// UnverifiedEstimate on any cost figure such an estimate is part of.
+func (p Price) IsUnverifiedEstimate() bool { return p.Source != SourceOverride && !p.Verified }
 
 // Usage is one call's token counts in the GenAI conventions' terms:
 // InputTokens counts cache reads and writes in (gen_ai.usage.input_tokens).

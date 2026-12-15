@@ -28,13 +28,39 @@ import (
 // within seconds: the platform mints the env's identity secrets moments after
 // its first deploy, and a workload reads ManagedSecretFailed until it does. Two
 // minutes is well past that, and far short of the ten-minute apply budget.
+//
+// THE GRACE IS MEASURED ON THE PLATFORM'S OBSERVATIONS, not on this process's
+// clock. Workload status is what the control plane last OBSERVED (each reading
+// carries observedAt), and it re-observes an env only every couple of minutes
+// (EnvironmentInterval, control-plane reconcile/worker.go). Counted on forge's
+// clock, a failure the platform saw once and has not looked at since read as
+// "kept reporting" for the whole grace: the canary's first deploys failed with
+// ManagedSecretFailed although the identity secrets had landed 40 seconds
+// after the workload was created, and the platform had applied and started the
+// release before the wait gave up (forge#2827). So a failure counts as
+// persistent only once a reading observed at least the grace after the first
+// one still reports it; a control plane that sends no observedAt falls back to
+// this process's clock.
 const HostedFirstDeployFailureGrace = 2 * time.Minute
 
 // workloadFailure is one workload's reported failure and when it was first
-// seen (reset when the message changes).
+// seen (reset when the message changes): by this process's clock, and by the
+// platform's observedAt of the reading that first reported it (zero when the
+// control plane sends none).
 type workloadFailure struct {
-	message string
-	since   time.Time
+	message    string
+	since      time.Time
+	observedAt time.Time
+}
+
+// persisted reports whether the failure has outlasted the grace: by the
+// platform's observations when both readings carry one, else by this process's
+// clock.
+func (f workloadFailure) persisted(observedAt, now time.Time, grace time.Duration) bool {
+	if !f.observedAt.IsZero() && !observedAt.IsZero() {
+		return observedAt.Sub(f.observedAt) >= grace
+	}
+	return now.Sub(f.since) >= grace
 }
 
 // FirstDeployFailedError ends the apply wait of a first deploy whose
@@ -66,7 +92,8 @@ func (e *FirstDeployFailedError) Error() string {
 // reports no revision of the env ever applied (state known, current empty);
 // otherwise status may describe the previous revision and it returns nil
 // without reading. Each newly reported failure is printed once. When any
-// workload has reported the same failure for at least the grace, it returns
+// workload has reported the same failure for at least the grace (by the
+// platform's observations: workloadFailure.persisted), it returns
 // the error that ends the wait. A failed status read is not evidence of
 // anything: the tick is skipped.
 func (p HostedProvider) firstDeployFailure(ctx context.Context, c HostedCaller, envID string, state bundleApplyState, plan []hostedPlanItem, progress *applyProgress, now time.Time) *FirstDeployFailedError {
@@ -78,9 +105,13 @@ func (p HostedProvider) firstDeployFailure(ctx context.Context, c HostedCaller, 
 		return nil
 	}
 	reported := map[string]string{}
+	observedAt := map[string]time.Time{}
 	for _, d := range resp.Deployments {
 		if obs := d.Deployment.Observed; obs != nil && obs.State == wireObservedDegraded && obs.LastError != "" {
 			reported[d.Deployment.Name] = obs.LastError
+			if d.ObservedAt != nil {
+				observedAt[d.Deployment.Name] = *d.ObservedAt
+			}
 		}
 	}
 	grace := p.FirstDeployFailureGrace
@@ -99,11 +130,11 @@ func (p HostedProvider) firstDeployFailure(ctx context.Context, c HostedCaller, 
 		}
 		seen, ok := progress.workloadFailures[item.Name]
 		if !ok || seen.message != msg {
-			seen = workloadFailure{message: msg, since: now}
+			seen = workloadFailure{message: msg, since: now, observedAt: observedAt[item.Name]}
 			progress.workloadFailures[item.Name] = seen
-			fmt.Printf("  workload %s reports: %s (still waiting up to %s in case it clears)\n", item.Name, msg, grace)
+			fmt.Printf("  workload %s reports: %s (still waiting until the platform has seen it for %s, in case it clears)\n", item.Name, msg, grace)
 		}
-		if now.Sub(seen.since) >= grace {
+		if seen.persisted(observedAt[item.Name], now, grace) {
 			expired[item.Name] = msg
 		}
 	}

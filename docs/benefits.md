@@ -617,7 +617,7 @@ _Enforced · Forge, on any infrastructure_
 
 ### Keep your migration tool
 
-A team on goose, atlas, flyway, dbmate, golang-migrate or its own command keeps it and its migrations directory: forge runs that tool to build the schema it projects the ORM and seeds from, lints every SQL file it applies, and runs it from `forge db migrate up` — no protos, no conversion.
+A team on goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle, Alembic, Django, Rails, Knex, Sequelize or its own command keeps it and its migrations directory: forge runs that tool to build the schema it projects the ORM and seeds from, lints every SQL file it applies, and runs it from `forge db migrate up` — no protos, no conversion.
 
 _Enforced · Forge, on any infrastructure_
 

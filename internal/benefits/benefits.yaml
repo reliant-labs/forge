@@ -759,8 +759,8 @@ benefits:
     category: data
     title: Keep your migration tool
     claim: >-
-      A team on goose, atlas, flyway, dbmate, golang-migrate or its own command
-      keeps it and its migrations directory: forge runs that tool to build the
+      A team on goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle,
+      Alembic, Django, Rails, Knex, Sequelize or its own command keeps it and its migrations directory: forge runs that tool to build the
       schema it projects the ORM and seeds from, lints every SQL file it applies,
       and runs it from `forge db migrate up` — no protos, no conversion.
     availability: forge
@@ -5773,15 +5773,17 @@ limits:
   - id: codegen-is-go
     title: Codegen is Go and TypeScript
     claim: >-
-      The typed API, ORM, handlers and tests forge generates are Go over Connect
-      RPC, with TypeScript clients; a backend in another language deploys from
-      its Dockerfile with environments, releases, hosting and OpenTelemetry
-      monitoring, but none of the generated code.
+      Only the generated code is Go: the typed API, ORM, handlers and tests
+      forge generates are Go over Connect RPC, with TypeScript clients. A
+      backend in any other language keeps its own code and still gets
+      environments, build-once releases, hosting, managed Postgres, secrets,
+      migration safety checks over its own SQL, OpenTelemetry monitoring,
+      issues, default alerts and a pass or fail verdict per deploy.
     instead: >-
       adopt the existing code as it is (monitoring, recorded deploys,
       forge-driven deploys of its Dockerfile: each step works in any language
       and can be the last, see `adopt`), and write new services beside it in
-      forge-native Go when the generated code is worth having.
+      forge-native Go only where the generated code is worth having.
     evidence:
       - skill: authoring
       - skill: adopt

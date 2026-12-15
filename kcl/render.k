@@ -4979,8 +4979,8 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
         "dev_runner": f.dev_runner
         "port": f.port
         "env_file": f.env_file if f.env_file else None
-        "env_vars": [_render_frontend_env_var(e, f, bundle) for e in f.env_vars if not (_obs_browser_off(bundle) and e.name == _otel_endpoint_var(f))] \
-            + ([_render_env_var(EnvVar {name = _otel_endpoint_var(f), value = "off"})] if _obs_browser_off(bundle) else [])
+        "env_vars": [_render_frontend_env_var(e, f, bundle) for e in f.env_vars if not (_obs_browser_off(bundle) and f.type != "static" and e.name == _otel_endpoint_var(f))] \
+            + ([_render_env_var(EnvVar {name = _otel_endpoint_var(f), value = "off"})] if _obs_browser_off(bundle) and f.type != "static" else [])
         "config": _render_frontend_config(f.config) if f.config else None
         "runtime": _render_frontend_runtime(f.runtime)
         # Where an OnHosted frontend's release is pushed: the reference the
@@ -5007,6 +5007,8 @@ _render_frontend = lambda f: Frontend, bundle: Bundle -> any {
       | ({"telemetry": _render_browser_telemetry(f.telemetry)} if f.telemetry else {}) \
       | ({"sourcemaps": f.telemetry.sourcemaps} if f.telemetry and f.telemetry.sourcemaps != "publish" else {}) \
       | ({"markdown_negotiation": True} if f.markdown_negotiation else {}) \
+      | ({"build_cmd": f.build_cmd} if f.build_cmd else {}) \
+      | ({"dev_cmd": f.dev_cmd} if f.dev_cmd else {}) \
       | ({"edge_logs": False} if f.runtime.type == "hosted" and _obs_edge_off(bundle) else {})
 }
 
@@ -5167,6 +5169,10 @@ _render_docker_build = lambda b: DockerBuild -> any {
         # absent when none are declared.
         if b.inputs:
             "inputs": b.inputs
+        # The stack whose maintained Dockerfile forge renders at build time;
+        # absent for a Dockerfile of the repository's own.
+        if b.stack:
+            "stack": b.stack
     }
 }
 

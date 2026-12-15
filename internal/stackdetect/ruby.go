@@ -16,8 +16,8 @@ func detectRails(s *scan) (Unit, bool, string) {
 	}
 	u := s.unit(marker, "a Rails app", Stack{ID: "rails", Language: "ruby", Framework: "Ruby on Rails"})
 	u.Build = Build{Kind: BuildNone}
-	u.Runtime = Runtime{Kind: RuntimeService, Note: "forge builds and hosts a service from a Dockerfile: add one (Rails 7.1+ generates one)"}
 	u.External = externalRuby
+	templateBuild(&u, s, "rails")
 	setProcfile(&u, s, "bin/rails server -b 0.0.0.0 -p 3000", 3000)
 	return u, true, ""
 }
@@ -34,6 +34,7 @@ func detectRuby(s *scan) (Unit, bool, string) {
 	if s.file("config.ru") {
 		u.What = "a Ruby app (a Rack app)"
 		u.Stack.Framework = "Rack"
+		templateBuild(&u, s, "ruby")
 		setProcfile(&u, s, "bundle exec rackup -o 0.0.0.0 -p 9292", 9292)
 	} else {
 		setProcfile(&u, s, "", 0)

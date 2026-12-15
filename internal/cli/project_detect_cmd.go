@@ -22,10 +22,11 @@ import (
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/cliutil"
 	"github.com/reliant-labs/forge/internal/stackdetect"
+	"github.com/reliant-labs/forge/internal/stackdocker"
 )
 
 func newProjectDetectCmd() *cobra.Command {
-	var jsonOut bool
+	var jsonOut, showDockerfile, writeDockerfile, force bool
 	cmd := &cobra.Command{
 		Use:   "detect [dir]",
 		Short: "Name each build unit of a repo: its framework, the build forge suggests and how it runs (read-only, no forge.yaml needed)",
@@ -47,6 +48,21 @@ static export, a Vite app. Anything else says what is missing.
 
   forge project detect                 one block per unit
   forge project detect ./web --json    the forge.detect/v1 document, for machines
+
+A server with no Dockerfile (Next.js, Remix, SvelteKit, Nuxt, Astro on Node,
+Express/Fastify/Koa/Hono/Nest, Django, FastAPI, Flask, Rails, Rack, Go, Rust)
+builds from the Dockerfile forge maintains for its stack: build kind
+"template". A workload declares it with forge.DockerBuild {stack = "<stack>"},
+and forge renders it from the code at every build, writing nothing into the
+repository.
+
+  forge project detect --dockerfile          print each such unit's Dockerfile
+  forge project detect --write-dockerfile    write it (and a .dockerignore)
+                                             into the unit's directory, to own
+                                             and edit (--force replaces one)
+
+A monorepo's workspace members (package.json workspaces, pnpm-workspace.yaml,
+Cargo [workspace], go.work, Nx, Lerna) are units too, at any depth.
 
 Next, 'forge project new --in-place --kind any --dry-run' declares each unit
 record-only, and 'forge skill load adopt/any-stack' is the playbook.`,
@@ -72,6 +88,9 @@ record-only, and 'forge skill load adopt/any-stack' is the playbook.`,
 					"pass the repository's root: "+Name()+" project detect <dir>")
 			}
 			units, skipped := stackdetect.Detect(root)
+			if showDockerfile || writeDockerfile {
+				return detectDockerfiles(cmd.OutOrStdout(), root, units, writeDockerfile, force)
+			}
 			rep := stackdetect.NewReport(root, units, skipped)
 			if jsonOut {
 				enc := json.NewEncoder(cmd.OutOrStdout())
@@ -82,7 +101,70 @@ record-only, and 'forge skill load adopt/any-stack' is the playbook.`,
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Print the forge.detect/v1 document instead")
+	cmd.Flags().BoolVar(&showDockerfile, "dockerfile", false, "Print the Dockerfile forge maintains for each unit that has none (build kind \"template\"), as a deploy builds it")
+	cmd.Flags().BoolVar(&writeDockerfile, "write-dockerfile", false, "Write that Dockerfile and a .dockerignore into each such unit's directory, to own and edit; declare it with forge.DockerBuild {dockerfile = ...} afterwards")
+	cmd.Flags().BoolVar(&force, "force", false, "With --write-dockerfile: replace a Dockerfile or .dockerignore already there")
+	cmd.MarkFlagsMutuallyExclusive("json", "dockerfile", "write-dockerfile")
 	return cmd
+}
+
+// detectDockerfiles prints, or writes into each unit's directory, the
+// maintained Dockerfile of every unit with a template build.
+func detectDockerfiles(w io.Writer, root string, units []stackdetect.Unit, write, force bool) error {
+	cli := Name()
+	n := 0
+	for _, u := range units {
+		if u.Build.Kind != stackdetect.BuildTemplate {
+			continue
+		}
+		n++
+		dir := filepath.Join(root, filepath.FromSlash(u.Dir))
+		r, err := stackdocker.Render(dir, u)
+		if err != nil {
+			return cliutil.WrapUserErr(cli+" project detect", fmt.Sprintf("rendering the %s Dockerfile for %s", u.Build.Template, unitWhere(u)), "",
+				"fix what the error names, or write a Dockerfile by hand", err)
+		}
+		if !write {
+			fmt.Fprintf(w, "# ----- %s: forge's %s Dockerfile (port %d) -----\n", unitWhere(u), r.Template, r.Port)
+			for _, a := range r.Assumptions {
+				fmt.Fprintf(w, "# assumed: %s\n", a)
+			}
+			if _, err := w.Write(r.Dockerfile); err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "# ----- %s: its .dockerignore -----\n%s\n", unitWhere(u), r.Dockerignore)
+			continue
+		}
+		for name, body := range map[string][]byte{"Dockerfile": r.Dockerfile, ".dockerignore": r.Dockerignore} {
+			path := filepath.Join(dir, name)
+			if fileExists(path) && !force {
+				fmt.Fprintf(w, "%s: %s exists, kept (--force replaces it)\n", unitWhere(u), name)
+				continue
+			}
+			if err := os.WriteFile(path, body, 0o644); err != nil { //nolint:gosec // a Dockerfile is not a secret
+				return err
+			}
+			fmt.Fprintf(w, "%s: wrote %s\n", unitWhere(u), filepath.ToSlash(filepath.Join(u.Dir, name)))
+		}
+		for _, a := range r.Assumptions {
+			fmt.Fprintf(w, "  assumed: %s\n", a)
+		}
+		fmt.Fprintf(w, "  declare it: build = forge.DockerBuild {dockerfile = %q, context = %q}; the image listens on %d\n",
+			filepath.ToSlash(filepath.Join(u.Dir, "Dockerfile")), u.Dir, r.Port)
+	}
+	if n == 0 {
+		return cliutil.UserErr(cli+" project detect", fmt.Sprintf("no unit in %s builds from a Dockerfile forge maintains (build kind \"template\")", root), "",
+			cli+" project detect "+root+" names each unit's build: a unit with a Dockerfile of its own already has one")
+	}
+	return nil
+}
+
+// unitWhere names a unit's directory for a person.
+func unitWhere(u stackdetect.Unit) string {
+	if u.Dir == "." {
+		return "the root"
+	}
+	return u.Dir + "/"
 }
 
 // writeDetectReport prints one block per unit.
@@ -105,8 +187,20 @@ func writeDetectReport(w io.Writer, rep stackdetect.Report) error {
 			fmt.Fprintf(&b, "  language  %s\n", u.Stack.Language)
 		}
 		fmt.Fprintf(&b, "  build     %s\n", u.Build.Summary())
-		if u.Build.Kind == stackdetect.BuildFrontend {
+		switch {
+		case u.Build.Kind == stackdetect.BuildFrontend && u.Build.FrontendType == stackdetect.StaticFrontendType:
+			fmt.Fprintf(&b, "            %s\n", stackdetect.StaticFrontendDecl(u.Build))
+		case u.Build.Kind == stackdetect.BuildFrontend:
 			fmt.Fprintf(&b, "            forge.Frontend {type = %q, public_dir = %q}\n", u.Build.FrontendType, u.Build.Output)
+		case u.Build.Kind == stackdetect.BuildTemplate:
+			fmt.Fprintf(&b, "            forge.DockerBuild {stack = %q, context = %q}\n", u.Build.Template, u.Build.Context)
+		}
+		if u.Workspace != nil {
+			ws := u.Workspace.Kind + " workspace"
+			if len(u.Workspace.Tools) > 0 {
+				ws += " (" + strings.Join(u.Workspace.Tools, ", ") + ")"
+			}
+			fmt.Fprintf(&b, "  member of the %s at the root\n", ws)
 		}
 		fmt.Fprintf(&b, "  runtime   %s\n", u.Runtime.Summary())
 		if u.Runtime.Start != "" {

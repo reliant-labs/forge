@@ -17,9 +17,10 @@
 // command a framework conventionally uses) it says so, in [Runtime.PortSource]
 // and [Runtime.StartSource]; it never presents a guess as detected.
 //
-// A unit is the repository root or a top-level directory (hidden directories
-// and [SkipDir] ones are never units). A Dockerfile wins; otherwise the first
-// marker that matches names the unit.
+// A unit is the repository root, a top-level directory (hidden directories
+// and [SkipDir] ones are never units), or a workspace member the root
+// declares at any depth (apps/web; see workspace.go). A Dockerfile wins;
+// otherwise the first marker that matches names the unit.
 //
 //forge:exclude-contract: a pure read of a directory tree into a plain data document; nothing substitutes it and its only collaborator is the filesystem
 package stackdetect
@@ -28,6 +29,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -38,6 +40,11 @@ const Schema = "forge.detect/v1"
 const (
 	// BuildDocker: a Dockerfile; forge builds and pushes the image.
 	BuildDocker = "docker"
+	// BuildTemplate: no Dockerfile in the repository; forge builds the
+	// image from the Dockerfile it maintains for the stack (Build.Template),
+	// with the unit's directory as the context. `forge project dockerfile`
+	// prints it, and writes it into the repository with --write.
+	BuildTemplate = "template"
 	// BuildShell: a command run in the unit's directory, which forge does not
 	// run for the unit today (the suggested command, not a detected build).
 	BuildShell = "shell"
@@ -101,6 +108,10 @@ type Unit struct {
 	// External is how the unit is built and deployed outside forge, for the
 	// record-only declaration `--kind any` writes.
 	External External `json:"external"`
+	// Workspace is the monorepo workspace the unit is a member of (nil for
+	// none): the root's package.json workspaces, pnpm-workspace.yaml,
+	// Cargo [workspace], go.work, Nx or Lerna.
+	Workspace *Workspace `json:"workspace,omitempty"`
 }
 
 // Stack is the language and framework of a unit.
@@ -116,12 +127,16 @@ type Stack struct {
 
 // Build is the build forge suggests for a unit.
 type Build struct {
-	// Kind is docker, shell, frontend or none.
+	// Kind is docker, template, shell, frontend or none.
 	Kind string `json:"kind"`
 	// Dockerfile (relative to the scanned root) and Context (a directory
-	// relative to the scanned root, "." for the root) are set for docker.
+	// relative to the scanned root, "." for the root) are set for docker;
+	// Context alone for template.
 	Dockerfile string `json:"dockerfile,omitempty"`
 	Context    string `json:"context,omitempty"`
+	// Template names the Dockerfile forge maintains for the unit's stack
+	// (one of DockerTemplates), set for a template build.
+	Template string `json:"template,omitempty"`
 	// Command is the build command, run in the unit's directory.
 	Command string `json:"command,omitempty"`
 	// Output is the static output directory, relative to the unit's directory.
@@ -171,8 +186,9 @@ type Report struct {
 	Schema string `json:"schema"`
 	// Root is the absolute path that was scanned.
 	Root string `json:"root"`
-	// Units are the build units, the root first, then each top-level
-	// directory in name order.
+	// Units are the build units: the root first, then each top-level
+	// directory in name order, then each nested workspace member in path
+	// order.
 	Units []Unit `json:"units"`
 	// Skipped says what was passed over, and why.
 	Skipped []string `json:"skipped"`
@@ -204,7 +220,8 @@ func SkipDir(name string) bool {
 }
 
 // Detect lists root's build units (the root first, then each top-level
-// directory in name order) and what it passed over, with why.
+// directory in name order, then each nested workspace member the root
+// declares, in path order) and what it passed over, with why.
 func Detect(root string) (units []Unit, skipped []string) {
 	dirs := []string{"."}
 	if entries, err := os.ReadDir(root); err == nil {
@@ -214,9 +231,23 @@ func Detect(root string) (units []Unit, skipped []string) {
 			}
 		}
 	}
+	ws := readWorkspaces(root)
+	for _, m := range ws.members {
+		if !slices.Contains(dirs, m) {
+			dirs = append(dirs, m)
+		}
+	}
 	for _, dir := range dirs {
 		u, found, why := unitAt(root, dir)
+		kind := ws.kind[dir]
 		switch {
+		case found && kind != "":
+			if lib := workspaceLibrary(u); lib != "" {
+				skipped = append(skipped, dir+"/ is a library of the "+kind+" workspace ("+lib+"), not a unit")
+				continue
+			}
+			markWorkspaceMember(&u, Workspace{Kind: kind, Root: ".", Tools: ws.tools})
+			units = append(units, u)
 		case found:
 			units = append(units, u)
 		case why != "":
@@ -339,6 +370,8 @@ func (b Build) Summary() string {
 	switch b.Kind {
 	case BuildDocker:
 		return "Dockerfile " + b.Dockerfile
+	case BuildTemplate:
+		return "forge's " + b.Template + " Dockerfile (no Dockerfile in the repository)"
 	case BuildFrontend, BuildShell:
 		s := b.Command
 		if s == "" {

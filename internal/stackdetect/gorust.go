@@ -24,7 +24,12 @@ func detectGo(s *scan) (Unit, bool, string) {
 	}
 	if !hasGoMain(s) {
 		u.Notes = append(u.Notes, "no `package main` at the module root or in cmd/*: it may be a library, not a program")
+		return u, true, ""
 	}
+	templateBuild(&u, s, "go")
+	// The port a Go program binds is in its code, which detection does not
+	// read: forge's Dockerfile sets PORT to this guess.
+	u.Runtime.Port, u.Runtime.PortSource = 8080, PortGuess
 	return u, true, ""
 }
 
@@ -93,6 +98,10 @@ func detectRust(s *scan) (Unit, bool, string) {
 	}
 	if bin != "" {
 		u.Runtime.Start, u.Runtime.StartSource = "./target/release/"+bin, StartCargoBin
+	}
+	if bin != "" && (len(doc.Bin) > 0 || s.file("src/main.rs")) {
+		templateBuild(&u, s, "rust")
+		u.Runtime.Port, u.Runtime.PortSource = 8080, PortGuess
 	}
 	if err != nil {
 		u.Notes = append(u.Notes, "Cargo.toml did not parse: the crate name and framework are unknown")

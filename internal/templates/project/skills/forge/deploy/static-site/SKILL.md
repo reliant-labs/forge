@@ -107,6 +107,37 @@ Build-time keys (`VITE_*`, `NEXT_PUBLIC_*`) become `env_vars` on the frontend
 in each env, and are baked in per release; values that must change without a
 rebuild belong in `runtime_config`.
 
+### Any other site generator: `type = "static"`
+
+An Astro, SvelteKit (adapter-static), Nuxt (`nuxt generate`), Eleventy, Hugo,
+Remix or React Router (SPA mode, `ssr: false`) site, or a folder of HTML, is
+adopted the same way. `reliant forge project detect` names what it reads, and
+`--kind site` declares it as a `static` frontend:
+
+```kcl
+_web_frontend = forge.Frontend {
+    name = "web"
+    type = "static"
+    path = "."
+    public_dir = "public"                  # where the build writes the site
+    build_cmd = ["hugo", "--minify"]       # unset: `npm run build`; no package.json and unset: no build
+    dev_cmd = ["hugo", "server", "--port", str(_web_port)]   # dev env only
+}
+```
+
+forge runs `build_cmd` in `path` (installing first when there is a
+package.json) and publishes `public_dir` through the same hosted, bucket and
+Firebase paths as a Vite build. It generates no TypeScript into a static
+frontend, sets no `NEXT_PUBLIC_*`/`VITE_*` variable (an `env_vars` entry is
+passed exactly as named), and refuses `config` and `telemetry`, which drive
+forge's browser SDK. A folder published as it is (`public_dir = "."`) never
+ships hidden files (except `.well-known/`), `deploy/`, `secrets/`,
+`forge.yaml`, `node_modules/` or an agent's instruction files. Each of these
+generators is built by a slow test (`internal/deploytarget`
+`TestStaticStacksBuildAndPublish`), which is what `forge project detect`'s
+`hosted: true` stands on; the `hugo` binary must be installed wherever the
+build runs.
+
 ## 2. Bind it to a static runtime, per env
 
 A frontend states where it runs in each env's `deploy/kcl/<env>/main.k`:

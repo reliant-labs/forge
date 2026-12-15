@@ -80,7 +80,10 @@ func detectNode(s *scan) (Unit, bool, string) {
 		return Unit{}, false, ""
 	}
 	if s.dir == "." && pkg.hasWorkspaces() {
-		return Unit{}, false, "package.json at the root declares workspaces: a monorepo root, not a unit (its packages are found by directory)"
+		return Unit{}, false, "package.json at the root declares workspaces: a monorepo root, not a unit (its packages are units of their own)"
+	}
+	if s.dir == "." && s.first("pnpm-workspace.yaml", "lerna.json") != "" {
+		return Unit{}, false, s.first("pnpm-workspace.yaml", "lerna.json") + " at the root declares a workspace: a monorepo root, not a unit (its packages are units of their own)"
 	}
 	var u Unit
 	switch {
@@ -92,6 +95,8 @@ func detectNode(s *scan) (Unit, bool, string) {
 		u = svelteKitUnit(s, pkg)
 	case pkg.hasPrefix("@remix-run/"):
 		u = remixUnit(s, pkg)
+	case pkg.has("@react-router/dev"):
+		u = reactRouterUnit(s, pkg)
 	case pkg.has("nuxt", "nuxt3") || s.first(nuxtConfigs...) != "":
 		u = nuxtUnit(s, pkg)
 	case pkg.has("@11ty/eleventy") || s.first(eleventyConfigs...) != "":
@@ -160,17 +165,6 @@ func hostedFrontend(u *Unit, pkg *packageJSON, declaration string) {
 	u.Runtime.Note = "bind " + declaration + " to forge.OnHosted in deploy/kcl and Reliant Cloud hosts the build (forge skill load deploy/static-site)"
 }
 
-// unverifiedStatic is the runtime of a static site built by a framework forge
-// has no support for. forge's hosted static build is generic (install, `npm
-// run build`, publish a directory) but only a Next.js static export and a
-// Vite app are exercised, so nothing here is claimed as hosted.
-func unverifiedStatic(framework string) Runtime {
-	return Runtime{
-		Kind: RuntimeStatic,
-		Note: fmt.Sprintf("a static site, but %s is not a framework forge hosts zero-config: forge's static build publishes a Next.js static export or a Vite app. forge's build step is generic (install, `npm run build`, publish a directory) and nothing exercises it for %s", framework, framework),
-	}
-}
-
 var nextOutputStandalone = regexp.MustCompile(`\boutput\s*:\s*[^,}\n]*["'` + "`" + `]standalone["'` + "`" + `]`)
 
 func nextUnit(s *scan, pkg *packageJSON) Unit {
@@ -183,7 +177,10 @@ func nextUnit(s *scan, pkg *packageJSON) Unit {
 	}
 	u := newNodeUnit(s, pkg, "nextjs", "Next.js (server)", "a Next.js server app")
 	u.Build = shellBuild(pkg, ".next")
-	u.Runtime = Runtime{Kind: RuntimeService, Note: "a Next.js server is a process: add a Dockerfile and forge builds and hosts it, or set `output: \"export\"` in next.config for a static site"}
+	templateBuild(&u, s, "nextjs")
+	if !u.Runtime.Hosted {
+		u.Runtime.Note += "; or set `output: \"export\"` in next.config for a static site"
+	}
 	if cfgFile == "" {
 		u.Notes = append(u.Notes, "no next.config: Next.js defaults to a server build")
 	} else if nextOutputStandalone.MatchString(s.read(cfgFile)) {
@@ -205,17 +202,14 @@ func astroUnit(s *scan, pkg *packageJSON) Unit {
 	u := newNodeUnit(s, pkg, "astro", "Astro", "an Astro site")
 	if adapter == "" && !regexp.MustCompile(`\boutput\s*:\s*["']server["']`).MatchString(cfg) {
 		u.What = "an Astro static site"
-		u.Build = Build{Kind: BuildShell, Command: npmBuild, Output: "dist"}
-		if pkg.Scripts["build"] == "" {
-			u.Build = Build{Kind: BuildNone, Output: "dist"}
-		}
-		u.Runtime = unverifiedStatic("Astro")
+		staticSite(&u, "astro", scriptOr(pkg, "build", npmBuild, "npx astro build"), "dist")
 		return u
 	}
 	u.What = "an Astro site with a server adapter"
 	u.Build = shellBuild(pkg, "dist")
 	u.Runtime = Runtime{Kind: RuntimeService, Note: "an Astro server is a process: add a Dockerfile and forge builds and hosts it"}
 	if adapter == "@astrojs/node" {
+		templateBuild(&u, s, "astro")
 		setStart(&u, s, pkg, "node ./dist/server/entry.mjs", 4321)
 		return u
 	}
@@ -230,16 +224,11 @@ func svelteKitUnit(s *scan, pkg *packageJSON) Unit {
 	switch {
 	case pkg.has("@sveltejs/adapter-static"):
 		u.What = "a SvelteKit app with adapter-static (a static site)"
-		u.Build = Build{Kind: BuildShell, Command: npmBuild, Output: "build"}
-		if pkg.Scripts["build"] == "" {
-			u.Build = Build{Kind: BuildNone, Output: "build"}
-		}
-		u.Runtime = unverifiedStatic("SvelteKit")
-		u.Runtime.Note += "; forge's Vite lint lane also rejects public_dir \"build\" for it (static-export-vite-out-dir), because SvelteKit's `vite build` reports outDir \"dist\""
+		staticSite(&u, "sveltekit", scriptOr(pkg, "build", npmBuild, "npx vite build"), "build")
 	case pkg.has("@sveltejs/adapter-node"):
 		u.What = "a SvelteKit app with adapter-node"
 		u.Build = shellBuild(pkg, "build")
-		u.Runtime = Runtime{Kind: RuntimeService, Note: "a SvelteKit server is a process: add a Dockerfile and forge builds and hosts it"}
+		templateBuild(&u, s, "sveltekit")
 		u.Runtime.Start, u.Runtime.StartSource = "node build", StartGuess
 		u.Runtime.Port, u.Runtime.PortSource = 3000, PortGuess
 	default:
@@ -250,15 +239,42 @@ func svelteKitUnit(s *scan, pkg *packageJSON) Unit {
 	return u
 }
 
+// viteSSRFalse is `ssr: false` in a Remix or React Router config: SPA mode,
+// which builds a static client into build/client.
+var viteSSRFalse = regexp.MustCompile(`\bssr\s*:\s*false\b`)
+
 func remixUnit(s *scan, pkg *packageJSON) Unit {
 	u := newNodeUnit(s, pkg, "remix", "Remix", "a Remix app")
+	if viteSSRFalse.MatchString(s.read(s.first(viteConfigs...))) {
+		u.What = "a Remix app in SPA mode (ssr: false)"
+		staticSite(&u, "remix-spa", scriptOr(pkg, "build", npmBuild, "npx remix vite:build"), "build/client")
+		return u
+	}
 	u.Build = shellBuild(pkg, "build")
-	u.Runtime = Runtime{Kind: RuntimeService, Note: "a Remix server is a process: add a Dockerfile and forge builds and hosts it"}
+	templateBuild(&u, s, "remix")
 	setStart(&u, s, pkg, "npx remix-serve ./build/server/index.js", 3000)
 	return u
 }
 
 var nuxtStaticBuild = regexp.MustCompile(`\b(nuxt|nuxi)\s+generate\b|--prerender\b`)
+
+var reactRouterConfigs = []string{"react-router.config.ts", "react-router.config.js", "react-router.config.mjs"}
+
+// reactRouterUnit is a React Router v7 framework-mode app (Remix's
+// successor): SPA mode (`ssr: false`) builds a static client; otherwise it
+// is a server forge has no Dockerfile template for yet.
+func reactRouterUnit(s *scan, pkg *packageJSON) Unit {
+	u := newNodeUnit(s, pkg, "react-router", "React Router", "a React Router app (framework mode)")
+	if viteSSRFalse.MatchString(s.read(s.first(reactRouterConfigs...))) {
+		u.What = "a React Router app in SPA mode (ssr: false)"
+		staticSite(&u, "react-router-spa", scriptOr(pkg, "build", npmBuild, "npx react-router build"), "build/client")
+		return u
+	}
+	u.Build = shellBuild(pkg, "build")
+	u.Runtime = Runtime{Kind: RuntimeService, Note: "a React Router server is a process: add a Dockerfile and forge builds and hosts it, or set `ssr: false` in react-router.config for a static site"}
+	setStart(&u, s, pkg, "npx react-router-serve ./build/server/index.js", 3000)
+	return u
+}
 
 func nuxtUnit(s *scan, pkg *packageJSON) Unit {
 	u := newNodeUnit(s, pkg, "nuxt", "Nuxt", "a Nuxt app")
@@ -268,12 +284,11 @@ func nuxtUnit(s *scan, pkg *packageJSON) Unit {
 		if !nuxtStaticBuild.MatchString(pkg.Scripts["build"]) {
 			cmd = "npm run generate"
 		}
-		u.Build = Build{Kind: BuildShell, Command: cmd, Output: ".output/public"}
-		u.Runtime = unverifiedStatic("Nuxt")
+		staticSite(&u, "nuxt", cmd, ".output/public")
 		return u
 	}
 	u.Build = shellBuild(pkg, ".output")
-	u.Runtime = Runtime{Kind: RuntimeService, Note: "a Nuxt server is a process: add a Dockerfile and forge builds and hosts it, or build it with `nuxt generate` for a static site"}
+	templateBuild(&u, s, "nuxt")
 	u.Runtime.Start, u.Runtime.StartSource = "node .output/server/index.mjs", StartGuess
 	u.Runtime.Port, u.Runtime.PortSource = 3000, PortGuess
 	return u
@@ -292,11 +307,7 @@ func eleventyUnit(s *scan, pkg *packageJSON, cfgFile string) Unit {
 			output = path.Clean(m[1])
 		}
 	}
-	u.Build = Build{Kind: BuildShell, Command: "npx @11ty/eleventy", Output: output}
-	if pkg.Scripts["build"] != "" {
-		u.Build.Command = npmBuild
-	}
-	u.Runtime = unverifiedStatic("Eleventy")
+	staticSite(&u, "eleventy", scriptOr(pkg, "build", npmBuild, "npx @11ty/eleventy"), output)
 	return u
 }
 
@@ -320,6 +331,14 @@ func viteUnit(s *scan, pkg *packageJSON) Unit {
 	return u
 }
 
+// scriptOr is ifScript when package.json has script, else otherwise.
+func scriptOr(pkg *packageJSON, script, ifScript, otherwise string) string {
+	if pkg.Scripts[script] != "" {
+		return ifScript
+	}
+	return otherwise
+}
+
 func nodeServiceUnit(s *scan, pkg *packageJSON) Unit {
 	for _, fw := range nodeServerFrameworks {
 		if pkg.has(fw.dep) {
@@ -327,6 +346,7 @@ func nodeServiceUnit(s *scan, pkg *packageJSON) Unit {
 			u.Build = shellBuild(pkg, "")
 			u.Runtime = Runtime{Kind: RuntimeService, Note: "forge builds and hosts a service from a Dockerfile: add one"}
 			setStart(&u, s, pkg, "", 3000)
+			nodeTemplate(&u, s)
 			return u
 		}
 	}
@@ -335,6 +355,17 @@ func nodeServiceUnit(s *scan, pkg *packageJSON) Unit {
 	u.Runtime = Runtime{Kind: RuntimeService, Note: "no web framework recognized; forge builds and hosts a service from a Dockerfile: add one"}
 	setStart(&u, s, pkg, "", 0)
 	return u
+}
+
+// nodeTemplate makes a Node.js service a template build when there is a
+// command to start it (package.json's `start` or `main`): forge's Dockerfile
+// runs that, and has nothing to run without one.
+func nodeTemplate(u *Unit, s *scan) {
+	if u.Runtime.Start == "" {
+		u.Runtime.Note = "package.json has no `start` script or `main`, so there is nothing for an image to run: add one and forge builds it from its Node.js Dockerfile, or add a Dockerfile"
+		return
+	}
+	templateBuild(u, s, "node")
 }
 
 // setStart fills a Node unit's start command and port. The start command is

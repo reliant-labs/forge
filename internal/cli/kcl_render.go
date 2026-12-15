@@ -1218,6 +1218,10 @@ type GoBuild struct {
 // when unset, so a single-image project keeps declaring them once at the top
 // level. KCL renders per env, so these are per-service AND per-env.
 type DockerBuild struct {
+	// Stack names the Dockerfile forge maintains for the build's stack
+	// (kcl/schema.k DockerBuild.stack); "" for the repository's own.
+	// resolveStackDockerfile renders it and sets DockerfilePath.
+	Stack      string `json:"stack,omitempty"`
 	OutputName string `json:"output_name,omitempty"`
 	Dockerfile string `json:"dockerfile,omitempty"`
 	// Context is the MAIN `docker build` context directory, relative to the
@@ -1506,7 +1510,7 @@ func variantOutputName(workload string, v BuildVariant) string {
 type FrontendEntity struct {
 	ReleaseDependencies map[string]string `json:"release_dependencies,omitempty"`
 	Name                string            `json:"name"`
-	Type                string            `json:"type,omitempty"` // "nextjs" | "vite-spa" | "react-native"
+	Type                string            `json:"type,omitempty"` // "nextjs" | "vite" | "rn" | "static" (forge.yaml spellings vite-spa / react-native too)
 	// Path is the frontend's directory in THIS repository. Empty exactly
 	// when Source is set — a cross-repo frontend has no directory here
 	// until the source resolver materializes one.
@@ -1527,11 +1531,16 @@ type FrontendEntity struct {
 	// them off, recorded in the env's shape (release.Shape.HostedFrontends).
 	// The render emits the key only when it is false, so every other
 	// frontend renders byte-identically.
-	ReleaseURLs *bool       `json:"release_urls,omitempty"`
-	DevRunner   string      `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
-	Port        int         `json:"port,omitempty"`
-	EnvFile     string      `json:"env_file,omitempty"`
-	EnvVars     []KCLEnvVar `json:"env_vars,omitempty"`
+	ReleaseURLs *bool  `json:"release_urls,omitempty"`
+	DevRunner   string `json:"dev_runner,omitempty"` // "npm" (default) | "pnpm" | "yarn"
+	// BuildCmd and DevCmd are the declared production build and dev server
+	// argvs (kcl/schema.k Frontend.build_cmd / dev_cmd); nil when the
+	// frontend declares none and the `<runner> run build|dev` default holds.
+	BuildCmd []string    `json:"build_cmd,omitempty"`
+	DevCmd   []string    `json:"dev_cmd,omitempty"`
+	Port     int         `json:"port,omitempty"`
+	EnvFile  string      `json:"env_file,omitempty"`
+	EnvVars  []KCLEnvVar `json:"env_vars,omitempty"`
 	// Config is the typed, well-known knobs block (kcl/schema.k
 	// FrontendConfig). nil when the frontend declares no `config`. forge
 	// expands it into the SAME env stream as EnvVars via frontendConfigEnv,

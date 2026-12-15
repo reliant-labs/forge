@@ -274,8 +274,10 @@ benefits:
       or Rust service; Supabase, Xcode, XcodeGen, Tuist, Swift package, Gradle
       or Deno) with the build forge suggests and how it runs, saying which
       ports and start commands are guesses and whether Reliant Cloud runs the
-      unit with no further config today (a Dockerfile, a Next.js static export,
-      a Vite app). `forge project new --in-place --kind any` declares each unit
+      unit with no further config today (each claim backed by a test that
+      builds that stack: see deploy-any-repo), with a monorepo's workspace
+      members (npm, pnpm, yarn, Cargo, go.work, Nx, Lerna) as units of their
+      own. `forge project new --in-place --kind any` declares each unit
       as a record-only workload, and `--kind observe` writes only the env
       documents monitoring and recorded deploys read, so a repo forge does not
       build gets releases, health checks and gates without a rewrite.
@@ -308,7 +310,10 @@ benefits:
     claim: >-
       An app that already exists, in any language, keeps its code: one command,
       `forge project new --in-place --kind app`, reads its Dockerfile(s) and
-      compose file (ports, Postgres, migration command, credentials) and writes
+      compose file (ports, Postgres, migration command, credentials) — or, with
+      no Dockerfile, builds a Next.js, Remix, SvelteKit, Nuxt, Astro, Node,
+      Django, FastAPI, Flask, Python, Rails, Rack, Go or Rust app from the
+      Dockerfile forge maintains for its stack — and writes
       only `forge.yaml` and `deploy/kcl/` (dev, staging and prod envs with a
       managed Postgres and a pre-rollout migration job), printing what it
       detected and what it assumed (`--dry-run` prints the files instead).
@@ -335,6 +340,41 @@ benefits:
       - skill: migration-service
       - skill: migration-cli
       - skill: migration-upgrade
+
+  - id: deploy-any-repo
+    category: build
+    title: Deploy any repo, zero config
+    claim: >-
+      A repo forge did not scaffold deploys to Reliant Cloud as it is. A server
+      with no Dockerfile (Next.js, Remix, SvelteKit, Nuxt, Astro on Node,
+      Express/Fastify/Koa/Hono/Nest, Django, FastAPI, Flask, a Python Procfile
+      app, Rails, Rack, Go, Rust) builds from a Dockerfile forge maintains for
+      its stack: pinned base images, dependency layers cached apart from the
+      source, a non-root user, the port declared. It is rendered at build time
+      (`forge.DockerBuild {stack = ...}`), so nothing is written into the
+      repository unless you ask (`--write-dockerfile`). A static site from any
+      generator (Astro, SvelteKit adapter-static, Nuxt generate, Eleventy,
+      Hugo, Remix or React Router SPA mode, a folder of HTML) is a
+      `forge.Frontend {type = "static"}` with its build command and output
+      directory, published through the same static hosting as a Vite app.
+      Each stack is claimed hosted only once a test builds its fixture: a
+      `docker build` that then answers HTTP, or a static build that publishes
+      an index.html.
+    availability: forge
+    scope: any
+    use: >-
+      `forge project detect` names each unit's build (`--dockerfile` prints
+      forge's Dockerfile for it); `forge project new --in-place --kind app`
+      declares a server, `--kind site` a static site.
+    adopt: "`forge project detect` at the repo root, then `forge project new --in-place --kind app --dry-run` (a server) or `--kind site --dry-run` (a static site)"
+    estimate: "~10 min"
+    evidence:
+      - command: project detect
+      - command: project new --kind
+      - path: internal/stackdocker
+      - path: internal/stackdocker/build_test.go
+      - path: internal/deploytarget/static_stacks_test.go
+      - path: internal/cli/build_stack_dockerfile.go
 
   - id: adopt-frontend
     category: build

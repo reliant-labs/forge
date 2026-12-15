@@ -29,23 +29,23 @@ func TestDetect_Fixtures(t *testing.T) {
 		},
 		"nextjs-server": {
 			id: "nextjs", language: "javascript", framework: "Next.js (server)", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: ".next", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 3100, PortSource: StartPackageScript, Start: "npm start", StartSource: StartPackageScript},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "nextjs", Command: "npm run build", Output: ".next", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3100, PortSource: StartPackageScript, Start: "npm start", StartSource: StartPackageScript, Hosted: true},
 		},
 		"nextjs-no-config": {
 			id: "nextjs", language: "javascript", framework: "Next.js (server)", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: ".next", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "npx next start", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "nextjs", Command: "npm run build", Output: ".next", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "npx next start", StartSource: StartGuess, Hosted: true},
 		},
 		"astro-static": {
 			id: "astro", language: "javascript", framework: "Astro", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: "dist", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Command: "npm run build", Output: "dist", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"astro-node": {
 			id: "astro", language: "javascript", framework: "Astro", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: "dist", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 4321, PortSource: PortGuess, Start: "npm start", StartSource: StartPackageScript},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "astro", Command: "npm run build", Output: "dist", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 4321, PortSource: PortGuess, Start: "npm start", StartSource: StartPackageScript, Hosted: true},
 		},
 		"vite-react": {
 			id: "vite", language: "typescript", framework: "Vite", marker: "package.json",
@@ -59,13 +59,13 @@ func TestDetect_Fixtures(t *testing.T) {
 		},
 		"sveltekit-static": {
 			id: "sveltekit", language: "javascript", framework: "SvelteKit", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: "build", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Command: "npm run build", Output: "build", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"sveltekit-node": {
 			id: "sveltekit", language: "javascript", framework: "SvelteKit", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: "build", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "node build", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "sveltekit", Command: "npm run build", Output: "build", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "node build", StartSource: StartGuess, Hosted: true},
 		},
 		"sveltekit-auto": {
 			id: "sveltekit", language: "javascript", framework: "SvelteKit", marker: "package.json",
@@ -74,48 +74,48 @@ func TestDetect_Fixtures(t *testing.T) {
 		},
 		"remix": {
 			id: "remix", language: "javascript", framework: "Remix", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: "build", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "npm start", StartSource: StartPackageScript},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "remix", Command: "npm run build", Output: "build", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "npm start", StartSource: StartPackageScript, Hosted: true},
 		},
 		"nuxt-generate": {
 			id: "nuxt", language: "javascript", framework: "Nuxt", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: ".output/public", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Command: "npm run build", Output: ".output/public", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"nuxt-server": {
 			id: "nuxt", language: "javascript", framework: "Nuxt", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: ".output", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "node .output/server/index.mjs", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "nuxt", Command: "npm run build", Output: ".output", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "node .output/server/index.mjs", StartSource: StartGuess, Hosted: true},
 		},
 		"html": {
 			id: "html", language: "html", framework: "Plain HTML", marker: "index.html",
-			build:   Build{Kind: BuildNone, Output: "."},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Output: "."},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"hugo": {
 			id: "hugo", language: "go", framework: "Hugo", marker: "hugo.toml",
-			build:   Build{Kind: BuildShell, Command: "hugo --minify", Output: "public"},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Command: "hugo --minify", Output: "public"},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"hugo-with-postcss": {
 			id: "hugo", language: "go", framework: "Hugo", marker: "config.toml",
-			build:   Build{Kind: BuildShell, Command: "hugo --minify", Output: "_out"},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Command: "hugo --minify", Output: "_out"},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"eleventy": {
 			id: "eleventy", language: "javascript", framework: "Eleventy", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", Output: "dist", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeStatic},
+			build:   Build{Kind: BuildFrontend, FrontendType: "static", Command: "npm run build", Output: "dist", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeStatic, Hosted: true},
 		},
 		"node-express": {
 			id: "node", language: "javascript", framework: "Express", marker: "package.json",
-			build:   Build{Kind: BuildNone, PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 4000, PortSource: StartPackageScript, Start: "npm start", StartSource: StartPackageScript},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "node", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 4000, PortSource: StartPackageScript, Start: "npm start", StartSource: StartPackageScript, Hosted: true},
 		},
 		"node-nest": {
 			id: "node", language: "typescript", framework: "NestJS", marker: "package.json",
-			build:   Build{Kind: BuildShell, Command: "npm run build", PackageManager: "npm"},
-			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "npm start", StartSource: StartPackageScript},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "node", Command: "npm run build", PackageManager: "npm"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "npm start", StartSource: StartPackageScript, Hosted: true},
 		},
 		"node-script": {
 			id: "node", language: "javascript", framework: "Node.js", marker: "package.json",
@@ -124,18 +124,18 @@ func TestDetect_Fixtures(t *testing.T) {
 		},
 		"django": {
 			id: "django", language: "python", framework: "Django", marker: "manage.py",
-			build:   Build{Kind: BuildNone},
-			runtime: Runtime{Kind: RuntimeService, Port: 8080, PortSource: StartProcfile, Start: "gunicorn shop.wsgi --bind 0.0.0.0:8080", StartSource: StartProcfile},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "django"},
+			runtime: Runtime{Kind: RuntimeService, Port: 8080, PortSource: StartProcfile, Start: "gunicorn shop.wsgi --bind 0.0.0.0:8080", StartSource: StartProcfile, Hosted: true},
 		},
 		"fastapi": {
 			id: "fastapi", language: "python", framework: "FastAPI", marker: "pyproject.toml",
-			build:   Build{Kind: BuildNone},
-			runtime: Runtime{Kind: RuntimeService, Port: 8000, PortSource: PortGuess, Start: "uvicorn main:app --host 0.0.0.0 --port 8000", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "fastapi"},
+			runtime: Runtime{Kind: RuntimeService, Port: 8000, PortSource: PortGuess, Start: "uvicorn main:app --host 0.0.0.0 --port 8000", StartSource: StartGuess, Hosted: true},
 		},
 		"flask": {
 			id: "flask", language: "python", framework: "Flask", marker: "requirements.txt",
-			build:   Build{Kind: BuildNone},
-			runtime: Runtime{Kind: RuntimeService, Port: 5000, PortSource: PortGuess, Start: "flask run --host 0.0.0.0 --port 5000", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "flask"},
+			runtime: Runtime{Kind: RuntimeService, Port: 5000, PortSource: PortGuess, Start: "flask run --host 0.0.0.0 --port 5000", StartSource: StartGuess, Hosted: true},
 		},
 		"python-generic": {
 			id: "python", language: "python", framework: "Python", marker: "requirements.txt",
@@ -144,18 +144,18 @@ func TestDetect_Fixtures(t *testing.T) {
 		},
 		"rails": {
 			id: "rails", language: "ruby", framework: "Ruby on Rails", marker: "Gemfile",
-			build:   Build{Kind: BuildNone},
-			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "bin/rails server -b 0.0.0.0 -p 3000", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "rails"},
+			runtime: Runtime{Kind: RuntimeService, Port: 3000, PortSource: PortGuess, Start: "bin/rails server -b 0.0.0.0 -p 3000", StartSource: StartGuess, Hosted: true},
 		},
 		"ruby-rack": {
 			id: "ruby", language: "ruby", framework: "Rack", marker: "Gemfile",
-			build:   Build{Kind: BuildNone},
-			runtime: Runtime{Kind: RuntimeService, Port: 9292, PortSource: PortGuess, Start: "bundle exec rackup -o 0.0.0.0 -p 9292", StartSource: StartGuess},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "ruby"},
+			runtime: Runtime{Kind: RuntimeService, Port: 9292, PortSource: PortGuess, Start: "bundle exec rackup -o 0.0.0.0 -p 9292", StartSource: StartGuess, Hosted: true},
 		},
 		"go": {
 			id: "go", language: "go", framework: "Go", marker: "go.mod",
-			build:   Build{Kind: BuildShell, Command: "go build ./..."},
-			runtime: Runtime{Kind: RuntimeService},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "go", Command: "go build ./..."},
+			runtime: Runtime{Kind: RuntimeService, Port: 8080, PortSource: PortGuess, Hosted: true},
 		},
 		"go-library": {
 			id: "go", language: "go", framework: "Go", marker: "go.mod",
@@ -164,8 +164,8 @@ func TestDetect_Fixtures(t *testing.T) {
 		},
 		"rust": {
 			id: "rust", language: "rust", framework: "Rust (Axum)", marker: "Cargo.toml",
-			build:   Build{Kind: BuildShell, Command: "cargo build --release", Output: "target/release"},
-			runtime: Runtime{Kind: RuntimeService, Start: "./target/release/svc", StartSource: StartCargoBin},
+			build:   Build{Kind: BuildTemplate, Context: ".", Template: "rust", Command: "cargo build --release", Output: "target/release"},
+			runtime: Runtime{Kind: RuntimeService, Port: 8080, PortSource: PortGuess, Start: "./target/release/svc", StartSource: StartCargoBin, Hosted: true},
 		},
 		"docker": {
 			id: "docker", language: "javascript", framework: "Docker", marker: "Dockerfile",
@@ -207,23 +207,48 @@ func TestDetect_Fixtures(t *testing.T) {
 	}
 }
 
-// Nothing is hosted that forge's own static build path does not publish: a
-// Dockerfile, a Next.js static export and a Vite app. Every other framework
-// says what is missing and never claims hosting.
+// Nothing is hosted that a test does not prove: a Dockerfile, a Next.js
+// static export or a Vite app (forge's own static build), a static-site stack
+// in hostedStatic (internal/deploytarget's slow lane builds its fixture), or a
+// maintained Dockerfile in hostedTemplates (internal/stackdocker's slow lane
+// builds and serves it). A workspace member is held to its workspace's proof.
 func TestDetect_OnlyProvenHostingIsClaimed(t *testing.T) {
-	hosted := map[string]bool{"nextjs-static": true, "vite-react": true, "vite-outdir": true, "docker": true, "docker-worker": true}
 	entries, _ := os.ReadDir("testdata")
 	for _, e := range entries {
 		units, _ := Detect(fixture(e.Name()))
 		for _, u := range units {
-			if u.Runtime.Hosted != hosted[e.Name()] {
-				t.Errorf("%s: hosted = %v, want %v (%+v)", e.Name(), u.Runtime.Hosted, hosted[e.Name()], u.Runtime)
+			if !u.Runtime.Hosted {
+				if u.Runtime.Note == "" && u.Build.Kind != BuildDocker {
+					t.Errorf("%s/%s: not hosted, and no note says what is missing", e.Name(), u.Dir)
+				}
+				continue
 			}
-			if u.Runtime.Hosted && u.Build.Kind != BuildFrontend && u.Build.Kind != BuildDocker {
-				t.Errorf("%s is hosted with build kind %q", e.Name(), u.Build.Kind)
+			var proven bool
+			switch u.Build.Kind {
+			case BuildDocker:
+				proven = true
+			case BuildFrontend:
+				proven = u.Build.FrontendType == "nextjs" || u.Build.FrontendType == "vite" ||
+					(u.Build.FrontendType == StaticFrontendType && hostedStatic[staticStackID(u)])
+			case BuildTemplate:
+				proven = hostedTemplates[u.Build.Template] && u.Workspace == nil
+			}
+			if u.Workspace != nil && u.Build.Kind == BuildFrontend && !hostedWorkspaceFrontends[u.Workspace.Kind] {
+				proven = false
+			}
+			if !proven {
+				t.Errorf("%s/%s claims hosted without a proof: build %+v runtime %+v", e.Name(), u.Dir, u.Build, u.Runtime)
 			}
 		}
 	}
+}
+
+// staticStackID is the hostedStatic id of a static unit.
+func staticStackID(u Unit) string {
+	if strings.Contains(u.What, "SPA mode") {
+		return u.Stack.ID + "-spa"
+	}
+	return u.Stack.ID
 }
 
 // A port or start command read from nothing in the repo says it is a guess.
@@ -247,8 +272,11 @@ func TestDetect_Skips(t *testing.T) {
 		for _, u := range units {
 			dirs = append(dirs, u.Dir+":"+u.Stack.ID)
 		}
-		if want := []string{"api:go", "docs:html"}; !slices.Equal(dirs, want) {
-			t.Errorf("units = %v, want %v (apps/web is two levels down, and node_modules is no unit)", dirs, want)
+		if want := []string{"api:go", "docs:html", "apps/web:vite"}; !slices.Equal(dirs, want) {
+			t.Errorf("units = %v, want %v (apps/web is the workspace's member; node_modules is no unit)", dirs, want)
+		}
+		if web := units[len(units)-1]; web.Workspace == nil || web.Workspace.Kind != WorkspaceNPM || !web.Runtime.Hosted {
+			t.Errorf("apps/web = %+v / %+v, want an npm workspace member, hosted (npm members are proven)", web.Workspace, web.Runtime)
 		}
 		if len(skipped) != 1 || !strings.Contains(skipped[0], "workspaces") {
 			t.Errorf("skipped = %v, want the workspaces root named", skipped)
@@ -256,8 +284,39 @@ func TestDetect_Skips(t *testing.T) {
 	})
 	t.Run("cargo workspace root", func(t *testing.T) {
 		units, skipped := Detect(fixture("rust-workspace"))
-		if len(units) != 0 || len(skipped) != 1 || !strings.Contains(skipped[0], "[workspace]") {
-			t.Errorf("units %v skipped %v, want the workspace root passed over", units, skipped)
+		if len(units) != 1 || units[0].Dir != "crates/api" || units[0].Workspace == nil || units[0].Workspace.Kind != WorkspaceCargo {
+			t.Errorf("units %+v, want the member crates/api", units)
+		}
+		if len(units) == 1 && (units[0].Runtime.Hosted || units[0].Build.Template != "rust") {
+			t.Errorf("a cargo member builds from forge's Rust Dockerfile but is never claimed hosted (its context lacks the workspace): %+v", units[0])
+		}
+		if len(skipped) != 1 || !strings.Contains(skipped[0], "[workspace]") {
+			t.Errorf("skipped %v, want the workspace root passed over", skipped)
+		}
+	})
+	t.Run("pnpm workspace with turborepo", func(t *testing.T) {
+		units, skipped := Detect(fixture("monorepo-pnpm"))
+		var dirs []string
+		for _, u := range units {
+			dirs = append(dirs, u.Dir+":"+u.Stack.ID)
+			if u.Workspace == nil || u.Workspace.Kind != WorkspacePNPM || !slices.Equal(u.Workspace.Tools, []string{"turborepo"}) {
+				t.Errorf("%s: workspace = %+v, want pnpm with turborepo", u.Dir, u.Workspace)
+			}
+		}
+		if want := []string{"apps/api:node", "apps/site:astro"}; !slices.Equal(dirs, want) {
+			t.Errorf("units = %v, want %v", dirs, want)
+		}
+		if !slices.ContainsFunc(skipped, func(s string) bool { return strings.HasPrefix(s, "packages/ui/") && strings.Contains(s, "library") }) {
+			t.Errorf("skipped = %v, want packages/ui named as a library", skipped)
+		}
+	})
+	t.Run("go.work", func(t *testing.T) {
+		units, skipped := Detect(fixture("go-work"))
+		if len(units) != 1 || units[0].Dir != "services/api" || units[0].Workspace == nil || units[0].Workspace.Kind != WorkspaceGo {
+			t.Errorf("units = %+v, want the go.work member services/api", units)
+		}
+		if !slices.ContainsFunc(skipped, func(s string) bool { return strings.HasPrefix(s, "libs/util/") }) {
+			t.Errorf("skipped = %v, want libs/util named as a library", skipped)
 		}
 	})
 	t.Run("one unit per top-level directory", func(t *testing.T) {

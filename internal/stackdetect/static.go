@@ -26,8 +26,8 @@ func detectHugo(s *scan) (Unit, bool, string) {
 	if m := regexp.MustCompile(`(?m)^\s*publishDir\s*[:=]\s*["']?([^"'\s]+)["']?`).FindStringSubmatch(s.read(marker)); m != nil {
 		output = m[1]
 	}
-	u.Build = Build{Kind: BuildShell, Command: "hugo --minify", Output: output}
-	u.Runtime = Runtime{Kind: RuntimeStatic, Note: "a static site, but Hugo is not a framework forge hosts zero-config: forge's hosted static build runs `npm run build`, which a Hugo site has no use for"}
+	staticSite(&u, "hugo", "hugo --minify", output)
+	u.Notes = append(u.Notes, "the build runs the `hugo` binary: it must be installed where forge builds (your machine, or CI)")
 	u.External = externalStaticHTML
 	return u, true, ""
 }
@@ -45,8 +45,7 @@ func detectHTML(s *scan) (Unit, bool, string) {
 		return Unit{}, false, ""
 	}
 	u := s.unit("index.html", "a plain HTML site (index.html, no build)", Stack{ID: "html", Language: "html", Framework: "Plain HTML"})
-	u.Build = Build{Kind: BuildNone, Output: "."}
-	u.Runtime = Runtime{Kind: RuntimeStatic, Note: "a static site, but forge's hosted static build runs `npm run build` and has nothing to run here: add a package.json whose build script writes the site to dist/, or deploy the folder with your static host"}
+	staticSite(&u, "html", "", ".")
 	u.External = externalStaticHTML
 	return u, true, ""
 }

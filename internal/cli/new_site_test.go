@@ -94,11 +94,13 @@ func TestRunNewSiteAdoptsTheRootApp(t *testing.T) {
 func TestRunNewSiteRefusals(t *testing.T) {
 	t.Run("in place, not empty, no frontend at the root", func(t *testing.T) {
 		root := t.TempDir()
-		if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("<!doctype html>\n"), 0o600); err != nil {
+		// A folder of HTML is a site now (a "static" frontend); a file that
+		// is no site is what stands in the way.
+		if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("todo\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		err := runNewSite(t.Context(), newSiteInput{targetPath: root, projectName: "landing", inPlace: true, harness: "reliant"})
-		if err == nil || !strings.Contains(err.Error(), "no frontend at its root") || !strings.Contains(err.Error(), "index.html") {
+		if err == nil || !strings.Contains(err.Error(), "no frontend at its root") || !strings.Contains(err.Error(), "notes.txt") {
 			t.Fatalf("want a refusal naming what is in the way, got %v", err)
 		}
 		if _, statErr := os.Stat(filepath.Join(root, "forge.yaml")); statErr == nil {

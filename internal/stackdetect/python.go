@@ -103,8 +103,8 @@ func detectDjango(s *scan) (Unit, bool, string) {
 func djangoUnit(s *scan, marker string) Unit {
 	u := s.unit(marker, "a Django app", pythonStack("django", "Django"))
 	u.Build = Build{Kind: BuildNone}
-	u.Runtime = Runtime{Kind: RuntimeService, Note: "forge builds and hosts a service from a Dockerfile: add one"}
 	u.External = externalPython
+	templateBuild(&u, s, "django")
 	setProcfile(&u, s, "python manage.py runserver 0.0.0.0:8000", 8000)
 	return u
 }
@@ -130,18 +130,28 @@ func detectPython(s *scan) (Unit, bool, string) {
 			}
 		}
 		u.Build = Build{Kind: BuildNone}
-		u.Runtime = Runtime{Kind: RuntimeService, Note: "forge builds and hosts a service from a Dockerfile: add one"}
+		templateBuild(&u, s, "fastapi")
 		setProcfile(&u, s, guess, 8000)
+		if u.Runtime.Start == "" {
+			u.Build = Build{Kind: BuildNone}
+			u.Runtime = Runtime{Kind: RuntimeService, Port: 8000, PortSource: PortGuess,
+				Note: "no main.py or app.py holds the app, and no Procfile names it: add a Procfile `web: uvicorn <module>:app --host 0.0.0.0 --port $PORT` and forge builds it from its FastAPI Dockerfile, or add a Dockerfile"}
+		}
 	case deps["flask"]:
 		u = s.unit(marker, "a Flask app", pythonStack("flask", "Flask"))
 		u.Build = Build{Kind: BuildNone}
-		u.Runtime = Runtime{Kind: RuntimeService, Note: "forge builds and hosts a service from a Dockerfile: add one"}
+		templateBuild(&u, s, "flask")
 		setProcfile(&u, s, "flask run --host 0.0.0.0 --port 5000", 5000)
 	default:
 		u = s.unit(marker, "a Python app", pythonStack("python", "Python"))
 		u.Build = Build{Kind: BuildNone}
 		u.Runtime = Runtime{Kind: RuntimeService, Note: "no web framework recognized; forge builds and hosts a service from a Dockerfile: add one"}
 		setProcfile(&u, s, "", 0)
+		if u.Runtime.StartSource == StartProcfile {
+			// A Procfile names the web process: forge's Python Dockerfile
+			// runs exactly that.
+			templateBuild(&u, s, "python")
+		}
 	}
 	u.External = externalPython
 	return u, true, ""

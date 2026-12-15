@@ -213,13 +213,9 @@ pass `--override-vuln-gate "<why>"` to `forge env deploy`, which records who and
 
 ### `signing`
 
-`key = "org_kms"` (default): the control plane's per-org key, signing bundles.
-`"customer"`: a KMS key you hold (`key_ref`). `"keyless"`: public Sigstore, for
-the OIDC identity `oidc_issuer` / `oidc_subject` name. On an env with no control
-plane, forge signs, attests and verifies the env's images with `customer` or
-`keyless`. **Public Rekor records your image digests, repo names and signer
-identities** (keyless only). Key models, credentials, CI tokens, what is
-recorded and what a bundle signature proves: `deploy/delivery-policy/signing`.
+Key models (`org_kms`, `customer`, `keyless`), credentials, CI tokens,
+public Rekor disclosure, image signing and verification, and what a bundle
+signature proves: load `deploy/delivery-policy/signing`.
 
 ## Combinations forge refuses
 

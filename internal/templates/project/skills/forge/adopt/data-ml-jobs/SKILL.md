@@ -1,6 +1,6 @@
 ---
 name: adopt/data-ml-jobs
-description: Adopt forge for batch, scheduled, pipeline, simulation and ML work — failed runs as issues for schedules forge does not run (Airflow, Dagster, Prefect, dbt, pg_cron, CI schedules) and the missed-run gap, version-only records of DAG and model-code deploys with an SBOM, job and cron workloads forge runs (hosted cron bounds, a cluster you run) and how obs check judges an env of crons and jobs by its runs, GPU training and the ML stack on your own cluster (early access), and eval suites as a promotion gate (forge evals, forge ml eval). Rung by rung.
+description: Adopt forge for batch, scheduled, pipeline, simulation and ML work — failed runs as issues and missed runs as heartbeats for schedules forge does not run (Airflow, Dagster, Prefect, dbt, pg_cron, CI schedules), version-only records of DAG and model-code deploys with an SBOM, job and cron workloads forge runs (hosted cron bounds, a cluster you run) and how obs check judges an env of crons and jobs by its runs, GPU training and the ML stack on your own cluster (early access), and eval suites as a promotion gate (forge evals, forge ml eval). Rung by rung.
 emit: both
 applies: any
 ---
@@ -33,9 +33,12 @@ forge obs init prod                     # the OTEL_* variables for the workers
 forge obs issues prod --service nightly-etl
 ```
 
-**The gap:** forge has no check-in for schedules it does not run. A job that
-never starts logs nothing, so nothing fires. Keep the orchestrator's own
-missed-run alert, or move the schedule to a workload forge runs (rung 3).
+**Missed runs:** a job that never starts logs nothing, so no issue fires.
+Give each schedule forge does not run a `forge.Heartbeat` and have the job
+check in when it finishes (`forge obs checkin`, or the raw OTLP record from
+SQL or curl): `HeartbeatMissed` fires when a run is late or failed
+(`observability/heartbeats`). Or move the schedule to a workload forge runs
+(rung 3).
 
 ## Rung 1: record what deployed
 
@@ -58,8 +61,11 @@ A job image the team's scheduler runs (Argo Workflows, a
 `KubernetesPodOperator`, an ECS task) can be built by forge and handed to the
 scheduler by a `forge.OnExternal` `deploy` hook that updates the image it
 runs (`deploy/external`, "Any other tool"). A DAG folder or a wheel is not an
-image: `forge env deploy` refuses a release with no container image, so gate
-those in CI on `forge vuln scan .` (exit 1 blocks) and on your own data tests.
+image: build it as a `forge.ShellBuild` output (a tarball or the wheel, with
+`version_cmd`) and bind a `forge.OnExternal` `deploy` hook that publishes
+`$FORGE_ARTIFACT_FILE`; `forge env deploy` cuts the release and ships that
+file, in an env with no image too. Gate in CI on `forge vuln scan .` (exit 1
+blocks) and on your own data tests.
 
 ## Rung 3: forge runs the jobs
 

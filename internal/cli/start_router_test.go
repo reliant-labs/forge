@@ -68,6 +68,22 @@ func TestStartRouterCarriesBothPaths(t *testing.T) {
 	}
 }
 
+// TestStartRouterNamesEveryAdoptionKind pins the in-place ways in for code
+// forge does not build: an agent in a mobile, Supabase or polyglot repo, or one
+// growing Go beside a legacy app, finds its command here instead of in a skill.
+func TestStartRouterNamesEveryAdoptionKind(t *testing.T) {
+	out := runStartRouter(t)
+	for _, want := range []string{
+		"forge project new --in-place --kind observe", // monitoring + recorded deploys only
+		"`--kind any`", // every app of a polyglot repo, record-only
+		"forge project new --in-place --beside legacy", // the strangler path
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("`forge start` is missing %q", want)
+		}
+	}
+}
+
 // startRouterCommand matches a backticked command the router tells the agent
 // to run.
 var startRouterCommand = regexp.MustCompile("`forge ([^`]+)`")

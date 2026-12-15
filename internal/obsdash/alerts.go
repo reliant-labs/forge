@@ -87,11 +87,14 @@ type AlertInput struct {
 }
 
 // AlertHeartbeat is one forge.Heartbeat: a job that must check in with an
-// `ok` at least every Every, Grace late at most.
+// `ok` at least every Every, Grace late at most — or, with a Schedule, after
+// every run the schedule names, Grace late at most.
 type AlertHeartbeat struct {
 	Name  string
 	Every time.Duration
 	Grace time.Duration
+	// Schedule replaces Every when the heartbeat declares a cron schedule.
+	Schedule *HeartbeatSchedule
 }
 
 // AlertCron is one cron job the cron defaults watch: its forge name, and
@@ -1497,19 +1500,28 @@ const (
 )
 
 // heartbeatSQL is one row per declared heartbeat that is late (no ok
-// check-in within every + grace: reason missed) or whose newest check-in is
-// an error (reason failed). value is the seconds since its last ok check-in,
-// or the whole lookback when there was none in it. A heartbeat with no
-// check-in at all joins as no row (the epoch, or NULL under join_use_nulls),
-// so it is missed.
+// check-in within every + grace, or since its last scheduled run once grace
+// has passed: reason missed) or whose newest check-in is an error (reason
+// failed). value is the seconds since its last ok check-in, or the whole
+// lookback when there was none in it. A heartbeat with no check-in at all
+// joins as no row (the epoch, or NULL under join_use_nulls), so it is missed.
+//
+// Each heartbeat's budget is how far back its last ok check-in may be: a
+// constant for every, and for a schedule an expression of now()
+// (HeartbeatSchedule.dueBudgetSQL), so the same rule follows the schedule.
 func heartbeatSQL(env string, in AlertInput, _ map[string]float64) string {
 	rows := make([]string, len(in.Heartbeats))
 	names := make([]string, len(in.Heartbeats))
 	var longest int64
 	for i, h := range in.Heartbeats {
-		budget := int64((h.Every + h.Grace) / time.Second)
-		longest = max(longest, budget)
-		rows[i] = "(" + sqlQuote(h.Name) + ", " + strconv.FormatInt(budget, 10) + ")"
+		budget := strconv.FormatInt(int64((h.Every+h.Grace)/time.Second), 10)
+		reach := h.Every + h.Grace
+		if h.Schedule != nil {
+			budget = h.Schedule.dueBudgetSQL(h.Grace)
+			reach = h.Schedule.MaxGap + h.Grace + heartbeatCheckinSkew
+		}
+		longest = max(longest, int64(reach/time.Second))
+		rows[i] = "(" + sqlQuote(h.Name) + ", " + budget + ")"
 		names[i] = sqlQuote(h.Name)
 	}
 	// The lookback holds every budget, plus an hour so a check-in at the

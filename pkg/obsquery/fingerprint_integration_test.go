@@ -257,15 +257,11 @@ func TestServerFingerprintCorpusMatchesSQL(t *testing.T) {
 func TestServerIssuesSeparateCausesAndFormIncidentsOnClickHouse(t *testing.T) {
 	c := startClickHouse(t)
 	ctx := context.Background()
-	if err := c.Exec(ctx, `CREATE TABLE otel_logs (
-		Timestamp DateTime64(9), TraceId String, SeverityNumber UInt8, ServiceName LowCardinality(String), ScopeName String, Body String,
-		ResourceAttributes Map(LowCardinality(String), String), LogAttributes Map(LowCardinality(String), String)
-	) ENGINE = MergeTree ORDER BY Timestamp`); err != nil {
-		t.Fatal(err)
-	}
+	// The server-issue statements read otel_traces too (span exception records).
+	createIssueTables(t, c)
 	base := time.Date(2026, 10, 23, 12, 12, 0, 0, time.UTC)
 	res := map[string]string{"deployment.environment.name": "dev"}
-	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs")
+	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs (Timestamp, TraceId, SeverityNumber, ServiceName, ScopeName, Body, ResourceAttributes, LogAttributes)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,15 +354,11 @@ func TestServerIssuesSeparateCausesAndFormIncidentsOnClickHouse(t *testing.T) {
 func TestServerIssuesIncludeWarnServerFailuresOnClickHouse(t *testing.T) {
 	c := startClickHouse(t)
 	ctx := context.Background()
-	if err := c.Exec(ctx, `CREATE TABLE otel_logs (
-		Timestamp DateTime64(9), TraceId String, SeverityNumber UInt8, ServiceName LowCardinality(String), ScopeName String, Body String,
-		ResourceAttributes Map(LowCardinality(String), String), LogAttributes Map(LowCardinality(String), String)
-	) ENGINE = MergeTree ORDER BY Timestamp`); err != nil {
-		t.Fatal(err)
-	}
+	// The server-issue statements read otel_traces too (span exception records).
+	createIssueTables(t, c)
 	base := time.Date(2026, 11, 11, 18, 15, 0, 0, time.UTC)
 	res := map[string]string{"deployment.environment.name": "dev"}
-	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs")
+	batch, err := c.PrepareBatch(ctx, "INSERT INTO otel_logs (Timestamp, TraceId, SeverityNumber, ServiceName, ScopeName, Body, ResourceAttributes, LogAttributes)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,6 +472,8 @@ func TestCrashesWithoutSeverityOnClickHouse(t *testing.T) {
 	add(9, "info-with-exception", app, "exception.type", "java.io.IOException")
 	add(0, "browser-crash", browser, "exception.type", "TypeError")
 	add(17, "error", app, "exception.type", "x")
+	add(13, "warn-server", app, obsquery.LogKeyErrorClass, "server", "exception.type", "y")
+	add(9, "sourced", app, obsquery.LogKeyIssueSource, "llm_bug_report")
 	if err := batch.Send(); err != nil {
 		t.Fatal(err)
 	}
@@ -502,10 +496,12 @@ func TestCrashesWithoutSeverityOnClickHouse(t *testing.T) {
 	}
 	for filter, want := range map[string]string{
 		obsquery.ServerErrorOrCrashFilterSQL:   "app.crash,error",
-		obsquery.ServerFailureOrCrashFilterSQL: "app.crash,error",
-		obsquery.IssueRecordOrCrashFilterSQL:   "app.crash,error",
+		obsquery.ServerFailureOrCrashFilterSQL: "app.crash,error,warn-server",
+		obsquery.IssueRecordOrCrashFilterSQL:   "app.crash,error,sourced,warn-server",
+		obsquery.IssueEventOrCrashFilterSQL:    "app.crash,error,sourced",
 		obsquery.ServerErrorFilterSQL:          "error",
-		obsquery.IssueRecordFilterSQL:          "error",
+		obsquery.IssueRecordFilterSQL:          "error,sourced,warn-server",
+		obsquery.IssueEventFilterSQL:           "error,sourced",
 	} {
 		if got := names(filter); got != want {
 			t.Errorf("%s selects %s, want %s", filter, got, want)

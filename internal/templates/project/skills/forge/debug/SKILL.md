@@ -9,9 +9,8 @@ applies: any
 
 ## Step 0: Which code, which commit, which release
 
-Pin what you are debugging before reading any code: the commit you read, the
-commit that is running, and whether CI was already red. A local checkout can be
-hundreds of commits behind origin, and a bug "found" in stale code is a guess.
+Before reading code, pin its commit, the running commit and existing CI failures.
+A stale checkout's "bug" is a guess.
 
 ```bash
 git fetch --prune origin                # fails? say remote refs may be stale
@@ -31,8 +30,13 @@ gh run list --branch <branch> --limit 10 --json workflowName,conclusion,headSha,
   tree): say the findings describe this snapshot only.
 
 <!-- @forge-only:start -->
-In a forge project, `forge obs status <env> --json` names the live release and
-`forge env releases at <env> <time-or-trace-id>` the one live at that moment.
+`forge obs status <env> --json` and `forge env releases at <env> <time-or-trace-id>`
+name promotions, not proven running code. Check `current_release.unsettled`
+(status), `unsettled` (at), and rollout/apply outcomes. Failed or unfinished?
+Use `forge env releases list <env>` and `forge env releases show <env> <version>`
+to find the workload's last successful apply (completed by the queried time).
+Scoped/partial deploys can mix versions; a failed apply may change some replicas.
+Confirm the workload's image/commit at runtime or report `running: unknown: <why>`.
 <!-- @forge-only:end -->
 
 Open the report with `Scope: <repo> · <branch> @ <sha> (<date>) · running: <release or sha> | unknown: <why> · CI: <state>`,
@@ -130,7 +134,7 @@ rows. Each step should narrow the hypothesis:
 binary name. Use the name status actually returned. Prefer complete `suggested`
 commands from the result, but verify their env/backend before running them.
 Use `forge env releases at <env> <time-or-trace-id>` to relate evidence to the
-release live then. `forge obs check <env>` judges a deploy, not an arbitrary
+promotion then; verify the running workload per Step 0. `forge obs check <env>` judges a deploy, not an arbitrary
 application-flow invariant. Reading issues is not triage: do not resolve,
 ignore, assign or comment during a read-only investigation.
 

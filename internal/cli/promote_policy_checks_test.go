@@ -205,3 +205,36 @@ esac
 		}
 	}
 }
+
+// An env whose required_gates names the gate its OWN migration step records
+// is refused required_gate_missing (the step files it after the promotion is
+// written), and the refusal says so and how to carry the previous env's
+// verdict instead, rather than only naming the gate.
+func TestPromotionPolicy_RequiredOwnMigrationGateIsExplained(t *testing.T) {
+	ctx := context.Background()
+	requireMigrations := &release.ShapeRequiredGates{Mode: release.DeliveryEnforce, Names: []string{"migrations"}}
+	in := promotionCheckInput{Env: "prod", Version: "v1.4.0", FromEnv: "staging", Ask: true, MigrationGates: []string{"migrations"}}
+
+	_, err := judgePromotionPolicy(ctx, io.Discard, policyWith(requireMigrations, nil), in, nil)
+	if got := refusalReason(t, err); got != release.RefusalRequiredGateMissing {
+		t.Fatalf("reason = %q, want %q", got, release.RefusalRequiredGateMissing)
+	}
+	for _, want := range []string{"own migration step", "after this promotion is written", "gate list staging --json", `select(.name == "migrations")`, "env deploy prod v1.4.0 --gate migrations.json"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal lacks %q:\n%v", want, err)
+		}
+	}
+
+	// The previous env's verdict, carried with --gate, admits it.
+	in.Gates = []release.Gate{{Name: "migrations", Status: release.GateStatusPassed}}
+	if _, err := judgePromotionPolicy(ctx, io.Discard, policyWith(requireMigrations, nil), in, nil); err != nil {
+		t.Fatalf("the carried migrations gate: %v", err)
+	}
+
+	// A missing gate no migration step records keeps the plain refusal.
+	in.Gates, in.MigrationGates = nil, []string{"schema"}
+	_, err = judgePromotionPolicy(ctx, io.Discard, policyWith(requireMigrations, nil), in, nil)
+	if err == nil || strings.Contains(err.Error(), "own migration step") {
+		t.Errorf("a gate no step records: %v", err)
+	}
+}

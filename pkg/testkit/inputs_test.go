@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/goexec"
 )
 
 // writeTree creates files (slash paths relative to root) with their content.
@@ -147,8 +149,8 @@ func TestDeclaredInputsKeyGoTestCache(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("go", "test", "./declared", "./slow", "./uncached")
 		cmd.Dir = mod
-		cmd.Env = append(withoutEnv(os.Environ(), NonceEnv, "GOFLAGS", "GOWORK"),
-			NonceEnv+"="+nonce, "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
+		cmd.Env = goexec.WithTrimpath(append(withoutEnv(os.Environ(), NonceEnv, "GOFLAGS", "GOWORK"),
+			NonceEnv+"="+nonce, "GOFLAGS=-mod=mod", "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("go test: %v\n%s", err, out)

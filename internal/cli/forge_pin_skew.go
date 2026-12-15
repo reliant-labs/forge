@@ -36,6 +36,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
@@ -313,8 +314,32 @@ func pinSkewFor(projectRoot string) (pin, binary string, skewed, devAgainstTag b
 	// nothing about that — `reliant forge` embedding forge at
 	// v0.1.47-0.<ts>-dd9a973c5fbf is exactly that published commit, not
 	// someone's checkout, and tolerating it rewrote a v1.0.4 project.
-	devAgainstTag = !buildinfo.IsDevVersion(pin) && buildinfo.IsDevVersion(binary) && forgeIsLocalBuild()
+	//
+	// Nor is it tolerated when the local build is OLDER than the pin. The
+	// pairing it exists for is a checkout ahead of the published floor its
+	// project pins (forge's e2e lanes, a forge developer); a build that
+	// predates the pin is a stale binary, and it regenerated a v1.32.0
+	// project with v1.31.18 templates under a warning (forge report
+	// a54f6ab9). It is handed to the pin like any other skew.
+	devAgainstTag = !buildinfo.IsDevVersion(pin) && buildinfo.IsDevVersion(binary) && forgeIsLocalBuild() && !olderThanPin(binary, pin)
 	return pin, binary, true, devAgainstTag
+}
+
+// olderThanPin reports whether binary is, by semver, an earlier forge than
+// pin. A pseudo-version sorts before the release it precedes, so a build of a
+// commit before the v1.32.0 tag (v1.32.0-0.<ts>-<commit>, or v1.31.18-…) is
+// older than a v1.32.0 pin. False when either side is not semver, and for a
+// v0.0.0-<ts>-<commit> build: that base says only that no tag was reachable
+// where it was built (a shallow clone), not that it predates the pin.
+func olderThanPin(binary, pin string) bool {
+	bk, pk := semverKey(binary), semverKey(pin)
+	if bk == "" || pk == "" {
+		return false
+	}
+	if module.IsPseudoVersion(bk) && strings.HasPrefix(bk, "v0.0.0-") {
+		return false
+	}
+	return semver.Compare(bk, pk) < 0
 }
 
 // pinFields is the slice of forge.yaml the pin comparison needs.

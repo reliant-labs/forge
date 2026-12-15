@@ -63,6 +63,7 @@ func init() {
 		IsConnectServiceConfig: isConnectServiceConfig,
 		WriteScenariosIndex:    generator.WriteScenariosIndex,
 		RunPackageNew:          runPackageNew,
+		ReportPackageWiring:    reportPackageWiring,
 	})
 	factory.SetAuditAPI(factory.AuditAPI{
 		// KCL-entity-typed categories: computed cli-side (they need the KCL

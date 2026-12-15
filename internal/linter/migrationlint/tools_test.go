@@ -66,7 +66,11 @@ func writeMigrations(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -156,6 +160,43 @@ func TestFlywayMigrationsLint(t *testing.T) {
 	}
 	if !strings.Contains(skippedRules(r)[RuleNonTransactionalStatement], "skipped (tool: flyway)") {
 		t.Errorf("the transaction rules must be reported as skipped under flyway: %+v", r.RuleSkips)
+	}
+}
+
+// prisma applies <timestamp>_<name>/migration.sql and nothing else in its
+// directory; each is linted with the SQL-text rules.
+func TestPrismaMigrationsLint(t *testing.T) {
+	dir := writeMigrations(t, map[string]string{
+		"20240101000000_init/migration.sql":  "CREATE TABLE t (id int);\n",
+		"20240102000000_drop/migration.sql":  "ALTER TABLE t DROP COLUMN id;\n",
+		"migration_lock.toml":                "provider = \"postgresql\"\n",
+		"20240102000000_drop/notes.sql.orig": "DROP TABLE t;\n",
+	})
+	r, err := LintMigrationsDir(dir, DefaultConfig().ForTool(config.MigrationToolPrisma))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Scanned) != 2 {
+		t.Errorf("scanned %v, want the two migration.sql files", r.Scanned)
+	}
+	if got := rulesOf(r); got[RuleDestructiveChange] != 1 {
+		t.Errorf("findings = %v; want the dropped column", got)
+	}
+}
+
+// A tool whose migrations are code, not SQL, is a skip that says so: the
+// SQL-text rules never read a .sql file that happens to sit in the tree.
+func TestNonSQLToolIsASkipThatSaysWhy(t *testing.T) {
+	dir := writeMigrations(t, map[string]string{
+		"shop/migrations/0001_initial.py": "from django.db import migrations\n",
+		"fixtures/dump.sql":               "DROP TABLE t;\n",
+	})
+	r, err := LintMigrationsDir(dir, DefaultConfig().ForTool(config.MigrationToolDjango))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Findings) != 0 || len(r.Scanned) != 0 || !strings.Contains(r.Skipped, "Python, not SQL") {
+		t.Errorf("want a skip naming Python, got skipped %q, scanned %v, findings %v", r.Skipped, r.Scanned, r.Findings)
 	}
 }
 

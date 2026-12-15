@@ -121,12 +121,29 @@ func (b *binder) value(v any) any {
 // feature.DefaultPlaceholder (postgres), which stays inline: a keyword is not
 // a value.
 func (b *binder) field(f *schema.Field, strct reflect.Value) any {
-	if b.gen.HasFeature(feature.DefaultPlaceholder) {
-		b.buf = f.AppendValueOrDefault(b.gen, b.buf[:0], strct)
-	} else {
-		b.buf = f.AppendValue(b.gen, b.buf[:0], strct)
-	}
+	b.buf = appendSetValue(b.gen, b.buf[:0], f, strct)
 	return b.param(f.IndirectType == bytesType)
+}
+
+// appendSetValue renders the column f of strct as bun's SET-clause builder
+// does: through f's own appender, so an ,array column is a Postgres array
+// literal rather than the JSON a bare []string formats as.
+func appendSetValue(gen schema.QueryGen, b []byte, f *schema.Field, strct reflect.Value) []byte {
+	if gen.HasFeature(feature.DefaultPlaceholder) {
+		return f.AppendValueOrDefault(gen, b, strct)
+	}
+	return f.AppendValue(gen, b, strct)
+}
+
+// setValue is a schema.QueryAppender for one column of a struct, rendered by
+// appendSetValue with whatever generator bun formats the statement with.
+type setValue struct {
+	f     *schema.Field
+	strct reflect.Value
+}
+
+func (s setValue) AppendQuery(gen schema.QueryGen, b []byte) ([]byte, error) {
+	return appendSetValue(gen, b, s.f, s.strct), nil
 }
 
 var bytesType = reflect.TypeFor[[]byte]()
@@ -182,6 +199,22 @@ func (b *binder) setColumns(q *bun.UpdateQuery, fields map[string]*schema.Field,
 	}
 	for _, c := range cols {
 		q.Value(c, "?", b.field(fields[c], entity))
+	}
+}
+
+// setForced adds cols — ,skipupdate columns a mask named, which bun's SET
+// builder drops however they are asked for — to an UPDATE's SET clause
+// explicitly, each value rendered exactly as setColumns renders its own
+// (bound in bind mode, inline through bun otherwise). Binding the bare Go
+// value instead would write an ,array column as JSON, which Postgres
+// rejects as a malformed array literal.
+func (b *binder) setForced(q *bun.UpdateQuery, fields map[string]*schema.Field, entity reflect.Value, cols []string) {
+	for _, c := range cols {
+		if b.bind {
+			q.SetColumn(c, "?", b.field(fields[c], entity))
+			continue
+		}
+		q.SetColumn(c, "?", setValue{f: fields[c], strct: entity})
 	}
 }
 

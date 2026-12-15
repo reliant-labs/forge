@@ -206,15 +206,23 @@ func ConnConfigForAddr(db Database, creds *Credentials, addr, sslmode string) (*
 	return cfg, nil
 }
 
+// postgresDatabase is the database a connection to d opens.
+func (d Database) postgresDatabase() string {
+	if d.PostgresDatabase != "" {
+		return d.PostgresDatabase
+	}
+	database, _ := deploy.DatabaseIdentifiers(d.Name)
+	return database
+}
+
 // readOnlyConfig is the connection config of the read-only role at host:port,
 // with TLS left for the caller to set.
 func readOnlyConfig(db Database, creds *Credentials, host string, port int) (*pgx.ConnConfig, error) {
-	database, _ := deploy.DatabaseIdentifiers(db.Name)
 	dsn := (&url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(creds.Username, creds.Password),
 		Host:     net.JoinHostPort(host, strconv.Itoa(port)),
-		Path:     "/" + database,
+		Path:     "/" + db.postgresDatabase(),
 		RawQuery: "sslmode=disable",
 	}).String()
 	cfg, err := pgx.ParseConfig(dsn)

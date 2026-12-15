@@ -45,7 +45,6 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -184,26 +183,20 @@ func (p *listedPackage) resolveImport(path string) string {
 	return path
 }
 
-// exportIndex is where each listed package's export data is — a file go
-// list compiled, or the bytes the screen wrote (generate_validate_screen.go)
-// — and why a package that has none failed. The screen adds to it while its
-// checks read it, so every access holds mu.
+// exportIndex is where each listed package's export data is, and why a
+// package that has none failed.
 type exportIndex struct {
-	mu     sync.RWMutex
 	files  map[string]string
-	data   map[string][]byte
 	errors map[string]string
 }
 
 func newExportIndex(pkgs []*listedPackage) *exportIndex {
-	x := &exportIndex{files: map[string]string{}, data: map[string][]byte{}, errors: map[string]string{}}
+	x := &exportIndex{files: map[string]string{}, errors: map[string]string{}}
 	x.add(pkgs)
 	return x
 }
 
 func (x *exportIndex) add(pkgs []*listedPackage) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
 	for _, p := range pkgs {
 		if p.testBuild() {
 			continue
@@ -212,40 +205,16 @@ func (x *exportIndex) add(pkgs []*listedPackage) {
 			x.files[p.ImportPath] = p.Export
 			continue
 		}
-		if p.exportData != nil {
-			x.data[p.ImportPath] = p.exportData
-			continue
-		}
 		if errs := p.errors(); len(errs) > 0 {
 			x.errors[p.ImportPath] = strings.TrimSpace(errs[0].text())
 		}
 	}
 }
 
-// setData records export data the screen wrote for path.
-func (x *exportIndex) setData(path string, data []byte) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	x.data[path] = data
-}
-
-// lookup returns path's export file or data, or why it has none.
-func (x *exportIndex) lookup(path string) (file string, data []byte, failure string, ok bool) {
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	if f, ok := x.files[path]; ok {
-		return f, nil, "", true
-	}
-	if d, ok := x.data[path]; ok {
-		return "", d, "", true
-	}
-	msg, failed := x.errors[path]
-	return "", nil, msg, failed
-}
-
 func (x *exportIndex) has(path string) bool {
-	_, _, _, ok := x.lookup(path)
-	return ok
+	_, ok := x.files[path]
+	_, failed := x.errors[path]
+	return ok || failed
 }
 
 // goSizes returns the compiler's type sizes for the GOARCH the go list run
@@ -313,7 +282,7 @@ func checkPackageTests(absDir string, p *listedPackage, exports *exportIndex, si
 			return out // cmd/go compiles no external test over a broken variant
 		}
 		underTest = pkg
-	} else if p.Error != nil || !p.checked() {
+	} else if p.Error != nil || p.Export == "" {
 		return out // the package itself does not compile: no external test either
 	}
 
@@ -361,27 +330,7 @@ type testCheck struct {
 // a syntax error reports that and is not type-checked. underTest, when set,
 // is what an import of the package under test resolves to.
 func (c *testCheck) typeCheck(path string, files []parsedFile, underTest *types.Package) (*types.Package, []string) {
-	imp := c.imp
-	if underTest != nil {
-		imp.imports[c.p.ImportPath] = underTest
-		imp.loaded[c.p.ImportPath] = true
-	}
-	return typeCheckFiles(c.absDir, c.fset, path, c.goVersion, c.sizes, imp, files)
-}
-
-// typeCheckFiles checks files as the package at path, importing through
-// imp, and returns it with the compiler's diagnostics (compilerErrors).
-// Like the compiler, a package with a syntax error reports that and is not
-// type-checked. goVersion is the compiler's -lang.
-func typeCheckFiles(absDir string, fset *token.FileSet, path, goVersion string, sizes types.Sizes, imp types.Importer, files []parsedFile) (*types.Package, []string) {
-	pkg, diags, _ := typeCheckFilesInto(absDir, fset, path, goVersion, sizes, imp, files, &types.Info{})
-	return pkg, diags
-}
-
-// typeCheckFilesInto is typeCheckFiles recording into info (its
-// FileVersions are set here), and returning the checker's own verdict
-// beside the diagnostics: an error with no diagnostic is still a failure.
-func typeCheckFilesInto(absDir string, fset *token.FileSet, path, goVersion string, sizes types.Sizes, imp types.Importer, files []parsedFile, info *types.Info) (*types.Package, []string, error) {
+	absDir, fset, p, goVersion := c.absDir, c.fset, c.p, c.goVersion
 	diags := newCompilerErrors(absDir, files)
 	asts := make([]*ast.File, 0, len(files))
 	for _, f := range files {
@@ -398,17 +347,22 @@ func typeCheckFilesInto(absDir string, fset *token.FileSet, path, goVersion stri
 		}
 	}
 	if diags.n > 0 {
-		return nil, diags.lines(), errors.New("syntax error")
+		return nil, diags.lines()
 	}
 
-	info.FileVersions = map[*ast.File]string{}
+	imp := c.imp
+	if underTest != nil {
+		imp.imports[p.ImportPath] = underTest
+		imp.loaded[p.ImportPath] = true
+	}
+	info := &types.Info{FileVersions: map[*ast.File]string{}}
 	byName := map[string]*ast.File{}
 	for _, f := range asts {
 		byName[fset.Position(f.Package).Filename] = f
 	}
 	conf := types.Config{
 		Importer:  imp,
-		Sizes:     sizes,
+		Sizes:     c.sizes,
 		GoVersion: goVersion,
 		Error: func(err error) {
 			var te types.Error
@@ -429,8 +383,8 @@ func typeCheckFilesInto(absDir string, fset *token.FileSet, path, goVersion stri
 			diags.add(pos, msg)
 		},
 	}
-	pkg, err := conf.Check(path, fset, asts, info)
-	return pkg, diags.lines(), err
+	pkg, _ := conf.Check(path, fset, asts, info)
+	return pkg, diags.lines()
 }
 
 // versionErrorRx matches a language-version error, as the compiler does.
@@ -568,20 +522,12 @@ func (i *exportImporter) Import(path string) (*types.Package, error) {
 	if i.loaded[path] {
 		return i.imports[path], nil
 	}
-	file, data, failure, ok := i.exports.lookup(path)
-	switch {
-	case !ok:
-		return nil, fmt.Errorf("no export data for %s", path)
-	case file == "" && data == nil:
-		return nil, errors.New(failure)
-	case data != nil:
-		// gcexportdata.Write's output, which Read takes as it is.
-		pkg, err := gcexportdata.Read(bytes.NewReader(data), i.fset, i.imports, path)
-		if err != nil {
-			return nil, err
+	file, ok := i.exports.files[path]
+	if !ok {
+		if msg, failed := i.exports.errors[path]; failed {
+			return nil, errors.New(msg)
 		}
-		i.loaded[path] = true
-		return pkg, nil
+		return nil, fmt.Errorf("no export data for %s", path)
 	}
 	f, err := os.Open(file)
 	if err != nil {

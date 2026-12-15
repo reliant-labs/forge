@@ -20,10 +20,9 @@ package cli
 // two is the other side: does the error go away once this run's output is
 // in place? cmd/go answers it without touching the tree: the post-run bytes
 // of every file the revert put back, captured just before it did, are laid
-// over the tree with `go list -overlay` and the packages the errors cite are
-// compiled once more, with what they import. (forge#2928 asks the inverse
-// question in the validate step, overlaying the pre-run bytes on the post-run
-// tree.)
+// over the tree with `go list -overlay` and the same ./... build scope is
+// compiled once more. (forge#2928 asks the inverse question in the validate
+// step, overlaying the pre-run bytes on the post-run tree.)
 //
 //   - An error that vanishes there is an artifact of the rollback: the file
 //     is correct against this run's output.
@@ -43,8 +42,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -189,14 +186,7 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 		return attr
 	}
 
-	dirs := make([]string, 0, len(lines))
-	for _, dir := range lines {
-		if !slices.Contains(dirs, dir) {
-			dirs = append(dirs, dir)
-		}
-	}
-	sort.Strings(dirs)
-	pkgs, err := compileWithPostRunOverlay(root, replace, dirs)
+	pkgs, err := compileWithPostRunOverlay(root, replace)
 	if err != nil {
 		attr.reason = "the check could not run: " + err.Error()
 		return attr
@@ -204,11 +194,6 @@ func attributePostRollbackErrors(projectDir string, postRun postRunGoInputs, res
 	byDir := map[string]*postRunPackage{}
 	for _, p := range pkgs {
 		if p.testBuild() {
-			continue
-		}
-		if p.Error != nil && len(p.GoFiles) == 0 && len(p.CgoFiles) == 0 {
-			// A directory named that holds no package with this run's
-			// output in place, as ./... would not have matched it.
 			continue
 		}
 		if dir, inside := projectRelDirOf(root, p.Dir); inside {
@@ -289,14 +274,11 @@ type postRunPackage struct {
 	Incomplete bool   `json:"Incomplete"`
 }
 
-// compileWithPostRunOverlay replays the restored-tree check over the
-// packages in dirs (project-relative; the ones a post-rollback error cites)
+// compileWithPostRunOverlay replays the restored-tree check's ./... scope
 // with each replaced path overlaid by the run's output (removed when the
-// run left none). -export compiles them and what they import, not the whole
-// ./... scope: no other package's verdict is read, and each compiled one is
-// written to the build cache. Export proves success, while Error carries
-// diagnostics for packages whose own compilation failed.
-func compileWithPostRunOverlay(root string, replace map[string]postRunFile, dirs []string) ([]*postRunPackage, error) {
+// run left none). -export compiles packages; Export proves success, while
+// Error carries diagnostics for packages whose own compilation failed.
+func compileWithPostRunOverlay(root string, replace map[string]postRunFile) ([]*postRunPackage, error) {
 	tmp, err := os.MkdirTemp("", "forge-rollback-postrun-")
 	if err != nil {
 		return nil, err
@@ -326,10 +308,7 @@ func compileWithPostRunOverlay(root string, replace map[string]postRunFile, dirs
 		return nil, err
 	}
 
-	args := []string{"list", "-e", "-export", "-deps", noPGO, "-json=" + compileFields + ",Export,Incomplete", "-overlay=" + overlayFile}
-	for _, dir := range dirs {
-		args = append(args, "./"+dir)
-	}
+	args := []string{"list", "-e", "-export", "-deps", noPGO, "-json=" + compileFields + ",Export,Incomplete", "-overlay=" + overlayFile, "./..."}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	cmd.Env = goexec.CheckEnv()

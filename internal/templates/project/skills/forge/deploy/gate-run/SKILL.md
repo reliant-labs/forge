@@ -26,7 +26,7 @@ directory yours. forge's own one-line verdict goes to stderr.
 | exits 0 | `passed` | 0 |
 | exits N | `failed` | N |
 | is not found / not executable | `error` | 127 / 126 |
-| is killed by a signal S | `error` | 128+S |
+| is killed by a signal S (Windows has none: a killed process exits with a code) | `error` | 128+S |
 | outlives `--timeout` | `error` | 124 |
 
 `error` means forge has no verdict from the command, which is not the same as

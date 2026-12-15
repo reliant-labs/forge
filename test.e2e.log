@@ -1,0 +1,151 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/c07980f1aac7-2507903/lanes/forge-gate.dlyhcb/e2e.log
+=== FAIL go TestE2EFreshSiteFirstCutRecordsAnSBOMPerArtifact (e2e.log)
+--- FAIL: TestE2EFreshSiteFirstCutRecordsAnSBOMPerArtifact (46.90s)
+    sbom_default_e2e_test.go:132: /tmp/forge-e2e-bin-1702648335/forge env build prod --release v0.1.0: exit status 1
+        [devstack] worktree="" branch="master"
+        [devstack] env "prod" declares no local cluster or host process: allocate_port resolves to its base port and no port block is claimed
+        [render] wrote nothing: 30 path(s) unchanged across the render
+        [declare] env prod: persistent, 1 workload(s), 0 secret(s), 1 object(s) recorded at http://127.0.0.1:32783
+        WARNING: capacity could not be pre-checked: not pre-checked (control plane predates CheckDeployCapacity; enforced at record/promote)
+        
+        Capacity  not pre-checked (control plane predates CheckDeployCapacity; enforced at record/promote)
+          demand    0m CPU, 0.0 GiB memory, 0 GiB storage; 0 workload(s), 0 database(s), 0 build(s), 1 static site(s)
+        [build] Building project: sbomsite
+        [build]   Output:   bin
+        [build]   Target:   all
+        [build]   Docker:   true
+        [build]   Env:      prod
+        [build]   Tag:      v0.1.0 (release version (release-scoped; no shared tag is moved))
+        [build]   Image:    127.0.0.1:40137/4f3c2b1a-0000-4000-8000-0000000000e2/sbomsite/web/static.v1 (declared by workload "web"; pushed)
+        [build]   Frontends (skip docker):   web
+        
+        [build]   Memory:   memory limit 125.7GiB (system); parallel build
+        [build] hosted static sites: building 1 beside the images
+        [build] web: SITE_URL is empty: frontend web has no hostname in env prod yet. The build leaves out what needs the site's origin (canonical link, og:url, the sitemap); deploy env prod, then build the next release to carry it.
+        [build] web: hosted static site → 127.0.0.1:40137/4f3c2b1a-0000-4000-8000-0000000000e2/sbomsite/web/static.v1
+        npm error code ETARGET
+        npm error notarget No matching version found for @babel/helpers@^7.29.20.
+        npm error notarget In most cases you or one of your dependencies are requesting
+        npm error notarget a package version that doesn't exist.
+        npm error A complete log of this run can be found in: /home/workspace/.npm/_logs/2026-12-15T15_16_19_542Z-debug-0.log
+        
+        [build] timings — failed in 18.3s
+          declaration           @   0.0s      7.1s
+          generate              @   7.1s      0.0s
+          render                @   7.1s      4.2s
+          metrics-schema        @  11.4s      0.0s
+          record                @  11.4s      7.0s  failed
+            static-sites        @  11.4s      7.0s  failed
+          frontend-install web  @  11.4s      7.0s  failed
+        Error: hosted static site web: frontend web: install: npm install: exit status 1
+        hosted static site web: frontend web: install: npm install: exit status 1
+        RESULT: failed stage=build env=prod release=v0.1.0 reason="hosted static site web: frontend web: install: npm install: exit status 1" next: fix the error above, then forge env build prod --release v0.1.0
+        
+        control plane calls: ListEnvironments,ListEnvironments,GetTenant,ListEnvironments,GetCapabilities,EnsureEnvironment,ListEnvironments,CheckDeployCapacity,GetRelease,ListEnvironments,GetStatus
+### /home/workspace/.cache/main-gate/forge/logs/c07980f1aac7-2507903/lanes/forge-gate.dlyhcb/e2e.log: its last bytes
+npmoverlay: packed @reliantlabs/forge-web-runtime@0.14.3 from /home/workspace/.cache/main-gate/forge/src/web-runtime (932844 bytes, 13.351s)
+  postgres: postgres serving on :34967 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :43909 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :43909 (pid 3252978)
+  ♻️  aimed web-runtime peer pins for web at the installed layout and declaration files
+2026/12/15 15:02:32 WARN the issuer returned no refresh token, so sessions end when their access token expires; request the offline_access scope (oidc_scopes) to keep people signed in
+  postgres: postgres serving on :37367 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :34901 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :34901 (pid 3314827)
+2026/12/15 15:02:53 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=4d45e904-d08e-43af-bb99-82c83bffe475 app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/15 15:02:57 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=4d45e904-d08e-43af-bb99-82c83bffe475 app.client=backend product.kind=credential product.method=password product.provider=forge
+  postgres: postgres serving on :41193 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :32839 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  postgres: postgres serving on :39321 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :43879 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :32839 (pid 3668585)
+  idp: ready on :43879 (pid 3670344)
+--- FAIL: TestE2EFreshSiteFirstCutRecordsAnSBOMPerArtifact (46.90s)
+    sbom_default_e2e_test.go:132: /tmp/forge-e2e-bin-1702648335/forge env build prod --release v0.1.0: exit status 1
+        [devstack] worktree="" branch="master"
+        [devstack] env "prod" declares no local cluster or host process: allocate_port resolves to its base port and no port block is claimed
+        [render] wrote nothing: 30 path(s) unchanged across the render
+        [declare] env prod: persistent, 1 workload(s), 0 secret(s), 1 object(s) recorded at http://127.0.0.1:32783
+        WARNING: capacity could not be pre-checked: not pre-checked (control plane predates CheckDeployCapacity; enforced at record/promote)
+        
+        Capacity  not pre-checked (control plane predates CheckDeployCapacity; enforced at record/promote)
+          demand    0m CPU, 0.0 GiB memory, 0 GiB storage; 0 workload(s), 0 database(s), 0 build(s), 1 static site(s)
+        [build] Building project: sbomsite
+        [build]   Output:   bin
+        [build]   Target:   all
+        [build]   Docker:   true
+        [build]   Env:      prod
+        [build]   Tag:      v0.1.0 (release version (release-scoped; no shared tag is moved))
+        [build]   Image:    127.0.0.1:40137/4f3c2b1a-0000-4000-8000-0000000000e2/sbomsite/web/static.v1 (declared by workload "web"; pushed)
+        [build]   Frontends (skip docker):   web
+        
+        [build]   Memory:   memory limit 125.7GiB (system); parallel build
+        [build] hosted static sites: building 1 beside the images
+        [build] web: SITE_URL is empty: frontend web has no hostname in env prod yet. The build leaves out what needs the site's origin (canonical link, og:url, the sitemap); deploy env prod, then build the next release to carry it.
+        [build] web: hosted static site → 127.0.0.1:40137/4f3c2b1a-0000-4000-8000-0000000000e2/sbomsite/web/static.v1
+        npm error code ETARGET
+        npm error notarget No matching version found for @babel/helpers@^7.29.20.
+        npm error notarget In most cases you or one of your dependencies are requesting
+        npm error notarget a package version that doesn't exist.
+        npm error A complete log of this run can be found in: /home/workspace/.npm/_logs/2026-12-15T15_16_19_542Z-debug-0.log
+        
+        [build] timings — failed in 18.3s
+          declaration           @   0.0s      7.1s
+          generate              @   7.1s      0.0s
+          render                @   7.1s      4.2s
+          metrics-schema        @  11.4s      0.0s
+          record                @  11.4s      7.0s  failed
+            static-sites        @  11.4s      7.0s  failed
+          frontend-install web  @  11.4s      7.0s  failed
+        Error: hosted static site web: frontend web: install: npm install: exit status 1
+        hosted static site web: frontend web: install: npm install: exit status 1
+        RESULT: failed stage=build env=prod release=v0.1.0 reason="hosted static site web: frontend web: install: npm install: exit status 1" next: fix the error above, then forge env build prod --release v0.1.0
+        
+        control plane calls: ListEnvironments,ListEnvironments,GetTenant,ListEnvironments,GetCapabilities,EnsureEnvironment,ListEnvironments,CheckDeployCapacity,GetRelease,ListEnvironments,GetStatus
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-1702648335
+cli: kept fixture tree /tmp/npmoverlay-1562195130
+cli: kept fixture tree /tmp/forge-e2e-shared-project-2406987909
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1772145682
+cli: kept fixture tree /tmp/forge-runtime-fixture-2765460149
+cli: kept fixture tree /tmp/forge-e2e-shared-project-2191617122
+cli: kept fixture tree /tmp/forge-e2e-shared-project-3362338402
+FAIL	github.com/reliant-labs/forge/internal/cli	2560.307s
+FAIL
+

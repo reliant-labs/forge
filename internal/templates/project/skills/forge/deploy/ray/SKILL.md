@@ -190,7 +190,9 @@ _telemetry = [
 - **Which cluster:** Ray's series name no RayCluster, but the scrape stamps
   the pod (`pod`; KubeRay names a head `<cluster>-head-<suffix>`) and every
   series of a cluster carries its `SessionName`, which ties a worker to its
-  head.
+  head. The cluster collector's `k8s.cluster.name` tells apart two
+  RayClusters of the same namespace and name in different Kubernetes
+  clusters: the dashboard draws them as separate series.
 - **What reads it:** a project that declares either gets the built-in **Ray
   dashboard** (`ray`: clusters, nodes and their CPU, GPU and memory, tasks
   and actors by state, the object store, RayJobs and RayClusters, Serve

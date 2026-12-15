@@ -26,7 +26,10 @@ import (
 // attribute. Ray's metrics carry no cluster name, but every series of one
 // cluster carries the same SessionName, so a worker's series join their
 // head's name through it. A cluster whose head is not scraped is shown by its
-// session.
+// session. A session is keyed by its Kubernetes cluster too (the
+// k8s.cluster.name resource attribute the cluster collector stamps, as the
+// tables' "Kubernetes cluster" column reads it): the dashboard reads the org's
+// telemetry, so two Kubernetes clusters may each run ml/train.
 
 // The id of the Ray dashboard, and the service names of the telemetry it reads.
 const (
@@ -103,8 +106,11 @@ const (
 	// rayNode is a Ray node: ray_node_* name it by ip, the rest by
 	// NodeAddress.
 	rayNode = "if(Attributes['ip'] != '', Attributes['ip'], Attributes['NodeAddress'])"
-	// raySession is the Ray cluster a series belongs to.
+	// raySession is the Ray cluster a series belongs to, within its
+	// Kubernetes cluster (rayK8sCluster).
 	raySession = "Attributes['SessionName']"
+	// rayK8sCluster is the Kubernetes cluster a series was scraped in.
+	rayK8sCluster = "ResourceAttributes['k8s.cluster.name']"
 	// rayPod is the scraped pod: the pod scrape's target label, else a
 	// k8s.pod.name an enriching collector stamped.
 	rayPod = "if(Attributes['pod'] != '', Attributes['pod'], ResourceAttributes['k8s.pod.name'])"
@@ -113,19 +119,22 @@ const (
 	rayHeadPod = "'-head-[a-z0-9]+$'"
 )
 
-// rayClustersCTE names each Ray session by its head: the RayCluster (from the
-// head pod's name), its namespace and its Kubernetes cluster.
+// rayClustersCTE names each Ray session of each Kubernetes cluster by its
+// head: the RayCluster (from the head pod's name) and its namespace.
 const rayClustersCTE = `clusters AS (
-  SELECT ` + raySession + ` AS session,
+  SELECT ` + rayK8sCluster + ` AS k8s_cluster, ` + raySession + ` AS session,
          anyIf(replaceRegexpOne(` + rayPod + `, ` + rayHeadPod + `, ''), match(` + rayPod + `, ` + rayHeadPod + `)) AS name,
-         any(ResourceAttributes['k8s.namespace.name']) AS namespace,
-         any(ResourceAttributes['k8s.cluster.name']) AS k8s_cluster
+         any(ResourceAttributes['k8s.namespace.name']) AS namespace
   FROM otel_metrics_gauge
   WHERE MetricName = 'ray_node_cpu_count' AND Attributes['IsHeadNode'] = 'true' AND ` + rayRange + `
-  GROUP BY session)`
+  GROUP BY k8s_cluster, session)`
 
-// rayCluster is the cluster column of a read joined to clusters AS c on
-// session s.session: namespace/name, else the session.
+// rayClustersJoin joins a read s (with k8s_cluster and session columns) to
+// clusters AS c.
+const rayClustersJoin = "LEFT JOIN clusters AS c ON c.k8s_cluster = s.k8s_cluster AND c.session = s.session"
+
+// rayCluster is the cluster column of a read s joined by rayClustersJoin:
+// namespace/name, else the session.
 const rayCluster = "if(c.name != '', if(c.namespace != '', concat(c.namespace, '/', c.name), c.name), concat('session ', s.session))"
 
 // rayDeltaCTE is name: each sample of the cumulative counter metric (the
@@ -171,17 +180,28 @@ func histQuantile(q float64) string {
 }
 
 // rayGaugeByCluster is a time series of one gauge per Ray cluster: each
-// node's level in the bucket (its last sample), combined across the
-// cluster's nodes by across ("sum" or "avg"), scaled by scale.
+// series' level in the bucket (its last sample; a node's, or one GPU's of a
+// node for a GpuIndex-labelled gauge), combined across the cluster's series
+// by across ("sum" or "avg"), scaled by scale.
+//
+// A series is one RayCluster in one Kubernetes cluster, labelled
+// "namespace/name (k8s cluster)". A RayCluster restarted inside a bucket has
+// two sessions there; the bucket reads only the one that reported last, so
+// the old session's nodes are not added to the new one's.
 func rayGaugeByCluster(metric, across, scale, column string) string {
 	return with(rayClustersCTE, `s AS (
-  SELECT `+rayBucket+` AS t, `+raySession+` AS session, `+rayNode+` AS node, argMax(Value, TimeUnix) AS v
+  SELECT `+rayBucket+` AS t, `+rayK8sCluster+` AS k8s_cluster, `+raySession+` AS session, `+rayNode+` AS node,
+         Attributes['GpuIndex'] AS gpu, argMax(Value, TimeUnix) AS v, max(TimeUnix) AS at
   FROM otel_metrics_gauge
   WHERE MetricName = `+lit(metric)+` AND `+rayRange+`
-  GROUP BY t, session, node)`) + `
-SELECT s.t AS t, ` + rayCluster + ` AS "Cluster", round(` + across + `(s.v)` + scale + `, 4) AS ` + strconv.Quote(column) + `
-FROM s LEFT JOIN clusters AS c ON c.session = s.session
-GROUP BY t, "Cluster" ORDER BY t, "Cluster"`
+  GROUP BY t, k8s_cluster, session, node, gpu)`, `named AS (
+  SELECT s.t AS t, s.k8s_cluster AS k8s_cluster, s.session AS session, `+rayCluster+` AS cluster, s.v AS v, s.at AS at
+  FROM s `+rayClustersJoin+`)`) + `
+SELECT t, if(k8s_cluster != '', concat(cluster, ' (', k8s_cluster, ')'), cluster) AS "Cluster",
+       round(` + across + `(v)` + scale + `, 4) AS ` + strconv.Quote(column) + `
+FROM named
+WHERE (t, k8s_cluster, cluster, session) IN (SELECT t, k8s_cluster, cluster, argMax(session, at) FROM named GROUP BY t, k8s_cluster, cluster)
+GROUP BY t, k8s_cluster, cluster ORDER BY t, "Cluster"`
 }
 
 // rayStatesSQL is a time series of a state-labelled gauge (ray_tasks,
@@ -224,27 +244,27 @@ func Ray(in Input) dashspec.Dashboard {
 		{ID: "serve", Title: "Ray Serve", Description: "Requests through Ray Serve's HTTP proxies, where Ray Serve runs."},
 	})
 	nodeLast := `last AS (
-  SELECT ` + raySession + ` AS session, ` + rayNode + ` AS node, MetricName AS metric, Attributes['GpuIndex'] AS gpu, Attributes['State'] AS state,
+  SELECT ` + rayK8sCluster + ` AS k8s_cluster, ` + raySession + ` AS session, ` + rayNode + ` AS node, MetricName AS metric, Attributes['GpuIndex'] AS gpu, Attributes['State'] AS state,
          argMax(Value, TimeUnix) AS v, max(TimeUnix) AS at
   FROM otel_metrics_gauge
   WHERE (MetricName IN ('ray_node_cpu_count', 'ray_node_cpu_utilization', 'ray_node_mem_used', 'ray_node_mem_total',
                         'ray_node_gpus_utilization', 'ray_object_store_used_memory', 'ray_object_store_available_memory')
          OR (MetricName = 'ray_resources' AND Attributes['Name'] = 'CPU'))
     AND ` + rayRange + `
-  GROUP BY session, node, metric, gpu, state)`
+  GROUP BY k8s_cluster, session, node, metric, gpu, state)`
 	d.Panels = []dashspec.Panel{
 		exact(figure("clusters", "ray-clusters", "Ray clusters",
 			"Ray clusters (Ray sessions) whose nodes reported in the range.",
-			"SELECT uniqExact("+raySession+") AS \"Clusters\" FROM otel_metrics_gauge WHERE MetricName = 'ray_node_cpu_count' AND "+rayRange,
+			"SELECT uniqExact("+rayK8sCluster+", "+raySession+") AS \"Clusters\" FROM otel_metrics_gauge WHERE MetricName = 'ray_node_cpu_count' AND "+rayRange,
 			"", dashspec.UnitCount, dashspec.ColorBlue)),
 		exact(figure("clusters", "ray-nodes", "Ray nodes",
 			"Ray nodes (head and workers) that reported in the range.",
-			"SELECT uniqExact("+raySession+", "+rayNode+") AS \"Nodes\" FROM otel_metrics_gauge WHERE MetricName = 'ray_node_cpu_count' AND "+rayRange,
+			"SELECT uniqExact("+rayK8sCluster+", "+raySession+", "+rayNode+") AS \"Nodes\" FROM otel_metrics_gauge WHERE MetricName = 'ray_node_cpu_count' AND "+rayRange,
 			"", dashspec.UnitCount, dashspec.ColorBlue)),
 		figure("clusters", "ray-cpu", "CPU utilisation",
 			"The mean of every node's mean CPU utilisation in the range.",
 			"SELECT round(avg(v) / 100, 4) AS \"CPU\" FROM (SELECT avg(Value) AS v FROM otel_metrics_gauge WHERE MetricName = 'ray_node_cpu_utilization' AND "+rayRange+
-				" GROUP BY "+raySession+", "+rayNode+")",
+				" GROUP BY "+rayK8sCluster+", "+raySession+", "+rayNode+")",
 			"", dashspec.UnitPercent, dashspec.ColorCyan),
 		figure("clusters", "ray-object-store", "Object store used",
 			"Object store memory in use at each node's last sample, summed over every node.",
@@ -254,7 +274,7 @@ func Ray(in Input) dashspec.Dashboard {
 			"One row per Ray cluster: its Kubernetes cluster, nodes, the CPUs Ray schedules on (its CPU resource, used and available), the nodes' mean CPU utilisation, "+
 				"memory, GPUs and their utilisation (where it has GPUs), and object store use, from each node's last sample in the range.",
 			with(rayClustersCTE, nodeLast, `per AS (
-  SELECT session, uniqExactIf(node, metric = 'ray_node_cpu_count') AS nodes,
+  SELECT k8s_cluster, session, uniqExactIf(node, metric = 'ray_node_cpu_count') AS nodes,
          if(countIf(metric = 'ray_resources') = 0, NULL, sumIf(v, metric = 'ray_resources')) AS cpus,
          if(countIf(metric = 'ray_node_cpu_utilization') = 0, NULL, avgIf(v, metric = 'ray_node_cpu_utilization')) AS cpu_util,
          sumIf(v, metric = 'ray_node_mem_used') AS mem_used, sumIf(v, metric = 'ray_node_mem_total') AS mem_total,
@@ -262,13 +282,13 @@ func Ray(in Input) dashspec.Dashboard {
          if(gpus = 0, NULL, avgIf(v, metric = 'ray_node_gpus_utilization')) AS gpu_util,
          sumIf(v, metric = 'ray_object_store_used_memory') AS os_used, sumIf(v, metric = 'ray_object_store_available_memory') AS os_free,
          max(at) AS last_seen
-  FROM last GROUP BY session)`)+`
-SELECT `+rayCluster+` AS "Cluster", c.k8s_cluster AS "Kubernetes cluster", s.nodes AS "Nodes", s.cpus AS "CPUs",
+  FROM last GROUP BY k8s_cluster, session)`)+`
+SELECT `+rayCluster+` AS "Cluster", s.k8s_cluster AS "Kubernetes cluster", s.nodes AS "Nodes", s.cpus AS "CPUs",
        round(s.cpu_util, 1) AS "CPU %", round(s.mem_used / 1073741824, 2) AS "Memory used GiB", round(s.mem_total / 1073741824, 2) AS "Memory GiB",
        if(s.gpus = 0, NULL, s.gpus) AS "GPUs", round(s.gpu_util, 1) AS "GPU %",
        round(s.os_used / 1073741824, 3) AS "Object store used GiB", round((s.os_used + s.os_free) / 1073741824, 3) AS "Object store GiB",
        toDateTime(s.last_seen, 'UTC') AS "Last seen"
-FROM per AS s LEFT JOIN clusters AS c ON c.session = s.session
+FROM per AS s `+rayClustersJoin+`
 ORDER BY s.last_seen DESC, "Cluster" LIMIT 500`, 24, 7),
 		withUnit(dashspec.UnitPercent, chart("clusters", "ray-cpu-utilization", "CPU utilisation by cluster",
 			"Each cluster's mean CPU utilisation over its nodes, per bucket.",

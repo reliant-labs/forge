@@ -134,11 +134,11 @@ func TestRayOnAnHour(t *testing.T) {
 		// 1.5 GB object store; s2 has no head scraped, so it is its session.
 		{"ray-cluster-table", strings.Join([]string{
 			"ml/train\tk3d-gpu\t2\t6\t30\t4\t12\t\\N\t\\N\t0.373\t1.397\t2026-03-16 00:59:00",
-			"session s2\t\t1\t1\t90\t1\t2\t\\N\t\\N\t0\t0.093\t2026-03-16 00:59:00",
+			"session s2\tk3d-gpu\t1\t1\t90\t1\t2\t\\N\t\\N\t0\t0.093\t2026-03-16 00:59:00",
 		}, "\n")},
 		{"ray-cpu-utilization", strings.Join([]string{
-			"2026-03-16 00:00:00\tml/train\t0.3", "2026-03-16 00:00:00\tsession s2\t0.9",
-			"2026-03-16 00:30:00\tml/train\t0.3", "2026-03-16 00:30:00\tsession s2\t0.9",
+			"2026-03-16 00:00:00\tml/train (k3d-gpu)\t0.3", "2026-03-16 00:00:00\tsession s2 (k3d-gpu)\t0.9",
+			"2026-03-16 00:30:00\tml/train (k3d-gpu)\t0.3", "2026-03-16 00:30:00\tsession s2 (k3d-gpu)\t0.9",
 		}, "\n")},
 		// SUBMITTED_TO_WORKER nets out (+1 owner, -1 executor); FINISHED is
 		// in the table.
@@ -160,6 +160,87 @@ func TestRayOnAnHour(t *testing.T) {
 		// the p50 is 1 ms, the p95 1 + (0.95·N − N/2)/(N/2) = 1.9 ms.
 		{"ray-serve-latency", "2026-03-16 00:00:00\t1\t1.9\n2026-03-16 00:30:00\t1\t1.9"},
 		{"ray-serve-replicas", "hello\tHello\t2\t1\t2026-03-16 00:59:00"},
+	} {
+		p := panel(t, d, c.panel)
+		got, err := ch.tryScoped(p.SQL, obsquery.Scope{Start: start, End: end}, step, "e1")
+		if err != nil {
+			t.Errorf("%s: %v", c.panel, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s =\n%s\nwant\n%s", c.panel, got, c.want)
+		}
+	}
+}
+
+// rayClustersSeed is six minutes of two RayClusters both named ml/train, one
+// in each of the Kubernetes clusters east and west, scraped every minute
+// from 00:00:
+//
+//	east, session sA (head train-head-aaaaa, minutes 0-3): two GPUs on the
+//	    one node at 20% and 80%, 1 GiB in use; then restarted as session
+//	    sA2 (head train-head-ccccc, minutes 4-5): GPUs at 60% and 100%,
+//	    5 GiB in use;
+//	west, session sB (head train-head-bbbbb, minutes 0-5): one GPU at 40%,
+//	    2 GiB in use.
+func rayClustersSeed(db string) string {
+	base := time.Date(2026, 3, 16, 0, 0, 0, 0, time.UTC)
+	var rows []string
+	type head struct {
+		k8s, session, pod string
+		from, to          int
+		gpus              []float64
+		mem               float64
+	}
+	for _, h := range []head{
+		{"east", "sA", "train-head-aaaaa", 0, 3, []float64{20, 80}, 1 << 30},
+		{"east", "sA2", "train-head-ccccc", 4, 5, []float64{60, 100}, 5 << 30},
+		{"west", "sB", "train-head-bbbbb", 0, 5, []float64{40}, 2 << 30},
+	} {
+		res := fmt.Sprintf("{'service.name': 'ray', 'k8s.cluster.name': '%s', 'k8s.namespace.name': 'ml'}", h.k8s)
+		g := func(m int, metric string, v float64, kv ...string) {
+			attrs := []string{"'pod': '" + h.pod + "'", "'SessionName': '" + h.session + "'", "'ip': '10.0.0.1'", "'IsHeadNode': 'true'"}
+			for i := 0; i < len(kv); i += 2 {
+				attrs = append(attrs, "'"+kv[i]+"': '"+kv[i+1]+"'")
+			}
+			rows = append(rows, fmt.Sprintf("(%s, 'ray', '%s', {%s}, '%s', %g)", res, metric, strings.Join(attrs, ", "),
+				base.Add(time.Duration(m)*time.Minute).Format("2006-01-02 15:04:05"), v))
+		}
+		for m := h.from; m <= h.to; m++ {
+			g(m, "ray_node_cpu_count", 8)
+			g(m, "ray_node_mem_used", h.mem)
+			for i, u := range h.gpus {
+				g(m, "ray_node_gpus_utilization", u, "GpuIndex", fmt.Sprint(i))
+			}
+		}
+	}
+	return "INSERT INTO " + db + ".otel_metrics_gauge (ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES\n" +
+		strings.Join(rows, ",\n") + ";\n"
+}
+
+// TestRayClusterSeriesKeepGPUsAndKubernetesClusters pins the per-cluster
+// gauge series over rayClustersSeed in two three-minute buckets: a node's
+// GPUs are averaged one by one, a RayCluster of the same name in two
+// Kubernetes clusters is two series, and a restart inside a bucket reads only
+// the session that reported last.
+func TestRayClusterSeriesKeepGPUsAndKubernetesClusters(t *testing.T) {
+	ch := newClickHouse(t, "forge_obsbuiltin_ray_clusters", rayClustersSeed("forge_obsbuiltin_ray_clusters"))
+	start := time.Date(2026, 3, 16, 0, 0, 0, 0, time.UTC)
+	end := start.Add(6 * time.Minute)
+	d := Ray(Input{Project: "shop"})
+	const step = 180
+	for _, c := range []struct{ panel, want string }{
+		// east: (20 + 80) / 2 in the first bucket, then sA2's (60 + 100) / 2.
+		{"ray-gpu-utilization", strings.Join([]string{
+			"2026-03-16 00:00:00\tml/train (east)\t0.5", "2026-03-16 00:00:00\tml/train (west)\t0.4",
+			"2026-03-16 00:03:00\tml/train (east)\t0.8", "2026-03-16 00:03:00\tml/train (west)\t0.4",
+		}, "\n")},
+		// east's second bucket is sA2's 5 GiB alone, not sA's 1 GiB added.
+		{"ray-memory", strings.Join([]string{
+			"2026-03-16 00:00:00\tml/train (east)\t1073741824", "2026-03-16 00:00:00\tml/train (west)\t2147483648",
+			"2026-03-16 00:03:00\tml/train (east)\t5368709120", "2026-03-16 00:03:00\tml/train (west)\t2147483648",
+		}, "\n")},
+		{"ray-clusters", "3"},
 	} {
 		p := panel(t, d, c.panel)
 		got, err := ch.tryScoped(p.SQL, obsquery.Scope{Start: start, End: end}, step, "e1")

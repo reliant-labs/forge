@@ -9595,10 +9595,10 @@ schema ClientAppReleaseHealth:
     the range), not by a window around a promotion.
 
       * `crash_free_sessions_min` — the lowest share of a build's sessions
-        with no crash (default 0.99); also the bar for MetricKit's crash-free
-        exits (iOS), judged beside the sessions when it has min_sessions
-        exits: MetricKit's crashes carry no session, so they are what catch
-        crashes the sessions miss.
+        with no crash (default 0.99); also the bar for its crash-free process
+        exits (MetricKit on iOS, ApplicationExitInfo on Android), judged
+        beside the sessions when it has min_sessions exits: those crashes
+        carry no session, so they are what catch crashes the sessions miss.
       * `crash_free_users_min` — the lowest share of its users with no crash;
         0 (the default) judges none.
       * `min_sessions` — how many sessions a build needs to be judged, and

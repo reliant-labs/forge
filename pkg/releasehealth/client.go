@@ -13,7 +13,8 @@ package releasehealth
 //     CrashFreeSessionsMin;
 //   - crash_free_users: the share of its users with no crash is below
 //     CrashFreeUsersMin (when set and the telemetry names users);
-//   - crash_free_exits: MetricKit's share of exits that were no crash is below
+//   - crash_free_exits: the share of process exits (MetricKit on iOS,
+//     ApplicationExitInfo on Android) that were no crash is below
 //     CrashFreeSessionsMin (judged beside the sessions, each with its own
 //     min_sessions);
 //   - crash_free_drop: its crash-free rate is more than MaxDrop below the
@@ -21,7 +22,7 @@ package releasehealth
 //
 // Too few sessions is INCONCLUSIVE with ReasonLowAdoption, which unlike a
 // server's low_traffic is NOT final: adoption grows, and a later check reads
-// more of it. No session telemetry and no MetricKit exits at all is
+// more of it. No session telemetry and no process exits at all is
 // ReasonNoClientTelemetry.
 
 import (
@@ -44,10 +45,10 @@ var ClientFindings = []string{ClientCrashFreeSessions, ClientCrashFreeUsers, Cli
 // Why a client check is INCONCLUSIVE.
 const (
 	// ReasonLowAdoption: the build has fewer than MinSessions sessions (or
-	// MetricKit exits) in the range. Check again later: adoption grows.
+	// process exits) in the range. Check again later: adoption grows.
 	ReasonLowAdoption = "low_adoption"
 	// ReasonNoClientTelemetry: the app sent no session telemetry and no
-	// MetricKit exits for the build: nothing to judge it by.
+	// process exits for the build: nothing to judge it by.
 	ReasonNoClientTelemetry = "no_client_telemetry"
 	// ReasonBuildNotSeen: the build asked for has no telemetry in the range.
 	ReasonBuildNotSeen = "build_not_seen"
@@ -96,7 +97,7 @@ type ClientFigures struct {
 }
 
 // rates are the build's crash-free rates by source: from sessions, and from
-// MetricKit's exits, each with the count it is over (0 when it has none).
+// its process exits, each with the count it is over (0 when it has none).
 func (f ClientFigures) rates() (sessions, sessionsOver, exits, exitsOver float64) {
 	if f.Sessions > 0 {
 		sessionsOver = float64(f.Sessions)
@@ -131,11 +132,11 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 	switch {
 	case sessionsOver == 0 && exitsOver == 0:
 		r.Verdict, r.ReasonCode = Inconclusive, ReasonNoClientTelemetry
-		r.Reason = fmt.Sprintf("build %s sent no session telemetry (session.id) and no MetricKit exits: nothing to judge it by", build.Build)
+		r.Reason = fmt.Sprintf("build %s sent no session telemetry (session.id) and no process exits (MetricKit, ApplicationExitInfo): nothing to judge it by", build.Build)
 		return r
 	case sessionsOver < need && exitsOver < need:
 		r.Verdict, r.ReasonCode = Inconclusive, ReasonLowAdoption
-		r.Reason = fmt.Sprintf("build %s has %.0f sessions and %.0f MetricKit exits, below min_sessions %d: check again as adoption grows", build.Build, sessionsOver, exitsOver, p.MinSessions)
+		r.Reason = fmt.Sprintf("build %s has %.0f sessions and %.0f process exits, below min_sessions %d: check again as adoption grows", build.Build, sessionsOver, exitsOver, p.MinSessions)
 		return r
 	}
 	fail := func(code string, value, threshold float64, msg string) {
@@ -146,7 +147,7 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 			build.Build, clientPct(sessions), build.Sessions, clientPct(p.CrashFreeSessionsMin)))
 	}
 	if exitsOver >= need && exits < p.CrashFreeSessionsMin {
-		fail(ClientCrashFreeExits, exits, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %.0f MetricKit exits were no crash, below %s",
+		fail(ClientCrashFreeExits, exits, p.CrashFreeSessionsMin, fmt.Sprintf("build %s: %s of %.0f process exits were no crash, below %s",
 			build.Build, clientPct(exits), build.Exits, clientPct(p.CrashFreeSessionsMin)))
 	}
 	if p.CrashFreeUsersMin > 0 && build.Users >= uint64(p.MinSessions) {

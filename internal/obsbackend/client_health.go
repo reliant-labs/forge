@@ -56,7 +56,7 @@ func ClientBuilds(ctx context.Context, b Backend, req ClientBuildsRequest) (Clie
 		return res, err
 	}
 	exits, err := b.Query(ctx, QueryRequest{Narrow: n, SQL: obsquery.ClientExitsSQL(), Limit: limit})
-	res.Statements = append(res.Statements, relabel(exits.Statements, "client builds: MetricKit exits")...)
+	res.Statements = append(res.Statements, relabel(exits.Statements, "client builds: process exits")...)
 	if err != nil {
 		return res, err
 	}
@@ -68,7 +68,7 @@ func ClientBuilds(ctx context.Context, b Backend, req ClientBuildsRequest) (Clie
 	}
 	e, err := obsquery.ParseClientExits(RowsOf(Result{Rows: exits.Rows}))
 	if err != nil {
-		return res, Undetermined("reading the app's MetricKit exits per build").Cause(err)
+		return res, Undetermined("reading the app's process exits per build").Cause(err)
 	}
 	res.Builds = obsquery.MergeClientExits(res.Builds, e)
 	res.Truncated = sessions.Truncated || exits.Truncated

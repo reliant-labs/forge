@@ -117,12 +117,76 @@ object AppLog {
 `io.opentelemetry.api.logs.Severity` and `io.opentelemetry.api.common.Attributes`
 come with the agent's dependencies.
 
-**Process deaths the crash handler never sees** (the system killed the app for
-memory, an ANR, a native crash): on API 30+, read
-`ActivityManager.getHistoricalProcessExitReasons(packageName, 0, 10)` at the
-next launch, and log each `ApplicationExitInfo` you have not reported yet
-(remember the last timestamp) as an ERROR record with `error.group` =
-`exit.<reason>` and `app.exit.reason`, `app.exit.importance` as attributes.
+## Exits: ApplicationExitInfo
+
+The crash handler never sees a native crash, an ANR, or the system killing the
+app. Android records every exit of the app's process, and forge counts them
+per build as **crash-free exits**, the Android twin of MetricKit's on iOS: a
+`crash`, `crash_native`, `anr` or `initialization_failure` exit is a crash;
+the user's and the system's (`low_memory`, `user_requested`, ...) are not.
+
+```kotlin
+object AppExits {
+    private const val PREFS = "app_exits"
+
+    // At every launch, before anything else can crash: record this process's
+    // build, so the exit reported at the NEXT launch names it.
+    fun recordBuild(context: Context) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            context.getSystemService(ActivityManager::class.java)
+                .setProcessStateSummary(BuildConfig.VERSION_CODE.toString().toByteArray())
+        }
+    }
+
+    // Then report every exit not reported yet, oldest first.
+    fun report(context: Context, logger: io.opentelemetry.api.logs.Logger) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getLong("last", 0L)
+        val exits = context.getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(context.packageName, 0, 0)
+            .filter { it.timestamp > last }
+            .sortedBy { it.timestamp }
+        for (e in exits) {
+            val reason = reasonName(e.reason)
+            val crash = reason in setOf("crash", "crash_native", "anr", "initialization_failure")
+            val attributes = Attributes.builder()
+                .put("event.name", "app.exit")
+                .put("app.exit.reason", reason)
+                .put("app.exit.importance", e.importance.toLong())
+                .put("error.group", "exit.$reason")
+            e.processStateSummary?.let { attributes.put("app.exit.build", String(it)) }
+            logger.logRecordBuilder()
+                .setTimestamp(e.timestamp, TimeUnit.MILLISECONDS)
+                .setSeverity(if (crash) Severity.ERROR else Severity.INFO)  // never FATAL: not this session's crash
+                .setBody(if (crash) "process exited: $reason" else "process exited")
+                .setAllAttributes(attributes.build())
+                .emit()
+        }
+        exits.lastOrNull()?.let { prefs.edit().putLong("last", it.timestamp).apply() }
+    }
+
+    private fun reasonName(r: Int) = when (r) {
+        ApplicationExitInfo.REASON_EXIT_SELF -> "exit_self"
+        ApplicationExitInfo.REASON_SIGNALED -> "signaled"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "low_memory"
+        ApplicationExitInfo.REASON_CRASH -> "crash"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash_native"
+        ApplicationExitInfo.REASON_ANR -> "anr"
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "initialization_failure"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "user_requested"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "user_stopped"
+        else -> r.toString()   // forge reads the number too
+    }
+}
+```
+
+Log **every** exit, not only the failures: crash-free exits divides crashes by
+all of them. An exit record is an exit of the process that exited, counted
+for the build in `app.exit.build` (the reporting build when an exit predates
+`recordBuild`); it never marks the reporting session crashed and is never an
+error of the reporting build. Native crashes and ANRs are also ERROR issues,
+grouped by `error.group` (`exit.anr`, `exit.crash_native`).
 
 ## Tier 2: release health per build
 
@@ -140,9 +204,10 @@ the previous build's (`max_drop`, one point), set on the app's
 `release_health = forge.ClientAppReleaseHealth {...}`. Fewer than
 `min_sessions` (100) is INCONCLUSIVE `low_adoption`, which is **not final**:
 a Play rollout takes days, so check again, or `--wait --timeout 24h`. Gate a
-staged-rollout step in CI on its exit code. Process deaths the crash handler
-never sees (the ApplicationExitInfo records above) are ERROR issues, not
-crashes.
+staged-rollout step in CI on its exit code. The exits above are judged
+beside the sessions: crash-free exits against the same
+`crash_free_sessions_min`, once a build has `min_sessions` of them, so native
+crashes and ANRs the sessions never see still fail a build.
 
 Record each build your CI uploads, for the release ledger:
 `forge release record --env prod --version 1.4.0+412` (no `--image`;

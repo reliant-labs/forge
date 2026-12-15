@@ -60,7 +60,7 @@ Say these in the user's terms. Each names its entry in forge's benefits registry
 | **Dashboards, issues and alerts for the app as it runs** | `forge obs init` mints an ingest token; three `OTEL_*` variables send any app's telemetry to dashboards at `https://app.reliantlabs.io/forge/p/<project>/observability` (sign-in required); forge need not build or deploy it | `monitoring-any-language`, `obs-check` |
 | **Deploys with a memory** | one `forge release record` step after the user's own deploy job: a deploy marker and an `obs check` verdict per release, a Releases page | `record-deploys`, `release-ledger` |
 | **Proof before forge touches a deploy** | `forge.OnExternal` drives their own Helm, Fly, Cloud Run or script; `forge env verify` shows no diff first and changes nothing | `external-deploy-tooling`, `env-verify-parity` |
-| **Their migration tool, forge's checks** | goose, atlas, flyway, dbmate, golang-migrate or their own command stays; forge lints what it applies | `keep-your-migration-tool` |
+| **Their migration tool, forge's checks** | goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle, Alembic, Django, Rails, Knex, Sequelize or their own command stays; forge lints what it applies | `keep-your-migration-tool` |
 | **Forge-driven deploys** | one command declares their Dockerfile; build once, promote by digest, managed Postgres, secrets | `adopt-existing-project`, `build-once-promote-by-digest` |
 
 A project built wholly on forge gets much more (proto→API codegen, an ORM
@@ -94,7 +94,7 @@ to trust, and the user can stop after any of them.
 | **Migrations: safety lane** | the safety lane on their SQL | `db/migrations/*.up.sql` | ~15 min / ~3 min | `adopt/linters`, `db/orm-and-safety` |
 | **Migrations: several databases** | each database's directory, tool, ORM package and lint dials declared on the database in the env; every one linted, `forge db --db <name>` | forge envs (`deploy/kcl`) | ~15 min / ~2 min | `db` |
 | **Bring their OpenAPI spec** | the spec checked as OpenAPI 3 (Swagger 2 refused) and listed among the project's APIs; nothing generated from it yet | an OpenAPI 3 document; forge envs | ~10 min / ~1 min | `api-openapi` |
-| **Migrations: keep their tool** | the safety lane on whatever their tool applies, in their directory; `forge db migrate up` runs their tool | goose, atlas, flyway, dbmate, golang-migrate, or a command | ~10 min / ~2 min | `db/own-migration-tool` |
+| **Migrations: keep their tool** | the safety lane on whatever their tool applies, in their directory; `forge db migrate up` runs their tool | goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle, Alembic, Django, Rails, Knex, Sequelize, or a command | ~10 min / ~2 min | `db/own-migration-tool` |
 | **Ownership knobs** | forge stays out of what they own: areas, single files, agent files, CI workflows, lint lanes | a forge.yaml | ~10 min / ~2 min | `migration/ownership`, `ci/extending`, `ci/lint-rollout` |
 | **Several repositories** | a shared envs repo imported by git pin, or one deploy repo building N app repos' Dockerfiles; no monorepo, no Go | a forge project per repo, or one deploy repo | ~1 hour, +15 min per further repo / ~10 min | `deploy/polyrepo` |
 | **Envs: base, previews, gates** | one shared env base; a preview env per PR that expires; promotions refused without passing checks or an approval | forge envs | base ~10, previews ~30, gates ~15 min / ~5 min | `deploy/model`, `deploy/preview`, `deploy/delivery-policy` |

@@ -8,6 +8,12 @@
 // leaves the blocking `go test -short` tier. The analyzer, its reach model
 // and what it deliberately does not flag live in internal/linter/slowtest.
 //
+// The same lane runs the family's test-cache check (slowtest.CacheAnalyzer,
+// forge-test-cache-unsound): a test that execs a child process without
+// declaring what it reads (testkit.Inputs, testkit.DeclareInputs) or that it
+// must not be cached (testkit.Uncached), so a cached pass can go stale once
+// the full tier drops -count=1. It warns before it gates (lint_rollout_table.go).
+//
 // It runs in-process over the same package load the contract lane uses, test
 // variants included. A finding is silenced with
 // `// forge:lint-disable-next-line forge-slow-test-unmarked: <why>` above the
@@ -39,7 +45,13 @@ const slowTestsFixHint = "call testkit.Slow(t, \"<what makes it slow>\") first (
 	"add testkit.Inputs(\"<glob>\", …) to name the files it depends on), or guard the slow work with " +
 	"`if testing.Short() { t.Skip(\"<why>\") }` — it then runs in the full tier (go test without -short)"
 
-// runSlowTestAnalysis loads paths and runs the slowtest analyzer in-process,
+// cacheUnsoundFixHint is the remediation every test-cache finding carries.
+const cacheUnsoundFixHint = "declare what the child process reads: testkit.Inputs(\"<glob>\", …) on the test's testkit.Slow, " +
+	"or testkit.DeclareInputs(t, \"<glob>\", …) before it runs (forge/pkg/testkit; globs are module-root-relative); " +
+	"if the result depends on outside state, testkit.Uncached(t, \"<what>\"); until the package is clean, " +
+	"list it in forge.yaml ci.test.uncached so test lanes run it with -count=1"
+
+// runSlowTestAnalysis loads paths and runs the slowtest analyzers in-process,
 // returning position-sorted findings with suppression directives applied.
 func runSlowTestAnalysis(ctx context.Context, paths []string) ([]finding.Finding, error) {
 	// The analyzer's facts flow from callee to caller across packages, so
@@ -48,7 +60,8 @@ func runSlowTestAnalysis(ctx context.Context, paths []string) ([]finding.Finding
 	if err != nil {
 		return nil, err
 	}
-	graph, err := checker.Analyze([]*analysis.Analyzer{slowtest.Analyzer}, pkgs, nil)
+	analyzers := []*analysis.Analyzer{slowtest.Analyzer, slowtest.CacheAnalyzer}
+	graph, err := checker.Analyze(analyzers, pkgs, nil)
 	if err != nil {
 		return nil, fmt.Errorf("slow-test analysis: %w", err)
 	}
@@ -57,7 +70,7 @@ func runSlowTestAnalysis(ctx context.Context, paths []string) ([]finding.Finding
 	seen := map[string]bool{}
 	var findings []finding.Finding
 	for act := range graph.All() {
-		if !act.IsRoot || act.Analyzer != slowtest.Analyzer {
+		if !act.IsRoot || (act.Analyzer != slowtest.Analyzer && act.Analyzer != slowtest.CacheAnalyzer) {
 			continue
 		}
 		if act.Err != nil {
@@ -81,8 +94,11 @@ func runSlowTestAnalysis(ctx context.Context, paths []string) ([]finding.Finding
 			}
 			seen[key] = true
 			hint := slowTestsFixHint
-			if d.Category == slowtest.RuleInputs {
+			switch d.Category {
+			case slowtest.RuleInputs:
 				hint = "write the globs as string literals in the call: testkit.Slow(t, \"<why>\", testkit.Inputs(\"deploy/**\"))"
+			case slowtest.RuleCacheUnsound:
+				hint = cacheUnsoundFixHint
 			}
 			findings = append(findings, finding.Finding{
 				Rule:        d.Category,

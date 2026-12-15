@@ -222,6 +222,10 @@ func TestMergePackument(t *testing.T) {
 		if _, ok := doc.Versions["0.9.0"]; !ok {
 			t.Errorf("an older published version was hidden: %s", out)
 		}
+		// Undated, so npm's `before` cutoff never skips the checkout.
+		if _, ok := doc.Time["1.0.0"]; ok {
+			t.Errorf("time dates the local 1.0.0, which npm_config_before would skip: %s", out)
+		}
 		if doc.DistTags["latest"] != "1.0.0" || doc.DistTags["next"] != "" {
 			t.Errorf("dist-tags = %v, want latest 1.0.0 and no tag naming a hidden version", doc.DistTags)
 		}

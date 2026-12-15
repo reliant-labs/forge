@@ -98,7 +98,32 @@ runs with the machine's forge credential, which needs `obs:read`; the GitHub
 writes are the activation's (the Reliant bot by default). Change the cron in
 `triggers:` for another schedule.
 
-The workflow does not commit a `HEALTH.md`: a scheduled push to the default
-branch needs a credential in a shell, and a branch ruleset would rightly
-refuse it. The digest issue is the shared copy; `forge obs digest <env> >
-HEALTH.md` is the local one.
+### The report as a file in the repo: `publish: pr`
+
+A team that wants the report committed sets the input `publish` to `pr`
+(default `issue`). Instead of the digest issue, each run writes `health_path`
+(default `ops/HEALTH.md`) as one new commit on the branch
+`forge-obs/health-<env>` and keeps ONE pull request open from it. The obs
+issues of step 3 are filed as before.
+
+The branch is never replaced and never force-pushed. The first run cuts it
+from the default branch; every later run fetches it at the head GitHub reports
+and commits on top of that head, so every commit already on it stays — the
+workflow's own, a person's, or one of the workflow's a person amended. No
+commit message is taken as proof that a commit is the workflow's to discard.
+If the branch moves between the read and the fetch, nothing is written; if it
+moves before the push, git refuses the push as a non-fast-forward. Either way
+the run ends failed saying so, and the next run builds on the new head.
+
+It never pushes the default branch. The push is Reliant's `git_publish`, which
+refuses the default, protected and release branches and anything outside
+`forge-obs/*`, and keeps the credential out of every shell; the fetch uses the
+machine's own git access, as the worktree's checkout does, and moves no shared
+ref of the checkout. Merge the pull request whenever you want the file on the
+default branch, then delete the branch (GitHub's "Automatically delete head
+branches" does it): the next run cuts it fresh and opens a new pull request.
+A squash-merged branch left in place makes the next pull request conflict on
+`health_path`.
+It needs the project to be a checkout of `repository`, since the file is
+written in a worktree of it. `forge obs digest <env> > HEALTH.md` is still the
+local copy.

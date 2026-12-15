@@ -195,18 +195,15 @@ the same base as affected mode), and records the run as lane `flake-gate`.
 A test that fails one run in three is reported, and it **blocks only when the
 project opts in** with `lint.rules: {flake-check: error}` in forge.yaml; for
 everyone else the row passes with a warning. A branch that changed no test
-passes it. Quarantined tests (`forge test quarantine`) stay skipped through the
-lanes' `-skip "$(forge test quarantine skip-regex go)"`.
+passes it.
 
-For the tests that already exist, `forge test flakes confirm` reruns a red
-run's failures once and `forge test flakes --issues` files one
-`flake:suspected` issue per test that passed on the rerun (a later flake
-comments on it, reopening it if closed). Run from CI, the local record is
-empty, so add `--stale-after 7d` to a scheduled job on the default branch:
-it closes each open issue forge filed whose test no longer exists in the
-checkout, or whose newest evidence (the issue's creation, or forge's newest
-"Failed then passed on retry again" comment) is older than the age, with a
-comment saying why. `--dry-run` prints what it would close.
+## Quarantined tests run, are recorded, and do not fail the lane
+
+A test in `ci/quarantine/go/` still runs; `forge test capture` exits 0 when
+every failure was a quarantined test's, printing `QUARANTINED FAIL …` for
+each, and the row reads `PASS (1 quarantined failure)` (`quarantined_failures`
+in `--json`). Entries carry an owner and expire; `forge lint` reports overdue
+ones. Detail: `ci/gate/quarantine`.
 
 ## Selecting and recording
 
@@ -222,6 +219,14 @@ comment saying why. `--dry-run` prints what it would close.
 
 The summary ends with `head: <sha>` (`+ uncommitted changes` when dirty), so a
 pasted table names the commit it judged.
+
+## Test results: every gate run uploads them
+
+The test rows record into one run the gate begins, and the gate uploads it to
+the project's control plane as `forge test report --upload` does: in CI by
+default, anywhere with `--upload-tests`, marked with `--tests-event`. One line
+after the table and `tests_upload` in `--json` say what went up; it never fails
+the gate unless `--upload-tests=required` (exit 4). In full: `ci/gate/uploads`.
 
 ## Tiers: the gate as one CI event runs it
 
@@ -285,6 +290,7 @@ stable; new fields may be added.
   `fail` and `skip`: the rows that make the gate red.
 - `queued_ms` is how long the check, its dependencies done, waited for a heavy
   slot or the job cap; `duration_ms` is how long it ran.
+- `tests_upload`: the test runs' upload (`ci/gate/uploads`).
 - `findings` (always a list) are read from a failed check's whole log: go test
   failures, plain or `-json` (the test's log line, placed in its package; a test
   with no log line is a finding on the package directory with `line: 0`),

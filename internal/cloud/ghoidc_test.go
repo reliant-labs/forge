@@ -275,10 +275,13 @@ func TestResolveCredentialFor_NonFederatableScopeSkipsOIDC(t *testing.T) {
 
 // 4 and 5. Every refusal the job cannot get past degrades to ErrNoCredential,
 // its first line carrying the server's remedy; an older control plane says it
-// does not exchange yet.
-func TestResolveCredentialFor_RefusedExchangeIsNoCredential(t *testing.T) {
+// does not exchange yet. Judged on the *Error the client decodes, without a
+// server: the end-to-end version raced other tests' httptest servers closing
+// the idle connections of the shared http.DefaultTransport (forge#3640).
+func TestExchangeRefusalIsNoCredential(t *testing.T) {
 	t.Parallel()
 	const remedy = "install the Reliant GitHub App on acme/shop, then link it in Organization settings → GitHub"
+	ep := Endpoint{URL: "https://cp.example.com"}
 	cases := []struct {
 		code    string
 		status  int
@@ -296,9 +299,12 @@ func TestResolveCredentialFor_RefusedExchangeIsNoCredential(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.code+fmt.Sprint(tc.status), func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t)
-			f.cp.refuse, f.cp.status, f.cp.message = tc.code, tc.status, tc.message
-			_, err := f.resolve(accesstoken.ScopeTestsWrite)
+			callErr := fmt.Errorf("call %s at %s: %w", procExchangeFederatedToken, ep.URL,
+				&Error{HTTPStatus: tc.status, Code: tc.code, Message: tc.message})
+			if !exchangeDegrades(callErr) {
+				t.Fatalf("exchangeDegrades(%v) = false: the refusal must degrade", callErr)
+			}
+			err := exchangeRefusal(ep, callErr)
 			if !errors.Is(err, ErrNoCredential) {
 				t.Fatalf("want ErrNoCredential, got %v", err)
 			}

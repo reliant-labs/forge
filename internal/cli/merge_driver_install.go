@@ -3,9 +3,9 @@ package cli
 // Installing the generated-file merge driver on purpose, and checking it.
 //
 // `forge merge-driver install` is how a clone gets the driver: writing
-// commands wire it only when forge.yaml says `git: {merge_driver: auto}`, or
-// says nothing in a clone that already has forge's driver
-// (ensureGeneratedMergeDriver, forge#2232). Without it — and in a merge
+// commands wire it only when forge.yaml says `git: {merge_driver: auto}`, and
+// when it says nothing they only repair a driver a clone already has that
+// cannot run (ensureGeneratedMergeDriver, forge#2232). Without it — and in a merge
 // queue's pool checkout whose scripts set FORGE_NO_MERGE_DRIVER so a gate
 // never rewrites git config — a checkout merges with whatever driver the
 // shared config happens to name, which may be none or several pins old.
@@ -180,8 +180,10 @@ without changing anything.
 Writing commands (generate, project upgrade, scaffold, ...) do not wire a
 clone that has no forge driver: they say, once per checkout and forge
 version, when it has no usable one. A clone that already has forge's driver
-(an earlier forge wired one, or install did) is kept wired and repaired by
-them, as before v1.8. forge.yaml decides it outright:
+(an earlier forge wired one, or install did) gets it repaired by them when it
+cannot run, and no git config write while it can; once per checkout and forge
+version they say what install would still update (new routes, a newer command
+shape). forge.yaml decides it outright:
 
   git:
     merge_driver: auto     # every writing command wires and repairs it

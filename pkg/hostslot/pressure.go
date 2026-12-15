@@ -25,6 +25,13 @@ import (
 // machine reads at once, with nothing to restart. The value is
 // "<percent>[,<max wait>]", or "off".
 //
+// A second criterion of the same admission, the load ceiling (load.go),
+// holds bulk waiters while the 1-minute load average is above a factor of
+// the host's CPUs, configured apart (`forge machine slot pressure --load
+// 1.5`, its own load-ceiling file). Either one configured turns admission on;
+// a waiter is held while either is over its limit, and everything below
+// applies to both.
+//
 // What it holds back, and what never:
 //
 //   - Only the bulk lane. An express waiter (a command bounded to minutes)
@@ -42,7 +49,7 @@ import (
 //
 // The wait comes before the slot queue: a waiter held for pressure files no
 // slot ticket, so a priority waiter behind it is never stuck in the FIFO.
-// While warm (pressure above half the threshold) bulk waiters are released
+// While warm (pressure or load above half its limit) bulk waiters are released
 // one per pressureSpacing machine-wide, so a burst of them — four sibling
 // worktrees each starting a codegen — starts staggered and the pressure each
 // adds shows in avg10 before the next decides.
@@ -265,13 +272,14 @@ func cgroupPriorityWeight(root, selfCgroup string, delegated func(dir string) bo
 }
 
 // waitForPressure holds a bulk waiter while the machine's CPU pressure is
-// above the class's threshold (see the comment at the top of this file). It
-// returns how long it held, and ctx's error if ctx ended first. The setting
-// is read again on every poll, so an operator's `forge machine slot pressure
-// off` (or a new threshold or bound) reaches waiters already held.
+// above the class's threshold, or its load average above the class's load
+// ceiling (load.go; see the comment at the top of this file). It returns how
+// long it held, and ctx's error if ctx ended first. Both settings are read
+// again on every poll, so an operator's `forge machine slot pressure off`
+// (or a new threshold, ceiling or bound) reaches waiters already held.
 func waitForPressure(ctx context.Context, dir, class string, opt Options, lane string) (time.Duration, error) {
-	p := PressureFor(class, opt)
-	if !p.On() || lane != LaneBulk {
+	a := admissionFor(class, opt)
+	if !a.on() || lane != LaneBulk {
 		return 0, nil
 	}
 	if _, ok := priorityWeight(); ok {
@@ -290,23 +298,24 @@ func waitForPressure(ctx context.Context, dir, class string, opt Options, lane s
 	}
 	var lastNotice time.Time
 	for {
-		cur, ok := readCPUPressure()
+		r := readMachineBusy()
 		waited := time.Since(start)
 		if waited > 0 {
-			p = PressureFor(class, opt)
+			a = admissionFor(class, opt)
 		}
+		over, warm, judged := a.judge(r)
 		switch {
-		case !p.On():
+		case !a.on():
 			return waited, nil // turned off while this waiter was held
-		case !ok:
-			return waited, nil // no PSI: nothing to judge by
-		case waited >= p.MaxWait:
+		case !judged:
+			return waited, nil // no PSI, no load average: nothing to judge by
+		case waited >= a.maxWait():
 			if opt.Out != nil && t != nil {
-				fmt.Fprintf(opt.Out, "▶ forge: CPU pressure still %s%% after %s, the most a bulk command waits on it: queueing for a slot\n",
-					trimFloat(cur), waited.Round(time.Second))
+				fmt.Fprintf(opt.Out, "▶ forge: still %s after %s, the most a bulk command waits on it: queueing for a slot\n",
+					a.describe(r), waited.Round(time.Second))
 			}
 			return waited, nil
-		case cur <= p.Threshold && (cur < p.Threshold/2 || takePressureTurn(dir)):
+		case !over && (!warm || takePressureTurn(dir)):
 			return waited, nil
 		}
 		if t == nil {
@@ -316,7 +325,7 @@ func waitForPressure(ctx context.Context, dir, class string, opt Options, lane s
 			}
 		}
 		if opt.Out != nil && time.Since(lastNotice) >= every {
-			fmt.Fprintln(opt.Out, pressureLine(p, cur, waited))
+			fmt.Fprintln(opt.Out, pressureLine(a, r, waited))
 			lastNotice = time.Now()
 		}
 		select {
@@ -353,12 +362,12 @@ func takePressureTurn(dir string) bool {
 	return true
 }
 
-func pressureLine(p Pressure, cur float64, waited time.Duration) string {
-	return fmt.Sprintf("⏳ forge: holding a bulk heavy command while the machine's CPUs are saturated "+
-		"(CPU pressure %s%% > %s%%, %s waited, %s at most; %s). "+
+func pressureLine(a admission, r reading, waited time.Duration) string {
+	return fmt.Sprintf("⏳ forge: holding a bulk heavy command while the machine is saturated "+
+		"(%s, %s waited, %s at most; %s). "+
 		"Scoped work (the tests or lint of the packages you changed) runs in the express lane and does not wait: %s=%s. "+
 		"A whole-repo test suite or e2e run that the PR pipeline runs anyway can be left to it.",
-		trimFloat(cur), trimFloat(p.Threshold), waited.Round(time.Second), p.MaxWait, p.Source, EnvLane, LaneExpress)
+		a.describe(r), waited.Round(time.Second), a.maxWait(), a.sources(), EnvLane, LaneExpress)
 }
 
 // lookupEnvOK is lookupEnv that also says whether key is set at all.

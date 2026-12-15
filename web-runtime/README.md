@@ -227,7 +227,7 @@ await initBrowserTelemetry({
   endpoint: "/_otel",
   consoleCapture: false, // log/info/warn/debug only; console.error(err) is still an error
   replay: true,
-  replaySampleRate: 0.1, // 0..1 of SESSIONS; decided once, held in sessionStorage
+  replaySampleRate: 0.1, // 0..1 of SESSIONS; decided by the RUM session id, so its tabs agree
 });
 ```
 
@@ -319,6 +319,16 @@ false`, a 401 or 403, and any answer naming nobody (another non-2xx, a
   replaces the stored ones (last touch); `attributionTouch: "first"` keeps the
   first for good, for a marketing site attributing acquisition.
 
+  Ad click ids are a consent purpose of their own. `grantAdsConsent()` (each
+  page load, once your consent manager says yes to ad measurement) keeps the
+  visit's `gclid`, `gbraid`, `wbraid` and Meta's `fbc` (`fbclid` is turned into
+  it) under `forge.ad_clicks`, only while attribution runs and never under GPC
+  or DNT. A new click replaces the stored ids (last click). They are on no
+  event: `getAdClicks()` reads them for your own signup handoff to your server
+  (a server-side conversion upload, forge `pkg/conversions`), and
+  `withAttribution(url, { sites })` adds them with `ads=1` only to a link to this
+  host or one of `sites`. `revokeAdsConsent()` erases them.
+
   `enableAttribution({ search })` (from `/telemetry`, deprecated) raises the
   default mode to `full` and grants consent. `search` is the landing URL's
   query string kept from page load, for when a client-side navigation has
@@ -384,15 +394,27 @@ only on `unload`. The runtime's recorder works like this:
 - **Lazy rrweb.** rrweb loads in its own chunk, and only when replay runs.
 - **Batches.** Records are held and sent every 15 s (`replayFlushIntervalMs`),
   or within a second once 48 KB are held, so what is left to send
-  uncompressed when the page is left stays small.
+  uncompressed when the page is left stays small. A full snapshot is sent the
+  moment it is recorded, and a batch never splits an event.
 - **Encoding.** Each batch is encoded as OTLP/JSON (one native
   `JSON.stringify`) and gzipped with `CompressionStream`, both in a Worker
   created from a Blob URL. Under a CSP that refuses `worker-src blob:`, the
   gzip runs on the main thread in 64 KB slices that yield between them. With
   no `CompressionStream`, the JSON goes uncompressed.
 - **Leaving the page.** When the page is hidden (`visibilitychange`) or left
-  (`pagehide`), what is held is sent at once with fetch `keepalive`, in
-  requests within the browser's 64 KB keepalive budget.
+  (`pagehide`), what is held is sent at once with fetch `keepalive`, within
+  the browser's 64 KB keepalive budget, and only as whole events: an event
+  (usually a full snapshot) too big to fit uncompressed is gzipped and sent
+  whole if the page lives long enough, and nothing newer is sent ahead of it.
+  Half a snapshot plays nothing, so no part of one is sent alone.
+- **Sampling per session.** `replaySampleRate` is decided from the RUM
+  session id, so every page load and tab of one session agree, and the
+  decision is made again when the session changes. An unsampled session
+  loads no rrweb.
+- **No replay for crawlers.** A known crawler's user agent (Googlebot,
+  bingbot and the like) records no replay: Googlebot's renderer gives every
+  visit the same session id. A browser a test drives (`HeadlessChrome`,
+  `navigator.webdriver`) still records.
 - **`replayStart: "interaction"`.** Nothing is loaded or recorded until the
   person's first tap, click or key, and then only after that frame has
   painted.
@@ -408,7 +430,7 @@ HyperDX's replay player reads the result unchanged: OTLP logs on
 `rr-web.offset`/`event`/`chunk`/`total-chunks` attributes and the SDK's
 resource. The bundled recorder's safeguards are kept: a full snapshot when the
 RUM session changes, a 4 h cap per session, events split into chunks (of 16 K
-characters, so any one chunk can leave with the page in a keepalive request),
+characters, so any one chunk fits a keepalive request),
 and a per-node limit on attribute mutations.
 
 No URL leaves the browser with its query string or fragment, which is where

@@ -14,6 +14,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/buildinfo"
+	"github.com/reliant-labs/forge/internal/forgecompat"
 	"github.com/reliant-labs/forge/internal/forgedelegate"
 )
 
@@ -197,6 +198,19 @@ func TestDelegation_EscapeHatchesAndNoLoop(t *testing.T) {
 		h, _ := armDelegation(t)
 		if _, err := runCheck(t, "generate"); err != nil || h.path != "" {
 			t.Errorf("%s=1: err %v, handed over %q", allowVersionSkewEnv, err, h.path)
+		}
+	})
+	// FORGE_ALLOW_IMPORT_SKEW lifts only the [forge_projects] import-skew
+	// refusal; the pinned forge must still run. The refusal used to offer
+	// FORGE_ALLOW_VERSION_SKEW instead, which skipped the hand-off, so
+	// `reliant forge generate` ran its older embedded forge and deleted ~96
+	// generated files (reliant report 44de130b).
+	t.Run("import-skew env still hands off", func(t *testing.T) {
+		t.Setenv(forgedelegate.MarkerEnv, "")
+		t.Setenv(forgecompat.ImportSkewOverrideEnv, "1")
+		h, _ := armDelegation(t)
+		if _, err := runCheck(t, "generate"); err != nil || h.path == "" {
+			t.Errorf("%s=1 ran this forge instead of the pin: err %v", forgecompat.ImportSkewOverrideEnv, err)
 		}
 	})
 	t.Run("already delegated", func(t *testing.T) {

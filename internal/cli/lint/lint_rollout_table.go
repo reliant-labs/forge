@@ -402,9 +402,10 @@ var newRules = []rolloutGroup{
 	{IntroducedIn: "v1.15.0", Grace: &rolloutGrace{Until: "v1.16.0", Reason: "Existing migrations can add primary keys by building indexes under a table lock; allow time to split the concurrent build from the attachment"}, Rules: []string{migrationlint.RuleBlockingPrimaryKeyBuild}},
 	// forge lint: a Kubernetes inventory declaration that steps into a list
 	// it names ships nothing (kubernetes_inventory.go). Validation refuses
-	// it only where lists nest (new in v1.33.0); before that it validated,
-	// so the render keeps it and warns, and this rule is where it gates.
-	{IntroducedIn: "v1.33.0", Grace: &rolloutGrace{Until: "v1.34.0", Reason: "Before nested inventory lists, a field or list path into a declared list validated and silently shipped nothing; warn for a release so each project can declare it under the list (or remove it) before the rule gates"}, Rules: []string{ruleInventoryDeadDeclaration}},
+	// it only where lists nest; before that it validated, so the render
+	// keeps it and warns, and this rule is where it gates. It merged (#3446)
+	// after the v1.33.0 tag, so it first ships in v1.34.0 and is keyed there.
+	{IntroducedIn: "v1.34.0", Grace: &rolloutGrace{Until: "v1.35.0", Reason: "Before nested inventory lists, a field or list path into a declared list validated and silently shipped nothing; warn for a release so each project can declare it under the list (or remove it) before the rule gates"}, Rules: []string{ruleInventoryDeadDeclaration}},
 	// forge lint --runbooks (docs/proposals/runbooks.md §7): runbook pages
 	// judged against the project. The two link rules are info at any pin;
 	// the row is what lets lint.rules raise them. It merged (#3438) after the

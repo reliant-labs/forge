@@ -73,6 +73,8 @@ func TestObsCheckAttribution(t *testing.T) {
 		// want are substrings of the JSON document; stderr of stderr.
 		want   []string
 		stderr string
+		// noWait: a --wait case that must judge at once, without polling.
+		noWait bool
 	}{
 		{
 			name: "the retried promotion is judged by when it went live, not its first promoted_at",
@@ -173,10 +175,28 @@ func TestObsCheckAttribution(t *testing.T) {
 		},
 		{
 			name: "without --wait, an unshipped promotion is INCONCLUSIVE",
-			replies: map[string][]string{procHealth: {retriedPromotionReply(1)},
+			replies: map[string][]string{procHealth: {retriedPromotionReply(0.0005473453749315818)},
 				procListGatesCheck: {unshippedGates}, procGetIssueCheck: {newVersionIssue}},
 			exit: 2, verdict: "INCONCLUSIVE",
 			want: []string{`"window_not_live": "no attempt of this promotion has shipped`},
+		},
+		{
+			// forge bug 8404088e: every prod pod served the release while its
+			// promotion's gates recorded only failed attempts.
+			name: "an unshipped promotion whose release served the window is judged",
+			replies: map[string][]string{procHealth: {retriedPromotionReply(1)},
+				procListGatesCheck: {unshippedGates}, procGetIssueCheck: {newVersionIssue}},
+			exit: 1, verdict: "FAIL",
+			want: []string{`"live_by_traffic": "no attempt of this promotion records a successful apply and cluster rollout, but the release served 100.0%`},
+		},
+		{
+			// forge bug 5ab94cd2: --wait polled for an attempt nobody would
+			// start while the release already served prod.
+			name: "--wait does not wait for an attempt when the release already served the window",
+			replies: map[string][]string{procHealth: {retriedPromotionReply(1)},
+				procListGatesCheck: {unshippedGates}, procGetIssueCheck: {oldVersionIssue}},
+			args: []string{"--wait", "--timeout", "1m"}, exit: 0, verdict: "PASS", noWait: true,
+			want: []string{`"live_by_traffic"`},
 		},
 	}
 	for _, tc := range tests {
@@ -203,8 +223,11 @@ func TestObsCheckAttribution(t *testing.T) {
 			if tc.stderr != "" && !strings.Contains(stderr, tc.stderr) {
 				t.Errorf("stderr lacks %q:\n%s", tc.stderr, stderr)
 			}
-			if strings.Contains(strings.Join(tc.args, " "), "--wait") && tc.exit != 8 && h.sleeps == 0 {
+			if strings.Contains(strings.Join(tc.args, " "), "--wait") && tc.exit != 8 && !tc.noWait && h.sleeps == 0 {
 				t.Errorf("--wait on an unshipped promotion did not wait")
+			}
+			if tc.noWait && h.sleeps != 0 {
+				t.Errorf("--wait waited %d time(s) for an attempt, want none: the release already served the window", h.sleeps)
 			}
 		})
 	}

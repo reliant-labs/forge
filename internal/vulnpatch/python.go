@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/vulnscan"
 )
 
@@ -252,20 +251,20 @@ func poetryAddable(name string, decls []pyDecl) string {
 }
 
 // applyPython bumps every package of one Python manifest; bs share it.
-func applyPython(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) (cmds [][]string, edits []string, err error) {
+func applyPython(ctx context.Context, fx effects, bs []*plannedBump) (cmds [][]string, edits []string, err error) {
 	cmds = [][]string{}
 	m := bs[0].py.m
 	exec := func(dir string, argv ...string) error {
 		cmds = append(cmds, argv)
 		var out bytes.Buffer
-		err := run(ctx, vulnscan.Command{Path: argv[0], Args: argv[1:], Dir: dir, Stdout: &out, Stderr: &out})
+		err := fx.mutate(ctx, vulnscan.Command{Path: argv[0], Args: argv[1:], Dir: dir, Stdout: &out, Stderr: &out})
 		if err != nil {
 			return fmt.Errorf("%s: %v\n%s", strings.Join(argv, " "), err, Tail(out.String(), 2000))
 		}
 		return nil
 	}
 	rewrite := func(file, name, from, to string) error {
-		n, err := rewritePins(file, name, from, to)
+		n, err := rewritePins(fx, file, name, from, to)
 		if err != nil {
 			return fmt.Errorf("rewrite %s: %w", relTo(m.root, file), err)
 		}
@@ -355,7 +354,7 @@ var pinLine = regexp.MustCompile(`^(\s*)([A-Za-z0-9][A-Za-z0-9._-]*)(\s*\[[^\]]*
 // rewritePins rewrites every "name==from" pin in a requirements-format file
 // to "name==to", leaving the rest of each line (markers, hashes, comments)
 // and every other line as they are. It reports how many it rewrote.
-func rewritePins(file, name, from, to string) (int, error) {
+func rewritePins(fx effects, file, name, from, to string) (int, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return 0, err
@@ -365,7 +364,7 @@ func rewritePins(file, name, from, to string) (int, error) {
 		return 0, nil
 	}
 	// An existing file keeps its permission bits (atomicfile copies them).
-	return n, atomicfile.WriteFile(file, out, 0o644)
+	return n, fx.writeFile(file, out)
 }
 
 // editPins is rewritePins on data: the edited bytes, and how many pins it

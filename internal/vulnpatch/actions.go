@@ -15,7 +15,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/vulnscan"
 )
 
@@ -345,10 +344,10 @@ func (p *Plan) commitOfRelease(ctx context.Context, tags ActionTags, repo, relea
 }
 
 // applyActions rewrites the `uses:` lines of one file's bumps.
-func (p *Plan) applyActions(ctx context.Context, run vulnscan.Runner, bs []*plannedBump) ([][]string, []string, error) {
+func (p *Plan) applyActions(ctx context.Context, fx effects, bs []*plannedBump) ([][]string, []string, error) {
 	tags := p.actionTags
 	if tags == nil {
-		tags = LiveActions(run)
+		tags = LiveActions(fx.run)
 	}
 	edits := []string{}
 	type edit struct {
@@ -415,8 +414,7 @@ func (p *Plan) applyActions(ctx context.Context, run vulnscan.Runner, bs []*plan
 		}
 		edits = append(edits, edit)
 	}
-	// atomicfile keeps the existing file's permission bits.
-	if err := atomicfile.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+	if err := fx.writeFile(path, []byte(strings.Join(lines, "\n"))); err != nil {
 		return [][]string{}, edits, err
 	}
 	return [][]string{}, edits, nil

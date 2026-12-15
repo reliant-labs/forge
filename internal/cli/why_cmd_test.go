@@ -180,7 +180,7 @@ func TestBenefitsOutputCarriesNoReasons(t *testing.T) {
 	}
 	for k := range doc {
 		switch k {
-		case "forge_project", "benefits", "more", "next":
+		case "forge_project", "benefits", "more", "next", "stacks", "other_stacks":
 		default:
 			t.Errorf("`project benefits --json` gained key %q", k)
 		}

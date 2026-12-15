@@ -94,8 +94,23 @@ func TestHandOff_AnEmbeddedPseudoVersionAgainstATagPinIsHandedOver(t *testing.T)
 			}
 		}
 	})
-	t.Run("local build", func(t *testing.T) {
+	t.Run("local build older than the pin", func(t *testing.T) {
+		// Forge report a54f6ab9: a local build of v1.31.18 regenerated a
+		// project pinned to v1.32.0 under a warning. A checkout behind the
+		// pin is a stale binary, not the forge developer the tolerance is
+		// for: the pin runs.
 		localBuild(t, true)
+		h, installs := armDelegation(t)
+		if handed, _, err := handOffForTest(t, "generate"); err != nil || !handed || h.path == "" {
+			t.Errorf("a checkout build older than the tag pin ran generate itself: handed %v, err %v", handed, err)
+		}
+		if len(*installs) != 1 || !strings.HasSuffix((*installs)[0], "@v1.0.4") {
+			t.Errorf("built %v, want the v1.0.4 pin", *installs)
+		}
+	})
+	t.Run("local build ahead of the pin", func(t *testing.T) {
+		localBuild(t, true)
+		buildinfo.Set("v1.0.5-0.20261027041513-dd9a973c5fbf", "", "")
 		h, installs := armDelegation(t)
 		if handed, _, err := handOffForTest(t, "generate"); err != nil || handed || len(*installs) != 0 {
 			t.Errorf("a checkout build against a tag pin was handed over: handed %v, err %v, built %v", handed, err, *installs)
@@ -104,6 +119,28 @@ func TestHandOff_AnEmbeddedPseudoVersionAgainstATagPinIsHandedOver(t *testing.T)
 			t.Errorf("an artifact command under a checkout build stayed here: handed %v, err %v", handed, err)
 		}
 	})
+}
+
+// olderThanPin orders by semver, pseudo-versions before the release they
+// precede, and says nothing about a side that is not semver.
+func TestOlderThanPin(t *testing.T) {
+	for _, tc := range []struct {
+		binary, pin string
+		want        bool
+	}{
+		{"v1.31.18-0.20261209011757-e25bf6bbcdb4", "v1.32.0", true},
+		{"v1.32.0-0.20261209011757-e25bf6bbcdb4", "v1.32.0", true},
+		{"v1.32.1-0.20261209011757-e25bf6bbcdb4", "v1.32.0", false},
+		{"v1.32.0+dirty", "v1.32.0", false},
+		{"v1.33.1-0.dev", "v1.33.0", false},
+		{"v0.0.0-20261013000226-65c48bf95a17+dirty", "v0.1.44", false},
+		{"dev", "v1.32.0", false},
+		{"v1.31.0", "", false},
+	} {
+		if got := olderThanPin(tc.binary, tc.pin); got != tc.want {
+			t.Errorf("olderThanPin(%q, %q) = %v, want %v", tc.binary, tc.pin, got, tc.want)
+		}
+	}
 }
 
 // A command, subcommand or flag the pinned forge has and this one lacks still

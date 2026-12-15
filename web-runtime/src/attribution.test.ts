@@ -346,3 +346,145 @@ describe("withAttribution below the full tier", () => {
     ).toBe("https://notexample.com/");
   });
 });
+
+describe("ad click ids (the ads purpose)", () => {
+  const GCLID = "Cj0KCQiA-abc_123";
+  const FBCLID = "IwAR2xYz_09-q";
+
+  it("parses Google click ids as given and turns fbclid into Meta's fbc", async () => {
+    const { a } = await load();
+    expect(
+      a.parseAdClicks(
+        `?gclid=${GCLID}&gbraid=g1&wbraid=w1&fbclid=${FBCLID}&utm_source=x`,
+        1_700_000_000_123,
+      ),
+    ).toEqual({
+      gclid: GCLID,
+      gbraid: "g1",
+      wbraid: "w1",
+      fbc: `fb.1.1700000000123.${FBCLID}`,
+    });
+    // An explicit fbc (an app receiving the landing site's handoff) wins.
+    expect(
+      a.parseAdClicks(`?fbc=fb.1.1600000000000.abc&fbclid=${FBCLID}`, 1),
+    ).toEqual({ fbc: "fb.1.1600000000000.abc" });
+    // Malformed values are dropped.
+    expect(
+      a.parseAdClicks("?gclid=a%20b&fbc=fb.x.1.abc&fbclid=jane%40example.com"),
+    ).toEqual({});
+    expect(a.fbcFromFbclid(FBCLID, 0)).toBeUndefined();
+  });
+
+  it("keeps nothing without grantAdsConsent", async () => {
+    const { a } = await load();
+    a.captureAttribution({ search: `?gclid=${GCLID}&utm_source=ads` });
+    expect(a.getAdClicks()).toEqual({});
+    expect(storage.data.has(a.AD_CLICKS_STORAGE_KEY)).toBe(false);
+    // The campaign is captured as before, and never carries the click id.
+    expect(a.getAttribution()).toEqual(
+      expect.not.objectContaining({ gclid: expect.anything() }),
+    );
+  });
+
+  it("keeps click ids under the ads purpose, apart from the campaign and off every event", async () => {
+    const { a } = await load();
+    a.grantAdsConsent();
+    a.captureAttribution({
+      search: `?gclid=${GCLID}&fbclid=${FBCLID}&utm_source=ads`,
+    });
+    const clicks = a.getAdClicks();
+    expect(clicks.gclid).toBe(GCLID);
+    expect(clicks.fbc).toMatch(new RegExp(`^fb\\.1\\.\\d{13}\\.${FBCLID}$`));
+    expect(JSON.parse(storage.data.get(a.AD_CLICKS_STORAGE_KEY)!)).toEqual(
+      clicks,
+    );
+    expect(Object.keys(a.getAttribution())).not.toContain("gclid");
+    const props = a.takeIdentifyProps("user-1")!;
+    expect(JSON.stringify(props)).not.toContain(GCLID);
+    expect(JSON.stringify(props)).not.toContain(FBCLID);
+  });
+
+  it("captures this page's click ids when consent arrives after the start", async () => {
+    stubWindow({
+      location: {
+        search: `?gclid=${GCLID}`,
+        host: "www.example.com",
+        hostname: "www.example.com",
+        pathname: "/",
+      },
+    });
+    const { a } = await load();
+    a.captureAttribution();
+    expect(a.getAdClicks()).toEqual({});
+    a.grantAdsConsent();
+    expect(a.getAdClicks()).toEqual({ gclid: GCLID });
+  });
+
+  it("replaces click ids on a new click (last click), even with touch: first", async () => {
+    const first = await load();
+    first.a.grantAdsConsent();
+    first.a.captureAttribution({ search: `?gclid=old1`, touch: "first" });
+
+    const second = await load();
+    second.a.grantAdsConsent();
+    second.a.captureAttribution({ search: "", touch: "first" });
+    expect(second.a.getAdClicks()).toEqual({ gclid: "old1" });
+
+    const third = await load();
+    third.a.grantAdsConsent();
+    third.a.captureAttribution({ search: `?wbraid=new2`, touch: "first" });
+    expect(third.a.getAdClicks()).toEqual({ wbraid: "new2" });
+  });
+
+  it("is never in effect under GPC or DNT", async () => {
+    vi.stubGlobal("navigator", { globalPrivacyControl: true, userAgent: "" });
+    const { a } = await load();
+    a.grantAdsConsent();
+    a.captureAttribution({ search: `?gclid=${GCLID}` });
+    expect(a.adsConsentGranted()).toBe(false);
+    expect(a.getAdClicks()).toEqual({});
+    expect(storage.data.has(a.AD_CLICKS_STORAGE_KEY)).toBe(false);
+  });
+
+  it("revokeAdsConsent erases the click ids and keeps the campaign", async () => {
+    const { a } = await load();
+    a.grantAdsConsent();
+    a.captureAttribution({ search: `?gclid=${GCLID}&utm_source=ads` });
+    storage.data.set("other", "kept");
+    (storage as unknown as { removeItem: (k: string) => void }).removeItem = (
+      k: string,
+    ) => void storage.data.delete(k);
+    a.revokeAdsConsent();
+    expect(a.getAdClicks()).toEqual({});
+    expect(storage.data.has(a.AD_CLICKS_STORAGE_KEY)).toBe(false);
+    expect(a.getAttribution().utm_source).toBe("ads");
+    a.captureAttribution({ search: `?gclid=${GCLID}` });
+    expect(storage.data.has(a.AD_CLICKS_STORAGE_KEY)).toBe(false);
+  });
+
+  it("hands click ids with ads=1 only to a first-party link", async () => {
+    stubWindow({
+      location: {
+        search: "",
+        host: "www.example.com",
+        hostname: "www.example.com",
+        pathname: "/",
+      },
+    });
+    const { a } = await load();
+    a.grantAdsConsent();
+    a.captureAttribution({ search: `?rid=${RID}&gclid=${GCLID}` });
+
+    const app = new URL(
+      a.withAttribution("https://app.example.com/", { sites: ["example.com"] }),
+    );
+    expect(app.searchParams.get("gclid")).toBe(GCLID);
+    expect(app.searchParams.get("ads")).toBe("1");
+    expect(app.searchParams.get("rid")).toBe(RID);
+
+    const other = new URL(a.withAttribution("https://partner.test/"));
+    expect(other.searchParams.has("gclid")).toBe(false);
+    expect(other.searchParams.has("ads")).toBe(false);
+    expect(other.searchParams.get("rid")).toBe(RID);
+  });
+});

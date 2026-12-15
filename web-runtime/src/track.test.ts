@@ -24,6 +24,7 @@ import {
   type TelemetrySink,
 } from "./track.js";
 import {
+  AD_CLICKS_STORAGE_KEY,
   ATTRIBUTION_STORAGE_KEY,
   IDENTIFIED_USER_STORAGE_KEY,
   VISITOR_ID_STORAGE_KEY,
@@ -450,6 +451,7 @@ describe("eraseAnalyticsDeviceState", () => {
     });
     for (const key of [
       ATTRIBUTION_STORAGE_KEY,
+      AD_CLICKS_STORAGE_KEY,
       VISITOR_ID_STORAGE_KEY,
       IDENTIFIED_USER_STORAGE_KEY,
       AUTH_SEEN_STORAGE_KEY,

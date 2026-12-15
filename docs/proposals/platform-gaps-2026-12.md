@@ -29,7 +29,7 @@ Published in the docs as `hosting/reliability` (reliant repo):
 - **Region:** Google Cloud `us-central1` for everything; database instances
   spread across zones a and b; backups in a regional bucket.
 - **Other regions and clouds on request** (EU, other US regions, AWS, Azure,
-  Google Cloud elsewhere), "typically a couple of weeks from request". The
+  Google Cloud elsewhere), "typically two weeks from request". The
   architecture already supports it: an env binds workloads to a target, and
   the control plane deploys to connected clusters. Work per new location:
   a tenant cluster, a backup bucket in-region, a static origin in-region, the

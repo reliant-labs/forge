@@ -123,7 +123,7 @@ func TestStartRouterCommandsParse(t *testing.T) {
 // TestStartRouterNamesShippedSkills checks the skills named bare in prose
 // (`frontend/design`), which the command parse above does not see.
 func TestStartRouterNamesShippedSkills(t *testing.T) {
-	for _, name := range []string{"frontend/design", "frontend/serving", "migration", "deploy/static-site", "deploy/hosting", "compare"} {
+	for _, name := range []string{"frontend/design", "frontend/serving", "migration/port-go", "deploy/static-site", "deploy/hosting", "compare"} {
 		if !strings.Contains(startRouter, name) {
 			t.Errorf("router no longer names %q: drop it from this list", name)
 		}

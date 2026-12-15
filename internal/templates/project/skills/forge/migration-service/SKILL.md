@@ -5,7 +5,7 @@ description: Migrate a server-shaped project to forge — services, operators, w
 
 # Migrate a Server-Shaped Project
 
-Use this skill when the existing project is network-facing: HTTP/gRPC servers, background workers, webhook receivers, k8s deployments. For CLI / library shapes see `migration-cli`. For prerequisites and the overall flow see `migration`.
+Use this skill when the existing project is network-facing: HTTP/gRPC servers, background workers, webhook receivers, k8s deployments. For CLI / library shapes see `migration-cli`. For prerequisites and the overall flow see `migration/port-go`.
 
 ## Scaffold
 
@@ -33,7 +33,7 @@ Run `forge generate && go build ./...` after each. Hyphens are OK: forge stores 
 
 ## Services whose handlers already exist: `// forge:unmanaged`
 
-Adopting forge **in place** on a server that already has its protos and handlers (see `migration`, "Adopting in place")? Before the first `forge generate`, put `// forge:unmanaged` above every `service X {` whose handlers live outside `internal/handlers/`. Generate then scaffolds nothing for those services (no stubs, mocks, mounts, compose entries or subcommands) while buf still generates their code, and `forge project audit` lists them as the adoption ledger.
+Adopting forge **in place** on a server that already has its protos and handlers (see `migration/port-go`, "Adopting in place")? Before the first `forge generate`, put `// forge:unmanaged` above every `service X {` whose handlers live outside `internal/handlers/`. Generate then scaffolds nothing for those services (no stubs, mocks, mounts, compose entries or subcommands) while buf still generates their code, and `forge project audit` lists them as the adoption ledger.
 
 Your existing server keeps mounting them by hand. Port them one per PR:
 
@@ -46,7 +46,7 @@ The boot-time completeness gate (`RequireComplete`) checks only the forge-manage
 
 ## Cross-cutting concerns are code + libraries, not packs
 
-Auth, audit logging, API keys, and frontend components are owned scaffold you edit or thin code over a `forge/pkg/*` library — there is nothing to `install`. The parent **`migration`** skill covers each (which file owns it, which library backs it, how the interceptors compose) and applies unchanged here.
+Auth, audit logging, API keys, and frontend components are owned scaffold you edit or thin code over a `forge/pkg/*` library — there is nothing to `install`. The **`migration/port-go`** skill covers each (which file owns it, which library backs it, how the interceptors compose) and applies unchanged here.
 
 One rule is specific to server-shaped projects:
 

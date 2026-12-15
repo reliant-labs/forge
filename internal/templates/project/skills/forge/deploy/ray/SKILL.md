@@ -40,7 +40,11 @@ the Ray CRDs; Kueue also picks them up later, when they appear).
 
 `forge ml discover` (`ml/discover`) adopts a running KubeRay. Where RayJobs or
 RayClusters exist and no operator runs, finding `ray-operator-missing` proposes
-the Install above, commented out, with a reason naming the finding.
+the Install above, commented out, with a reason naming the finding. Either way
+its proposal also writes the operator's `forge.Telemetry` below (an adopted
+operator's own selector) in `ml_telemetry`, and the RayJob and RayCluster
+objects below in `ml_inventory_objects` (Kueue's beside them where Kueue runs),
+each commented out with a suggested Install.
 
 ## The template
 
@@ -200,7 +204,5 @@ an inventory to it.
 
 - RayService templates and serving views; Ray's own metrics (the dashboard's
   Prometheus endpoint) and the Ray dashboard in Reliant.
-- `forge ml discover` writing the inventory objects or the operator's
-  `forge.Telemetry`.
 - Steps, losses and checkpoints of a Ray run: the training SDK
   (`reliant_forge.train`) reports a TrainJob's ranks, not a Ray Train worker's.

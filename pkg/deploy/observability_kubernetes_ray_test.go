@@ -11,26 +11,12 @@ import (
 )
 
 // rayObjects are the objects a Ray run is derived from (RayJobs, and the
-// RayClusters they create or that run alone), with the fields the skill
-// deploy/ray documents for them, plus Kueue's Workloads as the training set
-// declares them (a cluster where Kueue admits RayJobs). They are data: the
-// schema knows nothing about Ray.
+// RayClusters they create or that run alone), as the skill deploy/ray
+// declares them (internal/mldiscover TestedInventory), plus Kueue's
+// Workloads as the training set declares them (a cluster where Kueue admits
+// RayJobs). They are data: the schema knows nothing about Ray.
 func rayObjects() []InventoryObject {
-	owners := InventoryList{Path: "metadata.ownerReferences", Fields: []string{"apiVersion", "kind", "name", "uid"}, Max: 4}
-	return []InventoryObject{
-		trainingObjects()[0], // Kueue's workloads
-		{Group: "ray.io", Resource: "rayjobs", Mode: "watch",
-			Fields: []string{"spec.suspend", "spec.backoffLimit", "spec.shutdownAfterJobFinishes", "spec.submissionMode",
-				"status.jobStatus", "status.jobDeploymentStatus", "status.reason", "status.rayClusterName", "status.jobId",
-				"status.startTime", "status.endTime", "status.failed", "status.succeeded"},
-			Labels: []string{"kueue.x-k8s.io/queue-name"}},
-		{Group: "ray.io", Resource: "rayclusters", Mode: "watch",
-			Fields: []string{"spec.rayVersion", "spec.suspend", "status.reason",
-				"status.desiredWorkerReplicas", "status.readyWorkerReplicas", "status.availableWorkerReplicas",
-				"status.desiredCPU", "status.desiredGPU", "status.desiredMemory"},
-			Labels: []string{"kueue.x-k8s.io/queue-name", "ray.io/originated-from-crd"},
-			Lists:  []InventoryList{owners, {Path: "spec.workerGroupSpecs", Fields: []string{"groupName", "replicas", "minReplicas", "maxReplicas"}, Max: 4}}},
-	}
+	return testedObjects("workloads", "rayjobs", "rayclusters")
 }
 
 func rayInventorySpec() ObservabilityAgentSpec {

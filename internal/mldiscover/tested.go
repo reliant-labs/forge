@@ -24,6 +24,18 @@ type TestedChart struct {
 	Values string
 	// Note says what the row's values do and what it brings with it.
 	Note string
+	// Metrics is the scrape of the add-on's own metrics endpoint, which
+	// the tested values turn on (nil for none).
+	Metrics *TestedMetrics
+}
+
+// TestedMetrics is how a forge.Telemetry scrapes an add-on: the pods by
+// Selector (a found workload's own selector wins), Port, and Allow, the
+// forge.MetricsScrape allow pattern (one anchored RE2).
+type TestedMetrics struct {
+	Selector map[string]string
+	Port     int32
+	Allow    string
 }
 
 // TestedCharts is the tested-version table, one row per add-on.
@@ -48,6 +60,10 @@ var TestedCharts = []TestedChart{
 		Version: "1.8.0", Namespace: "kuberay-system",
 		Values: `{webhooks = {enabled = False}, metrics = {enabled = True, serviceMonitor = {enabled = False}}}`,
 		Note:   "webhooks off (they would need cert-manager); operator metrics on :8080 with no ServiceMonitor (forge scrapes it through a forge.Telemetry)",
+		Metrics: &TestedMetrics{
+			Selector: map[string]string{"app.kubernetes.io/name": "kuberay-operator"},
+			Port:     8080, Allow: "kuberay_.*",
+		},
 	},
 }
 

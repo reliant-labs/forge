@@ -122,10 +122,15 @@ _manifests = [
 
 - **GPU workers:** a `-gpu` image and `nvidia.com/gpu` in the worker
   container's requests and limits; Kueue counts them against the ClusterQueue.
-- **Kueue's rules for a queued RayJob:** `shutdownAfterJobFinishes = True`, no
-  `clusterSelector` (a RayJob on an existing cluster is not queued), and the
-  worker groups' sizes fixed (`replicas = minReplicas = maxReplicas`; in-tree
-  autoscaling is not admitted). Kueue suspends the RayJob until it is admitted.
+- **Kueue's rules for a queued RayJob** (its `vrayjob.kb.io` webhook refuses
+  the rest): `shutdownAfterJobFinishes = True`, no `clusterSelector` (a RayJob
+  on an existing cluster is not queued), and the worker groups' sizes fixed
+  (`replicas = minReplicas = maxReplicas`). In-tree autoscaling is admitted
+  only as an elastic job: Kueue's `ElasticJobsViaWorkloadSlices` feature gate
+  on and the annotation `kueue.x-k8s.io/elastic-job: "true"`. Kueue suspends
+  the RayJob until it is admitted; its one Workload (pod sets `head`, each
+  worker group, and `submitter`, whose pod counts against quota too) covers
+  every retry.
 - **A long-lived cluster:** a `RayCluster` object with the same `headGroupSpec`
   and `workerGroupSpecs` (and the queue label, to queue it). Reliant shows it as
   a run until it is deleted. RayServices are serving, not training: they are

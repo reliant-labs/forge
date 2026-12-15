@@ -12,12 +12,13 @@
 // exception.message, exception.stacktrace and code.function.name, in the
 // active trace, which is what Reliant groups into issues.
 //
-// relay is YOUR RELAY's base URL, never the ingest edge: the ingest token is a
-// server-side secret and must not ship in an APK. The relay holds it, and also
-// makes the agent's crash records (app.crash, no severity) issues (forge skill
-// load observability/instrument: "the relay"). environment is the forge env
-// name given to `forge obs init`. service.version is versionName+versionCode
-// (1.4.0+412: one release per build).
+// relay is the base URL the app exports to: on Reliant Cloud the endpoint
+// `forge obs client-key <env> <app>` prints (a publishable app key), elsewhere
+// YOUR RELAY. Never the ingest token: it is a server-side secret and must not
+// ship in an APK (forge skill load observability/instrument). forge counts the
+// agent's crash records (app.crash, no severity) as crashes and issues.
+// environment is the forge env name given to `forge obs init`. service.version
+// is versionName+versionCode (1.4.0+412: one release per build).
 package observability
 
 import android.app.Application

@@ -11,10 +11,12 @@
 // Every setting is read from the environment first, then from the app's
 // Info.plist (set them per configuration through build settings):
 //
-//   OTEL_EXPORTER_OTLP_ENDPOINT  an app: YOUR RELAY, never the ingest edge. The
-//                                ingest token is a server-side secret and must
-//                                not ship in an app (forge skill load
-//                                observability/instrument: "the relay").
+//   OTEL_EXPORTER_OTLP_ENDPOINT  an app on Reliant Cloud: the endpoint
+//                                `forge obs client-key <env> <app>` prints (a
+//                                publishable app key); elsewhere YOUR RELAY.
+//                                Never the ingest token: it is a server-side
+//                                secret and must not ship in an app (forge
+//                                skill load observability/instrument).
 //   DEPLOYMENT_ENVIRONMENT       the forge env name given to `forge obs init`
 //   OTEL_SERVICE_NAME            defaults to "@@SERVICE@@"
 //   OTEL_RESOURCE_ATTRIBUTES     read too, as `forge obs init` prints it

@@ -58,7 +58,7 @@ var langs = []Lang{
 		Path:     "Telemetry.kt",
 		Install:  `in the app module's build.gradle.kts: implementation(platform("io.opentelemetry.android:opentelemetry-android-bom:1.9.0-alpha")) and implementation("io.opentelemetry.android:android-agent") (1.9.0 needs compileSdk 37)`,
 		Use:      "first in Application.onCreate: Telemetry.start(this, relay = BuildConfig.OTEL_RELAY_URL, environment = BuildConfig.DEPLOY_ENV); report caught errors with Telemetry.error(\"message\", e, group = \"area.failure\")",
-		Then:     "give it your relay's URL and the env name (BuildConfig fields per build type); the relay, an OpenTelemetry Collector you run, holds the ingest token, which never ships in an APK (forge skill load observability/instrument)",
+		Then:     "give it the env name and the base URL it exports to (BuildConfig fields per build type): on Reliant Cloud the endpoint `forge obs client-key <env> <app>` prints (a publishable app key, forge.ClientApp), else your relay, an OpenTelemetry Collector you run that holds the ingest token; the token never ships in an APK (forge skill load observability/instrument)",
 		template: "snippets/android/Telemetry.kt.tmpl",
 	},
 	{
@@ -116,7 +116,7 @@ var langs = []Lang{
 		Path:     "Telemetry.swift",
 		Install:  "Swift packages (Xcode 16+): OpenTelemetryApi and OpenTelemetrySdk from github.com/open-telemetry/opentelemetry-swift-core, OpenTelemetryProtocolExporterHTTP from github.com/open-telemetry/opentelemetry-swift (2.6.0; add ResourceExtension too for device and OS attributes)",
 		Use:      `add {file} to the app target; call Telemetry.start() first at launch and Telemetry.flush() when the app goes to the background; report caught errors with AppLog.error("message", error, group: "area.failure")`,
-		Then:     "set OTEL_EXPORTER_OTLP_ENDPOINT to your relay and DEPLOYMENT_ENVIRONMENT to the env name in Info.plist; the relay, an OpenTelemetry Collector you run, holds the ingest token, which never ships in an app (forge skill load observability/instrument)",
+		Then:     "set DEPLOYMENT_ENVIRONMENT to the env name and OTEL_EXPORTER_OTLP_ENDPOINT in Info.plist: on Reliant Cloud to the endpoint `forge obs client-key <env> <app>` prints (a publishable app key, forge.ClientApp), else to your relay, an OpenTelemetry Collector you run that holds the ingest token; the token never ships in an app (forge skill load observability/instrument)",
 		template: "snippets/swift/Telemetry.swift.tmpl",
 	},
 }

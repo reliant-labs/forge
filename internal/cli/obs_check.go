@@ -45,7 +45,7 @@ const schemaObsCheck = "forge.obs.check/v1"
 var obsCheckSchema = obsout.Schema{
 	Name: schemaObsCheck,
 	Fields: []string{
-		"scope", "scope.env", "scope.backend", "scope.env_id", "scope.from", "scope.to",
+		"scope", "scope.env", "scope.backend", "scope.env_id", "scope.source", "scope.from", "scope.to",
 		"query_mode", "verdict", "reason", "reason_code", "retry_at",
 		"subject", "subject.promotion_id", "subject.release", "subject.git_commit", "subject.promoted_at", "subject.previous_release", "subject.live_at",
 		"windows", "windows.before", "windows.before.from", "windows.before.to", "windows.after", "windows.after.from", "windows.after.to", "windows.after_complete",
@@ -311,7 +311,7 @@ site_audit in not_evaluated, which changes nothing else.
 	f.StringVar(&o.release, "release", "", "judge the promotion of this release version (default: the env's current one)")
 	f.StringVar(&o.promotion, "promotion", "", "judge this promotion id")
 	f.DurationVar(&o.window, "window", 0, "width of each window (default: the env's release_health.window, 15m; max 6h)")
-	f.StringVar(&o.since, "since", "", "local env only: when the release started, as a duration ago (20m) or an RFC 3339 time (default: the start of the last env up)")
+	f.StringVar(&o.since, "since", "", "a local env, or one read from its own Prometheus (observability.read): when the release started, as a duration ago (20m) or an RFC 3339 time (default: the start of the last env up, or the env's promotion)")
 	f.BoolVar(&o.wait, "wait", false, "poll until the after window has finished")
 	f.DurationVar(&o.timeout, "timeout", 30*time.Minute, "with --wait: give up (exit 8) after this long")
 	f.DurationVar(&o.earlyPass, "early-pass", 0, "with --wait: PASS before the after window finishes, once at least this much of it is observed with the new version serving all traffic, enough requests, and nothing found (no finding of any policy, issue, alert or restart); 0 waits for the whole window")
@@ -380,10 +380,11 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	if !ok {
 		return bad(obsbackend.Undetermined("the %s backend cannot judge release health", b.Info().Backend))
 	}
-	if b.Info().Backend == obsbackend.BackendLocal {
-		// A local env is judged here, by the policy it declares
-		// (release_health), as a control plane judges a promotion by the
-		// policy its release recorded. A control plane reads its own.
+	if be := b.Info().Backend; be == obsbackend.BackendLocal || be == obsbackend.BackendPrometheus {
+		// A local env, or one read from its own Prometheus, is judged here,
+		// by the policy it declares (release_health), as a control plane
+		// judges a promotion by the policy its release recorded. A control
+		// plane reads its own.
 		opts.Shape = common.facts.ReleaseHealth
 	}
 	req := obsbackend.HealthRequest{PromotionID: o.promotion, Release: o.release, Options: opts}
@@ -392,6 +393,16 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 			return explainLocalCheck(ctx, d, b, env, o, opts, &doc)
 		}
 		if req.PromotedAt, err = localPromotedAt(d.Now(), env, o); err != nil {
+			return bad(err)
+		}
+	}
+	if b.Info().Backend == obsbackend.BackendPrometheus && o.since != "" {
+		// A machine that did not deploy (a CI job) may hold no ledger of the
+		// env: --since names the instant, --release the version it judges.
+		if o.promotion != "" {
+			return bad(obsbackend.Wrong("--since names the instant to judge from; --promotion picks one from the ledger: use one"))
+		}
+		if req.PromotedAt, err = sinceInstant(d.Now(), o.since); err != nil {
 			return bad(err)
 		}
 	}
@@ -803,17 +814,7 @@ func localPromotedAt(now time.Time, env string, o obsCheckOpts) (time.Time, erro
 		return time.Time{}, obsbackend.Wrong("a local env has no promotions to pick by --release or --promotion; use --since")
 	}
 	if o.since != "" {
-		if dur, err := time.ParseDuration(o.since); err == nil {
-			if dur <= 0 {
-				return time.Time{}, obsbackend.Wrong("--since must be positive")
-			}
-			return now.Add(-dur).UTC(), nil
-		}
-		t, err := time.Parse(time.RFC3339, o.since)
-		if err != nil {
-			return time.Time{}, obsbackend.Wrong("--since %q is neither a duration (20m) nor an RFC 3339 time", o.since)
-		}
-		return t.UTC(), nil
+		return sinceInstant(now, o.since)
 	}
 	t, ok, err := obsLocalSessionStart(env)
 	if err != nil {
@@ -823,6 +824,21 @@ func localPromotedAt(now time.Time, env string, o obsCheckOpts) (time.Time, erro
 	if !ok {
 		return time.Time{}, obsbackend.Undetermined("no `forge env up %s` is recorded on this machine, so there is no release to judge from", env).
 			With(obsbackend.Cmd("forge", "obs", "check", env, "--since", "20m"))
+	}
+	return t.UTC(), nil
+}
+
+// sinceInstant reads --since: a duration ago (20m) or an RFC 3339 time.
+func sinceInstant(now time.Time, since string) (time.Time, error) {
+	if dur, err := time.ParseDuration(since); err == nil {
+		if dur <= 0 {
+			return time.Time{}, obsbackend.Wrong("--since must be positive")
+		}
+		return now.Add(-dur).UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, since)
+	if err != nil {
+		return time.Time{}, obsbackend.Wrong("--since %q is neither a duration (20m) nor an RFC 3339 time", since)
 	}
 	return t.UTC(), nil
 }
@@ -889,7 +905,7 @@ func subjectName(r releasehealth.Report) string {
 // were diffed from ("" when none were read), for their suggestions.
 func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbackend.HealthResult, o obsCheckOpts, base string) {
 	r := res.Report
-	doc.Scope = obsout.Scope{Env: env, Backend: info.Backend, EnvID: info.EnvID, From: r.Before.From, To: r.After.To}
+	doc.Scope = obsout.Scope{Env: env, Backend: info.Backend, EnvID: info.EnvID, Source: info.Source, From: r.Before.From, To: r.After.To}
 	doc.Verdict = string(r.Verdict)
 	if r.Verdict == releasehealth.Inconclusive {
 		doc.Reason = releasehealth.InconclusiveWhy(r)
@@ -1023,6 +1039,9 @@ func writeCheckGate(path, env string, doc obsCheckDoc, verr error, started, fini
 	status := release.GateStatusError
 	summary := "could not look: " + checkErrText(verr)
 	details := map[string]any{"env": env, "backend": doc.Scope.Backend}
+	if doc.Scope.Source != "" {
+		details["source"] = doc.Scope.Source
+	}
 	if doc.Verdict != "" {
 		details["verdict"], details["findings"] = doc.Verdict, len(doc.Findings)
 		if doc.Subject != nil {
@@ -1079,6 +1098,9 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 			doc.Windows.After.From.Format(time.RFC3339), doc.Windows.After.To.Format(time.RFC3339),
 			map[bool]string{true: "", false: "  (still open)"}[doc.Windows.AfterComplete])
 	}
+	if doc.Scope.Source != "" {
+		fmt.Fprintln(w, sourceLine(doc))
+	}
 	if doc.EarlyPass != "" {
 		fmt.Fprintf(w, "early pass (--early-pass): %s\n", doc.EarlyPass)
 	}
@@ -1095,6 +1117,9 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 			name := s.Service
 			if s.Signal == releasehealth.SignalIngress || s.Signal == releasehealth.SignalBrowser {
 				name += " (" + s.Signal + ")" // judged without server spans of its own
+			}
+			if s.TimeOnly {
+				name += " (time-only)" // every version's traffic: no version label
 			}
 			rows[i] = []string{name,
 				fmt.Sprintf("%d -> %d", s.Before.Requests, s.After.Requests),
@@ -1184,6 +1209,35 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 			fmt.Fprintf(w, "threshold %s=%s (from this call)\n", th.Name, th.Value)
 		}
 	}
+}
+
+// sourceLine says, for an env read from a declared source, what that source
+// judged and what it could not: "source prometheus prom.example.com:9090:
+// judged error_rate, latency, alert_firing, inference_*; not evaluated:
+// new_issue, regressed_issue, ...".
+func sourceLine(doc obsCheckDoc) string {
+	notEvaluated := map[string]bool{}
+	var not []string
+	for _, e := range doc.NotEvaluated {
+		if c := releasehealth.NotEvaluatedCode(e); c != "" && !notEvaluated[c] {
+			notEvaluated[c] = true
+			not = append(not, c)
+		}
+	}
+	var judged []string
+	for _, c := range []string{release.HealthErrorRate, release.HealthLatency, release.HealthAlertFiring, release.HealthWorkloadRestarts} {
+		if !notEvaluated[c] {
+			judged = append(judged, c)
+		}
+	}
+	if len(doc.Inference) > 0 {
+		judged = append(judged, "inference_*")
+	}
+	line := "source " + doc.Scope.Source + ": judged " + strings.Join(judged, ", ")
+	if len(not) > 0 {
+		line += "; not evaluated: " + strings.Join(not, ", ")
+	}
+	return line
 }
 
 // alertSubject names what an alert is about, from its namespace/name labels.

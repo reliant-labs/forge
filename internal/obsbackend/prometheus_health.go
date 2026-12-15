@@ -68,6 +68,12 @@ var prometheusUnanswered = map[string]string{
 	release.HealthBrowserErrors:         "the prometheus source holds no browser telemetry",
 	release.HealthBrowserFailedRequests: "the prometheus source holds no browser telemetry",
 	release.HealthBrowserPageLoad:       "the prometheus source holds no browser telemetry",
+	release.HealthAIErrorRate:           "the prometheus source holds no spans",
+	release.HealthAILatency:             "the prometheus source holds no spans",
+	release.HealthAIToolErrors:          "the prometheus source holds no spans",
+	release.HealthAICost:                "the prometheus source holds no spans",
+	release.HealthAIScore:               "the prometheus source holds no scores",
+	release.HealthAIFeedback:            "the prometheus source holds no scores",
 }
 
 // prometheusNoLogs are Evaluate's own not_evaluated entries: issues are not

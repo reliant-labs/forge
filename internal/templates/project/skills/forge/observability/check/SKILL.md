@@ -58,3 +58,5 @@ An INCONCLUSIVE document carries `reason` (a sentence) and `reason_code`, one of
 **The control plane records its own verdict** of every promotion, and that stored verdict, not the CLI's exit code, is what the promotion health gate reads (`observability/release-health`, The stored verdict).
 
 The other `forge obs` verbs, backends and the JSON contract: `observability/query`. How each finding is judged in depth: `observability/release-health`.
+
+An env deployed to your own cluster is judged from your own Prometheus (`forge.Observability.read`, `--backend prometheus`): `observability/self-hosted-read`.

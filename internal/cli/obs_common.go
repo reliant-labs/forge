@@ -40,6 +40,9 @@ type obsDeps struct {
 	Local func(env string) obsbackend.Backend
 	// Cloud builds the backend over the env's control plane.
 	Cloud func(ctx context.Context, env string) (obsbackend.Cloud, error)
+	// Prometheus builds the backend over env's declared Prometheus-compatible
+	// read source (Observability.read.prometheus), from its facts.
+	Prometheus func(ctx context.Context, env string, f obsbackend.Facts) (obsbackend.Backend, error)
 	// HostedDev builds the cloud backend of a local env whose telemetry
 	// `forge env up` sent to the hosted store, from its record.
 	HostedDev func(ctx context.Context, env string, rec devtelemetry.Record) (obsbackend.Cloud, error)
@@ -121,6 +124,7 @@ func defaultObsDeps(cmd *cobra.Command) obsDeps {
 			return obsbackend.Local{Env: env, Runner: obsbackend.DockerRunner{Exec: localClickstackExec(env), Env: env}, Ledger: openObsLedger, Declared: declaredMetricSchemas}
 		},
 		Cloud:           openObsCloud,
+		Prometheus:      openObsPrometheus,
 		HostedDev:       openObsHostedDev,
 		InstanceRecords: machineInstanceRecords,
 		Release:         liveReleaseAt,
@@ -156,6 +160,9 @@ func overrideObsDeps(d *obsDeps, o *obsDeps) {
 	}
 	if o.HostedDev != nil {
 		d.HostedDev = o.HostedDev
+	}
+	if o.Prometheus != nil {
+		d.Prometheus = o.Prometheus
 	}
 	if o.InstanceRecords != nil {
 		d.InstanceRecords = o.InstanceRecords
@@ -331,7 +338,11 @@ func (c *obsCommon) open(ctx context.Context, d obsDeps, env, _ string) (obsback
 		return nil, dec, err
 	}
 	if dec.Backend == obsbackend.BackendPrometheus {
-		return nil, dec, obsbackend.Undetermined("env %s declares observability.read.prometheus (%s), which this forge does not read yet", env, facts.Read.Host())
+		if d.Prometheus == nil {
+			return nil, dec, obsbackend.Undetermined("env %s declares observability.read.prometheus (%s), which this caller cannot read", env, facts.Read.Host())
+		}
+		b, err := d.Prometheus(ctx, env, facts)
+		return b, dec, err
 	}
 	if dec.Backend == obsbackend.BackendLocal {
 		b := d.Local(env)

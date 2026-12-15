@@ -140,6 +140,8 @@ type AIReader interface {
 // findings by. A backend that implements it is read through it rather than
 // through pkg/obsquery's ClickHouse panels; only the prometheus backend does.
 // note, when set, says why there are none.
+//
+//forge:contract
 type InferenceReader interface {
 	InferenceHealth(ctx context.Context, r releasehealth.Report) (hs []releasehealth.InferenceHealth, note string)
 }

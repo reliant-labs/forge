@@ -65,6 +65,9 @@ type Facts struct {
 	// Read is Observability.read: a store the env's operators run that
 	// `forge obs` queries directly; nil when none is declared.
 	Read *ReadSource
+	// Namespaces are the namespaces the env's cluster workloads run in,
+	// sorted: where a read source's workload restarts are read.
+	Namespaces []string
 }
 
 // Destination is Observability.destination.

@@ -45,7 +45,9 @@ type Prometheus struct {
 }
 
 // Info implements Backend.
-func (p Prometheus) Info() Info { return Info{Env: p.Env, Backend: BackendPrometheus} }
+func (p Prometheus) Info() Info {
+	return Info{Env: p.Env, Backend: BackendPrometheus, Source: BackendPrometheus + " " + p.Client.Host()}
+}
 
 // holdsNo is the refusal of a read that needs a signal a Prometheus does not
 // hold.

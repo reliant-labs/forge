@@ -229,6 +229,24 @@ func TestObsTargetCachePreservesClusterLocation(t *testing.T) {
 	}
 }
 
+// The env's declared client apps (forge.ClientApp) are part of its target:
+// read from the render, and kept by the cache.
+func TestObsTargetCarriesTheClientApps(t *testing.T) {
+	e := &KCLEntities{Observability: &ObservabilityEntity{Enabled: true, ClientApps: []ClientAppEntity{{Name: "corewake-ios", Platform: "ios", AppID: "com.corewake.app"}}}}
+	want := []obsbackend.ClientApp{{Name: "corewake-ios", Platform: "ios", AppID: "com.corewake.app"}}
+	got := obsTargetFromEntities("prod", e)
+	if !reflect.DeepEqual(got.Facts.ClientApps, want) {
+		t.Fatalf("client apps from the render = %+v, want %+v", got.Facts.ClientApps, want)
+	}
+	dir := obsTargetProject(t, "https://cp.example.com")
+	fp := obsTargetFingerprint(dir, "prod")
+	writeObsTarget(dir, "prod", fp, got)
+	cached, ok := readObsTarget(dir, "prod", fp)
+	if !ok || !reflect.DeepEqual(cached.Facts.ClientApps, want) {
+		t.Fatalf("cached client apps = %+v, hit %v; want %+v", cached.Facts.ClientApps, ok, want)
+	}
+}
+
 func TestObsTargetIsNotTrustedPastItsAgeOrWithAPathDependency(t *testing.T) {
 	srv, _ := obsCloudForbidden(t)
 	dir := obsTargetProject(t, srv.URL)

@@ -55,7 +55,7 @@ own key (`customer` or `keyless`): the cut signs and attests each image it pushe
 
 | Control | Default | Why that default | `enforce` does | Enforced by | Status |
 |---|---|---|---|---|---|
-| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env (`signature_missing` / `signature_invalid`); `customer`/`keyless` with a control plane: not yet |
+| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env, with their SLSA provenance (`signature_missing` / `signature_invalid` / `provenance_missing` / `provenance_invalid`); `customer`/`keyless` with a control plane: not yet |
 | `provenance_sbom` | **enforce** | secure by default: every cut writes one. Warn first (below) | every artifact a release ships has an SBOM (`vuln` skill); a self-hosted promotion of a release that lacks one is refused `sbom_missing`; SLSA provenance is attested beside an image forge signs (`signing`), not verified yet | forge, before its promotion write, for an env with no control plane (rollout row `sbom-required`); provenance: forge F15, control-plane C13 | **SBOM half: enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet. **Provenance half: recorded, not enforced yet** |
 | `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify` | control-plane converger | **enforced** (control plane) |
 | `trusted_builder` | **audit** | enforcing refuses an artifact built on a laptop or an unlisted CI, so it can block a deploy | RecordBundle refuses a bundle whose provenance names a builder or repo not allowed; the registry issues push tokens to builder identities only | forge F14 (`--builder`); control-plane C14 | recorded, not enforced yet |
@@ -67,7 +67,7 @@ own key (`customer` or `keyless`): the cut signs and attests each image it pushe
 | `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see below | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env |
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
-| `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a self-hosted promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge, self-hosted only | **enforced by forge**; refused at render with a control plane |
+| `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge before its promotion write for an env with no control plane; a control-plane env: the control plane at promote, in the promotion's transaction | **enforced by forge** for a self-hosted env; by a control plane that advertises `enforces-license-gate`, and forge refuses to declare it to one that does not |
 
 The rule behind the defaults: **a control that cannot block a deploy and costs
 you nothing defaults to `enforce`; a control that can refuse a deploy defaults to
@@ -254,13 +254,9 @@ pass `--override-vuln-gate "<why>"` to `forge env deploy`, which records who and
 
 ### `signing`
 
-`key = "org_kms"` (default): the control plane's per-org key, signing bundles.
-`"customer"`: a KMS key you hold (`key_ref`). `"keyless"`: public Sigstore, for
-the OIDC identity `oidc_issuer` / `oidc_subject` name. On an env with no control
-plane, forge signs, attests and verifies the env's images with `customer` or
-`keyless`. **Public Rekor records your image digests, repo names and signer
-identities** (keyless only). Key models, credentials, CI tokens, what is
-recorded and what a bundle signature proves: `deploy/delivery-policy/signing`.
+Key models (`org_kms`, `customer`, `keyless`), credentials, CI tokens,
+public Rekor disclosure, image signing and verification, and what a bundle
+signature proves: load `deploy/delivery-policy/signing`.
 
 ## Combinations forge refuses
 

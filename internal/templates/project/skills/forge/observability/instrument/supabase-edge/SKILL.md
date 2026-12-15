@@ -36,7 +36,9 @@ carries.
 
 ## Path B: telemetry from inside the function
 
-Put the fetch-only sender from `observability/instrument` ("A fetch-only
+`forge obs init --lang deno --write` writes a ready `supabase/functions/_shared/telemetry.ts`
+(SERVER spans too, flushed with `EdgeRuntime.waitUntil`; it reads the `OTEL_*` names).
+Or put the fetch-only sender from `observability/instrument` ("A fetch-only
 OTLP/JSON log sender") in `supabase/functions/_shared/telemetry.ts` and wrap each handler:
 
 ```ts
@@ -99,6 +101,7 @@ log("INFO", "order placed", { "event.name": "product.order_placed", "product.ite
 forge does not read Supabase's Postgres metrics. Path A carries Postgres logs;
 for metrics, Supabase's Metrics API is a Prometheus endpoint outside forge.
 A `pg_cron` job that fails writes to Postgres' own log, which path A drains;
-forge has no check-in or heartbeat for external jobs today, so a job that
-silently stops running is not detected. A job that calls an Edge Function can
+a `forge.Heartbeat` per job catches one that silently stops running: the job
+checks in after its statement, and `HeartbeatMissed` fires when it does not
+(`observability/heartbeats`). A job that calls an Edge Function can
 log an ERROR through path B when it fails, which becomes an issue.

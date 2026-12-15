@@ -188,6 +188,23 @@ Examples:
 	return cmd
 }
 
+// recordMachineLedger is this machine's ledger for the record's project, the
+// one resolveRecordProject resolved: forge.yaml's `name:`, else the env
+// document's `project`. machineLedger keys by forge.yaml's name alone, which
+// refused a repo whose only forge file is deploy/envs/<env>.yaml ("no name in
+// forge.yaml") exactly when it records with no sign-in. It is the store the
+// record's SBOMs already go to, so a record and its SBOMs share one ledger.
+func recordMachineLedger(projectDir, project string) (envLedger, error) {
+	store, err := openRecordSBOMStore(projectDir, project)
+	if err != nil {
+		return envLedger{}, err
+	}
+	return envLedger{
+		Bindings: machineBindingStore{store: store},
+		Releases: machineReleaseLedger{store: store},
+	}, nil
+}
+
 // recordLedger is where a record goes, and how to describe it.
 type recordLedger struct {
 	ledger envLedger
@@ -213,7 +230,7 @@ func defaultRecordLedger(ctx context.Context, projectDir, project, env, token st
 		return recordLedger{}, err
 	}
 	if selection == ledgerSelectMachine {
-		l, err := machineLedger(projectDir)
+		l, err := recordMachineLedger(projectDir, project)
 		return recordLedger{ledger: l}, err
 	}
 	// A declared env records on the control plane it declares, as the kind
@@ -235,7 +252,7 @@ func defaultRecordLedger(ctx context.Context, projectDir, project, env, token st
 		if strings.TrimSpace(token) != "" {
 			return recordLedger{}, cerr
 		}
-		l, err := machineLedger(projectDir)
+		l, err := recordMachineLedger(projectDir, project)
 		return recordLedger{ledger: l, note: fmt.Sprintf(
 			"note: not signed in to %s (%v), so this is recorded on this machine only and monitoring cannot see it. "+
 				"Sign in with `%s login`, or set %s to a token with deploy:write minted in the web app (%s), "+

@@ -209,3 +209,33 @@ func TestResolveRecordProject(t *testing.T) {
 		})
 	}
 }
+
+// A repo whose only forge file is deploy/envs/prod.yaml records version-only
+// with no sign-in: the record lands in this machine's ledger under the
+// document's project, where `forge obs` (ledgerProjectName) reads it back.
+// It was refused with "this project has no name in forge.yaml".
+func TestReleaseRecord_DocumentOnlyRepoRecordsOnTheMachineLedger(t *testing.T) {
+	useLedgerHome(t, t.TempDir())
+	dir := t.TempDir()
+	writeRecordFile(t, dir, "deploy/envs/prod.yaml", recordDocExternal)
+	t.Chdir(dir)
+	t.Setenv(ledgerSelectionEnv, string(ledgerSelectMachine))
+
+	res, err := recordRelease(context.Background(), releaseRecordOptions{env: "prod", version: "v1.4.0",
+		commit: recordCommitA, run: runOptions{None: true}, sbom: recordSBOMOptions{noSBOM: true}}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("version-only record in a document-only repo: %v", err)
+	}
+	if res.Project != "shop" || res.Ledger != "machine" || !res.ReleaseCreated || !res.Promoted {
+		t.Fatalf("result = %+v, want a machine record under the document's project", res)
+	}
+
+	l, err := machineLedger(dir)
+	if err != nil {
+		t.Fatalf("the machine ledger of a document-only repo: %v", err)
+	}
+	cur, bound, err := l.Bindings.Current(context.Background(), "prod")
+	if err != nil || !bound || cur.Release != "v1.4.0" || !cur.RecordOnly {
+		t.Fatalf("current = %+v bound=%v err=%v; want the record-only v1.4.0", cur, bound, err)
+	}
+}

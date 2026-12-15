@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/license-gate
-description: `delivery_policy.license_gate = forge.LicensePolicy {…}` — refuse a self-hosted promotion when a package in what the release ships carries a license you do not accept: allow / deny lists of SPDX ids, go-licenses' forbidden/restricted categories by default, time-boxed `forge.LicenseExemption`s, audit vs enforce, the `license_gate_blocked` / `license_gate_unscanned` refusals, and why an env with a control plane cannot declare it yet. Use when a promotion is refused over a license, or to gate licenses the way vuln_gate gates vulnerabilities.
+description: `delivery_policy.license_gate = forge.LicensePolicy {…}` — refuse a promotion when a package in what the release ships carries a license you do not accept: allow / deny lists of SPDX ids, go-licenses' forbidden/restricted categories by default, time-boxed `forge.LicenseExemption`s, audit vs enforce, the `license_gate_blocked` / `license_gate_unscanned` refusals, judged by forge for a self-hosted env and by a control plane that advertises `enforces-license-gate`. Use when a promotion is refused over a license, or to gate licenses the way vuln_gate gates vulnerabilities.
 ---
 
 # The license gate
@@ -39,23 +39,32 @@ delivery_policy = forge.DeliveryPolicy {
 
 ## At promote
 
-forge judges it for an env with **no control plane**, after `vuln_gate` and
-before the approval hook, and records a gate named `license_gate` on the
-promotion (mode, outcome, what blocks, what warns, the unknown count).
+The judgement is one Go package, `forge/pkg/licensegate`, shared by
+`forge security scan`, forge's own promote and a control plane's.
+
+- **No control plane:** forge judges it at `forge env deploy` / `forge env
+  promote`, after `vuln_gate` and before the approval hook.
+- **Through a control plane:** the control plane judges it at its promote, in
+  the promotion's transaction, from the licenses it read out of each artifact's
+  SBOM when the cut uploaded it. forge declares the gate only to a control
+  plane that advertises `enforces-license-gate`: declaring the environment or
+  recording a bundle on any other is refused, naming it, and the gate is never
+  sent stripped.
+
+Either way the promotion records a gate named `license_gate` (mode, outcome,
+what blocks, what warns, what is unscanned, the unknown count).
 
 | Outcome | `enforce` | `audit` |
 |---|---|---|
 | a refused license | refused `license_gate_blocked` (exit 4), naming `artifact: package version (license)` | admitted; the gate says `AUDIT (would refuse)` |
-| an artifact with no SBOM in the ledger | refused `license_gate_unscanned`: could not determine is never a pass | admitted, recorded |
+| an artifact with no SBOM in the ledger (on a control plane: none whose licenses it has read) | refused `license_gate_unscanned`: could not determine is never a pass | admitted, recorded |
 | nothing refused | admitted; warnings printed | admitted |
 
 There is no override flag: exempt the package, or set `mode = "audit"`.
 
-An env that delivers through a **control plane** cannot declare it:
-`forge.Bundle` refuses it at render, because no control plane judges it yet. Run
-`forge security scan` in CI (`vuln/security-scan`) for the same judgement over
-the source tree. `enforce` with `provenance_sbom = off` is refused: there would
-be no SBOM to read.
+Run `forge security scan` in CI (`vuln/security-scan`) for the same judgement
+over the source tree, before a release exists. `enforce` with
+`provenance_sbom = off` is refused: there would be no SBOM to read.
 
 ## Next
 

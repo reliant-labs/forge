@@ -305,7 +305,7 @@ func TestModelOnlyReleasePromotesWithNoImagePins(t *testing.T) {
 	r := release.Release{Version: "v1", Artifacts: map[string]release.Artifact{}}
 	n, a := release.ModelArtifact(testModelRepo, release.ModelVariant("opt"), testModelDigest, nil)
 	r.Artifacts[n] = a
-	pins, err := promoteTargetPins(t.TempDir(), "dev", r)
+	pins, err := promoteTargetPins(t.Context(), t.TempDir(), "dev", r)
 	if err != nil || len(pins) != 0 {
 		t.Fatalf("a model-only release must promote with no image pins: %v %v", pins, err)
 	}

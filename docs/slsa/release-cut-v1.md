@@ -50,5 +50,11 @@ cosign verify-attestation --type slsaprovenance1 \
   --certificate-identity-regexp '^(?:<oidc_subject>)$' --certificate-oidc-issuer <oidc_issuer> <image>@<digest>   # keyless
 ```
 
-forge itself does not verify the attestation at promote yet; it verifies the
-image signature (`signature_missing`, `signature_invalid`).
+forge runs the same verification at a promote of an env with no control plane,
+for every image whose cut attested provenance, after the image signature
+(`signature_missing`, `signature_invalid`). It then checks the statement against
+the release being promoted: `runDetails.builder.id` is forge, `buildType` is this
+document, and `externalParameters.release`, `.project` and `.source`'s
+`gitCommit` are the release's version, project and commit. A statement that
+verifies but names anything else is refused `provenance_invalid`; none that
+verifies is `provenance_missing`.

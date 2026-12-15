@@ -966,9 +966,8 @@ func shapeTelemetryExportsOf(e *KCLEntities) []release.ShapeTelemetryExport {
 
 // hasHostedTelemetrySource reports whether the env runs anything whose
 // telemetry goes to the platform's gateway: a hosted workload, frontend or
-// database (the set kcl/render.k's _hosted_names refused exports for before
-// the gateway could forward them). A hosted bucket, mail sender or key-value
-// store emits no telemetry of the env's. Which of those signals the gateway
+// database or key-value store. A hosted bucket or mail sender emits no
+// telemetry of the env's. Which of those signals the gateway
 // forwards is the control plane's to say (CapabilityForwardsTelemetryExports).
 func hasHostedTelemetrySource(e *KCLEntities) bool {
 	for _, w := range e.Workloads {
@@ -983,6 +982,11 @@ func hasHostedTelemetrySource(e *KCLEntities) bool {
 	}
 	for _, d := range e.Databases {
 		if d.Hosted() {
+			return true
+		}
+	}
+	for _, s := range e.KeyValueStores {
+		if s.Hosted() {
 			return true
 		}
 	}

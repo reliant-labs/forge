@@ -282,13 +282,15 @@ func TestRunNewKindInvalidHintNamesEveryKind(t *testing.T) {
 	if !ok {
 		t.Fatalf("error has no Fix clause: %v", err)
 	}
-	for _, kind := range []string{"service", "cli", "library", "site", "app"} {
+	for _, kind := range []string{"service", "cli", "library", "site", "app", "observe", "any"} {
 		if !strings.Contains(fix, "--kind="+kind) {
 			t.Errorf("the fix does not name --kind=%s: %s", kind, fix)
 		}
 	}
-	if !strings.Contains(fix, "--kind=app --in-place") {
-		t.Errorf("the fix does not say --kind=app adopts in place: %s", fix)
+	for _, inPlace := range []string{"--kind=app --in-place", "--kind=observe --in-place", "--kind=any --in-place"} {
+		if !strings.Contains(fix, inPlace) {
+			t.Errorf("the fix does not say %s: %s", inPlace, fix)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/pkg/release"
@@ -52,6 +53,22 @@ func TestShapeTelemetryExportsOf(t *testing.T) {
 	hostedDB.Databases = []DatabaseEntity{{Name: "orders", Runtime: RuntimeHosted}}
 	if shapeTelemetryExportsOf(hostedDB) == nil {
 		t.Error("a hosted database's telemetry is collected by the platform: its env must record the exports")
+	}
+
+	hostedStore := exportEntities(RuntimeCluster, RuntimeHost)
+	hostedStore.KeyValueStores = []KeyValueStoreEntity{{Name: "cache", Runtime: RuntimeHosted}}
+	storeExports := shapeTelemetryExportsOf(hostedStore)
+	if !reflect.DeepEqual(storeExports, want) {
+		t.Fatalf("hosted store exports = %+v, want %+v", storeExports, want)
+	}
+	storeShape := release.Shape{Kind: release.EnvSelfManaged, TelemetryExports: storeExports}
+	reader := &release.BundleReader{Features: release.BundleDocFeatures()}
+	if err := reader.CheckTelemetryExports(storeShape); err == nil || !strings.Contains(err.Error(), release.CapabilityForwardsTelemetryExports) {
+		t.Fatalf("hosted store must require forwarding capability, got %v", err)
+	}
+	reader.Features = append(reader.Features, release.CapabilityForwardsTelemetryExports)
+	if err := reader.CheckTelemetryExports(storeShape); err != nil {
+		t.Fatalf("forwarding-capable reader refused hosted store exports: %v", err)
 	}
 
 	for name, e := range map[string]*KCLEntities{

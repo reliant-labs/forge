@@ -33,23 +33,28 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	for _, x := range got.Builds {
 		by[x.Build] = x
 	}
-	// Newest first by chronology (obsquery.CompareClientBuilds): the day
-	// first seen, before the range included, then version and build
-	// numerically. 411 and 1.3.9 are still in use beside 412 and their first
-	// records in the range came after 412's, but they were first seen days
-	// earlier; MetricKit-only 10 is after 9; 410's first payload is oldest.
+	// Newest first (obsquery.CompareClientBuilds): version then build as
+	// numbers, whenever each was first seen. 411 and 1.3.9 are still in use
+	// beside 412, their first records in the range came after 412's, and
+	// 411's first retained record (its original sightings expired) is a day
+	// later than 412's. MetricKit-only 10 (version 2.0) is after 9. The
+	// unnumbered dev builds come last, the one first seen later first.
 	var order []string
 	for _, x := range got.Builds {
 		order = append(order, x.Build)
 	}
-	if want := []string{"412", "10", "9", "300", "411", "1.3.9", "410"}; strings.Join(order, " ") != strings.Join(want, " ") {
+	if want := []string{"10", "9", "412", "411", "1.3.9", "410", "300", "dev-a1", "dev-z9"}; strings.Join(order, " ") != strings.Join(want, " ") {
 		t.Fatalf("order = %v, want %v\n%+v", order, want, got.Builds)
 	}
 	// The statements order their rows the same way, so a limit keeps the
 	// newest builds.
 	top, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios", Limit: 2})
-	if err != nil || len(top.Builds) != 2 || top.Builds[0].Build != "412" || top.Builds[1].Build != "10" {
-		t.Errorf("limit 2 = %+v (%v), want 412 and 10", top.Builds, err)
+	if err != nil || len(top.Builds) != 2 || top.Builds[0].Build != "10" || top.Builds[1].Build != "9" {
+		t.Errorf("limit 2 = %+v (%v), want 10 and 9", top.Builds, err)
+	}
+	top, err = obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios", Limit: 4})
+	if err != nil || len(top.Builds) != 4 || top.Builds[2].Build != "412" || top.Builds[3].Build != "411" {
+		t.Errorf("limit 4 = %+v (%v), want 10, 9, 412 and 411", top.Builds, err)
 	}
 	b := by["412"]
 	if b.Version != "1.4.0" || b.Sessions != 4 || b.CrashedSessions != 2 || b.Users != 3 || b.CrashedUsers != 2 || b.Crashes != 3 || b.Errors != 1 {
@@ -65,7 +70,7 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	}
 	// The records before the range set when a build was first seen and
 	// count nothing else.
-	if b := by["411"]; b.Sessions != 1 || b.CrashedSessions != 0 || !b.FirstSeen.Equal(now.AddDate(0, 0, -10)) {
+	if b := by["411"]; b.Sessions != 1 || b.CrashedSessions != 0 || !b.FirstSeen.Equal(now.AddDate(0, 0, -28)) {
 		t.Errorf("build 411 = %+v", b)
 	}
 	// A record without app.build is of the build its service.version names.
@@ -148,16 +153,23 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, 
 			"'metrickit.metadata.app_build_version','412','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','100'"),
 		span(13, "ios", "dev", "1.4.1", "413", "MXMetricPayload",
 			"'metrickit.metadata.app_build_version','410','metrickit.latest_application_version','1.3.8','metrickit.app_exit.foreground.normal_app_exit_count','10','metrickit.app_exit.foreground.abnormal_exit_count','10'"),
-		// Before the range: when 411, 1.3.9 and 410 were first seen.
-		spanAt(daysAgo(10), 20, "ios", "dev", "1.3.9", "411", "GET /v1/workouts", sess("e0", "i9")),
+		// Before the range: when 412, 411, 1.3.9 and 410 were first seen.
+		// 412 and 411 shipped before retention began: their first retained
+		// records are 412's, then a day later the less active 411's.
+		spanAt(daysAgo(29), 24, "ios", "dev", "1.4.0", "412", "GET /v1/workouts", sess("a0", "i9")),
+		spanAt(daysAgo(28), 20, "ios", "dev", "1.3.9", "411", "GET /v1/workouts", sess("e0", "i9")),
 		spanAt(daysAgo(20), 21, "ios", "dev", "1.3.9", "", "GET /v1/workouts", sess("f0", "i9")),
 		spanAt(daysAgo(30), 22, "ios", "dev", "1.3.8", "410", "MXMetricPayload",
 			"'metrickit.metadata.app_build_version','410','metrickit.latest_application_version','1.3.8','metrickit.app_exit.foreground.abnormal_exit_count','50'"),
-		// MetricKit-only builds 9 and 10 of version 1.0, first seen the same day.
-		span(16, "ios", "dev", "1.0", "", "MXMetricPayload",
-			"'metrickit.metadata.app_build_version','9','metrickit.latest_application_version','1.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
-		span(17, "ios", "dev", "1.0", "", "MXMetricPayload",
-			"'metrickit.metadata.app_build_version','10','metrickit.latest_application_version','1.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		// MetricKit-only builds 9 and 10 of version 2.0, 9 first seen later.
+		span(17, "ios", "dev", "2.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','9','metrickit.latest_application_version','2.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		span(16, "ios", "dev", "2.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','10','metrickit.latest_application_version','2.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		// Unnumbered builds: dev-z9 first seen five days ago, dev-a1 now.
+		spanAt(daysAgo(5), 25, "ios", "dev", "dev", "dev-z9", "GET /v1/workouts", sess("z0", "i8")),
+		span(26, "ios", "dev", "dev", "dev-z9", "GET /v1/workouts", sess("z1", "i8")),
+		span(27, "ios", "dev", "dev", "dev-a1", "GET /v1/workouts", sess("a1", "i8")),
 		// React Native build 300: a healthy launch (session start only) and
 		// one ended by a fatal JavaScript error.
 		rn(18, "rn1", 9, "'event.name','session.start'"),

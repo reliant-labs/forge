@@ -56,9 +56,9 @@ func TestMergeClientExits(t *testing.T) {
 	}
 }
 
-// Builds are newest first by chronology: the day each was first seen, then
-// its version and build numerically. Never by the order the rows came in, and
-// never by the text alone.
+// Builds are newest first: by version then build as numbers when both builds'
+// identifiers are dotted numbers, else by when each was first seen. Never by
+// the order the rows came in, and never by the text alone.
 func TestMergeClientExitsOrdersByChronology(t *testing.T) {
 	day := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
 	order := func(bs []ClientBuild) []string {
@@ -84,12 +84,33 @@ func TestMergeClientExitsOrdersByChronology(t *testing.T) {
 			exits: []ClientExits{{Build: "9", Version: "2.0", Exits: 5, FirstSeen: day}, {Build: "10", Version: "2.0", Exits: 5, FirstSeen: day.Add(-time.Hour)}},
 			want:  []string{"10", "9"},
 		},
-		// Builds shipped (or first retained) the same day: by version, then build.
-		"same day": {
+		// By version, then build, whenever each was first seen.
+		"version before build": {
 			builds: []ClientBuild{{Build: "7", Version: "1.4.9", FirstSeen: day}, {Build: "3", Version: "1.4.10", FirstSeen: day.Add(-time.Hour)}, {Build: "8", Version: "1.4.9", FirstSeen: day.Add(time.Hour)}},
 			want:   []string{"3", "8", "7"},
 		},
-		// A session build and a MetricKit-only one: the day first seen decides.
+		// Both shipped before retention began: 412's first retained record
+		// is a day earlier than the less active 411's. The numbers decide.
+		"original sightings expired": {
+			builds: []ClientBuild{{Build: "412", Version: "1.4.0", FirstSeen: day.AddDate(0, 0, -29)}, {Build: "411", Version: "1.3.9", FirstSeen: day.AddDate(0, 0, -28)}},
+			want:   []string{"412", "411"},
+		},
+		// Identifiers that are not dotted numbers: first seen decides.
+		"unnumbered builds": {
+			builds: []ClientBuild{{Build: "dev-z9", Version: "dev", FirstSeen: day.AddDate(0, 0, -5)}, {Build: "dev-a1", Version: "dev", FirstSeen: day}},
+			want:   []string{"dev-a1", "dev-z9"},
+		},
+		// Equal numbers (one build reported under two spellings): first seen.
+		"equal numbers": {
+			builds: []ClientBuild{{Build: "v412", Version: "1.4.0", FirstSeen: day.AddDate(0, 0, -5)}, {Build: "412", Version: "1.4.0", FirstSeen: day}},
+			want:   []string{"412", "v412"},
+		},
+		// A numbered build is newer than an unnumbered one.
+		"numbered and unnumbered": {
+			builds: []ClientBuild{{Build: "413", Version: "1.4.1", FirstSeen: day.AddDate(0, 0, -5)}, {Build: "dev-a1", Version: "dev", FirstSeen: day}},
+			want:   []string{"413", "dev-a1"},
+		},
+		// A session build and a MetricKit-only one: the numbers decide.
 		"sessions and MetricKit": {
 			builds: []ClientBuild{{Build: "9", Version: "2.0", FirstSeen: day.AddDate(0, 0, -4)}},
 			exits:  []ClientExits{{Build: "10", Version: "2.0", Exits: 5, FirstSeen: day}},

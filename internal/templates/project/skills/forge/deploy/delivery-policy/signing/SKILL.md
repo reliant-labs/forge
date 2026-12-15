@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/signing
-description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore on an env with no control plane, and verifying them at promote (`signature_missing`, `signature_invalid`); KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
+description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore on an env with no control plane, and verifying them and their provenance at promote (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`); KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
 ---
 
 # Signing
@@ -75,7 +75,7 @@ digests, repository names and signer identities. Choose it knowing that.
 | | the cut | the promote |
 |---|---|---|
 | `audit` | an image it cannot sign is recorded `"status": "unsigned"` with the reason; one warning; the release is cut | each image is verified; a failure is recorded on the promotion's `signing` gate (`AUDIT (would refuse)`) and printed; admitted |
-| `enforce` | an image it cannot sign **refuses the cut**: the release is not recorded | refused `signature_missing` (exit 4: an image carries no signature) or `signature_invalid` (exit 1: its signatures are not the env's key's or identity's); a verification that could not run (registry or Sigstore unreachable) exits 2: could not determine is never a pass |
+| `enforce` | an image it cannot sign **refuses the cut**: the release is not recorded | refused `signature_missing` (exit 4: an image carries no signature), `signature_invalid` (exit 1: its signatures are not the env's key's or identity's), `provenance_missing` (exit 4: signed, but no SLSA provenance the env's signer attested) or `provenance_invalid` (exit 1: the provenance names another release, project, source commit or builder); a verification that could not run (registry or Sigstore unreachable) exits 2: could not determine is never a pass |
 
 The promote verifies in the **registry**, never from the record, before forge's
 promotion write and before `vuln_gate` and the approval hook (which sees the
@@ -85,12 +85,21 @@ only reads). There is no override flag: `audit` is the opt-out. A signature your
 own CI made beside the image (the scaffolded `build-images.yml` signs keyless)
 counts when it is the identity the policy names.
 
+**Provenance.** Where the cut attested SLSA provenance beside the signature (the
+release records `attestations` on the artifact), the promote verifies it too
+(`cosign verify-attestation --type slsaprovenance1`, same key or identity) and
+checks the statement describes THIS release: builder forge, build type
+`release-cut-v1`, the version, the project and the source commit the release
+records. A signature proves who signed a digest; the provenance ties the digest
+to the release, so an image re-tagged into another release is refused. An image
+only your own CI signed has no forge provenance: its signature counts, and the
+`signing` gate names it under `provenance_not_attested`.
+
 `enforce` refuses a rollback to a release cut before signing was on. Turn it on
 with `audit`, read the verdicts, then enforce.
 
 **Not yet:** a self-hosted env's bundles are not signed (`flux_verify = enforce`
-is refused there); the provenance attestation is written, but nothing verifies
-it at promote (`trusted_builder` does not read it); a composition (snapshot)
+is refused there); `trusted_builder` does not read the provenance; a composition (snapshot)
 cut does not sign its images; and an env with a control plane does not use
 `customer` or `keyless`.
 

@@ -11,9 +11,10 @@ import (
 // The license gate: what an env's delivery policy declares about the
 // licenses of what a release ships (forge.LicensePolicy, delivery_policy.
 // license_gate). forge judges it at the promotion of an env whose ledger is
-// on this machine, from each shipping artifact's SBOM; a control plane does
-// not judge it yet, so an env that delivers through one cannot declare it
-// (kcl/schema.k refuses it at render).
+// on this machine, from each shipping artifact's SBOM (pkg/licensegate); a
+// control plane judges it at its promote with the same judgement, and forge
+// declares it only to one that advertises [CapabilityEnforcesLicenseGate]
+// ([BundleReader.CheckLicenseGate]).
 
 // LicenseGateGateName is the name the gate's verdict is recorded under on a
 // promotion. A caller-supplied gate of that name is refused where the policy
@@ -27,9 +28,10 @@ const (
 	// in a non-empty allow, or one of the default forbidden licenses), and no
 	// unexpired exemption covers it.
 	RefusalLicenseGateBlocked = "license_gate_blocked"
-	// RefusalLicenseGateUnscanned: a shipping artifact has no SBOM this
-	// ledger holds, so its licenses could not be read. Could not determine
-	// is never a pass.
+	// RefusalLicenseGateUnscanned: a shipping artifact has no SBOM the
+	// ledger holds (or, on a control plane, none whose licenses it has
+	// read), so its licenses could not be read. Could not determine is
+	// never a pass.
 	RefusalLicenseGateUnscanned = "license_gate_unscanned"
 )
 

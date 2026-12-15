@@ -59,6 +59,9 @@ func Lower(doc map[string]any, opts Options) error {
 	env, _ := doc["env"].(string)
 	lowerControlPlane(doc)
 	lowerObservability(doc)
+	if err := checkClientApps(doc); err != nil {
+		return err
+	}
 	if err := lowerGenAIContent(doc); err != nil {
 		return err
 	}
@@ -177,6 +180,44 @@ func lowerObservability(doc map[string]any) {
 	}
 	setDefault(sm, "traces_ratio", json.Number("1"))
 }
+
+// checkClientApps mirrors kcl/schema.k ClientApp and Observability's checks.
+func checkClientApps(doc map[string]any) error {
+	o, _ := doc["observability"].(map[string]any)
+	apps, _ := o["client_apps"].([]any)
+	if len(apps) == 0 {
+		return nil
+	}
+	if o["enabled"] != true {
+		return errors.New("observability.client_apps requires enabled observability")
+	}
+	names := map[string]bool{}
+	for i, raw := range apps {
+		app, _ := raw.(map[string]any)
+		name, _ := app["name"].(string)
+		platform, _ := app["platform"].(string)
+		appID, _ := app["app_id"].(string)
+		if !clientAppNameRE.MatchString(name) {
+			return fmt.Errorf("observability.client_apps[%d].name must be 1..63 lowercase letters, digits, '_', '.' or '-', starting with a letter or digit", i)
+		}
+		if names[name] {
+			return fmt.Errorf("observability.client_apps declares name %q twice", name)
+		}
+		names[name] = true
+		if !slices.Contains([]string{"ios", "android", "react-native"}, platform) {
+			return fmt.Errorf("observability.client_apps[%d].platform must be ios, android or react-native", i)
+		}
+		if !clientAppIDRE.MatchString(appID) {
+			return fmt.Errorf("observability.client_apps[%d].app_id must be a bundle identifier or package name (1..255 letters, digits, '.', '_' or '-', starting with a letter or digit)", i)
+		}
+	}
+	return nil
+}
+
+var (
+	clientAppNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	clientAppIDRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
+)
 
 // genAIContentDefaults are kcl/schema.k GenAIContent's defaults: both
 // switches off.

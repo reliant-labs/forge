@@ -21,6 +21,11 @@ release; the Supabase CLI ships it.
 `deploy` can be replaced outright. The CLI reads SUPABASE_ACCESS_TOKEN from the
 inherited environment (set it in CI, never in `env`, which is literal KCL).
 
+The default deploy confirms with `--yes` (a hook has no terminal, and Supabase
+CLI 3 refuses an unconfirmed hosted change), and names the project with
+`--remote=<ref>` when the installed CLI knows it (CLI 3), else `--project-ref`
+(CLI 2).
+
 The default deploy requires Python 3.9+ and the release's integrity-verified
 FORGE_ARTIFACT_FILE: a gzip tar bundle containing `supabase/functions` (and any
 config or imports it needs). It rechecks the bytes, extracts only regular files
@@ -83,7 +88,18 @@ with tempfile.TemporaryDirectory(prefix="forge-supabase-") as directory:
     workdir = (root / sys.argv[1]).resolve()
     if not workdir.is_relative_to(root) or not (workdir / "supabase/functions").is_dir():
         sys.exit("Supabase release bundle must contain supabase/functions under workdir")
-    result = subprocess.run(["supabase", "functions", "deploy"] + sys.argv[2:] + ["--workdir", str(workdir)], cwd=workdir)
+    args = sys.argv[2:]
+    # Supabase CLI 3 names the target --remote=<ref> (--project-ref is
+    # deprecated, removed in 4); CLI 2 knows only --project-ref.
+    usage = subprocess.run(["supabase", "functions", "deploy", "--help"], cwd=workdir, capture_output=True, text=True).stdout
+    if "--remote" in usage and "--project-ref" in args:
+        at = args.index("--project-ref")
+        args[at:at + 2] = ["--remote=" + args[at + 1]]
+    # A hook has no terminal, and CLI 3 refuses an unconfirmed hosted change
+    # ("Re-run with --yes"); CLI 2 accepts the flag too.
+    if "--yes" not in args:
+        args.append("--yes")
+    result = subprocess.run(["supabase", "functions", "deploy"] + args + ["--workdir", str(workdir)], cwd=workdir)
     sys.exit(result.returncode)
 """, workdir] + functions + ["--project-ref", project_ref] \
         + (["--use-api"] if use_api else []) \

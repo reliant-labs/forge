@@ -28,6 +28,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,11 @@ type promotionCheckInput struct {
 	// env's vuln_gate and provenance_sbom refusals, recorded
 	// (vuln_gate_promote.go).
 	OverrideVulnGate string
+	// MigrationGates are the gate names this env's own migration_steps
+	// record (deploy_migrations.go). They are filed AFTER the promotion is
+	// written, so one of them missing from required_gates is explained,
+	// not just named.
+	MigrationGates []string
 }
 
 // approvalAsker asks one hook and returns its answer. An error is a hook that
@@ -184,6 +190,9 @@ func checkPromotionPolicy(ctx context.Context, out io.Writer, projectDir string,
 	evidence = append(evidence, licenseGates...)
 	withEvidence := in
 	withEvidence.Gates = append(append([]release.Gate{}, in.Gates...), evidence...)
+	for _, st := range entities.MigrationSteps {
+		withEvidence.MigrationGates = append(withEvidence.MigrationGates, st.gateName())
+	}
 	gates, err := judgePromotionPolicy(ctx, out, entities.DeliveryPolicy, withEvidence, askApprovalHook)
 	if err != nil {
 		return nil, nil, err
@@ -298,8 +307,8 @@ func judgePromotionPolicy(ctx context.Context, out io.Writer, pol *release.Shape
 		if !v.OK() {
 			if required.Mode == release.DeliveryEnforce {
 				return nil, &promoteRefusedError{Reason: v.Reason(), Detail: fmt.Sprintf(
-					"%s's delivery_policy.required_gates requires %s passed on the promotion; %s",
-					in.Env, strings.Join(required.Names, ", "), v.Summary())}
+					"%s's delivery_policy.required_gates requires %s passed on the promotion; %s%s",
+					in.Env, strings.Join(required.Names, ", "), v.Summary(), ownMigrationGateHint(in, v.Missing))}
 			}
 			gate.Status, gate.Summary = release.GateStatusFailed, "AUDIT (would refuse): "+v.Summary()
 			gate.Details["outcome"] = "audit"
@@ -316,6 +325,32 @@ func judgePromotionPolicy(ctx context.Context, out io.Writer, pol *release.Shape
 		recorded = append(recorded, gate)
 	}
 	return recorded, nil
+}
+
+// ownMigrationGateHint explains a required gate that is missing because the
+// env's own migration step is what records it. That gate is filed after the
+// promotion is written (the step runs in the apply, before any workload), so
+// it can never be on the promotion its own required_gates judges. A failed
+// step already refuses the deploy before any workload moves; what
+// required_gates can demand is the gate the PREVIOUS env's step recorded for
+// this release, carried with --gate.
+func ownMigrationGateHint(in promotionCheckInput, missing []string) string {
+	for _, name := range missing {
+		if !slices.Contains(in.MigrationGates, name) {
+			continue
+		}
+		from := in.FromEnv
+		if from == "" {
+			from = "<previous env>"
+		}
+		return fmt.Sprintf(".\n  %q is the gate %s's own migration step records, after this promotion is written, so it cannot satisfy this env's required_gates: "+
+			"a failing step already refuses the deploy before any workload moves. Require the step's verdict from the env this release came from instead, carried onto the promotion:\n"+
+			"    %s gate list %s --json | jq '[.gates[] | select(.name == %q)] | last' > %s.json\n"+
+			"    %s env deploy %s %s --gate %s.json\n"+
+			"  or drop %q from %s's required_gates (skill db/own-migration-tool)",
+			name, in.Env, Name(), from, name, name, Name(), in.Env, emptyAs(in.Version, "<version>"), name, name, in.Env)
+	}
+	return ""
 }
 
 // judgeApprovalHook asks the hook and decides. In enforce, anything but

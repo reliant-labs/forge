@@ -55,7 +55,7 @@ own key (`customer` or `keyless`): the cut signs and attests each image it pushe
 
 | Control | Default | Why that default | `enforce` does | Enforced by | Status |
 |---|---|---|---|---|---|
-| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env (`signature_missing` / `signature_invalid`); `customer`/`keyless` with a control plane: not yet |
+| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env, with their SLSA provenance (`signature_missing` / `signature_invalid` / `provenance_missing` / `provenance_invalid`); `customer`/`keyless` with a control plane: not yet |
 | `provenance_sbom` | **enforce** | secure by default: every cut writes one. Warn first (below) | every artifact a release ships has an SBOM (`vuln` skill); a self-hosted promotion of a release that lacks one is refused `sbom_missing`; SLSA provenance is attested beside an image forge signs (`signing`), not verified yet | forge, before its promotion write, for an env with no control plane (rollout row `sbom-required`); provenance: forge F15, control-plane C13 | **SBOM half: enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet. **Provenance half: recorded, not enforced yet** |
 | `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify` | control-plane converger | **enforced** (control plane) |
 | `trusted_builder` | **audit** | enforcing refuses an artifact built on a laptop or an unlisted CI, so it can block a deploy | RecordBundle refuses a bundle whose provenance names a builder or repo not allowed; the registry issues push tokens to builder identities only | forge F14 (`--builder`); control-plane C14 | recorded, not enforced yet |
@@ -67,7 +67,7 @@ own key (`customer` or `keyless`): the cut signs and attests each image it pushe
 | `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see below | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env |
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
-| `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a self-hosted promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge, self-hosted only | **enforced by forge**; refused at render with a control plane |
+| `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge before its promotion write for an env with no control plane; a control-plane env: the control plane at promote, in the promotion's transaction | **enforced by forge** for a self-hosted env; by a control plane that advertises `enforces-license-gate`, and forge refuses to declare it to one that does not |
 
 The rule behind the defaults: **a control that cannot block a deploy and costs
 you nothing defaults to `enforce`; a control that can refuse a deploy defaults to
@@ -155,47 +155,7 @@ Any command as a gate: `deploy/gate-run`.
 
 ### `approval_hook`
 
-Plug in your own approval system: a change board, a ticketing workflow, a
-Slack bot, a script.
-
-```kcl
-approval_hook = forge.ApprovalHook {url = "https://approvals.acme.dev/forge"}   # timeout_seconds = 10
-approval_hook = forge.ApprovalHook {argv = ["./scripts/approve.sh"]}            # an env with no control plane
-```
-
-Before the promotion is written, the hook is sent a `forge.approval-request/v1`
-document — `env`, `release`, `from_env`, `commit`, `promoter`, the promotion's
-`gates` (including the `required_gates` verdict) and `note` — as the POST body
-of a `url` or the stdin of an `argv`, and answers:
-
-```json
-{"decision": "approve", "reason": "CAB-1234 approved", "url": "https://approvals.acme.dev/r/1234"}
-```
-
-(the response body, or the command's stdout; an `argv` that exits 0 with no
-output approves, and one that exits non-zero denies with its stderr as the reason).
-
-| the hook | refusal (exit) |
-|---|---|
-| `approve` | admitted; an `approval_hook` gate is recorded with the answer and its url |
-| `deny` | `approval_denied` (4) |
-| `pending` | `approval_pending` (4): approve it in your system, then retry the same command |
-| times out (`timeout_seconds`, 1..60), fails, answers non-2xx or unreadable | `approval_denied` (4): it fails closed |
-
-An approval that takes a person longer than a request should answer `pending`
-and let the pipeline retry. `--yes` never answers for the hook, and there is no
-override flag: the hook IS the approval. `audit` asks, records and admits.
-
-**Where it runs.** For an env with a control plane, the control plane asks the
-`url` (https, on the public internet; redirects are not followed) before its
-promotion transaction, and the transaction refuses a promotion the hook did not
-approve, so no client can skip it. `argv` is refused at render there: an answer
-collected on a laptop is one a caller could skip. For an env with no control
-plane the ledger is forge's, so forge asks, before its write. A run that writes
-nothing (`--plan`, `--plan-only`, `--dry-run`) does not ask.
-
-The request is not signed yet: treat it as a question, and decide from your own
-system's state, not from anything the request claims.
+Hook configuration, request/response contract, refusals and where it runs: `deploy/delivery-policy/approval-hook`.
 
 ### `vuln_gate`
 

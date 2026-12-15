@@ -242,9 +242,23 @@ migration_steps = [forge.MigrationStep {database = "app", database_url = "SUPABA
   `head_known: false` and why; forge never guesses a head. Read it with
   `forge gate list <env>`.
 - The promotion is written before the apply, so this deploy's own gate is
-  evidence, not a precondition for it. A LATER env requires it by name:
+  evidence, not a precondition for it: a failing step already refuses the
+  deploy before any workload moves. An env whose own `required_gates` names
+  its own step's gate is refused `required_gate_missing`, and the refusal says
+  so. What `required_gates` CAN demand is that the release's migrations passed
+  in the env before it. Require it on the later env:
   `delivery_policy = forge.DeliveryPolicy {required_gates = forge.RequiredGates
-  {names = ["migrations"]}}`, and its promotion passes it with `--gate`.
+  {names = ["migrations"]}}`, and carry the earlier env's verdict onto the
+  promotion:
+
+  ```bash
+  forge gate list staging --json \
+    | jq '[.gates[] | select(.name == "migrations")] | last' > migrations.json
+  forge env deploy prod "$VERSION" --gate migrations.json
+  ```
+
+  `forge gate list staging` reads staging's CURRENT promotion, so run it while
+  staging still runs `$VERSION` (as `--from staging` promotes).
 
 ## Moving onto forge's migrator later
 

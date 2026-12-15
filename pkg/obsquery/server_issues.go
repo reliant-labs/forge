@@ -18,6 +18,10 @@ import (
 // failures and crashes reported with no severity)
 // or the record's issue source (for the issues of a source), so a local issue
 // and a hosted one carry the same fingerprint for the same record.
+//
+// The records are read from issueRecords, not otel_logs alone: a failed span's
+// exception that no log record reports is an ERROR record too
+// (span_exceptions.go). The control plane does not group those yet.
 
 // Issue list sort orders.
 const (
@@ -72,6 +76,12 @@ func (b *builder) issueConds(s Scope, service, fingerprint, source string) ([]st
 		conds = append(conds, ServerFingerprintSQL+" = "+b.str(fingerprint))
 	}
 	return conds, nil
+}
+
+// issueRecords is the FROM of every server-issue statement: otel_logs with the
+// span exception records of the scope's range added (ServerIssueRecordsSQL).
+func (b *builder) issueRecords(s Scope) string {
+	return "(\n" + issueRecordsSQL(b.table(s, "otel_logs"), b.table(s, "otel_traces"), b.nanoTime(s.Start), b.nanoTime(s.End), s.EnvIDColumn) + "\n)"
 }
 
 func checkFingerprint(fp string, required bool) error {
@@ -194,7 +204,7 @@ func (q ServerIssues) Compile() (Stmt, error) {
 		"       argMin(ResourceAttributes['service.version'], Timestamp) AS first_version,\n" +
 		"       argMax(" + IssueSourceSQL + ", Timestamp) AS source,\n" +
 		"       " + AffectedUnitSQL() + " AS affected_unit\n" +
-		"FROM " + b.table(q.Scope, "otel_logs") + "\n" + where(conds) + "\n" +
+		"FROM " + b.issueRecords(q.Scope) + "\n" + where(conds) + "\n" +
 		"GROUP BY fingerprint, service\n" +
 		"ORDER BY " + order + ", fingerprint\n" +
 		"LIMIT " + strconv.Itoa(q.Limit+1)
@@ -229,7 +239,7 @@ func (q ServerIssueEvents) Compile() (Stmt, error) {
 		return Stmt{}, err
 	}
 	return b.stmt("SELECT Timestamp, TraceId, SpanId, ServiceName, ResourceAttributes['service.version'], Body, LogAttributes\n" +
-		"FROM " + b.table(q.Scope, "otel_logs") + "\n" + where(conds) + "\n" +
+		"FROM " + b.issueRecords(q.Scope) + "\n" + where(conds) + "\n" +
 		"ORDER BY Timestamp DESC\nLIMIT " + strconv.Itoa(q.Limit+1)), nil
 }
 
@@ -255,7 +265,7 @@ func (q ServerIssueVersions) Compile() (Stmt, error) {
 	}
 	return b.stmt("SELECT ResourceAttributes['service.version'] AS version, count() AS events, " + AffectedSQL() + " AS affected,\n" +
 		"       min(Timestamp) AS first_seen, max(Timestamp) AS last_seen, " + AffectedUnitSQL() + " AS affected_unit\n" +
-		"FROM " + b.table(q.Scope, "otel_logs") + "\n" + where(conds) + "\n" +
+		"FROM " + b.issueRecords(q.Scope) + "\n" + where(conds) + "\n" +
 		"GROUP BY version\nORDER BY last_seen DESC\nLIMIT " + strconv.Itoa(maxIssueVersions)), nil
 }
 
@@ -285,9 +295,9 @@ func (q ServerIssueCoOccurring) Compile() (Stmt, error) {
 		return Stmt{}, err
 	}
 	outer = append(outer, "TraceId != ''", ServerFingerprintSQL+" != "+b.str(q.Fingerprint),
-		"TraceId IN (SELECT TraceId FROM "+b.table(q.Scope, "otel_logs")+" "+where(append(inner, "TraceId != ''"))+")")
+		"TraceId IN (SELECT TraceId FROM "+b.issueRecords(q.Scope)+" "+where(append(inner, "TraceId != ''"))+")")
 	return b.stmt("SELECT " + ServerFingerprintSQL + " AS fingerprint, uniqExact(TraceId) AS shared\n" +
-		"FROM " + b.table(q.Scope, "otel_logs") + "\n" + where(outer) + "\n" +
+		"FROM " + b.issueRecords(q.Scope) + "\n" + where(outer) + "\n" +
 		"GROUP BY fingerprint\nORDER BY shared DESC, fingerprint\nLIMIT " + strconv.Itoa(maxCoOccurring)), nil
 }
 
@@ -318,7 +328,7 @@ func (q ServerIssueIncidents) Compile() (Stmt, error) {
 	}
 	return b.stmt("SELECT " + ServerFingerprintSQL + " AS fingerprint, ServiceName AS service,\n" +
 		"       argMax(" + ServerCauseSQL + ", Timestamp) AS cause, min(Timestamp) AS first_seen\n" +
-		"FROM " + b.table(q.Scope, "otel_logs") + "\n" + where(conds) + "\n" +
+		"FROM " + b.issueRecords(q.Scope) + "\n" + where(conds) + "\n" +
 		"GROUP BY service, fingerprint\nHAVING cause != ''\n" +
 		"ORDER BY first_seen DESC, fingerprint\nLIMIT " + strconv.Itoa(MaxIncidentCandidates)), nil
 }

@@ -62,8 +62,8 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// RuleCacheUnsound: a test execs a child process and declares neither the
-// files it reads nor that it must not be cached.
+// RuleCacheUnsound is the rule id of a test that execs a child process and
+// declares neither the files it reads nor that it must not be cached.
 const RuleCacheUnsound = "forge-test-cache-unsound"
 
 // CacheAnalyzer flags tests whose cached result can go stale.

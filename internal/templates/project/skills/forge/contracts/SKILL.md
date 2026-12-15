@@ -316,4 +316,4 @@ If any of those three fail, the phase isn't done. Catching a contract gap at int
 - **Designing proto-level contracts** (the external API surface) — see `proto` and `services`.
 - **Choosing what middleware to apply** (auth, rate-limit, audit) — see `auth`, `observability`.
 - **Test patterns** beyond unit-level mocking (integration, e2e) — see `testing` and its sub-skills.
-- **Migrating an existing codebase** that doesn't yet have contracts everywhere — see `migration`.
+- **Migrating an existing codebase** that doesn't yet have contracts everywhere — see `migration/port-go`.

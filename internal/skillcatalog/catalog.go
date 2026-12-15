@@ -138,6 +138,16 @@ type SkillMeta struct {
 	// `forge project upgrade list`.
 	Version string
 
+	// Aliases are the skill's former paths, from the frontmatter `aliases:`
+	// list: a renamed forge-shipped skill keeps every old name loading.
+	// Honored for forge-shipped skills only; a project or user skill is
+	// renamed by its own author.
+	Aliases []string
+	// AliasOf is set on the listing entry an alias gets: the path of the
+	// skill it now loads (with a deprecation note after the frontmatter).
+	// Empty for a real skill.
+	AliasOf string
+
 	// fsPath is non-empty for project/user-scope skills and points at the
 	// SKILL.md on disk. For forge-shipped skills it is empty (content is
 	// fetched from the embedded templates FS instead).
@@ -207,6 +217,12 @@ type SkillMetaPublic struct {
 	// skill content served here comes from a different forge version than
 	// the one the project was generated with.
 	VersionSkew bool
+
+	// AliasOf is set when Path is a renamed skill's former name: the path the
+	// skill now has. Loading Path still works, and returns that skill's body
+	// headed by a deprecation note naming the new path. Empty for a skill
+	// listed under its own name.
+	AliasOf string
 }
 
 // SkillListOptions tunes [ListSkillsAtWithOptions]. The zero value is the
@@ -255,6 +271,7 @@ func ListSkillsAtWithOptions(projectRoot string, opts SkillListOptions) ([]Skill
 			Applies:             m.Applies,
 			Version:             m.Version,
 			ProjectForgeVersion: projectVersion,
+			AliasOf:             m.AliasOf,
 		}
 		if m.Scope == SkillScopeForge {
 			pub.SkillForgeVersion = binaryVersion
@@ -648,7 +665,64 @@ func readForgeShippedSkills() ([]SkillMeta, error) {
 		meta.Scope = SkillScopeForge
 		out = append(out, meta)
 	}
-	return out, nil
+	return append(out, shippedAliasEntries(out)...), nil
+}
+
+// shippedAliasEntries is one listing entry per former path a shipped skill
+// declares in `aliases:`, so a renamed skill keeps its old name everywhere a
+// name is looked up: `skill load`, `skill list --json`, the public
+// pkg/skills listing a harness builds its catalog from, and the hosted MCP
+// tools. Each entry carries the target's metadata, AliasOf naming the target,
+// and a description that says the name moved.
+//
+// A real skill always wins its path: an alias that names one, or that a
+// second skill also claims, is dropped here and fails
+// TestShippedSkillAliasesAreUnambiguous.
+func shippedAliasEntries(real []SkillMeta) []SkillMeta {
+	taken := make(map[string]bool, len(real))
+	for _, m := range real {
+		taken[m.Path] = true
+	}
+	var out []SkillMeta
+	for _, m := range real {
+		for _, alias := range m.Aliases {
+			alias = strings.TrimPrefix(alias, "forge/")
+			if taken[alias] || checkShippedSkillPath(alias) != nil {
+				continue
+			}
+			taken[alias] = true
+			entry := m
+			entry.Path = alias
+			entry.Name = alias
+			entry.Aliases = nil
+			entry.AliasOf = m.Path
+			entry.Description = fmt.Sprintf("Renamed to %#q; this name still loads it. %s", m.Path, m.Description)
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// shippedAliasTarget returns the skill a shipped alias now names.
+func shippedAliasTarget(skillPath string) (string, bool) {
+	skills, err := ListShipped()
+	if err != nil {
+		return "", false
+	}
+	for _, s := range skills {
+		if s.Path == skillPath && s.AliasOf != "" {
+			return s.AliasOf, true
+		}
+	}
+	return "", false
+}
+
+// aliasDeprecationNote is what an alias's body opens with, after the
+// target's frontmatter: the reader (usually an agent following an old
+// prompt, workflow or skill) learns the current name without losing the
+// content. The old name is public surface: it loads until a major removes it.
+func aliasDeprecationNote(alias, target string) []byte {
+	return []byte(fmt.Sprintf("Note: %#q is the former name of this skill; it is now %#q. Load it as `forge skill load %s`. The old name keeps loading until the next major release.\n", alias, target, target))
 }
 
 // listDiskSkills enumerates skills under a filesystem root. Each skill is
@@ -749,7 +823,19 @@ func LoadShipped(skillPath string) ([]byte, error) {
 		return body, nil
 	}
 	generalTemplatePath := path.Join("skills", "general", skillPath, "SKILL.md")
-	return templates.ProjectTemplates().Get(generalTemplatePath)
+	body, err := templates.ProjectTemplates().Get(generalTemplatePath)
+	if err == nil {
+		return body, nil
+	}
+	// A renamed skill's former path: the current body, headed by the new name.
+	if target, ok := shippedAliasTarget(skillPath); ok {
+		targetBody, targetErr := LoadShipped(target)
+		if targetErr != nil {
+			return nil, targetErr
+		}
+		return InsertAfterFrontmatter(targetBody, aliasDeprecationNote(skillPath, target)), nil
+	}
+	return nil, err
 }
 
 // ErrInvalidSkillPath is LoadShipped's error for a skill path that is not a
@@ -789,14 +875,21 @@ func ParseFrontmatter(content []byte) SkillMeta {
 	block := s[4 : 4+end]
 
 	var fm struct {
-		Name        string `yaml:"name"`
-		Description string `yaml:"description"`
-		Emit        string `yaml:"emit"`
-		Relevance   string `yaml:"relevance"`
-		Version     string `yaml:"version"`
-		Applies     string `yaml:"applies"`
+		Name        string   `yaml:"name"`
+		Description string   `yaml:"description"`
+		Emit        string   `yaml:"emit"`
+		Relevance   string   `yaml:"relevance"`
+		Version     string   `yaml:"version"`
+		Applies     string   `yaml:"applies"`
+		Aliases     []string `yaml:"aliases"`
 	}
 	if err := yaml.Unmarshal([]byte(block), &fm); err == nil {
+		var aliases []string
+		for _, a := range fm.Aliases {
+			if a = strings.TrimSpace(a); a != "" {
+				aliases = append(aliases, a)
+			}
+		}
 		return SkillMeta{
 			Name:        strings.TrimSpace(fm.Name),
 			Description: strings.TrimSpace(fm.Description),
@@ -804,6 +897,7 @@ func ParseFrontmatter(content []byte) SkillMeta {
 			Relevance:   SkillRelevance(strings.TrimSpace(fm.Relevance)),
 			Version:     strings.TrimSpace(fm.Version),
 			Applies:     SkillApplies(strings.TrimSpace(fm.Applies)),
+			Aliases:     aliases,
 		}
 	}
 

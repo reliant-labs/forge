@@ -63,6 +63,12 @@ type Skill struct {
 	// should surface skewed skills with caution: the guidance may describe
 	// a different forge version than the one that generated the project.
 	VersionSkew bool
+
+	// AliasOf is set when Path is a renamed skill's former name: the path the
+	// skill now has. Loading Path still works, and returns that skill's body
+	// headed by a deprecation note naming the new path. Empty for a skill
+	// listed under its own name.
+	AliasOf string
 }
 
 // ListSkills returns every available forge skill for projectRoot — merging

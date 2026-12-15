@@ -303,6 +303,13 @@ gate runs. To retire something:
   that warns and names the replacement), for at least 2 minors;
 - leave its removal to a future major.
 
+A shipped skill's path is public too: prompts, Reliant workflows and other skills
+load it by name. To rename one, move its directory and list the old path in the
+new SKILL.md's `aliases:` frontmatter. `skill load`, `skill list --json`,
+pkg/skills and the hosted MCP tools keep serving the old name, with a note naming
+the new one (`internal/skillcatalog`; `TestShippedSkillAliasesAreUnambiguous`
+fails an alias that shadows a real skill or is claimed twice).
+
 A major (v2) stays possible, and only the owner cuts one. forge is upgraded by
 agents, so a major's contract is its upgrade path, not stability: every break it
 carries ships a `migrations/<version>` playbook that `forge project upgrade list`

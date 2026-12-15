@@ -1,6 +1,7 @@
 ---
-name: migration
-description: Bring an existing project to forge. Which way fits (most apps keep their code and language — that is `adopt`), then the port of a Go codebase onto forge-native code — pre-flight, project shape, module path strategy, package porting order, common gotchas.
+name: migration/port-go
+description: Port a Go codebase onto forge-native code — pre-flight, project shape, module path strategy, package porting order, common gotchas — after checking which way in fits (most apps keep their code and language — that is `adopt`).
+aliases: [migration]
 ---
 
 # Migrating an Existing Project to Forge
@@ -207,7 +208,7 @@ Stop and report it, with a reproduction. Do not paper over it, and do not hand-e
 
 ## Tips for delegating port work to sub-agents
 
-- Tell them which forge skills to load before starting (`architecture`, `services`, `contracts`, `migration` plus this skill's children).
+- Tell them which forge skills to load before starting (`architecture`, `services`, `contracts`, `migration/port-go` and its siblings below).
 - Tell them which fixes are already in (so they don't relitigate).
 - Be explicit about whether to use `forge scaffold package` or copy source directly.
 - Specify env: `export PATH=/path/to/go/bin:$PATH`.

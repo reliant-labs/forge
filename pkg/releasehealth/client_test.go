@@ -1,0 +1,60 @@
+package releasehealth
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestJudgeClient(t *testing.T) {
+	p := DefaultClientPolicy()
+	healthyPrev := &ClientFigures{Build: "411", Sessions: 5000, CrashedSessions: 10} // 99.8%
+	for name, tc := range map[string]struct {
+		p        ClientPolicy
+		build    ClientFigures
+		prev     *ClientFigures
+		verdict  Verdict
+		reason   string
+		findings []string
+	}{
+		"healthy": {p, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 4}, healthyPrev, Pass, "", nil},
+		"below the bar": {p, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 20}, nil, Fail, "",
+			[]string{ClientCrashFreeSessions}},
+		// 99.0% passes the 0.99 bar but is 0.8 points... below 99.8%: within one point.
+		"a small drop passes": {p, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 10}, healthyPrev, Pass, "", nil},
+		"a drop past max_drop": {ClientPolicy{CrashFreeSessionsMin: 0.95, MinSessions: 100, MaxDrop: 0.01}, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 30}, healthyPrev, Fail, "",
+			[]string{ClientCrashFreeDrop}},
+		"a thin previous build is no baseline": {ClientPolicy{CrashFreeSessionsMin: 0.95, MinSessions: 100, MaxDrop: 0.01}, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 30},
+			&ClientFigures{Build: "411", Sessions: 50}, Pass, "", nil},
+		"low adoption": {p, ClientFigures{Build: "412", Sessions: 40, CrashedSessions: 40}, healthyPrev, Inconclusive, ReasonLowAdoption, nil},
+		"no telemetry": {p, ClientFigures{Build: "412"}, nil, Inconclusive, ReasonNoClientTelemetry, nil},
+		"users judged when asked": {ClientPolicy{CrashFreeSessionsMin: 0.9, CrashFreeUsersMin: 0.99, MinSessions: 100}, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 30, Users: 500, CrashedUsers: 30}, nil, Fail, "",
+			[]string{ClientCrashFreeUsers}},
+		"too few users are not judged": {ClientPolicy{CrashFreeSessionsMin: 0.9, CrashFreeUsersMin: 0.99, MinSessions: 100}, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 30, Users: 20, CrashedUsers: 10}, nil, Pass, "", nil},
+		"MetricKit exits without sessions": {p, ClientFigures{Build: "410", Exits: 2000, CrashExits: 60}, nil, Fail, "",
+			[]string{ClientCrashFreeExits}},
+		"sessions are not compared with exits": {p, ClientFigures{Build: "412", Sessions: 1000, CrashedSessions: 9}, &ClientFigures{Build: "411", Exits: 5000}, Pass, "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := JudgeClient(tc.p, tc.build, tc.prev)
+			if r.Verdict != tc.verdict || r.ReasonCode != tc.reason || !slices.Equal(codes(r.Findings), tc.findings) {
+				t.Errorf("= %s %q %v, want %s %q %v (%+v)", r.Verdict, r.ReasonCode, codes(r.Findings), tc.verdict, tc.reason, tc.findings, r)
+			}
+			for _, f := range r.Findings {
+				if f.Policy != PolicyFail || f.Message == "" || f.Ref != tc.build.Build || !slices.Contains(ClientFindings, f.Code) {
+					t.Errorf("finding = %+v", f)
+				}
+			}
+		})
+	}
+}
+
+func TestClientPolicyValidate(t *testing.T) {
+	if err := DefaultClientPolicy().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []ClientPolicy{{CrashFreeSessionsMin: 1.5, MinSessions: 1}, {CrashFreeSessionsMin: 0.9, MinSessions: 0}, {CrashFreeSessionsMin: 0.9, MinSessions: 1, MaxDrop: -0.1}} {
+		if p.Validate() == nil {
+			t.Errorf("%+v validated", p)
+		}
+	}
+}

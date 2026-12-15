@@ -39,7 +39,7 @@ import (
 )
 
 const (
-	obsTargetVersion = 7
+	obsTargetVersion = 8
 	// obsTargetMaxAge bounds how long a stamp is trusted even when every input
 	// it names is unchanged: a main.k may read a file outside deploy/kcl, which
 	// the stamp cannot see.
@@ -101,7 +101,7 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 			f.Destination = &obsbackend.Destination{Endpoint: d.Endpoint, TokenFromControlPlane: d.TokenFromControlPlane}
 		}
 		for _, a := range o.ClientApps {
-			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID})
+			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
 		}
 	}
 	t := obsTarget{Facts: f}

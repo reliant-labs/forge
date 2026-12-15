@@ -9583,6 +9583,33 @@ schema Alerts:
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
 
+schema ClientAppReleaseHealth:
+    """How `forge obs check <env> --client <app>` judges a build of a
+    forge.ClientApp: by its own adoption cohort (every session that ran it in
+    the range), not by a window around a promotion.
+
+      * `crash_free_sessions_min` — the lowest share of a build's sessions
+        with no crash (default 0.99); also the bar for MetricKit's crash-free
+        exits when the app sends no session telemetry.
+      * `crash_free_users_min` — the lowest share of its users with no crash;
+        0 (the default) judges none.
+      * `min_sessions` — how many sessions a build needs to be judged, and
+        the previous build to be compared with (default 100). Fewer is
+        INCONCLUSIVE (low_adoption): check again as adoption grows.
+      * `max_drop` — how far a build's crash-free rate may fall below the
+        previous build's (default 0.01, one point); 0 compares none.
+    """
+    crash_free_sessions_min: float = 0.99
+    crash_free_users_min: float = 0.0
+    min_sessions: int = 100
+    max_drop: float = 0.01
+
+    check:
+        0 <= crash_free_sessions_min <= 1, "ClientAppReleaseHealth.crash_free_sessions_min ${crash_free_sessions_min} must be a fraction from 0 to 1"
+        0 <= crash_free_users_min <= 1, "ClientAppReleaseHealth.crash_free_users_min ${crash_free_users_min} must be a fraction from 0 to 1"
+        0 <= max_drop <= 1, "ClientAppReleaseHealth.max_drop ${max_drop} must be a fraction from 0 to 1"
+        min_sessions >= 1, "ClientAppReleaseHealth.min_sessions ${min_sessions} must be at least 1"
+
 schema ClientApp:
     """A mobile app that reports into this env: an iOS, Android or React
     Native build forge does not ship, but whose crashes, errors and sessions
@@ -9610,10 +9637,13 @@ schema ClientApp:
       * `app_id`   — the bundle identifier (iOS) or application id / package
         name (Android) the store ships it under. It is a label stamped on the
         telemetry, not a check: a native client cannot prove what it is.
+      * `release_health` — how `forge obs check <env> --client <name>` judges
+        a build (forge.ClientAppReleaseHealth).
     """
     name: str
     platform: str
     app_id: str
+    release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
 
     check:
         platform in ["ios", "android", "react-native"], \

@@ -14,6 +14,12 @@ package cli
 // evaluated, then parsed into the entity model with the render's own
 // refusals), plus the hosted admission preflight `env render` prints. It
 // contacts nothing: no control plane, no registry, no cluster.
+//
+// An env named only by forge.yaml's legacy `envs:` shorthand (a brownfield
+// project that switched on monitoring before env documents existed) has no
+// render to run: its declaration is forge.yaml itself, lowered through the
+// env-declaration seam (declareEnv), which is also what refuses an env
+// declared in two places.
 
 import (
 	"context"
@@ -29,6 +35,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/schemagen"
@@ -38,7 +45,8 @@ import (
 type envValidation struct {
 	Env string `json:"env"`
 	// DeclaredBy is the file that declares the env, relative to the project:
-	// its env document, or its deploy/kcl/<env>/main.k.
+	// its env document, its deploy/kcl/<env>/main.k, or "forge.yaml" for an
+	// env only forge.yaml's legacy `envs:` names.
 	DeclaredBy string `json:"declared_by"`
 	Valid      bool   `json:"valid"`
 	// Errors are why it is not, each as the render reports it (a schema
@@ -46,12 +54,18 @@ type envValidation struct {
 	Errors []string `json:"errors"`
 	// Workloads is how many workloads the declaration binds; 0 when invalid.
 	Workloads int `json:"workloads"`
+	// Notes are facts about a valid declaration worth acting on, such as a
+	// legacy forge.yaml `envs:` entry that declares no workloads.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // envValidateReport is `forge env validate --json`.
 type envValidateReport struct {
 	Valid bool            `json:"valid"`
 	Envs  []envValidation `json:"envs"`
+	// ConfigErrors are why the project's forge.yaml does not load. Its
+	// `envs:` cannot be read then, so the report is not valid.
+	ConfigErrors []string `json:"config_errors,omitempty"`
 }
 
 func newEnvValidateCmd() *cobra.Command {
@@ -66,7 +80,9 @@ apiVersion and env name, the env schema (` + "`forge project schema env`" + `), 
 lowering a KCL render would apply, and the entity model the document becomes;
 for a KCL env, the evaluation of deploy/kcl/<env>/main.k. Then the render's
 own refusals, and for an env with hosted workloads the control plane's
-admission rules, checked here. An env declared both ways is reported.
+admission rules, checked here. An env forge.yaml names under its legacy
+` + "`envs:`" + ` shorthand is checked too: its name, its ` + "`monitoring:`" + ` block, and that
+nothing else declares it. An env declared in two places is reported.
 
 No forge.yaml is needed: an observe-only repo (forge project new --kind
 observe) is found by its deploy/envs/. With no argument every declared env is
@@ -109,24 +125,29 @@ func runEnvValidate(ctx context.Context, out io.Writer, projectDir string, args 
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	report := envValidateReport{Valid: true, Envs: []envValidation{}}
+	cfg, cfgErr := envValidateConfig(projectDir)
+	if cfgErr != nil {
+		report.Valid = false
+		report.ConfigErrors = splitValidationErrors(cfgErr)
+	}
 	targets := args
 	if len(targets) == 0 {
 		envs, err := ListEnvs(projectDir)
 		if err != nil {
 			return err
 		}
-		targets = envs
+		targets = mergeEnvNames(envs, cfgEnvs(cfg))
 	}
-	if len(targets) == 0 {
-		return &exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("no env to validate in %s: no env document (%s/<env>.yaml) and no deploy/kcl/<env>/main.k", projectDir, envdoc.Dir)}
+	if len(targets) == 0 && cfgErr == nil {
+		return &exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("no env to validate in %s: no env document (%s/<env>.yaml), no deploy/kcl/<env>/main.k and no forge.yaml envs:", projectDir, envdoc.Dir)}
 	}
-	report := envValidateReport{Valid: true, Envs: []envValidation{}}
 	for _, t := range targets {
 		var v envValidation
 		if isEnvDocumentPath(t) {
 			v = validateEnvDocumentFile(projectDir, t)
 		} else {
-			v = validateEnv(ctx, projectDir, t)
+			v = validateEnv(ctx, projectDir, cfg, t)
 		}
 		report.Valid = report.Valid && v.Valid
 		report.Envs = append(report.Envs, v)
@@ -142,6 +163,9 @@ func runEnvValidate(ctx context.Context, out io.Writer, projectDir string, args 
 	}
 	if !report.Valid {
 		var bad []string
+		if len(report.ConfigErrors) > 0 {
+			bad = append(bad, defaultProjectConfigFile)
+		}
 		for _, v := range report.Envs {
 			if !v.Valid {
 				bad = append(bad, v.Env)
@@ -165,8 +189,48 @@ func isEnvDocumentPath(arg string) bool {
 	return false
 }
 
-// validateEnv checks one env by name, through the render every command uses.
-func validateEnv(ctx context.Context, projectDir, env string) envValidation {
+// envValidateConfig reads the project's forge.yaml, or nil when it has none
+// (an observe-only repo). It is read only for its `envs:`; a forge.yaml that
+// does not load is an error, because the envs it declares cannot be known.
+func envValidateConfig(projectDir string) (*config.ProjectConfig, error) {
+	cfg, err := loadProjectConfigFrom(filepath.Join(projectDir, defaultProjectConfigFile))
+	if errors.Is(err, ErrProjectConfigNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s does not load, so the envs it declares cannot be checked: %w", defaultProjectConfigFile, err)
+	}
+	return cfg, nil
+}
+
+// cfgEnvs is forge.yaml's `envs:`, or nil with no forge.yaml.
+func cfgEnvs(cfg *config.ProjectConfig) []string {
+	if cfg == nil {
+		return nil
+	}
+	return cfg.Envs
+}
+
+// mergeEnvNames is the sorted union of env names.
+func mergeEnvNames(lists ...[]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, list := range lists {
+		for _, e := range list {
+			if !seen[e] {
+				seen[e] = true
+				out = append(out, e)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// validateEnv checks one env by name: where it is declared (the seam every
+// `forge obs` verb resolves it through, which refuses an env declared twice),
+// then the render every command uses.
+func validateEnv(ctx context.Context, projectDir string, cfg *config.ProjectConfig, env string) envValidation {
 	v := envValidation{Env: env}
 	docPath, err := envdoc.Path(projectDir, env)
 	if err != nil {
@@ -179,11 +243,24 @@ func validateEnv(ctx context.Context, projectDir, env string) envValidation {
 		v.DeclaredBy = envDocumentRel(projectDir, env)
 	case fileExists(mainK):
 		v.DeclaredBy = filepath.ToSlash(filepath.Join("deploy", "kcl", env, "main.k"))
+	case cfg.DeclaresEnv(env):
+		v.DeclaredBy = defaultProjectConfigFile
 	default:
 		known, _ := ListEnvs(projectDir)
-		v.Errors = []string{fmt.Sprintf("env %q is not declared here: no %s/%s.yaml and no deploy/kcl/%s/main.k (declared: %s)",
+		known = mergeEnvNames(known, cfgEnvs(cfg))
+		v.Errors = []string{fmt.Sprintf("env %q is not declared here: no %s/%s.yaml, no deploy/kcl/%s/main.k and not in forge.yaml envs: (declared: %s)",
 			env, envdoc.Dir, env, env, emptyListOr(known, "none"))}
 		return v
+	}
+	if cfg != nil {
+		decl, err := declareEnv(projectDir, cfg, env)
+		if err != nil {
+			v.Errors = splitValidationErrors(err)
+			return v
+		}
+		if decl.Source == envDeclYAML {
+			return validateYAMLEnv(v, cfg)
+		}
 	}
 	entities, err := RenderKCL(ctx, projectDir, env)
 	if err != nil {
@@ -191,6 +268,24 @@ func validateEnv(ctx context.Context, projectDir, env string) envValidation {
 		return v
 	}
 	return finishEnvValidation(v, env, entities)
+}
+
+// validateYAMLEnv finishes an env only forge.yaml's legacy `envs:` declares.
+// forge.yaml loaded, so its name and `monitoring:` block passed the config's
+// own checks (validateBrownfield); what is left is to say what it declares.
+func validateYAMLEnv(v envValidation, cfg *config.ProjectConfig) envValidation {
+	v.Valid, v.Errors = true, []string{}
+	v.Notes = append(v.Notes, "declared by forge.yaml's legacy envs: shorthand, which declares no workloads; "+
+		"an env document (deploy/envs/"+v.Env+".yaml, `forge project schema env`) is the current form")
+	switch m := cfg.Monitoring; {
+	case m == nil || !m.Enabled:
+		v.Notes = append(v.Notes, "monitoring is off (forge.yaml has no monitoring: block switched on), so this env declares nothing forge acts on")
+	case strings.TrimSpace(m.Endpoint) != "":
+		v.Notes = append(v.Notes, "monitoring exports to the self-hosted endpoint "+strings.TrimSpace(m.Endpoint))
+	default:
+		v.Notes = append(v.Notes, "monitoring is on, on the control plane "+monitoringControlPlane(m))
+	}
+	return v
 }
 
 // validateEnvDocumentFile checks a document named by path: the env is its
@@ -280,6 +375,12 @@ func absPath(p string) string {
 }
 
 func writeEnvValidateReport(w io.Writer, r envValidateReport) {
+	if len(r.ConfigErrors) > 0 {
+		fmt.Fprintf(w, "FAIL  %s\n", defaultProjectConfigFile)
+		for _, e := range r.ConfigErrors {
+			fmt.Fprintf(w, "        %s\n", e)
+		}
+	}
 	envs := append([]envValidation(nil), r.Envs...)
 	sort.SliceStable(envs, func(i, j int) bool { return envs[i].Env < envs[j].Env })
 	for _, v := range envs {
@@ -289,6 +390,9 @@ func writeEnvValidateReport(w io.Writer, r envValidateReport) {
 		}
 		if v.Valid {
 			fmt.Fprintf(w, "ok    %s  %s  (%d workload(s))\n", v.Env, where, v.Workloads)
+			for _, n := range v.Notes {
+				fmt.Fprintf(w, "        note: %s\n", n)
+			}
 			continue
 		}
 		fmt.Fprintf(w, "FAIL  %s  %s\n", v.Env, where)

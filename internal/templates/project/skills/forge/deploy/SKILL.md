@@ -87,7 +87,8 @@ exactly as it reads a rendered KCL one: `env render`, `env status`,
 `env deploy`, `env verify`, `obs`, `release record`, `build`. `forge env validate
 [<env>|<file>]` checks one offline (schema, lowering, the render's refusals, hosted
 admission) with no forge.yaml and no control plane: exit 0 valid, 1 not, with each
-error's field path.
+error's field path. An env named only by forge.yaml's legacy `envs:` is checked as
+well.
 
 ```yaml
 apiVersion: forge.dev/env/v1

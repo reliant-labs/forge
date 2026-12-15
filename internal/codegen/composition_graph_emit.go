@@ -192,6 +192,9 @@ func GenerateGraph(in GraphGenInput) error {
 	for _, w := range staleGraphMethods(m.compose, m.byName) {
 		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
 	}
+	for _, w := range unresolvedGraphHelperWarnings(in.composeRel(), m.compose, m.built()) {
+		fmt.Fprintf(in.warnings(), "  ⚠️  %s\n", w)
+	}
 	// Beside a legacy composition everything the adopted roots do not
 	// reach is left out by design, so it is not news.
 	if w := m.unbuiltWarning(); w != "" && !in.Mixed {

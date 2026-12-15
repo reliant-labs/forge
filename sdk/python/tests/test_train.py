@@ -3,6 +3,7 @@ telemetry, §4 checkpoints)."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import subprocess
 import sys
@@ -162,6 +163,35 @@ def test_step_log_record_shape(tel):
     assert dict(rec.body) == {"train/loss": 1.5, "grad_norm": 0.25, "lr": 3e-4}
 
 
+def test_step_log_record_on_an_old_sdk_keeps_the_run_resource(monkeypatch):
+    """OpenTelemetry before 1.35 (Ray's images ship 1.34) has no event name
+    and passes an SDK record through as built: the record must carry the
+    provider's resource and the trace ids, or it ships without the run (or
+    fails to export). Runs only where such an SDK is installed."""
+    from opentelemetry.sdk import _logs as sdk_logs
+
+    if not hasattr(sdk_logs, "LogRecord") or "resource" not in inspect.signature(sdk_logs.LogRecord.__init__).parameters:
+        pytest.skip("OpenTelemetry >= 1.35: log records take the resource from the logger")
+    from reliant_forge.train import _setup
+    from reliant_forge.train._setup import build_providers
+
+    from .train_helpers import InMemoryLogExporter
+
+    monkeypatch.setattr(_setup, "_EVENT_NAME_SUPPORTED", None)
+    logs = InMemoryLogExporter()
+    providers = build_providers({"ml.run.id": "r", "ml.attempt": 1, "ml.world_size": 1}, log_exporter=logs)
+    from reliant_forge.train._run import Run
+
+    run = Run(resolve(run_id="r", env={}), providers)
+    with run.step(1):
+        run.log(1, loss=0.5)
+    run.flush()
+    rec = logs.get_finished_logs()[0].log_record
+    assert rec.resource.attributes["ml.run.id"] == "r"
+    assert rec.attributes["event.name"] == "ml.train.step" and rec.span_id
+    run.close()
+
+
 def test_only_the_log_rank_emits_scalars(tel):
     run = tel.init(rank=1, world_size=2)
     run.log(1, loss=1.0)
@@ -214,7 +244,7 @@ def test_goodput_is_local_only(tel):
 def test_core_imports_without_torch():
     code = (
         "import sys\n"
-        "for m in ('torch', 'transformers', 'lightning', 'pytorch_lightning'): sys.modules[m] = None\n"
+        "for m in ('torch', 'transformers', 'lightning', 'pytorch_lightning', 'ray'): sys.modules[m] = None\n"
         "from reliant_forge import train\n"
         "r = train.init(run_id='x', configure=False)\n"
         "with r.step(0): pass\n"

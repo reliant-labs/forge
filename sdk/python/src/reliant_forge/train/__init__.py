@@ -18,10 +18,11 @@ attempt and the rank, in the names forge's training views read::
         if step % 100 == 0:
             run.checkpoints.save(step, state_dict)  # fenced publish
 
-torch, transformers and lightning are optional (``reliant-forge[torch]``,
-``[hf]``, ``[lightning]``) and imported only when used:
-``reliant_forge.train.torch``, ``reliant_forge.train.hf.ReliantCallback`` and
-``reliant_forge.train.lightning.ReliantCallback``.
+torch, transformers, lightning and ray are optional (``reliant-forge[torch]``,
+``[hf]``, ``[lightning]``, ``[ray]``) and imported only when used:
+``reliant_forge.train.torch``, ``reliant_forge.train.hf.ReliantCallback``,
+``reliant_forge.train.lightning.ReliantCallback`` and
+``reliant_forge.train.ray`` (a Ray Train ``train_loop_per_worker``).
 """
 
 from ._attrs import (
@@ -36,6 +37,7 @@ from ._attrs import (
     ML_CHECKPOINT_FENCE,
     ML_CHECKPOINT_FENCED,
     ML_CHECKPOINT_MANIFEST_DIGEST,
+    ML_CHECKPOINT_URI,
     ML_CHECKPOINT_OP,
     ML_CHECKPOINT_PUBLISHED,
     ML_CHECKPOINT_STEP,
@@ -85,6 +87,7 @@ __all__ = [
     "ML_CHECKPOINT_PUBLISHED",
     "ML_CHECKPOINT_FENCED",
     "ML_CHECKPOINT_MANIFEST_DIGEST",
+    "ML_CHECKPOINT_URI",
     "ML_CHECKPOINT_FENCE",
     "ML_ATTEMPT_EPOCH",
     "ML_ATTEMPT_INIT_BACKEND",

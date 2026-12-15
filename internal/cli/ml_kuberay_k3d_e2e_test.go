@@ -25,8 +25,10 @@ const rayE2EImage = "rayproject/ray:2.52.0-py311-cpu"
 // template exactly as the skill prints it, installs its two charts (forge's
 // tested KubeRay and Kueue, with their tested values) on a REAL k3d cluster,
 // applies its queues and RayJob, and proves Kueue admits the RayJob and Ray
-// runs it to SUCCEEDED, on CPU. It also pins the skill's claim that Kueue
-// refuses a queued RayJob that would outlive its job.
+// runs it to SUCCEEDED, on CPU. It proves the template's env resolves on the
+// head and worker pods (FORGE_RAY_CLUSTER from KubeRay's ray.io/cluster
+// label, K8S_NAMESPACE), and pins the skill's claim that Kueue refuses a
+// queued RayJob that would outlive its job.
 //
 //	FORGE_E2E_REQUIRE_TOOLS=1 go test -tags e2e -count=1 -timeout 30m -run TestE2ERaySkillTemplate ./internal/cli/
 //
@@ -155,6 +157,48 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 		st, _ := kubectl("-n", "ml", "get", rayjob, "-o", "jsonpath={.status}")
 		t.Fatalf("the template's RayJob did not succeed: %v\n%s\nstatus: %s\n%s", err, out, st, desc)
 	}
+	// The template's env reaches every Ray node, resolved: KubeRay labels the
+	// head and worker pods with ray.io/cluster, which reliant_forge.train.ray
+	// names the run by (the cluster lives on for ttlSecondsAfterFinished).
+	clusterName, err := kubectl("-n", "ml", "get", rayjob, "-o", "jsonpath={.status.rayClusterName}")
+	if err != nil || clusterName == "" {
+		t.Fatalf("the RayJob names no RayCluster: %v\n%s", err, clusterName)
+	}
+	podList, err := kubectl("-n", "ml", "get", "pods", "-l", "ray.io/cluster="+clusterName, "-o", "json")
+	if err != nil {
+		t.Fatalf("list the Ray pods: %v\n%s", err, podList)
+	}
+	var pods struct {
+		Items []struct {
+			Metadata struct {
+				Name   string            `json:"name"`
+				Labels map[string]string `json:"labels"`
+			} `json:"metadata"`
+			Spec struct {
+				Containers []struct{ Name string } `json:"containers"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(podList), &pods); err != nil {
+		t.Fatal(err)
+	}
+	nodeTypes := map[string]bool{}
+	for _, p := range pods.Items {
+		nodeType := p.Metadata.Labels["ray.io/node-type"]
+		if (nodeType != "head" && nodeType != "worker") || len(p.Spec.Containers) == 0 {
+			continue
+		}
+		// The template's container, by name: Ray pods also have init containers.
+		out, err := kubectl("-n", "ml", "exec", p.Metadata.Name, "-c", p.Spec.Containers[0].Name, "--", "printenv", "FORGE_RAY_CLUSTER", "K8S_NAMESPACE")
+		if want := clusterName + "\nml\n"; err != nil || out != want {
+			t.Errorf("Ray %s pod %s: FORGE_RAY_CLUSTER, K8S_NAMESPACE = %q (err=%v), want %q", nodeType, p.Metadata.Name, out, err, want)
+		}
+		nodeTypes[nodeType] = true
+	}
+	if !nodeTypes["head"] || !nodeTypes["worker"] {
+		t.Errorf("want a head and a worker pod labelled ray.io/cluster=%s, got %v:\n%s", clusterName, nodeTypes, podList)
+	}
+
 	wl, err := kubectl("-n", "ml", "get", "workloads", "-o", "json")
 	if err != nil {
 		t.Fatalf("list workloads: %v\n%s", err, wl)
@@ -205,8 +249,12 @@ type raySkill struct {
 	Objects       []map[string]any `json:"objects"`
 }
 
-// raySkillTemplate evaluates the first python block under "## The
-// template" of the deploy/ray skill, as printed, with forge's KCL module.
+// raySkillTemplate evaluates the deploy/ray skill's KCL as printed, with
+// forge's KCL module: the python block under "## The template" and every
+// later KCL block (the template's env names `_obs`, which the inventory
+// section defines; KCL resolves a module's names in any order). A block that
+// imports the Python SDK (`from reliant_forge`) is Python, not KCL, and is
+// skipped.
 func raySkillTemplate(t *testing.T, dir string) raySkill {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "templates", "project", "skills", "forge", "deploy", "ray", "SKILL.md"))
@@ -218,12 +266,26 @@ func raySkillTemplate(t *testing.T, dir string) raySkill {
 	if i < 0 {
 		t.Fatal("the deploy/ray skill has no \"## The template\" section")
 	}
-	start := strings.Index(src[i:], "```python\n")
-	end := strings.Index(src[i+start+len("```python\n"):], "\n```")
-	if start < 0 || end < 0 {
+	var blocks []string
+	for rest := src[i:]; ; {
+		start := strings.Index(rest, "```python\n")
+		if start < 0 {
+			break
+		}
+		rest = rest[start+len("```python\n"):]
+		end := strings.Index(rest, "\n```")
+		if end < 0 {
+			t.Fatal("the deploy/ray skill has an unclosed python block")
+		}
+		if block := rest[:end]; !strings.Contains(block, "from reliant_forge") {
+			blocks = append(blocks, block)
+		}
+		rest = rest[end+len("\n```"):]
+	}
+	if len(blocks) == 0 {
 		t.Fatal("the deploy/ray skill's template has no python block")
 	}
-	block := src[i+start+len("```python\n") : i+start+len("```python\n")+end]
+	block := strings.Join(blocks, "\n\n")
 	k := filepath.Join(dir, "template.k")
 	if err := os.WriteFile(k, []byte(block+`
 kuberay_values = [c for c in _ml_stacks[0].training if c.kind == "kuberay"][0].chart.values

@@ -20,10 +20,12 @@
 #
 # EXTRAS. $PYTHON_SDK_EXTRAS names the package extras to install (default
 # `test`: the core and GenAI tests, ~15s). ci.yml's checks job sets
-# `test,torch,hf,lightning`, so the torch tests and the Hugging Face Trainer
-# and PyTorch Lightning callback tests run too (CPU torch from PyTorch's CPU
-# wheel index: about two minutes and 1.3 GB more, on a runner that is thrown
-# away). Without an extra those tests skip.
+# `test,torch,hf,lightning,ray`, so the torch tests, the Hugging Face Trainer
+# and PyTorch Lightning callback tests and the Ray Train test run too (CPU
+# torch from PyTorch's CPU wheel index: about two minutes and 1.3 GB more;
+# ray[train] about 40s and 0.6 GB more, and its two-worker run about 25s; on
+# a runner that is thrown away). Without an extra those tests skip, so `task
+# ci` (no extras) stays at ~15s.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"

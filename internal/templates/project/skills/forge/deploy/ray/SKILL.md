@@ -84,7 +84,15 @@ _ml_stacks = [forge.MLStack {
 _ray_node = lambda name: str, requests: {str:str} -> any {
     {spec = {containers = [{
         name = name, image = _ray_image, resources = {requests = requests, limits = requests}
-        env = [{name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}]
+        env = [
+            {name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}
+            # The Ray cluster (KubeRay labels every head and worker pod) and its
+            # namespace: reliant_forge.train.ray's run id, ray:<namespace>/<cluster>.
+            {name = "FORGE_RAY_CLUSTER", valueFrom = {fieldRef = {fieldPath = "metadata.labels['ray.io/cluster']"}}}
+            {name = "K8S_NAMESPACE", valueFrom = {fieldRef = {fieldPath = "metadata.namespace"}}}
+            {name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = forge.otlp_value("endpoint", _obs, "k3d-gpu")}
+            {name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "http/protobuf"}
+        ]
     }]}}
 }
 
@@ -202,9 +210,38 @@ with the whole training set of `deploy/training` on the same cluster about
 Declare a CRD only where its add-on runs: a cluster's `forge.NodeAgent` scopes
 an inventory to it.
 
+## Steps, loss and checkpoints
+
+Install `reliant-forge[ray,otlp]` in the Ray image (head and workers) and call
+it inside the `train_loop_per_worker`. It reports the same run, attempt, step
+and checkpoint telemetry as a TrainJob (`deploy/training`), so Reliant fills a
+Ray run's steps, loss, checkpoints and rank pace:
+
+```python
+import ray.train
+from reliant_forge.train import ray as forge_ray
+
+def train_loop_per_worker(config):
+    run = forge_ray.init(total_steps=config["steps"])   # rank = ray.train.get_context().get_world_rank()
+    for step in run.steps(0, config["steps"]):
+        loss = train_step()
+        run.log(step, loss=loss)                        # ml.train.step log record, from rank 0
+        if step % 100 == 0:                             # an ml.checkpoint.save span with step and URI
+            forge_ray.report({"loss": loss}, checkpoint=ray.train.Checkpoint.from_directory(ckpt_dir))
+    run.close()
+```
+
+The template's env names the run: `ml.run.id` is `ray:<K8S_NAMESPACE>/<FORGE_RAY_CLUSTER>`
+(`FORGE_RUN` wins when you set it), with `ray.cluster.name` and
+`k8s.namespace.name` on the resource; Reliant joins the rows to the RayCluster
+they came from, whose attempt they are. `forge_ray.report` wraps
+`ray.train.report`; Ray writes its own checkpoints, so they are recorded, not
+fenced. **The training-run ledger fence is not supported for Ray** (the SDK's
+file fence only). A runnable CPU example: forge's
+`sdk/python/examples/ray_train_example.py` and `Dockerfile.ray`; detail in
+forge's `sdk/python/README.md`, "Ray Train".
+
 ## Not built — do not promise
 
 - Ray's own metrics (the dashboard's Prometheus endpoint) and the Ray
   dashboard in Reliant.
-- Steps, losses and checkpoints of a Ray run: the training SDK
-  (`reliant_forge.train`) reports a TrainJob's ranks, not a Ray Train worker's.

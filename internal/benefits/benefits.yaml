@@ -3843,7 +3843,7 @@ benefits:
       `import forge.platforms.fly`, then `wl.api | {runtime = fly.App {app =
       "acme-api"}}` in `deploy/kcl/<env>/main.k`; each preset is a
       forge.OnExternal, so every hook field can be set beside its own.
-    adopt: "`forge project new --in-place --kind any`, then set `runtime = fly.App {app = \"<app>\"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k"
+    adopt: '`forge project new --in-place --kind any`, then set `runtime = fly.App {app = "<app>"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k'
     estimate: "~30 min"
     evidence:
       - path: kcl/platforms

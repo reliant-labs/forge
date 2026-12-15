@@ -1,7 +1,6 @@
 package obsdash
 
 import (
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -38,10 +37,7 @@ INSERT INTO forge_overview_test.otel_traces VALUES
 // traffic, forge.probe = false or no forge.probe at all, is counted; a probe
 // never is. Same container and conventions as TestReleasesSQLOnClickHouse.
 func TestOverviewExcludesProbesOnClickHouse(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := AlertClickHouse(t)
 	exec1 := func(sql string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("docker", append([]string{"exec", "-i", container, "clickhouse-client", "--password", "pw",

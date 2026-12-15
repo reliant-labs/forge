@@ -54,10 +54,7 @@ func (nopNotifier) Notify(context.Context, []alerting.Alert) error { return nil 
 // row-cap settings are accepted by ClickHouse, and the labels the evaluator
 // derives from the result columns are the ones the rules promise.
 func TestDefaultAlertsThroughTheEvaluator(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obsdash.AlertClickHouse(t)
 	cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--joined_subquery_requires_alias=0", "--multiquery")
 	seed, err := os.ReadFile("testdata/clickhouse-seed.sql")
 	if err != nil {
@@ -117,10 +114,7 @@ func TestDefaultAlertsThroughTheEvaluator(t *testing.T) {
 // accepts every expr, the settings are accepted by ClickHouse, a firing instance
 // carries the workload label, and the platform markers return no row at all.
 func TestMetadataAlertsThroughTheEvaluator(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obsdash.AlertClickHouse(t)
 	seed, err := os.ReadFile("testdata/clickhouse-seed-metadata.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -182,10 +176,7 @@ func TestMetadataAlertsThroughTheEvaluator(t *testing.T) {
 // instance per cron it fires for, labelled with the cron's forge name and the
 // reason in words.
 func TestCronAlertsThroughTheEvaluator(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := obsdash.AlertClickHouse(t)
 	seed, err := os.ReadFile("testdata/clickhouse-seed-cron.sql")
 	if err != nil {
 		t.Fatal(err)

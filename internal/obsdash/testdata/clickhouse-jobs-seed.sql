@@ -1,6 +1,6 @@
-DROP TABLE IF EXISTS otel_logs;
-DROP TABLE IF EXISTS otel_metrics_gauge;
-CREATE TABLE otel_logs (Timestamp DateTime64(9), ResourceAttributes Map(String,String), LogAttributes Map(String,String), Body String, ServiceName String DEFAULT '', SeverityText String DEFAULT '') ENGINE = MergeTree ORDER BY Timestamp;
+-- The exporter's own tables (the test harness creates them): truncated, never dropped, so a later
+-- test reading otel_metrics_gauge or otel_logs finds the exporter's columns, not a trimmed copy.
+TRUNCATE TABLE otel_logs; TRUNCATE TABLE otel_metrics_gauge;
 -- db-migrate-up run "db-migrate-up-0123456789": SAME name in prod and staging. prod succeeds in 30s; staging fails.
 INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body) SELECT now() - INTERVAL 20 MINUTE, map('reliant.env.id','prod','k8s.workload.name','db-migrate-up-0123456789','k8s.object.kind','Job'), map('k8s.event.reason','SuccessfulCreate'), '';
 INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body) SELECT now() - INTERVAL 20 MINUTE + INTERVAL 30 SECOND, map('reliant.env.id','prod','k8s.workload.name','db-migrate-up-0123456789','k8s.object.kind','Job'), map('k8s.event.reason','Completed'), '';
@@ -59,14 +59,13 @@ INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body) SELEC
 --            objects are "indexer-eeeeeeeeee" (seeded above, with the Warning events)
 --   reindex  reports as "reindex"; its Job objects are "reindex-ffffffffff"
 -- Error-level application logs carry the service.name; restarts are node metrics keyed by the workload name.
-CREATE TABLE otel_metrics_gauge (ResourceAttributes Map(String,String), MetricName String, TimeUnix DateTime64(9), Value Float64) ENGINE = MergeTree ORDER BY TimeUnix;
 INSERT INTO otel_logs (Timestamp, ServiceName, SeverityText, Body, ResourceAttributes, LogAttributes) VALUES
   (now() - INTERVAL 29 MINUTE, 'search-indexer', 'ERROR', 'indexer failed to open shard', map('reliant.env.id','prod'), map()),
   (now() - INTERVAL 28 MINUTE, 'search-indexer', 'INFO',  'indexer started', map('reliant.env.id','prod'), map()),
   (now() - INTERVAL 45 MINUTE, 'reindex', 'ERROR', 'reindex hit the backoff limit', map('reliant.env.id','prod'), map()),
   (now() - INTERVAL 45 MINUTE, 'unrelated-service', 'ERROR', 'another service failed', map('reliant.env.id','prod'), map()),
   (now() - INTERVAL 45 MINUTE, 'indexer', 'ERROR', 'the workload name is not a service.name here', map('reliant.env.id','prod'), map());
-INSERT INTO otel_metrics_gauge VALUES
+INSERT INTO otel_metrics_gauge (ResourceAttributes, MetricName, TimeUnix, Value) VALUES
   (map('reliant.env.id','prod','k8s.workload.name','indexer','k8s.container.name','main'), 'k8s.container.restarts', now() - INTERVAL 40 MINUTE, 0),
   (map('reliant.env.id','prod','k8s.workload.name','indexer','k8s.container.name','main'), 'k8s.container.restarts', now() - INTERVAL 20 MINUTE, 3),
   (map('reliant.env.id','prod','k8s.workload.name','reindex','k8s.container.name','main'), 'k8s.container.restarts', now() - INTERVAL 20 MINUTE, 1),

@@ -2,7 +2,6 @@ package obsdash
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -59,10 +58,7 @@ func TestEnvScopedDefaultsAreTheUptimeDefaults(t *testing.T) {
 // Set FORGE_ALERT_CLICKHOUSE to a running container with clickhouse-client
 // (password "pw") whose default database has otel_metrics_gauge.
 func TestUptimeAlertsNeverFireWithoutData(t *testing.T) {
-	container := os.Getenv("FORGE_ALERT_CLICKHOUSE")
-	if testing.Short() || container == "" {
-		t.Skip("needs a ClickHouse container; set FORGE_ALERT_CLICKHOUSE=<container>")
-	}
+	container := AlertClickHouse(t)
 	run := func(sql string) string {
 		t.Helper()
 		cmd := exec.Command("docker", "exec", "-i", container, "clickhouse-client", "--password", "pw", "--multiquery", "--format", "JSONEachRow")

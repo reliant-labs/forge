@@ -137,7 +137,11 @@ check again, or `--wait`.
 An over-the-air update (EAS Update, CodePush) changes the JavaScript without
 changing the native build: put the update id in `app.build` and
 `service.version` (`412.<update id>`, `1.4.0+412.<update id>`) if you ship
-them, or two bundles read as one build. Record each build or update CI ships,
+them, or two bundles read as one build. Keep the id after a `.`: builds are
+ordered by their numbers (`1.4.0+412`), an update after its binary and
+before the next binary, and updates of one binary by when each was first
+seen, so `obs check --client` judges the newest update against the one
+before it. Record each build or update CI ships,
 for the release ledger: `forge release record --env prod --version
 1.4.0+412` (`deploy/record`); then `forge obs issues prod --platform
 react-native --since-release <version>`. Plain `forge obs check` (no

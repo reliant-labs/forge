@@ -100,12 +100,14 @@ abnormal, bad-access, illegal-instruction and watchdog exits; memory-pressure
 and resource-limit kills are the system's and are not crashes.
 
 Newest first is by version, then build, compared as numbers (10 after 9,
-1.4.10 after 1.4.9) when both are dotted numbers (1.4.0, 412, 1.4.0+412), so
-an old build still in use never reads as newer than its successor. Builds
-whose identifiers are not numbers, or are equal, are ordered by when each was
-first seen: its first record in the 90 days before the range's end, which is
-first_seen (--json); a numbered build is newer than an unnumbered one. The
-counts are the range's.
+1.4.10 after 1.4.9). An identifier's number is its leading digits joined by
+'.' or '+' (1.4.0, 412, 1.4.0+412); what follows a '.' or '+' after it is an
+over-the-air update (412.<update id>), newer than the bare build with the
+same numbers. So an old build still in use never reads as newer than its
+successor. Updates of one build, and builds with no number, are ordered by
+when each was first seen: its first record in the 90 days before the range's
+end, which is first_seen (--json); a numbered build is newer than an
+unnumbered one. The counts are the range's.
 
 A rate is shown only when there is something to divide (CRASH-FREE "-" means
 no sessions, no user identity or no MetricKit exit for that build). Crashes

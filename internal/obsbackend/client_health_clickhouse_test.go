@@ -39,15 +39,35 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	// 411's first retained record (its original sightings expired) is a day
 	// later than 412's. MetricKit-only 10 (version 2.0) is after 9. The
 	// unnumbered dev builds come last, the one first seen later first.
+	// React Native binary 300's over-the-air updates are newer than it, the
+	// one first seen later first (otaB's id begins with digits).
 	var order []string
 	for _, x := range got.Builds {
 		order = append(order, x.Build)
 	}
-	if want := []string{"10", "9", "412", "411", "1.3.9", "410", "300", "dev-a1", "dev-z9"}; strings.Join(order, " ") != strings.Join(want, " ") {
+	if want := []string{"10", "9", "412", "411", "1.3.9", "410", "300." + otaA, "300." + otaB, "300", "dev-a1", "dev-z9"}; strings.Join(order, " ") != strings.Join(want, " ") {
 		t.Fatalf("order = %v, want %v\n%+v", order, want, got.Builds)
 	}
 	// The statements order their rows the same way, so a limit keeps the
-	// newest builds.
+	// newest builds: each statement's own rows, before any merge.
+	scoped := n
+	scoped.Services = []string{"ios"}
+	for sql, want := range map[string][]string{
+		obsquery.ClientBuildsSQL(): {"412", "411", "1.3.9", "300." + otaA, "300." + otaB, "300", "dev-a1", "dev-z9"},
+		obsquery.ClientExitsSQL():  {"10", "9", "412", "410"},
+	} {
+		res, err := l.Query(context.Background(), obsbackend.QueryRequest{Narrow: scoped, SQL: sql, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []string
+		for _, r := range res.Rows {
+			rows = append(rows, fmt.Sprint(r[0]))
+		}
+		if strings.Join(rows, " ") != strings.Join(want, " ") {
+			t.Errorf("statement order = %v, want %v", rows, want)
+		}
+	}
 	top, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios", Limit: 2})
 	if err != nil || len(top.Builds) != 2 || top.Builds[0].Build != "10" || top.Builds[1].Build != "9" {
 		t.Errorf("limit 2 = %+v (%v), want 10 and 9", top.Builds, err)
@@ -89,6 +109,12 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	}
 }
 
+// EAS Update ids: otaA's first group is letters, otaB's all digits.
+const (
+	otaA = "a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b"
+	otaB = "12345678-9abc-4def-8012-3456789abcde"
+)
+
 // clientSeed is an iOS app's telemetry in env dev, an hour before now, with
 // records of another service and env that must stay out.
 func clientSeed(now time.Time) []string {
@@ -123,8 +149,11 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, 
 	}
 	// rn is a React Native launch as its recipe sends it: session.id on
 	// the resource, none on the record.
+	rnBuild := func(i int, build, session string, sev int, attrs string) string {
+		return logRes(at(i), "ios", "map("+resAttrs("ios", "dev", "0.9.0+"+build, build)+",'session.id','"+session+"')", sev, "", attrs)
+	}
 	rn := func(i int, session string, sev int, attrs string) string {
-		return logRes(at(i), "ios", "map("+resAttrs("ios", "dev", "0.9.0+300", "300")+",'session.id','"+session+"')", sev, "", attrs)
+		return rnBuild(i, "300", session, sev, attrs)
 	}
 	sess := func(id, install string) string {
 		return fmt.Sprintf("'session.id','%s','app.installation.id','%s'", id, install)
@@ -175,6 +204,9 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, 
 		rn(18, "rn1", 9, "'event.name','session.start'"),
 		rn(19, "rn2", 9, "'event.name','session.start'"),
 		rn(23, "rn2", 21, "'exception.type','TypeError','error.group','mobile.js:TypeError'"),
+		// Over-the-air updates of 300, otaB first, then otaA.
+		rnBuild(28, "300."+otaB, "rn3", 9, "'event.name','session.start'"),
+		rnBuild(29, "300."+otaA, "rn4", 9, "'event.name','session.start'"),
 		// Out of scope: another service, another env.
 		log(14, "api", "dev", "1.4.0", "412", 0, "device.crash", sess("z", "iz")+",'exception.type','X'"),
 		log(15, "ios", "prod", "1.4.0", "412", 0, "device.crash", sess("y", "iy")+",'exception.type','X'"),

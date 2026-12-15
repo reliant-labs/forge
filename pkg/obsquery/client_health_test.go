@@ -56,6 +56,12 @@ func TestMergeClientExits(t *testing.T) {
 	}
 }
 
+// EAS Update ids: otaA's first group is letters, otaB's all digits.
+const (
+	otaA = "a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b"
+	otaB = "12345678-9abc-4def-8012-3456789abcde"
+)
+
 // Builds are newest first: by version then build as numbers when both builds'
 // identifiers are dotted numbers, else by when each was first seen. Never by
 // the order the rows came in, and never by the text alone.
@@ -109,6 +115,35 @@ func TestMergeClientExitsOrdersByChronology(t *testing.T) {
 		"numbered and unnumbered": {
 			builds: []ClientBuild{{Build: "413", Version: "1.4.1", FirstSeen: day.AddDate(0, 0, -5)}, {Build: "dev-a1", Version: "dev", FirstSeen: day}},
 			want:   []string{"413", "dev-a1"},
+		},
+		// React Native over-the-air updates of binary 412
+		// (observability/instrument/react-native): 412.<update id>. An
+		// update is newer than its binary, however each was first seen;
+		// two updates of one binary are ordered by first sighting (an
+		// update id carries no order, even one whose first group is all
+		// digits); the next binary, 413, is newer than both.
+		"OTA updates of a binary": {
+			builds: []ClientBuild{
+				{Build: "412", Version: "1.4.0+412", FirstSeen: day.AddDate(0, 0, -3)},
+				{Build: "412." + otaB, Version: "1.4.0+412." + otaB, FirstSeen: day.AddDate(0, 0, -2)},
+				{Build: "412." + otaA, Version: "1.4.0+412." + otaA, FirstSeen: day.AddDate(0, 0, -1)},
+			},
+			want: []string{"412." + otaA, "412." + otaB, "412"},
+		},
+		"an update first retained before its binary": {
+			builds: []ClientBuild{
+				{Build: "412." + otaA, Version: "1.4.0+412." + otaA, FirstSeen: day.AddDate(0, 0, -29)},
+				{Build: "412", Version: "1.4.0+412", FirstSeen: day.AddDate(0, 0, -28)},
+			},
+			want: []string{"412." + otaA, "412"},
+		},
+		"the next binary after an update": {
+			builds: []ClientBuild{
+				{Build: "412", Version: "1.4.0+412", FirstSeen: day.AddDate(0, 0, -3)},
+				{Build: "413", Version: "1.4.1+413", FirstSeen: day.AddDate(0, 0, -2)},
+				{Build: "412." + otaA, Version: "1.4.0+412." + otaA, FirstSeen: day.AddDate(0, 0, -1)},
+			},
+			want: []string{"413", "412." + otaA, "412"},
 		},
 		// A session build and a MetricKit-only one: the numbers decide.
 		"sessions and MetricKit": {

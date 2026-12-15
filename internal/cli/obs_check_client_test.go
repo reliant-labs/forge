@@ -29,6 +29,35 @@ func buildsReplyOf(sessions412, crashed412 int) string {
 {"group":{"build":"411","version":"1.3.9","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 10:00:00.000000000"},"values":[5000,10,0,0,10,0]}]}`
 }
 
+// otaReply is a ClientBuildsSQL answer for a React Native app: binary 412,
+// then an over-the-air update of it, first seen a day later, with the
+// binary's row first.
+const otaReply = `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},
+{"name":"sessions","numeric":true},{"name":"crashed_sessions","numeric":true},{"name":"users","numeric":true},
+{"name":"crashed_users","numeric":true},{"name":"crashes","numeric":true},{"name":"errors","numeric":true},
+{"name":"first_seen","type":"DateTime64(9)"},{"name":"last_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"412","version":"1.4.0+412","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[5000,10,0,0,10,0]},
+{"group":{"build":"412.a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b","version":"1.4.0+412.a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b","first_seen":"2026-10-21 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[1000,40,0,0,40,0]}]}`
+
+// With no --build the newest is judged: an over-the-air update, not the
+// binary it updates, and the binary is what it is compared with. Asked for
+// by name, the update is compared with its binary too.
+func TestObsCheckClientJudgesTheOTAUpdate(t *testing.T) {
+	const ota = "412.a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b"
+	for _, args := range [][]string{nil, {"--build", ota}} {
+		out, _, err := runClientCheck(t, otaReply, declaredApps, append([]string{"prod", "--client", "corewake-ios", "--json"}, args...)...)
+		if exitCodeForError(err) != 1 {
+			t.Fatalf("%v: the update's 96%% crash-free fails: exit %d (%v)\n%s", args, exitCodeForError(err), err, out)
+		}
+		c := decode(t, out)["client"].(map[string]any)
+		build, _ := c["build"].(map[string]any)
+		previous, _ := c["previous"].(map[string]any)
+		if build["build"] != ota || previous["build"] != "412" {
+			t.Errorf("%v: judged %v against %v, want the update against 412", args, build["build"], previous["build"])
+		}
+	}
+}
+
 func runClientCheck(t *testing.T, reply string, apps []obsbackend.ClientApp, args ...string) (string, *trafficCaller, error) {
 	t.Helper()
 	tc := &trafficCaller{answers: map[string]string{"crashed_sessions": reply, "AS crash_exits": `{"sqlColumns":[],"rows":[]}`}}

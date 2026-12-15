@@ -24,17 +24,21 @@ package obsquery
 // else service.version. Symbolication is not part of this: a crash counts
 // whatever its stack.
 //
-// Builds are ordered newest first (CompareClientBuilds). When both builds'
-// version and build are dotted numbers (CFBundleShortVersionString and
-// CFBundleVersion, versionName and versionCode, 1.4.0+412), the numbers
-// decide: version, then build (412 after 411, 10 after 9, 1.4.10 after 1.4.9),
-// however each build's telemetry came and went. Only when they are not
-// numbers, or are equal, does when each was first seen decide: its first
-// record in the ClientChronologyDays before the range's end, not in the range,
-// so an old build still in use does not read as newer because its first record
-// in the range came later. First sightings cannot order builds older than the
-// retained data, which is why the numbers come first. A numbered build is
-// newer than an unnumbered one.
+// Builds are ordered newest first (CompareClientBuilds). Each identifier
+// (version, build) has a number: its leading dotted-number prefix, digit runs
+// joined by '.' or '+' up to a '.', a '+' or the end (CFBundleShortVersionString
+// and CFBundleVersion, versionName and versionCode, 1.4.0+412), and the rest is
+// its suffix (an over-the-air update's id: 412.<update id>,
+// 1.4.0+412.<update id>). When both builds' version and build have numbers,
+// they decide: version, then build (412 after 411, 10 after 9, 1.4.10 after
+// 1.4.9), however each build's telemetry came and went. Of equal numbers, a
+// bare binary is older than its updates. Only then, or for identifiers with no
+// number, does when each was first seen decide (an update id carries no
+// order): its first record in the ClientChronologyDays before the range's end,
+// not in the range, so an old build still in use does not read as newer
+// because its first record in the range came later. First sightings cannot
+// order builds older than the retained data, which is why the numbers come
+// first. A numbered build is newer than an unnumbered one.
 
 import (
 	"cmp"
@@ -97,12 +101,22 @@ func clientChronologyWhere(ts string) string {
     AND (empty({services:Array(String)}) OR has({services:Array(String)}, ServiceName))`
 }
 
-// clientNumberedRE is a dotted-number identifier: digit runs joined by '.'
-// (or '+', as in 1.4.0+412), with an optional leading 'v'. RE2, so
-// ClickHouse's match() reads it the same way.
-const clientNumberedRE = `^v?[0-9]+([.+][0-9]+)*$`
+// clientNumberRE captures an identifier's number: its leading digit runs
+// joined by '.' or '+' (with an optional leading 'v'), ending at a '.', a '+'
+// or the end, so 412.<update id> is 412 even when the id begins with digits
+// (412.12345678-9abc-...). RE2, so ClickHouse's extract() captures the same
+// prefix as Go.
+const clientNumberRE = `^(v?[0-9]+(?:[.+][0-9]+)*)(?:$|[.+])`
 
-var clientNumbered = regexp.MustCompile(clientNumberedRE)
+var clientNumberPrefix = regexp.MustCompile(clientNumberRE)
+
+// clientNumber is s's number (clientNumberRE), "" when it has none.
+func clientNumber(s string) string {
+	if m := clientNumberPrefix.FindStringSubmatch(s); m != nil {
+		return m[1]
+	}
+	return ""
+}
 
 // clientNumbersSQL is the numbers of a dotted-number expression, as
 // clientNumbers reads them.
@@ -113,11 +127,13 @@ func clientNumbersSQL(expr string) string {
 // clientChronologyOrder is CompareClientBuilds as an ORDER BY, newest first,
 // over the build, version and first_seen columns.
 var clientChronologyOrder = func() string {
-	numbered := "(match(version, '" + clientNumberedRE + "') AND match(build, '" + clientNumberedRE + "'))"
+	number := func(col string) string { return "extract(" + col + ", '" + clientNumberRE + "')" }
+	numbered := "(" + number("version") + " != '' AND " + number("build") + " != '')"
 	nums := func(col string) string {
-		return "if(" + numbered + ", " + clientNumbersSQL(col) + ", emptyArrayUInt64())"
+		return "if(" + numbered + ", " + clientNumbersSQL(number(col)) + ", emptyArrayUInt64())"
 	}
-	return numbered + " DESC, " + nums("version") + " DESC, " + nums("build") + " DESC, first_seen DESC, build DESC"
+	suffixed := "(" + numbered + " AND (" + number("version") + " != version OR " + number("build") + " != build))"
+	return numbered + " DESC, " + nums("version") + " DESC, " + nums("build") + " DESC, " + suffixed + " DESC, first_seen DESC, build DESC"
 }()
 
 // ClientBuildsColumns names ClientBuildsSQL's select list, in order.
@@ -357,18 +373,22 @@ func MergeClientExits(builds []ClientBuild, exits []ClientExits) []ClientBuild {
 }
 
 // CompareClientBuilds orders two builds of an app, negative when a is older
-// than b. The keys, in order: a build whose version and build are both dotted
-// numbers is newer than one whose are not; between two numbered builds, the
-// version's numbers, then the build's (10 after 9, 1.4.10 after 1.4.9); then
-// when each was first seen; then the build's text. ClientBuildsSQL and
-// ClientExitsSQL order their rows the same way, so a limit keeps the newest.
+// than b. The keys, in order: a build whose version and build both have a
+// number (clientNumberRE) is newer than one whose do not; between two
+// numbered builds, the version's numbers, then the build's (10 after 9,
+// 1.4.10 after 1.4.9), then a bare binary before its over-the-air updates
+// (a suffix after the number); then when each was first seen; then the
+// build's text. ClientBuildsSQL and ClientExitsSQL order their rows the same
+// way, so a limit keeps the newest.
 func CompareClientBuilds(a, b ClientBuild) int {
-	an, bn := clientBuildNumbered(a), clientBuildNumbered(b)
+	av, ab, bv, bb := clientNumber(a.Version), clientNumber(a.Build), clientNumber(b.Version), clientNumber(b.Build)
+	an, bn := av != "" && ab != "", bv != "" && bb != ""
 	byNumbers := 0
 	if an && bn {
 		byNumbers = cmp.Or(
-			slices.Compare(clientNumbers(a.Version), clientNumbers(b.Version)),
-			slices.Compare(clientNumbers(a.Build), clientNumbers(b.Build)),
+			slices.Compare(clientNumbers(av), clientNumbers(bv)),
+			slices.Compare(clientNumbers(ab), clientNumbers(bb)),
+			compareBool(av != a.Version || ab != a.Build, bv != b.Version || bb != b.Build),
 		)
 	}
 	return cmp.Or(
@@ -377,10 +397,6 @@ func CompareClientBuilds(a, b ClientBuild) int {
 		a.FirstSeen.Compare(b.FirstSeen),
 		cmp.Compare(a.Build, b.Build),
 	)
-}
-
-func clientBuildNumbered(b ClientBuild) bool {
-	return clientNumbered.MatchString(b.Version) && clientNumbered.MatchString(b.Build)
 }
 
 func compareBool(a, b bool) int {
@@ -395,7 +411,7 @@ func compareBool(a, b bool) int {
 
 var clientDigitRuns = regexp.MustCompile(`[0-9]+`)
 
-// clientNumbers is a dotted-number identifier's numbers, as clientNumbersSQL
+// clientNumbers is a number's (clientNumber's) digit runs, as clientNumbersSQL
 // reads them (a run too long for a uint64 is 0, as ClickHouse's
 // toUInt64OrZero makes it).
 func clientNumbers(s string) []uint64 {

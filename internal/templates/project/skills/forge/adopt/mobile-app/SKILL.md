@@ -111,9 +111,12 @@ marker.
 A store build has no promotion: it reaches users over days, beside the build
 before it. `forge obs check <env> --client <app> [--build B]` judges a build
 by its **adoption** over `--window` (default 7d): its crash-free sessions
-(and, on iOS, MetricKit's crash-free exits) and users against the app's
+(and its crash-free exits: MetricKit's on iOS, ApplicationExitInfo's on
+Android) and users against the app's
 `release_health = forge.ClientAppReleaseHealth {...}` (crash-free sessions
 0.99 by default) and against the previous build (at most one point lower).
+It also reports each crash issue the build introduced (`new_crash_issue`),
+failing the build from `new_crash_issue_min_events`.
 Same exit codes as any check: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Fewer than
 `min_sessions` sessions is `low_adoption`, which is **not final**: check
 again later, or `--wait --timeout 24h`. `forge obs builds <env> --client
@@ -176,7 +179,8 @@ release or OTA update; a vulnerability gate before upload.
 releases, and its server spans give real `obs check` verdicts for the half of
 each release that forge can judge.
 
-**What staying here costs:** forge does not symbolicate (a crash groups by
-exception type and message); without an app key the relay is one more
+**What staying here costs:** a crash groups by exception type and message
+until CI files each build's dSYMs, R8 mapping or source map (`forge obs
+client-symbols upload`, in the platform guides); without an app key the relay is one more
 service to run; forge records store releases and judges their builds but
 cannot refuse one.

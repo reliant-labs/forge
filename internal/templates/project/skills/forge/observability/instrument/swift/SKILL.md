@@ -1,6 +1,6 @@
 ---
 name: observability/instrument/swift
-description: Instrument an iOS or macOS app (Swift) for `forge obs` — opentelemetry-swift-core + opentelemetry-swift (2.6.0: OpenTelemetryApi, OpenTelemetrySdk, OpenTelemetryProtocolExporterHTTP, ResourceExtension, URLSessionInstrumentation, MetricKitInstrumentation, Sessions) exporting to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), service.version = CFBundleShortVersionString+CFBundleVersion and app.build = CFBundleVersion, session.id on every record, caught errors as ERROR log records with exception.* and error.group, MetricKit crash diagnostics as issues, crash-free sessions, users and MetricKit exits per build (`forge obs builds --client`), a verdict per build (`forge obs check --client`), product events, and what forge cannot do for an app (no symbolication).
+description: Instrument an iOS or macOS app (Swift) for `forge obs` — opentelemetry-swift-core + opentelemetry-swift (2.6.0: OpenTelemetryApi, OpenTelemetrySdk, OpenTelemetryProtocolExporterHTTP, ResourceExtension, URLSessionInstrumentation, MetricKitInstrumentation, Sessions) exporting to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), service.version = CFBundleShortVersionString+CFBundleVersion and app.build = CFBundleVersion, session.id on every record, caught errors as ERROR log records with exception.* and error.group, MetricKit crash diagnostics as issues, crash-free sessions, users and MetricKit exits per build (`forge obs builds --client`), a verdict per build (`forge obs check --client`, new crash issues included), dSYM upload (`forge obs client-symbols upload`) so crashes group by and show symbolicated frames, product events, and what forge cannot do for an app.
 emit: both
 applies: any
 ---
@@ -144,8 +144,9 @@ The diagnostic records carry **no severity**; forge counts a record of
 unspecified severity with `exception.type` as a crash and an issue (locally
 now, on Reliant Cloud once its control plane adopts it; a relay's
 `transform/crashes` makes them FATAL for any other backend). Their stacks are
-unsymbolicated addresses, so a crash groups by exception type and message,
-not by your function names.
+addresses (binary UUID and offset). Until the build's dSYMs are filed, a crash
+groups by exception type and message, so every Swift trap of the app is one
+`EXC_BREAKPOINT` issue; once they are, it groups by where it crashed (below).
 
 MetricKit's crash diagnostics arrive a day late and carry **no session**, so
 they never mark a session crashed. `forge obs builds` and `obs check --client`
@@ -203,10 +204,44 @@ AppLog.logger.logRecordBuilder()
 For health or other sensitive data, send counts and categories only: no
 `user.id`, nothing typed by the user.
 
+## Symbols: upload each build's dSYMs
+
+File the dSYMs of every build you ship, from the archive CI makes, before the
+build reaches users:
+
+```bash
+xcodebuild archive -scheme CoreWake -archivePath build/CoreWake.xcarchive ...
+forge obs client-symbols upload prod corewake-ios --build "$CURRENT_PROJECT_VERSION" \
+  build/CoreWake.xcarchive/dSYMs
+```
+
+`--build` is the `app.build` the app reports (`CFBundleVersion`). Every `.dSYM`
+in the folder is filed by its UUIDs (the app, its frameworks, its extensions);
+Swift names are demangled with Xcode's `swift-demangle` where it runs. A hosted
+env files them in the platform registry (`<app>-symbols:<build>`); any other
+env keeps them in `.forge/client-symbols/<env>/` (check `.forge/` stays out of
+git; the files are yours to back up). `forge obs client-symbols list prod
+corewake-ios` lists what is filed.
+
+With a build's dSYMs filed, its crashes and caught errors that carry a stack
+(MetricKit call stack trees, crash-report frames, `Thread.callStackSymbols`)
+resolve to source frames, and an issue groups by its first in-app frames (file
+and function, never a line, so it survives the next build): two traps in
+different places are two issues. `forge obs issue <id>` shows the frames and
+names any dSYM the stack needed that was not filed. A record with an
+`error.group` keeps that group, and a stack no dSYM resolves keeps the issue it
+had. On a local stack this applies when issues are read; on Reliant Cloud it
+needs a control plane that reads the filed dSYMs (until then they are filed and
+kept, and the issues group as before).
+
+`forge obs check prod --client corewake-ios --build 412` also reports each
+crash issue the build introduced (`new_crash_issue`: crashes no earlier build
+had) as a warning, or fails the build from
+`release_health.new_crash_issue_min_events`.
+
 ## What forge does not do for an app
 
-No dSYM upload or symbolication (a crash counts, and groups by exception type
-and message, whatever its stack), no app-store build tracking beyond what
+No dSYM upload from Xcode itself (run the upload in CI), no app-store build tracking beyond what
 `release record` stores, and no proof that telemetry sent with the app's
 publishable key came from your app (it is a public credential: rate limits,
 the stamped identity and revocation bound it). Say so when quoting; do not

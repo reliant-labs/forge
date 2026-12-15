@@ -86,9 +86,24 @@ class), `exception.message`, `exception.stacktrace` and the session it ended.
 It sets **no severity**; forge counts such a record as a crash, a crashed
 session and an issue (the issue locally now, on Reliant Cloud once its
 control plane adopts it; a relay's `transform/crashes` makes it FATAL for any
-other backend). Crashes group by exception class and message. A release build obfuscated by R8 reports obfuscated class and method
-names; forge does not deobfuscate, so keep the mapping file per build and read
-stacks with it.
+other backend). Crashes group by exception class and message until the
+build's R8 mapping is filed; a release build obfuscated by R8 reports renamed
+classes and methods (`a.b.c`). File the mapping of every build you ship:
+
+```bash
+./gradlew :app:bundleRelease
+forge obs client-symbols upload prod corewake-android --build "$VERSION_CODE" \
+  app/build/outputs/mapping/release/mapping.txt
+```
+
+`--build` is the `versionCode` the app reports as `app.build`. With it filed,
+Java and Kotlin stacks retrace to the original classes, methods, files and
+lines (inlined frames included, as R8's `retrace` prints them), the exception
+type is deobfuscated, and an issue groups by its first in-app frames: crashes
+in different places are different issues. `forge obs issue <id>` shows the
+frames. A hosted env files the mapping in the platform registry, any other env
+in `.forge/client-symbols/<env>/`; on Reliant Cloud the grouping needs a
+control plane that reads it.
 
 ## Tier 1: issues from caught errors
 
@@ -230,7 +245,7 @@ logger.logRecordBuilder()
 
 ## What forge does not do for an app
 
-No R8 deobfuscation or native symbolication (a crash counts, and groups by
-class and message, whatever its stack), and no proof that telemetry sent with
+No native (NDK) symbolication (a native crash counts as an exit and an
+`exit.crash_native` issue, whatever its stack), and no proof that telemetry sent with
 the app's publishable key came from your app (a public credential: rate
 limits, the stamped identity and revocation bound it). Say so when quoting.

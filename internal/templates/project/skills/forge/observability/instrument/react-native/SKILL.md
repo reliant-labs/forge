@@ -83,8 +83,21 @@ data layer's error callback.
 those matters, persist the queue (AsyncStorage) and send it on the next
 launch; the sender's queue is in memory only.
 
-JavaScript stacks from a release bundle are minified; forge does not apply
-source maps for React Native. Keep the bundle's source map per build.
+JavaScript stacks from a release bundle are minified. File the bundle's
+source map for each build, and its errors resolve to your source files and
+functions and group by them:
+
+```bash
+npx react-native bundle --platform android --dev false --entry-file index.js \
+  --bundle-output index.android.bundle --sourcemap-output index.android.bundle.map
+forge obs client-symbols upload prod mobile --build "$BUILD" index.android.bundle.map
+```
+
+For Hermes, upload the composed map (`compose-source-maps.js`, which Expo and
+the React Native Gradle plugin write for a release build) so bytecode offsets
+resolve. The map's name says which bundle it is for (`index.android.bundle`,
+`main.jsbundle`); upload both platforms' maps under the build. On Reliant Cloud
+the grouping needs a control plane that reads them.
 
 ## Native crashes
 
@@ -139,7 +152,7 @@ typed.
 
 ## What forge does not do for React Native
 
-No SDK (the sender above is the honest minimum), no source-map or native
-symbolication, and no proof that telemetry sent with the app's publishable
+No SDK (the sender above is the honest minimum), no native symbolication
+for the React Native layer beyond the native guides', and no proof that telemetry sent with the app's publishable
 key came from your app (a public credential: rate limits, the stamped
 identity and revocation bound it).

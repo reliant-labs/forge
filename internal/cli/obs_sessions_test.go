@@ -28,7 +28,20 @@ const (
 var (
 	sessStart = time.Date(2026, 10, 22, 11, 44, 6, 285_000_000, time.UTC)
 	sessEnd   = time.Date(2026, 10, 22, 11, 47, 18, 100_000_000, time.UTC)
+	// The recording starts 4.2s into the session (the route change it was
+	// sampled on) and runs 41s.
+	recStart = sessStart.Add(4200 * time.Millisecond)
+	recEnd   = recStart.Add(41 * time.Second)
 )
+
+// localRecording is replayCols of a local session row: a recording from recStart
+// to recEnd, or the epoch the join fills in for a session with none.
+func localRecording(replay int) []any {
+	if replay == 0 {
+		return []any{jn("0"), "1970-01-01 00:00:00.000000000", "1970-01-01 00:00:00.000000000", jn("0")}
+	}
+	return []any{jn("1"), recStart.Format("2006-01-02 15:04:05.000000000"), recEnd.Format("2006-01-02 15:04:05.000000000"), jn("1")}
+}
 
 type sessEntry struct {
 	at                                         time.Duration
@@ -83,17 +96,18 @@ func localTimelineAnswer(entries []sessEntry) scriptedAnswer {
 }
 
 func localSessionRow(id string, started time.Time, user, entry string, pv, ia, errs int, replay int) []any {
-	return []any{id, "reliant-web", "3f9c0e", "", user, entry, started.Format("2006-01-02 15:04:05.000000000"),
+	return append([]any{id, "reliant-web", "3f9c0e", "", user, entry, started.Format("2006-01-02 15:04:05.000000000"),
 		started.Add(3*time.Minute + 12*time.Second).Format("2006-01-02 15:04:05.000000000"),
 		jn(fmt.Sprint(pv)), jn(fmt.Sprint(ia)), jn(fmt.Sprint(errs)), jn(fmt.Sprint(replay)), "", "", "", "",
-		"", "", "", "", "", "", "", "", jn("0"), jn("0"), jn("0"), jn("0")}
+		"", "", "", "", "", "", "", "", jn("0"), jn("0"), jn("0"), jn("0")}, localRecording(replay)...)
 }
 
 func localSessionAnswers(entries []sessEntry) []scriptedAnswer {
 	return []scriptedAnswer{
 		{"ORDER BY started DESC\nLIMIT 1", obsbackend.Result{Rows: [][]any{
 			{sessID, "reliant-web", "3f9c0e", "", "user-42", "/", sessStart.Format("2006-01-02 15:04:05.000000000"), sessEnd.Format("2006-01-02 15:04:05.000000000"), jn("5"), jn("12"), jn("2"), jn("1"), "", "", "", "",
-				"", "", "", "", "", "", "", "", jn("0"), jn("0"), jn("0"), jn("0")},
+				"", "", "", "", "", "", "", "", jn("0"), jn("0"), jn("0"), jn("0"),
+				jn("1"), recStart.Format("2006-01-02 15:04:05.000000000"), recEnd.Format("2006-01-02 15:04:05.000000000"), jn("1")},
 		}}},
 		localTimelineAnswer(entries),
 	}
@@ -101,7 +115,8 @@ func localSessionAnswers(entries []sessEntry) []scriptedAnswer {
 
 func cloudSessionJSON() string {
 	return `{"session":{"sessionId":"` + sessID + `","service":"reliant-web","serviceVersion":"3f9c0e","envId":"env-prod","envName":"prod","userId":"user-42",
-"entryPath":"/","startedAt":"` + sessStart.Format(time.RFC3339Nano) + `","endedAt":"` + sessEnd.Format(time.RFC3339Nano) + `","pageViews":"5","interactions":"12","errors":"2","hasReplay":true}}`
+"entryPath":"/","startedAt":"` + sessStart.Format(time.RFC3339Nano) + `","endedAt":"` + sessEnd.Format(time.RFC3339Nano) + `","pageViews":"5","interactions":"12","errors":"2","hasReplay":true,
+"replayStartedAt":"` + recStart.Format(time.RFC3339Nano) + `","replayEndedAt":"` + recEnd.Format(time.RFC3339Nano) + `","replayPlayable":true}}`
 }
 
 func cloudTimelineJSON(entries []sessEntry, next string) string {
@@ -207,7 +222,8 @@ func TestObsSessionsFlagValidationExits1(t *testing.T) {
 func TestObsSessionsCloudJSONGoldenAndRequestShape(t *testing.T) {
 	fc := &fakeCloudCaller{replies: map[string]string{procListSessions: `{"sessions":[
 {"sessionId":"` + sessID + `","service":"reliant-web","serviceVersion":"3f9c0e","envId":"env-prod","envName":"prod","userId":"user-42","entryPath":"/",
-"startedAt":"2026-10-22T11:44:06.285Z","endedAt":"2026-10-22T11:47:18.1Z","pageViews":"5","interactions":"12","errors":"2","hasReplay":true},
+"startedAt":"2026-10-22T11:44:06.285Z","endedAt":"2026-10-22T11:47:18.1Z","pageViews":"5","interactions":"12","errors":"2","hasReplay":true,
+"replayStartedAt":"2026-10-22T11:44:10.485Z","replayEndedAt":"2026-10-22T11:44:51.485Z","replayPlayable":false},
 {"sessionId":"072af6846fd16a702ead77ec49f2408e","service":"reliant-web","serviceVersion":"3f9c0e","envId":"env-prod","envName":"prod","entryPath":"/pricing",
 "startedAt":"2026-10-22T10:44:06.285Z","endedAt":"2026-10-22T10:47:18.285Z","pageViews":"1","interactions":"3","errors":"0","hasReplay":false}],"nextPageToken":"tok2"}`}}
 	out, _, err := obsRunCloud(t, fc, "sessions", "prod", "--json", "--has-error", "--has-replay", "--user", "user-42", "--path", "/jobs",
@@ -217,7 +233,7 @@ func TestObsSessionsCloudJSONGoldenAndRequestShape(t *testing.T) {
 	}
 	obsGolden(t, "sessions.cloud.json", out)
 	body := fc.calls[0].body
-	for _, want := range []string{`"orgId":"org-1"`, `"envIds":["env-prod"]`, `"services":["reliant-web"]`, `"hasError":true`, `"hasReplay":true`,
+	for _, want := range []string{`"orgId":"org-1"`, `"envIds":["env-prod"]`, `"services":["reliant-web"]`, `"hasError":true`, `"hasReplay":true`, `"replayPlayable":true`,
 		`"userId":"user-42"`, `"pathContains":"/jobs"`, `"pageSize":10`, `"pageToken":"tok1"`, `"timeRange":{"start":"2026-10-21T12:00:00Z","end":"2026-10-22T12:00:00Z"}`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("request lacks %s:\n%s", want, body)

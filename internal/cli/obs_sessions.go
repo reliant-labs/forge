@@ -23,7 +23,8 @@ var obsSessionsSchema = obsout.Schema{
 		"query_mode",
 		"sessions", "sessions.id", "sessions.service", "sessions.version", "sessions.user_id", "sessions.entry_path",
 		"sessions.started", "sessions.ended", "sessions.duration_ms", "sessions.page_views", "sessions.interactions",
-		"sessions.errors", "sessions.has_replay",
+		"sessions.errors", "sessions.has_replay", "sessions.replay_playable", "sessions.replay_started", "sessions.replay_ended",
+		"sessions.replay_offset_ms", "sessions.replay_duration_ms",
 		"statements", "statements.purpose", "statements.sql", "statements.params.*",
 		"suggested",
 	},
@@ -43,14 +44,32 @@ type obsSessionDoc struct {
 	Interactions int64     `json:"interactions"`
 	Errors       int64     `json:"errors"`
 	HasReplay    bool      `json:"has_replay"`
+	// ReplayPlayable says the stored replay holds a complete full snapshot, so
+	// the console's player can draw it; a recording whose only snapshot lost a
+	// chunk has has_replay but not this.
+	ReplayPlayable bool `json:"replay_playable"`
+	// The recording's own span, from its first to its last stored event:
+	// ReplayOffsetMs after the session started, ReplayDurationMs long. Absent
+	// without a recording.
+	ReplayStarted    *time.Time `json:"replay_started,omitempty"`
+	ReplayEnded      *time.Time `json:"replay_ended,omitempty"`
+	ReplayOffsetMs   *int64     `json:"replay_offset_ms,omitempty"`
+	ReplayDurationMs *int64     `json:"replay_duration_ms,omitempty"`
 }
 
 func sessionDoc(s obsbackend.SessionSummary) obsSessionDoc {
-	return obsSessionDoc{
+	d := obsSessionDoc{
 		ID: s.ID, Service: s.Service, Version: s.Version, UserID: s.UserID, EntryPath: s.EntryPath,
 		Started: s.Started, Ended: s.Ended, DurationMs: s.Ended.Sub(s.Started).Milliseconds(),
 		PageViews: s.PageViews, Interactions: s.Interactions, Errors: s.Errors, HasReplay: s.HasReplay,
+		ReplayPlayable: s.ReplayPlayable,
 	}
+	if !s.ReplayStarted.IsZero() {
+		start, end := s.ReplayStarted, s.ReplayEnded
+		offset, dur := start.Sub(s.Started).Milliseconds(), end.Sub(start).Milliseconds()
+		d.ReplayStarted, d.ReplayEnded, d.ReplayOffsetMs, d.ReplayDurationMs = &start, &end, &offset, &dur
+	}
+	return d
 }
 
 type obsSessionsDoc struct {
@@ -66,6 +85,7 @@ type obsSessionsDoc struct {
 type obsSessionsOpts struct {
 	obsCommon
 	hasError, hasReplay bool
+	excludeBots         bool
 	user, path          string
 	pageToken           string
 }
@@ -77,8 +97,13 @@ func newObsSessionsCmd() *cobra.Command {
 		Short: "Real-user browser sessions: who hit errors, and which have a replay",
 		Long: `List the env's browser sessions that started in the range, newest first: the
 frontend (APP) and start time, user, entry path, length, page views,
-interactions, browser errors, whether a replay was recorded, and the session id
-(last column). [env] defaults to dev; --since defaults to 24h (at most 30d).
+interactions, browser errors, the replay (its recorded length, "unplayable"
+when no complete full snapshot of it arrived, "-" without one), and the session
+id (last column). [env] defaults to dev; --since defaults to 24h (at most 30d).
+
+A recording is often shorter than its session and starts later (the recorder
+starts on a sampled page load): replay_offset_ms and replay_duration_ms in
+--json say where it sits in the session.
 
 Read one with ` + "`" + Name() + ` obs session <id>` + "`" + `: a text timeline of what the user did.
 
@@ -106,7 +131,8 @@ shows none. Their spans stay readable in traces, and
 	o.register(cmd, 24*time.Hour, obsquery.DefaultSessionLimit)
 	f := cmd.Flags()
 	f.BoolVar(&o.hasError, "has-error", false, "only sessions with at least one browser error")
-	f.BoolVar(&o.hasReplay, "has-replay", false, "only sessions with a recorded replay")
+	f.BoolVar(&o.hasReplay, "has-replay", false, "only sessions with a replay the console can play (a recording whose every full snapshot lost a chunk is left out)")
+	f.BoolVar(&o.excludeBots, "exclude-bots", false, "leave out sessions whose client the platform typed a bot (a crawler)")
 	f.StringVar(&o.user, "user", "", "only this user id (the userId the app identified the session with)")
 	f.StringVar(&o.path, "path", "", "only sessions whose entry path contains this, case-insensitive")
 	f.StringVar(&o.pageToken, "page-token", "", "resume from a next_page_token")
@@ -167,7 +193,8 @@ func runObsSessions(ctx context.Context, d obsDeps, env string, o obsSessionsOpt
 		return fail(err)
 	}
 	res, err := r.ListSessions(ctx, obsbackend.ListSessionsRequest{
-		Narrow: n, HasError: o.hasError, HasReplay: o.hasReplay, UserID: o.user, PathContains: o.path,
+		Narrow: n, HasError: o.hasError, HasReplay: o.hasReplay, ReplayPlayable: o.hasReplay, ExcludeBots: o.excludeBots,
+		UserID: o.user, PathContains: o.path,
 		Limit: o.out.Limit, PageToken: pageToken,
 	})
 	if err != nil {
@@ -204,10 +231,7 @@ func renderSessions(w io.Writer, doc obsSessionsDoc) {
 	// opaque id trails as the last column, still whole for `obs session <id>`.
 	rows := make([][]string, len(doc.Sessions))
 	for i, s := range doc.Sessions {
-		replay := "-"
-		if s.HasReplay {
-			replay = "replay"
-		}
+		replay := replayLabel(s)
 		rows[i] = []string{orDash(s.Service), s.Started.UTC().Format("01-02 15:04:05"), sessionLength(s.DurationMs), orDash(s.UserID), orDash(s.EntryPath),
 			strconv.FormatInt(s.PageViews, 10), strconv.FormatInt(s.Interactions, 10), strconv.FormatInt(s.Errors, 10), replay, s.ID}
 	}
@@ -215,6 +239,21 @@ func renderSessions(w io.Writer, doc obsSessionsDoc) {
 	if doc.NextPageToken != "" {
 		fmt.Fprintf(w, "\n(more: --page-token %s)\n", doc.NextPageToken)
 	}
+}
+
+// replayLabel is the REPLAY column: the recording's length when it can be
+// played, "unplayable" when a replay was recorded but no complete full
+// snapshot of it arrived, "-" without one.
+func replayLabel(s obsSessionDoc) string {
+	switch {
+	case !s.HasReplay:
+		return "-"
+	case !s.ReplayPlayable:
+		return "unplayable"
+	case s.ReplayDurationMs == nil:
+		return "replay"
+	}
+	return sessionLength(*s.ReplayDurationMs)
 }
 
 func sessionLength(ms int64) string {

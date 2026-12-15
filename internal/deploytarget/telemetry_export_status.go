@@ -214,8 +214,9 @@ func CheckTelemetryExportCredentials(ctx context.Context, c HostedCaller, enviro
 // MISSING and DELETED refuse. UNKNOWN (the store could not be asked, or the
 // control plane cannot judge) and a failed check do NOT: a verdict forge
 // could not get is no reason to block a deploy, so it warns that the
-// credentials went unverified and proceeds. `forge secret set` ensures the
-// env WITHOUT a shape and never reaches this.
+// credentials went unverified and proceeds. A failed batch leaves only its
+// own names unverified, so it never overrides another batch's refusal.
+// `forge secret set` ensures the env WITHOUT a shape and never reaches this.
 func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref HostedEnvRef, reader *release.BundleReader, declared release.Shape) error {
 	byCredential := map[string][]string{}
 	for _, x := range declared.TelemetryExports {

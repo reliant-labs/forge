@@ -71,7 +71,13 @@ request's branch is recorded and never replaces it. A tree with uncommitted
 changes to tracked files is not uploaded (no commit describes it). The credential
 is `forge release record`'s: `--token`, `FORGE_CONTROL_PLANE_TOKEN`, `forge login`,
 or in a job granted `id-token: write` the job's own identity (`sbom:write`, minted
-on a protected ref only); a token needs `sbom:write` or `deploy:write`.
+on a protected ref only); a token needs `sbom:write` or `deploy:write`. The
+project need not be a hosted project: a token records it in its own
+organization, and a person's `forge login` names the organization with
+`--org <organization id>` (without it, a project that is not a hosted project in
+one of your organizations is not uploaded: the control plane never picks a
+default organization for a person). A hosted project is recorded in its own
+organization, as always.
 
 The outcome is the document's `upload` (`status` ok / refused / failed, `digest`,
 `created`, `scan_state`, `error`) and one line on stderr; it never changes the

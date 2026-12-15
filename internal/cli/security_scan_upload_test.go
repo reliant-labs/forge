@@ -42,6 +42,10 @@ type fakeSourceSBOMs struct {
 	// projectIDs is each upload's Forge-Project-ID: the binding it was
 	// recorded under.
 	projectIDs []string
+	// hosted is the hosted projects ResolveHostedProject knows, name to id
+	// (all in org "org-hosted"); lookups is every request it was sent.
+	hosted  map[string]string
+	lookups []map[string]any
 }
 
 func (f *fakeSourceSBOMs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +55,19 @@ func (f *fakeSourceSBOMs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, `{"code":"`+code+`","message":"`+msg+`"}`)
+	}
+	if r.URL.Path == "/controlplane.v1.DeployService/ResolveHostedProject" {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.lookups = append(f.lookups, body)
+		name, _ := body["name"].(string)
+		id, ok := f.hosted[name]
+		if !ok {
+			connectErr(http.StatusNotFound, cloud.CodeNotFound, "hosted project not found")
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"projectId": id, "orgId": "org-hosted", "name": name})
+		return
 	}
 	if r.URL.Path != "/controlplane.v1.VulnerabilityService/RecordSourceSBOM" || f.answer == "unimplemented" {
 		connectErr(http.StatusNotFound, cloud.CodeUnimplemented, "no "+r.URL.Path)
@@ -289,7 +306,7 @@ func TestSecurityScanUploadProducesTheSBOMWhenOnlySecretsRun(t *testing.T) {
 // --project, --ref, --default-branch and --token belong to --upload.
 func TestSecurityScanUploadFlagsNeedUpload(t *testing.T) {
 	h := newSecurityHarness(t)
-	for _, args := range [][]string{{"--ref", "main"}, {"--project", "x"}, {"--default-branch"}, {"--token", "t"}} {
+	for _, args := range [][]string{{"--ref", "main"}, {"--project", "x"}, {"--default-branch"}, {"--token", "t"}, {"--org", "o"}} {
 		cmd := newSecurityScanCmd(h.deps)
 		cmd.SetArgs(append(args, t.TempDir()))
 		cmd.SetOut(io.Discard)
@@ -413,5 +430,69 @@ func TestSecurityScanUploadOfATreeInNoProjectIgnoresTheCallersProject(t *testing
 	}
 	if n := len(callerCP.fake.records) + len(callerCP.fake.bearers); n != 0 {
 		t.Fatalf("the caller's control plane got %d requests for a tree outside its project", n)
+	}
+}
+
+// signInAsPerson replaces the harness's token with a person's `forge login`
+// session for its control plane: an identity with no org of its own.
+func (h *uploadHarness) signInAsPerson(t *testing.T) {
+	t.Helper()
+	t.Setenv(cloud.DefaultTokenEnv, "")
+	path, err := cloud.CredentialsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := credentials.Store(path, h.url, cloud.HumanClientID, credentials.Credential{Kind: "human", Token: "session"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A project with no hosted project, uploaded by a person: with --org it is
+// recorded by name in that org, with no hosted-project lookup (which could
+// only fail); without one it is refused naming --org, since the control
+// plane never picks a default org for a person.
+func TestSecurityScanUploadSourceOnlyProjectByAPerson(t *testing.T) {
+	t.Run("with --org", func(t *testing.T) {
+		h := newUploadHarness(t)
+		h.signInAsPerson(t)
+		rep, code := h.upload(t, t.TempDir(), securityUploadOptions{project: "ios-app", org: "org-acme"})
+		if code != 0 || rep.Upload.Status != securityreport.UploadOK {
+			t.Fatalf("exit %d, upload %+v", code, rep.Upload)
+		}
+		if len(h.cp.lookups) != 0 {
+			t.Fatalf("looked the project up as a hosted project: %v", h.cp.lookups)
+		}
+		if req := h.cp.records[0]; req["orgId"] != "org-acme" || req["project"] != "ios-app" || h.cp.projectIDs[0] != "" || h.cp.bearers[0] != "session" {
+			t.Fatalf("recorded %v with Forge-Project-ID %q, bearer %q", req, h.cp.projectIDs[0], h.cp.bearers[0])
+		}
+	})
+	t.Run("without --org", func(t *testing.T) {
+		h := newUploadHarness(t)
+		h.signInAsPerson(t)
+		rep, code := h.upload(t, t.TempDir(), securityUploadOptions{project: "ios-app"})
+		if code != exitUndetermined || rep.Upload.Status != securityreport.UploadFailed || !strings.Contains(rep.Upload.Error, "add --org <organization id>") {
+			t.Fatalf("exit %d, upload %+v", code, rep.Upload)
+		}
+		if len(h.cp.records) != 0 {
+			t.Fatalf("recorded with no org: %v", h.cp.records)
+		}
+	})
+}
+
+// A person's upload of a hosted project is as it always was: the project
+// looked up by name, recorded under its id, naming no org.
+func TestSecurityScanUploadHostedProjectByAPerson(t *testing.T) {
+	h := newUploadHarness(t)
+	h.signInAsPerson(t)
+	h.cp.hosted = map[string]string{"ios-app": "proj-1"}
+	rep, code := h.upload(t, t.TempDir(), securityUploadOptions{project: "ios-app"})
+	if code != 0 || rep.Upload.Status != securityreport.UploadOK {
+		t.Fatalf("exit %d, upload %+v", code, rep.Upload)
+	}
+	if len(h.cp.lookups) != 1 || h.cp.lookups[0]["name"] != "ios-app" {
+		t.Fatalf("lookups %v, want one of ios-app", h.cp.lookups)
+	}
+	if _, named := h.cp.records[0]["orgId"]; named || h.cp.projectIDs[0] != "proj-1" {
+		t.Fatalf("recorded %v with Forge-Project-ID %q", h.cp.records[0], h.cp.projectIDs[0])
 	}
 }

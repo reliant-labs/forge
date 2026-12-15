@@ -189,7 +189,10 @@ project goes to Reliant Cloud. The project forge runs from never decides it.
 The credential is forge release record's: --token,
 FORGE_CONTROL_PLANE_TOKEN, ` + "`forge login`" + `, or in a GitHub Actions job granted
 "permissions: id-token: write" the job's own identity (sbom:write, minted on a
-protected ref). The outcome is the document's "upload" and one line on stderr.
+protected ref). A project with no hosted project is recorded by name: signed
+in as a person, name the organization to record it in with --org (a token
+records in its own org). The outcome is the document's "upload" and one line
+on stderr.
 
 Exit codes: 0 nothing blocks and every scanner ran; 1 a finding blocks; 2 a
 scanner could not run (missing tool, offline database): an unscanned tree is
@@ -214,10 +217,11 @@ SBOMs yet) and 2 when it failed; a scan that exits 1 or 2 keeps its code.`,
 	cmd.Flags().StringVar(&opts.upload.ref, "ref", "", "with --upload: the branch scanned (default: the CI job's or the checkout's branch)")
 	cmd.Flags().BoolVar(&opts.upload.defaultBranch, "default-branch", false, "with --upload: record the ref as the repository's default branch (default: detected from the GitHub Actions event, else origin/HEAD)")
 	cmd.Flags().StringVar(&opts.upload.token, "token", "", "with --upload: a control-plane token with sbom:write or deploy:write (default: FORGE_CONTROL_PLANE_TOKEN, forge login, or the GitHub Actions job's identity)")
+	cmd.Flags().StringVar(&opts.upload.org, "org", "", "with --upload: the organization to record it in when the project is not a hosted project (needed for a person's forge login; a token's org is its own)")
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		opts.upload.defaultBranchSet = cmd.Flags().Changed("default-branch")
 		if !opts.upload.enabled {
-			for _, f := range []string{"project", "ref", "default-branch", "token"} {
+			for _, f := range []string{"project", "ref", "default-branch", "token", "org"} {
 				if cmd.Flags().Changed(f) {
 					return fmt.Errorf("--%s is an --upload option: add --upload", f)
 				}

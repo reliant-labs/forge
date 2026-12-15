@@ -45,6 +45,10 @@ type securityUploadOptions struct {
 	defaultBranch    bool
 	defaultBranchSet bool
 	token            string
+	// org is --org: the organization a project with no hosted project is
+	// recorded in, which a person's login must name (the control plane never
+	// picks a default org for it).
+	org string
 }
 
 // securityUploadControlPlane is the control plane a source scan of a tree in
@@ -160,6 +164,29 @@ func (r *securityScanRun) sendSourceSBOM(ctx context.Context) *securityreport.Up
 			"or in GitHub Actions grant the job `permissions: id-token: write`",
 			ep.URL, firstLine(err.Error()), Name(), ep.TokenEnv, accesstoken.ScopeSBOMWrite, cloud.TokenSettingsWhere(ep.URL))
 	}
+	org := strings.TrimSpace(opts.org)
+	if cred.Kind == "human" && ep.ProjectID == "" {
+		// A person's login has no org of its own, and the cloud client
+		// would resolve the project as a hosted project, failing for a
+		// source-only one. With --org the project is a label recorded in
+		// that org (the control plane still targets a hosted project of that
+		// name in its own org): no lookup. Without it, a hosted project is
+		// looked up and recorded by id as always; none is refused here,
+		// naming --org, since the control plane never picks a default org.
+		if org != "" {
+			ep.ProjectName = ""
+		} else {
+			id, err := lookupHostedProjectID(ctx, cloud.NewClient(ep, cred), up.Project)
+			switch {
+			case err != nil:
+				return fail(securityreport.UploadFailed, "could not look up project %s on %s: %s", up.Project, ep.URL, firstLine(err.Error()))
+			case id == "":
+				return fail(securityreport.UploadFailed, "project %s is not a hosted project in any of your organizations on %s, so a person's login must name the organization to record its source scan in: "+
+					"add --org <organization id> (or upload with a token, which records in its own organization)", up.Project, ep.URL)
+			}
+			ep.ProjectID = id
+		}
+	}
 	client := cloud.NewClient(ep, cred)
 	// A session's credential (a Reliant daemon's, or `forge login`) is
 	// elevated for sbom:write before the upload, as a test-run upload is for
@@ -185,6 +212,9 @@ func (r *securityScanRun) sendSourceSBOM(ctx context.Context) *securityreport.Up
 	if src.runURL != "" {
 		req["runUrl"] = src.runURL
 	}
+	if org != "" {
+		req["orgId"] = org
+	}
 	var resp struct {
 		Digest         string `json:"digest"`
 		Created        bool   `json:"created"`
@@ -206,6 +236,30 @@ func (r *securityScanRun) sendSourceSBOM(ctx context.Context) *securityreport.Up
 	}
 	up.Status, up.Digest, up.Created, up.ScanState = securityreport.UploadOK, resp.Digest, resp.Created, resp.ScanState
 	return up
+}
+
+// procResolveHostedProject resolves a project name to the hosted project a
+// person's login can see.
+const procResolveHostedProject = "controlplane.v1.DeployService/ResolveHostedProject"
+
+// lookupHostedProjectID is the id of the hosted project named project, as the
+// cloud client resolves one for a person's login; "" when there is none
+// (NotFound: a source-only project).
+func lookupHostedProjectID(ctx context.Context, c *cloud.Client, project string) (string, error) {
+	var reply struct {
+		ProjectID string `json:"projectId"`
+		OrgID     string `json:"orgId"`
+	}
+	if err := c.Call(ctx, procResolveHostedProject, map[string]any{"name": project}, &reply); err != nil {
+		if hostedErrorHasCode(err, cloud.CodeNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	if reply.ProjectID == "" || reply.OrgID == "" {
+		return "", fmt.Errorf("the control plane returned an incomplete project identity")
+	}
+	return reply.ProjectID, nil
 }
 
 // sourceOf is the ref, commit and CI run the scan describes. The ref is

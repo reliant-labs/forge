@@ -220,6 +220,11 @@ type GenAPI struct {
 	// RunPackageNew is the `forge package new` RunE, reused verbatim by
 	// `scaffold package` and `scaffold adapter` (which pre-sets --type).
 	RunPackageNew func(cmd *cobra.Command, args []string) error
+
+	// ReportPackageWiring ends `scaffold package` / `scaffold adapter` after
+	// their generate run: it prints the construction to write when nothing in
+	// internal/app wires the new internal/<name> package.
+	ReportPackageWiring func(projectDir, name string)
 }
 
 // ServiceRegistry is the narrow registration view the `add` group reads.

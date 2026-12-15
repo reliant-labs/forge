@@ -1184,8 +1184,9 @@ var --base-url-env names) for an HTTP API with one base URL.
 
 It ends with a 'forge generate' run, which writes the package's mock and
 middleware_gen.go and wires it into internal/app/compose.go, so the next
-'forge lint' is green. --no-generate skips it; --dry-run prints the plan and
-writes nothing.
+'forge lint' is green. A disowned compose.go is never edited: construct the
+package there yourself with <pkg>.NewInstrumented(deps), which the summary
+names. --no-generate skips it; --dry-run prints the plan and writes nothing.
 
 Example:
   forge scaffold package cache
@@ -1224,7 +1225,13 @@ func packageNewThenGenerate(f *factory.Factory) func(*cobra.Command, []string) e
 			return err
 		}
 		noGenerate, _ := cmd.Flags().GetBool("no-generate")
-		return syncDerivedFiles(f, root, fmt.Sprintf("Package %q", args[0]), noGenerate)
+		if err := syncDerivedFiles(f, root, fmt.Sprintf("Package %q", args[0]), noGenerate); err != nil || noGenerate {
+			return err
+		}
+		if f.Gen.ReportPackageWiring != nil {
+			f.Gen.ReportPackageWiring(root, args[0])
+		}
+		return nil
 	}
 }
 

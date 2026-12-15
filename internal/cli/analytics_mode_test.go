@@ -123,3 +123,75 @@ func TestProjectAnalyticsWithoutAModeRendersAsBefore_FromRealKCL(t *testing.T) {
 		t.Errorf("ANALYTICS_MODE = %q, want unset", v)
 	}
 }
+
+// analyticsShapeFromKCL renders an env declaring observability.analytics (and
+// any frontends) and returns its release shape's analytics, after the shape
+// validated: what the env would deploy.
+func analyticsShapeFromKCL(t *testing.T, analytics, frontends string) *release.ShapeAnalytics {
+	t.Helper()
+	dir := workloadURLProject(t, "dev", `    project = "acme"
+    observability = forge.Observability {
+        local_port = 4318
+        analytics = `+analytics+`
+    }
+    frontends = [`+frontends+`]`)
+	if err := os.MkdirAll(filepath.Join(dir, "frontends", "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entities, err := RenderKCL(t.Context(), dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol := shapeObservabilityPolicyOf(entities)
+	if pol == nil || pol.Analytics == nil {
+		t.Fatalf("shape policy = %+v, want an analytics declaration", pol)
+	}
+	if err := (release.Shape{Kind: release.EnvSelfManaged, ObservabilityPolicy: pol}).Canonical().Validate(); err != nil {
+		t.Fatalf("an env the KCL schemas accept has an invalid release shape: %v", err)
+	}
+	return pol.Analytics
+}
+
+// A count's group_by and a funnel step's where key may start with '_' or '.'
+// (kcl/schema.k _ANALYTICS_PROP_RE); the release shape keeps them as
+// declared, and still validates.
+func TestProjectAnalyticsUnderscoreDashboardKeysReachAValidShape_FromRealKCL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL; runs in the full tier")
+	}
+	got := analyticsShapeFromKCL(t, `forge.ProjectAnalytics {
+            mode = "aggregate"
+            counts = [forge.Count {id = "variants", event = "checkout", group_by = ["_variant"]}]
+        }`, `forge.Frontend {
+            name = "web", path = "frontends/web", type = "vite", port = 5173
+            runtime = forge.OnHost {}
+            telemetry = forge.BrowserTelemetry {funnels = [forge.Funnel {
+                id = "signup", by = "person", window = "7d"
+                steps = ["visit", forge.Step {event = "signup", where = {".source" = "ad"}}]
+            }]}
+        }`)
+	if want := []string{".source", "_variant"}; !reflect.DeepEqual(got.Properties, want) {
+		t.Errorf("kept properties = %v, want %v", got.Properties, want)
+	}
+}
+
+// The kept union may exceed what any one source allows: 50 declared
+// properties, 50 counts of four group_by keys each and a funnel step's eight
+// where keys are 258 properties, all of which the shape keeps.
+func TestProjectAnalyticsUnionOver200PropertiesReachesAValidShape_FromRealKCL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders KCL; runs in the full tier")
+	}
+	got := analyticsShapeFromKCL(t, `forge.ProjectAnalytics {
+            mode = "aggregate"
+            properties = ["p${i}" for i in range(50)]
+            counts = [forge.Count {id = "c${i}", event = "e", group_by = ["g${i}_${j}" for j in range(4)]} for i in range(50)]
+            funnels = [forge.Funnel {
+                id = "f", by = "person", window = "7d"
+                steps = ["a", forge.Step {event = "b", where = {"w${j}": "x" for j in range(8)}}]
+            }]
+        }`, "")
+	if len(got.Properties) != 258 {
+		t.Errorf("kept %d properties, want 258", len(got.Properties))
+	}
+}

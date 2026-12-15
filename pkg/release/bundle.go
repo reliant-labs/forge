@@ -971,13 +971,20 @@ const (
 	AnalyticsModeOff = "off"
 
 	// maxAnalyticsProperties bounds ShapeAnalytics.Properties: the declared
-	// list plus every count's group_by and every funnel step's where key.
-	maxAnalyticsProperties = 200
+	// list plus every count's group_by and every funnel step's where key, the
+	// project's and its frontends'. The KCL schemas bound no frontend's
+	// funnels, so the union has no natural maximum: kcl/schema.k
+	// _ANALYTICS_MAX_KEPT refuses a larger one where it is declared, and
+	// this is the same number.
+	maxAnalyticsProperties = 1000
 )
 
-// analyticsPropertyRE is a product property key, as a count's group_by and a
-// funnel step's where name it (kcl/schema.k _ANALYTICS_EVENT_RE's alphabet).
-var analyticsPropertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+// analyticsPropertyRE is a product property key as any source of
+// ShapeAnalytics.Properties names it: ProjectAnalytics.properties
+// (kcl/schema.k _ANALYTICS_EVENT_RE) or a count's group_by and a funnel
+// step's where key (kcl/schema.k _ANALYTICS_PROP_RE, which may start with
+// '_' or '.').
+var analyticsPropertyRE = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}|[a-z0-9_.]{1,64})$`)
 
 // ShapeAnalytics is the product-analytics privacy an env declared
 // (forge.ProjectAnalytics.mode), enforced by the platform at ingest whatever
@@ -1002,12 +1009,12 @@ func (a *ShapeAnalytics) validate() error {
 		return fmt.Errorf("%w: shape analytics mode %q (expected %q or %q; identified and full are the absence of a declaration)", ErrInvalid, a.Mode, AnalyticsModeAggregate, AnalyticsModeOff)
 	}
 	if len(a.Properties) > maxAnalyticsProperties {
-		return fmt.Errorf("%w: shape analytics keeps %d properties (at most %d)", ErrInvalid, len(a.Properties), maxAnalyticsProperties)
+		return fmt.Errorf("%w: shape analytics keeps %d properties (at most %d: the declared properties plus every count's group_by and every funnel step's where key)", ErrInvalid, len(a.Properties), maxAnalyticsProperties)
 	}
 	seen := map[string]bool{}
 	for i, p := range a.Properties {
 		if !analyticsPropertyRE.MatchString(p) {
-			return fmt.Errorf("%w: shape analytics property %d is not a property key (up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit)", ErrInvalid, i)
+			return fmt.Errorf("%w: shape analytics property %d is not a property key (up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit; or up to 64 lowercase letters, digits, '_' and '.', as a count's group_by and a funnel step's where name one)", ErrInvalid, i)
 		}
 		if seen[p] {
 			return fmt.Errorf("%w: shape analytics keeps property %q twice", ErrInvalid, p)

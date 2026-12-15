@@ -3,6 +3,7 @@ package release
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,7 @@ func TestShapeAnalyticsWire(t *testing.T) {
 func TestShapeAnalyticsValidate(t *testing.T) {
 	many := make([]string, maxAnalyticsProperties+1)
 	for i := range many {
-		many[i] = "p" + strings.Repeat("x", i%100) + string(rune('a'+i%26)) + string(rune('a'+i/26%26))
+		many[i] = fmt.Sprintf("p%d", i)
 	}
 	for name, a := range map[string]*ShapeAnalytics{
 		"identified is not recorded": {Mode: "identified"},
@@ -41,7 +42,8 @@ func TestShapeAnalyticsValidate(t *testing.T) {
 		"empty mode":                 {},
 		"off keeps nothing":          {Mode: AnalyticsModeOff, Properties: []string{"error_code"}},
 		"bad key":                    {Mode: AnalyticsModeAggregate, Properties: []string{"has space"}},
-		"leading dot":                {Mode: AnalyticsModeAggregate, Properties: []string{".x"}},
+		"uppercase after '_'":        {Mode: AnalyticsModeAggregate, Properties: []string{"_Variant"}},
+		"long '_' key":               {Mode: AnalyticsModeAggregate, Properties: []string{"_" + strings.Repeat("x", 64)}},
 		"twice":                      {Mode: AnalyticsModeAggregate, Properties: []string{"a", "a"}},
 		"too many":                   {Mode: AnalyticsModeAggregate, Properties: many},
 	} {
@@ -53,6 +55,10 @@ func TestShapeAnalyticsValidate(t *testing.T) {
 		"aggregate":            {Mode: AnalyticsModeAggregate},
 		"aggregate with props": {Mode: AnalyticsModeAggregate, Properties: []string{"error_code", "screen", "plan:tier"}},
 		"off":                  {Mode: AnalyticsModeOff},
+		// A count's group_by and a funnel step's where key may start with
+		// '_' or '.' (kcl/schema.k _ANALYTICS_PROP_RE).
+		"dashboard keys": {Mode: AnalyticsModeAggregate, Properties: []string{"_variant", ".source", "utm.campaign"}},
+		"at the bound":   {Mode: AnalyticsModeAggregate, Properties: many[:maxAnalyticsProperties]},
 	} {
 		if err := analyticsShape(a).Validate(); err != nil {
 			t.Errorf("%s: %v", name, err)

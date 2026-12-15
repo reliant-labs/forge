@@ -5167,6 +5167,24 @@ _window_seconds = lambda w: str -> int {
 _ANALYTICS_EVENT_RE = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
 _ANALYTICS_ID_RE = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 _ANALYTICS_MODES = ["off", "aggregate", "identified", "full"]
+# A product property key as a count's group_by and a funnel step's where name
+# it: what track() stores.
+_ANALYTICS_PROP_RE = r"^[a-z0-9_.]{1,64}$"
+# The most distinct product properties an "aggregate" env keeps
+# (_analytics_kept_properties): pkg/release maxAnalyticsProperties, which the
+# release shape is validated against.
+_ANALYTICS_MAX_KEPT = 1000
+
+# The product properties an "aggregate" env keeps, each once: the declared
+# ones, every count's group_by and every funnel step's where key, the
+# project's and its frontends'. The release shape records the same set
+# (internal/cli analyticsPolicyOf). Empty for any other mode, or none.
+_analytics_kept_properties = lambda o: any, frontends: [Frontend] -> [str] {
+    _a = o.analytics if o and o.analytics else None
+    _funnels = (_a.funnels if _a else []) + [f for fe in frontends for f in (fe.telemetry.funnels if fe.telemetry else [])]
+    _keys = _a.properties + [g for c in _a.counts for g in c.group_by] + [k for f in _funnels for s in f.steps for k in ({} if typeof(s) == "str" else s.where)] if _a and _a.mode == "aggregate" else []
+    sorted({p: True for p in _keys})
+}
 
 schema Step:
     """One funnel step that is more than an event name: the event, the props
@@ -5194,7 +5212,7 @@ schema Step:
         regex.match(event, _ANALYTICS_EVENT_RE), \
             "Step.event '${event}' is not a product event name: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit"
         len(where) <= 8, "Step '${event}'.where sets ${len(where)} props: at most 8"
-        all k, v in where { regex.match(k, r"^[a-z0-9_.]{1,64}$") and len(v) <= 256 }, \
+        all k, v in where { regex.match(k, _ANALYTICS_PROP_RE) and len(v) <= 256 }, \
             "Step '${event}'.where must name props as track() stores them (lowercase letters, digits, '_' and '.') with values of at most 256 characters"
         not within or regex.match(within, _WINDOW_RE), \
             "Step '${event}'.within '${within}' is not a window: a number and a unit of s, m, h or d, like \"14d\""
@@ -5299,7 +5317,7 @@ schema Count:
         regex.match(event, _ANALYTICS_EVENT_RE), \
             "Count '${id}'.event '${event}' is not a product event name"
         len(group_by) <= 4, "Count '${id}'.group_by names ${len(group_by)} props: at most 4"
-        all g in group_by { regex.match(g, r"^[a-z0-9_.]{1,64}$") }, \
+        all g in group_by { regex.match(g, _ANALYTICS_PROP_RE) }, \
             "Count '${id}'.group_by must name props as track() stores them (lowercase letters, digits, '_' and '.')"
         len({g: True for g in group_by}) == len(group_by), "Count '${id}'.group_by repeats a prop"
 
@@ -11232,6 +11250,11 @@ schema Bundle:
     tests: Tests = Tests {}
 
     check:
+        # The release shape's analytics properties are bounded
+        # (pkg/release maxAnalyticsProperties); refused here, naming the
+        # sources, rather than as an invalid shape at deploy.
+        len(_analytics_kept_properties(observability, frontends)) <= _ANALYTICS_MAX_KEPT, \
+            "Observability.analytics.mode = \"aggregate\" keeps ${len(_analytics_kept_properties(observability, frontends))} distinct product properties (its properties, every count's group_by and every funnel step's where key, the project's and the frontends'): at most ${_ANALYTICS_MAX_KEPT}. Group counts and filter funnel steps by fewer distinct props, or drop properties"
         # A PERSISTENT env (no lifecycle, not a preview) is production as far
         # as forge knows, and an instrumented build there is a decision, not
         # a default.

@@ -154,9 +154,30 @@ func WithLiveAt(r Report, at time.Time, state LiveState) Report {
 				stamp(r.After.From), stamp(r.After.To), stamp(at))
 		}
 	case LiveNotShipped:
+		// The gates say no attempt shipped, but the window's own traffic
+		// says the release served it: what runs wins. A gate that failed
+		// although its rollout went through (a rollout that finished after
+		// the gate gave up, a hosted activation held on evidence) would
+		// otherwise leave a serving release unjudgeable forever, and
+		// `--wait` waiting for an attempt nobody will start (forge bugs
+		// 8404088e, 5ab94cd2).
+		if s, ok := ServedByRelease(r); ok {
+			out.LiveByTraffic = fmt.Sprintf("no attempt of this promotion records a successful apply and cluster rollout, but the release served %s of the after window's measured traffic, so the window is judged as its: its deploy gates disagree with what runs", pct(s))
+			break
+		}
 		out.WindowNotLive = "no attempt of this promotion has shipped its release yet (every apply or cluster-rollout gate it records failed), so the after window measured the release before it"
 	}
 	return Attribute(out)
+}
+
+// ServedByRelease reports the judged release's share of the after window's
+// measured traffic, and whether that share proves the window is the
+// release's: measured, and at least [MinVersionShare]. It is what lets a
+// judge trust the traffic over a promotion's gates that say no attempt
+// shipped ([WithLiveAt]).
+func ServedByRelease(r Report) (float64, bool) {
+	s, ok := releaseShare(r.Services)
+	return s, ok && s >= MinVersionShare
 }
 
 // Attribute applies the attribution rule (above) to a judged report: each

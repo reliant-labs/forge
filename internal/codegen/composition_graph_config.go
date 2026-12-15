@@ -360,32 +360,37 @@ func graphComposeInputConfigReads(src string, nodes []*graphNode, inputs []strin
 	for _, in := range inputs {
 		isInput[in] = true
 	}
-	for name, fd := range graphComposeMethods(file) {
+	h := newGraphComposeHelpers(file, isNode)
+	for name, fd := range h.methods {
 		x, ok := strings.CutPrefix(name, "new")
 		if !ok || !isNode[x] || len(fd.Recv.List[0].Names) != 1 {
 			continue
 		}
-		recv := fd.Recv.List[0].Names[0].Name
 		reads := nodeConfigReads{}
-		var stack []ast.Node
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			if n == nil {
-				stack = stack[:len(stack)-1]
-				return true
-			}
-			if sel, ok := n.(*ast.SelectorExpr); ok && isInput[sel.Sel.Name] {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == recv {
-					r := reads[sel.Sel.Name]
-					if r == nil {
-						r = &configRead{fields: map[string]bool{}, leaves: map[[2]string]bool{}}
-						reads[sel.Sel.Name] = r
-					}
-					r.read(cfgSelectorPath(sel, stack))
+		// What a helper the constructor reaches reads is the
+		// constructor's read (composition_graph_helpers.go).
+		bodies, _ := h.bodies(fd)
+		for _, b := range bodies {
+			var stack []ast.Node
+			ast.Inspect(b.body, func(n ast.Node) bool {
+				if n == nil {
+					stack = stack[:len(stack)-1]
+					return true
 				}
-			}
-			stack = append(stack, n)
-			return true
-		})
+				if sel, ok := n.(*ast.SelectorExpr); ok && isInput[sel.Sel.Name] {
+					if id, ok := sel.X.(*ast.Ident); ok && id.Name == b.recv {
+						r := reads[sel.Sel.Name]
+						if r == nil {
+							r = &configRead{fields: map[string]bool{}, leaves: map[[2]string]bool{}}
+							reads[sel.Sel.Name] = r
+						}
+						r.read(cfgSelectorPath(sel, stack))
+					}
+				}
+				stack = append(stack, n)
+				return true
+			})
+		}
 		if _, reads0 := reads[rootConfigInput]; !reads0 && isInput[rootConfigInput] {
 			// Every node method is recorded, reading g.Cfg or not, as
 			// before config inputs existed.

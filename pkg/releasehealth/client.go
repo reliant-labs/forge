@@ -16,8 +16,9 @@ package releasehealth
 //   - crash_free_exits: MetricKit's share of exits that were no crash is below
 //     CrashFreeSessionsMin (judged beside the sessions, each with its own
 //     min_sessions);
-//   - crash_free_drop: its crash-free rate is more than MaxDrop below the
-//     previous build's, when both have MinSessions.
+//   - crash_free_drop: its crash-free sessions, or its crash-free exits, are
+//     more than MaxDrop below the previous build's, each source compared
+//     when both builds have MinSessions of it.
 //
 // Too few sessions is INCONCLUSIVE with ReasonLowAdoption, which unlike a
 // server's low_traffic is NOT final: adoption grows, and a later check reads
@@ -74,11 +75,16 @@ func DefaultClientPolicy() ClientPolicy {
 	return ClientPolicy{CrashFreeSessionsMin: 0.99, MinSessions: 100, MaxDrop: 0.01}
 }
 
-// Validate refuses a policy no build could be judged by.
+// Validate refuses a policy no build could be judged by, a non-finite
+// threshold included: NaN compares false with every rate, so it would judge
+// nothing.
 func (p ClientPolicy) Validate() error {
-	for name, v := range map[string]float64{"crash_free_sessions_min": p.CrashFreeSessionsMin, "crash_free_users_min": p.CrashFreeUsersMin, "max_drop": p.MaxDrop} {
-		if v < 0 || v > 1 {
-			return fmt.Errorf("%s %v must be a fraction from 0 to 1", name, v)
+	for _, t := range []struct {
+		name string
+		v    float64
+	}{{"crash_free_sessions_min", p.CrashFreeSessionsMin}, {"crash_free_users_min", p.CrashFreeUsersMin}, {"max_drop", p.MaxDrop}} {
+		if math.IsNaN(t.v) || math.IsInf(t.v, 0) || t.v < 0 || t.v > 1 {
+			return fmt.Errorf("%s %v must be a fraction from 0 to 1", t.name, t.v)
 		}
 	}
 	if p.MinSessions < 1 {
@@ -164,10 +170,13 @@ func JudgeClient(p ClientPolicy, build ClientFigures, previous *ClientFigures) C
 					build.Build, source, clientPct(prev), previous.Build, clientPct(now), clientPct(p.MaxDrop)))
 			}
 		}
-		switch {
-		case sessionsOver >= need && prevSessionsOver >= need:
+		// Each source is compared with the previous build's own, whenever
+		// both builds have min_sessions of it: a crash only MetricKit sees
+		// leaves the sessions unchanged.
+		if sessionsOver >= need && prevSessionsOver >= need {
 			drop("sessions", prevSessions, sessions)
-		case exitsOver >= need && prevExitsOver >= need:
+		}
+		if exitsOver >= need && prevExitsOver >= need {
 			drop("exits", prevExits, exits)
 		}
 	}

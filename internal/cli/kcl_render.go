@@ -1691,6 +1691,15 @@ type AnalyticsGoalEntity struct {
 	Title string `json:"title,omitempty"`
 	Event string `json:"event,omitempty"`
 	Route string `json:"route,omitempty"`
+	// AdConversions are the ad platforms' conversions an event goal is
+	// reported as (forge/pkg/conversions); empty for most goals.
+	AdConversions []AnalyticsAdConversionEntity `json:"ad_conversions,omitempty"`
+}
+
+// AnalyticsAdConversionEntity mirrors kcl/schema.k AdConversion.
+type AnalyticsAdConversionEntity struct {
+	Platform string `json:"platform"`
+	Action   string `json:"action"`
 }
 
 // AnalyticsChannelEntity mirrors kcl/schema.k Channel, conditions already

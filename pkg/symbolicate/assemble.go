@@ -41,6 +41,9 @@ type AssembleOptions struct {
 	// Warn receives what was skipped (names that could not be demangled, a
 	// stripped library in a directory). Nil discards it.
 	Warn func(string)
+	// Check, when set, judges the build's manifest before it is written: an
+	// error refuses the build, and Assemble returns it.
+	Check func(Manifest) error
 }
 
 // Assemble files the debug files at inputs into dir, which must not exist,
@@ -131,6 +134,11 @@ func Assemble(dir, app, build string, inputs []string, opts AssembleOptions) (Ma
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	if err := m.Validate(); err != nil {
 		return m, err
+	}
+	if opts.Check != nil {
+		if err := opts.Check(m); err != nil {
+			return m, err
+		}
 	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

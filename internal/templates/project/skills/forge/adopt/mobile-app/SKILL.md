@@ -180,7 +180,8 @@ releases, and its server spans give real `obs check` verdicts for the half of
 each release that forge can judge.
 
 **What staying here costs:** a crash groups by exception type and message
-until CI files each build's dSYMs, R8 mapping or source map (`forge obs
-client-symbols upload`, in the platform guides); without an app key the relay is one more
+until CI files each build's dSYMs, R8 mapping (and unstripped NDK
+libraries) or source map (`forge obs client-symbols upload`, in the platform
+guides); without an app key the relay is one more
 service to run; forge records store releases and judges their builds but
 cannot refuse one.

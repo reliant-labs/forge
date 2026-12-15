@@ -1182,7 +1182,18 @@ type BuildOutput struct {
 	VersionCmd []string `json:"version_cmd,omitempty"`
 	URICmd     []string `json:"uri_cmd,omitempty"`
 	SBOMFrom   string   `json:"sbom_from,omitempty"`
+	// Kind is "" for a file the release ships, else the debug file kind
+	// (pkg/symbolicate's: dsym, mapping, sourcemap, elf) of ClientApp's
+	// build, which the cut files instead (release_client_symbols.go).
+	Kind string `json:"kind,omitempty"`
+	// ClientApp is the forge.ClientApp the output is a build (Kind "") or a
+	// debug file (Kind set) of.
+	ClientApp string `json:"client_app,omitempty"`
 }
+
+// IsDebugFile reports whether the output is a debug file the cut files
+// rather than a file the release ships.
+func (o BuildOutput) IsDebugFile() bool { return o.Kind != "" }
 
 // GoBuild mirrors the kcl/schema.k GoBuild. Cmd is the go-build target
 // package (e.g. "./cmd/trader"); the rest are the cross-compile + flag

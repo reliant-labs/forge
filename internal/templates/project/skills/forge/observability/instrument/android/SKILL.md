@@ -1,6 +1,6 @@
 ---
 name: observability/instrument/android
-description: Instrument an Android app (Kotlin, Java) for `forge obs` — the OpenTelemetry Android agent (io.opentelemetry.android:android-agent via opentelemetry-android-bom, OpenTelemetryRumInitializer with httpExport to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), resource overrides for service.name, service.version = versionName+versionCode, app.build = versionCode and deployment.environment.name), the agent's session.id and built-in crash instrumentation (app.crash, an issue and a crashed session), OkHttp client spans, caught errors as ERROR records with exception.* and error.group, ApplicationExitInfo, crash-free sessions and users per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), product events, and what forge cannot do for an app.
+description: Instrument an Android app (Kotlin, Java) for `forge obs` — the OpenTelemetry Android agent (io.opentelemetry.android:android-agent via opentelemetry-android-bom, OpenTelemetryRumInitializer with httpExport to the publishable app key `forge obs client-key` prints for a forge.ClientApp on Reliant Cloud (a relay elsewhere), resource overrides for service.name, service.version = versionName+versionCode, app.build = versionCode and deployment.environment.name), the agent's session.id and built-in crash instrumentation (app.crash, an issue and a crashed session), OkHttp client spans, caught errors as ERROR records with exception.* and error.group, ApplicationExitInfo (native crashes with their tombstone's backtrace, symbolicated from the build's unstripped NDK libraries), crash-free sessions and users per build (`forge obs builds --client`) and a verdict per build (`forge obs check --client`), product events, and what forge cannot do for an app.
 emit: both
 applies: any
 ---
@@ -105,6 +105,49 @@ frames. A hosted env files the mapping in the platform registry, any other env
 in `.forge/client-symbols/<env>/`; on Reliant Cloud the grouping needs a
 control plane that reads it.
 
+An app with NDK code files its **unstripped** native libraries too, in the
+same upload: the APK ships them stripped, and a native frame names its
+library by the build-id both copies carry. Gradle keeps the unstripped ones
+per ABI under `merged_native_libs`; name the directory (a stripped library in
+it, such as the NDK's `libc++_shared.so`, is skipped with a warning):
+
+```bash
+forge obs client-symbols upload prod corewake-android --build "$VERSION_CODE" \
+  app/build/outputs/mapping/release/mapping.txt \
+  app/build/intermediates/merged_native_libs/release   # AGP 8: …/release/mergeReleaseNativeLibs/out/lib
+```
+
+Native frames then resolve like llvm-symbolizer's (`ndk-stack`): function,
+file, line and column, inlined functions as their own frames. C++ names are
+demangled at upload when `llvm-cxxfilt` (the NDK's
+`toolchains/llvm/prebuilt/<host>/bin`) or `c++filt` is on the PATH; without
+one a frame reads its DWARF name (`shop::Cart::total`, no parameters).
+
+### From the release cut
+
+A project that cuts its releases with forge declares the debug files beside
+the bundle instead, and `forge env build prod --release <v>` files them, the
+same way, under the build the bundle's `version_cmd` prints:
+
+```python
+build = forge.ShellBuild {
+    cwd = "android"
+    cmd = "./gradlew :app:bundleRelease"
+    outputs = [
+        forge.BuildOutput {
+            path = "app/build/outputs/bundle/release/app-release.aab"
+            client_app = "corewake-android"
+            version_cmd = ["./scripts/version-code.sh"]   # prints the versionCode
+        }
+        forge.BuildOutput {path = "app/build/outputs/mapping/release/mapping.txt", kind = "mapping", client_app = "corewake-android"}
+        forge.BuildOutput {path = "app/build/intermediates/merged_native_libs/release", kind = "elf", client_app = "corewake-android"}
+    ]
+}
+```
+
+A debug output that cannot be filed refuses the cut; it is filed, never
+recorded as a release artifact.
+
 ## Tier 1: issues from caught errors
 
 ```kotlin
@@ -153,7 +196,9 @@ object AppExits {
         }
     }
 
-    // Then report every exit not reported yet, oldest first.
+    // Then report every exit not reported yet, oldest first. A native crash
+    // carries its tombstone (Android 12+): its crashing thread's backtrace
+    // resolves to source once the build's unstripped libraries are filed.
     fun report(context: Context, logger: io.opentelemetry.api.logs.Logger) {
         if (Build.VERSION.SDK_INT < 30) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -169,8 +214,18 @@ object AppExits {
                 .put("event.name", "app.exit")
                 .put("app.exit.reason", reason)
                 .put("app.exit.importance", e.importance.toLong())
-                .put("error.group", "exit.$reason")
             e.processStateSummary?.let { attributes.put("app.exit.build", String(it)) }
+            val native = if (e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && Build.VERSION.SDK_INT >= 31)
+                runCatching { e.traceInputStream?.use { Tombstone.read(it.readBytes()) } }.getOrNull()
+            else null
+            if (native != null) {
+                // Grouped by where it crashed, not pinned by error.group.
+                attributes.put("exception.type", native.type)            // SIGSEGV, SIGABRT
+                    .put("exception.message", native.message)
+                    .put("exception.stacktrace", native.stacktrace)
+            } else {
+                attributes.put("error.group", "exit.$reason")
+            }
             logger.logRecordBuilder()
                 .setTimestamp(e.timestamp, TimeUnit.MILLISECONDS)
                 .setSeverity(if (crash) Severity.ERROR else Severity.INFO)  // never FATAL: not this session's crash
@@ -200,8 +255,131 @@ Log **every** exit, not only the failures: crash-free exits divides crashes by
 all of them. An exit record is an exit of the process that exited, counted
 for the build in `app.exit.build` (the reporting build when an exit predates
 `recordBuild`); it never marks the reporting session crashed and is never an
-error of the reporting build. Native crashes and ANRs are also ERROR issues,
-grouped by `error.group` (`exit.anr`, `exit.crash_native`).
+error of the reporting build. Native crashes and ANRs are also ERROR issues:
+an ANR grouped by `error.group` (`exit.anr`), a native crash with a tombstone
+by its signal until the build's libraries are filed, then by its first
+in-app native frames (`forge obs issue <id>` shows them); one without
+(Android 11) by `exit.crash_native`.
+
+`Tombstone` reads the protobuf `traceInputStream` hands over (AOSP
+`system/core/debuggerd/proto/tombstone.proto`) with no protobuf dependency,
+and renders the crashing thread's frames exactly as debuggerd prints them:
+
+```kotlin
+import java.util.Locale
+
+object Tombstone {
+    class NativeCrash(val type: String, val message: String, val stacktrace: String)
+
+    fun read(bytes: ByteArray): NativeCrash? {
+        var tid = 0L
+        var signal = ""
+        var code = ""
+        var abort = ""
+        val threads = HashMap<Long, ByteArray>()
+        Proto(bytes).forEach { field, v ->
+            when (field) {
+                6 -> tid = v.number                                  // tid
+                10 -> Proto(v.bytes).forEach { f, s ->               // signal_info
+                    when (f) {
+                        2 -> signal = s.text                         // SIGSEGV
+                        4 -> code = s.text                           // SEGV_MAPERR
+                    }
+                }
+                14 -> abort = v.text                                 // abort_message
+                16 -> {                                              // threads: map<uint32, Thread>
+                    var id = 0L
+                    var thread: ByteArray? = null
+                    Proto(v.bytes).forEach { f, e ->
+                        when (f) {
+                            1 -> id = e.number
+                            2 -> thread = e.bytes
+                        }
+                    }
+                    thread?.let { threads[id] = it }
+                }
+            }
+        }
+        val crashed = threads[tid] ?: return null
+        val text = StringBuilder()
+        var index = 0
+        Proto(crashed).forEach { field, v ->
+            if (field != 4) return@forEach                           // current_backtrace
+            var pc = 0L
+            var function = ""
+            var offset = 0L
+            var file = ""
+            var mapOffset = 0L
+            var buildId = ""
+            Proto(v.bytes).forEach { f, x ->
+                when (f) {
+                    1 -> pc = x.number                               // rel_pc
+                    4 -> function = x.text
+                    5 -> offset = x.number
+                    6 -> file = x.text
+                    7 -> mapOffset = x.number
+                    8 -> buildId = x.text
+                }
+            }
+            text.append(String.format(Locale.ROOT, "#%02d pc %016x  %s", index++, pc, file))
+            if (mapOffset != 0L) text.append(String.format(Locale.ROOT, " (offset 0x%x)", mapOffset))
+            if (function.isNotEmpty()) text.append(" (").append(function).append('+').append(offset).append(')')
+            if (buildId.isNotEmpty()) text.append(" (BuildId: ").append(buildId).append(')')
+            text.append('\n')
+        }
+        if (index == 0) return null
+        val what = if (code.isNotEmpty()) "$signal ($code)" else signal
+        val message = listOf(what, abort).filter { it.isNotBlank() }.joinToString(": ")
+        return NativeCrash(signal.ifEmpty { "native crash" }, message, text.toString())
+    }
+
+    // Just enough protobuf to walk a message: each field's number and its
+    // value, a varint or a length-delimited string or message.
+    private class Proto(private val b: ByteArray) {
+        class Value(val number: Long, val bytes: ByteArray) {
+            val text get() = String(bytes, Charsets.UTF_8)
+        }
+
+        fun forEach(each: (Int, Value) -> Unit) {
+            var p = 0
+            fun varint(): Long {
+                var result = 0L
+                var shift = 0
+                while (true) {
+                    val x = b[p++].toInt()
+                    result = result or ((x and 0x7f).toLong() shl shift)
+                    if ((x and 0x80) == 0) return result
+                    shift += 7
+                }
+            }
+            while (p < b.size) {
+                val key = varint()
+                val field = (key ushr 3).toInt()
+                when ((key and 7).toInt()) {
+                    0 -> each(field, Value(varint(), EMPTY))
+                    1 -> p += 8
+                    2 -> {
+                        val n = varint().toInt()
+                        each(field, Value(0, b.copyOfRange(p, p + n)))
+                        p += n
+                    }
+                    5 -> p += 4
+                    else -> return
+                }
+            }
+        }
+
+        companion object {
+            val EMPTY = ByteArray(0)
+        }
+    }
+}
+```
+
+The pcs are what debuggerd printed (a caller's already moved back onto its
+call), so forge resolves them as `ndk-stack` does. Logcat's own backtrace
+(`#00 pc …  …/libshop.so (…) (BuildId: …)`) is the same text, if you report
+native crashes some other way.
 
 ## Tier 2: release health per build
 
@@ -245,7 +423,7 @@ logger.logRecordBuilder()
 
 ## What forge does not do for an app
 
-No native (NDK) symbolication (a native crash counts as an exit and an
-`exit.crash_native` issue, whatever its stack), and no proof that telemetry sent with
+No native stack for a crash on Android 11 and older (no tombstone: it stays
+an `exit.crash_native` issue), and no proof that telemetry sent with
 the app's publishable key came from your app (a public credential: rate
 limits, the stamped identity and revocation bound it). Say so when quoting.

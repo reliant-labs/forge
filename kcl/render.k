@@ -5118,7 +5118,9 @@ _render_build_outputs = lambda outputs: [BuildOutput] -> any {
     [{"path": o.path} | ({"platform": o.platform} if o.platform else {}) \
         | ({"version_cmd": o.version_cmd} if o.version_cmd else {}) \
         | ({"uri_cmd": o.uri_cmd} if o.uri_cmd else {}) \
-        | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) for o in outputs]
+        | ({"sbom_from": o.sbom_from} if o.sbom_from else {}) \
+        | ({"kind": o.kind} if o.kind else {}) \
+        | ({"client_app": o.client_app} if o.client_app else {}) for o in outputs]
 }
 
 _render_go_build = lambda b: GoBuild -> any {

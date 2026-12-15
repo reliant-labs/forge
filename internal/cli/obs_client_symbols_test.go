@@ -17,18 +17,19 @@ import (
 
 const testShopDSYM = "../../pkg/symbolicate/testdata/apple/Shop"
 
-// stubClientSymbols states the env's render and keeps swift-demangle and the
-// declaration lookup out of the test.
+// stubClientSymbols states the env's render and keeps swift-demangle,
+// c++filt and the declaration lookup out of the test.
 func stubClientSymbols(t *testing.T, e *KCLEntities) {
 	t.Helper()
-	prevRender, prevDemangle, prevApps := clientSymbolsRender, clientSymbolsDemangle, obsClientAppsLookup
+	prevRender, prevDemangle, prevDemangleCXX, prevApps := clientSymbolsRender, clientSymbolsDemangle, clientSymbolsDemangleCXX, obsClientAppsLookup
 	clientSymbolsRender = func(context.Context, string, string) (*KCLEntities, error) { return e, nil }
 	clientSymbolsDemangle = func() symbolicate.Demangler { return nil }
+	clientSymbolsDemangleCXX = func() symbolicate.Demangler { return nil }
 	obsClientAppsLookup = func(context.Context, string) ([]obsbackend.ClientApp, error) {
 		return []obsbackend.ClientApp{{Name: "shop", Platform: "ios", AppID: "com.example.shop"}}, nil
 	}
 	t.Cleanup(func() {
-		clientSymbolsRender, clientSymbolsDemangle, obsClientAppsLookup = prevRender, prevDemangle, prevApps
+		clientSymbolsRender, clientSymbolsDemangle, clientSymbolsDemangleCXX, obsClientAppsLookup = prevRender, prevDemangle, prevDemangleCXX, prevApps
 	})
 }
 

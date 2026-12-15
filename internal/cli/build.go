@@ -2012,12 +2012,9 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	files := mergeReleaseArtifacts(artifacts, harvestFileArtifacts(projectDir, outputDir, entities))
 	// The files each build's `outputs` declare. A declared output that
 	// matched nothing refuses the cut: the author said the release ships it.
-	declared, missing, err := harvestDeclaredOutputs(ctx, projectDir, entities, &declaredOutputStamp{Env: env, Release: version})
+	declared, clientSymbols, err := cutDeclaredOutputs(ctx, projectDir, env, version, entities)
 	if err != nil {
-		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
-	}
-	if len(missing) > 0 {
-		return releaseCutOutcome{}, errMissingDeclaredOutputs(version, missing)
+		return releaseCutOutcome{}, err
 	}
 	files += mergeReleaseArtifacts(artifacts, declared)
 	// A hosted env's backends name images the build state may not hold (CI
@@ -2127,6 +2124,14 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// failure refuses the cut here, before the ledger is written.
 	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built, Hosted: ledger.Hosted}, &rel, ledger); err != nil {
 		return releaseCutOutcome{}, err
+	}
+	// The debug files of the env's mobile apps' builds, filed where their
+	// telemetry is read (release_client_symbols.go). The last step that can
+	// refuse the cut, so a refused cut files nothing.
+	if err := timedStep(ctx, "client-symbols", func(ctx context.Context) error {
+		return fileReleaseClientSymbols(ctx, os.Stdout, projectDir, env, entities, clientSymbols)
+	}); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
 	}
 	vulns := recordCutEvidence(ctx, sbomCut{
 		ProjectDir: projectDir, Env: env, Version: version, OutputDir: outputDir,

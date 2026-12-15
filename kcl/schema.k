@@ -3944,7 +3944,37 @@ schema BuildOutput:
     `sbom_from` names an SBOM (CycloneDX or SPDX JSON) the build wrote for
     the output, relative to the same directory; forge records it as the
     file's SBOM (source ci-provided) instead of describing the file
-    itself, which an archive or app bundle rarely lets it do well."""
+    itself, which an archive or app bundle rarely lets it do well.
+
+    A mobile app's build also writes DEBUG files, which turn its crash
+    stacks back into source frames: `kind` names one, `client_app` the
+    forge.ClientApp (on `observability.client_apps`) whose build it is:
+
+        outputs = [
+            forge.BuildOutput {
+                path = "app/build/outputs/bundle/release/app-release.aab"
+                client_app = "corewake-android"
+                version_cmd = ["./scripts/version-code.sh"]
+            }
+            forge.BuildOutput {path = "app/build/outputs/mapping/release/mapping.txt", kind = "mapping", client_app = "corewake-android"}
+            forge.BuildOutput {path = "app/build/intermediates/merged_native_libs/release", kind = "elf", client_app = "corewake-android"}
+        ]
+
+    `kind` is "dsym" (a .dSYM bundle, or a folder of them), "mapping" (R8 /
+    ProGuard mapping.txt), "sourcemap" (a JavaScript bundle's source map) or
+    "elf" (unstripped native libraries, .so). A release cut files every
+    debug output of an app under the build the app reports as app.build,
+    exactly as `forge obs client-symbols upload` does (where the env's
+    telemetry is read: the platform registry for hosted observability,
+    .forge/client-symbols/<env>/ otherwise). That build is the debug
+    output's own `version_cmd`, else the version of the app's shipped output
+    (the output that names the same `client_app` and no `kind`, in the same
+    build). A debug file is not something the release ships: it is filed,
+    not recorded as a release artifact, so it takes no `platform`, `uri_cmd`
+    or `sbom_from`. A cut refuses a debug output it cannot file (it matched
+    no file, it is not the kind declared, no build number, the registry
+    refused it). A plain build files nothing. `""` (the default) is a
+    shipped file, as above."""
     # A file, directory or glob, relative to the build's working directory.
     path: str
     # The OS/arch the file is for ("darwin/arm64", "windows/amd64"), recorded
@@ -3959,6 +3989,12 @@ schema BuildOutput:
     # An SBOM the build wrote describing this output, relative to the
     # build's working directory; recorded as the file's SBOM.
     sbom_from: str = ""
+    # "" a shipped file; "dsym", "mapping", "sourcemap" or "elf" a debug
+    # file of client_app's build, filed at the cut (see the docstring).
+    kind: str = ""
+    # The forge.ClientApp (observability.client_apps) this output is a build
+    # of (a shipped output) or a debug file of (kind set).
+    client_app: str = ""
 
     check:
         path.strip() != "", "BuildOutput.path is required: the file, directory or glob the build writes"
@@ -3978,6 +4014,21 @@ schema BuildOutput:
             "BuildOutput.sbom_from '${sbom_from}' is absolute; it is relative to the build's working directory, like path"
         ".." not in sbom_from.replace("\\", "/").split("/"), \
             "BuildOutput.sbom_from '${sbom_from}' leaves the build's working directory (`..`)"
+        kind in ["", "dsym", "mapping", "sourcemap", "elf"], \
+            "BuildOutput.kind '${kind}' is not a debug file kind: \"dsym\", \"mapping\", \"sourcemap\" or \"elf\" (\"\" for a file the release ships)"
+        not kind or client_app, \
+            "BuildOutput '${path}' is a ${kind} debug file of no app: name the forge.ClientApp whose build it is (client_app = \"<observability.client_apps name>\")"
+        not client_app or regex.match(client_app, _CLIENT_APP_NAME_RE), \
+            "BuildOutput.client_app '${client_app}' is not a forge.ClientApp name (lowercase letters, digits, '_', '.' and '-')"
+        not kind or (not uri_cmd and not sbom_from and not platform), \
+            "BuildOutput '${path}' is a ${kind} debug file, which a release files and does not ship: it takes no platform, uri_cmd or sbom_from"
+
+# The build outputs that name a forge.ClientApp the env does not declare, as
+# "<workload>: <path> (client_app <name>)".
+_undeclared_output_apps = lambda workloads: [any], obs: any -> [str] {
+    _apps = [a.name for a in obs.client_apps] if obs else []
+    ["${w.name}: ${o.path} (client_app ${o.client_app})" for w in workloads if w.build for o in w.build.outputs if o.client_app and o.client_app not in _apps]
+}
 
 schema Build:
     """Base build concept. Concrete build types (GoBuild / DockerBuild /
@@ -11478,6 +11529,10 @@ schema Bundle:
             _cps_unbound_msg(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)), cluster_target, connected_clusters)
         not (observability and observability.enabled and observability.destination and observability.destination.token_from_control_plane) or len(_cluster_targets(_agent_workloads)) > 0, \
             "Bundle.observability.destination.token_from_control_plane = True needs a cluster workload: the credential is delivered to the node agent, which forge renders only on a cluster the env deploys to"
+        # A build output names a ClientApp this env declares: its debug files
+        # are filed under that app (forge.BuildOutput.client_app).
+        len(_undeclared_output_apps(workloads, observability)) == 0, \
+            "Bundle: a build output names a forge.ClientApp this env does not declare on observability.client_apps: ${', '.join(_undeclared_output_apps(workloads, observability))}"
         len(_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \
             "Bundle.control_plane_secrets: ${_cps_duplicates(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))} declared twice for the same cluster and namespace — the control plane would write one Secret from two declarations"
         len(_cps_second_telemetry_token(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))) == 0, \

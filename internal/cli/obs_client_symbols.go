@@ -3,7 +3,8 @@ package cli
 // `forge obs client-symbols upload <env> <app> --build <build> <files...>` —
 // file a mobile app build's debug files, so its crashes and errors group on
 // (and read as) source frames: dSYMs (iOS), the R8 / ProGuard mapping.txt
-// (Android), the bundle's source map (React Native). pkg/symbolicate says what
+// and unstripped NDK libraries (Android), the bundle's source map (React
+// Native). pkg/symbolicate says what
 // each resolves and how symbolicated stacks are grouped (csfp1).
 //
 // Where they go follows where the env's telemetry goes, as a frontend's source
@@ -42,9 +43,10 @@ var (
 	clientSymbolsBase   = func(ctx context.Context, env string, e *KCLEntities) (string, error) {
 		return sourcemapsPushBase(ctx, env, "", "", e)
 	}
-	clientSymbolsPush     = deploytarget.PushClientSymbolsArtifact
-	clientSymbolsTags     = deploytarget.ListClientSymbolsTags
-	clientSymbolsDemangle = symbolicate.XcrunSwiftDemangle
+	clientSymbolsPush        = deploytarget.PushClientSymbolsArtifact
+	clientSymbolsTags        = deploytarget.ListClientSymbolsTags
+	clientSymbolsDemangle    = symbolicate.XcrunSwiftDemangle
+	clientSymbolsDemangleCXX = symbolicate.CxxFilt
 )
 
 type obsClientSymbolsOpts struct {
@@ -56,12 +58,12 @@ type obsClientSymbolsOpts struct {
 func newObsClientSymbolsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "client-symbols",
-		Short: "File a mobile app build's dSYMs, R8 mapping or source maps, so its crashes read (and group) as source frames",
+		Short: "File a mobile app build's dSYMs, R8 mapping, native libraries or source maps, so its crashes read (and group) as source frames",
 		Long: `File the debug files of one build of a mobile app (forge.ClientApp), so its
 crash and error stacks are symbolicated: dSYMs for iOS (MetricKit crash
 diagnostics, crash reports and callStackSymbols), the R8 / ProGuard
-mapping.txt for Android, the bundle's source map for React Native (Hermes, JSC,
-V8 stacks).
+mapping.txt for Android and its unstripped NDK libraries (.so) for native
+crashes, the bundle's source map for React Native (Hermes, JSC, V8 stacks).
 
 A symbolicated crash groups by WHERE it crashed (its first in-app frames: file
 and function, never a line), so every Swift trap is no longer one
@@ -69,7 +71,8 @@ EXC_BREAKPOINT issue, and ` + "`obs issue`" + ` shows its frames. A stack whose
 frames do not resolve keeps the grouping it had.
 
   ` + Name() + ` obs client-symbols upload prod corewake-ios --build 412 build/CoreWake.xcarchive/dSYMs
-  ` + Name() + ` obs client-symbols upload prod corewake-android --build 412 app/build/outputs/mapping/release/mapping.txt
+  ` + Name() + ` obs client-symbols upload prod corewake-android --build 412 app/build/outputs/mapping/release/mapping.txt \
+      app/build/intermediates/merged_native_libs/release
   ` + Name() + ` obs client-symbols upload prod mobile --build 57 index.android.bundle.map
   ` + Name() + ` obs client-symbols list prod corewake-ios`,
 	}
@@ -87,23 +90,32 @@ app reports as app.build (iOS: CFBundleVersion; Android: versionCode), or its
 service.version when it reports no app.build: the build ` + "`" + Name() + ` obs builds --client` + "`" + ` lists.
 
 Each argument is a .dSYM bundle, a directory of them (an archive's dSYMs), a
-dSYM's DWARF file, an R8 / ProGuard mapping.txt or a JavaScript source map
-(file name: the bundle's, plus .map). Anything else is refused, and so is a
-build over 2 GiB. A second upload of a build replaces the first.
+dSYM's DWARF file, an unstripped native library (.so, or AGP's .so.dbg: an
+NDK build's, with DWARF and a build-id), a directory of them (Gradle's
+app/build/intermediates/merged_native_libs/<variant>), an R8 / ProGuard
+mapping.txt or a JavaScript source map (file name: the bundle's, plus .map).
+Anything else is refused, and so is a stripped library named on its own (one
+in a directory is skipped with a warning) and a build over 2 GiB. A second
+upload of a build replaces the first.
 
 Where the files go follows the env's telemetry: an env whose observability is
 hosted files them in the platform registry (<org>/<project>/<app>-symbols, tag
 <build>), where the control plane's issue grouping reads them; any other env
 keeps them in .forge/client-symbols/<env>/<app>/<build>/, where ` + "`obs issues`" + `
 and ` + "`obs issue`" + ` read them. Swift names are demangled with Xcode's
-swift-demangle when it is on this machine (--no-demangle skips it).
+swift-demangle, C++ names with llvm-cxxfilt or c++filt, when they are on this
+machine (--no-demangle skips both).
+
+A release cut files them too: a forge.BuildOutput with a debug ` + "`kind`" + ` and
+a ` + "`client_app`" + ` (kcl/schema.k) is filed by ` + "`" + Name() + ` env build <env> --release` + "`" + `
+exactly as this command files it.
 
 Exit status: 0 filed; 1 a wrong request (not a debug file, a bad build); 2
 could not file (the registry refused, no sign-in).`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 3 {
-				return obsbackend.Wrong("name the debug files to file after <env> <app>: a .dSYM (or a folder of them), a mapping.txt or a source map")
+				return obsbackend.Wrong("name the debug files to file after <env> <app>: a .dSYM (or a folder of them), an unstripped .so (or a folder of them), a mapping.txt or a source map")
 			}
 			return runObsClientSymbolsUpload(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], args[1], args[2:], o)
 		},
@@ -111,7 +123,7 @@ could not file (the registry refused, no sign-in).`,
 	f := cmd.Flags()
 	f.StringVar(&o.build, "build", "", "the build the files belong to: what the app reports as app.build (required)")
 	f.BoolVar(&o.jsonOut, "json", false, "print a "+obsClientSymbolsSchema+" document")
-	f.BoolVar(&o.noDemangle, "no-demangle", false, "do not run swift-demangle: frames read their DWARF names")
+	f.BoolVar(&o.noDemangle, "no-demangle", false, "do not run swift-demangle or c++filt: frames read their DWARF names")
 	_ = cmd.MarkFlagRequired("build")
 	return cmd
 }
@@ -165,49 +177,78 @@ func runObsClientSymbolsUpload(ctx context.Context, stdout, stderr io.Writer, en
 			warn(fmt.Sprintf("env %s declares no forge.ClientApp %q: the files are filed, but its crashes are grouped under that service.name only if the app reports it", env, app))
 		}
 	}
-	opts := symbolicate.AssembleOptions{Warn: warn}
-	if !o.noDemangle {
-		opts.Demangle = clientSymbolsDemangle()
-	}
+	opts := clientSymbolsAssembleOptions(!o.noDemangle, warn)
 	projectDir := projectDirForKCL()
 	entities, renderErr := clientSymbolsRender(ctx, projectDir, env)
 	if renderErr != nil {
 		return obsbackend.Undetermined("env %s did not render, so where its debug files go is unknown", env).Cause(renderErr)
 	}
-	if !sourcemapsHosted(entities) {
-		info, err := clientsymbols.ForEnv(projectDir, env).Put(app, o.build, inputs, opts)
-		if err != nil {
-			return clientSymbolsErr(err)
-		}
-		doc.OK, doc.Store = true, clientSymbolsStoreLocal
-		doc.Builds = []obsClientSymbolsBuild{{Build: o.build, Dir: info.Dir, Files: info.Manifest.Files}}
-		return emitClientSymbols(stdout, doc, o.jsonOut)
-	}
-	repository, tag, err := clientSymbolsRef(ctx, env, app, o.build, entities)
+	store, filed, err := fileClientSymbols(ctx, projectDir, env, entities, clientSymbolsFiling{App: app, Build: o.build, Inputs: inputs, Opts: opts})
 	if err != nil {
 		return err
+	}
+	doc.OK, doc.Store, doc.Builds = true, store, []obsClientSymbolsBuild{filed}
+	return emitClientSymbols(stdout, doc, o.jsonOut)
+}
+
+// clientSymbolsAssembleOptions are the options every filing assembles a
+// build with: Swift and C++ names demangled when demangle is set (a tool
+// missing on this machine is a warning), warnings to warn.
+func clientSymbolsAssembleOptions(demangle bool, warn func(string)) symbolicate.AssembleOptions {
+	opts := symbolicate.AssembleOptions{Warn: warn}
+	if demangle {
+		opts.Demangle = clientSymbolsDemangle()
+		opts.DemangleCXX = clientSymbolsDemangleCXX()
+	}
+	return opts
+}
+
+// clientSymbolsFiling is one build's debug files to file.
+type clientSymbolsFiling struct {
+	App, Build string
+	Inputs     []string
+	Opts       symbolicate.AssembleOptions
+}
+
+// fileClientSymbols files one build's debug files where env's telemetry is
+// read: the platform registry for hosted observability, the project's
+// .forge/client-symbols/<env>/ otherwise. It is the one filing path: `obs
+// client-symbols upload` and a release cut's declared debug outputs
+// (release_client_symbols.go) both call it. store is
+// clientSymbolsStoreRegistry or clientSymbolsStoreLocal; an error is an
+// obsbackend.Error (Wrong: not a debug file, a bad build; Undetermined: the
+// registry refused).
+func fileClientSymbols(ctx context.Context, projectDir, env string, entities *KCLEntities, f clientSymbolsFiling) (store string, filed obsClientSymbolsBuild, err error) {
+	if !sourcemapsHosted(entities) {
+		info, err := clientsymbols.ForEnv(projectDir, env).Put(f.App, f.Build, f.Inputs, f.Opts)
+		if err != nil {
+			return "", filed, clientSymbolsErr(err)
+		}
+		return clientSymbolsStoreLocal, obsClientSymbolsBuild{Build: f.Build, Dir: info.Dir, Files: info.Manifest.Files}, nil
+	}
+	repository, tag, err := clientSymbolsRef(ctx, env, f.App, f.Build, entities)
+	if err != nil {
+		return "", filed, err
 	}
 	staging, err := os.MkdirTemp("", "forge-client-symbols-")
 	if err != nil {
-		return err
+		return "", filed, err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 	dir := filepath.Join(staging, "build")
-	m, err := symbolicate.Assemble(dir, app, o.build, inputs, opts)
+	m, err := symbolicate.Assemble(dir, f.App, f.Build, f.Inputs, f.Opts)
 	if err != nil {
-		return clientSymbolsErr(err)
+		return "", filed, clientSymbolsErr(err)
 	}
 	layer, err := deploytarget.PackClientSymbols(dir)
 	if err != nil {
-		return err
+		return "", filed, err
 	}
-	digest, err := clientSymbolsPush(ctx, repository, tag, deploytarget.ClientSymbolsAnnotations(hostedProjectName(), app, o.build), layer)
+	digest, err := clientSymbolsPush(ctx, repository, tag, deploytarget.ClientSymbolsAnnotations(hostedProjectName(), f.App, f.Build), layer)
 	if err != nil {
-		return obsbackend.Undetermined("filing %s build %s's debug files in %s:%s", app, o.build, repository, tag).Cause(err)
+		return "", filed, obsbackend.Undetermined("filing %s build %s's debug files in %s:%s", f.App, f.Build, repository, tag).Cause(err)
 	}
-	doc.OK, doc.Store = true, clientSymbolsStoreRegistry
-	doc.Builds = []obsClientSymbolsBuild{{Build: o.build, Repository: repository, Tag: tag, Digest: digest, Files: m.Files}}
-	return emitClientSymbols(stdout, doc, o.jsonOut)
+	return clientSymbolsStoreRegistry, obsClientSymbolsBuild{Build: f.Build, Repository: repository, Tag: tag, Digest: digest, Files: m.Files}, nil
 }
 
 // clientSymbolsRef is the repository and tag a hosted env files a build in.

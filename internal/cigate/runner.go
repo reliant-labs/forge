@@ -145,6 +145,11 @@ type Check struct {
 	// Dir is project-relative; empty is the project root.
 	Dir string
 	Env []string
+	// RunEnv is added to the command's environment after Env and is never
+	// part of the verdict cache key: a value that differs on every run and
+	// changes nothing the check judges (the test run its lanes record into,
+	// WithTestRun).
+	RunEnv []string
 	// SkipExitCode, when non-zero, is the exit status by which the command
 	// says it could not run here: the row is SKIPPED with its last output
 	// line as the reason.
@@ -966,7 +971,7 @@ func (s *scheduler) execute(c Check, slotEnv []string, cpuEnv func(env []string)
 		}
 	}
 	env = withPathPrefix(env, append(append([]string(nil), s.opt.Path...), dirs...))
-	env = append(append(append([]string(nil), env...), c.Env...), slotEnv...)
+	env = append(append(append(append([]string(nil), env...), c.Env...), c.RunEnv...), slotEnv...)
 	if cpuEnv != nil {
 		// A heavy check runs on its slot's CPU share, unless the gate's
 		// environment or the check's own sets GOMAXPROCS.
@@ -1451,4 +1456,22 @@ func needsGOROOT(tools []Tool) bool {
 		}
 	}
 	return false
+}
+
+// WithTestRun has the test rows record their lanes into the test run dir
+// (FORGE_TEST_RUN, which `forge test capture` and `forge test begin` join):
+// every check of the test and integration lanes but the flake gate, whose
+// -count=3 lane is its own run. The variable goes in RunEnv, so a fresh run
+// directory never misses the verdict cache.
+func WithTestRun(checks []Check, env string) []Check {
+	if env == "" {
+		return checks
+	}
+	out := append([]Check(nil), checks...)
+	for i := range out {
+		if (out[i].Lane == LaneTest || out[i].Lane == LaneIntegration) && out[i].Name != FlakeCheck {
+			out[i].RunEnv = append(append([]string(nil), out[i].RunEnv...), env)
+		}
+	}
+	return out
 }

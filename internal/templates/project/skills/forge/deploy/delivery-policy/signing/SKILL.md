@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/signing
-description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, by a control plane that advertises enforces-image-signing with one (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
+description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, by a control plane that advertises enforces-image-signing with one (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; how a control plane's verifier reads private images (the platform registry, Google Artifact Registry, registry_credentials for any other, anonymous); KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
 ---
 
 # Signing
@@ -126,18 +126,73 @@ verify such an env's images itself.
   and every image the release records a signature on (the cut records one for
   each image it pushed, signed or not). A third-party image the env pins is
   not judged.
-- **Private images.** The verifier reads an image in the platform registry
-  with your org's **own verifier credential**, never your workloads' pull
-  secret: `platform:image-signature-verifier` in the org's tokens, read-only
-  (`deploy:read`, which the registry turns into pull on your org's
-  repositories and never push). It is minted on first need, rotated weekly,
-  expires after 14 days, revoked when the org is deleted, and every mint, use
-  and revocation is in the org's audit log. Revoking it yourself is safe: the
-  next verification mints a replacement. **Any other registry is read
-  anonymously**: grant an anonymous read of the image's signature and
-  attestation tags (`<repo>:sha256-<hex>.sig` and `.att`), or push the image
-  to the platform registry. Until then the verdict is "could not verify",
-  naming the registry's refusal: `signature_unverified` under `enforce`.
+- **Private images.** The verifier reads an image's signatures in one of
+  four ways, chosen by the image's registry:
+  - **The platform registry**: with your org's **own verifier credential**,
+    never your workloads' pull secret: `platform:image-signature-verifier` in
+    the org's tokens, read-only (`deploy:read`, which the registry turns into
+    pull on your org's repositories and never push). It is minted on first
+    need, rotated weekly, expires after 14 days, revoked when the org is
+    deleted, and every mint, use and revocation is in the org's audit log.
+    Revoking it yourself is safe: the next verification mints a replacement.
+  - **Google Artifact Registry** (`<location>-docker.pkg.dev`): grant the
+    control plane's verifier service account read on **your** repository.
+    Its email is the service account your control plane's operator
+    publishes:
+
+    ```bash
+    gcloud artifacts repositories add-iam-policy-binding <repository> \
+      --location <location> --project <your-project> \
+      --member serviceAccount:<the verifier's service account email> \
+      --role roles/artifactregistry.reader
+    ```
+
+    One service account reads for every org that uses the control plane, so
+    grant it only the repositories whose images you want verified; it can
+    read nothing you have not granted.
+  - **Any other private registry** (GitHub Container Registry, Docker Hub, your
+    own): declare a `registry_credentials` entry for its host, naming an env
+    secret that holds a **read-only** token, and set the secret's value:
+
+    ```kcl
+    signing = forge.Signing {
+        mode = "enforce", key = "keyless"
+        oidc_issuer = "https://token.actions.githubusercontent.com"
+        oidc_subject = "https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main"
+        registry_credentials = [
+            forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+        ]
+    }
+    ```
+
+    ```bash
+    printf '%s' "$TOKEN" | forge env secret set --env prod GHCR_VERIFY_TOKEN
+    ```
+
+    `registry` is the host as the image reference names it, with an optional
+    `:port` (no `https://`, no path); one entry per host. The verifier logs in
+    with it only to pull the image's manifest and its `.sig` and `.att` tags,
+    and only the verifier reads the secret's value. Still, give it the least
+    a pull needs: on GitHub, a fine-grained or classic token with
+    `read:packages` only, never one that can push. A secret with no value
+    is "could not verify", naming the secret and the `forge env secret set`
+    command: `signature_unverified` under `enforce`.
+  - **Anonymous read**: with none of the above, the registry is read
+    anonymously. Grant an anonymous read of the image's signature and
+    attestation tags (`<repo>:sha256-<hex>.sig` and `.att`), or use one of the
+    three above. Until then the verdict is "could not verify", naming the
+    registry's refusal: `signature_unverified` under `enforce`.
+
+  forge declares `registry_credentials` only to a control plane that
+  advertises `reads-verifier-registry-credentials`; to one that does not,
+  `forge env deploy` refuses, naming the capability: remove
+  `registry_credentials` and make the signatures readable another way until
+  the control plane is upgraded. The control plane side ships with its
+  `anystack3/verifier-gar` (Artifact Registry) and
+  `anystack3/verifier-external-registries` (`registry_credentials`) changes.
+  On an env with **no** control plane, `registry_credentials` is accepted and
+  ignored: forge's own promote reads the registry with this machine's docker
+  credentials (`docker login`).
 - **Provenance is required.** Unlike forge's own promote, which accepts an
   image signed only by your CI, the control plane requires the SLSA provenance
   the cut attests, naming this release's version, project and commit, built by

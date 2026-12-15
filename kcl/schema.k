@@ -7648,6 +7648,38 @@ schema TrustedBuilder:
         len(builders) == len({b: 1 for b in builders}), \
             "TrustedBuilder.builders names an identity twice: ${[b for b in builders if len([x for x in builders if x == b]) > 1]}"
 
+# A registry host as a docker config names it: lowercase DNS labels, an
+# optional port, and nothing else (no scheme, path or userinfo).
+_REGISTRY_HOST_RE = r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$"
+
+schema RegistryCredential:
+    """How a control plane's image signature verifier logs in to one registry
+    to read an image's signatures (forge.Signing.registry_credentials).
+
+        forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+
+    `registry` is the registry host as the image reference names it, with an
+    optional `:port`: `ghcr.io`, `registry.example.com:5000`. No scheme, path
+    or user. `username` is the account the token belongs to. `secret` NAMES
+    the env's hosted secret holding the password or token, never the value:
+    `forge env secret set --env <env> GHCR_VERIFY_TOKEN`.
+
+    It is only ever used to READ the image's manifest and its `.sig` and
+    `.att` tags. Give it a read-only token (on GitHub, a PAT with
+    `read:packages` only): a token that can push is more than it needs.
+    """
+    registry: str
+    username: str
+    secret: str
+
+    check:
+        regex.match(registry, _REGISTRY_HOST_RE), \
+            "RegistryCredential.registry '${registry}' must be a registry host with an optional port, in lower case, e.g. 'ghcr.io' or 'registry.example.com:5000': no scheme (https://), path or user@"
+        username.strip() != "", \
+            "RegistryCredential '${registry}' needs a username: the account its token belongs to"
+        regex.match(secret, _STORE_NAME_RE), \
+            "RegistryCredential '${registry}': secret '${secret}' must NAME a value in the env's secret store (letters, digits and '_', not starting with a digit), set with `forge env secret set --env <env> <NAME>`; never the token itself"
+
 schema Signing:
     """Images and the bundle are signed, and the signature recorded.
 
@@ -7684,6 +7716,27 @@ schema Signing:
     An env with no control plane: `signing` unset is `off` there. Its bundles
     are not signed, and `org_kms` (a key only a control plane holds) cannot
     be enforced there.
+
+    `registry_credentials` (with `customer` or `keyless`) is how a control
+    plane's verifier reads images in a private registry other than the
+    platform's, one `forge.RegistryCredential` per registry host:
+
+        signing = forge.Signing {
+            mode = "enforce", key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com"
+            oidc_subject = "https://github.com/acme/api/.*"
+            registry_credentials = [
+                forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+            ]
+        }
+
+    Each names the env's hosted secret holding a READ-ONLY token, never the
+    token. forge declares them only to a control plane that advertises
+    `reads-verifier-registry-credentials`. An env with no control plane
+    accepts and ignores them: forge's own promote reads the registry with
+    this machine's docker credentials. The platform registry needs none (the
+    org's own verifier credential reads it), and a Google Artifact Registry
+    repository is read by granting the control plane's verifier service
+    account `roles/artifactregistry.reader` on it.
     """
     mode: ControlMode = "audit"
     key: "org_kms" | "customer" | "keyless" = "org_kms"
@@ -7691,8 +7744,13 @@ schema Signing:
     public_key?: str
     oidc_issuer?: str
     oidc_subject?: str
+    registry_credentials: [RegistryCredential] = []
 
     check:
+        not registry_credentials or key in ["customer", "keyless"], \
+            "Signing.registry_credentials is set, but key = \"${key}\" verifies no image (the org_kms key signs bundles): set key = \"customer\" or \"keyless\", or drop registry_credentials"
+        len({c.registry: None for c in registry_credentials}) == len(registry_credentials), \
+            "Signing.registry_credentials names ${', '.join([c.registry for i, c in registry_credentials if c.registry in [x.registry for x in registry_credentials[:i]]])} more than once: one credential per registry host"
         key != "customer" or key_ref, \
             "Signing.key = \"customer\" needs key_ref: the public reference of the key you hold, e.g. 'gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k'"
         key == "customer" or not key_ref, \

@@ -363,3 +363,29 @@ func TestDeliveryPolicySigningPublicKeyReachesTheShapeWithAControlPlane(t *testi
 		t.Fatalf("signing recorded as %+v", got)
 	}
 }
+
+// Signing.registry_credentials reach the shape, sorted by registry host, by
+// name only: the shape carries the env secret's NAME, never a value.
+func TestDeliveryPolicySigningRegistryCredentialsReachTheShape(t *testing.T) {
+	e := renderDeliveryPolicyIn(t, `forge.DeliveryPolicy {signing = forge.Signing {
+        mode = "enforce", key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com", oidc_subject = "https://github.com/acme/api/.*"
+        registry_credentials = [
+            forge.RegistryCredential {registry = "registry.example.com:5000", username = "verifier", secret = "EXAMPLE_VERIFY_TOKEN"}
+            forge.RegistryCredential {registry = "ghcr.io", username = "acme-bot", secret = "GHCR_VERIFY_TOKEN"}
+        ]
+    }}`, true)
+	got := shapeDeliveryPolicyOf(e)
+	if got == nil {
+		t.Fatal("a non-default policy was not recorded")
+	}
+	want := []release.ShapeRegistryCredential{
+		{Registry: "ghcr.io", Username: "acme-bot", Secret: "GHCR_VERIFY_TOKEN"},
+		{Registry: "registry.example.com:5000", Username: "verifier", Secret: "EXAMPLE_VERIFY_TOKEN"},
+	}
+	if !reflect.DeepEqual(got.Signing.RegistryCredentials, want) {
+		t.Errorf("registry_credentials recorded as %+v, want %+v", got.Signing.RegistryCredentials, want)
+	}
+	if err := (release.Shape{Kind: release.EnvSelfManaged, DeliveryPolicy: got}).Canonical().Validate(); err != nil {
+		t.Errorf("credentials KCL accepted must satisfy the shape's validation: %v", err)
+	}
+}

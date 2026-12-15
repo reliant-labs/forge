@@ -682,6 +682,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declare
 	if err := reader.CheckImageSigning(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Registry credentials sent to a control plane whose verifier does not
+	// read them would leave every private image unverifiable: refused,
+	// never stripped.
+	if err := reader.CheckVerifierRegistryCredentials(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// A release-URL opt-out sent to a control plane that serves them but
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {

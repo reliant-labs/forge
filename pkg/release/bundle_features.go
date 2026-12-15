@@ -235,6 +235,14 @@ const (
 	// [CapabilityEnforcesImageSigning] verifies the env's images with. A
 	// reader that does not decode it is sent the signing control without it.
 	BundleFeatureSigningPublicKey = "shape-signing-public-key"
+	// BundleFeatureSigningRegistryCredentials is
+	// ShapeSigning.RegistryCredentials: how a control plane's verifier logs
+	// in to a private registry. Decoding them is not reading them, so a shape
+	// that declares any is refused to a reader that does not also advertise
+	// [CapabilityReadsVerifierRegistryCredentials]
+	// ([BundleReader.CheckVerifierRegistryCredentials]), never sent with
+	// them stripped.
+	BundleFeatureSigningRegistryCredentials = "shape-signing-registry-credentials"
 	// BundleFeatureReleaseProbes is Shape.ReleaseProbes, and the release-probe
 	// finding codes (HealthProbeFailed, HealthProbeLatency) in
 	// ShapeReleaseHealth.FailOn. A control plane that predates it probes
@@ -609,12 +617,27 @@ const CapabilityEnforcesLicenseGate = "enforces-license-gate"
 // signing control there ([BundleReader.CheckImageSigning]).
 const CapabilityEnforcesImageSigning = "enforces-image-signing"
 
+// CapabilityReadsVerifierRegistryCredentials is advertised beside the bundle
+// features by a control plane whose image signature verifier READS an env's
+// delivery_policy.signing.registry_credentials: for an image on one of the
+// declared registry hosts it logs in with the username and the value of the
+// named env secret (read from the env's secret store, only by the verifier,
+// and only to pull the image's manifest and its .sig and .att tags), and
+// records "could not verify", naming the secret and the `forge env secret
+// set` command, when the secret has no value. Like
+// [CapabilityEnforcesImageSigning] it is deliberately not in
+// [BundleDocFeatures], and a control plane adds it by hand in the change that
+// makes its verifier read them. Until a control plane names it, forge refuses
+// to declare an env with registry credentials there
+// ([BundleReader.CheckVerifierRegistryCredentials]).
+const CapabilityReadsVerifierRegistryCredentials = "reads-verifier-registry-credentials"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningRegistryCredentials}
 
 }
 
@@ -899,6 +922,11 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 		pol.Signing.PublicKey = ""
 		s.DeliveryPolicy = &pol
 	}
+	if !r.Supports(BundleFeatureSigningRegistryCredentials) && s.DeliveryPolicy != nil && len(s.DeliveryPolicy.Signing.RegistryCredentials) > 0 {
+		pol := *s.DeliveryPolicy
+		pol.Signing.RegistryCredentials = nil
+		s.DeliveryPolicy = &pol
+	}
 	if !r.Supports(BundleFeatureLicenseGate) && s.DeliveryPolicy != nil && s.DeliveryPolicy.LicenseGate != nil {
 		pol := *s.DeliveryPolicy
 		pol.LicenseGate = nil
@@ -1017,6 +1045,38 @@ func (r *BundleReader) CheckImageSigning(s Shape) error {
 	return fmt.Errorf("this env's delivery_policy.signing enforces a %s key, and this control plane does not verify image signatures "+
 		"(it does not advertise %q), so it would admit every promotion whose images do not verify. Upgrade the control plane, "+
 		"or set signing's mode to \"audit\" until it is (forge still signs and attests each image at the cut)", sig.Key, CapabilityEnforcesImageSigning)
+}
+
+// CheckVerifierRegistryCredentials refuses a shape whose delivery policy
+// declares signing.registry_credentials to a reader that does not read them:
+// one that does not advertise [BundleFeatureSigningRegistryCredentials] (it
+// would refuse the shape, or be sent it without them) and
+// [CapabilityReadsVerifierRegistryCredentials] (it would record them and read
+// the registry anonymously anyway), so every private image would be "could
+// not verify". No credentials, and the nil reader (this forge's own machine
+// ledger, whose promote reads the registry with the machine's docker
+// credentials and ignores them), always pass. Callers run it before anything
+// is written, and before [BundleReader.LimitShape] could strip them.
+func (r *BundleReader) CheckVerifierRegistryCredentials(s Shape) error {
+	if s.DeliveryPolicy == nil || len(s.DeliveryPolicy.Signing.RegistryCredentials) == 0 {
+		return nil
+	}
+	missing := CapabilityReadsVerifierRegistryCredentials
+	switch {
+	case r.Supports(BundleFeatureSigningRegistryCredentials) && r.Supports(CapabilityReadsVerifierRegistryCredentials):
+		return nil
+	case r.Supports(CapabilityReadsVerifierRegistryCredentials):
+		missing = BundleFeatureSigningRegistryCredentials
+	}
+	registries := make([]string, len(s.DeliveryPolicy.Signing.RegistryCredentials))
+	for i, c := range s.DeliveryPolicy.Signing.RegistryCredentials {
+		registries[i] = c.Registry
+	}
+	return fmt.Errorf("this env's delivery_policy.signing declares registry_credentials for %s, and this control plane's image signature "+
+		"verifier does not read them (it does not advertise %q), so it would read those registries anonymously and could not verify a "+
+		"private image there. Upgrade the control plane, or until it is, remove registry_credentials and make the images' signatures "+
+		"readable without them: grant an anonymous read of each image's .sig and .att tags, or push the images to the platform registry",
+		strings.Join(registries, ", "), missing)
 }
 
 // CheckIdentities refuses a shape with several identities to a reader that

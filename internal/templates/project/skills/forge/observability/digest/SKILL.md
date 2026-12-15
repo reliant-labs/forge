@@ -98,7 +98,24 @@ runs with the machine's forge credential, which needs `obs:read`; the GitHub
 writes are the activation's (the Reliant bot by default). Change the cron in
 `triggers:` for another schedule.
 
-The workflow does not commit a `HEALTH.md`: a scheduled push to the default
-branch needs a credential in a shell, and a branch ruleset would rightly
-refuse it. The digest issue is the shared copy; `forge obs digest <env> >
-HEALTH.md` is the local one.
+### The report as a file in the repo: `publish: pr`
+
+A team that wants the report committed sets the input `publish` to `pr`
+(default `issue`). Instead of the digest issue, each run writes `health_path`
+(default `ops/HEALTH.md`) on the branch `forge-obs/health-<env>`, cut fresh
+from the default branch, and keeps ONE pull request open from it; merge it
+whenever you want the file on the default branch, and the next run opens a new
+one. The obs issues of step 3 are filed as before.
+
+It never pushes the default branch. The push is Reliant's `git_publish`, which
+refuses the default, protected and release branches and anything outside
+`forge-obs/*`, and keeps the credential out of every shell. An existing health
+branch is replaced only when every commit on it beyond the default branch is
+one of the workflow's own (`docs(health): <env> is …`), and only if it is still
+at the commit the run checked (a lease): a person's commit there, made before
+the run or during it, is left in place, not overwritten, and the run ends
+failed naming it. Merge or close the pull request and delete the branch to
+hand it back to the workflow.
+It needs the project to be a checkout of `repository`, since the file is
+written in a worktree of it. `forge obs digest <env> > HEALTH.md` is still the
+local copy.

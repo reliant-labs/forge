@@ -1,0 +1,34 @@
+description: With publish pr and a person's commit already on the health branch before the run reads it, nothing is pushed (the branch is left as it is, not replaced from the default branch), no pull request is opened, and the run ends failed naming the commit.
+inputs:
+  repository: acme/shop
+  publish: pr
+events:
+- node: digest
+  output: {exit_code: 0, stdout: '{"schema":"forge.obs.digest/v1","ok":true,"exit_code":0,"health":"healthy","new_issues":[],"regressed_issues":[],"open_issues":[]}', stderr: ''}
+- node: report
+  output: {exit_code: 0, stdout: "# Health: prod", stderr: ''}
+- node: find
+  output: {is_error: false, data: {items: []}}
+- node: repo_info
+  output: {is_error: false, data: {default_branch: main}}
+- node: wt
+  output: {path: /work/wt, branch: forge-obs-health-prod}
+- node: wdir
+  output: {exit_code: 0, stdout: /work/wt, stderr: ''}
+- node: write_health
+  output: {exit_code: 0, stdout: '', stderr: ''}
+- node: health_branch
+  output: {is_error: false, data: {exists: true, sha: '5555555555555555555555555555555555555555'}}
+- node: health_commits
+  output: {is_error: false, data: {status: ahead, ahead_by: 2, behind_by: 0, total_commits: 2, has_more: false, commits: [{sha: '2222222222222222222222222222222222222222', author: null, message: 'docs(health): prod is healthy'}, {sha: '5555555555555555555555555555555555555555', author: alice, message: 'docs(health): note the paging rota'}]}}
+expect:
+  outcome: failed
+  completed: [health_commits, health_owned, not_filed]
+  not_reached: [publish_health, health_pr_open, health_pr, update_digest, create_digest, done]
+  node_outputs:
+    health_owned:
+      owned: false
+      foreign: ['5555555 docs(health): note the paging rota']
+    route:
+      unfiled: 1
+      health_problem: 'forge-obs/health-prod holds commits this workflow did not make (5555555 docs(health): note the paging rota), so it was left as it is: merge or close its pull request and delete the branch, and the next run cuts it fresh'

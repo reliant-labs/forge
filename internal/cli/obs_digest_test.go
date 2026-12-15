@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -329,6 +330,89 @@ func TestObsDigestWorkflowPrintsTheTemplate(t *testing.T) {
 	}
 	if !strings.Contains(out, "obs digest") {
 		t.Errorf("the workflow does not run the digest")
+	}
+}
+
+// publish: pr keeps the report as a file on a forge-obs/ branch through
+// git_publish, never the default branch, and checks health_path before it
+// reaches a shell. The engine and the scenarios (pr_mode_*) prove the paths;
+// this pins the guards in the template itself, in the -short tier.
+func TestObsDigestWorkflowPublishesHealthFileByPullRequest(t *testing.T) {
+	var wf struct {
+		Inputs map[string]struct {
+			Default any `yaml:"default"`
+		} `yaml:"inputs"`
+		Nodes []struct {
+			ID   string         `yaml:"id"`
+			Type string         `yaml:"type"`
+			Uses string         `yaml:"uses"`
+			Args map[string]any `yaml:"args"`
+		} `yaml:"nodes"`
+		Edges []struct {
+			From  string `yaml:"from"`
+			Cases []struct {
+				Condition string   `yaml:"condition"`
+				To        []string `yaml:"to"`
+			} `yaml:"cases"`
+			Default string `yaml:"default"`
+		} `yaml:"edges"`
+	}
+	if err := yaml.Unmarshal([]byte(obsDigestWorkflow), &wf); err != nil {
+		t.Fatal(err)
+	}
+	// An existing health branch is replaced only after health_owned found
+	// nothing but the workflow's own commits on it: a person's commit made
+	// before the run is kept (the lease alone guards only the run itself).
+	// Only a branch that does not exist goes straight to the push.
+	var toPublish []string
+	existingChecked := false
+	for _, e := range wf.Edges {
+		for _, c := range e.Cases {
+			if slices.Contains(c.To, "publish_health") {
+				toPublish = append(toPublish, e.From+" if "+c.Condition)
+			}
+			if e.From == "health_branch" && strings.Contains(c.Condition, "exists") && slices.Equal(c.To, []string{"health_commits"}) {
+				existingChecked = true
+			}
+		}
+		if e.Default == "publish_health" {
+			toPublish = append(toPublish, e.From+" by default")
+		}
+	}
+	if !existingChecked {
+		t.Errorf("health_branch does not send an existing branch to health_commits")
+	}
+	if want := []string{"health_branch by default", "health_owned if nodes.health_owned.owned == true"}; !slices.Equal(toPublish, want) {
+		t.Errorf("edges into publish_health = %q, want %q", toPublish, want)
+	}
+	if !strings.Contains(obsDigestWorkflow, "uses: github/compare@1") || !strings.Contains(obsDigestWorkflow, "startsWith('docs(health): ' + inputs.env + ' is ')") {
+		t.Errorf("health_owned does not check the health branch's commits against the workflow's own commit message")
+	}
+	if wf.Inputs["publish"].Default != "issue" || wf.Inputs["health_path"].Default != "ops/HEALTH.md" {
+		t.Errorf("inputs publish / health_path = %+v / %+v, want defaults issue and ops/HEALTH.md", wf.Inputs["publish"], wf.Inputs["health_path"])
+	}
+	var publish, prCreate int
+	for _, n := range wf.Nodes {
+		if n.Type == "git_publish" {
+			publish++
+			if fmt.Sprint(n.Args["allow"]) != "[forge-obs/*]" || n.Args["branch"] != "{{ nodes.facts.health_branch }}" {
+				t.Errorf("git_publish %s: allow %v branch %v, want only forge-obs/* and the health branch", n.ID, n.Args["allow"], n.Args["branch"])
+			}
+		}
+		if n.Uses == "github/pr.create@1" {
+			prCreate++
+		}
+		if n.Type == "run" && strings.Contains(fmt.Sprint(n.Args["command"]), "git push") {
+			t.Errorf("node %s pushes from a shell: a credential would reach it", n.ID)
+		}
+	}
+	if publish != 1 || prCreate != 1 {
+		t.Errorf("git_publish nodes = %d, pr.create nodes = %d; want one each", publish, prCreate)
+	}
+	for _, guard := range []string{"inputs.publish in ['issue', 'pr']", "inputs.health_path.matches(", "!inputs.health_path.startsWith('.git/')"} {
+		if !strings.Contains(obsDigestWorkflow, guard) {
+			t.Errorf("facts does not check %s before a shell sees it", guard)
+		}
 	}
 }
 

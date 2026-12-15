@@ -126,6 +126,18 @@ verify such an env's images itself.
   and every image the release records a signature on (the cut records one for
   each image it pushed, signed or not). A third-party image the env pins is
   not judged.
+- **Private images.** The verifier reads an image in the platform registry
+  with your org's **own verifier credential**, never your workloads' pull
+  secret: `platform:image-signature-verifier` in the org's tokens, read-only
+  (`deploy:read`, which the registry turns into pull on your org's
+  repositories and never push). It is minted on first need, rotated weekly,
+  expires after 14 days, revoked when the org is deleted, and every mint, use
+  and revocation is in the org's audit log. Revoking it yourself is safe: the
+  next verification mints a replacement. **Any other registry is read
+  anonymously**: grant an anonymous read of the image's signature and
+  attestation tags (`<repo>:sha256-<hex>.sig` and `.att`), or push the image
+  to the platform registry. Until then the verdict is "could not verify",
+  naming the registry's refusal: `signature_unverified` under `enforce`.
 - **Provenance is required.** Unlike forge's own promote, which accepts an
   image signed only by your CI, the control plane requires the SLSA provenance
   the cut attests, naming this release's version, project and commit, built by

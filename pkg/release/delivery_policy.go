@@ -155,6 +155,13 @@ type ShapeSigning struct {
 	KeyRef      string       `json:"key_ref,omitempty"`
 	OIDCIssuer  string       `json:"oidc_issuer,omitempty"`
 	OIDCSubject string       `json:"oidc_subject,omitempty"`
+	// PublicKey is a customer key's public half, PEM (signing.public_key):
+	// what its signatures are verified with, so a verifier needs no access
+	// to the KMS key_ref names. A control plane, which holds no KMS
+	// credentials, verifies a customer key only with it. Absent when the env
+	// declares none, so such a policy encodes as it did before the field; it
+	// is the bundle feature [BundleFeatureSigningPublicKey].
+	PublicKey string `json:"public_key,omitempty"`
 }
 
 // ShapeVulnGate is the vulnerability gate: a finding blocks when it is

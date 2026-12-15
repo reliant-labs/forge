@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -39,7 +38,9 @@ type TokenSource func(ctx context.Context, requestURL, requestToken, audience st
 func (c Cosign) identityToken(ctx context.Context) (string, error) {
 	getenv := c.Getenv
 	if getenv == nil {
-		getenv = os.Getenv
+		// A library reads no ambient environment: the caller says where
+		// the token comes from (forge's cut passes os.Getenv).
+		getenv = func(string) string { return "" }
 	}
 	if t := strings.TrimSpace(getenv(EnvSigstoreIDToken)); t != "" {
 		return t, nil

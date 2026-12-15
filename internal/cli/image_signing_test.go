@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/reliant-labs/forge/internal/imagesign"
+	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -234,8 +234,7 @@ func TestCutSigningFailure(t *testing.T) {
 }
 
 // Nothing is signed where forge does not sign: signing undeclared (off with no
-// control plane), off, org_kms (the control plane's key), or an env whose
-// ledger is a control plane.
+// control plane), off, or org_kms (the control plane's key).
 func TestCutSignsNothingItDoesNotOwn(t *testing.T) {
 	signer := &fakeImageSigner{}
 	useImageSigner(t, signer, nil)
@@ -243,11 +242,6 @@ func TestCutSignsNothingItDoesNotOwn(t *testing.T) {
 		"undeclared": cutSigning(&KCLEntities{}),
 		"off":        cutSigning(signingEntities(release.DeliveryOff, release.SigningKeyCustomer)),
 		"org_kms":    cutSigning(signingEntities(release.DeliveryAudit, release.SigningKeyOrgKMS)),
-		"hosted": func() imageSignCut {
-			c := cutSigning(signingEntities(release.DeliveryEnforce, release.SigningKeyCustomer))
-			c.Hosted = true
-			return c
-		}(),
 	} {
 		rel := signingRelease()
 		if err := signReleaseImages(context.Background(), in, rel, &bytes.Buffer{}); err != nil {
@@ -259,6 +253,41 @@ func TestCutSignsNothingItDoesNotOwn(t *testing.T) {
 	}
 	if len(signer.signed) != 0 {
 		t.Errorf("signed %v", signer.signed)
+	}
+}
+
+// An env that delivers through a control plane is signed at the cut like any
+// other: only the cut holds the user's key or identity. Its hosted image (under
+// the platform push base) is signed, and the release records it for the
+// control plane, which verifies it at its promote.
+func TestCutSignsForAControlPlaneEnv(t *testing.T) {
+	for _, key := range []string{release.SigningKeyCustomer, release.SigningKeyKeyless} {
+		t.Run(key, func(t *testing.T) {
+			signer := &fakeImageSigner{}
+			useImageSigner(t, signer, nil)
+			e := signingEntities(release.DeliveryEnforce, key)
+			e.ControlPlane = &ControlPlaneEntity{}
+			rel := signingRelease()
+			if err := signReleaseImages(context.Background(), cutSigning(e), rel, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			if len(signer.signed) != 1 || !rel.Artifacts["ghcr.io/acme/api"].Signature.Signed() {
+				t.Fatalf("signed %v; recorded %+v", signer.signed, rel.Artifacts["ghcr.io/acme/api"].Signature)
+			}
+		})
+	}
+}
+
+// The control plane judges a control-plane env's promotion, in its own
+// transaction and from the registry: forge does not verify it here, so a
+// skipped local check cannot be what admits it.
+func TestPromoteLeavesAControlPlaneEnvsSignaturesToTheControlPlane(t *testing.T) {
+	signer := &fakeImageSigner{}
+	useImageSigner(t, signer, nil)
+	gate, err := checkPromotionSignatures(context.Background(), &bytes.Buffer{}, envLedger{Hosted: true},
+		signingEntities(release.DeliveryEnforce, release.SigningKeyCustomer), promotionCheckInput{Env: "prod", Version: "v1.2.0"})
+	if err != nil || gate != nil || len(signer.verified) != 0 {
+		t.Fatalf("gate %+v, err %v, verified %v: forge judged a control plane's promotion", gate, err, signer.verified)
 	}
 }
 
@@ -549,5 +578,18 @@ func TestProvenanceRefusalExitCodes(t *testing.T) {
 		if refusalHint(r) == "" {
 			t.Errorf("%s has no hint", r)
 		}
+	}
+}
+
+// A control plane that has not verified a release's images yet (it verifies
+// off the promotion path) refuses signature_unverified: exit 4, the signing
+// refusal a retry fixes, with a hint that says so.
+func TestSignatureUnverifiedIsRetryable(t *testing.T) {
+	t.Parallel()
+	if got := exitCodeForRefusal(reasonSignatureUnverified); got != exitRefused {
+		t.Fatalf("signature_unverified → %d, want %d", got, exitRefused)
+	}
+	if !strings.Contains(refusalHint(reasonSignatureUnverified), "Retry") {
+		t.Errorf("hint: %q", refusalHint(reasonSignatureUnverified))
 	}
 }

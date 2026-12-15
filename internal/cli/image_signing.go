@@ -1,11 +1,11 @@
 package cli
 
 // Image signing: delivery_policy.signing with a customer key or keyless
-// Sigstore, for an env with no control plane.
+// Sigstore.
 //
 // AT THE CUT (signReleaseImages). After every check that can refuse the cut
 // and before its SBOMs, the cut signs each image the project pushed, by
-// digest, with the pinned cosign (internal/imagesign), attests a SLSA
+// digest, with the pinned cosign (pkg/imagesign), attests a SLSA
 // provenance predicate beside it, and verifies the signature under the env's
 // own policy. What it did is recorded on the artifact (release.SignatureRef):
 // evidence, never identity, exactly like the artifact's SBOM.
@@ -30,10 +30,16 @@ package cli
 // undetermined (exit 2): could not determine is never a pass. audit records a
 // `signing` gate and admits.
 //
-// WHERE. An env whose ledger is a control plane is the control plane's: it
-// signs and verifies bundles with the org's key, and forge neither signs nor
-// verifies images for it here. org_kms is that control plane's key, so it
-// never reaches this file.
+// WHERE. The cut signs on every env, with or without a control plane: the
+// key or identity is the user's, so only the machine (or CI job) that cut
+// the release can sign with it. The promote's check runs here only for an
+// env with no control plane. An env whose ledger is a control plane is
+// judged by the control plane, at its own promote, with the same
+// verification (pkg/imagesign) run against the registry, so no client can
+// skip it; forge declares an enforcing control only to a control plane that
+// advertises release.CapabilityEnforcesImageSigning
+// (release.BundleReader.CheckImageSigning). org_kms is that control plane's
+// own bundle key, so it never reaches this file.
 //
 // WHICH IMAGES. The ones this project pushed (repositoryPushedByProject, the
 // SBOM referrer's rule): a third-party image the env pins (postgres, a vendor
@@ -51,8 +57,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/reliant-labs/forge/internal/imagesign"
 	"github.com/reliant-labs/forge/internal/toolfetch"
+	"github.com/reliant-labs/forge/pkg/imagesign"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -71,16 +77,15 @@ var newImageSigner = func(ctx context.Context) (imageSigner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("install cosign: %w", err)
 	}
-	return imagesign.Cosign{Bin: bin, Version: version}, nil
+	return imagesign.Cosign{Bin: bin, Version: version, Getenv: os.Getenv}, nil
 }
 
 // envImageSigning is the env's image signing policy, and whether forge signs
-// and verifies images for it: a declared delivery_policy.signing that is not
-// off, with a customer key or keyless, on an env whose ledger is not a
-// control plane. An undeclared policy is off there (the KCL default without a
-// control plane).
-func envImageSigning(e *KCLEntities, hosted bool) (release.ShapeSigning, imagesign.Policy, bool) {
-	if hosted || e == nil || e.DeliveryPolicy == nil {
+// images for it at the cut: a declared delivery_policy.signing that is not
+// off, with a customer key or keyless. An undeclared policy is org_kms with a
+// control plane and off without one, so it signs nothing here.
+func envImageSigning(e *KCLEntities) (release.ShapeSigning, imagesign.Policy, bool) {
+	if e == nil || e.DeliveryPolicy == nil {
 		return release.ShapeSigning{}, imagesign.Policy{}, false
 	}
 	s := e.DeliveryPolicy.Signing
@@ -137,8 +142,6 @@ type imageSignCut struct {
 	Entities     *KCLEntities
 	// Built is the set of artifact names the build state recorded.
 	Built map[string]bool
-	// Hosted reports a control-plane ledger: nothing is signed here.
-	Hosted bool
 	// Prior is the ledger's record of Version when a re-cut finds one: an
 	// image it already records signed, under the same policy and digests,
 	// is not signed again.
@@ -148,7 +151,7 @@ type imageSignCut struct {
 // signCutImages is the cut's timed "sign" step: signReleaseImages with the
 // ledger's record of the version, when a re-cut finds one.
 func signCutImages(ctx context.Context, in imageSignCut, rel *release.Release, ledger envLedger) error {
-	if _, _, ok := envImageSigning(in.Entities, in.Hosted); !ok {
+	if _, _, ok := envImageSigning(in.Entities); !ok {
 		return nil
 	}
 	if ledger.Releases != nil {
@@ -165,7 +168,7 @@ func signCutImages(ctx context.Context, in imageSignCut, rel *release.Release, l
 // recording each one's SignatureRef on rel. It returns an error only under
 // enforce, when an image could not be signed: the cut must not record it.
 func signReleaseImages(ctx context.Context, in imageSignCut, rel *release.Release, warn io.Writer) error {
-	shape, policy, ok := envImageSigning(in.Entities, in.Hosted)
+	shape, policy, ok := envImageSigning(in.Entities)
 	if !ok {
 		return nil
 	}
@@ -304,9 +307,14 @@ type signingPromoteInput struct {
 }
 
 // checkPromotionSignatures reads the release from the env's ledger and judges
-// it (judgeImageSignatures). Nil gate when the env's policy asks for nothing.
+// it (judgeImageSignatures). Nil gate when the env's policy asks for nothing,
+// and for an env whose ledger is a control plane: it judges the promotion
+// itself, where no client can skip the check.
 func checkPromotionSignatures(ctx context.Context, out io.Writer, ledger envLedger, e *KCLEntities, in promotionCheckInput) (*release.Gate, error) {
-	shape, policy, ok := envImageSigning(e, ledger.Hosted)
+	if ledger.Hosted {
+		return nil, nil
+	}
+	shape, policy, ok := envImageSigning(e)
 	if !ok || ledger.Releases == nil {
 		return nil, nil
 	}
@@ -477,7 +485,7 @@ func verifySubjectProvenance(ctx context.Context, signer imageSigner, p imagesig
 		}
 		why := "none of its verified provenance statements describe this release"
 		for _, candidate := range prov {
-			why = provenanceMismatch(candidate, rel)
+			why = candidate.Mismatch(rel)
 			if why == "" {
 				break
 			}
@@ -487,24 +495,4 @@ func verifySubjectProvenance(ctx context.Context, signer imageSigner, p imagesig
 		}
 	}
 	return "", nil
-}
-
-// provenanceMismatch says how prov fails to describe rel, "" when it does.
-func provenanceMismatch(prov imagesign.Provenance, rel *release.Release) string {
-	var commit string
-	if rel.Provenance != nil {
-		commit = rel.Provenance.Commit
-	}
-	for _, c := range []struct{ field, got, want string }{
-		{"builder", prov.BuilderID, imagesign.BuilderID},
-		{"build type", prov.BuildType, imagesign.BuildType},
-		{"release", prov.Release, rel.Version},
-		{"project", prov.Project, rel.Project},
-		{"source commit", prov.SourceCommit, commit},
-	} {
-		if c.want != "" && c.got != c.want {
-			return fmt.Sprintf("its provenance names %s %q, but this release's is %q", c.field, emptyAs(c.got, "(none)"), c.want)
-		}
-	}
-	return ""
 }

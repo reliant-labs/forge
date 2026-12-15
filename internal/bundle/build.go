@@ -838,12 +838,17 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //   - a backend that does not negotiate Markdown, or does not honour an
 //     edge-log opt-out, would ignore the site's declaration;
 //   - a backend that does not judge a license gate would admit every
-//     promotion it refuses.
+//     promotion it refuses;
+//   - a backend that does not verify image signatures would admit every
+//     promotion an enforcing customer-key or keyless signing control refuses.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
 		return err
 	}
 	if err := r.CheckLicenseGate(shape); err != nil {
+		return err
+	}
+	if err := r.CheckImageSigning(shape); err != nil {
 		return err
 	}
 	if err := r.CheckReleaseURLs(shape); err != nil {

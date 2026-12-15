@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/reliant-labs/forge/pkg/release"
@@ -50,16 +51,16 @@ func (c Cosign) VerifyProvenance(ctx context.Context, image string, p Policy) ([
 	if _, _, err := SignatureTags(image); err != nil {
 		return nil, err
 	}
-	args := []string{"verify-attestation", "--type", "slsaprovenance1"}
-	switch p.Key {
-	case release.SigningKeyCustomer:
-		args = append(args, "--key", p.KeyRef, "--insecure-ignore-tlog=true")
-	case release.SigningKeyKeyless:
-		args = append(args, "--certificate-identity-regexp", p.subjectRegexp(), "--certificate-oidc-issuer", p.OIDCIssuer)
-	default:
-		return nil, fmt.Errorf("signing key %q is not one forge verifies images for", p.Key)
+	dir, err := os.MkdirTemp("", "forge-imagesign-")
+	if err != nil {
+		return nil, err
 	}
-	args = append(append(args, registryArgs(image)...), image)
+	defer func() { _ = os.RemoveAll(dir) }()
+	trust, err := p.verifyArgs(dir)
+	if err != nil {
+		return nil, err
+	}
+	args := append(append(append([]string{"verify-attestation", "--type", "slsaprovenance1"}, trust...), registryArgs(image)...), image)
 	out, err := c.run(ctx, args)
 	var exit *ExitError
 	if errors.As(err, &exit) {
@@ -190,4 +191,32 @@ func (p predicate) provenance(subject string) Provenance {
 		Project: def.ExternalParameters.Project, Env: def.ExternalParameters.Env, Release: def.ExternalParameters.Release,
 		SourceRepo: strings.TrimPrefix(src.URI, "git+"), SourceCommit: src.Digest["gitCommit"],
 	}
+}
+
+// Mismatch says how p fails to describe rel, "" when it describes it: forge's
+// cut as the builder, under its build type, for rel's version and project,
+// from the source commit rel records. A field rel does not record (no commit)
+// is not checked; one the statement leaves out while rel records it is a
+// mismatch, since the cut writes every field it knows.
+func (p Provenance) Mismatch(rel *release.Release) string {
+	var commit string
+	if rel.Provenance != nil {
+		commit = rel.Provenance.Commit
+	}
+	for _, c := range []struct{ field, got, want string }{
+		{"builder", p.BuilderID, BuilderID},
+		{"build type", p.BuildType, BuildType},
+		{"release", p.Release, rel.Version},
+		{"project", p.Project, rel.Project},
+		{"source commit", p.SourceCommit, commit},
+	} {
+		if c.want != "" && c.got != c.want {
+			got := c.got
+			if got == "" {
+				got = "(none)"
+			}
+			return fmt.Sprintf("its provenance names %s %q, but this release's is %q", c.field, got, c.want)
+		}
+	}
+	return ""
 }

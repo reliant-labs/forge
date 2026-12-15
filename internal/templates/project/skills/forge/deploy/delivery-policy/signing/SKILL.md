@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/signing
-description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore on an env with no control plane, and verifying them and their provenance at promote (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`); KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
+description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, by a control plane that advertises enforces-image-signing with one (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
 ---
 
 # Signing
@@ -10,7 +10,8 @@ key model decides who signs, and what:
 
 ```kcl
 signing = forge.Signing {}                                    # org_kms: the control plane signs bundles
-signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k"}
+signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k",
+    public_key = "-----BEGIN PUBLIC KEY-----\nMFkw…\n-----END PUBLIC KEY-----\n"}   # required with a control plane
 signing = forge.Signing {mode = "enforce", key = "keyless",
     oidc_issuer = "https://token.actions.githubusercontent.com",
     oidc_subject = "https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main"}
@@ -19,10 +20,10 @@ signing = forge.Signing {mode = "enforce", key = "keyless",
 | `key` | env WITH a control plane | env with NO control plane |
 |---|---|---|
 | `org_kms` (default) | the platform signs every recorded bundle and verifies it (below) | nothing holds the key: `enforce` is refused at render; `audit` records "unverifiable" |
-| `customer` | recorded; neither forge nor the control plane signs or verifies with it yet | **forge signs and attests the images the cut pushed, and verifies them at promote** |
-| `keyless` | recorded; not used yet | **as `customer`**, with a Sigstore certificate for an OIDC identity |
+| `customer` | **forge signs and attests the images the cut pushed; the control plane verifies them at its promote** (below) | **forge signs and attests the images the cut pushed, and verifies them at promote** |
+| `keyless` | **as `customer`**, with a Sigstore certificate for an OIDC identity | **as `customer`**, with a Sigstore certificate for an OIDC identity |
 
-## Images, on an env with no control plane
+## Images, at the cut (any env)
 
 With `key = "customer"` or `"keyless"` and `mode` `audit` or `enforce`, every
 release cut (`forge env build <env> --release <v>`, and the cut `forge env deploy`
@@ -56,7 +57,9 @@ the env pins (postgres, a vendor image) is not signed, and not required to be.
 - **`customer`**: cosign signs with `key_ref` through this machine's credentials
   for that KMS (`gcpkms://`: gcloud application-default credentials; `awskms://`:
   `AWS_*`; `azurekms://`: `AZURE_*`; `hashivault://`: `VAULT_ADDR` and
-  `VAULT_TOKEN`), and verifies with the same reference's public key. It pushes the
+  `VAULT_TOKEN`), and verifies with the same reference's public key — or, when
+  the env declares `public_key` (the PEM `cosign public-key --key <key_ref>`
+  prints), with that, so a promote needs no KMS access. It pushes the
   signature beside the image with the docker credentials the image was pushed with.
 - **`keyless`**: an OIDC identity token, from `SIGSTORE_ID_TOKEN`, or minted in
   GitHub Actions for a job with `permissions: id-token: write`. With neither, the
@@ -99,9 +102,48 @@ only your own CI signed has no forge provenance: its signature counts, and the
 with `audit`, read the verdicts, then enforce.
 
 **Not yet:** a self-hosted env's bundles are not signed (`flux_verify = enforce`
-is refused there); `trusted_builder` does not read the provenance; a composition (snapshot)
-cut does not sign its images; and an env with a control plane does not use
-`customer` or `keyless`.
+is refused there); `trusted_builder` does not read the provenance; and a
+composition (snapshot) cut does not sign its images.
+
+## Images, on an env with a control plane
+
+The cut signs and attests exactly as above, and records it on the release it
+sends. The **control plane** judges the promotion, in its promotion
+transaction, so no client and no skipped flag can bypass it. forge does not
+verify such an env's images itself.
+
+- **Off the promotion path.** The control plane's verifier runs the same
+  verification (forge's `pkg/imagesign`, a pinned cosign) against the registry
+  for each release the env's project records, and again when the env's signing
+  policy changes, and stores a verdict per image digest and policy. The
+  promote reads the verdict; nothing reaches the network inside the
+  transaction.
+- **Which images.** Every image under the org's platform registry namespace,
+  and every image the release records a signature on (the cut records one for
+  each image it pushed, signed or not). A third-party image the env pins is
+  not judged.
+- **Provenance is required.** Unlike forge's own promote, which accepts an
+  image signed only by your CI, the control plane requires the SLSA provenance
+  the cut attests, naming this release's version, project and commit, built by
+  forge: the release's record is a client's claim, so it is never what decides
+  whether provenance is checked.
+- **`customer` keys verify with `public_key`.** The control plane holds no KMS
+  credentials. Declare the key's public half, the PEM `cosign public-key --key
+  <key_ref>` prints; `enforce` without it is refused at render. Under `audit`
+  without it the control plane records that it could not verify.
+- **Refusals** under `enforce`: as above, plus `signature_unverified` (exit 4)
+  when the control plane has no verdict yet (a release cut a moment ago) or
+  could not reach the registry or Sigstore: retry. `audit` records a `signing`
+  gate and admits.
+- **Capability.** forge declares an `enforce` customer or keyless control only
+  to a control plane that advertises `enforces-image-signing`; to one that does
+  not, `forge env deploy` refuses with what to do (use `audit` until it is
+  upgraded). `audit` is declared anywhere; the cut signs either way, so the
+  releases you cut now verify once the control plane judges them.
+- **Keyless trust root.** The control plane verifies Fulcio certificates and
+  Rekor inclusion against Sigstore's TUF root, which its operators keep
+  current. A root it cannot refresh is "could not verify": refused under
+  `enforce`, never passed.
 
 ## Bundles, on an env with a control plane (`org_kms`)
 

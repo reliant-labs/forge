@@ -2125,7 +2125,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// Sign the images it pushed, when the env's delivery_policy.signing
 	// names a customer key or keyless (image_signing.go). Under enforce a
 	// failure refuses the cut here, before the ledger is written.
-	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built, Hosted: ledger.Hosted}, &rel, ledger); err != nil {
+	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built}, &rel, ledger); err != nil {
 		return releaseCutOutcome{}, err
 	}
 	vulns := recordCutEvidence(ctx, sbomCut{

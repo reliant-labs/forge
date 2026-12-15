@@ -63,7 +63,9 @@ const SLSAProvenancePredicateType = "https://slsa.dev/provenance/v1"
 
 // The image signature check at a promotion (delivery_policy.signing with a
 // customer key or keyless Sigstore, judged by forge for an env with no
-// control plane): the name its verdict is recorded under, and its refusals.
+// control plane, and by a control plane that advertises
+// [CapabilityEnforcesImageSigning]): the name its verdict is recorded under,
+// and its refusals.
 const (
 	// SigningGateName is the gate the signature check records on a
 	// promotion. A caller-supplied gate of this name is refused while the
@@ -84,6 +86,14 @@ const (
 	// release, project or source commit, or a builder other than forge's
 	// cut.
 	RefusalProvenanceInvalid = "provenance_invalid"
+	// RefusalSignatureUnverified: signing is enforce, and the control plane
+	// has no verdict on an image's signature under the env's policy yet, or
+	// its verifier could not reach the registry (or Sigstore) to reach one.
+	// A control plane verifies off the promotion path and judges the
+	// verdict it recorded, so this is the retryable refusal: could not
+	// determine is never a pass. forge's own promote reports the same case
+	// as undetermined (exit 2).
+	RefusalSignatureUnverified = "signature_unverified"
 )
 
 // Signed reports whether the ref records a signed artifact.

@@ -35,8 +35,7 @@ package cli
 //	0        the command exited 0 and the evidence was written (and recorded)
 //	N        the command exited N
 //	124      --timeout expired (GNU timeout's code); the command was stopped
-//	126      the command could not be started (not executable, a directory,
-//	         a missing interpreter, bad cwd, …)
+//	126      the command could not be started (not executable, bad cwd, …)
 //	127      the command was not found
 //	128+S    the command was killed by signal S (POSIX; Windows has no
 //	         signals: a killed process exits with the code it was given)
@@ -178,10 +177,8 @@ type gateRunIO struct {
 
 // gateRunOutcome is what happened to the command, before it is judged.
 type gateRunOutcome struct {
-	// started is false when the command never ran; notFound says why
-	// (gateRunNotFound).
+	// started is false when the command never ran.
 	started  bool
-	notFound bool
 	startErr error
 	// exitCode is the command's own status, when it exited on its own.
 	exitCode int
@@ -274,7 +271,7 @@ func recordGateRunDocument(ctx context.Context, env, name, path string) error {
 func gateRunProcessExit(o gateRunOutcome) int {
 	switch {
 	case !o.started:
-		if o.notFound {
+		if errors.Is(o.startErr, exec.ErrNotFound) || errors.Is(o.startErr, os.ErrNotExist) {
 			return exitGateRunNotFound
 		}
 		return exitGateRunNotExecutable
@@ -303,7 +300,7 @@ func gateFromRunOutcome(name string, argv []string, o gateRunOutcome) release.Ga
 	case !o.started:
 		status = release.GateStatusError
 		reason := "could not be started"
-		if o.notFound {
+		if errors.Is(o.startErr, exec.ErrNotFound) || errors.Is(o.startErr, os.ErrNotExist) {
 			reason = "was not found"
 		}
 		details["reason"] = "not_started"
@@ -392,7 +389,6 @@ func runGateCommand(ctx context.Context, argv []string, timeout time.Duration, s
 	outcome := gateRunOutcome{start: time.Now()}
 	if err := c.Start(); err != nil {
 		outcome.startErr, outcome.finish = err, time.Now()
-		outcome.notFound = gateRunNotFound(argv[0], err)
 		return outcome
 	}
 	outcome.started = true
@@ -434,21 +430,4 @@ wait:
 		outcome.exitCode = 1
 	}
 	return outcome
-}
-
-// gateRunNotFound reports whether a command that could not be started was not
-// found (127) rather than not startable (126). The start error alone cannot
-// say: Windows' lookup reports a directory, or a file with no executable
-// extension, as not found though it is there, and a script whose interpreter
-// is missing fails with ENOENT. A path that exists names something that could
-// not be started, as a POSIX shell says of a directory or a bad interpreter.
-func gateRunNotFound(command string, startErr error) bool {
-	if !errors.Is(startErr, exec.ErrNotFound) && !errors.Is(startErr, os.ErrNotExist) {
-		return false
-	}
-	if !strings.ContainsRune(command, '/') && !strings.ContainsRune(command, filepath.Separator) {
-		return true // a bare name is looked up on PATH, and it is not there
-	}
-	_, err := os.Stat(command)
-	return err != nil
 }

@@ -194,3 +194,16 @@ func TestOnlyUseCarriesTheFilePlaceholder(t *testing.T) {
 		}
 	}
 }
+
+// Run on an emulator, the android bootstrap failed twice before any telemetry
+// left the app: BuildConfig fields need buildFeatures.buildConfig on AGP 8+,
+// and Android refused the export to an http dev relay ("CLEARTEXT
+// communication to 10.0.2.2 not permitted by network security policy").
+func TestAndroidThenNamesTheBuildConfigSwitchAndCleartext(t *testing.T) {
+	l, _ := Get("android")
+	for _, want := range []string{"buildConfig = true", "network security config", "cleartext"} {
+		if !strings.Contains(l.Then, want) {
+			t.Errorf("android Then lacks %q: %s", want, l.Then)
+		}
+	}
+}

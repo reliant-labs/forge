@@ -413,8 +413,8 @@ var newRules = []rolloutGroup{
 	// (task test) dropped -count=1 in the same release, so a stale cached pass is newly
 	// possible; existing suites meet the rule for the first time.
 	{
-		IntroducedIn: "v1.34.0",
-		Grace:        &rolloutGrace{Until: "v1.35.0", Reason: "Existing suites exec go, forge, scripts and tools without declaring what the child reads; warn for a release so each test can declare testkit.Inputs / DeclareInputs or testkit.Uncached (or its package go in ci.test.uncached) before the rule gates"},
+		IntroducedIn: "v1.35.0",
+		Grace:        &rolloutGrace{Until: "v1.36.0", Reason: "Existing suites exec go, forge, scripts and tools without declaring what the child reads; warn for a release so each test can declare testkit.Inputs / DeclareInputs or testkit.Uncached (or its package go in ci.test.uncached) before the rule gates"},
 		Rules:        []string{slowtest.RuleCacheUnsound},
 	},
 	// forge lint: a ci/quarantine/ entry past its expires_at, or naming no

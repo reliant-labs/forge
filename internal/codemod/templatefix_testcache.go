@@ -13,13 +13,13 @@ import (
 func init() {
 	registerTemplateFix(templateFix{
 		name:    "taskfile-cacheable-test-lanes",
-		version: "v1.34.0",
+		version: "v1.35.0",
 		short:   "Drop -count=1 from task test, so unchanged packages replay Go's cached results",
 		long: `Let the scaffolded unit lane (task test) replay Go's test cache.
 
 It ran 'go test -count=1', so every run re-ran every package, changed or not. A replay is sound once a test's result depends only on what Go's test
 cache keys it on (its binary, its flags, and the files and env vars the test
-process reads): since v1.34.0 testkit.Inputs and testkit.DeclareInputs open the
+process reads): since v1.35.0 testkit.Inputs and testkit.DeclareInputs open the
 files a test's child processes read, testkit.Uncached opts a test out (it reads
 FORGE_TEST_NONCE, which forge test capture sets afresh per run), forge lint
 --slow-tests reports a test that execs a child with none of them

@@ -7,7 +7,7 @@ import (
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
-// Each Taskfile family's render, reverted to the pre-v1.34.0 -count=1 unit lane
+// Each Taskfile family's render, reverted to the pre-v1.35.0 -count=1 unit lane
 // and comment, converges back to the render byte for byte.
 func TestTemplateFix_TaskfileCacheableTestLanes(t *testing.T) {
 	t.Parallel()

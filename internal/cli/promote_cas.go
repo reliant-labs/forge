@@ -302,6 +302,10 @@ func refusalHint(reason string) string {
 		return "an image this release ships carries no signature, and this env's delivery_policy.signing is enforce. Cut a new release where signing can run (a customer key needs this machine's KMS credentials; keyless, an OIDC token: `permissions: id-token: write` in GitHub Actions, or SIGSTORE_ID_TOKEN), or set signing to \"audit\"."
 	case reasonSignatureInvalid:
 		return "an image's signatures do not verify under this env's delivery_policy.signing key or identity: it was signed by someone else, or replaced in its registry. Cut and sign a new release; if key_ref, oidc_issuer or oidc_subject changed on purpose, re-sign under the new one."
+	case reasonProvenanceMissing:
+		return "an image's signature verifies under this env's delivery_policy.signing, but no SLSA provenance attestation does: it was signed outside a forge cut, or its attestation was removed. Cut and sign a new release (the cut attests provenance beside every signature), or set signing to \"audit\"."
+	case reasonProvenanceInvalid:
+		return "an image's verified SLSA provenance does not describe this release (another version, project or commit, or a builder other than forge's cut): the image was built for something else. Promote the release that built it, or cut and sign a new one."
 	case reasonHealthGatePending:
 		return "an env this one follows runs this release but its health verdict is not in yet. Wait with `forge obs check <that env> --release <version> --wait`, then retry."
 	default:

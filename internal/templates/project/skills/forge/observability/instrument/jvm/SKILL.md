@@ -10,6 +10,11 @@ applies: any
 The contract and the tiers are in `observability/instrument`. The Java agent
 covers tiers 0 and 1 with no code. Estimate: 10-20 minutes per service.
 
+`forge obs init --lang java --write` writes `otel-java.sh`, a launcher that
+does everything below: run `./otel-java.sh -jar app.jar` with the agent jar
+beside it (or `OTEL_JAVAAGENT`), and the variables `forge obs init <env>`
+printed.
+
 ## Tier 0 and 1: the agent
 
 Download `opentelemetry-javaagent.jar` from the
@@ -25,7 +30,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT=...   OTEL_EXPORTER_OTLP_HEADERS=...   # from forge 
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_SERVICE_NAME=orders
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=prod,service.namespace=shop,service.version=$GIT_SHA
-OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_CODE_ATTRIBUTES=true   # Logback: code.function.name
+OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_CODE_ATTRIBUTES=true   # Logback: code attributes
+OTEL_SEMCONV_STABILITY_OPT_IN=code                                               # ...named code.function.name
+OTEL_INSTRUMENTATION_LOGBACK_APPENDER_EXPERIMENTAL_CAPTURE_KEY_VALUE_PAIR_ATTRIBUTES=true   # SLF4J key-values
 ```
 
 What it gives, with no code change:
@@ -42,7 +49,9 @@ What it gives, with no code change:
 `code.function.name` is the first key of forge's issue grouping; the
 capture-code-attributes setting above stamps it as `<class>.<method>` of the
 logging call site (it costs a stack walk per record, which is why it is off by
-default). The Log4j appender has the same setting under
+default). Without `OTEL_SEMCONV_STABILITY_OPT_IN=code` the agent (2.34.0,
+checked) writes the older `code.namespace` + `code.function` pair instead,
+which forge does not read. The Log4j appender has the same setting under
 `OTEL_INSTRUMENTATION_LOG4J_APPENDER_EXPERIMENTAL_CAPTURE_CODE_ATTRIBUTES`.
 Without it, the logger name (the instrumentation scope) stands in.
 
@@ -63,7 +72,8 @@ try {
 
 The body is the formatted message, which forge normalises (numbers, UUIDs,
 quoted strings masked) before grouping. To pin a group, SLF4J 2's key-value
-API becomes a log attribute (structured key-values are captured by default):
+API becomes a log attribute once the key-value setting above is on (the agent
+leaves it off by default):
 
 ```java
 log.atError().setCause(e).addKeyValue("error.group", "billing.ledger_drift").log("ledger drift");

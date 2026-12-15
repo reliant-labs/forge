@@ -12,12 +12,15 @@ client: **the ingest token never goes in the APK**. Export to a relay you run
 (`observability/instrument`, "Clients: the token never ships in an app").
 Estimate: 1-2 hours, half of it the relay.
 
+`forge obs init --lang android --write` writes `Telemetry.kt`: the agent set-up
+and `AppLog.error` below, as `Telemetry.start(...)` and `Telemetry.error(...)`.
+
 ## Tier 0: the agent
 
 ```kotlin
 // app/build.gradle.kts — 1.9.0 was current when this was written; pin what you test
 dependencies {
-    implementation(platform("io.opentelemetry.android:opentelemetry-android-bom:1.9.0"))
+    implementation(platform("io.opentelemetry.android:opentelemetry-android-bom:1.9.0-alpha"))   // the BOM carries -alpha; android-agent resolves to 1.9.0
     implementation("io.opentelemetry.android:android-agent")
 }
 ```

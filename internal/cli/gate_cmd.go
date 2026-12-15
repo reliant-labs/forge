@@ -115,8 +115,7 @@ type gateBackend struct {
 	// ledger assigns promotion ids too (newPromotionID), so an id's
 	// presence says nothing about whether anything can be appended to it.
 	hosted bool
-	// store records and reads gates. nil for a file-backed env, which is
-	// refused before it is ever dereferenced.
+	// store records and reads hosted gates. nil for a machine-backed env.
 	store *gateStore
 	// bindings reads the env's current promotion.
 	bindings bindingStore
@@ -139,10 +138,9 @@ var resolveGateBackend = func(ctx context.Context, env string) (gateBackend, err
 	}
 	backend := gateBackend{hosted: ledger.Hosted, bindings: ledger.Bindings}
 	if !backend.hosted {
-		// Resolving a gate store would mean resolving a control plane
-		// this env does not declare. Refuse with the reason instead of
-		// with a credential error about an endpoint that is not there.
-		return backend, errGateNeedsHostedLedger(env, ledger.Bindings.Location())
+		// Listing reads the machine ledger's promotion and gate files.
+		// Recording still requires a hosted store (resolveGatePromotion).
+		return backend, nil
 	}
 	store, err := gateStoreForEnv(ctx, projectDir, env)
 	if err != nil {
@@ -517,6 +515,9 @@ func listGatesInto(ctx context.Context, env string, opts gateListOptions, report
 	if err != nil {
 		return classifyGateError(err, "list gates")
 	}
+	if !backend.hosted {
+		return listMachineGatesInto(env, opts, backend, report)
+	}
 	promotionID, version, err := resolveGatePromotion(ctx, env, opts.promotionID, "", backend)
 	if err != nil {
 		return err
@@ -531,4 +532,33 @@ func listGatesInto(ctx context.Context, env string, opts gateListOptions, report
 		report.Gates = gates
 	}
 	return nil
+}
+
+// listMachineGatesInto joins frozen evidence with the append-only gates file,
+// using the exact promotion id so evidence cannot bleed across deploys.
+func listMachineGatesInto(env string, opts gateListOptions, backend gateBackend, report *gateListReport) error {
+	m, ok := backend.bindings.(machineBindingStore)
+	if !ok {
+		return errGateNeedsHostedLedger(env, backend.bindings.Location())
+	}
+	history, err := m.store.Promotions(env)
+	if err != nil {
+		return classifyGateError(err, "list gates")
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		p := history[i]
+		if opts.promotionID != "" && opts.promotionID != p.ID {
+			continue
+		}
+		recorded, err := m.store.Gates(env, p.ID)
+		if err != nil {
+			return classifyGateError(err, "list gates")
+		}
+		report.PromotionID, report.Release = p.ID, p.Release
+		report.Gates = append(report.Gates, p.Gates...)
+		report.Gates = append(report.Gates, p.RecordedGates...)
+		report.Gates = append(report.Gates, recorded...)
+		return nil
+	}
+	return &gateExitError{code: exitWrong, msg: fmt.Sprintf("no promotion %q found for environment %q", opts.promotionID, env)}
 }

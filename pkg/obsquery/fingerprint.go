@@ -14,7 +14,10 @@ import (
 // is not a browser (ServerErrorFilterSQL). forge/pkg/observe stamps every such
 // record with its call site and the kind of failure it carries; the
 // fingerprint hashes those, never a line number (lines move between releases
-// and would split an issue):
+// and would split an issue). A failed span's exception that no log record
+// reports is projected into the same row shape, its span name in place of the
+// logger scope and its message in place of the body, and fingerprinted by the
+// same rules (span_exceptions.go):
 //
 //	group_key = error.group, when the record names one (observe.ErrorGroup)
 //	          | join(US,
@@ -166,6 +169,15 @@ const (
 	// record an issue is built from. The control plane's ingest view adopts it
 	// in a schema migration of its own.
 	IssueRecordOrCrashFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlWarnServerFailure + ` OR ` + sqlCrash + ` OR LogAttributes['issue.source'] != '')`
+	// IssueEventOrCrashFilterSQL is IssueEventFilterSQL plus crashes: server
+	// errors, crashes reported with no severity and sourced records, but NOT
+	// WARN server failures. It is for a store that keeps no severity per
+	// event, where every row it selects counts as an error: the control
+	// plane's server_error_events, which feeds hosted release health and
+	// NewIssue alerts. There a WARN failure (a retryable code) would page,
+	// and nothing downstream could tell it from an ERROR, so the hosted view
+	// adopts this filter, not IssueRecordOrCrashFilterSQL.
+	IssueEventOrCrashFilterSQL = `ResourceAttributes['rum.sessionId'] = '' AND (SeverityNumber >= 17 OR ` + sqlCrash + ` OR LogAttributes['issue.source'] != '')`
 )
 
 // Issue sources. A record carrying issue.source (observe.IssueSource) is an

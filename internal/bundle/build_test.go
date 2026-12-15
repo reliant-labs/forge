@@ -589,3 +589,26 @@ func TestBuildRefusesSeveralIdentitiesToAReaderThatConvergesOne(t *testing.T) {
 	in.Reader = nil
 	mustBuild(t, in)
 }
+
+// A bundle declaring hosted telemetry exports is refused, before
+// composition, to a recording backend whose gateway does not forward them
+// (decoding them is not forwarding them), and built for one that does, or
+// for the machine ledger.
+func TestBuildRefusesTelemetryExportsToAReaderThatDoesNotForwardThem(t *testing.T) {
+	in := buildFixture()
+	in.Shape.TelemetryExports = []release.ShapeTelemetryExport{{
+		Name: "honeycomb", Kind: release.TelemetryExportOTLP, Signals: []string{"traces"},
+		Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS",
+	}}
+	in.Reader = &release.BundleReader{Features: release.BundleDocFeatures()}
+	if _, err := Build(context.Background(), in); err == nil || !strings.Contains(err.Error(), release.CapabilityForwardsTelemetryExports) {
+		t.Fatalf("Build for a reader that does not forward exports: err = %v", err)
+	}
+	in.Reader = &release.BundleReader{Features: append(release.BundleDocFeatures(), release.CapabilityForwardsTelemetryExports)}
+	b := mustBuild(t, in)
+	if len(b.Doc.Shape.TelemetryExports) != 1 {
+		t.Errorf("the bundle lost its exports: %+v", b.Doc.Shape.TelemetryExports)
+	}
+	in.Reader = nil
+	mustBuild(t, in)
+}

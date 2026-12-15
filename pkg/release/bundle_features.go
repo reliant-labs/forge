@@ -222,10 +222,13 @@ const (
 	BundleFeaturePromotionChecks = "shape-promotion-checks"
 	// BundleFeatureLicenseGate is ShapeDeliveryPolicy.LicenseGate: the
 	// licenses what a release ships may carry. forge judges it at the
-	// promotion of an env whose ledger is on this machine; no control plane
-	// judges it yet, and forge.Bundle refuses it on an env with one, so a
-	// shape carrying it is written only to a reader that names the feature
-	// (forge's own ledgers), and stripped for any other.
+	// promotion of an env whose ledger is on this machine; a control plane
+	// judges it at its promote once it advertises
+	// [CapabilityEnforcesLicenseGate]. Decoding the key is not judging it,
+	// so a shape carrying a gate that is not off is refused to a reader that
+	// does not name both ([BundleReader.CheckLicenseGate]) — never sent with
+	// the gate stripped. An off gate is stripped for a reader that does not
+	// decode it.
 	BundleFeatureLicenseGate = "shape-license-gate"
 	// BundleFeatureReleaseProbes is Shape.ReleaseProbes, and the release-probe
 	// finding codes (HealthProbeFailed, HealthProbeLatency) in
@@ -572,12 +575,25 @@ const CapabilityEnvDocumentObservability = "env-document-observability"
 // converge a declared sleep there ([BundleReader.CheckEnvironmentSleep]).
 const CapabilitySleepsEnvironments = "sleeps-environments"
 
+// CapabilityEnforcesLicenseGate is advertised beside the bundle features by
+// a control plane whose promote JUDGES an env's delivery_policy.license_gate
+// inside the promotion transaction, with pkg/licensegate's judgement over the
+// licenses of every shipping artifact's SBOM: refused license_gate_blocked
+// or license_gate_unscanned under enforce, recorded as a license_gate gate
+// either way. Like [CapabilityEnforcesPromotionChecks] it is deliberately not
+// in [BundleDocFeatures]: that list means "decodes" and is advertised
+// verbatim on every forge pin bump, which would claim a judgement the promote
+// does not perform. A control plane adds it by hand, in the change that makes
+// its promote judge the gate. Until a control plane names it, forge refuses
+// to declare or record a license gate there ([BundleReader.CheckLicenseGate]).
+const CapabilityEnforcesLicenseGate = "enforces-license-gate"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureTelemetryExports}
 
 }
 
@@ -780,6 +796,9 @@ func (r *BundleReader) LimitShape(s Shape) Shape {
 	if !r.CollectsTelemetry() {
 		s.Telemetry = nil
 	}
+	if !r.Supports(BundleFeatureTelemetryExports) {
+		s.TelemetryExports = nil
+	}
 	if !r.Supports(BundleFeatureExternalDatabases) {
 		s.ExternalDatabases = nil
 	} else if !r.Supports(BundleFeatureExternalDatabaseTLS) {
@@ -928,6 +947,26 @@ func (r *BundleReader) CheckScopedVulnExemptions(s Shape) error {
 		return nil
 	}
 	return fmt.Errorf("this env declares scoped vulnerability exemptions, but this control plane does not advertise %q and %q; upgrade the control plane to occurrence-aware scoped evaluation before using this policy", BundleFeatureVulnScopedExemptions, CapabilityEvaluatesScopedVulnExemptions)
+}
+
+// CheckLicenseGate refuses a shape whose delivery policy declares a license
+// gate that is not off to a reader that does not judge it: one that does not
+// advertise [BundleFeatureLicenseGate] and [CapabilityEnforcesLicenseGate]
+// would record the policy (or, not decoding it, be sent none) and admit every
+// promotion the gate refuses, and an audit gate would record nothing. No
+// gate, an off one, and the nil reader (this forge's own machine ledger,
+// whose promote forge judges) always pass. Callers run it before anything is
+// written, and before [BundleReader.LimitShape] could strip the gate.
+func (r *BundleReader) CheckLicenseGate(s Shape) error {
+	if s.DeliveryPolicy == nil || s.DeliveryPolicy.LicenseGate == nil || s.DeliveryPolicy.LicenseGate.Mode == DeliveryOff {
+		return nil
+	}
+	if r.Supports(BundleFeatureLicenseGate) && r.Supports(CapabilityEnforcesLicenseGate) {
+		return nil
+	}
+	return fmt.Errorf("this env declares delivery_policy.license_gate, and this control plane does not judge it "+
+		"(it does not advertise %q), so it would admit every promotion the gate refuses. Upgrade the control plane, "+
+		"or remove license_gate and run `forge security scan` in CI for the same verdict until it is", CapabilityEnforcesLicenseGate)
 }
 
 // CheckIdentities refuses a shape with several identities to a reader that

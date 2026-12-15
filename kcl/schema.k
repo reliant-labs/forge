@@ -7835,8 +7835,8 @@ schema LicensePolicy:
 
     Declaring it is the opt-in: default mode `enforce`. forge judges it at the
     promotion of an env with no control plane (`forge env deploy`, `forge env
-    promote`); an env that delivers through a control plane cannot declare it
-    yet, because no control plane judges it.
+    promote`); a control plane judges it at its promote, and forge refuses to
+    declare it to one that does not advertise `enforces-license-gate`.
     """
     mode: ControlMode = "enforce"
     allow: [str] = []
@@ -8700,12 +8700,18 @@ schema TelemetryExport:
     it through a secretKeyRef from its own namespace
     (`Observability.agent.namespace`); on a developer machine it names the
     entry in the env's gitignored secret store (`forge secret set --env <env>
-    <key>`), which `forge env up` hands to the local forwarder.
+    <key>`), which `forge env up` hands to the local forwarder. For hosted
+    (forge.OnHosted) workloads the platform's gateway forwards, and `key`
+    names the value in the env's hosted secret store (`forge env secret set
+    --env <env> <key>`, letters, digits and `_`).
 
     An export is sent on a bounded in-memory queue of its own, so a slow or
     failing backend loses its own data after a while and never holds back
-    `destination`. Needs a `destination`; refused in an env with hosted
-    (forge.OnHosted) workloads.
+    `destination`. Needs a `destination` unless every workload and frontend
+    is forge.OnHosted. An env with hosted workloads records its exports in the
+    release, and deploys only to a control plane whose gateway forwards them
+    (it advertises `forwards-telemetry-exports`); there the endpoint must be
+    https and name a public host.
     """
     name: str
     kind: "otlp" | "sentry" | "datadog"
@@ -9462,6 +9468,9 @@ schema AlertReceiver:
             "AlertReceiver '${name}': severities and always_alertnames are both empty, so nothing would reach it"
 
 _HEARTBEAT_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
+# A heartbeat schedule: five cron fields, or a descriptor whose runs are at
+# most 31 days apart (the full parse, and the gap check, run at render in Go).
+_HEARTBEAT_SCHEDULE_RE: str = r"^(@(hourly|daily|midnight|weekly|monthly)|\S+( \S+){4})$"
 
 schema Heartbeat:
     """A job that must report in on a schedule: a check-in monitor for work
@@ -9493,28 +9502,50 @@ schema Heartbeat:
     (`defaults = {"heartbeat": forge.AlertDefault {labels = {severity = "critical"}}}`)
     and route on the `heartbeat` label.
 
+    A job on a fixed schedule can declare the schedule instead of `every`;
+    then each run the schedule names is due, and missed when no `ok` check-in
+    has arrived since it once `grace` has passed:
+
+        forge.Heartbeat {name = "weekday-sync", schedule = "0 6 * * 1-5", timezone = "Europe/Berlin", grace = "1h"}
+
+    `every = "72h"` would notice a missed Tuesday run of that job only on
+    Friday (its longest gap is Friday to Monday).
+
     Fields:
       * `name`  — the job's name, as it checks in: lowercase letters, digits,
         `_`, `.`, `-`; unique within the env.
       * `every` — the longest normal gap between two runs (`24h` for a daily
-        job). A duration in s, m and h.
+        job). A duration in s, m and h. Set `every` or `schedule`, not both.
+      * `schedule` — the job's cron expression: five fields (minute hour
+        day-of-month month day-of-week, e.g. `0 3 * * *`) or @hourly, @daily,
+        @midnight, @weekly, @monthly. Two runs may be at most 31 days apart
+        (a monthly job fits); the env must keep logs that long plus `grace`.
+      * `timezone` — the IANA zone `schedule` is read in. Default UTC.
       * `grace` — how late a run may be before it counts as missed. Default 10m.
     """
     name: str
-    every: str
+    every?: str
+    schedule?: str
+    timezone: str = "UTC"
     grace: str = "10m"
 
     check:
         regex.match(name, _HEARTBEAT_NAME_RE), \
             "Heartbeat.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
-        regex.match(every, _ALERT_DURATION_RE), \
+        (every and not schedule) or (schedule and not every), \
+            "Heartbeat '${name}': set every (a duration, e.g. 24h) or schedule (a cron expression, e.g. \"0 3 * * *\"), exactly one"
+        not every or regex.match(every, _ALERT_DURATION_RE), \
             "Heartbeat '${name}': every '${every}' is not a duration (use e.g. 1h, 24h, 90m)"
-        not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) >= 60, \
+        not every or not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) >= 60, \
             "Heartbeat '${name}': every '${every}' is below 1m, the alert evaluation floor"
         regex.match(grace, _ALERT_DURATION_RE), \
             "Heartbeat '${name}': grace '${grace}' is not a duration (use e.g. 10m, 1h)"
-        not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) <= 30 * 86400, \
+        not every or not regex.match(every, _ALERT_DURATION_RE) or _alert_secs(every) <= 30 * 86400, \
             "Heartbeat '${name}': every '${every}' is over 30 days (720h), longer than telemetry is kept to judge it by"
+        not schedule or regex.match(schedule, _HEARTBEAT_SCHEDULE_RE), \
+            "Heartbeat '${name}': schedule '${schedule}' must be a five-field cron expression (e.g. \"0 3 * * *\") or @hourly, @daily, @midnight, @weekly, @monthly"
+        schedule or timezone == "UTC", \
+            "Heartbeat '${name}': timezone is the zone of schedule; a heartbeat with every has none"
 
 schema Alerts:
     """The env's alerting declaration, on `Observability.alerts`: your rules,
@@ -9554,6 +9585,49 @@ schema Alerts:
             "Alerts.routes has no default route: add forge.AlertRoute {match = {}, receiver = \"<name>\"} so no alert is left unrouted"
         len({r.name: 1 for r in receivers}) == len(receivers), \
             "Alerts.receivers names a receiver twice: a receiver name is unique within an env"
+
+_CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
+_CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
+
+schema ClientApp:
+    """A mobile app that reports into this env: an iOS, Android or React
+    Native build forge does not ship, but whose crashes, errors and sessions
+    `forge obs` reads. It is declared on `Observability.client_apps`:
+
+        observability = forge.Observability {
+            client_apps = [
+                forge.ClientApp {name = "corewake-ios", platform = "ios", app_id = "com.corewake.app"}
+            ]
+        }
+
+    An app cannot hold the env's ingest token: anything in a binary is public.
+    On Reliant Cloud `forge obs client-key <env> <name>` asks the control plane
+    for the app's PUBLISHABLE ingest key (like a Sentry DSN) and prints the
+    OTLP endpoint to build into the app. The key can only write telemetry into
+    this env, and the platform stamps every record it carries with the app's
+    identity: `service.name` = name, `forge.client_app` = name,
+    `forge.client_app.platform` and `forge.client_app.id`, whatever the app
+    sent. Revoking it (the console) stops it; a new build carries the next.
+
+    Fields:
+      * `name`     — the app's service.name and the key's name: lowercase
+        letters, digits, `_`, `.`, `-`; unique within the env.
+      * `platform` — "ios", "android" or "react-native".
+      * `app_id`   — the bundle identifier (iOS) or application id / package
+        name (Android) the store ships it under. It is a label stamped on the
+        telemetry, not a check: a native client cannot prove what it is.
+    """
+    name: str
+    platform: str
+    app_id: str
+
+    check:
+        platform in ["ios", "android", "react-native"], \
+            "ClientApp '${name}': platform '${platform}' must be ios, android or react-native"
+        regex.match(name, _CLIENT_APP_NAME_RE), \
+            "ClientApp.name '${name}' must be lowercase letters, digits, '_', '.' and '-' (at most 63, starting with a letter or digit)"
+        regex.match(app_id, _CLIENT_APP_ID_RE), \
+            "ClientApp '${name}': app_id '${app_id}' must be a bundle identifier or package name (letters, digits, '.', '_' and '-', starting with a letter or digit)"
 
 schema Observability:
     """Where this environment's telemetry goes. Set on `Bundle.observability`.
@@ -9654,8 +9728,15 @@ schema Observability:
     # agent runs on the clusters forge workloads run on, configured by
     # `agent` alone.
     node_agents: [NodeAgent] = []
+    # Mobile apps that report into this env (forge.ClientApp): each gets a
+    # publishable ingest key on Reliant Cloud (`forge obs client-key`).
+    client_apps: [ClientApp] = []
 
     check:
+        len(_duplicates([a.name for a in client_apps])) == 0, \
+            "Observability.client_apps names an app twice (${', '.join(_duplicates([a.name for a in client_apps]))}): an app's name is its service.name and its key's name, unique within the env"
+        enabled or len(client_apps) == 0, \
+            "Observability.client_apps is declared with enabled = False: there is no pipeline for the apps to report into. Drop them or set enabled = True"
         not agent.kubernetes_inventory or not agent.kubernetes_inventory.enabled or signals.logs, \
             "Observability.agent.kubernetes_inventory ships the cluster's objects as logs, and signals.logs = False drops every log. Turn logs on or drop kubernetes_inventory"
         signals.logs or not any a in node_agents { a.kubernetes_inventory and a.kubernetes_inventory.enabled }, \
@@ -9687,8 +9768,6 @@ schema Observability:
             "Observability.sampling.traces_ratio < 1.0 needs a destination: sampling runs in the collector that forwards, and the local ClickStack stores everything"
         len(_duplicates([x.name for x in exports])) == 0, \
             "Observability.exports names an export twice (${_duplicates([x.name for x in exports])}): an export's name is unique within the env, it names the collector's exporter and the credential's file or variable"
-        not enabled or len(exports) == 0 or destination, \
-            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports"
         enabled or len(exports) == 0, \
             "Observability.exports is declared with enabled = False: there is no telemetry to send. Drop the exports or set enabled = True"
         all x in exports { all s in x.signals { _export_signal_on(signals, s) } }, \
@@ -11318,8 +11397,6 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or not control_plane or not delivery_policy.license_gate, \
-            "Bundle.delivery_policy declares license_gate, but this env delivers through a control_plane, which does not judge it yet: forge judges license_gate at the promotion of an env with no control plane. Remove it here, and run `forge security scan` in CI for the same verdict"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy)) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy) else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \
@@ -11423,13 +11500,18 @@ schema Bundle:
             _headers_secret_msg(observability)
         # EXPORTS. Each export's credential is read by the node agent through a
         # secretKeyRef, so it must be supplied exactly as the destination's is.
-        # And an env with hosted workloads cannot fan out at all: the platform
-        # gateway their telemetry goes to has no exporter to forward with, so
-        # forge refuses rather than export only the part it runs.
+        # A collector forge renders fans out what it forwards to `destination`,
+        # so exports need one unless forge renders no collector for the env:
+        # every source hosted, with no node agent or cluster/local telemetry.
+        # The platform's gateway forwards hosted exports instead, recorded
+        # in the release shape (Shape.TelemetryExports) and refused at deploy
+        # by a control plane that does not forward exports
+        # (forwards-telemetry-exports), never here: the render cannot know
+        # which control plane it deploys to.
         _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
             _exports_supplied_msg(observability)
-        not (observability and observability.enabled and observability.exports) or not _hosted_names(workloads, [], frontends), \
-            _exports_hosted_msg(observability, _hosted_names(workloads, [], frontends))
+        not (observability and observability.enabled and observability.exports) or observability.destination or _exports_all_hosted(_agent_workloads, infra, frontends, databases, key_value_stores, observability, manifests, ml_stacks), \
+            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports. (An env with exclusively hosted sources and no node agents or cluster/local telemetry needs none: the platform's gateway forwards its telemetry.)"
         # ONE LOG SHIPPING PATH. The node agent (cluster) and the local
         # collector (host) already ship container/process logs; a workload that
         # also exports OTLP logs would store every line twice.

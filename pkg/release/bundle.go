@@ -635,6 +635,16 @@ type Shape struct {
 	// ([BundleFeatureTelemetry]), and it is sent only to one that also
 	// collects it ([CapabilityCollectsTelemetry]). See telemetry.go.
 	Telemetry []ShapeTelemetry `json:"telemetry,omitempty"`
+	// TelemetryExports are the env's Observability.exports when it runs
+	// hosted workloads: where the platform's gateway forwards the env's
+	// telemetry besides its own store, credentials by secret-store name.
+	// Sorted by name. Omitted when the env has no hosted workload or no
+	// export, so every shape recorded before the field encodes and hashes
+	// exactly as it did; a bundle-document feature
+	// ([BundleFeatureTelemetryExports]), sent only to a reader that also
+	// forwards them ([CapabilityForwardsTelemetryExports]). See
+	// telemetry_exports.go.
+	TelemetryExports []ShapeTelemetryExport `json:"telemetry_exports,omitempty"`
 	// Applier is who applies this env when it DECLARES one: "forge" for a real
 	// environment none of whose delivery units has moved onto the hub yet (a
 	// transitional state, see [ApplierForge]), or "flux" for one an in-cluster
@@ -1423,6 +1433,9 @@ func (s Shape) Validate() error {
 	if err := validateShapeTelemetry(s.Telemetry); err != nil {
 		return err
 	}
+	if err := validateTelemetryExports(s.TelemetryExports); err != nil {
+		return err
+	}
 	delivered := map[string]bool{}
 	for _, c := range s.ControlPlaneSecrets {
 		if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Namespace) == "" || strings.TrimSpace(c.Cluster) == "" {
@@ -1614,6 +1627,7 @@ func (s Shape) Canonical() Shape {
 	out.Databases = canonicalShapeDatabases(s.Databases)
 	out.ExternalDatabases = canonicalExternalDatabases(s.ExternalDatabases)
 	out.Telemetry = canonicalShapeTelemetry(s.Telemetry)
+	out.TelemetryExports = canonicalTelemetryExports(s.TelemetryExports)
 	if s.Identity != nil {
 		id := s.Identity.canonical()
 		out.Identity = &id

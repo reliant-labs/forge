@@ -829,20 +829,30 @@ func docDeadlineSeconds(doc parsedDoc) int {
 //
 //   - a backend that converges one identity per env must never be handed a
 //     bundle declaring several (Limit would strip them silently);
+//   - a backend whose gateway does not forward a hosted env's telemetry
+//     exports would record them and forward nothing;
 //   - a backend that does not route named same-origin APIs would publish a
 //     site whose /_api/@<name> calls 404;
 //   - a backend that serves per-release URLs but cannot read an env's
 //     opt-out would serve them anyway;
 //   - a backend that does not negotiate Markdown, or does not honour an
-//     edge-log opt-out, would ignore the site's declaration.
+//     edge-log opt-out, would ignore the site's declaration;
+//   - a backend that does not judge a license gate would admit every
+//     promotion it refuses.
 func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []parsedDoc) error {
 	if err := r.CheckScopedVulnExemptions(shape); err != nil {
+		return err
+	}
+	if err := r.CheckLicenseGate(shape); err != nil {
 		return err
 	}
 	if err := r.CheckReleaseURLs(shape); err != nil {
 		return err
 	}
 	if err := r.CheckIdentities(shape); err != nil {
+		return err
+	}
+	if err := r.CheckTelemetryExports(shape); err != nil {
 		return err
 	}
 	if err := r.CheckNamedSiteAPIs(staticSitesWithNamedAPIs(docs)); err != nil {

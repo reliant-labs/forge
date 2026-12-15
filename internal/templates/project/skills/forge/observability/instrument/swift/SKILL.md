@@ -20,7 +20,10 @@ and env name from Info.plist.
 ## Packages
 
 Swift Package Manager, at an exact version (2.6.0 was current when this was
-written; read the releases page and pin what you test):
+written; read the releases page and pin what you test). 2.6.0 needs **Xcode
+16.3 or later (Swift 6.1)**: both manifests declare swift-tools 6.0, and
+opentelemetry-swift pulls grpc-swift 1.27.6, whose manifest declares 6.1, so
+an older Xcode fails to resolve the packages ("incompatible tools version").
 
 | Package URL | Products |
 |---|---|

@@ -194,3 +194,17 @@ func TestOnlyUseCarriesTheFilePlaceholder(t *testing.T) {
 		}
 	}
 }
+
+// opentelemetry-swift 2.6.0 resolves only with Swift 6.1 tools: it pulls
+// grpc-swift 1.27.6, whose manifest declares swift-tools 6.1. "Xcode 16+"
+// sent Xcode 16.0-16.2 users into "incompatible tools version" (reproduced
+// with the Swift 6.0.3 toolchain; 6.1.2 builds and exports).
+func TestSwiftInstallNamesTheToolchainItNeeds(t *testing.T) {
+	swift, ok := Get("swift")
+	if !ok {
+		t.Fatal("no swift snippet")
+	}
+	if !strings.Contains(swift.Install, "Xcode 16.3+") || !strings.Contains(swift.Install, "Swift 6.1") {
+		t.Errorf("swift Install = %q, want it to name Xcode 16.3+ / Swift 6.1", swift.Install)
+	}
+}

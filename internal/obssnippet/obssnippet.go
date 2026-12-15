@@ -114,7 +114,7 @@ var langs = []Lang{
 	{
 		Name:     "swift",
 		Path:     "Telemetry.swift",
-		Install:  "Swift packages (Xcode 16+): OpenTelemetryApi and OpenTelemetrySdk from github.com/open-telemetry/opentelemetry-swift-core, OpenTelemetryProtocolExporterHTTP from github.com/open-telemetry/opentelemetry-swift (2.6.0; add ResourceExtension too for device and OS attributes)",
+		Install:  "Swift packages (Xcode 16.3+, Swift 6.1: 2.6.0 pulls grpc-swift 1.27.6, whose manifest needs it): OpenTelemetryApi and OpenTelemetrySdk from github.com/open-telemetry/opentelemetry-swift-core, OpenTelemetryProtocolExporterHTTP from github.com/open-telemetry/opentelemetry-swift (2.6.0; add ResourceExtension too for device and OS attributes)",
 		Use:      `add {file} to the app target; call Telemetry.start() first at launch and Telemetry.flush() when the app goes to the background; report caught errors with AppLog.error("message", error, group: "area.failure")`,
 		Then:     "set OTEL_EXPORTER_OTLP_ENDPOINT to your relay and DEPLOYMENT_ENVIRONMENT to the env name in Info.plist; the relay, an OpenTelemetry Collector you run, holds the ingest token, which never ships in an app (forge skill load observability/instrument)",
 		template: "snippets/swift/Telemetry.swift.tmpl",

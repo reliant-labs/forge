@@ -66,9 +66,7 @@ func TestE2ERayServeSkillTemplateServesAnAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 	defer cancel()
 
-	if exec.CommandContext(ctx, "docker", "image", "inspect", rayE2EImage).Run() != nil {
-		runCluster(ctx, t, nil, "docker", "pull", rayE2EImage)
-	}
+	rayImage := rayE2EImageArchive(ctx, t, dir)
 
 	cluster := fmt.Sprintf("fserve-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
@@ -124,7 +122,7 @@ func TestE2ERayServeSkillTemplateServesAnAnswer(t *testing.T) {
 		out, err := exec.CommandContext(ctx, "kubectl", append([]string{"--context", kctx}, args...)...).CombinedOutput()
 		return string(out), err
 	}
-	runCluster(ctx, t, nil, "k3d", "image", "import", "-c", cluster, rayE2EImage)
+	runCluster(ctx, t, nil, "k3d", "image", "import", "-c", cluster, rayImage)
 
 	available := func(ns, deploy, what string) {
 		t.Helper()

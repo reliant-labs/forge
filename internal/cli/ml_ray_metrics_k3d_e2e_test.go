@@ -71,14 +71,7 @@ func TestE2ERayMetricsSkillScrapesALiveRay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Minute)
 	defer cancel()
 
-	// The Ray image is ~1 GB: pulled once on the host, imported as an
-	// archive of its one platform (k3d's import of a name fails on a host
-	// whose docker keeps a multi-platform index it holds one platform of).
-	if exec.CommandContext(ctx, "docker", "image", "inspect", rayE2EImage).Run() != nil {
-		runCluster(ctx, t, nil, "docker", "pull", rayE2EImage)
-	}
-	archive := filepath.Join(dir, "ray.tar")
-	runCluster(ctx, t, nil, "docker", "save", "--platform", "linux/amd64", "-o", archive, rayE2EImage)
+	archive := rayE2EImageArchive(ctx, t, dir)
 
 	name := fmt.Sprintf("frmet-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")

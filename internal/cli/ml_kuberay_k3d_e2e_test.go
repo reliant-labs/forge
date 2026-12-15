@@ -49,10 +49,7 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 
-	// The Ray image is ~1 GB: pull it once on the host, import it below.
-	if exec.CommandContext(ctx, "docker", "image", "inspect", rayE2EImage).Run() != nil {
-		runCluster(ctx, t, nil, "docker", "pull", rayE2EImage)
-	}
+	rayImage := rayE2EImageArchive(ctx, t, dir)
 
 	name := fmt.Sprintf("fray-%d", time.Now().UnixNano()%1_000_000_000)
 	kubeconfig := filepath.Join(dir, "kubeconfig")
@@ -108,7 +105,7 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 		out, err := exec.CommandContext(ctx, "kubectl", append([]string{"--context", kctx}, args...)...).CombinedOutput()
 		return string(out), err
 	}
-	runCluster(ctx, t, nil, "k3d", "image", "import", "-c", name, rayE2EImage)
+	runCluster(ctx, t, nil, "k3d", "image", "import", "-c", name, rayImage)
 
 	// KubeRay first, so Kueue finds the Ray CRDs when it starts (the skill's
 	// order). Not helm --wait: a crash-looping controller is reported with
@@ -240,6 +237,21 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	if out, err := kubectl("-n", "ml", "apply", "--dry-run=server", "-f", badFile); err == nil || !strings.Contains(out, "shutdownAfterJobFinishes") {
 		t.Errorf("Kueue admitted a queued RayJob with shutdownAfterJobFinishes = false (err=%v):\n%s", err, out)
 	}
+}
+
+// rayE2EImageArchive pulls the Ray image once on the host (~1 GB) and saves
+// its linux/amd64 platform to an archive in dir, which `k3d image import`
+// takes. k3d's import of the image by name fails on a host whose docker keeps
+// the multi-platform index with one platform pulled ("not a file and couldn't
+// be found in the container runtime").
+func rayE2EImageArchive(ctx context.Context, t *testing.T, dir string) string {
+	t.Helper()
+	if exec.CommandContext(ctx, "docker", "image", "inspect", rayE2EImage).Run() != nil {
+		runCluster(ctx, t, nil, "docker", "pull", "--platform", "linux/amd64", rayE2EImage)
+	}
+	archive := filepath.Join(dir, "ray.tar")
+	runCluster(ctx, t, nil, "docker", "save", "--platform", "linux/amd64", "-o", archive, rayE2EImage)
+	return archive
 }
 
 // raySkill is the deploy/ray skill's template, evaluated.

@@ -24,6 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/clientsymbols"
 	"github.com/reliant-labs/forge/internal/devtelemetry"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
@@ -118,7 +119,8 @@ func defaultObsDeps(cmd *cobra.Command) obsDeps {
 	d := obsDeps{
 		Facts: obsFactsFromKCL,
 		Local: func(env string) obsbackend.Backend {
-			return obsbackend.Local{Env: env, Runner: obsbackend.DockerRunner{Exec: localClickstackExec(env), Env: env}, Ledger: openObsLedger, Declared: declaredMetricSchemas}
+			return obsbackend.Local{Env: env, Runner: obsbackend.DockerRunner{Exec: localClickstackExec(env), Env: env}, Ledger: openObsLedger, Declared: declaredMetricSchemas,
+				Symbols: clientsymbols.ForEnv(projectDirForKCL(), env)}
 		},
 		Cloud:           openObsCloud,
 		HostedDev:       openObsHostedDev,

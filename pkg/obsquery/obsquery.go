@@ -236,6 +236,8 @@ type builder struct {
 	params   map[string]string
 	envs     []Env
 	declared map[string]bool
+	// rekey re-keys symbolicated client-app issue records (client_stacks.go).
+	rekey ClientRekey
 }
 
 func newBuilder(s Scope) *builder {

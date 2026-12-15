@@ -451,18 +451,25 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 	// Every caller ends with a generate run unless --no-generate skipped it;
 	// only then is "run generate first" still advice the user needs.
 	if noGenerate, _ := cmd.Flags().GetBool("no-generate"); data.ConfigBlock != "" && noGenerate {
-		// adapter.go names config.<ConfigBlock>, which pkg/config declares
-		// only once generate has compiled the block the proto edit added.
-		if composeReason != "" {
-			fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1. Set %s\n", data.ConfigBlock, data.ConfigEnvVar)
-			fmt.Printf("   per environment, and hand internal/%s its Cfg where you construct it.\n", name)
-		} else {
-			fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1 and wires\n", data.ConfigBlock)
-			fmt.Printf("   internal/%s, with its Cfg, into internal/app/compose.go. Set %s per environment.\n", name, data.ConfigEnvVar)
-		}
+		printGenerateConfigBlockFirst(name, data.ConfigBlock, data.ConfigEnvVar, composeReason)
 	}
 
 	return nil
+}
+
+// printGenerateConfigBlockFirst tells a --no-generate adapter scaffold with a
+// config block to run `forge generate` before building: adapter.go names
+// config.<configBlock>, which pkg/config declares only once generate has
+// compiled the block the proto edit added. composeReason, when set, is why
+// that run will not wire the package (composeWiringLeftToYou).
+func printGenerateConfigBlockFirst(name, configBlock, configEnvVar, composeReason string) {
+	if composeReason != "" {
+		fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1. Set %s\n", configBlock, configEnvVar)
+		fmt.Printf("   per environment, and hand internal/%s its Cfg where you construct it.\n", name)
+		return
+	}
+	fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1 and wires\n", configBlock)
+	fmt.Printf("   internal/%s, with its Cfg, into internal/app/compose.go. Set %s per environment.\n", name, configEnvVar)
 }
 
 // ensureAdapterConfigBlock composes the adapter's config block on AppConfig

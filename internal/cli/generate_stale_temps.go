@@ -35,8 +35,12 @@ import (
 // names them on w. It never fails the run: a temp file it cannot remove is
 // named, and the run goes on.
 func sweepStaleAtomicTemps(w io.Writer, root string) {
-	sweepStaleAtomicTempsAt(w, root, time.Now())
+	sweepStaleAtomicTempsAt(w, root, staleTempClock())
 }
+
+// staleTempClock is the "now" a generate run's sweep ages temp files against;
+// tests pin it.
+var staleTempClock = time.Now
 
 func sweepStaleAtomicTempsAt(w io.Writer, root string, now time.Time) {
 	var removed, failed []string
@@ -66,29 +70,36 @@ func sweepStaleAtomicTempsAt(w io.Writer, root string, now time.Time) {
 // listAtomicTemps lists root's atomicfile temp files, slash-separated and
 // relative to root, sorted.
 func listAtomicTemps(root string) []string {
-	var out []string
-	if paths, ok := gitListAtomicTemps(root); ok {
-		out = paths
-	} else {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil // an unreadable corner holds nothing we can remove
-			}
-			if d.IsDir() {
-				if path != root && verifyRootExcluded[d.Name()] {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if atomicfile.IsTempName(d.Name()) {
-				if rel, relErr := filepath.Rel(root, path); relErr == nil {
-					out = append(out, filepath.ToSlash(rel))
-				}
-			}
-			return nil
-		})
+	out, ok := gitListAtomicTemps(root)
+	if !ok {
+		out = walkAtomicTemps(root)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// walkAtomicTemps is listAtomicTemps outside a git work tree: every temp file
+// under root, skipping the directories no project owns.
+func walkAtomicTemps(root string) []string {
+	var out []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // an unreadable corner holds nothing we can remove
+		}
+		if d.IsDir() {
+			if path != root && verifyRootExcluded[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !atomicfile.IsTempName(d.Name()) {
+			return nil
+		}
+		if rel, relErr := filepath.Rel(root, path); relErr == nil {
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
 	return out
 }
 

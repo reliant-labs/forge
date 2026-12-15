@@ -9,7 +9,9 @@ import (
 
 func TestRemoveStaleTemp_TakesOnlyAnOldTempFile(t *testing.T) {
 	dir := t.TempDir()
-	now := time.Now()
+	// A fixed instant: the ages below are set against it, so the test never
+	// reads the wall clock.
+	now := time.Date(2026, time.March, 4, 12, 0, 0, 0, time.UTC)
 	write := func(name string, age time.Duration) string {
 		t.Helper()
 		p := filepath.Join(dir, name)

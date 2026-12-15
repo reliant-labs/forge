@@ -611,6 +611,25 @@ func resetChecksumRunState(flags pipelineFlags) {
 	}
 }
 
+// snapshotAndOpenGenerateCache fingerprints the work tree before any step can
+// write and opens the generate cache against that fingerprint. A run that may
+// consult or record the cache prefetches the git listings, so the cache's own
+// fingerprint starts beside the snapshot's.
+func snapshotAndOpenGenerateCache(absPath string, flags pipelineFlags) (*workTreeSnapshot, *generateCacheRun) {
+	var preRun *workTreeSnapshot
+	var cache *generateCacheRun
+	snapshotAndOpen := func() {
+		preRun = snapshotWorkTree(absPath)
+		cache = openGenerateCache(absPath, flags, preRun, generateCacheSystem())
+	}
+	if mode := generateCacheModeFor(flags); mode.consult || mode.record {
+		withGitListingsPrefetched(absPath, snapshotAndOpen)
+	} else {
+		snapshotAndOpen()
+	}
+	return preRun, cache
+}
+
 // runGeneratePipelineFlags is the canonical entrypoint. Both the
 // shorter runGeneratePipeline (force) and runGeneratePipelineOpts
 // (+ skipValidate) call through here. New flags land on pipelineFlags.
@@ -654,17 +673,7 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 	// running the pipeline again can only reproduce them. A run that may use
 	// the cache fingerprints the tree right after the snapshot, so the
 	// fingerprint's own git listings start beside the snapshot's.
-	var preRun *workTreeSnapshot
-	var cache *generateCacheRun
-	snapshotAndOpen := func() {
-		preRun = snapshotWorkTree(ctx.AbsPath)
-		cache = openGenerateCache(ctx.AbsPath, flags, preRun, generateCacheSystem())
-	}
-	if mode := generateCacheModeFor(flags); mode.consult || mode.record {
-		withGitListingsPrefetched(ctx.AbsPath, snapshotAndOpen)
-	} else {
-		snapshotAndOpen()
-	}
+	preRun, cache := snapshotAndOpenGenerateCache(ctx.AbsPath, flags)
 	if cache.skip(os.Stdout) {
 		return nil
 	}

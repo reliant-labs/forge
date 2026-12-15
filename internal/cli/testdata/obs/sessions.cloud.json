@@ -26,7 +26,12 @@
       "page_views": 5,
       "interactions": 12,
       "errors": 2,
-      "has_replay": true
+      "has_replay": true,
+      "replay_playable": false,
+      "replay_started": "2026-10-22T11:44:10.485Z",
+      "replay_ended": "2026-10-22T11:44:51.485Z",
+      "replay_offset_ms": 4200,
+      "replay_duration_ms": 41000
     },
     {
       "id": "072af6846fd16a702ead77ec49f2408e",
@@ -39,7 +44,8 @@
       "page_views": 1,
       "interactions": 3,
       "errors": 0,
-      "has_replay": false
+      "has_replay": false,
+      "replay_playable": false
     }
   ],
   "truncated": true,

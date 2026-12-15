@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/reliant-labs/forge/internal/checksums"
+	"github.com/reliant-labs/forge/internal/codegen"
 	"github.com/reliant-labs/forge/internal/naming"
 	"github.com/reliant-labs/forge/internal/obsdash"
 	"github.com/reliant-labs/forge/internal/templates"
@@ -225,13 +226,23 @@ func retireStale(projectDir string, written map[string]bool) error {
 	return nil
 }
 
-// FindAdapters lists the project's adapter packages: each internal/<name>/
-// with an adapter.go (what `forge scaffold adapter` writes), sorted.
+// FindAdapters lists the project's adapter packages, sorted: each internal/<name>/
+// with the adapter.go and the `//forge:outbound-io` marker that `forge scaffold
+// adapter` writes (adapter.go and contract.go). A file name alone is not
+// evidence: a local server process or a metrics package can have an
+// adapter.go too. A package opted out as `//forge:not-a-component` or
+// `//forge:exclude-contract` is not a third-party boundary and is skipped.
 func FindAdapters(projectDir string) []string {
 	matches, _ := filepath.Glob(filepath.Join(projectDir, "internal", "*", "adapter.go"))
 	var out []string
 	for _, m := range matches {
-		out = append(out, filepath.Base(filepath.Dir(m)))
+		dir := filepath.Dir(m)
+		if !codegen.HasOutboundIODirective(dir) ||
+			codegen.HasNotAComponentDirective(dir) ||
+			codegen.HasExcludeContractDirective(dir) {
+			continue
+		}
+		out = append(out, filepath.Base(dir))
 	}
 	sort.Strings(out)
 	return out

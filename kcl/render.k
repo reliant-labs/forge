@@ -5309,7 +5309,8 @@ _render_project_analytics = lambda a: ProjectAnalytics -> any {
 # every frontend's declaration into the project's dashboards, can tell a
 # declaration from a default (the defaults are the dashboards'). An unset
 # `analytics` is omitted from the telemetry (above), so a frontend that
-# declares none renders exactly as it did before the field. Channel
+# declares none renders exactly as it did before the field; so does a goal
+# without `ad_conversions`. Channel
 # conditions are lowercased: they are matched case-insensitively.
 _render_analytics = lambda a: Analytics -> any {
     {
@@ -5319,6 +5320,8 @@ _render_analytics = lambda a: Analytics -> any {
             "title": g.title if g.title else None
             "event": g.event if g.event else None
             "route": g.route if g.route else None
+            # Only when declared, so a goal without one renders as before.
+            **({"ad_conversions": [{"platform": c.platform, "action": c.action} for c in g.ad_conversions]} if g.ad_conversions else {})
         } for g in a.goals]
         "activation": a.activation if a.activation else None
         "activation_window": a.activation_window if a.activation_window else None

@@ -8,7 +8,7 @@ import (
 // TestAdoptPlaybooksKnowImagelessDeploysAndHeartbeats pins the adopt
 // playbooks to what ships. They were written before forge.OnExternal could
 // ship a release's file (an .ipa, a functions bundle) in an env with no
-// image, before forge.platforms.supabase / testflight, and before
+// image, before forge.platforms.supabase / testflight / googleplay, and before
 // forge.Heartbeat, and they went on telling agents that forge "cannot drive"
 // those deploys and that a missed pg_cron run "goes unnoticed" — so an agent
 // adopting a native app on Supabase stopped at rung 1.
@@ -22,11 +22,12 @@ func TestAdoptPlaybooksKnowImagelessDeploysAndHeartbeats(t *testing.T) {
 		"forge has no check-in",
 		"no check-in or heartbeat",
 		"goes unnoticed",
+		"Google Play has no preset",
 	}
 	want := map[string][]string{
 		"forge/adopt/any-stack/SKILL.md":                        {"forge.Heartbeat", "Platform presets"},
 		"forge/adopt/supabase/SKILL.md":                         {"forge.platforms.supabase.Functions", "forge.Heartbeat", "--yes"},
-		"forge/adopt/mobile-app/SKILL.md":                       {"forge.platforms.testflight.Upload"},
+		"forge/adopt/mobile-app/SKILL.md":                       {"forge.platforms.testflight.Upload", "forge.platforms.googleplay.Upload"},
 		"forge/adopt/data-ml-jobs/SKILL.md":                     {"forge.Heartbeat"},
 		"forge/observability/instrument/supabase-edge/SKILL.md": {"forge.Heartbeat"},
 	}

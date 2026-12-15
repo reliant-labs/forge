@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,9 @@ type exportCP struct {
 	// check maps credential name -> state enum name for CheckTelemetryExportCredentials.
 	check    map[string]string
 	checkErr error
+	// failCheckCall, when > 0, fails only that (1-based) CheckTelemetryExportCredentials call.
+	failCheckCall int
+	checkCalls    int
 	// secrets is the ListSecrets answer (name -> row), listErr its failure.
 	secrets map[string]map[string]any
 	listErr error
@@ -43,8 +47,12 @@ func (c *exportCP) Call(_ context.Context, proc string, req, out any) error {
 			reply = map[string]any{}
 		}
 	case "CheckTelemetryExportCredentials":
+		c.checkCalls++
 		if c.checkErr != nil {
 			return c.checkErr
+		}
+		if c.checkCalls == c.failCheckCall {
+			return errors.New("batch boom")
 		}
 		raw, _ := json.Marshal(req)
 		var body struct {
@@ -217,6 +225,41 @@ func TestEnsureHostedEnvironment_AnUnverifiableExportCredentialWarnsAndProceeds(
 				t.Errorf("warning = %q, want the credential named and 'proceeds unverified'", warn.String())
 			}
 		})
+	}
+}
+
+// More credentials than one check carries are asked in batches. A batch that
+// fails leaves its own names unverified, but never discards what another
+// batch confirmed: a MISSING credential in the first batch still refuses
+// when the second call fails.
+func TestEnsureHostedEnvironment_AFailedBatchKeepsAnotherBatchsRefusal(t *testing.T) {
+	var exports []release.ShapeTelemetryExport
+	for i := range maxTelemetryExportCredentialsPerCheck + 4 {
+		x := honeycomb(fmt.Sprintf("CRED_%02d", i))
+		x.Name = fmt.Sprintf("export-%02d", i)
+		exports = append(exports, x)
+	}
+	cp := &exportCP{features: withReports(), hasEnv: true, check: map[string]string{"CRED_00": stateMissing}, failCheckCall: 2}
+	var warn bytes.Buffer
+	_, _, err := EnsureHostedEnvironment(context.Background(), cp, exportsRef(&warn, exports...))
+	if err == nil {
+		t.Fatalf("a missing credential in the first batch was not refused once the second batch failed (warning %q)", warn.String())
+	}
+	for _, want := range []string{`export "export-00"`, "env secret set --env prod CRED_00", "Nothing of this deploy was written"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+	if cp.ensured() {
+		t.Errorf("EnsureEnvironment was called before the refusal: %v", cp.calls)
+	}
+	if cp.checkCalls != 2 {
+		t.Errorf("CheckTelemetryExportCredentials called %d times, want 2 batches", cp.checkCalls)
+	}
+	for _, want := range []string{"CRED_16", "CRED_19", "batch boom"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks the unverified batch's %q:\n%v", want, err)
+		}
 	}
 }
 

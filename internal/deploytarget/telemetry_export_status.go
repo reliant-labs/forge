@@ -236,9 +236,9 @@ func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref Hoste
 	if warn == nil {
 		warn = os.Stderr
 	}
-	unverified := func(why string) {
+	unverified := func(which []string, why string) {
 		fmt.Fprintf(warn, "warning: could not verify the telemetry export credential(s) %s in env %q (%s); the deploy proceeds unverified. `%s env secret list --env %s` asks the store directly\n",
-			strings.Join(names, ", "), ref.Name, why, cmdutil.Name(), ref.Name)
+			strings.Join(which, ", "), ref.Name, why, cmdutil.Name(), ref.Name)
 	}
 
 	var checks []TelemetryCredentialCheck
@@ -251,7 +251,7 @@ func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref Hoste
 			checks = append(checks, TelemetryCredentialCheck{Name: n, State: TelemetryCredentialMissing})
 		}
 	case err != nil:
-		unverified(err.Error())
+		unverified(names, err.Error())
 		return nil
 	case reader.Supports(release.CapabilityReportsTelemetryExportStatus):
 		// Judged exactly as the env's export reader role would read them.
@@ -259,8 +259,11 @@ func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref Hoste
 			end := min(start+maxTelemetryExportCredentialsPerCheck, len(names))
 			got, cerr := CheckTelemetryExportCredentials(ctx, c, envID, names[start:end])
 			if cerr != nil {
-				unverified(cerr.Error())
-				return nil
+				// Only this batch goes unverified: a MISSING or DELETED
+				// verdict another batch returned still refuses.
+				for _, n := range names[start:end] {
+					got = append(got, TelemetryCredentialCheck{Name: n, State: TelemetryCredentialUnknown, Detail: cerr.Error()})
+				}
 			}
 			checks = append(checks, got...)
 		}
@@ -271,14 +274,16 @@ func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref Hoste
 		// evidence.
 		got, lerr := credentialChecksFromSecretList(ctx, c, envID, names)
 		if lerr != nil {
-			unverified(lerr.Error())
+			unverified(names, lerr.Error())
 			return nil
 		}
 		checks = got
 	}
 
 	var refused []string
-	var unknown []string
+	// Unverified names grouped by why, in first-seen order.
+	var whys []string
+	unknown := map[string][]string{}
 	for _, chk := range checks {
 		for _, export := range sortedCopy(byCredential[chk.Name]) {
 			switch chk.State {
@@ -291,16 +296,26 @@ func checkHostedExportCredentials(ctx context.Context, c HostedCaller, ref Hoste
 			}
 		}
 		if chk.State == TelemetryCredentialUnknown {
-			unknown = append(unknown, chk.Name)
+			why := chk.Detail
+			if why == "" {
+				why = "the control plane could not read them"
+			}
+			if _, seen := unknown[why]; !seen {
+				whys = append(whys, why)
+			}
+			unknown[why] = append(unknown[why], chk.Name)
 		}
 	}
 	if len(refused) > 0 {
+		for _, why := range whys {
+			refused = append(refused, fmt.Sprintf("  also unverified (%s): %s", why, strings.Join(unknown[why], ", ")))
+		}
 		return fmt.Errorf("ensure environment %q: its telemetry exports cannot forward, because the credential each names holds no readable value in the env's secret store, "+
 			"so the control plane would accept the deploy and the exports would stay empty. Nothing of this deploy was written.\n%s",
 			ref.Name, strings.Join(refused, "\n"))
 	}
-	if len(unknown) > 0 {
-		unverified("the control plane could not read: " + strings.Join(unknown, ", "))
+	for _, why := range whys {
+		unverified(unknown[why], why)
 	}
 	return nil
 }

@@ -100,8 +100,11 @@ swift-demangle when it is on this machine (--no-demangle skips it).
 
 Exit status: 0 filed; 1 a wrong request (not a debug file, a bad build); 2
 could not file (the registry refused, no sign-in).`,
-		Args: cobra.MinimumNArgs(3),
+		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) < 3 {
+				return obsbackend.Wrong("name the debug files to file after <env> <app>: a .dSYM (or a folder of them), a mapping.txt or a source map")
+			}
 			return runObsClientSymbolsUpload(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], args[1], args[2:], o)
 		},
 	}

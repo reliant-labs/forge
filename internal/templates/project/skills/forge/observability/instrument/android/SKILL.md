@@ -191,7 +191,7 @@ object AppExits {
         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "initialization_failure"
         ApplicationExitInfo.REASON_USER_REQUESTED -> "user_requested"
         ApplicationExitInfo.REASON_USER_STOPPED -> "user_stopped"
-        else -> r.toString()   // forge reads the number too
+        else -> r.toString()   // a number is read as well
     }
 }
 ```

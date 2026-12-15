@@ -58,13 +58,24 @@ type wireSession struct {
 	Interactions   jsonInt   `json:"interactions"`
 	Errors         jsonInt   `json:"errors"`
 	HasReplay      bool      `json:"hasReplay"`
+	// The recording (SessionSummary.replay_started_at, replay_ended_at and
+	// replay_playable): absent from a control plane that predates them, so
+	// playable falls back to hasReplay there.
+	ReplayStartedAt time.Time `json:"replayStartedAt"`
+	ReplayEndedAt   time.Time `json:"replayEndedAt"`
+	ReplayPlayable  *bool     `json:"replayPlayable"`
 }
 
 func (w wireSession) summary() SessionSummary {
+	playable := w.HasReplay
+	if w.ReplayPlayable != nil {
+		playable = *w.ReplayPlayable
+	}
 	return SessionSummary{
 		ID: w.SessionID, Service: w.Service, Version: w.ServiceVersion, UserID: w.UserID, EntryPath: w.EntryPath,
 		Started: w.StartedAt.UTC(), Ended: w.EndedAt.UTC(),
 		PageViews: int64(w.PageViews), Interactions: int64(w.Interactions), Errors: int64(w.Errors), HasReplay: w.HasReplay,
+		ReplayPlayable: playable, ReplayStarted: utcOrZero(w.ReplayStartedAt), ReplayEnded: utcOrZero(w.ReplayEndedAt),
 	}
 }
 
@@ -114,7 +125,11 @@ func (c Cloud) ListSessions(ctx context.Context, req ListSessionsRequest) (ListS
 		PathContains string       `json:"pathContains,omitempty"`
 		PageSize     int          `json:"pageSize,omitempty"`
 		PageToken    string       `json:"pageToken,omitempty"`
-	}{scope, req.HasError, req.HasReplay, req.UserID, req.PathContains, req.Limit, req.PageToken}
+		// A control plane that predates these ignores them (unknown JSON fields
+		// are discarded): it lists every replay, and every client.
+		ReplayPlayable bool `json:"replayPlayable,omitempty"`
+		ExcludeBots    bool `json:"excludeBots,omitempty"`
+	}{scope, req.HasError, req.HasReplay, req.UserID, req.PathContains, req.Limit, req.PageToken, req.ReplayPlayable, req.ExcludeBots}
 	var out struct {
 		Sessions      []wireSession `json:"sessions"`
 		NextPageToken string        `json:"nextPageToken"`

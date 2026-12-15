@@ -61,6 +61,9 @@ func TestMigrations_Validation(t *testing.T) {
 		{"forge with apply", "database:\n  migrations:\n    apply: [make, migrate]\n", "but tool is forge"},
 		{"empty apply argv", "database:\n  migrations:\n    tool: goose\n    apply: [\"\"]\n", "apply has no command"},
 		{"dir outside", "database:\n  migrations:\n    dir: ../elsewhere\n", "not a directory inside the project"},
+		{"prisma without dir", "database:\n  migrations:\n    tool: prisma\n", "set `dir:` to the directory prisma applies from (by convention `prisma/migrations`)"},
+		{"rails without dir", "database:\n  migrations:\n    tool: rails\n", "by convention `db/migrate`"},
+		{"the project root, not django", "database:\n  migrations:\n    tool: knex\n    dir: .\n", "not a directory inside the project"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := LoadProject([]byte("name: demo\nmodule_path: example.com/demo\n"+tc.yaml), "forge.yaml")
@@ -74,6 +77,9 @@ func TestMigrations_Validation(t *testing.T) {
 		"database:\n  migrations:\n    tool: custom\n    apply: [make, migrate]\n",
 		"database:\n  migrations:\n    tool: atlas\n    status: [atlas, migrate, status]\n",
 		"database:\n  migrations:\n    tool: flyway\n    dir: db/flyway\n",
+		"database:\n  migrations:\n    tool: prisma\n    dir: prisma/migrations\n",
+		"database:\n  migrations:\n    tool: django\n    dir: .\n",
+		"database:\n  migrations_dir: alembic/versions\n  migrations:\n    tool: alembic\n",
 	} {
 		loadDB(t, ok)
 	}

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/kclplugin"
@@ -315,8 +314,7 @@ func TestDeliveryPolicyPromotionChecksReachTheShape(t *testing.T) {
 }
 
 // A declared license gate reaches the shape a self-hosted env's ledger
-// enforces, lists sorted; one on an env with a control plane, which judges
-// no license gate, is refused at render.
+// enforces, lists sorted.
 func TestDeliveryPolicyLicenseGateReachesTheShape(t *testing.T) {
 	e := renderDeliveryPolicyIn(t, `forge.DeliveryPolicy {license_gate = forge.LicensePolicy {
         deny = ["SSPL-1.0", "AGPL-3.0"]
@@ -338,34 +336,17 @@ func TestDeliveryPolicyLicenseGateReachesTheShape(t *testing.T) {
 	}
 }
 
-func TestDeliveryPolicyLicenseGateIsRefusedWithAControlPlane(t *testing.T) {
-	if testing.Short() {
-		t.Skip("-short: renders KCL; runs in task test")
+// A license gate on an env that delivers through a control plane renders and
+// reaches the shape the control plane judges at promote: forge refuses to
+// declare it only to a control plane that does not advertise
+// enforces-license-gate, which it learns at deploy, not at render.
+func TestDeliveryPolicyLicenseGateReachesTheShapeWithAControlPlane(t *testing.T) {
+	e := renderDeliveryPolicyIn(t, `forge.DeliveryPolicy {license_gate = forge.LicensePolicy {}}`, true)
+	got := shapeDeliveryPolicyOf(e)
+	if got == nil || got.LicenseGate == nil {
+		t.Fatalf("a license gate on a control-plane env was not recorded: %+v", got)
 	}
-	dir := t.TempDir()
-	files := map[string]string{
-		"kcl.mod": "[package]\nname = \"deliverypolicy\"\nedition = \"v0.11.0\"\nversion = \"0.0.1\"\n",
-		"main.k": `import forge
-import forge.workloads as fw
-
-_k3d = forge.ClusterTarget {cluster = "k3d-demo", namespace = "demo-dev"}
-
-output = forge.render(forge.Bundle {
-    project = "demo"
-    delivery_policy = forge.DeliveryPolicy {license_gate = forge.LicensePolicy {}}
-    control_plane = forge.ControlPlane {}
-    workloads = [fw.Workload {name = "api", image = "ghcr.io/acme/api", runtime = forge.OnCluster {target = _k3d}}]
-})
-`,
-	}
-	for f, c := range files {
-		if err := os.WriteFile(filepath.Join(dir, f), []byte(c), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	kclplugin.Register()
-	_, err := kclrender.Run(dir, dir, nil)
-	if err == nil || !strings.Contains(err.Error(), "does not judge it yet") {
-		t.Fatalf("a license gate on a control-plane env rendered: %v", err)
+	if got.LicenseGate.Mode != release.DeliveryEnforce {
+		t.Errorf("license gate mode: got %q want %q", got.LicenseGate.Mode, release.DeliveryEnforce)
 	}
 }

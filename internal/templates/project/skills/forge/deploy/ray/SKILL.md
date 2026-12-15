@@ -21,6 +21,8 @@ LocalQueue; without it, leave the label off and the RayJob starts at once.
 **Piecemeal.** KubeRay without Kueue, Kueue without Ray, the inventory without
 either: each works alone (`deploy/training` for Kueue's TrainJobs).
 
+**Serving:** a RayService (Ray Serve behind a stable Service, zero-downtime upgrades, Serve metrics) is `deploy/ray/serving`.
+
 ## Tested versions
 
 forge's tested-version table (`internal/mldiscover` `TestedCharts`; this example
@@ -202,7 +204,7 @@ an inventory to it.
 
 ## Not built — do not promise
 
-- RayService templates and serving views; Ray's own metrics (the dashboard's
-  Prometheus endpoint) and the Ray dashboard in Reliant.
+- Ray's own metrics (the dashboard's Prometheus endpoint) and the Ray
+  dashboard in Reliant.
 - Steps, losses and checkpoints of a Ray run: the training SDK
   (`reliant_forge.train`) reports a TrainJob's ranks, not a Ray Train worker's.

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/reliant-labs/forge/internal/obsout"
+	"github.com/reliant-labs/forge/pkg/testreport"
 )
 
 // DocumentSchema names the gate's machine-readable result (`forge ci gate
@@ -38,6 +39,10 @@ type Document struct {
 	// Affected is the unit lane's affected-mode decision, when the gate
 	// computed one: the packages, the build set, and why each was chosen.
 	Affected *DocumentAffected `json:"affected,omitempty"`
+	// TestsUpload is how the runs the test rows recorded were uploaded to
+	// the project's control plane (`forge test report --upload`'s
+	// `upload`); absent when the gate uploads nothing.
+	TestsUpload *testreport.Upload `json:"tests_upload,omitempty"`
 }
 
 // Values of DocumentCheck.CachedFrom.
@@ -141,6 +146,8 @@ type DocumentInput struct {
 	ReadLog func(path string) ([]byte, error)
 	// Affected is the affected-mode decision; nil when none was computed.
 	Affected *Affected
+	// TestsUpload is the test runs' upload; nil when none was attempted.
+	TestsUpload *testreport.Upload
 }
 
 // NewDocument builds the document of one gate run.
@@ -148,6 +155,7 @@ func NewDocument(rep Report, in DocumentInput) Document {
 	doc := Document{Lane: rep.Lane, Tier: in.Tier, Commit: rep.Head, Dirty: rep.Dirty, WallMS: rep.Wall.Milliseconds(), Checks: []DocumentCheck{}}
 	doc.Stamp(DocumentSchema, in.Err)
 	doc.Affected = in.Affected.Document()
+	doc.TestsUpload = in.TestsUpload
 	switch {
 	case !in.Ran:
 		doc.Verdict = VerdictError

@@ -76,6 +76,7 @@ func publishedSchemas() map[string]struct {
 		"test-runs":          testDocumentSchema("test-runs", schemaTestRuns, reflect.TypeOf(testRunsDoc{}), "the local test runs, newest first, with each lane's exit code; `forge test runs --json`"),
 		"test-collect":       testDocumentSchema("test-collect", testcollect.Schema, reflect.TypeOf(testcollect.Document{}), "the coverage `forge test collect <env> --json` pulled from each workload of an env: where from, its build, the stale builds kept apart"),
 		"test-run-result":    testDocumentSchema("test-run-result", schemaTestRunResult, reflect.TypeOf(testRunResultDoc{}), "the Taskfile lanes `forge test run` ran as one run, each with its own exit code, and the lanes they recorded; `forge test run --json`"),
+		"test-slow":          testDocumentSchema("test-slow", schemaTestSlow, reflect.TypeOf(testSlowDoc{}), "the slowest top-level tests over a window, with runs seen, median and p90 time, failures and flake state, and which source answered (the control plane or the local record); `forge test report --slow --json`"),
 		"vuln-sbom-push":     testDocumentSchema("vuln-sbom-push", vulnSBOMPushSchema, reflect.TypeOf(vulnSBOMPushDocument{}), "`forge vuln sbom push --json`: each artifact's SBOM upload to the env's control plane (sent, already recorded, differs, missing, failed, not applicable) and the exit code"),
 		"vuln-patch": {
 			spec: SchemaSpec{

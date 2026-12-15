@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/pkg/siteaudit"
@@ -423,6 +424,12 @@ func TestGreenfieldSiteProductionBuilds(t *testing.T) {
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm not on PATH")
 	}
+	// Resolve the registry as it stood an hour ago: a release published
+	// minutes before the run is in the packument before its tarball reaches
+	// every CDN edge, and npm 404s on it (vite 8.4.4, published 11:32:38Z,
+	// fetched 11:34:26Z). The ranges still resolve, just not to a release
+	// younger than the hour.
+	t.Setenv("npm_config_before", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
 	for _, tc := range []struct{ kind, out string }{{"nextjs", "out"}, {"vite-spa", "dist"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			parent := t.TempDir()

@@ -32,6 +32,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/obsout"
 	"github.com/reliant-labs/forge/pkg/obsquery"
@@ -152,6 +153,10 @@ type obsCheckDoc struct {
 	VersionShare      *float64 `json:"version_share,omitempty"`
 	WindowNotLive     string   `json:"window_not_live,omitempty"`
 	RolloutIncomplete string   `json:"rollout_incomplete,omitempty"`
+	// LiveByTraffic says why the window is judged as the release's although
+	// the promotion's deploy gates say no attempt shipped it: its traffic
+	// says the release served it.
+	LiveByTraffic string `json:"live_by_traffic,omitempty"`
 }
 
 type obsCheckOpts struct {
@@ -404,9 +409,11 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		}
 		// When the release went liveWin, from the promotion's deploy gates. A
 		// promotion none of whose attempts has shipped has no window of its
-		// own yet, so --wait waits for one to ship.
+		// own yet, so --wait waits for one to ship — unless the window's
+		// traffic says the release serves it anyway (WithLiveAt).
 		liveWin = readCheckLive(ctx, b, res.Report)
-		unshipped := liveWin.read && liveWin.state == releasehealth.LiveNotShipped
+		_, served := releasehealth.ServedByRelease(res.Report)
+		unshipped := liveWin.read && liveWin.state == releasehealth.LiveNotShipped && !served
 		if (res.Report.AfterComplete && !unshipped) || !o.wait {
 			break
 		}
@@ -432,7 +439,10 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		// AfterEnds, not After.To: an open window's After.To is the moment
 		// it was read, so naming it made every poll report a later end.
 		if unshipped {
-			fmt.Fprintf(d.Stderr, "waiting for an attempt of %s to ship its release\n", subjectName(res.Report))
+			// Gates are recorded only when an attempt ends, so nothing
+			// says one is in progress: say what ends this wait.
+			fmt.Fprintf(d.Stderr, "waiting for an attempt of %s to ship its release: every attempt recorded so far failed, and only a new `%s env deploy %s` records another (giving up at %s)\n",
+				subjectName(res.Report), cmdutil.Name(), env, deadline.UTC().Format(time.RFC3339))
 		} else {
 			fmt.Fprintf(d.Stderr, "waiting for the after window of %s (ends %s)\n", subjectName(res.Report), res.Report.AfterEnds().UTC().Format(time.RFC3339))
 		}
@@ -911,6 +921,7 @@ func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbac
 		doc.Statements = nil
 	}
 	doc.VersionShare, doc.WindowNotLive, doc.RolloutIncomplete = r.VersionShare, r.WindowNotLive, r.RolloutIncomplete
+	doc.LiveByTraffic = r.LiveByTraffic
 	switch {
 	case r.Verdict == releasehealth.Fail:
 		doc.Suggested = checkSuggestions(env, r, base)

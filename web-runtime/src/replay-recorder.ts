@@ -1218,6 +1218,12 @@ export function startReplayRecorder(
     if (stopped) {
       return false;
     }
+    // The session may have rotated while the lazy recorder loaded.
+    lastSession = options.sessionId();
+    if (!inSample(lastSession)) {
+      watch();
+      return false;
+    }
     const rr = rrweb;
     const gen = ++generation;
     // Before rrweb takes its snapshot: the snapshot is not also waiting
@@ -1225,7 +1231,6 @@ export function startReplayRecorder(
     transport.warm?.();
     const tracer = options.tracer;
     tracer?.startSpan("record init").end();
-    lastSession = options.sessionId();
     recordingSession = lastSession;
     sessionStart = now();
     eventCounter = 1;

@@ -1258,6 +1258,57 @@ describe("startReplayRecorder", () => {
     rec.stop();
   });
 
+  it.each([false, true])(
+    "rechecks sampling after a deferred load (watching first: %s)",
+    async (watchingFirst) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+      stubPage();
+      const { state, record } = fakeRrweb();
+      const { batches, transport } = fakeTransport();
+      const warm = vi.fn();
+      let resolveLoad!: (value: typeof record) => void;
+      const loaded = new Promise<typeof record>((resolve) => {
+        resolveLoad = resolve;
+      });
+      const loadRecord = vi.fn(() => loaded);
+      let session = watchingFirst ? "out-1" : "in-1";
+      const rec = startReplayRecorder({
+        ...base,
+        sessionId: () => session,
+        sampled: (id) => id?.startsWith("in") === true,
+        loadRecord,
+        transport: { ...transport, warm },
+      });
+      if (watchingFirst) {
+        expect(await rec.started).toBe(false);
+        session = "in-1";
+        await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS);
+      }
+      expect(loadRecord).toHaveBeenCalledTimes(1);
+      session = "out-2";
+      resolveLoad(record);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await rec.started).toBe(false);
+      await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS * 3);
+      expect(state.emit).toBeUndefined();
+      expect(warm).not.toHaveBeenCalled();
+      rec.flush();
+      expect(batches).toEqual([]);
+
+      // Watching resumes, and the loaded recorder is reused for a sampled session.
+      session = "in-2";
+      await vi.advanceTimersByTimeAsync(REPLAY_SESSION_CHECK_MS);
+      expect(loadRecord).toHaveBeenCalledTimes(1);
+      expect(warm).toHaveBeenCalledTimes(1);
+      expect(state.emit).toBeDefined();
+      state.emit!({ type: 3, timestamp: Date.now(), data: {} });
+      rec.flush();
+      expect(batches.flatMap((b) => b.records)).toHaveLength(1);
+      rec.stop();
+    },
+  );
+
   it("when the session changes to one not sampled, sends what the old one held and stops rrweb until a sampled one", async () => {
     vi.useFakeTimers();
     stubPage();

@@ -44,6 +44,26 @@ func besideLayoutHint() string {
 		"to deploy the legacy app alone, adopt it as it is: " + Name() + " project new --in-place --kind app"
 }
 
+// hasForeignRootDockerfile reports a root Dockerfile with no Go module beside
+// it: another app's, which the Go project's image (always ./Dockerfile) would
+// build in place of the Go server.
+func hasForeignRootDockerfile(root string) bool {
+	return fileExists(filepath.Join(root, "Dockerfile")) && !fileExists(filepath.Join(root, "go.mod"))
+}
+
+func foreignRootDockerfileProblem(root string) string {
+	return fmt.Sprintf("%s has a Dockerfile and no Go module: the Go project's image builds from ./Dockerfile, so it would build that one. Nothing was written", root)
+}
+
+// foreignDockerfileHint is the fix for a Go service scaffold in place over
+// another app's root Dockerfile: grow the Go project beside the app, adopt the
+// app as it is, or replace the Dockerfile with forge's.
+func foreignDockerfileHint() string {
+	return "to grow Go services beside the app, move it into a directory of the project (git mv it into legacy/, then --beside legacy); " +
+		"to deploy the app alone, adopt it as it is: " + Name() + " project new --in-place --kind app; " +
+		"to replace ./Dockerfile with forge's Go one, add --force"
+}
+
 // reservedBesideNames are workload names the Go project's own envs use.
 var reservedBesideNames = map[string]bool{"api": true, "migrate": true}
 

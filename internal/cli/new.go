@@ -565,10 +565,8 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 	// --beside: read the legacy app before anything is written.
 	var beside *besideDetection
 	if newBesideFlag != "" {
-		if inPlace && fileExists(filepath.Join(targetPath, "Dockerfile")) && !fileExists(filepath.Join(targetPath, "go.mod")) {
-			return cliutil.UserErr("forge project new --beside",
-				fmt.Sprintf("%s has a Dockerfile and no Go module: the Go project's image builds from ./Dockerfile, so it would build that one. Nothing was written", targetPath), "",
-				besideLayoutHint())
+		if inPlace && hasForeignRootDockerfile(targetPath) {
+			return cliutil.UserErr("forge project new --beside", foreignRootDockerfileProblem(targetPath), "", besideLayoutHint())
 		}
 		if beside, err = detectBeside(targetPath, newBesideFlag, projectName); err != nil {
 			return err
@@ -582,6 +580,14 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 		if err := refuseNonGoInPlaceTarget(targetPath); err != nil {
 			return err
 		}
+	}
+	// The same directory with --kind service or a --service named: the Go
+	// project's image builds from ./Dockerfile, so the scaffold would keep
+	// the app's Dockerfile and every later build would ship it as the Go
+	// server (bug 83c47908). Refused unless --force asks for forge's
+	// Dockerfile in its place.
+	if kindNormalized == config.ProjectKindService && inPlace && !force && beside == nil && hasForeignRootDockerfile(targetPath) {
+		return cliutil.UserErr("forge project new --in-place", foreignRootDockerfileProblem(targetPath), "", foreignDockerfileHint())
 	}
 	// An in-place target may be a module that already requires forge. Its
 	// pin is adopted, never moved — see new_inplace_forge_pin.go.

@@ -261,6 +261,9 @@ func searchSkillsIn(skills []skillMeta, query string) []skillSearchResult {
 
 	var results []skillSearchResult
 	for _, s := range skills {
+		if s.AliasOf != "" {
+			continue // a former name: the skill it names is scored under its own path
+		}
 		score := 0
 		pathLower := strings.ToLower(s.Path)
 		nameLower := strings.ToLower(s.Name)
@@ -326,10 +329,13 @@ type jsonSkill struct {
 	Emit        SkillEmit      `json:"emit,omitempty"`
 	Relevance   SkillRelevance `json:"relevance,omitempty"`
 	Applies     SkillApplies   `json:"applies,omitempty"`
+	// AliasOf: Path is a renamed skill's former name, and this is its
+	// current path. Loading Path still works.
+	AliasOf string `json:"alias_of,omitempty"`
 }
 
 func toJSONSkill(s skillMeta) jsonSkill {
-	return jsonSkill{Path: s.Path, Name: s.Name, Description: s.Description, Scope: s.Scope, Emit: s.Emit, Relevance: s.Relevance, Applies: s.Applies}
+	return jsonSkill{Path: s.Path, Name: s.Name, Description: s.Description, Scope: s.Scope, Emit: s.Emit, Relevance: s.Relevance, Applies: s.Applies, AliasOf: s.AliasOf}
 }
 
 func writeSkillsJSON(w interface{ Write([]byte) (int, error) }, skills []skillMeta) error {

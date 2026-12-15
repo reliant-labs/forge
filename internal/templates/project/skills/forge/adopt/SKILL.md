@@ -100,7 +100,7 @@ to trust, and the user can stop after any of them.
 | **Envs: base, previews, gates** | one shared env base; a preview env per PR that expires; promotions refused without passing checks or an approval | forge envs | base ~10, previews ~30, gates ~15 min / ~5 min | `deploy/model`, `deploy/preview`, `deploy/delivery-policy` |
 | **Secrets** | a reference per env; values never in config | a forge env (`adopt/deploy` Tier 1) | ~10 min + 2 per secret / 1 min per secret | `secrets` |
 | **Hosting** | Reliant Cloud, domains, managed Postgres | a forge env | inside `adopt/deploy` | `deploy/hosting` |
-| **Codegen** | forge's whole Go stack | a port, per service | a few hours per service | `migration`, `greenfield` |
+| **Codegen** | forge's whole Go stack | a port, per service | a few hours per service | `migration/port-go`, `greenfield` |
 | **CI** | forge's lanes beside their own jobs | nothing | ~15 min / ~5 min | `adopt/linters`, `ci` |
 
 ### The first command of each

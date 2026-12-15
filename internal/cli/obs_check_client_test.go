@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -131,7 +132,7 @@ func TestObsCheckClientWaitTimesOut(t *testing.T) {
 // The flags that judge a promotion do not combine with --client.
 func TestObsCheckClientRefusesPromotionFlags(t *testing.T) {
 	for _, args := range [][]string{
-		{"--release", "v1"}, {"--fail-on", "error_rate"}, {"--gate-json", "x.json"}, {"--window", "900h"}, {"--threshold", "error_rate=1"}, {"--threshold", "min_sessions=0"},
+		{"--release", "v1"}, {"--fail-on", "error_rate"}, {"--gate-json", filepath.Join(t.TempDir(), "gate.json")}, {"--window", "900h"}, {"--threshold", "error_rate=1"}, {"--threshold", "min_sessions=0"},
 	} {
 		_, tc, err := runClientCheck(t, buildsReply(4), declaredApps, append([]string{"prod", "--client", "corewake-ios"}, args...)...)
 		if exitCodeForError(err) != 1 || len(tc.sqls) != 0 {

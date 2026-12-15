@@ -20,6 +20,10 @@
 #                                            recipe for a repo that is not a forge project
 #                 estimate                   scope: any only (required): agent time to first
 #                                            value, "~<n> <min|hour|day>" ("~10 min", "~1-2 hours")
+#                 needs                      scope: any only (optional): the stacks the repo must
+#                                            hold, go (a Go module) and/or node (package.json);
+#                                            `forge project benefits` lists an entry whose stack
+#                                            the repo lacks apart. Unset: any language.
 #                 Every scope: any claim is checked by hand in a scratch repo with no
 #                 forge.yaml before it lands; `forge project benefits` and the MCP
 #                 `benefits` tool offer exactly these entries outside a forge project.
@@ -259,6 +263,36 @@ benefits:
       - command: project upgrade
       - command: project upgrade list
       - command: project upgrade apply
+
+  - id: adopt-any-stack
+    category: build
+    title: Adopt any stack in place
+    claim: >-
+      `forge project new --in-place --kind any` declares each build unit of a
+      polyglot repo (a Dockerfile, package.json, pyproject.toml, Gemfile,
+      deno.json, Package.swift, build.gradle, go.mod or supabase/config.toml)
+      as a record-only workload, and `--kind observe` writes only the env
+      documents monitoring and recorded deploys read, so a repo forge does not
+      build gets releases, health checks and gates without a rewrite.
+    availability: forge
+    scope: any
+    use: >-
+      `forge project new --in-place --kind any --dry-run` prints what it found
+      and every file it would write; drop `--dry-run` to write forge.yaml and
+      deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing
+      else.
+    adopt: "`forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`"
+    estimate: "~10 min"
+    why: >-
+      Every workload starts RECORD-ONLY (forge.OnExternal with no hooks): your
+      pipeline keeps building and deploying, and `forge release record` records
+      what it shipped. Hooks or a preset (`deploy/external`) hand forge the
+      deploy one workload at a time.
+    evidence:
+      - command: project new --kind
+      - path: internal/cli/new_any.go
+      - path: internal/cli/new_observe.go
+      - skill: adopt/any-stack
 
   - id: adopt-existing-project
     category: build
@@ -1022,6 +1056,7 @@ benefits:
     scope: any
     adopt: "`go get github.com/reliant-labs/forge`, then `db, cleanup, err := pgtest.New()` in a Go test: an embedded Postgres, no Docker."
     estimate: "~15 min"
+    needs: [go]
     evidence:
       - library: pkg/pgtest
       - library: pkg/testkit
@@ -1101,6 +1136,7 @@ benefits:
     scope: any
     adopt: "In a Go module, run `forge lint --slow-tests`, then mark each test it names with `testkit.Slow` (`go get github.com/reliant-labs/forge`)."
     estimate: "~15 min"
+    needs: [go]
     evidence:
       - command: lint --slow-tests
       - path: internal/linter/slowtest
@@ -1133,6 +1169,7 @@ benefits:
     scope: any
     adopt: "In a Go module, pipe `go test -short -json ./...` into `forge ci test-budget`."
     estimate: "~5 min"
+    needs: [go]
     evidence:
       - command: ci test-budget
       - path: internal/cli/ci_test_budget.go
@@ -1147,6 +1184,7 @@ benefits:
     scope: any
     adopt: "In a Go module, pipe `go test -json ./...` into `forge ci verify-test-run`."
     estimate: "~5 min"
+    needs: [go]
     evidence:
       - command: ci verify-test-run
 
@@ -1737,6 +1775,7 @@ benefits:
     scope: any
     adopt: "Run `forge lint --time-bucketing` in a Go module whose migrations are `db/migrations/*.up.sql` (it reads the column types from them)."
     estimate: "~5 min"
+    needs: [go]
     evidence:
       - command: lint --time-bucketing
       - skill: db/time-buckets
@@ -2328,6 +2367,7 @@ benefits:
     scope: any
     adopt: "In a Go module, run `forge lint --tracing`; `--fix` rewrites each log call to its `…Context` form."
     estimate: "~10 min"
+    needs: [go]
     evidence:
       - path: internal/cli/lint/lint_rules.go
       - command: lint --tracing
@@ -2971,6 +3011,7 @@ benefits:
     scope: any
     adopt: "In a Go Connect service, `go get github.com/reliant-labs/forge`, add `svcerr.Interceptor()` and return `svcerr.Wrap(err)` from handlers."
     estimate: "~30 min"
+    needs: [go]
     evidence:
       - library: pkg/svcerr
       - command: fix connect-errors
@@ -3054,6 +3095,33 @@ benefits:
       - command: vuln patch
       - path: internal/sbom/sbom.go
       - path: internal/vulnscan/doc.go
+
+  - id: security-scan-any-repo
+    category: security
+    title: One security scan, any repo
+    claim: >-
+      `forge security scan` scans any source tree, forge project or not, for
+      vulnerable packages in every manifest and lockfile syft reads, committed
+      secrets, package licenses and GitHub Actions not pinned to a commit, and
+      prints one report with a suggested fix per finding.
+    availability: forge
+    scope: any
+    use: >-
+      `forge security scan` at the repo root; `--json` prints the
+      forge.dev/security-report/v1 document, `--history` scans every commit for
+      secrets. Exit 0 nothing blocks, 1 a finding blocks, 2 a scanner could not
+      run.
+    adopt: "Run `forge security scan` at the repo root (the first run downloads a ~200 MB vulnerability database); `--json` for CI"
+    estimate: "~10 min"
+    why: >-
+      An unscanned tree is never a pass: a scanner that could not run exits 2.
+      Each vulnerability finding names the `forge vuln patch` command that bumps
+      it when the patcher has a deterministic route, and the manual bump
+      otherwise.
+    evidence:
+      - command: security scan
+      - path: internal/securityreport
+      - skill: vuln/security-scan
 
   - id: secret-scan
     category: security
@@ -3740,6 +3808,46 @@ benefits:
       - command: release where
       - skill: observability/query
       - library: pkg/release
+
+  - id: gate-run-any-check
+    category: ship
+    title: Any check becomes a gate
+    claim: >-
+      `forge gate run <name> -- <command>` runs any check (a test runner in any
+      language, a script, a simulation suite) and writes its result as a gate
+      document that `forge env deploy <env> <version> --gate` carries, so an
+      env that requires the gate refuses a promotion without a passing one.
+    availability: forge
+    scope: any
+    use: >-
+      `forge gate run sims -- python sims/run.py`, then `forge env deploy prod
+      v1.4.0 --gate .forge/gates/sims.json`; `forge.RequiredGates {names =
+      ["sims"]}` on the env makes it required.
+    adopt: "`forge gate run core -- ./scripts/check.sh` writes `.forge/gates/core.json` and exits with the command's status"
+    estimate: "~5 min"
+    evidence:
+      - command: gate run
+      - path: internal/cli/gate_cmd.go
+      - skill: deploy/gate-run
+
+  - id: deploy-presets
+    category: ship
+    title: Deploy presets for your tools
+    claim: >-
+      Presets in `forge.platforms` (`fly.App`, `supabase.Functions`,
+      `testflight.Upload`) bind a workload to its own tool's deploy command and
+      credentials, in place of hand-written `forge.OnExternal` hooks.
+    availability: forge
+    scope: any
+    use: >-
+      `import forge.platforms.fly`, then `wl.api | {runtime = fly.App {app =
+      "acme-api"}}` in `deploy/kcl/<env>/main.k`; each preset is a
+      forge.OnExternal, so every hook field can be set beside its own.
+    adopt: '`forge project new --in-place --kind any`, then set `runtime = fly.App {app = "<app>"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k'
+    estimate: "~30 min"
+    evidence:
+      - path: kcl/platforms
+      - skill: deploy/external
 
   - id: record-deploys
     category: ship
@@ -5254,6 +5362,7 @@ benefits:
     scope: any
     adopt: "`npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start."
     estimate: "~15 min"
+    needs: [node]
     evidence:
       - path: web-runtime/src/node.ts
       - path: web-runtime/README.md
@@ -5284,6 +5393,49 @@ benefits:
     evidence:
       - external: control-plane:internal/operators/workload/otelinject.go
       - external: control-plane:internal/telemetrytoken
+
+  - id: otel-bootstrap-any-language
+    category: run
+    title: OpenTelemetry bootstrap per language
+    claim: >-
+      `forge obs init --lang <lang>` prints the bootstrap file that sends an
+      app's traces and logs over OTLP, with exceptions as ERROR records, for
+      Go, Node, Python, Ruby, .NET, Java, Deno (Supabase Edge Functions), Swift
+      and Android, offline and with no sign-in; `--write` writes it and never
+      overwrites an existing file without `--force`.
+    availability: forge
+    scope: any
+    use: "`forge obs init --lang python > observability.py`, or `forge obs init --lang deno --write`; with an env (`forge obs init prod --lang go --write`) it registers the env first. Swift's and Android's send to a relay you run: an app never ships the ingest token."
+    adopt: "`forge obs init --lang python > observability.py` (or go, node, ruby, dotnet, java, deno, swift, android; `--write` writes it), then call it once at startup as its header says"
+    estimate: "~10 min"
+    evidence:
+      - command: obs init --lang
+      - skill: observability/instrument
+
+  - id: heartbeats-external-jobs
+    category: run
+    title: Heartbeats for unseen scheduled jobs
+    claim: >-
+      A scheduled job forge does not run (a pg_cron job, a GitHub Actions
+      schedule, a Supabase cron, a nightly script) checks in with `forge obs
+      checkin` or one OTLP log record, and a `forge.Heartbeat` on the env
+      raises HeartbeatMissed when a run is late or reports an error.
+    availability: forge
+    scope: any
+    use: >-
+      Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under
+      `observability.alerts` in the env (or `schedule:` with the job's cron
+      line), then end the job with `forge obs checkin prod nightly`, or wrap
+      it: `forge obs checkin prod nightly -- ./job.sh`.
+    adopt: "Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`"
+    estimate: "~15 min"
+    why: >-
+      A job forge does not run leaves nothing forge can see, so it reports in.
+      The check-in needs no forge sign-in, only the ingest token the app
+      already sends telemetry with; from SQL it is one `net.http_post`.
+    evidence:
+      - command: obs checkin
+      - skill: observability/heartbeats
 
   - id: monitoring-any-language
     category: run
@@ -5474,6 +5626,7 @@ benefits:
     scope: any
     adopt: "In a Go module that requires `github.com/reliant-labs/forge`, `forge project libraries <pkg>`."
     estimate: "~2 min"
+    needs: [go]
     evidence:
       - command: project libraries
 

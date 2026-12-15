@@ -70,33 +70,39 @@ What an existing app gets from forge before it is a forge project: no
 forge.yaml, no generated code, any language. `forge project benefits`
 prints this list for the directory you run it in.
 
-| Benefit                                                       | Start with                                                                                                                                                                                                                                                                       | Agent time |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| [Adopt an existing app](#adopt-existing-project)              | In the app's directory, `forge project new --in-place --kind app --dry-run` prints what it would write from the Dockerfile and compose file; without `--dry-run` it writes forge.yaml and deploy/kcl and touches none of the app's files.                                        | ~1 hour    |
-| [Bring your OpenAPI spec](#bring-openapi-spec)                | Add `apis = [forge.API {name = "api", kind = "openapi", spec = "openapi.yaml"}]` to a `forge.Bundle` in `deploy/kcl/<env>/main.k`, then read `.categories.resources` of `forge project audit --json`.                                                                            | ~10 min    |
-| [Migration safety checks](#migration-safety)                  | Run `forge lint --migration-safety` at the repo root; it reads `db/migrations/*.up.sql` only and flags each `.down.sql`, so scope it to new files with `--scope`.                                                                                                                | ~5 min     |
-| [Measured migration locks and rewrites](#migration-analysis)  | Run `forge db analyze` in a project whose migrations forge's migrator applies; it needs no database of yours.                                                                                                                                                                    | ~5 min     |
-| [Keep your migration tool](#keep-your-migration-tool)         | Add `database: {migrations: {dir: migrations, tool: goose}}` (your directory and tool) to a forge.yaml, then run `forge lint --migration-safety`.                                                                                                                                | ~10 min    |
-| [Real Postgres in every test](#pgtest-real-postgres)          | `go get github.com/reliant-labs/forge`, then `db, cleanup, err := pgtest.New()` in a Go test: an embedded Postgres, no Docker.                                                                                                                                                   | ~15 min    |
-| [Slow-test gating for the fast tier](#slow-test-enforcement)  | In a Go module, run `forge lint --slow-tests`, then mark each test it names with `testkit.Slow` (`go get github.com/reliant-labs/forge`).                                                                                                                                        | ~15 min    |
-| [Test time budgets](#test-budget)                             | In a Go module, pipe `go test -short -json ./...` into `forge ci test-budget`.                                                                                                                                                                                                   | ~5 min     |
-| [Skipped-test detection in CI](#skipped-pass-detector)        | In a Go module, pipe `go test -json ./...` into `forge ci verify-test-run`.                                                                                                                                                                                                      | ~5 min     |
-| [Bug-class linters, one verdict](#one-lint-gate)              | Run `forge lint --quiet` at the repo root; lanes that need a Go module or a forge project skip and say why.                                                                                                                                                                      | ~10 min    |
-| [Timezone-safe date bucketing](#time-bucketing-lint)          | Run `forge lint --time-bucketing` in a Go module whose migrations are `db/migrations/*.up.sql` (it reads the column types from them).                                                                                                                                            | ~5 min     |
-| [Broken-trace detection and fixes](#lint-rules-tracing)       | In a Go module, run `forge lint --tracing`; `--fix` rewrites each log call to its `…Context` form.                                                                                                                                                                               | ~10 min    |
-| [Errors never leak internals](#svcerr-redaction)              | In a Go Connect service, `go get github.com/reliant-labs/forge`, add `svcerr.Interceptor()` and return `svcerr.Wrap(err)` from handlers.                                                                                                                                         | ~30 min    |
-| [Declare an env in YAML](#env-document)                       | `forge obs init prod` writes the monitoring-only `deploy/envs/prod.yaml` (`apiVersion: forge.dev/env/v1`, `project`, `env`, `control_plane: {}`, `observability`); grow it by hand from there                                                                                    | ~5 min     |
-| [Pre-deploy parity verification](#env-verify-parity)          | `forge project new --in-place --kind app`, bind the workload to `forge.OnExternal {status = [...], plan = [...]}` in deploy/kcl/<env>/main.k, then `forge env verify <env> --image api=<ref>@sha256:…`.                                                                          | ~1 hour    |
-| [Record deploys from existing CI](#record-deploys)            | List your deployed workloads as `runtime: {type: external}` in deploy/envs/prod.yaml (from `forge obs init prod`), then after your deploy job run `forge release record --env prod --version "$TAG" --workload api --image <ref>@sha256:…` with `FORGE_CONTROL_PLANE_TOKEN` set. | ~15 min    |
-| [Static sites are full projects](#static-site-first-class)    | In a Vite or Next.js app, `forge project new --in-place --kind site --name <name>` writes forge.yaml and deploy/kcl and leaves your code alone.                                                                                                                                  | ~10 min    |
-| [Telemetry for any Node process](#node-telemetry)             | `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start.                                                                                                                                 | ~15 min    |
-| [Monitoring for any app](#monitoring-any-language)            | `forge login`, then `forge obs init prod`, and set the `OTEL_*` variables it prints in the app's environment                                                                                                                                                                     | ~15 min    |
-| [Skills that match your forge](#skills-in-the-binary)         | `forge skill load adopt`: what forge can do for this repo, with estimates to quote.                                                                                                                                                                                              | ~2 min     |
-| [Built-in MCP server](#mcp-server)                            | `claude mcp add forge -- npx -y @reliantlabs/forge mcp` (or any MCP client); then call `skill_load` with `adopt` (`forge` in a forge project). The other tools are a `forge_tools` call away.                                                                                    | ~2 min     |
-| [Hosted MCP connector](#hosted-mcp)                           | Add `https://api.reliantapi.com/forge/mcp` as a custom connector and sign in; `forge skill load connect` has the steps per client.                                                                                                                                               | ~2 min     |
-| [Capabilities introspection](#capabilities-introspection)     | `forge project capabilities` in any directory.                                                                                                                                                                                                                                   | ~2 min     |
-| [Library API without source diving](#libraries-introspection) | In a Go module that requires `github.com/reliant-labs/forge`, `forge project libraries <pkg>`.                                                                                                                                                                                   | ~2 min     |
-| [Bug reports from agents](#report-bug)                        | `forge report-bug --dry-run …` prints exactly what would be sent.                                                                                                                                                                                                                | ~2 min     |
+| Benefit                                                              | Needs                         | Start with                                                                                                                                                                                                                                                                       | Agent time |
+| -------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| [Adopt any stack in place](#adopt-any-stack)                         | any language                  | `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`                                                                                                                                                   | ~10 min    |
+| [Adopt an existing app](#adopt-existing-project)                     | any language                  | In the app's directory, `forge project new --in-place --kind app --dry-run` prints what it would write from the Dockerfile and compose file; without `--dry-run` it writes forge.yaml and deploy/kcl and touches none of the app's files.                                        | ~1 hour    |
+| [Bring your OpenAPI spec](#bring-openapi-spec)                       | any language                  | Add `apis = [forge.API {name = "api", kind = "openapi", spec = "openapi.yaml"}]` to a `forge.Bundle` in `deploy/kcl/<env>/main.k`, then read `.categories.resources` of `forge project audit --json`.                                                                            | ~10 min    |
+| [Migration safety checks](#migration-safety)                         | any language                  | Run `forge lint --migration-safety` at the repo root; it reads `db/migrations/*.up.sql` only and flags each `.down.sql`, so scope it to new files with `--scope`.                                                                                                                | ~5 min     |
+| [Measured migration locks and rewrites](#migration-analysis)         | any language                  | Run `forge db analyze` in a project whose migrations forge's migrator applies; it needs no database of yours.                                                                                                                                                                    | ~5 min     |
+| [Keep your migration tool](#keep-your-migration-tool)                | any language                  | Add `database: {migrations: {dir: migrations, tool: goose}}` (your directory and tool) to a forge.yaml, then run `forge lint --migration-safety`.                                                                                                                                | ~10 min    |
+| [Real Postgres in every test](#pgtest-real-postgres)                 | a Go module                   | `go get github.com/reliant-labs/forge`, then `db, cleanup, err := pgtest.New()` in a Go test: an embedded Postgres, no Docker.                                                                                                                                                   | ~15 min    |
+| [Slow-test gating for the fast tier](#slow-test-enforcement)         | a Go module                   | In a Go module, run `forge lint --slow-tests`, then mark each test it names with `testkit.Slow` (`go get github.com/reliant-labs/forge`).                                                                                                                                        | ~15 min    |
+| [Test time budgets](#test-budget)                                    | a Go module                   | In a Go module, pipe `go test -short -json ./...` into `forge ci test-budget`.                                                                                                                                                                                                   | ~5 min     |
+| [Skipped-test detection in CI](#skipped-pass-detector)               | a Go module                   | In a Go module, pipe `go test -json ./...` into `forge ci verify-test-run`.                                                                                                                                                                                                      | ~5 min     |
+| [Bug-class linters, one verdict](#one-lint-gate)                     | any language                  | Run `forge lint --quiet` at the repo root; lanes that need a Go module or a forge project skip and say why.                                                                                                                                                                      | ~10 min    |
+| [Timezone-safe date bucketing](#time-bucketing-lint)                 | a Go module                   | Run `forge lint --time-bucketing` in a Go module whose migrations are `db/migrations/*.up.sql` (it reads the column types from them).                                                                                                                                            | ~5 min     |
+| [Broken-trace detection and fixes](#lint-rules-tracing)              | a Go module                   | In a Go module, run `forge lint --tracing`; `--fix` rewrites each log call to its `…Context` form.                                                                                                                                                                               | ~10 min    |
+| [Errors never leak internals](#svcerr-redaction)                     | a Go module                   | In a Go Connect service, `go get github.com/reliant-labs/forge`, add `svcerr.Interceptor()` and return `svcerr.Wrap(err)` from handlers.                                                                                                                                         | ~30 min    |
+| [One security scan, any repo](#security-scan-any-repo)               | any language                  | Run `forge security scan` at the repo root (the first run downloads a ~200 MB vulnerability database); `--json` for CI                                                                                                                                                           | ~10 min    |
+| [Declare an env in YAML](#env-document)                              | any language                  | `forge obs init prod` writes the monitoring-only `deploy/envs/prod.yaml` (`apiVersion: forge.dev/env/v1`, `project`, `env`, `control_plane: {}`, `observability`); grow it by hand from there                                                                                    | ~5 min     |
+| [Pre-deploy parity verification](#env-verify-parity)                 | any language                  | `forge project new --in-place --kind app`, bind the workload to `forge.OnExternal {status = [...], plan = [...]}` in deploy/kcl/<env>/main.k, then `forge env verify <env> --image api=<ref>@sha256:…`.                                                                          | ~1 hour    |
+| [Any check becomes a gate](#gate-run-any-check)                      | any language                  | `forge gate run core -- ./scripts/check.sh` writes `.forge/gates/core.json` and exits with the command's status                                                                                                                                                                  | ~5 min     |
+| [Deploy presets for your tools](#deploy-presets)                     | any language                  | `forge project new --in-place --kind any`, then set `runtime = fly.App {app = "<app>"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k                                                                                                | ~30 min    |
+| [Record deploys from existing CI](#record-deploys)                   | any language                  | List your deployed workloads as `runtime: {type: external}` in deploy/envs/prod.yaml (from `forge obs init prod`), then after your deploy job run `forge release record --env prod --version "$TAG" --workload api --image <ref>@sha256:…` with `FORGE_CONTROL_PLANE_TOKEN` set. | ~15 min    |
+| [Static sites are full projects](#static-site-first-class)           | any language                  | In a Vite or Next.js app, `forge project new --in-place --kind site --name <name>` writes forge.yaml and deploy/kcl and leaves your code alone.                                                                                                                                  | ~10 min    |
+| [Telemetry for any Node process](#node-telemetry)                    | a Node package (package.json) | `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start.                                                                                                                                 | ~15 min    |
+| [OpenTelemetry bootstrap per language](#otel-bootstrap-any-language) | any language                  | `forge obs init --lang python > observability.py` (or go, node, ruby, dotnet, java, deno, swift, android; `--write` writes it), then call it once at startup as its header says                                                                                                  | ~10 min    |
+| [Heartbeats for unseen scheduled jobs](#heartbeats-external-jobs)    | any language                  | Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`                                                                                                        | ~15 min    |
+| [Monitoring for any app](#monitoring-any-language)                   | any language                  | `forge login`, then `forge obs init prod`, and set the `OTEL_*` variables it prints in the app's environment                                                                                                                                                                     | ~15 min    |
+| [Skills that match your forge](#skills-in-the-binary)                | any language                  | `forge skill load adopt`: what forge can do for this repo, with estimates to quote.                                                                                                                                                                                              | ~2 min     |
+| [Built-in MCP server](#mcp-server)                                   | any language                  | `claude mcp add forge -- npx -y @reliantlabs/forge mcp` (or any MCP client); then call `skill_load` with `adopt` (`forge` in a forge project). The other tools are a `forge_tools` call away.                                                                                    | ~2 min     |
+| [Hosted MCP connector](#hosted-mcp)                                  | any language                  | Add `https://api.reliantapi.com/forge/mcp` as a custom connector and sign in; `forge skill load connect` has the steps per client.                                                                                                                                               | ~2 min     |
+| [Capabilities introspection](#capabilities-introspection)            | any language                  | `forge project capabilities` in any directory.                                                                                                                                                                                                                                   | ~2 min     |
+| [Library API without source diving](#libraries-introspection)        | a Go module                   | In a Go module that requires `github.com/reliant-labs/forge`, `forge project libraries <pkg>`.                                                                                                                                                                                   | ~2 min     |
+| [Bug reports from agents](#report-bug)                               | any language                  | `forge report-bug --dry-run …` prints exactly what would be sent.                                                                                                                                                                                                                | ~2 min     |
 
 ---
 
@@ -222,6 +228,27 @@ _Enforced · Forge, on any infrastructure_
 - command `forge project upgrade`
 - command `forge project upgrade list`
 - command `forge project upgrade apply`
+
+<a id="adopt-any-stack"></a>
+
+### Adopt any stack in place
+
+`forge project new --in-place --kind any` declares each build unit of a polyglot repo (a Dockerfile, package.json, pyproject.toml, Gemfile, deno.json, Package.swift, build.gradle, go.mod or supabase/config.toml) as a record-only workload, and `--kind observe` writes only the env documents monitoring and recorded deploys read, so a repo forge does not build gets releases, health checks and gates without a rewrite.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** `forge project new --in-place --kind any --dry-run` (or `--kind observe --dry-run`) at the repo root, then without `--dry-run`. **Agent time:** ~10 min.
+
+**Use:** `forge project new --in-place --kind any --dry-run` prints what it found and every file it would write; drop `--dry-run` to write forge.yaml and deploy/kcl. `--kind observe` writes `deploy/envs/<env>.yaml` and nothing else.
+
+**Why:** Every workload starts RECORD-ONLY (forge.OnExternal with no hooks): your pipeline keeps building and deploying, and `forge release record` records what it shipped. Hooks or a preset (`deploy/external`) hand forge the deploy one workload at a time.
+
+**Evidence:**
+
+- command `forge project new --kind`
+- source [`internal/cli/new_any.go`](../internal/cli/new_any.go)
+- source [`internal/cli/new_observe.go`](../internal/cli/new_observe.go)
+- skill `adopt/any-stack` (`forge skill load adopt/any-stack`)
 
 <a id="adopt-existing-project"></a>
 
@@ -870,7 +897,7 @@ Database tests run against a real embedded Postgres shared machine-wide, each te
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** `go get github.com/reliant-labs/forge`, then `db, cleanup, err := pgtest.New()` in a Go test: an embedded Postgres, no Docker. **Agent time:** ~15 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** `go get github.com/reliant-labs/forge`, then `db, cleanup, err := pgtest.New()` in a Go test: an embedded Postgres, no Docker. **Agent time:** ~15 min.
 
 **Use:** `testkit.NewPostgresDB(t)`, or `pkg/pgtest` directly.
 
@@ -936,7 +963,7 @@ A test that execs a tool, drives a container or dials the network calls `testkit
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** In a Go module, run `forge lint --slow-tests`, then mark each test it names with `testkit.Slow` (`go get github.com/reliant-labs/forge`). **Agent time:** ~15 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** In a Go module, run `forge lint --slow-tests`, then mark each test it names with `testkit.Slow` (`go get github.com/reliant-labs/forge`). **Agent time:** ~15 min.
 
 **Use:** `testkit.Slow(t, "<why>", testkit.Inputs("deploy/**"))` first thing in the test.
 
@@ -972,7 +999,7 @@ _Enforced · Forge, on any infrastructure_
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** In a Go module, pipe `go test -short -json ./...` into `forge ci test-budget`. **Agent time:** ~5 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** In a Go module, pipe `go test -short -json ./...` into `forge ci test-budget`. **Agent time:** ~5 min.
 
 **Evidence:**
 
@@ -987,7 +1014,7 @@ _Enforced · Forge, on any infrastructure_
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** In a Go module, pipe `go test -json ./...` into `forge ci verify-test-run`. **Agent time:** ~5 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** In a Go module, pipe `go test -json ./...` into `forge ci verify-test-run`. **Agent time:** ~5 min.
 
 **Evidence:**
 
@@ -1616,7 +1643,7 @@ Lint flags a two-argument `date_trunc` over a `TIMESTAMPTZ`, which truncates in 
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** Run `forge lint --time-bucketing` in a Go module whose migrations are `db/migrations/*.up.sql` (it reads the column types from them). **Agent time:** ~5 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** Run `forge lint --time-bucketing` in a Go module whose migrations are `db/migrations/*.up.sql` (it reads the column types from them). **Agent time:** ~5 min.
 
 **Use:** `date_trunc('day', col, 'UTC')`
 
@@ -1933,7 +1960,7 @@ _Enforced · Forge, on any infrastructure_
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** In a Go module, run `forge lint --tracing`; `--fix` rewrites each log call to its `…Context` form. **Agent time:** ~10 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** In a Go module, run `forge lint --tracing`; `--fix` rewrites each log call to its `…Context` form. **Agent time:** ~10 min.
 
 **Why:** All four rules are AST passes over owned source that err toward silence where the code may already be right; a logging wrapper of your own joins through `lint.tracing.log_wrappers`.
 
@@ -2221,7 +2248,7 @@ A handler returns `svcerr.Wrap(err)` and the caller gets a classified Connect co
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** In a Go Connect service, `go get github.com/reliant-labs/forge`, add `svcerr.Interceptor()` and return `svcerr.Wrap(err)` from handlers. **Agent time:** ~30 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** In a Go Connect service, `go get github.com/reliant-labs/forge`, add `svcerr.Interceptor()` and return `svcerr.Wrap(err)` from handlers. **Agent time:** ~30 min.
 
 **Use:** `return nil, svcerr.Wrap(err)` from every rpc (`svcerr.WithReason`, `svcerr.WithClass`); `forge fix connect-errors` rewrites hand-built Connect errors.
 
@@ -2290,6 +2317,26 @@ _Recorded · Forge, on any infrastructure_
 - command `forge vuln patch`
 - source [`internal/sbom/sbom.go`](../internal/sbom/sbom.go)
 - source [`internal/vulnscan/doc.go`](../internal/vulnscan/doc.go)
+
+<a id="security-scan-any-repo"></a>
+
+### One security scan, any repo
+
+`forge security scan` scans any source tree, forge project or not, for vulnerable packages in every manifest and lockfile syft reads, committed secrets, package licenses and GitHub Actions not pinned to a commit, and prints one report with a suggested fix per finding.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** Run `forge security scan` at the repo root (the first run downloads a ~200 MB vulnerability database); `--json` for CI. **Agent time:** ~10 min.
+
+**Use:** `forge security scan` at the repo root; `--json` prints the forge.dev/security-report/v1 document, `--history` scans every commit for secrets. Exit 0 nothing blocks, 1 a finding blocks, 2 a scanner could not run.
+
+**Why:** An unscanned tree is never a pass: a scanner that could not run exits 2. Each vulnerability finding names the `forge vuln patch` command that bumps it when the patcher has a deterministic route, and the manual bump otherwise.
+
+**Evidence:**
+
+- command `forge security scan`
+- source [`internal/securityreport`](../internal/securityreport)
+- skill `vuln/security-scan` (`forge skill load vuln/security-scan`)
 
 <a id="secret-scan"></a>
 
@@ -2975,6 +3022,41 @@ _Enforced · Forge, on any infrastructure_
 - command `forge release where`
 - skill `observability/query` (`forge skill load observability/query`)
 - library [`pkg/release`](../pkg/release)
+
+<a id="gate-run-any-check"></a>
+
+### Any check becomes a gate
+
+`forge gate run <name> -- <command>` runs any check (a test runner in any language, a script, a simulation suite) and writes its result as a gate document that `forge env deploy <env> <version> --gate` carries, so an env that requires the gate refuses a promotion without a passing one.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** `forge gate run core -- ./scripts/check.sh` writes `.forge/gates/core.json` and exits with the command's status. **Agent time:** ~5 min.
+
+**Use:** `forge gate run sims -- python sims/run.py`, then `forge env deploy prod v1.4.0 --gate .forge/gates/sims.json`; `forge.RequiredGates {names = ["sims"]}` on the env makes it required.
+
+**Evidence:**
+
+- command `forge gate run`
+- source [`internal/cli/gate_cmd.go`](../internal/cli/gate_cmd.go)
+- skill `deploy/gate-run` (`forge skill load deploy/gate-run`)
+
+<a id="deploy-presets"></a>
+
+### Deploy presets for your tools
+
+Presets in `forge.platforms` (`fly.App`, `supabase.Functions`, `testflight.Upload`) bind a workload to its own tool's deploy command and credentials, in place of hand-written `forge.OnExternal` hooks.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** `forge project new --in-place --kind any`, then set `runtime = fly.App {app = "<app>"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k. **Agent time:** ~30 min.
+
+**Use:** `import forge.platforms.fly`, then `wl.api | {runtime = fly.App {app = "acme-api"}}` in `deploy/kcl/<env>/main.k`; each preset is a forge.OnExternal, so every hook field can be set beside its own.
+
+**Evidence:**
+
+- source [`kcl/platforms`](../kcl/platforms)
+- skill `deploy/external` (`forge skill load deploy/external`)
 
 <a id="record-deploys"></a>
 
@@ -4317,7 +4399,7 @@ _Enforced · Forge, on any infrastructure_
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start. **Agent time:** ~15 min.
+**Works in any repo with a Node package (package.json)** (no forge.yaml). **Start:** `npm i @reliantlabs/forge-web-runtime @opentelemetry/api`, then `initNodeTelemetry({ serviceName, serviceVersion, endpoint })` at process start. **Agent time:** ~15 min.
 
 **Evidence:**
 
@@ -4351,6 +4433,42 @@ _Enforced · Reliant Cloud_
 
 - `internal/operators/workload/otelinject.go` in the control-plane repo
 - `internal/telemetrytoken` in the control-plane repo
+
+<a id="otel-bootstrap-any-language"></a>
+
+### OpenTelemetry bootstrap per language
+
+`forge obs init --lang <lang>` prints the bootstrap file that sends an app's traces and logs over OTLP, with exceptions as ERROR records, for Go, Node, Python, Ruby, .NET, Java, Deno (Supabase Edge Functions), Swift and Android, offline and with no sign-in; `--write` writes it and never overwrites an existing file without `--force`.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** `forge obs init --lang python > observability.py` (or go, node, ruby, dotnet, java, deno, swift, android; `--write` writes it), then call it once at startup as its header says. **Agent time:** ~10 min.
+
+**Use:** `forge obs init --lang python > observability.py`, or `forge obs init --lang deno --write`; with an env (`forge obs init prod --lang go --write`) it registers the env first. Swift's and Android's send to a relay you run: an app never ships the ingest token.
+
+**Evidence:**
+
+- command `forge obs init --lang`
+- skill `observability/instrument` (`forge skill load observability/instrument`)
+
+<a id="heartbeats-external-jobs"></a>
+
+### Heartbeats for unseen scheduled jobs
+
+A scheduled job forge does not run (a pg_cron job, a GitHub Actions schedule, a Supabase cron, a nightly script) checks in with `forge obs checkin` or one OTLP log record, and a `forge.Heartbeat` on the env raises HeartbeatMissed when a run is late or reports an error.
+
+_Enforced · Forge, on any infrastructure_
+
+**Works in any repo** (no forge.yaml). **Start:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in deploy/envs/prod.yaml, then end the job with `forge obs checkin prod nightly`. **Agent time:** ~15 min.
+
+**Use:** Add `heartbeats: [{name: nightly, every: 24h, grace: 30m}]` under `observability.alerts` in the env (or `schedule:` with the job's cron line), then end the job with `forge obs checkin prod nightly`, or wrap it: `forge obs checkin prod nightly -- ./job.sh`.
+
+**Why:** A job forge does not run leaves nothing forge can see, so it reports in. The check-in needs no forge sign-in, only the ingest token the app already sends telemetry with; from SQL it is one `net.http_post`.
+
+**Evidence:**
+
+- command `forge obs checkin`
+- skill `observability/heartbeats` (`forge skill load observability/heartbeats`)
 
 <a id="monitoring-any-language"></a>
 
@@ -4549,7 +4667,7 @@ _Enforced · Forge, on any infrastructure_
 
 _Enforced · Forge, on any infrastructure_
 
-**Works in any repo** (no forge.yaml). **Start:** In a Go module that requires `github.com/reliant-labs/forge`, `forge project libraries <pkg>`. **Agent time:** ~2 min.
+**Works in any repo with a Go module** (no forge.yaml). **Start:** In a Go module that requires `github.com/reliant-labs/forge`, `forge project libraries <pkg>`. **Agent time:** ~2 min.
 
 **Evidence:**
 

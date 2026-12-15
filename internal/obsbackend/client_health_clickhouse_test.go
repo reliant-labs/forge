@@ -33,9 +33,23 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	for _, x := range got.Builds {
 		by[x.Build] = x
 	}
-	// A record without app.build is of the build its service.version names.
-	if len(got.Builds) != 4 || got.Builds[3].Build != "410" {
-		t.Fatalf("builds = %+v, want 412, 411, 1.3.9 and, last, MetricKit's 410", got.Builds)
+	// Newest first by chronology (obsquery.CompareClientBuilds): the day
+	// first seen, before the range included, then version and build
+	// numerically. 411 and 1.3.9 are still in use beside 412 and their first
+	// records in the range came after 412's, but they were first seen days
+	// earlier; MetricKit-only 10 is after 9; 410's first payload is oldest.
+	var order []string
+	for _, x := range got.Builds {
+		order = append(order, x.Build)
+	}
+	if want := []string{"412", "10", "9", "300", "411", "1.3.9", "410"}; strings.Join(order, " ") != strings.Join(want, " ") {
+		t.Fatalf("order = %v, want %v\n%+v", order, want, got.Builds)
+	}
+	// The statements order their rows the same way, so a limit keeps the
+	// newest builds.
+	top, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios", Limit: 2})
+	if err != nil || len(top.Builds) != 2 || top.Builds[0].Build != "412" || top.Builds[1].Build != "10" {
+		t.Errorf("limit 2 = %+v (%v), want 412 and 10", top.Builds, err)
 	}
 	b := by["412"]
 	if b.Version != "1.4.0" || b.Sessions != 4 || b.CrashedSessions != 2 || b.Users != 3 || b.CrashedUsers != 2 || b.Crashes != 3 || b.Errors != 1 {
@@ -49,18 +63,24 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	if b.Exits != 200 || b.CrashExits != 3 || b.Payloads != 2 {
 		t.Errorf("MetricKit of 412 = exits %v crash %v payloads %d", b.Exits, b.CrashExits, b.Payloads)
 	}
-	if b := by["411"]; b.Sessions != 1 || b.CrashedSessions != 0 {
+	// The records before the range set when a build was first seen and
+	// count nothing else.
+	if b := by["411"]; b.Sessions != 1 || b.CrashedSessions != 0 || !b.FirstSeen.Equal(now.AddDate(0, 0, -10)) {
 		t.Errorf("build 411 = %+v", b)
 	}
-	if b := by["1.3.9"]; b.Sessions != 1 || b.Version != "1.3.9" {
+	// A record without app.build is of the build its service.version names.
+	if b := by["1.3.9"]; b.Sessions != 1 || b.Version != "1.3.9" || !b.FirstSeen.Equal(now.AddDate(0, 0, -20)) {
 		t.Errorf("build 1.3.9 = %+v", b)
 	}
-	if b := by["410"]; b.Version != "1.3.8" || b.Sessions != 0 || b.Exits != 20 || b.CrashExits != 10 {
+	if b := by["410"]; b.Version != "1.3.8" || b.Sessions != 0 || b.Exits != 20 || b.CrashExits != 10 || b.Payloads != 1 || !b.FirstSeen.Equal(now.AddDate(0, 0, -30)) {
 		t.Errorf("MetricKit-only build 410 = %+v", b)
 	}
-	// Newest first: the builds first seen later come first.
-	if got.Builds[0].Build != "1.3.9" || got.Builds[2].Build != "412" {
-		t.Errorf("order = %v %v %v", got.Builds[0].Build, got.Builds[1].Build, got.Builds[2].Build)
+	// The React Native recipe (observability/instrument/react-native):
+	// session.id on the resource only, a session-start INFO record on every
+	// launch. The healthy launch counts in the denominator; the launch whose
+	// only crash record is a FATAL JavaScript error is crashed.
+	if b := by["300"]; b.Sessions != 2 || b.CrashedSessions != 1 || b.Crashes != 1 {
+		t.Errorf("React Native build 300 = %+v, want 2 sessions, 1 crashed", b)
 	}
 }
 
@@ -70,21 +90,36 @@ func clientSeed(now time.Time) []string {
 	at := func(i int) string {
 		return fmt.Sprintf("toDateTime64('%s', 9)", now.Add(-time.Duration(60-i)*time.Minute).Format("2006-01-02 15:04:05.000000000"))
 	}
-	res := func(svc, env, version, build string) string {
+	daysAgo := func(d int) string {
+		return fmt.Sprintf("toDateTime64('%s', 9)", now.AddDate(0, 0, -d).Format("2006-01-02 15:04:05.000000000"))
+	}
+	resAttrs := func(svc, env, version, build string) string {
 		r := fmt.Sprintf("'service.name','%s','deployment.environment.name','%s','service.version','%s'", svc, env, version)
 		if build != "" {
 			r += ",'app.build','" + build + "'"
 		}
-		return "map(" + r + ")"
+		return r
+	}
+	res := func(svc, env, version, build string) string { return "map(" + resAttrs(svc, env, version, build) + ")" }
+	logRes := func(ts, svc, resource string, sev int, event, attrs string) string {
+		return fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, SeverityNumber, ServiceName, Body, ResourceAttributes, LogAttributes, EventName)
+SELECT %s, %d, '%s', '', %s, map(%s), '%s'`, ts, sev, svc, resource, attrs, event)
 	}
 	// log: a record of the app (sev, event name, attributes).
 	log := func(i int, svc, env, version, build string, sev int, event, attrs string) string {
-		return fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, SeverityNumber, ServiceName, Body, ResourceAttributes, LogAttributes, EventName)
-SELECT %s, %d, '%s', '', %s, map(%s), '%s'`, at(i), sev, svc, res(svc, env, version, build), attrs, event)
+		return logRes(at(i), svc, res(svc, env, version, build), sev, event, attrs)
+	}
+	spanAt := func(ts string, i int, svc, env, version, build, name, attrs string) string {
+		return fmt.Sprintf(`INSERT INTO otel_traces (Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes, Duration, StatusCode)
+SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, i, i, name, svc, res(svc, env, version, build), attrs)
 	}
 	span := func(i int, svc, env, version, build, name, attrs string) string {
-		return fmt.Sprintf(`INSERT INTO otel_traces (Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes, Duration, StatusCode)
-SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, at(i), i, i, name, svc, res(svc, env, version, build), attrs)
+		return spanAt(at(i), i, svc, env, version, build, name, attrs)
+	}
+	// rn is a React Native launch as its recipe sends it: session.id on
+	// the resource, none on the record.
+	rn := func(i int, session string, sev int, attrs string) string {
+		return logRes(at(i), "ios", "map("+resAttrs("ios", "dev", "0.9.0+300", "300")+",'session.id','"+session+"')", sev, "", attrs)
 	}
 	sess := func(id, install string) string {
 		return fmt.Sprintf("'session.id','%s','app.installation.id','%s'", id, install)
@@ -113,6 +148,21 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, at(i
 			"'metrickit.metadata.app_build_version','412','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','100'"),
 		span(13, "ios", "dev", "1.4.1", "413", "MXMetricPayload",
 			"'metrickit.metadata.app_build_version','410','metrickit.latest_application_version','1.3.8','metrickit.app_exit.foreground.normal_app_exit_count','10','metrickit.app_exit.foreground.abnormal_exit_count','10'"),
+		// Before the range: when 411, 1.3.9 and 410 were first seen.
+		spanAt(daysAgo(10), 20, "ios", "dev", "1.3.9", "411", "GET /v1/workouts", sess("e0", "i9")),
+		spanAt(daysAgo(20), 21, "ios", "dev", "1.3.9", "", "GET /v1/workouts", sess("f0", "i9")),
+		spanAt(daysAgo(30), 22, "ios", "dev", "1.3.8", "410", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','410','metrickit.latest_application_version','1.3.8','metrickit.app_exit.foreground.abnormal_exit_count','50'"),
+		// MetricKit-only builds 9 and 10 of version 1.0, first seen the same day.
+		span(16, "ios", "dev", "1.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','9','metrickit.latest_application_version','1.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		span(17, "ios", "dev", "1.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','10','metrickit.latest_application_version','1.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		// React Native build 300: a healthy launch (session start only) and
+		// one ended by a fatal JavaScript error.
+		rn(18, "rn1", 9, "'event.name','session.start'"),
+		rn(19, "rn2", 9, "'event.name','session.start'"),
+		rn(23, "rn2", 21, "'exception.type','TypeError','error.group','mobile.js:TypeError'"),
 		// Out of scope: another service, another env.
 		log(14, "api", "dev", "1.4.0", "412", 0, "device.crash", sess("z", "iz")+",'exception.type','X'"),
 		log(15, "ios", "prod", "1.4.0", "412", 0, "device.crash", sess("y", "iy")+",'exception.type','X'"),

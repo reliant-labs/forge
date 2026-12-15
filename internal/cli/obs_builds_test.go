@@ -19,8 +19,8 @@ const (
 "rows":[{"group":{"build":"412","version":"1.4.0","first_seen":"2026-10-22 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[1000,4,0,0,5,12]},
 {"group":{"build":"411","version":"1.3.9","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 10:00:00.000000000"},"values":[5000,10,3000,9,11,40]}]}`
 	cliClientExitsReply = `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},{"name":"exits","numeric":true},
-{"name":"crash_exits","numeric":true},{"name":"payloads","numeric":true}],
-"rows":[{"group":{"build":"412","version":"1.4.0"},"values":[2000,6,140]}]}`
+{"name":"crash_exits","numeric":true},{"name":"payloads","numeric":true},{"name":"first_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"412","version":"1.4.0","first_seen":"2026-10-23 02:00:00.000000000"},"values":[2000,6,140]}]}`
 )
 
 func runBuildsCloud(t *testing.T, args ...string) (string, *trafficCaller, error) {

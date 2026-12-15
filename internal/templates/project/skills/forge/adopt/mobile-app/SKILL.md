@@ -113,7 +113,10 @@ before it. `forge obs check <env> --client <app> [--build B]` judges a build
 by its **adoption** over `--window` (default 7d): its crash-free sessions
 (and, on iOS, MetricKit's crash-free exits) and users against the app's
 `release_health = forge.ClientAppReleaseHealth {...}` (crash-free sessions
-0.99 by default) and against the previous build (at most one point lower).
+0.99 by default) and against the previous build (at most one point lower),
+each of sessions and MetricKit exits on its own. Builds are ordered by the day
+each was first seen (up to 90 days back, whatever `--window`), then version
+and build compared as numbers; with no `--build`, the newest is judged.
 Same exit codes as any check: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Fewer than
 `min_sessions` sessions is `low_adoption`, which is **not final**: check
 again later, or `--wait --timeout 24h`. `forge obs builds <env> --client

@@ -23,9 +23,24 @@ package obsquery
 // A build is app.build (the resource attribute: CFBundleVersion, versionCode),
 // else service.version. Symbolication is not part of this: a crash counts
 // whatever its stack.
+//
+// Builds are ordered newest first by their chronology, which does not move
+// with the range read (CompareClientBuilds): the UTC day the build was first
+// seen in the ClientChronologyDays before the range's end, then its version
+// and its build compared numerically (412 after 411, 10 after 9, 1.4.10 after
+// 1.4.9). A build first seen earlier still counts its first sighting there,
+// not in the range: an old build still in use is never newer than its
+// successor because its first record in the range came later. The day, not
+// the instant, is the first key so that builds older than the retained data
+// (whose first sightings are wherever retention begins) and builds shipped
+// the same day are ordered by their numbers.
 
 import (
+	"cmp"
 	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"time"
 )
 
@@ -67,13 +82,39 @@ func clientWhere(ts string) string {
     AND (empty({services:Array(String)}) OR has({services:Array(String)}, ServiceName))`
 }
 
+// ClientChronologyDays is how far before the range's end the client
+// statements look for a build's first sighting (first_seen), whatever the
+// range: telemetry is kept 30 days, so this reaches the start of the retained
+// data.
+const ClientChronologyDays = 90
+
+// clientChronologyWhere is clientWhere from ClientChronologyDays before the
+// range's end (or the range's start, if earlier) to its end.
+func clientChronologyWhere(ts string) string {
+	return ts + fmt.Sprintf(` >= least({from:DateTime64(9)}, {to:DateTime64(9)} - INTERVAL %d DAY) AND `, ClientChronologyDays) + ts + ` < {to:DateTime64(9)}
+    AND ` + clientEnvScope + `
+    AND (empty({services:Array(String)}) OR has({services:Array(String)}, ServiceName))`
+}
+
+// clientNumbersSQL is the digit runs of a string expression as numbers, the
+// key CompareClientBuilds compares versions and builds by.
+func clientNumbersSQL(expr string) string {
+	return "arrayMap(x -> toUInt64OrZero(x), extractAll(" + expr + ", '[0-9]+'))"
+}
+
+// clientChronologyOrder is CompareClientBuilds as an ORDER BY, newest first,
+// over the build, version and first_seen columns.
+var clientChronologyOrder = "toDate(first_seen, 'UTC') DESC, " + clientNumbersSQL("version") + " DESC, " + clientNumbersSQL("build") + " DESC, build DESC"
+
 // ClientBuildsColumns names ClientBuildsSQL's select list, in order.
 var ClientBuildsColumns = []string{"build", "version", "sessions", "crashed_sessions", "users", "crashed_users", "crashes", "errors", "first_seen", "last_seen"}
 
-// ClientBuildsSQL is one row per build of the services in scope (the app),
-// newest first by first sighting: its sessions and the crashed ones, its users
-// and the crashed ones, its crash and error records, and when it was first and
-// last seen. A crash with no session id is a crash, not a session.
+// ClientBuildsSQL is one row per build of the services in scope (the app)
+// with telemetry in the range, newest first (CompareClientBuilds): its
+// sessions and the crashed ones, its users and the crashed ones, its crash and
+// error records in the range, when it was first seen (in the
+// ClientChronologyDays before the range's end, not only in the range) and
+// when it was last seen. A crash with no session id is a crash, not a session.
 func ClientBuildsSQL() string {
 	// The session and the user, from the record's attributes (attrs) or its
 	// resource.
@@ -95,19 +136,37 @@ func ClientBuildsSQL() string {
          false AS crash, false AS error, Timestamp AS ts
   FROM otel_traces
   WHERE ` + clientWhere("Timestamp") + ` AND SpanName != 'MXMetricPayload'
+),
+seen AS (
+  SELECT build, argMax(version, ts) AS version,
+         uniqExactIf(session, session != '') AS sessions,
+         uniqExactIf(session, session != '' AND crash) AS crashed_sessions,
+         uniqExactIf(user, user != '') AS users,
+         uniqExactIf(user, user != '' AND crash) AS crashed_users,
+         countIf(crash) AS crashes,
+         countIf(error) AS errors,
+         max(ts) AS last_seen
+  FROM recs
+  WHERE build != ''
+  GROUP BY build
+),
+born AS (
+  SELECT build, min(ts) AS first_seen
+  FROM (
+    SELECT ` + ClientBuildSQL + ` AS build, Timestamp AS ts
+    FROM otel_logs
+    WHERE ` + clientChronologyWhere("Timestamp") + `
+    UNION ALL
+    SELECT ` + ClientBuildSQL + ` AS build, Timestamp AS ts
+    FROM otel_traces
+    WHERE ` + clientChronologyWhere("Timestamp") + ` AND SpanName != 'MXMetricPayload'
+  )
+  WHERE build != ''
+  GROUP BY build
 )
-SELECT build, argMax(version, ts) AS version,
-       uniqExactIf(session, session != '') AS sessions,
-       uniqExactIf(session, session != '' AND crash) AS crashed_sessions,
-       uniqExactIf(user, user != '') AS users,
-       uniqExactIf(user, user != '' AND crash) AS crashed_users,
-       countIf(crash) AS crashes,
-       countIf(error) AS errors,
-       min(ts) AS first_seen, max(ts) AS last_seen
-FROM recs
-WHERE build != ''
-GROUP BY build
-ORDER BY first_seen DESC, build DESC`
+SELECT build, version, sessions, crashed_sessions, users, crashed_users, crashes, errors, first_seen, last_seen
+FROM seen INNER JOIN born USING (build)
+ORDER BY ` + clientChronologyOrder
 }
 
 // MetricKit's exit counts (MXAppExitMetric) as MetricKitInstrumentation names
@@ -143,24 +202,32 @@ func metricKitSum(keys []string) string {
 }
 
 // ClientExitsColumns names ClientExitsSQL's select list, in order.
-var ClientExitsColumns = []string{"build", "version", "exits", "crash_exits", "payloads"}
+var ClientExitsColumns = []string{"build", "version", "exits", "crash_exits", "payloads", "first_seen"}
 
-// ClientExitsSQL is one row per build from MetricKit's daily payloads: its
-// exits and the crash exits among them, and how many payloads (device-days)
-// reported. The build is the payload's own metadata (app_build_version, else
+// ClientExitsSQL is one row per build from MetricKit's daily payloads in the
+// range, newest first (CompareClientBuilds): its exits and the crash exits
+// among them, how many payloads (device-days) reported, and when its first
+// payload was seen (in the ClientChronologyDays before the range's end). The
+// build is the payload's own metadata (app_build_version, else
 // latest_application_version), not the resource's: a payload describes the
 // previous day and may arrive after an update.
 func ClientExitsSQL() string {
-	return `SELECT if(SpanAttributes['metrickit.metadata.app_build_version'] != '', SpanAttributes['metrickit.metadata.app_build_version'], SpanAttributes['metrickit.latest_application_version']) AS build,
-       any(SpanAttributes['metrickit.latest_application_version']) AS version,
-       sum(` + metricKitSum(metricKitCrashExits) + ` + ` + metricKitSum(metricKitOtherExits) + `) AS exits,
-       sum(` + metricKitSum(metricKitCrashExits) + `) AS crash_exits,
-       count() AS payloads
-FROM otel_traces
-WHERE ` + clientWhere("Timestamp") + ` AND SpanName = 'MXMetricPayload'
+	return `SELECT build, anyIf(ver, in_range) AS version,
+       sumIf(crash + other, in_range) AS exits,
+       sumIf(crash, in_range) AS crash_exits,
+       countIf(in_range) AS payloads,
+       min(Timestamp) AS first_seen
+FROM (
+  SELECT if(SpanAttributes['metrickit.metadata.app_build_version'] != '', SpanAttributes['metrickit.metadata.app_build_version'], SpanAttributes['metrickit.latest_application_version']) AS build,
+         SpanAttributes['metrickit.latest_application_version'] AS ver,
+         ` + metricKitSum(metricKitCrashExits) + ` AS crash, ` + metricKitSum(metricKitOtherExits) + ` AS other,
+         Timestamp >= {from:DateTime64(9)} AS in_range, Timestamp
+  FROM otel_traces
+  WHERE ` + clientChronologyWhere("Timestamp") + ` AND SpanName = 'MXMetricPayload'
+)
 GROUP BY build
-HAVING build != ''
-ORDER BY build DESC`
+HAVING build != '' AND payloads > 0
+ORDER BY ` + clientChronologyOrder
 }
 
 // ClientBuild is one build's row of ClientBuildsSQL, with ClientExitsSQL's
@@ -230,6 +297,9 @@ type ClientExits struct {
 	Build, Version    string
 	Exits, CrashExits float64
 	Payloads          uint64
+	// FirstSeen is when the build's first payload was seen, in the
+	// ClientChronologyDays before the range's end.
+	FirstSeen time.Time
 }
 
 // ParseClientExits reads ClientExitsSQL's rows.
@@ -238,7 +308,7 @@ func ParseClientExits(rows Rows) ([]ClientExits, error) {
 	var out []ClientExits
 	for rows.Next() {
 		var e ClientExits
-		if err := rows.Scan(&e.Build, &e.Version, &e.Exits, &e.CrashExits, &e.Payloads); err != nil {
+		if err := rows.Scan(&e.Build, &e.Version, &e.Exits, &e.CrashExits, &e.Payloads, &e.FirstSeen); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -248,8 +318,8 @@ func ParseClientExits(rows Rows) ([]ClientExits, error) {
 
 // MergeClientExits adds MetricKit's figures to the builds they name, and adds
 // a build only MetricKit reported (an app with MetricKit and no sessions) as
-// its own row. The order is the builds' (newest first), then MetricKit-only
-// builds by name, newest first.
+// its own row. A build both report was first seen at the earlier of the two
+// sightings. The result is newest first (CompareClientBuilds).
 func MergeClientExits(builds []ClientBuild, exits []ClientExits) []ClientBuild {
 	at := map[string]int{}
 	for i, b := range builds {
@@ -258,11 +328,46 @@ func MergeClientExits(builds []ClientBuild, exits []ClientExits) []ClientBuild {
 	for _, e := range exits {
 		i, ok := at[e.Build]
 		if !ok {
-			builds = append(builds, ClientBuild{Build: e.Build, Version: e.Version})
+			builds = append(builds, ClientBuild{Build: e.Build, Version: e.Version, FirstSeen: e.FirstSeen})
 			i = len(builds) - 1
 			at[e.Build] = i
 		}
-		builds[i].Exits, builds[i].CrashExits, builds[i].Payloads = e.Exits, e.CrashExits, e.Payloads
+		b := &builds[i]
+		b.Exits, b.CrashExits, b.Payloads = e.Exits, e.CrashExits, e.Payloads
+		if !e.FirstSeen.IsZero() && (b.FirstSeen.IsZero() || e.FirstSeen.Before(b.FirstSeen)) {
+			b.FirstSeen = e.FirstSeen
+		}
 	}
+	slices.SortStableFunc(builds, func(a, b ClientBuild) int { return CompareClientBuilds(b, a) })
 	return builds
+}
+
+// CompareClientBuilds orders two builds of an app by chronology: negative
+// when a is older than b. The keys, in order: the UTC day each was first seen,
+// the version's numbers, the build's numbers (each a string's digit runs
+// compared as numbers, so 10 is after 9 and 1.4.10 after 1.4.9), and the
+// build's text. ClientBuildsSQL and ClientExitsSQL order their rows the same
+// way, so a limit keeps the newest builds.
+func CompareClientBuilds(a, b ClientBuild) int {
+	return cmp.Or(
+		a.FirstSeen.UTC().Truncate(24*time.Hour).Compare(b.FirstSeen.UTC().Truncate(24*time.Hour)),
+		slices.Compare(clientNumbers(a.Version), clientNumbers(b.Version)),
+		slices.Compare(clientNumbers(a.Build), clientNumbers(b.Build)),
+		cmp.Compare(a.Build, b.Build),
+	)
+}
+
+var clientDigitRuns = regexp.MustCompile(`[0-9]+`)
+
+// clientNumbers is s's digit runs as numbers, as clientNumbersSQL reads them
+// (a run too long for a uint64 is 0, as ClickHouse's toUInt64OrZero makes it).
+func clientNumbers(s string) []uint64 {
+	runs := clientDigitRuns.FindAllString(s, -1)
+	out := make([]uint64, len(runs))
+	for i, r := range runs {
+		if n, err := strconv.ParseUint(r, 10, 64); err == nil {
+			out[i] = n
+		}
+	}
+	return out
 }

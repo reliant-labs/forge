@@ -99,6 +99,12 @@ daily payloads count exits per build with no identity at all: crash exits are
 abnormal, bad-access, illegal-instruction and watchdog exits; memory-pressure
 and resource-limit kills are the system's and are not crashes.
 
+Newest first is by when a build was first seen, not by the range: the UTC day
+of its first record in the 90 days before the range's end, then its version
+and its build compared as numbers (10 after 9, 1.4.10 after 1.4.9). An old
+build still in use never reads as newer than its successor. first_seen (--json)
+is that first sighting; the counts are the range's.
+
 A rate is shown only when there is something to divide (CRASH-FREE "-" means
 no sessions, no user identity or no MetricKit exit for that build). Crashes
 are counted whatever their stack: forge does not symbolicate.

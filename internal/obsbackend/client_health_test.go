@@ -14,8 +14,8 @@ const (
 "rows":[{"group":{"build":"412","version":"1.4.0","first_seen":"2026-11-27 09:00:00.000000000","last_seen":"2026-11-27 11:00:00.000000000"},"values":[1000,4,800,4,5,12]},
 {"group":{"build":"411","version":"1.3.9","first_seen":"2026-11-20 09:00:00.000000000","last_seen":"2026-11-27 10:00:00.000000000"},"values":[5000,10,3000,9,11,40]}]}`
 	clientExitsReply = `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},{"name":"exits","type":"Float64","numeric":true},
-{"name":"crash_exits","type":"Float64","numeric":true},{"name":"payloads","type":"UInt64","numeric":true}],
-"rows":[{"group":{"build":"412","version":"1.4.0"},"values":[2000,6,140]}]}`
+{"name":"crash_exits","type":"Float64","numeric":true},{"name":"payloads","type":"UInt64","numeric":true},{"name":"first_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"412","version":"1.4.0","first_seen":"2026-11-28 02:00:00.000000000"},"values":[2000,6,140]}]}`
 )
 
 // On Reliant Cloud the client statements run as sql panels through

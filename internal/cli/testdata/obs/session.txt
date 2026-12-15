@@ -1,5 +1,5 @@
 session 91b955b313a1a86644ea53730a92deab  reliant-web 3f9c0e  user user-42
-  2026-10-22T11:44:06Z, 3m12s: 5 pages, 12 interactions, 2 errors, replay recorded (watch it in the console)
+  2026-10-22T11:44:06Z, 3m12s: 5 pages, 12 interactions, 2 errors, 41s of replay from +00:04.2 (watch it in the console)
   entry /
 
 +00:00.0  navigate  / (documentLoad)

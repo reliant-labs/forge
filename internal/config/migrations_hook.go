@@ -11,8 +11,9 @@ import (
 // MigrationsConfig is the `database.migrations:` block: where a project's
 // migrations live and which tool applies them.
 //
-// A team that already runs goose, atlas, flyway, dbmate, golang-migrate or a
-// command of its own keeps it. forge does not convert the migrations; it runs
+// A team that already runs goose, atlas, flyway, dbmate, golang-migrate,
+// prisma, drizzle, alembic, django, rails, knex, sequelize or a command of its
+// own keeps it. forge does not convert the migrations; it runs
 // the team's tool — the migrations HOOK, in the spirit of `generate.hooks` —
 // wherever it would have applied its own: to the throwaway shadow database the
 // ORM, seeding and the other schema readers introspect, and from `forge db
@@ -36,8 +37,9 @@ type MigrationsConfig struct {
 	// Empty means `database.migrations_dir`, else DefaultMigrationsDir.
 	Dir string `yaml:"dir,omitempty"`
 	// Tool names the migration tool: forge (the default), goose, atlas,
-	// flyway, dbmate, golang-migrate or custom. Every tool but forge and
-	// custom has a built-in Apply and Status.
+	// flyway, dbmate, golang-migrate, prisma, drizzle, alembic, django,
+	// rails, knex, sequelize or custom. Every tool but forge and custom has a
+	// built-in Apply and Status.
 	Tool string `yaml:"tool,omitempty"`
 	// Apply is the argv that applies every pending migration to
 	// $DATABASE_URL. It overrides a built-in tool's; `tool: custom` requires
@@ -62,13 +64,46 @@ const (
 	MigrationToolFlyway        = "flyway"
 	MigrationToolDbmate        = "dbmate"
 	MigrationToolGolangMigrate = "golang-migrate"
+	MigrationToolPrisma        = "prisma"
+	MigrationToolDrizzle       = "drizzle"
+	MigrationToolAlembic       = "alembic"
+	MigrationToolDjango        = "django"
+	MigrationToolRails         = "rails"
+	MigrationToolKnex          = "knex"
+	MigrationToolSequelize     = "sequelize"
 	MigrationToolCustom        = "custom"
 )
 
 // MigrationTools lists every accepted `database.migrations.tool`, forge first.
 func MigrationTools() []string {
 	return []string{MigrationToolForge, MigrationToolGoose, MigrationToolAtlas, MigrationToolFlyway,
-		MigrationToolDbmate, MigrationToolGolangMigrate, MigrationToolCustom}
+		MigrationToolDbmate, MigrationToolGolangMigrate, MigrationToolPrisma, MigrationToolDrizzle,
+		MigrationToolAlembic, MigrationToolDjango, MigrationToolRails, MigrationToolKnex,
+		MigrationToolSequelize, MigrationToolCustom}
+}
+
+// conventionalMigrationsDirs is where each application-framework tool keeps
+// its migrations by convention. These tools need `dir:` declared: their
+// layout is not forge's default (db/migrations), and guessing would point the
+// shadow database and the safety lint at a directory the tool never reads.
+// The value is the fix the validation names. Django's migrations live in each
+// app's own migrations/ package, so its dir is the directory that holds
+// manage.py, often the project root.
+var conventionalMigrationsDirs = map[string]string{
+	MigrationToolPrisma:    "prisma/migrations",
+	MigrationToolDrizzle:   "drizzle",
+	MigrationToolAlembic:   "alembic/versions",
+	MigrationToolDjango:    ".",
+	MigrationToolRails:     "db/migrate",
+	MigrationToolKnex:      "migrations",
+	MigrationToolSequelize: "migrations",
+}
+
+// ConventionalMigrationsDir is where tool keeps its migrations by convention,
+// and whether tool must declare `database.migrations.dir`.
+func ConventionalMigrationsDir(tool string) (string, bool) {
+	d, ok := conventionalMigrationsDirs[tool]
+	return d, ok
 }
 
 // MigrationTool is the tool that applies the project's migrations: the
@@ -120,7 +155,10 @@ func validateMigrations(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 		return line, col
 	}
 
-	if m.Dir != "" && !isProjectRelative(m.Dir, false) {
+	// Only django may name the project root: its migrations are spread over
+	// every app's own migrations/ package, found from the directory that
+	// holds manage.py.
+	if m.Dir != "" && !isProjectRelative(m.Dir, cfg.Database.MigrationTool() == MigrationToolDjango) {
 		line, col := at("dir")
 		out = append(out, validationIssue{line: line, column: col,
 			msg: fmt.Sprintf("database.migrations.dir %q is not a directory inside the project", m.Dir),
@@ -162,6 +200,12 @@ func validateMigrations(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 				msg: "database.migrations." + f.key + " has no command",
 				fix: "set it to the argv to run, e.g. [./scripts/migrate.sh, up], which reads $DATABASE_URL and $FORGE_MIGRATIONS_DIR from its environment (keep the credentialed URL off the argv); a shell line is [sh, -c, \"...\"]."})
 		}
+	}
+	if conv, ok := ConventionalMigrationsDir(tool); ok && m.Dir == "" && cfg.Database.MigrationsDir == "" {
+		line, col := at("tool")
+		out = append(out, validationIssue{line: line, column: col,
+			msg: fmt.Sprintf("database.migrations.tool is %s but there is no dir", tool),
+			fix: fmt.Sprintf("set `dir:` to the directory %s applies from (by convention %#q); forge's default %s is not where %s keeps its migrations.", tool, conv, DefaultMigrationsDir, tool)})
 	}
 	if tool == MigrationToolCustom && len(m.Apply) == 0 {
 		line, col := at("tool")

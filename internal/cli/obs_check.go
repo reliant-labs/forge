@@ -65,6 +65,9 @@ var obsCheckSchema = obsout.Schema{
 		"thresholds", "thresholds.name", "thresholds.value", "thresholds.source",
 		"not_evaluated", "waited", "early_pass", "statements", "statements.purpose", "statements.sql", "statements.params.*",
 		"suggested",
+		"client", "client.app", "client.app.name", "client.app.platform", "client.app.app_id", "client.app.release_health",
+		"client.build", "client.previous", "client.policy", "client.policy.crash_free_sessions_min", "client.policy.crash_free_users_min",
+		"client.policy.min_sessions", "client.policy.max_drop", "client.range", "client.range.from", "client.range.to",
 	},
 }
 
@@ -152,6 +155,10 @@ type obsCheckDoc struct {
 	VersionShare      *float64 `json:"version_share,omitempty"`
 	WindowNotLive     string   `json:"window_not_live,omitempty"`
 	RolloutIncomplete string   `json:"rollout_incomplete,omitempty"`
+
+	// Client is what --client judged: a mobile app's build by its adoption
+	// (obs_check_client.go); absent for a promotion.
+	Client *obsCheckClientDoc `json:"client,omitempty"`
 }
 
 type obsCheckOpts struct {
@@ -169,6 +176,9 @@ type obsCheckOpts struct {
 	allowInconclusive  bool
 	gateJSON           string
 	explain            bool
+	// client and build judge a mobile app's build instead of a promotion
+	// (obs_check_client.go).
+	client, build string
 }
 
 // obsCheckPollEvery is how often --wait asks again.
@@ -256,6 +266,23 @@ Exit status:
      With --wait, an unavailable or timed-out control plane is asked again
      with a backoff; one that stays down for all of --timeout is exit 2.
 
+A MOBILE APP's build (--client <app>, a forge.ClientApp) has no promotion: a
+store rollout reaches users over days, beside the old build. It is judged by
+its adoption over --window (default 7d, ending now, at most 30d): its
+crash-free sessions, MetricKit's crash-free exits (iOS; each judged when it
+has min_sessions) and users against the app's release_health, and its crash-free
+rate against the build before it (findings crash_free_sessions,
+crash_free_users, crash_free_exits, crash_free_drop; all fail). --build picks
+the build (default: the newest seen); --threshold crash_free_sessions_min=,
+crash_free_users_min=, min_sessions= and max_drop= override the policy. The
+exit status is the same. INCONCLUSIVE low_adoption (fewer than min_sessions)
+is NOT final: adoption grows, so check again or --wait (it polls every 5m up
+to --timeout, then exits 8); no_client_telemetry and build_not_seen mean the
+app sent nothing for it. Crashes count whatever their stack: forge does not
+symbolicate.
+
+  ` + Name() + ` obs check prod --client corewake-ios --build 412 --json
+
 Thresholds come from the env's release_health declaration (KCL); --threshold
 name=value overrides one for this call (` + strings.Join(releasehealth.OverrideNames, ", ") + `).
 The document says where each effective threshold came from: release_shape,
@@ -315,6 +342,8 @@ site_audit in not_evaluated, which changes nothing else.
 	f.BoolVar(&o.allowInconclusive, "allow-inconclusive", false, "exit 0 on INCONCLUSIVE instead of 2")
 	f.StringVar(&o.gateJSON, "gate-json", "", "also write the verdict to `FILE` as a gate document, for `"+Name()+" gate record --from FILE`")
 	f.BoolVar(&o.explain, "explain", false, "local env only: print the compiled statements instead of running them")
+	f.StringVar(&o.client, "client", "", "judge a build of this mobile app (its forge.ClientApp name) by its adoption, instead of a promotion")
+	f.StringVar(&o.build, "build", "", "with --client: the build to judge (app.build, else service.version; default: the newest seen)")
 	cmd.MarkFlagsMutuallyExclusive("release", "promotion")
 	return cmd
 }
@@ -344,6 +373,10 @@ func runObsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) err
 			return err
 		}
 	}
+	if doc.Client != nil && doc.Verdict != "" {
+		writeClientCheckText(d.Stdout, doc)
+		return err
+	}
 	if doc.Verdict != "" || o.explain {
 		writeCheckText(d.Stdout, doc)
 		if doc.Subject != nil && doc.Subject.Release != "" {
@@ -356,6 +389,12 @@ func runObsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) err
 // obsCheck runs the check and returns the document with the verdict error
 // (nil on PASS) the process will exit with. The head is stamped by the caller.
 func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCheckDoc, error) {
+	if o.client != "" {
+		return obsCheckClient(ctx, d, env, o)
+	}
+	if o.build != "" {
+		return obsCheckDoc{QueryMode: QueryModeStructured, Findings: []releasehealth.Finding{}}, obsbackend.Wrong("--build names a build of a mobile app: give --client <app> too")
+	}
 	doc := obsCheckDoc{QueryMode: QueryModeStructured, Findings: []releasehealth.Finding{}}
 	bad := func(err error) (obsCheckDoc, error) {
 		doc.Suggested = obsbackend.SuggestedOf(err)

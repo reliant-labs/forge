@@ -1,6 +1,6 @@
 ---
 name: adopt/mobile-app
-description: Adopt forge on an iOS (Swift), Android (Kotlin) or React Native / Expo app that ships through the App Store and Google Play — crash and error telemetry through a relay the team runs (never the ingest token in the binary), one env per platform, a version-only forge release record per store release or EAS Update with an SBOM from Podfile.lock / gradle.lockfile / the JS lockfile, CI gates on forge vuln scan, what obs check can and cannot judge for a client app, hosting the backend, and Expo frontends forge scaffolds. Rung by rung, with what each costs.
+description: Adopt forge on an iOS (Swift), Android (Kotlin) or React Native / Expo app that ships through the App Store and Google Play — crash and error telemetry with a publishable app key per forge.ClientApp on Reliant Cloud (a relay elsewhere; never the ingest token in the binary), crash-free sessions and a verdict per build (obs builds / obs check --client), one env per platform, a version-only forge release record per store release or EAS Update with an SBOM from Podfile.lock / gradle.lockfile / the JS lockfile, CI gates on forge vuln scan, how obs check --client judges a build by its adoption, hosting the backend, and Expo frontends forge scaffolds. Rung by rung, with what each costs.
 emit: both
 applies: any
 ---
@@ -11,8 +11,9 @@ A mobile release is a binary a store distributes, adopted by users over days,
 with many versions live at once. forge never builds, signs or submits it;
 fastlane, Xcode, Gradle or EAS keep doing that. What forge adds is the same
 ladder as for any app (`adopt/any-stack`), with three differences: telemetry
-goes through a relay, a release is a **version-only** record, and the
-backend is where most of forge's deploy features apply.
+goes to a **publishable app key** (or a relay), a release is a
+**version-only** record judged per build by its adoption, and the backend is
+where most of forge's deploy features apply.
 
 Survey: the platforms, the build tool (fastlane lanes, `eas.json`,
 `build.gradle`), where crash reporting goes today, the CI job that uploads
@@ -22,9 +23,27 @@ it calls (adopt that through its own playbook).
 ## Rung 0: crashes and errors as issues
 
 **The ingest token never goes in the app.** Anyone can unpack a binary, and
-`EXPO_PUBLIC_*` values are public by design. The app sends OTLP to a relay
-the team runs, an OpenTelemetry Collector or its own backend, and the relay
-holds the token from `forge obs init` and forwards to its endpoint.
+`EXPO_PUBLIC_*` values are public by design. On Reliant Cloud, declare each
+app as a `forge.ClientApp` on its env and build the endpoint of its
+publishable key into it:
+
+```python
+# deploy/kcl/ios/main.k (an env document takes the same under observability.client_apps)
+observability = forge.Observability {
+    client_apps = [forge.ClientApp {name = "ios-app", platform = "ios", app_id = "com.example.app"}]
+}
+```
+
+```bash
+forge obs client-key ios ios-app      # the endpoint; CI may run it before each build (same key every time)
+```
+
+The key is publishable, like a Sentry DSN: it writes only into that env,
+under the app's own `service.name`, which the platform stamps whatever the
+app sends. Revoke a leaked one in the console. Where there is no app key (your
+own OTLP backend, a control plane that predates them: the verb says so), the
+app sends to a relay the team runs, an OpenTelemetry Collector that holds the
+token from `forge obs init` and forwards (`observability/instrument`).
 
 | App | Guide |
 |---|---|
@@ -37,16 +56,20 @@ DOM, and `@reliantlabs/forge-web-runtime/telemetry` does not resolve there.
 
 What makes the data useful to forge:
 
-- **Issues come from log records at ERROR or above.** Crash reports from
-  OpenTelemetry Android (`app.crash`) and from MetricKit arrive with no
-  severity; the relay must set it, or no crash becomes an issue. The
-  instrument guides show the processor.
+- **Crashes are issues and crashed sessions.** Crash reports from
+  OpenTelemetry Android (`app.crash`), MetricKit and KSCrash arrive with no
+  severity; forge counts a record of unspecified severity with
+  `exception.type` as a crash (the issue locally now, on Reliant Cloud once
+  its control plane adopts it). Caught errors are ERROR records.
+- **`session.id` on every record** (the Android agent and opentelemetry-swift's
+  `Sessions` add it; the React Native guide makes one per launch): crash-free
+  sessions count it.
 - **One env per platform.** `forge obs init ios android` declares both. Each
   env has one current release, and iOS and Android ship different builds on
-  different days; the relay forwards each platform with its env's token.
-  Keep the app's own envs apart from the backend's `prod`.
+  different days. Keep the app's own envs apart from the backend's `prod`.
 - **`service.version`** is the store version and build (`2.4.0+412`), the
-  same string you will record.
+  same string you will record; **`app.build`** is the build alone (`412`),
+  what `forge obs builds` and `obs check --client` key on.
 
 ## Rung 1: record each store release
 
@@ -85,13 +108,22 @@ marker.
 
 ## What `obs check` can judge here
 
-`obs check` judges a release's requests from **server** spans. A mobile app
-sends client spans, so its own env is INCONCLUSIVE (`no_request_telemetry`,
-exit 2): report "not proven", never "passed". Read the new version's errors
-directly instead (`forge obs issues ios --service ios-app`). A store release
-also reaches users over days, so short before/after windows say little even
-with server spans. What `obs check` judges well is the **backend** release
-that ships beside an app release; record and check that one in its own env.
+A store build has no promotion: it reaches users over days, beside the build
+before it. `forge obs check <env> --client <app> [--build B]` judges a build
+by its **adoption** over `--window` (default 7d): its crash-free sessions
+(and, on iOS, MetricKit's crash-free exits) and users against the app's
+`release_health = forge.ClientAppReleaseHealth {...}` (crash-free sessions
+0.99 by default) and against the previous build (at most one point lower).
+Same exit codes as any check: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Fewer than
+`min_sessions` sessions is `low_adoption`, which is **not final**: check
+again later, or `--wait --timeout 24h`. `forge obs builds <env> --client
+<app>` shows the figures per build.
+
+Plain `forge obs check` (no `--client`) judges a promotion's requests from
+**server** spans; an app sends client spans, so it is INCONCLUSIVE
+(`no_request_telemetry`) there. What it judges well is the **backend**
+release that ships beside an app release; record and check that one in its
+own env.
 
 ## Rung 2: forge uploads the build, and gates
 
@@ -111,7 +143,7 @@ pipeline on exit codes as well:
 | Before | Command | Blocks on |
 |---|---|---|
 | the upload | `forge vuln scan .` | exit 1: a known-exploited or fixable critical vulnerability in a lockfile |
-| widening a phased release | your crash-free threshold, read from `forge obs issues ios --json` | the app's new issues |
+| widening a phased release | `forge obs check ios --client ios-app --build "$BUILD"` | exit 1: the build's crash-free rate is below the bar or fell from the previous build; exit 2: not enough adoption yet (wait, do not widen) |
 
 An `.ipa` or `.aab` you only want hashed per release can be a
 `forge.BuildOnly` workload whose `forge.ShellBuild` runs the build and lists
@@ -136,13 +168,15 @@ rewrite: do it only for a new app.
 ## Where you stand
 
 **What you have now:** crashes and errors from each platform as issues,
-without a token in the binary; a marker and an SBOM per store release or OTA
-update; a vulnerability gate before upload.
+without a token in the binary; crash-free sessions per build and a verdict
+per build a phased release can gate on; a marker and an SBOM per store
+release or OTA update; a vulnerability gate before upload.
 
 **What the next rung adds:** rung 3 hosts the backend with build-once
 releases, and its server spans give real `obs check` verdicts for the half of
 each release that forge can judge.
 
-**What staying here costs:** forge judges the app's releases only through
-the issues you read; the relay is one more service to run; forge records
-store releases but cannot refuse one.
+**What staying here costs:** forge does not symbolicate (a crash groups by
+exception type and message); without an app key the relay is one more
+service to run; forge records store releases and judges their builds but
+cannot refuse one.

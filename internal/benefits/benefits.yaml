@@ -58,6 +58,11 @@
 #                 benefits[]                 >= 2 benefit ids, none in-progress; those at or
 #                                            below the reason's availability span >= 2
 #                                            categories; every headline is in some reason
+#   tiers[]       the adoption ladder, rung 0 (observe an app forge never built) to
+#                 forge-native (bottom of file): rung, id, title, do, start, skill and
+#                 the benefit ids each rung unlocks; rendered as
+#                 docs/hosted/capability-tiers.md and `forge why --cloud`;
+#                 internal/benefits/tiers.go is authoritative
 #
 # internal/cli's TestBenefitsEvidenceExists resolves every evidence item
 # against the binary and this repo; TestEveryGradableRuleIsABenefit holds the
@@ -293,6 +298,25 @@ benefits:
       - path: internal/cli/new_any.go
       - path: internal/cli/new_observe.go
       - skill: adopt/any-stack
+
+  - id: grow-beside-legacy
+    category: build
+    title: New services beside a legacy app
+    claim: >-
+      `forge project new --kind service --beside <dir>` scaffolds a forge Go
+      project around an app it does not replace yet: the legacy app's
+      Dockerfile or compose workloads are declared beside the new API in every
+      env, hosted on Reliant Cloud with the env's managed database, so new
+      features are written forge-native while the old app keeps running.
+    availability: forge
+    use: >-
+      Move the legacy app into a directory inside the project (e.g. `legacy/`),
+      then `forge project new --in-place --kind service --beside legacy
+      --dry-run`; drop `--dry-run` to write it.
+    evidence:
+      - command: project new --beside
+      - path: internal/cli/new_beside.go
+      - skill: adopt/strangler
 
   - id: adopt-existing-project
     category: build
@@ -5437,6 +5461,22 @@ benefits:
       - command: obs checkin
       - skill: observability/heartbeats
 
+  - id: obs-health-digest
+    category: run
+    title: A daily health digest
+    claim: >-
+      `forge obs digest <env>` reports an env's health over a range (a day by
+      default) as one markdown or JSON report: healthy, regressed or
+      not_enough_signal, with the new and regressed issues, firing alerts,
+      workloads needing a look and the release in force, and exits like `forge
+      obs check`, so an agent reads it before it works and a scheduled job
+      files it.
+    availability: forge
+    use: "`forge obs digest prod > HEALTH.md`, or `--json` (forge.obs.digest/v1); `--since 7d` for the week."
+    evidence:
+      - command: obs digest
+      - skill: observability/digest
+
   - id: monitoring-any-language
     category: run
     title: Monitoring for any app
@@ -6333,3 +6373,123 @@ reasons:
       - oncall-agent
       - ai-pr-security-review
       - agent-forge-deploy-tool
+
+# The adoption ladder: what Reliant gives an app at each rung, from monitoring
+# an app forge never built (rung 0) to a forge-native project (rung 5): the
+# ladder `adopt/any-stack` walks, rung for rung (internal/cli's
+# TestAdoptLadderMatchesTiers holds its table to these titles). Each rung is
+# one thing the user does and the benefits it unlocks, cited by id, so its
+# "what you get" is the registry's checked claims and its status follows
+# theirs: shipped when every cited benefit ships, partly when some are
+# in-progress, coming when none ships. Rendered as
+# docs/hosted/capability-tiers.md (the source for /cloud/what-you-get), the
+# `<!-- @benefits tiers -->` skill directive and `forge why --cloud`;
+# internal/benefits/tiers.go is authoritative.
+#   rung       0, 1, 2 … in order: the position on the ladder
+#   id         kebab-case, unique: the page anchor and `forge why --cloud --at <id>`
+#   title      <= 4 words
+#   do         what the user does to reach the rung, one sentence (<= 320 bytes; a table cell)
+#   start      the first command, a path under `forge` with its arguments
+#              (internal/cli's TestGlanceCommandsParse runs it through the command tree)
+#   skill      the playbook for the rung (resolved like skill evidence)
+#   benefits   >= 1 benefit ids; a benefit belongs to one rung
+tiers:
+  - rung: 0
+    id: observe
+    title: Observe
+    do: >-
+      Send the app's telemetry with `forge obs init <env>` (any language, any
+      host; `--lang <lang>` prints the bootstrap file), and check scheduled jobs
+      in with `forge obs checkin`.
+    start: obs init prod
+    skill: observability/monitoring-only
+    benefits:
+      - monitoring-any-language
+      - otel-bootstrap-any-language
+      - obs-check
+      - obs-health-digest
+      - heartbeats-external-jobs
+      - issues-triage
+  - rung: 1
+    id: record
+    title: Record & secure
+    do: >-
+      Add `forge release record` after the deploy step your CI already runs
+      (`forge project new --in-place --kind any` or `--kind observe` declares
+      what the repo ships), and scan the repo with `forge security scan`.
+    start: release record --env prod --version "$V"
+    skill: deploy/record
+    benefits:
+      - record-deploys
+      - adopt-any-stack
+      - env-document
+      - release-ledger
+      - dora-metrics
+      - security-scan-any-repo
+  - rung: 2
+    id: gate-and-drive
+    title: Gate & drive
+    do: >-
+      Give each workload a deploy hook or a `forge.platforms` preset, turn your
+      checks into gates with `forge gate run`, and deploy through `forge env
+      deploy`, your platform still doing the shipping.
+    start: env verify prod
+    skill: deploy/external
+    benefits:
+      - external-deploy-tooling
+      - deploy-presets
+      - gate-run-any-check
+      - env-verify-parity
+      - promotion-required-gates-approval-hook
+      - rollback-floors
+  - rung: 3
+    id: host
+    title: Host
+    do: >-
+      Bind the env to Reliant Cloud: `forge project new --in-place --kind app`
+      for an app with a Dockerfile (`--kind site` for a static site), then
+      `forge env deploy prod`.
+    start: project new --in-place --kind app --dry-run
+    skill: deploy/hosting
+    benefits:
+      - adopt-existing-project
+      - hosted-workloads
+      - live-hostname
+      - static-hosting-cdn
+      - custom-domains-tls
+      - managed-postgres
+      - managed-buckets
+      - hosted-secrets
+      - hosted-otel-injection
+      - uptime-cert-probes
+      - release-health-gate
+      - llm-no-key
+      - claimable-deploys
+  - rung: 4
+    id: grow-beside
+    title: Grow beside
+    do: >-
+      Start a forge project around the legacy app with `forge project new
+      --kind service --beside <dir>` and write new features forge-native next
+      to it.
+    start: project new --in-place --kind service --beside legacy --dry-run
+    skill: adopt/strangler
+    benefits:
+      - grow-beside-legacy
+      - proto-to-everything
+      - edge-telemetry
+      - sql-first-schema
+  - rung: 5
+    id: native
+    title: Native
+    do: >-
+      Port the rest of the app onto forge, one service at a time and only where
+      it pays, with the Move to Forge workflow or by hand.
+    start: project new --in-place --kind service --dry-run
+    skill: migration/port-go
+    benefits:
+      - move-to-forge-workflow
+      - entity-from-one-marker
+      - generated-dashboards
+      - entity-lifecycle-tests
+      - auth-fail-closed

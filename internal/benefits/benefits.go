@@ -144,6 +144,10 @@ type Registry struct {
 	// each citing the entries that prove it (reasons.go). They render as
 	// docs/why-forge.md, the README's "Why Forge" block and `forge why`.
 	Reasons []Reason `yaml:"reasons,omitempty" json:"reasons,omitempty"`
+	// Tiers are the adoption ladder: what each rung the user climbs
+	// unlocks, cited by benefit id (tiers.go). They render as
+	// docs/hosted/capability-tiers.md and `forge why --cloud`.
+	Tiers []Tier `yaml:"tiers,omitempty" json:"tiers,omitempty"`
 }
 
 // Glance audiences: an app with an API, and a frontend-only static site.
@@ -439,6 +443,7 @@ func (r *Registry) Validate() error {
 	r.validateGlance(ids, fail)
 	r.validateLimits(ids, cats, fail)
 	r.validateReasons(fail)
+	r.validateTiers(fail)
 	return errors.Join(errs...)
 }
 

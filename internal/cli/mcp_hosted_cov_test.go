@@ -119,6 +119,12 @@ func TestHostedCatalogToolsServeForgeShippedContent(t *testing.T) {
 		if text, isErr := callMCP(t, cs, "why", map[string]any{"reason": "no-such-reason"}); !isErr {
 			t.Errorf("an unknown reason must be refused: %.200s", text)
 		}
+		if text, isErr := callMCP(t, cs, "why", map[string]any{"cloud": true, "at": "host"}); isErr || !strings.Contains(text, whyCloudSchema) || !strings.Contains(text, `"next"`) {
+			t.Errorf("cloud with at: isErr=%v text=%.300s", isErr, text)
+		}
+		if text, isErr := callMCP(t, cs, "why", map[string]any{"at": "host"}); !isErr {
+			t.Errorf("at without cloud must be refused: %.200s", text)
+		}
 	})
 	t.Run("skill_list shows groups, one group's members, and refuses an unknown group", func(t *testing.T) {
 		text, isErr := callMCP(t, cs, "skill_list", nil)

@@ -1034,6 +1034,16 @@ func hostedWhy(in whyArgs) *mcp.CallToolResult {
 	if err != nil {
 		return hostedRefused(err)
 	}
+	if in.Cloud {
+		rep, err := buildWhyCloudReport(reg, in.At)
+		if err != nil {
+			return hostedRefused(err)
+		}
+		return structuredResult(rep, "")
+	}
+	if in.At != "" {
+		return hostedRefused(fmt.Errorf("at names a rung of the adoption ladder; set cloud=true with it"))
+	}
 	rep, err := buildWhyReport(reg, in.Reason)
 	if err != nil {
 		return hostedRefused(err)

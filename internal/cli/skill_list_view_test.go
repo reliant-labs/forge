@@ -50,8 +50,10 @@ func TestSkillListDefaultFitsOnOneScreen(t *testing.T) {
 	// 60: so is `vuln` (SBOMs, scans and the vuln_gate: a default of every cut).
 	// 61: so is `gtm` (go-to-market methodology; its 8 sub-skills collapse into +8).
 	// 62: so is `ml/discover`, the entry point of the `forge ml` noun.
-	if lines > 62 {
-		t.Errorf("default `skill list` is %d lines, want <= 62 — it must be readable in one call:\n%s", lines, got)
+	// 63: so is `cloud` (what Reliant Cloud gives an app, rung by rung: the
+	// skill an agent loads after a deploy).
+	if lines > 63 {
+		t.Errorf("default `skill list` is %d lines, want <= 63 — it must be readable in one call:\n%s", lines, got)
 	}
 	if lines < 10 {
 		t.Errorf("default `skill list` collapsed to %d lines — it stopped being a catalog:\n%s", lines, got)

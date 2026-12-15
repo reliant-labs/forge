@@ -25,7 +25,15 @@ type SessionSummary struct {
 	PageViews    int64
 	Interactions int64
 	Errors       int64
-	HasReplay    bool
+	// HasReplay says a full snapshot of a replay arrived; ReplayPlayable that
+	// the stored replay holds a complete one, so a player can draw it.
+	HasReplay      bool
+	ReplayPlayable bool
+	// ReplayStarted and ReplayEnded are the first and last stored replay event:
+	// the recording's own span, often shorter than the session's and starting
+	// later. Zero without a recording, or from a control plane that predates
+	// them.
+	ReplayStarted, ReplayEnded time.Time
 }
 
 // SessionEntry is one line of a session's timeline. It carries no raw URL,
@@ -67,6 +75,10 @@ type ListSessionsRequest struct {
 	Narrow
 	HasError  bool
 	HasReplay bool
+	// ReplayPlayable keeps the sessions whose replay a player can draw.
+	ReplayPlayable bool
+	// ExcludeBots leaves out sessions whose client the platform typed a bot.
+	ExcludeBots bool
 	// UserID keeps one user's sessions; PathContains those whose entry path
 	// contains it, case-insensitively.
 	UserID       string

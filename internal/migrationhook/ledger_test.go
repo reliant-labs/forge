@@ -172,6 +172,80 @@ func TestReadLedger(t *testing.T) {
 			},
 			want: Ledger{Table: LedgerTable{Schema: "atlas_schema_revisions", Name: "atlas_schema_revisions"}, Applied: []string{"2"}, Sums: map[string]string{"2": "h2"}, Through: "1", Dirty: "3"},
 		},
+		{
+			// A rolled-back attempt applied nothing and its retry is a new
+			// row; an attempt neither finished nor rolled back is dirty.
+			tool: config.MigrationToolPrisma,
+			stmts: []string{
+				`CREATE TABLE _prisma_migrations (id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz, migration_name varchar(255) NOT NULL, logs text, rolled_back_at timestamptz, started_at timestamptz NOT NULL DEFAULT now(), applied_steps_count int NOT NULL DEFAULT 0)`,
+				`INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name, rolled_back_at, started_at) VALUES
+					('a', 'c1', '2024-01-01T00:00:01Z', '20240101000000_init', NULL, '2024-01-01T00:00:00Z'),
+					('b', 'c2', NULL, '20240102000000_orders', '2024-01-02T00:05:00Z', '2024-01-02T00:00:00Z'),
+					('c', 'c2', '2024-01-02T01:00:01Z', '20240102000000_orders', NULL, '2024-01-02T01:00:00Z'),
+					('d', 'c3', NULL, '20240103000000_index', NULL, '2024-01-03T00:00:00Z')`,
+			},
+			want: Ledger{
+				Table:   LedgerTable{Name: "_prisma_migrations"},
+				Applied: []string{"20240101000000_init", "20240102000000_orders"},
+				Sums:    map[string]string{"20240101000000_init": "c1", "20240102000000_orders": "c2"},
+				Dirty:   "20240103000000_index",
+			},
+		},
+		{
+			tool: config.MigrationToolDrizzle,
+			stmts: []string{
+				`CREATE SCHEMA drizzle`,
+				`CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)`,
+				`INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('h2', 1700000000002), ('h1', 1700000000001)`,
+			},
+			want: Ledger{
+				Table:   LedgerTable{Schema: "drizzle", Name: "__drizzle_migrations"},
+				Applied: []string{"1700000000001", "1700000000002"},
+				Sums:    map[string]string{"1700000000001": "h1", "1700000000002": "h2"},
+			},
+		},
+		{
+			// alembic records its head revision, a hash that does not order.
+			tool: config.MigrationToolAlembic,
+			stmts: []string{
+				`CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY)`,
+				`INSERT INTO alembic_version VALUES ('ae1027a6acf')`,
+			},
+			want: Ledger{Table: LedgerTable{Name: "alembic_version"}, Applied: []string{"ae1027a6acf"}, InApplyOrder: true},
+		},
+		{
+			tool: config.MigrationToolDjango,
+			stmts: []string{
+				`CREATE TABLE django_migrations (id bigserial PRIMARY KEY, app varchar(255) NOT NULL, name varchar(255) NOT NULL, applied timestamptz NOT NULL DEFAULT now())`,
+				`INSERT INTO django_migrations (app, name) VALUES ('contenttypes', '0001_initial'), ('shop', '0002_order_total'), ('auth', '0001_initial')`,
+			},
+			want: Ledger{Table: LedgerTable{Name: "django_migrations"}, Applied: []string{"contenttypes.0001_initial", "shop.0002_order_total", "auth.0001_initial"}, InApplyOrder: true},
+		},
+		{
+			tool: config.MigrationToolRails,
+			stmts: []string{
+				`CREATE TABLE ar_internal_metadata (key varchar PRIMARY KEY, value varchar)`,
+				`CREATE TABLE schema_migrations (version varchar PRIMARY KEY)`,
+				`INSERT INTO schema_migrations VALUES ('20240102000000'), ('20240101000000')`,
+			},
+			want: Ledger{Table: LedgerTable{Name: "schema_migrations"}, Applied: []string{"20240101000000", "20240102000000"}},
+		},
+		{
+			tool: config.MigrationToolKnex,
+			stmts: []string{
+				`CREATE TABLE knex_migrations (id serial PRIMARY KEY, name varchar(255), batch int, migration_time timestamptz)`,
+				`INSERT INTO knex_migrations (name, batch) VALUES ('20240101_users.js', 1), ('20240102_orders.js', 2)`,
+			},
+			want: Ledger{Table: LedgerTable{Name: "knex_migrations"}, Applied: []string{"20240101_users.js", "20240102_orders.js"}},
+		},
+		{
+			tool: config.MigrationToolSequelize,
+			stmts: []string{
+				`CREATE TABLE "SequelizeMeta" (name varchar(255) PRIMARY KEY)`,
+				`INSERT INTO "SequelizeMeta" VALUES ('20240102-orders.js'), ('20240101-users.js')`,
+			},
+			want: Ledger{Table: LedgerTable{Name: "SequelizeMeta"}, Applied: []string{"20240101-users.js", "20240102-orders.js"}},
+		},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			url, clean, err := pgtest.NewURL()
@@ -225,6 +299,8 @@ func TestLedgerHead(t *testing.T) {
 		{"golang-migrate's current version", Ledger{Through: "20240101120000"}, "20240101120000"},
 		{"a repeatable has no version", Ledger{Applied: []string{"3", RepeatablePrefix + "R__views.sql"}}, "3"},
 		{"only a repeatable", Ledger{Applied: []string{RepeatablePrefix + "R__views.sql"}}, ""},
+		{"keys that do not order: the last applied", Ledger{Applied: []string{"shop.0002_total", "auth.0001_initial"}, InApplyOrder: true}, "auth.0001_initial"},
+		{"keys that do not order, nothing applied", Ledger{InApplyOrder: true}, ""},
 	} {
 		if got := tc.l.Head(); got != tc.want {
 			t.Errorf("%s: Head = %q, want %q", tc.name, got, tc.want)

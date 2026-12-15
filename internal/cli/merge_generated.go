@@ -52,10 +52,11 @@ package cli
 //   - forge.yaml `git: {merge_driver: auto}` restores the old wiring: every
 //     writing command, and not on a --dry-run, writes the driver's command
 //     (ensureGeneratedMergeDriver) when the clone has none that works. With
-//     `git.merge_driver` unset, a clone that already has forge's driver
-//     keeps that wiring too (keepsMergeDriverWired): it relied on writing
-//     commands keeping the driver working, and semver keeps it doing so.
-//     `manual` stops it.
+//     `git.merge_driver` unset, a clone that already has forge's driver is
+//     kept WORKING (keepMergeDriverWorking): it relied on writing commands
+//     for that, and semver keeps it — so its command is rewritten when it
+//     cannot run, and nothing is written while it can. `manual` stops even
+//     that.
 //     Read-only and slot commands never write there. One command serves
 //     every worktree, whatever each pins: the driver hands each merge to the
 //     forge the merged file's project pins (merge_driver_pin.go).
@@ -454,10 +455,11 @@ func newMergeGeneratedCmd() *cobra.Command {
 // wrote is removed here and the shared one applies.
 //
 // It wires only for a project whose forge.yaml says `git: {merge_driver:
-// auto}`, or says nothing in a clone that already has forge's driver
-// (keepsMergeDriverWired). Otherwise it writes no git config and, once per
-// checkout and forge version, says when the clone's driver is missing or
-// unusable (noticeUnwiredMergeDriver; forge#2232).
+// auto}`. One that says nothing, in a clone that already has forge's driver,
+// gets the driver repaired when its command cannot run, and no write while
+// it can (keepMergeDriverWorking). Otherwise it writes no git config and,
+// once per checkout and forge version, says when the clone's driver is
+// missing or unusable (noticeUnwiredMergeDriver; forge#2232).
 //
 // FORGE_NO_MERGE_DRIVER=1 silences both. FORGE_NO_GIT_HOOKS (and
 // FORGE_NO_HOOKS) used to skip the driver as well, and that is how
@@ -474,28 +476,105 @@ func ensureGeneratedMergeDriverTo(w io.Writer, root string) {
 	if os.Getenv(mergeDriverOptOutEnv) != "" {
 		return
 	}
-	if !keepsMergeDriverWired(root, config.ReadGitConfig(root)) {
+	gc := config.ReadGitConfig(root)
+	switch {
+	case gc.AutoMergeDriver():
+		wireGeneratedMergeDriver(w, root, false)
+		return
+	case gc.ManualMergeDriver():
 		noticeUnwiredMergeDriver(w, root)
 		return
 	}
-	wireGeneratedMergeDriver(w, root, false)
+	current := gitTrimmed(root, "config", "--get", "merge."+generatedMergeDriver+".driver")
+	if current == "" {
+		noticeUnwiredMergeDriver(w, root)
+		return
+	}
+	keepMergeDriverWorking(w, root, current)
 }
 
-// keepsMergeDriverWired reports whether a writing command wires and repairs
-// the merge driver in root's clone: forge.yaml says `auto`, or it says
-// nothing and the clone already has forge's driver. The second is what keeps
-// semver: a clone an earlier forge wired (every writing command used to)
-// relied on writing commands keeping it working across pins, and still gets
-// that. Only a clone forge never wired, or a project that says `manual`, is
-// left alone (forge#2232).
-func keepsMergeDriverWired(root string, gc config.GitConfig) bool {
-	switch {
-	case gc.AutoMergeDriver():
-		return true
-	case gc.ManualMergeDriver():
-		return false
+// keepMergeDriverWorking is what a writing command does in a clone that
+// already has forge's driver when forge.yaml sets no git.merge_driver: keep
+// the driver WORKING, and change the clone's shared git config for nothing
+// less. That is what such a clone relied on (an earlier forge wired it, and
+// every writing command kept it working), so semver keeps it; and it is all
+// it gets, because the config is shared by every worktree of the clone.
+// Keeping the driver CURRENT on every pin bump — registering each pin's
+// forge-merge-driver.<identity>.command, routing the file kinds a newer forge
+// added, rewriting a command into a newer shape — wrote to the shared config
+// of reliant's 309 worktrees on every `generate` after a bump, from agents
+// told never to change git config (forge reports 3bc83300, 6f9dd7dd). Those
+// are `auto`'s and `forge merge-driver install`'s.
+//
+// So the driver is rewired only when its command cannot run: it is missing
+// the %P argument a state-file merge needs, or names a forge that is gone
+// (driverCommandUsable). A usable command keeps working without a write: it
+// hands each merge to the forge the project pins (pinnedMerge), finding the
+// pinned forge in the durable-copy directory, which this command fills with
+// itself (primePinnedDriverCopy) — outside the repository, and instead of
+// the per-pin key. What `forge merge-driver install` would still change is
+// said once per checkout and forge version (noticeOutdatedMergeDriver).
+func keepMergeDriverWorking(w io.Writer, root, current string) {
+	if !driverCommandUsable(current) {
+		wireGeneratedMergeDriver(w, root, false)
+		return
 	}
-	return gitTrimmed(root, "config", "--get", "merge."+generatedMergeDriver+".driver") != ""
+	_, _, skewed := mergeDriverPinCheck(root)
+	if !skewed {
+		primePinnedDriverCopy()
+	}
+	noticeOutdatedMergeDriver(w, root, current, skewed)
+}
+
+// primePinnedDriverCopy puts this forge, the project's pin, where a driver
+// of another pin looks for the pinned forge when the clone registers none
+// (installedForge: <cache>/<identity>/forge), so the hand-off finds it
+// rather than `go install`ing it in the middle of a merge. It is a hard link
+// where the filesystem allows one, made once per identity, and it writes no
+// git config. A binary mergeDriverCommand would never name — a test binary,
+// anything under the temp directory, a +dirty build — is not copied, nor a
+// host binary that mounts forge (`reliant`), which is not the `forge` the
+// hand-off runs.
+func primePinnedDriverCopy() {
+	exe, err := mergeDriverExecutable()
+	if err != nil {
+		return
+	}
+	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+		exe = resolved
+	}
+	if filepath.Base(exe) != "forge"+exeSuffix() || forgecompat.DirtyVersion(mergeDriverVersion()) ||
+		(ephemeralExecutable(exe) && !goRunExecutable(exe)) {
+		return
+	}
+	_, _ = durableDriverCopy(exe)
+}
+
+// noticeOutdatedMergeDriver says, once per checkout and forge identity, what
+// `forge merge-driver install` would change in a clone whose driver works
+// but that this forge would wire differently: file kinds the clone's
+// info/attributes does not route yet, and — run by the pinned forge — a
+// command from before the driver resolved a vanished forge at merge time. It
+// changes nothing, and says nothing when there is nothing to say.
+func noticeOutdatedMergeDriver(w io.Writer, root, current string, skewed bool) {
+	oncePerCheckout(root, "outdated", func() {
+		var pending []string
+		if !committedRoutesCover(root) {
+			if file, _, ok := pendingMergeAttributes(root); ok {
+				pending = append(pending, fmt.Sprintf("route the generated and state files this forge merges, which %s does not all route yet", file))
+			}
+		}
+		if !skewed && !driverCommandCurrent(current) {
+			pending = append(pending, "rewrite merge."+generatedMergeDriver+".driver into this forge's shape, which still merges once the forge it names is gone")
+		}
+		if len(pending) == 0 {
+			return
+		}
+		fmt.Fprintf(w, "forge: this clone's merge driver works, so this command left its git config alone (shared by every worktree; forge.yaml sets no git.merge_driver).\n"+
+			"  `%s merge-driver install` would also: %s.\n"+
+			"  Or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it current. Said once per checkout and forge version.\n",
+			cmdutil.Name(), strings.Join(pending, "; "))
+	})
 }
 
 // mergeDriverNoticeDir is where noticeUnwiredMergeDriver records the
@@ -515,6 +594,21 @@ var mergeDriverNoticeDir = func() (string, error) {
 // when it cannot. It changes no git config. A project inside another
 // repository is not checked: the automatic wiring never touched one either.
 func noticeUnwiredMergeDriver(w io.Writer, root string) {
+	oncePerCheckout(root, "", func() {
+		if r := checkMergeDriver(root); len(r.problems) > 0 {
+			fmt.Fprintf(w, "forge: git merges forge's generated files in this clone as plain text: %s.\n"+
+				"  Wire the merge driver once per clone with `%s merge-driver install` (it changes the clone's git config, shared by every worktree),\n"+
+				"  or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.\n",
+				r.problems[0], cmdutil.Name())
+		}
+	})
+}
+
+// oncePerCheckout runs check once per checkout, forge identity and kind of
+// check, recording that it ran in mergeDriverNoticeDir, outside the
+// repository. A project that is not the top of its git work tree is never
+// checked: forge never wires a repository it was merely found inside.
+func oncePerCheckout(root, kind string, check func()) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return
@@ -523,7 +617,11 @@ func noticeUnwiredMergeDriver(w io.Writer, root string) {
 	if err != nil {
 		return
 	}
-	sum := sha256.Sum256([]byte(abs + "\x00" + mergeDriverIdentity()))
+	key := abs + "\x00" + mergeDriverIdentity()
+	if kind != "" {
+		key += "\x00" + kind
+	}
+	sum := sha256.Sum256([]byte(key))
 	stamp := filepath.Join(dir, hex.EncodeToString(sum[:12]))
 	if _, err := os.Stat(stamp); err == nil {
 		return
@@ -532,12 +630,7 @@ func noticeUnwiredMergeDriver(w io.Writer, root string) {
 	if top == "" || !sameDirectory(top, root) {
 		return
 	}
-	if r := checkMergeDriver(root); len(r.problems) > 0 {
-		fmt.Fprintf(w, "forge: git merges forge's generated files in this clone as plain text: %s.\n"+
-			"  Wire the merge driver once per clone with `%s merge-driver install` (it changes the clone's git config, shared by every worktree),\n"+
-			"  or set `git: {merge_driver: auto}` in forge.yaml to have writing commands keep it wired. Said once per checkout and forge version.\n",
-			r.problems[0], cmdutil.Name())
-	}
+	check()
 	if err := os.MkdirAll(dir, 0o755); err == nil {
 		_ = atomicfile.WriteFile(stamp, nil, 0o644)
 	}
@@ -1229,25 +1322,33 @@ var generatedMergePatterns = []string{
 // info/attributes, scoped to root's directory within the repository.
 // Returns the file and whether it changed.
 func writeMergeAttributes(root string) (string, bool) {
-	attrPath, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes").Output()
-	if err != nil {
-		return "", false
-	}
-	prefix, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--show-prefix").Output()
-	if err != nil {
-		return "", false
-	}
-	block := mergeAttributesBlock(strings.TrimSpace(string(prefix)))
-	file := strings.TrimSpace(string(attrPath))
-	existing, _ := os.ReadFile(file)
-	updated := replaceManagedBlock(string(existing), block)
-	if updated == string(existing) {
+	file, updated, pending := pendingMergeAttributes(root)
+	if !pending {
 		return file, false
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return "", false
 	}
 	return file, atomicfile.WriteFile(file, []byte(updated), 0o644) == nil
+}
+
+// pendingMergeAttributes is the clone's info/attributes file, its content
+// with forge's block as this forge renders it, and whether that differs from
+// what the file holds. It writes nothing.
+func pendingMergeAttributes(root string) (file, updated string, pending bool) {
+	attrPath, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes").Output()
+	if err != nil {
+		return "", "", false
+	}
+	prefix, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		return "", "", false
+	}
+	block := mergeAttributesBlock(strings.TrimSpace(string(prefix)))
+	file = strings.TrimSpace(string(attrPath))
+	existing, _ := os.ReadFile(file)
+	updated = replaceManagedBlock(string(existing), block)
+	return file, updated, updated != string(existing)
 }
 
 // mergeAttributesBlock renders the block for a project at prefix (git's

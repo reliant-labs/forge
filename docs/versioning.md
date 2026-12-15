@@ -207,6 +207,9 @@ or a host whose go.mod requires forge at a pseudo-version — is exactly the
 commit it names, and is handed over like any other. (Forge report 86c6fd64: `reliant
 forge generate` in a project pinned to v1.0.4 ran reliant's embedded
 v0.1.47-0.… forge under that tolerance and rewrote hundreds of generated lines.)
+Nor is a local build OLDER than the pin tolerated: a checkout behind the release
+its project pins is a stale binary, and it is handed to the pin like any other
+skew (forge report a54f6ab9: a v1.31.18 build regenerated a v1.32.0 project).
 
 **Finding the pinned forge from outside the project.** The hand-off needs a
 project around the command, so a tool that runs forge from elsewhere — a test

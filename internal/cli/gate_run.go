@@ -37,7 +37,8 @@ package cli
 //	124      --timeout expired (GNU timeout's code); the command was stopped
 //	126      the command could not be started (not executable, bad cwd, …)
 //	127      the command was not found
-//	128+S    the command was killed by signal S
+//	128+S    the command was killed by signal S (POSIX; Windows has no
+//	         signals: a killed process exits with the code it was given)
 //	73       the command ran, but forge could not persist its evidence: the
 //	         document could not be written, or --record could not record it
 //
@@ -142,7 +143,8 @@ EXIT CODES — the command's own, so the CI step fails the way the check does:
   124    --timeout expired; the command was stopped
   126    the command could not be started
   127    the command was not found
-  128+S  the command was killed by signal S
+  128+S  the command was killed by signal S (not on Windows, where a killed
+         process has an exit code, so it reads as that exit)
   73     the command ran, but forge could not persist its evidence (write the
          document, or --record it). It outranks the command's status; the
          message carries that status.`,

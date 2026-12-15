@@ -21,7 +21,12 @@
     "page_views": 5,
     "interactions": 12,
     "errors": 2,
-    "has_replay": true
+    "has_replay": true,
+    "replay_playable": true,
+    "replay_started": "2026-10-22T11:44:10.485Z",
+    "replay_ended": "2026-10-22T11:44:51.485Z",
+    "replay_offset_ms": 4200,
+    "replay_duration_ms": 41000
   },
   "timeline": [
     {

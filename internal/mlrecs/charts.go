@@ -36,8 +36,10 @@ type Chart struct {
 	Note string `json:"note,omitempty"`
 }
 
-// charts is every chart a fix may install. Never KubeRay: Ray is adopt-only
-// by policy.
+// charts is every chart a fix may install. KubeRay is adopt-only by policy:
+// its Install is proposed only by the ray-operator-missing finding (Ray
+// objects nothing reconciles), always commented out, and always with the
+// `reason` the KCL requires of an adopt-only kind (adoptOnly).
 //
 // Verified 2026-11-25 against upstream, each the newest release then:
 //
@@ -46,9 +48,10 @@ type Chart struct {
 //	helm show chart oci://registry.k8s.io/jobset/charts/jobset     0.13.1 (sha256:811c65a9…)
 //	helm show chart oci://ghcr.io/spegel-org/helm-charts/spegel    0.8.2  (sha256:2449e91c…)
 //
-// Kueue and Kubeflow Trainer are the rows of forge's tested-version table
-// (mldiscover.TestedCharts: version, namespace and values), so a proposal
-// installs exactly what the deploy/training skill documents.
+// Kueue, Kubeflow Trainer and KubeRay are the rows of forge's tested-version
+// table (mldiscover.TestedCharts: version, namespace and values), so a
+// proposal installs exactly what the deploy/training and deploy/ray skills
+// document.
 //
 // Moving a pin is a deliberate edit here (or in TestedCharts);
 // TestChartsArePinned fails a chart with no version.
@@ -67,7 +70,12 @@ var charts = []Chart{
 		OCI: "oci://ghcr.io/spegel-org/helm-charts/spegel", Version: "0.8.2",
 		Docs: "https://spegel.dev/docs/getting-started/"},
 	tested(mldiscover.KindKubeflowTrainer, "https://www.kubeflow.org/docs/components/trainer/"),
+	tested(mldiscover.KindKubeRay, "https://docs.ray.io/en/latest/cluster/kubernetes/index.html"),
 }
+
+// adoptOnly are the kinds kcl/ml.k's _ML_ADOPT_ONLY refuses to Install
+// without a `reason`: every Install of one a proposal writes carries one.
+var adoptOnly = map[string]bool{mldiscover.KindKubeRay: true}
 
 // tested is the chart of a tested-version row: an operator with CRDs, so a
 // bootstrap chart.
@@ -76,7 +84,7 @@ func tested(kind, docs string) Chart {
 	if !ok {
 		panic("mlrecs: no tested chart for " + kind)
 	}
-	return Chart{Kind: kind, Name: t.Name, Delivery: DeliveryBootstrap, OCI: t.OCI, Version: t.Version,
+	return Chart{Kind: kind, Name: t.Name, Delivery: DeliveryBootstrap, OCI: t.OCI, Repo: t.Repo, Chart: t.Chart, Version: t.Version,
 		Docs: docs, Namespace: t.Namespace, Values: t.Values, Note: t.Note}
 }
 

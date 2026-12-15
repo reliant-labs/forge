@@ -150,19 +150,52 @@ _manifests = [
   a run until it is deleted. RayServices are serving, not training: they are
   not shown as runs.
 
-## The operator's metrics
+## Metrics
+
+Two `forge.Telemetry` in the env's `Observability.telemetry`: the KubeRay
+operator's, and Ray's own from every Ray node.
 
 ```python
-_telemetry = [forge.Telemetry {
-    service_name = "kuberay", scope = "platform", cluster = "k3d-gpu"
-    namespaces = ["kuberay-system"], selector = {"app.kubernetes.io/name" = "kuberay-operator"}
-    metrics = [forge.MetricsScrape {port = 8080, allow = "kuberay_.*"}]
-}]
+_telemetry = [
+    forge.Telemetry {
+        service_name = "kuberay", scope = "platform", cluster = "k3d-gpu"
+        namespaces = ["kuberay-system"], selector = {"app.kubernetes.io/name" = "kuberay-operator"}
+        metrics = [forge.MetricsScrape {port = 8080, allow = "kuberay_.*"}]
+    }
+    forge.Telemetry {
+        service_name = "ray", scope = "platform", cluster = "k3d-gpu"
+        namespaces = ["ml"], selector = {"ray.io/is-ray-node" = "yes"}   # head and workers
+        metrics = [forge.MetricsScrape {port = 8080, allow = "ray_.*", sample_limit = 20000}]
+    }
+]
 ```
 
-`kuberay_job_execution_duration_seconds`, `kuberay_job_deployment_status`,
-`kuberay_cluster_provisioned_duration_seconds`, `kuberay_cluster_condition_provisioned`
-and the `*_info` series. Add it to the env's `Observability.telemetry`.
+- **The operator** (`kuberay`): `kuberay_job_execution_duration_seconds`
+  (labels `job_deployment_status`, `retry_count`), `kuberay_job_deployment_status`,
+  `kuberay_cluster_provisioned_duration_seconds`,
+  `kuberay_cluster_condition_provisioned` and the `*_info` series, each with
+  the object's `name`, `namespace` and `uid`. Job series appear once a RayJob
+  exists.
+- **Ray's nodes** (`ray`): KubeRay gives every Ray container port 8080
+  (named `metrics`), Ray's metrics export port. Each node exports only its
+  own figures (`ray_node_cpu_utilization`, `ray_node_mem_used`,
+  `ray_object_store_used_memory`, the `ray_tasks` it owns or runs), so the
+  selector takes every node; `{"ray.io/node-type" = "head"}` alone gets the
+  head's node, the cluster's actors and its Serve proxy, not the workers'.
+  Ray Serve adds `ray_serve_num_http_requests_total`,
+  `ray_serve_http_request_latency_ms` and
+  `ray_serve_deployment_replica_healthy`. A busy cluster exports thousands
+  of series per node (`ray_tasks` per worker, state and task name): a scrape
+  over `sample_limit` fails whole (`up` = 0), hence 20000.
+- **Which cluster:** Ray's series name no RayCluster, but the scrape stamps
+  the pod (`pod`; KubeRay names a head `<cluster>-head-<suffix>`) and every
+  series of a cluster carries its `SessionName`, which ties a worker to its
+  head.
+- **What reads it:** a project that declares either gets the built-in **Ray
+  dashboard** (`ray`: clusters, nodes and their CPU, GPU and memory, tasks
+  and actors by state, the object store, RayJobs and RayClusters, Serve
+  requests and latency), and a Ray run in Reliant's Training view shows its
+  cluster's CPU and object store use.
 
 ## What Reliant sees: the inventory
 
@@ -243,5 +276,7 @@ forge's `sdk/python/README.md`, "Ray Train".
 
 ## Not built — do not promise
 
-- Ray's own metrics (the dashboard's Prometheus endpoint) and the Ray
-  dashboard in Reliant.
+- The training-run ledger's checkpoint fence for Ray Train (the SDK records a
+  Ray checkpoint, it does not fence it).
+- GPU Ray metrics (`ray_node_gpus_utilization`, `ray_node_gram_used`): read by
+  the Ray dashboard, never seen on a live GPU node.

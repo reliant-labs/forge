@@ -172,8 +172,9 @@ there, as seen on a live head (each also labelled `Component`, `NodeAddress`,
 
 No metric names the RayCluster: a scraped row carries the pod as the `pod`
 attribute (the head is `<rayCluster>-head-<suffix>`, so it names the cluster
-that served) and the namespace as `k8s.namespace.name`. `deploy/ray`'s metrics
-scrape covers the same head with `allow = "ray_.*"`: declare one of the two.
+that served) and the namespace as `k8s.namespace.name`. `deploy/ray`'s Ray
+scrape (every Ray node, `allow = "ray_.*"`) already covers this head: where
+you declare it, leave this one out, or the head is scraped twice.
 
 ## What Reliant sees: the inventory
 

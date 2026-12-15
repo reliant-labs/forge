@@ -315,6 +315,9 @@ func (r *securityScanRun) sbom(ctx context.Context) {
 		return
 	}
 	rep.Coverage.SBOM = securityreport.SBOMCoverageOf(components, "syft "+version)
+	if note := securityreport.UnlockedDenoImports(abs); note != "" {
+		rep.Notes = append(rep.Notes, note)
+	}
 
 	if skip[securityScanVulns] {
 		rep.Coverage.Vulnerabilities = securityreport.ScannerCoverage{Status: securityreport.StatusSkipped, Reason: "--skip"}

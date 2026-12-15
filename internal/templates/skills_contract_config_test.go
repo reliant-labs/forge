@@ -21,7 +21,7 @@ func TestContractSkillsDoNotRecommendRemovedSettings(t *testing.T) {
 			t.Fatalf("removed-setting matcher misses recommendation: %s", recommendation)
 		}
 	}
-	for _, name := range []string{"contracts", "migration", "migration-cli", "migration-service"} {
+	for _, name := range []string{"contracts", "migration/port-go", "migration-cli", "migration-service"} {
 		path := "forge/" + name + "/SKILL.md"
 		if bad := removed.FindString(skills[path]); bad != "" {
 			t.Errorf("%s recommends a removed setting: %s", path, bad)

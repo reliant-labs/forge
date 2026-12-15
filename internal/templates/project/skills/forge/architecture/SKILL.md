@@ -160,7 +160,7 @@ Regenerated (changes overwritten): `gen/`, every `*_gen.go`, `internal/db/<entit
 
 ## Naming conventions
 
-Forge spans four ecosystems (Go, proto, TS, KCL) with different idiomatic casings; one identifier often appears in three forms. `forge scaffold` / `forge generate` translate, but write the right form by hand. **This table is the canonical reference — naming-adjacent skills (`services`, `migration`, `proto`, `proto-split`, `frontend`, `api`, `service-layer`) link back here.**
+Forge spans four ecosystems (Go, proto, TS, KCL) with different idiomatic casings; one identifier often appears in three forms. `forge scaffold` / `forge generate` translate, but write the right form by hand. **This table is canonical — naming-adjacent skills (`services`, `migration/port-go`, `proto`, `proto-split`, `frontend`, `api`, `service-layer`) link back here.**
 
 | Where | Form | Example |
 |---|---|---|

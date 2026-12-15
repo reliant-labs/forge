@@ -448,7 +448,7 @@ pins it:
 
 ## See also
 
-- `migration` — the top-level skill for porting a non-forge project
+- `migration/port-go` — porting a non-forge Go project onto forge (formerly `migration`)
   *into* forge in the first place. This skill is for upgrading an
   already-forge project.
 

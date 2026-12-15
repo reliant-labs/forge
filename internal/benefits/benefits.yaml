@@ -289,7 +289,7 @@ benefits:
       - path: internal/cli/new_app_test.go
       - command: project migrate import
       - skill: adopt
-      - skill: migration
+      - skill: migration/port-go
       - skill: migration-service
       - skill: migration-cli
       - skill: migration-upgrade

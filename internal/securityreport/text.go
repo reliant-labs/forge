@@ -8,7 +8,9 @@ import (
 )
 
 // WriteText prints the report for a person: what each scanner covered, then
-// each finding with its first suggested fix, then the verdict.
+// each finding with its suggested fixes (the first as "fix:", each
+// alternative as "or:" — a secret's is how to mark a false positive), then
+// the verdict.
 func WriteText(w io.Writer, r *Report) {
 	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
 	p("Security scan of %s\n\n", r.Dir)
@@ -55,12 +57,15 @@ func WriteText(w io.Writer, r *Report) {
 			if len(f.Locations) > 0 && f.Kind != KindSecret {
 				p("        %s\n", strings.Join(f.Locations, ", "))
 			}
-			if len(f.Suggested) > 0 {
-				s := f.Suggested[0]
+			for i, s := range f.Suggested {
+				label := "fix:"
+				if i > 0 {
+					label = " or:"
+				}
 				if s.Command != "" {
-					p("        fix: %s\n", s.Command)
+					p("        %s %s\n", label, s.Command)
 				} else {
-					p("        fix: %s\n", s.Text)
+					p("        %s %s\n", label, s.Text)
 				}
 			}
 		}

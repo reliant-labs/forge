@@ -31,7 +31,7 @@ it prints. Load a skill only when a row names one.
 | An app with its own Dockerfile, any language | ` + "`forge env deploy prod --claimable`" + ` |
 | A forge project (forge.yaml) | ` + "`forge env deploy prod --claimable`" + `, or without the flag when signed in |
 | Next.js with server actions, middleware or API routes | ` + "`forge skill load frontend/serving`" + ` |
-| A Go module with no Dockerfile | ` + "`forge skill load migration`" + ` |
+| A Go module with no Dockerfile | ` + "`forge skill load migration/port-go`" + ` |
 | Code forge will not build, any language (a mobile app, Supabase functions, a service shipped elsewhere) | ` + "`forge project new --in-place --kind observe`" + ` (monitoring, recorded deploys); ` + "`--kind any`" + ` declares every app of a polyglot repo; ` + "`forge skill load adopt`" + ` |
 | A legacy app in legacy/, with new Go services beside it | ` + "`forge project new --in-place --beside legacy`" + ` |
 

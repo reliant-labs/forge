@@ -29,7 +29,7 @@ and a team that only wants deploy markers starts at rung 1.
 | **2 Gate & drive** | forge builds, cuts and promotes; your Helm, Fly, Cloud Run, ECS, Argo or script deploys the frozen digest; `env verify` proves parity first; promotions refused without staging's PASS, your CI's checks, or a clean `vuln_gate` | `forge env verify prod` | `deploy/external`, `deploy/delivery-policy` |
 | **3 Host** | Reliant Cloud from the app's own Dockerfile: envs, build once and promote by digest, managed Postgres, secrets | `forge project new --in-place --kind app --dry-run` | `adopt/deploy`, `deploy/hosting` |
 | **4 Grow beside** | new code forge-native (generated API, ORM, typed hooks) in the same envs, releases and dashboards as the legacy app | `forge project new <name> --service <entity>` | `adopt/strangler` |
-| **5 Native** | the old code ported, one service per PR, only where it pays | `forge project new --in-place --kind service` (a Go server) | `migration`, `greenfield` |
+| **5 Native** | the old code ported, one service per PR, only where it pays | `forge project new --in-place --kind service` (a Go server) | `migration/port-go`, `greenfield` |
 
 `adopt/deploy`'s tiers are the same journey seen from rung 3: its Tier 1
 (Ship it) is rung 3, Tier 2 (See it) is rung 0 for an app forge hosts, Tier 3
@@ -47,7 +47,7 @@ ladder from outside in; use the tiers once forge hosts the app.
 | batch, scheduled, pipeline, simulation or ML jobs | `adopt/data-ml-jobs` |
 | any other server with a Dockerfile | `adopt/deploy` |
 | a Vite or Next.js app with no server | `deploy/static-site` |
-| a Go server | `migration` |
+| a Go server | `migration/port-go` |
 | several repositories | `deploy/polyrepo` |
 
 Survey first (`adopt`, Survey) and run `forge project benefits`: it lists

@@ -53,6 +53,7 @@ def checkpoint_span(run: Any, op: str, path: Any, step: Optional[int] = None, ti
     0, the ``ml.checkpoint.step`` gauge."""
     name = A.SPAN_CHECKPOINT_SAVE if op == "save" else A.SPAN_CHECKPOINT_LOAD
     extra = {} if step is None else {A.ML_CHECKPOINT_STEP: int(step)}
+    run.heartbeat()
     start = time.perf_counter()
     with run._tracer.start_as_current_span(name, attributes=run._span_attrs(extra)) as span:
         yield span
@@ -62,6 +63,7 @@ def checkpoint_span(run: Any, op: str, path: Any, step: Optional[int] = None, ti
         if op == "save":
             span.set_attribute(A.ML_CHECKPOINT_PUBLISHED, True)
             span.set_attribute(A.ML_CHECKPOINT_FENCED, False)
+    run.heartbeat()
     inst = run._instruments
     pa = run._point_attrs({A.ML_CHECKPOINT_OP: op})
     if timed:

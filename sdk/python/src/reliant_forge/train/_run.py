@@ -3,14 +3,18 @@ process-group init and checkpoints, tagged with run, attempt and rank."""
 
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import sys
 import time
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple, Union
+
+from opentelemetry.metrics import Observation
 
 from . import _attrs as A
+from . import _heartbeat
 from ._checkpoint import CheckpointStore, skip_data_range
 from ._dump import ATTR_DUMP_FILES, ATTR_DUMP_REQUEST, EVENT_DUMP, Dump, DumpWatcher
 from ._dump import config_from_env as dump_config
@@ -19,6 +23,8 @@ from ._identity import Identity, resolve
 from ._setup import Instruments, Providers, emit_log, resolve_providers
 
 _SCOPE = "reliant_forge.train"
+
+_log = logging.getLogger("reliant_forge.train")
 
 
 def _version() -> str:
@@ -62,6 +68,14 @@ class Run:
         self._started = time.monotonic()
         self._productive = 0.0
         self._closed = False
+        # The heartbeat (_heartbeat.py): the Unix time of the last beat,
+        # observed per rank at every export.
+        self._beat = time.time()
+        self._beat_attrs = self._point_attrs({A.ML_RANK: identity.rank})
+        _heartbeat.register(self._meter, self)
+        # Called as each step ends, before its points are recorded: what a
+        # comm hook measured during the step (torch.time_ddp_comm).
+        self._step_end_hooks: List[Callable[[], None]] = []
         self._checkpoint_root = checkpoint_root
         self._on_stale = on_stale
         # Resolved now, so a bad FORGE_ML_LEDGER fails init, not a save.
@@ -112,6 +126,7 @@ class Run:
         if first:
             self._first_step = step
         traced = first or step % self.step_span_every == 0
+        self._beat = time.time()
         start = time.perf_counter()
         try:
             if traced:
@@ -123,7 +138,13 @@ class Run:
                 yield
         finally:
             dur = time.perf_counter() - start
+            self._beat = time.time()
             self._productive += dur
+            for hook in self._step_end_hooks:
+                try:
+                    hook()
+                except Exception:  # pragma: no cover - telemetry never fails a step
+                    _log.warning("reliant_forge.train: a step-end hook failed", exc_info=True)
             inst = self._instruments
             inst.step_duration.record(dur, self._point_attrs())
             inst.rank_step_duration.record(dur, self._point_attrs({A.ML_RANK: self.identity.rank}))
@@ -138,18 +159,53 @@ class Run:
 
     @contextmanager
     def phase(self, name: str) -> Iterator[None]:
-        """Time one phase of a step: ``ml.train.step.duration{ml.step.phase}``.
-        ``name`` is one of data_wait, forward, backward, optimizer,
-        comm_exposed, checkpoint, eval, other."""
+        """Time one phase of a step: ``ml.train.step.duration{ml.step.phase}``,
+        and for data_wait and comm_exposed also
+        ``ml.train.rank.step.duration{ml.rank, ml.step.phase}``. ``name`` is
+        one of data_wait, forward, backward, optimizer, comm_exposed,
+        checkpoint, eval, other. Time a collective the rank waits on
+        (``dist.all_reduce``, a barrier) as comm_exposed: the control plane
+        judges a straggler by each rank's step time less it. Entering and
+        leaving a phase beat the heartbeat."""
         if name not in A.PHASES:
             raise ValueError(f"unknown ml.step.phase {name!r}; one of {sorted(A.PHASES)}")
+        self._beat = time.time()
         start = time.perf_counter()
         try:
             yield
         finally:
-            self._instruments.step_duration.record(
-                time.perf_counter() - start, self._point_attrs({A.ML_STEP_PHASE: name})
+            self._beat = time.time()
+            self._record_phase(name, time.perf_counter() - start)
+
+    def record_phase(self, name: str, seconds: float) -> None:
+        """Record a phase timed elsewhere (a framework callback, a comm hook)
+        exactly as ``run.phase(name)`` records one it timed. It also beats the
+        heartbeat."""
+        if name not in A.PHASES:
+            raise ValueError(f"unknown ml.step.phase {name!r}; one of {sorted(A.PHASES)}")
+        self._beat = time.time()
+        self._record_phase(name, float(seconds))
+
+    def _record_phase(self, name: str, seconds: float) -> None:
+        inst = self._instruments
+        inst.step_duration.record(seconds, self._point_attrs({A.ML_STEP_PHASE: name}))
+        if name in A.RANK_PHASES:
+            inst.rank_step_duration.record(
+                seconds, self._point_attrs({A.ML_RANK: self.identity.rank, A.ML_STEP_PHASE: name})
             )
+
+    def heartbeat(self) -> None:
+        """Beat this rank's heartbeat (``ml.train.heartbeat``) now. Steps,
+        phases and checkpoint stages beat on their own; call this inside
+        anything that can run longer than the hang threshold without one (a
+        long evaluation loop, data preparation between steps), or the control
+        plane reads the rank as hung. Costs one ``time.time()``."""
+        self._beat = time.time()
+
+    def _heartbeat_observations(self) -> List[Observation]:
+        if self._closed:
+            return []
+        return [Observation(self._beat, self._beat_attrs)]
 
     def log(self, step: int, scalars: Optional[Mapping[str, float]] = None, /, **kw: float) -> None:
         """Record step-keyed scalars (``loss``, ``grad_norm``, ``lr``, …) as one

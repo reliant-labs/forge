@@ -144,12 +144,24 @@ class Instruments:
             name, unit = spec
             return factory(name, unit=unit, description=desc)
 
+        def step_histogram(spec, desc):
+            name, unit = spec
+            try:
+                return meter.create_histogram(
+                    name, unit=unit, description=desc, explicit_bucket_boundaries_advisory=A.STEP_BUCKETS
+                )
+            except TypeError:  # pragma: no cover - a meter without the advisory
+                return meter.create_histogram(name, unit=unit, description=desc)
+
         self.step = mk(meter.create_gauge, A.METRIC_STEP, "The step this rank last finished.")
         self.steps_total = mk(meter.create_gauge, A.METRIC_STEPS_TOTAL, "The run's planned total steps.")
-        self.step_duration = mk(
-            meter.create_histogram, A.METRIC_STEP_DURATION, "Step time; by ml.step.phase, or the whole step without it."
+        self.step_duration = step_histogram(
+            A.METRIC_STEP_DURATION, "Step time; by ml.step.phase, or the whole step without it."
         )
-        self.rank_step_duration = mk(meter.create_histogram, A.METRIC_RANK_STEP_DURATION, "Whole-step time per rank.")
+        self.rank_step_duration = step_histogram(
+            A.METRIC_RANK_STEP_DURATION,
+            "Step time per rank: the whole step without ml.step.phase, data_wait and comm_exposed with it.",
+        )
         self.tokens = mk(meter.create_counter, A.METRIC_TOKENS, "Tokens processed.")
         self.samples = mk(meter.create_counter, A.METRIC_SAMPLES, "Samples processed.")
         self.ckpt_duration = mk(

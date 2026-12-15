@@ -84,12 +84,13 @@ CONTRACT_METRICS = {
     "ml.train.step": ("{step}", "Gauge", {"ml.rank"}),
     "ml.train.steps.total": ("{step}", "Gauge", set()),
     "ml.train.step.duration": ("s", "Histogram", {"ml.step.phase"}),  # and the whole step with none
-    "ml.train.rank.step.duration": ("s", "Histogram", {"ml.rank"}),
+    "ml.train.rank.step.duration": ("s", "Histogram", {"ml.rank"}),  # and data_wait, comm_exposed with ml.step.phase
     "ml.train.tokens": ("{token}", "Sum", set()),
     "ml.train.samples": ("{sample}", "Sum", set()),
     "ml.checkpoint.duration": ("s", "Histogram", {"ml.checkpoint.op"}),
     "ml.checkpoint.bytes": ("By", "Sum", {"ml.checkpoint.op"}),
     "ml.checkpoint.step": ("{step}", "Gauge", set()),
+    "ml.train.heartbeat": ("s", "Gauge", {"ml.rank"}),
 }
 
 RUN_ATTRS = {"ml.run.id", "ml.attempt", "ml.world_size"}
@@ -123,6 +124,8 @@ def test_every_contract_instrument(tel, tmp_path):
             assert RUN_ATTRS <= set(p.attributes), name
             if name == "ml.train.step.duration":
                 assert extra in (set(), {"ml.step.phase"}), extra
+            elif name == "ml.train.rank.step.duration":
+                assert extra in ({"ml.rank"}, {"ml.rank", "ml.step.phase"}), extra
             else:
                 assert extra == keys, (name, extra)
     phases = {p.attributes.get("ml.step.phase") for p in tel.points("ml.train.step.duration")}

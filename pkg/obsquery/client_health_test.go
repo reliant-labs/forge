@@ -145,6 +145,22 @@ func TestMergeClientExitsOrdersByChronology(t *testing.T) {
 			},
 			want: []string{"413", "412." + otaA, "412"},
 		},
+		// Session telemetry reports service.version 1.4.0+412; MetricKit
+		// reports the marketing version alone, 1.4.0. The marketing
+		// versions are equal, so the builds decide: 413 is newer, however
+		// early it was first seen.
+		"a MetricKit-only build of the same marketing version": {
+			builds: []ClientBuild{{Build: "412", Version: "1.4.0+412", FirstSeen: day.AddDate(0, 0, -1)}},
+			exits:  []ClientExits{{Build: "413", Version: "1.4.0", Exits: 5, FirstSeen: day.AddDate(0, 0, -5)}},
+			want:   []string{"413", "412"},
+		},
+		// No app.build: the build is the service.version, its number the
+		// part after '+'.
+		"a build named by its service.version": {
+			builds: []ClientBuild{{Build: "1.4.0+414", Version: "1.4.0+414", FirstSeen: day.AddDate(0, 0, -6)}},
+			exits:  []ClientExits{{Build: "413", Version: "1.4.0", Exits: 5, FirstSeen: day}},
+			want:   []string{"1.4.0+414", "413"},
+		},
 		// A session build and a MetricKit-only one: the numbers decide.
 		"sessions and MetricKit": {
 			builds: []ClientBuild{{Build: "9", Version: "2.0", FirstSeen: day.AddDate(0, 0, -4)}},

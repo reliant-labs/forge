@@ -58,9 +58,40 @@ func TestObsCheckClientJudgesTheOTAUpdate(t *testing.T) {
 	}
 }
 
+// With no --build the newest build is judged: MetricKit-only 413 (version
+// 1.4.0, as MetricKit names it), not session build 412 of the same marketing
+// version (1.4.0+412, as the app's own telemetry names it), and 412 is what
+// it is compared with.
+func TestObsCheckClientJudgesTheMetricKitBuild(t *testing.T) {
+	sessions := `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},
+{"name":"sessions","numeric":true},{"name":"crashed_sessions","numeric":true},{"name":"users","numeric":true},
+{"name":"crashed_users","numeric":true},{"name":"crashes","numeric":true},{"name":"errors","numeric":true},
+{"name":"first_seen","type":"DateTime64(9)"},{"name":"last_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"412","version":"1.4.0+412","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[5000,10,0,0,10,0]}]}`
+	exits := `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},{"name":"exits","numeric":true},
+{"name":"crash_exits","numeric":true},{"name":"payloads","numeric":true},{"name":"first_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"413","version":"1.4.0","first_seen":"2026-10-19 02:00:00.000000000"},"values":[2000,60,140]}]}`
+	out, _, err := runClientCheckExits(t, sessions, exits, declaredApps, "prod", "--client", "corewake-ios", "--json")
+	if exitCodeForError(err) != 1 {
+		t.Fatalf("413's 97%% crash-free exits fail: exit %d (%v)\n%s", exitCodeForError(err), err, out)
+	}
+	c := decode(t, out)["client"].(map[string]any)
+	build, _ := c["build"].(map[string]any)
+	previous, _ := c["previous"].(map[string]any)
+	if build["build"] != "413" || previous["build"] != "412" {
+		t.Errorf("judged %v against %v, want 413 against 412", build["build"], previous["build"])
+	}
+}
+
 func runClientCheck(t *testing.T, reply string, apps []obsbackend.ClientApp, args ...string) (string, *trafficCaller, error) {
 	t.Helper()
-	tc := &trafficCaller{answers: map[string]string{"crashed_sessions": reply, "AS crash_exits": `{"sqlColumns":[],"rows":[]}`}}
+	return runClientCheckExits(t, reply, `{"sqlColumns":[],"rows":[]}`, apps, args...)
+}
+
+// runClientCheckExits is runClientCheck with a ClientExitsSQL answer.
+func runClientCheckExits(t *testing.T, reply, exits string, apps []obsbackend.ClientApp, args ...string) (string, *trafficCaller, error) {
+	t.Helper()
+	tc := &trafficCaller{answers: map[string]string{"crashed_sessions": reply, "AS crash_exits": exits}}
 	old := obsDepsOverride
 	t.Cleanup(func() { obsDepsOverride = old })
 	facts := issuesCloudFacts()

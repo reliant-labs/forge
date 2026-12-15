@@ -48,6 +48,39 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	if want := []string{"10", "9", "412", "411", "1.3.9", "410", "300." + otaA, "300." + otaB, "300", "dev-a1", "dev-z9"}; strings.Join(order, " ") != strings.Join(want, " ") {
 		t.Fatalf("order = %v, want %v\n%+v", order, want, got.Builds)
 	}
+	// Another app whose telemetry names service.version 1.4.0+<build>, and
+	// MetricKit 1.4.0: 413 (MetricKit-only until its sessions at the end of
+	// the range) is newer than session build 412,
+	// and session build 414 (app.build unset) newer than both; each
+	// statement orders its own rows so, and limits keep the newest.
+	mixed, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios2"})
+	if err != nil || len(mixed.Builds) != 3 || mixed.Builds[0].Build != "1.4.0+414" || mixed.Builds[1].Build != "413" || mixed.Builds[2].Build != "412" {
+		t.Errorf("ios2 = %+v (%v), want 1.4.0+414, 413, 412", mixed.Builds, err)
+	}
+	// The sessions statement orders the two version spellings the same way.
+	ios2 := n
+	ios2.Services = []string{"ios2"}
+	raw, err := l.Query(context.Background(), obsbackend.QueryRequest{Narrow: ios2, SQL: obsquery.ClientBuildsSQL(), Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawOrder []string
+	for _, r := range raw.Rows {
+		rawOrder = append(rawOrder, fmt.Sprint(r[0]))
+	}
+	if strings.Join(rawOrder, " ") != "1.4.0+414 413 412" {
+		t.Errorf("ios2 sessions statement order = %v, want 1.4.0+414 413 412", rawOrder)
+	}
+	withoutLatest := n
+	withoutLatest.Range.To = now.Add(-28 * time.Minute) // before 1.4.0+414
+	one, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: withoutLatest, App: "ios2", Limit: 1})
+	if err != nil || len(one.Builds) != 1 || one.Builds[0].Build != "413" {
+		t.Errorf("ios2 limit 1 = %+v (%v), want 413", one.Builds, err)
+	}
+	two, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios2", Limit: 2})
+	if err != nil || len(two.Builds) != 2 || two.Builds[0].Build != "1.4.0+414" || two.Builds[1].Build != "413" {
+		t.Errorf("ios2 limit 2 = %+v (%v), want 1.4.0+414 and 413", two.Builds, err)
+	}
 	// The statements order their rows the same way, so a limit keeps the
 	// newest builds: each statement's own rows, before any merge.
 	scoped := n
@@ -207,6 +240,16 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, 
 		// Over-the-air updates of 300, otaB first, then otaA.
 		rnBuild(28, "300."+otaB, "rn3", 9, "'event.name','session.start'"),
 		rnBuild(29, "300."+otaA, "rn4", 9, "'event.name','session.start'"),
+		// App ios2: session build 412 (service.version 1.4.0+412), a later
+		// session build 414 with no app.build, and MetricKit-only 413.
+		span(30, "ios2", "dev", "1.4.0+412", "412", "GET /v1/workouts", sess("m1", "j1")),
+		span(34, "ios2", "dev", "1.4.0+414", "", "GET /v1/workouts", sess("m2", "j2")),
+		// 413's own sessions name the version as MetricKit does, 1.4.0.
+		span(35, "ios2", "dev", "1.4.0", "413", "GET /v1/workouts", sess("m3", "j3")),
+		spanAt(daysAgo(3), 32, "ios2", "dev", "1.4.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','413','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		span(31, "ios2", "dev", "1.4.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','413','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
 		// Out of scope: another service, another env.
 		log(14, "api", "dev", "1.4.0", "412", 0, "device.crash", sess("z", "iz")+",'exception.type','X'"),
 		log(15, "ios", "prod", "1.4.0", "412", 0, "device.crash", sess("y", "iy")+",'exception.type','X'"),

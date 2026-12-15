@@ -114,10 +114,11 @@ by its **adoption** over `--window` (default 7d): its crash-free sessions
 (and, on iOS, MetricKit's crash-free exits) and users against the app's
 `release_health = forge.ClientAppReleaseHealth {...}` (crash-free sessions
 0.99 by default) and against the previous build (at most one point lower),
-each of sessions and MetricKit exits on its own. Builds are ordered by version,
-then build, compared as numbers: each identifier's leading digits joined by `.`
-or `+` (`CFBundleShortVersionString`/`CFBundleVersion`,
-`versionName`/`versionCode`, `2.4.0+412`). An OTA update's id after a `.`
+each of sessions and MetricKit exits on its own. Builds are ordered by marketing
+version (the version before any `+`, so `2.4.0+412` and MetricKit's `2.4.0`
+match), then build (`app.build`, else the part after `+`), compared as
+numbers (`CFBundleShortVersionString`/`CFBundleVersion`,
+`versionName`/`versionCode`). An OTA update's id after a `.`
 (`2.4.0+412.<update id>`) makes it newer than build 412 and older than 413;
 updates of one build, and identifiers with no number, are ordered by when each
 was first seen (up to 90 days back, whatever `--window`). With no `--build`,

@@ -24,21 +24,23 @@ package obsquery
 // else service.version. Symbolication is not part of this: a crash counts
 // whatever its stack.
 //
-// Builds are ordered newest first (CompareClientBuilds). Each identifier
-// (version, build) has a number: its leading dotted-number prefix, digit runs
-// joined by '.' or '+' up to a '.', a '+' or the end (CFBundleShortVersionString
-// and CFBundleVersion, versionName and versionCode, 1.4.0+412), and the rest is
-// its suffix (an over-the-air update's id: 412.<update id>,
-// 1.4.0+412.<update id>). When both builds' version and build have numbers,
-// they decide: version, then build (412 after 411, 10 after 9, 1.4.10 after
-// 1.4.9), however each build's telemetry came and went. Of equal numbers, a
-// bare binary is older than its updates. Only then, or for identifiers with no
-// number, does when each was first seen decide (an update id carries no
-// order): its first record in the ClientChronologyDays before the range's end,
-// not in the range, so an old build still in use does not read as newer
-// because its first record in the range came later. First sightings cannot
-// order builds older than the retained data, which is why the numbers come
-// first. A numbered build is newer than an unnumbered one.
+// Builds are ordered newest first (CompareClientBuilds). A build's key is its
+// marketing version (the version's part before '+': session telemetry names
+// it 1.4.0+412, MetricKit 1.4.0) and its build (app.build or MetricKit's
+// app_build_version, else the service.version's part after '+'). Each has a
+// number: its leading dotted-number prefix, digit runs joined by '.' or '+' up
+// to a '.', a '+' or the end (CFBundleShortVersionString and CFBundleVersion,
+// versionName and versionCode), and the rest is its suffix (an over-the-air
+// update's id: 412.<update id>). When both builds' marketing version and build
+// have numbers, they decide: marketing version, then build (412 after 411, 10
+// after 9, 1.4.10 after 1.4.9), however each build's telemetry came and went.
+// Of equal numbers, a bare binary is older than its updates. Only then, or for
+// identifiers with no number, does when each was first seen decide (an update
+// id carries no order): its first record in the ClientChronologyDays before the
+// range's end, not in the range, so an old build still in use does not read as
+// newer because its first record in the range came later. First sightings
+// cannot order builds older than the retained data, which is why the numbers
+// come first. A numbered build is newer than an unnumbered one.
 
 import (
 	"cmp"
@@ -46,6 +48,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -127,13 +130,18 @@ func clientNumbersSQL(expr string) string {
 // clientChronologyOrder is CompareClientBuilds as an ORDER BY, newest first,
 // over the build, version and first_seen columns.
 var clientChronologyOrder = func() string {
-	number := func(col string) string { return "extract(" + col + ", '" + clientNumberRE + "')" }
-	numbered := "(" + number("version") + " != '' AND " + number("build") + " != '')"
-	nums := func(col string) string {
-		return "if(" + numbered + ", " + clientNumbersSQL(number(col)) + ", emptyArrayUInt64())"
+	// clientKey's parts: the marketing version before the version's '+',
+	// the build after the build's '+' (all of it when it has none).
+	plus := func(col string) string { return "position(" + col + ", '+')" }
+	marketing := "if(" + plus("version") + " > 0, substring(version, 1, " + plus("version") + " - 1), version)"
+	build := "if(" + plus("build") + " > 0, substring(build, " + plus("build") + " + 1), build)"
+	number := func(expr string) string { return "extract(" + expr + ", '" + clientNumberRE + "')" }
+	numbered := "(" + number(marketing) + " != '' AND " + number(build) + " != '')"
+	nums := func(expr string) string {
+		return "if(" + numbered + ", " + clientNumbersSQL(number(expr)) + ", emptyArrayUInt64())"
 	}
-	suffixed := "(" + numbered + " AND (" + number("version") + " != version OR " + number("build") + " != build))"
-	return numbered + " DESC, " + nums("version") + " DESC, " + nums("build") + " DESC, " + suffixed + " DESC, first_seen DESC, build DESC"
+	suffixed := "(" + numbered + " AND (" + number(marketing) + " != " + marketing + " OR " + number(build) + " != " + build + "))"
+	return numbered + " DESC, " + nums(marketing) + " DESC, " + nums(build) + " DESC, " + suffixed + " DESC, first_seen DESC, build DESC"
 }()
 
 // ClientBuildsColumns names ClientBuildsSQL's select list, in order.
@@ -373,30 +381,55 @@ func MergeClientExits(builds []ClientBuild, exits []ClientExits) []ClientBuild {
 }
 
 // CompareClientBuilds orders two builds of an app, negative when a is older
-// than b. The keys, in order: a build whose version and build both have a
-// number (clientNumberRE) is newer than one whose do not; between two
-// numbered builds, the version's numbers, then the build's (10 after 9,
-// 1.4.10 after 1.4.9), then a bare binary before its over-the-air updates
-// (a suffix after the number); then when each was first seen; then the
-// build's text. ClientBuildsSQL and ClientExitsSQL order their rows the same
-// way, so a limit keeps the newest.
+// than b, by clientKey: a build whose marketing version and build both have
+// a number (clientNumberRE) is newer than one whose do not; between two
+// numbered builds, the marketing version's numbers, then the build's (10
+// after 9, 1.4.10 after 1.4.9), then a bare binary before its over-the-air
+// updates (a suffix after the number); then when each was first seen; then
+// the build's text. ClientBuildsSQL and ClientExitsSQL order their rows the
+// same way, so a limit keeps the newest.
 func CompareClientBuilds(a, b ClientBuild) int {
-	av, ab, bv, bb := clientNumber(a.Version), clientNumber(a.Build), clientNumber(b.Version), clientNumber(b.Build)
-	an, bn := av != "" && ab != "", bv != "" && bb != ""
+	ak, bk := clientKeyOf(a), clientKeyOf(b)
 	byNumbers := 0
-	if an && bn {
+	if ak.numbered() && bk.numbered() {
 		byNumbers = cmp.Or(
-			slices.Compare(clientNumbers(av), clientNumbers(bv)),
-			slices.Compare(clientNumbers(ab), clientNumbers(bb)),
-			compareBool(av != a.Version || ab != a.Build, bv != b.Version || bb != b.Build),
+			slices.Compare(clientNumbers(ak.marketingNumber), clientNumbers(bk.marketingNumber)),
+			slices.Compare(clientNumbers(ak.buildNumber), clientNumbers(bk.buildNumber)),
+			compareBool(ak.suffixed(), bk.suffixed()),
 		)
 	}
 	return cmp.Or(
-		compareBool(an, bn),
+		compareBool(ak.numbered(), bk.numbered()),
 		byNumbers,
 		a.FirstSeen.Compare(b.FirstSeen),
 		cmp.Compare(a.Build, b.Build),
 	)
+}
+
+// clientKey is what a build is ordered by. Session telemetry names the
+// version 1.4.0+412 (the recipes' service.version) where MetricKit names it
+// 1.4.0, so the marketing version is the version's part before '+'; the
+// build is app.build (MetricKit's app_build_version), or, when that is
+// unset and the build is the service.version, its part after '+'.
+type clientKey struct {
+	marketing, marketingNumber string
+	build, buildNumber         string
+}
+
+func clientKeyOf(b ClientBuild) clientKey {
+	marketing, _, _ := strings.Cut(b.Version, "+")
+	build := b.Build
+	if _, after, ok := strings.Cut(build, "+"); ok {
+		build = after
+	}
+	return clientKey{marketing: marketing, marketingNumber: clientNumber(marketing), build: build, buildNumber: clientNumber(build)}
+}
+
+func (k clientKey) numbered() bool { return k.marketingNumber != "" && k.buildNumber != "" }
+
+// suffixed: something follows a number, an over-the-air update's id.
+func (k clientKey) suffixed() bool {
+	return k.marketingNumber != k.marketing || k.buildNumber != k.build
 }
 
 func compareBool(a, b bool) int {

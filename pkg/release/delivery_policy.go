@@ -81,8 +81,9 @@ type ShapeDeliveryPolicy struct {
 	ApprovalHook *ShapeApprovalHook `json:"approval_hook,omitempty"`
 	// LicenseGate is forge.LicensePolicy: the licenses what a release ships
 	// may carry (license_gate.go). Nil is no gate, and how a policy that
-	// declares none encodes. forge judges it at a self-hosted promote; it is
-	// the bundle feature [BundleFeatureLicenseGate].
+	// declares none encodes. forge judges it at a self-hosted promote, and a
+	// control plane that advertises [CapabilityEnforcesLicenseGate] at its
+	// own; it is the bundle feature [BundleFeatureLicenseGate].
 	LicenseGate *ShapeLicenseGate `json:"license_gate,omitempty"`
 }
 

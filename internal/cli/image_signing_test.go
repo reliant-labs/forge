@@ -24,6 +24,64 @@ type fakeImageSigner struct {
 	signErr    error
 	verify     map[string]error // image → verdict; absent verifies
 	subject    string
+	// provenance answers VerifyProvenance per image: an error, or a
+	// statement; absent, the statement signingRelease's cut attests.
+	provenanceErr        map[string]error
+	provenance           map[string]imagesign.Provenance
+	provenanceCandidates map[string][]imagesign.Provenance
+	provenanced          []string
+	attested             map[string][]byte // image → the predicate Sign attested
+}
+
+func (f *fakeImageSigner) VerifyProvenance(_ context.Context, image string, _ imagesign.Policy) ([]imagesign.Provenance, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.provenanced = append(f.provenanced, image)
+	if err := f.provenanceErr[image]; err != nil {
+		return nil, err
+	}
+	if ps, ok := f.provenanceCandidates[image]; ok {
+		return ps, nil
+	}
+	if p, ok := f.provenance[image]; ok {
+		return []imagesign.Provenance{p}, nil
+	}
+	if pred, ok := f.attested[image]; ok {
+		_, digest, _ := strings.Cut(image, "@")
+		p, err := imagesign.ProvenanceOf(digest, pred)
+		return []imagesign.Provenance{p}, err
+	}
+	return []imagesign.Provenance{signTestProvenance()}, nil
+}
+
+func TestVerifySubjectProvenanceAcceptsAnyMatchingRelease(t *testing.T) {
+	t.Parallel()
+	matching := signTestProvenance()
+	other := matching
+	other.Release = "v1.1.0"
+	s := signSubject{repository: "ghcr.io/acme/api", digests: []string{signTestDigestAPI}}
+	for _, tc := range []struct {
+		name       string
+		candidates []imagesign.Provenance
+		want       error
+	}{
+		{"older first", []imagesign.Provenance{other, matching}, nil},
+		{"older last", []imagesign.Provenance{matching, other}, nil},
+		{"no match", []imagesign.Provenance{other}, errProvenanceMismatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeImageSigner{provenanceCandidates: map[string][]imagesign.Provenance{s.images()[0]: tc.candidates}}
+			why, err := verifySubjectProvenance(context.Background(), f, imagesign.Policy{}, s, signingRelease())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("verify provenance = %q, %v; want %v", why, err, tc.want)
+			}
+		})
+	}
+}
+
+// signTestProvenance is what signingRelease's cut attests.
+func signTestProvenance() imagesign.Provenance {
+	return imagesign.Provenance{BuilderID: imagesign.BuilderID, BuildType: imagesign.BuildType, Project: "acme", Env: "staging", Release: "v1.2.0", SourceCommit: signTestCommit}
 }
 
 func (f *fakeImageSigner) Sign(_ context.Context, image string, _ imagesign.Policy, predicate []byte) (imagesign.Signed, error) {
@@ -34,6 +92,10 @@ func (f *fakeImageSigner) Sign(_ context.Context, image string, _ imagesign.Poli
 	if f.signErr != nil {
 		return imagesign.Signed{}, f.signErr
 	}
+	if f.attested == nil {
+		f.attested = map[string][]byte{}
+	}
+	f.attested[image] = predicate
 	sig, att, err := imagesign.SignatureTags(image)
 	return imagesign.Signed{Signature: sig, Attestation: att, Identity: imagesign.Identity{Subject: f.subject}}, err
 }
@@ -230,7 +292,8 @@ func TestRecutCarriesASignatureItAlreadyRecorded(t *testing.T) {
 func promoteSigning(mode release.DeliveryMode, key string) signingPromoteInput {
 	e := signingEntities(mode, key)
 	rel := signingRelease()
-	setArtifactSignature(rel, "ghcr.io/acme/api", &release.SignatureRef{Status: release.SignatureStatusSigned, Key: key, Signatures: []string{"ghcr.io/acme/api:sha256-x.sig"}})
+	setArtifactSignature(rel, "ghcr.io/acme/api", &release.SignatureRef{Status: release.SignatureStatusSigned, Key: key,
+		Signatures: []string{"ghcr.io/acme/api:sha256-x.sig"}, Attestations: []string{"ghcr.io/acme/api:sha256-x.att"}})
 	shape := e.DeliveryPolicy.Signing
 	p, _ := imagesign.PolicyOf(shape)
 	return signingPromoteInput{Env: "prod", Version: "v1.2.0", Signing: shape, Policy: p, Release: rel, Entities: e}
@@ -380,5 +443,111 @@ func TestCutAndPromoteSignImagesThroughTheLedger(t *testing.T) {
 	signer.verify = nil
 	if gate, err := checkPromotionSignatures(context.Background(), &bytes.Buffer{}, ledger, e, promotionCheckInput{Env: "staging", Version: "v1.0.0"}); err != nil || gate == nil || gate.Status != release.GateStatusPassed {
 		t.Fatalf("promote of a signed image: gate %+v, err %v", gate, err)
+	}
+}
+
+// A signature proves who signed a digest; the provenance ties the digest to
+// THIS release. At promote each image's SLSA provenance is verified too:
+// none the env's signer attested is provenance_missing (exit 4), one that
+// names another release, project, commit or builder is provenance_invalid
+// (exit 1), and one that could not be checked is undetermined (exit 2).
+func TestPromoteVerifiesImageProvenance(t *testing.T) {
+	api := "ghcr.io/acme/api@" + signTestDigestAPI
+	other := signTestProvenance()
+	other.Release = "v1.1.0"
+	otherCommit := signTestProvenance()
+	otherCommit.SourceCommit = strings.Repeat("d", 40)
+	notForge := signTestProvenance()
+	notForge.BuilderID = "https://example.com/my-ci"
+	for _, c := range []struct {
+		name       string
+		err        error
+		prov       *imagesign.Provenance
+		wantReason string
+		wantExit   int
+		wantText   string
+	}{
+		{"matches", nil, nil, "", 0, ""},
+		{"none attested", fmt.Errorf("%w: no matching attestations", imagesign.ErrNoProvenance), nil, reasonProvenanceMissing, exitRefused, "no SLSA provenance"},
+		{"another release", nil, &other, reasonProvenanceInvalid, exitWrong, `release "v1.1.0"`},
+		{"another commit", nil, &otherCommit, reasonProvenanceInvalid, exitWrong, "source commit"},
+		{"another builder", nil, &notForge, reasonProvenanceInvalid, exitWrong, "builder"},
+		{"unverifiable", errors.New("cosign verify-attestation: dial tcp: no such host"), nil, "", exitUndetermined, "could not be verified"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			signer := &fakeImageSigner{provenanceErr: map[string]error{api: c.err}}
+			if c.prov != nil {
+				signer.provenance = map[string]imagesign.Provenance{api: *c.prov}
+			}
+			useImageSigner(t, signer, nil)
+			gate, err := judgeImageSignatures(context.Background(), &bytes.Buffer{}, promoteSigning(release.DeliveryEnforce, release.SigningKeyCustomer))
+			if len(signer.provenanced) != 1 || signer.provenanced[0] != api {
+				t.Fatalf("provenance verified for %v, want only %s", signer.provenanced, api)
+			}
+			if c.wantExit == 0 {
+				if err != nil || gate == nil || gate.Status != release.GateStatusPassed || !strings.Contains(gate.Summary, "provenance") {
+					t.Fatalf("gate %+v, err %v", gate, err)
+				}
+				return
+			}
+			if gate != nil || err == nil {
+				t.Fatalf("enforce admitted: gate %+v, err %v", gate, err)
+			}
+			if got := exitCodeOf(t, err); got != c.wantExit {
+				t.Errorf("exit %d, want %d: %v", got, c.wantExit, err)
+			}
+			var refused *promoteRefusedError
+			if c.wantReason != "" && (!errors.As(err, &refused) || refused.Reason != c.wantReason) {
+				t.Errorf("err = %v, want reason %s", err, c.wantReason)
+			}
+			if !strings.Contains(err.Error(), c.wantText) {
+				t.Errorf("refusal lacks %q: %v", c.wantText, err)
+			}
+		})
+	}
+
+	// An unsigned image is refused for its signature; its provenance is
+	// never asked about.
+	signer := &fakeImageSigner{verify: map[string]error{api: imagesign.ErrNoSignature}}
+	useImageSigner(t, signer, nil)
+	if _, err := judgeImageSignatures(context.Background(), &bytes.Buffer{}, promoteSigning(release.DeliveryEnforce, release.SigningKeyCustomer)); len(signer.provenanced) != 0 || err == nil {
+		t.Fatalf("provenance verified for an unsigned image: %v, %v", signer.provenanced, err)
+	}
+
+	// An image the cut did not attest (only your own CI signed it) has no
+	// forge provenance to verify: its signature counts, and the gate says
+	// the provenance was not checked.
+	signer = &fakeImageSigner{provenanceErr: map[string]error{api: imagesign.ErrNoProvenance}}
+	useImageSigner(t, signer, nil)
+	in := promoteSigning(release.DeliveryEnforce, release.SigningKeyKeyless)
+	rec := in.Release.Artifacts["ghcr.io/acme/api"]
+	rec.Signature = nil
+	in.Release.Artifacts["ghcr.io/acme/api"] = rec
+	w := WorkloadEntity{Name: "api", Image: "ghcr.io/acme/api"}
+	w.Spec.Image = "ghcr.io/acme/api:v1.2.0"
+	in.Entities.Workloads = []WorkloadEntity{w}
+	gate, err := judgeImageSignatures(context.Background(), &bytes.Buffer{}, in)
+	if err != nil || gate == nil || gate.Status != release.GateStatusPassed || len(signer.provenanced) != 0 || !strings.Contains(gate.Summary, "no provenance to verify") {
+		t.Fatalf("a CI-signed image the cut did not attest: gate %+v, err %v, provenance asked for %v", gate, err, signer.provenanced)
+	}
+
+	// Audit admits a provenance mismatch, recorded and printed.
+	useImageSigner(t, &fakeImageSigner{provenance: map[string]imagesign.Provenance{api: other}}, nil)
+	var out bytes.Buffer
+	gate, err = judgeImageSignatures(context.Background(), &out, promoteSigning(release.DeliveryAudit, release.SigningKeyCustomer))
+	if err != nil || gate == nil || gate.Status != release.GateStatusFailed || !strings.Contains(gate.Summary, "provenance describes another build") {
+		t.Fatalf("audit: gate %+v, err %v", gate, err)
+	}
+}
+
+func TestProvenanceRefusalExitCodes(t *testing.T) {
+	t.Parallel()
+	if exitCodeForRefusal(reasonProvenanceMissing) != exitRefused || exitCodeForRefusal(reasonProvenanceInvalid) != exitWrong {
+		t.Fatalf("missing → %d, invalid → %d", exitCodeForRefusal(reasonProvenanceMissing), exitCodeForRefusal(reasonProvenanceInvalid))
+	}
+	for _, r := range []string{reasonProvenanceMissing, reasonProvenanceInvalid} {
+		if refusalHint(r) == "" {
+			t.Errorf("%s has no hint", r)
+		}
 	}
 }

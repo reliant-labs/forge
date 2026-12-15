@@ -1882,6 +1882,21 @@ type ObservabilityEntity struct {
 	// Analytics is Observability.analytics, the project's Events funnels and
 	// counts; nil when none.
 	Analytics *ProjectAnalyticsEntity `json:"analytics,omitempty"`
+	// ClientApps are the mobile apps that report into the env
+	// (forge.ClientApp); `forge obs client-key` mints each one's publishable
+	// ingest key.
+	ClientApps []ClientAppEntity `json:"client_apps,omitempty"`
+}
+
+// ClientAppEntity is one forge.ClientApp: a mobile app forge does not ship
+// that reports into the env.
+type ClientAppEntity struct {
+	// Name is the app's service.name and its ingest key's name.
+	Name string `json:"name"`
+	// Platform is "ios", "android" or "react-native".
+	Platform string `json:"platform"`
+	// AppID is the bundle identifier or package name.
+	AppID string `json:"app_id"`
 }
 
 // GenAIContentEntity is forge.GenAIContent as rendered: the switches are

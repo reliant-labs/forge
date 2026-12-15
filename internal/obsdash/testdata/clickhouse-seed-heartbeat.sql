@@ -17,5 +17,9 @@ INSERT INTO otel_logs (Timestamp, ResourceAttributes, LogAttributes, Body) VALUE
 (now() - INTERVAL 10 MINUTE, map('deployment.environment.name','ENV-other'), map('checkin.name','elsewhere','checkin.status','ok'), 'forge.checkin'),
 -- erroring (1h10m): errors only, so no ok within the budget: missed wins.
 (now() - INTERVAL 30 MINUTE, map('deployment.environment.name','ENV'), map('checkin.name','erroring','checkin.status','error'), 'forge.checkin'),
+-- sched-on-time (*/5, 10m grace: due 10-15m ago): ok 2m ago.
+(now() - INTERVAL 2 MINUTE, map('deployment.environment.name','ENV'), map('checkin.name','sched-on-time','checkin.status','ok'), 'forge.checkin'),
+-- sched-late (*/5, 10m grace): ok 20m ago, before the run due 10-15m ago.
+(now() - INTERVAL 20 MINUTE, map('deployment.environment.name','ENV'), map('checkin.name','sched-late','checkin.status','ok'), 'forge.checkin'),
 -- unrelated: a log record that is not a check-in.
 (now() - INTERVAL 5 MINUTE, map('deployment.environment.name','ENV'), map('checkin.status','ok'), 'hello');

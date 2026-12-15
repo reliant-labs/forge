@@ -404,6 +404,62 @@ func TestGateRecord_FileLedgerSaysWhyAndWhatToDoInstead(t *testing.T) {
 
 // ─── gate list ──────────────────────────────────────────────────────────────
 
+func TestGateList_MachineMigrationExportFeedsRequiredGate(t *testing.T) {
+	dir := newLedgerTestProject(t, "migration-export")
+	if err := os.WriteFile(filepath.Join(dir, "forge.yaml"), []byte("name: migration-export\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	declareEnvDir(t, dir, "staging")
+	useKCLFixture(t, `{"output":{}}`)
+	t.Chdir(dir)
+	ctx := context.Background()
+	ledger, err := ledgerFor(ctx, dir, "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ledger.Hosted {
+		t.Fatal("source must use the machine backend")
+	}
+	p, err := ledger.Bindings.Append(ctx, release.Promotion{
+		Env: "staging", Release: "v1.4.0", Kind: release.KindPromote,
+		Gates: []release.Gate{{Name: "lint", Status: release.GateStatusPassed}},
+	}, appendGuard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := release.Gate{Name: "migrations", Status: release.GateStatusPassed, Summary: "goose applied; head 7"}
+	if err := fileMigrationGate(ctx, "staging", p.ID, ledger, gate); err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the real resolver and JSON command, not a supplied gate backend.
+	out := captureStdout(t, func() {
+		if err := runGateList(ctx, "staging", gateListOptions{jsonOut: true}, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var report gateListReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.PromotionID != p.ID || report.Release != p.Release || len(report.Gates) != 2 || report.Gates[0].Name != "lint" || report.Gates[1].Summary != gate.Summary {
+		t.Fatalf("export = %+v", report)
+	}
+	// Equivalent to the hint's jq selection of the last migrations verdict.
+	path := filepath.Join(t.TempDir(), "migrations.json")
+	if err := writeGateDocument(path, report.Gates[1]); err != nil {
+		t.Fatal(err)
+	}
+	gates, err := resolvePromoteGates([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	required := &release.ShapeRequiredGates{Mode: release.DeliveryEnforce, Names: []string{"migrations"}}
+	in := promotionCheckInput{Env: "prod", Version: p.Release, FromEnv: "staging", Ask: true, Gates: gates, MigrationGates: []string{"migrations"}}
+	if _, err := judgePromotionPolicy(ctx, nil, policyWith(required, nil), in, nil); err != nil {
+		t.Fatalf("exported --gate must satisfy prod policy: %v", err)
+	}
+}
+
 // PROMOTE-TIME GATES COME FIRST, then the recorded ones. That order carries
 // "was this known before the environment moved", which sorting the union by
 // time would destroy.

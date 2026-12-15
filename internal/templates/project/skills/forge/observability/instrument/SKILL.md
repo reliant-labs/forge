@@ -66,9 +66,12 @@ internal spans are context, not requests: an app with no SERVER spans gets
 **Issues (tier 1).** An issue is built from **log records**, not from span
 exception events: a record at ERROR or above (severity number 17+), a WARN that
 carries `error_class=server`, or a record of any level carrying `issue.source`.
-A span's recorded exception alone never makes an issue, so a runtime whose
-auto-instrumentation only records exceptions on spans needs its logs exported
-too. Records with the same group key are one issue:
+On a hosted env a span's recorded exception alone never makes an issue, so a
+runtime whose auto-instrumentation only records exceptions on spans needs its
+logs exported too. (`forge obs issues` over a local ClickStack already groups a
+failed request's span exception that no log record reports; the hosted inbox
+does once the control plane adopts it. The log record stays the better input:
+it carries the call site and the message template.) Records with the same group key are one issue:
 
 ```
 group key = error.group, when the record has one

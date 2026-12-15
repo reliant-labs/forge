@@ -236,11 +236,15 @@ code.function.name. --lang prints a bootstrap file that does all of it:
   forge obs init prod --lang go --write   register prod, print its variables, and write the Go file
   forge obs init prod --write             the same, the language read from go.mod / package.json / ...
 
-Languages: ` + strings.Join(obssnippet.Languages(), ", ") + `. Java needs no file (the OpenTelemetry Java agent does
-it); Deno has no snippet yet. A bare --lang with no env prints (or, with --write,
-writes) the file and registers nothing; with an env it registers it first. The file
-is written in the current directory (a Rails app's Ruby file goes in
-config/initializers); an existing file is never overwritten without --force. Source
+Languages: ` + strings.Join(obssnippet.Languages(), ", ") + `. Java's file is a launcher that
+starts the JVM under the OpenTelemetry Java agent; Deno's also serves Supabase
+Edge Functions; Swift's and Android's are for apps, which send to a relay you run
+(the ingest token never ships in an app). A bare --lang with no env prints (or,
+with --write, writes) the file and registers nothing; with an env it registers it
+first. The file is written in the current directory (a Rails app's Ruby file goes
+in config/initializers, an Android app's in app/src/main/java, Deno's in
+supabase/functions/_shared beside Supabase functions); an existing file is never
+overwritten without --force. Source
 goes to stdout, so ` + "`forge obs init --lang python > observability.py`" + ` works; notes go
 to stderr. With --json the document gains a "snippet" object.
 

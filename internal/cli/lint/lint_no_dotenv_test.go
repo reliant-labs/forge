@@ -180,3 +180,20 @@ func dotenvFindings(t *testing.T, root string) []lintJSONFinding {
 	}
 	return fs
 }
+
+// Outside a forge project the lane is skipped, saying why: a repo that only
+// borrows forge's linters (a Supabase app's backend/.env.example) is not
+// held to forge's config model. A forge.yaml turns it back on, even one the
+// run did not load.
+func TestNoDotenvLint_SkipsOutsideAForgeProject(t *testing.T) {
+	root := t.TempDir()
+	writeDotenvTestFile(t, filepath.Join(root, "backend", ".env.example"))
+	run, why := noDotenvShouldRun(&lintRunCtx{cwd: root})
+	if run || !strings.Contains(why, "no forge.yaml") {
+		t.Fatalf("no forge.yaml: run=%v why=%q, want a named skip", run, why)
+	}
+	writeDotenvTestFile(t, filepath.Join(root, "forge.yaml"))
+	if run, _ := noDotenvShouldRun(&lintRunCtx{cwd: root}); !run {
+		t.Fatal("a forge.yaml on disk must run the lane")
+	}
+}

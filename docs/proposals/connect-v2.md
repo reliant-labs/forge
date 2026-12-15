@@ -6,7 +6,7 @@
 
 ## 1. Summary and why
 
-forge generates and runs Connect RPC services on `connectrpc.com/connect` v1. connect-go v2 (`connectrpc.com/connect/v2`, currently v2.1.0) is a redesign of the Go API on the same wire protocol. forge's own `go.mod` already requires both majors (`connect v1.21.1`, `connect/v2 v2.1.0`, `otelconnect v0.12.0`, `vanguard v0.5.0`); `pkg/serverkit/rest.go` already uses v2 as the vanguard bridge. What is missing is everything else: generated code, `forge/pkg`, tool installation, analyzers.
+forge generates and runs Connect RPC services on `connectrpc.com/connect` v1. connect-go v2 (`connectrpc.com/connect/v2`, currently v2.0.2) is a redesign of the Go API on the same wire protocol. forge's own `go.mod` already requires both majors (`connect v1.21.1`, `connect/v2 v2.0.2`, `otelconnect v0.12.0`, `vanguard v0.5.0`); `pkg/serverkit/rest.go` already uses v2 as the vanguard bridge. What is missing is everything else: generated code, `forge/pkg`, tool installation, analyzers.
 
 What v2 gives a forge project:
 

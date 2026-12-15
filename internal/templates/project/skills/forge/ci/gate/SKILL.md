@@ -29,6 +29,12 @@ graded warn-first: `vuln`), `secret-scan`, `license-check`, `validate-kcl`,
 `deployability`. Which rows exist follows the same forge.yaml toggles the
 workflow renders from (`ci.lint`, `ci.vuln_scan`, ...), so a toggle means the
 same thing in both.
+A repo with no Go module (a Swift, Python or Node app adopted with
+`--kind any`) needs no toggle: `golangci-lint` and `license-check` are N/A
+without a go.mod or go.work at the root, `vuln-go` without a go.mod anywhere in
+the tree, and `vuln-sbom` stays, the one vulnerability check that reads its
+lockfiles. It stays even under a `ci.vuln_scan` that turns go and npm off,
+unless the tree has a Go module or a frontend for them to scan.
 `secret-scan` runs `forge ci secret-scan --branch`: gitleaks, at the version
 forge pins (the scaffolded pre-commit hook's), over the commits the change adds —
 since the merge-base with `origin/<default branch>` (or `CI_BASE`), the last

@@ -75,6 +75,15 @@ const (
 	// RefusalSignatureInvalid: signing is enforce, and an image's signatures
 	// do not verify under the env's key or identity.
 	RefusalSignatureInvalid = "signature_invalid"
+	// RefusalProvenanceMissing: signing is enforce, and an image's
+	// signature verifies but no SLSA provenance attestation does under the
+	// env's key or identity.
+	RefusalProvenanceMissing = "provenance_missing"
+	// RefusalProvenanceInvalid: signing is enforce, and an image's verified
+	// provenance does not describe the release being promoted: another
+	// release, project or source commit, or a builder other than forge's
+	// cut.
+	RefusalProvenanceInvalid = "provenance_invalid"
 )
 
 // Signed reports whether the ref records a signed artifact.

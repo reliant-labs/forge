@@ -312,3 +312,23 @@ func TestObsDoctorUnreadableTelemetryExitsTwo(t *testing.T) {
 		t.Errorf("--filter: exit = %d (%v), want 1", exitCodeForError(err), err)
 	}
 }
+
+// The --lang a doctor suggestion names, from what the SDK reported: an Android
+// app runs the Java SDK, so its os.name decides.
+func TestObsDoctorLang(t *testing.T) {
+	for _, c := range []struct{ sdk, os, want string }{
+		{"python", "", "python"},
+		{"nodejs", "linux", "node"},
+		{"java", "Linux", "java"},
+		{"java", "Android", "android"},
+		{"swift", "iOS", "swift"},
+		{"deno", "", "deno"},
+		{"deno-rust", "", "deno"},
+		{"webjs", "", ""},
+		{"", "", ""},
+	} {
+		if got := obsDoctorLang(c.sdk, c.os); got != c.want {
+			t.Errorf("obsDoctorLang(%q, %q) = %q, want %q", c.sdk, c.os, got, c.want)
+		}
+	}
+}

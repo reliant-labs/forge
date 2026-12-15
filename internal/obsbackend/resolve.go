@@ -53,6 +53,9 @@ type Facts struct {
 	// requests, so `forge obs check` judges it by their runs
 	// (pkg/releasehealth runs.go). Empty for every other env.
 	RunWorkloads []string
+	// ClientApps are the mobile apps the env declares (forge.ClientApp):
+	// their service names, platforms and app ids.
+	ClientApps []ClientApp
 	// DevTelemetry is where `forge env up` decided this env's telemetry goes
 	// (.forge/obs/backend-<env>.json); nil when it recorded nothing. A
 	// recorded "cloud" is read back rather than re-derived from whoever is
@@ -254,4 +257,12 @@ func filterKeysHint() string {
 		return fmt.Sprintf("%s, … %d more; see `forge obs query --help`", strings.Join(keys[:max], ", "), len(keys)-max)
 	}
 	return strings.Join(keys, ", ")
+}
+
+// ClientApp is one forge.ClientApp: a mobile app that reports into the env
+// under its own service.name.
+type ClientApp struct {
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
+	AppID    string `json:"app_id"`
 }

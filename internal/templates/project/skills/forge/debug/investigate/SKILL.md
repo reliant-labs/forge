@@ -11,6 +11,7 @@ You have a bug report with no obvious code path — you need to form and rank hy
 
 ## Investigation Workflow
 
+0. **Pin the code**: `debug`'s Step 0 — fetch, read the commit that runs (not a stale checkout), note CI, and tag each finding [verified] / [inferred] / [not checked]
 1. **Understand the bug**: expected vs actual, frequency, environment, recent changes
 2. **Trace code paths**: grep for the affected feature, follow the call chain from API endpoint → handler → service → DB
 3. **Check recent changes**: `git log` on affected files, look for related commits

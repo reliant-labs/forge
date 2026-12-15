@@ -35,3 +35,25 @@ func TestRunbooksRideTheManifestsLayer(t *testing.T) {
 		t.Error("a file outside observability/ and runbooks/ was accepted")
 	}
 }
+
+// A page's markdown body is not YAML. The secret scan read every layer entry
+// as YAML, so a real page refused the whole bundle ("runbooks/<name>.md does
+// not read back as YAML"): every control-plane prod build from v1.58.0-rc.14.
+func TestRunbookPageWithMarkdownBodyBuilds(t *testing.T) {
+	page := "---\nname: agent-benchmark-github-rollout\ndescription: Weekly GitHub archive.\n---\n\n" +
+		"# Weekly GitHub archive: post-merge verification\n\n" +
+		"> **Removed 2026-11-29.** The `agent-deploy-benchmark` workflow was deleted.\n\n" +
+		"This is the rollout check for control-plane#3707: not a prod check.\n"
+	index := `{"version":"forge.runbooks/v1","pages":[{"name":"agent-benchmark-github-rollout","file":"runbooks/agent-benchmark-github-rollout.md","path":"docs/runbooks/agent-benchmark-github-rollout.md"}]}`
+	built := mustBuild(t, withObservability(
+		ObservabilityFile{Path: "runbooks/agent-benchmark-github-rollout.md", Data: []byte(page)},
+		ObservabilityFile{Path: release.BundleRunbooksIndexPath, Data: []byte(index)},
+	))
+	layer, ok := built.Layer(release.BundleManifestsLayer)
+	if !ok {
+		t.Fatal("no layer")
+	}
+	if got := unpackLayer(t, layer)["runbooks/agent-benchmark-github-rollout.md"]; got != page {
+		t.Fatalf("page bytes changed: %q", got)
+	}
+}

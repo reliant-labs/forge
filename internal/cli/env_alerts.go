@@ -28,26 +28,33 @@ type AlertsEntity struct {
 	Heartbeats []AlertHeartbeatEntity `json:"heartbeats,omitempty"`
 }
 
-// AlertHeartbeatEntity is one forge.Heartbeat: durations as KCL checked them.
+// AlertHeartbeatEntity is one forge.Heartbeat: durations as KCL checked them,
+// and either every or a cron schedule in a timezone.
 type AlertHeartbeatEntity struct {
-	Name  string `json:"name"`
-	Every string `json:"every"`
-	Grace string `json:"grace"`
+	Name     string `json:"name"`
+	Every    string `json:"every"`
+	Grace    string `json:"grace"`
+	Schedule string `json:"schedule,omitempty"`
+	Timezone string `json:"timezone,omitempty"`
 }
 
-// alertHeartbeats parses the env's heartbeats' durations.
+// alertHeartbeats parses the env's heartbeats' durations and schedules.
 func alertHeartbeats(decl *AlertsEntity) ([]obsdash.AlertHeartbeat, error) {
 	var out []obsdash.AlertHeartbeat
 	for _, h := range decl.Heartbeats {
-		every, err := time.ParseDuration(h.Every)
-		if err != nil {
-			return nil, fmt.Errorf("observability.alerts: heartbeat %q: every: %w", h.Name, err)
-		}
 		grace, err := time.ParseDuration(h.Grace)
 		if err != nil {
 			return nil, fmt.Errorf("observability.alerts: heartbeat %q: grace: %w", h.Name, err)
 		}
-		out = append(out, obsdash.AlertHeartbeat{Name: h.Name, Every: every, Grace: grace})
+		hb := obsdash.AlertHeartbeat{Name: h.Name, Grace: grace}
+		if h.Schedule != "" {
+			if hb.Schedule, err = obsdash.ParseHeartbeatSchedule(h.Schedule, h.Timezone); err != nil {
+				return nil, fmt.Errorf("observability.alerts: heartbeat %q: %w", h.Name, err)
+			}
+		} else if hb.Every, err = time.ParseDuration(h.Every); err != nil {
+			return nil, fmt.Errorf("observability.alerts: heartbeat %q: every: %w", h.Name, err)
+		}
+		out = append(out, hb)
 	}
 	return out, nil
 }

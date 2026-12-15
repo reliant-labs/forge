@@ -696,7 +696,7 @@ func shippedAliasEntries(real []SkillMeta) []SkillMeta {
 			entry.Name = alias
 			entry.Aliases = nil
 			entry.AliasOf = m.Path
-			entry.Description = fmt.Sprintf("Renamed to `%s`; this name still loads it. %s", m.Path, m.Description)
+			entry.Description = fmt.Sprintf("Renamed to %#q; this name still loads it. %s", m.Path, m.Description)
 			out = append(out, entry)
 		}
 	}
@@ -722,7 +722,7 @@ func shippedAliasTarget(skillPath string) (string, bool) {
 // prompt, workflow or skill) learns the current name without losing the
 // content. The old name is public surface: it loads until a major removes it.
 func aliasDeprecationNote(alias, target string) []byte {
-	return []byte(fmt.Sprintf("Note: `%s` is the former name of this skill; it is now `%s`. Load it as `forge skill load %s`. The old name keeps loading until the next major release.\n", alias, target, target))
+	return []byte(fmt.Sprintf("Note: %#q is the former name of this skill; it is now %#q. Load it as `forge skill load %s`. The old name keeps loading until the next major release.\n", alias, target, target))
 }
 
 // listDiskSkills enumerates skills under a filesystem root. Each skill is

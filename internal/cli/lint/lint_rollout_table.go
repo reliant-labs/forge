@@ -35,6 +35,7 @@ import (
 	"github.com/reliant-labs/forge/internal/linter/callerpath"
 	"github.com/reliant-labs/forge/internal/linter/migrationlint"
 	"github.com/reliant-labs/forge/internal/linter/seo"
+	"github.com/reliant-labs/forge/internal/linter/slowtest"
 	"github.com/reliant-labs/forge/internal/linter/staticexport"
 	"github.com/reliant-labs/forge/internal/linter/testwait"
 	"github.com/reliant-labs/forge/pkg/dbanalyze"
@@ -410,6 +411,16 @@ var newRules = []rolloutGroup{
 	// v1.35.0, it warns through v1.35.x for a project coming from v1.34.0
 	// and gates from v1.36.0.
 	{IntroducedIn: "v1.35.0", Grace: &rolloutGrace{Until: "v1.36.0", Reason: "Before nested inventory lists, a field or list path into a declared list validated and silently shipped nothing; warn for a release so each project can declare it under the list (or remove it) before the rule gates"}, Rules: []string{ruleInventoryDeadDeclaration}},
+	// forge lint --slow-tests: a test that execs a child process without
+	// declaring what it reads (testkit.Inputs, testkit.DeclareInputs) or that
+	// it must not be cached (testkit.Uncached). The scaffolded unit lane
+	// (task test) dropped -count=1 in the same release, so a stale cached pass is newly
+	// possible; existing suites meet the rule for the first time.
+	{
+		IntroducedIn: "v1.35.0",
+		Grace:        &rolloutGrace{Until: "v1.36.0", Reason: "Existing suites exec go, forge, scripts and tools without declaring what the child reads; warn for a release so each test can declare testkit.Inputs / DeclareInputs or testkit.Uncached (or its package go in ci.test.uncached) before the rule gates"},
+		Rules:        []string{slowtest.RuleCacheUnsound},
+	},
 	// forge lint: a ci/quarantine/ entry past its expires_at, or naming no
 	// owner (lint_quarantine.go). quarantine-unowned is a warning at any
 	// pin; the row is what lets lint.rules raise it. It merged (#3639) after

@@ -67,10 +67,17 @@ type CaptureOptions struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	// Environ is the command's environment, before the EnvRun/EnvLane/
-	// EnvLaneDir exports.
+	// EnvLaneDir exports and EnvNonce (gotest.go).
 	Environ []string
-	Getenv  func(string) string
-	Now     func() time.Time
+	// Uncached are package patterns (forge.yaml ci.test.uncached) a `go
+	// test` command runs with -count=1, in a second invocation after the
+	// rest (planGoTest).
+	Uncached []string
+	// ListPackages resolves package patterns for Uncached; nil runs `go
+	// list`.
+	ListPackages listPackages
+	Getenv       func(string) string
+	Now          func() time.Time
 	// Begin creates the run when there is none yet.
 	Begin BeginOptions
 	// Quarantine, when set, is the quarantine list a failed `go test -json`
@@ -100,6 +107,9 @@ func (o *CaptureOptions) defaults() {
 	}
 	if o.Render == "" {
 		o.Render = RenderAuto
+	}
+	if o.ListPackages == nil {
+		o.ListPackages = goList
 	}
 	if o.Begin.Getenv == nil {
 		o.Begin.Getenv = o.Getenv
@@ -259,6 +269,7 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 		run = strings.TrimSpace(c.opts.Getenv(EnvRun))
 	}
 	env := c.opts.Environ
+	var exports []string
 	if c.opts.NoRecord {
 		// Keep the runner's environment contract without beginning a report
 		// run. Standalone inner-loop commands get disposable coverage space.
@@ -276,13 +287,14 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 			defer cleanup()
 		}
 		if run != "" && testreport.ValidateLaneName(c.opts.Lane) == nil {
-			env = append(slices.Clone(env),
-				EnvRun+"="+run,
-				EnvLane+"="+c.opts.Lane,
-				EnvLaneDir+"="+testreport.LaneDir(run, c.opts.Lane),
-			)
+			exports = []string{
+				EnvRun + "=" + run,
+				EnvLane + "=" + c.opts.Lane,
+				EnvLaneDir + "=" + testreport.LaneDir(run, c.opts.Lane),
+			}
 		}
 	}
+	env = commandEnv(c.opts.Command, env, exports...)
 	c.ensureLaneDir(run)
 	stdout := c.opts.Stdout
 	var st *stream
@@ -290,7 +302,7 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 		st = c.newStream()
 		stdout = st
 	}
-	code, err := execute(ctx, c.opts.Command, env, c.opts.Stdin, stdout, c.opts.Stderr)
+	code, err := c.execute(ctx, env, stdout)
 	if st != nil {
 		st.flush()
 	}
@@ -388,7 +400,7 @@ func (c *capture) run(ctx context.Context) CaptureResult {
 		Command:  scrubArgs(o.Command),
 		Coverage: []testreport.LaneCoverageInput{},
 	}
-	env := append(slices.Clone(o.Environ),
+	env := commandEnv(o.Command, o.Environ,
 		EnvRun+"="+c.runDir,
 		EnvLane+"="+o.Lane,
 		EnvLaneDir+"="+c.laneDir,
@@ -413,7 +425,7 @@ func (c *capture) run(ctx context.Context) CaptureResult {
 	}
 
 	c.lane.StartedAt = o.Now().UTC()
-	code, startErr := execute(ctx, o.Command, env, o.Stdin, stdout, o.Stderr)
+	code, startErr := c.execute(ctx, env, stdout)
 	c.lane.FinishedAt = o.Now().UTC()
 	c.lane.ExitCode = code
 	if startErr != nil {
@@ -843,6 +855,31 @@ func readHead(path string, n int) []byte {
 	buf := make([]byte, n)
 	k, _ := io.ReadFull(f, buf)
 	return buf[:k]
+}
+
+// execute runs the command (as planGoTest splits it) and returns its exit
+// status. A split command's invocations run in turn into the same stdout; the
+// status is the first that is not 0, and one that could not start or was
+// cancelled ends the run there.
+func (c *capture) execute(ctx context.Context, env []string, stdout io.Writer) (int, error) {
+	plan, note := planGoTest(ctx, c.opts.Command, env, c.opts.Uncached, c.opts.ListPackages)
+	if note != "" {
+		fmt.Fprintf(c.opts.Stderr, "forge test capture: %s\n", note)
+	}
+	status := 0
+	for _, argv := range plan {
+		code, err := execute(ctx, argv, env, c.opts.Stdin, stdout, c.opts.Stderr)
+		if err != nil {
+			return code, err
+		}
+		if status == 0 {
+			status = code
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return status, nil
 }
 
 // execute runs argv and returns its exit status: the command's own, 128+n

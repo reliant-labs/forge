@@ -34,6 +34,11 @@ delivery_policy = forge.DeliveryPolicy {
 - A package whose SBOM records **no license** is counted
   (`unknown_license` on the gate) and never judged. Lockfile SBOMs often carry
   none; image and Go-binary SBOMs usually do.
+- The gate reads every package of an SBOM, nested ones included: a package
+  under another component's `components` (CycloneDX `component.components`,
+  any depth) is judged like a root one, so an AGPL package nested under an MIT
+  one is refused. A component listed twice with the same `bom-ref` and the same
+  name, version, purl, type, licenses and locations counts once.
 - `package` in an exemption is a package name or a purl prefix. Past `expires`
   it exempts nothing.
 

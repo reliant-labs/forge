@@ -37,7 +37,9 @@ var (
 )
 
 // ValidBuild reports whether build can be filed.
-func ValidBuild(build string) bool { return buildRE.MatchString(build) && build != "." && build != ".." }
+func ValidBuild(build string) bool {
+	return buildRE.MatchString(build) && build != "." && build != ".."
+}
 
 // ValidApp reports whether app is a forge.ClientApp name.
 func ValidApp(app string) bool { return appRE.MatchString(app) }

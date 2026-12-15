@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -170,7 +169,7 @@ func TestRollbackAttribution_DuplicateDiagnostics(t *testing.T) {
 	const one = "package x\nvar _ = missing\n"
 	writeRollbackFile(t, root, "x.go", one)
 	writeRollbackFile(t, root, "output.go", "package x\nvar _ = otherMissing\n")
-	pkgs, err := compileWithPostRunOverlay(root, nil, []string{"."})
+	pkgs, err := compileWithPostRunOverlay(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +190,7 @@ func TestRollbackAttribution_DuplicateDiagnostics(t *testing.T) {
 	// Supply repeated restored diagnostics explicitly: cmd/compile may
 	// deduplicate identical diagnostics.
 	inputs := postRunGoInputs{files: map[string]postRunFile{"output.go": {exists: true, content: []byte("package x\n")}}}
-	overlaid, err := compileWithPostRunOverlay(root, inputs.files, []string{"."})
+	overlaid, err := compileWithPostRunOverlay(root, inputs.files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,25 +250,19 @@ func TestRollbackAttribution_CrossPackage(t *testing.T) {
 			if got := attr.of(line, 0); got.origin != want {
 				t.Fatalf("attribution = %+v, want %v", got, want)
 			}
-			// The replay compiles the packages the diagnostics cite and what
-			// they import, not the whole restored-tree scope: no other
-			// package's verdict is read, and each compile is written to the
-			// build cache.
+			// The replay includes the full restored-tree scope, even though
+			// only the consumer's directory appeared in the diagnostic.
 			writeRollbackFile(t, root, "unrelated/other.go", "package unrelated\nconst X = 1\n")
-			pkgs, err := compileWithPostRunOverlay(root, inputs.files, []string{"consumer"})
+			pkgs, err := compileWithPostRunOverlay(root, inputs.files)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var listed []string
 			for _, p := range pkgs {
-				listed = append(listed, p.ImportPath)
+				if p.ImportPath == "example.com/app/unrelated" && p.Export != "" {
+					return
+				}
 			}
-			if !slices.Contains(listed, "example.com/app/consumer") || !slices.Contains(listed, "example.com/app/dep") {
-				t.Fatalf("replay must compile the cited package and its imports; listed %q", listed)
-			}
-			if slices.Contains(listed, "example.com/app/unrelated") {
-				t.Fatalf("replay compiled a package no diagnostic cites; listed %q", listed)
-			}
+			t.Fatal("replay omitted a package in ./...")
 		})
 	}
 }

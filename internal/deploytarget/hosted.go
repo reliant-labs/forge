@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"slices"
 	"sort"
@@ -484,6 +485,11 @@ type HostedEnvRef struct {
 	// every unit has moved: so an old control plane never converges a
 	// partially moved env.
 	HubConvergedUnits *[]string
+
+	// Warn is where an ensure that proceeds despite something it could not
+	// verify says so (a telemetry export credential it could not check).
+	// Nil is os.Stderr.
+	Warn io.Writer
 }
 
 // DeclaresShape reports whether this ref carries a declaration to record.
@@ -644,7 +650,8 @@ func EnsureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 // withhold, so every other declaration costs no call. An ENFORCING promotion
 // check it does not enforce would be withheld and so enforce nothing: that is
 // refused rather than let a declared refusal silently become an admission.
-func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declared release.Shape) (release.Shape, error) {
+func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, declared release.Shape) (release.Shape, error) {
+	env := ref.Name
 	if !declared.HasOptionalParts() {
 		return declared, nil
 	}
@@ -680,6 +687,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declare
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// Last, so every refusal that needs no read of the env's secrets comes
+	// first. An export whose credential holds no value forwards nothing
+	// from its first request: refused while nothing is written.
+	if err := checkHostedExportCredentials(ctx, c, ref, reader, declared); err != nil {
+		return release.Shape{}, err
 	}
 	return reader.LimitShape(declared), nil
 }
@@ -894,7 +907,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		// through Shape.Encode is what guarantees the server stores the
 		// same bytes `forge env shape` printed, rather than whatever
 		// Go's marshaller happened to emit for the struct.
-		declared, err := limitDeclaredShape(ctx, c, ref.Name, *ref.Shape)
+		declared, err := limitDeclaredShape(ctx, c, ref, *ref.Shape)
 		if err != nil {
 			return wireEnvironment{}, false, err
 		}

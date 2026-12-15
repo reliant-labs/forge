@@ -50,6 +50,8 @@ They read ClickHouse itself (`docker compose exec` into `clickstack`, with its
 own credentials), so a pass means rows are in the store, not that a UI answers.
 With ClickStack off they SKIP and say so.
 
+**A hosted env that declares telemetry `exports`** also gets, in the Records block of `forge env status <env>`, one health line per export (state, items sent, drops, last success/failure and its class, credential state) read from the control plane. It never changes the verdict. Depth: `observability/destination/exports`.
+
 **Runtime checks use `forge env status`, not `forge doctor`.** Status renders
 the environment's KCL and overlays bound ports; doctor checks project structure
 and takes no `--env`. Missing runtime evidence is **UNDETERMINED** (`?`), not

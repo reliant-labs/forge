@@ -68,6 +68,11 @@ observability = forge.Observability {
 - `credential.key` names the value in the env's **hosted secret store**: `forge env secret set --env prod HONEYCOMB_HEADERS` (letters, digits and `_`). The release records only that name, never the value; a control plane that forwards exports reads the value from the store. `credential.name` is what a cluster agent reads, if the env also runs one.
 - The shape refuses what the shared gateway must not do with your credential: an endpoint (or Sentry `url`) that is not `https`, carries userinfo, is an IP address, or names a host that resolves only inside a network (`localhost`, a single label, `*.local`, `*.internal`, `*.svc`, `*.cluster.local`). `forge env shape` / `forge env deploy` say which.
 - **The control plane must forward them.** `forge env deploy` refuses an env with hosted workloads and exports unless the control plane advertises `forwards-telemetry-exports` (from `DeployService/GetCapabilities`), naming the exports and the capability; it never deploys with the exports silently dropped. Reliant Cloud advertises it only while its export path is live (every gateway pod forks into the export tier and that tier is serving), so the refusal can also mean the path is down right now: deploy again later, or put the exports in an env that runs on your own cluster or compose.
+- **The credential must hold a readable value, checked before anything is written.** An export whose credential has no value forwards nothing from its first request, and the control plane would accept the deploy anyway. So `forge env deploy` / `forge env promote` ask the control plane, before the first write, whether each export's `credential.key` holds a live current version at the path the export tier reads, and **refuse** when it does not, naming each export, the secret and the command:
+  - `MISSING` (no value, or the env has never been seen: it holds no secrets, and nothing is created to find out): `forge env secret set --env <env> <NAME>` (the value on stdin). `forge env secret set` ensures the env itself, so it works before the first deploy and is never blocked by this check.
+  - `DELETED` (the current version is soft-deleted, so the export tier reads nothing): set it again, or undelete it.
+  - A refusal says nothing of the deploy was written. An otlp export with no `credential` (no headers) needs no check.
+  - `UNKNOWN`, or a check that fails, does **not** refuse: forge warns that the credentials could not be verified ("the deploy proceeds unverified") and goes on. A control plane that forwards exports but does not advertise `reports-telemetry-export-status` cannot judge readability, so forge lists the env's secrets instead and treats a secret with a live current version as present.
 - A mixed env (hosted plus cluster, host or compose workloads) still needs a `destination` for the part forge runs: its collectors forward that part, the gateway the hosted part.
 
 ### What the platform sends, by kind
@@ -86,3 +91,29 @@ The platform's export tier, not the contrib exporters in the table above, sends 
 - Exported bytes are metered per env and hour (recorded for the org, not billed yet).
 - **Rotation:** set the new value with `forge env secret set`; the platform reads it again within 5 minutes, with no redeploy.
 - **Verify** as above (a marker in each backend), from the hosted app's own traffic.
+
+### Is it working? `forge env status <env>`
+
+The Records block of `forge env status <env>` shows how each hosted export is doing over the last day (`--json`: `records.telemetry_exports`). It is read from the control plane's export tier (`DeployService/GetTelemetryExportStatus`, advertised as `reports-telemetry-export-status`, independent of `forwards-telemetry-exports`: status matters most while forwarding is down). It describes and never changes the verdict or the exit code; a read that fails is one line, `could not read telemetry export status: <err>`.
+
+One line per export of the env's current deploy shape: name, kind, signals, the control plane's **state** (upper-cased), items and bytes sent, items dropped, when it last succeeded and last failed (with the failure's class), and the credential name with its state when it is not readable.
+
+| `state` | Means |
+|---|---|
+| `healthy` | a success inside the window, newer than any failure |
+| `failing` | the last failure is newer than the last success, inside the window |
+| `idle` | nothing sent or failed inside the window |
+| `credential_missing` / `credential_deleted` | the credential holds no readable value: `forge env secret set --env <env> <NAME>` (shown beside it) |
+| `not_forwarding` | the export path is not live now: **nothing is being forwarded**, whatever the counts say (they are what was sent before) |
+
+- **Failure classes** (`last_failure_class`, never a response body): `auth` (401/403: wrong or expired credential), `rate_limited` (429), `rejected` (other 4xx), `server` (5xx), `timeout`, `dns`, `connection`, `egress_refused` (the address is not public), `tls`, `credential` (it could not be read or parsed), `config` (the export could not be built), `other`.
+- **Drops** by reason: `queue_full`, `failed`, `unavailable`, `shutdown` are lost; `delta_baseline` (datadog's counter baseline) is **held back, not lost** and is shown as such.
+- **Credential state** (`credential_state`): `readable`, `missing`, `deleted`, `unknown` (the store could not be asked; `credential_detail` says why), empty when the export declares no credential.
+- JSON: `supported`, `forwarding` (`null` when unknown), `window_start`, `detail`, and `exports[]` with `name`, `kind`, `signals`, `credential`, `credential_state`, `credential_detail`, `sent_items`, `sent_bytes`, `dropped[]` (`reason`, `items`), `last_success_at`, `last_failure_at`, `last_failure_class`, `last_reported_at`, `state`. Counts cover `[window_start, now]`.
+
+Two lines say the control plane cannot tell you, and are not a healthy sign:
+
+- `per-export health is not reported by this control plane (it does not advertise reports-telemetry-export-status)`: the env declares exports and the control plane cannot report on them.
+- when it also does not advertise `forwards-telemetry-exports`: `the exports are NOT being forwarded`. The deploy was refused for that reason; this is the same fact, seen later (the path can go down after a deploy).
+
+An env that declares no exports prints nothing here.

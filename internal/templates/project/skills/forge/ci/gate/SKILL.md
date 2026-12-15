@@ -220,6 +220,14 @@ ones. Detail: `ci/gate/quarantine`.
 The summary ends with `head: <sha>` (`+ uncommitted changes` when dirty), so a
 pasted table names the commit it judged.
 
+## Test results: every gate run uploads them
+
+The test rows record into one run the gate begins, and the gate uploads it to
+the project's control plane as `forge test report --upload` does: in CI by
+default, anywhere with `--upload-tests`, marked with `--tests-event`. One line
+after the table and `tests_upload` in `--json` say what went up; it never fails
+the gate unless `--upload-tests=required` (exit 4). In full: `ci/gate/uploads`.
+
 ## Tiers: the gate as one CI event runs it
 
 A CI system other than the scaffolded `ci.yml` (a Reliant workflow on GitHub
@@ -282,6 +290,7 @@ stable; new fields may be added.
   `fail` and `skip`: the rows that make the gate red.
 - `queued_ms` is how long the check, its dependencies done, waited for a heavy
   slot or the job cap; `duration_ms` is how long it ran.
+- `tests_upload`: the test runs' upload (`ci/gate/uploads`).
 - `findings` (always a list) are read from a failed check's whole log: go test
   failures, plain or `-json` (the test's log line, placed in its package; a test
   with no log line is a finding on the package directory with `line: 0`),

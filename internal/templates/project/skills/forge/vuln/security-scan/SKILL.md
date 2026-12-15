@@ -38,7 +38,7 @@ ran and nothing blocks; 1: a finding blocks; 2: a scanner could not run (no
 gitleaks and no Go to build it, no database offline): **never a pass**. Run it
 as a step in any CI; cache the database as in "The vulnerability database".
 
-## Upload: the portfolio for a repository with no forge deploy
+## Upload: the portfolio for a repository forge never deployed
 
 `--upload` records the tree's SBOM on the control plane as the project's
 **source scan** (`VulnerabilityService.RecordSourceSBOM`): no release, no env. The

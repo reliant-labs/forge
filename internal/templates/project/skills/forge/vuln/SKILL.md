@@ -167,7 +167,7 @@ forge vuln patch prod --verify               # bump what prod's findings name to
 vulnerabilities, secrets, licenses, GitHub Actions pins) over any source tree,
 no forge project needed, into one `forge.dev/security-report/v1` report with a
 suggested fix per finding. `--upload` records its SBOM on the control plane as
-the project's source scan, so a repository with no forge deploy shows on the
+the project's source scan, so a repository forge never deployed shows on the
 vulnerability portfolio and is rescanned daily. Scanners, policy, upload and
 exits: `vuln/security-scan`.
 

@@ -66,4 +66,9 @@ customer, which is the proposal's own dogfood plan:
    tenant zero's prod env, and `internal/statuspage`'s bespoke endpoint is
    deleted.
 
-Step 1 and 2 are started on control-plane branch `feat/statuspage-dogfood`.
+Steps 1 and 2 are done on control-plane branch `feat/statuspage-dogfood`
+(not yet merged). Prod declares the page, and the hard-coded catalog is gone.
+platform-api serves `/status/v1/{status.json,index.html,feed.atom}` through
+`statuspage.Render`, and component ids keep the history recorded since
+2026-11-25. Still to do: the `reliant-labs/status` site moving to those files,
+and step 3.

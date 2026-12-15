@@ -39,11 +39,14 @@ const (
 	// ClientSymbolsLayerMediaType is its single layer.
 	ClientSymbolsLayerMediaType = "application/vnd.forge.client-symbols.v1.tar+gzip"
 
-	// ClientSymbolsAnnotationApp, ...Build and ...Project repeat the
-	// manifest.json identity on the OCI manifest, so a registry listing tells
-	// artifacts apart without pulling one.
-	ClientSymbolsAnnotationApp     = "dev.forge.client_symbols.app"
-	ClientSymbolsAnnotationBuild   = "dev.forge.client_symbols.build"
+	// The manifest annotations repeat the manifest.json identity on the OCI
+	// manifest, so a registry listing tells artifacts apart without pulling one.
+
+	// ClientSymbolsAnnotationApp is the app the debug files belong to.
+	ClientSymbolsAnnotationApp = "dev.forge.client_symbols.app"
+	// ClientSymbolsAnnotationBuild is the build they belong to.
+	ClientSymbolsAnnotationBuild = "dev.forge.client_symbols.build"
+	// ClientSymbolsAnnotationProject is the forge project the app reports into.
 	ClientSymbolsAnnotationProject = "dev.forge.client_symbols.project"
 )
 

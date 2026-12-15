@@ -191,7 +191,7 @@ func runObsClientSymbolsUpload(ctx context.Context, stdout, stderr io.Writer, en
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(staging)
+	defer func() { _ = os.RemoveAll(staging) }()
 	dir := filepath.Join(staging, "build")
 	m, err := symbolicate.Assemble(dir, app, o.build, inputs, opts)
 	if err != nil {

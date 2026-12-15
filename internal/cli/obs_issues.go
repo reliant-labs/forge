@@ -245,6 +245,16 @@ func issueReader(b obsbackend.Backend) (obsbackend.IssueReader, error) {
 	return r, nil
 }
 
+// assigneeOrUnassigned splits --assignee into the assignee to match and
+// whether it asked for the unassigned ("none").
+func assigneeOrUnassigned(flag string) (string, bool, error) {
+	assignee, err := assigneeFilter(flag)
+	if err != nil || assignee != "none" {
+		return assignee, false, err
+	}
+	return "", true, nil
+}
+
 func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -273,13 +283,9 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 	if err != nil {
 		return fail(err)
 	}
-	assignee, err := assigneeFilter(o.assignee)
+	assignee, unassigned, err := assigneeOrUnassigned(o.assignee)
 	if err != nil {
 		return fail(err)
-	}
-	unassigned := assignee == "none"
-	if unassigned {
-		assignee = ""
 	}
 	// A mobile platform is the env's apps of it, which both backends group
 	// with the server's issues (obs_client_apps.go).

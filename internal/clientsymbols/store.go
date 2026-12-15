@@ -85,7 +85,7 @@ func (s Store) Put(app, build string, inputs []string, opts symbolicate.Assemble
 	if err != nil {
 		return BuildInfo{}, err
 	}
-	defer os.RemoveAll(staging)
+	defer func() { _ = os.RemoveAll(staging) }()
 	tmp := filepath.Join(staging, "build")
 	m, err := symbolicate.Assemble(tmp, app, build, inputs, opts)
 	if err != nil {

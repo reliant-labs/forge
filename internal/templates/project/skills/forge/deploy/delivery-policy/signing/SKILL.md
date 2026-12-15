@@ -135,23 +135,29 @@ verify such an env's images itself.
     need, rotated weekly, expires after 14 days, revoked when the org is
     deleted, and every mint, use and revocation is in the org's audit log.
     Revoking it yourself is safe: the next verification mints a replacement.
-  - **Google Artifact Registry** (`<location>-docker.pkg.dev`): grant the
-    control plane's verifier service account read on **your** repository.
-    On Reliant Cloud that account is
-    `image-signature-verifier@reliant-labs-475814.iam.gserviceaccount.com`
-    (a self-run control plane's operator publishes its own); a refused
-    verdict also names the account and the exact command for the repository:
+  - **Google Artifact Registry** (`<location>-docker.pkg.dev`, `gcr.io`):
+    grant **your org's own** Google principal read on **your** repository.
+    The control plane reads your images as that principal and no other org's
+    (Workload Identity Federation: the control plane is the OIDC issuer, and
+    the principal's subject is `org-<your org id>`). On Reliant Cloud it is
+
+    ```
+    principal://iam.googleapis.com/projects/365497043421/locations/global/workloadIdentityPools/image-signature-verifier/subject/org-<your org id>
+    ```
+
+    (a self-run control plane's operator publishes its own pool); a refused
+    verdict also names your principal and the exact command for the
+    repository:
 
     ```bash
     gcloud artifacts repositories add-iam-policy-binding <repository> \
       --location <location> --project <your-project> \
-      --member serviceAccount:image-signature-verifier@reliant-labs-475814.iam.gserviceaccount.com \
+      --member principal://iam.googleapis.com/projects/365497043421/locations/global/workloadIdentityPools/image-signature-verifier/subject/org-<your org id> \
       --role roles/artifactregistry.reader
     ```
 
-    One service account reads for every org that uses the control plane, so
-    grant it only the repositories whose images you want verified; it can
-    read nothing you have not granted.
+    The principal is your org's alone: another org cannot have the verifier
+    read what you granted, and it reads nothing you have not granted.
   - **Any other private registry** (GitHub Container Registry, Docker Hub, your
     own): declare a `registry_credentials` entry for its host, naming an env
     secret that holds a **read-only** token, and set the secret's value:
@@ -190,8 +196,9 @@ verify such an env's images itself.
   `forge env deploy` refuses, naming the capability: remove
   `registry_credentials` and make the signatures readable another way until
   the control plane is upgraded. The control plane side ships with its
-  `anystack3/verifier-gar` (Artifact Registry) and
-  `anystack3/verifier-external-registries` (`registry_credentials`) changes.
+  `anystack3/verifier-gar` and `anystack3/verifier-gar-per-org` (Artifact
+  Registry, per-org principals) and `anystack3/verifier-external-registries`
+  (`registry_credentials`) changes.
   On an env with **no** control plane, `registry_credentials` is accepted and
   ignored: forge's own promote reads the registry with this machine's docker
   credentials (`docker login`).

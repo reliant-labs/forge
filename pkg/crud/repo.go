@@ -82,7 +82,7 @@ type meta struct {
 	nilSliceCols []sliceCol
 	updatable    []string // columns settable by a full Update (SET clause)
 	updatableSet map[string]bool
-	skipUpdate   map[string]int        // ,skipupdate column → struct field index; see UpdateMasked
+	skipUpdate   map[string]bool       // ,skipupdate columns; see UpdateMasked
 	stampFields  map[string]stampField // created_at/updated_at → field info
 	// pkColumns are every primary-key column, in key order: one for a
 	// single-column key, several for a composite one. A composite-key row
@@ -460,14 +460,14 @@ func (r *Repo[M]) ensureMeta(db orm.Context) {
 		//     see UpdateMasked), so the repo applies forge's conditional
 		//     rule itself instead of delegating to Bun.
 		r.m.updatableSet = make(map[string]bool, len(tbl.Fields))
-		r.m.skipUpdate = make(map[string]int)
+		r.m.skipUpdate = make(map[string]bool)
 		for _, f := range tbl.Fields {
 			if r.columnExcludedFromSet(f.Name) {
 				continue
 			}
 			r.m.updatableSet[f.Name] = true
 			if f.SkipUpdate() {
-				r.m.skipUpdate[f.Name] = f.Index[0]
+				r.m.skipUpdate[f.Name] = true
 				continue
 			}
 			r.m.updatable = append(r.m.updatable, f.Name)
@@ -1266,9 +1266,7 @@ func (r *Repo[M]) UpdateMasked(ctx context.Context, db orm.Context, entity *M, f
 	if len(cols) > 0 {
 		b.setColumns(q, r.m.fields, v, cols)
 	}
-	for _, f := range forced {
-		q.SetColumn(f, "?", b.value(v.Field(r.m.skipUpdate[f]).Interface()))
-	}
+	b.setForced(q, r.m.fields, v, forced)
 	r.wherePK(q.QueryBuilder(), b, entity)
 	r.scopeWrite(q)
 	r.applyVersionGuard(q, b, entity)
@@ -1381,9 +1379,7 @@ func (r *Repo[M]) UpdateWhere(ctx context.Context, db orm.Context, values *M, fi
 	if len(cols) > 0 {
 		b.setColumns(q, r.m.fields, v, cols)
 	}
-	for _, f := range forced {
-		q.SetColumn(f, "?", b.value(v.Field(r.m.skipUpdate[f]).Interface()))
-	}
+	b.setForced(q, r.m.fields, v, forced)
 	// The rows, by key, exactly as List would read them.
 	keys := r.pkIdents()
 	keyCols := make([]string, len(keys))

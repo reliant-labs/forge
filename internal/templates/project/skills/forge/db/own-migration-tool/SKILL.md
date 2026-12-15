@@ -1,6 +1,6 @@
 ---
 name: own-migration-tool
-description: Keep your migration tool — goose, atlas, flyway, dbmate, golang-migrate or your own command — and your migrations directory, and still get forge's ORM projection, seeding, migration safety and `forge db migrate`. The forge.yaml `database.migrations` hook, per-tool examples, what forge runs and with which environment, what changes (and what does not), and how to migrate on deploy.
+description: Keep your migration tool — goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle, Alembic, Django, Rails, Knex, Sequelize or your own command — and your migrations directory, and still get forge's ORM projection, seeding, migration safety and `forge db migrate`. The forge.yaml `database.migrations` hook, per-tool examples, what forge runs and with which environment, what changes (and what does not), and how to migrate on deploy.
 applies: any
 ---
 
@@ -15,7 +15,8 @@ runs **your tool** wherever it would have applied migrations itself.
 database:
   migrations:
     dir: migrations        # your directory (default db/migrations)
-    tool: goose            # forge | goose | atlas | flyway | dbmate | golang-migrate | custom
+    tool: goose            # forge | goose | atlas | flyway | dbmate | golang-migrate |
+                           # prisma | drizzle | alembic | django | rails | knex | sequelize | custom
 ```
 
 That is the whole adoption for most teams: **about 10 minutes**, and nothing in
@@ -96,15 +97,57 @@ database:
   migrations: {dir: sql, tool: flyway}
 # runs: flyway migrate   (status: flyway info), with FLYWAY_URL/_USER/_PASSWORD/_LOCATIONS set
 
-# anything else — a Makefile target, a Rails/Django/Prisma command, a script
+# prisma — prisma/migrations/<timestamp>_<name>/migration.sql
+database:
+  migrations: {dir: prisma/migrations, tool: prisma}
+# runs: npx prisma migrate deploy   (status: npx prisma migrate status); the schema's env("DATABASE_URL")
+
+# drizzle — drizzle-kit's SQL files and meta/_journal.json
+database:
+  migrations: {dir: drizzle, tool: drizzle}
+# runs: npx drizzle-kit migrate; drizzle-kit has no status, so `forge db migrate status` prints its history table
+
+# alembic — alembic/versions/*.py
+database:
+  migrations: {dir: alembic/versions, tool: alembic}
+# runs: alembic upgrade head   (status: alembic current); DATABASE_URL is handed over as postgresql:// (SQLAlchemy refuses postgres://)
+
+# django — every app's migrations/ package; dir is the directory holding manage.py
+database:
+  migrations: {dir: ., tool: django}
+# runs: python <dir>/manage.py migrate --noinput   (status: … showmigrations); settings read DATABASE_URL (dj-database-url)
+
+# rails — db/migrate/*.rb
+database:
+  migrations: {dir: db/migrate, tool: rails}
+# runs: bin/rails db:migrate   (status: bin/rails db:migrate:status)
+
+# knex / sequelize — JavaScript migrations
+database:
+  migrations: {dir: migrations, tool: knex}       # npx knex migrate:latest, the knexfile reads DATABASE_URL
+#  migrations: {dir: migrations, tool: sequelize}  # npx sequelize-cli db:migrate --url <URL without password>
+
+# anything else — a Makefile target, a script
 database:
   migrations:
-    dir: prisma/migrations
+    dir: migrations
     tool: custom
-    apply: [npx, prisma, migrate, deploy]
-    status: [npx, prisma, migrate, status]
-    check: [npx, prisma, migrate, status]  # exits non-zero when one is pending or failed
+    apply: [make, migrate]
+    status: [make, migrate-status]
+    check: [make, migrate-check]  # exits 0 only when every migration is applied and none failed
 ```
+
+The application-framework tools (prisma through sequelize) need `dir:`
+declared: their layout is not forge's default `db/migrations`, and the
+validation names each tool's conventional directory. forge reads each one's
+history table (`_prisma_migrations`, `drizzle.__drizzle_migrations`,
+`alembic_version`, `django_migrations`, `schema_migrations`,
+`knex_migrations`, `SequelizeMeta`) to tell a fully migrated database from one
+that is behind or failed part-way. Prisma's and Drizzle's migrations are SQL,
+so the SQL-text safety rules read them. Alembic, Django, Rails, Knex and
+Sequelize migrations are code: the safety lint reports its SQL rules as
+skipped for them (never as a pass), and everything else (the shadow schema,
+seeding, `forge db migrate`, deploy-time migrations) works the same.
 
 **The password never reaches an argv.** Any user on the machine can read a
 process's arguments. goose, dbmate and flyway read their connection from the

@@ -31,7 +31,10 @@ func newResolver(t *testing.T) (*Resolver, *[]string, *bytes.Buffer) {
 	var calls []string
 	var log bytes.Buffer
 	t.Setenv(CacheDirEnv, t.TempDir())
-	return &Resolver{Log: &log, Install: fakeInstall(t, &calls)}, &calls, &log
+	// A no-op Slot: the real one waits for a host heavy slot, and a test run
+	// that already holds one (the PR check, task test) can wait minutes for it.
+	noSlot := func(context.Context, string) (func(), error) { return func() {}, nil }
+	return &Resolver{Log: &log, Install: fakeInstall(t, &calls), Slot: noSlot}, &calls, &log
 }
 
 // The first request for a pin builds it; every later one reuses the build.

@@ -382,6 +382,52 @@ func TestReleaseRecordSBOM_SourceTreeFailureWarns(t *testing.T) {
 	}
 }
 
+// Dogfood 5c17e99c: a Supabase backend's edge functions import their packages
+// inline (`npm:postgres@3.4.5`) with no deno.lock, so syft's SBOM of the tree
+// names none of them and the record said nothing. It now records the SBOM
+// with a note and warns; a deno.lock beside the source is the fix and
+// silences it.
+func TestReleaseRecordSBOM_SourceTreeNamesUnlockedDenoImports(t *testing.T) {
+	rt := newSBOMRecordTest(t)
+	tree := t.TempDir()
+	fn := filepath.Join(tree, "backend", "functions", "hello", "index.ts")
+	if err := os.MkdirAll(filepath.Dir(fn), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fn, []byte("import postgres from \"npm:postgres@3.4.5\";\nDeno.serve(() => new Response(\"hi\"));\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var warn bytes.Buffer
+	res, err := recordReleaseIn(context.Background(),
+		releaseRecordOptions{env: "prod", version: "v1.4.0", sbom: recordSBOMOptions{source: tree}}, rt.sc, &warn)
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if len(res.SBOMs) != 1 || res.SBOMs[0].Status != release.SBOMStatusOK || len(res.SBOMs[0].Notes) != 1 ||
+		!strings.Contains(res.SBOMs[0].Notes[0], "backend/functions/hello/index.ts") || !strings.Contains(res.SBOMs[0].Notes[0], "NOT scanned") {
+		t.Fatalf("sboms: %+v, want the source SBOM with a note naming the unlocked Deno file", res.SBOMs)
+	}
+	if !strings.Contains(warn.String(), "source SBOM is incomplete") || !strings.Contains(warn.String(), "deno.lock") {
+		t.Errorf("warning: %q", warn.String())
+	}
+	var out bytes.Buffer
+	printReleaseRecord(&out, res)
+	if !strings.Contains(out.String(), "incomplete: ") {
+		t.Errorf("text output does not say the SBOM is incomplete:\n%s", out.String())
+	}
+
+	// With a deno.lock above the source there is nothing to say.
+	if err := os.WriteFile(filepath.Join(tree, "backend", "deno.lock"), []byte(`{"version":"4"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	warn.Reset()
+	res, err = recordReleaseIn(context.Background(),
+		releaseRecordOptions{env: "prod", version: "v1.4.1", sbom: recordSBOMOptions{source: tree}}, rt.sc, &warn)
+	if err != nil || len(res.SBOMs) != 1 || len(res.SBOMs[0].Notes) != 0 || strings.Contains(warn.String(), "incomplete") {
+		t.Errorf("with a deno.lock: %+v %v, warning %q", res.SBOMs, err, warn.String())
+	}
+}
+
 // The post-generate hooks run for record-made SBOMs too, generated and
 // provided alike: Name is the workload, the repository is Artifact.URI.
 func TestReleaseRecordSBOM_RunsThePostGenerateHooks(t *testing.T) {

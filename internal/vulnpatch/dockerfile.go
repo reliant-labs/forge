@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // The Dockerfiles of the tree, read for their FROM lines: an OS package
@@ -252,7 +250,7 @@ func (d *dockerfile) finalBase() (*stage, string) {
 
 // editFrom rewrites the image of the FROM on line from old to new, and
 // nothing else of the file.
-func editFrom(path string, line int, old, new string) error {
+func editFrom(fx effects, path string, line int, old, new string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -267,8 +265,7 @@ func editFrom(path string, line int, old, new string) error {
 		return fmt.Errorf("%s:%d no longer names %s", filepath.Base(path), line, old)
 	}
 	lines[line-1] = []byte(l[:at] + new + l[at+len(old):])
-	// atomicfile keeps the existing file's permission bits.
-	return atomicfile.WriteFile(path, bytes.Join(lines, []byte("\n")), 0o644)
+	return fx.writeFile(path, bytes.Join(lines, []byte("\n")))
 }
 
 // imageRef is an image reference as a FROM line writes it:
@@ -330,11 +327,11 @@ func (r imageRef) String() string {
 func (r imageRef) short() string { return r.path[strings.LastIndex(r.path, "/")+1:] }
 
 // applyDockerfile rewrites the FROM lines of one Dockerfile's bumps.
-func applyDockerfile(bs []*plannedBump) ([]string, error) {
+func applyDockerfile(fx effects, bs []*plannedBump) ([]string, error) {
 	edits := []string{}
 	for _, b := range bs {
 		path := filepath.Join(b.dir, filepath.Base(b.manifest))
-		if err := editFrom(path, b.line, b.from, b.to); err != nil {
+		if err := editFrom(fx, path, b.line, b.from, b.to); err != nil {
 			return edits, err
 		}
 		edits = append(edits, fmt.Sprintf("%s:%d FROM %s → %s", b.manifest, b.line, b.from, b.to))

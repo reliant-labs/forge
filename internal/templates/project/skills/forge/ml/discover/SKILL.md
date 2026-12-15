@@ -186,7 +186,10 @@ Trainer (training, it brings JobSet) from forge's tested-version table, exactly 
 off where JobSet runs; apply Trainer first), node-problem-detector (node health),
 the vendor's exporter (gpu metrics). KServe is
 adopted when present and never installed by default. **KubeRay is adopt-only**: the
-KCL refuses `forge.Install {kind = "kuberay"}` unless it states a `reason`.
+KCL refuses `forge.Install {kind = "kuberay"}` unless it states a `reason`. A running
+KubeRay is adopted; only where RayJobs or RayClusters exist and no operator runs does
+finding `ray-operator-missing` suggest forge's tested chart, with a reason naming it
+(`deploy/ray`).
 
 The proposed ml.k holds one `forge.MLStack` for the cluster: every found component
 as a `forge.Adopt` (kind, namespace, version and a note: a record of what runs),

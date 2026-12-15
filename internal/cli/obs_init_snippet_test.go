@@ -150,7 +150,7 @@ func TestObsInitWriteWritesAndRefusesToOverwrite(t *testing.T) {
 	if !strings.Contains(src, `"shop-api"`) || !strings.Contains(src, "package observability") {
 		t.Errorf("written file is not the rendered Go snippet:\n%s", src)
 	}
-	if !strings.Contains(stdout, "wrote internal/observability/observability.go") {
+	if !strings.Contains(stdout, "wrote "+filepath.FromSlash("internal/observability/observability.go")) {
 		t.Errorf("stdout = %q", stdout)
 	}
 

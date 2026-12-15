@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // tempPrefix names the sibling temp file. It is dot-prefixed so an interrupted
@@ -170,6 +171,51 @@ func resolveTarget(path string) (string, fs.FileInfo, error) {
 		return target, nil, nil
 	}
 	return target, fi, nil
+}
+
+// TempGlob matches the base name of WriteFile's sibling temp files.
+const TempGlob = tempPrefix + "*"
+
+// IsTempName reports whether a bare file name is one of WriteFile's sibling
+// temp files.
+func IsTempName(name string) bool {
+	return strings.HasPrefix(name, tempPrefix) && len(name) > len(tempPrefix)
+}
+
+// StaleTempAge is how old a temp file must be before RemoveStaleTemp takes it
+// for one a dead writer left. A live WriteFile holds its temp file for the
+// length of one write, fsync and rename — milliseconds, seconds on a starved
+// disk — so a temp file untouched for this long belongs to a process that was
+// killed between its create and its rename (an agent's tool timeout killing
+// `forge generate`), and no live writer will ever rename or remove it.
+const StaleTempAge = time.Minute
+
+// RemoveStaleTemp removes path when it is a WriteFile temp file (IsTempName)
+// that is a regular file last modified at least minAge before now. It reports
+// whether it removed it; anything else — another name, a directory or a
+// symlink, a younger file, one already gone — is left alone and reports false
+// with no error.
+func RemoveStaleTemp(path string, minAge time.Duration, now time.Time) (bool, error) {
+	if !IsTempName(filepath.Base(path)) {
+		return false, nil
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if !fi.Mode().IsRegular() || now.Sub(fi.ModTime()) < minAge {
+		return false, nil
+	}
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func createTemp(dir string, perm fs.FileMode) (*os.File, error) {

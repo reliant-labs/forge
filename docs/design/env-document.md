@@ -168,6 +168,22 @@ observability:
     }
 ```
 
+Hold every source of the env (a native app's relay, an edge function, any backend) to a
+product-analytics ceiling the platform enforces at ingest (`forge.ProjectAnalytics.mode`; the
+lowering applies its checks, so a misspelled mode is refused rather than read as `identified`).
+`forge obs init` sends it like `genai_content`, but REFUSES, before registering anything, on a
+control plane that does not advertise both `env-document-observability` and
+`enforces-analytics-privacy`: a privacy ceiling is never silently not sent. Under `aggregate` the
+lowering also refuses what the platform cannot keep: more than 200 distinct kept properties
+(`properties`, every count's `group_by` and every funnel step's `where` key), or a kept key that does
+not start with a letter or digit or starts with `product.`:
+
+```yaml
+observability:
+  destination: { token_from_control_plane: true }
+  analytics: { mode: aggregate, properties: [error_code] }
+```
+
 Record deploys from the repo's existing CI (no hooks: record-only, `forge.OnExternal`):
 
 ```yaml

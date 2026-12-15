@@ -37,8 +37,8 @@ deploy it. In an existing app, in any language, the server leads with:
 - **Linters that run standalone.** `lint` runs migration safety over
   `db/migrations/*.up.sql` (a destructive `DROP COLUMN`, a `NOT NULL` column
   with no default, `CREATE INDEX CONCURRENTLY` beside other statements), or
-  over the directory of the goose, atlas, flyway, dbmate or golang-migrate
-  setup `database.migrations` names, and in a Go module golangci-lint, the
+  over the directory of the goose, atlas, flyway, dbmate, golang-migrate,
+  Prisma or Drizzle setup `database.migrations` names, and in a Go module golangci-lint, the
   tracing lane and timezone-safe date bucketing. Lanes that need a forge
   project skip and say why.
 - **Playbooks.** `skill_load` serves the skills built into the forge you run:

@@ -522,7 +522,7 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 				"drop --claimable (--kind app --claimable deploys an app's Dockerfile with no account)")
 		}
 		if kindNormalized == projectKindObserve {
-			return runNewObserve(newObserveInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, dryRun: newDryRun, envs: newKindEnvs})
+			return runNewObserve(newObserveInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, dryRun: newDryRun, envs: newKindEnvs, harness: harness})
 		}
 		return runNewAny(newAnyInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, harness: harness, dryRun: newDryRun, envs: newKindEnvs})
 	}

@@ -1691,6 +1691,15 @@ type AnalyticsGoalEntity struct {
 	Title string `json:"title,omitempty"`
 	Event string `json:"event,omitempty"`
 	Route string `json:"route,omitempty"`
+	// AdConversions are the ad platforms' conversions an event goal is
+	// reported as (forge/pkg/conversions); empty for most goals.
+	AdConversions []AnalyticsAdConversionEntity `json:"ad_conversions,omitempty"`
+}
+
+// AnalyticsAdConversionEntity mirrors kcl/schema.k AdConversion.
+type AnalyticsAdConversionEntity struct {
+	Platform string `json:"platform"`
+	Action   string `json:"action"`
 }
 
 // AnalyticsChannelEntity mirrors kcl/schema.k Channel, conditions already
@@ -1730,6 +1739,12 @@ type ProjectAnalyticsEntity struct {
 	NotActivity      []string `json:"not_activity,omitempty"`
 	ExcludeUsersWith []string `json:"exclude_users_with,omitempty"`
 	ExcludeUserIDs   []string `json:"exclude_user_ids,omitempty"`
+	// Mode is the env's product-analytics ceiling for every source ("off",
+	// "aggregate" or "full"); empty is the default, "identified".
+	Mode string `json:"mode,omitempty"`
+	// Properties are the product properties "aggregate" keeps beside the
+	// counts' group_by and the funnel steps' where keys.
+	Properties []string `json:"properties,omitempty"`
 }
 
 // CountEntity mirrors kcl/schema.k Count.
@@ -2313,27 +2328,39 @@ func RenderKCLWith(ctx context.Context, projectDir, env string, extra []string) 
 	if err != nil {
 		return nil, err
 	}
+	if err := finishRender(projectDir, env, entities); err != nil {
+		return nil, err
+	}
+	return entities, nil
+}
+
+// finishRender is what the render does to an env's parsed entity model
+// before any command sees it: its refusals, then the coverage and
+// control-plane bindings. It is its own function so that a declaration read
+// outside RenderKCLWith (`forge env validate <file>`) is refused exactly as a
+// render would refuse it.
+func finishRender(projectDir, env string, entities *KCLEntities) error {
 	// Refused HERE, at the render, because this is the one place every path
 	// that could ship the env passes through — and the author is still
 	// looking at the KCL that is wrong. See refuseUnboundClusterTargets.
 	if err := refuseUnboundClusterTargets(env, entities); err != nil {
-		return nil, err
+		return err
 	}
 	// Refused here for the same reason: a runtime_config key the frontend
 	// never reads would otherwise ship, render into config.js, and leave the
 	// field on its default without a word (checkFrontendRuntimeConfigKeys).
 	if err := checkFrontendRuntimeConfigKeys(projectDir, entities.Frontends); err != nil {
-		return nil, err
+		return err
 	}
 	// Refused here too: an OpenAPI spec KCL cannot read cheaply is checked
 	// the moment the env is loaded (validateAPIs).
 	if err := validateAPIs(projectDir, entities.APIs); err != nil {
-		return nil, err
+		return err
 	}
 	// One binary, one profile: two workloads of the env that build the same
 	// Go binary with different PGO are refused here, naming both.
 	if _, err := ResolvePGOBinaries(entities); err != nil {
-		return nil, err
+		return err
 	}
 	// One binary, one build: the same for coverage, and an instrumented
 	// binary in a persistent env must say why. The env's default reads
@@ -2341,11 +2368,11 @@ func RenderKCLWith(ctx context.Context, projectDir, env string, extra []string) 
 	optIn := config.ReadTestsCoverage(projectDir)
 	coverBins, err := ResolveCoverBinaries(entities, optIn)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	entities.applyCover(coverBins, optIn)
 	entities.ControlPlane.bindOrgLookup(env)
-	return entities, nil
+	return nil
 }
 
 // renderKCLRawHook is renderKCLRaw behind a seam, so a test whose fixture is

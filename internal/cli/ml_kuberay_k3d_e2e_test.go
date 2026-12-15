@@ -16,6 +16,7 @@ import (
 	"github.com/reliant-labs/forge/internal/k3dkmsg"
 	"github.com/reliant-labs/forge/internal/kclrender"
 	"github.com/reliant-labs/forge/internal/mldiscover"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // rayE2EImage is the Ray image the deploy/ray skill's template runs (CPU).
@@ -47,12 +48,20 @@ func TestE2ERaySkillTemplateRunsAQueuedRayJob(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 
-	// The Ray image is ~1 GB: pull it once on the host, import it below.
-	if exec.CommandContext(ctx, "docker", "image", "inspect", rayE2EImage).Run() != nil {
-		runCluster(ctx, t, nil, "docker", "pull", rayE2EImage)
-	}
-
 	name := fmt.Sprintf("fray-%d", time.Now().UnixNano()%1_000_000_000)
+
+	// The Ray image is ~1 GB: pull it once on the host, import it below.
+	// A stopped container created from it holds it until the test ends:
+	// minutes pass between the pull and the import, and a host image no
+	// container uses can be removed in them (`forge storage gc`'s unused
+	// images, internal/storage/unusedimages.go). On the main gate that left
+	// `k3d image import` with "Image 'rayproject/ray:2.52.0-py311-cpu' is not
+	// a file and couldn't be found in the container runtime". docker create
+	// pulls the image again should it have gone before the hold.
+	testhost.RequireImages(t, rayE2EImage)
+	holder := name + "-image-hold"
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", holder).Run() })
+	runCluster(ctx, t, nil, "docker", "create", "--name", holder, rayE2EImage, "true")
 	kubeconfig := filepath.Join(dir, "kubeconfig")
 	kctx := "k3d-" + name
 	t.Cleanup(func() {

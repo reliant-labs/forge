@@ -476,7 +476,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().BoolVar(&flags.noFix, "no-fix", false, "Same as --check: write nothing, print the diff each fix would apply, and fail if any is pending")
 	cmd.Flags().BoolVar(&flags.jsonOut, "json", false, "Output findings as JSON (see lint_json.go header for the schema; exit code matches text mode)")
 	cmd.Flags().BoolVarP(&flags.quiet, "quiet", "q", false, "Print only what failed: a one-line summary per failing linter, its error findings, and the verdict as the LAST line (a clean run is one line). With --fix, fixes are applied silently; combines with the targeted flags and --scope")
-	cmd.Flags().StringSliceVar(&flags.scope, "scope", nil, "Report only findings in files under `PATH` (repeatable or comma-separated, project-relative). Go linters run on PATH's packages only; file-anchored linters report only findings under PATH; whole-project linters (frontend lint, graph, component-drift, config-reach) cannot be scoped, are skipped, and are named in the verdict. A path in one half of a service (internal/handlers/<svc>, proto/services/<svc>) also reports the findings in its other half, and the verdict counts the errors left outside the scope. With --fix, only files under PATH are rewritten")
+	cmd.Flags().StringSliceVar(&flags.scope, "scope", nil, "Report only findings in files under `PATH` (repeatable or comma-separated, project-relative). Go linters run on PATH's packages only; file-anchored linters report only findings under PATH, and one that reads a single kind of file (buf lint: protos) is skipped when PATH holds none; whole-project linters (frontend lint, graph, component-drift, config-reach) cannot be scoped, are skipped, and are named in the verdict. A path in one half of a service (internal/handlers/<svc>, proto/services/<svc>) also reports the findings in its other half, and the verdict counts the errors left outside the scope. With --fix, only files under PATH are rewritten")
 	// No backticks: cobra would render the first quoted span as the flag's
 	// argument placeholder (see --optional-deps-guard).
 	cmd.Flags().BoolVar(&flags.showSuppressed, "show-suppressed", false, "List every suppression the project declares, with file:line, what it covers and the stated reason: forge.yaml lint.rules (off/warn) and contracts.exclude, //forge:exclude-contract markers, forge:lint-disable* and nolint directives, and the migration and optional-dep pragmas. Read-only: runs no linter and exits 0; combines with --json and --scope")
@@ -580,24 +580,43 @@ func anchorProtoConventionFindings(findings []forgeconv.Finding) {
 // Each tree is collected by its own function below; this one only fixes
 // their order in the report and folds their "was there anything to lint"
 // answers into hasAny.
-func collectConventionFindings(opts forgeconv.LintOptions) (forgeconv.Result, []string, bool, error) {
+//
+// Under --scope (a non-nil scope) a tree whose files the scope does not
+// hold is not collected, with a note: its findings could only name files
+// the scope drops. The proto rules report on protos, the Go-tree rules on
+// Go files, the port-spacing rule on KCL; the frontend rules always run.
+func collectConventionFindings(opts forgeconv.LintOptions, scope *lintScope) (forgeconv.Result, []string, bool, error) {
 	combined := forgeconv.Result{}
 	var notes []string
+	skip := func(k fileKind, rules string) bool {
+		if scope.holds(k) {
+			return false
+		}
+		notes = append(notes, kindSkipMsg(k, rules))
+		return true
+	}
 
-	protoFindings, hasProto, err := collectProtoConventionFindings(opts)
-	if err != nil {
-		return combined, notes, false, err
+	var hasProto bool
+	if !skip(kindProto, "proto convention rules") {
+		protoFindings, has, err := collectProtoConventionFindings(opts)
+		if err != nil {
+			return combined, notes, false, err
+		}
+		if hasProto = has; !hasProto {
+			notes = append(notes, "No proto/ directory found — skipping proto convention lint")
+		}
+		combined.Findings = append(combined.Findings, protoFindings...)
 	}
-	if !hasProto {
-		notes = append(notes, "No proto/ directory found — skipping proto convention lint")
-	}
-	combined.Findings = append(combined.Findings, protoFindings...)
 
-	goFindings, goTrees, err := collectGoTreeConventionFindings(opts)
-	if err != nil {
-		return combined, notes, false, err
+	var goTrees goConventionTrees
+	if !skip(kindGo, "Go convention rules") {
+		goFindings, trees, err := collectGoTreeConventionFindings(opts)
+		if err != nil {
+			return combined, notes, false, err
+		}
+		goTrees = trees
+		combined.Findings = append(combined.Findings, goFindings...)
 	}
-	combined.Findings = append(combined.Findings, goFindings...)
 
 	feFindings, hasFrontends, err := collectFrontendConventionFindings()
 	if err != nil {
@@ -605,12 +624,15 @@ func collectConventionFindings(opts forgeconv.LintOptions) (forgeconv.Result, []
 	}
 	combined.Findings = append(combined.Findings, feFindings...)
 
-	portFindings, err := collectAllocatePortSpacingFindings()
-	if err != nil {
-		return combined, notes, false, err
+	hasPortFindings := false
+	if !skip(kindKCL, "allocate-port spacing rule") {
+		portFindings, err := collectAllocatePortSpacingFindings()
+		if err != nil {
+			return combined, notes, false, err
+		}
+		combined.Findings = append(combined.Findings, portFindings...)
+		hasPortFindings = len(portFindings) > 0
 	}
-	combined.Findings = append(combined.Findings, portFindings...)
-	hasPortFindings := len(portFindings) > 0
 
 	// If none of proto/, internal/, handlers/, workers/, operators/, or a
 	// frontend dir exist, there's nothing to lint.

@@ -550,8 +550,8 @@ func findingsToJSON(fs []finding.Finding) []lintJSONFinding {
 	return out
 }
 
-func collectConventionsJSON(opts forgeconv.LintOptions) ([]lintJSONFinding, bool, error) {
-	combined, notes, _, err := collectConventionFindings(opts)
+func collectConventionsJSON(opts forgeconv.LintOptions, scope *lintScope) ([]lintJSONFinding, bool, error) {
+	combined, notes, _, err := collectConventionFindings(opts, scope)
 	if err != nil {
 		return nil, false, err
 	}
@@ -569,7 +569,7 @@ func collectConventionsJSON(opts forgeconv.LintOptions) ([]lintJSONFinding, bool
 // here the quick lane passed a broker that does not mount a declared sign-in
 // method, and only the full `forge lint` failed it.
 func collectConventionsLaneJSON(cwd string, opts forgeconv.LintOptions) ([]lintJSONFinding, bool, error) {
-	out, gated, err := collectConventionsJSON(opts)
+	out, gated, err := collectConventionsJSON(opts, nil)
 	if err != nil {
 		return nil, false, err
 	}

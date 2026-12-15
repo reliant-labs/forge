@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,11 +149,31 @@ func TestGateRun_CommandNotFoundIsErrorNotFailed(t *testing.T) {
 	}
 }
 
+// A path that exists but cannot be started is 126, not 127: Windows' lookup
+// calls a directory or an extension-less file "not found", and a missing
+// interpreter fails with ENOENT, though the command is there.
 func TestGateRun_NotExecutableIs126(t *testing.T) {
 	dir := t.TempDir()
-	res := runGateRunForTest(t, "sims", []string{dir}, gateRunOptions{}, "")
-	if got := exitcode.Of(res.err); got != 126 || res.gate.Status != release.GateStatusError {
-		t.Fatalf("exit %d, status %q (err %v); want 126 and error", got, res.gate.Status, res.err)
+	notAProgram := filepath.Join(dir, "notes")
+	if err := os.WriteFile(notAProgram, []byte("not a program\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{"a directory": t.TempDir(), "a file that is not a program": notAProgram}
+	if runtime.GOOS != "windows" {
+		badInterpreter := filepath.Join(dir, "sims.sh")
+		if err := os.WriteFile(badInterpreter, []byte("#!/forge-gate-run/no-such-interpreter\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cases["a script whose interpreter is missing"] = badInterpreter
+	}
+	for what, command := range cases {
+		res := runGateRunForTest(t, "sims", []string{command}, gateRunOptions{}, "")
+		if got := exitcode.Of(res.err); got != 126 || res.gate.Status != release.GateStatusError {
+			t.Errorf("%s: exit %d, status %q (err %v); want 126 and error", what, got, res.gate.Status, res.err)
+		}
+		if !strings.Contains(res.gate.Summary, "could not be started") {
+			t.Errorf("%s: summary %q should say the command could not be started", what, res.gate.Summary)
+		}
 	}
 }
 
@@ -171,6 +192,9 @@ func TestGateRun_TimeoutStopsTheCommandAndIsError(t *testing.T) {
 }
 
 func TestGateRun_KilledBySignalIsErrorWith128PlusSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX-only: Windows has no signals; a killed process exits with the code TerminateProcess gave it, which reads as that exit")
+	}
 	res := runGateRunForTest(t, "sims", helperArgv(t, "kill"), gateRunOptions{}, "")
 	if got := exitcode.Of(res.err); got != 137 {
 		t.Fatalf("exit code = %d (err %v), want 128+SIGKILL", got, res.err)
@@ -288,11 +312,13 @@ func TestGateRun_CobraPassesFlagsAfterDashDashToTheCommand(t *testing.T) {
 	}
 }
 
+// Past both bounds, and within Windows' 32767-character command line, so the
+// command still starts there.
 func TestGateRun_LongCommandLinesStayBounded(t *testing.T) {
-	argv := make([]string, 0, 200)
+	argv := make([]string, 0, gateRunMaxArgs+10)
 	argv = append(argv, os.Args[0], "-test.run=^TestGateRunHelperProcess$")
-	for i := 0; i < 200; i++ {
-		argv = append(argv, strings.Repeat("x", 1000))
+	for len(argv) < gateRunMaxArgs+10 {
+		argv = append(argv, strings.Repeat("x", gateRunMaxArgBytes+100))
 	}
 	t.Setenv(gateRunHelperEnv, "exit:0")
 	res := runGateRunForTest(t, "sims", argv, gateRunOptions{}, "")
@@ -305,6 +331,11 @@ func TestGateRun_LongCommandLinesStayBounded(t *testing.T) {
 	recorded, _ := res.gate.Details["command"].([]any)
 	if len(recorded) != gateRunMaxArgs || res.gate.Details["argv_truncated"] != true {
 		t.Errorf("details.command has %d args, argv_truncated=%v", len(recorded), res.gate.Details["argv_truncated"])
+	}
+	for _, arg := range recorded {
+		if s, _ := arg.(string); len(s) > gateRunMaxArgBytes+len("…") {
+			t.Errorf("a recorded argument is %d bytes; each must stay bounded", len(s))
+		}
 	}
 }
 

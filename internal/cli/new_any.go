@@ -80,7 +80,7 @@ func runNewAny(in newAnyInput) error {
 		}
 		fmt.Printf("\n----- .gitignore (appended in a \"# --- forge ---\" block, only the lines it lacks) -----\n%s", generator.AppGitignore)
 		fmt.Println()
-		printAnyNextSteps(targetPath, det, kindWriteCommand(projectKindAny, name, in.envs, in.force, false))
+		printAnyNextSteps(targetPath, det, kindWriteCommand(projectKindAny, name, targetPath, string(harness), in.envs, in.force, false))
 		return nil
 	}
 

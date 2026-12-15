@@ -428,7 +428,7 @@ func validateNewArgs(kindFlag, bufPlugins, binaryMode string, serviceNames, fron
 		return "", "", "", cliutil.UserErr("forge project new",
 			fmt.Sprintf("invalid --kind %q: valid values are service, cli, library, site, app, observe, any", kindFlag),
 			"",
-			"pass --kind=service for a Connect-RPC server, --kind=cli for a Cobra binary, --kind=library for a pure Go module, --kind=site for a static site with no backend, or --kind=app --in-place to adopt an existing app in any language from its Dockerfile")
+			"pass --kind=service for a Connect-RPC server, --kind=cli for a Cobra binary, --kind=library for a pure Go module, --kind=site for a static site with no backend, --kind=app --in-place to adopt an existing app in any language from its Dockerfile, --kind=observe --in-place for monitoring and recorded deploys of an app forge does not build, or --kind=any --in-place to declare every app of a polyglot repo as a record-only workload")
 	}
 
 	// Validate --buf-plugins. Default 'local' (no BSR auth required); the
@@ -522,7 +522,7 @@ func runNew(ctx context.Context, projectName, projectPath, modulePath, kindFlag 
 				"drop --claimable (--kind app --claimable deploys an app's Dockerfile with no account)")
 		}
 		if kindNormalized == projectKindObserve {
-			return runNewObserve(newObserveInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, dryRun: newDryRun, envs: newKindEnvs})
+			return runNewObserve(newObserveInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, dryRun: newDryRun, envs: newKindEnvs, harness: harness})
 		}
 		return runNewAny(newAnyInput{projectName: projectName, projectPath: projectPath, inPlace: inPlace, force: force, harness: harness, dryRun: newDryRun, envs: newKindEnvs})
 	}

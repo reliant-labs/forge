@@ -1195,12 +1195,10 @@ func lintPipeline() []linterStep {
 		// both (it is injected wholesale, so nothing has to be
 		// declared), so its presence is an error, not a warning.
 		{
-			name:  "no-dotenv lint",
-			gates: true,
-			scope: scopeByFile,
-			shouldRun: func(rc *lintRunCtx) (bool, string) {
-				return rc.cwd != "", ""
-			},
+			name:      "no-dotenv lint",
+			gates:     true,
+			scope:     scopeByFile,
+			shouldRun: noDotenvShouldRun,
 			collect: func(rc *lintRunCtx) ([]lintJSONFinding, bool, error) {
 				fs, err := collectNoDotenvJSON(rc.cwd)
 				return fs, len(fs) > 0, err
@@ -1252,6 +1250,20 @@ func golangciShouldRun(rc *lintRunCtx) (bool, string) {
 	}
 	if rc.cfg == nil && !rc.inGoModule() {
 		return false, noGoModuleSkip("golangci-lint")
+	}
+	return true, ""
+}
+
+// noDotenvShouldRun runs the no-dotenv lane in a forge project only. The rule
+// is forge's config model (values declared in KCL, secrets in the secret
+// store); a repo that only borrows forge's linters keeps its .env files —
+// a Supabase project's functions read one, and its .env.example documents it.
+func noDotenvShouldRun(rc *lintRunCtx) (bool, string) {
+	if rc.cwd == "" {
+		return false, ""
+	}
+	if rc.cfg == nil && !fileExists(filepath.Join(rc.cwd, "forge.yaml")) {
+		return false, "no forge.yaml — skipping no-dotenv lint: it judges forge's config model (KCL declarations and the secret store), which a repo that is not a forge project does not use"
 	}
 	return true, ""
 }

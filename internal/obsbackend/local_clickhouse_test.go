@@ -167,6 +167,18 @@ func TestLocalBackendAgainstClickHouse(t *testing.T) {
 		}
 	})
 
+	t.Run("issues: a failed span's exception the log already reports is not a second issue", func(t *testing.T) {
+		// The failing trace records the exception on its server and query
+		// spans and logs it at ERROR: one issue, the log's.
+		res, err := l.ListIssues(ctx, obsbackend.ListIssuesRequest{Narrow: n, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Issues) != 1 || res.Issues[0].Title != "query failed: relation jobs does not exist" {
+			t.Errorf("issues = %+v", res.Issues)
+		}
+	})
+
 	t.Run("release health: per-endpoint figures that add up to the service's", func(t *testing.T) {
 		res, err := l.ReleaseHealth(ctx, obsbackend.HealthRequest{PromotedAt: now.Add(-9 * time.Minute), Now: now.Add(time.Minute)})
 		if err != nil {

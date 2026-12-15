@@ -153,7 +153,7 @@ func TestNewUnits_NameCollisions(t *testing.T) {
 func TestAnyNextStepsArePasteable(t *testing.T) {
 	root := polyglotRepo(t)
 	det := detectAny(root, "shop", []string{"staging", "prod"})
-	lines := anyNextSteps(root, det, kindWriteCommand(projectKindAny, "shop", []string{"staging", "prod"}, false, false))
+	lines := anyNextSteps(root, det, kindWriteCommand(projectKindAny, "shop", root, "", []string{"staging", "prod"}, false, false))
 	want := map[string]bool{"project new": false, "env render": false, "login": false, "release record": false, "obs tokens create": false, "obs check": false, "skill load": false}
 	for _, line := range lines {
 		for _, args := range pasteableInvocations(line, Name()) {

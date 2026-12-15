@@ -1835,6 +1835,8 @@ var removals = []removal{
 					// The instrument skill's fetch-only OTLP/JSON log sender, for
 					// runtimes with no OpenTelemetry SDK (React Native, edge functions).
 					"internal/templates/project/skills/forge/observability/instrument/SKILL.md",
+					// The Deno snippet encodes log bodies and attributes as OTLP/JSON AnyValue too.
+					"internal/obssnippet/snippets/deno/telemetry.ts.tmpl",
 				},
 			},
 			{

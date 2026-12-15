@@ -39,7 +39,7 @@ import (
 )
 
 const (
-	obsTargetVersion = 6
+	obsTargetVersion = 7
 	// obsTargetMaxAge bounds how long a stamp is trusted even when every input
 	// it names is unchanged: a main.k may read a file outside deploy/kcl, which
 	// the stamp cannot see.
@@ -100,6 +100,9 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 		if d := o.Destination; d != nil {
 			f.Destination = &obsbackend.Destination{Endpoint: d.Endpoint, TokenFromControlPlane: d.TokenFromControlPlane}
 		}
+		for _, a := range o.ClientApps {
+			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID})
+		}
 	}
 	t := obsTarget{Facts: f}
 	if e.ControlPlane != nil {
@@ -131,6 +134,8 @@ type obsTargetFile struct {
 	SelfInstrumented []string `json:"self_instrumented,omitempty"`
 	// RunWorkloads is Facts.RunWorkloads.
 	RunWorkloads []string `json:"run_workloads,omitempty"`
+	// ClientApps is Facts.ClientApps.
+	ClientApps []obsbackend.ClientApp `json:"client_apps,omitempty"`
 }
 
 func obsTargetPath(projectDir, env string) string {
@@ -238,7 +243,7 @@ func readObsTarget(projectDir, env, fingerprint string) (obsTarget, bool) {
 		Facts: obsbackend.Facts{
 			Env: env, Declared: f.Declared, Enabled: f.Enabled, Destination: f.Destination,
 			HasHosted: f.HasHosted, HasLocal: f.HasLocal, HasCluster: f.HasCluster, LocalLifecycle: f.LocalLifecycle, NoLocalStore: f.NoLocalStore, ControlPlane: f.ControlPlane, ReleaseHealth: f.Health,
-			SelfInstrumented: f.SelfInstrumented, RunWorkloads: f.RunWorkloads,
+			SelfInstrumented: f.SelfInstrumented, RunWorkloads: f.RunWorkloads, ClientApps: f.ClientApps,
 		},
 	}, true
 }
@@ -253,7 +258,7 @@ func writeObsTarget(projectDir, env, fingerprint string, t obsTarget) {
 		Version: obsTargetVersion, At: time.Now().UTC(), Fingerprint: fingerprint, Env: env,
 		Declared: t.Facts.Declared, Enabled: t.Facts.Enabled, Destination: t.Facts.Destination,
 		HasHosted: t.Facts.HasHosted, HasLocal: t.Facts.HasLocal, HasCluster: t.Facts.HasCluster, LocalLifecycle: t.Facts.LocalLifecycle, NoLocalStore: t.Facts.NoLocalStore, ControlPlane: t.Facts.ControlPlane, TokenEnv: t.TokenEnv,
-		Health: t.Facts.ReleaseHealth, SelfInstrumented: t.Facts.SelfInstrumented, RunWorkloads: t.Facts.RunWorkloads,
+		Health: t.Facts.ReleaseHealth, SelfInstrumented: t.Facts.SelfInstrumented, RunWorkloads: t.Facts.RunWorkloads, ClientApps: t.Facts.ClientApps,
 	})
 	if err != nil {
 		return

@@ -88,7 +88,7 @@ func runNewApp(in newAppInput) error {
 		}
 		fmt.Printf("\n----- .gitignore (appended in a \"# --- forge ---\" block, only the lines it lacks) -----\n%s", generator.AppGitignore)
 		fmt.Println()
-		printAppNextSteps(det, kindWriteCommand("app", name, nil, in.force, in.claimable))
+		printAppNextSteps(det, kindWriteCommand("app", name, targetPath, string(harness), nil, in.force, in.claimable))
 		return nil
 	}
 

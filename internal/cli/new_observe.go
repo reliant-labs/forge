@@ -64,12 +64,17 @@ func resolveKindEnvs(changed bool, values []string, kind string) ([]string, erro
 
 // kindWriteCommand is the command a --dry-run of an in-place --kind prints as
 // its first next step: the dry run's own flags, resolved — the name, the
-// envs (for observe and any), --force and --claimable when given — so pasting
-// it writes exactly the files the dry run showed, not the defaults'.
-func kindWriteCommand(kind, name string, envs []string, force, claimable bool) string {
-	cmd := Name() + " project new --in-place --kind " + kind + " --name " + name
+// target path, explicit harness, envs (for observe and any), --force and
+// --claimable when given — so pasting it writes exactly the files the dry run
+// showed, not the defaults'.
+func kindWriteCommand(kind, name, targetPath, harness string, envs []string, force, claimable bool) string {
+	cmd := Name() + " project new --in-place --kind " + shellWord(kind) + " --name " + shellWord(name)
+	cmd += " --path " + shellWord(targetPath)
+	if harness != "" {
+		cmd += " --harness " + shellWord(harness)
+	}
 	if len(envs) > 0 {
-		cmd += " --envs " + strings.Join(envs, ",")
+		cmd += " --envs " + shellWord(strings.Join(envs, ","))
 	}
 	if force {
 		cmd += " --force"
@@ -88,6 +93,7 @@ type newObserveInput struct {
 	force       bool
 	dryRun      bool
 	envs        []string
+	harness     string
 }
 
 // observeEnv is what --kind observe does with one env.
@@ -157,7 +163,11 @@ func runNewObserve(in newObserveInput) error {
 			}
 			fmt.Printf("\n----- %s -----\n%s", oe.path, monitoringDocument(writtenBy, project, oe.env, mon, workloads))
 		}
-		printObserveNextSteps(root, plan, kindWriteCommand(projectKindObserve, project, in.envs, in.force, false))
+		harness := ""
+		if newHarnessExplicit {
+			harness = in.harness
+		}
+		printObserveNextSteps(root, plan, kindWriteCommand(projectKindObserve, project, root, harness, in.envs, in.force, false))
 		return nil
 	}
 

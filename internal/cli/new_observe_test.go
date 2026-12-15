@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -195,7 +196,7 @@ func TestResolveKindEnvs(t *testing.T) {
 func TestObserveNextStepsArePasteable(t *testing.T) {
 	root := polyglotRepo(t)
 	plan := []observeEnv{{env: "staging"}, {env: "prod"}}
-	lines := observeNextSteps(root, plan, kindWriteCommand(projectKindObserve, "shop", []string{"staging", "prod"}, false, false))
+	lines := observeNextSteps(root, plan, kindWriteCommand(projectKindObserve, "shop", root, "", []string{"staging", "prod"}, false, false))
 	want := map[string]bool{"project new": false, "login": false, "obs init": false, "release record": false, "obs check": false, "skill load": false}
 	for _, line := range lines {
 		for _, args := range pasteableInvocations(line, Name()) {
@@ -229,6 +230,44 @@ func TestObserveNextStepsArePasteable(t *testing.T) {
 // --dry-run: pasting it must write what was shown. It once dropped --name
 // and --envs, so the paste wrote a prod-only document under the directory's
 // name.
+func TestKindDryRunWriteCommandKeepsTargetAndHarness(t *testing.T) {
+	for _, kind := range []string{"observe", "app", "any"} {
+		for _, explicitHarness := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/harness=%t", kind, explicitHarness), func(t *testing.T) {
+				parent := polyglotRepo(t)
+				target := filepath.Join(parent, "app's $workspace")
+				if err := os.MkdirAll(target, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(target, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				args := []string{"--in-place", "--kind", kind, "--name", "shop", "--path", target, "--dry-run"}
+				if explicitHarness {
+					args = append(args, "--harness", "claude")
+				}
+				out := captureStdout(t, func() {
+					if err := runProjectNew(t, parent, args...); err != nil {
+						t.Fatal(err)
+					}
+				})
+				// The resolved destination must be one shell word even with an
+				// apostrophe, whitespace and shell expansion characters.
+				want := Name() + " project new --in-place --kind " + kind + " --name shop --path '" + parent + "/app'\\''s $workspace'"
+				if explicitHarness {
+					want += " --harness claude"
+				}
+				if kind != "app" {
+					want += " --envs prod"
+				}
+				if !strings.Contains(out, want+"\n") {
+					t.Fatalf("dry run does not print %q:\n%s", want, out)
+				}
+			})
+		}
+	}
+}
+
 func TestKindDryRunWriteCommandKeepsTheFlags(t *testing.T) {
 	root := polyglotRepo(t)
 	out := captureStdout(t, func() {
@@ -236,7 +275,7 @@ func TestKindDryRunWriteCommandKeepsTheFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	want := Name() + " project new --in-place --kind observe --name shop --envs staging,prod\n"
+	want := Name() + " project new --in-place --kind observe --name shop --path " + shellWord(root) + " --envs staging,prod\n"
 	if !strings.Contains(out, want) {
 		t.Fatalf("observe dry run does not print %q:\n%s", want, out)
 	}
@@ -245,10 +284,10 @@ func TestKindDryRunWriteCommandKeepsTheFlags(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if want := Name() + " project new --in-place --kind any --name shop --envs dev,prod\n"; !strings.Contains(out, want) {
+	if want := Name() + " project new --in-place --kind any --name shop --path " + shellWord(root) + " --envs dev,prod\n"; !strings.Contains(out, want) {
 		t.Fatalf("any dry run does not print %q:\n%s", want, out)
 	}
-	if got := kindWriteCommand("app", "notes", nil, true, true); got != Name()+" project new --in-place --kind app --name notes --force --claimable" {
+	if got := kindWriteCommand("app", "notes", "/tmp/notes", "claude", nil, true, true); got != Name()+" project new --in-place --kind app --name notes --path /tmp/notes --harness claude --force --claimable" {
 		t.Errorf("app write command = %q", got)
 	}
 }

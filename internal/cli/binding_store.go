@@ -570,12 +570,18 @@ func openMachineLedger(projectDir string) (*ledgerfile.Store, error) {
 // the build-staleness guard — so a helper that created one to satisfy the
 // ledger would quietly change the behaviour of every test that also cares
 // about git state. Found exactly that way.
+//
+// forge.yaml's `name:` is the project; a repo with none (no forge.yaml, or
+// one without a name) is the project every env document under deploy/envs
+// names, the rule `forge release record` and `forge obs init` resolve by, so
+// what a record wrote to this machine's ledger is what `forge obs` reads
+// back. Documents that name two projects name none.
 var ledgerProjectName = func(projectDir string) string {
 	cfg, err := config.LoadProjectDir(projectDir)
-	if err != nil || cfg == nil {
-		return ""
+	if err == nil && cfg != nil && strings.TrimSpace(cfg.Name) != "" {
+		return cfg.Name
 	}
-	return cfg.Name
+	return envDocumentsProject(projectDir)
 }
 
 // openMachineLedgerIn is openMachineLedger with the home supplied — the seam
@@ -588,9 +594,9 @@ func openMachineLedgerIn(home, projectDir string) (*ledgerfile.Store, error) {
 		// falling back to the directory name would re-introduce exactly
 		// the per-worktree split the machine ledger exists to remove:
 		// two worktrees of one project have two directory names.
-		return nil, fmt.Errorf("this project has no name in forge.yaml, so its release ledger cannot be keyed.\n" +
+		return nil, fmt.Errorf("this project has no name in forge.yaml, and no env document under deploy/envs names one, so its release ledger cannot be keyed.\n" +
 			"  The ledger is shared by every worktree of a project, which needs a stable project identity.\n" +
-			"  Add `name: <project>` to forge.yaml")
+			"  Add `name: <project>` to forge.yaml, or declare an env with `project: <project>` in deploy/envs/<env>.yaml")
 	}
 	id, err := ledgerfile.ProjectID(name, originURL(projectDir))
 	if err != nil {

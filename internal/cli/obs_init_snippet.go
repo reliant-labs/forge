@@ -37,10 +37,14 @@ type obsInitSnippet struct {
 	Replaced bool   `json:"replaced,omitempty"`
 	Install  string `json:"install"`
 	Use      string `json:"use"`
+	// Then is what to configure next when it is not the OTEL_* variables
+	// (an app on a phone sends to a relay).
+	Then string `json:"then,omitempty"`
 	// Source is the file's contents.
 	Source string `json:"source"`
 
-	dir string
+	dir        string
+	executable bool
 }
 
 // planInitSnippet resolves --lang / --write into the file to print or write,
@@ -53,16 +57,13 @@ func planInitSnippet(d obsInitDeps, o obsInitOpts) (*obsInitSnippet, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, detected := strings.ToLower(strings.TrimSpace(o.lang)), false
-	if name == "nodejs" {
-		name = "node"
-	}
+	name, detected := obssnippet.Canonical(o.lang), false
 	if name == "" {
 		if name, err = obssnippet.Detect(dir); err != nil {
 			return nil, obsbackend.Wrong("--write needs --lang: %v", err)
 		}
 		if name == "" {
-			return nil, obsbackend.Wrong("--write needs --lang: no language manifest (go.mod, package.json, pyproject.toml, Gemfile, *.csproj) is in %s; use --lang %s", dir, strings.Join(obssnippet.Languages(), "|"))
+			return nil, obsbackend.Wrong("--write needs --lang: no language manifest (go.mod, package.json, pyproject.toml, Gemfile, *.csproj, pom.xml, build.gradle, Package.swift, *.xcodeproj, deno.json, supabase/functions) is in %s; use --lang %s", dir, strings.Join(obssnippet.Languages(), "|"))
 		}
 		detected = true
 	}
@@ -85,7 +86,7 @@ func planInitSnippet(d obsInitDeps, o obsInitOpts) (*obsInitSnippet, error) {
 		return nil, obsbackend.Wrong("--service: %v", err)
 	}
 	path := lang.PathIn(dir)
-	s := &obsInitSnippet{Lang: lang.Name, Detected: detected, Path: path, Install: lang.Install, Use: lang.UseFor(path), Source: string(src), dir: dir}
+	s := &obsInitSnippet{Lang: lang.Name, Detected: detected, Path: path, Install: lang.Install, Use: lang.UseFor(path), Then: lang.Then, Source: string(src), dir: dir, executable: lang.Executable}
 	if o.write {
 		if _, err := os.Stat(filepath.Join(dir, path)); err == nil {
 			if !o.force {
@@ -103,7 +104,11 @@ func writeInitSnippet(s *obsInitSnippet) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(full, []byte(s.Source), 0o644); err != nil {
+	perm := os.FileMode(0o644)
+	if s.executable {
+		perm = 0o755
+	}
+	if err := atomicfile.WriteFile(full, []byte(s.Source), perm); err != nil {
 		return err
 	}
 	s.Written = true
@@ -168,6 +173,9 @@ func writeSnippetNotes(w io.Writer, s *obsInitSnippet, env string) {
 		vars = "the OTEL_* variables above"
 		check = obsout.Command("forge", "obs", "doctor", env, "--since", "15m")
 	}
-	fmt.Fprintf(w, "  install: %s\n  use:     %s\n  then:    set %s, and SERVICE_VERSION (or GIT_SHA) from CI; run `%s`\n",
-		s.Install, s.Use, vars, check)
+	then := fmt.Sprintf("set %s, and SERVICE_VERSION (or GIT_SHA) from CI", vars)
+	if s.Then != "" {
+		then = s.Then
+	}
+	fmt.Fprintf(w, "  install: %s\n  use:     %s\n  then:    %s; run `%s`\n", s.Install, s.Use, then, check)
 }

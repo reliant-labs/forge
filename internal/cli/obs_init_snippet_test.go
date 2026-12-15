@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -77,20 +78,29 @@ func TestObsInitLangPrintsTheSnippetOffline(t *testing.T) {
 // Every shipped language renders, names the three contract attributes, and
 // bridges its logger; a language without a snippet says why.
 func TestObsInitLangEveryLanguage(t *testing.T) {
-	bridge := map[string]string{
-		"python": "LoggingHandler", "node": "getNodeAutoInstrumentations", "go": "otelslog",
-		"ruby": "OpenTelemetry::Instrumentation::Logger", "dotnet": "AddOpenTelemetry",
+	// Per language: how it bridges logs to OTLP, and where its service.version
+	// comes from (a server's from CI, an app's from its build).
+	bridge := map[string][]string{
+		"python":  {"LoggingHandler", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"node":    {"getNodeAutoInstrumentations", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"go":      {"otelslog", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"ruby":    {"OpenTelemetry::Instrumentation::Logger", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"dotnet":  {"AddOpenTelemetry", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"java":    {"-javaagent:", "CAPTURE_CODE_ATTRIBUTES", "OTEL_SEMCONV_STABILITY_OPT_IN", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"deno":    {"/v1/logs", "/v1/traces", "EdgeRuntime.waitUntil", "traceparent", "GIT_SHA", "OTEL_SERVICE_NAME"},
+		"swift":   {"OtlpHttpLogExporter", "OtlpHttpTraceExporter", "CFBundleVersion", "GIT_SHA", "OTEL_EXPORTER_OTLP_ENDPOINT"},
+		"android": {"OpenTelemetryRumInitializer", "logsBridge", "versionCode", "relay", `"service.name"`},
 	}
-	if len(bridge) != 5 {
+	if len(bridge) != 9 {
 		t.Fatal("test table drifted from the shipped languages")
 	}
-	for lang, marker := range bridge {
+	for lang, markers := range bridge {
 		t.Run(lang, func(t *testing.T) {
 			stdout, _, _, err := runInitSplit(t, t.TempDir(), fakeInitControlPlane(), "--lang", lang)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"service.version", "deployment.environment.name", "GIT_SHA", "OTEL_SERVICE_NAME", marker} {
+			for _, want := range append([]string{"service.version", "deployment.environment.name"}, markers...) {
 				if !strings.Contains(stdout, want) {
 					t.Errorf("%s snippet lacks %q", lang, want)
 				}
@@ -101,11 +111,26 @@ func TestObsInitLangEveryLanguage(t *testing.T) {
 		})
 	}
 	for _, c := range []struct{ lang, why string }{
-		{"java", "-javaagent"}, {"deno", "no generated snippet"}, {"cobol", "use one of dotnet, go, node, python, ruby"},
+		{"kotlin", "--lang android for an Android app, --lang java for a JVM service"},
+		{"cobol", "use one of android, deno, dotnet, go, java, node, python, ruby, swift"},
 	} {
 		_, _, _, err := runInitSplit(t, t.TempDir(), fakeInitControlPlane(), "--lang", c.lang)
 		if err == nil || exitcode.Of(err) != 1 || !strings.Contains(err.Error(), c.why) {
 			t.Errorf("--lang %s: err = %v (exit %d), want exit 1 containing %q", c.lang, err, exitcode.Of(err), c.why)
+		}
+	}
+}
+
+// An app's file sends to a relay, not to the variables `obs init` prints, so
+// its notes say so instead of asking for OTEL_* and GIT_SHA.
+func TestObsInitLangAppNotesNameTheRelay(t *testing.T) {
+	for _, lang := range []string{"swift", "ios", "android"} {
+		_, stderr, _, err := runInitSplit(t, t.TempDir(), fakeInitControlPlane(), "--lang", lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stderr, "relay") || strings.Contains(stderr, "SERVICE_VERSION (or GIT_SHA)") {
+			t.Errorf("--lang %s notes:\n%s", lang, stderr)
 		}
 	}
 }
@@ -161,6 +186,10 @@ func TestObsInitWriteDetectsTheLanguage(t *testing.T) {
 		{"ruby", map[string]string{"Gemfile": "source 'https://rubygems.org'\n"}, "observability.rb"},
 		{"rails", map[string]string{"Gemfile": "x", "config/application.rb": "x"}, "config/initializers/observability.rb"},
 		{"dotnet", map[string]string{"App.csproj": "<Project/>"}, "Observability.cs"},
+		{"java", map[string]string{"pom.xml": "<project/>"}, "otel-java.sh"},
+		{"android", map[string]string{"build.gradle.kts": `plugins { id("com.android.application") apply false }`, "app/src/main/AndroidManifest.xml": "<manifest/>"}, "app/src/main/java/observability/Telemetry.kt"},
+		{"swift package", map[string]string{"Package.swift": "// swift-tools-version:6.0\n", "Sources/Shop/main.swift": ""}, "Sources/Shop/Telemetry.swift"},
+		{"supabase", map[string]string{"supabase/functions/orders/index.ts": ""}, "supabase/functions/_shared/telemetry.ts"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -168,8 +197,13 @@ func TestObsInitWriteDetectsTheLanguage(t *testing.T) {
 			if _, _, _, err := runInitSplit(t, dir, fakeInitControlPlane(), "--write"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(c.want))); err != nil {
-				t.Errorf("expected %s: %v", c.want, err)
+			fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(c.want)))
+			if err != nil {
+				t.Fatalf("expected %s: %v", c.want, err)
+			}
+			// The Java launcher is run directly: ./otel-java.sh -jar app.jar.
+			if executable := fi.Mode().Perm()&0o111 != 0; runtime.GOOS != "windows" && executable != (c.name == "java") {
+				t.Errorf("%s: mode %v", c.want, fi.Mode())
 			}
 		})
 	}

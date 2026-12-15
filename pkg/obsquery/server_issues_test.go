@@ -73,7 +73,7 @@ func TestServerIssuesSelectErrorsOrOneSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(src.SQL, "SeverityNumber") || !strings.Contains(src.SQL, IssueSourceSQL+" = ") {
+	if outer := outerQuery(src.SQL); strings.Contains(outer, "SeverityNumber") || !strings.Contains(outer, IssueSourceSQL+" = ") {
 		t.Errorf("a source is not filtered by level:\n%s", src.SQL)
 	}
 	assertParameterized(t, src, "llm_bug_report")
@@ -92,6 +92,15 @@ func TestServerIssuesSelectErrorsOrOneSource(t *testing.T) {
 			t.Errorf("%q should be a valid source", ok)
 		}
 	}
+}
+
+// outerQuery is a server-issue statement without its FROM subquery (the issue
+// records, ServerIssueRecordsSQL): the statement's own filters.
+func outerQuery(sql string) string {
+	if i := strings.LastIndex(sql, "\n)\n"); i >= 0 {
+		return sql[i:]
+	}
+	return sql
 }
 
 func TestServerIssuesSortAndLimits(t *testing.T) {
@@ -213,7 +222,7 @@ func TestCrashesWithoutSeverityAreIssueRecords(t *testing.T) {
 	crash := "(SeverityNumber = 0 AND LogAttributes['exception.type'] != '')"
 	for name, filter := range map[string]string{
 		"ServerErrorOrCrashFilterSQL": ServerErrorOrCrashFilterSQL, "ServerFailureOrCrashFilterSQL": ServerFailureOrCrashFilterSQL,
-		"IssueRecordOrCrashFilterSQL": IssueRecordOrCrashFilterSQL,
+		"IssueRecordOrCrashFilterSQL": IssueRecordOrCrashFilterSQL, "IssueEventOrCrashFilterSQL": IssueEventOrCrashFilterSQL,
 	} {
 		if !strings.Contains(filter, crash) || !strings.Contains(filter, "ResourceAttributes['rum.sessionId'] = ''") {
 			t.Errorf("%s lacks the crash predicate or the browser exclusion: %s", name, filter)
@@ -230,5 +239,20 @@ func TestCrashesWithoutSeverityAreIssueRecords(t *testing.T) {
 	}
 	if !strings.Contains(errs.SQL, crash) {
 		t.Errorf("obs issues must group crashes:\n%s", errs.SQL)
+	}
+}
+
+// IssueEventOrCrashFilterSQL is the hosted error view's filter: the frozen
+// IssueEventFilterSQL plus crashes and nothing else. A store that keeps no
+// severity (the control plane's server_error_events) counts every row it
+// selects as an error, so WARN server failures must stay out of it.
+func TestIssueEventOrCrashFilterIsIssueEventPlusCrashesOnly(t *testing.T) {
+	crash := "(SeverityNumber = 0 AND LogAttributes['exception.type'] != '')"
+	want := strings.Replace(IssueEventFilterSQL, " OR LogAttributes['issue.source']", " OR "+crash+" OR LogAttributes['issue.source']", 1)
+	if IssueEventOrCrashFilterSQL != want {
+		t.Errorf("IssueEventOrCrashFilterSQL = %s\nwant IssueEventFilterSQL with the crash predicate added: %s", IssueEventOrCrashFilterSQL, want)
+	}
+	if strings.Contains(IssueEventOrCrashFilterSQL, LogKeyErrorClass) {
+		t.Errorf("IssueEventOrCrashFilterSQL must not select WARN server failures: %s", IssueEventOrCrashFilterSQL)
 	}
 }

@@ -20,6 +20,11 @@ control plane is the reader), and a test pins it to the KCL defaults.
 `forge.DeliveryPolicy {}` records it, so its shape says plainly that nothing is
 signed.
 
+A control that a control plane must JUDGE, not merely decode, is sent only to
+one that advertises it, and refused (never stripped) for any other:
+`required_gates` and `approval_hook` at enforce need `enforces-promotion-checks`,
+and `license_gate` (any mode but off) needs `enforces-license-gate`.
+
 ## Next
 
 - The controls and their defaults: `deploy/delivery-policy`.

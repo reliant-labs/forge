@@ -14,9 +14,22 @@ import (
 
 func heartbeatInput() AlertInput {
 	hour, day, grace := time.Hour, 24*time.Hour, 10*time.Minute
+	every := func(name string, every time.Duration) AlertHeartbeat {
+		return AlertHeartbeat{Name: name, Every: every, Grace: grace}
+	}
+	// Every five minutes, 10m grace: the run due is the last five-minute
+	// mark at least 10m ago, between 10 and 15 minutes ago.
+	fiveMinutes, err := ParseHeartbeatSchedule("*/5 * * * *", "")
+	if err != nil {
+		panic(err)
+	}
+	scheduled := func(name string) AlertHeartbeat {
+		return AlertHeartbeat{Name: name, Grace: grace, Schedule: fiveMinutes}
+	}
 	return AlertInput{Heartbeats: []AlertHeartbeat{
-		{"on-time", hour, grace}, {"late", hour, grace}, {"never", hour, grace}, {"failed", day, grace},
-		{"recovered", day, grace}, {"elsewhere", hour, grace}, {"erroring", hour, grace},
+		every("on-time", hour), every("late", hour), every("never", hour), every("failed", day),
+		every("recovered", day), every("elsewhere", hour), every("erroring", hour),
+		scheduled("sched-on-time"), scheduled("sched-late"),
 	}}
 }
 
@@ -123,7 +136,7 @@ func TestHeartbeatSQLOnClickHouse(t *testing.T) {
 			}
 			got = append(got, fmt.Sprintf("%s=%s/%dm", f[0], f[1], (secs+30)/60))
 		}
-		want := "elsewhere=missed/1510m erroring=missed/1510m failed=failed/180m late=missed/120m never=missed/1510m"
+		want := "elsewhere=missed/1510m erroring=missed/1510m failed=failed/180m late=missed/120m never=missed/1510m sched-late=missed/20m"
 		if strings.Join(got, " ") != want {
 			t.Errorf("settings %q: firing = %s\nwant     %s", settings, strings.Join(got, " "), want)
 		}

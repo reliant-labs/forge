@@ -2042,6 +2042,11 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	}
 	mergeReleaseArtifacts(artifacts, models)
 	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
+	// Workloads a platform builds from git pin the commit, which is all a
+	// release of only them carries.
+	if err := addExternalCommitArtifacts(ctx, projectDir, entities, artifacts); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+
 			"  A release pins immutable digests, which require a registry push — re-run with --push\n"+

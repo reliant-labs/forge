@@ -402,19 +402,26 @@ func promoteTargetPins(ctx context.Context, projectDir, env string, target relea
 
 // externalFilesOnlyRelease reports a release with no container image whose
 // env runs nothing but image-less forge.OnExternal workloads, at least one of
-// which the release carries a file for (its declared build output). Such an
-// env pulls no image: each hook ships its workload's file, read from the
-// release by version (externalArtifactFor). Anything else in the env — a
-// workload with an image, one on another runtime, a frontend — still needs
-// pins, so the release stays refused.
+// which the release carries a file for (its declared build output) or a
+// commit pin for (OnExternal.from_commit: a git artifact keyed by the
+// workload). Such an env pulls no image: each hook ships its workload's file,
+// read from the release by version (externalArtifactFor), or its commit
+// (FORGE_RELEASE_COMMIT). Anything else in the env — a workload with an
+// image, one on another runtime, a frontend — still needs pins, so the
+// release stays refused.
 func externalFilesOnlyRelease(ctx context.Context, projectDir, env string, r release.Release) bool {
 	if countOCIArtifacts(r) > 0 {
 		return false
 	}
 	var files []string
 	for name, a := range r.Artifacts {
-		if a.Kind == release.KindFile {
+		switch a.Kind {
+		case release.KindFile:
 			files = append(files, name)
+		case release.KindGit:
+			// Keyed by the workload itself, so "<name>/" never matches
+			// it: matched by name below.
+			files = append(files, name+"/")
 		}
 	}
 	if len(files) == 0 {

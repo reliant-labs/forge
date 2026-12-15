@@ -947,6 +947,87 @@ type ShapeObservabilityPolicy struct {
 	// so it is [BundleFeatureGenAIContent], and stripping it leaves capture
 	// off.
 	GenAIContent *ShapeGenAIContent `json:"genai_content,omitempty"`
+	// Analytics is the product-analytics privacy the env holds EVERY source
+	// to (forge.ProjectAnalytics.mode): present only for "aggregate" or
+	// "off", absent for "identified" and "full", which store what the
+	// sources send. Unlike GenAIContent, stripping it would be the unsafe
+	// downgrade (a declared ceiling silently not enforced), so it is
+	// [BundleFeatureAnalyticsPrivacy] AND refused, never stripped, to a
+	// reader that does not also enforce it ([BundleReader.CheckAnalyticsPrivacy]).
+	Analytics *ShapeAnalytics `json:"analytics,omitempty"`
+}
+
+// The product-analytics privacy modes a shape records ([ShapeAnalytics.Mode]).
+// "identified" and "full" are never recorded: they are the absence of a
+// ceiling.
+const (
+	// AnalyticsModeAggregate stores product events with no identifier: the
+	// platform deletes every user, session and visitor id and the client
+	// address from the env's telemetry at ingest, and every product
+	// property the declaration does not list.
+	AnalyticsModeAggregate = "aggregate"
+	// AnalyticsModeOff stores no product event at all, and identifiers are
+	// deleted as for aggregate.
+	AnalyticsModeOff = "off"
+
+	// maxAnalyticsProperties bounds ShapeAnalytics.Properties: the declared
+	// list plus every count's group_by and every funnel step's where key, the
+	// project's and its frontends'. It is the control plane's bound
+	// (obspolicy.MaxAnalyticsProperties), which reads a larger list as an
+	// invalid ceiling and holds the env to off. The KCL schemas bound no
+	// frontend's funnels, so the union has no natural maximum: kcl/schema.k
+	// _ANALYTICS_MAX_KEPT refuses a larger one where it is declared, and
+	// this is the same number.
+	maxAnalyticsProperties = 200
+)
+
+// analyticsPropertyRE is a product property key the shape may keep: the
+// control plane's (obspolicy analyticsPropertyRE), and kcl/schema.k
+// _ANALYTICS_EVENT_RE. A count's group_by or a funnel step's where key may
+// also start with '_' or '.' (kcl/schema.k _ANALYTICS_PROP_RE), but the
+// control plane cannot keep one, so an "aggregate" env that reads such a key
+// is refused where it is declared (kcl/schema.k _analytics_unkeepable).
+// analyticsPropertyPrefix is refused too: Properties are stored without it.
+var analyticsPropertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+
+const analyticsPropertyPrefix = "product."
+
+// ShapeAnalytics is the product-analytics privacy an env declared
+// (forge.ProjectAnalytics.mode), enforced by the platform at ingest whatever
+// sent the telemetry: a browser, a native app, an edge function or a server.
+type ShapeAnalytics struct {
+	// Mode is AnalyticsModeAggregate or AnalyticsModeOff.
+	Mode string `json:"mode"`
+	// Properties are the product properties aggregate mode keeps (without
+	// the `product.` prefix a server's log record carries); every other one
+	// is deleted. Empty under off.
+	Properties []string `json:"properties,omitempty"`
+}
+
+func (a *ShapeAnalytics) validate() error {
+	switch a.Mode {
+	case AnalyticsModeAggregate:
+	case AnalyticsModeOff:
+		if len(a.Properties) > 0 {
+			return fmt.Errorf("%w: shape analytics mode %q keeps no properties, but lists %d", ErrInvalid, a.Mode, len(a.Properties))
+		}
+	default:
+		return fmt.Errorf("%w: shape analytics mode %q (expected %q or %q; identified and full are the absence of a declaration)", ErrInvalid, a.Mode, AnalyticsModeAggregate, AnalyticsModeOff)
+	}
+	if len(a.Properties) > maxAnalyticsProperties {
+		return fmt.Errorf("%w: shape analytics keeps %d properties (at most %d: the declared properties plus every count's group_by and every funnel step's where key)", ErrInvalid, len(a.Properties), maxAnalyticsProperties)
+	}
+	seen := map[string]bool{}
+	for i, p := range a.Properties {
+		if !analyticsPropertyRE.MatchString(p) || strings.HasPrefix(p, analyticsPropertyPrefix) {
+			return fmt.Errorf("%w: shape analytics property %d is not a property key the platform keeps (up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit, without a %q prefix)", ErrInvalid, i, analyticsPropertyPrefix)
+		}
+		if seen[p] {
+			return fmt.Errorf("%w: shape analytics keeps property %q twice", ErrInvalid, p)
+		}
+		seen[p] = true
+	}
+	return nil
 }
 
 // GenAI content capture defaults and bounds (forge.GenAIContent's, in
@@ -1377,6 +1458,11 @@ func (s Shape) Validate() error {
 				return err
 			}
 		}
+		if p.Analytics != nil {
+			if err := p.Analytics.validate(); err != nil {
+				return err
+			}
+		}
 	}
 	seenFE := map[string]bool{}
 	for _, t := range s.FrontendTelemetry {
@@ -1575,6 +1661,12 @@ func (s Shape) Canonical() Shape {
 			c := *pol.GenAIContent
 			c.Redact = append([]string(nil), c.Redact...)
 			pol.GenAIContent = &c
+		}
+		// The kept properties are a set.
+		if pol.Analytics != nil {
+			a := *pol.Analytics
+			a.Properties = sortedStrings(a.Properties)
+			pol.Analytics = &a
 		}
 		out.ObservabilityPolicy = &pol
 	}

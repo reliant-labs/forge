@@ -3,13 +3,18 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/internal/suspect"
+	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
 var declaredApps = []obsbackend.ClientApp{
@@ -19,7 +24,7 @@ var declaredApps = []obsbackend.ClientApp{
 
 // obsRunCloudApps runs `forge obs <args>` against the fake control plane for
 // an env that declares the apps.
-func obsRunCloudApps(t *testing.T, fc *fakeCloudCaller, apps []obsbackend.ClientApp, args ...string) (string, error) {
+func obsRunCloudApps(t *testing.T, fc obsbackend.Caller, apps []obsbackend.ClientApp, args ...string) (string, error) {
 	t.Helper()
 	old := obsDepsOverride
 	t.Cleanup(func() { obsDepsOverride = old })
@@ -96,6 +101,142 @@ func TestObsIssuesPlatformServerLeavesTheAppsOut(t *testing.T) {
 	}
 	if got := platformsOf(t, out); len(got) != 1 || got["api"] != "server" {
 		t.Errorf("platforms = %v, want the api's only", got)
+	}
+}
+
+// excludingRunner is a local ClickStack over a fixed list of issue rows, in
+// list order: it honours the statement's `ServiceName != {p:String}`
+// exclusions and its LIMIT, as ClickHouse would, so a test sees which rows a
+// statement can reach.
+type excludingRunner struct {
+	rows [][]any
+	ran  []string
+}
+
+var (
+	excludedServiceRE = regexp.MustCompile(`ServiceName != \{(\w+):String\}`)
+	issuesLimitRE     = regexp.MustCompile(`LIMIT (\d+)$`)
+)
+
+func (r *excludingRunner) Run(_ context.Context, st obsquery.Stmt, _ obsbackend.Limits) (obsbackend.Result, error) {
+	r.ran = append(r.ran, st.SQL)
+	if !strings.Contains(st.SQL, "GROUP BY fingerprint, service") {
+		return obsbackend.Result{}, nil
+	}
+	excluded := map[string]bool{}
+	for _, m := range excludedServiceRE.FindAllStringSubmatch(st.SQL, -1) {
+		excluded[st.Params[m[1]]] = true
+	}
+	m := issuesLimitRE.FindStringSubmatch(st.SQL)
+	if m == nil {
+		return obsbackend.Result{}, fmt.Errorf("no LIMIT in %s", st.SQL)
+	}
+	limit, _ := strconv.Atoi(m[1])
+	var res obsbackend.Result
+	for _, row := range r.rows {
+		if len(res.Rows) == limit {
+			break
+		}
+		if !excluded[row[1].(string)] {
+			res.Rows = append(res.Rows, row)
+		}
+	}
+	return res, nil
+}
+
+// --platform server on the local backend excludes the apps in the statement,
+// before its limit: a limit's worth of the apps' issues ahead of the
+// server's does not hide the server's.
+func TestObsIssuesPlatformServerLocalExcludesTheAppsBeforeTheLimit(t *testing.T) {
+	row := func(fp, svc string) []any {
+		return []any{fp, svc, "boom", "main.go in main", "", jn("1"), jn("1"),
+			"2026-10-22 10:00:00.000000000", "2026-10-22 11:30:00.000000000", issueTrace, "v1", "v1", "", "users"}
+	}
+	r := &excludingRunner{rows: [][]any{
+		row("1111111111111111", "corewake-ios"),
+		row("2222222222222222", "corewake-android"),
+		row("3333333333333333", "corewake-ios"),
+		row(issueFP, "api"),
+	}}
+	facts := devFacts()
+	facts.ClientApps = declaredApps
+	out, _, err := obsRun(t, facts, r, "issues", "dev", "--json", "--platform", "server", "--limit", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := platformsOf(t, out); len(got) != 1 || got["api"] != "server" {
+		t.Errorf("platforms = %v, want the api's issue past the apps' three", got)
+	}
+}
+
+// pagedIssuesCaller answers ListIssues by the request's page token.
+type pagedIssuesCaller struct {
+	pages  map[string]string
+	tokens []string
+}
+
+func (p *pagedIssuesCaller) Call(_ context.Context, procedure string, req, out any) error {
+	if procedure != cloudList {
+		return fmt.Errorf("unexpected call %s", procedure)
+	}
+	b, _ := json.Marshal(req)
+	var in struct {
+		PageToken string `json:"pageToken"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	p.tokens = append(p.tokens, in.PageToken)
+	reply, ok := p.pages[in.PageToken]
+	if !ok {
+		return fmt.Errorf("no page %q", in.PageToken)
+	}
+	return json.Unmarshal([]byte(reply), out)
+}
+
+var iosIssueJSON = strings.NewReplacer(`"id":"ISS-7f3a"`, `"id":"ISS-a991"`, `"service":"api"`, `"service":"corewake-ios"`).Replace(cloudIssueJSON)
+
+// --platform server on Reliant Cloud reads on past a page of only the apps'
+// issues (the control plane cannot exclude a service), to the server's
+// issues behind it.
+func TestObsIssuesPlatformServerCloudReadsPastAnAppOnlyPage(t *testing.T) {
+	p := &pagedIssuesCaller{pages: map[string]string{
+		"":   `{"issues":[` + iosIssueJSON + `],"nextPageToken":"p2"}`,
+		"p2": `{"issues":[` + cloudIssueJSON + `]}`,
+	}}
+	out, err := obsRunCloudApps(t, p, declaredApps, "issues", "prod", "--json", "--platform", "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := platformsOf(t, out); len(got) != 1 || got["api"] != "server" {
+		t.Errorf("platforms = %v, want the api's from the second page", got)
+	}
+	if len(p.tokens) != 2 || p.tokens[1] != "p2" {
+		t.Errorf("page tokens read = %q, want the first page then p2", p.tokens)
+	}
+}
+
+// Past maxExcludedPages of only the apps' issues the list stops, and the text
+// output still shows where to read on from.
+func TestObsIssuesPlatformServerCloudShowsTheTokenOfAnEmptiedPage(t *testing.T) {
+	pages := map[string]string{}
+	for i := 0; i <= maxExcludedPages; i++ {
+		tok := ""
+		if i > 0 {
+			tok = "p" + strconv.Itoa(i)
+		}
+		pages[tok] = `{"issues":[` + iosIssueJSON + `],"nextPageToken":"p` + strconv.Itoa(i+1) + `"}`
+	}
+	p := &pagedIssuesCaller{pages: pages}
+	out, err := obsRunCloudApps(t, p, declaredApps, "issues", "prod", "--platform", "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.tokens) != maxExcludedPages+1 {
+		t.Errorf("read %d pages, want %d", len(p.tokens), maxExcludedPages+1)
+	}
+	if !strings.Contains(out, "no issues") || !strings.Contains(out, "(more: --page-token ") {
+		t.Errorf("output = %q, want no issues and the token to read on from", out)
 	}
 }
 

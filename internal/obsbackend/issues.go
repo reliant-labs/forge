@@ -144,6 +144,11 @@ type ListIssuesRequest struct {
 	Statuses []string
 	// Platform is "", PlatformServer or PlatformBrowser.
 	Platform string
+	// ExcludeServices leaves these services' issues out. The local backend
+	// excludes them in its statement, before the Limit. The control plane has
+	// no such filter, so Cloud drops them from the page it answers: a page
+	// can come back short, or empty with a NextPageToken to read on from.
+	ExcludeServices []string
 	// Source lists the issues of this issue source; "" lists errors.
 	Source string
 	// Assignee keeps issues assigned to this user id, or "me" (the verified

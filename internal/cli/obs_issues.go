@@ -290,15 +290,16 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 		}
 		platform = obsbackend.PlatformServer
 	}
-	res, err := r.ListIssues(ctx, obsbackend.ListIssuesRequest{
-		Narrow: n, Statuses: o.statuses, Platform: platform, Source: o.source, SinceRelease: o.sinceRelease, SincePromotion: o.sinceDeploy,
+	res, err := listIssuesPastExcluded(ctx, r, obsbackend.ListIssuesRequest{
+		Narrow: n, Statuses: o.statuses, Platform: platform, ExcludeServices: excludedForPlatform(apps, o.platform),
+		Source: o.source, SinceRelease: o.sinceRelease, SincePromotion: o.sinceDeploy,
 		Sort: o.sort, Limit: o.out.Limit, PageToken: pageToken, IncidentWindow: o.incidentWindow,
 		Assignee: assignee, Unassigned: unassigned,
 	})
 	if err != nil {
 		return fail(err)
 	}
-	res.Issues = labelClientIssues(res.Issues, apps, o.platform)
+	labelClientIssues(res.Issues, apps)
 	doc := obsIssuesDoc{Scope: obsScope(b.Info(), n), QueryMode: QueryModeStructured, Sort: o.sort, Issues: []obsIssueRowDoc{}}
 	if n.Explain {
 		doc.Statements = res.Statements
@@ -323,6 +324,10 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 	}
 	if len(res.Issues) == 0 {
 		fmt.Fprintln(d.Stdout, "no issues")
+		// A page emptied by an exclusion may still have issues after it.
+		if res.NextPageToken != "" {
+			fmt.Fprintf(d.Stdout, "\n(more: --page-token %s)\n", res.NextPageToken)
+		}
 		return nil
 	}
 	header := []string{"ISSUE", "STATUS", "EVENTS", "AFFECTED", "LAST SEEN", "SERVICE", "TITLE"}

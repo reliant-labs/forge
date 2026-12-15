@@ -13,6 +13,7 @@ package cli
 // that platform, on either backend, with no backend-side platform of its own.
 
 import (
+	"context"
 	"slices"
 
 	"github.com/reliant-labs/forge/internal/obsbackend"
@@ -80,18 +81,44 @@ func narrowToClientPlatform(n *obsbackend.Narrow, apps []obsbackend.ClientApp, e
 	return nil
 }
 
-// labelClientIssues labels a page of issues (labelClientIssue). Asked for
-// server issues, it drops the declared apps' own: on the backends they are
+// labelClientIssues labels a page of issues (labelClientIssue).
+func labelClientIssues(issues []obsbackend.Issue, apps []obsbackend.ClientApp) {
+	for i := range issues {
+		labelClientIssue(&issues[i], apps)
+	}
+}
+
+// excludedForPlatform are the services a list of platform leaves out: asked
+// for server issues, the declared apps' own. On the backends they are
 // server-side, but a person asking for the server's issues is not asking for
-// the app's. The page keeps its token, so the next page is unaffected.
-func labelClientIssues(issues []obsbackend.Issue, apps []obsbackend.ClientApp, platform string) []obsbackend.Issue {
-	out := issues[:0]
-	for _, i := range issues {
-		labelClientIssue(&i, apps)
-		if platform == obsbackend.PlatformServer && i.Platform != obsbackend.PlatformServer {
-			continue
-		}
-		out = append(out, i)
+// the app's. The backend excludes them (ListIssuesRequest.ExcludeServices):
+// the local one before its limit, so the server's issues past a limit's worth
+// of the apps' are still listed.
+func excludedForPlatform(apps []obsbackend.ClientApp, platform string) []string {
+	if platform != obsbackend.PlatformServer {
+		return nil
+	}
+	var out []string
+	for _, a := range apps {
+		out = append(out, a.Name)
 	}
 	return out
+}
+
+// maxExcludedPages bounds how many more pages a list reads on from a page that
+// held only excluded issues. The control plane cannot exclude a service, so a
+// page of only the apps' issues comes back empty with a token; reading on
+// lists the server's issues behind it. Past the bound the list stops at an
+// empty page and shows its token.
+const maxExcludedPages = 10
+
+// listIssuesPastExcluded is ListIssues, reading on while a page comes back
+// empty only because its issues were excluded.
+func listIssuesPastExcluded(ctx context.Context, r obsbackend.IssueReader, req obsbackend.ListIssuesRequest) (obsbackend.ListIssuesResult, error) {
+	res, err := r.ListIssues(ctx, req)
+	for read := 0; err == nil && len(req.ExcludeServices) > 0 && len(res.Issues) == 0 && res.NextPageToken != "" && read < maxExcludedPages; read++ {
+		req.PageToken = res.NextPageToken
+		res, err = r.ListIssues(ctx, req)
+	}
+	return res, err
 }

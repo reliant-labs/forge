@@ -279,7 +279,8 @@ func runHostedDeploy(ctx context.Context, envName string, entities *KCLEntities,
 	})
 	start := time.Now()
 	// A failed hosted publish is NOT reverted. The ledger still names the
-	// release the operator promoted; recovery is roll forward.
+	// release the operator promoted; recovery is a new deploy (a fix, or an
+	// earlier release above the env's rollback floor).
 	if err := dispatchDeployGroups(ctx, registry, groups); err != nil {
 		return err
 	}

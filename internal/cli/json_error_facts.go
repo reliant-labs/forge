@@ -84,6 +84,21 @@ func errorStructureOf(err error) jsonErrorFacts {
 	if errors.As(err, &gr) {
 		return jsonErrorFacts{ErrorReason: ReasonDeliveryGrantsMissing}
 	}
+	var ir *irreversibleRollbackError
+	if errors.As(err, &ir) {
+		return jsonErrorFacts{ErrorReason: ReasonIrreversibleRollback, NextActions: ir.NextActions()}
+	}
+	// A promotion refusal judged on this side before anything was written
+	// (below_rollback_floor, a required gate) names its reason as the
+	// server's own refusals do, so an automated caller branches on the
+	// reason, never on the sentence.
+	var pr *promoteRefusedError
+	if errors.As(err, &pr) && pr.Reason != "" {
+		var ce *cloud.Error
+		if !errors.As(err, &ce) || ce.Reason == "" {
+			return jsonErrorFacts{ErrorReason: pr.Reason}
+		}
+	}
 	var cr *claimableRefusal
 	if errors.As(err, &cr) {
 		facts := jsonErrorFacts{ErrorCode: cr.code, ErrorReason: cr.reason, NextActions: cr.next}

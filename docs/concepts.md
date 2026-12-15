@@ -582,7 +582,8 @@ workload and field, rather than being silently dropped.
 Deploying is one verb for every runtime: `forge env deploy <env>` builds,
 cuts an immutable release, prints a plan of what changes, and writes nothing
 until the plan is approved; promotion moves a release between environments by
-digest, and there is no rollback command, because recovery is a roll forward.
+digest, and rolling back is deploying an earlier release (the plan labels it
+BEHIND), allowed down to the env's rollback floor.
 The [environments and deploys](https://docs.reliantlabs.io/forge/environments-and-deploys)
 guide walks it.
 

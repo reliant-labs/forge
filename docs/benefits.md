@@ -3185,15 +3185,15 @@ _Enforced · Forge, on any infrastructure_
 
 <a id="roll-forward"></a>
 
-### Roll-forward recovery
+### Roll back or forward, recorded
 
-A failed deploy leaves the previous ReplicaSet serving and a bad migration is stopped before any workload changes, so recovery is a new release, and binding an older release is an ordinary promote labelled BEHIND in the plan and the ledger.
+A failed deploy leaves the previous ReplicaSet serving and a bad migration is stopped before any workload changes; rolling back is an ordinary deploy of an earlier release, labelled BEHIND in the plan and the ledger, and rolling forward is a deploy of the fix.
 
 _Enforced · Forge, on any infrastructure_
 
 **Use:** `forge env deploy <env> <older-version> --note "<why>"`
 
-**Why:** There is no rollback command and no down migration, deliberately; the plan and the ledger label an older release `direction BEHIND`. How far back an env may go is a rollback floor (`rollback-floors`): a deploy below one is refused before anything is built.
+**Why:** A rollback goes through the same plan, confirmation and ledger as any deploy, and how far back an env may go is its rollback floor (`rollback-floors`): a deploy below one is refused before anything is built. There are no down migrations, deliberately: going back leaves the newer schema in place, which the plan says on every BEHIND move.
 
 **Evidence:**
 

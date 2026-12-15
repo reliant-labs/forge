@@ -510,6 +510,16 @@ schema OnExternal:
     empty). Off by default: deploy tooling rarely needs the app's env, and
     secrets should not reach a process that did not ask for them.
 
+    ROLLING BACK is deploying an earlier release (`forge env deploy <env>
+    <older-release>`, labelled `direction: BEHIND` in the plan and bounded by
+    the env's rollback floors, like every runtime): `deploy` runs again with
+    that release's image (FORGE_IMAGE) or file artifact (FORGE_ARTIFACT_*).
+    A workload whose platform can never take a shipped artifact back (an app
+    store keeps every build it accepts) sets `irreversible` to say why: a
+    deploy that would move it to an earlier release's artifact is then
+    refused with that reason before anything is written, and the rest of the
+    env can still roll back without it (`--target`).
+
     It is a runtime BINDING, like OnCluster: the workload stays declared
     once in workloads.k, and staging may bind it OnCluster while prod binds
     it OnExternal. forge renders no manifests for it.
@@ -533,6 +543,12 @@ schema OnExternal:
     # when it builds the image (the same fact as OnHosted.platform): an arm64
     # laptop building for an amd64 Cloud Run must still produce amd64.
     platform: str = "amd64"
+    # Why an artifact this workload shipped can never be taken back (an app
+    # store refuses a build number it has seen). Set: a deploy that moves it
+    # to an EARLIER release's artifact (direction BEHIND) is refused with
+    # this reason. "" (the default): rolling back runs `deploy` again with
+    # the earlier release's artifact.
+    irreversible: str = ""
 
     check:
         len(_hook_problems("status", status) + _hook_problems("plan", plan) + _hook_problems("deploy", deploy) + _hook_problems("health", health)) == 0, \

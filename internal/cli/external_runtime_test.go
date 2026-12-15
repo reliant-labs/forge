@@ -112,10 +112,19 @@ func TestExternalArtifactFor(t *testing.T) {
 		t.Fatalf("artifact = %+v, want %+v", got, want)
 	}
 
-	// Rebuilt since the release: the checkout's bytes are not the release's.
+	if warn.Len() != 0 {
+		t.Errorf("the checkout holds the release's bytes, yet it warned %q", warn.String())
+	}
+
+	// Rebuilt since the release (or a rollback to an older one): the
+	// checkout's bytes are not the release's, so no file is handed over, and
+	// the deploy says so before the hook runs, naming where the bytes are.
 	rel.Artifacts["ios-app/build/Acme.ipa"] = file(sha256Hex(t, "the released bytes"))
 	if got := externalArtifactFor(context.Background(), project, "ios-app", rel, entities, &warn); got == nil || got.File != "" {
 		t.Fatalf("a checkout file that is not the release's was handed to the hook: %+v", got)
+	}
+	if w := warn.String(); !strings.Contains(w, "FORGE_ARTIFACT_FILE is empty") || !strings.Contains(w, "https://x/1234") || !strings.Contains(w, "release v1") {
+		t.Errorf("a missing release file must be warned about with its URI, got %q", w)
 	}
 
 	// Two files for one workload: no guess.

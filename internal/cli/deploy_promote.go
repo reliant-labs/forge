@@ -294,6 +294,12 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	if err != nil {
 		return err
 	}
+	// A backwards deploy that would take back a workload's artifact its
+	// platform never returns (an app store's build), refused with the plan
+	// and before any approval, like a floor (deploy_irreversible.go).
+	if err := refuseIrreversibleRollback(ctx, plan, ledger.Rendered, ledger.Releases); err != nil {
+		return err
+	}
 	plan.DryRun = opts.DryRun
 	plan.SourceNote = source.Note
 	// The §8.6 plan rides the document, so --json carries the digest a

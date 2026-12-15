@@ -34,8 +34,10 @@ package deploytarget
 // state file: invisible to the release ledger, unobservable by construction,
 // and a second workload declaration beside fw.Workload. This is a runtime
 // BINDING of the one workload, it records through the ledger like every other
-// runtime, and `status` makes it observable. There is no rollback hook:
-// recovery is roll forward, as everywhere else.
+// runtime, and `status` makes it observable. There is no separate rollback
+// hook: going back is a deploy of an earlier release (BEHIND, bounded by the
+// env's rollback floors), which runs `deploy` again with that release's image
+// or artifact.
 
 import (
 	"bytes"
@@ -106,6 +108,11 @@ type ExternalRuntime struct {
 	// Platform is the GOARCH the image runs on (OnExternal.platform), which
 	// forge builds for. "" = amd64, the KCL default.
 	Platform string `json:"platform,omitempty"`
+	// Irreversible is why an artifact this workload shipped can never be
+	// taken back (OnExternal.irreversible); "" when rolling back redeploys
+	// the earlier release's artifact. A deploy that would move the workload
+	// to an earlier release's artifact is refused with it.
+	Irreversible string `json:"irreversible,omitempty"`
 }
 
 // ImagePlatform is the GOARCH forge builds this workload's image for.

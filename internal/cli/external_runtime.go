@@ -172,6 +172,18 @@ func externalArtifactFor(ctx context.Context, projectDir, workload string, rel *
 			art.File = f.abs()
 		}
 	}
+	if art.File == "" {
+		// The usual case on a rollback: the checkout holds a newer build
+		// (or none), and forge keeps no copy of a release's files. Said
+		// here, before the hook runs, so a hook that fails for want of the
+		// file is not the first anyone hears of it.
+		where := "fetch it from FORGE_ARTIFACT_URI, or deploy from a checkout whose build matches"
+		if a.URI != "" {
+			where = fmt.Sprintf("fetch it from FORGE_ARTIFACT_URI (%s), or deploy from a checkout whose build matches", a.URI)
+		}
+		fmt.Fprintf(warn, "warning: %s: this checkout does not hold release %s's %s (%s), so FORGE_ARTIFACT_FILE is empty; a deploy hook that uploads the file has nothing to upload — %s\n",
+			workload, rel.Version, names[0], a.Integrity, where)
+	}
 	return art
 }
 

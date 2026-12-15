@@ -140,7 +140,7 @@ When each environment rebuilds, staging tested a different artifact than the one
 - [Deploy plans with binding approval](benefits.md#deploy-plan-approval)
 - [Compare-and-set promotions](benefits.md#promote-cas)
 - [Deploys wait, then smoke-test](benefits.md#deploy-waits-for-health)
-- [Roll-forward recovery](benefits.md#roll-forward)
+- [Roll back or forward, recorded](benefits.md#roll-forward)
 - [Rollback floors per environment](benefits.md#rollback-floors)
 
 ---

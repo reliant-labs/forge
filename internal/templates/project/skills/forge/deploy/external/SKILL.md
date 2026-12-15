@@ -144,10 +144,34 @@ named in a warning. Declare the shipped file as the workload's only output and
 put the rest on a sibling `BuildOnly` workload. A pinned image always wins: an
 image-bearing workload stays digest-addressed.
 
-There is no `rollback` hook. As everywhere in forge, recovery is a roll
-forward: `forge env deploy prod <previous release>` runs `deploy` again with
-the earlier file. For a store build that cannot be un-shipped, that means
-shipping a new one.
+### Rolling back
+
+Rolling back is deploying an earlier release, as for every runtime:
+`forge env deploy prod <previous release>` (`direction BEHIND` in the plan,
+refused below the env's rollback floor, `deploy/rollback-floor`) runs `deploy`
+again with that release's image (`FORGE_IMAGE` at its digest) or file
+(`FORGE_ARTIFACT_*`). There is no separate `rollback` hook. Per platform:
+
+| Preset | Rolling back |
+|---|---|
+| `fly.App`, `render.Service`, any image workload | redeploys the earlier digest |
+| `supabase.Functions`, `vercel.Project` | redeploys the earlier bundle; needs its bytes (below) |
+| `testflight.Upload`, `googleplay.Upload` | **refused** (`irreversible`): the store refuses a build number it has seen |
+
+A file is handed over only when this checkout holds the release's bytes, and
+forge keeps no copy of them. Rolling back from a checkout that built something
+newer leaves `FORGE_ARTIFACT_FILE` empty and the deploy warns first: have the
+hook fetch `FORGE_ARTIFACT_URI` (record one with `uri_cmd` where CI publishes
+the file), or run it from a checkout that built that release.
+
+`irreversible = "<why>"` on any `OnExternal` declares that a shipped artifact
+can never be taken back. A deploy that would hand the workload an EARLIER
+release's artifact is then refused before anything is written (exit 1,
+`--json` `error_reason: irreversible_rollback`), with the scoped deploy that
+rolls back the rest of the env as its `next_actions`
+(`forge env deploy prod <previous> --target <the others>`); ship a newer build
+of the app instead. A workload whose artifact is the same in both releases
+moves nothing and is admitted.
 
 ## Adopting forge on a project something else deploys (~1 hour)
 
@@ -397,8 +421,9 @@ applies `$FORGE_IMAGE`; `health` blocks until it serves.
   it changes nothing, and it runs them on prod.
 - Pin by digest in your tool (`--image $FORGE_IMAGE`, `image.ref=$FORGE_IMAGE`).
   A tool that re-resolves a tag can deploy bytes the release never recorded.
-- There is no rollback hook: recovery is roll forward — ship the fix as a new
-  release through the same `deploy` hook.
+- There is no rollback hook: rolling back deploys an earlier release through
+  the same `deploy` hook (bounded by rollback floors); a platform that cannot
+  take a build back sets `irreversible`.
 - Never "verify" by leaving `plan` out: a missing hook is reported unverified,
   and that is the honest answer.
 

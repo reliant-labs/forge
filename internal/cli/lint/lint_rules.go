@@ -163,7 +163,7 @@ func gradableRules() []string {
 		// config reach
 		"forge-config-unreachable",
 		// slow tests
-		slowtest.RuleUnmarked, slowtest.RuleInputs,
+		slowtest.RuleUnmarked, slowtest.RuleInputs, slowtest.RuleCacheUnsound,
 		// test waits
 		testwait.RuleFixedSleep, testwait.RuleTightDeadline, testwait.RuleWallClockBound,
 		// caller paths (runtime.Caller's file under -trimpath)

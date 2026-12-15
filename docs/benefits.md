@@ -956,7 +956,7 @@ A test whose child process reads repo files must skip under `-short` or open tho
 
 _Enforced · Forge, on any infrastructure_
 
-**Why:** `forge-slow-test-inputs` reads the declared inputs from source. Never set a private `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop runs: they defeat a cache that is correct for hermetic tests.
+**Why:** `forge-slow-test-inputs` reads the declared inputs from source, and in the full tier `testkit.Inputs` / `testkit.DeclareInputs` open them so Go keys the result on them; `testkit.Uncached` opts a test out, and `forge-test-cache-unsound` names a test that execs a child with none of them, so `task test` drops `-count=1` too. Never set a private `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop runs: they defeat a cache that is correct for hermetic tests.
 
 **Evidence:**
 
@@ -1967,6 +1967,7 @@ _Enforced · Forge, on any infrastructure_
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
 | `forge-slow-test-unmarked`           | A test that execs `go`, `forge`, `kcl`, `node`, `npm`, `git` or `docker`, drives containers or dials an external host without `testkit.Slow` runs in the blocking `-short` tier, and a file its child process reads is invisible to Go's test cache, so a stale PASS replays after an edit | `--slow-tests`   |
 | `forge-slow-test-inputs`             | A test that execs `go`, `forge`, `kcl`, `node`, `npm`, `git` or `docker`, drives containers or dials an external host without `testkit.Slow` runs in the blocking `-short` tier, and a file its child process reads is invisible to Go's test cache, so a stale PASS replays after an edit | `--slow-tests`   |
+| `forge-test-cache-unsound`           | A test that execs a child process (a toolchain, a script, a tool over testdata) without `testkit.Inputs`, `testkit.DeclareInputs` or `testkit.Uncached`: once the full tier drops `-count=1`, Go's test cache replays its PASS after the files the child reads changed                     | `--slow-tests`   |
 | `forge-test-fixed-sleep`             | A test that sleeps a fixed time and then asserts, guessing how long the work takes: on a loaded machine the guess is short and the test flakes (`testkit.Eventually` / `testkit.Receive` wait for the event)                                                                               | `--test-waits`   |
 | `forge-test-tight-deadline`          | An event wait that fails the test after a deadline under 5s (a select on `time.After`, testify `Eventually`, a poll bounded by `time.Now().Add`), which a busy machine overruns                                                                                                            | `--test-waits`   |
 | `forge-test-wall-clock-bound`        | A test that fails when real elapsed time passes a bound under 5s, measuring how busy the machine was rather than what the code did                                                                                                                                                         | `--test-waits`   |

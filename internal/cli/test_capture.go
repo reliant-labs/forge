@@ -8,6 +8,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/cli/cmdutil"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/testcapture"
 )
 
@@ -24,7 +25,7 @@ func newTestCaptureCmd() *cobra.Command {
 		Use:   "capture (--run <dir> --lane <name> [--results <file>] | --no-record) -- <command> [args...]",
 		Short: "Run a test lane's command unchanged and record its results (plumbing)",
 		Long: `Runs <command> exactly as given (no shell, stdin and environment passed
-through) and exits with its exit status: 128+n when signal n killed it, 127
+through, but for the test-cache variables below) and exits with its exit status: 128+n when signal n killed it, 127
 when it was not found. Signals sent to capture are forwarded to it.
 
 The command's stdout is read as a ` + "`go test -json`" + ` stream: each line is stored,
@@ -40,6 +41,17 @@ copied, scrubbed, into the lane directory after the command exits.
 The command sees FORGE_TEST_RUN (the run), FORGE_TEST_LANE and
 FORGE_TEST_LANE_DIR (where its coverage goes: a -coverprofile, a GOCOVERDIR, a
 Vitest reportsDirectory), and the lane directory exists before it starts.
+
+Go's test cache stays sound and useful across runs (no -count=1 needed):
+every command sees FORGE_TEST_NONCE, a fresh value per capture, which
+testkit.Uncached reads so its package never replays a cached result. A
+command that is ` + "`go test`" + ` does not inherit GITHUB_STEP_SUMMARY or CI_LOG_DIR,
+the calling run's own paths, which would key a test that reads them on a
+value no later run repeats. The packages forge.yaml's ci.test.uncached names
+run with -count=1 in a second ` + "`go test`" + ` after the rest (same flags; a
+-coverprofile of theirs goes beside the first, cover.uncached.out); a command
+capture cannot split by package runs whole with -count=1, and one that sets
+its own -count runs as given.
 After it exits, <lane>/capture.json (forge.test.lane/v1) records the command,
 its start, end and exit status, the results and the coverage files found.
 
@@ -75,6 +87,7 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 				Render:   render,
 				NoRecord: noRecord,
 				Command:  args,
+				Uncached: config.ReadTestUncached(root),
 				Stdin:    cmd.InOrStdin(),
 				Stdout:   cmd.OutOrStdout(),
 				Stderr:   cmd.ErrOrStderr(),

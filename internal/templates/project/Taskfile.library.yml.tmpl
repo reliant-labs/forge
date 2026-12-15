@@ -104,7 +104,16 @@ tasks:
       # CPU-bound tests over ten times slower (one of ranger's went from 26s
       # under -race to past 300s with coverage as well), far past -timeout. The
       # results are recorded on every run; test:integration does the same.
-      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane unit{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -count=1 -json {{`{{if not .GOTESTRACE}}`}}-covermode=atomic -coverprofile="{{`{{.RUN}}`}}/unit/cover.out" {{`{{end}}`}}-timeout 120s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
+      #
+      # No -count=1, here or in test:integration: Go replays a package's cached
+      # pass only while its test binary, its flags and every file and env var
+      # its tests read are unchanged, so a replay is a real pass. A test whose
+      # child process reads module files declares them (testkit.Inputs,
+      # testkit.DeclareInputs), one that depends on outside state (a running
+      # service) calls testkit.Uncached, and `forge lint --slow-tests` names a
+      # test that execs a child with neither (forge-test-cache-unsound). Until
+      # a package is clean, list it in forge.yaml's ci.test.uncached.
+      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane unit{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -json {{`{{if not .GOTESTRACE}}`}}-covermode=atomic -coverprofile="{{`{{.RUN}}`}}/unit/cover.out" {{`{{end}}`}}-timeout 120s {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
 
   test:short:
     # The inner loop: run this after each edit, scoped to the packages you
@@ -149,7 +158,7 @@ tasks:
       # excluded from `task test`. Run this in an environment that satisfies
       # the per-test setup contract; see the testing-integration skill.
       # Recorded as lane `integration`, like `task test`'s unit lane.
-      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane integration{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -count=1 -json {{`{{if not .GOTESTRACE}}`}}-covermode=atomic -coverprofile="{{`{{.RUN}}`}}/integration/cover.out" {{`{{end}}`}}-timeout 600s -tags=integration {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
+      - '{{`{{.SLOT}}`}} {{`{{.FORGE}}`}} test capture --run "{{`{{.RUN}}`}}" --lane integration{{`{{if contains "-json" .CLI_ARGS}}`}} --render raw{{`{{end}}`}} -- go test {{`{{.GOTESTRACE}}`}} -json {{`{{if not .GOTESTRACE}}`}}-covermode=atomic -coverprofile="{{`{{.RUN}}`}}/integration/cover.out" {{`{{end}}`}}-timeout 600s -tags=integration {{`{{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}./...{{end}}`}}'
 
   test:all:
     # The pre-merge sweep. `task test` stays the lane the CI test job runs

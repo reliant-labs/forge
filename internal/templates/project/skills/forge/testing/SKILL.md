@@ -171,11 +171,11 @@ reads, so a cached pass is a real pass for a test that builds its own state
 package under its own cache key and runs 2-10x slower. Do not add either flag
 to an inner-loop run, and never set a private `GOCACHE`.
 
-The cache keys only on what the TEST PROCESS reads. A test that execs a child
-process which reads repo files (`forge`, `kcl`, `go build`, `npm`, `git`, a
-migration CLI) must either read those inputs itself or skip under `-short`, or
-the cached tier can report a stale pass. The scaffolded CRUD tests are safe:
-they read `db/migrations` with `os.ReadFile` (or `go:embed`) in-process.
+The cache keys only on what the TEST PROCESS reads, and `task test` has no
+`-count=1` either (only `test:e2e` does): a test whose child process reads
+module files (`forge`, `kcl`, `go build`, `git`) declares them
+(`testkit.Inputs` on its `Slow`, `testkit.DeclareInputs`), one that depends on
+outside state calls `testkit.Uncached` — `testing/cache`.
 
 A run expected to take more than ~2 minutes (`task test`, `task ci`, a full
 lane) goes in the background — your harness's `run_in_background` plus
@@ -328,6 +328,7 @@ is compiled into the default lane, where nothing skips it.
 - `testing/e2e` — full-stack flows behind `//go:build e2e`.
 - `testing/patterns` — copy-paste-ready table-driven templates for the four most common test shapes.
 - `testing/test-waits` — the test-waits lint rules, their 5s floor, and the escapes for negative assertions, workloads and latency-bound tests.
+- `testing/cache` — declared test inputs, `testkit.Uncached`, the cache-unsound lint, `ci.test.uncached`.
 - `testing/fixture-paths` — find testdata and the module root from the package directory, never from `runtime.Caller`.
 
 For Next.js / vite-spa / React frontends, this Go-flavored skill does NOT apply. Load the top-level `frontend-testing` skill instead — it covers Vitest + Testing Library patterns, the `mockTransport()` seam, and the four-state page coverage rule.

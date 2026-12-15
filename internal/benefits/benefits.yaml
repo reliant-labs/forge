@@ -1115,9 +1115,13 @@ benefits:
       the edit that broke it.
     availability: forge
     why: >-
-      `forge-slow-test-inputs` reads the declared inputs from source. Never set
-      a private `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop
-      runs: they defeat a cache that is correct for hermetic tests.
+      `forge-slow-test-inputs` reads the declared inputs from source, and in
+      the full tier `testkit.Inputs` / `testkit.DeclareInputs` open them so Go
+      keys the result on them; `testkit.Uncached` opts a test out, and
+      `forge-test-cache-unsound` names a test that execs a child with none of
+      them, so `task test` drops `-count=1` too. Never set a private
+      `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop runs: they
+      defeat a cache that is correct for hermetic tests.
     evidence:
       - command: lint --slow-tests
       - library: pkg/testkit
@@ -2382,6 +2386,13 @@ benefits:
           `testkit.Slow` runs in the blocking `-short` tier, and a file its
           child process reads is invisible to Go's test cache, so a stale PASS
           replays after an edit
+      - id: forge-test-cache-unsound
+        lane: --slow-tests
+        bug_class: >-
+          A test that execs a child process (a toolchain, a script, a tool over
+          testdata) without `testkit.Inputs`, `testkit.DeclareInputs` or
+          `testkit.Uncached`: once the full tier drops `-count=1`, Go's test
+          cache replays its PASS after the files the child reads changed
       - id: forge-test-fixed-sleep
         lane: --test-waits
         bug_class: >-

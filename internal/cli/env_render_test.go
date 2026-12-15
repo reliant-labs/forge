@@ -545,6 +545,43 @@ func TestRenderWriteScanSkipsForgesOwnChurn(t *testing.T) {
 	}
 }
 
+// TestRenderWriteScanIgnoresFileBrowserMetadata: Finder rewrites
+// deploy/.DS_Store when someone opens deploy/ during a render, and the report
+// blamed KCL for it (and --fail-on-write / env shape refused the render). No
+// module writes these names, so they are not evidence of anything.
+func TestRenderWriteScanIgnoresFileBrowserMetadata(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	write("deploy/.DS_Store", "before")
+	write("deploy/real.conf", "before")
+	scan := newRenderWriteScan(root, false)
+
+	write("deploy/.DS_Store", "finder rewrote this")
+	write("deploy/kcl/.DS_Store", "finder created this")
+	write("deploy/._main.k", "appledouble")
+	write("deploy/Thumbs.db", "explorer")
+	write("deploy/desktop.ini", "explorer")
+	write("deploy/real.conf", "the render wrote this")
+
+	changes := scan.changes()
+	if len(changes) != 1 || changes[0].path != "deploy/real.conf" {
+		t.Errorf("scan should report only the real write, not file-browser metadata: %v", changes)
+	}
+	var out bytes.Buffer
+	scan.report(&out, "prod")
+	if !strings.Contains(out.String(), ".DS_Store") {
+		t.Errorf("report should say file-browser metadata is not scanned:\n%s", out.String())
+	}
+}
+
 // TestPinFileRevertsOnlyWhatMoved: forge suppresses its OWN render-state
 // write (the resolve_port store) rather than leaving it to drift — and does
 // it without leaving a trace the write report would then have to explain.

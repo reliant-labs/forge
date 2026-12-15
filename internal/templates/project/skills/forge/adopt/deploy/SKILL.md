@@ -28,7 +28,7 @@ of them**: each one is complete, and each later one costs more.
 
 Not this skill: a Vite or Next.js app with no server is a **static site**
 (`forge project new --in-place --kind site --name <name>`, then `deploy/static-site`).
-A Go server with its own protos is Tier 4 from the start (`migration`).
+A Go server with its own protos is Tier 4 from the start (`migration/port-go`).
 Your pipeline keeps deploying? `--kind observe` (monitoring and recorded
 deploys only) and `--kind any` (every build unit, record-only) are in `adopt`.
 Never run `forge project new --in-place` with no `--kind` in the app: in a
@@ -415,7 +415,7 @@ ORM from SQL migrations, typed frontend hooks and tests (`greenfield`,
 - **A Go server already here.** Adopt it in place with `forge project new
   --in-place --kind service`, and mark every proto service whose handlers
   still live elsewhere `// forge:unmanaged`. Then move one service per PR
-  (`migration`, `migration-service`).
+  (`migration/port-go`, `migration-service`).
 - **Rewriting a non-Go service** is a rewrite, not an adoption: do it one
   endpoint group at a time behind the same route, never all at once.
 - **A CLI, installer or desktop app the repo ships** is a `forge.BuildOnly` workload with no `image` whose `ShellBuild` runs your packaging script and lists its `outputs`; each release then records those files' sha256 and size (`deploy/build`).

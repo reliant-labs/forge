@@ -9,7 +9,8 @@ import (
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
-// Local issues: sfp1 grouping of ERROR logs at query time (DESIGN §5.3). There
+// Local issues: sfp1 grouping of ERROR logs, and of the failed spans'
+// exceptions no log reports, at query time (DESIGN §5.3). There
 // is no store behind them, so there is no state: every issue is unresolved, its
 // counts are those of the queried range, and triage has nowhere to be recorded.
 
@@ -184,7 +185,7 @@ func (l Local) GetIssue(ctx context.Context, req GetIssueRequest) (GetIssueResul
 		return res, err
 	}
 	if len(r.Rows) == 0 {
-		return res, Wrong("no issue %s in the range: it has no ERROR log in it; widen --since", req.ID)
+		return res, Wrong("no issue %s in the range: it has no ERROR log or failed span's exception in it; widen --since", req.ID)
 	}
 	if len(r.Rows[0]) < len(obsquery.ServerIssuesColumns) {
 		return res, Undetermined("the local ClickStack returned %d columns for an issue, want %d", len(r.Rows[0]), len(obsquery.ServerIssuesColumns))

@@ -8753,12 +8753,18 @@ schema TelemetryExport:
     it through a secretKeyRef from its own namespace
     (`Observability.agent.namespace`); on a developer machine it names the
     entry in the env's gitignored secret store (`forge secret set --env <env>
-    <key>`), which `forge env up` hands to the local forwarder.
+    <key>`), which `forge env up` hands to the local forwarder. For hosted
+    (forge.OnHosted) workloads the platform's gateway forwards, and `key`
+    names the value in the env's hosted secret store (`forge env secret set
+    --env <env> <key>`, letters, digits and `_`).
 
     An export is sent on a bounded in-memory queue of its own, so a slow or
     failing backend loses its own data after a while and never holds back
-    `destination`. Needs a `destination`; refused in an env with hosted
-    (forge.OnHosted) workloads.
+    `destination`. Needs a `destination` unless every workload and frontend
+    is forge.OnHosted. An env with hosted workloads records its exports in the
+    release, and deploys only to a control plane whose gateway forwards them
+    (it advertises `forwards-telemetry-exports`); there the endpoint must be
+    https and name a public host.
     """
     name: str
     kind: "otlp" | "sentry" | "datadog"
@@ -9815,8 +9821,6 @@ schema Observability:
             "Observability.sampling.traces_ratio < 1.0 needs a destination: sampling runs in the collector that forwards, and the local ClickStack stores everything"
         len(_duplicates([x.name for x in exports])) == 0, \
             "Observability.exports names an export twice (${_duplicates([x.name for x in exports])}): an export's name is unique within the env, it names the collector's exporter and the credential's file or variable"
-        not enabled or len(exports) == 0 or destination, \
-            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports"
         enabled or len(exports) == 0, \
             "Observability.exports is declared with enabled = False: there is no telemetry to send. Drop the exports or set enabled = True"
         all x in exports { all s in x.signals { _export_signal_on(signals, s) } }, \
@@ -11549,13 +11553,18 @@ schema Bundle:
             _headers_secret_msg(observability)
         # EXPORTS. Each export's credential is read by the node agent through a
         # secretKeyRef, so it must be supplied exactly as the destination's is.
-        # And an env with hosted workloads cannot fan out at all: the platform
-        # gateway their telemetry goes to has no exporter to forward with, so
-        # forge refuses rather than export only the part it runs.
+        # A collector forge renders fans out what it forwards to `destination`,
+        # so exports need one unless forge renders no collector for the env:
+        # every source hosted, with no node agent or cluster/local telemetry.
+        # The platform's gateway forwards hosted exports instead, recorded
+        # in the release shape (Shape.TelemetryExports) and refused at deploy
+        # by a control plane that does not forward exports
+        # (forwards-telemetry-exports), never here: the render cannot know
+        # which control plane it deploys to.
         _exports_supplied(_agent_workloads, observability, required_secrets, rendered_secrets, _cps_all(_agent_workloads, observability, _cps_decl(workloads, _idn_all(identity, identities), env, project, control_plane_secrets + _ml_remediation_cps(ml_stacks)))), \
             _exports_supplied_msg(observability)
-        not (observability and observability.enabled and observability.exports) or not _hosted_names(workloads, [], frontends), \
-            _exports_hosted_msg(observability, _hosted_names(workloads, [], frontends))
+        not (observability and observability.enabled and observability.exports) or observability.destination or _exports_all_hosted(_agent_workloads, infra, frontends, databases, key_value_stores, observability, manifests, ml_stacks), \
+            "Observability.exports needs a destination: an export fans out the telemetry the env's collector already forwards to `destination`, and the local ClickStack's own collector is not one forge renders. Declare `destination` (the one `forge obs` reads), or drop the exports. (An env with exclusively hosted sources and no node agents or cluster/local telemetry needs none: the platform's gateway forwards its telemetry.)"
         # ONE LOG SHIPPING PATH. The node agent (cluster) and the local
         # collector (host) already ship container/process logs; a workload that
         # also exports OTLP logs would store every line twice.

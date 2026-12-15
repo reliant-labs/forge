@@ -222,3 +222,35 @@ func TestDocumentObservabilityWireCarriesTheAnalyticsCeiling(t *testing.T) {
 		t.Errorf("no declaration sent %s, want {}", got)
 	}
 }
+
+// Hosted telemetry exports are refused to a control plane whose gateway does
+// not forward them — the ensure is never sent, rather than sent with the
+// exports stripped (which would forward nothing) — and sent whole to one
+// that does.
+func TestEnsureHostedEnvironment_RefusesTelemetryExportsToAControlPlaneThatDoesNotForward(t *testing.T) {
+	shape := &release.Shape{Kind: release.EnvSelfManaged, TelemetryExports: []release.ShapeTelemetryExport{{
+		Name: "honeycomb", Kind: release.TelemetryExportOTLP, Signals: []string{"traces"},
+		Endpoint: "https://api.honeycomb.io", Credential: "HONEYCOMB_HEADERS",
+	}}}
+	ref := HostedEnvRef{Name: "prod", Kind: HostedEnvSelfManaged, Shape: shape}
+	for name, features := range map[string][]string{
+		"predates exports":      nil,
+		"decodes, not forwards": release.BundleDocFeatures(),
+	} {
+		c := &capsCaller{features: features}
+		_, _, err := EnsureHostedEnvironment(context.Background(), c, ref)
+		if err == nil || !strings.Contains(err.Error(), release.CapabilityForwardsTelemetryExports) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if c.ensured != nil {
+			t.Errorf("%s: the ensure was sent", name)
+		}
+	}
+	c := &capsCaller{features: append(release.BundleDocFeatures(), release.CapabilityForwardsTelemetryExports)}
+	if _, _, err := EnsureHostedEnvironment(context.Background(), c, ref); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentShape(t, c); !strings.Contains(got, `"telemetry_exports"`) || !strings.Contains(got, `"HONEYCOMB_HEADERS"`) {
+		t.Errorf("a control plane that forwards exports was not sent them: %s", got)
+	}
+}

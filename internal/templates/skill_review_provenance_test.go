@@ -3,6 +3,8 @@ package templates_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/internal/skillcatalog"
 )
 
 // TestReviewSkillsPinScopeAndProvenance pins the answer to a customer's
@@ -46,5 +48,39 @@ func TestReviewSkillsPinScopeAndProvenance(t *testing.T) {
 				t.Errorf("skills/%s must contain %q", rel, want)
 			}
 		}
+	}
+}
+
+// TestDebugSkillsPinScopeAndProvenance holds the debug skills to the same
+// preflight: a debugging agent reading a checkout 500 commits behind, or code
+// other than the release that is running, chases a bug that is not there.
+// debug is emit: both, so the preflight must survive the general audience's
+// render (it sits outside the @forge-only blocks) and come before triage.
+func TestDebugSkillsPinScopeAndProvenance(t *testing.T) {
+	t.Parallel()
+	skills := shippedSkills(t)
+	debug := skills["forge/debug/SKILL.md"]
+	general := string(skillcatalog.RenderSkillForAudience([]byte(debug), skillcatalog.SkillAudienceGeneral))
+	for _, body := range []string{debug, general} {
+		for _, want := range []string{
+			"## Step 0: Which code, which commit, which release",
+			"git fetch --prune origin",
+			"git rev-list --left-right --count HEAD...$def",
+			"gh run list --branch <branch>",
+			"Read the code that runs.",
+			"Scope: <repo> · <branch> @ <sha> (<date>) · running: <release or sha>",
+			"[verified]", "[inferred]", "[not checked]",
+			"An\nabsence claim",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("debug skill must contain %q (in every audience)", want)
+			}
+		}
+		if strings.Index(body, "## Step 0") > strings.Index(body, "## Triage First") {
+			t.Error("debug's Step 0 must come before triage")
+		}
+	}
+	if !strings.Contains(skills["forge/debug/investigate/SKILL.md"], "`debug`'s Step 0") {
+		t.Error("debug/investigate must start from debug's Step 0")
 	}
 }

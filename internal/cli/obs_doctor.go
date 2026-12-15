@@ -197,7 +197,8 @@ const doctorShared = `countIf(ResourceAttributes['service.version'] != '') AS ve
        countIf(has({envs:Array(String)}, ResourceAttributes['deployment.environment.name'])) AS in_env,
        uniqIf(ResourceAttributes['deployment.environment.name'], ResourceAttributes['deployment.environment.name'] != '' AND NOT has({envs:Array(String)}, ResourceAttributes['deployment.environment.name'])) AS other_envs,
        anyIf(ResourceAttributes['deployment.environment.name'], ResourceAttributes['deployment.environment.name'] != '' AND NOT has({envs:Array(String)}, ResourceAttributes['deployment.environment.name'])) AS other_env,
-       anyIf(ResourceAttributes['telemetry.sdk.language'], ResourceAttributes['telemetry.sdk.language'] != '') AS sdk_language`
+       anyIf(ResourceAttributes['telemetry.sdk.language'], ResourceAttributes['telemetry.sdk.language'] != '') AS sdk_language,
+       anyIf(ResourceAttributes['os.name'], ResourceAttributes['os.name'] != '') AS os_name`
 
 const doctorSpansSQL = `SELECT ServiceName AS service,
        count() AS spans,
@@ -225,7 +226,7 @@ type doctorRead struct {
 	spans, logs, errors, groupable, traced, groupableTraced, events int64
 	versioned, inEnv                                                int64 // across spans and logs
 	otherEnvs                                                       int
-	otherEnv, sdkLanguage                                           string
+	otherEnv, sdkLanguage, osName                                   string
 }
 
 func runObsDoctor(ctx context.Context, d obsDeps, env string, o obsCommon) error {
@@ -363,6 +364,9 @@ func foldDoctorShared(r *doctorRead, get func(string) any) {
 	if s, _ := get("sdk_language").(string); s != "" && r.sdkLanguage == "" {
 		r.sdkLanguage = s
 	}
+	if s, _ := get("os_name").(string); s != "" && r.osName == "" {
+		r.osName = s
+	}
 }
 
 // cellInt reads a count out of a result cell: ClickHouse's JSON numbers
@@ -404,7 +408,7 @@ func judgeDoctorService(service string, r doctorRead, env string) obsDoctorServi
 	gap := func(tier int, code, message, fix string) {
 		s.Missing = append(s.Missing, obsDoctorGap{Tier: tier, Code: code, Message: message, Fix: fix})
 	}
-	lang := obsDoctorLang(r.sdkLanguage)
+	lang := obsDoctorLang(r.sdkLanguage, r.osName)
 
 	s.Tiers.Traces = r.spans > 0
 	switch {
@@ -475,11 +479,12 @@ func judgeDoctorService(service string, r doctorRead, env string) obsDoctorServi
 }
 
 // obsDoctorLang is the `--lang` value for the SDK language a service reports
-// in telemetry.sdk.language, "" when there is none for it.
-func obsDoctorLang(sdkLanguage string) string {
-	l := strings.ToLower(sdkLanguage)
-	if l == "nodejs" {
-		l = "node"
+// in telemetry.sdk.language, "" when there is none for it. An Android app
+// reports the Java SDK's "java"; its os.name says it is an app.
+func obsDoctorLang(sdkLanguage, osName string) string {
+	l := obssnippet.Canonical(sdkLanguage)
+	if l == "java" && strings.EqualFold(osName, "android") {
+		l = "android"
 	}
 	if _, ok := obssnippet.Get(l); ok {
 		return l

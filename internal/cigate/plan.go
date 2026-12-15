@@ -461,7 +461,7 @@ func (p planner) checksLane() []Check {
 
 	// 3. Lint.
 	if ci.LintGolangci {
-		out = append(out, Check{
+		lint := Check{
 			Name:  "golangci-lint",
 			Lane:  LaneChecks,
 			Group: GroupStatic,
@@ -477,7 +477,11 @@ func (p planner) checksLane() []Check {
 			// protected, and keeping both ran every golangci-lint on the
 			// machine one at a time while each waiter held a slot.
 			SlotArgv: []string{"golangci-lint", "run", "--allow-parallel-runners"},
-		})
+		}
+		if !p.rootGoModule() {
+			lint.NotApplicable = noRootGoModule
+		}
+		out = append(out, lint)
 	}
 	if ci.LintBuf && ci.HasServices {
 		out = append(out, Check{
@@ -593,7 +597,7 @@ func (p planner) scanChecks() []Check {
 	ci := p.CI
 	var out []Check
 	if ci.VulnGo {
-		out = append(out, Check{
+		vulnGo := Check{
 			Name:  "vuln-go",
 			Lane:  LaneChecks,
 			Group: GroupStatic,
@@ -603,7 +607,11 @@ func (p planner) scanChecks() []Check {
 			NoCache: true,
 			Tools:   []Tool{govulncheck},
 			Argv:    p.forge("ci", "vuln-scan", "--go"),
-		})
+		}
+		if !hasGoModule(p.Root) {
+			vulnGo.NotApplicable = "no go.mod in the tree: no Go module for govulncheck to scan"
+		}
+		out = append(out, vulnGo)
 	}
 	if ci.VulnNPM && ci.HasFrontends {
 		out = append(out, Check{
@@ -653,7 +661,61 @@ func (p planner) licenseCheck() Check {
 	if lp.overbroad != "" {
 		c.Failed = strings.TrimPrefix(c.Failed+"; "+lp.overbroad, "; ")
 	}
+	// go-licenses reads the root module's packages. A policy that cannot
+	// apply (an expired exception) still fails, so it is not hidden.
+	if c.Failed == "" && !p.rootGoModule() {
+		c.NotApplicable = noRootGoModule
+	}
 	return c
+}
+
+// noRootGoModule is the N/A note of a row that runs Go tooling over the root
+// module (golangci-lint, go-licenses): a repo whose root is not a Go module
+// (a Swift, Python or Node app adopted with --kind any) has nothing for it.
+const noRootGoModule = "no go.mod or go.work at the project root: no Go module to check"
+
+// rootGoModule reports whether the project root is a Go module, or a
+// workspace of them: where golangci-lint and go-licenses run (`./...`).
+func (p planner) rootGoModule() bool {
+	for _, name := range []string{"go.mod", "go.work"} {
+		if fi, err := os.Stat(p.path(name)); err == nil && !fi.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+// hasGoModule reports whether any go.mod is under root, skipping what
+// `forge ci vuln-scan --go` skips when it discovers modules (vendor,
+// testdata, node_modules, and dot- or underscore-prefixed directories). A
+// directory the walk cannot read counts as holding one: the row then runs,
+// and the scanner reports what it could not read, rather than the plan
+// calling it N/A without having looked.
+func hasGoModule(root string) bool {
+	found := false
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if found {
+			return filepath.SkipAll
+		}
+		if err != nil {
+			found = true
+			return filepath.SkipAll
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if path != root && (name == "vendor" || name == "testdata" || name == "node_modules" ||
+				strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() == "go.mod" {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // now is PlanInput.Now, or the wall clock.
@@ -718,9 +780,12 @@ func (p planner) vulnSBOM() []Check {
 	// the project's forge pin is below its GatesFrom release, a blocking
 	// finding is reported and fails nothing, and a machine with no scanner
 	// or vulnerability database SKIPs the row, allowed. A project that
-	// turned vulnerability scanning off (ci.vuln_scan: no go, no npm) does
-	// not get it.
-	if !p.CI.VulnGo && !p.CI.VulnNPM {
+	// turned the language scanners off (ci.vuln_scan: no go, no npm) does
+	// not get it, unless neither had anything to scan here: a Swift, Python
+	// or Ruby repo has no Go module and no frontend, and the SBOM scan of its
+	// lockfiles is the only vulnerability check it can have, so a config
+	// that turned govulncheck off there turned off nothing of this.
+	if !p.CI.VulnGo && !p.CI.VulnNPM && (hasGoModule(p.Root) || p.CI.HasFrontends) {
 		return nil
 	}
 	return []Check{{

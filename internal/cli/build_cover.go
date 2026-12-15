@@ -384,11 +384,58 @@ func releasePinsForEnv(projectDir, env string, rel release.Release) (map[string]
 // variant where it has one, every other env its shared digests, and a pin set
 // that would put a cover digest on a persistent env is refused before the
 // promotion is written.
-func promoteTargetPins(projectDir, env string, target release.Release) (map[string]string, error) {
+//
+// The one release that pins nothing and still has something to run is a
+// files-only release of an env whose every workload is an image-less
+// forge.OnExternal one (an .ipa for testflight.Upload, a function bundle for
+// supabase.Functions): its hooks ship the release's files by version, so it
+// promotes with no image pins (externalFilesOnlyRelease).
+func promoteTargetPins(ctx context.Context, projectDir, env string, target release.Release) (map[string]string, error) {
 	if _, err := resolveReleaseDigests(target); err != nil {
+		if externalFilesOnlyRelease(ctx, projectDir, env, target) {
+			return map[string]string{}, nil
+		}
 		return nil, err
 	}
 	return releasePinsForEnv(projectDir, env, target)
+}
+
+// externalFilesOnlyRelease reports a release with no container image whose
+// env runs nothing but image-less forge.OnExternal workloads, at least one of
+// which the release carries a file for (its declared build output). Such an
+// env pulls no image: each hook ships its workload's file, read from the
+// release by version (externalArtifactFor). Anything else in the env — a
+// workload with an image, one on another runtime, a frontend — still needs
+// pins, so the release stays refused.
+func externalFilesOnlyRelease(ctx context.Context, projectDir, env string, r release.Release) bool {
+	if countOCIArtifacts(r) > 0 {
+		return false
+	}
+	var files []string
+	for name, a := range r.Artifacts {
+		if a.Kind == release.KindFile {
+			files = append(files, name)
+		}
+	}
+	if len(files) == 0 {
+		return false
+	}
+	entities, err := RenderKCL(ctx, projectDir, env)
+	if err != nil || len(entities.Workloads) == 0 || len(entities.Frontends) > 0 {
+		return false
+	}
+	shipsAFile := false
+	for _, w := range entities.Workloads {
+		if w.Runtime.Type != RuntimeExternal || w.Image != "" {
+			return false
+		}
+		for _, f := range files {
+			if strings.HasPrefix(f, w.Name+"/") {
+				shipsAFile = true
+			}
+		}
+	}
+	return shipsAFile
 }
 
 // coverTag is ref's cover variant tag: `repo:v1.4.0` → `repo:v1.4.0-cover`;

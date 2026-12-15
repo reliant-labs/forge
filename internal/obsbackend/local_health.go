@@ -23,14 +23,16 @@ import (
 // localNewIssuesSQL groups server errors by the sfp1 fingerprint over both
 // windows and keeps the groups first seen at or after P. It is the
 // query-time form of the control plane's `issues` table; the expressions are
-// pkg/obsquery's, the values are bound parameters.
+// pkg/obsquery's, the values are bound parameters. Its records are the ones
+// `forge obs issues` groups: ERROR log records and the failed spans'
+// exceptions no log record reports (obsquery.ServerIssueRecordsSQL).
 var localNewIssuesSQL = `SELECT ` + obsquery.ServerFingerprintSQL + ` AS fp,
        any(` + obsquery.ServerTitleSQL + `) AS title,
        any(` + obsquery.ServerIssueCulpritSQL + `) AS culprit,
        any(ServiceName) AS service,
        count() AS events,
        min(Timestamp) AS first_seen
-FROM otel_logs
+FROM (` + obsquery.ServerIssueRecordsSQL("otel_logs", "otel_traces", "{from:DateTime64(9)}", "{to:DateTime64(9)}") + `)
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
   AND ` + obsquery.ServerErrorOrCrashFilterSQL + `
   AND ResourceAttributes['deployment.environment.name'] = {env:String}

@@ -13,6 +13,10 @@ client: **the ingest token never goes in the binary**. Export to a relay you run
 which also turns crash reports into issues. Estimate: 1-2 hours, half of it the
 relay.
 
+`forge obs init --lang swift --write` writes `Telemetry.swift`: the tier 0 and
+tier 1 code below (`Telemetry.start()`, `AppLog.error`), reading the relay URL
+and env name from Info.plist.
+
 ## Packages
 
 Swift Package Manager, at an exact version (2.6.0 was current when this was

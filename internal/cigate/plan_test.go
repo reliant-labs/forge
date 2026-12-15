@@ -45,6 +45,7 @@ func find(t *testing.T, cs []Check, name string) Check {
 
 func serviceInput(t *testing.T) PlanInput {
 	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/app\n\ngo 1.25\n")
 	write(t, root, "cmd/app/main.go", "package main\nfunc main(){}\n")
 	write(t, root, "db/migrations/001_a.up.sql", "select 1;")
 	return PlanInput{
@@ -610,6 +611,9 @@ func TestPlan_PNPMFrontendRowsUsePNPM(t *testing.T) {
 func TestPlan_FlakeCheck(t *testing.T) {
 	testkit.Slow(t, "execs go")
 	in := serviceInput(t)
+	if err := os.Remove(filepath.Join(in.Root, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
 	all, err := Plan(in)
 	if err != nil {
 		t.Fatal(err)
@@ -631,6 +635,65 @@ func TestPlan_FlakeCheck(t *testing.T) {
 	}
 	if len(c.Env) != 0 {
 		t.Error("a copy taken before WithFlakeBase keeps its env")
+	}
+}
+
+// A repo with no Go module (a Swift app adopted with --kind any) keeps the
+// gate's defaults and gets a gate that can pass: the rows that run Go tooling
+// are N/A, not FAIL, and the SBOM scan of its lockfiles, the one
+// vulnerability check that reads Package.resolved, is planned. Turning the
+// Go scanner off there (ci.vuln_scan with no go and no npm, written to
+// silence the failing vuln-go row) must not take vuln-sbom with it.
+func TestPlan_RepoWithNoGoModule(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "Package.swift", "// swift-tools-version:5.9\n")
+	write(t, root, "Package.resolved", "{}\n")
+	write(t, root, "node_modules/x/go.mod", "module x\n") // skipped, as vuln-scan --go skips it
+	in := PlanInput{Root: root, Forge: []string{"forge"}, CI: templates.CIWorkflowData{
+		LintGolangci: true, VulnGo: true, LicenseCheck: true, VerifyGenerated: true,
+	}}
+	all, err := Plan(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"golangci-lint", "vuln-go", "license-check"} {
+		if c := find(t, all, name); !strings.Contains(c.NotApplicable, "go.mod") {
+			t.Errorf("%s with no Go module = %q, want N/A naming the missing go.mod", name, c.NotApplicable)
+		}
+	}
+	if c := find(t, all, VulnSBOMCheck); c.NotApplicable != "" {
+		t.Errorf("vuln-sbom is N/A (%q) in a repo whose lockfiles it scans", c.NotApplicable)
+	}
+
+	in.CI.VulnGo, in.CI.VulnNPM = false, false
+	if all, err = Plan(in); err != nil {
+		t.Fatal(err)
+	}
+	find(t, all, VulnSBOMCheck)
+
+	// A nested module is still a Go module to scan: vuln-go runs, while the
+	// root-module rows stay N/A.
+	in.CI.VulnGo = true
+	write(t, root, "services/api/go.mod", "module api\n")
+	if all, err = Plan(in); err != nil {
+		t.Fatal(err)
+	}
+	if c := find(t, all, "vuln-go"); c.NotApplicable != "" {
+		t.Errorf("vuln-go is N/A (%q) beside services/api/go.mod", c.NotApplicable)
+	}
+	if c := find(t, all, "golangci-lint"); c.NotApplicable == "" {
+		t.Error("golangci-lint runs at the root, which is not a Go module")
+	}
+
+	// A Go repo that turned both language scanners off keeps the opt-out.
+	in.CI.VulnGo = false
+	if all, err = Plan(in); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names(all) {
+		if n == VulnSBOMCheck {
+			t.Error("vuln-sbom planned in a Go repo whose ci.vuln_scan turned go and npm off")
+		}
 	}
 }
 

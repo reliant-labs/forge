@@ -5,10 +5,9 @@ description: What an env's releases must prove before they ship — `forge.Deliv
 
 # Delivery policy
 
-`Bundle.delivery_policy` declares, per env, what a release must prove before it
-ships: who built it, that it is signed, that it has no blocking vulnerabilities,
-that enough people approved it. forge **validates the declaration and records it
-in the release shape**. The control plane enforces it, and forge itself enforces
+`Bundle.delivery_policy` declares each env's release requirements: builder,
+signature, no blocking vulnerabilities, and enough approvals. forge **validates
+and records the declaration in the release shape**. The control plane enforces it, and forge itself enforces
 the controls it can (below): `vuln_gate`, `provenance_sbom`, `license_gate` and image
 `signing` with your own key for an env with no control plane, `required_gates` and
 `approval_hook` wherever the ledger lives.
@@ -23,7 +22,7 @@ delivery_policy = forge.DeliveryPolicy {
 }
 ```
 
-Unset is valid: every control is at its default. Name only what you change.
+Unset uses defaults. Name only changed controls.
 The SBOMs and scans behind `vuln_gate` and `provenance_sbom`, and every `forge vuln` verb: `vuln`.
 
 ## Modes
@@ -55,7 +54,7 @@ own key (`customer` or `keyless`): the cut signs and attests each image it pushe
 
 | Control | Default | Why that default | `enforce` does | Enforced by | Status |
 |---|---|---|---|---|---|
-| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env (`signature_missing` / `signature_invalid`); `customer`/`keyless` with a control plane: not yet |
+| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env, with their SLSA provenance (`signature_missing` / `signature_invalid` / `provenance_missing` / `provenance_invalid`); `customer`/`keyless` with a control plane: not yet |
 | `provenance_sbom` | **enforce** | secure by default: every cut writes one. Warn first (below) | every artifact a release ships has an SBOM (`vuln` skill); a self-hosted promotion of a release that lacks one is refused `sbom_missing`; SLSA provenance is attested beside an image forge signs (`signing`), not verified yet | forge, before its promotion write, for an env with no control plane (rollout row `sbom-required`); provenance: forge F15, control-plane C13 | **SBOM half: enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet. **Provenance half: recorded, not enforced yet** |
 | `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify` | control-plane converger | **enforced** (control plane) |
 | `trusted_builder` | **audit** | enforcing refuses an artifact built on a laptop or an unlisted CI, so it can block a deploy | RecordBundle refuses a bundle whose provenance names a builder or repo not allowed; the registry issues push tokens to builder identities only | forge F14 (`--builder`); control-plane C14 | recorded, not enforced yet |
@@ -155,47 +154,7 @@ Any command as a gate: `deploy/gate-run`.
 
 ### `approval_hook`
 
-Plug in your own approval system: a change board, a ticketing workflow, a
-Slack bot, a script.
-
-```kcl
-approval_hook = forge.ApprovalHook {url = "https://approvals.acme.dev/forge"}   # timeout_seconds = 10
-approval_hook = forge.ApprovalHook {argv = ["./scripts/approve.sh"]}            # an env with no control plane
-```
-
-Before the promotion is written, the hook is sent a `forge.approval-request/v1`
-document — `env`, `release`, `from_env`, `commit`, `promoter`, the promotion's
-`gates` (including the `required_gates` verdict) and `note` — as the POST body
-of a `url` or the stdin of an `argv`, and answers:
-
-```json
-{"decision": "approve", "reason": "CAB-1234 approved", "url": "https://approvals.acme.dev/r/1234"}
-```
-
-(the response body, or the command's stdout; an `argv` that exits 0 with no
-output approves, and one that exits non-zero denies with its stderr as the reason).
-
-| the hook | refusal (exit) |
-|---|---|
-| `approve` | admitted; an `approval_hook` gate is recorded with the answer and its url |
-| `deny` | `approval_denied` (4) |
-| `pending` | `approval_pending` (4): approve it in your system, then retry the same command |
-| times out (`timeout_seconds`, 1..60), fails, answers non-2xx or unreadable | `approval_denied` (4): it fails closed |
-
-An approval that takes a person longer than a request should answer `pending`
-and let the pipeline retry. `--yes` never answers for the hook, and there is no
-override flag: the hook IS the approval. `audit` asks, records and admits.
-
-**Where it runs.** For an env with a control plane, the control plane asks the
-`url` (https, on the public internet; redirects are not followed) before its
-promotion transaction, and the transaction refuses a promotion the hook did not
-approve, so no client can skip it. `argv` is refused at render there: an answer
-collected on a laptop is one a caller could skip. For an env with no control
-plane the ledger is forge's, so forge asks, before its write. A run that writes
-nothing (`--plan`, `--plan-only`, `--dry-run`) does not ask.
-
-The request is not signed yet: treat it as a question, and decide from your own
-system's state, not from anything the request claims.
+Hook configuration, request/response contract, refusals and where it runs: `deploy/delivery-policy/approval-hook`.
 
 ### `vuln_gate`
 
@@ -254,13 +213,9 @@ pass `--override-vuln-gate "<why>"` to `forge env deploy`, which records who and
 
 ### `signing`
 
-`key = "org_kms"` (default): the control plane's per-org key, signing bundles.
-`"customer"`: a KMS key you hold (`key_ref`). `"keyless"`: public Sigstore, for
-the OIDC identity `oidc_issuer` / `oidc_subject` name. On an env with no control
-plane, forge signs, attests and verifies the env's images with `customer` or
-`keyless`. **Public Rekor records your image digests, repo names and signer
-identities** (keyless only). Key models, credentials, CI tokens, what is
-recorded and what a bundle signature proves: `deploy/delivery-policy/signing`.
+Key models (`org_kms`, `customer`, `keyless`), credentials, CI tokens,
+public Rekor disclosure, image signing and verification, and what a bundle
+signature proves: load `deploy/delivery-policy/signing`.
 
 ## Combinations forge refuses
 

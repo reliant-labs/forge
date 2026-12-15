@@ -73,7 +73,7 @@ func TestServerIssuesSelectErrorsOrOneSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(src.SQL, "SeverityNumber") || !strings.Contains(src.SQL, IssueSourceSQL+" = ") {
+	if outer := outerQuery(src.SQL); strings.Contains(outer, "SeverityNumber") || !strings.Contains(outer, IssueSourceSQL+" = ") {
 		t.Errorf("a source is not filtered by level:\n%s", src.SQL)
 	}
 	assertParameterized(t, src, "llm_bug_report")
@@ -92,6 +92,15 @@ func TestServerIssuesSelectErrorsOrOneSource(t *testing.T) {
 			t.Errorf("%q should be a valid source", ok)
 		}
 	}
+}
+
+// outerQuery is a server-issue statement without its FROM subquery (the issue
+// records, ServerIssueRecordsSQL): the statement's own filters.
+func outerQuery(sql string) string {
+	if i := strings.LastIndex(sql, "\n)\n"); i >= 0 {
+		return sql[i:]
+	}
+	return sql
 }
 
 func TestServerIssuesSortAndLimits(t *testing.T) {

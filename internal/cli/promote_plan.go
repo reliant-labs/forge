@@ -853,7 +853,7 @@ func computePromotePlan(ctx context.Context, opts promotePlanOptions) (promotePl
 
 	// The env's pins from the release (promoteTargetPins): a preview runs
 	// the cover variant, and a cover digest never lands on a persistent env.
-	resolved, err := promoteTargetPins(projectDir, opts.Env, target)
+	resolved, err := promoteTargetPins(ctx, projectDir, opts.Env, target)
 	if err != nil {
 		return promotePlan{}, err
 	}

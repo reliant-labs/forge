@@ -36,7 +36,9 @@
 #   licenses-go      the Go import graph's licenses (scripts/check-licenses.sh)
 #   licenses-npm     web-runtime's, when its package.json or lock changed
 #   python-sdk       sdk/python's pytest suite (scripts/ci-python-sdk-test.sh), when the
-#                    change touches sdk/python or pkg/observe/genai (N/A otherwise)
+#                    change touches sdk/python or pkg/observe/genai (N/A otherwise), with
+#                    every framework extra (torch, hf, lightning, ray), so their tests
+#                    run rather than skip: this is the step that gates a change to them
 #   golangci         golangci-lint on the changed packages (scripts/ci-golangci-changed.sh),
 #                    with the golangci-lint release CI pins (SKIP under any other)
 #
@@ -203,7 +205,7 @@ licenses_npm() {
   need npm
   (cd web-runtime && npm install --no-audit --no-fund) && scripts/check-npm-licenses.sh web-runtime
 }
-python_sdk() { scripts/ci-python-sdk-test.sh "$base"; }
+python_sdk() { PYTHON_SDK_EXTRAS=test,torch,hf,lightning,ray scripts/ci-python-sdk-test.sh "$base"; }
 golangci() {
   command -v golangci-lint >/dev/null 2>&1 || skip "golangci-lint is not on PATH (ci-tools could not install it: see ci-tools.log)"
   # The release ci.yml's golangci job installs (install-release-tool's pin):

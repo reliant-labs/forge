@@ -41,6 +41,9 @@ instead; render refuses an Install of a kind in `observed`.
 Jobs run with no queue, finding `gpu-jobs-bypass-queue` proposes both Installs
 exactly as above (Trainer only where none runs; `jobset = {install = False}`
 where JobSet does), commented out in the proposed ml.k, and adopts what runs.
+Its `ml_inventory_objects` holds the inventory objects below for the add-ons it
+adopts or installs: Kueue's three where Kueue runs, JobSet's with its Jobs and
+pods where JobSet runs or Trainer brings it, TrainJobs where Trainer runs.
 
 ## The template
 
@@ -300,8 +303,6 @@ cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
   installs nor adopts Kueue (ml-mvp §3.2): not built, because raw Kueue
   installs outside an MLStack are valid today. Kueue leaves such a TrainJob
   unmanaged, so it runs unqueued.
-- `forge ml discover` writing the inventory objects (it does propose the
-  Installs, below).
 - Automatic remediation: a later phase. The ledger's control-plane side
   (`MlTrainingLedgerService`, the run tables, supersession from the inventory)
   ships separately; until a control plane serves it, the SDK keeps the file

@@ -226,6 +226,42 @@ func TestEnvWait_TimeoutSaysRetryTheWaitNotRePromote(t *testing.T) {
 	}
 }
 
+// TestEnvWait_UntilServingCompletesAtStabilizing is the opt-in deploy threshold:
+// every pinned workload serving the release is done, without sitting out the
+// server's stability window. The same STABILIZING read is a timeout for the
+// gate (TestEnvWait_ExitCodes), which is the whole difference between the two.
+func TestEnvWait_UntilServingCompletesAtStabilizing(t *testing.T) {
+	fake := newFakeRollout(wireRolloutPhaseProgressing, wireRolloutPhaseStabilizing, wireRolloutPhaseStabilizing)
+	opts := waitOpts(fake)
+	opts.UntilServing = true
+	var err error
+	out := captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
+	if err != nil {
+		t.Fatalf("a serving release must complete a deploy's wait, got %v", err)
+	}
+	if got := fake.callCount(); got != 2 {
+		t.Errorf("the wait read the rollout %d time(s), want 2 (stop at the first STABILIZING)", got)
+	}
+	for _, want := range []string{"STABILIZING", "live: every workload serves this release", "forge env status prod --wait"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report must say %q, got:\n%s", want, out)
+		}
+	}
+}
+
+// UntilServing lowers only the bar for done. A degraded read is still not
+// serving, and --fail-fast still fails on it.
+func TestEnvWait_UntilServingStillFailsFastOnDegraded(t *testing.T) {
+	fake := newFakeRollout(wireRolloutPhaseDegraded, wireRolloutPhaseStabilizing)
+	opts := waitOpts(fake)
+	opts.UntilServing, opts.FailFast = true, true
+	var err error
+	captureStdout(t, func() { err = runEnvWait(context.Background(), "prod", opts) })
+	if got := exitCodeForError(err); got != exitWrong {
+		t.Fatalf("exit code = %d, want %d (%v)", got, exitWrong, err)
+	}
+}
+
 // TestEnvWait_TransientDegradedIsTolerated is the Q4 default, and the reason
 // it is the default: a pod that crash-loops once on a cold start and then
 // settles is ordinary, and failing on the first degraded observation would

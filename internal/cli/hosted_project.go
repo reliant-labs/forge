@@ -74,23 +74,29 @@ func projectEndpoint(env string, decl *cloud.Declaration) (cloud.Endpoint, error
 	if err != nil {
 		return ep, err
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), hostedProjectBindingFile))
+	ep.ProjectID, err = hostedProjectBinding(filepath.Dir(file), ep.URL)
+	return ep, err
+}
+
+// hostedProjectBinding is the project id the project at projectDir is bound
+// to on the control plane at url, "" when it has no binding there.
+func hostedProjectBinding(projectDir, url string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(projectDir, hostedProjectBindingFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return ep, nil
+		return "", nil
 	}
 	if err != nil {
-		return ep, err
+		return "", err
 	}
 	var ids map[string]string
 	if err := json.Unmarshal(raw, &ids); err != nil {
-		return ep, fmt.Errorf("read hosted project binding: %w", err)
+		return "", fmt.Errorf("read hosted project binding: %w", err)
 	}
-	key, err := credentials.Normalize(ep.URL)
+	key, err := credentials.Normalize(url)
 	if err != nil {
-		return ep, err
+		return "", err
 	}
-	ep.ProjectID = ids[key]
-	return ep, nil
+	return ids[key], nil
 }
 
 func bindHostedProject(ctx context.Context, env string, decl *cloud.Declaration, org string) (cloud.Endpoint, error) {

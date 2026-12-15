@@ -21,6 +21,8 @@ LocalQueue; without it, leave the label off and the RayJob starts at once.
 **Piecemeal.** KubeRay without Kueue, Kueue without Ray, the inventory without
 either: each works alone (`deploy/training` for Kueue's TrainJobs).
 
+**Serving:** a RayService (Ray Serve behind a stable Service, zero-downtime upgrades, Serve metrics) is `deploy/ray/serving`.
+
 ## Tested versions
 
 forge's tested-version table (`internal/mldiscover` `TestedCharts`; this example
@@ -40,7 +42,11 @@ the Ray CRDs; Kueue also picks them up later, when they appear).
 
 `forge ml discover` (`ml/discover`) adopts a running KubeRay. Where RayJobs or
 RayClusters exist and no operator runs, finding `ray-operator-missing` proposes
-the Install above, commented out, with a reason naming the finding.
+the Install above, commented out, with a reason naming the finding. Either way
+its proposal also writes the operator's `forge.Telemetry` below (an adopted
+operator's own selector) in `ml_telemetry`, and the RayJob and RayCluster
+objects below in `ml_inventory_objects` (Kueue's beside them where Kueue runs),
+each commented out with a suggested Install.
 
 ## The template
 
@@ -78,7 +84,15 @@ _ml_stacks = [forge.MLStack {
 _ray_node = lambda name: str, requests: {str:str} -> any {
     {spec = {containers = [{
         name = name, image = _ray_image, resources = {requests = requests, limits = requests}
-        env = [{name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}]
+        env = [
+            {name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}
+            # The Ray cluster (KubeRay labels every head and worker pod) and its
+            # namespace: reliant_forge.train.ray's run id, ray:<namespace>/<cluster>.
+            {name = "FORGE_RAY_CLUSTER", valueFrom = {fieldRef = {fieldPath = "metadata.labels['ray.io/cluster']"}}}
+            {name = "K8S_NAMESPACE", valueFrom = {fieldRef = {fieldPath = "metadata.namespace"}}}
+            {name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = forge.otlp_value("endpoint", _obs, "k3d-gpu")}
+            {name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "http/protobuf"}
+        ]
     }]}}
 }
 
@@ -136,19 +150,54 @@ _manifests = [
   a run until it is deleted. RayServices are serving, not training: they are
   not shown as runs.
 
-## The operator's metrics
+## Metrics
+
+Two `forge.Telemetry` in the env's `Observability.telemetry`: the KubeRay
+operator's, and Ray's own from every Ray node.
 
 ```python
-_telemetry = [forge.Telemetry {
-    service_name = "kuberay", scope = "platform", cluster = "k3d-gpu"
-    namespaces = ["kuberay-system"], selector = {"app.kubernetes.io/name" = "kuberay-operator"}
-    metrics = [forge.MetricsScrape {port = 8080, allow = "kuberay_.*"}]
-}]
+_telemetry = [
+    forge.Telemetry {
+        service_name = "kuberay", scope = "platform", cluster = "k3d-gpu"
+        namespaces = ["kuberay-system"], selector = {"app.kubernetes.io/name" = "kuberay-operator"}
+        metrics = [forge.MetricsScrape {port = 8080, allow = "kuberay_.*"}]
+    }
+    forge.Telemetry {
+        service_name = "ray", scope = "platform", cluster = "k3d-gpu"
+        namespaces = ["ml"], selector = {"ray.io/is-ray-node" = "yes"}   # head and workers
+        metrics = [forge.MetricsScrape {port = 8080, allow = "ray_.*", sample_limit = 20000}]
+    }
+]
 ```
 
-`kuberay_job_execution_duration_seconds`, `kuberay_job_deployment_status`,
-`kuberay_cluster_provisioned_duration_seconds`, `kuberay_cluster_condition_provisioned`
-and the `*_info` series. Add it to the env's `Observability.telemetry`.
+- **The operator** (`kuberay`): `kuberay_job_execution_duration_seconds`
+  (labels `job_deployment_status`, `retry_count`), `kuberay_job_deployment_status`,
+  `kuberay_cluster_provisioned_duration_seconds`,
+  `kuberay_cluster_condition_provisioned` and the `*_info` series, each with
+  the object's `name`, `namespace` and `uid`. Job series appear once a RayJob
+  exists.
+- **Ray's nodes** (`ray`): KubeRay gives every Ray container port 8080
+  (named `metrics`), Ray's metrics export port. Each node exports only its
+  own figures (`ray_node_cpu_utilization`, `ray_node_mem_used`,
+  `ray_object_store_used_memory`, the `ray_tasks` it owns or runs), so the
+  selector takes every node; `{"ray.io/node-type" = "head"}` alone gets the
+  head's node, the cluster's actors and its Serve proxy, not the workers'.
+  Ray Serve adds `ray_serve_num_http_requests_total`,
+  `ray_serve_http_request_latency_ms` and
+  `ray_serve_deployment_replica_healthy`. A busy cluster exports thousands
+  of series per node (`ray_tasks` per worker, state and task name): a scrape
+  over `sample_limit` fails whole (`up` = 0), hence 20000.
+- **Which cluster:** Ray's series name no RayCluster, but the scrape stamps
+  the pod (`pod`; KubeRay names a head `<cluster>-head-<suffix>`) and every
+  series of a cluster carries its `SessionName`, which ties a worker to its
+  head. The cluster collector's `k8s.cluster.name` tells apart two
+  RayClusters of the same namespace and name in different Kubernetes
+  clusters: the dashboard draws them as separate series.
+- **What reads it:** a project that declares either gets the built-in **Ray
+  dashboard** (`ray`: clusters, nodes and their CPU, GPU and memory, tasks
+  and actors by state, the object store, RayJobs and RayClusters, Serve
+  requests and latency), and a Ray run in Reliant's Training view shows its
+  cluster's CPU and object store use.
 
 ## What Reliant sees: the inventory
 
@@ -196,11 +245,40 @@ with the whole training set of `deploy/training` on the same cluster about
 Declare a CRD only where its add-on runs: a cluster's `forge.NodeAgent` scopes
 an inventory to it.
 
+## Steps, loss and checkpoints
+
+Install `reliant-forge[ray,otlp]` in the Ray image (head and workers) and call
+it inside the `train_loop_per_worker`. It reports the same run, attempt, step
+and checkpoint telemetry as a TrainJob (`deploy/training`), so Reliant fills a
+Ray run's steps, loss, checkpoints and rank pace:
+
+```python
+import ray.train
+from reliant_forge.train import ray as forge_ray
+
+def train_loop_per_worker(config):
+    run = forge_ray.init(total_steps=config["steps"])   # rank = ray.train.get_context().get_world_rank()
+    for step in run.steps(0, config["steps"]):
+        loss = train_step()
+        run.log(step, loss=loss)                        # ml.train.step log record, from rank 0
+        if step % 100 == 0:                             # an ml.checkpoint.save span with step and URI
+            forge_ray.report({"loss": loss}, checkpoint=ray.train.Checkpoint.from_directory(ckpt_dir))
+    run.close()
+```
+
+The template's env names the run: `ml.run.id` is `ray:<K8S_NAMESPACE>/<FORGE_RAY_CLUSTER>`
+(`FORGE_RUN` wins when you set it), with `ray.cluster.name` and
+`k8s.namespace.name` on the resource; Reliant joins the rows to the RayCluster
+they came from, whose attempt they are. `forge_ray.report` wraps
+`ray.train.report`; Ray writes its own checkpoints, so they are recorded, not
+fenced. **The training-run ledger fence is not supported for Ray** (the SDK's
+file fence only). A runnable CPU example: forge's
+`sdk/python/examples/ray_train_example.py` and `Dockerfile.ray`; detail in
+forge's `sdk/python/README.md`, "Ray Train".
+
 ## Not built — do not promise
 
-- RayService templates and serving views; Ray's own metrics (the dashboard's
-  Prometheus endpoint) and the Ray dashboard in Reliant.
-- `forge ml discover` writing the inventory objects or the operator's
-  `forge.Telemetry`.
-- Steps, losses and checkpoints of a Ray run: the training SDK
-  (`reliant_forge.train`) reports a TrainJob's ranks, not a Ray Train worker's.
+- The training-run ledger's checkpoint fence for Ray Train (the SDK records a
+  Ray checkpoint, it does not fence it).
+- GPU Ray metrics (`ray_node_gpus_utilization`, `ray_node_gram_used`): read by
+  the Ray dashboard, never seen on a live GPU node.

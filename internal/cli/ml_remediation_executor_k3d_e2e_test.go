@@ -234,13 +234,13 @@ func newMLRCluster(t *testing.T, prefix string, agents int) *mlrCluster {
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
-	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", c.name,
+	createArgs, createErr := k3dkmsg.AddArgs(k3dCreateArgs(c.name,
 		"--servers", "1", "--agents", strconv.Itoa(agents), "--no-lb",
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",
 		"--k3s-arg", "--disable=runtimes@server:*",
-		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"})
+		"--kubeconfig-update-default=false", "--kubeconfig-switch-context=false"))
 	if createErr == nil {
 		createErr = exec.CommandContext(createCtx, "k3d", createArgs...).Run()
 	}

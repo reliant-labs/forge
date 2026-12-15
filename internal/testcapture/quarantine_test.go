@@ -110,7 +110,6 @@ func TestQuarantineForgiveness(t *testing.T) {
 		forgive bool
 		tests   int    // quarantined tests in the judgment
 		reason  string // a substring of Reason when not forgiven
-		aborted bool
 	}{
 		{
 			name:    "only a quarantined test failed",
@@ -162,10 +161,11 @@ func TestQuarantineForgiveness(t *testing.T) {
 			tests:  1, reason: "example.com/shop/cart TestA",
 		},
 		{
-			name:    "a panic attributed to the quarantined test",
-			stream:  lines(passing(qpkg, "TestB"), panicIn(qpkg, "TestA"), pkgFail(qpkg)),
-			code:    1,
-			forgive: true, tests: 1, aborted: true,
+			// The panic ended the binary: the tests after TestA never ran.
+			name:   "a panic in the quarantined test",
+			stream: lines(passing(qpkg, "TestB"), panicIn(qpkg, "TestA"), pkgFail(qpkg)),
+			code:   1,
+			tests:  1, reason: "panicked in TestA, which ended its test binary",
 		},
 		{
 			name:   "a panic attributed to another test",
@@ -182,8 +182,8 @@ func TestQuarantineForgiveness(t *testing.T) {
 					ev("output", qpkg, "TestA", "panic: bg\n"),
 				},
 				pkgFail(qpkg)),
-			code:    1,
-			forgive: true, tests: 1, aborted: true,
+			code:  1,
+			tests: 1, reason: "never forgiven, even in a quarantined test",
 		},
 		{
 			name: "a parallel test was still running when the quarantined test panicked",
@@ -191,14 +191,14 @@ func TestQuarantineForgiveness(t *testing.T) {
 				[]string{ev("run", qpkg, "TestB", ""), ev("output", qpkg, "TestB", "=== RUN   TestB\n")},
 				panicIn(qpkg, "TestA"), pkgFail(qpkg)),
 			code:  1,
-			tests: 1, reason: "TestB never finished and is not quarantined",
+			tests: 1, reason: "panicked in TestA",
 		},
 		{
 			name: "a panic outside any test",
 			stream: lines(failing(qpkg, "TestA"),
 				[]string{ev("output", qpkg, "", "panic: in TestMain\n")}, pkgFail(qpkg)),
 			code:  1,
-			tests: 1, reason: "a panic outside any test",
+			tests: 1, reason: "panicked outside any test",
 		},
 		{
 			name: "the quarantined test never finished and nothing says why",
@@ -222,8 +222,8 @@ func TestQuarantineForgiveness(t *testing.T) {
 					ev("output", qpkg, "TestA/deep", "goroutine 18 [running]:\n"),
 				},
 				pkgFail(qpkg)),
-			code:    1,
-			forgive: true, tests: 1, aborted: true,
+			code:  1,
+			tests: 1, reason: "timed out in TestA/deep",
 		},
 		{
 			name: "a timeout that names another running test",
@@ -237,7 +237,7 @@ func TestQuarantineForgiveness(t *testing.T) {
 				},
 				pkgFail(qpkg)),
 			code:  1,
-			tests: 1, reason: "TestC, which is not quarantined, was running",
+			tests: 1, reason: "timed out in TestA",
 		},
 		{
 			name:   "TestMain failed the package after its tests passed",
@@ -330,9 +330,6 @@ func TestQuarantineForgiveness(t *testing.T) {
 				}
 			} else if !strings.Contains(f.Reason, tc.reason) {
 				t.Errorf("Reason = %q, want it to contain %q", f.Reason, tc.reason)
-			}
-			if (len(f.Aborted) > 0) != tc.aborted {
-				t.Errorf("Aborted = %v, want aborted=%v", f.Aborted, tc.aborted)
 			}
 		})
 	}

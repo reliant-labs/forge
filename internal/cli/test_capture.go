@@ -67,13 +67,13 @@ The record keeps the failure (results.json, and capture.json's exit_code; its
 "quarantined" lists the forgiven tests), so flake scoring still sees it. The
 judgment is conservative: a build failure, a package that failed with no
 failing test, package-level output it cannot explain, a test that never
-finished with nothing to say why, a panic or timeout in a test that is not
-quarantined, a cut-off stream, an exit status other than 1 or a -failfast run
-keeps the command's status. An overdue entry is still forgiven; ` + "`forge lint`" + `'s
+finished with nothing to say why, any panic or timeout, a cut-off stream, an
+exit status other than 1 or a -failfast run keeps the command's status. A
+panic or timeout is never forgiven, even in a quarantined test: it ends the
+package's test binary, so the package's later tests did not run, and a skip
+is not a pass. An overdue entry is still forgiven; ` + "`forge lint`" + `'s
 quarantine-overdue rule reports it. --quarantine off (or
-FORGE_TEST_QUARANTINE=off) judges nothing. A panic or timeout in a quarantined
-test ends its package's test binary, so capture warns that the package's
-later tests did not run.
+FORGE_TEST_QUARANTINE=off) judges nothing.
 
 --no-record runs and prints the command the same way and records nothing (no
 run, no lane; --lane is not needed): the inner loop, ` + "`task test:short`" + `, which

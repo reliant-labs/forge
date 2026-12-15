@@ -1,6 +1,6 @@
 ---
 name: ci/gate/quarantine
-description: Quarantined tests in full — a test in ci/quarantine/go/ still runs and is recorded, and `forge test capture` forgives its failure (exit 0, a QUARANTINED FAIL line, `PASS (N quarantined failures)` in `forge ci gate`) only when every failure in the stream was a quarantined test's; what keeps a lane red anyway; entry owners and expiry; the quarantine-overdue and quarantine-unowned lint rules; turning it off; the deprecated skip-regex. Use when a lane passed with QUARANTINED FAIL lines, when quarantining or un-quarantining a flaky test, or when forge lint reports an overdue entry.
+description: Quarantined tests in full — a test in ci/quarantine/go/ still runs and is recorded, and `forge test capture` forgives its failure (exit 0, a QUARANTINED FAIL line, `PASS (N quarantined failures)` in `forge ci gate`) only when every failure in the stream was a quarantined test's; what keeps a lane red anyway (any panic or timeout included); entry owners and expiry; the quarantine-overdue and quarantine-unowned lint rules; turning it off; the deprecated skip-regex. Use when a lane passed with QUARANTINED FAIL lines, when quarantining or un-quarantining a flaky test, or when forge lint reports an overdue entry.
 ---
 
 # Quarantined tests: run, record, forgive
@@ -38,14 +38,15 @@ The lane stays red, with a line saying why, when any failure is not a
 quarantined test's: another test failed; a package did not build; a package
 failed with no failing test (TestMain, a leak check) or printed package-level
 output nothing explains; a test never finished with no panic to say why
-(`os.Exit`); a panic or timeout is in a test that is not quarantined, or a
-timeout lists one running; the stream stopped before a package finished; the
-exit status is not 1; or the run used `-failfast`.
+(`os.Exit`); any test panicked or timed out; the stream stopped before a
+package finished; the exit status is not 1; or the run used `-failfast`.
 
-A panic or timeout in a quarantined test ends its package's test binary, so
-the tests after it never ran: capture forgives it and warns which package was
-cut short. An overdue entry is still forgiven — no surprise reds — and lint
-reports it.
+A panic or timeout is never forgiven, even in a quarantined test: it ends the
+package's test binary, so the package's tests after it never ran, and a gate
+does not pass on tests that did not run (a skip is not a pass). Delete or fix
+a quarantined test that panics or hangs.
+
+An overdue entry is still forgiven — no surprise reds — and lint reports it.
 
 ## Turning it off
 

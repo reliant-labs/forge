@@ -25,9 +25,13 @@ import (
 // quarantined test keeps the command's status: a build failure, a package
 // that failed with no failing test (TestMain, a leak check), package-level
 // output it does not recognise, a test that never finished with nothing to
-// say why (os.Exit), a panic or timeout attributed to a test that is not
-// quarantined, a stream that stopped before a package finished, an exit
-// status other than `go test`'s 1, or a -failfast run.
+// say why (os.Exit), any panic or timeout, a stream that stopped before a
+// package finished, an exit status other than `go test`'s 1, or a -failfast
+// run.
+//
+// A panic or timeout is never forgiven, not even in a quarantined test: it
+// ends the package's test binary, so the package's tests after it never ran,
+// and a gate must not pass on tests that did not run (a skip is not a pass).
 
 // QuarantinedMarker starts the line capture prints for each forgiven test.
 // `forge ci gate` counts these lines to say a row passed by forgiveness.
@@ -99,9 +103,6 @@ type Forgiveness struct {
 	// Reason says why a failure that involved a quarantined test was not
 	// forgiven; "" when it was, or when no quarantined test failed.
 	Reason string
-	// Aborted are the packages whose test binary a quarantined test's panic
-	// or timeout ended: their tests after it never ran.
-	Aborted []string
 }
 
 // judge folds a `go test -json` stream into the facts forgiveness needs. It
@@ -123,20 +124,17 @@ type judgePkg struct {
 	// started and have not finished.
 	failed  map[string]bool
 	running map[string]bool
-	crashes []*judgeCrash
-	// collecting is the timeout whose running-tests list is being read.
-	collecting *judgeCrash
+	crashes []judgeCrash
 	// unexplained is the first package-level output line that is not one
 	// cmd/go prints for a failed package of failed tests.
 	unexplained string
 }
 
 // judgeCrash is a panic, fatal error or timeout, by the test its output was
-// attributed to. A timeout also lists the tests it found running.
+// attributed to ("" outside any test).
 type judgeCrash struct {
 	test    string
 	timeout bool
-	running []string
 }
 
 func newJudge(q *Quarantine) *judge {
@@ -156,9 +154,6 @@ func (j *judge) pkg(path string) *judgePkg {
 // tests failed: FAIL, a tab, the import path, a tab and the elapsed time.
 // "[build failed]" and "[setup failed]" are not it.
 var pkgFailLine = regexp.MustCompile(`^FAIL\t\S+\t[0-9.]+s(\tcoverage: .*)?$`)
-
-// runningTestLine is one test in a timeout panic's "running tests:" list.
-var runningTestLine = regexp.MustCompile(`^\t\t(\S+) \(.*\)$`)
 
 // event folds one event in.
 func (j *judge) event(ev Event) {
@@ -204,22 +199,8 @@ func (j *judge) event(ev Event) {
 
 func (p *judgePkg) output(test, out string) {
 	line := strings.TrimRight(out, "\r\n")
-	if c := p.collecting; c != nil {
-		if m := runningTestLine.FindStringSubmatch(line); m != nil {
-			c.running = append(c.running, m[1])
-			return
-		}
-		if strings.TrimSpace(line) == "running tests:" {
-			return
-		}
-		p.collecting = nil
-	}
 	if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") {
-		c := &judgeCrash{test: test, timeout: strings.HasPrefix(line, "panic: test timed out")}
-		p.crashes = append(p.crashes, c)
-		if c.timeout {
-			p.collecting = c
-		}
+		p.crashes = append(p.crashes, judgeCrash{test: test, timeout: strings.HasPrefix(line, "panic: test timed out")})
 		return
 	}
 	if test != "" || p.unexplained != "" {
@@ -289,12 +270,8 @@ func (j *judge) verdict(code int, argv []string) Forgiveness {
 			continue
 		}
 		failedPkgs++
-		why, aborted := p.judge(path, addTest)
-		if why != "" && reason == "" {
+		if why := p.judge(path, addTest); why != "" && reason == "" {
 			reason = why
-		}
-		if aborted {
-			f.Aborted = append(f.Aborted, path)
 		}
 	}
 	if reason == "" && failedPkgs == 0 {
@@ -308,7 +285,6 @@ func (j *judge) verdict(code int, argv []string) Forgiveness {
 	})
 	if reason != "" || len(f.Tests) == 0 {
 		f.Reason = reason
-		f.Aborted = nil
 		return f
 	}
 	f.Forgiven = true
@@ -335,57 +311,47 @@ func (j *judge) refuse(code int, argv []string) string {
 	return ""
 }
 
-// judge decides one failed package: why it cannot be forgiven ("" when it
-// can), and whether a quarantined test's crash cut it short. covered records
-// and reports a quarantined test.
-func (p *judgePkg) judge(path string, covered func(pkg, test string) bool) (why string, aborted bool) {
+// judge decides one failed package: why it cannot be forgiven, "" when it
+// can. covered records and reports a quarantined test.
+func (p *judgePkg) judge(path string, covered func(pkg, test string) bool) string {
 	failed := sortedKeys(p.failed)
 	running := sortedKeys(p.running)
+	why := ""
 	for _, t := range failed {
 		if !covered(path, t) && why == "" {
 			why = fmt.Sprintf("%s %s failed and is not quarantined", path, t)
 		}
 	}
 	if why != "" {
-		return why, false
+		return why
 	}
-	if len(failed) == 0 && len(running) == 0 && len(p.crashes) == 0 {
-		return fmt.Sprintf("package %s failed with no failing test (TestMain, or a check after the tests)", path), false
+	if len(p.crashes) > 0 {
+		c := p.crashes[0]
+		what, where := "panicked", "outside any test"
+		if c.timeout {
+			what = "timed out"
+		}
+		if c.test != "" {
+			covered(path, c.test)
+			where = "in " + c.test
+		}
+		return fmt.Sprintf("package %s %s %s, which ended its test binary: the package's tests after it did not run, so a panic or timeout is never forgiven, even in a quarantined test", path, what, where)
+	}
+	if len(failed) == 0 && len(running) == 0 {
+		return fmt.Sprintf("package %s failed with no failing test (TestMain, or a check after the tests)", path)
 	}
 	if p.unexplained != "" {
-		return fmt.Sprintf("package %s printed %q, which no failed test explains", path, truncate(p.unexplained, 120)), false
+		return fmt.Sprintf("package %s printed %q, which no failed test explains", path, truncate(p.unexplained, 120))
 	}
 	for _, t := range running {
 		if !covered(path, t) {
-			return fmt.Sprintf("%s %s never finished and is not quarantined", path, t), false
+			return fmt.Sprintf("%s %s never finished and is not quarantined", path, t)
 		}
 	}
-	for _, c := range p.crashes {
-		what := "a panic"
-		if c.timeout {
-			what = "a timeout"
-		}
-		if c.test == "" {
-			return fmt.Sprintf("package %s had %s outside any test", path, what), false
-		}
-		if !covered(path, c.test) {
-			return fmt.Sprintf("package %s had %s in %s, which is not quarantined", path, what, c.test), false
-		}
-		if c.timeout {
-			if len(c.running) == 0 {
-				return fmt.Sprintf("package %s timed out and its running tests could not be read", path), false
-			}
-			for _, t := range c.running {
-				if !covered(path, t) {
-					return fmt.Sprintf("package %s timed out while %s, which is not quarantined, was running", path, t), false
-				}
-			}
-		}
+	if len(running) > 0 {
+		return fmt.Sprintf("%s %s never finished and nothing says why (os.Exit?)", path, running[0])
 	}
-	if len(running) > 0 && len(p.crashes) == 0 {
-		return fmt.Sprintf("%s %s never finished and nothing says why (os.Exit?)", path, running[0]), false
-	}
-	return "", len(p.crashes) > 0
+	return ""
 }
 
 // failfast reports a command that passes -failfast to go test.
@@ -453,9 +419,6 @@ func (f Forgiveness) report(w io.Writer, now time.Time) {
 	}
 	for _, e := range f.Tests {
 		fmt.Fprintln(w, e.Line(now))
-	}
-	for _, p := range f.Aborted {
-		fmt.Fprintf(w, "forge test capture: warning: a quarantined test's panic or timeout ended package %s: its tests after it did not run\n", p)
 	}
 	fmt.Fprintf(w, "forge test capture: every failure was a quarantined test's (%d), so the lane passes; the record keeps the failures. Delete or fix each test and remove its ci/quarantine/ entry.\n", len(f.Tests))
 }

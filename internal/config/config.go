@@ -1235,6 +1235,21 @@ type CILintConfig struct {
 type CITestConfig struct {
 	Race     bool `yaml:"race"`     // default true
 	Coverage bool `yaml:"coverage"` // default false
+	// Uncached are Go packages whose tests must never replay a cached
+	// result: `forge test capture` (every scaffolded test lane) runs them
+	// with -count=1 in a second `go test` after the rest. Each entry is a
+	// full import path, a "/"-bounded tail of one ("internal/render"), or
+	// either with "/..." for the subtree. The fallback for a package whose
+	// tests read files through child processes without declaring them
+	// (testkit.Inputs, testkit.DeclareInputs) or depend on outside state
+	// (testkit.Uncached): fix the tests, then drop the entry.
+	Uncached []string `yaml:"uncached,omitempty"`
+}
+
+// raceCoverageUnset reports whether neither ci.test.race nor
+// ci.test.coverage is set: the zero value the race default reads as on.
+func (t CITestConfig) raceCoverageUnset() bool {
+	return !t.Race && !t.Coverage
 }
 
 // CITestSkipsConfig tunes the silent-mass-skip gate.
@@ -1372,7 +1387,7 @@ func (c *CIConfig) IsLintEnabled() bool {
 // IsTestRaceEnabled returns true if the race detector should be used.
 // Zero value is treated as enabled.
 func (c *CIConfig) IsTestRaceEnabled() bool {
-	return c.Test == (CITestConfig{}) || c.Test.Race
+	return c.Test.raceCoverageUnset() || c.Test.Race
 }
 
 // IsVulnScanEnabled returns true if any vulnerability scanner is enabled.

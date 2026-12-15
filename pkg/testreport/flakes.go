@@ -546,7 +546,9 @@ type FlakyTest struct {
 // QuarantineEntry is a test's quarantine file
 // (ci/quarantine/<lang>/<package dir>/<Test>.yaml).
 type QuarantineEntry struct {
-	Path      string     `json:"path"`
+	Path string `json:"path"`
+	// Owner is who deletes or fixes the test; "" when the entry names none.
+	Owner     string     `json:"owner,omitempty"`
 	Issue     string     `json:"issue,omitempty"`
 	Reason    string     `json:"reason,omitempty"`
 	Signature string     `json:"signature,omitempty"`

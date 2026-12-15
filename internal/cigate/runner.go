@@ -49,6 +49,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/testcapture"
 )
 
 // Status is one row's verdict.
@@ -145,6 +147,11 @@ type Check struct {
 	// Dir is project-relative; empty is the project root.
 	Dir string
 	Env []string
+	// RunEnv is added to the command's environment after Env and is never
+	// part of the verdict cache key: a value that differs on every run and
+	// changes nothing the check judges (the test run its lanes record into,
+	// WithTestRun).
+	RunEnv []string
 	// SkipExitCode, when non-zero, is the exit status by which the command
 	// says it could not run here: the row is SKIPPED with its last output
 	// line as the reason.
@@ -204,6 +211,11 @@ type Result struct {
 	Log string
 	// Tail is the end of a failed command's output, for the job summary.
 	Tail string
+	// Quarantined counts the QUARANTINED FAIL lines a passing command
+	// printed: failures of quarantined tests `forge test capture` forgave,
+	// without which the row would have failed. QuarantinedOverdue counts
+	// those whose entry is past its expires_at.
+	Quarantined, QuarantinedOverdue int
 }
 
 // Report is every row of one gate run.
@@ -352,6 +364,16 @@ func (r Report) RenderMarkdown(w io.Writer) {
 func (res Result) resultCell() string {
 	if res.Cached != "" {
 		return string(res.Status) + " (cached " + res.Cached + ")"
+	}
+	if res.Status == Pass && res.Quarantined > 0 {
+		cell := fmt.Sprintf("%s (%d quarantined failure", res.Status, res.Quarantined)
+		if res.Quarantined > 1 {
+			cell += "s"
+		}
+		if res.QuarantinedOverdue > 0 {
+			cell += fmt.Sprintf(", %d overdue", res.QuarantinedOverdue)
+		}
+		return cell + ")"
 	}
 	return string(res.Status)
 }
@@ -966,7 +988,7 @@ func (s *scheduler) execute(c Check, slotEnv []string, cpuEnv func(env []string)
 		}
 	}
 	env = withPathPrefix(env, append(append([]string(nil), s.opt.Path...), dirs...))
-	env = append(append(append([]string(nil), env...), c.Env...), slotEnv...)
+	env = append(append(append(append([]string(nil), env...), c.Env...), c.RunEnv...), slotEnv...)
 	if cpuEnv != nil {
 		// A heavy check runs on its slot's CPU share, unless the gate's
 		// environment or the check's own sets GOMAXPROCS.
@@ -991,16 +1013,7 @@ func (s *scheduler) execute(c Check, slotEnv []string, cpuEnv func(env []string)
 	log, closeLog := s.openLog(c.Name)
 	defer closeLog()
 	res.Log = s.relLog(c.Name)
-	tail := &tailBuffer{max: 6000}
-	var w io.Writer = tail
-	if log != nil {
-		w = io.MultiWriter(log, tail)
-	}
-	var full *bytes.Buffer
-	if (s.opt.Groups && log == nil) || c.IsFinding != nil {
-		full = &bytes.Buffer{}
-		w = io.MultiWriter(w, full)
-	}
+	w, tail, quarantined, full := s.checkOutput(c, log)
 
 	argv := c.Argv
 	if len(slotEnv) > 0 && len(c.SlotArgv) > 0 {
@@ -1014,6 +1027,7 @@ func (s *scheduler) execute(c Check, slotEnv []string, cpuEnv func(env []string)
 	switch {
 	case err == nil:
 		res.Status, res.Note = Pass, c.Note
+		res.Quarantined, res.QuarantinedOverdue = quarantined.counts()
 	case s.ctx.Err() != nil:
 		res.Status, res.Note = Skip, "gate interrupted"
 	case c.AllowedSkipExitCode != 0 && exitCode(err) == c.AllowedSkipExitCode:
@@ -1039,6 +1053,24 @@ func (s *scheduler) execute(c Check, slotEnv []string, cpuEnv func(env []string)
 	}
 	s.report(c, res, log, full)
 	return res, true
+}
+
+// checkOutput is where a running check's output goes: its log, the tail a
+// failure reports, the counter of forgiven quarantined failures, and the
+// whole output when IsFinding or a GitHub group without a log needs it.
+func (s *scheduler) checkOutput(c Check, log *os.File) (io.Writer, *tailBuffer, *quarantineCounter, *bytes.Buffer) {
+	tail := &tailBuffer{max: 6000}
+	quarantined := &quarantineCounter{}
+	writers := []io.Writer{tail, quarantined}
+	if log != nil {
+		writers = append([]io.Writer{log}, writers...)
+	}
+	var full *bytes.Buffer
+	if (s.opt.Groups && log == nil) || c.IsFinding != nil {
+		full = &bytes.Buffer{}
+		writers = append(writers, full)
+	}
+	return io.MultiWriter(writers...), tail, quarantined, full
 }
 
 // report prints a finished check: one line, then — so a reader sees what broke
@@ -1334,6 +1366,68 @@ func osExec(ctx context.Context, dir string, env []string, argv []string, out io
 
 // tailBuffer keeps the last max bytes written to it. Safe for the concurrent
 // writes of a command's stdout and stderr.
+// quarantineCounter counts the testcapture.QuarantinedMarker lines a check's
+// command printed, each a quarantined test's failure that `forge test
+// capture` forgave. The row says so; the verdict is the exit status alone.
+type quarantineCounter struct {
+	mu               sync.Mutex
+	partial          []byte
+	matched, overdue int
+}
+
+// maxQuarantineLine bounds the unended line the counter holds.
+const maxQuarantineLine = 4096
+
+func (q *quarantineCounter) Write(p []byte) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		if i < 0 {
+			if room := maxQuarantineLine - len(q.partial); room > 0 {
+				q.partial = append(q.partial, p[:min(len(p), room)]...)
+			}
+			break
+		}
+		if room := maxQuarantineLine - len(q.partial); room > 0 {
+			q.partial = append(q.partial, p[:min(i, room)]...)
+		}
+		q.line(string(q.partial))
+		q.partial = q.partial[:0]
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+// line counts one line. A Taskfile's `output: prefixed` puts "[task] "
+// before it, so one leading bracketed prefix is allowed.
+func (q *quarantineCounter) line(l string) {
+	l = strings.TrimRight(l, "\r")
+	if strings.HasPrefix(l, "[") {
+		if _, rest, ok := strings.Cut(l, "] "); ok {
+			l = rest
+		}
+	}
+	if !strings.HasPrefix(l, testcapture.QuarantinedMarker) {
+		return
+	}
+	q.matched++
+	if strings.HasSuffix(l, ", OVERDUE)") {
+		q.overdue++
+	}
+}
+
+func (q *quarantineCounter) counts() (int, int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.partial) > 0 {
+		q.line(string(q.partial))
+		q.partial = nil
+	}
+	return q.matched, q.overdue
+}
+
 type tailBuffer struct {
 	mu  sync.Mutex
 	max int
@@ -1451,4 +1545,22 @@ func needsGOROOT(tools []Tool) bool {
 		}
 	}
 	return false
+}
+
+// WithTestRun has the test rows record their lanes into the test run dir
+// (FORGE_TEST_RUN, which `forge test capture` and `forge test begin` join):
+// every check of the test and integration lanes but the flake gate, whose
+// -count=3 lane is its own run. The variable goes in RunEnv, so a fresh run
+// directory never misses the verdict cache.
+func WithTestRun(checks []Check, env string) []Check {
+	if env == "" {
+		return checks
+	}
+	out := append([]Check(nil), checks...)
+	for i := range out {
+		if (out[i].Lane == LaneTest || out[i].Lane == LaneIntegration) && out[i].Name != FlakeCheck {
+			out[i].RunEnv = append(append([]string(nil), out[i].RunEnv...), env)
+		}
+	}
+	return out
 }

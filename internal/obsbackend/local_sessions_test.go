@@ -11,7 +11,8 @@ import (
 )
 
 // sessionRow is a rum_sessions row in sessionCols' order: 16 summary columns,
-// then the 12 client columns.
+// then the 12 client columns, then the 4 of its recording (replayCols): one
+// that started a minute into the session and ran 30s, playable.
 func sessionRow(id, svc string, started, ended time.Time) []any {
 	row := []any{
 		id, svc, "v1.4.0", "env-1", "user-7", "/checkout",
@@ -22,7 +23,8 @@ func sessionRow(id, svc string, started, ended time.Time) []any {
 	for i := 0; i < 12; i++ {
 		row = append(row, "")
 	}
-	return row
+	return append(row, num64("1"), started.Add(time.Minute).UTC().Format("2006-01-02 15:04:05.000000000"),
+		started.Add(90*time.Second).UTC().Format("2006-01-02 15:04:05.000000000"), num64("1"))
 }
 
 func localWith(fr *fakeRunner) Local { return Local{Env: "dev", Runner: fr} }
@@ -42,7 +44,8 @@ func TestLocalListSessionsParsesAPageAndMapsTheSummary(t *testing.T) {
 	}
 	s := res.Sessions[0]
 	if s.ID != "s-new" || s.Service != "web" || s.Version != "v1.4.0" || s.UserID != "user-7" || s.EntryPath != "/checkout" ||
-		s.PageViews != 3 || s.Interactions != 9 || s.Errors != 2 || !s.HasReplay || !s.Started.Equal(t1) || !s.Ended.Equal(t1.Add(5*time.Minute)) {
+		s.PageViews != 3 || s.Interactions != 9 || s.Errors != 2 || !s.HasReplay || !s.Started.Equal(t1) || !s.Ended.Equal(t1.Add(5*time.Minute)) ||
+		!s.ReplayPlayable || !s.ReplayStarted.Equal(t1.Add(time.Minute)) || !s.ReplayEnded.Equal(t1.Add(90*time.Second)) {
 		t.Errorf("summary = %+v", s)
 	}
 	if len(res.Statements) != 1 || res.Statements[0].Purpose != "sessions" || !strings.Contains(res.Statements[0].SQL, "sum(Errors) > 0") {

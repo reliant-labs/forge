@@ -66,14 +66,17 @@ Replay is rrweb, recorded by the runtime: rrweb loads in its own chunk only
 when replay runs, batches are encoded as OTLP/JSON and gzipped in a Worker (a
 CSP without `worker-src blob:` makes it gzip on the main thread in short
 slices instead), sent every 15 s (`replayFlushIntervalMs`) and whenever the
-page is hidden or left (with keepalive), and `replayStart: "interaction"`
+page is hidden or left (with keepalive, whole events only; a full snapshot
+is sent the moment it is recorded), and `replayStart: "interaction"`
 starts recording only at the person's first tap, click or key. HyperDX's
 replay player reads it as before (scope `rum.rr-web`, the same `rr-web.*`
 attributes). When enabled, **all text and all inputs are
 masked**, canvas/media/fonts are not recorded, and network bodies are off.
 There is no unmasked setting. Sessions are sampled at
 `frontend.telemetry.replay_sample_rate` (0..1, default 1, so every eligible
-session). Sampling does not override a privacy gate. Recording adds browser
+session), decided from the RUM session id so a session's tabs and page loads
+agree. Sampling does not override a privacy gate. A known crawler (Googlebot,
+bingbot, …) records no replay; a browser a test drives still does. Recording adds browser
 work and telemetry volume/storage; review the environment's retention and
 access policy before shipping sensitive applications. Masking is defense in
 depth, not permission to record without any consent your product requires.

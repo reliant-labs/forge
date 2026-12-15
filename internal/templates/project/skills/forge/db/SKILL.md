@@ -237,7 +237,7 @@ The deploy migrate job is declared per database: `db/deploy-migrations`.
 
 | You need… | Load |
 |---|---|
-| **keeping goose / atlas / flyway / dbmate / golang-migrate / your own command** and your directory (`database.migrations`) | `db/own-migration-tool` |
+| **keeping goose / atlas / flyway / dbmate / golang-migrate / Prisma / Drizzle / Alembic / Django / Rails / Knex / Sequelize / your own command** and your directory (`database.migrations`) | `db/own-migration-tool` |
 | birthing one named entity, the birth markers, the proto → SQL column mapping | `db/birth` |
 | write policy (ownership, `forge:immutable`, `forge:version`), append-only tables, two FK routes to one parent, CHECKs mirroring a Go set, derived values, status-lifecycle CHECKs | `db/constraints` |
 | what the generated ORM does, overriding generated CRUD, where custom queries go | `db/generated-orm` |

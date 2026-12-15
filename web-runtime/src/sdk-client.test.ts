@@ -187,6 +187,36 @@ describe("createSdkClient", () => {
     expect((recorder.sessionId as () => unknown)()).toBe("s1");
   });
 
+  it("hands the recorder the sample rate as a decision per session id", () => {
+    vi.stubGlobal("window", {});
+    const start = vi.fn(() => ({
+      started: Promise.resolve(true),
+      flush: () => {},
+      stop: vi.fn(),
+    }));
+    const sampledAt = (rate: number | undefined) => {
+      start.mockClear();
+      createSdkClient(fakeRum(), start).init(
+        buildSdkOptions(
+          { serviceName: "web", replay: true, replaySampleRate: rate },
+          `${ORIGIN}/_otel`,
+          ORIGIN,
+        ),
+      );
+      const recorder = (
+        start.mock.calls[0] as unknown as [Record<string, unknown>]
+      )[0];
+      return recorder.sampled as (id: string | undefined) => boolean;
+    };
+    const ids = Array.from({ length: 200 }, (_, i) => `session-${i}`);
+    const half = sampledAt(0.5);
+    // The same id decides the same, whichever page load asks.
+    expect(ids.map(half)).toEqual(ids.map(sampledAt(0.5)));
+    expect(ids.filter(half).length).toBeGreaterThan(50);
+    expect(ids.filter(half).length).toBeLessThan(150);
+    expect(ids.every(sampledAt(1))).toBe(true);
+  });
+
   it("starts no recorder with replay off, and stops the one it started", () => {
     vi.stubGlobal("window", {});
     const stop = vi.fn();

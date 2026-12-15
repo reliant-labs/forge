@@ -53,7 +53,9 @@ func newSlotCmd() *cobra.Command {
 			"most) while /proc/pressure/cpu's some avg10 is above 40%, releasing them one at a time.\n" +
 			"FORGE_HEAVY_CPU_PRESSURE=<percent>[,<max wait>] or =off overrides it per process. Express\n" +
 			"waiters never wait on it, nor does a waiter whose cgroup or an ancestor has a cpu.weight above 100 (work its\n" +
-			"machine's daemon declared priority, such as a CI pipeline's).",
+			"machine's daemon declared priority, such as a CI pipeline's). `forge machine slot pressure --load 1.5`\n" +
+			"also holds them while the 1-minute load average is above 1.5 × the online CPUs (it counts IO and memory\n" +
+			"stalls, which CPU pressure does not); FORGE_HEAVY_LOAD_CEILING=<factor> or =off overrides it per process.",
 	}
 	cmd.AddCommand(newSlotRunCmd(), newSlotStatusCmd(), newSlotPressureCmd())
 	return cmdutil.StrictGroup(cmd)
@@ -217,8 +219,12 @@ func writeSlotStatus(w io.Writer, rep hostslot.Report) {
 	}
 	fmt.Fprintf(w, "machine:  %s\n", c.Machine)
 	fmt.Fprintf(w, "pressure: %s — `forge machine slot pressure` sets it, %s overrides\n", rep.Pressure, hostslot.CPUPressureEnv(c.Class))
+	fmt.Fprintf(w, "load:     %s — `forge machine slot pressure --load` sets it, %s overrides\n", rep.Load, hostslot.LoadCeilingEnv(c.Class))
 	if rep.CPUKnown {
 		fmt.Fprintf(w, "cpu now:  some avg10 %.1f%% (/proc/pressure/cpu)\n", rep.CPU)
+	}
+	if rep.LoadKnown {
+		fmt.Fprintf(w, "load now: %.1f over %d online CPUs (/proc/loadavg, 1 minute)\n", rep.LoadAvg, rep.OnlineCPUs)
 	}
 	fmt.Fprintf(w, "dir:      %s\n", rep.Dir)
 	if c.Unlimited {
@@ -238,7 +244,7 @@ func writeSlotStatus(w io.Writer, rep hostslot.Report) {
 		fmt.Fprintf(tw, "  \t%s\tpid %d\t%s\t%s\n", h.Lane, h.PID, age(h.Since), h.Command)
 	}
 	if len(rep.Held) > 0 {
-		fmt.Fprintf(tw, "held for CPU pressure (%d):\n", len(rep.Held))
+		fmt.Fprintf(tw, "held for CPU pressure or load (%d):\n", len(rep.Held))
 		for _, h := range rep.Held {
 			fmt.Fprintf(tw, "  \t%s\tpid %d\t%s\t%s\n", h.Lane, h.PID, age(h.Since), h.Command)
 		}
@@ -311,6 +317,15 @@ func writeSlotStatusJSON(w io.Writer, rep hostslot.Report) error {
 		PressureSource    string   `json:"cpu_pressure_source"`
 		CPUPressure       *float64 `json:"cpu_pressure"`
 		Held              []holder `json:"held_for_cpu_pressure"`
+		// Load ceiling: its factor of the online CPUs (0: off), the load
+		// average it holds above, the machine's 1-minute load average now
+		// (null without /proc/loadavg) and its online CPUs. Held lists the
+		// waiters it holds back too.
+		LoadCeilingFactor float64  `json:"load_ceiling_factor"`
+		LoadCeiling       float64  `json:"load_ceiling,omitempty"`
+		LoadCeilingSource string   `json:"load_ceiling_source"`
+		LoadAverage       *float64 `json:"load_average"`
+		OnlineCPUs        int      `json:"online_cpus"`
 	}{
 		Class: rep.Capacity.Class, Slots: rep.Capacity.Slots, Unlimited: rep.Capacity.Unlimited,
 		Source: rep.Capacity.Source, Express: rep.Capacity.Express, ExpSource: rep.Capacity.ExpressSource,
@@ -318,6 +333,8 @@ func writeSlotStatusJSON(w io.Writer, rep hostslot.Report) error {
 		Machine: rep.Capacity.Machine.String(), Dir: rep.Dir,
 		Holders: []holder{}, Waiting: []holder{},
 		PressureThreshold: rep.Pressure.Threshold, PressureSource: rep.Pressure.Source, Held: []holder{},
+		LoadCeilingFactor: rep.Load.Factor, LoadCeiling: rep.Load.Limit(), LoadCeilingSource: rep.Load.Source,
+		OnlineCPUs: rep.OnlineCPUs,
 	}
 	if rep.Pressure.On() {
 		out.PressureMaxWait = rep.Pressure.MaxWait.String()
@@ -325,6 +342,10 @@ func writeSlotStatusJSON(w io.Writer, rep hostslot.Report) error {
 	if rep.CPUKnown {
 		cpu := rep.CPU
 		out.CPUPressure = &cpu
+	}
+	if rep.LoadKnown {
+		load := rep.LoadAvg
+		out.LoadAverage = &load
 	}
 	for _, h := range rep.Held {
 		out.Held = append(out.Held, holder{Lane: h.Lane, PID: h.PID, Command: h.Command, Since: h.Since})
@@ -342,41 +363,77 @@ func writeSlotStatusJSON(w io.Writer, rep hostslot.Report) error {
 
 // newSlotPressureCmd builds `forge slot pressure`: the machine's CPU pressure
 // admission for a class, written once to the class's slot directory and read
-// by every waiter on the machine (hostslot.PressureFile).
+// by every waiter on the machine (hostslot.PressureFile), and with --load its
+// load ceiling (hostslot.LoadCeilingFile).
 func newSlotPressureCmd() *cobra.Command {
 	var (
 		class   string
 		maxWait time.Duration
+		load    string
 	)
 	cmd := &cobra.Command{
-		Use:   "pressure <percent|off>",
+		Use:   "pressure [<percent|off>] [--load <factor|off>]",
 		Short: "Hold this machine's bulk heavy waiters while its CPU pressure (PSI some avg10) is above a percent",
 		Long: "Writes the class's cpu-pressure file in the slot directory, which every waiter on this machine\n" +
 			"reads (no restart): while /proc/pressure/cpu's some avg10 is above <percent>, a bulk waiter waits\n" +
 			"before queueing for a slot, --max-wait at most, and waiters are released one at a time while\n" +
 			"the machine is busy. Express waiters and priority ones (cpu.weight above 100 on their cgroup or an ancestor) never\n" +
-			"wait on it. `off` removes the file. FORGE_HEAVY_CPU_PRESSURE overrides it per process.",
-		Args:         cobra.ExactArgs(1),
+			"wait on it. `off` removes the file. FORGE_HEAVY_CPU_PRESSURE overrides it per process.\n\n" +
+			"--load <factor> writes the class's load-ceiling file: bulk waiters also wait while the 1-minute\n" +
+			"load average (/proc/loadavg) is above factor × the host's online CPUs. The load average counts\n" +
+			"tasks stalled on IO and memory, which CPU pressure does not, and tells a saturated many-CPU host\n" +
+			"apart where PSI barely moves. The same lanes are exempt and the same bound applies (--max-wait\n" +
+			"of the cpu-pressure setting, else 5m). `--load off` removes the file. FORGE_HEAVY_LOAD_CEILING\n" +
+			"overrides it per process. Either setting alone turns the admission on.",
+		Example: "  forge machine slot pressure 40\n" +
+			"  forge machine slot pressure --load 1.5\n" +
+			"  forge machine slot pressure 40 --load 1.5 --max-wait 10m\n" +
+			"  forge machine slot pressure off --load off",
+		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			setLoad := cmd.Flags().Changed("load")
+			if len(args) == 0 && !setLoad {
+				return errors.New("want a percent or off, and/or --load <factor|off>")
+			}
 			threshold := 0.0
-			if v := strings.TrimSpace(args[0]); !strings.EqualFold(v, "off") {
-				p := hostslot.PressureFor(class, hostslot.Options{Env: []string{hostslot.CPUPressureEnv(class) + "=" + v}})
-				if !p.On() {
-					return fmt.Errorf("pressure %q: want a percent in (0, 100), or off", v)
+			if len(args) == 1 {
+				if v := strings.TrimSpace(args[0]); !strings.EqualFold(v, "off") {
+					p := hostslot.PressureFor(class, hostslot.Options{Env: []string{hostslot.CPUPressureEnv(class) + "=" + v}})
+					if !p.On() {
+						return fmt.Errorf("pressure %q: want a percent in (0, 100), or off", v)
+					}
+					threshold = p.Threshold
 				}
-				threshold = p.Threshold
 			}
-			if err := hostslot.SetPressure(class, hostslot.Options{Env: os.Environ()}, threshold, maxWait); err != nil {
-				return err
+			factor := 0.0
+			if v := strings.TrimSpace(load); setLoad && !strings.EqualFold(v, "off") {
+				l := hostslot.LoadCeilingFor(class, hostslot.Options{Env: []string{hostslot.LoadCeilingEnv(class) + "=" + v}})
+				if !l.On() {
+					return fmt.Errorf("--load %q: want a positive factor of the CPU count (1.5), or off", v)
+				}
+				factor = l.Factor
 			}
-			p := hostslot.PressureFor(class, hostslot.Options{Env: withoutEnv(os.Environ(), hostslot.CPUPressureEnv(class))})
-			fmt.Fprintf(cmd.OutOrStdout(), "%s cpu pressure: %s\n", class, p)
+			opt := hostslot.Options{Env: os.Environ()}
+			if len(args) == 1 {
+				if err := hostslot.SetPressure(class, opt, threshold, maxWait); err != nil {
+					return err
+				}
+			}
+			if setLoad {
+				if err := hostslot.SetLoadCeiling(class, opt, factor); err != nil {
+					return err
+				}
+			}
+			env := withoutEnv(withoutEnv(os.Environ(), hostslot.CPUPressureEnv(class)), hostslot.LoadCeilingEnv(class))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s cpu pressure: %s\n", class, hostslot.PressureFor(class, hostslot.Options{Env: env}))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s load ceiling: %s\n", class, hostslot.LoadCeilingFor(class, hostslot.Options{Env: env}))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&class, "class", hostslot.Heavy, "Slot class")
 	cmd.Flags().DurationVar(&maxWait, "max-wait", hostslot.DefaultPressureMaxWait, "The longest one waiter waits on pressure")
+	cmd.Flags().StringVar(&load, "load", "", "Also hold bulk waiters while the 1-minute load average is above <factor> × online CPUs (1.5), or off")
 	return cmd
 }
 

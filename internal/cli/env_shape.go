@@ -644,6 +644,13 @@ func withShapeWorkloadUnits(ws []release.ShapeWorkload, e *KCLEntities, split un
 //
 // Keyed on the SECRET name (ev.SecretRef), not the env-var name: one Secret
 // typically carries several keys, and the provider stores a Secret.
+//
+// A forge.ExternalSecret's provider is always "external", whatever the env's
+// secret_provider: forge does not create that Secret and no provider holds
+// it, it is provisioned in the cluster out of band. Stamping it with the
+// env's provider told a reader (the control plane's plan, the console's
+// secrets page) that a `hosted` store should hold a Kubernetes Secret name
+// like cert-manager's `cloudflare-api-token` — a key that store cannot take.
 func shapeSecretsOf(e *KCLEntities) []release.ShapeSecret {
 	if e == nil {
 		return nil
@@ -663,10 +670,12 @@ func shapeSecretsOf(e *KCLEntities) []release.ShapeSecret {
 	// even when no workload in this render reads it: forge does not create
 	// it, and "this env needs a Secret nobody has set" is exactly what a
 	// declaration exists to say.
+	outOfBand := map[string]bool{}
 	for _, req := range e.RequiredSecrets {
 		if readers[req.Name] == nil {
 			readers[req.Name] = map[string]bool{}
 		}
+		outOfBand[req.Name] = true
 	}
 	names := make([]string, 0, len(readers))
 	for name := range readers {
@@ -681,7 +690,11 @@ func shapeSecretsOf(e *KCLEntities) []release.ShapeSecret {
 			declaredBy = append(declaredBy, workload)
 		}
 		sort.Strings(declaredBy)
-		out = append(out, release.ShapeSecret{Name: name, Provider: provider, DeclaredBy: declaredBy})
+		p := provider
+		if outOfBand[name] {
+			p = externalSecretProvider
+		}
+		out = append(out, release.ShapeSecret{Name: name, Provider: p, DeclaredBy: declaredBy})
 	}
 	return out
 }

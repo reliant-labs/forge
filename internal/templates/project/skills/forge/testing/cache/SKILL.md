@@ -1,12 +1,14 @@
 ---
 name: cache
-description: "Cacheable test runs — why task test and test:integration carry no -count=1, how a test declares what its child process reads (testkit.Inputs, testkit.DeclareInputs) or opts out (testkit.Uncached, FORGE_TEST_NONCE), the forge-test-cache-unsound lint, and forge.yaml ci.test.uncached."
+description: "Cacheable test runs — why task test carries no -count=1 (and test:integration keeps it), how a test declares what its child process reads (testkit.Inputs, testkit.DeclareInputs) or opts out (testkit.Uncached, FORGE_TEST_NONCE), the forge-test-cache-unsound lint, and forge.yaml ci.test.uncached."
 ---
 
 # Cacheable runs: declared inputs key Go's test cache
 
-The scaffolded `task test` and `task test:integration` carry no `-count=1`
-(only `test:e2e` does: it reads a running stack), like `task test:short`. A replay is a real pass when the
+The scaffolded `task test` carries no `-count=1`, like `task test:short`.
+`task test:integration` and `test:e2e` keep it: their tests talk to services
+and a running stack over the network, which Go's test cache cannot see and the
+lint below does not check. A replay is a real pass when the
 test's result depends only on what Go keys it on — the test binary, the
 cacheable flags, and the files and env vars the test process reads — so a
 test that depends on anything else says so, in one of three ways:

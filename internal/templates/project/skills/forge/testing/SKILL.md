@@ -172,8 +172,8 @@ package under its own cache key and runs 2-10x slower. Do not add either flag
 to an inner-loop run, and never set a private `GOCACHE`.
 
 The cache keys only on what the TEST PROCESS reads, and `task test` has no
-`-count=1` either (only `test:e2e` does): a test whose child process reads
-module files (`forge`, `kcl`, `go build`, `git`) declares them
+`-count=1` (`test:integration`, `test:e2e` do): a test whose child process reads
+module files (`forge`, `kcl`, `go build`) declares them
 (`testkit.Inputs` on its `Slow`, `testkit.DeclareInputs`), one that depends on
 outside state calls `testkit.Uncached` — `testing/cache`.
 

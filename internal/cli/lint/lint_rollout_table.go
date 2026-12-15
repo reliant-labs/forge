@@ -408,8 +408,8 @@ var newRules = []rolloutGroup{
 	{IntroducedIn: "v1.33.0", Grace: &rolloutGrace{Until: "v1.34.0", Reason: "Before nested inventory lists, a field or list path into a declared list validated and silently shipped nothing; warn for a release so each project can declare it under the list (or remove it) before the rule gates"}, Rules: []string{ruleInventoryDeadDeclaration}},
 	// forge lint --slow-tests: a test that execs a child process without
 	// declaring what it reads (testkit.Inputs, testkit.DeclareInputs) or that
-	// it must not be cached (testkit.Uncached). The scaffolded test lanes
-	// dropped -count=1 in the same release, so a stale cached pass is newly
+	// it must not be cached (testkit.Uncached). The scaffolded unit lane
+	// (task test) dropped -count=1 in the same release, so a stale cached pass is newly
 	// possible; existing suites meet the rule for the first time.
 	{
 		IntroducedIn: "v1.34.0",

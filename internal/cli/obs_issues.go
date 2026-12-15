@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -330,11 +331,27 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 		}
 		return nil
 	}
+	printIssuesTable(d.Stdout, shown, o.expandIncidents)
+	if doc.Collapsed > 0 {
+		fmt.Fprintf(d.Stdout, "\n(%d more issues of the same incidents are collapsed; --expand-incidents lists them)\n", doc.Collapsed)
+	}
+	if res.Truncated && res.NextPageToken == "" {
+		fmt.Fprintf(d.Stdout, "\n(more issues than --limit %d; raise it or narrow with --service)\n", o.out.Limit)
+	}
+	if res.NextPageToken != "" {
+		fmt.Fprintf(d.Stdout, "\n(more: --page-token %s)\n", res.NextPageToken)
+	}
+	printConsoleLink(d.Stdout, doc.Scope.Backend, obsConsole().View("errors", env))
+	return nil
+}
+
+// printIssuesTable writes obs issues' text table for the issues shown.
+func printIssuesTable(w io.Writer, shown []obsbackend.Issue, expandIncidents bool) {
 	header := []string{"ISSUE", "STATUS", "EVENTS", "AFFECTED", "LAST SEEN", "SERVICE", "TITLE"}
 	rows := make([][]string, len(shown))
 	for i, is := range shown {
 		title := is.Title
-		if is.RelatedCount > 0 && !o.expandIncidents {
+		if is.RelatedCount > 0 && !expandIncidents {
 			title += fmt.Sprintf("  (+%d related, incident %s)", is.RelatedCount, is.IncidentKey)
 		} else if is.IncidentKey != "" {
 			title += fmt.Sprintf("  (incident %s)", is.IncidentKey)
@@ -354,18 +371,7 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 			rows[i] = slices.Insert(rows[i], 6, a)
 		}
 	}
-	obsout.Table(d.Stdout, header, rows, 70)
-	if doc.Collapsed > 0 {
-		fmt.Fprintf(d.Stdout, "\n(%d more issues of the same incidents are collapsed; --expand-incidents lists them)\n", doc.Collapsed)
-	}
-	if res.Truncated && res.NextPageToken == "" {
-		fmt.Fprintf(d.Stdout, "\n(more issues than --limit %d; raise it or narrow with --service)\n", o.out.Limit)
-	}
-	if res.NextPageToken != "" {
-		fmt.Fprintf(d.Stdout, "\n(more: --page-token %s)\n", res.NextPageToken)
-	}
-	printConsoleLink(d.Stdout, doc.Scope.Backend, obsConsole().View("errors", env))
-	return nil
+	obsout.Table(w, header, rows, 70)
 }
 
 func issuesSuggestions(env string, issues []obsbackend.Issue) []string {

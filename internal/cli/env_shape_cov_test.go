@@ -31,10 +31,12 @@ func TestCovDShapeSecretsOf_GroupsReadersByAnnotatedSecretName(t *testing.T) {
 		SecretProvider:  &SecretProviderEntity{Type: "GSM"},
 	}
 	got := shapeSecretsOf(e)
+	// A forge.ExternalSecret is provisioned out of band whatever the env's
+	// provider, so tls-ca and stripe (also read by a workload) are external.
 	want := []release.ShapeSecret{
 		{Name: "db-url", Provider: "gsm", DeclaredBy: []string{"api", "worker"}},
-		{Name: "stripe", Provider: "gsm", DeclaredBy: []string{"api"}},
-		{Name: "tls-ca", Provider: "gsm", DeclaredBy: []string{}},
+		{Name: "stripe", Provider: "external", DeclaredBy: []string{"api"}},
+		{Name: "tls-ca", Provider: "external", DeclaredBy: []string{}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -46,6 +48,25 @@ func TestCovDShapeSecretsOf_GroupsReadersByAnnotatedSecretName(t *testing.T) {
 	}
 	if shapeSecretsOf(nil) != nil {
 		t.Error("a nil render must project no secrets")
+	}
+}
+
+// A hosted env's ExternalSecret prerequisite (cert-manager's DNS-01 token) is
+// a Kubernetes Secret name the hosted store cannot key on: the shape must not
+// say the hosted store holds it, or the console offers a save it refuses.
+func TestShapeSecretsOf_ExternalSecretIsExternalUnderHostedProvider(t *testing.T) {
+	e := &KCLEntities{
+		Workloads:       []WorkloadEntity{covDWorkloadWithSecret("api", "app-secrets")},
+		RequiredSecrets: []ExternalSecretEntity{{Name: "cloudflare-api-token", Namespace: "cert-manager"}},
+		SecretProvider:  &SecretProviderEntity{Type: "hosted"},
+	}
+	got := map[string]string{}
+	for _, s := range shapeSecretsOf(e) {
+		got[s.Name] = s.Provider
+	}
+	want := map[string]string{"app-secrets": "hosted", "cloudflare-api-token": "external"}
+	if len(got) != len(want) || got["app-secrets"] != want["app-secrets"] || got["cloudflare-api-token"] != want["cloudflare-api-token"] {
+		t.Fatalf("providers = %v, want %v", got, want)
 	}
 }
 

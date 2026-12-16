@@ -55,7 +55,9 @@ func startMinIO(t *testing.T) int {
 		testdocker.Unavailable(t, "docker is not available")
 	}
 	if exec.Command("docker", "image", "inspect", minioImage).Run() != nil {
-		if out, err := exec.Command("docker", "pull", minioImage).CombinedOutput(); err != nil {
+		if out, err := testdocker.Pull(func() ([]byte, error) {
+			return exec.Command("docker", "pull", minioImage).CombinedOutput()
+		}); err != nil {
 			testdocker.Unavailable(t, "cannot pull %s: %v\n%s", minioImage, err, out)
 		}
 	}

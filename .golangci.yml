@@ -106,6 +106,13 @@ linters:
         - -ST1020
         - -ST1021
         - -ST1022
+        # S1005 ("unnecessary assignment to the blank identifier") flags
+        # `_ = <-errCh`, which since errcheck v1.30 (golangci-lint v2.15) is
+        # the one spelling errcheck accepts for a deliberately discarded
+        # `chan error` receive: a bare `<-errCh` is an unchecked error. The
+        # two cannot both pass, and errcheck's finding is the one that
+        # catches bugs.
+        - -S1005
         # QF* is staticcheck's "quickfix" category: gopls refactor
         # suggestions, not bug reports. All 15 hits here were QF1001 (De
         # Morgan's law), QF1002 (tagged switch) and QF1012 (Fprintf vs

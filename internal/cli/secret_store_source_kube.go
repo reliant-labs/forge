@@ -227,7 +227,7 @@ func (f *kubePodForward) Addr() string { return f.addr }
 func (f *kubePodForward) Close() error {
 	f.cancel()
 	select {
-	case <-f.done:
+	case _ = <-f.done: // its error races the cancel's own teardown; ending is what counts
 	case <-time.After(5 * time.Second):
 	}
 	return nil

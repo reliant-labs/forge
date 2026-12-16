@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -425,5 +426,41 @@ func TestNoDeployVerdictWhereThereIsNothingToRead(t *testing.T) {
 	noteSBOMUploadOutcome(ctx, hs.endpoint, hs.project, "v1.0.0", false)
 	if d := newDeployVulnRead(ctx, envLedger{Bindings: hs, Hosted: true}, "prod", "v1.0.0", gate, timing); d != nil {
 		t.Error("read a release whose SBOMs the control plane did not keep")
+	}
+}
+
+// A ledger-only env refused vuln_gate_unscanned over the control plane's
+// findings points at the control plane's scan, never at a local one: a local
+// scan does not change what the gate judges.
+func TestLedgerOnlyUnscannedRefusalPointsAtTheControlPlane(t *testing.T) {
+	t.Parallel()
+	fake := pendingFindings()
+	// A scan still pending has found nothing yet.
+	fake.releaseVulns["v1.0.0"]["findings"] = []map[string]any{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	l := hostedLedger(cloud.NewClient(cloud.Endpoint{Env: "prod", URL: srv.URL}, cloud.Credential{Token: "rlat_test"}), srv.URL, "acme", deploytarget.HostedEnvSelfManaged)
+	rel := &release.Release{Version: "v1.0.0", Provenance: &release.Provenance{ForgeVersion: gatingPin}, Artifacts: map[string]release.Artifact{
+		"api": {Kind: release.KindOCI, Mode: release.ModeShared, Digests: map[string]string{release.SharedVariant: sha("1")}},
+	}}
+	ledger := envLedger{Bindings: l.Bindings, Releases: oneRelease{rel: rel}, Hosted: true, Mixed: true}
+	pol := release.DefaultDeliveryPolicy()
+	pol.ProvenanceSBOM.Mode = release.DeliveryAudit
+	// Ask is false: a --plan, which waits for nothing.
+	_, err := checkPromotionVulnGates(context.Background(), &bytes.Buffer{}, t.TempDir(), ledger, &pol, promotionCheckInput{Env: "prod", Version: "v1.0.0"})
+	var refused *promoteRefusedError
+	if !errors.As(err, &refused) || refused.Reason != reasonVulnGateUnscanned {
+		t.Fatalf("err = %v, want a %s refusal", err, reasonVulnGateUnscanned)
+	}
+	for _, want := range []string{
+		"The scan is the control plane's (" + srv.URL + "), not this machine's: a scan pending there finishes on its own",
+		"forge vuln list prod --release v1.0.0, then retry: forge env deploy prod v1.0.0",
+	} {
+		if !strings.Contains(refused.Detail, want) {
+			t.Errorf("detail lacks %q:\n%s", want, refused.Detail)
+		}
+	}
+	if strings.Contains(refused.Detail, "forge vuln db pull") || strings.Contains(refused.Detail, "forge vuln scan") {
+		t.Errorf("detail advises a local scan:\n%s", refused.Detail)
 	}
 }

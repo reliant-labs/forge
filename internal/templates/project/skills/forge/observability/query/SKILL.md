@@ -14,7 +14,7 @@ After a change, four questions decide what to do next:
 
 `forge obs` answers the first three against an env's telemetry. `forge env releases` says which release was live when. `forge db query` answers the fourth (`db/query`).
 
-How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env>` reads it (`observability/site-speed`). Use it rather than Lighthouse.
+How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `forge obs vitals <env>` reads it (`observability/site-speed`, including the raw `forge obs query` fallback). Use it rather than Lighthouse.
 
 ## The loop
 

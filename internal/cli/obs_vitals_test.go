@@ -31,6 +31,18 @@ func runVitalsCloud(t *testing.T, args ...string) (string, *trafficCaller, error
 	return out, tc, err
 }
 
+func TestObsVitalsHelpDescribesLastObservedReleaseOrder(t *testing.T) {
+	help := newObsVitalsCmd().Long
+	for _, want := range []string{"most recent measurement", "not deployment time", "older build", "--limit can exclude"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help missing %q:\n%s", want, help)
+		}
+	}
+	if strings.Contains(help, "newest first") {
+		t.Errorf("help promises deployment ordering:\n%s", help)
+	}
+}
+
 func TestObsVitalsTextGradesEachMetric(t *testing.T) {
 	out, tc, err := runVitalsCloud(t, "vitals", "prod")
 	if err != nil {

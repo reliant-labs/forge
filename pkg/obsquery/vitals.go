@@ -35,9 +35,10 @@ var VitalsBys = []VitalsBy{VitalsByRoute, VitalsByRelease}
 const (
 	// VitalsSpanName is the span the browser SDK writes one measurement on.
 	VitalsSpanName = "webvitals"
-	// DefaultVitalsLimit and MaxVitalsLimit bound a vitals table's rows.
+	// DefaultVitalsLimit is the default row cap for a vitals table.
 	DefaultVitalsLimit = 20
-	MaxVitalsLimit     = 200
+	// MaxVitalsLimit is the maximum row cap for a vitals table.
+	MaxVitalsLimit = 200
 	// MaxRangeVitals is the longest range a vitals read takes: how long
 	// telemetry is kept (ClientChronologyDays' note), the dashboards' range.
 	MaxRangeVitals = MaxRangeDashboards
@@ -83,7 +84,7 @@ func (v Vital) Grade(p75 float64) string {
 	return VitalNeedsImprovement
 }
 
-// round keeps a p75 at the precision it is judged at: whole milliseconds,
+// round keeps a p75 at display precision only: whole milliseconds,
 // CLS to three decimals.
 func (v Vital) round(x float64) float64 {
 	if v.Unit == "" {
@@ -198,7 +199,8 @@ func vitalsKey(by VitalsBy) string {
 }
 
 // vitalsTableSQL is the p75 of each metric per frontend and route (the
-// pages with the most measurements first) or release (the newest first).
+// pages with the most measurements first) or release (last observed first,
+// not deployment chronology).
 // It reads one row past limit, so the reader can tell the table was cut.
 func vitalsTableSQL(by VitalsBy, limit int) string {
 	order := "count() DESC, service, key"
@@ -278,6 +280,6 @@ func (v Vital) reading(samples uint64, p75 float64) VitalReading {
 		return r
 	}
 	p := v.round(p75)
-	r.P75, r.Grade = &p, v.Grade(p)
+	r.P75, r.Grade = &p, v.Grade(p75)
 	return r
 }

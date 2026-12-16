@@ -22,13 +22,16 @@ forge app teardown	cmd	allow-version-skew:bool endpoint:string keep-data:bool pr
 forge build	group	allow-version-skew:bool debug:bool docker:bool gate-json:string no-generate:bool option/D:stringArray output/o:string parallel:bool plan:bool project-dir/C:string push:bool rebuild:bool release:string tag:string target-arch:string target/t:string
 forge build receipt	cmd	allow-version-skew:bool inputs:string output:stringArray project-dir/C:string
 forge ci	group	allow-version-skew:bool project-dir/C:string
-forge ci gate	cmd	allow-version-skew:bool base:string full:bool groups:bool jobs:int list:bool no-cache:bool only:stringSlice project-dir/C:string report:string skip:stringSlice
+forge ci gate	cmd	allow-version-skew:bool base:string event:string files:stringSlice full:bool groups:bool jobs:int json:bool list:bool no-cache:bool only:stringSlice plan:bool project-dir/C:string publish-verdicts:bool report:string shared-verdicts: skip:stringSlice tier:string
 forge ci migration-safety	cmd	allow-version-skew:bool project-dir/C:string
 forge ci retry-failed	cmd	allow-version-skew:bool base:string echo:bool head:string json:string no-build-vcs:bool parallel:int pr:int project-dir/C:string repo:string report:string run:string timeout:duration
 forge ci run	cmd	allow-version-skew:bool env:string json:bool project-dir/C:string token:string
 forge ci summarize	cmd	allow-version-skew:bool project-dir/C:string
 forge ci test-budget	cmd	allow-version-skew:bool budget:duration from:string project-dir/C:string warn-only:bool
 forge ci validate-kcl	cmd	allow-version-skew:bool project-dir/C:string
+forge ci verdict	group	allow-version-skew:bool project-dir/C:string
+forge ci verdict record	cmd	allow-version-skew:bool commit:string def:stringArray detail:string exclude:stringArray gate:string json:bool project-dir/C:string push:bool ref:string remote:string result:string tree:string
+forge ci verdict show	cmd	allow-version-skew:bool def:stringArray exclude:stringArray gate:string json:bool project-dir/C:string ref:string remote:string tree:string
 forge ci verify-generated	cmd	allow-version-skew:bool no-cache:bool project-dir/C:string
 forge ci verify-test-retry	cmd	allow-version-skew:bool base:string head:string json:string module:string pr:int project-dir/C:string repo:string report:string run:string tree:string
 forge ci verify-test-run	cmd	allow-version-skew:bool from:string gate-json:string max-skip-ratio:float64 min-tests:int project-dir/C:string warn-only:bool

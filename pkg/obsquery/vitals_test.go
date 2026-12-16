@@ -52,7 +52,7 @@ func TestVitalsStatementsAreScopedSQLPanels(t *testing.T) {
 		t.Errorf("route table groups by the page's path, busiest first:\n%s", route[1].SQL)
 	}
 	if !strings.Contains(release[1].SQL, "ResourceAttributes['service.version']") || !strings.Contains(release[1].SQL, "ORDER BY max(Timestamp) DESC") {
-		t.Errorf("release table groups by service.version, newest first:\n%s", release[1].SQL)
+		t.Errorf("release table groups by service.version, last observed first:\n%s", release[1].SQL)
 	}
 	if !strings.HasSuffix(route[1].SQL, "LIMIT 21") {
 		t.Errorf("the default limit is %d:\n%s", DefaultVitalsLimit, route[1].SQL)
@@ -100,7 +100,7 @@ func TestVitalGrades(t *testing.T) {
 }
 
 // A metric with no measurement has no p75 and no grade; one with some is
-// rounded to the precision it is judged at and graded on that.
+// graded before its display value is rounded.
 func TestParseVitals(t *testing.T) {
 	// samples then p75, in Vitals' order: lcp, inp, cls, fcp, ttfb.
 	vals := []any{uint64(120), 2500.4, uint64(0), 0.0, uint64(118), 0.10049, uint64(121), 3200.6, uint64(121), math.NaN()}
@@ -116,20 +116,45 @@ func TestParseVitals(t *testing.T) {
 		t.Fatalf("totals %+v, table %+v", totals, table)
 	}
 	r := table[0]
-	if r.Service != "shop-web" || r.LCP.P75 == nil || *r.LCP.P75 != 2500 || r.LCP.Grade != VitalGood || r.LCP.Samples != 120 {
+	if r.Service != "shop-web" || r.LCP.P75 == nil || *r.LCP.P75 != 2500 || r.LCP.Grade != VitalNeedsImprovement || r.LCP.Samples != 120 {
 		t.Errorf("lcp = %+v", r.LCP)
 	}
 	if r.INP.P75 != nil || r.INP.Grade != "" || r.INP.Samples != 0 {
 		t.Errorf("inp with no sample = %+v, want no p75 and no grade", r.INP)
 	}
-	if r.CLS.P75 == nil || *r.CLS.P75 != 0.1 || r.CLS.Grade != VitalGood {
-		t.Errorf("cls = %+v, want 0.1 good (three decimals)", r.CLS)
+	if r.CLS.P75 == nil || *r.CLS.P75 != 0.1 || r.CLS.Grade != VitalNeedsImprovement {
+		t.Errorf("cls = %+v, want 0.1 needs-improvement (rounded display)", r.CLS)
 	}
 	if r.FCP.P75 == nil || *r.FCP.P75 != 3201 || r.FCP.Grade != VitalPoor {
 		t.Errorf("fcp = %+v, want 3201 poor", r.FCP)
 	}
 	if r.TTFB.P75 != nil || r.TTFB.Samples != 121 {
 		t.Errorf("ttfb with a nan p75 = %+v, want no p75", r.TTFB)
+	}
+}
+
+// Fractional p75s just above either threshold must not be promoted by
+// rounding, for every metric (including unitless CLS).
+func TestVitalReadingGradesBeforeRounding(t *testing.T) {
+	for _, v := range Vitals {
+		t.Run(v.Name, func(t *testing.T) {
+			delta := 0.4
+			if v.Unit == "" {
+				delta = 0.00049
+			}
+			for _, c := range []struct {
+				bound float64
+				grade string
+			}{
+				{v.Good, VitalNeedsImprovement},
+				{v.Poor, VitalPoor},
+			} {
+				r := v.reading(1, c.bound+delta)
+				if r.P75 == nil || *r.P75 != c.bound || r.Grade != c.grade {
+					t.Errorf("p75 %v: reading %+v, want display %v and grade %s", c.bound+delta, r, c.bound, c.grade)
+				}
+			}
+		})
 	}
 }
 

@@ -98,7 +98,9 @@ the first bound, poor above the second, needs-improvement between them.
 The totals are per frontend (service.name, otel_gen.ts's SERVICE_NAME). --by
 route (the default) lists each frontend's pages, the most measured first, by
 path with no query string; --by release lists its builds (service.version),
-the newest first, which is how to tell whether a deploy made the site slower.
+ordered by their most recent measurement in the range, not deployment time.
+An older build still open in a browser can appear first; --limit can exclude a
+newer deployment. Use env releases for deployment chronology when comparing builds.
 --service narrows to one frontend. A metric with no measurement has no p75 and
 no grade ("-"): INP needs an interaction, and LCP and CLS report when the page
 is hidden. Say how many samples a p75 rests on; a handful is not a verdict.

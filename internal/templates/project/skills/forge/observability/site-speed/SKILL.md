@@ -38,19 +38,22 @@ Grade the **p75** per page, as Core Web Vitals does:
 
 ```bash
 forge obs vitals prod                        # p75 per frontend, then per route, each graded
-forge obs vitals prod --by release --since 30d   # per build, newest first: did a deploy slow it?
+forge obs vitals prod --by release --since 30d   # per build, most recently measured first
 forge obs vitals prod --service shop-web --json  # forge.obs.vitals/v1
 ```
 
 It reads the env's telemetry (the local ClickStack or the control plane;
 `observability/query` picks the backend): the p75 of LCP, INP, CLS, FCP and
 TTFB per frontend (`totals`), then per route (the page's path, the most
-measured first) or per release (`service.version`, the newest first), each
+measured first) or per release (`service.version`, most recently measured first), each
 with its `samples` and a `grade` of `good`, `needs-improvement` or `poor` by
 the table above, which the document repeats as `thresholds`. `--since`
 defaults to 7d (at most 30d); `--service <project>-<frontend>` narrows to one
 frontend (its `service.name`, `SERVICE_NAME` in `otel_gen.ts`); `--limit`
-caps the rows (`truncated` says it cut).
+caps the rows (`truncated` says it cut). Release order is last-observed within
+this range, not deployment chronology: an old build still open in a browser can
+appear first and `--limit` can omit a newer deployment. Check `forge env releases`
+for deployment chronology when comparing builds.
 
 - A metric with no measurement has no `p75` and no `grade` (`-` in the table):
   INP needs an interaction; LCP and CLS report when the page is hidden. Report
@@ -65,6 +68,7 @@ caps the rows (`truncated` says it cut).
 **Fallback** (a forge older than `obs vitals`, or a question it does not
 answer): the same read as raw SQL. `forge obs vitals <env> --explain` prints
 the exact statements; the by-route one, trimmed:
+`forge obs query` binds the scope parameters itself:
 
 ```bash
 forge obs query prod --since 7d --json --sql "
@@ -72,6 +76,7 @@ SELECT path(SpanAttributes['location.href']) AS route,
        round(quantileIf(0.75)(toFloat64OrZero(SpanAttributes['lcp']), SpanAttributes['lcp'] != '')) AS lcp_p75_ms,
        round(quantileIf(0.75)(toFloat64OrZero(SpanAttributes['inp']), SpanAttributes['inp'] != '')) AS inp_p75_ms,
        round(quantileIf(0.75)(toFloat64OrZero(SpanAttributes['cls']), SpanAttributes['cls'] != ''), 3) AS cls_p75,
+       round(quantileIf(0.75)(toFloat64OrZero(SpanAttributes['ttfb']), SpanAttributes['ttfb'] != '')) AS ttfb_p75_ms,
        countIf(SpanAttributes['lcp'] != '') AS lcp_samples
 FROM otel_traces
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
@@ -83,7 +88,15 @@ GROUP BY route
 ORDER BY lcp_samples DESC"
 ```
 
-There `nan` is a metric with no samples on that page.
+- `--service <project>-<frontend>` narrows to one frontend (its `service.name`,
+  `SERVICE_NAME` in `otel_gen.ts`).
+- Per release instead of per page: select and group by
+  `ResourceAttributes['service.version'] AS release`, which is how to tell
+  whether a deploy made the site slower.
+- `nan` is a metric with no samples on that page (INP needs an interaction;
+  LCP and CLS report when the page is hidden). Report how many samples each
+  p75 rests on: a handful is not a verdict. No rows at all means no real user
+  loaded a page in the range; say so rather than substituting a lab run.
 
 ## In the console and as an alert
 

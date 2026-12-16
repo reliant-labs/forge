@@ -436,6 +436,34 @@ func writeFile(t *testing.T, root, rel, content string) {
 	}
 }
 
+// An adapter is what `forge scaffold adapter` writes — an adapter.go beside a
+// contract.go carrying //forge:outbound-io — not any package with an
+// adapter.go.
+func TestFindAdapters(t *testing.T) {
+	const scaffoldContract = "// Adapter contract.\n// forge:outbound-io\npackage %s\n"
+	root := t.TempDir()
+	writeFile(t, root, "internal/stripe/adapter.go", "package stripe\n")
+	writeFile(t, root, "internal/stripe/contract.go", strings.Replace(scaffoldContract, "%s", "stripe", 1))
+	writeFile(t, root, "internal/zeta/adapter.go", "package zeta\n")
+	writeFile(t, root, "internal/zeta/contract.go", strings.Replace(scaffoldContract, "%s", "zeta", 1))
+	// adapter.go by name only: no outbound signature.
+	writeFile(t, root, "internal/metrics/adapter.go", "package metrics\n\n// Metric declarations.\n")
+	// A local server process marked not-a-component.
+	writeFile(t, root, "internal/adapter/adapter.go", "// forge:not-a-component: the `ranger adapter` gRPC server process\npackage adapter\n")
+	// Marked outbound-io yet opted out of being a component / contract.
+	writeFile(t, root, "internal/cli/adapter.go", "package cli\n")
+	writeFile(t, root, "internal/cli/contract.go", "// forge:outbound-io\n// forge:not-a-component: runs outside the server\npackage cli\n")
+	writeFile(t, root, "internal/plain/adapter.go", "package plain\n")
+	writeFile(t, root, "internal/plain/contract.go", "// forge:outbound-io\n// forge:exclude-contract: no seam needed\npackage plain\n")
+	// outbound-io without an adapter.go is not what the scaffold writes.
+	writeFile(t, root, "internal/other/contract.go", "// forge:outbound-io\npackage other\n")
+
+	got := FindAdapters(root)
+	if want := []string{"stripe", "zeta"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("FindAdapters = %v, want %v", got, want)
+	}
+}
+
 // Retire is generate with features.runbooks off: pristine generated pages go,
 // and the README, a hand-written page, a taken-over page and a hand-edited
 // generated page all stay.

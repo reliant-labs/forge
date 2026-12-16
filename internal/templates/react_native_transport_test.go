@@ -58,7 +58,7 @@ func TestReactNativeTransportTestShipsAndNeedsNoNewDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(pkg), `"expo": "~58.`) {
+	if !strings.Contains(string(pkg), `"expo": "58.`) {
 		t.Error("package.json must depend on the expo package that provides expo/fetch")
 	}
 

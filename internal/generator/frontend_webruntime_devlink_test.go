@@ -156,7 +156,7 @@ func TestEnsureDevWebRuntimeLink_LeavesNativeAppsStandalone(t *testing.T) {
 	bridgeProject(t, projectDir, forgeRoot)
 	writeFrontendManifest(t, projectDir, "web", `"react": "^19.1.0"`)
 	writeFrontendManifest(t, projectDir, "spa", `"react": "^19.1.0"`)
-	writeFrontendManifest(t, projectDir, "mobile", `"expo": "~58.1.3", "react": "19.3.0"`)
+	writeFrontendManifest(t, projectDir, "mobile", `"expo": "58.1.4", "react": "19.3.0"`)
 	writeFrontendManifest(t, projectDir, "bare", `"react-native": "0.88.2"`)
 
 	EnsureDevWebRuntimeLink(projectDir)
@@ -187,7 +187,7 @@ func TestEnsureDevWebRuntimeLink_ReconcilesItsOwnRoot(t *testing.T) {
 	projectDir := filepath.Join(base, "app")
 	bridgeProject(t, projectDir, forgeRoot)
 	writeFrontendManifest(t, projectDir, "web", "")
-	writeFrontendManifest(t, projectDir, "mobile", `"expo": "~58.1.3"`)
+	writeFrontendManifest(t, projectDir, "mobile", `"expo": "58.1.4"`)
 	legacy := `{"name":"` + devWorkspaceRootName + `","private":true,"workspaces":["frontends/*",".forge-link/*"]}`
 	if err := os.WriteFile(filepath.Join(projectDir, "package.json"), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)

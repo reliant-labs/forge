@@ -25,7 +25,7 @@ func TestMobileInventoryDynamicExpoMarkers(t *testing.T) {
 			name, pkg string
 			want      bool
 		}{
-			{"dependency", `{"dependencies":{"expo":"~58.1.3"}}`, true},
+			{"dependency", `{"dependencies":{"expo":"58.1.4"}}`, true},
 			{"dev dependency", `{"devDependencies":{"expo":"workspace:*"}}`, true},
 			{"missing package", "", false},
 			{"malformed package", "{", false},

@@ -94,7 +94,10 @@ const gateGoStub = `#!/usr/bin/env bash
 [[ $1 == env ]] && exit 0
 lane=${*: -1}
 lane=${lane##*/}
-[[ $* == *'-tags e2e'* ]] && lane=e2e
+if [[ $* == *'-tags e2e'* ]]; then
+  lane=e2e
+  printf '%s\n' "$@" >"$FIXTURE_ROOT/e2e.args"
+fi
 if [[ ${SERIAL:-0} == 1 ]]; then
   mkdir "$FIXTURE_ROOT/active" || exit 1
   trap 'rmdir "$FIXTURE_ROOT/active"' EXIT
@@ -124,6 +127,35 @@ func prepareGate(t *testing.T, root string) {
 echo judged >>"$FIXTURE_ROOT/coverage.calls"
 exit ${COVERAGE_RESULT:-0}
 `)
+}
+
+// The automatic gate keeps ordinary e2e tests, but leaves nightly e2e and
+// scaffold to the nightly workflow. Assert the exact selectors passed to go,
+// so either removing the skip or broadening it to ordinary tests fails.
+func TestGateSelectsOrdinaryE2EWithoutScaffold(t *testing.T) {
+	root := gateFixture(t)
+	prepareGate(t, root)
+	fixtureFile(t, root, "scripts/ci-e2e-scaffold.sh", `#!/usr/bin/env bash
+touch "$FIXTURE_ROOT/scaffold.called"
+exit 1
+`)
+	code, out := runGateFixture(t, root, "gate.sh", "FORGE_TESTS=off")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "e2e.args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := "\n" + string(data)
+	for _, selector := range []string{"\n-run\n^TestE2E\n", "\n-skip\n^TestE2ENightly\n"} {
+		if !strings.Contains(args, selector) {
+			t.Errorf("e2e arguments %q missing exact selector %q", string(data), selector)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "scaffold.called")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("automatic gate invoked scaffold (stat error: %v)", err)
+	}
 }
 
 // A green set of commands without profiles is not proof of coverage. Run the

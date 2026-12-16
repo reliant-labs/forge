@@ -227,3 +227,39 @@ run: the ci:full record /home/x/.git/ci-full/66217cf7ff6842cdd509b5c7856f78e1e12
 		t.Errorf("entry = %+v", e)
 	}
 }
+
+// An entry carries its owner through add and list, and one written before
+// entries named an owner reads as unowned; its package comes from its path
+// when its package line is missing too.
+func TestQuarantineEntryOwner(t *testing.T) {
+	root := newModule(t, map[string]string{
+		"ci/quarantine/go/internal/old/TestOld.yaml": "lang: go\ntest: TestOld\nexpires_at: 2026-11-23T00:29:45Z\n",
+		"ci/quarantine/go/_root/TestTop.yaml":        "lang: go\ntest: TestTop\n",
+	})
+	id := testreport.TestID{Lang: testreport.LangGo, Package: testModule + "/internal/billing", Name: "TestRefund"}
+	if _, err := QuarantineAdd(root, testModule, Entry{Lang: id.Lang, Package: id.Package, Test: id.Name, Owner: "ana@example.com"}, false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "ci/quarantine/go/internal/billing/TestRefund.yaml"))
+	if err != nil || !strings.Contains(string(data), "\nowner: ana@example.com\n") {
+		t.Fatalf("entry file (%v):\n%s", err, data)
+	}
+	list, errs := QuarantineList(root)
+	if len(errs) > 0 || len(list) != 3 {
+		t.Fatalf("%+v %v", list, errs)
+	}
+	byTest := map[string]Entry{}
+	for _, e := range list {
+		byTest[e.Test] = e
+	}
+	if e := byTest["TestRefund"]; e.Owner != "ana@example.com" || e.ImportPath(testModule) != id.Package || e.Document(time.Now()).Owner != "ana@example.com" {
+		t.Errorf("owned entry = %+v", e)
+	}
+	old := byTest["TestOld"]
+	if old.Owner != "" || old.Package != "" || old.ImportPath(testModule) != testModule+"/internal/old" || old.ImportPath("") != "" {
+		t.Errorf("old entry = %+v, import path %q", old, old.ImportPath(testModule))
+	}
+	if top := byTest["TestTop"]; top.ImportPath(testModule) != testModule {
+		t.Errorf("_root entry import path = %q, want the module", top.ImportPath(testModule))
+	}
+}

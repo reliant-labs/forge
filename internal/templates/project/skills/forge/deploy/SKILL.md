@@ -84,7 +84,10 @@ API — generated from the Go types forge decodes an env with, versioned
 published at every release tag. Point an editor at it for completion
 (`# yaml-language-server: $schema=<url>`). Every command reads a document env
 exactly as it reads a rendered KCL one: `env render`, `env status`,
-`env deploy`, `env verify`, `obs`, `release record`, `build`.
+`env deploy`, `env verify`, `obs`, `release record`, `build`. `forge env validate
+[<env>|<file>]` checks one offline (schema, lowering, the render's refusals, hosted
+admission) with no forge.yaml and no control plane: exit 0 valid, 1 not, with each
+error's field path.
 
 ```yaml
 apiVersion: forge.dev/env/v1

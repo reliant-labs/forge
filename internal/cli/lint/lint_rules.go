@@ -163,13 +163,15 @@ func gradableRules() []string {
 		// config reach
 		"forge-config-unreachable",
 		// slow tests
-		slowtest.RuleUnmarked, slowtest.RuleInputs,
+		slowtest.RuleUnmarked, slowtest.RuleInputs, slowtest.RuleCacheUnsound,
 		// test waits
 		testwait.RuleFixedSleep, testwait.RuleTightDeadline, testwait.RuleWallClockBound,
 		// caller paths (runtime.Caller's file under -trimpath)
 		callerpath.RuleID,
 		// the flake gate (`forge ci gate`'s flake-check step)
 		RuleFlakeCheck,
+		// the quarantine list's graveyard guard (lint_quarantine.go)
+		ruleQuarantineOverdue, ruleQuarantineUnowned,
 		// golangci-lint's build-tag passes (rolled out as one unit)
 		rolloutGolangciBuildTags,
 	}

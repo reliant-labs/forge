@@ -35,7 +35,11 @@ func (l Local) ListIssues(ctx context.Context, req ListIssuesRequest) (ListIssue
 	if req.SincePromotion != "" {
 		return ListIssuesResult{}, errLocalOnly("--since-deploy")
 	}
-	q := obsquery.ServerIssues{Scope: l.scope(req.Narrow), Source: req.Source, Limit: req.Limit, Sort: req.Sort}
+	sc := l.scope(req.Narrow)
+	for _, s := range req.ExcludeServices {
+		sc.Filters = append(sc.Filters, obsquery.AttrFilter{Key: "service.name", Op: "neq", Value: s})
+	}
+	q := obsquery.ServerIssues{Scope: sc, Source: req.Source, Limit: req.Limit, Sort: req.Sort}
 	st, err := q.Compile()
 	if err != nil {
 		return ListIssuesResult{}, compileErr(err)

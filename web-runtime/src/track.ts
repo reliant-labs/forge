@@ -183,6 +183,7 @@ export const ANALYTICS_OPT_OUT_STORAGE_KEY = "forge.analytics_opt_out";
 const FULL_TIER_LOCAL_KEYS = [
   "forge.visitor_id",
   "forge.attribution",
+  "forge.ad_clicks",
   "forge.identified_user",
   "forge.auth.seen",
   "forge.rum.session",

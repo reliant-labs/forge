@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -55,5 +56,42 @@ func TestRunbookPageWithMarkdownBodyBuilds(t *testing.T) {
 	}
 	if got := unpackLayer(t, layer)["runbooks/agent-benchmark-github-rollout.md"]; got != page {
 		t.Fatalf("page bytes changed: %q", got)
+	}
+}
+
+// The secret scan skips only runbook pages (runbooks/<name>.md). A markdown
+// page beside them must not let anything else through: a Secret value in a
+// manifest is still refused, and an entry outside runbooks/, or not a page,
+// is still read as YAML.
+func TestSecretScanSkipsOnlyRunbookPages(t *testing.T) {
+	page := []byte("# Weekly GitHub archive\n\n> **Removed 2026-11-29.** kept as history.\n\n```sh\ngh api user --jq .login\n```\n")
+	leaky := []byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  DATABASE_URL: " + canaryValue + "\n")
+	cases := []struct {
+		name    string
+		entries []tarEntry
+		refused bool
+	}{
+		{"markdown runbook pages pass", []tarEntry{
+			{name: "runbooks/agent-benchmark-github-rollout.md", data: page},
+			{name: "runbooks/alerts/error-rate_gen.md", data: page},
+		}, false},
+		{"a Secret beside a runbook page", []tarEntry{
+			{name: "runbooks/agent-benchmark-github-rollout.md", data: page},
+			{name: "manifests/gke-prod/000-secret-db.yaml", data: leaky},
+		}, true},
+		{"a Secret under runbooks/ that is not a page", []tarEntry{{name: "runbooks/secret.yaml", data: leaky}}, true},
+		{"markdown outside runbooks/", []tarEntry{{name: "observability/notes.md", data: page}}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			layer, err := writeTarGz(tc.entries)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = refuseSecretValues(layer)
+			if tc.refused != errors.Is(err, ErrSecretValue) {
+				t.Fatalf("refused = %v, want %v: %v", err != nil, tc.refused, err)
+			}
+		})
 	}
 }

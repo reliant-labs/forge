@@ -136,7 +136,7 @@ func TestEditFromTouchesOnlyTheImage(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := editFrom(path, 3, "golang:1.22.3", "golang:1.22.5"); err != nil {
+	if err := editFrom(effects{}, path, 3, "golang:1.22.3", "golang:1.22.5"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(path)
@@ -148,7 +148,7 @@ func TestEditFromTouchesOnlyTheImage(t *testing.T) {
 	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v", info.Mode())
 	}
-	if err := editFrom(path, 1, "golang:1.21", "x"); err == nil || !strings.Contains(err.Error(), "no longer names golang:1.21") {
+	if err := editFrom(effects{}, path, 1, "golang:1.21", "x"); err == nil || !strings.Contains(err.Error(), "no longer names golang:1.21") {
 		t.Errorf("a line that changed since the plan: %v", err)
 	}
 }

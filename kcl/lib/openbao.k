@@ -469,9 +469,10 @@ render = lambda ob: any, ctx: any -> any {
         }
         # Namespaces whose pods may reach the API: ESO's, and every namespace
         # that holds a SecretStore for this store. The converge Job publishes
-        # the CA ConfigMap into the latter, so a SecretStore there can name it.
+        # the CA ConfigMap into the latter, so a SecretStore there can name it,
+        # and into OpenBao.ca_namespaces (clients forge sees no binding for).
         "ingressNamespaces": sorted({n: 0 for n in ctx.eso_namespaces + _binding_ns})
-        "caNamespaces": sorted({n: 0 for n in _binding_ns})
+        "caNamespaces": sorted({n: 0 for n in _binding_ns + ob.ca_namespaces})
         if _gsm:
             "bootstrap": _bootstrap(ob, ctx.bootstrap_source, ctx.eso_namespaces, ctx.target)
     }

@@ -26,6 +26,7 @@ import {
   REPLAY_SCOPE,
   type ReplayRecorder,
   type ReplayStart,
+  sessionSampled,
   startReplayRecorder,
 } from "./replay-recorder.js";
 
@@ -102,6 +103,7 @@ export function createSdkClient(
           rrweb: recorderOptions(config),
           resource: () => ({ ...(rum.provider?.resource?.attributes ?? {}) }),
           sessionId: () => rum.getSessionId(),
+          sampled: replaySampled(config.replaySampleRate),
           tracer: trace.getTracer(REPLAY_SCOPE.name, REPLAY_SCOPE.version),
           start: replayStart(config.replayStart),
           flushIntervalMs:
@@ -208,6 +210,18 @@ export function recorderOptions(
 
 function replayStart(value: unknown): ReplayStart {
   return value === "interaction" ? "interaction" : "load";
+}
+
+// Which RUM sessions the recorder records: by the session id
+// (sessionSampled), so a session's page loads and tabs agree. No rate is
+// every session; one that is not a number records none.
+function replaySampled(
+  rate: unknown,
+): ((sessionId: string | undefined) => boolean) | undefined {
+  if (rate === undefined) {
+    return undefined;
+  }
+  return (sessionId) => sessionSampled(sessionId, rate as number);
 }
 
 // A bundler hands back a module NAMESPACE; @hyperdx/otel-web exports its Rum

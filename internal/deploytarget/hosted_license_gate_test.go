@@ -26,7 +26,7 @@ func TestLimitDeclaredShapeRefusesLicenseGateTheControlPlaneDoesNotJudge(t *test
 		for _, mode := range []release.DeliveryMode{release.DeliveryEnforce, release.DeliveryAudit} {
 			t.Run(name+"/"+string(mode), func(t *testing.T) {
 				cp := &sleepCP{fakeCP: &fakeCP{}, features: features}
-				_, err := limitDeclaredShape(context.Background(), cp, "prod", licenseGateShape(mode))
+				_, err := limitDeclaredShape(context.Background(), cp, HostedEnvRef{Name: "prod"}, licenseGateShape(mode))
 				if err == nil || !strings.Contains(err.Error(), `does not advertise "enforces-license-gate"`) {
 					t.Fatalf("limitDeclaredShape = %v, want a refusal naming enforces-license-gate", err)
 				}
@@ -40,7 +40,7 @@ func TestLimitDeclaredShapeRefusesLicenseGateTheControlPlaneDoesNotJudge(t *test
 func TestLimitDeclaredShapeSendsLicenseGateToAControlPlaneThatJudgesIt(t *testing.T) {
 	judges := append(release.BundleDocFeatures(), release.CapabilityEnforcesLicenseGate)
 	cp := &sleepCP{fakeCP: &fakeCP{}, features: judges}
-	got, err := limitDeclaredShape(context.Background(), cp, "prod", licenseGateShape(release.DeliveryEnforce))
+	got, err := limitDeclaredShape(context.Background(), cp, HostedEnvRef{Name: "prod"}, licenseGateShape(release.DeliveryEnforce))
 	if err != nil {
 		t.Fatalf("limitDeclaredShape: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestLimitDeclaredShapeSendsLicenseGateToAControlPlaneThatJudgesIt(t *testin
 		t.Fatalf("license gate sent as %+v", got.DeliveryPolicy)
 	}
 	cp = &sleepCP{fakeCP: &fakeCP{}}
-	if _, err := limitDeclaredShape(context.Background(), cp, "prod", licenseGateShape(release.DeliveryOff)); err != nil {
+	if _, err := limitDeclaredShape(context.Background(), cp, HostedEnvRef{Name: "prod"}, licenseGateShape(release.DeliveryOff)); err != nil {
 		t.Fatalf("an off gate was refused: %v", err)
 	}
 }

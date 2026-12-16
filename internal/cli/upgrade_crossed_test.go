@@ -345,3 +345,112 @@ func TestGroupGenerated(t *testing.T) {
 		}
 	}
 }
+
+// A release is tagged before the commit that writes its own CHANGELOG
+// section, so the module cache's copy at a tag ends at the release before.
+const (
+	crossedCachedChangelog   = "# Changelog\n\n## [v1.8.0] - 2026-11-19\n\n### Added\n\n- **obs:** the cached 1.8.0 entry ([#2288](https://github.com/reliant-labs/forge/pull/2288))\n\n## [v1.7.0] - 2026-11-17\n\n### Added\n\n- **env:** render takes -D ([#2190](https://github.com/reliant-labs/forge/pull/2190))\n"
+	crossedEmbeddedChangelog = "# Changelog\n\n## [v1.9.0] - 2026-11-24\n\n### Added\n\n- **upgrade:** the embedded 1.9.0 entry ([#2400](https://github.com/reliant-labs/forge/pull/2400))\n\n" +
+		"## [v1.8.0] - 2026-11-19\n\n### Added\n\n- **obs:** the embedded 1.8.0 entry ([#2288](https://github.com/reliant-labs/forge/pull/2288))\n"
+)
+
+func stubChangelogInputs(t *testing.T, cached, embedded, running string) {
+	t.Helper()
+	oc, oe, or := moduleCacheChangelog, embeddedChangelog, runningVersion
+	t.Cleanup(func() { moduleCacheChangelog, embeddedChangelog, runningVersion = oc, oe, or })
+	moduleCacheChangelog = func(string) []byte {
+		if cached == "" {
+			return nil
+		}
+		return []byte(cached)
+	}
+	embeddedChangelog = func() []byte { return []byte(embedded) }
+	runningVersion = func() string { return running }
+}
+
+func crossedVersions(cs []upgradeCrossed) string {
+	var vs []string
+	for _, c := range cs {
+		vs = append(vs, c.Version+"="+c.Source)
+	}
+	return strings.Join(vs, " ")
+}
+
+func TestPickChangelog_TargetsOwnSectionComesFromTheEmbeddedCopy(t *testing.T) {
+	// Running forge IS the target: the module cache's copy lacks the
+	// target's section, the embedded one has it.
+	stubChangelogInputs(t, crossedCachedChangelog, crossedEmbeddedChangelog, "v1.9.0")
+	md, from := pickChangelog("v1.9.0")
+	if !hasChangelogSection(md, "v1.9.0") || !strings.Contains(from, "built into this forge") {
+		t.Fatalf("picked %q: %s", from, md)
+	}
+	// Running forge is newer than the target and the cache lacks it.
+	stubChangelogInputs(t, crossedCachedChangelog, crossedEmbeddedChangelog, "v1.10.0")
+	if md, _ = pickChangelog("v1.9.0"); !hasChangelogSection(md, "v1.9.0") {
+		t.Fatalf("newer binary did not use the embedded copy: %s", md)
+	}
+}
+
+func TestPickChangelog_CacheWithTheSectionStillServesAnOlderBinary(t *testing.T) {
+	full := crossedCachedChangelog + "\n## [v1.9.0] - 2026-11-24\n\n### Fixed\n\n- cached 1.9.0\n"
+	stubChangelogInputs(t, full, crossedEmbeddedChangelog, "v1.7.0")
+	md, from := pickChangelog("v1.9.0")
+	if !strings.Contains(from, "Go module cache") || !hasChangelogSection(md, "v1.9.0") {
+		t.Fatalf("picked %q: %s", from, md)
+	}
+}
+
+func TestCrossedFor_IncludesTheReleaseBeingUpgradedTo(t *testing.T) {
+	oh := findForgeHistory
+	t.Cleanup(func() { findForgeHistory = oh })
+	findForgeHistory = func() forgeHistory { return nil }
+
+	// The module cache ends at v1.8.0; the running forge is the target.
+	stubChangelogInputs(t, crossedCachedChangelog, crossedEmbeddedChangelog, "v1.9.0")
+	got := crossedFor("v1.7.0", "v1.9.0")
+	if want := "v1.8.0=changelog v1.9.0=changelog"; crossedVersions(got) != want {
+		t.Fatalf("crossed = %s, want %s", crossedVersions(got), want)
+	}
+	if len(got) != 2 || len(got[1].Added) != 1 || got[1].Added[0].PR != 2400 {
+		t.Fatalf("target entries missing: %+v", got)
+	}
+}
+
+func TestCrossedFor_UnavailableTargetIsNamedNotDropped(t *testing.T) {
+	oh := findForgeHistory
+	t.Cleanup(func() { findForgeHistory = oh })
+	findForgeHistory = func() forgeHistory { return nil }
+
+	// An older binary, and a module cache that ends before the target:
+	// the intermediate releases are listed and the target says it is
+	// unavailable, with its release URL.
+	stubChangelogInputs(t, crossedCachedChangelog, "# Changelog\n", "v1.7.0")
+	got := crossedFor("v1.7.0", "v1.9.0")
+	if want := "v1.8.0=changelog v1.9.0=unavailable"; crossedVersions(got) != want {
+		t.Fatalf("crossed = %s, want %s", crossedVersions(got), want)
+	}
+	if last := got[len(got)-1]; last.URL != forgeRepoURL+"/releases/tag/v1.9.0" || last.Note == "" || last.total() != 0 {
+		t.Fatalf("unavailable target = %+v", last)
+	}
+
+	// Neither source at all: the target is still reported.
+	stubChangelogInputs(t, "", "# Changelog\n", "v1.7.0")
+	if got = crossedFor("v1.7.0", "v1.9.0"); crossedVersions(got) != "v1.9.0=unavailable" {
+		t.Fatalf("crossed = %s", crossedVersions(got))
+	}
+}
+
+func TestCrossedFor_PseudoVersionTargetKeepsItsTail(t *testing.T) {
+	oh := findForgeHistory
+	t.Cleanup(func() { findForgeHistory = oh })
+	findForgeHistory = func() forgeHistory { return nil }
+
+	stubChangelogInputs(t, crossedCachedChangelog, crossedEmbeddedChangelog, "v1.7.0")
+	got := crossedFor("v1.7.0", "v1.8.1-0.20261119000002-"+hexRev(2))
+	if want := "v1.8.0=changelog v1.8.1-0.20261119000002-" + hexRev(2) + "=unavailable"; crossedVersions(got) != want {
+		t.Fatalf("crossed = %s, want %s", crossedVersions(got), want)
+	}
+	if !got[1].Untagged {
+		t.Fatalf("tail = %+v", got[1])
+	}
+}

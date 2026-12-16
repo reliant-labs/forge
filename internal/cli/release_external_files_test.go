@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/pkg/release"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -146,5 +147,72 @@ func TestRelease_FromCommitWorkloadPinsTheCommit(t *testing.T) {
 	}
 	if err := addExternalCommitArtifacts(t.Context(), dir, entities, map[string]release.Artifact{}); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
 		t.Fatalf("dirty tree: %v", err)
+	}
+}
+
+// The build half of the same env: `forge env build <env> --release` (which
+// implies --push) refused it with "no workload declares an image forge builds
+// AND pushes", while `forge env deploy <env>` cut the identical release. The
+// push plan now has nothing to push and the cut goes ahead; an env with an
+// image workload, or a cluster workload missing its image, still refuses.
+func TestPushPlan_ImagelessExternalEnvPushesNothingInsteadOfRefusing(t *testing.T) {
+	external := func(name string) WorkloadEntity {
+		w := filesOnlyShell(name, "", BuildOutput{Path: "build/" + name + ".out"})
+		w.Runtime = RuntimeEntity{Type: RuntimeExternal, External: &deploytarget.ExternalRuntime{Deploy: []string{"./ship.sh"}}}
+		return w
+	}
+	filesOnly := &KCLEntities{Workloads: []WorkloadEntity{external("ios-app"), external("functions")}}
+	for _, opts := range []buildOptions{
+		{env: "prod", push: true, release: "v1.0.0"},
+		{env: "prod", push: true, release: "v1.0.0", plan: true},
+	} {
+		plan, err := resolvePushPlan(opts, filesOnly)
+		if err != nil || plan.push || len(plan.destinations) != 0 {
+			t.Fatalf("resolvePushPlan(%+v) = %+v, %v; want nothing to push and no refusal", opts, plan, err)
+		}
+	}
+
+	clusterNoImage := external("api")
+	clusterNoImage.Runtime = RuntimeEntity{Type: RuntimeCluster}
+	withFrontend := &KCLEntities{Workloads: []WorkloadEntity{external("ios-app")}, Frontends: []FrontendEntity{{Name: "web"}}}
+	for name, e := range map[string]*KCLEntities{
+		"cluster workload with no image": {Workloads: []WorkloadEntity{external("ios-app"), clusterNoImage}},
+		"a frontend beside it":           withFrontend,
+	} {
+		if _, err := resolvePushPlan(buildOptions{env: "prod", push: true, release: "v1.0.0"}, e); err == nil {
+			t.Errorf("%s: a release with nothing to push must still refuse", name)
+		}
+	}
+}
+
+// imagelessExternalFixture is an env of two image-less forge.OnExternal
+// workloads whose shell builds declare their files: an .ipa for TestFlight
+// and a functions bundle for Supabase.
+const imagelessExternalFixture = `{"output": {"workloads": [
+  {"name": "ios-app", "kind": "tool", "runtime": {"type": "external", "external": {"deploy": ["./upload.sh"]}},
+   "build": {"type": "shell", "cmd": "make ipa", "outputs": [{"path": "build/Acme.ipa"}]}, "spec": {"kind": "tool"}},
+  {"name": "functions", "kind": "service", "runtime": {"type": "external", "external": {"deploy": ["./deploy.sh"]}},
+   "build": {"type": "shell", "cmd": "make bundle", "outputs": [{"path": "dist/functions.tgz"}]}, "spec": {"kind": "service"}}
+]}}`
+
+// `forge env build prod --release <v> --plan` previews the cut of such an env.
+// It refused twice: the push plan had no image to push, and the plan's
+// coverage counted images only, so a release of declared files "would
+// capture no image digest". The real cut hashes those files, so the plan
+// records them.
+func TestBuildPlan_ReleaseOfImagelessExternalEnvRecordsItsFiles(t *testing.T) {
+	planProject(t, imagelessExternalFixture)
+	out, err := runBuildCommand(t, "prod", "--release", "v1.0.0", "--plan", "--no-generate")
+	if err != nil {
+		t.Fatalf("release plan of an image-less external env: want nil, got %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"would record: functions/dist/functions.tgz, ios-app/build/Acme.ipa",
+		"every artifact the env declares would be in the ledger",
+		"Nothing was built or pushed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("plan output lacks %q:\n%s", want, out)
+		}
 	}
 }

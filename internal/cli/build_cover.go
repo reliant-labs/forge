@@ -428,14 +428,11 @@ func externalFilesOnlyRelease(ctx context.Context, projectDir, env string, r rel
 		return false
 	}
 	entities, err := RenderKCL(ctx, projectDir, env)
-	if err != nil || len(entities.Workloads) == 0 || len(entities.Frontends) > 0 {
+	if err != nil || !envReleasesOnlyExternalFiles(entities) {
 		return false
 	}
 	shipsAFile := false
 	for _, w := range entities.Workloads {
-		if w.Runtime.Type != RuntimeExternal || w.Image != "" {
-			return false
-		}
 		for _, f := range files {
 			if strings.HasPrefix(f, w.Name+"/") {
 				shipsAFile = true
@@ -443,6 +440,24 @@ func externalFilesOnlyRelease(ctx context.Context, projectDir, env string, r rel
 		}
 	}
 	return shipsAFile
+}
+
+// envReleasesOnlyExternalFiles reports an env whose every workload is an
+// image-less forge.OnExternal one (a testflight.Upload, a supabase.Functions)
+// and which serves no frontend: its release content is the workloads'
+// declared build outputs, so a build pushes nothing and promote pins nothing.
+// The one predicate both halves read, so `forge env build <env> --release`
+// cuts exactly the release `forge env deploy <env>` promotes.
+func envReleasesOnlyExternalFiles(e *KCLEntities) bool {
+	if e == nil || len(e.Workloads) == 0 || len(e.Frontends) > 0 {
+		return false
+	}
+	for _, w := range e.Workloads {
+		if w.Runtime.Type != RuntimeExternal || w.Image != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // coverTag is ref's cover variant tag: `repo:v1.4.0` → `repo:v1.4.0-cover`;

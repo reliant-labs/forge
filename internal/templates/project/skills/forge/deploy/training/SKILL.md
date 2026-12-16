@@ -28,7 +28,7 @@ uses exactly it):
 
 | Add-on | `forge.HelmChart` | Values that matter |
 | --- | --- | --- |
-| Kueue | `oci://registry.k8s.io/kueue/charts/kueue` `0.21.0`, namespace `kueue-system` | `managerConfig.mode = "structured"`, `structuredOverrides.integrations.frameworks` incl. `trainer.kubeflow.org/trainjob`, `pod` and `deployment` (spares need the last two); `waitForPodsReady`, with no `enable` key: the block turns it on, and Kueue 0.21 refuses `enable` and crash-loops (all-or-nothing start; a gang that is not Ready in `timeout` is evicted `PodsReadyTimeout` and requeued) |
+| Kueue | `oci://registry.k8s.io/kueue/charts/kueue` `0.21.0`, namespace `kueue-system` | `managerConfig.mode = "structured"`, `structuredOverrides.integrations.frameworks` incl. `trainer.kubeflow.org/trainjob`, `ray.io/rayjob` and `ray.io/raycluster` (`deploy/ray`; each switches on only once its CRD is served), `pod` and `deployment` (spares need the last two); `waitForPodsReady`, with no `enable` key: the block turns it on, and Kueue 0.21 refuses `enable` and crash-loops (all-or-nothing start; a gang that is not Ready in `timeout` is evicted `PodsReadyTimeout` and requeued) |
 | Kubeflow Trainer | `oci://ghcr.io/kubeflow/charts/kubeflow-trainer` `2.4.0`, namespace `kubeflow-system` | none. It brings **JobSet 0.13.0** as a subchart; where JobSet already runs, adopt it and set `values = {jobset = {install = False}}`. Its built-in runtimes are off by default (their installer is a Helm hook Job): declare a `ClusterTrainingRuntime` yourself |
 
 Both are operators with CRDs: `delivery = "bootstrap"` (the default), applied with
@@ -41,6 +41,9 @@ instead; render refuses an Install of a kind in `observed`.
 Jobs run with no queue, finding `gpu-jobs-bypass-queue` proposes both Installs
 exactly as above (Trainer only where none runs; `jobset = {install = False}`
 where JobSet does), commented out in the proposed ml.k, and adopts what runs.
+Its `ml_inventory_objects` holds the inventory objects below for the add-ons it
+adopts or installs: Kueue's three where Kueue runs, JobSet's with its Jobs and
+pods where JobSet runs or Trainer brings it, TrainJobs where Trainer runs.
 
 ## The template
 
@@ -59,7 +62,7 @@ _ml_stacks = [forge.MLStack {
         chart = forge.HelmChart {
             name = "kueue", oci = "oci://registry.k8s.io/kueue/charts/kueue", version = "0.21.0", namespace = "kueue-system"
             values = {managerConfig = {mode = "structured", structuredOverrides = {
-                integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "pod", "deployment"]}
+                integrations = {frameworks = ["batch/job", "jobset.x-k8s.io/jobset", "trainer.kubeflow.org/trainjob", "ray.io/rayjob", "ray.io/raycluster", "pod", "deployment"]}
                 waitForPodsReady = {timeout = "10m", blockAdmission = False, requeuingStrategy = {timestamp = "Eviction", backoffLimitCount = 5}}
             }}}
         }
@@ -300,8 +303,6 @@ cluster's `forge.NodeAgent` so a CRD is declared only where it is served.
   installs nor adopts Kueue (ml-mvp §3.2): not built, because raw Kueue
   installs outside an MLStack are valid today. Kueue leaves such a TrainJob
   unmanaged, so it runs unqueued.
-- `forge ml discover` writing the inventory objects (it does propose the
-  Installs, below).
 - Automatic remediation: a later phase. The ledger's control-plane side
   (`MlTrainingLedgerService`, the run tables, supersession from the inventory)
   ships separately; until a control plane serves it, the SDK keeps the file

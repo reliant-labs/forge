@@ -3,7 +3,7 @@ Negative test — an association file is fetched from the exact host over https
 on the default port, so a link with a port cannot be bound to an app.
 """
 
-# expect: has a host an association file cannot be served from
+# expect: cannot be bound to an app
 
 import forge
 

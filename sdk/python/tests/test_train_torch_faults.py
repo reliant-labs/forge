@@ -164,3 +164,43 @@ def test_two_process_gloo_straggler_and_hang(tmp_path):
     assert beat1 - beat0 >= 0.05, (beat0, beat1)
     # After the stall both beat again.
     assert max(v for _, v in r0["samples"]) > beat0 and max(v for _, v in r1["samples"]) > beat1
+
+
+def _subgroup_worker(rank: int, world: int, port: int, out: str) -> None:
+    os.environ.update(
+        {"MASTER_ADDR": "127.0.0.1", "MASTER_PORT": str(port), "RANK": str(rank), "WORLD_SIZE": str(world),
+         "FORGE_RUN": "gloo-subgroups", "FORGE_RESTART_ATTEMPT": "0"}
+    )
+    from torch.nn.parallel import DistributedDataParallel as DDP
+
+    from reliant_forge.train import torch as rt
+
+    from .train_helpers import Telemetry
+
+    tel = Telemetry()
+    run = tel.init(run_id=None)
+    run.init_process_group(backend="gloo")
+    # Two data-parallel groups, {0, 1} and {2, 3}: every rank creates both.
+    groups = [dist.new_group([0, 1]), dist.new_group([2, 3])]
+    model = DDP(torch.nn.Linear(1, 1, bias=False), process_group=groups[rank // 2])
+    rt.time_ddp_comm(run, model)
+    with run.step(0):
+        # d(w*x)/dw = x = rank + 1: the reduced gradient is the mean of x
+        # over the rank's own group only.
+        model(torch.tensor([[float(rank + 1)]])).sum().backward()
+    with open(os.path.join(out, f"rank-{rank}.json"), "w") as f:
+        json.dump({"grad": model.module.weight.grad.item()}, f)
+    dist.destroy_process_group()
+    run.close()
+
+
+def test_time_ddp_comm_reduces_over_the_models_subgroup(tmp_path):
+    """Timing a DDP built over a subgroup keeps its gradients reduced over
+    that subgroup, not the world: {0, 1} averages 1 and 2, {2, 3} 3 and 4."""
+    import torch.multiprocessing as mp
+
+    out = tmp_path / "out"
+    out.mkdir()
+    mp.spawn(_subgroup_worker, args=(4, _free_port(), str(out)), nprocs=4, join=True)
+    grads = [json.loads((out / f"rank-{r}.json").read_text())["grad"] for r in range(4)]
+    assert grads == pytest.approx([1.5, 1.5, 3.5, 3.5]), grads

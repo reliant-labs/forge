@@ -110,8 +110,13 @@ def time_ddp_comm(run: Run, model: Any, process_group: Any = None) -> CommTimer:
 
     Opt in: a Python comm hook replaces DDP's built-in C++ all-reduce, which
     costs a little per bucket, and DDP takes one hook, so this raises if the
-    model already has one. ``process_group`` is DDP's (None: the default).
+    model already has one. ``process_group`` is the group the gradients are
+    reduced over; None means the one DDP was built with
+    (``model.process_group``), so a DDP over a subgroup keeps reducing over
+    that subgroup.
     """
+    if process_group is None:
+        process_group = getattr(model, "process_group", None)
     timer = CommTimer(run, process_group)
     model.register_comm_hook(process_group, timer.hook)
     run._step_end_hooks.append(timer._step_end)

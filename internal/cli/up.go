@@ -3763,6 +3763,11 @@ func upFrontends(ctx context.Context, fl frontendLaunch) int {
 			continue
 		}
 		cmd := buildFrontendDevCmd(ctx, fl, fe, os.Environ())
+		if isNativeFrontend(fe.Type) {
+			if err := writeAppLinkConfig(frontendDirOf(fl.projectDir, fe), nativeAppLinkConfig(fl.entities, fe)); err != nil {
+				fmt.Printf("[up] frontend %s: cannot write its universal-link plugin config: %v\n", fe.Name, err)
+			}
+		}
 		announceNativeAPIOrigin(os.Stdout, fl, fe, cmd.Env)
 		if err := procs.start("frontend:"+fe.Name, cmd, background); err != nil {
 			fmt.Printf("[up] frontend %s: %v\n", fe.Name, err)
@@ -3787,6 +3792,10 @@ func buildFrontendDevCmd(ctx context.Context, fl frontendLaunch, fe FrontendEnti
 	for k, v := range scopeSecretsToEnvVars(fl.secrets, fe.EffectiveEnvVars()) {
 		cmd.Env = withForcedEnv(cmd.Env, k, v)
 	}
+	// https universal link: the app's own variable and the Expo config
+	// plugin's (see app_links_env.go). Only a native frontend whose ClientApp
+	// declares one gets any; every other launch env is unchanged.
+	cmd.Env = withAppLinkEnv(cmd.Env, nativeAppLinkConfig(fl.entities, fe))
 	cmd.Env = withFrontendTelemetryEnv(cmd.Env, fl.entities, fe, fl.env)
 	// A frontend whose code is in another repository has its runtime config
 	// document in THIS project's .forge/ (writeFrontendRuntimeDocs); point

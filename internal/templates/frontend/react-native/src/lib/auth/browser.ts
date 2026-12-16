@@ -17,6 +17,16 @@ import type { AuthSessionResult } from "./handoff";
 // singleTask) clears the tab and each sign-in opens a fresh one. Trade-off:
 // reopening the app from its launcher icon mid-sign-in closes the tab and the
 // sign-in reports cancelled (the recents screen keeps it open).
+//
+// `preferUniversalLinks` is set for an https redirect (chooseRedirect only picks
+// one where the OS can deliver it): iOS 17.4+ then builds the
+// ASWebAuthenticationSession with `.https(host:path:)`, which needs the app's
+// associated domain; below that, or for the private-use scheme, it is ignored.
+// Android has no auth session: a verified App Link is delivered to the app by
+// the OS and the option does nothing there.
 export function openAuthSession(url: string, redirectUri: string): Promise<AuthSessionResult> {
-  return WebBrowser.openAuthSessionAsync(url, redirectUri, { createTask: false });
+  return WebBrowser.openAuthSessionAsync(url, redirectUri, {
+    createTask: false,
+    preferUniversalLinks: redirectUri.startsWith("https://"),
+  });
 }

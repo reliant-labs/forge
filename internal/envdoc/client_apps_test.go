@@ -77,6 +77,16 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 			t.Fatalf("app = %v", got)
 		}
 	})
+	t.Run("association inputs with a link", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDoc(t, dir, "prod.yaml", noObservability+"client_apps:\n  - {name: mobile, platform: react-native, app_id: com.example.app, \n"+
+			"    universal_link: 'https://links.example.com/auth/handoff/callback', apple_team_id: ABCDE12345, \n"+
+			"    android_cert_fingerprints: [debug], associated_site: web}\n")
+		got := loadOutput(t, dir, "prod")["client_apps"].([]any)[0].(map[string]any)
+		if got["associated_site"] != "web" {
+			t.Fatalf("app = %v", got)
+		}
+	})
 	valid := "{name: mobile, platform: react-native, app_id: com.example.app}"
 	signing := "{name: mobile, platform: react-native, sign_in: true, app_id: com.example.app}"
 	for name, declaration := range map[string]string{
@@ -86,6 +96,9 @@ func TestTopLevelClientAppsDocument(t *testing.T) {
 		"relative path":            "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
 		"bad team id":              "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
 		"bad fingerprint":          "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",
+		"team without link":        "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: ABCDE12345}]\n",
+		"fingerprint no link":      "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [debug]}]\n",
+		"bad associated site":      "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb', associated_site: Not_A_Site}]\n",
 		"undeclared frontend":      "client_apps: [{name: mobile, platform: react-native, app_id: com.a, frontend: nope}]\n",
 		"shared rn app id":         "client_apps: [" + signing + ", {name: other, platform: react-native, sign_in: true, app_id: com.example.app}]\n",
 		"redirect without sign_in": "client_apps: [{name: mobile, platform: react-native, app_id: com.a, redirect_path: /cb}]\n",

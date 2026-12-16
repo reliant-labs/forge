@@ -284,9 +284,18 @@ func checkClientAppList(field string, apps []any) (map[string]map[string]any, er
 		}
 		fps, _ := app["android_cert_fingerprints"].([]any)
 		for _, fp := range fps {
-			if s, _ := fp.(string); !clientAppFingerprintRE.MatchString(s) {
-				return nil, fmt.Errorf("%s[%d].android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes", field, i)
+			if s, _ := fp.(string); s != "debug" && !clientAppFingerprintRE.MatchString(s) {
+				return nil, fmt.Errorf("%s[%d].android_cert_fingerprints must be SHA-256 fingerprints, 32 colon-separated hex bytes (or \"debug\")", field, i)
 			}
+		}
+		site, _ := app["associated_site"].(string)
+		if site != "" && !clientAppNameRE.MatchString(site) {
+			return nil, fmt.Errorf("%s[%d].associated_site must name a frontend", field, i)
+		}
+		team, _ := app["apple_team_id"].(string)
+		link, _ := app["universal_link"].(string)
+		if (team != "" || len(fps) > 0 || site != "") && link == "" {
+			return nil, fmt.Errorf("%s[%d]: apple_team_id, android_cert_fingerprints and associated_site bind the app to the host of its universal_link, so set universal_link", field, i)
 		}
 	}
 	return byName, nil

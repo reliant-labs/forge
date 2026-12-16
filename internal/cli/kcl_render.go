@@ -1947,6 +1947,9 @@ type ClientAppEntity struct {
 	Frontend                string   `json:"frontend,omitempty"`
 	AppleTeamID             string   `json:"apple_team_id,omitempty"`
 	AndroidCertFingerprints []string `json:"android_cert_fingerprints,omitempty"`
+	// AssociatedSite names the static-site frontend that serves the link's
+	// host's /.well-known/ association files (empty: the env's only site).
+	AssociatedSite string `json:"associated_site,omitempty"`
 }
 
 // GenAIContentEntity is forge.GenAIContent as rendered: the switches are

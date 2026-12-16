@@ -216,3 +216,26 @@ func TestBuildPlan_ReleaseOfImagelessExternalEnvRecordsItsFiles(t *testing.T) {
 		}
 	}
 }
+
+// A from_commit workload's release content is its commit pin, which the cut
+// adds (addExternalCommitArtifacts). `forge env build prod --release <v>
+// --plan` previews that cut, so it must count the pin too: without it the
+// plan's coverage reported "web (commit pin …)" missing and refused a cut the
+// real build makes.
+func TestBuildPlan_ReleaseOfFromCommitEnvRecordsItsCommitPin(t *testing.T) {
+	planProject(t, `{"output": {"workloads": [
+  {"name": "web", "kind": "service", "runtime": {"type": "external", "deploy": ["true"], "from_commit": true}, "spec": {"kind": "service"}}
+]}}`)
+	out, err := runBuildCommand(t, "prod", "--release", "v1.0.0", "--plan", "--no-generate")
+	if err != nil {
+		t.Fatalf("release plan of a from_commit env: want nil, got %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"would record: web",
+		"every artifact the env declares would be in the ledger",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("plan output lacks %q:\n%s", want, out)
+		}
+	}
+}

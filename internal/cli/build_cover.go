@@ -445,7 +445,9 @@ func externalFilesOnlyRelease(ctx context.Context, projectDir, env string, r rel
 // envReleasesOnlyExternalFiles reports an env whose every workload is an
 // image-less forge.OnExternal one (a testflight.Upload, a supabase.Functions)
 // and which serves no frontend: its release content is the workloads'
-// declared build outputs, so a build pushes nothing and promote pins nothing.
+// declared build outputs and, for one a platform builds from git
+// (OnExternal.from_commit), its commit pin, so a build pushes nothing and
+// promote pins nothing.
 // The one predicate both halves read, so `forge env build <env> --release`
 // cuts exactly the release `forge env deploy <env>` promotes.
 func envReleasesOnlyExternalFiles(e *KCLEntities) bool {

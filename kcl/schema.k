@@ -7776,6 +7776,7 @@ schema Signing:
         signing = forge.Signing {key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k"}
         signing = forge.Signing {key = "customer", key_ref = "gcpkms://…", public_key = "-----BEGIN PUBLIC KEY-----\nMFkw…\n-----END PUBLIC KEY-----"}
         signing = forge.Signing {key = "keyless", oidc_issuer = "https://token.actions.githubusercontent.com", oidc_subject = "https://github.com/acme/api/.*"}
+        signing = forge.Signing {mode = "enforce", key = "keyless", oidc_issuer = "…", oidc_subject = "…", control_plane_verifies = True}
 
     `key` is the key model. `org_kms` (default): a per-org KMS key the control
     plane holds, usable only by builder identities. `customer`: a key you hold;
@@ -7783,8 +7784,9 @@ schema Signing:
     verify only. `public_key` is its public half, PEM (`cosign public-key
     --key <key_ref>` prints it): what signatures are verified with, so a
     verifier needs no access to the KMS. A control plane holds no KMS
-    credentials, so an env with a control plane that enforces a customer key
-    must declare it. `keyless`: public Sigstore. Rekor is PUBLIC, so it records
+    credentials, so an env whose control plane verifies a customer key
+    (`control_plane_verifies`) must declare it. `keyless`: public Sigstore.
+    Rekor is PUBLIC, so it records
     image digests, repo names and signer identities; `oidc_issuer` and
     `oidc_subject` (a regexp) say which identity is trusted.
 
@@ -7793,14 +7795,21 @@ schema Signing:
     it server-side, recording the verdict without blocking. `enforce` also
     refuses a promotion of an unsigned bundle.
 
-    With `customer` or `keyless`, forge signs each image its cut pushed
-    (cosign, with a SLSA provenance attestation), on any env. The promotion
-    is judged where the env's ledger is: by forge for an env with no control
-    plane, by the control plane for one with it (from the registry, so no
-    client can skip it). `audit` records an image it could not sign or verify
-    and admits, `enforce` refuses the cut that cannot sign and the promotion
-    whose images do not verify. forge declares an `enforce` control only to a
-    control plane that advertises `enforces-image-signing`.
+    With `customer` or `keyless` on an env with no control plane, forge
+    signs each image its cut pushed (cosign, with a SLSA provenance
+    attestation) and judges the promotion itself. `audit` records an image
+    it could not sign or verify and admits, `enforce` refuses the cut that
+    cannot sign and the promotion whose images do not verify.
+
+    On an env with a control plane, `control_plane_verifies = True` opts in
+    to the same check there: forge signs and attests at the cut, and the
+    control plane judges the promotion (from the registry, so no client can
+    skip it). forge declares an `enforce` opt-in only to a control plane that
+    advertises `enforces-image-signing`, and a customer key must declare
+    `public_key`. Without the opt-in a customer or keyless control on a
+    control-plane env is recorded and nothing signs or verifies it, as before
+    the opt-in existed: that form is deprecated, and forge warns at render
+    and at the cut.
 
     An env with no control plane: `signing` unset is `off` there. Its bundles
     are not signed, and `org_kms` (a key only a control plane holds) cannot
@@ -7812,8 +7821,13 @@ schema Signing:
     public_key?: str
     oidc_issuer?: str
     oidc_subject?: str
+    control_plane_verifies: bool = False
 
     check:
+        not control_plane_verifies or key in ["customer", "keyless"], \
+            "Signing.control_plane_verifies is set, but key = \"${key}\": the control plane verifies a key you control (key = \"customer\" or \"keyless\"); its own org_kms key needs no opt-in"
+        not control_plane_verifies or key != "customer" or public_key, \
+            "Signing.control_plane_verifies with key = \"customer\" needs public_key: the control plane verifies with the key's public half and holds no credentials for ${key_ref or 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
         key != "customer" or key_ref, \
             "Signing.key = \"customer\" needs key_ref: the public reference of the key you hold, e.g. 'gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k'"
         key == "customer" or not key_ref, \
@@ -11554,8 +11568,8 @@ schema Bundle:
             "Bundle.hub_converges names a unit that is not declared: ${[u for u in (hub_converges or []) if u != 'base' and u not in [d.name for d in delivery_units]]} (declared: ${[d.name for d in delivery_units] + ['base']}). A unit exists only if Bundle.delivery_units declares it, or it is the default unit base"
         not delivery_policy or not control_plane or not delivery_policy.approval_hook or not delivery_policy.approval_hook.argv, \
             "Bundle.delivery_policy.approval_hook names an argv, but this env has a control_plane: the control plane cannot run your command, and an answer forge collected on this machine is one a caller could skip. Use approval_hook.url (an https endpoint the control plane asks)"
-        not delivery_policy or not control_plane or not delivery_policy.signing or delivery_policy.signing.key != "customer" or delivery_policy.signing.mode != "enforce" or delivery_policy.signing.public_key, \
-            "Bundle.delivery_policy.signing enforces a customer key on an env with a control_plane, and declares no public_key: the control plane verifies the env's images with the key's public half and holds no credentials for ${delivery_policy.signing.key_ref if delivery_policy and delivery_policy.signing and delivery_policy.signing.key_ref else 'the KMS'}. Declare it: public_key = the PEM `cosign public-key --key <key_ref>` prints"
+        not delivery_policy or control_plane or not delivery_policy.signing or not delivery_policy.signing.control_plane_verifies, \
+            "Bundle.delivery_policy.signing sets control_plane_verifies, but this env has no control_plane: forge itself signs and verifies its images (drop control_plane_verifies), or deliver through a control plane"
         not delivery_policy or control_plane or len(_delivery_self_hosted_enforced(delivery_policy, applier == "flux")) == 0, \
             "Bundle.delivery_policy sets ${', '.join(_delivery_self_hosted_enforced(delivery_policy, applier == 'flux'))} to enforce, but this env has no control_plane: nothing signs a self-hosted env's bundles yet, so nothing could pass. Use \"audit\" or \"off\" (unset is off without a control plane)${', sign the env\'s images with your own key (signing.key = \"customer\" or \"keyless\": forge signs and verifies them)' if 'signing' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}${', deliver through the env\'s own Flux (applier = \"flux\") and sign with your own key (signing.key = \"customer\" or \"keyless\"): forge signs each bundle it publishes and that Flux verifies it' if 'flux_verify' in _delivery_self_hosted_enforced(delivery_policy, applier == 'flux') else ''}, or deliver through a control plane"
         not hub_converges or control_plane, \

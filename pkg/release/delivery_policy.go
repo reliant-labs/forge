@@ -162,6 +162,25 @@ type ShapeSigning struct {
 	// declares none, so such a policy encodes as it did before the field; it
 	// is the bundle feature [BundleFeatureSigningPublicKey].
 	PublicKey string `json:"public_key,omitempty"`
+	// ControlPlaneVerifies is signing.control_plane_verifies: the env opts
+	// in to its control plane's verification of a customer or keyless
+	// signature. forge then signs and attests each image at the cut, and
+	// the control plane judges the promotion; an enforcing control is
+	// declared only to a control plane that advertises
+	// [CapabilityEnforcesImageSigning] ([BundleReader.CheckImageSigning]).
+	// False is the control as declared before the opt-in existed: recorded,
+	// signed and judged by nobody on a control-plane env (deprecated). It is
+	// the bundle feature [BundleFeatureSigningControlPlaneVerifies]; absent
+	// when false, so such a policy encodes as it did before the field.
+	ControlPlaneVerifies bool `json:"control_plane_verifies,omitempty"`
+}
+
+// VerifiedByControlPlane reports whether s is a customer-key or keyless
+// control, not off, that opted in to the control plane's verification: the
+// one a control plane judges, and the one forge signs for at the cut of a
+// control-plane env.
+func (s ShapeSigning) VerifiedByControlPlane() bool {
+	return s.ControlPlaneVerifies && s.Mode != DeliveryOff && (s.Key == SigningKeyCustomer || s.Key == SigningKeyKeyless)
 }
 
 // ShapeVulnGate is the vulnerability gate: a finding blocks when it is

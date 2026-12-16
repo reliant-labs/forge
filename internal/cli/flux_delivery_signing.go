@@ -67,7 +67,8 @@ func fluxDeliveryBundleSigning(fd FluxDeliveryEntity, e *KCLEntities) (*fluxBund
 	if mode != fluxdelivery.VerifyAudit && mode != fluxdelivery.VerifyEnforce {
 		return nil, false
 	}
-	_, policy, ok := envImageSigning(e)
+	// A flux env delivers without a control plane: forge signs for it.
+	_, policy, ok := envImageSigning(e, false)
 	if !ok {
 		return nil, false
 	}

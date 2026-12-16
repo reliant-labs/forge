@@ -2924,6 +2924,7 @@ _render_delivery_policy = lambda p: DeliveryPolicy, hosted: bool -> any {
             "key": p.signing.key if p.signing else "org_kms"
             "key_ref": p.signing.key_ref if p.signing and p.signing.key_ref else None
             "public_key": p.signing.public_key if p.signing and p.signing.public_key else None
+            "control_plane_verifies": True if p.signing and p.signing.control_plane_verifies else None
             "oidc_issuer": p.signing.oidc_issuer if p.signing and p.signing.oidc_issuer else None
             "oidc_subject": p.signing.oidc_subject if p.signing and p.signing.oidc_subject else None
         }

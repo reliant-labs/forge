@@ -7366,6 +7366,12 @@ schema OpenBao:
     # (OpenBaoRetiredAuthMount). The component converges only its own `jwt-*`
     # mounts, so nothing else removes these.
     retired_auth_mounts: [OpenBaoRetiredAuthMount] = []
+    # Namespaces the converge Job also publishes the store's CA ConfigMap
+    # (`tls.ca_configmap`) into, beside every namespace that holds a SecretStore
+    # for this store. For a client whose login role an app writes at runtime
+    # (pkg/secretaccess, a hosted control plane's per-env roles), so forge sees
+    # no binding for it, yet it must verify the store's certificate.
+    ca_namespaces: [str] = []
 
     check:
         regex.match(name, _DNS_LABEL_RE) and len(name) <= 40, \
@@ -7389,6 +7395,9 @@ schema OpenBao:
             "OpenBao.consumers: a workload is declared twice: ${_duplicates([(c.namespace or namespace) + '/' + c.workload for c in consumers])}. One principal has one role; merge the grants"
         len(_duplicates([m.name for m in retired_auth_mounts])) == 0, \
             "OpenBao.retired_auth_mounts: a mount is listed twice: ${_duplicates([m.name for m in retired_auth_mounts])}"
+        all n in ca_namespaces { regex.match(n, _DNS_LABEL_RE) }, \
+            "OpenBao.ca_namespaces ${[n for n in ca_namespaces if not regex.match(n, _DNS_LABEL_RE)]}: each must be an RFC-1123 label (a namespace name)"
+        len(_duplicates(ca_namespaces)) == 0, "OpenBao.ca_namespaces lists a namespace twice: ${_duplicates(ca_namespaces)}"
         writer.type != "service_account" or writer.service_account not in [c.workload for c in consumers if (c.namespace or namespace) == namespace], \
             "OpenBao.writer.service_account '${writer.service_account if writer.type == 'service_account' else ''}' is also a consumer's workload. The writer is write-only on this env's paths; give the consumer its own service account"
 

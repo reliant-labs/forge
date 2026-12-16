@@ -143,3 +143,16 @@ func TestValidateTelemetryExportsRefuses(t *testing.T) {
 		}
 	}
 }
+
+// Status reporting is hand-advertised too: a pin bump alone must not claim a
+// control plane serves the two rpcs behind it, and (unlike forwarding) a
+// reader that lacks it still forwards.
+func TestReportsTelemetryExportStatusIsNotADecodeFeature(t *testing.T) {
+	if slices.Contains(BundleDocFeatures(), CapabilityReportsTelemetryExportStatus) {
+		t.Fatal("CapabilityReportsTelemetryExportStatus is in BundleDocFeatures: a pin bump alone would claim status rpcs")
+	}
+	forwardsOnly := &BundleReader{Features: append(BundleDocFeatures(), CapabilityForwardsTelemetryExports)}
+	if err := forwardsOnly.CheckTelemetryExports(exportShape()); err != nil {
+		t.Fatalf("status reporting is not required to forward exports: %v", err)
+	}
+}

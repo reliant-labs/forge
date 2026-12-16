@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.36.0] - 2026-12-16
+
+### Added
+
+- **ci:** share gate verdicts across machines by tree, in git notes ([#3638](https://github.com/reliant-labs/forge/pull/3638))
+- **release:** export the analytics ceiling's limits as the contract with the control plane ([#3661](https://github.com/reliant-labs/forge/pull/3661))
+- **llmprice:** price claude-sonnet-5-5 at Anthropic's list price, and the AI cost dashboard's headline figures say "estimated, unverified" while an estimate in them is at an unverified list price ([#3626](https://github.com/reliant-labs/forge/pull/3626))
+- **skills:** observability/site-speed answers site speed, page speed and Core Web Vitals questions from forge's real-user data, not Lighthouse ([#3663](https://github.com/reliant-labs/forge/pull/3663))
+- **sdk:** training runs report a per-rank heartbeat and per-rank exposed communication, so hung and straggling ranks can be found ([#3624](https://github.com/reliant-labs/forge/pull/3624))
+- **proto:** forge:unmanaged may name its service from the file header, out of generated docs ([#3662](https://github.com/reliant-labs/forge/pull/3662))
+
+### Changed
+
+- fix(generate): the compile check type-checks the project's changed packages instead of compiling them into the Go build cache (#3631) ([#3635](https://github.com/reliant-labs/forge/pull/3635))
+
+### Fixed
+
+- **runbook:** detect adapters by their scaffold signature, not an adapter.go file name ([#3656](https://github.com/reliant-labs/forge/pull/3656))
+- **generate:** an on-demand descriptor read never rewrites a vendored proto ([#3653](https://github.com/reliant-labs/forge/pull/3653))
+- **licensegate:** read nested CycloneDX components ([#3660](https://github.com/reliant-labs/forge/pull/3660))
+- **ci:** write the shared-verdict host and verdict dir on the real path, and retry a pull that lost a containerd lease ([#3669](https://github.com/reliant-labs/forge/pull/3669))
+- **testkit:** TestDeclaredInputsKeyGoTestCache uses per-run nonces so a shared GOCACHE cannot replay it ([#3671](https://github.com/reliant-labs/forge/pull/3671))
+- **test:** the greenfield site test's registry cutoff admits forge's own newest web-runtime, so a release no longer reds main for a day ([#3689](https://github.com/reliant-labs/forge/pull/3689))
+- **test:** the MinIO compose integration test pre-pulls its image with retries, and a lost layer extraction is a retried store race ([#3693](https://github.com/reliant-labs/forge/pull/3693))
+
 ## [v1.35.0] - 2026-12-16
 
 ### Added
@@ -10647,7 +10672,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.35.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.36.0...HEAD
+[v1.36.0]: https://github.com/reliant-labs/forge/compare/v1.35.0...v1.36.0
 [v1.35.0]: https://github.com/reliant-labs/forge/compare/v1.34.0...v1.35.0
 [v1.34.0]: https://github.com/reliant-labs/forge/compare/v1.33.0...v1.34.0
 [v1.33.0]: https://github.com/reliant-labs/forge/compare/v1.32.0...v1.33.0

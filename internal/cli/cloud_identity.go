@@ -578,12 +578,7 @@ func writeIdentityStatus(out io.Writer, doc identityStatusDocument, envID string
 		for _, app := range doc.Apps {
 			fmt.Fprintf(out, "App: %s (client %s)\n", app.Name, app.ClientID)
 		}
-		for _, a := range doc.ClientApps {
-			fmt.Fprintf(out, "Mobile app: %s%s\n", a.Name, clientAppDetail(a))
-		}
-		if doc.ClientAppSignInURL != "" {
-			fmt.Fprintf(out, "Mobile sign-in page: %s\n", doc.ClientAppSignInURL)
-		}
+		writeClientApps(out, doc)
 		for _, d := range doc.Deliveries {
 			written := ""
 			if d.LastWrittenAt != "" {
@@ -821,6 +816,16 @@ that is not ready. A refusal is an error, never a fallback to a seeded password.
 	_ = cmd.MarkFlagRequired("email")
 	_ = cmd.MarkFlagRequired("role")
 	return cmd
+}
+
+// writeClientApps prints the mobile apps a hosted identity's broker signs in.
+func writeClientApps(out io.Writer, doc identityStatusDocument) {
+	for _, a := range doc.ClientApps {
+		fmt.Fprintf(out, "Mobile app: %s%s\n", a.Name, clientAppDetail(a))
+	}
+	if doc.ClientAppSignInURL != "" {
+		fmt.Fprintf(out, "Mobile sign-in page: %s\n", doc.ClientAppSignInURL)
+	}
 }
 
 // clientAppDetail is the redirects and problem of one mobile app, for a line.

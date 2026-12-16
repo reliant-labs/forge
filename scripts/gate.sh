@@ -34,10 +34,9 @@
 #   below are ci.yml's matrix sizes (internal/ciguard holds them equal).
 #   guards     go test -p 1 -count=1 over the guards, no -race (ci.yml
 #              `test-short-warm`'s guards step; it says why not -race)
-#   e2e        the whole -tags e2e corpus, TestE2E* (task test:e2e, e2e-suite.yml
-#              and nightly.yml's select: all)
-#   scaffold   forge project new and its own gates (scripts/ci-e2e-scaffold.sh,
-#              e2e-scaffold.yml)
+#   e2e        the -tags e2e corpus, TestE2E* but TestE2ENightly* (e2e-suite.yml's
+#              select: pr); the nightly ones and E2E Scaffold (scripts/ci-e2e-scaffold.sh)
+#              run in nightly.yml, on Actions: no main-gate red in 30 days was theirs
 #   integration-storage, integration-clickhouse, integration
 #              ci.yml's integration selectors, coverage and environment
 #              (scripts/ci-test-integration.sh)
@@ -46,7 +45,7 @@
 #
 # The integration lanes start only once e2e has finished (owner, cp#4736):
 # they bring up OpenBao, MinIO, ClickStack and PgBouncer containers, and e2e's
-# k3d clusters and scaffolded stacks must not share the docker engine with
+# k3d clusters must not share the docker engine with
 # them. e2e ends well before the longest cli shard, so the wall time is the
 # same.
 #
@@ -88,11 +87,9 @@
 # establish that the lane failed ONLY on the host (see below).
 #
 # EXIT. 0 every lane passed; 1 a lane failed; 2 no lane failed but one could
-# not prove anything (UNPROVEN: a tool could not be provisioned, or
-# scaffold's explicit missing-tool exit 2).
+# not prove anything (UNPROVEN: a tool could not be provisioned).
 # Test output can mix host trouble with real assertion failures, so a failed
 # command is conservatively FAIL regardless of host-looking text in its log.
-# Only the scaffold preflight's explicit exit code proves a host-only failure.
 #
 #   GATE_LANES=unit,cli   run only those lanes (a lane left out is listed as
 #                         NOT RUN, and the stage cannot pass: exit 2); `unit`
@@ -113,7 +110,7 @@
 #               integration lanes record themselves into it with their test
 #               results and coverage, as lane unit-race, cli-race or
 #               integration* (scripts/ci-test-full-shard.sh,
-#               ci-test-integration.sh); e2e, guards, scaffold and coverage
+#               ci-test-integration.sh); e2e, guards and coverage
 #               are recorded into it as lane <lane>.
 #   lint stage  runs/lint, one run, with one lane per gate lane (golangci,
 #               vet, vet_e2e, gofmt_clean, forge_lint).
@@ -200,8 +197,7 @@ guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=
 # and at 41bb6b313ce1 it crossed 60m still making progress (its last
 # subtests 1-43s old, none hung), so it gets the shards' headroom.
 e2e_timeout=90m
-e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' ./internal/cli/; }
-scaffold() { scripts/ci-e2e-scaffold.sh; }
+e2e() { go test -tags e2e -count=1 -timeout "$e2e_timeout" -run '^TestE2E' -skip '^TestE2ENightly' ./internal/cli/; }
 
 # cgroup_dirs: the gate's cgroup (v2) and each ancestor up to the root, one
 # per line, its own first; nothing without cgroup v2. GATE_CGROUP_ROOT and
@@ -392,14 +388,8 @@ lane() {
   local name=$1 t0=$SECONDS rc=0 status
   echo "▶ $name"
   (recorded "$name") >"$logs/$name.log" 2>&1 || rc=$?
-  # The scaffold's missing-tool exit is its one line, not counting the
-  # record's own ("forge test capture: ...").
   if ((rc == 0)); then
     status=PASS
-  elif [[ $name == scaffold && $rc == 2 ]] &&
-    [[ $(grep -vc '^forge test capture: ' "$logs/$name.log") == 1 ]] &&
-    grep -q '^required tool(s) not on PATH: .* (E2E Scaffold needs go, node, pnpm and buf)$' "$logs/$name.log"; then
-    status=UNPROVEN
   else
     status=FAIL
   fi
@@ -462,7 +452,7 @@ case $mode in
     cli_lanes=() unit_lanes=()
     for ((i = 1; i <= cli_shards; i++)); do cli_lanes+=("cli-$i"); done
     for ((i = 1; i <= unit_shards; i++)); do unit_lanes+=("unit-$i"); done
-    all=(e2e "${cli_lanes[@]}" "${unit_lanes[@]}" guards scaffold integration-storage integration-clickhouse integration) # longest first
+    all=(e2e "${cli_lanes[@]}" "${unit_lanes[@]}" guards integration-storage integration-clickhouse integration) # longest first
     selected=("${all[@]}")
     if [[ -n "${GATE_LANES:-}" ]]; then
       IFS=',' read -ra asked <<<"$GATE_LANES"

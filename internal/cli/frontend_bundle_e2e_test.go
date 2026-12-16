@@ -190,7 +190,7 @@ func pinProbeTsconfig() string {
 `
 }
 
-// TestE2ENextBuildPrerendersWithInstalledPeerPins is the end-to-end proof
+// TestE2ENightlyNextBuildPrerendersWithInstalledPeerPins is the end-to-end proof
 // that forge's tsconfig peer pins do not split packages in the bundle.
 //
 // Next's webpack resolver applies tsconfig `paths` to app code, and a pin that
@@ -212,7 +212,7 @@ func pinProbeTsconfig() string {
 //     `npm install`) must rewrite them to declaration files, after which the
 //     build succeeds, prerenders the probe page, and `tsc --noEmit` passes —
 //     type dedupe, the only reason the pins exist, still compiles.
-func TestE2ENextBuildPrerendersWithInstalledPeerPins(t *testing.T) {
+func TestE2ENightlyNextBuildPrerendersWithInstalledPeerPins(t *testing.T) {
 	t.Parallel()
 	requireTool(t, "node", "npm", "pnpm")
 
@@ -272,7 +272,7 @@ func TestE2ENextBuildPrerendersWithInstalledPeerPins(t *testing.T) {
 	}
 }
 
-// TestE2ENextjsDockerfileStaticImageBuilds builds a static Next.js frontend
+// TestE2ENightlyNextjsDockerfileStaticImageBuilds builds a static Next.js frontend
 // with the Dockerfile forge renders for `output: static`, using the frontend
 // directory as the build context — exactly CI's `Build <frontend> image` step
 // — and serves it.
@@ -287,7 +287,7 @@ func TestE2ENextBuildPrerendersWithInstalledPeerPins(t *testing.T) {
 // `npm run build` writing out/, the nginx runner serving it), and a minimal
 // app exercises all of it. The Dockerfile's render per mode is covered by the
 // unit tests in internal/templates/nextjs_dockerfile_test.go.
-func TestE2ENextjsDockerfileStaticImageBuilds(t *testing.T) {
+func TestE2ENightlyNextjsDockerfileStaticImageBuilds(t *testing.T) {
 	t.Parallel()
 	requireTool(t, "docker", "npm", "pnpm")
 

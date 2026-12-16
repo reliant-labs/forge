@@ -139,7 +139,7 @@ func workspaceMembers(t *testing.T, projectDir string) []string {
 }
 
 // TestEnsureDevWebRuntimeLink_LeavesNativeAppsStandalone is the reproduction
-// for TestE2EAddFrontendKindsProduceABuildableTree failing on every dev build:
+// for TestE2ENightlyAddFrontendKindsProduceABuildableTree failing on every dev build:
 //
 //	[BABEL]: Cannot find module 'expo/config'
 //

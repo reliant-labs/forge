@@ -197,3 +197,100 @@ service BillingService { rpc ListInvoices(ListInvoicesRequest) returns (ListInvo
 		t.Errorf("rpcs not captured: %v", want)
 	}
 }
+
+func scanUnmanagedSource(t *testing.T, src string) *RawProtoScan {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.proto"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan, err := ScanRawProtoDir(dir)
+	if err != nil {
+		t.Fatalf("ScanRawProtoDir: %v", err)
+	}
+	return scan
+}
+
+// `// forge:unmanaged <Service>` above `syntax` or `package` marks the named
+// service, and only it, in the raw scanner — in every spelling and position a
+// header comment can take, and alongside the form above the service itself.
+func TestScanRawProto_HeaderUnmanagedMarker(t *testing.T) {
+	const body = `
+service ChatService {
+  rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
+}
+
+service BillingService { rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse); }
+`
+	cases := []struct {
+		name string
+		head string
+		want map[string]bool
+	}{
+		{"above syntax", "// forge:unmanaged ChatService — served by `app adapter`.\n\nsyntax = \"proto3\";\npackage app.v1;\n", map[string]bool{"ChatService": true}},
+		{"above syntax, no blank line", "// forge:unmanaged ChatService\nsyntax = \"proto3\";\npackage app.v1;\n", map[string]bool{"ChatService": true}},
+		{"above package", "syntax = \"proto3\";\n\n// forge:unmanaged BillingService — why.\npackage app.v1;\n", map[string]bool{"BillingService": true}},
+		{"trailing on syntax", "syntax = \"proto3\"; // forge:unmanaged ChatService\npackage app.v1;\n", map[string]bool{"ChatService": true}},
+		{"under syntax, blank line after", "syntax = \"proto3\";\n// forge:unmanaged ChatService\n\npackage app.v1;\n", map[string]bool{"ChatService": true}},
+		{"several", "// forge:unmanaged ChatService — a.\n// forge:unmanaged BillingService — b.\nsyntax = \"proto3\";\npackage app.v1;\n", map[string]bool{"ChatService": true, "BillingService": true}},
+		{"slashes and spacing", "//forge:unmanaged   ChatService\nsyntax = \"proto3\";\npackage app.v1;\n", map[string]bool{"ChatService": true}},
+		{"prose naming no service", "// see forge:unmanaged on the service for details\nsyntax = \"proto3\";\npackage app.v1;\n", nil},
+		{"lower-case word after the marker", "// forge:unmanaged is how a service is excluded\nsyntax = \"proto3\";\npackage app.v1;\n", nil},
+		{"above an option does not count", "syntax = \"proto3\";\npackage app.v1;\n// forge:unmanaged ChatService\noption go_package = \"x\";\n", nil},
+		{"the old form above the service", "syntax = \"proto3\";\npackage app.v1;\n", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			scan := scanUnmanagedSource(t, c.head+body)
+			for _, name := range []string{"ChatService", "BillingService"} {
+				if got := scan.ServiceUnmanaged(name); got != c.want[name] {
+					t.Errorf("%s unmanaged = %v, want %v", name, got, c.want[name])
+				}
+			}
+		})
+	}
+
+	t.Run("the attached form still works beside a header marker", func(t *testing.T) {
+		scan := scanUnmanagedSource(t, "// forge:unmanaged ChatService\nsyntax = \"proto3\";\npackage app.v1;\n\n// forge:unmanaged\nservice BillingService { rpc ListInvoices(Req) returns (Resp); }\nservice ChatService { rpc ListChats(Req) returns (Resp); }\n")
+		if !scan.ServiceUnmanaged("BillingService") || !scan.ServiceUnmanaged("ChatService") {
+			t.Errorf("services = %+v, want both unmanaged", scan.Services)
+		}
+	})
+
+	t.Run("the ledger keeps a marker that names nothing declared", func(t *testing.T) {
+		scan := scanUnmanagedSource(t, "// forge:unmanaged RouterService\nsyntax = \"proto3\";\npackage app.v1;\n"+body)
+		if len(scan.HeaderUnmanaged) != 1 || scan.HeaderUnmanaged[0].Service != "RouterService" || scan.HeaderUnmanaged[0].Site.Line != 1 {
+			t.Errorf("HeaderUnmanaged = %+v, want one RouterService marker at line 1", scan.HeaderUnmanaged)
+		}
+		if scan.ServiceUnmanaged("ChatService") || scan.ServiceUnmanaged("BillingService") {
+			t.Error("a marker naming another service must not mark these")
+		}
+	})
+}
+
+func TestHeaderUnmanagedMarkers(t *testing.T) {
+	cases := []struct {
+		comment string
+		want    []string
+	}{
+		{" forge:unmanaged ChatService — why\n", []string{"ChatService"}},
+		{"// forge:unmanaged ChatService", []string{"ChatService"}},
+		{" forge:unmanaged\n", []string{""}},
+		{" forge:unmanaged chat\n", []string{""}},
+		{" forge:unmanaged-ish ChatService\n", nil},
+		{" mentions forge:unmanaged ChatService mid-line\n", nil},
+		{" forge:unmanaged A\n forge:unmanaged B\n", []string{"A", "B"}},
+	}
+	for _, c := range cases {
+		got := HeaderUnmanagedMarkers(c.comment)
+		if len(got) != len(c.want) {
+			t.Errorf("HeaderUnmanagedMarkers(%q) = %q, want %q", c.comment, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("HeaderUnmanagedMarkers(%q) = %q, want %q", c.comment, got, c.want)
+			}
+		}
+	}
+}

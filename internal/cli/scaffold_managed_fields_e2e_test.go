@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldMarkedEntityDeclaresManagedFields is the end-to-end gate
+// TestE2ENightlyScaffoldMarkedEntityDeclaresManagedFields is the end-to-end gate
 // for the managed fields on a hand-authored `// forge:entity` message.
 //
 // The managed fields used to exist by CONVENTION: the message declared no
@@ -29,7 +29,7 @@ import (
 //     wire-breaking change, a worse bug than the one being fixed);
 //   - a message that already declares them is a clean no-op — no
 //     duplicate declaration, no retyping.
-func TestE2EScaffoldMarkedEntityDeclaresManagedFields(t *testing.T) {
+func TestE2ENightlyScaffoldMarkedEntityDeclaresManagedFields(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

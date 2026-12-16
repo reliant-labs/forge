@@ -387,6 +387,57 @@ func addFrontendSourceArtifactsWith(ctx context.Context, resolver pinResolver, e
 	return nil
 }
 
+// fromCommitWorkloads are the env's forge.OnExternal workloads a platform
+// builds from git (OnExternal.from_commit), sorted.
+func fromCommitWorkloads(entities *KCLEntities) []string {
+	if entities == nil {
+		return nil
+	}
+	var out []string
+	for _, w := range entities.Workloads {
+		if w.OnRuntime(RuntimeExternal) && w.Runtime.External != nil && w.Runtime.External.FromCommit {
+			out = append(out, w.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// addExternalCommitArtifacts pins, for every workload a platform builds from
+// git (OnExternal.from_commit), the commit this release is cut from: a git
+// artifact keyed by the workload's name, like a source-pinned frontend's. The
+// platform ships that commit, so it is what the release must name; a tree
+// with uncommitted changes is no commit's and is refused, as is one with no
+// remote the platform could have built from.
+func addExternalCommitArtifacts(ctx context.Context, projectDir string, entities *KCLEntities, out map[string]release.Artifact) error {
+	names := fromCommitWorkloads(entities)
+	if len(names) == 0 {
+		return nil
+	}
+	p := captureBuildProvenance(ctx, projectDir)
+	what := strings.Join(names, ", ")
+	switch {
+	case p.Commit == "":
+		return fmt.Errorf("%s deploy(s) the commit a release is cut from (OnExternal.from_commit), and %s is not a git checkout", what, projectDir)
+	case p.Dirty:
+		return fmt.Errorf("%s deploy(s) the commit a release is cut from (OnExternal.from_commit), and this checkout has uncommitted changes, which are no commit's: commit (and push) them, then cut the release", what)
+	case p.Repo == "":
+		return fmt.Errorf("%s deploy(s) the commit a release is cut from (OnExternal.from_commit), and this checkout has no remote the platform could build it from", what)
+	}
+	ref := p.Branch
+	if ref == "" {
+		ref = p.Commit
+	}
+	for _, name := range names {
+		if a, ok := out[name]; ok && a.Kind != release.KindGit {
+			return fmt.Errorf("workload %s: the release already names an artifact %q (%s); a from_commit workload's commit pin is keyed by its name", name, name, a.Kind)
+		}
+		out[name] = release.Artifact{Kind: release.KindGit, Mode: release.ModeSource,
+			Source: &release.Source{Repo: p.Repo, Ref: ref, Commit: p.Commit}}
+	}
+	return nil
+}
+
 // checkReleaseCoversEnv fails the cut when the env DECLARES an artifact the
 // ledger does not contain.
 //
@@ -566,6 +617,11 @@ func releaseCoverageGaps(entities *KCLEntities, artifacts map[string]release.Art
 		}
 		if _, ok := artifacts[fe.Name]; !ok {
 			missing = append(missing, fmt.Sprintf("%s (frontend)", fe.Name))
+		}
+	}
+	for _, name := range fromCommitWorkloads(entities) {
+		if a, ok := artifacts[name]; !ok || a.Kind != release.KindGit {
+			missing = append(missing, fmt.Sprintf("%s (commit pin: OnExternal.from_commit)", name))
 		}
 	}
 	sort.Strings(missing)

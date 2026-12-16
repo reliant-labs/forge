@@ -10,7 +10,7 @@ import (
 
 // A real generate must collect package-level query signatures over the ORM
 // it just wrote, without publishing a locally shadowed predeclared type.
-func TestE2EORMExtStoreGeneratesAndBuilds(t *testing.T) {
+func TestE2ENightlyORMExtStoreGeneratesAndBuilds(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

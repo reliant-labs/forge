@@ -18,7 +18,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/pgtest"
 )
 
-// TestE2ECmdAsCodeSubcommands drives the cmd-as-code surface end to end
+// TestE2ENightlyCmdAsCodeSubcommands drives the cmd-as-code surface end to end
 // on a real scaffold:
 //
 //  1. A new project composes with the composition graph, so it has NO
@@ -28,7 +28,7 @@ import (
 //  2. Commands in the owned usercmd package show up on the root command,
 //     survive regeneration, and can compile even while the graph cannot.
 //  3. `forge project audit --json` reports no phantom service.
-func TestE2ECmdAsCodeSubcommands(t *testing.T) {
+func TestE2ENightlyCmdAsCodeSubcommands(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

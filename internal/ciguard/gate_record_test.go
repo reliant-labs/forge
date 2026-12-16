@@ -167,21 +167,20 @@ func TestGateRecordsTheLintStagesLanesInOneRun(t *testing.T) {
 	}
 }
 
-// In the test stage a lane its script does not record (e2e, guards, scaffold,
+// In the test stage a lane its script does not record (e2e, guards,
 // the coverage judgment) is recorded into its own run as lane <lane>; the
-// shards record themselves, so they are never wrapped twice. The record's own
-// line does not turn the scaffold's missing-tool exit (UNPROVEN) into a FAIL.
+// shards record themselves, so they are never wrapped twice.
 func TestGateRecordsTheTestStagesUnrecordedLanes(t *testing.T) {
 	root := gateFixture(t)
 	prepareGate(t, root)
 	fixtureFile(t, root, "scripts/ci-forge.sh", gateRecorderStub)
-	code, out := runGateFixture(t, root, "gate.sh", "GATE_THREADS=off", "GATE_LANES=e2e,guards,unit,scaffold", "SCAFFOLD_RESULT=host")
+	code, out := runGateFixture(t, root, "gate.sh", "GATE_THREADS=off", "GATE_LANES=e2e,guards,unit")
 	// A partial selection cannot pass (NOT RUN lanes).
 	if code != 2 {
 		t.Fatalf("exit %d, want 2: %s", code, out)
 	}
 	results, _ := gateTable(t, out)
-	for lane, want := range map[string]string{"e2e": "PASS", "guards": "PASS", "unit-1": "PASS", "unit-2": "PASS", "coverage": "PASS", "scaffold": "UNPROVEN"} {
+	for lane, want := range map[string]string{"e2e": "PASS", "guards": "PASS", "unit-1": "PASS", "unit-2": "PASS", "coverage": "PASS"} {
 		if results[lane] != want {
 			t.Errorf("lane %s: %s, want %s: %s", lane, results[lane], want, out)
 		}
@@ -196,7 +195,7 @@ func TestGateRecordsTheTestStagesUnrecordedLanes(t *testing.T) {
 		}
 		recorded[m[2]] = true
 	}
-	for lane, want := range map[string]bool{"e2e": true, "guards": true, "scaffold": true, "coverage": true, "unit-1": false, "unit-2": false} {
+	for lane, want := range map[string]bool{"e2e": true, "guards": true, "coverage": true, "unit-1": false, "unit-2": false} {
 		if recorded[lane] != want {
 			t.Errorf("lane %s recorded by the gate: %v, want %v", lane, recorded[lane], want)
 		}

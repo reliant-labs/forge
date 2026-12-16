@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldConfigNaming verifies that the generated config struct
+// TestE2ENightlyScaffoldConfigNaming verifies that the generated config struct
 // field names match what the templates reference. This is a regression test
 // for the DatabaseURL vs DatabaseUrl naming mismatch.
-func TestE2EScaffoldConfigNaming(t *testing.T) {
+func TestE2ENightlyScaffoldConfigNaming(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -72,10 +72,10 @@ func TestE2EScaffoldConfigNaming(t *testing.T) {
 	runCmd(t, projectDir, "go", "build", "./...")
 }
 
-// TestE2EScaffoldNoConflictingProtos verifies that `forge project new` does not
+// TestE2ENightlyScaffoldNoConflictingProtos verifies that `forge project new` does not
 // scaffold both proto/forge/v1/forge.proto AND proto/forge/options/v1/*.proto,
 // which would produce conflicting extension tag numbers and break buf generate.
-func TestE2EScaffoldNoConflictingProtos(t *testing.T) {
+func TestE2ENightlyScaffoldNoConflictingProtos(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

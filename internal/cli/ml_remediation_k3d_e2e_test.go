@@ -20,6 +20,13 @@ import (
 // jobsetManifests is JobSet's release manifest, applied server-side.
 const jobsetManifests = "https://github.com/kubernetes-sigs/jobset/releases/download/v0.13.0/manifests.yaml"
 
+// jobsetK3sImage is the k3s every cluster that applies jobsetManifests runs, pinned rather than
+// k3d's default: JobSet v0.13.0's CRD has a CEL rule on templates' metadata.namespace that
+// k3s v1.31's API server rejects ("undefined field 'namespace'"), and v1.31.5 is k3d v5.8.3's
+// default, the k3d GitHub's runners install. Every nightly since these tests landed
+// (forge#3474, 2026-12-09) failed there on that CRD.
+const jobsetK3sImage = "rancher/k3s:v1.35.5-k3s1"
+
 // TestE2EMLRemediationPlanAgainstFakeGPUs runs the built forge binary's
 // `forge ml remediation plan --context <k3d> --json` against a REAL k3d
 // cluster of two fake-GPU nodes (run-ai/fake-gpu-operator, as
@@ -80,7 +87,7 @@ func TestE2EMLRemediationPlanAgainstFakeGPUs(t *testing.T) {
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
-		"--servers", "1", "--agents", "1", "--no-lb",
+		"--servers", "1", "--agents", "1", "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",

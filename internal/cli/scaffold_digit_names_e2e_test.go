@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// TestE2EDigitNamedServicesAndEntitiesBuild scaffolds services and entities
+// TestE2ENightlyDigitNamedServicesAndEntitiesBuild scaffolds services and entities
 // whose names protoc-gen-go, protoc-gen-connect-go and protoc-gen-es re-case
 // — a lowercase letter after a digit, an underscore before one, a leading
 // acronym — and requires the whole project to build, vet, pass its own
@@ -38,7 +38,7 @@ import (
 //
 // node/npm are required via requireTool (skip on a laptop, FAIL in CI) for
 // the frontend half, mirroring TestE2EScaffoldFrontendBuilds.
-func TestE2EDigitNamedServicesAndEntitiesBuild(t *testing.T) {
+func TestE2ENightlyDigitNamedServicesAndEntitiesBuild(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "node", "npm")
 	forgeBin := buildforgeBinary(t)

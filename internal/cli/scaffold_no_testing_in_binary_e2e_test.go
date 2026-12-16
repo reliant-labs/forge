@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestE2ETestingPackageNotLinkedIntoBinary is an ARCHITECTURAL GATE, not a
+// TestE2ENightlyTestingPackageNotLinkedIntoBinary is an ARCHITECTURAL GATE, not a
 // feature test: package `testing` must never appear in the dependency graph
 // of a scaffolded project's production binary.
 //
@@ -43,7 +43,7 @@ import (
 //
 // This shells out to the Go toolchain, so it follows the corpus convention of
 // skipping under -short (see reliant.md "Testing tiers").
-func TestE2ETestingPackageNotLinkedIntoBinary(t *testing.T) {
+func TestE2ENightlyTestingPackageNotLinkedIntoBinary(t *testing.T) {
 	if testing.Short() {
 		t.Skip("shells out to `go list -deps` over a real scaffolded project")
 	}

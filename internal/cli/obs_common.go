@@ -74,6 +74,10 @@ type obsDeps struct {
 	// (checkoutRunbooks); the hosted MCP tools have no checkout, so hosted
 	// pages only.
 	Runbooks runbookResolver
+	// Serving checks whether an env serves a judged release
+	// (obs_check_serving.go). nil skips the check: the hosted MCP tools have
+	// no ledger to read.
+	Serving servingCheckFunc
 }
 
 // obsDepsFunc builds a verb's deps from its command. defaultObsDeps is the
@@ -125,6 +129,7 @@ func defaultObsDeps(cmd *cobra.Command) obsDeps {
 		InstanceRecords: machineInstanceRecords,
 		Release:         liveReleaseAt,
 		ReleaseModels:   releaseModelsOf,
+		Serving:         checkServing,
 		Now:             time.Now,
 		Stdout:          cmd.OutOrStdout(),
 		Stderr:          cmd.ErrOrStderr(),
@@ -154,6 +159,10 @@ func overrideObsDeps(d *obsDeps, o *obsDeps) {
 	if o.ReleaseModels != nil {
 		d.ReleaseModels = o.ReleaseModels
 	}
+	// Unlike the rest, the serving check is the override's even when it is
+	// nil: it reads this checkout's ledger and the network, so a test that
+	// does not state one runs none.
+	d.Serving = o.Serving
 	if o.HostedDev != nil {
 		d.HostedDev = o.HostedDev
 	}

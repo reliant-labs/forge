@@ -16,12 +16,40 @@ inherited environment (set it in CI, never in `env`, which is literal KCL).
 The image must be in a registry Fly can pull: the workload's `image`
 registry, with its credentials, or registry.fly.io.
 
-No `status` is set: add one that prints the digest the app's machines run,
-{"digest": "sha256:..."}, to let `forge env verify` prove parity
-(`deploy/external` has the recipe).
+`status` reads the app's machines (`fly machines list --json`) and prints the
+digest they run, {"digest": "sha256:...", "health": "healthy"}, so `forge env
+verify` proves parity and `forge env deploy` confirms the digest after the
+deploy. Machines running different digests (a deploy in progress, or one that
+stopped halfway) print no digest and health "degraded"; an app with no
+machines prints health "absent". A stopped machine counts: Fly's auto-stop
+stops idle ones. It needs Python 3 on the runner; set `status = None` to opt
+out. The JSON shape is fly-go's Machine (`image_ref.digest`, `state`).
 """
 import regex
 import forge
+
+# _STATUS prints the digest a Fly app's machines run as a forge.OnExternal
+# status document. argv: <app>.
+_STATUS = r"""
+import json, subprocess, sys
+out = subprocess.run(["fly", "machines", "list", "--app", sys.argv[1], "--json"],
+                     stdout=subprocess.PIPE, check=True).stdout
+machines = [m for m in json.loads(out or b"[]") or []
+            if m.get("state") not in ("destroyed", "destroying")]
+digests = set()
+for m in machines:
+    d = (m.get("image_ref") or {}).get("digest") or ""
+    if d and not d.startswith("sha256:"):
+        d = "sha256:" + d
+    digests.add(d)
+if not machines:
+    print(json.dumps({"health": "absent"}))
+elif len(digests) == 1 and "" not in digests:
+    print(json.dumps({"digest": digests.pop(), "health": "healthy"}))
+else:
+    print("fly: the app's machines run %d different images" % len(digests), file=sys.stderr)
+    print(json.dumps({"health": "degraded"}))
+"""
 
 schema App(forge.OnExternal):
     """Deploys the release's image to a Fly.io app with `fly deploy --image`."""
@@ -37,6 +65,7 @@ schema App(forge.OnExternal):
     deploy = ["fly", "deploy", "--app", app, "--image", "$FORGE_IMAGE"] \
         + (["--config", config] if config else []) \
         + (["--strategy", strategy] if strategy else [])
+    status = ["python3", "-c", _STATUS, app]
 
     check:
         regex.match(app, r"^[a-z0-9][a-z0-9-]*$"), \

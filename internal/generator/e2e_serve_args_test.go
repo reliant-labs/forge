@@ -17,7 +17,7 @@ import (
 // service argument (it mounts all of them). Every scaffolded e2e suite
 // therefore failed to start its service (houndersclub PR #8). The argv now
 // comes from codegen.CmdServiceCommand — the function that names the cobra
-// command — so the two cannot drift. TestE2EScaffoldE2EHarnessCommand (e2e
+// command — so the two cannot drift. TestE2ENightlyScaffoldE2EHarnessCommand (e2e
 // tag) runs that argv against a real scaffold's binary.
 //
 // That holds for a legacy Components project only. A project composed by the

@@ -330,8 +330,8 @@ func TestHostedWaitTimesApplyThenReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	spans := rec.Spans()
-	if len(spans) != 2 || spans[0].Name != "platform-apply" || spans[1].Name != "readiness" {
-		t.Fatalf("spans = %+v, want platform-apply then readiness", spans)
+	if len(spans) != 3 || spans[0].Name != "publish" || spans[1].Name != "platform-apply" || spans[2].Name != "readiness" {
+		t.Fatalf("spans = %+v, want publish, platform-apply then readiness", spans)
 	}
 	for _, s := range spans {
 		if !s.Ended || s.Err != nil {

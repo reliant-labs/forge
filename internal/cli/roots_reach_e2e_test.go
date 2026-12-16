@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EResolutionIsScopedToWhatARootReaches pins reach-scoped resolution
+// TestE2ENightlyResolutionIsScopedToWhatARootReaches pins reach-scoped resolution
 // (composition_graph_reach.go) on a real scaffold, the state a big project is
 // in while it declares its roots one at a time:
 //
@@ -22,7 +22,7 @@ import (
 //   - a Deps field nothing fills on a node a root DOES reach (the api
 //     service, under the server root's listener) still fails generate,
 //     naming that field and not reaper's.
-func TestE2EResolutionIsScopedToWhatARootReaches(t *testing.T) {
+func TestE2ENightlyResolutionIsScopedToWhatARootReaches(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

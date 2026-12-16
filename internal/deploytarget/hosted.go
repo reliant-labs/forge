@@ -1904,7 +1904,7 @@ func (p HostedProvider) client() (HostedCaller, error) {
 }
 
 // Deploy runs the fixed order in the file header.
-func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
+func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) (err error) {
 	plan, err := planHosted(group)
 	if err != nil {
 		return err
@@ -1920,6 +1920,12 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 		}
 		return nil
 	}
+	// The publish (the environment ensured, the bundle recorded, the
+	// workloads published) is its own span, so a deploy record says how
+	// long it took before the platform-apply wait began: ~20-30s that no
+	// span covered.
+	_, publish := phasehook.Start(ctx, "publish")
+	defer func() { publish.End(err) }()
 	c, err := p.client()
 	if err != nil {
 		return err
@@ -2022,6 +2028,7 @@ func (p HostedProvider) Deploy(ctx context.Context, group ServiceGroup) error {
 		promotionID = group.Hosted.PromotionID
 	}
 	p.reportNotWaited(plan)
+	publish.End(nil)
 	return p.wait(ctx, c, group.Env, envID, promotionID, bundleDigest, observedItems(plan))
 }
 

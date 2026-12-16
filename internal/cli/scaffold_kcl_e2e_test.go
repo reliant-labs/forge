@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldKCLRendersDevManifest runs `kcl run` against the
+// TestE2ENightlyScaffoldKCLRendersDevManifest runs `kcl run` against the
 // generated project's dev environment with a distinctive image_tag
 // value and checks the render succeeds against the vendored module.
 //
@@ -28,7 +28,7 @@ import (
 // kcl is required via requireTool: a maintainer without the binary gets a
 // named skip, and CI — which installs kcl in e2e-suite.yml — gets a hard
 // failure if that install ever stops working.
-func TestE2EScaffoldKCLRendersDevManifest(t *testing.T) {
+func TestE2ENightlyScaffoldKCLRendersDevManifest(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "kcl")
 

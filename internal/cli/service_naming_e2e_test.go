@@ -45,7 +45,7 @@ func TestE2EEquivalentServiceNamingGeneratedLint(t *testing.T) {
 
 // A service whose name merely starts with an initialism ("identity" starts
 // with "id") must scaffold as IdentityService, generate and build.
-func TestE2EInitialismPrefixServiceName(t *testing.T) {
+func TestE2ENightlyInitialismPrefixServiceName(t *testing.T) {
 	t.Parallel()
 	bin := buildforgeBinary(t)
 	dir := t.TempDir()

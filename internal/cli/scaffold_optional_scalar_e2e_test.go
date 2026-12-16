@@ -11,7 +11,7 @@ import (
 	"github.com/reliant-labs/forge/internal/migrationver"
 )
 
-// TestE2EOptionalScalarEntityBirthAndConversion is the acceptance gate
+// TestE2ENightlyOptionalScalarEntityBirthAndConversion is the acceptance gate
 // for proto3 `optional` scalars on entities, end to end — the db
 // skill's contract "optional maps to a nullable column" must hold at
 // BOTH ends of the vertical:
@@ -34,7 +34,7 @@ import (
 // already worked; regression pin), and a `repeated string` (TEXT[]).
 // Runs the REAL pipeline (buf compile + embedded postgres shadow-apply)
 // and requires generate x2, build, vet all green and idempotent.
-func TestE2EOptionalScalarEntityBirthAndConversion(t *testing.T) {
+func TestE2ENightlyOptionalScalarEntityBirthAndConversion(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

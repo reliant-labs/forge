@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldReadOnlySurvivesInlineOptions pins the `// forge:read-only`
+// TestE2ENightlyScaffoldReadOnlySurvivesInlineOptions pins the `// forge:read-only`
 // marker against the shape that used to defeat it: a field line that also
 // carries an inline `[...]` options bracket.
 //
@@ -26,7 +26,7 @@ import (
 // The three spellings below are the ones a real proto mixes: bare, bracketed,
 // and bracketed with a MULTI-LINE braced value whose `];` lands on a later
 // physical line than the field name.
-func TestE2EScaffoldReadOnlySurvivesInlineOptions(t *testing.T) {
+func TestE2ENightlyScaffoldReadOnlySurvivesInlineOptions(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -24,6 +24,16 @@ type SBOMRef struct {
 	Referrer  string `json:"referrer,omitempty"`  // repo@sha256:… of the referrer manifest, when attached
 	Status    string `json:"status,omitempty"`    // ok | unavailable | not_applicable
 	Reason    string `json:"reason,omitempty"`
+	// Coverage names what the described subject holds that the SBOM does
+	// not list, so its packages are in no scan: Deno source importing
+	// npm:/jsr:/https specifiers that no deno.lock pins (syft reads
+	// manifests and lockfiles, and those imports are in neither). An SBOM
+	// with a coverage note is still an SBOM (Status ok); a reader of its
+	// findings says the scan is incomplete. Evidence, like the rest of the
+	// ref: a reader that predates the field drops it (lenient decode), and
+	// no strict reader ever sees an SBOM (Release.WithoutSBOMs). A string,
+	// not a list, so SBOMRef stays comparable.
+	Coverage string `json:"coverage,omitempty"`
 }
 
 // SBOMRef.Source values: what the SBOM was generated from.

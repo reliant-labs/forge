@@ -85,11 +85,6 @@ func (p *run) activateEmail(ctx context.Context, id, name string) error {
 func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error {
 	want := p.spec.EmailHTTP
 	var cur *emailProviderObj
-	for i := range all {
-		if all[i].Description == mailDescription && all[i].HTTP != nil {
-			cur = &all[i]
-		}
-	}
 	stored, err := p.o.Keys.Load(ctx, KeyMailSigning)
 	if err != nil {
 		return objErr("mail provider", want.Endpoint, fmt.Errorf("read the stored signing key: %w", err))
@@ -100,17 +95,32 @@ func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error
 	if err != nil {
 		return objErr("mail provider", want.Endpoint, fmt.Errorf("read the pending provider: %w", err))
 	}
+	missingID := ""
 	if len(pending) > 0 && !p.dry() {
-		if err := p.activateEmail(ctx, string(pending), want.Endpoint); err != nil {
+		err := p.activateEmail(ctx, string(pending), want.Endpoint)
+		switch {
+		case isNotFound(err):
+			// Only the write side can confirm deletion: search invisibility
+			// alone may just be projection lag. Ignore a stale search entry too.
+			missingID = string(pending)
+		case err != nil:
 			return err
+		default:
+			provider, err := p.awaitEmailProvider(ctx, string(pending))
+			if err != nil {
+				return err
+			}
+			cur = &provider
 		}
-		provider, err := p.awaitEmailProvider(ctx, string(pending))
-		if err != nil {
-			return err
-		}
-		cur = &provider
 		if err := p.o.Keys.Save(ctx, keyMailPending, nil); err != nil {
 			return objErr("mail provider", want.Endpoint, fmt.Errorf("clear the pending provider: %w", err))
+		}
+	}
+	if cur == nil {
+		for i := range all {
+			if all[i].ID != missingID && all[i].Description == mailDescription && all[i].HTTP != nil {
+				cur = &all[i]
+			}
 		}
 	}
 	if cur == nil {

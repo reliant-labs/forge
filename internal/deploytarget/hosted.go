@@ -670,6 +670,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, d
 	if err := reader.CheckIdentities(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// Mobile apps a hosted identity signs in, sent to a control plane that
+	// does not converge them, would read as satisfied and sign nobody in:
+	// refused, never stripped.
+	if err := reader.CheckIdentityClientApps(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	if err := reader.CheckScopedVulnExemptions(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}

@@ -854,6 +854,9 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckIdentities(shape); err != nil {
 		return err
 	}
+	if err := r.CheckIdentityClientApps(shape); err != nil {
+		return err
+	}
 	if err := r.CheckAnalyticsPrivacy(shape); err != nil {
 		return err
 	}

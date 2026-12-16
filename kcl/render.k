@@ -3247,8 +3247,10 @@ _render_observability = lambda b: Bundle -> any {
 # itself, not by default: a check the source cannot answer holds the verdict
 # only when fail_on names it (selfhosted-metrics decision 4). The read's own
 # `fail_on_explicit`, when declared, is that list (warn_on still takes codes
-# out); otherwise it is derived, since the shape's fail_on cannot tell a
-# declared list from the default: one equal to the default names nothing.
+# out). Otherwise it is the declared release_health's fail_on: the Bundle
+# refuses a read beside a release_health whose fail_on equals the default
+# without `fail_on_explicit`, the one case KCL cannot tell apart. No
+# release_health names nothing.
 _render_obs_read = lambda r: ObservabilityRead, h: any -> any {
     _p = r.prometheus
     {
@@ -3264,7 +3266,7 @@ _render_obs_read = lambda r: ObservabilityRead, h: any -> any {
                 "labels": {"service": _p.labels.service, "version": _p.labels.version}
                 "judge_by": _p.judge_by
             }
-        "fail_on_explicit": sorted([c for c in r.fail_on_explicit if not h or c not in h.warn_on]) if r.fail_on_explicit not in [None, Undefined] else (sorted([c for c in h.fail_on if c not in h.warn_on]) if h and sorted(h.fail_on) != sorted(ReleaseHealth {}.fail_on) else [])
+        "fail_on_explicit": sorted([c for c in r.fail_on_explicit if not h or c not in h.warn_on]) if r.fail_on_explicit not in [None, Undefined] else (sorted([c for c in h.fail_on if c not in h.warn_on]) if h else [])
     }
 }
 

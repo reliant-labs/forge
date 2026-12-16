@@ -8,8 +8,9 @@ queries directly (selfhosted-metrics.md, slice 2).
   2. the labels default to the OTel exporter's service_name / service_version
      and judge_by to "version";
   3. fail_on_explicit is the env's release_health.fail_on when it declares
-     its own, and empty when fail_on is the default (decision 4); a read's
-     own fail_on_explicit names a restated default list explicitly;
+     its own, and empty with no release_health (decision 4); a read's own
+     fail_on_explicit names a restated default list explicitly, and [] says
+     a release_health left fail_on at the default;
   4. beside a control_plane that keeps only the ledger, read is allowed
      (decision 6);
   5. an env that declares no read renders no `read` key.
@@ -63,6 +64,19 @@ _restated = forge.render(forge.Bundle {
     workloads = [_api]
 })
 
+_window_only = forge.render(forge.Bundle {
+    project = "demo"
+    env = "staging"
+    observability = forge.Observability {
+        read = forge.ObservabilityRead {
+            prometheus = forge.PrometheusRead {url = "http://localhost:9090"}
+            fail_on_explicit = []
+        }
+    }
+    release_health = forge.ReleaseHealth {window = "30m"}
+    workloads = [_api]
+})
+
 _none = forge.render(forge.Bundle {
     project = "demo"
     env = "staging"
@@ -86,4 +100,5 @@ assert_default_no_credential = "token_env" not in _d and "tenant" not in _d and 
 assert_default_fail_on_explicit = _defaults.observability.read.fail_on_explicit == []
 assert_restated_fail_on_explicit = _restated.observability.read.fail_on_explicit == sorted([c for c in forge.ReleaseHealth {}.fail_on if c != "browser_page_load"])
 
+assert_window_only_fail_on_explicit = _window_only.observability.read.fail_on_explicit == []
 assert_no_read_key = "read" not in _none.observability

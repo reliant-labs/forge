@@ -8804,11 +8804,12 @@ schema ObservabilityRead:
 
     A check the source cannot answer holds the verdict (inconclusive) only
     when the env names it in `release_health.fail_on` itself. A
-    `release_health.fail_on` that differs from the default is read as named;
-    one equal to the default cannot be told from the default here, so an env
-    that restates the default list on purpose says so with
-    `fail_on_explicit` (codes `release_health.fail_on` does not name hold
-    nothing):
+    `release_health.fail_on` that differs from the default is read as named.
+    One equal to the default cannot be told from the default here, so a
+    Bundle declaring `release_health` with the default `fail_on` beside a
+    `read` is refused until `fail_on_explicit` says which codes it named (the
+    whole list, or `[]` when `fail_on` was left at the default; codes
+    `release_health.fail_on` does not name hold nothing):
 
         read = forge.ObservabilityRead {
             prometheus = forge.PrometheusRead {url = "https://prometheus.internal.example.com"}
@@ -11549,6 +11550,13 @@ schema Bundle:
         # answer for the same env (selfhosted-metrics decision 6).
         not (observability and observability.read) or not _hosted_names(workloads, databases + buckets + key_value_stores + emails, frontends), \
             "Observability.read is declared, but ${_hosted_names(workloads, databases + buckets + key_value_stores + emails, frontends)} run on forge.OnHosted, whose telemetry the control plane stores and reads: `forge obs check` reads a hosted env through its control plane. Drop read"
+        # FAIL_ON'S PROVENANCE. A check the read source cannot answer holds the
+        # verdict only when the env named it in release_health.fail_on, and KCL
+        # cannot tell a fail_on written out as the default list from one left
+        # at the default. With a read source that case is refused until the
+        # env says which it meant (selfhosted-metrics decision 4).
+        not (observability and observability.read and release_health and observability.read.fail_on_explicit in [None, Undefined] and sorted(release_health.fail_on) == sorted(ReleaseHealth {}.fail_on)), \
+            "release_health.fail_on is the default list and Observability.read is declared: KCL cannot tell a list you wrote out from the default, and a check the read source cannot answer (new_issue, regressed_issue) holds the verdict only when you named it. Set read.fail_on_explicit to the codes you named (the list you wrote, or [] when you did not set fail_on)"
         # A database binds a runtime, or lands on the env's cluster_target.
         all db in databases { _db_runtime(db) or cluster_target or any w in workloads { w.runtime and w.runtime.type == "cluster" } }, \
             "ManagedDatabase ${[db.name for db in databases if not _db_runtime(db)]} binds no runtime: set `runtime = forge.OnCluster {target = ...}` or `forge.OnHosted {}` on it (a database runs on a cluster or on the control plane, never on a host)"

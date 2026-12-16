@@ -1118,6 +1118,7 @@ func runUp(ctx context.Context, opts upOptions) (err error) { //nolint:funlen,go
 	if err != nil {
 		return err
 	}
+	describeDeviceHandoffBase(os.Stdout, entities, applyDeviceHandoffBase(entities, opts.targets, deviceHost))
 	// Named same-origin APIs (Frontend.apis) are proxied by each dev server
 	// to the ports just settled, so dev URLs equal hosted ones.
 	resolveDevAPIUpstreams(entities)

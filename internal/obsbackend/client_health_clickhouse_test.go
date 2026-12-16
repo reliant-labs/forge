@@ -33,9 +33,81 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	for _, x := range got.Builds {
 		by[x.Build] = x
 	}
-	// A record without app.build is of the build its service.version names.
-	if len(got.Builds) != 4 || got.Builds[3].Build != "410" {
-		t.Fatalf("builds = %+v, want 412, 411, 1.3.9 and, last, MetricKit's 410", got.Builds)
+	// Newest first (obsquery.CompareClientBuilds): version then build as
+	// numbers, whenever each was first seen. 411 and 1.3.9 are still in use
+	// beside 412, their first records in the range came after 412's, and
+	// 411's first retained record (its original sightings expired) is a day
+	// later than 412's. MetricKit-only 10 (version 2.0) is after 9. The
+	// unnumbered dev builds come last, the one first seen later first.
+	// React Native binary 300's over-the-air updates are newer than it, the
+	// one first seen later first (otaB's id begins with digits).
+	var order []string
+	for _, x := range got.Builds {
+		order = append(order, x.Build)
+	}
+	if want := []string{"10", "9", "412", "411", "1.3.9", "410", "300." + otaA, "300." + otaB, "300", "dev-a1", "dev-z9"}; strings.Join(order, " ") != strings.Join(want, " ") {
+		t.Fatalf("order = %v, want %v\n%+v", order, want, got.Builds)
+	}
+	// Another app whose telemetry names service.version 1.4.0+<build>, and
+	// MetricKit 1.4.0: 413 (MetricKit-only until its sessions at the end of
+	// the range) is newer than session build 412,
+	// and session build 414 (app.build unset) newer than both; each
+	// statement orders its own rows so, and limits keep the newest.
+	mixed, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios2"})
+	if err != nil || len(mixed.Builds) != 3 || mixed.Builds[0].Build != "1.4.0+414" || mixed.Builds[1].Build != "413" || mixed.Builds[2].Build != "412" {
+		t.Errorf("ios2 = %+v (%v), want 1.4.0+414, 413, 412", mixed.Builds, err)
+	}
+	// The sessions statement orders the two version spellings the same way.
+	ios2 := n
+	ios2.Services = []string{"ios2"}
+	raw, err := l.Query(context.Background(), obsbackend.QueryRequest{Narrow: ios2, SQL: obsquery.ClientBuildsSQL(), Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawOrder []string
+	for _, r := range raw.Rows {
+		rawOrder = append(rawOrder, fmt.Sprint(r[0]))
+	}
+	if strings.Join(rawOrder, " ") != "1.4.0+414 413 412" {
+		t.Errorf("ios2 sessions statement order = %v, want 1.4.0+414 413 412", rawOrder)
+	}
+	withoutLatest := n
+	withoutLatest.Range.To = now.Add(-28 * time.Minute) // before 1.4.0+414
+	one, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: withoutLatest, App: "ios2", Limit: 1})
+	if err != nil || len(one.Builds) != 1 || one.Builds[0].Build != "413" {
+		t.Errorf("ios2 limit 1 = %+v (%v), want 413", one.Builds, err)
+	}
+	two, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios2", Limit: 2})
+	if err != nil || len(two.Builds) != 2 || two.Builds[0].Build != "1.4.0+414" || two.Builds[1].Build != "413" {
+		t.Errorf("ios2 limit 2 = %+v (%v), want 1.4.0+414 and 413", two.Builds, err)
+	}
+	// The statements order their rows the same way, so a limit keeps the
+	// newest builds: each statement's own rows, before any merge.
+	scoped := n
+	scoped.Services = []string{"ios"}
+	for sql, want := range map[string][]string{
+		obsquery.ClientBuildsSQL(): {"412", "411", "1.3.9", "300." + otaA, "300." + otaB, "300", "dev-a1", "dev-z9"},
+		obsquery.ClientExitsSQL():  {"10", "9", "412", "410"},
+	} {
+		res, err := l.Query(context.Background(), obsbackend.QueryRequest{Narrow: scoped, SQL: sql, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []string
+		for _, r := range res.Rows {
+			rows = append(rows, fmt.Sprint(r[0]))
+		}
+		if strings.Join(rows, " ") != strings.Join(want, " ") {
+			t.Errorf("statement order = %v, want %v", rows, want)
+		}
+	}
+	top, err := obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios", Limit: 2})
+	if err != nil || len(top.Builds) != 2 || top.Builds[0].Build != "10" || top.Builds[1].Build != "9" {
+		t.Errorf("limit 2 = %+v (%v), want 10 and 9", top.Builds, err)
+	}
+	top, err = obsbackend.ClientBuilds(context.Background(), l, obsbackend.ClientBuildsRequest{Narrow: n, App: "ios", Limit: 4})
+	if err != nil || len(top.Builds) != 4 || top.Builds[2].Build != "412" || top.Builds[3].Build != "411" {
+		t.Errorf("limit 4 = %+v (%v), want 10, 9, 412 and 411", top.Builds, err)
 	}
 	b := by["412"]
 	if b.Version != "1.4.0" || b.Sessions != 4 || b.CrashedSessions != 2 || b.Users != 3 || b.CrashedUsers != 2 || b.Crashes != 3 || b.Errors != 1 {
@@ -49,20 +121,32 @@ func TestClientBuildsAgainstClickHouse(t *testing.T) {
 	if b.Exits != 200 || b.CrashExits != 3 || b.Payloads != 2 {
 		t.Errorf("MetricKit of 412 = exits %v crash %v payloads %d", b.Exits, b.CrashExits, b.Payloads)
 	}
-	if b := by["411"]; b.Sessions != 1 || b.CrashedSessions != 0 {
+	// The records before the range set when a build was first seen and
+	// count nothing else.
+	if b := by["411"]; b.Sessions != 1 || b.CrashedSessions != 0 || !b.FirstSeen.Equal(now.AddDate(0, 0, -28)) {
 		t.Errorf("build 411 = %+v", b)
 	}
-	if b := by["1.3.9"]; b.Sessions != 1 || b.Version != "1.3.9" {
+	// A record without app.build is of the build its service.version names.
+	if b := by["1.3.9"]; b.Sessions != 1 || b.Version != "1.3.9" || !b.FirstSeen.Equal(now.AddDate(0, 0, -20)) {
 		t.Errorf("build 1.3.9 = %+v", b)
 	}
-	if b := by["410"]; b.Version != "1.3.8" || b.Sessions != 0 || b.Exits != 20 || b.CrashExits != 10 {
+	if b := by["410"]; b.Version != "1.3.8" || b.Sessions != 0 || b.Exits != 20 || b.CrashExits != 10 || b.Payloads != 1 || !b.FirstSeen.Equal(now.AddDate(0, 0, -30)) {
 		t.Errorf("MetricKit-only build 410 = %+v", b)
 	}
-	// Newest first: the builds first seen later come first.
-	if got.Builds[0].Build != "1.3.9" || got.Builds[2].Build != "412" {
-		t.Errorf("order = %v %v %v", got.Builds[0].Build, got.Builds[1].Build, got.Builds[2].Build)
+	// The React Native recipe (observability/instrument/react-native):
+	// session.id on the resource only, a session-start INFO record on every
+	// launch. The healthy launch counts in the denominator; the launch whose
+	// only crash record is a FATAL JavaScript error is crashed.
+	if b := by["300"]; b.Sessions != 2 || b.CrashedSessions != 1 || b.Crashes != 1 {
+		t.Errorf("React Native build 300 = %+v, want 2 sessions, 1 crashed", b)
 	}
 }
+
+// EAS Update ids: otaA's first group is letters, otaB's all digits.
+const (
+	otaA = "a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b"
+	otaB = "12345678-9abc-4def-8012-3456789abcde"
+)
 
 // clientSeed is an iOS app's telemetry in env dev, an hour before now, with
 // records of another service and env that must stay out.
@@ -70,21 +154,39 @@ func clientSeed(now time.Time) []string {
 	at := func(i int) string {
 		return fmt.Sprintf("toDateTime64('%s', 9)", now.Add(-time.Duration(60-i)*time.Minute).Format("2006-01-02 15:04:05.000000000"))
 	}
-	res := func(svc, env, version, build string) string {
+	daysAgo := func(d int) string {
+		return fmt.Sprintf("toDateTime64('%s', 9)", now.AddDate(0, 0, -d).Format("2006-01-02 15:04:05.000000000"))
+	}
+	resAttrs := func(svc, env, version, build string) string {
 		r := fmt.Sprintf("'service.name','%s','deployment.environment.name','%s','service.version','%s'", svc, env, version)
 		if build != "" {
 			r += ",'app.build','" + build + "'"
 		}
-		return "map(" + r + ")"
+		return r
+	}
+	res := func(svc, env, version, build string) string { return "map(" + resAttrs(svc, env, version, build) + ")" }
+	logRes := func(ts, svc, resource string, sev int, event, attrs string) string {
+		return fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, SeverityNumber, ServiceName, Body, ResourceAttributes, LogAttributes, EventName)
+SELECT %s, %d, '%s', '', %s, map(%s), '%s'`, ts, sev, svc, resource, attrs, event)
 	}
 	// log: a record of the app (sev, event name, attributes).
 	log := func(i int, svc, env, version, build string, sev int, event, attrs string) string {
-		return fmt.Sprintf(`INSERT INTO otel_logs (Timestamp, SeverityNumber, ServiceName, Body, ResourceAttributes, LogAttributes, EventName)
-SELECT %s, %d, '%s', '', %s, map(%s), '%s'`, at(i), sev, svc, res(svc, env, version, build), attrs, event)
+		return logRes(at(i), svc, res(svc, env, version, build), sev, event, attrs)
+	}
+	spanAt := func(ts string, i int, svc, env, version, build, name, attrs string) string {
+		return fmt.Sprintf(`INSERT INTO otel_traces (Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes, Duration, StatusCode)
+SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, ts, i, i, name, svc, res(svc, env, version, build), attrs)
 	}
 	span := func(i int, svc, env, version, build, name, attrs string) string {
-		return fmt.Sprintf(`INSERT INTO otel_traces (Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, ResourceAttributes, SpanAttributes, Duration, StatusCode)
-SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, at(i), i, i, name, svc, res(svc, env, version, build), attrs)
+		return spanAt(at(i), i, svc, env, version, build, name, attrs)
+	}
+	// rn is a React Native launch as its recipe sends it: session.id on
+	// the resource, none on the record.
+	rnBuild := func(i int, build, session string, sev int, attrs string) string {
+		return logRes(at(i), "ios", "map("+resAttrs("ios", "dev", "0.9.0+"+build, build)+",'session.id','"+session+"')", sev, "", attrs)
+	}
+	rn := func(i int, session string, sev int, attrs string) string {
+		return rnBuild(i, "300", session, sev, attrs)
 	}
 	sess := func(id, install string) string {
 		return fmt.Sprintf("'session.id','%s','app.installation.id','%s'", id, install)
@@ -113,6 +215,41 @@ SELECT %s, 't%d', 's%d', '%s', 'Client', '%s', %s, map(%s), 1000, 'Unset'`, at(i
 			"'metrickit.metadata.app_build_version','412','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','100'"),
 		span(13, "ios", "dev", "1.4.1", "413", "MXMetricPayload",
 			"'metrickit.metadata.app_build_version','410','metrickit.latest_application_version','1.3.8','metrickit.app_exit.foreground.normal_app_exit_count','10','metrickit.app_exit.foreground.abnormal_exit_count','10'"),
+		// Before the range: when 412, 411, 1.3.9 and 410 were first seen.
+		// 412 and 411 shipped before retention began: their first retained
+		// records are 412's, then a day later the less active 411's.
+		spanAt(daysAgo(29), 24, "ios", "dev", "1.4.0", "412", "GET /v1/workouts", sess("a0", "i9")),
+		spanAt(daysAgo(28), 20, "ios", "dev", "1.3.9", "411", "GET /v1/workouts", sess("e0", "i9")),
+		spanAt(daysAgo(20), 21, "ios", "dev", "1.3.9", "", "GET /v1/workouts", sess("f0", "i9")),
+		spanAt(daysAgo(30), 22, "ios", "dev", "1.3.8", "410", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','410','metrickit.latest_application_version','1.3.8','metrickit.app_exit.foreground.abnormal_exit_count','50'"),
+		// MetricKit-only builds 9 and 10 of version 2.0, 9 first seen later.
+		span(17, "ios", "dev", "2.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','9','metrickit.latest_application_version','2.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		span(16, "ios", "dev", "2.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','10','metrickit.latest_application_version','2.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		// Unnumbered builds: dev-z9 first seen five days ago, dev-a1 now.
+		spanAt(daysAgo(5), 25, "ios", "dev", "dev", "dev-z9", "GET /v1/workouts", sess("z0", "i8")),
+		span(26, "ios", "dev", "dev", "dev-z9", "GET /v1/workouts", sess("z1", "i8")),
+		span(27, "ios", "dev", "dev", "dev-a1", "GET /v1/workouts", sess("a1", "i8")),
+		// React Native build 300: a healthy launch (session start only) and
+		// one ended by a fatal JavaScript error.
+		rn(18, "rn1", 9, "'event.name','session.start'"),
+		rn(19, "rn2", 9, "'event.name','session.start'"),
+		rn(23, "rn2", 21, "'exception.type','TypeError','error.group','mobile.js:TypeError'"),
+		// Over-the-air updates of 300, otaB first, then otaA.
+		rnBuild(28, "300."+otaB, "rn3", 9, "'event.name','session.start'"),
+		rnBuild(29, "300."+otaA, "rn4", 9, "'event.name','session.start'"),
+		// App ios2: session build 412 (service.version 1.4.0+412), a later
+		// session build 414 with no app.build, and MetricKit-only 413.
+		span(30, "ios2", "dev", "1.4.0+412", "412", "GET /v1/workouts", sess("m1", "j1")),
+		span(34, "ios2", "dev", "1.4.0+414", "", "GET /v1/workouts", sess("m2", "j2")),
+		// 413's own sessions name the version as MetricKit does, 1.4.0.
+		span(35, "ios2", "dev", "1.4.0", "413", "GET /v1/workouts", sess("m3", "j3")),
+		spanAt(daysAgo(3), 32, "ios2", "dev", "1.4.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','413','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
+		span(31, "ios2", "dev", "1.4.0", "", "MXMetricPayload",
+			"'metrickit.metadata.app_build_version','413','metrickit.latest_application_version','1.4.0','metrickit.app_exit.foreground.normal_app_exit_count','5'"),
 		// Out of scope: another service, another env.
 		log(14, "api", "dev", "1.4.0", "412", 0, "device.crash", sess("z", "iz")+",'exception.type','X'"),
 		log(15, "ios", "prod", "1.4.0", "412", 0, "device.crash", sess("y", "iy")+",'exception.type','X'"),

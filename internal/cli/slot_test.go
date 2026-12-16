@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -26,6 +27,8 @@ func slotEnv(t *testing.T, n string) string {
 	t.Setenv(hostslot.EnvLane, "")
 	t.Setenv(hostslot.ExpressSlotsEnv(hostslot.Heavy), "")
 	t.Setenv(hostslot.ShareEnv(hostslot.Heavy), "")
+	t.Setenv(hostslot.CPUPressureEnv(hostslot.Heavy), "")
+	t.Setenv(hostslot.LoadCeilingEnv(hostslot.Heavy), "")
 	return dir
 }
 
@@ -203,6 +206,81 @@ func TestSlotStatus_ShowsShare(t *testing.T) {
 		out.Reset()
 		if err := writeSlotStatusJSON(&out, rep); err != nil || !strings.Contains(out.String(), tc.json) {
 			t.Errorf("FORGE_HEAVY_SHARE=%q: json status lacks %s (%v):\n%s", tc.share, tc.json, err, out.String())
+		}
+	}
+}
+
+func TestSlotStatus_ShowsLoadCeiling(t *testing.T) {
+	slotEnv(t, "4")
+	t.Setenv(hostslot.LoadCeilingEnv(hostslot.Heavy), "1.5")
+	rep, err := hostslot.Status(hostslot.Heavy, hostslot.Options{Env: os.Environ()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	writeSlotStatus(&out, rep)
+	for _, want := range []string{"load:     bulk waiters hold while the 1-minute load average is above", "(1.5 × ", "FORGE_HEAVY_LOAD_CEILING overrides"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status output lacks %q:\n%s", want, out.String())
+		}
+	}
+	out.Reset()
+	if err := writeSlotStatusJSON(&out, rep); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"load_ceiling_factor": 1.5`, `"load_ceiling_source": "FORGE_HEAVY_LOAD_CEILING=1.5"`, `"online_cpus": `, `"held_for_cpu_pressure": []`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("json status lacks %s:\n%s", want, out.String())
+		}
+	}
+}
+
+// `forge machine slot pressure` keeps its positional argument and gains
+// --load, which writes the load-ceiling file and leaves cpu-pressure alone.
+func TestSlotPressure_LoadFlag(t *testing.T) {
+	dir := slotEnv(t, "4")
+	run := func(args ...string) (string, error) {
+		cmd := newSlotPressureCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, hostslot.Heavy, name))
+		if err != nil {
+			return "<none>"
+		}
+		return string(b)
+	}
+	for _, tc := range []struct {
+		args              []string
+		wantErr           bool
+		pressure, ceiling string
+	}{
+		{[]string{"40"}, false, "40,5m0s\n", "<none>"},
+		{[]string{"--load", "1.5"}, false, "40,5m0s\n", "1.5\n"},
+		{[]string{"30", "--max-wait", "2m", "--load", "2"}, false, "30,2m0s\n", "2\n"},
+		{[]string{"--load", "lots"}, true, "30,2m0s\n", "2\n"},
+		{[]string{"150", "--load", "1"}, true, "30,2m0s\n", "2\n"}, // nothing written when either is bad
+		{[]string{}, true, "30,2m0s\n", "2\n"},
+		{[]string{"--load", "off"}, false, "30,2m0s\n", "<none>"},
+		{[]string{"off"}, false, "<none>", "<none>"},
+	} {
+		out, err := run(tc.args...)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("pressure %q: err %v, want error %v", tc.args, err, tc.wantErr)
+		}
+		if got := read(hostslot.PressureFile); got != tc.pressure {
+			t.Errorf("pressure %q: cpu-pressure = %q, want %q", tc.args, got, tc.pressure)
+		}
+		if got := read(hostslot.LoadCeilingFile); got != tc.ceiling {
+			t.Errorf("pressure %q: load-ceiling = %q, want %q", tc.args, got, tc.ceiling)
+		}
+		if err == nil && !strings.Contains(out, "heavy load ceiling: ") {
+			t.Errorf("pressure %q: output lacks the load ceiling:\n%s", tc.args, out)
 		}
 	}
 }

@@ -364,6 +364,30 @@ func DatabaseIdentifiers(name string) (database, role string) {
 	return database, database + "_app"
 }
 
+// ManagedDatabaseIdentifiers are the Postgres database and owner role that
+// hold the data of the ManagedDatabase called name: DatabaseIdentifiers of
+// the name for a database bootstrapped empty, and of spec.restore's SOURCE
+// for a restored one.
+//
+// A RESTORED DATABASE KEEPS ITS SOURCE'S NAMES. Recovery replays the source's
+// files, so the data is in the source's database, owned by the source's role;
+// nothing renames them. The Cluster's bootstrap.recovery and the credential
+// CNPG publishes from it (DatabaseCredentialSecretName) name these, and so
+// must every client that connects by name. Deriving them from the restored
+// database's own name instead points the credential at an empty database
+// CNPG creates beside the recovered one: verified live, where a copy restored
+// as smokedb-pit held all 24 rows in smokedb while its credential named app.
+//
+// A copy restored from a database that was itself restored under another name
+// still derives from its declared source, so it is right only when that
+// source holds its data under its own name; spec.restore records one hop.
+func ManagedDatabaseIdentifiers(name string, spec v1alpha1.ManagedDatabaseSpec) (database, role string) {
+	if r := spec.Restore; r != nil && r.SourceDatabase != "" {
+		return DatabaseIdentifiers(r.SourceDatabase)
+	}
+	return DatabaseIdentifiers(name)
+}
+
 // ReadOnlyRoleConnectionLimit caps the read-only role's concurrent sessions.
 // It bounds the load an agent's or the platform's queries can put on a primary
 // the application is serving from.
@@ -556,7 +580,7 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 		return nil, fmt.Errorf("manageddatabase %s: %w", name, err)
 	}
 	spec = spec.WithDefaults()
-	database, role := DatabaseIdentifiers(name)
+	database, role := ManagedDatabaseIdentifiers(name, spec)
 
 	labels := map[string]any{}
 	for k, v := range managedLabels(name, ctx.PartOf) {
@@ -607,7 +631,11 @@ func RenderManagedDatabase(name string, spec v1alpha1.ManagedDatabaseSpec, ctx C
 		if r.PointInTime != "" {
 			recoveryTarget["targetTime"] = r.PointInTime
 		}
-		recovery := map[string]any{"source": restoreSourceName}
+		// database and owner are the SOURCE's (ManagedDatabaseIdentifiers):
+		// left unset, CNPG publishes a credential for a new, empty `app`
+		// database beside the recovered one, and an app given it sees none
+		// of the restored data.
+		recovery := map[string]any{"source": restoreSourceName, "database": database, "owner": role}
 		if len(recoveryTarget) > 0 {
 			recovery["recoveryTarget"] = recoveryTarget
 		}

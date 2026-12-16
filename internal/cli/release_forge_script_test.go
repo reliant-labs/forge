@@ -366,11 +366,13 @@ func TestReleaseForgeScript_RefusesPastNextVersionAndReleasedSource(t *testing.T
 	}
 }
 
-// Before it tags, the cut runs TestReleaseCutCarriesItsRolloutRows in a
-// checkout of origin/main with the version and commit it cuts (step 4b): a
-// pass lets the cut go on, a finding refuses it naming the row, and a test
-// that never ran to a pass refuses it too. --owner-override cuts over a
-// finding. The fixture's stand-in test reports what it was handed.
+// Before it tags, the cut runs TestReleaseCutCarriesItsRolloutRows with the
+// version, commit and base release it cuts (step 4b), in the commit it tags
+// and, when origin/main has moved past it, in a checkout of origin/main too:
+// a pass lets the cut go on, a finding in either table refuses it naming the
+// row, and a test that never ran to a pass refuses it too. --owner-override
+// cuts over a finding. The fixture's stand-in test reports what it was handed
+// and the commit it ran in.
 func TestReleaseForgeScript_RefusesRolloutRowsTheTagDoesNotCarry(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the release script and go test in the fixture module")
@@ -382,17 +384,32 @@ func TestReleaseForgeScript_RefusesRolloutRowsTheTagDoesNotCarry(t *testing.T) {
 
 import (
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 )
 
 func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
-	cut, commit := os.Getenv("FORGE_RELEASE_CUT"), os.Getenv("FORGE_RELEASE_CUT_COMMIT")
-	if err := os.WriteFile(os.Getenv("FIXTURE_SAW"), []byte(cut+" "+commit), 0o644); err != nil {
+	cut, commit, base := os.Getenv("FORGE_RELEASE_CUT"), os.Getenv("FORGE_RELEASE_CUT_COMMIT"), os.Getenv("FORGE_RELEASE_CUT_BASE")
+	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(os.Getenv("FIXTURE_SAW"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(cut + " " + commit + " " + base + " " + strings.TrimSpace(string(head)) + "\n"); err != nil {
 		t.Fatal(err)
 	}
 	switch os.Getenv("FIXTURE_ROWS") {
 	case "missed":
 		t.Error("my-rule: its row names " + cut + ", the release being cut, but the commit it tags does not carry the rule")
+	case "arrives-gating-at-tag":
+		if strings.TrimSpace(string(head)) == commit {
+			t.Error("my-rule: " + cut + " first ships the rule (" + base + " does not carry it), but its row gates from " + cut + ", so it gates on arrival")
+		}
 	case "skip":
 		t.Skip("not a release cut")
 	}
@@ -417,18 +434,23 @@ func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
 		_ = os.Remove(saw)
 		return runForgeScriptEnv(t, repo, []string{"FIXTURE_ROWS=" + rows, "FIXTURE_SAW=" + saw}, append([]string{"--dry-run"}, args...)...)
 	}
+	sawLines := func() []string {
+		b, _ := os.ReadFile(saw)
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
 
 	out, err := run("ok")
 	if err != nil || !strings.Contains(out, "every row this cut can judge names a release that carries its rule") {
 		t.Fatalf("rows the tag carries: want the cut to go on, got err=%v:\n%s", err, out)
 	}
-	if b, _ := os.ReadFile(saw); string(b) != "v0.2.0 "+tip {
-		t.Errorf("the check was handed %q, want the version and commit cut, %q", b, "v0.2.0 "+tip)
+	// origin/main is the commit cut: its one table is judged once, there.
+	if got, want := sawLines(), "v0.2.0 "+tip+" v0.1.0 "+tip; len(got) != 1 || got[0] != want {
+		t.Errorf("the check was handed %q, want once the version, commit and base cut, in the commit: %q", got, want)
 	}
 	assertNoReleaseWorktree(t, repo)
 
 	out, err = run("missed")
-	if err == nil || !strings.Contains(out, "the lint rollout rows name a release that does not carry their rule") ||
+	if err == nil || !strings.Contains(out, "name a release that does not carry their rule") ||
 		!strings.Contains(out, "  my-rule: its row names v0.2.0, the release being cut") || !strings.Contains(out, "hint: cut a commit that carries the rules") {
 		t.Errorf("a row the tag does not carry: want a refusal naming it, got err=%v:\n%s", err, out)
 	}
@@ -444,6 +466,25 @@ func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
 	}
 	if tags := gitOut(t, repo, "tag", "-l", "v0.2.0"); tags != "" {
 		t.Errorf("a dry run created tags: %q", tags)
+	}
+
+	// v1.34.0's case: main moved past the commit cut and its rows are right,
+	// but the commit's own table gates a rule on arrival. Both tables are
+	// judged, main's in a checkout of its own, and the commit's refuses.
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "fix(lint): re-key the row (#32)")
+	gitIn(t, repo, "push", "-q", "origin", "HEAD:main")
+	main := gitOut(t, repo, "rev-parse", "HEAD")
+	out, err = run("arrives-gating-at-tag", "--commit", tip)
+	if err == nil || !strings.Contains(out, "the rows v0.2.0 ships name a release that does not carry their rule, or gate a rule on arrival") ||
+		!strings.Contains(out, "  my-rule: v0.2.0 first ships the rule (v0.1.0 does not carry it)") {
+		t.Errorf("the tagged commit's table gates a rule on arrival: want a refusal naming it, got err=%v:\n%s", err, out)
+	}
+	if got := sawLines(); len(got) != 2 || got[0] != "v0.2.0 "+tip+" v0.1.0 "+main || got[1] != "v0.2.0 "+tip+" v0.1.0 "+tip {
+		t.Errorf("want main's table judged in main, then the commit's in the commit, got %q", got)
+	}
+	assertNoReleaseWorktree(t, repo)
+	if out, err = run("ok", "--commit", tip); err != nil {
+		t.Errorf("both tables pass: want the cut to go on, got err=%v:\n%s", err, out)
 	}
 }
 

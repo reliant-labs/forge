@@ -14,62 +14,40 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
+
+	"github.com/reliant-labs/forge/internal/mldiscover"
 )
 
 // trainingObjects are the objects a training run is derived from (Kueue
 // Workloads, ClusterQueues and LocalQueues, JobSets, TrainJobs, and the
-// run's Jobs and Pods), with the fields the skill deploy/training documents
-// for them. They are data:
-// the schema knows nothing about training.
+// run's Jobs and Pods), as the skill deploy/training declares them and
+// `forge ml discover` writes them: internal/mldiscover TestedInventory, the
+// one source. They are data: the schema knows nothing about training.
 func trainingObjects() []InventoryObject {
-	owners := InventoryList{Path: "metadata.ownerReferences", Fields: []string{"apiVersion", "kind", "name", "uid"}, Max: 4}
-	jobStatus := []string{"name", "ready", "succeeded", "failed", "active", "suspended"}
-	jobsetLabels := []string{"jobset.sigs.k8s.io/jobset-name", "jobset.sigs.k8s.io/jobset-uid", "jobset.sigs.k8s.io/restart-attempt",
-		"jobset.sigs.k8s.io/replicatedjob-name", "jobset.sigs.k8s.io/job-index"}
-	const sel = "jobset.sigs.k8s.io/jobset-name"
-	return []InventoryObject{
-		{Group: "kueue.x-k8s.io", Resource: "workloads", Mode: "watch",
-			Fields: []string{"spec.queueName", "spec.priority", "spec.priorityClassName", "spec.active", "status.admission.clusterQueue", "status.requeueState.count"},
-			Labels: []string{"kueue.x-k8s.io/queue-name"},
-			Lists: []InventoryList{owners,
-				{Path: "spec.podSets", Fields: []string{"name", "count"}, Max: 8},
-				{Path: "status.admission.podSetAssignments", Fields: []string{"name", "count", "flavors", "resourceUsage"}, Max: 8},
-				{Path: "status.schedulingStats.evictions", Fields: []string{"reason", "underlyingCause", "count"}, Max: 8},
-				// A quantity map ships whole, as a Node's capacity does.
-				{Path: "status.resourceRequests", Fields: []string{"name", "resources"}, Max: 8},
-			}},
-		{Group: "kueue.x-k8s.io", Resource: "clusterqueues", Mode: "watch",
-			Fields: []string{"spec.cohort", "spec.cohortName", "spec.queueingStrategy", "spec.stopPolicy",
-				"spec.preemption.withinClusterQueue", "spec.preemption.reclaimWithinCohort",
-				"status.pendingWorkloads", "status.admittedWorkloads"},
-			Lists: []InventoryList{
-				{Path: "spec.resourceGroups", Max: 2, Lists: []InventoryList{
-					{Path: "flavors", Fields: []string{"name"}, Max: 4, Lists: []InventoryList{
-						{Path: "resources", Fields: []string{"name", "nominalQuota", "borrowingLimit", "lendingLimit"}, Max: 4}}}}},
-				{Path: "status.flavorsUsage", Fields: []string{"name"}, Max: 8, Lists: []InventoryList{
-					{Path: "resources", Fields: []string{"name", "total", "borrowed"}, Max: 4}}},
-			}},
-		{Group: "kueue.x-k8s.io", Resource: "localqueues", Mode: "watch", Fields: []string{"spec.clusterQueue"}},
-		{Group: "jobset.x-k8s.io", Resource: "jobsets", Mode: "watch",
-			Fields: []string{"spec.failurePolicy.maxRestarts", "spec.suspend", "status.restarts", "status.restartsCountTowardsMax", "status.terminalState"},
-			Lists:  []InventoryList{owners, {Path: "status.replicatedJobsStatus", Fields: jobStatus, Max: 8}}},
-		{Group: "trainer.kubeflow.org", Resource: "trainjobs", Mode: "watch",
-			Fields: []string{"spec.runtimeRef.name", "spec.runtimeRef.kind", "spec.trainer.numNodes", "spec.trainer.numProcPerNode", "spec.trainer.image", "spec.suspend"},
-			Lists:  []InventoryList{{Path: "status.jobsStatus", Fields: jobStatus, Max: 8}}},
-		{Group: "batch", Resource: "jobs", Mode: "watch", LabelSelector: sel,
-			Fields: []string{"status.startTime", "status.completionTime", "status.active", "status.failed", "status.succeeded", "status.ready"},
-			Labels: jobsetLabels,
-			Lists:  []InventoryList{owners}},
-		{Group: "", Resource: "pods", Mode: "watch", LabelSelector: sel,
-			Fields: []string{"spec.nodeName", "status.phase", "status.reason", "status.startTime"},
-			Labels: append(append([]string{}, jobsetLabels...), "batch.kubernetes.io/job-completion-index"),
-			Lists: []InventoryList{
-				{Path: "spec.containers", Fields: []string{"name", "image", "resources.requests", "resources.limits"}, Max: 8},
-				{Path: "status.containerStatuses", Fields: []string{"name", "restartCount", "ready", "imageID", "state.running.startedAt",
-					"state.terminated.reason", "state.terminated.exitCode", "state.terminated.startedAt", "state.terminated.finishedAt",
-					"lastState.terminated.reason", "lastState.terminated.exitCode", "lastState.terminated.finishedAt"}, Max: 8},
-			}},
+	return testedObjects("workloads", "clusterqueues", "localqueues", "jobsets", "trainjobs", "jobs", "pods")
+}
+
+// testedObjects are the named resources of internal/mldiscover
+// TestedInventory, in this order, as the agent record carries them.
+func testedObjects(resources ...string) []InventoryObject {
+	out := make([]InventoryObject, 0, len(resources))
+	for _, r := range resources {
+		o, ok := mldiscover.InventoryResource(r)
+		if !ok {
+			panic("no tested inventory object for " + r)
+		}
+		out = append(out, InventoryObject{Group: o.Group, Resource: o.Resource, Mode: o.Mode, LabelSelector: o.LabelSelector,
+			Fields: o.Fields, Labels: o.Labels, Lists: testedLists(o.Lists)})
 	}
+	return out
+}
+
+func testedLists(ls []mldiscover.InventoryList) []InventoryList {
+	var out []InventoryList
+	for _, l := range ls {
+		out = append(out, InventoryList{Path: l.Path, Fields: l.Fields, Max: l.Max, Lists: testedLists(l.Lists)})
+	}
+	return out
 }
 
 func trainingInventorySpec() ObservabilityAgentSpec {

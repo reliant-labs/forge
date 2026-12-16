@@ -471,6 +471,18 @@ func planReleaseCoverage(in planInputs, report buildPlanReport) ([]string, error
 				would[s.pushes[0]] = placeholder
 			}
 		}
+		// The files a planned build declares as its outputs: the cut hashes
+		// each one it finds (harvestDeclaredOutputs). For an env of
+		// image-less forge.OnExternal workloads (an .ipa, a functions
+		// bundle) they are the whole release, so a plan that ignored them
+		// refused a cut the real build makes.
+		if s.kind == "docker" || s.kind == "external" {
+			if svc := in.entities.FindWorkload(s.name); svc != nil {
+				for _, o := range svc.Build.Outputs {
+					would[declaredOutputKey(svc.Name, o.Path)] = release.Artifact{Kind: release.KindFile, Mode: release.ModeShared}
+				}
+			}
+		}
 	}
 	for _, fe := range in.entities.Frontends {
 		if fe.Source != nil && fe.Source.Repo != "" {

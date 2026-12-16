@@ -290,8 +290,10 @@ What discover and the scaffold write for each add-on:
 
 Chart locations, versions and the cert-manager needs above are as read from the
 projects' repositories at their latest tags on 2026-11-26 (KServe v0.21.0, Kueue
-v0.20.8, Trainer v2.4.0, KubeRay v1.8.0). KubeRay's OCI chart location is
-unverified.
+v0.20.8, Trainer v2.4.0, KubeRay v1.8.0). KubeRay publishes no OCI chart
+(checked 2026-12-15: its kuberay-helm repository releases through
+chart-releaser to GitHub Pages only), so forge's tested row pins the chart
+repository (`internal/mldiscover` `TestedCharts`, skill `deploy/ray`).
 
 **Why the umbrella, and not first-class Bundle kinds** like `Bundle.managed_databases`:
 the add-ons share one cluster.
@@ -1047,7 +1049,8 @@ projects' repositories at their latest tags on 2026-11-26:
   on the pinned KServe; how a verify step attaches to KServe's storage
   initializer; the Standard-mode annotation's exact spelling; a CPU vLLM image
   under KServe's modelcar; vLLM's OTLP span export on the pinned version; exact
-  metric names of vLLM, Kueue, Trainer and KubeRay; whether each chart upgrades
-  its CRDs in place; the external dispatcher API's maturity level; KubeRay's OCI
-  chart location; fake-gpu-operator on k3d; conditional manifest creates per
-  object store.
+  metric names of vLLM, Kueue and Trainer (KubeRay's operator metrics are read
+  from its v1.8.0 source: `kuberay_job_*`, `kuberay_cluster_*`,
+  `kuberay_service_*`); whether each chart upgrades its CRDs in place; the
+  external dispatcher API's maturity level; fake-gpu-operator on k3d;
+  conditional manifest creates per object store.

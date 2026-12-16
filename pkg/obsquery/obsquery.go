@@ -149,6 +149,16 @@ type Scope struct {
 	// the older shape, which every table has: set it only for tables known to
 	// carry the column, or the statement fails on it.
 	EnvIDColumn bool
+	// ReplayEventType says the hosted rum_replay carries EventType, the rrweb
+	// event type its landing view read from an event's first chunk
+	// (control-plane tenant schema v44; ReplayEventTypeFullSnapshot and
+	// ReplayEventTypeUnknown say what it holds). Only then can a session read
+	// tell a replay a player can draw (SessionSummary.ReplayPlayable) from one
+	// whose every full snapshot lost a chunk; without it ReplayPlayable is
+	// HasReplay, as before. Zero is the older shape. Not part of a cursor's
+	// fingerprint: a table gains the column once, and a page token minted
+	// across that moment is harmless.
+	ReplayEventType bool
 }
 
 // Fingerprint identifies the parts of a scope a page cursor belongs to. The

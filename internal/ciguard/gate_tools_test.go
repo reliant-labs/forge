@@ -276,7 +276,8 @@ func TestCIToolsPinsMatchTheWorkflows(t *testing.T) {
 
 // TestGateLintIsMainsLintJob: `gate.sh lint` runs what ci.yml's Lint job runs
 // (golangci-lint over the root and pkg/, go vet, go vet -tags
-// e2e,ml_serving_e2e) and not `forge lint`, unless GATE_FORGE_LINT=1.
+// e2e,ml_serving_e2e, scripts/ci-gofmt.sh) and not `forge lint`, unless
+// GATE_FORGE_LINT=1.
 func TestGateLintIsMainsLintJob(t *testing.T) {
 	gate := readText(t, gateScript)
 	lint := gate[strings.Index(gate, "\n  lint)\n"):]
@@ -287,6 +288,7 @@ func TestGateLintIsMainsLintJob(t *testing.T) {
 		{"golangci-lint run || rc=1", "uses: golangci/golangci-lint-action@"},
 		{"(cd pkg && golangci-lint run) || rc=1", "working-directory: pkg"},
 		{"vet() { go vet ./...; }", "run: go vet ./..."},
+		{"gofmt_clean() { scripts/ci-gofmt.sh; }", "run: scripts/ci-gofmt.sh"},
 		{`go vet -tags e2e,ml_serving_e2e "${p[@]}"`, `go vet -tags e2e,ml_serving_e2e "${pkgs[@]}"`},
 	} {
 		if !strings.Contains(lint, pair[0]) {
@@ -296,8 +298,8 @@ func TestGateLintIsMainsLintJob(t *testing.T) {
 			t.Errorf("ci.yml's lint job lacks %q: gate.sh lint must change with it", pair[1])
 		}
 	}
-	if !strings.Contains(lint, "lanes=(golangci vet vet_e2e)") || !strings.Contains(lint, `[[ ${GATE_FORGE_LINT:-} != 1 ]] || lanes+=(forge_lint)`) {
-		t.Error("gate.sh lint must run golangci, vet and vet_e2e, and forge lint only under GATE_FORGE_LINT=1")
+	if !strings.Contains(lint, "lanes=(golangci vet vet_e2e gofmt_clean)") || !strings.Contains(lint, `[[ ${GATE_FORGE_LINT:-} != 1 ]] || lanes+=(forge_lint)`) {
+		t.Error("gate.sh lint must run golangci, vet, vet_e2e and gofmt_clean, and forge lint only under GATE_FORGE_LINT=1")
 	}
 }
 

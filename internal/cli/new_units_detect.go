@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -32,8 +35,9 @@ type buildUnit struct {
 	// Dockerfile is the Dockerfile it builds from (relative to the root),
 	// "" when it has none: forge then builds nothing for it.
 	Dockerfile string
-	// Kind is the workload kind: service, or worker for a Dockerfile'd unit
-	// that listens on nothing and is named like one.
+	// Kind is the workload kind: service; worker for a Dockerfile'd unit
+	// that listens on nothing and is named like one; tool for an app a
+	// store ships.
 	Kind string
 	// Port is the port its Dockerfile EXPOSEs (0: none).
 	Port int
@@ -41,6 +45,9 @@ type buildUnit struct {
 	// Build an example of how the team builds it outside forge.
 	Hooks []string
 	Build string
+	// Preset is a forge.platforms preset that drives its deploy tool, as a
+	// commented KCL binding ("" when forge has none).
+	Preset string
 }
 
 // unitMarker is a build manifest and what it says about the unit.
@@ -49,29 +56,62 @@ type unitMarker struct {
 	file string
 	what string
 	// build is how such a unit is usually built and shipped outside forge;
-	// hooks an OnExternal deploy hook for it (argv, KCL list syntax).
-	build string
-	hooks []string
+	// hooks an OnExternal deploy hook for it (argv, KCL list syntax);
+	// preset the forge.platforms preset for its deploy tool, if any.
+	build  string
+	hooks  []string
+	preset string
+	// kind is the workload kind when it is not a service: "tool" for an
+	// app a store ships, which forge never schedules.
+	kind string
+	// detect, when set, replaces the name test for a marker whose name
+	// alone says too little (project.yml) or that is a layout rather than a
+	// file (functions/<name>/index.ts): it returns the matching file,
+	// relative to dir, or "".
+	detect func(dir string) string
 }
+
+// The presets the markers name, as the commented binding --kind any writes
+// into each env's main.k.
+const (
+	supabasePreset   = `supabase.Functions {project_ref = "<ref>"}  # import forge.platforms.supabase; forge skill load deploy/external`
+	testflightPreset = `testflight.Upload {apple_id = "<id>", bundle_id = "<bundle id>", ...}  # import forge.platforms.testflight; the build declares its .ipa (forge skill load deploy/external)`
+)
+
+// supabaseDeployHook is the bare CLI hook for a Supabase unit. --yes because a
+// hook runs with no terminal: Supabase CLI 3 refuses a hosted change it cannot
+// confirm ("Re-run with --yes"), and CLI 2 accepts the flag too.
+const supabaseDeployHook = `deploy = ["supabase", "functions", "deploy", "--yes"]`
 
 // unitMarkers, in the order a directory is checked: the first that matches
 // names the unit.
 var unitMarkers = []unitMarker{
 	// supabase/config.toml: only in a top-level supabase/ directory.
 	{file: "config.toml", what: "a Supabase project (database migrations and edge functions)",
-		build: "supabase db push && supabase functions deploy", hooks: []string{`deploy = ["supabase", "functions", "deploy"]`}},
-	{file: "Package.swift", what: "a Swift package (an iOS or macOS app)",
-		build: "fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}},
-	{file: "*.xcodeproj", what: "an Xcode project (an iOS or macOS app)",
-		build: "fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}},
-	{file: "*.xcworkspace", what: "an Xcode workspace (an iOS or macOS app)",
-		build: "fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}},
+		build: "supabase db push && supabase functions deploy", hooks: []string{supabaseDeployHook}, preset: supabasePreset},
+	{file: "Package.swift", kind: "tool", what: "a Swift package (an iOS or macOS app)",
+		build: "fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}, preset: testflightPreset},
+	{file: "*.xcodeproj", kind: "tool", what: "an Xcode project (an iOS or macOS app)",
+		build: "fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}, preset: testflightPreset},
+	{file: "*.xcworkspace", kind: "tool", what: "an Xcode workspace (an iOS or macOS app)",
+		build: "fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}, preset: testflightPreset},
+	// An iOS app whose .xcodeproj is generated and gitignored: XcodeGen's
+	// project.yml, or Tuist's Project.swift.
+	{file: "project.yml", kind: "tool", detect: xcodegenSpec, what: "an XcodeGen spec (an iOS or macOS app; the .xcodeproj is generated from it)",
+		build: "xcodegen generate && fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}, preset: testflightPreset},
+	{file: "Project.swift", kind: "tool", what: "a Tuist project (an iOS or macOS app; the .xcodeproj is generated from it)",
+		build: "tuist generate && fastlane beta (an .ipa to TestFlight)", hooks: []string{`deploy = ["fastlane", "beta"]`}, preset: testflightPreset},
 	{file: "build.gradle.kts", what: "a Gradle build (an Android app or a JVM service)",
 		build: "./gradlew bundleRelease, or fastlane deploy for an Android app", hooks: []string{`deploy = ["fastlane", "deploy"]`}},
 	{file: "build.gradle", what: "a Gradle build (an Android app or a JVM service)",
 		build: "./gradlew bundleRelease, or fastlane deploy for an Android app", hooks: []string{`deploy = ["fastlane", "deploy"]`}},
 	{file: "deno.json", what: "a Deno app", build: "deployctl deploy", hooks: []string{`deploy = ["deployctl", "deploy"]`}},
 	{file: "deno.jsonc", what: "a Deno app", build: "deployctl deploy", hooks: []string{`deploy = ["deployctl", "deploy"]`}},
+	// Supabase Edge Functions kept outside a supabase/ directory (a
+	// backend/functions/<name>/index.ts the deploy script stages as
+	// supabase/functions), or in one with no config.toml.
+	{file: "functions/<name>/index.ts", detect: denoFunctionsLayout, what: "Deno edge functions (the Supabase Edge Functions layout, functions/<name>/index.ts)",
+		build: "supabase functions deploy --yes (with this directory's functions/ as supabase/functions)", hooks: []string{supabaseDeployHook}, preset: supabasePreset},
 	{file: "package.json", what: "a Node.js app", build: "your platform's CLI (vercel deploy --prod, netlify deploy --prod, fly deploy)",
 		hooks: []string{`deploy = ["vercel", "deploy", "--prod"]`}},
 	{file: "pyproject.toml", what: "a Python app", build: "your platform's CLI (fly deploy, gcloud run deploy)",
@@ -138,7 +178,11 @@ func unitAt(root, dir, project string) (u buildUnit, ok bool, why string) {
 			continue
 		}
 		found := m.file
-		if strings.Contains(m.file, "*") {
+		if m.detect != nil {
+			if found = m.detect(abs); found == "" {
+				continue
+			}
+		} else if strings.Contains(m.file, "*") {
 			matches, _ := filepath.Glob(filepath.Join(abs, m.file))
 			if len(matches) == 0 {
 				continue
@@ -150,10 +194,67 @@ func unitAt(root, dir, project string) (u buildUnit, ok bool, why string) {
 		if m.file == "package.json" && dir == "" && packageJSONHasWorkspaces(filepath.Join(abs, "package.json")) {
 			return buildUnit{}, false, "package.json at the root declares workspaces: a monorepo root, not a unit (its packages are found by directory)"
 		}
-		u.Marker, u.What, u.Build, u.Hooks = rel(found), m.what, m.build, m.hooks
+		u.Marker, u.What, u.Build, u.Hooks, u.Preset = rel(found), m.what, m.build, m.hooks, m.preset
+		if m.kind != "" {
+			u.Kind = m.kind
+		}
 		return u, true, ""
 	}
 	return buildUnit{}, false, ""
+}
+
+// unitMarkerNames lists what detectUnits recognizes, for the refusal that
+// found none: every marker's file, in order.
+func unitMarkerNames() string {
+	names := []string{"a Dockerfile"}
+	for _, m := range unitMarkers {
+		if m.file == "config.toml" {
+			names = append(names, "supabase/config.toml")
+			continue
+		}
+		names = append(names, m.file)
+	}
+	return strings.Join(names, ", ")
+}
+
+// xcodegenSpec is dir's XcodeGen spec (project.yml or project.yaml), "" when
+// there is none. The name is generic, so the file must also read as one: a
+// top-level `targets:` map and a target `platform:` XcodeGen knows.
+func xcodegenSpec(dir string) string {
+	for _, name := range []string{"project.yml", "project.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the repo's own manifest
+		if err != nil {
+			continue
+		}
+		if xcodegenTargets.Match(raw) && xcodegenPlatform.Match(raw) {
+			return name
+		}
+	}
+	return ""
+}
+
+var (
+	xcodegenTargets  = regexp.MustCompile(`(?m)^targets:\s*$`)
+	xcodegenPlatform = regexp.MustCompile(`(?m)^\s+platform:\s*\[?\s*(iOS|macOS|tvOS|watchOS|visionOS)\b`)
+)
+
+// denoFunctionsLayout is the first functions/<name>/index.ts under dir that
+// is a Deno entry point (it calls Deno.serve or reads Deno.env), "" when
+// there is none: the Supabase Edge Functions layout, wherever it lives.
+func denoFunctionsLayout(dir string) string {
+	matches, _ := filepath.Glob(filepath.Join(dir, "functions", "*", "index.ts"))
+	sort.Strings(matches)
+	for _, m := range matches {
+		raw, err := os.ReadFile(m) //nolint:gosec // the repo's own source
+		if err != nil {
+			continue
+		}
+		if bytes.Contains(raw, []byte("Deno.serve")) || bytes.Contains(raw, []byte("Deno.env")) {
+			rel, _ := filepath.Rel(dir, m)
+			return filepath.ToSlash(rel)
+		}
+	}
+	return ""
 }
 
 // packageJSONHasWorkspaces reports a package.json that declares workspaces

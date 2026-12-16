@@ -48,7 +48,8 @@ type obsCheckClientDoc struct {
 	// Range is the range the builds were read over.
 	Range obsCheckRange `json:"range"`
 	// NewCrashIssues are the crash issues the judged build introduced: its
-	// crashes no build first seen before it had, over the telemetry's whole
+	// crashes no older build had (obsquery.CompareClientBuilds, the order the
+	// judged and previous builds are picked by), over the telemetry's whole
 	// retention (clientCheckMaxWindow).
 	NewCrashIssues []obsNewCrashDoc `json:"new_crash_issues,omitempty"`
 }
@@ -73,19 +74,13 @@ func judgeNewCrashes(ctx context.Context, b obsbackend.Backend, now time.Time, a
 	if err != nil {
 		return nil, err
 	}
-	firstSeen := map[string]time.Time{}
-	for _, hb := range history.Builds {
-		if !hb.FirstSeen.IsZero() {
-			firstSeen[hb.Build] = hb.FirstSeen
-		}
-	}
 	crashes, err := obsbackend.ClientCrashIssues(ctx, b, obsbackend.ClientBuildsRequest{Narrow: n, App: app})
 	if err != nil {
 		return nil, err
 	}
 	var docs []obsNewCrashDoc
 	var found []releasehealth.ClientNewCrash
-	for _, c := range obsquery.NewCrashIssues(crashes.Rows, firstSeen, build) {
+	for _, c := range obsquery.NewCrashIssues(crashes.Rows, history.Builds, build) {
 		id := crashes.IssueID(c.Fingerprint)
 		docs = append(docs, obsNewCrashDoc{IssueID: id, Fingerprint: c.Fingerprint, Title: c.Title, Events: c.Events, FirstSeen: c.FirstSeen})
 		found = append(found, releasehealth.ClientNewCrash{ID: id, Fingerprint: c.Fingerprint, Title: c.Title, Events: int64(c.Events)})
@@ -218,7 +213,8 @@ func obsCheckClient(ctx context.Context, d obsDeps, env string, o obsCheckOpts) 
 	if window == 0 {
 		window = clientCheckWindow
 	}
-	deadline := d.Now().Add(o.timeout)
+	started := d.Now()
+	deadline := started.Add(o.timeout)
 	for {
 		now := d.Now()
 		n := obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-window), To: now}, Services: []string{o.client}}
@@ -238,17 +234,20 @@ func obsCheckClient(ctx context.Context, d obsDeps, env string, o obsCheckOpts) 
 		if !o.wait || !clientReportPending(report) {
 			break
 		}
-		if !d.Now().Add(obsCheckClientPollEvery).Before(deadline) {
+		// The last sleep ends at the deadline, and the read after it is the
+		// last: a --timeout shorter than the poll still waits it out.
+		remaining := deadline.Sub(d.Now())
+		if remaining <= 0 {
 			doc.Waited = o.timeout.String()
 			return doc, exitCodeError{code: exitTimedOut, msg: fmt.Sprintf("client app %s: still INCONCLUSIVE after %s (%s); run again to keep waiting", o.client, o.timeout, report.Reason)}
 		}
 		fmt.Fprintf(d.Stderr, "waiting for %s's build to be judged: %s\n", o.client, report.Reason)
-		if err := obsCheckSleep(ctx, obsCheckClientPollEvery); err != nil {
+		if err := obsCheckSleep(ctx, min(obsCheckClientPollEvery, remaining)); err != nil {
 			return bad(obsbackend.Undetermined("interrupted while waiting").Cause(err))
 		}
 	}
 	if o.wait {
-		doc.Waited = d.Now().Sub(deadline.Add(-o.timeout)).Round(time.Second).String()
+		doc.Waited = d.Now().Sub(started).Round(time.Second).String()
 	}
 	return doc, clientVerdictError(doc, o.allowInconclusive)
 }

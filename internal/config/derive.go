@@ -278,6 +278,7 @@ func DeriveFrontendWorkspaces(c *ProjectConfig) {
 //	operators     ⇔ internal/operators holds an operator
 //	sign_in       ⇔ deploy/kcl/identity.k exists OR a config proto declares
 //	                the login broker's fields (SignInConfigFields)
+//	runbooks      ⇔ observability (the pages describe its alert catalog)
 //
 // "a database" means db/migrations exists (DeriveDatabase).
 //
@@ -314,6 +315,7 @@ func DeriveFeatureDefaults(c *ProjectConfig) map[FeatureName]bool {
 		FeatureIngress:       deploy && declaresGateway(c.projectDir),
 		FeatureOperators:     hasOperatorPackage(c.projectDir),
 		FeatureSignIn:        c.declaresSignIn(),
+		FeatureRunbooks:      server,
 	}
 }
 
@@ -475,6 +477,11 @@ func followPinnedRequirements(derived map[FeatureName]bool, f FeaturesConfig, c 
 		if on, ok := f.pinned(name); ok {
 			out[name] = on
 		}
+	}
+	// runbooks is observability's effective state, pin included: observability
+	// pinned on in a tree with no server sources still gets its pages.
+	if !f.Pinned(FeatureRunbooks) {
+		out[FeatureRunbooks] = out[FeatureObservability]
 	}
 	// A chain (codegen → orm, deploy → ingress) settles in a few rounds;
 	// the bound keeps a future cyclic edge from spinning.

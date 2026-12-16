@@ -115,6 +115,35 @@ func TestPullImageGivesUpOnAnUnreachableRegistry(t *testing.T) {
 	}
 }
 
+// leaseGone is the failure that turned forge main red at e8151e7220f8,
+// verbatim: the daemon lost its own extraction lease mid-pull.
+const leaseGone = `docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found`
+
+func TestPullImageRetriesADaemonStoreRace(t *testing.T) {
+	f := &fakePuller{replies: []error{errors.New(leaseGone), nil}}
+	var waits []time.Duration
+	if err := PullImage(context.Background(), f.pull, "ghcr.io/k3d-io/k3d-proxy:5.9.0", testPolicy(5, &waits)); err != nil {
+		t.Fatalf("PullImage = %v, want the second attempt to succeed", err)
+	}
+	if len(f.calls) != 2 {
+		t.Errorf("pulled %d times, want 2", len(f.calls))
+	}
+}
+
+// A store race that never clears is a failure, never a network-outage skip.
+func TestPullImageFailsAPersistentDaemonStoreRace(t *testing.T) {
+	f := &fakePuller{replies: []error{errors.New(leaseGone)}}
+	var waits []time.Duration
+	err := PullImage(context.Background(), f.pull, "ghcr.io/k3d-io/k3d-proxy:5.9.0", testPolicy(3, &waits))
+	var unreachable *RegistryUnreachableError
+	if err == nil || errors.As(err, &unreachable) {
+		t.Fatalf("PullImage = %v, want a plain failure", err)
+	}
+	if len(f.calls) != 3 || !strings.Contains(err.Error(), "lease does not exist") {
+		t.Errorf("pulled %d times, error %q; want 3 pulls and the daemon's reason", len(f.calls), err)
+	}
+}
+
 func TestPullImageFailsAnAnswerAboutTheImageAtOnce(t *testing.T) {
 	f := &fakePuller{replies: []error{errors.New("manifest for ghcr.io/x:9 not found: manifest unknown")}}
 	var waits []time.Duration

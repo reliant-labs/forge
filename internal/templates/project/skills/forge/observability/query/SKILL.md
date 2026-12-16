@@ -14,6 +14,8 @@ After a change, four questions decide what to do next:
 
 `forge obs` answers the first three against an env's telemetry. `forge env releases` says which release was live when. `forge db query` answers the fourth (`db/query`).
 
+How fast a site is for its real users (page speed, Core Web Vitals: LCP, INP, CLS p75 per page) is in the same telemetry, from the browser SDK: `observability/site-speed` has the `forge obs query` that reads it. Use it rather than Lighthouse.
+
 ## The loop
 
 ```bash
@@ -64,7 +66,7 @@ Local and cloud compile through ONE query compiler (`forge/pkg/obsquery`), so a 
 | `forge obs issue edit-comment <id> <comment-id> <text> [env]` | Replace one of your comments (cloud; needs `obs:triage`) |
 | `forge obs issue delete-comment <id> <comment-id> [env]` | Remove a comment: its author, or an org owner or admin (cloud; needs `obs:triage`) |
 | `forge obs issue assign <id> <user-id\|me\|none> [env]` | Set or clear the assignee (cloud; needs `obs:triage`); sends the version it read, exits 1 `changed since you read it` if the issue moved, never retries |
-| `forge obs sessions [env]` | Real-user browser sessions that started in the range, newest first (`--has-error`, `--has-replay`, `--user`, `--path`, `--since` up to 30d, `--limit`, `--page-token`). Hosted envs only |
+| `forge obs sessions [env]` | Real-user browser sessions that started in the range, newest first (`--has-error`, `--has-replay` (any recorded replay, including incomplete snapshots), `--replay-playable` (a replay the console can play), `--exclude-bots`, `--user`, `--path`, `--since` up to 30d, `--limit`, `--page-token`); `--json` gives each recording's own span (`replay_offset_ms`, `replay_duration_ms`) and `replay_playable`. Hosted envs only |
 | `forge obs users [env]` | Users over the range (`--since`, default 7d, up to 90d) and the one before: active, new, returning, per env, with `--series N` daily counts and `--seen-total`. Hosted envs only |
 | `forge obs builds [env] --client <app>` | A mobile app's (`forge.ClientApp`'s) release health per build, newest first (`--since`, default 7d): sessions and crash-free sessions, users (`app.installation.id`, else `user.id`) and crash-free users, crash and error records, and its process exits and crash-free exits (MetricKit on iOS, ApplicationExitInfo `app.exit` records on Android). A build is `app.build`, else `service.version`; a crash is FATAL, no severity with `exception.type`, or the `app.crash` / `device.crash` event. A rate is `-` when there is nothing to divide |
 | `forge obs client-symbols upload <env> <app> --build <b> <files>` | File a mobile app build's dSYMs (a `.dSYM`, or an archive's `dSYMs` folder), R8 / ProGuard `mapping.txt`, unstripped NDK libraries (`.so`, or Gradle's `merged_native_libs` folder; native frames resolve by build-id) or JavaScript source maps: in the platform registry for a hosted env, in `.forge/client-symbols/<env>/` otherwise. A release cut files the ones a `forge.BuildOutput` declares with a debug `kind` and a `client_app`. The app's issues then group by symbolicated frames (`csfp1-` ids locally) and `obs issue` shows them. `list <env> [app]` shows what is filed. Exit 1 not a debug file, 2 could not file |

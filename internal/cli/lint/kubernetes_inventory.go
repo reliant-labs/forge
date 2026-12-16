@@ -6,13 +6,14 @@
 // declared or every-row list, a field naming or holding a declared list, one
 // list path declared twice). A list ships only element by element.
 //
-// Such a declaration validated before nested inventory lists (v1.33.0), and
+// Such a declaration validated before nested inventory lists (v1.34.0), and
 // semver at major 1 keeps it rendering, with the output it always had:
 // `forge env render` warns for it (pkg/deploy KubernetesInventory.Warnings).
 // This lane is where it gates, through the warn-first rollout
 // (lint_rollout_table.go): an error finding, a warning until GatesFrom. The
 // same mistake in a declaration that nests lists is refused by validation,
-// so never reaches here.
+// so never reaches here. v1.34.0 gated it on arrival (its tag carried a row
+// keyed to v1.33.0); its row is v1.35.0 now, so it warns through v1.35.x.
 //
 // OPT-IN BY ADOPTION. A project whose KCL declares no KubernetesInventory is
 // not rendered. An env that does not render is named in the lane's note and

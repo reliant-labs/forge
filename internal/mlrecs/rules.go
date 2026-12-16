@@ -514,6 +514,40 @@ func ruleJobsBypassQueue(c *evalCtx) []Finding {
 	}}
 }
 
+// --- ray-operator-missing ----------------------------------------------
+
+// rayCRDs are the KubeRay custom resources whose objects need the operator.
+var rayCRDs = []string{"rayjobs.ray.io", "rayclusters.ray.io", "rayservices.ray.io"}
+
+// ruleRayOperatorMissing: Ray objects exist and nothing reconciles them.
+// KubeRay is adopt-only by policy, so forge proposes installing it only
+// here, where the cluster already uses Ray; leftover CRDs with no objects
+// propose nothing.
+func ruleRayOperatorMissing(c *evalCtx) []Finding {
+	if len(c.present(mldiscover.KindKubeRay)) > 0 {
+		return nil
+	}
+	var ev []string
+	for _, crd := range rayCRDs {
+		if n := c.s.CustomResources[crd]; n > 0 {
+			ev = append(ev, fmt.Sprintf("%s: %d", crd, n))
+		}
+	}
+	if len(ev) == 0 {
+		return nil
+	}
+	ev = append(ev, "kuberay: ray.io CRDs installed but no operator runs")
+	return []Finding{{
+		Confidence: ConfidenceCertain,
+		Title:      "Ray objects with no KubeRay operator: nothing creates their Ray clusters or runs their jobs",
+		Evidence:   capEvidence(ev),
+		Fix: Fix{Kind: FixKCL,
+			Summary: "If a KubeRay operator should run here (in another namespace, or under another name), adopt it with forge.Adopt {kind = \"kuberay\"}. " +
+				"Otherwise install forge's tested KubeRay chart (forge.Install with the reason the KCL requires of an adopt-only kind, webhooks off; delivery \"bootstrap\" because it ships CRDs, so apply it with `forge env deploy <env> --target kuberay-operator`).",
+			Docs: "https://docs.ray.io/en/latest/cluster/kubernetes/getting-started/kuberay-operator-installation.html"},
+	}}
+}
+
 func ruleJobNotQueued(c *evalCtx) []Finding {
 	if len(c.present(mldiscover.KindKueue)) == 0 {
 		return nil

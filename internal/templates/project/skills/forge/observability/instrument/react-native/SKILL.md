@@ -35,7 +35,7 @@ from the app's identity, and point `flush` at the endpoint:
 ```ts
 import * as Application from "expo-application";          // bare React Native: react-native-device-info
 import { AppState } from "react-native";
-import { flush, logError, resource } from "./telemetry";
+import { flush, log, logError, resource } from "./telemetry";
 
 // `forge obs client-key prod mobile` prints it (publishable: no authorization
 // header); elsewhere your relay. Never the ingest token.
@@ -46,6 +46,10 @@ resource["app.build"] = `${Application.nativeBuildVersion}`;  // the build obs b
 resource["deployment.environment.name"] = "prod";
 // One session per launch: what crash-free sessions count.
 resource["session.id"] = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+// Every launch sends a record, the healthy ones too: a session is counted only
+// when a record carries its id, and everything else below is an error.
+log("INFO", "session start", { "event.name": "session.start" });
+void flush(ENDPOINT, {});
 
 function errorGroup(error: Error): string {
   // Adapt this predicate to your bundle's stack format; verify on a release build.
@@ -110,6 +114,17 @@ Expo, that needs a development build (`expo prebuild` or a config plugin),
 not Expo Go. Use the same `service.name`, `service.version` and `app.build`
 on all three layers so one build reads as one release.
 
+**One launch is one session only if every layer sends the same
+`session.id`.** The native SDKs start sessions of their own, so with both
+layers counting, each launch is two sessions and a crash marks only the one of
+the layer it happened in: crash-free sessions read better than they are. Mint
+the id once, in native code at launch, and hand it to JavaScript (a native
+module, or the root view's initial props) to set as `resource["session.id"]`
+instead of the random one above. If your native SDK cannot be given that id,
+let the native layer own sessions: drop the JavaScript `session.id` and the
+session-start record. JavaScript errors still arrive as issues; the native
+crash instrumentation is then what marks a session crashed.
+
 ## Tier 0: traces
 
 Skip it at first. An app sends no SERVER spans, so it has no endpoints in
@@ -135,7 +150,11 @@ check again, or `--wait`.
 An over-the-air update (EAS Update, CodePush) changes the JavaScript without
 changing the native build: put the update id in `app.build` and
 `service.version` (`412.<update id>`, `1.4.0+412.<update id>`) if you ship
-them, or two bundles read as one build. Record each build or update CI ships,
+them, or two bundles read as one build. Keep the id after a `.`: builds are
+ordered by marketing version (before the `+`), then build number, an update
+after its binary and before the next binary, and updates of one binary by
+when each was first seen, so `obs check --client` judges the newest update
+against the one before it. Record each build or update CI ships,
 for the release ledger: `forge release record --env prod --version
 1.4.0+412` (`deploy/record`); then `forge obs issues prod --platform
 react-native --since-release <version>`. Plain `forge obs check` (no

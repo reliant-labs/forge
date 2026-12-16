@@ -181,9 +181,9 @@ func RenderMarkdown(r *Registry) []byte {
 		p("What an existing app gets from forge before it is a forge project: no\n" +
 			"forge.yaml, no generated code, any language. `forge project benefits`\n" +
 			"prints this list for the directory you run it in.\n\n")
-		rows := [][]string{{"Benefit", "Start with", "Agent time"}}
+		rows := [][]string{{"Benefit", "Needs", "Start with", "Agent time"}}
 		for _, b := range anyRepo {
-			rows = append(rows, []string{fmt.Sprintf("[%s](#%s)", b.Title, b.ID), oneLine(b.Adopt), b.Estimate})
+			rows = append(rows, []string{fmt.Sprintf("[%s](#%s)", b.Title, b.ID), needsCell(b.Needs), oneLine(b.Adopt), b.Estimate})
 		}
 		writeTable(&buf, rows)
 		p("\n")
@@ -209,7 +209,11 @@ func renderEntry(buf *bytes.Buffer, b Benefit) {
 	p("%s\n\n", oneLine(b.Claim))
 	p("_%s · %s_\n\n", statusLabel[b.Status], availabilityLabel[b.Availability])
 	if b.Scope == ScopeAny {
-		p("**Works in any repo** (no forge.yaml). **Start:** %s **Agent time:** %s.\n\n", withStop(oneLine(b.Adopt)), b.Estimate)
+		if len(b.Needs) > 0 {
+			p("**Works in any repo with %s** (no forge.yaml). **Start:** %s **Agent time:** %s.\n\n", needsCell(b.Needs), withStop(oneLine(b.Adopt)), b.Estimate)
+		} else {
+			p("**Works in any repo** (no forge.yaml). **Start:** %s **Agent time:** %s.\n\n", withStop(oneLine(b.Adopt)), b.Estimate)
+		}
 	}
 	if b.Use != "" {
 		p("**Use:** %s\n\n", oneLine(b.Use))
@@ -312,4 +316,17 @@ func writeTable(buf *bytes.Buffer, rows [][]string) {
 	for _, row := range rows[1:] {
 		line(row)
 	}
+}
+
+// needsCell is the "Needs" cell of the any-repo table: the stacks an entry
+// needs, or "any language".
+func needsCell(needs []Stack) string {
+	if len(needs) == 0 {
+		return "any language"
+	}
+	nouns := make([]string, len(needs))
+	for i, s := range needs {
+		nouns[i] = s.Noun()
+	}
+	return strings.Join(nouns, ", ")
 }

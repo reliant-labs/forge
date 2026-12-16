@@ -398,7 +398,7 @@ func renderEnvTo(cmd *cobra.Command, out io.Writer, envName string, opts envRend
 	}
 	// On stderr with the render's other notes: the manifest stream is the
 	// only thing out carries.
-	writeFluxDeliverySigningNotice(errOut, envName, entities.FluxDelivery)
+	writeSigningRenderNotices(errOut, envName, entities)
 	// Declared telemetry is checked here, before anything is printed: a
 	// render is what the deploy applies, and a regex the collector cannot
 	// compile or a port nothing listens on fails there, far from its cause.
@@ -1091,6 +1091,25 @@ var renderScanSkipDirs = map[string]bool{
 	".forge/hostinfra": true,
 }
 
+// renderScanSkipFiles are file names the desktop shell writes into any
+// directory a person browses: Finder's .DS_Store, Explorer's Thumbs.db and
+// desktop.ini. Opening deploy/ in Finder while a render runs rewrote
+// deploy/.DS_Store, and the report blamed KCL for it. No module writes these
+// names, so listing them only teaches the reader to ignore the report.
+// AppleDouble files (._<name>, written beside each file on non-Apple
+// volumes) are skipped by their prefix in isOSMetadataFile.
+var renderScanSkipFiles = map[string]bool{
+	".DS_Store":   true,
+	"Thumbs.db":   true,
+	"desktop.ini": true,
+}
+
+// isOSMetadataFile reports whether name is one the operating system's file
+// browser writes on its own (renderScanSkipFiles, or an AppleDouble ._ file).
+func isOSMetadataFile(name string) bool {
+	return renderScanSkipFiles[name] || strings.HasPrefix(name, "._")
+}
+
 func newRenderWriteScan(root string, disabled bool) *renderWriteScan {
 	s := &renderWriteScan{root: root, enabled: !disabled}
 	if !s.enabled {
@@ -1169,7 +1188,7 @@ func (s *renderWriteScan) report(w io.Writer, envName string) {
 	}
 	fmt.Fprintln(w, "[render] KCL evaluates file.write during rendering and forge cannot suppress a project's own writes.")
 	fmt.Fprintln(w, "[render] Caveats: size and mtime are compared, not content, so a rewrite may be byte-identical;")
-	fmt.Fprintln(w, "[render] .git/, .forge/logs/ and .forge/hostinfra/ are not scanned. A concurrent forge generate or scaffold was waited for;")
+	fmt.Fprintln(w, "[render] .git/, .forge/logs/, .forge/hostinfra/ and file-browser metadata (.DS_Store, Thumbs.db, desktop.ini, ._*) are not scanned. A concurrent forge generate or scaffold was waited for;")
 	fmt.Fprintln(w, "[render] any other process writing here also appears above.")
 	if s.lockErr != nil {
 		fmt.Fprintf(w, "[render] This render could not take the project's generate lock (%v), so a concurrent forge generate or scaffold may also appear above.\n", s.lockErr)
@@ -1204,7 +1223,7 @@ func scanRenderTree(root string) (map[string]renderFileStamp, int, error) {
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		if !d.Type().IsRegular() || isOSMetadataFile(d.Name()) {
 			return nil
 		}
 		info, ierr := d.Info()

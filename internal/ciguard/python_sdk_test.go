@@ -17,13 +17,25 @@ var pythonSDKScript = filepath.Join("..", "..", "scripts", "ci-python-sdk-test.s
 // pythonSDKStep is ci.yml's run of the Python SDK's tests, in the checks job.
 const pythonSDKStep = "scripts/ci-python-sdk-test.sh"
 
+// pythonSDKExtras are the package extras both gates install: with any one
+// missing, its tests (torch; the Hugging Face Trainer and PyTorch Lightning
+// callbacks; the Ray Train run) skip and no gate drives them.
+var pythonSDKExtras = []string{"test", "torch", "hf", "lightning", "ray"}
+
+// premergePythonSDK is `task ci`'s python-sdk step (scripts/ci-premerge.sh),
+// capturing the extras it installs.
+var premergePythonSDK = regexp.MustCompile(`(?m)^python_sdk\(\) \{ PYTHON_SDK_EXTRAS=(\S+) scripts/ci-python-sdk-test\.sh "\$base"; \}$`)
+
 // TestPythonSDKTestsRunInBothGates holds the Python SDK lane's wiring: ci.yml's
 // checks job runs scripts/ci-python-sdk-test.sh with no base,
 // so always, and `task ci` (scripts/ci-premerge.sh) runs it against its diff base
 // as the python-sdk step: in the summary's order and started with the other
-// checks. Dropping it from either gate would let the Python helpers drift from
-// the golden vectors the Go and web-runtime tests replay, with every other check
-// still green.
+// checks. Both install every framework extra (pythonSDKExtras). Dropping it from
+// either gate would let the Python helpers drift from the golden vectors the Go
+// and web-runtime tests replay, and dropping an extra would skip its tests, with
+// every other check still green. `task ci` is the gate a pull request is merged
+// on (ci.yml's Linux jobs no longer run on a push to main, and main's gate,
+// scripts/gate.sh, has no Python lane), so its extras are the ones that count.
 func TestPythonSDKTestsRunInBothGates(t *testing.T) {
 	if !slices.Contains(jobStepRuns(t, "checks"), pythonSDKStep) {
 		t.Errorf("ci.yml's checks job does not run %q: CI would never run the Python SDK's tests", pythonSDKStep)
@@ -50,7 +62,7 @@ func TestPythonSDKTestsRunInBothGates(t *testing.T) {
 			continue
 		}
 		extras := strings.Split(s.Env["PYTHON_SDK_EXTRAS"], ",")
-		for _, want := range []string{"test", "torch", "hf", "lightning"} {
+		for _, want := range pythonSDKExtras {
 			if !slices.Contains(extras, want) {
 				t.Errorf("ci.yml's %s step sets PYTHON_SDK_EXTRAS=%q, without %q: its tests would skip in CI", pythonSDKStep, s.Env["PYTHON_SDK_EXTRAS"], want)
 			}
@@ -58,13 +70,18 @@ func TestPythonSDKTestsRunInBothGates(t *testing.T) {
 	}
 
 	script := readText(t, premergeScript)
-	for _, want := range []string{
-		`python_sdk() { scripts/ci-python-sdk-test.sh "$base"; }`,
-		"step python-sdk python_sdk &",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("%s does not contain %q: `task ci` would not run the Python SDK's tests", premergeScript, want)
+	if m := premergePythonSDK.FindStringSubmatch(script); m == nil {
+		t.Errorf("%s has no python-sdk step matching %s: `task ci` would not run the Python SDK's tests with their extras", premergeScript, premergePythonSDK)
+	} else {
+		extras := strings.Split(m[1], ",")
+		for _, want := range pythonSDKExtras {
+			if !slices.Contains(extras, want) {
+				t.Errorf("%s's python-sdk step sets PYTHON_SDK_EXTRAS=%s, without %q: its tests would skip in `task ci`, the gate a pull request merges on", premergeScript, m[1], want)
+			}
 		}
+	}
+	if !strings.Contains(script, "step python-sdk python_sdk &") {
+		t.Errorf("%s does not start the python-sdk step: `task ci` would not run the Python SDK's tests", premergeScript)
 	}
 	m := regexp.MustCompile(`(?m)^order=\(([^)]*)\)`).FindStringSubmatch(script)
 	if m == nil {

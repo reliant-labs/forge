@@ -9,12 +9,20 @@ package cli
 // hand to learn that generated middleware now records argument shapes, and
 // two of its tests broke on generated output nobody warned it about.
 //
-// Sources, all offline and in this order:
+// Sources, all offline:
 //
-//   - CHANGELOG.md for the released part: the target module's copy in the Go
-//     module cache when forge was fetched at the target (the copy that
-//     describes it), else the one embedded in this binary (repo root
-//     changelog.go) when this forge is at least the target.
+//   - CHANGELOG.md for the released part. A release is tagged BEFORE the
+//     release commit that writes its own CHANGELOG section, so the target
+//     module's copy in the Go module cache never describes the target
+//     itself: it ends at the release before. The copy that does is the one
+//     embedded in a forge built from the target or later (repo root
+//     changelog.go). So for a tagged target the source is, in order: the
+//     embedded copy when this forge IS the target; the module cache's copy
+//     when it has the target's section; the embedded copy when this forge is
+//     at least the target and has the section; and otherwise the target is
+//     reported as unavailable with its release URL, never silently dropped.
+//     A pseudo-version target prefers the module cache's copy, then the
+//     embedded one when this forge is at least the target.
 //   - git for the unreleased tail of a pseudo-version, and to tell which of a
 //     tag's changes the old pin already had: the bare clone the go command
 //     keeps of forge in $GOMODCACHE/cache/vcs when forge is a GOPRIVATE
@@ -458,21 +466,81 @@ func goModCache() string {
 
 // changelogSource is the CHANGELOG.md that describes target, and what it is.
 // A variable so tests supply their own.
-var changelogSource = func(target string) (md []byte, from string) {
-	if cache := goModCache(); cache != "" && semverKey(target) != "" {
+var changelogSource = pickChangelog
+
+// The inputs of pickChangelog, variables so tests supply their own.
+var (
+	moduleCacheChangelog = func(target string) []byte {
+		cache := goModCache()
+		if cache == "" {
+			return nil
+		}
 		esc, err := module.EscapePath("github.com/reliant-labs/forge")
-		if err == nil {
-			p := filepath.Join(cache, filepath.FromSlash(esc)+"@"+canonicalTag(target), "CHANGELOG.md")
-			if b, err := os.ReadFile(p); err == nil {
-				return b, "the CHANGELOG.md of forge " + canonicalTag(target) + " in the Go module cache"
-			}
+		if err != nil {
+			return nil
+		}
+		b, err := os.ReadFile(filepath.Join(cache, filepath.FromSlash(esc)+"@"+canonicalTag(target), "CHANGELOG.md"))
+		if err != nil {
+			return nil
+		}
+		return b
+	}
+	embeddedChangelog = forge.Changelog
+	runningVersion    = buildinfo.Version
+)
+
+const (
+	fromModuleCache = "the CHANGELOG.md of forge %s in the Go module cache"
+	fromEmbedded    = "the CHANGELOG.md built into this forge"
+)
+
+func pickChangelog(target string) (md []byte, from string) {
+	targetKey := semverKey(target)
+	var cached []byte
+	if targetKey != "" {
+		cached = moduleCacheChangelog(target)
+	}
+	bin := semverKey(runningVersion())
+	embeddedCovers := bin == "" || targetKey == "" || semver.Compare(bin, targetKey) >= 0 || forgeIdentity(runningVersion()) == forgeIdentity(target)
+	if targetKey == "" || module.IsPseudoVersion(targetKey) {
+		if cached != nil {
+			return cached, fmt.Sprintf(fromModuleCache, canonicalTag(target))
+		}
+		if embeddedCovers {
+			return embeddedChangelog(), fromEmbedded
+		}
+		return nil, ""
+	}
+	// A tagged target: its own section is in the embedded copy of a forge
+	// built from it, never in the module cache's copy at its tag.
+	if bin != "" && forgeIdentity(runningVersion()) == forgeIdentity(target) {
+		if emb := embeddedChangelog(); hasChangelogSection(emb, target) {
+			return emb, fromEmbedded
 		}
 	}
-	bin := semverKey(buildinfo.Version())
-	if bin == "" || semverKey(target) == "" || semver.Compare(bin, semverKey(target)) >= 0 || forgeIdentity(buildinfo.Version()) == forgeIdentity(target) {
-		return forge.Changelog(), "the CHANGELOG.md built into this forge"
+	if hasChangelogSection(cached, target) {
+		return cached, fmt.Sprintf(fromModuleCache, canonicalTag(target))
+	}
+	if embeddedCovers {
+		if emb := embeddedChangelog(); hasChangelogSection(emb, target) || cached == nil {
+			return emb, fromEmbedded
+		}
+	}
+	if cached != nil {
+		return cached, fmt.Sprintf(fromModuleCache, canonicalTag(target))
 	}
 	return nil, ""
+}
+
+// hasChangelogSection reports whether md has a `## [version]` section.
+func hasChangelogSection(md []byte, version string) bool {
+	want := canonicalTag(version)
+	for _, rel := range parseChangelog(md) {
+		if rel.Version == want {
+			return true
+		}
+	}
+	return false
 }
 
 // crossedRange is what forge from..to brings: one entry per release tag in
@@ -632,7 +700,8 @@ func crossedFor(from, to string) []upgradeCrossed {
 	if h := findForgeHistory(); h != nil {
 		hist = h
 	}
-	out := crossedRange(from, to, parseChangelog(md), hist)
+	releases := parseChangelog(md)
+	out := crossedRange(from, to, releases, hist)
 	if md == nil {
 		for i := range out {
 			if !out[i].Untagged {
@@ -641,7 +710,27 @@ func crossedFor(from, to string) []upgradeCrossed {
 			}
 		}
 	}
-	return out
+	return withMissingTarget(from, to, out)
+}
+
+// withMissingTarget appends an "unavailable" part for a tagged target no
+// CHANGELOG at hand has a section for, so the release being upgraded to is
+// never silently absent from the report.
+func withMissingTarget(from, to string, out []upgradeCrossed) []upgradeCrossed {
+	fromKey, toKey := semverKey(from), semverKey(to)
+	if fromKey == "" || toKey == "" || module.IsPseudoVersion(toKey) || semver.Prerelease(toKey) != "" || semver.Compare(fromKey, toKey) >= 0 {
+		return out
+	}
+	for _, c := range out {
+		if !c.Untagged && semverKey(c.Version) == toKey {
+			return out
+		}
+	}
+	c := newCrossed(toKey)
+	c.URL = forgeRepoURL + "/releases/tag/" + toKey
+	c.Source = "unavailable"
+	c.Note = "no CHANGELOG.md at hand offline has a section for " + toKey + " (a release's own section is written after it is tagged, so the module cache's copy lacks it, and this forge does not carry it); see " + c.URL
+	return append(out, c)
 }
 
 // ── printing ─────────────────────────────────────────────────────────────────

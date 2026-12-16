@@ -25,8 +25,10 @@ import (
 
 // tenantTables creates db's product_events (with the v28 edge columns and
 // v29's OrgId), error_events, otel_traces (the OTel exporter's schema the
-// tenant uses, which the AI hub reads) and otel_metrics_gauge (the uptime
-// prober's gauges).
+// tenant uses, which the AI hub reads), and, with the tenant's DateTime
+// TimeUnix, otel_metrics_gauge (the uptime
+// prober's gauges, Ray's) and otel_metrics_sum and otel_metrics_histogram
+// (Ray Serve's counters and latency).
 func tenantTables(db string) string {
 	return `
 DROP DATABASE IF EXISTS ` + db + `;
@@ -54,7 +56,17 @@ CREATE TABLE ` + db + `.otel_traces (
 ) ENGINE = MergeTree PARTITION BY toDate(Timestamp) ORDER BY (ServiceName, SpanName, toDateTime(Timestamp));
 CREATE TABLE ` + db + `.otel_metrics_gauge (
     ResourceAttributes Map(LowCardinality(String), String), ServiceName LowCardinality(String), MetricName LowCardinality(String),
-    Attributes Map(LowCardinality(String), String), TimeUnix DateTime64(9), Value Float64
+    Attributes Map(LowCardinality(String), String), TimeUnix DateTime, Value Float64
+) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix);
+CREATE TABLE ` + db + `.otel_metrics_sum (
+    ResourceAttributes Map(LowCardinality(String), String), ServiceName LowCardinality(String), MetricName LowCardinality(String),
+    Attributes Map(LowCardinality(String), String), StartTimeUnix DateTime, TimeUnix DateTime, Value Float64,
+    AggregationTemporality Int32, IsMonotonic Boolean
+) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix);
+CREATE TABLE ` + db + `.otel_metrics_histogram (
+    ResourceAttributes Map(LowCardinality(String), String), ServiceName LowCardinality(String), MetricName LowCardinality(String),
+    Attributes Map(LowCardinality(String), String), StartTimeUnix DateTime, TimeUnix DateTime,
+    Count UInt64, Sum Float64, BucketCounts Array(UInt64), ExplicitBounds Array(Float64), AggregationTemporality Int32
 ) ENGINE = MergeTree ORDER BY (MetricName, TimeUnix);
 `
 }

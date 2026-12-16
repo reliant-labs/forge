@@ -66,6 +66,10 @@ const (
 	ColCacheWritePerToken = "CacheWritePerToken"
 	// ColSource is Price.Source.
 	ColSource = "Source"
+	// ColVerified is Price.Verified, a Bool. It is optional: a platform adds
+	// it when it verifies prices, and a reader reads it only when told the
+	// table has it (SQLUnverified).
+	ColVerified = "Verified"
 )
 
 // SQLKey is a ClickHouse expression for the TenantTable key a call is priced
@@ -95,6 +99,20 @@ func SQLKey(providerExpr, modelExpr string) string {
 // ...) under keyExpr (an SQLKey): NULL when the table does not price it.
 func SQLRate(keyExpr, column string) string {
 	return "joinGet(" + sqlLit(TenantTable) + ", " + sqlLit(column) + ", " + keyExpr + ")"
+}
+
+// SQLUnverified is a ClickHouse Bool expression, true when the price under
+// keyExpr (an SQLKey) is a list price no one verified
+// (Price.IsUnverifiedEstimate): not SourceOverride and, when hasVerified
+// says the table has ColVerified, not marked verified there. Without the
+// column every list price is unverified. A key the table does not price
+// reads true; a reader tests it only for a call it estimated.
+func SQLUnverified(keyExpr string, hasVerified bool) string {
+	listPrice := SQLRate(keyExpr, ColSource) + " != " + sqlLit(SourceOverride)
+	if !hasVerified {
+		return listPrice
+	}
+	return "(" + listPrice + " AND NOT " + SQLRate(keyExpr, ColVerified) + ")"
 }
 
 // sqlLit is a ClickHouse string literal for the plain names this package

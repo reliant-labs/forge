@@ -49,6 +49,15 @@ func ImagePullFailed(out []byte) bool {
 	return imageTransportFailure.Match(out)
 }
 
+// imageStoreRace matches a pull the local daemon lost to its own store: the
+// containerd lease holding the half-extracted layers was collected under it
+// (`failed to prepare extraction snapshot … lease does not exist`), which a
+// concurrent pull, prune or GC on the host causes. Forge main went red on it
+// (TestE2EMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
+// k3d-proxy pull). The registry answered and the image is fine, so a fresh
+// pull succeeds: retry it, but never call it a network outage.
+var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot`)
+
 // ImagePuller makes ref present in the local image store.
 type ImagePuller func(ctx context.Context, ref string) error
 
@@ -92,10 +101,11 @@ func (e *RegistryUnreachableError) Error() string {
 
 func (e *RegistryUnreachableError) Unwrap() error { return e.Last }
 
-// PullImage pulls ref with pull, retrying transport failures with backoff
-// under pol. It returns nil once a pull succeeds, a *RegistryUnreachableError
-// when every attempt failed in transport, and any other failure at once,
-// unretried.
+// PullImage pulls ref with pull, retrying transport failures and the
+// daemon's store races (imageStoreRace) with backoff under pol. It returns nil
+// once a pull succeeds, a *RegistryUnreachableError when every attempt failed
+// in transport, a plain failure when the last of them lost a store race, and
+// any other failure at once, unretried.
 func PullImage(ctx context.Context, pull ImagePuller, ref string, pol PullPolicy) error {
 	attempts := max(pol.Attempts, 1)
 	sleep := pol.Sleep
@@ -117,12 +127,17 @@ func PullImage(ctx context.Context, pull ImagePuller, ref string, pol PullPolicy
 		if ctx.Err() != nil {
 			return fmt.Errorf("pull %s: %w (%w)", ref, ctx.Err(), err)
 		}
+		// raced: the daemon's own store failed, not the network.
+		raced := !timedOut && imageStoreRace.MatchString(err.Error())
 		if timedOut {
 			err = fmt.Errorf("no answer within %s: %w", pol.PerAttempt, err)
-		} else if !ImagePullFailed([]byte(err.Error())) {
+		} else if !raced && !ImagePullFailed([]byte(err.Error())) {
 			return fmt.Errorf("pull %s: %w", ref, err)
 		}
 		if attempt >= attempts {
+			if raced {
+				return fmt.Errorf("pull %s: %w (after %d attempts)", ref, err, attempt)
+			}
 			return &RegistryUnreachableError{Registry: RegistryOf(ref), Ref: ref, Attempts: attempt, Last: err}
 		}
 		if serr := sleep(ctx, backoff); serr != nil {

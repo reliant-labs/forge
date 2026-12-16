@@ -183,6 +183,37 @@ func ReadTestsCoverage(projectDir string) bool {
 	return testsCoverage(doc.Tests, doc.CI.Test)
 }
 
+// ReadTestUncached is `ci.test.uncached` of the forge.yaml in projectDir,
+// read alone so `forge test capture` (every test lane) does not load the
+// whole project. A missing, unreadable or invalid file is none: the lanes
+// then run as given, and the full loader reports the file.
+func ReadTestUncached(projectDir string) []string {
+	if projectDir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(projectDir, "forge.yaml"))
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		CI struct {
+			Test struct {
+				Uncached []string `yaml:"uncached"`
+			} `yaml:"test"`
+		} `yaml:"ci"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range doc.CI.Test.Uncached {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func validateTests(cfg *ProjectConfig, root *yaml.Node) []validationIssue {
 	var out []validationIssue
 	enum := func(path []string, v string, allowed ...string) {

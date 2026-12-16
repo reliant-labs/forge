@@ -30,16 +30,19 @@ package cli
 // undetermined (exit 2): could not determine is never a pass. audit records a
 // `signing` gate and admits.
 //
-// WHERE. The cut signs on every env, with or without a control plane: the
-// key or identity is the user's, so only the machine (or CI job) that cut
-// the release can sign with it. The promote's check runs here only for an
-// env with no control plane. An env whose ledger is a control plane is
-// judged by the control plane, at its own promote, with the same
-// verification (pkg/imagesign) run against the registry, so no client can
-// skip it; forge declares an enforcing control only to a control plane that
-// advertises release.CapabilityEnforcesImageSigning
-// (release.BundleReader.CheckImageSigning). org_kms is that control plane's
-// own bundle key, so it never reaches this file.
+// WHERE. The cut signs an env with no control plane, and a control-plane env
+// whose signing opts in to the control plane's verification
+// (signing.control_plane_verifies): the key or identity is the user's, so
+// only the machine (or CI job) that cut the release can sign with it. The
+// promote's check runs here only for an env with no control plane. An
+// opted-in control-plane env is judged by the control plane, at its own
+// promote, with the same verification (pkg/imagesign) run against the
+// registry, so no client can skip it; forge declares an enforcing opt-in only
+// to a control plane that advertises release.CapabilityEnforcesImageSigning
+// (release.BundleReader.CheckImageSigning). A control-plane env that does not
+// opt in is cut as before the opt-in existed: nothing is signed, and the
+// declaration is deprecated (controlPlaneSigningDeprecation). org_kms is that
+// control plane's own bundle key, so it never reaches this file.
 //
 // WHICH IMAGES. The ones this project pushed (repositoryPushedByProject, the
 // SBOM referrer's rule): a third-party image the env pins (postgres, a vendor
@@ -82,15 +85,55 @@ var newImageSigner = func(ctx context.Context) (imageSigner, error) {
 
 // envImageSigning is the env's image signing policy, and whether forge signs
 // images for it at the cut: a declared delivery_policy.signing that is not
-// off, with a customer key or keyless. An undeclared policy is org_kms with a
-// control plane and off without one, so it signs nothing here.
-func envImageSigning(e *KCLEntities) (release.ShapeSigning, imagesign.Policy, bool) {
+// off, with a customer key or keyless, and on an env whose ledger is a
+// control plane (hosted) only when it opts in to the control plane's
+// verification. An undeclared policy is org_kms with a control plane and off
+// without one, so it signs nothing here.
+func envImageSigning(e *KCLEntities, hosted bool) (release.ShapeSigning, imagesign.Policy, bool) {
 	if e == nil || e.DeliveryPolicy == nil {
 		return release.ShapeSigning{}, imagesign.Policy{}, false
 	}
 	s := e.DeliveryPolicy.Signing
+	if hosted && !s.VerifiedByControlPlane() {
+		return release.ShapeSigning{}, imagesign.Policy{}, false
+	}
 	p, ok := imagesign.PolicyOf(s)
 	return s, p, ok
+}
+
+// writeSigningRenderNotices prints the render's signing notes: a self-hosted
+// Flux delivery's resolved signing, and the deprecation of a control-plane
+// env's signing that does not opt in to the control plane's verification.
+func writeSigningRenderNotices(w io.Writer, env string, e *KCLEntities) {
+	writeFluxDeliverySigningNotice(w, env, e.FluxDelivery)
+	if e.ControlPlane == nil {
+		return
+	}
+	if line := controlPlaneSigningDeprecation(env, e); line != "" {
+		fmt.Fprintln(w, line)
+	}
+}
+
+// controlPlaneSigningDeprecation is the warning for a control-plane env whose
+// signing names a customer key or keyless Sigstore and does not opt in to the
+// control plane's verification: the form declared before
+// control_plane_verifies existed, which nothing signs or verifies. "" for
+// every other declaration.
+func controlPlaneSigningDeprecation(env string, e *KCLEntities) string {
+	if e == nil || e.DeliveryPolicy == nil {
+		return ""
+	}
+	s := e.DeliveryPolicy.Signing
+	if s.Mode == release.DeliveryOff || (s.Key != release.SigningKeyCustomer && s.Key != release.SigningKeyKeyless) || s.ControlPlaneVerifies {
+		return ""
+	}
+	how := "control_plane_verifies = True"
+	if s.Key == release.SigningKeyCustomer && s.PublicKey == "" {
+		how += " and public_key = the PEM `cosign public-key --key " + s.KeyRef + "` prints"
+	}
+	return fmt.Sprintf("Warning (deprecated): env %s's delivery_policy.signing names a %s key on an env with a control plane, without control_plane_verifies: "+
+		"nothing signs or verifies its images, and its mode %q is recorded only. Set %s to have forge sign them at the cut and the control plane verify them at promote",
+		env, s.Key, s.Mode, how)
 }
 
 // signSubject is one image the project pushed: its release key, its
@@ -142,6 +185,9 @@ type imageSignCut struct {
 	Entities     *KCLEntities
 	// Built is the set of artifact names the build state recorded.
 	Built map[string]bool
+	// Hosted reports a control-plane ledger: signed only when the env's
+	// signing opts in to the control plane's verification.
+	Hosted bool
 	// Prior is the ledger's record of Version when a re-cut finds one: an
 	// image it already records signed, under the same policy and digests,
 	// is not signed again.
@@ -151,7 +197,13 @@ type imageSignCut struct {
 // signCutImages is the cut's timed "sign" step: signReleaseImages with the
 // ledger's record of the version, when a re-cut finds one.
 func signCutImages(ctx context.Context, in imageSignCut, rel *release.Release, ledger envLedger) error {
-	if _, _, ok := envImageSigning(in.Entities); !ok {
+	in.Hosted = ledger.Hosted
+	if in.Hosted {
+		if w := controlPlaneSigningDeprecation(in.Env, in.Entities); w != "" {
+			fmt.Fprintln(os.Stderr, w)
+		}
+	}
+	if _, _, ok := envImageSigning(in.Entities, in.Hosted); !ok {
 		return nil
 	}
 	if ledger.Releases != nil {
@@ -168,7 +220,7 @@ func signCutImages(ctx context.Context, in imageSignCut, rel *release.Release, l
 // recording each one's SignatureRef on rel. It returns an error only under
 // enforce, when an image could not be signed: the cut must not record it.
 func signReleaseImages(ctx context.Context, in imageSignCut, rel *release.Release, warn io.Writer) error {
-	shape, policy, ok := envImageSigning(in.Entities)
+	shape, policy, ok := envImageSigning(in.Entities, in.Hosted)
 	if !ok {
 		return nil
 	}
@@ -314,7 +366,7 @@ func checkPromotionSignatures(ctx context.Context, out io.Writer, ledger envLedg
 	if ledger.Hosted {
 		return nil, nil
 	}
-	shape, policy, ok := envImageSigning(e)
+	shape, policy, ok := envImageSigning(e, ledger.Hosted)
 	if !ok || ledger.Releases == nil {
 		return nil, nil
 	}

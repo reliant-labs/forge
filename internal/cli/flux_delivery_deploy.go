@@ -131,7 +131,16 @@ func preflightFluxDelivery(ctx context.Context, env, version, projectDir string,
 	// The input this release will be pointed with, checked now: a structural
 	// refusal must write nothing. The fence and promotion are the record's,
 	// known only after it, and refused by nothing here.
-	in, err := rel.input("1", "preflight")
+	// An enforcing customer key's verify Secret is named by the key, which
+	// the deploy may read only once approved (writeVerifyKey): the check
+	// stands in a well-formed name for it.
+	check := *rel
+	if s := rel.signing; s.needsVerifySecret() && s.verifySecret == "" {
+		named := *s
+		named.verifySecret = fluxdelivery.SelfHostedVerifySecretName("")
+		check.signing = &named
+	}
+	in, err := check.input("1", "preflight")
 	if err != nil {
 		return nil, err
 	}
@@ -243,6 +252,11 @@ func (r *fluxDeliveryRelease) input(fence, promotion string) (fluxdelivery.Bindi
 	in.Source.Verify = fluxdelivery.Verify{Mode: emptyAs(r.fd.FluxVerify.Effective, fluxdelivery.VerifyOff)}
 	if r.signing != nil {
 		in.Source.Verify = r.signing.verify()
+		if r.signing.needsVerifySecret() && r.signing.verifySecret == "" {
+			// Never a pointer naming no key: the deploy writes the Secret
+			// before the record (writeVerifyKey).
+			return fluxdelivery.BindingInput{}, fmt.Errorf("env %s: release %s's verify key Secret is not written yet, so no pointer can name it", r.fd.Env, r.version)
+		}
 	}
 	byPath := map[string]string{}
 	var trees []release.BundleTree
@@ -468,6 +482,7 @@ func followFluxDelivery(ctx context.Context, env string, plan promotePlan, ledge
 	if err != nil {
 		return err
 	}
+	settleFluxDeliveryVerify(ctx, rel, in, func(f string, a ...any) { o.notice(f, a...) })
 	if o.NoWait {
 		o.notice("\nRecorded and pointed. %s is converged by the Flux in its cluster; gate on it with: forge env status %s --wait\n", env, env)
 		return nil

@@ -33,13 +33,14 @@ import (
 	"github.com/reliant-labs/forge/internal/atomicfile"
 	"github.com/reliant-labs/forge/internal/buildinfo"
 	"github.com/reliant-labs/forge/internal/cloud"
+	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/envdoc"
 	"github.com/reliant-labs/forge/internal/obsbackend"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
 const (
-	obsTargetVersion = 7
+	obsTargetVersion = 8
 	// obsTargetMaxAge bounds how long a stamp is trusted even when every input
 	// it names is unchanged: a main.k may read a file outside deploy/kcl, which
 	// the stamp cannot see.
@@ -101,7 +102,7 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 			f.Destination = &obsbackend.Destination{Endpoint: d.Endpoint, TokenFromControlPlane: d.TokenFromControlPlane}
 		}
 		for _, a := range o.ClientApps {
-			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID})
+			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
 		}
 	}
 	t := obsTarget{Facts: f}
@@ -285,12 +286,31 @@ var (
 // Within a process the answer is shared, so a verb that asks twice — backend
 // resolution, then opening the backend — renders at most once.
 func resolveObsTarget(ctx context.Context, env string) (obsTarget, error) {
+	dir, cfg, err := loadDeclarationConfig()
+	return resolveObsTargetOf(ctx, dir, cfg, err, env)
+}
+
+// resolveObsTargetIn is resolveObsTarget for the project at projectDir (the
+// directory holding its forge.yaml), whatever directory forge runs from: a
+// verb acting on a tree it was named resolves that tree's envs, never the
+// caller's.
+func resolveObsTargetIn(ctx context.Context, projectDir, env string) (obsTarget, error) {
+	cfg, err := loadProjectConfigFrom(filepath.Join(projectDir, defaultProjectConfigFile))
+	return resolveObsTargetOf(ctx, projectDir, cfg, err, env)
+}
+
+// resolveObsTargetOf is env's target in the project at dir ("" when there is
+// no forge.yaml), whose forge.yaml loaded as cfg or failed with loadErr.
+func resolveObsTargetOf(ctx context.Context, dir string, cfg *config.ProjectConfig, loadErr error, env string) (obsTarget, error) {
 	// An env forge.yaml (or --project, in a repo with no forge files)
 	// declares has no KCL to render: the seam lowers it into the same target.
-	if t, ok, err := declaredObsTarget(env); err != nil || ok {
+	if t, ok, err := declaredObsTargetOf(dir, cfg, loadErr, env); err != nil || ok {
 		return t, err
 	}
-	projectDir := projectDirForKCL()
+	projectDir := dir
+	if projectDir == "" {
+		projectDir = "." // no forge.yaml: as projectDirForKCL
+	}
 	fp := obsTargetFingerprint(projectDir, env)
 	key := obsTargetKeyOf(projectDir, env, fp)
 	if fp != "" {
@@ -329,6 +349,13 @@ func remember(key string, t obsTarget) {
 // load is left to the render too, which reports it the way it always has.
 func declaredObsTarget(env string) (obsTarget, bool, error) {
 	dir, cfg, err := loadDeclarationConfig()
+	return declaredObsTargetOf(dir, cfg, err, env)
+}
+
+// declaredObsTargetOf is declaredObsTarget for the project at dir, whose
+// forge.yaml loaded as cfg or failed with err (loadDeclarationConfig's
+// results).
+func declaredObsTargetOf(dir string, cfg *config.ProjectConfig, err error, env string) (obsTarget, bool, error) {
 	if err != nil && strings.TrimSpace(obsProjectFlag) == "" {
 		return obsTarget{}, false, nil
 	}

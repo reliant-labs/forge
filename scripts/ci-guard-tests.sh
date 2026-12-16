@@ -25,8 +25,9 @@
 # job, 2026-11-24), and the others run beside it (go test runs packages in
 # parallel). The rest of the guards stay on main: internal/tierguard renders
 # four whole projects (61-98s on a runner, 5.5 min on a loaded 48-core dev
-# machine), and fmtguard, modguard and mockheaderguard found nothing this
-# week. internal/removalguard already runs in the merge tier on its own step.
+# machine), and modguard and mockheaderguard found nothing this week
+# (fmtguard's check is now scripts/ci-gofmt.sh, a Lint step).
+# internal/removalguard already runs in the merge tier on its own step.
 #
 # TRIGGERS are git pathspecs: any Go file, the module files, and anything
 # under internal/ (the skills and templates are read as files). A change that

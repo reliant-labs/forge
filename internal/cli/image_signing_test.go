@@ -256,8 +256,58 @@ func TestCutSignsNothingItDoesNotOwn(t *testing.T) {
 	}
 }
 
-// An env that delivers through a control plane is signed at the cut like any
-// other: only the cut holds the user's key or identity. Its hosted image (under
+// COMPATIBILITY. A control-plane env whose signing does not opt in to the
+// control plane's verification (control_plane_verifies) is cut exactly as on
+// main: nothing is signed, so a cut that holds no key still succeeds under
+// enforce. The declaration is deprecated, and says so.
+func TestCutLeavesAControlPlaneEnvThatDoesNotOptInUnsigned(t *testing.T) {
+	for _, key := range []string{release.SigningKeyCustomer, release.SigningKeyKeyless} {
+		t.Run(key, func(t *testing.T) {
+			signer := &fakeImageSigner{signErr: errors.New("no key on this machine")}
+			useImageSigner(t, signer, nil)
+			e := signingEntities(release.DeliveryEnforce, key)
+			e.ControlPlane = &ControlPlaneEntity{}
+			rel := signingRelease()
+			if err := signCutImages(context.Background(), cutSigning(e), rel, envLedger{Hosted: true}); err != nil {
+				t.Fatalf("the cut refused a declaration main cut: %v", err)
+			}
+			if len(signer.signed) != 0 || rel.Artifacts["ghcr.io/acme/api"].Signature != nil {
+				t.Fatalf("signed %v; recorded %+v", signer.signed, rel.Artifacts["ghcr.io/acme/api"].Signature)
+			}
+		})
+	}
+}
+
+// The deprecated form is named, with the opt-in that replaces it; an opted-in
+// control, org_kms and off are not.
+func TestControlPlaneSigningDeprecation(t *testing.T) {
+	e := signingEntities(release.DeliveryEnforce, release.SigningKeyCustomer)
+	w := controlPlaneSigningDeprecation("prod", e)
+	for _, want := range []string{"deprecated", "control_plane_verifies = True", "public_key", "cosign public-key --key gcpkms://"} {
+		if !strings.Contains(w, want) {
+			t.Errorf("warning %q does not name %q", w, want)
+		}
+	}
+	if w := controlPlaneSigningDeprecation("prod", signingEntities(release.DeliveryAudit, release.SigningKeyKeyless)); !strings.Contains(w, "control_plane_verifies = True") || strings.Contains(w, "public_key") {
+		t.Errorf("keyless warning %q", w)
+	}
+	optedIn := signingEntities(release.DeliveryEnforce, release.SigningKeyKeyless)
+	optedIn.DeliveryPolicy.Signing.ControlPlaneVerifies = true
+	for name, e := range map[string]*KCLEntities{
+		"opted in": optedIn,
+		"org_kms":  signingEntities(release.DeliveryEnforce, release.SigningKeyOrgKMS),
+		"off":      signingEntities(release.DeliveryOff, release.SigningKeyCustomer),
+		"none":     {},
+	} {
+		if w := controlPlaneSigningDeprecation("prod", e); w != "" {
+			t.Errorf("%s: warned %q", name, w)
+		}
+	}
+}
+
+// An env that delivers through a control plane and opts in to its
+// verification is signed at the cut like any other: only the cut holds the
+// user's key or identity. Its hosted image (under
 // the platform push base) is signed, and the release records it for the
 // control plane, which verifies it at its promote.
 func TestCutSignsForAControlPlaneEnv(t *testing.T) {
@@ -267,8 +317,11 @@ func TestCutSignsForAControlPlaneEnv(t *testing.T) {
 			useImageSigner(t, signer, nil)
 			e := signingEntities(release.DeliveryEnforce, key)
 			e.ControlPlane = &ControlPlaneEntity{}
+			e.DeliveryPolicy.Signing.ControlPlaneVerifies = true
+			in := cutSigning(e)
+			in.Hosted = true
 			rel := signingRelease()
-			if err := signReleaseImages(context.Background(), cutSigning(e), rel, &bytes.Buffer{}); err != nil {
+			if err := signReleaseImages(context.Background(), in, rel, &bytes.Buffer{}); err != nil {
 				t.Fatal(err)
 			}
 			if len(signer.signed) != 1 || !rel.Artifacts["ghcr.io/acme/api"].Signature.Signed() {

@@ -324,6 +324,14 @@ func resolvePushPlan(opts buildOptions, declared *KCLEntities) (pushPlan, error)
 		// has nothing to push and the cut records the models.
 		return plan, nil
 	}
+	if len(dests) == 0 && envReleasesOnlyExternalFiles(declared) {
+		// An env of image-less forge.OnExternal workloads (a TestFlight
+		// upload, Supabase Edge Functions): its release content is their
+		// declared build outputs, which the cut records and each hook
+		// ships by version. --push (and --release, which implies it) has
+		// no image to push, the same as `forge env deploy`'s build.
+		return plan, nil
+	}
 	if len(dests) == 0 {
 		return pushPlan{}, noPushableImagesError(fmt.Sprintf("forge env build %s --push", opts.env), opts.env, declared)
 	}

@@ -5,12 +5,12 @@ description: What an env's releases must prove before they ship — `forge.Deliv
 
 # Delivery policy
 
-`Bundle.delivery_policy` declares each env's release requirements: builder,
-signature, no blocking vulnerabilities, and enough approvals. forge **validates
-and records the declaration in the release shape**. The control plane enforces it, and forge itself enforces
-the controls it can (below): `vuln_gate`, `provenance_sbom`, `license_gate` and image
-`signing` with your own key for an env with no control plane, `required_gates` and
-`approval_hook` wherever the ledger lives.
+`Bundle.delivery_policy` declares per-env release requirements: builder, signatures,
+no blocking vulnerabilities and enough approvals. forge **validates and records
+these declarations in the release shape**. The control plane enforces them; forge
+enforces the controls it can (below): `vuln_gate`, `provenance_sbom`, `license_gate`
+and image `signing` with your own key for an env with no control plane, and
+`required_gates` and `approval_hook` wherever the ledger lives.
 
 ```kcl
 delivery_policy = forge.DeliveryPolicy {
@@ -38,8 +38,9 @@ The SBOMs and scans behind `vuln_gate` and `provenance_sbom`, and every `forge v
 **`signing`, `flux_verify` and `health_gate` are live on a control plane,
 `required_gates` and `approval_hook` are enforced wherever the env's ledger
 lives, image `signing` with a `customer` or `keyless` key is enforced
-wherever the env's ledger lives (forge without a control plane; a control
-plane that advertises `enforces-image-signing` with one), and `vuln_gate` and
+wherever the env's ledger lives (forge without a control plane; with one, a
+control plane that advertises `enforces-image-signing`, once the env opts in
+with `control_plane_verifies = True`), and `vuln_gate` and
 `provenance_sbom` (warn first: below) are enforced by forge for an env with no
 control plane. The rest are recorded, not enforced
 yet.** forge validates and records every control. For the recorded ones the
@@ -53,7 +54,10 @@ Any env gets its **images** signed when `signing` names your own key
 (`customer` or `keyless`): the cut signs and attests each image it pushed
 (cosign, SLSA provenance), and the promote verifies them — forge's for an env
 with no control plane, the control plane's (from the registry, no client can
-skip it) for one with it. Load `deploy/delivery-policy/signing`.
+skip it) for one with it that sets `signing.control_plane_verifies = True`.
+Without that opt-in a control-plane env's `customer`/`keyless` control is
+recorded only, as before the opt-in existed (deprecated; forge warns). Load
+`deploy/delivery-policy/signing`.
 
 | Control | Default | Why that default | `enforce` does | Enforced by | Status |
 |---|---|---|---|---|---|
@@ -66,7 +70,7 @@ skip it) for one with it. Load `deploy/delivery-policy/signing`.
 | `vuln_gate` | **enforce**; **audit** when `provenance_sbom` is `off` and no mode is declared | a release must prove it ships no known KEV or fixable critical, as it must pass lint and tests; no SBOM, nothing to scan. Warn first (below) | grype over the release's SBOMs, judged by the rule below: a KEV-listed advisory or a fixable critical blocks; unscanned is never a pass. Self-hosted: refused `vuln_gate_blocked` / `vuln_gate_unscanned` (exit 4) | forge, before its promotion write, for an env with no control plane (rollout row `vuln-gate`); a control-plane env: the control plane scans the SBOM it is sent and judges at promote, once it advertises `enforces-vuln-gate` | **enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet |
 | `bundle_kinds` | **audit** | a narrowing can reject a bundle that built yesterday | narrows the kinds a bundle may carry for this env (`allow` / `deny`), on top of the mandatory ingest baseline; empty lists narrow nothing | control-plane C19 (ingest) | recorded, not enforced yet |
 | `approvals` | **audit** | `enforce` makes every promotion wait for a person | a promotion stays pending until `required` distinct people approve; `--yes` cannot bypass it | control-plane C12 | recorded, not enforced yet |
-| `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see below | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env |
+| `health_gate` | **enforce**, gating nothing until `after` names an env | the order is declared, never inferred: declaring `after` is the opt-in | a promotion of release R is refused until every env in `after` holds a PASS release-health verdict for R; see `deploy/delivery-policy/health-gate` | the control plane, at promote, in the promotion's transaction | **enforced** by a control plane that advertises `shape-health-gate`; recorded only by one that does not, and by a self-hosted env |
 | `required_gates` | **enforce**, requiring nothing until `names` names a check | naming a check is the opt-in | a promotion is refused unless it carries a gate of every name, each `passed` (`--gate name=e2e,status=passed`); see below | the control plane at promote, in the promotion's transaction; forge before the write for an env with no control plane | **enforced** by a control plane that advertises `enforces-promotion-checks` (added by hand to its advertisement, never by a forge pin bump), and by forge for a self-hosted env |
 | `approval_hook` | **enforce**, once declared | declaring the hook is the opt-in | your approval system is asked approve / deny / pending before the promotion is written; anything but approve refuses, and a hook that times out or fails denies; `--yes` never answers for it; see below | as `required_gates`: a `url` asked by the control plane; a `url` or `argv` asked by forge for a self-hosted env | **enforced**, as `required_gates` |
 | `license_gate` | none until declared; then **enforce** | declaring it is the opt-in | a promotion is refused `license_gate_blocked` / `_unscanned` when a shipping artifact's SBOM names a refused license or is missing (`deploy/delivery-policy/license-gate`) | forge before its promotion write for an env with no control plane; a control-plane env: the control plane at promote, in the promotion's transaction | **enforced by forge** for a self-hosted env; by a control plane that advertises `enforces-license-gate`, and forge refuses to declare it to one that does not |
@@ -99,36 +103,7 @@ platform raises it; until then the env runs as audit.
 
 ### `health_gate`
 
-```kcl
-# deploy/kcl/prod/main.k
-delivery_policy = forge.DeliveryPolicy {
-    health_gate = forge.HealthGate {after = ["staging"]}     # mode defaults to "enforce"
-}
-```
-
-prod takes release R only once staging has **proved R good**: the control plane
-holds a release-health verdict of PASS for staging's newest promotion of R. The
-verdict is the control plane's own — its release-health evaluator judges every
-promotion once the window closes (`release_health.window`, 15m by default, plus
-~2m to settle), with the rule `forge obs check` applies — so a client cannot
-skip it or supply it. The check runs inside the promotion's transaction.
-
-| staging's verdict for R | `obs check` exit | prod promote | reason (exit) |
-|---|---|---|---|
-| PASS | 0 | admitted; a `health_gate` gate is recorded on the promotion | — |
-| FAIL | 1 | refused | `health_gate_regressed` (1) |
-| INCONCLUSIVE, or R never ran on staging | 2 | refused | `health_gate_unproven` (4) |
-| not judged yet | 8 | refused | `health_gate_pending` (4): `forge obs check staging --release R --wait`, then retry |
-
-- A release prod itself already ran with a PASS is admitted without staging: a
-  rollback needs no detour.
-- `audit` admits and records what `enforce` would have refused.
-- **The incident override**: `forge env deploy prod R --override-health-gate
-  "<why>"`. It overrides this gate only, and the promotion's `health_gate` gate
-  records it: who, why, and what staging showed. (On the wire it is the
-  acknowledged code `health_gate` plus the note; the flag spells both.)
-- `after` may name several envs; each must have proved R. An env not in this
-  project's control plane, or a local one, never proves anything.
+Configuration, release-health verdicts, refusals and the incident override: `deploy/delivery-policy/health-gate`.
 
 ### `required_gates`
 
@@ -237,6 +212,7 @@ pass, so it is refused at render, naming both:
 | `required_gates` naming `health_gate`, `required_gates` or `approval_hook` | those are the ledger's own verdicts |
 | `approvals.required` > 1 with no approvers, fewer than `required`, a duplicate, or mode `off` | nobody could satisfy it, or it would never apply |
 | `signing.key = "customer"` without `key_ref`, `"keyless"` without an OIDC identity, or a field the chosen key model does not use | the declaration does not say whose signature to trust |
+| `signing.control_plane_verifies` without a `control_plane`, with `key = "org_kms"`, or with a `customer` key and no `public_key` | nothing could verify what it opts in to |
 | an exemption without a reason or with a date that is not `YYYY-MM-DD` | exemptions are time-boxed and justified |
 
 `audit` over a missing prerequisite is allowed: it only records "unverifiable".

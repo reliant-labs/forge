@@ -43,6 +43,7 @@ class Run:
         on_stale: str = "raise",
         ledger: Optional[str] = None,
         dump_requests: Optional[str] = None,
+        resource_attributes: Optional[Mapping[str, Any]] = None,
     ) -> None:
         self.identity = identity
         self._providers = providers
@@ -54,11 +55,16 @@ class Run:
         self._logger = providers.logger_provider.get_logger(_SCOPE, version=_version())
         self._instruments = Instruments(self._meter)
         self._run_attrs = {
+            **(resource_attributes or {}),
             A.ML_RUN_ID: identity.run_id,
             A.ML_ATTEMPT: identity.attempt,
             A.ML_WORLD_SIZE: identity.world_size,
         }
         self._first_step: Optional[int] = None
+        #: The step the last ``run.step`` timed: what an integration that
+        #: records a framework's checkpoint (``train.ray.report``) keys it by
+        #: when it is not told.
+        self.last_step: Optional[int] = None
         self._started = time.monotonic()
         self._productive = 0.0
         self._closed = False
@@ -111,6 +117,7 @@ class Run:
         first = self._first_step is None
         if first:
             self._first_step = step
+        self.last_step = step
         traced = first or step % self.step_span_every == 0
         start = time.perf_counter()
         try:
@@ -206,6 +213,8 @@ class Run:
             if mod in sys.modules:
                 body["lightning.version"] = str(getattr(sys.modules[mod], "__version__", ""))
                 break
+        if "ray" in sys.modules:
+            body["ray.version"] = str(getattr(sys.modules["ray"], "__version__", ""))
         body.update(_mesh_fields(self.mesh, self.identity.rank))
         for k, v in {**(params or {}), **kw}.items():
             body[str(k)] = v if isinstance(v, (bool, int, float, str)) else str(v)
@@ -345,6 +354,7 @@ def init(
     tracer_provider: Any = None,
     meter_provider: Any = None,
     logger_provider: Any = None,
+    resource_attributes: Optional[Mapping[str, Any]] = None,
 ) -> Run:
     """Start telemetry for this process of a training run.
 
@@ -363,9 +373,18 @@ def init(
     or ``off``; default ``FORGE_ML_DUMP_REQUESTS``, else ``auto``) watches
     this pod's Events for forge's remediation executor's dump requests and
     dumps the stacks and the NCCL flight recorder when one arrives (only
-    inside a Kubernetes pod; see ``reliant_forge.train._dump``)."""
+    inside a Kubernetes pod; see ``reliant_forge.train._dump``).
+    ``resource_attributes`` are more attributes that name where the run
+    executes (``train.ray`` passes ``ray.cluster.name`` and
+    ``k8s.namespace.name``): they go on the resource with the run's three,
+    or on every point, span and log record when the app owns the providers."""
     ident = resolve(run_id=run_id, attempt=attempt, world_size=world_size, rank=rank)
-    resource = {A.ML_RUN_ID: ident.run_id, A.ML_ATTEMPT: ident.attempt, A.ML_WORLD_SIZE: ident.world_size}
+    resource = {
+        **(resource_attributes or {}),
+        A.ML_RUN_ID: ident.run_id,
+        A.ML_ATTEMPT: ident.attempt,
+        A.ML_WORLD_SIZE: ident.world_size,
+    }
     providers = resolve_providers(resource, configure, tracer_provider, meter_provider, logger_provider)
     if checkpoint_root is None:
         checkpoint_root = os.environ.get("FORGE_CHECKPOINT_ROOT") or None
@@ -379,6 +398,7 @@ def init(
         on_stale=on_stale,
         ledger=ledger,
         dump_requests=dump_requests,
+        resource_attributes=resource_attributes,
     )
     if total_steps is not None:
         run.set_total_steps(total_steps)

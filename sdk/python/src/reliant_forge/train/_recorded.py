@@ -42,11 +42,21 @@ def path_bytes(path: Any) -> Optional[int]:
 
 
 @contextmanager
-def checkpoint_span(run: Any, op: str, path: Any, step: Optional[int] = None, timed: bool = True) -> Iterator[Any]:
+def checkpoint_span(
+    run: Any,
+    op: str,
+    path: Any,
+    step: Optional[int] = None,
+    timed: bool = True,
+    *,
+    size: Optional[int] = None,
+) -> Iterator[Any]:
     """An ``ml.checkpoint.save`` or ``ml.checkpoint.load`` span around a
     checkpoint the framework writes or reads at ``path``; yields the span
     (set ``ml.checkpoint.step`` on it when the step is known only after a
-    load). On success: ``ml.checkpoint.bytes`` from the files at ``path``,
+    load, ``ml.checkpoint.uri`` when the framework says where the checkpoint
+    went). On success: ``ml.checkpoint.bytes`` from ``size`` when given, else
+    from the files at ``path``,
     ``ml.checkpoint.duration{ml.checkpoint.op}`` when ``timed``, and for a
     save ``ml.checkpoint.published = true`` and ``ml.checkpoint.fenced =
     false`` (the framework's own files: recorded, never fenced) and, on rank
@@ -56,7 +66,8 @@ def checkpoint_span(run: Any, op: str, path: Any, step: Optional[int] = None, ti
     start = time.perf_counter()
     with run._tracer.start_as_current_span(name, attributes=run._span_attrs(extra)) as span:
         yield span
-        size = path_bytes(path)
+        if size is None:
+            size = path_bytes(path)
         if size is not None:
             span.set_attribute(A.ML_CHECKPOINT_BYTES, size)
         if op == "save":

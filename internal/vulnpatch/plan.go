@@ -65,6 +65,7 @@ type Plan struct {
 
 	bumps   []*plannedBump
 	applied bool
+	dryRun  bool // Preview ran: the document describes, nothing changed
 	verify  *VerifyResult
 	failed  map[int]bool // results whose bump failed
 

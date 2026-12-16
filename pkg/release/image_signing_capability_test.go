@@ -6,7 +6,7 @@ import (
 )
 
 func signingShape(mode DeliveryMode, key string) Shape {
-	return Shape{DeliveryPolicy: &ShapeDeliveryPolicy{Signing: ShapeSigning{Mode: mode, Key: key, PublicKey: "-----BEGIN PUBLIC KEY-----\nMFkw\n-----END PUBLIC KEY-----\n"}}}
+	return Shape{DeliveryPolicy: &ShapeDeliveryPolicy{Signing: ShapeSigning{Mode: mode, Key: key, PublicKey: "-----BEGIN PUBLIC KEY-----\nMFkw\n-----END PUBLIC KEY-----\n", ControlPlaneVerifies: true}}}
 }
 
 // THE SAFETY PROPERTY. A control plane that does not verify image signatures
@@ -22,6 +22,13 @@ func TestCheckImageSigning(t *testing.T) {
 			if err := r.CheckImageSigning(signingShape(DeliveryEnforce, key)); err == nil || !strings.Contains(err.Error(), CapabilityEnforcesImageSigning) {
 				t.Errorf("%s, %s: CheckImageSigning = %v, want a refusal naming %s", key, name, err, CapabilityEnforcesImageSigning)
 			}
+		}
+		// A control plane that advertises the capability but does not
+		// decode the opt-in (built against a forge that predates it)
+		// would be sent the control without it: refused too.
+		capabilityOnly := &BundleReader{Features: []string{CapabilityEnforcesImageSigning}}
+		if err := capabilityOnly.CheckImageSigning(signingShape(DeliveryEnforce, key)); err == nil {
+			t.Errorf("%s: a reader that cannot decode control_plane_verifies was sent it", key)
 		}
 		judges := &BundleReader{Features: append(BundleDocFeatures(), CapabilityEnforcesImageSigning)}
 		var machine *BundleReader
@@ -59,6 +66,37 @@ func TestLimitShapeSigningPublicKey(t *testing.T) {
 	}
 	got = (&BundleReader{Features: []string{BundleFeatureSigningPublicKey}}).LimitShape(s)
 	if got.DeliveryPolicy.Signing.PublicKey != s.DeliveryPolicy.Signing.PublicKey {
+		t.Fatalf("reader that decodes it sent %+v", got.DeliveryPolicy.Signing)
+	}
+}
+
+// COMPATIBILITY. A signing control that does not opt in to the control
+// plane's verification (control_plane_verifies) is the declaration main
+// accepted: a control plane recorded it and judged nothing. It is declared
+// to every control plane exactly as before, enforcing or not, public key or
+// not.
+func TestCheckImageSigningAdmitsADeclarationThatDoesNotOptIn(t *testing.T) {
+	for _, key := range []string{SigningKeyCustomer, SigningKeyKeyless} {
+		s := signingShape(DeliveryEnforce, key)
+		s.DeliveryPolicy.Signing.PublicKey, s.DeliveryPolicy.Signing.ControlPlaneVerifies = "", false
+		for name, r := range map[string]*BundleReader{"predates it": {}, "decodes only": {Features: BundleDocFeatures()}} {
+			if err := r.CheckImageSigning(s); err != nil {
+				t.Errorf("%s, %s: a declaration main accepted is refused: %v", key, name, err)
+			}
+		}
+	}
+}
+
+// A reader that does not decode the opt-in is sent the control without it,
+// which is what it recorded before the opt-in existed.
+func TestLimitShapeSigningControlPlaneVerifies(t *testing.T) {
+	s := signingShape(DeliveryAudit, SigningKeyKeyless)
+	got := (&BundleReader{}).LimitShape(s)
+	if got.DeliveryPolicy.Signing.ControlPlaneVerifies || !s.DeliveryPolicy.Signing.ControlPlaneVerifies {
+		t.Fatalf("old reader sent %+v (input %+v)", got.DeliveryPolicy.Signing, s.DeliveryPolicy.Signing)
+	}
+	got = (&BundleReader{Features: []string{BundleFeatureSigningControlPlaneVerifies}}).LimitShape(s)
+	if !got.DeliveryPolicy.Signing.ControlPlaneVerifies {
 		t.Fatalf("reader that decodes it sent %+v", got.DeliveryPolicy.Signing)
 	}
 }

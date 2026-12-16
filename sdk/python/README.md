@@ -102,6 +102,7 @@ pip install './sdk/python[otlp]'          # core + OTLP/HTTP export
 pip install './sdk/python[otlp,torch]'    # + reliant_forge.train.torch helpers
 pip install './sdk/python[otlp,hf]'       # + the Hugging Face Trainer callback
 pip install './sdk/python[otlp,lightning]' # + the PyTorch Lightning callback
+pip install './sdk/python[otlp,ray]'      # + reliant_forge.train.ray, for Ray Train
 ```
 
 ```python
@@ -160,11 +161,14 @@ with the run. `ml.rank` is always a point, span or log attribute, never a resour
 | gauge `{step}` | `ml.checkpoint.step`                                       | — (the last published step)                                                                                               |
 | span           | `ml.train.step`                                            | the first step of the attempt, then every `step_span_every`-th (100)                                                      |
 | span           | `ml.attempt.init`                                          | `ml.attempt.init.backend`                                                                                                 |
-| span           | `ml.checkpoint.save`                                       | `ml.checkpoint.step`, `.bytes`, `.published`, `.fenced`, `.manifest_digest`                                               |
+| span           | `ml.checkpoint.save`                                       | `ml.checkpoint.step`, `.bytes`, `.published`, `.fenced`, `.manifest_digest`; `.uri` for a checkpoint Ray wrote            |
 | span           | `ml.checkpoint.load`                                       | `ml.checkpoint.step`, `.attempt` (the writer), `.bytes`                                                                   |
 | log record     | `ml.train.step`                                            | `ml.train.step`, `ml.rank`; body `{name: float}` from `run.log`, on `log_rank` (0) only                                   |
 | log record     | `ml.run.params`                                            | `ml.rank`; body: params, world size, framework versions, `mesh.<dim>` sizes and `mesh.coord.<dim>` coordinates            |
 | ERROR log      | (unnamed, from the Lightning callback)                     | `exception.type`, `.message`, `.stacktrace`, `ml.train.step`, `ml.rank`: the exception that ended the fit                 |
+
+On OpenTelemetry before 1.35 (Ray's images ship 1.34) a log record has no event name
+field: the name rides as attribute `event.name`.
 
 Every span carries `ml.rank`. The SDK reports no goodput number: the control plane
 computes time-based goodput from these inputs. `run.goodput()` is a local,
@@ -319,6 +323,63 @@ inside the process; its end reason is attributed by the control plane from the
 orchestrator. Under `strategy="ddp_spawn"` pass no run: the callback is pickled into
 each process and starts the run there.
 
+### Ray Train
+
+```python
+import ray.train
+from reliant_forge.train import ray as forge_ray
+
+def train_loop_per_worker(config):
+    run = forge_ray.init(total_steps=config["steps"])   # rank, world size from ray.train.get_context()
+    for step in run.steps(0, config["steps"]):
+        loss = train_step()
+        run.log(step, loss=loss)
+        if step % 100 == 0:
+            forge_ray.report({"loss": loss}, checkpoint=ray.train.Checkpoint.from_directory(d))
+    run.close()
+```
+
+`forge_ray.init` is `train.init` inside a Ray Train worker, so a Ray run reports the
+same signals as a TrainJob (the table above). Identity comes from the env forge's
+`deploy/ray` template sets on every Ray node:
+
+| Value                           | From (first wins)                                                                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ml.run.id`                     | `init(run_id=)`, `FORGE_RUN`, `ray:<namespace>/<cluster>`, else a generated id with a warning                                                       |
+| `ray.cluster.name` (resource)   | `FORGE_RAY_CLUSTER` (the pod's `ray.io/cluster` label, through the downward API)                                                                    |
+| `k8s.namespace.name` (resource) | `K8S_NAMESPACE`, `POD_NAMESPACE`, else the pod's ServiceAccount namespace                                                                           |
+| `ml.attempt`                    | as `train.init`, else 1; the control plane takes a Ray run's attempt from the RayCluster the rows came from (its `ray.cluster.name`), not from this |
+| rank, world size                | `init(rank=, world_size=)`, else `ray.train.get_context()`'s world rank and size                                                                    |
+
+`forge_ray.report(metrics, checkpoint=...)` is `ray.train.report` with the checkpoint
+recorded as an `ml.checkpoint.save` span on each rank that passes one:
+`ml.checkpoint.step` (`step=`, else `metrics["step"]`, else the step `run.step` last
+timed), `ml.checkpoint.uri` (where Ray persisted it: `file://`, `s3://`, `gs://`, …),
+`ml.checkpoint.bytes` (a local directory's size) and `ml.checkpoint.duration` (Ray's
+upload included). Ray writes and keeps these checkpoints, so they are recorded, not
+fenced (`ml.checkpoint.fenced = false`). Call it from every worker as often as
+`ray.train.report`.
+
+**The ledger fence is not supported for Ray in v1.** `forge_ray.init` runs with the
+ledger off and refuses `ledger=` anything else; `run.checkpoints` (with
+`FORGE_CHECKPOINT_ROOT` on shared storage) uses the file fence. Dump requests are off
+by default (`dump_requests="auto"` turns the watch on). The core never imports ray.
+
+`examples/ray_train_example.py` is a two-worker CPU Ray Train run using all of the
+above; `examples/Dockerfile.ray` adds `reliant-forge[ray,otlp]` to the Ray image
+forge's template runs (head and workers), keeping the image's Ray and OpenTelemetry:
+
+```sh
+docker build -f sdk/python/examples/Dockerfile.ray -t forge-ray-train:dev sdk/python
+docker run --rm --shm-size=1g -e OTEL_SDK_DISABLED=true -e STEP_SLEEP_SECONDS=0 \
+  forge-ray-train:dev python ray_train_example.py
+```
+
+As a RayJob, the entrypoint is `python ray_train_example.py`. Its knobs:
+`TOTAL_STEPS` (20), `CKPT_STEP` (10), `NUM_WORKERS` (2), `STEP_SLEEP_SECONDS` (0.1),
+`RAY_STORAGE_PATH` (`/tmp/ray-results`; across pods Ray Train needs storage every node
+reaches: a shared path or a bucket).
+
 ### Example
 
 `examples/train_gloo.py` is a CPU DDP (gloo) run of a small MLP using all of the
@@ -339,9 +400,10 @@ The entrypoint is `torchrun`, which reads Kubeflow Trainer's `PET_*` env
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e '.[test]' && .venv/bin/pytest
-# the torch tests (a two-process gloo world) and the HF and Lightning callback tests
-# run when the extras are installed (CPU torch, no downloads at test time):
-.venv/bin/pip install -e '.[test,hf,lightning]' --extra-index-url https://download.pytorch.org/whl/cpu
+# the torch tests (a two-process gloo world), the HF and Lightning callback tests and
+# the Ray Train test (two workers on a local CPU Ray) run when the extras are
+# installed (CPU torch, no downloads at test time):
+.venv/bin/pip install -e '.[test,hf,lightning,ray]' --extra-index-url https://download.pytorch.org/whl/cpu
 ```
 
 `scripts/ci-python-sdk-test.sh` at the repository root does the same in CI.

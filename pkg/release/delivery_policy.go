@@ -162,6 +162,17 @@ type ShapeSigning struct {
 	// declares none, so such a policy encodes as it did before the field; it
 	// is the bundle feature [BundleFeatureSigningPublicKey].
 	PublicKey string `json:"public_key,omitempty"`
+	// ControlPlaneVerifies is signing.control_plane_verifies: the env opts
+	// in to its control plane's verification of a customer or keyless
+	// signature. forge then signs and attests each image at the cut, and
+	// the control plane judges the promotion; an enforcing control is
+	// declared only to a control plane that advertises
+	// [CapabilityEnforcesImageSigning] ([BundleReader.CheckImageSigning]).
+	// False is the control as declared before the opt-in existed: recorded,
+	// signed and judged by nobody on a control-plane env (deprecated). It is
+	// the bundle feature [BundleFeatureSigningControlPlaneVerifies]; absent
+	// when false, so such a policy encodes as it did before the field.
+	ControlPlaneVerifies bool `json:"control_plane_verifies,omitempty"`
 	// RegistryCredentials are how a control plane's image signature verifier
 	// logs in to a private registry other than the platform's
 	// (signing.registry_credentials), one per registry host, sorted by it.
@@ -173,7 +184,33 @@ type ShapeSigning struct {
 	// ([BundleReader.CheckVerifierRegistryCredentials]). An env with no
 	// control plane records them and forge ignores them: its own promote
 	// reads the registry with the machine's docker credentials.
-	RegistryCredentials []ShapeRegistryCredential `json:"registry_credentials,omitempty"`
+	//
+	// A pointer, so ShapeSigning stays comparable with == as it was before
+	// the field (a slice would make it not): two signings with credentials
+	// compare by this pointer, and one without, nil, compares as before.
+	// Read it with [ShapeSigning.Registries].
+	RegistryCredentials *ShapeRegistryCredentials `json:"registry_credentials,omitempty"`
+}
+
+// ShapeRegistryCredentials is the list ShapeSigning.RegistryCredentials
+// points to.
+type ShapeRegistryCredentials []ShapeRegistryCredential
+
+// Registries is the signing control's registry credentials, nil when it
+// declares none.
+func (s ShapeSigning) Registries() []ShapeRegistryCredential {
+	if s.RegistryCredentials == nil {
+		return nil
+	}
+	return *s.RegistryCredentials
+}
+
+// VerifiedByControlPlane reports whether s is a customer-key or keyless
+// control, not off, that opted in to the control plane's verification: the
+// one a control plane judges, and the one forge signs for at the cut of a
+// control-plane env.
+func (s ShapeSigning) VerifiedByControlPlane() bool {
+	return s.ControlPlaneVerifies && s.Mode != DeliveryOff && (s.Key == SigningKeyCustomer || s.Key == SigningKeyKeyless)
 }
 
 // ShapeRegistryCredential is one registry a control plane's verifier logs in
@@ -466,10 +503,10 @@ func (p ShapeDeliveryPolicy) canonical() ShapeDeliveryPolicy {
 	// Sorted by registry host; nil when empty, so a policy that declares
 	// none encodes and hashes as it did before the field.
 	out.Signing.RegistryCredentials = nil
-	if len(p.Signing.RegistryCredentials) > 0 {
-		creds := slices.Clone(p.Signing.RegistryCredentials)
+	if len(p.Signing.Registries()) > 0 {
+		creds := ShapeRegistryCredentials(slices.Clone(p.Signing.Registries()))
 		sort.SliceStable(creds, func(i, j int) bool { return creds[i].Registry < creds[j].Registry })
-		out.Signing.RegistryCredentials = creds
+		out.Signing.RegistryCredentials = &creds
 	}
 	return out
 }
@@ -615,11 +652,11 @@ func (p ShapeDeliveryPolicy) validate() error {
 	default:
 		return bad("signing key %q (expected %s, %s or %s)", s.Key, SigningKeyOrgKMS, SigningKeyCustomer, SigningKeyKeyless)
 	}
-	if len(s.RegistryCredentials) > 0 && s.Key == SigningKeyOrgKMS {
+	if len(s.Registries()) > 0 && s.Key == SigningKeyOrgKMS {
 		return bad("signing key org_kms verifies no image, so it takes no registry_credentials")
 	}
 	registries := map[string]bool{}
-	for _, c := range s.RegistryCredentials {
+	for _, c := range s.Registries() {
 		switch {
 		case !deliveryRegistryHostRE.MatchString(c.Registry):
 			return bad("signing registry_credentials names %q, which is not a lower-case registry host with an optional port", c.Registry)

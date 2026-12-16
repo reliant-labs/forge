@@ -7,11 +7,21 @@ import (
 	"testing"
 )
 
+// credentialList is creds as ShapeSigning.RegistryCredentials holds them:
+// nil for none (no argument), else a pointer to them.
+func credentialList(creds ...ShapeRegistryCredential) *ShapeRegistryCredentials {
+	if creds == nil {
+		return nil
+	}
+	list := ShapeRegistryCredentials(creds)
+	return &list
+}
+
 func registryCredentialsPolicy(creds ...ShapeRegistryCredential) *ShapeDeliveryPolicy {
 	p := DefaultDeliveryPolicy()
 	p.Signing = ShapeSigning{Mode: DeliveryEnforce, Key: SigningKeyKeyless,
 		OIDCIssuer: "https://token.actions.githubusercontent.com", OIDCSubject: "https://github.com/acme/api/.*",
-		RegistryCredentials: creds}
+		RegistryCredentials: credentialList(creds...)}
 	return &p
 }
 
@@ -65,7 +75,7 @@ func TestShape_SigningRegistryCredentialsRefusals(t *testing.T) {
 	}{
 		"org_kms": {func() *ShapeDeliveryPolicy {
 			p := DefaultDeliveryPolicy()
-			p.Signing.RegistryCredentials = []ShapeRegistryCredential{ghcrCredential}
+			p.Signing.RegistryCredentials = credentialList(ghcrCredential)
 			return &p
 		}(), "org_kms verifies no image"},
 		"scheme":    {registryCredentialsPolicy(ShapeRegistryCredential{Registry: "https://ghcr.io", Username: "u", Secret: "S"}), "not a lower-case registry host"},
@@ -133,11 +143,32 @@ func TestLimitShapeSigningRegistryCredentials(t *testing.T) {
 	if got.DeliveryPolicy == nil || got.DeliveryPolicy.Signing.RegistryCredentials != nil || got.DeliveryPolicy.Signing.Key != SigningKeyKeyless {
 		t.Fatalf("old reader sent %+v", got.DeliveryPolicy)
 	}
-	if len(s.DeliveryPolicy.Signing.RegistryCredentials) != 1 {
+	if len(s.DeliveryPolicy.Signing.Registries()) != 1 {
 		t.Fatal("LimitShape modified its input")
 	}
 	got = (&BundleReader{Features: []string{BundleFeatureSigningRegistryCredentials}}).LimitShape(s)
-	if len(got.DeliveryPolicy.Signing.RegistryCredentials) != 1 {
+	if len(got.DeliveryPolicy.Signing.Registries()) != 1 {
 		t.Fatalf("reader that decodes them sent %+v", got.DeliveryPolicy.Signing)
+	}
+}
+
+// ShapeSigning is compared with == (it was comparable before the field, and a
+// caller outside forge may rely on it): RegistryCredentials is a pointer so
+// that still compiles, and a signing without credentials compares as before.
+func TestShapeSigningStaysComparable(t *testing.T) {
+	a := ShapeSigning{Mode: DeliveryEnforce, Key: SigningKeyKeyless, OIDCIssuer: "i", OIDCSubject: "s"}
+	b := a
+	if a != b {
+		t.Fatal("two equal signings without registry credentials compare unequal")
+	}
+	b.RegistryCredentials = credentialList(ghcrCredential)
+	if a == b {
+		t.Fatal("a signing with registry credentials compares equal to one without")
+	}
+	if got := b.Registries(); len(got) != 1 || got[0] != ghcrCredential {
+		t.Fatalf("Registries() = %+v", got)
+	}
+	if got := a.Registries(); got != nil {
+		t.Fatalf("Registries() of none = %+v, want nil", got)
 	}
 }

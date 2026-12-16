@@ -20,7 +20,10 @@ package fluxdelivery
 //     applies as itself (cluster-admin), which is what the owner opted into.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/reliant-labs/forge/pkg/release"
 )
@@ -41,21 +44,54 @@ const (
 	// bootstrap writes into the delivery namespace; an input names it as
 	// source.pullSecret (FLUX_DELIVERY_PULL_SECRET).
 	SelfHostedPullSecret = "forge-delivery-pull"
-	// SelfHostedVerifySecret holds the public key a self-hosted source's
-	// spec.verify checks the bundle's signature with, as
-	// [SelfHostedVerifyKey]: written by forge's deploy before an enforcing
-	// input names it as verify.secretRef (a customer key only; keyless
-	// verification names an identity instead).
-	SelfHostedVerifySecret = "forge-delivery-verify"
-	// SelfHostedVerifyKey is SelfHostedVerifySecret's data key. Flux's
-	// cosign verifier reads every key that ends in ".pub".
-	SelfHostedVerifyKey = "cosign.pub"
 	// EnvLabel carries the env on every self-hosted delivery object
 	// (FLUX_DELIVERY_ENV_LABEL).
 	EnvLabel = "forge.dev/delivery-env"
 	// selfHostedNamespacePrefix starts every derived delivery namespace.
 	selfHostedNamespacePrefix = "forge-delivery-"
 )
+
+// The Secrets that hold the public keys a self-hosted source's spec.verify
+// checks a bundle's signature with (a customer key only; keyless
+// verification names an identity instead). Each is IMMUTABLE and named by
+// its key ([SelfHostedVerifySecretName]): forge's deploy writes the one its
+// key needs before an enforcing input names it as verify.secretRef, and never
+// rewrites another, so a deploy that is refused, or that loses a race to a
+// deploy with another key, leaves the source the live pointer names
+// verifiable. A Secret no pointer names any more is removed by a later
+// deploy, once its own pointer has moved.
+const (
+	// SelfHostedVerifySecretPrefix begins every such Secret's name.
+	SelfHostedVerifySecretPrefix = "forge-delivery-verify-"
+	// SelfHostedVerifyKey is such a Secret's data key. Flux's cosign
+	// verifier reads every key that ends in ".pub".
+	SelfHostedVerifyKey = "cosign.pub"
+	// SelfHostedVerifyLabel marks such a Secret ("true"), with [EnvLabel],
+	// so a deploy finds the ones no pointer names.
+	SelfHostedVerifyLabel = "forge.dev/delivery-verify"
+	// SelfHostedVerifyWrittenAnnotation is when a deploy last wrote (or
+	// re-asserted) such a Secret, RFC 3339: a Secret written recently may
+	// be named by a concurrent deploy's pointer that is not written yet.
+	SelfHostedVerifyWrittenAnnotation = "forge.dev/delivery-verify-written"
+)
+
+// SelfHostedVerifySecretName is the name of the Secret that holds
+// publicKeyPEM: [SelfHostedVerifySecretPrefix] and the first 16 hex digits of
+// the key's SHA-256, over the PEM with its line endings and surrounding space
+// normalised. One key is one name, and two keys never share one.
+func SelfHostedVerifySecretName(publicKeyPEM string) string {
+	pem := strings.TrimSpace(strings.ReplaceAll(publicKeyPEM, "\r\n", "\n"))
+	sum := sha256.Sum256([]byte(pem))
+	return SelfHostedVerifySecretPrefix + hex.EncodeToString(sum[:])[:16]
+}
+
+// SelfHostedVerifyPEM is publicKeyPEM as its verify Secret stores it: line
+// endings and surrounding space normalised as [SelfHostedVerifySecretName]
+// does, ending in one newline. Two spellings of one key share a name, so they
+// must also share the bytes: the Secret is immutable.
+func SelfHostedVerifyPEM(publicKeyPEM string) string {
+	return strings.TrimSpace(strings.ReplaceAll(publicKeyPEM, "\r\n", "\n")) + "\n"
+}
 
 // SelfHostedNamespace is an env's default delivery namespace:
 // forge-delivery-<project>-<env>, the same composition as KCL's

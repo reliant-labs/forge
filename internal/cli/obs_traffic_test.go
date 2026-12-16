@@ -48,6 +48,14 @@ const (
 func runTrafficCloud(t *testing.T, args ...string) (string, *trafficCaller, error) {
 	t.Helper()
 	tc := &trafficCaller{answers: map[string]string{"cache_hit_ratio": cliTotalsReply, "AS humans": cliPagesReply, "AS agent,": cliAgentsReply}}
+	out, err := runTrafficCloudWith(t, tc, args...)
+	return out, tc, err
+}
+
+// runTrafficCloudWith runs `forge obs <args>` against a cloud env whose
+// QueryPanel tc answers.
+func runTrafficCloudWith(t *testing.T, tc *trafficCaller, args ...string) (string, error) {
+	t.Helper()
 	old := obsDepsOverride
 	t.Cleanup(func() { obsDepsOverride = old })
 	obsDepsOverride = &obsDeps{
@@ -63,7 +71,7 @@ func runTrafficCloud(t *testing.T, args ...string) (string, *trafficCaller, erro
 	cmd.SetErr(&errb)
 	cmd.SetArgs(append([]string{"obs"}, args...))
 	err := cmd.ExecuteContext(context.Background())
-	return out.String(), tc, err
+	return out.String(), err
 }
 
 func TestObsTrafficDefaultReadsTotalsAndTopPages(t *testing.T) {

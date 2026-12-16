@@ -12,6 +12,10 @@ Env (all optional):
     STEP_SLEEP_SECONDS    extra sleep per step, to stretch the run (default 0.25:
                           600 steps take about 2.5 minutes)
     BATCH_SIZE            samples per rank per step (default 32)
+    TIME_DDP_COMM         1 (default) times DDP's exposed gradient all-reduce as
+                          the comm_exposed phase (train.torch.time_ddp_comm); 0 off
+    STRAGGLE_RANK         a rank to slow down, for straggler drills (default: none)
+    STRAGGLE_SECONDS      the extra forward time per step of STRAGGLE_RANK (default 0)
     FORGE_CHECKPOINT_ROOT the shared checkpoint store (default /tmp/forge-ckpt)
     FORGE_RUN, FORGE_RESTART_ATTEMPT / FORGE_ATTEMPT, RANK, WORLD_SIZE,
     MASTER_ADDR, MASTER_PORT, OTEL_*   as set by torchrun / the training template
@@ -42,6 +46,8 @@ def main() -> None:
     every = _env_int("CKPT_EVERY", 50)
     sleep = float(os.environ.get("STEP_SLEEP_SECONDS") or 0.25)
     batch = _env_int("BATCH_SIZE", 32)
+    straggler = int(os.environ.get("STRAGGLE_RANK") or -1)
+    straggle = float(os.environ.get("STRAGGLE_SECONDS") or 0)
     os.environ.setdefault("FORGE_CHECKPOINT_ROOT", "/tmp/forge-ckpt")
     os.environ.setdefault("RANK", "0")
     os.environ.setdefault("WORLD_SIZE", "1")
@@ -54,6 +60,8 @@ def main() -> None:
 
     torch.manual_seed(0)
     model = DDP(torch.nn.Sequential(torch.nn.Linear(16, 64), torch.nn.ReLU(), torch.nn.Linear(64, 1)))
+    if os.environ.get("TIME_DDP_COMM", "1") != "0":
+        rt.time_ddp_comm(run, model)  # comm_exposed per step: the straggler rule's input
     opt = torch.optim.SGD(model.parameters(), lr=0.02)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(total, 1))
     target = 0.25 * torch.randn(16, 1, generator=torch.Generator().manual_seed(1))
@@ -75,6 +83,8 @@ def main() -> None:
             x = torch.randn(batch, 16, generator=gen)
             y = x @ target
         with run.phase("forward"):
+            if rank == straggler and straggle:
+                time.sleep(straggle)  # a slow GPU: the other ranks wait for it in backward
             loss = torch.nn.functional.mse_loss(model(x), y)
         with run.phase("backward"):
             opt.zero_grad()

@@ -149,6 +149,32 @@ func TestCollectShapes_TagsUnmanagedServiceRPCs(t *testing.T) {
 	}
 }
 
+// The file-header form (`// forge:unmanaged X` above syntax/package) tags the
+// named service's rpcs the same way, and only that service's.
+func TestCollectShapes_TagsHeaderUnmanagedServiceRPCs(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "proto/ranger/adapter/v1/router.proto")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "// forge:unmanaged RouterService — served by `ranger adapter`.\n\nsyntax = \"proto3\";\npackage ranger.adapter.v1;\n\nservice RouterService {\n  rpc Route(A) returns (B);\n}\n\nservice OtherService {\n  rpc Do(A) returns (B);\n}\n"
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	details := map[string]string{}
+	for _, s := range collectShapes(dir) {
+		if s.Kind == "rpc" {
+			details[s.Name] = s.Detail
+		}
+	}
+	if d := details["RouterService.Route"]; !strings.HasSuffix(d, " unmanaged") {
+		t.Errorf("header-named service's rpc not tagged: %q", d)
+	}
+	if d := details["OtherService.Do"]; strings.Contains(d, "unmanaged") {
+		t.Errorf("unnamed service's rpc tagged unmanaged: %q", d)
+	}
+}
+
 // TestScanMigrations_SchemaQualifiedTables pins F19: pg_dump writes every
 // table schema-qualified (`CREATE TABLE public.tasks`), and the scanner read
 // that as a table named `public` — every table, in a dump-style baseline.

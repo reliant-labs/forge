@@ -22,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Unavailable is how a smoke test says it cannot get the docker it needs (no
@@ -98,41 +97,6 @@ func recordSkip(log, name string) error {
 		werr = cerr
 	}
 	return werr
-}
-
-// pullAttempts bounds Pull's tries; pullBackoff is the wait before the second
-// (doubled before each later one).
-const pullAttempts = 3
-
-var pullBackoff = 2 * time.Second
-
-// Pull runs pull (a `docker pull`, or a `docker compose pull`) until it
-// succeeds, at most pullAttempts times, and returns the last attempt's output
-// and error.
-//
-// WHY. Packages of one integration lane run in parallel, and two of them can
-// pull the same image digest at once (pkg/blobstore and internal/templates
-// both start cgr.dev/chainguard/minio). containerd then unpacks the same
-// layer twice, and one unpack can lose: "failed to extract layer ... failed
-// to Lchown .../usr/bin/minio ...: no such file or directory" (forge main,
-// TestScaffoldedMinIOReconcilesAnonymousAccess). The other pull completes the
-// image, so the next attempt finds it and succeeds.
-func Pull(pull func() ([]byte, error)) ([]byte, error) {
-	var (
-		out []byte
-		err error
-	)
-	wait := pullBackoff
-	for i := 0; i < pullAttempts; i++ {
-		if i > 0 {
-			time.Sleep(wait)
-			wait *= 2
-		}
-		if out, err = pull(); err == nil {
-			return out, nil
-		}
-	}
-	return out, err
 }
 
 // Publish is the `docker run` flag pair that publishes containerPort on a

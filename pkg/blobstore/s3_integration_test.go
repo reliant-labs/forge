@@ -31,6 +31,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/blobstore"
 )
 
@@ -54,13 +55,7 @@ func startMinIO(t *testing.T) int {
 	if exec.Command("docker", "version").Run() != nil {
 		testdocker.Unavailable(t, "docker is not available")
 	}
-	if exec.Command("docker", "image", "inspect", minioImage).Run() != nil {
-		if out, err := testdocker.Pull(func() ([]byte, error) {
-			return exec.Command("docker", "pull", minioImage).CombinedOutput()
-		}); err != nil {
-			testdocker.Unavailable(t, "cannot pull %s: %v\n%s", minioImage, err, out)
-		}
-	}
+	testhost.RequireImages(t, minioImage)
 	name := fmt.Sprintf("blobstore-minio-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
 	args := append([]string{"run", "-d", "--name", name}, testdocker.Publish(9000)...)

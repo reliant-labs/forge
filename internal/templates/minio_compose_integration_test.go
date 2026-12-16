@@ -93,11 +93,6 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 		return cmd.CombinedOutput()
 	}
 	t.Cleanup(func() { _, _ = compose("", "down", "--volumes", "--remove-orphans") })
-	// Pull before `up`, retrying: `up` pulls once, and loses to a concurrent
-	// pull of the same image by another package (see testdocker.Pull).
-	if out, err := testdocker.Pull(func() ([]byte, error) { return compose("uploads", "pull", "minio") }); err != nil {
-		t.Fatalf("docker compose pull minio: %v\n%s", err, out)
-	}
 	up := func(public string) {
 		t.Helper()
 		if out, err := compose(public, "up", "-d", "--force-recreate", "--wait", "--wait-timeout", "180", "minio"); err != nil {

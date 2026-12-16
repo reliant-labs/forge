@@ -1,0 +1,177 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/db95fdc29a73-55669/lanes/forge-gate.HKS9Zd/integration-clickhouse.log
+=== FAIL go package github.com/reliant-labs/forge/pkg/obsquery (integration-clickhouse.log)
+FAIL	github.com/reliant-labs/forge/pkg/obsquery	1200.179s
+=== FAIL go panic (integration-clickhouse.log)
+panic: test timed out after 20m0s
+	running tests:
+		TestSpanThresholdFastPathMatchesTheRegex (20s)
+
+goroutine 8793 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x2cf0222ac908, {0x11059a5?, 0x2cf02233faa0?}, 0x1e86660)
+	/usr/local/go/src/testing/testing.go:2268 +0x4f2
+testing.runTests.func1(0x2cf0222ac908)
+	/usr/local/go/src/testing/testing.go:2744 +0x37
+testing.tRunner(0x2cf0222ac908, 0x2cf02233fbc8)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+testing.runTests({0x10f104e, 0x1d}, {0x1108afe, 0x2a}, 0x2cf02229c420, {0x1f8c690, 0x157, 0x157}, {0xc2c0dc5248dc56cd, 0x1176b36c54c, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x2cf02207ec80)
+	/usr/local/go/src/testing/testing.go:2602 +0x6af
+main.main()
+	_testmain.go:742 +0x9b
+
+goroutine 387 [chan receive, 19 minutes]:
+testing.(*T).Parallel(0x2cf022182fc8)
+	/usr/local/go/src/testing/testing.go:1959 +0x230
+github.com/reliant-labs/forge/pkg/obsquery.TestDecodePanelResult(0x2cf022182fc8)
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/panel_ref_test.go:73 +0x2a
+testing.tRunner(0x2cf022182fc8, 0x1e85d70)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 386 [chan receive, 19 minutes]:
+testing.(*T).Parallel(0x2cf022182d88)
+	/usr/local/go/src/testing/testing.go:1959 +0x230
+github.com/reliant-labs/forge/pkg/obsquery.TestPanelRefQuery_BodyRefusesAnIncompleteQuery(0x2cf022182d88)
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/panel_ref_test.go:46 +0x2a
+testing.tRunner(0x2cf022182d88, 0x1e86178)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 385 [chan receive, 19 minutes]:
+testing.(*T).Parallel(0x2cf022182b48)
+	/usr/local/go/src/testing/testing.go:1959 +0x230
+github.com/reliant-labs/forge/pkg/obsquery.TestPanelRefQuery_Body(0x2cf022182b48)
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/panel_ref_test.go:14 +0x2a
+testing.tRunner(0x2cf022182b48, 0x1e86170)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 8885 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0xc, 0x2cf0223bfc78, 0x4, 0x2cf021dfc120, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x2cf0223bfca6?, 0x2cf0223bfdd0?, 0x63360b?, 0x2cf021ea8160?, 0xf?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x2cf021ed6200)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x6?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x2cf021e74000)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x2cf021e74000)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+github.com/reliant-labs/forge/pkg/obsquery_test.startClickHouse.func1()
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/fingerprint_integration_test.go:47 +0x6c
+testing.(*common).Cleanup.func1()
+	/usr/local/go/src/testing/testing.go:1462 +0x109
+testing.(*common).runCleanup(0x2cf022182008, 0x0?)
+	/usr/local/go/src/testing/testing.go:1822 +0xea
+testing.tRunner.func2()
+	/usr/local/go/src/testing/testing.go:2189 +0x25
+### /home/workspace/.cache/main-gate/forge/logs/db95fdc29a73-55669/lanes/forge-gate.HKS9Zd/integration-clickhouse.log: its last bytes
+coverage: 89.1% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting	(cached)	coverage: 89.1% of statements
+FAIL	github.com/reliant-labs/forge/pkg/obsquery	1200.179s
+coverage: 91.8% of statements
+panic: test timed out after 20m0s
+	running tests:
+		TestSpanThresholdFastPathMatchesTheRegex (20s)
+
+goroutine 8793 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x2cf0222ac908, {0x11059a5?, 0x2cf02233faa0?}, 0x1e86660)
+	/usr/local/go/src/testing/testing.go:2268 +0x4f2
+testing.runTests.func1(0x2cf0222ac908)
+	/usr/local/go/src/testing/testing.go:2744 +0x37
+testing.tRunner(0x2cf0222ac908, 0x2cf02233fbc8)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+testing.runTests({0x10f104e, 0x1d}, {0x1108afe, 0x2a}, 0x2cf02229c420, {0x1f8c690, 0x157, 0x157}, {0xc2c0dc5248dc56cd, 0x1176b36c54c, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x2cf02207ec80)
+	/usr/local/go/src/testing/testing.go:2602 +0x6af
+main.main()
+	_testmain.go:742 +0x9b
+
+goroutine 387 [chan receive, 19 minutes]:
+testing.(*T).Parallel(0x2cf022182fc8)
+	/usr/local/go/src/testing/testing.go:1959 +0x230
+github.com/reliant-labs/forge/pkg/obsquery.TestDecodePanelResult(0x2cf022182fc8)
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/panel_ref_test.go:73 +0x2a
+testing.tRunner(0x2cf022182fc8, 0x1e85d70)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 386 [chan receive, 19 minutes]:
+testing.(*T).Parallel(0x2cf022182d88)
+	/usr/local/go/src/testing/testing.go:1959 +0x230
+github.com/reliant-labs/forge/pkg/obsquery.TestPanelRefQuery_BodyRefusesAnIncompleteQuery(0x2cf022182d88)
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/panel_ref_test.go:46 +0x2a
+testing.tRunner(0x2cf022182d88, 0x1e86178)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 385 [chan receive, 19 minutes]:
+testing.(*T).Parallel(0x2cf022182b48)
+	/usr/local/go/src/testing/testing.go:1959 +0x230
+github.com/reliant-labs/forge/pkg/obsquery.TestPanelRefQuery_Body(0x2cf022182b48)
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/panel_ref_test.go:14 +0x2a
+testing.tRunner(0x2cf022182b48, 0x1e86170)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+
+goroutine 8885 [syscall]:
+syscall.Syscall6(0xf7, 0x3, 0xc, 0x2cf0223bfc78, 0x4, 0x2cf021dfc120, 0x0)
+	/usr/local/go/src/syscall/syscall_linux.go:96 +0x39
+internal/syscall/unix.Waitid(0x2cf0223bfca6?, 0x2cf0223bfdd0?, 0x63360b?, 0x2cf021ea8160?, 0xf?)
+	/usr/local/go/src/internal/syscall/unix/waitid_linux.go:18 +0x39
+os.(*Process).pidfdWait.func1(...)
+	/usr/local/go/src/os/pidfd_linux.go:108
+os.ignoringEINTR(...)
+	/usr/local/go/src/os/file_posix.go:263
+os.(*Process).pidfdWait(0x2cf021ed6200)
+	/usr/local/go/src/os/pidfd_linux.go:107 +0x1cf
+os.(*Process).wait(0x6?)
+	/usr/local/go/src/os/exec_unix.go:25 +0x1a
+os.(*Process).Wait(...)
+	/usr/local/go/src/os/exec.go:347
+os/exec.(*Cmd).Wait(0x2cf021e74000)
+	/usr/local/go/src/os/exec/exec.go:944 +0x45
+os/exec.(*Cmd).Run(0x2cf021e74000)
+	/usr/local/go/src/os/exec/exec.go:643 +0x2d
+github.com/reliant-labs/forge/pkg/obsquery_test.startClickHouse.func1()
+	/home/workspace/.cache/main-gate/forge/src/pkg/obsquery/fingerprint_integration_test.go:47 +0x6c
+testing.(*common).Cleanup.func1()
+	/usr/local/go/src/testing/testing.go:1462 +0x109
+testing.(*common).runCleanup(0x2cf022182008, 0x0?)
+	/usr/local/go/src/testing/testing.go:1822 +0xea
+testing.tRunner.func2()
+	/usr/local/go/src/testing/testing.go:2189 +0x25
+testing.tRunner(0x2cf022182008, 0x1e86660)
+	/usr/local/go/src/testing/testing.go:2201 +0x114
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+forge test capture: lane integration-clickhouse: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/db95fdc29a73-55669/lanes/forge-gate.HKS9Zd/runs/integration-clickhouse/integration-clickhouse)
+

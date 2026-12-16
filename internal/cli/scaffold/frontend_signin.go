@@ -60,6 +60,7 @@ func growSignInForNativeFrontend(root string, cfg *config.ProjectConfig, inv cod
 		return err
 	}
 	declareIdentityInKCL(root, cfg.Name)
+	bindAPIForBroker(root, cfg.Name)
 	fmt.Printf("\n📱 This project had no sign-in, so a mobile app has nothing to sign in against: added the login broker's\n" +
 		"   config fields, deploy/kcl/identity.k and idp-steps.yaml, and the identity in every env's main.k.\n" +
 		"   `forge generate` births internal/app/login_broker.go; with no web frontend the broker serves built-in\n" +
@@ -159,6 +160,37 @@ func declareIdentityInKCL(root, projectName string) {
 			fmt.Printf("   - %s (identity declared)\n", rel)
 		case frontendKCLNoAnchor:
 			fmt.Printf("\n📝 %s\n", identityStanzaHint(rel, env.Name()))
+		}
+	}
+}
+
+// bindAPIForBroker binds each env's `_api` workload. The login broker lives in
+// the binary's `server` root, and a project born with no service binds `_api`
+// nowhere (scaffoldEnvBindings), so without this `forge env up` runs no server,
+// no broker, and the app's API origin has nothing to resolve to. Advisory like
+// declareIdentityInKCL: an env that already binds `_api`, or cannot be edited
+// unambiguously, is left as it is.
+func bindAPIForBroker(root, projectName string) {
+	envs, err := os.ReadDir(filepath.Join(root, "deploy", "kcl"))
+	if err != nil {
+		return
+	}
+	for _, env := range envs {
+		if !env.IsDir() {
+			continue
+		}
+		rel := filepath.Join("deploy", "kcl", env.Name(), "main.k")
+		res, err := codegen.AppendEnvAPIBinding(root, projectName, env.Name())
+		switch {
+		case err != nil:
+			fmt.Printf("\n⚠️  could not update %s: %v\n   Bind the API by hand: add `%s(%s)` to its `_workloads` list.\n",
+				rel, err, codegen.EnvBinder(env.Name(), codegen.WorkloadKindService), codegen.APIWorkloadIdent)
+		case res.Applied:
+			fmt.Printf("   - %s (the API, which hosts the login broker, bound: %s(%s))\n", rel, res.Binder, res.Bound)
+		case res.NoServer:
+			fmt.Printf("\n📝 %s declares no workload running the binary's `server`, which hosts the login broker.\n"+
+				"   Bind one in %s to run it there: `_api`, a fw.Workload of the project binary with `config_gen.root_of(\"server\")`.\n",
+				rel, env.Name())
 		}
 	}
 }

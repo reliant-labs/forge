@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/pkg/siteaudit"
@@ -424,14 +423,11 @@ func TestGreenfieldSiteProductionBuilds(t *testing.T) {
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm not on PATH")
 	}
-	// Resolve the registry as it stood a day ago: a release published
-	// minutes before the run is in the packument before its tarball reaches
-	// every CDN edge, and npm 404s on it (vite 8.4.4, published 11:32:38Z,
-	// fetched 11:34:26Z), or names a dependency version not published yet
-	// (@babel/core 7.29.20 requires an unpublished @babel/helpers ^7.29.20).
-	// A botched publish can stay broken for hours, so the window is a day.
-	// The ranges still resolve, just not to a release younger than the day.
-	t.Setenv("npm_config_before", time.Now().Add(-24*time.Hour).UTC().Format(time.RFC3339))
+	// Resolve the registry as it stood a day ago, so a release minutes old
+	// and not yet on every CDN edge is never installed; or as it stood just
+	// after the runtime the starter requires was published, when that is
+	// younger than a day (siteInstallNpmBefore).
+	t.Setenv("npm_config_before", siteInstallNpmBefore(t))
 	for _, tc := range []struct{ kind, out string }{{"nextjs", "out"}, {"vite-spa", "dist"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			parent := t.TempDir()

@@ -23,7 +23,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -98,9 +97,9 @@ func TestE2EFreshSiteFirstCutRecordsAnSBOMPerArtifact(t *testing.T) {
 		// ago: a release published minutes before the run can name a
 		// dependency version that is not on the registry yet (@babel/core
 		// 7.29.20, published 15:11Z, requires @babel/helpers ^7.29.20,
-		// still unpublished at 15:27Z). The ranges still resolve, just not
-		// to a release younger than the day.
-		"npm_config_before=" + time.Now().Add(-24*time.Hour).UTC().Format(time.RFC3339),
+		// still unpublished at 15:27Z). Later only as far as the runtime
+		// the starter requires needs (siteInstallNpmBefore).
+		"npm_config_before=" + siteInstallNpmBefore(t),
 		"GIT_AUTHOR_NAME=forge e2e", "GIT_AUTHOR_EMAIL=e2e@example.com",
 		"GIT_COMMITTER_NAME=forge e2e", "GIT_COMMITTER_EMAIL=e2e@example.com",
 	}

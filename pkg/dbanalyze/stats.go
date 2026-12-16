@@ -96,6 +96,8 @@ type IndexStats struct {
 	Predicate string `json:"predicate,omitempty"`
 	Unique    bool   `json:"unique"`
 	Primary   bool   `json:"primary"`
+	// NullsNotDistinct means uniqueness also forbids duplicate NULL keys (postgres 15+).
+	NullsNotDistinct bool `json:"nulls_not_distinct,omitempty"`
 	// Valid is pg_index.indisvalid: false for an index a failed CREATE
 	// INDEX CONCURRENTLY left behind, or one still being built (Building).
 	Valid bool `json:"valid"`
@@ -235,6 +237,7 @@ SELECT json_build_object(
 		        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[k - 1]) AS "include",
 		       COALESCE(pg_get_expr(i.indpred, i.indrelid, true), '') AS predicate,
 		       i.indisunique AS "unique", i.indisprimary AS "primary", i.indisvalid AS valid,
+		       COALESCE((to_jsonb(i) ->> 'indnullsnotdistinct')::boolean, false) AS nulls_not_distinct,
 		       EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.index_relid = i.indexrelid) AS building,
 		       ic.relkind = 'I' AS partitioned,
 		       (SELECT con.conname FROM pg_constraint con

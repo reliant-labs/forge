@@ -104,14 +104,14 @@ func Advise(snap *StatsSnapshot, opts AdviseOptions) []Finding {
 	if snap == nil {
 		return []Finding{}
 	}
-	a := &adviser{snap: snap, cfg: opts.Config, tables: map[string]*TableStats{}, byTable: map[string][]*IndexStats{}}
+	a := &adviser{snap: snap, cfg: opts.Config, tables: map[relationKey]*TableStats{}, byTable: map[relationKey][]*IndexStats{}, allocated: map[relationKey]bool{}}
 	for i := range snap.Tables {
 		t := &snap.Tables[i]
-		a.tables[qualified(t.Schema, t.Name)] = t
+		a.tables[relationKey{t.Schema, t.Name}] = t
 	}
 	for i := range snap.Indexes {
 		ix := &snap.Indexes[i]
-		k := qualified(ix.Schema, ix.Table)
+		k := relationKey{ix.Schema, ix.Table}
 		a.byTable[k] = append(a.byTable[k], ix)
 	}
 	findings := []Finding{}
@@ -125,11 +125,17 @@ func Advise(snap *StatsSnapshot, opts AdviseOptions) []Finding {
 	return findings
 }
 
+type relationKey struct {
+	schema string
+	name   string
+}
+
 type adviser struct {
-	snap    *StatsSnapshot
-	cfg     Config
-	tables  map[string]*TableStats
-	byTable map[string][]*IndexStats
+	snap      *StatsSnapshot
+	cfg       Config
+	tables    map[relationKey]*TableStats
+	byTable   map[relationKey][]*IndexStats
+	allocated map[relationKey]bool
 }
 
 // Fix texts of the advisor rules.
@@ -158,10 +164,11 @@ func (a *adviser) fkWithoutIndex() []Finding {
 	var out []Finding
 	for _, fk := range a.snap.ForeignKeys {
 		table := qualified(fk.Schema, fk.Table)
-		if len(fk.Columns) == 0 || a.fkCovered(table, fk.Columns) {
+		key := relationKey{fk.Schema, fk.Table}
+		if len(fk.Columns) == 0 || a.fkCovered(key, fk.Columns) {
 			continue
 		}
-		rc := a.rows(table)
+		rc := a.rows(key)
 		sev := SeverityWarning
 		if rc.Value != nil && *rc.Value < a.cfg.smallTableRows() {
 			sev = SeverityInfo
@@ -187,7 +194,7 @@ func (a *adviser) fkWithoutIndex() []Finding {
 		if rc.Value != nil {
 			f.Rows = &rc
 		}
-		if t := a.tables[table]; t != nil && t.Kind == TableKindPartitioned {
+		if t := a.tables[key]; t != nil && t.Kind == TableKindPartitioned {
 			f.Fix = fixFKWithoutIndexPartitioned
 		} else {
 			f.SuggestedSQL = []string{fmt.Sprintf("CREATE INDEX CONCURRENTLY IF NOT EXISTS %s ON %s (%s)",
@@ -201,7 +208,7 @@ func (a *adviser) fkWithoutIndex() []Finding {
 // fkCovered reports whether a valid, full index on table has the columns as
 // its leading keys, in any order: postgres finds the referencing rows of one
 // referenced key with an equality on every column.
-func (a *adviser) fkCovered(table string, cols []string) bool {
+func (a *adviser) fkCovered(table relationKey, cols []string) bool {
 	want := slices.Sorted(slices.Values(cols))
 	for _, ix := range a.byTable[table] {
 		if !ix.Valid || ix.Predicate != "" || len(ix.Keys) < len(cols) {
@@ -225,13 +232,16 @@ func (a *adviser) fkCovered(table string, cols []string) bool {
 // duplicateIndexes reports each index another one makes redundant.
 func (a *adviser) duplicateIndexes() []Finding {
 	var out []Finding
-	tables := make([]string, 0, len(a.byTable))
+	tables := make([]relationKey, 0, len(a.byTable))
 	for t := range a.byTable {
 		tables = append(tables, t)
 	}
-	slices.Sort(tables)
-	for _, table := range tables {
-		idx := a.byTable[table]
+	slices.SortFunc(tables, func(x, y relationKey) int {
+		return cmp.Or(cmp.Compare(x.schema, y.schema), cmp.Compare(x.name, y.name))
+	})
+	for _, key := range tables {
+		table := qualified(key.schema, key.name)
+		idx := a.byTable[key]
 		// Exact duplicates first: each is redundant to the best of its
 		// group, and only the rest can cover a prefix.
 		redundant := map[*IndexStats]bool{}
@@ -299,7 +309,7 @@ func exactDuplicate(x, y *IndexStats) bool {
 	return x.Valid && y.Valid && x.Method == y.Method && x.Predicate == y.Predicate &&
 		slices.Equal(x.Keys, y.Keys) &&
 		slices.Equal(slices.Sorted(slices.Values(x.Include)), slices.Sorted(slices.Values(y.Include))) &&
-		(!x.Unique || y.Unique)
+		(!x.Unique || y.Unique) && x.NullsNotDistinct == y.NullsNotDistinct
 }
 
 // keepsOver orders exact duplicates: the one kept is unique, implements a
@@ -365,18 +375,29 @@ func (a *adviser) invalidIndexes() []Finding {
 		switch {
 		case x.Partitioned:
 			f.Fix = fixInvalidPartitioned
-		case ccLeftover.MatchString(x.Name):
+		case ccLeftover.MatchString(x.Name) && a.hasValidReplacement(x):
 			f.Fix = fixInvalidLeftover
 			f.SuggestedSQL = []string{drop}
 		default:
-			f.SuggestedSQL = []string{drop}
 			if create, ok := concurrentCreate(x.Definition); ok {
-				f.SuggestedSQL = append(f.SuggestedSQL, create)
+				f.SuggestedSQL = []string{drop, create}
 			}
 		}
 		out = append(out, f)
 	}
 	return out
+}
+
+// hasValidReplacement requires catalog evidence, not just a REINDEX-like name.
+func (a *adviser) hasValidReplacement(x *IndexStats) bool {
+	candidate := *x
+	candidate.Valid = true
+	for _, y := range a.byTable[relationKey{x.Schema, x.Table}] {
+		if y.Valid && !y.Building && exactDuplicate(&candidate, y) {
+			return true
+		}
+	}
+	return false
 }
 
 // concurrentCreate turns pg_get_indexdef's statement into its CONCURRENTLY,
@@ -391,12 +412,12 @@ func concurrentCreate(def string) (string, bool) {
 }
 
 // rows sizes a table: its estimate in the snapshot, else a hint.
-func (a *adviser) rows(table string) RowCount {
+func (a *adviser) rows(table relationKey) RowCount {
 	if t := a.tables[table]; t != nil && t.EstimatedRows != nil {
 		v := *t.EstimatedRows
 		return RowCount{Value: &v, Source: RowsFromReltuples}
 	}
-	if v, ok := a.cfg.hint(table); ok {
+	if v, ok := a.cfg.hint(qualified(table.schema, table.name)); ok {
 		return RowCount{Value: &v, Source: RowsFromHints}
 	}
 	return RowCount{Source: RowsUnknown}
@@ -424,7 +445,9 @@ func (a *adviser) indexName(schema, table string, cols []string) string {
 			suffix = fmt.Sprintf("_idx%d", n)
 		}
 		name := truncateIdent(base, maxIdentLen-len(suffix)) + suffix
-		if !taken[name] {
+		key := relationKey{schema, name}
+		if !taken[name] && !a.allocated[key] {
+			a.allocated[key] = true
 			return name
 		}
 	}
@@ -465,9 +488,9 @@ func qualified(schema, name string) string {
 	return schema + "." + name
 }
 
-// sqlTable spells a relation in SQL: quoted, schema-qualified outside public.
+// sqlTable spells a relation in SQL: quoted and schema-qualified when known.
 func sqlTable(schema, name string) string {
-	if schema == "" || schema == "public" {
+	if schema == "" {
 		return quoteIdent(name)
 	}
 	return quoteIdent(schema) + "." + quoteIdent(name)

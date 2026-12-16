@@ -58,6 +58,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 	"github.com/reliant-labs/forge/pkg/secretaccess"
 )
 
@@ -536,6 +537,16 @@ func (s *smoke) converge(phase string, wantExit int) string {
 		args = append(args, "-e", k+"="+v)
 	}
 	args = append(args, DefaultKubectlImage, "/converge/converge.sh")
+	// The image is made present before the run's budget starts. An image
+	// evicted between runs was otherwise pulled inside it, and on a loaded
+	// host the pull ate the four minutes: the run was killed (exit -1) after
+	// its script had printed its answer (forge main gate, 2026-12-16).
+	pullCtx, pullCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	pullErr := testhost.DockerPull(pullCtx, DefaultKubectlImage)
+	pullCancel()
+	if pullErr != nil {
+		s.t.Fatalf("converge %s: %v", phase, pullErr)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	var buf bytes.Buffer

@@ -198,7 +198,7 @@ func TestAdviseOnALiveSchema(t *testing.T) {
 		cust.Evidence["references"] != "customers" || cust.Evidence["on_delete"] != "cascade" {
 		t.Errorf("orders.customer_id = %+v %v", cust, cust.Evidence)
 	}
-	if want := []string{`CREATE INDEX CONCURRENTLY IF NOT EXISTS "orders_customer_id_idx" ON "orders" ("customer_id")`}; !slices.Equal(cust.SuggestedSQL, want) {
+	if want := []string{`CREATE INDEX CONCURRENTLY IF NOT EXISTS "orders_customer_id_idx" ON "public"."orders" ("customer_id")`}; !slices.Equal(cust.SuggestedSQL, want) {
 		t.Errorf("sql = %q", cust.SuggestedSQL)
 	}
 	if want := []string{`CREATE INDEX CONCURRENTLY IF NOT EXISTS "Event Log_Order_idx" ON "Audit"."Event Log" ("Order")`}; !slices.Equal(fk["Audit.Event Log(Order)"].SuggestedSQL, want) {
@@ -213,7 +213,7 @@ func TestAdviseOnALiveSchema(t *testing.T) {
 		t.Errorf("duplicate-index on %v, want %v", got, want)
 	}
 	if b := dup["orders_status_b"]; b.Severity != dbanalyze.SeverityWarning || b.Evidence["kind"] != "exact" || b.Evidence["covered_by"] != "orders_status_a" ||
-		!slices.Equal(b.SuggestedSQL, []string{`DROP INDEX CONCURRENTLY IF EXISTS "orders_status_b"`}) {
+		!slices.Equal(b.SuggestedSQL, []string{`DROP INDEX CONCURRENTLY IF EXISTS "public"."orders_status_b"`}) {
 		t.Errorf("orders_status_b = %+v %v", b, b.Evidence)
 	}
 	if o := dup["orders_org"]; o.Severity != dbanalyze.SeverityInfo || o.Evidence["kind"] != "prefix" || o.Evidence["covered_by"] != "orders_org_created" {
@@ -227,7 +227,7 @@ func TestAdviseOnALiveSchema(t *testing.T) {
 	if got := keys(inv); !slices.Equal(got, []string{"dupes_v"}) {
 		t.Fatalf("invalid-index on %v", got)
 	}
-	if want := []string{`DROP INDEX CONCURRENTLY IF EXISTS "dupes_v"`, "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS dupes_v ON public.dupes USING btree (v)"}; !slices.Equal(inv["dupes_v"].SuggestedSQL, want) {
+	if want := []string{`DROP INDEX CONCURRENTLY IF EXISTS "public"."dupes_v"`, "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS dupes_v ON public.dupes USING btree (v)"}; !slices.Equal(inv["dupes_v"].SuggestedSQL, want) {
 		t.Errorf("sql = %q", inv["dupes_v"].SuggestedSQL)
 	}
 }
@@ -335,7 +335,7 @@ func TestAdviseOnAStoredSnapshot(t *testing.T) {
 	if big.Severity != dbanalyze.SeverityWarning || big.Evidence["estimated_rows"] != int64(5_000_000) {
 		t.Errorf("a large table's fk = %+v %v", big, big.Evidence)
 	}
-	if want := `CREATE INDEX CONCURRENTLY IF NOT EXISTS "big_parent_id_idx1" ON "big" ("parent_id")`; !slices.Equal(big.SuggestedSQL, []string{want}) {
+	if want := `CREATE INDEX CONCURRENTLY IF NOT EXISTS "big_parent_id_idx1" ON "public"."big" ("parent_id")`; !slices.Equal(big.SuggestedSQL, []string{want}) {
 		t.Errorf("sql = %q, want a name no relation has", big.SuggestedSQL)
 	}
 
@@ -343,7 +343,7 @@ func TestAdviseOnAStoredSnapshot(t *testing.T) {
 	if got := keys(inv); !slices.Equal(got, []string{"big_one_ccnew"}) {
 		t.Fatalf("invalid-index on %v, want the leftover only (not the one still building)", got)
 	}
-	if got := inv["big_one_ccnew"].SuggestedSQL; !slices.Equal(got, []string{`DROP INDEX CONCURRENTLY IF EXISTS "big_one_ccnew"`}) {
+	if got := inv["big_one_ccnew"].SuggestedSQL; !slices.Equal(got, []string{`DROP INDEX CONCURRENTLY IF EXISTS "public"."big_one_ccnew"`}) {
 		t.Errorf("a REINDEX leftover is dropped, not rebuilt: %q", got)
 	}
 
@@ -391,6 +391,183 @@ func TestAdviseNamesFitPostgresIdentifiers(t *testing.T) {
 }
 
 func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "\uFFFD") == s }
+
+func TestAdviseSeparatesRelationIdentities(t *testing.T) {
+	t.Parallel()
+	n := int64(10)
+	other := index("b", "other", false, "id")
+	other.Schema = "a"
+	snap := &dbanalyze.StatsSnapshot{
+		Tables:  []dbanalyze.TableStats{{Schema: "public", Name: "a.b", EstimatedRows: &n}},
+		Indexes: []dbanalyze.IndexStats{index("a.b", "one", false, "id"), other},
+		ForeignKeys: []dbanalyze.ForeignKey{
+			{Schema: "public", Table: "a.b", Columns: []string{"parent"}},
+			{Schema: "a", Table: "b", Columns: []string{"parent"}},
+		},
+	}
+	fs := dbanalyze.Advise(snap, dbanalyze.AdviseOptions{})
+	if len(fs) != 2 {
+		t.Fatalf("want two independent missing FKs and no duplicates: %+v", fs)
+	}
+	for _, f := range fs {
+		if f.Rule != dbanalyze.RuleAdviseFKWithoutIndex {
+			t.Fatalf("cross-table duplicate: %+v", f)
+		}
+		public := strings.Contains(f.SuggestedSQL[0], `ON "public"."a.b"`)
+		if (f.Rows != nil) != public {
+			t.Errorf("row estimates crossed relations: %+v", f)
+		}
+	}
+	snap.ForeignKeys[0].Columns = []string{"id"}
+	snap.Indexes = snap.Indexes[1:]
+	fs = dbanalyze.Advise(snap, dbanalyze.AdviseOptions{})
+	if len(fs) != 2 {
+		t.Fatalf("another table's index covered the FK: %+v", fs)
+	}
+}
+
+func TestAdviseSQLTargetsAndNames(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn, cleanup, err := dbanalyze.PrepareScratch(ctx, []dbanalyze.MigrationFile{{
+		File: "db/migrations/1_schema.up.sql", Version: 1,
+		SQL: `CREATE TABLE parent (a int, b int, UNIQUE(a,b), UNIQUE(a));
+CREATE TABLE child (a int REFERENCES parent(a), b int, a_b int REFERENCES parent(a), FOREIGN KEY(a,b) REFERENCES parent(a,b));
+CREATE INDEX child_dup_a ON child(b);
+CREATE INDEX child_dup_b ON child(b);
+CREATE SCHEMA tenant;
+CREATE TABLE tenant.child (a int, b int, a_b int);
+CREATE INDEX child_dup_b ON tenant.child(b);
+CREATE TABLE failed (v int);
+INSERT INTO failed VALUES (1), (1);`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	s, err := dbanalyze.Open(ctx, dsn, dbanalyze.SessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.Exec(ctx, "CREATE UNIQUE INDEX CONCURRENTLY user_ccnew ON public.failed(v)"); err == nil {
+		t.Fatal("unique build unexpectedly succeeded")
+	}
+	if err := s.Exec(ctx, "SET search_path = tenant, public"); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.StatsSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range dbanalyze.Advise(snap, dbanalyze.AdviseOptions{}) {
+		if f.Rule == dbanalyze.RuleAdviseInvalidIndex {
+			if len(f.SuggestedSQL) != 2 {
+				t.Fatalf("user suffix lost rebuild advice: %+v", f)
+			}
+			continue
+		}
+		for _, stmt := range f.SuggestedSQL {
+			if err := s.Exec(ctx, stmt); err != nil {
+				t.Fatalf("%s: %v", stmt, err)
+			}
+		}
+	}
+	after, err := s.StatsSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range dbanalyze.Advise(after, dbanalyze.AdviseOptions{}) {
+		if f.Rule == dbanalyze.RuleAdviseFKWithoutIndex {
+			t.Errorf("FK still uncovered after executing colliding-name suggestions: %+v", f)
+		}
+	}
+	var tenant, public bool
+	for _, ix := range after.Indexes {
+		if ix.Name == "child_dup_b" {
+			tenant = tenant || ix.Schema == "tenant"
+			public = public || ix.Schema == "public"
+		}
+	}
+	if !tenant || public {
+		t.Fatalf("DROP targeted wrong schema: tenant=%v public=%v", tenant, public)
+	}
+	// CREATE must target public.child, not its shadow.
+	for _, ix := range after.Indexes {
+		if ix.Schema == "tenant" && ix.Name != "child_dup_b" {
+			t.Errorf("CREATE targeted shadow: %+v", ix)
+		}
+	}
+}
+
+func TestAdvisePreservesNullsNotDistinct(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn, cleanup, err := dbanalyze.PrepareScratch(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	s, err := dbanalyze.Open(ctx, dsn, dbanalyze.SessionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	snap, err := s.StatsSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.ServerVersionNum < 150000 {
+		t.Skip("NULLS NOT DISTINCT requires postgres 15")
+	}
+	if err := s.Exec(ctx, `CREATE TABLE nullable (v int); CREATE UNIQUE INDEX a ON nullable(v); CREATE UNIQUE INDEX b ON nullable(v) NULLS NOT DISTINCT`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = s.StatsSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var captured bool
+	for _, ix := range snap.Indexes {
+		if ix.Name == "b" {
+			captured = ix.NullsNotDistinct
+		}
+	}
+	if !captured {
+		t.Fatal("NULLS NOT DISTINCT not captured")
+	}
+	for _, f := range dbanalyze.Advise(snap, dbanalyze.AdviseOptions{}) {
+		for _, stmt := range f.SuggestedSQL {
+			if err := s.Exec(ctx, stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Exec(ctx, "INSERT INTO nullable VALUES (NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Exec(ctx, "INSERT INTO nullable VALUES (NULL)"); err == nil {
+		t.Fatal("advice removed NULL uniqueness enforcement")
+	}
+}
+
+func TestAdviseReservesTruncatedNames(t *testing.T) {
+	t.Parallel()
+	table := strings.Repeat("t", 63)
+	snap := &dbanalyze.StatsSnapshot{ForeignKeys: []dbanalyze.ForeignKey{
+		{Schema: "public", Table: table, Columns: []string{"a"}},
+		{Schema: "public", Table: table, Columns: []string{"b"}},
+	}}
+	fs := dbanalyze.Advise(snap, dbanalyze.AdviseOptions{})
+	if len(fs) != 2 {
+		t.Fatalf("findings = %+v", fs)
+	}
+	first, _, _ := strings.Cut(fs[0].SuggestedSQL[0], " ON ")
+	second, _, _ := strings.Cut(fs[1].SuggestedSQL[0], " ON ")
+	if first == second {
+		t.Fatalf("allocated the same truncated name: %s", first)
+	}
+}
 
 func TestAdviseRuleIDs(t *testing.T) {
 	t.Parallel()

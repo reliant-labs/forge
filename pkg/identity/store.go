@@ -38,6 +38,7 @@ const (
 	keyBrokerPrefix  = "broker-token:"
 	keySecretPrefix  = "client-secret:"
 	keySMTPDigest    = "smtp-password-digest"
+	keyMailPending   = "mail-pending-provider"
 	keyIdPPrefix     = "idp-secret-digest:"
 	keyOwnerPrefix   = "owner-invite:"
 )

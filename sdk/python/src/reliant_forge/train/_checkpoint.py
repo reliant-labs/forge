@@ -597,6 +597,13 @@ class CheckpointStore:
         reservation prevents retries from overwriting published contents."""
         ident = self._run.identity
         rank, world = ident.rank, ident.world_size
+        self._run.heartbeat()
+        try:
+            return self._save(step, state, rank, world)
+        finally:
+            self._run.heartbeat()
+
+    def _save(self, step: int, state: Any, rank: int, world: int) -> SaveResult:
         self._agree_incarnation(dist_if_initialized())
         d = self.step_dir(step)
         d.mkdir(parents=True, exist_ok=True)
@@ -652,6 +659,7 @@ class CheckpointStore:
             _atomic_write(shard, data)
             done = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "format": fmt}
             _atomic_write(d / f"shard-{rank}.done", json.dumps(done).encode())
+            self._run.heartbeat()  # the shard is durable: the slow part of a save
             inst.ckpt_bytes.add(len(data), self._run._point_attrs({A.ML_CHECKPOINT_OP: "save"}))
             span.set_attribute(A.ML_CHECKPOINT_BYTES, len(data))
 
@@ -1009,6 +1017,7 @@ class CheckpointStore:
             # trust the digest-checked manifest on disk, not caller-supplied fields.
             ckpt = self._verified(self._read_manifest(ckpt.manifest_path, ckpt.manifest_digest))
         rank = self._run.identity.rank if rank is None else rank
+        self._run.heartbeat()
         start = time.perf_counter()
         attrs = self._run._span_attrs(
             {A.ML_CHECKPOINT_STEP: ckpt.step, A.ML_CHECKPOINT_ATTEMPT: ckpt.attempt}
@@ -1025,6 +1034,7 @@ class CheckpointStore:
         pa = self._run._point_attrs({A.ML_CHECKPOINT_OP: "load"})
         self._run._instruments.ckpt_duration.record(time.perf_counter() - start, pa)
         self._run._instruments.ckpt_bytes.add(len(data), pa)
+        self._run.heartbeat()
         return state
 
 

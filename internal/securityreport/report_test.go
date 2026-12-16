@@ -219,3 +219,21 @@ func TestLicenseMultipleCycloneDXEntries(t *testing.T) {
 		t.Fatalf("required forbidden license bypassed: %+v", findings)
 	}
 }
+
+// A package nested under another component is a package of the SBOM: the
+// coverage counts it and the license judgement sees it.
+func TestParseCycloneDXReadsNestedPackages(t *testing.T) {
+	cs, err := ParseCycloneDX([]byte(`{"bomFormat":"CycloneDX","components":[
+		{"type":"library","name":"parent","licenses":[{"license":{"id":"MIT"}}],"properties":[{"name":"syft:package:type","value":"npm"}],"components":[
+			{"type":"library","name":"child","licenses":[{"license":{"id":"AGPL-3.0-only"}}],"properties":[{"name":"syft:package:type","value":"npm"}]}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov := SBOMCoverageOf(cs, "syft"); cov.Packages != 2 || cov.Ecosystems["npm"] != 2 {
+		t.Errorf("coverage %+v", cov)
+	}
+	findings, _, _ := LicenseFindings(cs, LicensePolicy{}, time.Now())
+	if len(findings) != 1 || findings[0].Package.Name != "child" || findings[0].Action != ActionBlock {
+		t.Errorf("findings %+v", findings)
+	}
+}

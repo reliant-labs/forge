@@ -45,6 +45,12 @@ type Document struct {
 	TestsUpload *testreport.Upload `json:"tests_upload,omitempty"`
 }
 
+// Values of DocumentCheck.CachedFrom.
+const (
+	CachedFromLocal  = "local"
+	CachedFromShared = "shared"
+)
+
 // Verdicts of a Document.
 const (
 	VerdictPass  = "pass"
@@ -99,6 +105,11 @@ type DocumentCheck struct {
 	// it was recorded at.
 	Cached   bool   `json:"cached"`
 	CachedAt string `json:"cached_at,omitempty"`
+	// CachedFrom says which store answered a cached pass: local (this
+	// machine's verdict cache) or shared (--shared-verdicts); CachedHost
+	// is the machine a shared pass was earned on.
+	CachedFrom string `json:"cached_from,omitempty"`
+	CachedHost string `json:"cached_host,omitempty"`
 	// QuarantinedFailures counts the quarantined tests whose failures
 	// `forge test capture` forgave in a pass: without them the row would
 	// have failed. QuarantinedOverdue counts those past their expires_at.
@@ -161,6 +172,12 @@ func NewDocument(rep Report, in DocumentInput) Document {
 			Cached: res.Cached != "", CachedAt: res.Cached,
 			QuarantinedFailures: res.Quarantined, QuarantinedOverdue: res.QuarantinedOverdue,
 			Note: res.Note, Log: res.Log, Findings: []Finding{},
+		}
+		switch {
+		case res.SharedFrom != "":
+			row.CachedFrom, row.CachedHost = CachedFromShared, res.SharedFrom
+		case res.Cached != "":
+			row.CachedFrom = CachedFromLocal
 		}
 		if res.Status == Fail {
 			row.Tail = res.Tail

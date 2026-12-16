@@ -5,6 +5,45 @@ description: Uptime checks — outside-in HTTP probes of a hosted env's public f
 
 # Uptime checks
 
+## Reading the results: `forge obs uptime`
+
+```bash
+forge obs uptime prod                              # every check, the last 7 days
+forge obs uptime prod --check checkout --since 24h # one check
+forge obs uptime prod --json                       # forge.obs.uptime/v1
+```
+
+One row per check: its state now (`up`, `down` with how long, `unknown` when
+no probe in 15 minutes, `no-data` for a declared check never probed), its
+availability (passed probes over probes in the range), failed probes, p50 and
+p95 probe time, and the newest probe's result, status and age. Below the
+table, every incident in the range: start, end (or `open`), duration, failed
+probes and the last error.
+
+```
+CHECK     STATE    AVAILABILITY  FAILED  P50    P95    LAST PROBE            INCIDENTS
+site      down 3m  86.667%       8/60    112ms  480ms  fail timeout 1m ago   2 (7m down)
+checkout  no-data  -             -       -      -      -                     -
+api       up       100%          0/60    40ms   95ms   pass HTTP 200 1m ago  -
+
+3 checks: 1 up, 1 down, 0 unknown, 1 no data; 93.333% of 120 probes passed
+
+INCIDENTS (UTC)
+CHECK  STARTED           ENDED             DURATION  FAILED PROBES  LAST ERROR
+site   2026-10-22 11:57  open              3m        3              timeout
+site   2026-10-22 11:10  2026-10-22 11:14  4m        4              HTTP 503
+```
+
+Answer "is it down", "how available was it" and "when did it break" with
+this, not hand-written SQL. `--json` carries every check's numbers, its
+incidents (`checks[].incidents[]`), whether this checkout declares it
+(`declared`, `source`, `url` or `target`), and a summary; `--fields
+checks.check,checks.state` keeps what you read. It reads hosted envs only:
+the prober runs on Reliant Cloud, so a local env has no results.
+`--explain` prints the two statements; `forge obs query` runs them as written.
+
+## What a check is
+
 `ServiceSilent` notices that traffic stopped. It says nothing when nobody is
 visiting. An uptime check asks the question from outside: *does this address
 answer, right now, the way it should?*
@@ -122,7 +161,8 @@ The built-in _Uptime_ dashboard (`uptime`, hosted environments only; a bundle
 carries it once its control plane advertises `serves-dashboard-filter-params`)
 draws the checks from the gauges, with four statements `pkg/obsquery` exports as
 sql-panel SELECTs (`UptimeSummarySQL`, `UptimeTimelineSQL`, `UptimeChecksSQL`,
-`UptimeIncidentsSQL`), so `forge obs query` and the console run the same text:
+`UptimeIncidentsSQL`), so `forge obs query` and the console run the same text.
+`forge obs uptime` reads the same probes with the same definitions:
 
 - **availability** is the share of the range's probes that passed;
 - an **incident** is a run of consecutive failed probes, at least 3 long: it

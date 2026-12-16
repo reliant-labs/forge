@@ -49,9 +49,6 @@ type Skill struct {
 	// detection gate is `forge project upgrade list`. Empty when undeclared
 	// and for non-migration skills.
 	Version string
-	// Keywords are the search phrases the skill declares in its `keywords:`
-	// frontmatter beyond its path and description. Empty when undeclared.
-	Keywords []string
 
 	// SkillForgeVersion is the forge version whose embedded templates the
 	// skill content comes from — i.e. the forge module linked into THIS

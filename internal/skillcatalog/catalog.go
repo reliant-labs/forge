@@ -208,9 +208,6 @@ type SkillMetaPublic struct {
 	// applies the migration when its baseline is below this version.
 	// Empty for non-migration skills.
 	Version string
-	// Keywords is the frontmatter `keywords:` list, the search phrases the
-	// skill answers beyond its path and description. Empty when undeclared.
-	Keywords []string
 
 	// SkillForgeVersion is the forge version the skill content ships with —
 	// i.e. the version of the forge module/binary serving this listing.
@@ -279,7 +276,6 @@ func ListSkillsAtWithOptions(projectRoot string, opts SkillListOptions) ([]Skill
 			Relevance:           m.Relevance,
 			Applies:             m.Applies,
 			Version:             m.Version,
-			Keywords:            m.Keywords,
 			ProjectForgeVersion: projectVersion,
 			AliasOf:             m.AliasOf,
 		}

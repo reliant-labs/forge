@@ -29,8 +29,10 @@ the order is.
 for the skill that its path and description do not say — a synonym
 ("flaky"), a question ("who uses my app"), or the third-party product it
 replaces ("Codecov", "Sentry", "LaunchDarkly"). `forge skill list --json` and
-`forge skill search --json` carry it as `keywords`, and `pkg/skills.Skill` as
-`Keywords`, so a harness with its own search can score it too. `forge skill
+`forge skill search --json` carry it as `keywords`, so a harness with its own
+search (reliant reads `skill list --json --with-bodies`) can score it too.
+`pkg/skills.Skill` does not carry it: a slice field would make that struct
+non-comparable, an incompatible change at major 1. `forge skill
 load` (and every harness rendering through it) prints a skill without its
 `keywords:`: they are index input, and a reader's context and the skill's
 delivery budget go to the body. A frontmatter that is not valid YAML (an

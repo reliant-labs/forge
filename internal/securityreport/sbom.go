@@ -16,7 +16,8 @@ type Component struct {
 }
 
 // ParseCycloneDX reads the packages of a CycloneDX JSON SBOM
-// (licensegate.ParseCycloneDX, the reader every license judgement shares).
+// (licensegate.ParseCycloneDX, the reader every license judgement shares),
+// nested components (component.components, any depth) included.
 // Components that are not packages (syft lists each manifest it read as a
 // `file` component) are left out.
 func ParseCycloneDX(sbom []byte) ([]Component, error) {

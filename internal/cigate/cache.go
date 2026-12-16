@@ -81,8 +81,24 @@ type VerdictCache struct {
 	commit string
 	salt   string
 
+	// portable is the salt's machine-independent part (no forge identity,
+	// outside inputs by project-relative path), from which Share derives
+	// the shared key; goVersion and fullCommit describe a shared record.
+	portable   string
+	goVersion  string
+	fullCommit string
+
 	mu      sync.Mutex
 	pending []verdictRecord
+	// flushed is what the last Flush stored: the PASSes Publish shares.
+	flushed []verdictRecord
+	// shared is the shared verdict store, once Share turned it on;
+	// recordedChecks the checks Record saw, by local key, for Publish.
+	shared         *sharedVerdicts
+	recordedChecks map[string]Check
+	// localHits are the checks this machine's cache answered, by local key:
+	// PASSes this machine earned before, which Publish shares too.
+	localHits map[string]Check
 }
 
 type verdictRecord struct {
@@ -124,37 +140,50 @@ func OpenVerdictCache(ctx context.Context, in CacheInput) (*VerdictCache, string
 		return nil, "no HEAD commit"
 	}
 	commit, _ := git(in.Root, "rev-parse", "--short", "HEAD")
+	fullCommit, _ := git(in.Root, "rev-parse", "HEAD")
 	repoDir, why := repoCacheDir(ctx, in.Root, in.Dir)
 	if why != "" {
 		return nil, why
 	}
 
-	salt := sha256.New()
+	// salt is the local key's judge, portable the shared key's: the same
+	// lines but the forge identity, with outside inputs by project-relative
+	// path rather than absolute.
+	salt, portable := sha256.New(), sha256.New()
+	both := func(format string, a ...any) {
+		fmt.Fprintf(salt, format, a...)
+		fmt.Fprintf(portable, format, a...)
+	}
 	fmt.Fprintf(salt, "forge=%s\n", in.Forge)
 	for _, t := range []Tool{golangciLint, BufTool(in.Root), govulncheck, goLicenses} {
-		fmt.Fprintf(salt, "pin=%s@%s\n", t.Binary, t.Version)
+		both("pin=%s@%s\n", t.Binary, t.Version)
 	}
-	fmt.Fprintf(salt, "go=%s\n", toolVersion(ctx, in.Root, in.Env, "go", "env", "GOVERSION"))
+	goVersion := toolVersion(ctx, in.Root, in.Env, "go", "env", "GOVERSION")
+	both("go=%s\n", goVersion)
 	if len(in.Frontends) > 0 {
-		fmt.Fprintf(salt, "node=%s\n", toolVersion(ctx, in.Root, in.Env, "node", "--version"))
+		both("node=%s\n", toolVersion(ctx, in.Root, in.Env, "node", "--version"))
 	}
 	for _, k := range buildEnvKeys {
-		fmt.Fprintf(salt, "env:%s=%s\n", k, envValue(in.Env, k))
+		both("env:%s=%s\n", k, envValue(in.Env, k))
 	}
 	outside, why := outsideInputs(ctx, in)
 	if why != "" {
 		return nil, why
 	}
 	for _, o := range outside {
-		fmt.Fprintf(salt, "outside=%s\n", o)
+		fmt.Fprintf(salt, "outside=%s\n", o.local)
+		fmt.Fprintf(portable, "outside=%s\n", o.shared)
 	}
 
 	return &VerdictCache{
-		dir:    repoDir,
-		root:   in.Root,
-		tree:   tree,
-		commit: commit,
-		salt:   hex.EncodeToString(salt.Sum(nil)),
+		dir:        repoDir,
+		root:       in.Root,
+		tree:       tree,
+		commit:     commit,
+		salt:       hex.EncodeToString(salt.Sum(nil)),
+		portable:   hex.EncodeToString(portable.Sum(nil)),
+		goVersion:  goVersion,
+		fullCommit: fullCommit,
 	}, ""
 }
 
@@ -201,24 +230,41 @@ func (v *VerdictCache) Key(c Check) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Lookup implements Verdicts.
+// Lookup implements Verdicts: this machine's cache first, then the shared
+// store when Share turned it on.
 func (v *VerdictCache) Lookup(c Check) (string, bool) {
+	hit, ok := v.LookupHit(c)
+	return hit.Commit, ok
+}
+
+// LookupHit implements HitVerdicts.
+func (v *VerdictCache) LookupHit(c Check) (VerdictHit, bool) {
 	data, err := os.ReadFile(filepath.Join(v.dir, v.Key(c)+".json"))
-	if err != nil {
-		return "", false
+	if err == nil {
+		var rec verdictRecord
+		if json.Unmarshal(data, &rec) == nil && rec.Tree == v.tree {
+			v.mu.Lock()
+			if v.localHits == nil {
+				v.localHits = map[string]Check{}
+			}
+			v.localHits[rec.Key] = c
+			v.mu.Unlock()
+			return VerdictHit{Commit: rec.Commit}, true
+		}
 	}
-	var rec verdictRecord
-	if json.Unmarshal(data, &rec) != nil || rec.Tree != v.tree {
-		return "", false
-	}
-	return rec.Commit, true
+	return v.sharedHit(c)
 }
 
 // Record implements Verdicts. Nothing is written until Flush.
 func (v *VerdictCache) Record(c Check) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.pending = append(v.pending, verdictRecord{Key: v.Key(c), Check: c.Name, Tree: v.tree, Commit: v.commit, At: time.Now().UTC()})
+	key := v.Key(c)
+	v.pending = append(v.pending, verdictRecord{Key: key, Check: c.Name, Tree: v.tree, Commit: v.commit, At: time.Now().UTC()})
+	if v.recordedChecks == nil {
+		v.recordedChecks = map[string]Check{}
+	}
+	v.recordedChecks[key] = c
 }
 
 // Flush stores the PASSes recorded this run — but only if the tree is still
@@ -263,6 +309,9 @@ func (v *VerdictCache) Flush(ctx context.Context) (int, string) {
 		stored++
 	}
 	v.prune()
+	v.mu.Lock()
+	v.flushed = pending
+	v.mu.Unlock()
 	return stored, ""
 }
 
@@ -311,11 +360,16 @@ func envValue(env []string, key string) string {
 	return val
 }
 
+// outsideInput is one pin of an input outside the tree, as the local key
+// writes it ("<abs path>=<hash>") and as the shared key does (the path
+// relative to the project root, so two checkouts at different paths agree).
+type outsideInput struct{ local, shared string }
+
 // outsideInputs pins every input outside the tree that a check reads anyway:
 // local go.mod replaces and go.work uses, and frontends' file:/link:
 // dependencies. Each pins to "<path>=<git tree hash>"; a non-git or dirty one
 // returns a reason the cache must stay off.
-func outsideInputs(ctx context.Context, in CacheInput) ([]string, string) {
+func outsideInputs(ctx context.Context, in CacheInput) ([]outsideInput, string) {
 	root, _ := filepath.Abs(in.Root)
 	dirs := map[string]string{} // abs dir -> what declared it
 	add := func(dir, from string) {
@@ -339,14 +393,15 @@ func outsideInputs(ctx context.Context, in CacheInput) ([]string, string) {
 			}
 		}
 	}
-	var pins []string
+	var pins []outsideInput
 	if work := goWork(ctx, root, in.Env); work != "" {
 		data, err := os.ReadFile(work)
 		if err != nil {
 			return nil, "cannot read " + work
 		}
 		sum := sha256.Sum256(data)
-		pins = append(pins, "go.work="+hex.EncodeToString(sum[:8]))
+		pin := "go.work=" + hex.EncodeToString(sum[:8])
+		pins = append(pins, outsideInput{local: pin, shared: pin})
 		if wf, err := modfile.ParseWork(work, data, nil); err == nil {
 			for _, u := range wf.Use {
 				add(absFrom(filepath.Dir(work), u.Path), "go.work use")
@@ -382,23 +437,27 @@ func outsideInputs(ctx context.Context, in CacheInput) ([]string, string) {
 			}
 		}
 	}
-	rest, why := pinDirs(ctx, dirs)
+	rest, why := pinDirs(ctx, root, dirs)
 	return append(pins, rest...), why
 }
 
-func pinDirs(ctx context.Context, dirs map[string]string) ([]string, string) {
+func pinDirs(ctx context.Context, root string, dirs map[string]string) ([]outsideInput, string) {
 	keys := make([]string, 0, len(dirs))
 	for d := range dirs {
 		keys = append(keys, d)
 	}
 	sort.Strings(keys)
-	var out []string
+	var out []outsideInput
 	for _, d := range keys {
 		hash, why := cleanTreeHash(ctx, d)
 		if why != "" {
 			return nil, fmt.Sprintf("%s (%s) %s, so no hash covers it", d, dirs[d], why)
 		}
-		out = append(out, d+"="+hash)
+		rel := d
+		if r, err := filepath.Rel(root, d); err == nil {
+			rel = filepath.ToSlash(r)
+		}
+		out = append(out, outsideInput{local: d + "=" + hash, shared: rel + "=" + hash})
 	}
 	return out, ""
 }

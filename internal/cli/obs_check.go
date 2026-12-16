@@ -501,13 +501,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 			res.Report = attributeCheck(ctx, d, b, res.Report, liveWin)
 			fillCheckDoc(&doc, b.Info(), env, res, o, "")
 			doc.Waited = o.timeout.String()
-			if unshipped {
-				return doc, exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
-					"no attempt of %s had shipped its release after %s; run again to keep waiting", subjectName(res.Report), o.timeout)}
-			}
-			return doc, exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
-				"the after window of %s had not finished after %s (it ends %s); run again to keep waiting",
-				subjectName(res.Report), o.timeout, res.Report.AfterEnds().UTC().Format(time.RFC3339))}
+			return doc, checkWaitTimeout(res.Report, o.timeout, unshipped)
 		}
 		// AfterEnds, not After.To: an open window's After.To is the moment
 		// it was read, so naming it made every poll report a later end.
@@ -556,12 +550,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	// --early-pass: the open window is judged as far as it goes, after every
 	// rule above had its say (a re-judged finding or a critical alert, standing
 	// or unread, keeps it from passing early).
-	early := ""
-	if o.wait && o.earlyPass > 0 && !res.Report.AfterComplete && res.Report.Verdict == releasehealth.Inconclusive {
-		if early = earlyPassWhy(res.Report, o.earlyPass); early != "" {
-			res.Report.Verdict = releasehealth.Pass
-		}
-	}
+	early := applyCheckEarlyPass(&res.Report, o)
 	// No request data at all is explained by the services whose telemetry
 	// is their own to export (an app adopted by its Dockerfile).
 	if res.Report.NoRequestTelemetry() {
@@ -569,19 +558,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	}
 	fillCheckDoc(&doc, b.Info(), env, res, o, changed.changes.Base)
 	doc.EarlyPass = early
-	verr := verdictError(res.Report, o.allowInconclusive)
-	if unjudgeable && doc.ReasonCode == releasehealth.ReasonWindowOpen {
-		// The open window's reason is "not finished yet", which invites a
-		// wait that cannot change it: say what its close will say.
-		doc.Unjudgeable = true
-		doc.ReasonCode = releasehealth.UnjudgeableCode(res.Report)
-		doc.Reason = fmt.Sprintf("%s; no after window can change that, so this check did not wait for this one to end (%s)",
-			releasehealth.UnjudgeableWhy(res.Report), res.Report.AfterEnds().UTC().Format(time.RFC3339))
-		doc.Suggested = inconclusiveSuggestionsFor(env, res.Report, doc.ReasonCode)
-		if !o.allowInconclusive {
-			verr = exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s: INCONCLUSIVE — %s", subjectName(res.Report), doc.Reason)}
-		}
-	}
+	verr := checkDocVerdict(&doc, env, res.Report, o.allowInconclusive, unjudgeable)
 	// Too quiet to judge by traffic: what can still be proven is that the
 	// release landed (obs_check_serving.go).
 	if d.Serving != nil && servingApplies(doc, res.Report.Subject) {
@@ -589,6 +566,43 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		verr = applyServing(&doc, env, s, verr)
 	}
 	return doc, verr
+}
+
+func applyCheckEarlyPass(r *releasehealth.Report, o obsCheckOpts) string {
+	early := ""
+	if o.wait && o.earlyPass > 0 && !r.AfterComplete && r.Verdict == releasehealth.Inconclusive {
+		if early = earlyPassWhy(*r, o.earlyPass); early != "" {
+			r.Verdict = releasehealth.Pass
+		}
+	}
+	return early
+}
+
+func checkWaitTimeout(r releasehealth.Report, timeout time.Duration, unshipped bool) error {
+	if unshipped {
+		return exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
+			"no attempt of %s had shipped its release after %s; run again to keep waiting", subjectName(r), timeout)}
+	}
+	return exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
+		"the after window of %s had not finished after %s (it ends %s); run again to keep waiting",
+		subjectName(r), timeout, r.AfterEnds().UTC().Format(time.RFC3339))}
+}
+
+// checkDocVerdict explains an unjudgeable open window without suggesting a
+// wait that cannot change the verdict.
+func checkDocVerdict(doc *obsCheckDoc, env string, r releasehealth.Report, allowInconclusive, unjudgeable bool) error {
+	verr := verdictError(r, allowInconclusive)
+	if unjudgeable && doc.ReasonCode == releasehealth.ReasonWindowOpen {
+		doc.Unjudgeable = true
+		doc.ReasonCode = releasehealth.UnjudgeableCode(r)
+		doc.Reason = fmt.Sprintf("%s; no after window can change that, so this check did not wait for this one to end (%s)",
+			releasehealth.UnjudgeableWhy(r), r.AfterEnds().UTC().Format(time.RFC3339))
+		doc.Suggested = inconclusiveSuggestionsFor(env, r, doc.ReasonCode)
+		if !allowInconclusive {
+			verr = exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s: INCONCLUSIVE — %s", subjectName(r), doc.Reason)}
+		}
+	}
+	return verr
 }
 
 // quietRelease reports whether a promotion's after window, still open, can

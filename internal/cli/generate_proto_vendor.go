@@ -50,8 +50,8 @@ func vendoredImports() []vendoredImport {
 // Missing: vendored WHEN, and only when, some proto imports it. A project
 // that uses `(forge.v1.config)` or `[(buf.validate.field)...]` needs the
 // definitions on disk for buf to compile, and a project that does not stays
-// clean. It runs before every buf invocation, so it is demand-driven rather
-// than stamped at birth: `forge project new` writes forge.proto into a
+// clean. It runs before every buf invocation of `forge generate`, so it is
+// demand-driven rather than stamped at birth: `forge project new` writes forge.proto into a
 // greenfield tree, but a project that adopted forge in place, or one whose
 // only forge-annotated protos are config protos, never got one, and buf
 // failed on the import until it was copied in by hand.
@@ -67,11 +67,28 @@ func vendoredImports() []vendoredImport {
 // `forge project disown <path>` (a deliberate customization), and one in the
 // module that owns its go_package — forge's own repository, where
 // proto/forge/v1/forge.proto is the source, not a copy.
+//
+// Only `forge generate` refreshes a stale copy. A reader that extracts the
+// descriptor on demand (`forge project upgrade --check`, lint, project shapes,
+// anything that calls codegen.LoadDescriptor) must not rewrite a tracked file
+// in the project, so it runs ensureVendoredProtosMode with refreshStale false:
+// a missing copy is still vendored (buf cannot compile without it), a stale
+// one is left in place and returned, and `forge lint --vendored-protos`
+// keeps reporting it.
 func ensureVendoredProtos(projectDir string) error {
 	return ensureVendoredProtosTo(projectDir, os.Stdout)
 }
 
 func ensureVendoredProtosTo(projectDir string, out io.Writer) error {
+	_, err := ensureVendoredProtosMode(projectDir, out, true)
+	return err
+}
+
+// ensureVendoredProtosMode is ensureVendoredProtos with the stale-copy
+// behaviour chosen by refreshStale. It returns the project-relative paths of
+// stale copies it left in place (always empty when refreshStale is true).
+func ensureVendoredProtosMode(projectDir string, out io.Writer, refreshStale bool) ([]string, error) {
+	var leftStale []string
 	var missing []vendoredImport
 	var cs *checksums.FileChecksums
 	csLoaded := false
@@ -83,11 +100,11 @@ func ensureVendoredProtosTo(projectDir string, out io.Writer) error {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		want, err := v.embedded()
 		if err != nil {
-			return fmt.Errorf("read embedded %s: %w", v.relPath, err)
+			return nil, fmt.Errorf("read embedded %s: %w", v.relPath, err)
 		}
 		if assets.NormalizeVendoredProto(string(got)) == assets.NormalizeVendoredProto(string(want)) {
 			continue
@@ -101,18 +118,22 @@ func ensureVendoredProtosTo(projectDir string, out io.Writer) error {
 		if cs.IsDisowned(v.relPath) || projectOwnsGoPackage(projectDir, v.relPath) {
 			continue
 		}
+		if !refreshStale {
+			leftStale = append(leftStale, v.relPath)
+			continue
+		}
 		if err := v.write(filepath.Dir(path)); err != nil {
-			return fmt.Errorf("refresh %s: %w", v.relPath, err)
+			return nil, fmt.Errorf("refresh %s: %w", v.relPath, err)
 		}
 		_, _ = fmt.Fprintf(out, "🔄 Refreshed %s: it differed from the copy in this forge binary "+
 			"(`forge project disown %s` keeps a deliberate customization)\n", v.relPath, v.relPath)
 	}
 	if len(missing) == 0 {
-		return nil
+		return leftStale, nil
 	}
 	used, err := protosImporting(projectDir, missing)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, v := range missing {
 		if !used[v.importPath] {
@@ -120,10 +141,10 @@ func ensureVendoredProtosTo(projectDir string, out io.Writer) error {
 		}
 		dest := filepath.Join(projectDir, filepath.FromSlash(v.relPath))
 		if err := v.write(filepath.Dir(dest)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return leftStale, nil
 }
 
 // protosImporting reports which of the candidates' import paths some .proto

@@ -390,30 +390,52 @@ func scanProtos(root string) []shape {
 		// or `package`: pending until one of them claims it.
 		pendingHeader   []string
 		headerUnmanaged map[string]bool
+		headerTrailing  bool
+		pendingTrailing []string
 	)
 	eachLine(root, ".proto", func(rel string, n int, line string) {
 		if rel != file {
 			file, svc, svcUnmanaged, pendingUnmanaged = rel, "", false, false
 			pendingHeader, headerUnmanaged = nil, map[string]bool{}
+			headerTrailing, pendingTrailing = false, nil
 		}
 		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			if headerTrailing {
+				for _, name := range pendingTrailing {
+					headerUnmanaged[name] = true
+				}
+				pendingTrailing = nil
+				pendingUnmanaged = false
+			}
+			headerTrailing = false
+			return
+		}
 		if strings.HasPrefix(trimmed, "//") {
 			if codegen.IsUnmanagedMarkerLine(trimmed) {
 				pendingUnmanaged = true
 			}
 			if name, ok := codegen.HeaderUnmanagedLine(trimmed); ok && name != "" {
-				pendingHeader = append(pendingHeader, name)
+				if headerTrailing {
+					pendingTrailing = append(pendingTrailing, name)
+				} else {
+					pendingHeader = append(pendingHeader, name)
+				}
 			}
 			return
 		}
-		if reProtoHeaderStmt.MatchString(trimmed) {
-			for _, name := range pendingHeader {
+		headerTrailing = reProtoHeaderStmt.MatchString(trimmed)
+		if headerTrailing {
+			if i := strings.Index(line, "//"); i >= 0 {
+				if name, ok := codegen.HeaderUnmanagedLine(line[i:]); ok && name != "" {
+					pendingHeader = append(pendingHeader, name)
+				}
+			}
+			for _, name := range append(pendingHeader, pendingTrailing...) {
 				headerUnmanaged[name] = true
 			}
-			pendingHeader = nil
-		} else if trimmed != "" {
-			pendingHeader = nil
 		}
+		pendingHeader, pendingTrailing = nil, nil
 		if m := reProtoService.FindStringSubmatch(line); m != nil {
 			svc, svcUnmanaged, pendingUnmanaged = m[1], pendingUnmanaged || headerUnmanaged[m[1]], false
 			return

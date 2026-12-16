@@ -390,6 +390,71 @@ func TestCheckUnmanagedMarkers_RefusesBadHeaderMarkers(t *testing.T) {
 // The raw scanner and the descriptor path read the same header marker to the
 // same answer: one source, the scanner reading its text and the descriptor
 // built with the comment protobuf would attach to it.
+func TestHeaderUnmanagedMarker_TrailingScannersAgree(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		path         []int32
+	}{
+		{"syntax inline", "syntax = \"proto3\"; // forge:unmanaged BillingService\n\npackage chat.v1;\n", []int32{12}},
+		{"package inline", "syntax = \"proto3\";\npackage chat.v1; // forge:unmanaged BillingService\n", []int32{2}},
+		{"syntax block", "syntax = \"proto3\";\n// forge:unmanaged BillingService\n\npackage chat.v1;\n", []int32{12}},
+		{"package block", "syntax = \"proto3\";\npackage chat.v1;\n// forge:unmanaged BillingService\n\n", []int32{2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src := tc.header + `service ChatService {
+  rpc SendMessage(Empty) returns (Empty);
+}
+service BillingService {
+  rpc GetInvoice(Empty) returns (Empty);
+}
+message Empty {}
+`
+			if err := os.WriteFile(filepath.Join(dir, "chat.proto"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			scan, err := codegen.ScanRawProtoDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := buildUnmanagedPlugin(t, unmanagedComment{path: tc.path, trailing: " forge:unmanaged BillingService\n"})
+			for i, name := range []string{"ChatService", "BillingService"} {
+				want := name == "BillingService"
+				if raw, desc := scan.ServiceUnmanaged(name), extractService(f, f.Services[i]).Unmanaged; raw != want || desc != want {
+					t.Errorf("%s: raw=%v descriptor=%v, want %v", name, raw, desc, want)
+				}
+			}
+			rpcs := 0
+			for _, s := range scanProtos(dir) {
+				if s.Kind != "rpc" {
+					continue
+				}
+				rpcs++
+				want := strings.HasPrefix(s.Name, "BillingService.")
+				if got := strings.Contains(s.Detail, "unmanaged"); got != want {
+					t.Errorf("%s: shapes unmanaged=%v, want %v", s.Name, got, want)
+				}
+			}
+			if rpcs != 2 {
+				t.Fatalf("shapes found %d rpcs, want 2", rpcs)
+			}
+		})
+	}
+}
+
+func TestGenerateDescriptor_RefusesMixedHeaderMarkerSpellings(t *testing.T) {
+	for _, header := range []string{
+		" forge:unmanaged ChatService\n forge:unmanged BillingService\n",
+		" forge:unmanged BillingService\n forge:unmanaged ChatService\n",
+	} {
+		f := buildUnmanagedPlugin(t, unmanagedComment{path: []int32{12}, leading: header})
+		err := generateDescriptor(&protogen.Plugin{Files: []*protogen.File{f}}, filepath.Join(t.TempDir(), "gen"))
+		if err == nil || !strings.Contains(err.Error(), `did you mean "forge:unmanaged"`) {
+			t.Fatalf("generateDescriptor error = %v, want near-miss refusal", err)
+		}
+	}
+}
+
 func TestHeaderUnmanagedMarker_RawScannerAgreesWithDescriptor(t *testing.T) {
 	src := `// forge:unmanaged ChatService — served by ` + "`app adapter`" + `, not the server.
 

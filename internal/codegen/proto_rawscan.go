@@ -628,6 +628,8 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 						addHeader(h)
 					}
 					pendingTrailing = nil
+					// These comments belong to the header, not the next service.
+					pendingUnmanaged = false
 				}
 				headerTrailing = false
 				continue // blank line — a pending marker survives

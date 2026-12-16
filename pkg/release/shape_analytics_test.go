@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,7 +36,7 @@ func TestShapeAnalyticsWire(t *testing.T) {
 }
 
 func TestShapeAnalyticsValidate(t *testing.T) {
-	many := make([]string, maxAnalyticsProperties+1)
+	many := make([]string, MaxAnalyticsProperties+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("p%d", i)
 	}
@@ -127,5 +131,48 @@ func TestLimitShapeStripsAnalyticsForAReaderThatCannotDecodeIt(t *testing.T) {
 	}
 	if !s.HasOptionalParts() {
 		t.Error("a declared analytics mode is an optional part: the declaration path must ask the control plane first")
+	}
+}
+
+// TestAnalyticsLimitsMatchKCL holds the exported analytics limits to
+// kcl/schema.k's, where an "aggregate" env is refused at declaration: a
+// schema that accepted more than the shape validator (or the control plane,
+// whose tests assert these same constants) would render an env the platform
+// holds to off.
+func TestAnalyticsLimitsMatchKCL(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "kcl", "schema.k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(`(?m)^_ANALYTICS_EVENT_RE = r"(.*)"$`).FindSubmatch(src)
+	if pattern == nil {
+		t.Fatal("kcl/schema.k declares no _ANALYTICS_EVENT_RE")
+	}
+	if got := string(pattern[1]); got != AnalyticsPropertyPattern {
+		t.Errorf("kcl/schema.k _ANALYTICS_EVENT_RE = %s, AnalyticsPropertyPattern = %s", got, AnalyticsPropertyPattern)
+	}
+	maxKept := regexp.MustCompile(`(?m)^_ANALYTICS_MAX_KEPT = (\d+)$`).FindSubmatch(src)
+	if maxKept == nil {
+		t.Fatal("kcl/schema.k declares no _ANALYTICS_MAX_KEPT")
+	}
+	if got, _ := strconv.Atoi(string(maxKept[1])); got != MaxAnalyticsProperties {
+		t.Errorf("kcl/schema.k _ANALYTICS_MAX_KEPT = %d, MaxAnalyticsProperties = %d", got, MaxAnalyticsProperties)
+	}
+	unkeepable := regexp.MustCompile(`(?m)^_analytics_unkeepable = .*\n(.*\n)*?\}`).Find(src)
+	if want := `.startswith("` + AnalyticsPropertyPrefix + `")`; !strings.Contains(string(unkeepable), want) {
+		t.Errorf("kcl/schema.k _analytics_unkeepable does not refuse the %q prefix (no %s in %q)", AnalyticsPropertyPrefix, want, unkeepable)
+	}
+}
+
+// IsKeepableAnalyticsProperty is the pattern and the prefix together.
+func TestIsKeepableAnalyticsProperty(t *testing.T) {
+	for key, want := range map[string]bool{
+		"plan": true, "error_code": true, "a.b:c-d": true, strings.Repeat("a", 128): true,
+		"": false, "_private": false, ".dot": false, "has space": false, strings.Repeat("a", 129): false,
+		"product.plan": false, "product": true, "productivity": true,
+	} {
+		if got := IsKeepableAnalyticsProperty(key); got != want {
+			t.Errorf("IsKeepableAnalyticsProperty(%q) = %v, want %v", key, got, want)
+		}
 	}
 }

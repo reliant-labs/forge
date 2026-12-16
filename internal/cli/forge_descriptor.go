@@ -671,8 +671,10 @@ func headerUnmanagedServices(f *protogen.File) map[string]bool {
 func checkHeaderUnmanagedMarkers(f *protogen.File) error {
 	path := f.Desc.Path()
 	header := headerComments(f)
-	if tok := codegen.UnmanagedMarkerNearMiss(header); tok != "" {
-		return fmt.Errorf("%s: file header: %q is not a forge marker — did you mean %q? As written, forge manages every service in this file", path, tok, codegen.ProtoMarkerUnmanaged)
+	for _, line := range strings.Split(header, "\n") {
+		if tok := codegen.UnmanagedMarkerNearMiss(line); tok != "" {
+			return fmt.Errorf("%s: file header: %q is not a forge marker — did you mean %q? As written, forge does not exclude the service named by this marker", path, tok, codegen.ProtoMarkerUnmanaged)
+		}
 	}
 	declared := map[string]bool{}
 	var names []string

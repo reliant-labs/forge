@@ -207,6 +207,9 @@ type Result struct {
 	// Cached is the short commit a reused PASS was recorded at; "" when the
 	// check ran.
 	Cached string
+	// SharedFrom is the host whose shared verdict answered a cached PASS
+	// ("?" when it named none); "" for this machine's own cache.
+	SharedFrom string
 	// Log is the check's output file, project-relative when under the root.
 	Log string
 	// Tail is the end of a failed command's output, for the job summary.
@@ -362,6 +365,9 @@ func (r Report) RenderMarkdown(w io.Writer) {
 }
 
 func (res Result) resultCell() string {
+	if res.SharedFrom != "" {
+		return string(res.Status) + " (shared " + res.Cached + " @" + res.SharedFrom + ")"
+	}
 	if res.Cached != "" {
 		return string(res.Status) + " (cached " + res.Cached + ")"
 	}
@@ -562,6 +568,13 @@ type Verdicts interface {
 	Lookup(c Check) (commit string, ok bool)
 	// Record remembers a PASS c earned in this run.
 	Record(c Check)
+}
+
+// HitVerdicts is a Verdicts that says where a hit came from: this machine's
+// cache or the shared store (*VerdictCache is one).
+type HitVerdicts interface {
+	Verdicts
+	LookupHit(c Check) (VerdictHit, bool)
 }
 
 // DefaultJobs is the per-gate cap on concurrently running light checks: half
@@ -789,9 +802,18 @@ func (s *scheduler) run() {
 			res.Status, res.Note, res.Tail = Fail, c.Failed, c.Failed
 			s.out.printf("✗ %s  FAIL — %s\n", c.Name, c.Failed)
 		default:
-			if commit, ok := s.cached(c); ok {
-				res.Status, res.Cached, res.Note = Pass, commit, "this tree passed before"
-				s.out.printf("✓ %s  PASS (cached %s)\n", c.Name, commit)
+			if hit, ok := s.cached(c); ok {
+				res.Status, res.Cached, res.Note = Pass, hit.Commit, "this tree passed before"
+				if hit.Shared {
+					res.SharedFrom = hit.Host
+					if res.SharedFrom == "" {
+						res.SharedFrom = "?"
+					}
+					res.Note = "this tree passed on " + res.SharedFrom
+					s.out.printf("✓ %s  PASS (shared %s @%s)\n", c.Name, hit.Commit, res.SharedFrom)
+				} else {
+					s.out.printf("✓ %s  PASS (cached %s)\n", c.Name, hit.Commit)
+				}
 			} else {
 				pending = append(pending, i)
 				continue
@@ -837,11 +859,15 @@ func (s *scheduler) run() {
 	wg.Wait()
 }
 
-func (s *scheduler) cached(c Check) (string, bool) {
+func (s *scheduler) cached(c Check) (VerdictHit, bool) {
 	if s.opt.Verdicts == nil || c.NoCache {
-		return "", false
+		return VerdictHit{}, false
 	}
-	return s.opt.Verdicts.Lookup(c)
+	if h, ok := s.opt.Verdicts.(HitVerdicts); ok {
+		return h.LookupHit(c)
+	}
+	commit, ok := s.opt.Verdicts.Lookup(c)
+	return VerdictHit{Commit: commit}, ok
 }
 
 // startable is the start condition, evaluated under s.mu.

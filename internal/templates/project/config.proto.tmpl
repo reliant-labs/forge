@@ -544,6 +544,27 @@ message AppConfig {
     flag: "handoff-redirects"
     description: "Comma-separated allowlist of the redirect URIs a sign-in handoff may send a one-time code to (POST /auth/handoff/start). Each entry is EXACT: https://<sibling host>/<path> (redeems into a session cookie on that host), http://127.0.0.1/<path> or http://[::1]/<path> (a desktop app's loopback listener; any port matches, RFC 8252), or a private-use scheme with a dot (com.example.app:/cb). Wildcards, fragments, queries, http off loopback and 'localhost' are refused, and one bad entry turns the handoff off (logged at ERROR). EMPTY (the default) serves no handoff routes. Needs server-side sessions and the auth_handoffs table."
   }];
+
+  // Native sign-in additions: all optional, empty/off by default.
+
+  string handoff_native_redirects = 53 [(forge.v1.config) = {
+    env_var: "HANDOFF_NATIVE_REDIRECTS"
+    flag: "handoff-native-redirects"
+    description: "Comma-separated allowlist of https redirect URIs that belong to an APP on the device (a universal link or Android App Link, e.g. https://links.example.com/auth/handoff/callback). Exact entries, like handoff_redirects' https form, but a redeem returns a bearer session (fs_...) instead of a cookie. Private-use schemes (com.example.app:/cb) and loopback redirects stay in handoff_redirects. EMPTY (the default) lists none. Needs handoff_redirects or this field to serve the handoff at all."
+  }];
+
+  string handoff_base_url = 54 [(forge.v1.config) = {
+    env_var: "HANDOFF_BASE_URL"
+    flag: "handoff-base-url"
+    description: "The public origin (and base path) the sign-in handoff's authorize_url and sign-in redirect point at, when it differs from the origin of idp_login_uri: a development device reaches this server at the machine's LAN address, not localhost (forge env up --device-host sets it). EMPTY (the default) uses idp_login_uri's origin."
+  }];
+
+  bool builtin_auth_pages = 55 [(forge.v1.config) = {
+    env_var: "BUILTIN_AUTH_PAGES"
+    flag: "builtin-auth-pages"
+    default_value: "false"
+    description: "Serve forge's minimal built-in sign-in (GET /auth/sign-in) and handoff consent (GET /auth/handoff) pages from this server, for a project with no web frontend to serve them: a mobile-only app signs in through them in the system browser. Password sign-in only; a web frontend's own pages replace them (leave this off there). Needs the sign-in handoff (handoff_redirects or handoff_native_redirects)."
+  }];
 {{- else}}
 
   // ── Browser sign-in: not declared ──────────────────────────────────────
@@ -590,7 +611,7 @@ message AppConfig {
 
   // FIELD NUMBERS ARE NOT IN DECLARATION ORDER: fields are grouped by topic,
   // so the last field above is not the highest number. The highest number
-  // forge scaffolds is 52: give a new field 53 or above (and keep counting up
+  // forge scaffolds is 55: give a new field 56 or above (and keep counting up
   // from the highest one this message holds), never "the last line's + 1".
   //
   // NOTE: there is intentionally NO `service_name` config field. The OTel

@@ -1306,6 +1306,57 @@ _pgo_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
     {FORGE_PROFILES_PGO = "off"} if not _env_set(env, "FORGE_PROFILES_PGO") and _pgo_off(w, bundle.project) else {}
 }
 
+# --- native sign-in: what the broker's handoff allowlist is derived from -----
+#
+# A ClientApp that signs in (a react-native app, or one that declares a
+# sign-in field) hands the broker its redirect: the private-use scheme named
+# for its app id, `<scheme>:<redirect_path>`, and its universal link when it
+# claims one. An app id that is no reverse-domain name has no valid scheme and
+# contributes nothing (it can still report telemetry).
+_CLIENT_APP_REDIRECT_DEFAULT_PATH: str = "/auth/handoff/callback"
+
+# The URL scheme of an app id: lower case, '_' written '-' (a scheme allows
+# neither upper case in the allowlist nor an underscore).
+_client_app_scheme = lambda a: any -> str {
+    regex.replace(a.app_id.lower(), "_", "-")
+}
+
+_client_app_signs_in = lambda a: any -> bool {
+    a.platform == "react-native" or a.frontend != "" or a.universal_link != "" or a.redirect_path != ""
+}
+
+_handoff_scheme_redirects = lambda b: Bundle -> [str] {
+    _apps = [a for a in _all_client_apps(b) if _client_app_signs_in(a) and "." in a.app_id]
+    sorted({"${_client_app_scheme(a)}:${a.redirect_path or _CLIENT_APP_REDIRECT_DEFAULT_PATH}": 0 for a in _apps})
+}
+
+_handoff_universal_links = lambda b: Bundle -> [str] {
+    sorted({a.universal_link: 0 for a in _all_client_apps(b) if a.universal_link})
+}
+
+# Whether the env serves a web sign-in page of its own. Without one, a native
+# app's system browser has nowhere to sign in, so the broker serves its
+# minimal built-in pages.
+_has_web_frontend = lambda b: Bundle -> bool {
+    len([f for f in b.frontends if f.type in ["nextjs", "vite"]]) > 0
+}
+
+# Whether w runs the sign-in broker of an identity: it is the workload of a
+# native_broker application.
+_runs_native_broker = lambda w: any, b: Bundle -> bool {
+    len([a for id in _idns(b) for a in _idn_apps(b.workloads, id, b.env, b.project) if a.kind == "native_broker" and a.workload == w.name]) > 0
+}
+
+# The handoff config forge derives for the broker workload w from the env's
+# ClientApps, each only where the author left it unset.
+_handoff_env = lambda w: any, bundle: Bundle, env: {str:} -> {str:str} {
+    _sch = _handoff_scheme_redirects(bundle)
+    _links = _handoff_universal_links(bundle)
+    ({HANDOFF_REDIRECTS = ",".join(_sch)} if _sch and not _env_set(env, "HANDOFF_REDIRECTS") else {}) \
+        | ({HANDOFF_NATIVE_REDIRECTS = ",".join(_links)} if _links and not _env_set(env, "HANDOFF_NATIVE_REDIRECTS") else {}) \
+        | ({BUILTIN_AUTH_PAGES = "true"} if (_sch or _links) and not _has_web_frontend(bundle) and not _env_set(env, "BUILTIN_AUTH_PAGES") else {})
+}
+
 # The keys forge derives for w on rt (only those the author left unset).
 _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
     _env = w.env if w.env else {}
@@ -1326,6 +1377,7 @@ _derived_env = lambda w: any, rt: any, bundle: Bundle -> {str:} {
         | (_profiling_env(w, _env) if _runs else {}) \
         | (_resource_metrics_env(w, bundle, _env) if _runs else {}) \
         | (_pgo_env(w, bundle, _env) if _runs else {}) \
+        | (_handoff_env(w, bundle, _env) if _runs and _runs_native_broker(w, bundle) else {}) \
         | ({OTEL_EXPORTER_OTLP_HEADERS_FILE = CONTROL_PLANE_OTLP_DIR + "/" + CONTROL_PLANE_OTLP_FILE} if _cps_wires(w, rt, bundle) else {}) \
         | ({GOMEMLIMIT = _gml} if _gml else {})
 }
@@ -3133,6 +3185,37 @@ _render_status_page = lambda b: Bundle -> any {
     {k = v for k, v in _page if v != None}
 }
 
+# The env's mobile apps, one list: Bundle.client_apps, then the apps declared
+# only on Observability.client_apps (deprecated placement, still read). An app
+# on both is one app: the checks in Bundle require the two to agree.
+_all_client_apps = lambda b: Bundle -> [ClientApp] {
+    _top = b.client_apps if b.client_apps else []
+    _legacy = b.observability.client_apps if b.observability and b.observability.client_apps else []
+    _top + [a for a in _legacy if a.name not in [t.name for t in _top]]
+}
+
+_render_client_app = lambda a: ClientApp -> any {
+    {
+        "name": a.name, "platform": a.platform, "app_id": a.app_id
+        "release_health": {
+            "crash_free_sessions_min": a.release_health.crash_free_sessions_min
+            "crash_free_users_min": a.release_health.crash_free_users_min
+            "min_sessions": a.release_health.min_sessions
+            "max_drop": a.release_health.max_drop
+        }
+        if a.redirect_path:
+            "redirect_path": a.redirect_path
+        if a.universal_link:
+            "universal_link": a.universal_link
+        if a.frontend:
+            "frontend": a.frontend
+        if a.apple_team_id:
+            "apple_team_id": a.apple_team_id
+        if a.android_cert_fingerprints:
+            "android_cert_fingerprints": a.android_cert_fingerprints
+    }
+}
+
 # The declaration, as the Go side (forge env up, the local forwarder) reads it.
 _render_observability = lambda b: Bundle -> any {
     _o = b.observability
@@ -3165,17 +3248,10 @@ _render_observability = lambda b: Bundle -> any {
         if _o.exports:
             "exports": [_render_export(_o.signals, x) for x in _o.exports]
         # The mobile apps that report into the env (forge.ClientApp): rendered
-        # only when declared, so an env without them renders as before.
-        if _o.client_apps:
-            "client_apps": [{
-                "name": a.name, "platform": a.platform, "app_id": a.app_id
-                "release_health": {
-                    "crash_free_sessions_min": a.release_health.crash_free_sessions_min
-                    "crash_free_users_min": a.release_health.crash_free_users_min
-                    "min_sessions": a.release_health.min_sessions
-                    "max_drop": a.release_health.max_drop
-                }
-            } for a in _o.client_apps]
+        # only when declared, so an env without them renders as before. The
+        # merged list: Bundle.client_apps and this field's own.
+        if _all_client_apps(b):
+            "client_apps": [_render_client_app(a) for a in _all_client_apps(b)]
         "signals": {
             "traces": _o.signals.traces
             "metrics": _o.signals.metrics
@@ -4314,6 +4390,10 @@ render = lambda bundle: Bundle -> any {
         } for g in bundle.manifests if _manifests_owner(g)]
         if bundle.observability:
             "observability": _render_observability(bundle)
+        # The mobile apps (forge.ClientApp), merged: what native sign-in
+        # allowlists, whether or not observability is declared or on.
+        if _all_client_apps(bundle):
+            "client_apps": [_render_client_app(a) for a in _all_client_apps(bundle)]
         # Every forge.Telemetry, resolved against where it attaches
         # (_render_telemetry): what pkg/telemetry decodes into Targets. The key
         # appears only when one is declared, so an env without renders as

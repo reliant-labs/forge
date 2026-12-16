@@ -237,3 +237,10 @@ required by section 1), device-reachable API and Metro origins, the Metro port
 forwarding, the web receivers' `no-control-regex` lint line, focus/connectivity
 adapters and the mutation `networkMode` default. Load
 `forge skill load migrations/v1.35.0/native-dev-loop`.
+
+## 4. Native sign-in
+
+**Use when** the Expo app still ships the mock session. The app signs in through the
+login broker's PKCE handoff in the system browser and holds an opaque bearer session in
+secure storage; declare it as a `forge.ClientApp`, update the broker and add the Expo
+auth files by hand. Load `forge skill load migrations/v1.35.0/native-sign-in`.

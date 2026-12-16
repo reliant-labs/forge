@@ -1,6 +1,6 @@
 ---
 name: deploy/delivery-policy/signing
-description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, by a control plane that advertises enforces-image-signing with one (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
+description: delivery_policy.signing in depth — the key models (org_kms, customer, keyless) and where each works; forge signing and attesting (SLSA provenance) the images a release cut pushes with your own KMS key or keyless Sigstore, and verifying them and their provenance at promote — by forge without a control plane, and, with one, by a control plane that advertises enforces-image-signing once the env opts in with control_plane_verifies (`signature_missing`, `signature_invalid`, `provenance_missing`, `provenance_invalid`, `signature_unverified`); declaring a customer key's public_key; the deprecated control-plane declaration without the opt-in; KMS credentials, OIDC tokens in CI, what is recorded on the release, public Rekor, failure semantics under audit and enforce; and what a control plane's bundle signature proves.
 ---
 
 # Signing
@@ -10,22 +10,25 @@ key model decides who signs, and what:
 
 ```kcl
 signing = forge.Signing {}                                    # org_kms: the control plane signs bundles
-signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k",
-    public_key = "-----BEGIN PUBLIC KEY-----\nMFkw…\n-----END PUBLIC KEY-----\n"}   # required with a control plane
+signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k"}
 signing = forge.Signing {mode = "enforce", key = "keyless",
     oidc_issuer = "https://token.actions.githubusercontent.com",
     oidc_subject = "https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main"}
+# With a control plane, opt in to its verification (a customer key also declares public_key):
+signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k",
+    public_key = "-----BEGIN PUBLIC KEY-----\nMFkw…\n-----END PUBLIC KEY-----\n", control_plane_verifies = True}
 ```
 
 | `key` | env WITH a control plane | env with NO control plane |
 |---|---|---|
 | `org_kms` (default) | the platform signs every recorded bundle and verifies it (below) | nothing holds the key: `enforce` is refused at render; `audit` records "unverifiable" |
-| `customer` | **forge signs and attests the images the cut pushed; the control plane verifies them at its promote** (below) | **forge signs and attests the images the cut pushed, and verifies them at promote** |
+| `customer` | with `control_plane_verifies = True`: **forge signs and attests the images the cut pushed; the control plane verifies them at its promote** (below). Without it: recorded only, nothing signs or verifies (deprecated) | **forge signs and attests the images the cut pushed, and verifies them at promote** |
 | `keyless` | **as `customer`**, with a Sigstore certificate for an OIDC identity | **as `customer`**, with a Sigstore certificate for an OIDC identity |
 
-## Images, at the cut (any env)
+## Images, at the cut
 
-With `key = "customer"` or `"keyless"` and `mode` `audit` or `enforce`, every
+With `key = "customer"` or `"keyless"` and `mode` `audit` or `enforce` (and,
+on an env with a control plane, `control_plane_verifies = True`), every
 release cut (`forge env build <env> --release <v>`, and the cut `forge env deploy`
 makes) does this for each image **this project pushed**, by digest:
 
@@ -111,10 +114,18 @@ An env that `forge env deploy` applies directly has no bundle source to verify.
 
 ## Images, on an env with a control plane
 
-The cut signs and attests exactly as above, and records it on the release it
-sends. The **control plane** judges the promotion, in its promotion
-transaction, so no client and no skipped flag can bypass it. forge does not
-verify such an env's images itself.
+`control_plane_verifies = True` opts the env in. The cut then signs and attests
+exactly as above, and records it on the release it sends. The **control plane**
+judges the promotion, in its promotion transaction, so no client and no skipped
+flag can bypass it. forge does not verify such an env's images itself.
+
+**Without the opt-in** (the form declared before it existed), a `customer` or
+`keyless` control on a control-plane env is recorded in the shape and nothing
+else: the cut signs nothing, no `public_key` is required, and forge declares it
+to every control plane as before, whatever its mode. That form is
+**deprecated**: `forge env render` and the cut print a warning that names the
+opt-in (and, for a customer key with none, `public_key`). Set
+`control_plane_verifies = True` to have the images signed and verified.
 
 - **Off the promotion path.** The control plane's verifier runs the same
   verification (forge's `pkg/imagesign`, a pinned cosign) against the registry
@@ -133,17 +144,21 @@ verify such an env's images itself.
   whether provenance is checked.
 - **`customer` keys verify with `public_key`.** The control plane holds no KMS
   credentials. Declare the key's public half, the PEM `cosign public-key --key
-  <key_ref>` prints; `enforce` without it is refused at render. Under `audit`
-  without it the control plane records that it could not verify.
+  <key_ref>` prints; `control_plane_verifies` with a customer key and no
+  `public_key` is refused at render, in either mode.
 - **Refusals** under `enforce`: as above, plus `signature_unverified` (exit 4)
   when the control plane has no verdict yet (a release cut a moment ago) or
   could not reach the registry or Sigstore: retry. `audit` records a `signing`
   gate and admits.
-- **Capability.** forge declares an `enforce` customer or keyless control only
-  to a control plane that advertises `enforces-image-signing`; to one that does
-  not, `forge env deploy` refuses with what to do (use `audit` until it is
-  upgraded). `audit` is declared anywhere; the cut signs either way, so the
-  releases you cut now verify once the control plane judges them.
+- **Capability.** forge declares an `enforce` control that opts in only to a
+  control plane that advertises `enforces-image-signing` (and decodes the
+  opt-in); to one that does not, `forge env deploy` refuses with what to do (use
+  `audit` until it is upgraded). An `audit` opt-in is declared anywhere (a
+  control plane that cannot read the opt-in is sent the control without it);
+  the cut signs either way, so the releases you cut now verify once the control
+  plane judges them.
+- **Render refusals.** `control_plane_verifies` on an env with no control
+  plane (forge itself signs and verifies there), or with `key = "org_kms"`.
 - **Keyless trust root.** The control plane verifies Fulcio certificates and
   Rekor inclusion against Sigstore's TUF root, which its operators keep
   current. A root it cannot refresh is "could not verify": refused under

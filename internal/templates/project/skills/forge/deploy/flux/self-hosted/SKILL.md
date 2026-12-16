@@ -175,14 +175,32 @@ Each deploy then signs the bundle where it publishes it (the delivery
 repository, by digest, right after the push and before the record) with that
 key, verifies it as the env's Flux will, and skips a bundle that already
 verifies. `enforce` renders the OCIRepository's `spec.verify` (provider
-`cosign`; a customer key's public half in the Secret `forge-delivery-verify`
-the deploy writes into the delivery namespace, or keyless `matchOIDCIdentity`
-anchored to the policy's issuer and subject), so the env's Flux refuses an
-unsigned or tampered bundle whoever points it; a bundle the deploy cannot get
-verified refuses the deploy before anything is recorded (`signature_missing`,
-`signature_invalid`, exit 2 when the registry or Sigstore did not answer).
-`audit` signs and records the verdict as the promotion's `flux_verify` gate,
-and renders no `spec.verify`. Keyless, the signer is the identity the DEPLOY
+`cosign`; a customer key's public half in a Secret the deploy writes into the
+delivery namespace, or keyless `matchOIDCIdentity` anchored to the policy's
+issuer and subject), so the env's Flux refuses an unsigned or tampered bundle
+whoever points it; a bundle the deploy cannot get verified refuses the deploy
+before anything is recorded (`signature_missing`, `signature_invalid`, exit 2
+when the registry or Sigstore did not answer). `audit` signs and records the
+verdict as the promotion's `flux_verify` gate, and renders no `spec.verify`.
+
+The customer key's Secret is **immutable and named by the key**:
+`forge-delivery-verify-<first 16 hex of the PEM's sha256>`, labelled
+`forge.dev/delivery-verify=true`. The deploy writes the one its key needs
+before the record and the pointer names exactly that one, so rotating the key,
+a deploy refused after the push, or two deploys racing with different keys
+never replaces the key the live source is verified with. Once a deploy's
+pointer has moved it removes the verify Secrets neither its pointer nor the
+live one names and that no deploy wrote in the last 24 hours (a concurrent
+deploy may be about to name it); a failure there only warns. The deployer's
+credential needs `get`, `list`, `create`, `patch` and `delete` on Secrets in
+the delivery namespace.
+
+Every promotion check sees the verdict. `flux_verify` may be named in
+`required_gates` (it is then judged once the deploy has made it, after the
+push and still before the record), and the approval hook is asked after it
+too, with the `flux_verify` gate among the gates it is sent. Every other
+required gate is still judged before the plan is approved. `flux_verify` is
+the deploy's own verdict: a `--gate` of that name is refused. Keyless, the signer is the identity the DEPLOY
 runs as, so `oidc_subject` must trust your deploy workflow too. The deploy
 needs the key: KMS sign access (or a token) on the machine or CI job that
 runs `forge env deploy`.

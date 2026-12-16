@@ -38,8 +38,9 @@ The SBOMs and scans behind `vuln_gate` and `provenance_sbom`, and every `forge v
 **`signing`, `flux_verify` and `health_gate` are live on a control plane,
 `required_gates` and `approval_hook` are enforced wherever the env's ledger
 lives, image `signing` with a `customer` or `keyless` key is enforced
-wherever the env's ledger lives (forge without a control plane; a control
-plane that advertises `enforces-image-signing` with one), and `vuln_gate` and
+wherever the env's ledger lives (forge without a control plane; with one, a
+control plane that advertises `enforces-image-signing`, once the env opts in
+with `control_plane_verifies = True`), and `vuln_gate` and
 `provenance_sbom` (warn first: below) are enforced by forge for an env with no
 control plane. The rest are recorded, not enforced
 yet.** forge validates and records every control. For the recorded ones the
@@ -53,7 +54,10 @@ Any env gets its **images** signed when `signing` names your own key
 (`customer` or `keyless`): the cut signs and attests each image it pushed
 (cosign, SLSA provenance), and the promote verifies them — forge's for an env
 with no control plane, the control plane's (from the registry, no client can
-skip it) for one with it. Load `deploy/delivery-policy/signing`.
+skip it) for one with it that sets `signing.control_plane_verifies = True`.
+Without that opt-in a control-plane env's `customer`/`keyless` control is
+recorded only, as before the opt-in existed (deprecated; forge warns). Load
+`deploy/delivery-policy/signing`.
 
 | Control | Default | Why that default | `enforce` does | Enforced by | Status |
 |---|---|---|---|---|---|
@@ -208,6 +212,7 @@ pass, so it is refused at render, naming both:
 | `required_gates` naming `health_gate`, `required_gates` or `approval_hook` | those are the ledger's own verdicts |
 | `approvals.required` > 1 with no approvers, fewer than `required`, a duplicate, or mode `off` | nobody could satisfy it, or it would never apply |
 | `signing.key = "customer"` without `key_ref`, `"keyless"` without an OIDC identity, or a field the chosen key model does not use | the declaration does not say whose signature to trust |
+| `signing.control_plane_verifies` without a `control_plane`, with `key = "org_kms"`, or with a `customer` key and no `public_key` | nothing could verify what it opts in to |
 | an exemption without a reason or with a date that is not `YYYY-MM-DD` | exemptions are time-boxed and justified |
 
 `audit` over a missing prerequisite is allowed: it only records "unverifiable".

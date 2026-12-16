@@ -37,9 +37,12 @@ The SBOMs and scans behind `vuln_gate` and `provenance_sbom`, and every `forge v
 
 **`signing`, `flux_verify` and `health_gate` are live on a control plane,
 `required_gates` and `approval_hook` are enforced wherever the env's ledger
-lives, and `vuln_gate`, `provenance_sbom` (warn first: below) and image
-`signing` with a `customer` or `keyless` key are enforced by forge for an env
-with no control plane. The rest are recorded, not enforced
+lives, image `signing` with a `customer` or `keyless` key is enforced
+wherever the env's ledger lives (forge without a control plane; with one, a
+control plane that advertises `enforces-image-signing`, once the env opts in
+with `control_plane_verifies = True`), and `vuln_gate` and
+`provenance_sbom` (warn first: below) are enforced by forge for an env with no
+control plane. The rest are recorded, not enforced
 yet.** forge validates and records every control. For the recorded ones the
 enforcement points are control-plane work that has not landed: a control set to
 `enforce` is a **declaration of intent**, in the shape and the ledger, and
@@ -47,16 +50,20 @@ nothing refuses a release because of it. The last column says which task makes
 it real.
 
 Only an env with a control plane gets its **bundles** signed (by the platform).
-An env with no control plane gets its **images** signed when `signing` names your
-own key (`customer` or `keyless`): the cut signs and attests each image it pushed
-(cosign, SLSA provenance), and the promote verifies them. Load
+Any env gets its **images** signed when `signing` names your own key
+(`customer` or `keyless`): the cut signs and attests each image it pushed
+(cosign, SLSA provenance), and the promote verifies them — forge's for an env
+with no control plane, the control plane's (from the registry, no client can
+skip it) for one with it that sets `signing.control_plane_verifies = True`.
+Without that opt-in a control-plane env's `customer`/`keyless` control is
+recorded only, as before the opt-in existed (deprecated; forge warns). Load
 `deploy/delivery-policy/signing`.
 
 | Control | Default | Why that default | `enforce` does | Enforced by | Status |
 |---|---|---|---|---|---|
-| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge, at the cut and before its promotion write (images, `customer`/`keyless`, no control plane) | **bundles: enforced** (control plane). **Images: signed and enforced by forge** on a self-hosted env, with their SLSA provenance (`signature_missing` / `signature_invalid` / `provenance_missing` / `provenance_invalid`); `customer`/`keyless` with a control plane: not yet |
+| `signing` | **audit** with a control plane; **off** without one | the platform signs every recorded bundle for you; enforcing it refuses a rollback to a release recorded before signing, so an env opts in | Promote refuses a bundle without a published, verified signature by the org's key (`key = "org_kms"`: a per-org OpenBao transit key the control plane holds). `audit` signs, verifies server-side, records the verdict and alerts, never blocks | control-plane delivery signer + publisher (bundles); forge at the cut (images, `customer`/`keyless`), and at the promote: forge before its promotion write (no control plane), the control plane in its promotion transaction (with one) | **bundles: enforced** (control plane). **Images: signed by forge, enforced** with their SLSA provenance (`signature_missing` / `signature_invalid` / `provenance_missing` / `provenance_invalid`, and on a control plane `signature_unverified`) by forge on a self-hosted env and by a control plane that advertises `enforces-image-signing` |
 | `provenance_sbom` | **enforce** | secure by default: every cut writes one. Warn first (below) | every artifact a release ships has an SBOM (`vuln` skill); a self-hosted promotion of a release that lacks one is refused `sbom_missing`; SLSA provenance is attested beside an image forge signs (`signing`), not verified yet | forge, before its promotion write, for an env with no control plane (rollout row `sbom-required`); provenance: forge F15, control-plane C13 | **SBOM half: enforced by forge** for a self-hosted env (warn first); a control-plane env: the control plane's, not yet. **Provenance half: recorded, not enforced yet** |
-| `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify` | control-plane converger | **enforced** (control plane) |
+| `flux_verify` | **audit** with a control plane; **off** without one | as `signing` | the converger writes `OCIRepository.spec.verify` (cosign, the org's public keys in the hub Secret `delivery-signing-keys`), so the hub applies only what the control plane signed; Promote refuses an unverified bundle. `audit` records the verdict and alerts, writes no `spec.verify`. On an `applier = "flux"` env signing with a `customer` or `keyless` key, forge's deploy signs the bundle it publishes and writes the env's own `spec.verify` (`deploy/flux/self-hosted`) | control-plane converger; forge's deploy and the env's Flux (`applier = "flux"`) | **enforced** (control plane; self-hosted Flux with your own key) |
 | `trusted_builder` | **audit** | enforcing refuses an artifact built on a laptop or an unlisted CI, so it can block a deploy | RecordBundle refuses a bundle whose provenance names a builder or repo not allowed; the registry issues push tokens to builder identities only | forge F14 (`--builder`); control-plane C14 | recorded, not enforced yet |
 | `admission_verify` | **audit** | a pod without a valid signature cannot start; turning this on before every running image is signed takes the env down | the env's namespaces are opted in to Sigstore policy-controller; unsigned images are denied (`audit`: warn only) | forge F17 (policy render); control-plane C15 | recorded, not enforced yet |
 | `signed_promotions` | **audit** | the converger refuses an unsigned or replayed promotion; a signing outage then blocks every deploy | a promotion is an in-toto statement signed by the org's pipeline identity; the converger and a webhook verify it, including `previous_digest` | forge F18; control-plane C13, C16 | recorded, not enforced yet |
@@ -82,11 +89,14 @@ and scans it itself, as lint and tests gate a change. Both warn first (below);
 
 **Where the env delivers decides `signing` and `flux_verify`.** Unset, they are
 `audit` for an env with `control_plane = forge.ControlPlane {}`, and **`off`** for
-one without: nothing signs a self-hosted env's bundles yet (`forge env deploy`
-applies directly). A self-hosted env may declare `audit` (it only records
-"unverifiable"); declaring `enforce` for either, or an enforcing verifier with
-`signing` unset, is refused at render — except `signing` with a `customer` or
-`keyless` key, which forge enforces on the env's images itself. The platform also caps every
+one without: nothing signs a self-hosted env's bundles with the org's key
+(`forge env deploy` applies directly, or points the env's own Flux). A
+self-hosted env may declare `audit` (it only records "unverifiable"); declaring
+`enforce` for either, or an enforcing verifier with `signing` unset, is refused
+at render — except `signing` with a `customer` or `keyless` key, which forge
+enforces on the env's images itself, and `flux_verify` beside it on an
+`applier = "flux"` env, whose bundles forge signs with that key and whose Flux
+verifies them (`deploy/flux/self-hosted`). The platform also caps every
 env at its own ceiling (`DELIVERY_SIGNING_MAX_MODE`, `audit` until it has signed
 every rollback target), so `enforce` on a hosted env takes effect when the
 platform raises it; until then the env runs as audit.
@@ -202,6 +212,7 @@ pass, so it is refused at render, naming both:
 | `required_gates` naming `health_gate`, `required_gates` or `approval_hook` | those are the ledger's own verdicts |
 | `approvals.required` > 1 with no approvers, fewer than `required`, a duplicate, or mode `off` | nobody could satisfy it, or it would never apply |
 | `signing.key = "customer"` without `key_ref`, `"keyless"` without an OIDC identity, or a field the chosen key model does not use | the declaration does not say whose signature to trust |
+| `signing.control_plane_verifies` without a `control_plane`, with `key = "org_kms"`, or with a `customer` key and no `public_key` | nothing could verify what it opts in to |
 | an exemption without a reason or with a date that is not `YYYY-MM-DD` | exemptions are time-boxed and justified |
 
 `audit` over a missing prerequisite is allowed: it only records "unverifiable".
@@ -210,13 +221,15 @@ Turning `signing` off alone is accepted, because `flux_verify` defaults to
 
 | Declared, with no `control_plane` | Why it is refused |
 |---|---|
-| `flux_verify` = `enforce`, or `signing` = `enforce` with `key = "org_kms"` (the default) | nothing signs a self-hosted env's bundles yet, and only a control plane holds the org's key |
+| `flux_verify` = `enforce`, unless the env declares `applier = "flux"` and signs with a `customer` or `keyless` key; `signing` = `enforce` with `key = "org_kms"` (the default) | only a control plane holds the org's key, so nothing else would sign the env's bundles |
 | `admission_verify` or `signed_promotions` = `enforce` with `signing` unset | `signing` is `off` there, so nothing would carry a signature |
 
 | Declared, WITH a `control_plane` | Why it is refused |
 |---|---|
 | `approval_hook.argv` | the control plane cannot run your command; use `url` |
 | `required_gates` or `approval_hook` = `enforce`, to a control plane that does not advertise `enforces-promotion-checks` (refused by `forge env deploy`, not at render) | it would admit every promotion the policy refuses; use `audit` until the control plane is upgraded |
+| `signing` = `enforce` with `key = "customer"` or `"keyless"`, to a control plane that does not advertise `enforces-image-signing` (refused by `forge env deploy`, not at render) | it would admit every promotion whose images do not verify; use `audit` until the control plane is upgraded |
+| `signing` = `enforce` with `key = "customer"` and no `public_key` | the control plane verifies with the key's public half and holds no KMS credentials; declare the PEM `cosign public-key --key <key_ref>` prints |
 
 ## Not in this policy (mandatory for every env)
 

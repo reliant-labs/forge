@@ -306,6 +306,8 @@ func refusalHint(reason string) string {
 		return "an image's signature verifies under this env's delivery_policy.signing, but no SLSA provenance attestation does: it was signed outside a forge cut, or its attestation was removed. Cut and sign a new release (the cut attests provenance beside every signature), or set signing to \"audit\"."
 	case reasonProvenanceInvalid:
 		return "an image's verified SLSA provenance does not describe this release (another version, project or commit, or a builder other than forge's cut): the image was built for something else. Promote the release that built it, or cut and sign a new one."
+	case reasonSignatureUnverified:
+		return "the control plane has not verified this release's image signatures under this env's delivery_policy.signing yet (it verifies each release off the promotion path, in about a minute), or could not reach the registry or Sigstore to. Retry the same command shortly; the refusal above says which images, and why."
 	case reasonHealthGatePending:
 		return "an env this one follows runs this release but its health verdict is not in yet. Wait with `forge obs check <that env> --release <version> --wait`, then retry."
 	default:

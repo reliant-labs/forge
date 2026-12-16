@@ -238,3 +238,88 @@ func TestPromotionPolicy_RequiredOwnMigrationGateIsExplained(t *testing.T) {
 		t.Errorf("a gate no step records: %v", err)
 	}
 }
+
+// A signing flux env's flux_verify verdict is the deploy's own, made after
+// the approval and before the record. required_gates naming it is judged,
+// and the approval hook asked, only once it exists, with the real verdict
+// among the gates the hook is sent; every other required gate still refuses
+// before anything is approved or written.
+func TestRequiredFluxVerifyWaitsForTheDeploysVerdict(t *testing.T) {
+	ctx := context.Background()
+	var asked []release.ApprovalRequest
+	prev := askApprovalHook
+	t.Cleanup(func() { askApprovalHook = prev })
+	askApprovalHook = func(_ context.Context, _ release.ShapeApprovalHook, req release.ApprovalRequest, _ string) (release.ApprovalDecision, error) {
+		asked = append(asked, req)
+		return release.ApprovalDecision{Decision: release.ApprovalApprove}, nil
+	}
+	required := &release.ShapeRequiredGates{Mode: release.DeliveryEnforce, Names: []string{release.FluxVerifyGateName, "e2e"}}
+	e := &KCLEntities{DeliveryPolicy: policyWith(required, urlHook)}
+	in := promotionCheckInput{
+		Env: "prod", Version: "v2", Ask: true,
+		Gates:       []release.Gate{{Name: "e2e", Status: release.GateStatusPassed}},
+		DeployGates: []string{release.FluxVerifyGateName},
+	}
+
+	policy, err := judgeRenderedPromotionPolicy(ctx, io.Discard, t.TempDir(), envLedger{}, e, in)
+	if err != nil {
+		t.Fatalf("required_gates refused flux_verify before the deploy could make it: %v", err)
+	}
+	if len(asked) != 0 || policy.Pending == nil {
+		t.Fatalf("the hook was asked %d times before the verdict existed; pending %v", len(asked), policy.Pending)
+	}
+
+	verified := release.Gate{Name: release.FluxVerifyGateName, Status: release.GateStatusPassed, Summary: "bundle sha256:abc signed"}
+	gates, err := policy.Pending.judge(ctx, io.Discard, []release.Gate{verified})
+	if err != nil {
+		t.Fatalf("a verified bundle was refused: %v", err)
+	}
+	if len(asked) != 1 {
+		t.Fatalf("the hook was asked %d times, want once", len(asked))
+	}
+	var sent *release.Gate
+	for i, g := range asked[0].Gates {
+		if g.Name == release.FluxVerifyGateName {
+			sent = &asked[0].Gates[i]
+		}
+	}
+	if sent == nil || sent.Status != release.GateStatusPassed || sent.Summary != verified.Summary {
+		t.Fatalf("the hook was sent %+v, want the deploy's flux_verify verdict", asked[0].Gates)
+	}
+	if len(gates) != 2 || gates[0].Name != release.RequiredGatesGateName || gates[0].Status != release.GateStatusPassed || gates[1].Name != release.ApprovalHookGateName {
+		t.Fatalf("recorded %+v", gates)
+	}
+
+	failed := release.Gate{Name: release.FluxVerifyGateName, Status: release.GateStatusFailed}
+	if _, err := policy.Pending.judge(ctx, io.Discard, []release.Gate{failed}); refusalReason(t, err) == "" {
+		t.Fatal("a failed flux_verify verdict was admitted")
+	}
+
+	// Another required gate missing refuses now, before the approval,
+	// without asking the hook.
+	asked = nil
+	in.Gates = nil
+	if _, err := judgeRenderedPromotionPolicy(ctx, io.Discard, t.TempDir(), envLedger{}, e, in); refusalReason(t, err) == "" || len(asked) != 0 {
+		t.Fatalf("missing e2e: err %v, asked %d", err, len(asked))
+	}
+}
+
+// A deploy that follows through to a flux env whose bundles it signs records
+// flux_verify itself; any other deploy records none.
+func TestFluxDeployGates(t *testing.T) {
+	signing := fluxEnv()
+	signing.FluxDelivery.FluxVerify = FluxDeliveryControl{Requested: "enforce", Effective: "enforce"}
+	signing.DeliveryPolicy = signingEntities(release.DeliveryEnforce, release.SigningKeyKeyless).DeliveryPolicy
+	if got := fluxDeployGates(envLedger{FluxEntities: signing}, true); len(got) != 1 || got[0] != release.FluxVerifyGateName {
+		t.Fatalf("signing flux env: %v", got)
+	}
+	if got := fluxDeployGates(envLedger{FluxEntities: signing}, false); got != nil {
+		t.Fatalf("a deploy that does not follow through: %v", got)
+	}
+	if got := fluxDeployGates(envLedger{FluxEntities: fluxEnv()}, true); got != nil {
+		t.Fatalf("a flux env that signs nothing: %v", got)
+	}
+	if got := fluxDeployGates(envLedger{}, true); got != nil {
+		t.Fatalf("not a flux env: %v", got)
+	}
+}

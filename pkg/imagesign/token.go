@@ -7,9 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
+
+	"github.com/reliant-labs/forge/pkg/observe"
 )
 
 // The environment keyless signing reads its OIDC identity token from.
@@ -39,7 +40,9 @@ type TokenSource func(ctx context.Context, requestURL, requestToken, audience st
 func (c Cosign) identityToken(ctx context.Context) (string, error) {
 	getenv := c.Getenv
 	if getenv == nil {
-		getenv = os.Getenv
+		// A library reads no ambient environment: the caller says where
+		// the token comes from (forge's cut passes os.Getenv).
+		getenv = func(string) string { return "" }
 	}
 	if t := strings.TrimSpace(getenv(EnvSigstoreIDToken)); t != "" {
 		return t, nil
@@ -73,15 +76,13 @@ func actionsToken(ctx context.Context, requestURL, requestToken, audience string
 	q := u.Query()
 	q.Set("audience", audience)
 	u.RawQuery = q.Encode()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "bearer "+requestToken)
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := observe.NewHTTPClient(observe.HTTPClientOptions{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return "", err
 	}

@@ -33,7 +33,7 @@ func toolPins() map[string]string {
 		"syft":  templates.SyftVersion,
 		"grype": templates.GrypeVersion,
 		// The image signer a cut signs with and a promote verifies with
-		// (delivery_policy.signing, internal/imagesign).
+		// (delivery_policy.signing, pkg/imagesign).
 		"cosign": toolpins.CosignVersion,
 	}
 }

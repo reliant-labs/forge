@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/pkg/dashspec"
+	"github.com/reliant-labs/forge/pkg/obsbuiltin"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
 
@@ -240,12 +241,22 @@ type TelemetryPart struct {
 }
 
 // BuildTelemetryParts is one part per declared system that has a dashboard.
+// The first Ray system (obsbuiltin.IsRayTelemetry: the deploy/ray skill's
+// "kuberay" operator or "ray" nodes) also carries the built-in Ray dashboard
+// (obsbuiltin.Ray), so a project that declares Ray's telemetry gets it, in
+// the spec and the release bundle alike, and no other project does. A
+// declared dashboard with its id replaces it.
 func BuildTelemetryParts(in Input) []TelemetryPart {
 	var out []TelemetryPart
+	ray := !declaredDashboardIDs(in.Telemetry)[obsbuiltin.RayID]
 	for _, s := range in.Telemetry {
 		var ds []Dashboard
 		if s.SystemDashboard {
 			ds = append(ds, BuildSystemDashboard(in.Project, s))
+		}
+		if ray && obsbuiltin.IsRayTelemetry(s.Service) {
+			ds = append(ds, obsbuiltin.Ray(in.builtin()))
+			ray = false
 		}
 		ds = append(ds, s.Dashboards...)
 		if len(ds) == 0 {

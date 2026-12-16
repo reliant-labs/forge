@@ -216,6 +216,19 @@ ml_telemetry = [
 families the Machines view and the rules read (forge's own DCGM install: the
 fields it configures); names taken from an exporter's docs rather than a live
 node are marked unverified.
+A KubeRay the stack adopts or installs gets the operator's scrape of
+`deploy/ray` (`service_name = "kuberay"`, port 8080, allow `kuberay_.*`; an
+adopted operator's own selector).
+
+What Reliant reads of the add-ons the stack adopts or installs is a third list,
+`ml_inventory_objects`: the `forge.InventoryObject` declarations of
+`deploy/training` and `deploy/ray` (one source, `internal/mldiscover`
+`TestedInventory`), each resource once. Kueue gives Workloads, ClusterQueues and
+LocalQueues; JobSet (or Trainer, which brings it) JobSets and the Jobs and pods
+labelled with a JobSet; Trainer TrainJobs; KubeRay RayJobs and RayClusters. Only
+for add-ons that run or are installed: the cluster collector stops on a CRD the
+API server does not serve. A suggested install's objects are commented out with
+it.
 
 `observed` is the guard against the classic failure: a second DCGM exporter on
 nodes that already run one (the GPU Operator's, or GKE's managed DCGM) breaks both
@@ -241,12 +254,23 @@ import .ml
 bundle = forge.Bundle {
     # ...
     ml_stacks = ml.ml_stacks
-    # When the proposal adopts an exporter it can scrape:
+    # When the proposal adopts an exporter it can scrape, or Kueue, JobSet,
+    # Trainer or KubeRay:
     observability = forge.Observability {
         telemetry = ml.ml_telemetry   # beside any telemetry the env already lists
+        agent = forge.ObservabilityAgent {kubernetes_inventory = forge.KubernetesInventory {
+            objects = ml.ml_inventory_objects   # beside any objects it already declares
+        }}
     }
 }
 ```
+
+`Observability.agent` applies on every cluster the env's node agents run on.
+When the env spans clusters, put the inventory on the stack cluster's
+`forge.NodeAgent` instead (`node_agents = [forge.NodeAgent {target = <the
+stack's forge.ClusterTarget>, kubernetes_inventory =
+forge.KubernetesInventory {objects = ml.ml_inventory_objects}}]`), so a CRD is
+declared only where it is served.
 
 ## Dismissing a finding
 

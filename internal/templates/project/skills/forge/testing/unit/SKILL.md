@@ -20,7 +20,8 @@ task test -- -v ./...                    # verbose output for debugging
 
 Iterate on `task test:short`, scoped to what you touched: it is `-short`,
 cached, and race-free, so an unchanged package costs nothing. Don't add
-`-count=1` or `-race` to it — those belong to `task test` and CI.
+`-count=1` or `-race` to it — `-race` belongs to `task test` and CI, and
+`-count=1` to nothing: `task test` replays unchanged packages too (`testing/cache`).
 
 ## Test Naming Convention
 

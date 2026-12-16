@@ -7,6 +7,128 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.34.0] - 2026-12-15
+
+### Added
+
+- **observability:** the Langfuse SDK sends to forge by changing only LANGFUSE_BASE_URL and its keys ([#3476](https://github.com/reliant-labs/forge/pull/3476))
+- **obs:** default AI alerts for model and tool call errors, model latency and token spend ([#3481](https://github.com/reliant-labs/forge/pull/3481))
+- **release:** a release cut proves the modelcar image holds its ModelPack's files ([#3467](https://github.com/reliant-labs/forge/pull/3467))
+- **ml:** render the declared ML remediation policy as a ConfigMap the control plane reads ([#3477](https://github.com/reliant-labs/forge/pull/3477))
+- **accesstoken:** obs:content:read, a per-env scope for captured GenAI content ([#3471](https://github.com/reliant-labs/forge/pull/3471))
+- **runbook:** hosted runbooks in forge obs issue and alerts ([#3461](https://github.com/reliant-labs/forge/pull/3461))
+- **ml:** forge ml remediation plan proposes cordon and replace for a GPU fault, read-only ([#3474](https://github.com/reliant-labs/forge/pull/3474))
+- **observe:** Langfuse SDK spans normalise onto the gen_ai.\* keys the AI hub reads ([#3469](https://github.com/reliant-labs/forge/pull/3469))
+- **runbook:** promote a hosted runbook page into the repo ([#3465](https://github.com/reliant-labs/forge/pull/3465))
+- **db:** forge db backups lists restored copies; --adopt reads the restore ([#3464](https://github.com/reliant-labs/forge/pull/3464))
+- **observability:** inventory lists nest, so Kueue ClusterQueue quota and usage reach Reliant ([#3446](https://github.com/reliant-labs/forge/pull/3446))
+- **sdk:** training checkpoints fenced by the control plane's training-run ledger, with resume bound to the run's own storage ([#3475](https://github.com/reliant-labs/forge/pull/3475))
+- **ml:** an ml:ledger access-token scope and an ml_ledger_token control-plane secret for training-run ledger credentials ([#3466](https://github.com/reliant-labs/forge/pull/3466))
+- **releasehealth:** judge AI cost per trace, score drops and feedback drops in release health, warn-only ([#3480](https://github.com/reliant-labs/forge/pull/3480))
+- **observe:** declare opt-in GenAI content capture per env, off by default ([#3479](https://github.com/reliant-labs/forge/pull/3479))
+- **obs:** forge obs trace --transcript fills transcript content when you hold obs:content:read ([#3484](https://github.com/reliant-labs/forge/pull/3484))
+- **deploy:** opt an environment into sleep ([#3491](https://github.com/reliant-labs/forge/pull/3491))
+- **accesstoken:** add the secret:use scope for approved exec with a stored secret ([#3496](https://github.com/reliant-labs/forge/pull/3496))
+- **ml:** forge ml remediations lists the control plane's proposals, and remediation alerts page the declared receivers ([#3495](https://github.com/reliant-labs/forge/pull/3495))
+- **changes:** prompts as Changes — prompt files content-addressed in the release shape, forge.change.\* on GenAI spans, a feedback readout ([#3505](https://github.com/reliant-labs/forge/pull/3505))
+- **obs:** forge obs init declares an env document's content capture for monitoring-only envs ([#3499](https://github.com/reliant-labs/forge/pull/3499))
+- **storage:** machine storage gc removes host images unused past image_unused ([#3497](https://github.com/reliant-labs/forge/pull/3497))
+- **evals:** offline evals for LLM apps — forge evals run/check/record with release and Change-variant subjects, versioned datasets, eval gates on the promotion plan ([#3503](https://github.com/reliant-labs/forge/pull/3503))
+- **evals:** declare online LLM-as-judge evaluators in evals.yaml, shipped in the release shape ([#3506](https://github.com/reliant-labs/forge/pull/3506))
+- **ml:** declare hot spares on an ML stack, as Kueue placeholder workloads the training run preempts ([#3498](https://github.com/reliant-labs/forge/pull/3498))
+- **ml:** an in-cluster ML remediation executor proposes from live signals (recommend), released as a signed image ([#3500](https://github.com/reliant-labs/forge/pull/3500))
+- **hostedbundle:** build a hosted static site's release and bundle from Go, for a control plane publishing a site it owns ([#3520](https://github.com/reliant-labs/forge/pull/3520))
+- **obsbuiltin:** export the Acquisition attribution CTEs so a product's own reads count as the dashboard does ([#3521](https://github.com/reliant-labs/forge/pull/3521))
+- **secrets:** StoreSource names can follow the latest version ([#3519](https://github.com/reliant-labs/forge/pull/3519))
+- **secrets:** access_token generated secrets and forge env secret request ([#3518](https://github.com/reliant-labs/forge/pull/3518))
+- **ml:** an ML remediation executor can authenticate with a key the control plane delivers, for a cluster whose issuer cannot be registered ([#3510](https://github.com/reliant-labs/forge/pull/3510))
+- **ml:** ML remediation act mode cordons a failed GPU node and restarts the run, within a declared budget ([#3504](https://github.com/reliant-labs/forge/pull/3504))
+- **skills:** pin scope and provenance in code reviews and research ([#3522](https://github.com/reliant-labs/forge/pull/3522))
+- **ml:** ML remediation acts on hung runs and stragglers: restart the workers, request a flight-recorder dump ([#3507](https://github.com/reliant-labs/forge/pull/3507))
+- **release:** declared build outputs carry a version, URI and provided SBOM; their SBOM is read from the build's directory ([#3530](https://github.com/reliant-labs/forge/pull/3530))
+- **obs:** crashes a client reports with no severity become issues ([#3542](https://github.com/reliant-labs/forge/pull/3542))
+- **vuln:** forge vuln patch bumps vulnerable GitHub Actions ([#3524](https://github.com/reliant-labs/forge/pull/3524))
+- **obs:** forge obs digest reports an env's health as markdown or JSON, with a Reliant workflow that files it on GitHub ([#3529](https://github.com/reliant-labs/forge/pull/3529))
+- **ml:** ML remediation rewinds a run past a loss spike to its last fenced checkpoint ([#3508](https://github.com/reliant-labs/forge/pull/3508))
+- **gate:** forge gate run records any command's exit as a gate ([#3523](https://github.com/reliant-labs/forge/pull/3523))
+- **ml:** the Python SDK dumps its stacks and NCCL flight recorder when the remediation executor requests a dump ([#3509](https://github.com/reliant-labs/forge/pull/3509))
+- **project:** project new --kind observe and --kind any declare any repo record-only, and --beside grows a Go project beside a legacy app ([#3535](https://github.com/reliant-labs/forge/pull/3535))
+- **security:** forge security scan reports a tree's vulnerabilities, secrets, licenses and unpinned Actions in one document ([#3528](https://github.com/reliant-labs/forge/pull/3528))
+- **release:** forge signs the images it pushes with a customer key or keyless Sigstore, and verifies them at promote ([#3536](https://github.com/reliant-labs/forge/pull/3536))
+- **deploy:** forge.OnExternal deploys and verifies a workload with no image by its release artifact's version ([#3532](https://github.com/reliant-labs/forge/pull/3532))
+- **deploy:** run a database's own migration tool as a recorded deploy step before any workload moves ([#3543](https://github.com/reliant-labs/forge/pull/3543))
+- **deploy:** delivery_policy.license_gate refuses a self-hosted promotion over a license the env does not accept ([#3531](https://github.com/reliant-labs/forge/pull/3531))
+- **vuln:** forge vuln patch moves a vulnerable Swift package's pin, in a SwiftPM package or an Xcode project ([#3540](https://github.com/reliant-labs/forge/pull/3540))
+- **obs:** obs init --lang writes the instrumentation snippet, obs doctor reports each service's adoption tier ([#3539](https://github.com/reliant-labs/forge/pull/3539))
+- **obs:** forge.Heartbeat check-in monitors raise HeartbeatMissed for jobs forge does not run, and forge obs checkin reports them ([#3538](https://github.com/reliant-labs/forge/pull/3538))
+- **vuln:** forge vuln patch bumps a Deno project's vulnerable npm import with deno add ([#3541](https://github.com/reliant-labs/forge/pull/3541))
+- **kcl:** forge.platforms presets drive Supabase Edge Functions, Fly.io and TestFlight through forge.OnExternal ([#3534](https://github.com/reliant-labs/forge/pull/3534))
+- **obs:** Observability.exports fans telemetry out to otlp, Sentry and Datadog from every forge-rendered collector ([#3555](https://github.com/reliant-labs/forge/pull/3555))
+  - Agent: To also send an env's telemetry to Honeycomb, Sentry, Datadog or PostHog Logs, add forge.TelemetryExport entries to Observability.exports (forge skill load observability/destination/exports).
+- **obsquery:** IssueEventOrCrashFilterSQL, the hosted error view's filter with crashes and without WARN ([#3560](https://github.com/reliant-labs/forge/pull/3560))
+- **obs:** forge.Heartbeat takes a cron schedule and timezone as well as every ([#3572](https://github.com/reliant-labs/forge/pull/3572))
+- **obs:** forge.ClientApp declares a mobile app, and forge obs client-key mints its publishable ingest key ([#3570](https://github.com/reliant-labs/forge/pull/3570))
+- **deploy:** delivery_policy.license_gate on a control-plane env, judged by a control plane that advertises enforces-license-gate ([#3568](https://github.com/reliant-labs/forge/pull/3568))
+- **obs:** a failed request's exception recorded only on its span becomes a local issue ([#3565](https://github.com/reliant-labs/forge/pull/3565))
+- **obs:** obs init --lang for swift, android, deno (Supabase Edge) and java ([#3571](https://github.com/reliant-labs/forge/pull/3571))
+- **release:** a self-hosted promote verifies each signed image's SLSA provenance names this release, not just its signature ([#3569](https://github.com/reliant-labs/forge/pull/3569))
+- **skills:** debug pins the commit it reads against the release that runs, and tags findings, like code-review ([#3574](https://github.com/reliant-labs/forge/pull/3574))
+- **obs:** hosted envs record Observability.exports in the release, gated on forwards-telemetry-exports ([#3575](https://github.com/reliant-labs/forge/pull/3575))
+  - Agent: A hosted env's Observability.exports deploy only to a control plane advertising forwards-telemetry-exports; credential.key names the env's hosted secret (forge skill load observability/destination/exports).
+- **skill:** a shipped skill can be renamed with aliases: frontmatter, and migration is now migration/port-go ([#3564](https://github.com/reliant-labs/forge/pull/3564))
+
+### Changed
+
+- fix(gate): go's package patterns skip node_modules, so an npm install no longer races the guards lane (control-plane#4765) (#3472) ([#3482](https://github.com/reliant-labs/forge/pull/3482))
+- fix(gate): go's package patterns skip node_modules, so an npm install no longer races the guards lane (control-plane#4765) (#3472) ([#3483](https://github.com/reliant-labs/forge/pull/3483))
+- **changes:** Changes is out of beta ([#3456](https://github.com/reliant-labs/forge/pull/3456))
+- **proposals:** ML remediation executor, recommend first ([#3457](https://github.com/reliant-labs/forge/pull/3457))
+- **deploy:** hosted cron and workload minimum shapes ([#3460](https://github.com/reliant-labs/forge/pull/3460))
+- **deploy:** databases sleep when their apps do ([#3462](https://github.com/reliant-labs/forge/pull/3462))
+- **proposals:** durable training-run ledger and checkpoint fencing ([#3458](https://github.com/reliant-labs/forge/pull/3458))
+- **cli:** delete flaky TestE2EDirectApplyEnvInstallsNoFlux and TestE2EClusterUpInstallsADeclaredFluxChart ([#3486](https://github.com/reliant-labs/forge/pull/3486))
+- **skills:** fence training checkpoints through the training-run ledger from the deploy/training template ([#3478](https://github.com/reliant-labs/forge/pull/3478))
+- **cli:** delete flaky TestE2EDirectApplySecretsLandAndStayOutOfTheBundle ([#3489](https://github.com/reliant-labs/forge/pull/3489))
+- **cli:** delete flaky TestE2EClusterConnect_TokenAgainstARealCluster ([#3493](https://github.com/reliant-labs/forge/pull/3493))
+- feat(ml): an in-cluster ML remediation executor proposes from live signals (recommend), released as a signed image (#3500) ([#3516](https://github.com/reliant-labs/forge/pull/3516))
+- feat(ml): an in-cluster ML remediation executor proposes from live signals (recommend), released as a signed image (#3500) ([#3517](https://github.com/reliant-labs/forge/pull/3517))
+- **cli:** the claimable deploy tests repeat the deploy's error after its output, so a gate's log tail keeps it ([#3533](https://github.com/reliant-labs/forge/pull/3533))
+- **ml:** a nightly KWOK lane proves ML remediation's guardrails at 500 GPU nodes ([#3513](https://github.com/reliant-labs/forge/pull/3513))
+- **guards:** scripts/ci-test-packages.sh walkers lists the tree-walking guard tests ([#3537](https://github.com/reliant-labs/forge/pull/3537))
+- **adopt:** route an existing app in any language into forge's adoption steps from every entry skill ([#3525](https://github.com/reliant-labs/forge/pull/3525))
+- **skills:** observability/instrument guides for any runtime ([#3526](https://github.com/reliant-labs/forge/pull/3526))
+- **skills:** adopt playbooks for any stack, Supabase, mobile, frameworks, strangler, data/ML jobs ([#3527](https://github.com/reliant-labs/forge/pull/3527))
+- **deps:** bump the go-patch group across 1 directory with 13 updates ([#3550](https://github.com/reliant-labs/forge/pull/3550))
+- **deps:** bump buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go ([#3553](https://github.com/reliant-labs/forge/pull/3553))
+- **deps:** bump alpine from 3.24 to 3.25 in the docker group ([#3548](https://github.com/reliant-labs/forge/pull/3548))
+- **deps:** bump connectrpc.com/connect/v2 from 2.0.2 to 2.1.0 ([#3554](https://github.com/reliant-labs/forge/pull/3554))
+- **deps:** bump the go-minor group across 1 directory with 4 updates ([#3556](https://github.com/reliant-labs/forge/pull/3556))
+- connect-go v2.1.0 bump (#3554) and its scaffold follow-up (#3557) ([#3558](https://github.com/reliant-labs/forge/pull/3558))
+- **cli:** a license gate on a control-plane env renders and reaches the shape ([#3591](https://github.com/reliant-labs/forge/pull/3591))
+- **deps:** bump the github-actions group with 2 updates ([#3549](https://github.com/reliant-labs/forge/pull/3549))
+
+### Fixed
+
+- **obs:** obs check judges a cron-only env by its runs, not request telemetry ([#3463](https://github.com/reliant-labs/forge/pull/3463))
+- **e2eshard:** drop timings for the e2e tests deleted in #3486 ([#3488](https://github.com/reliant-labs/forge/pull/3488))
+- **benefits:** carry the paid-env sleep opt-in into benefits.yaml ([#3492](https://github.com/reliant-labs/forge/pull/3492))
+- **ml:** the tested Kueue values start the 0.21 controller (waitForPodsReady has no enable field) ([#3501](https://github.com/reliant-labs/forge/pull/3501))
+- **scaffold:** a new project's prod fits the free plan ([#3502](https://github.com/reliant-labs/forge/pull/3502))
+- forge main red at 2998a33ac899 (main-red-fix) ([#3511](https://github.com/reliant-labs/forge/pull/3511))
+- **skills:** move adopts exit list into adopt/leaving so adopt fits its load budget ([#3544](https://github.com/reliant-labs/forge/pull/3544))
+- forge main red at 8c33aff1d646 (main-red-fix) ([#3545](https://github.com/reliant-labs/forge/pull/3545))
+- **ml:** retry the JobSet completion mark that loses a race; widen e2e budgets on the gate ([#3547](https://github.com/reliant-labs/forge/pull/3547))
+- **connect:** follow the connect-go v2.1.0 bump in the scaffold and wire-parity tests ([#3557](https://github.com/reliant-labs/forge/pull/3557))
+- **bundle:** the secret scan does not read runbook pages as YAML ([#3559](https://github.com/reliant-labs/forge/pull/3559))
+- **deploy:** a required_gates refusal over the env's own migration step gate says why and how to carry the previous env's verdict ([#3566](https://github.com/reliant-labs/forge/pull/3566))
+- **start:** forge start and the invalid --kind hint name --kind observe, --kind any and --beside ([#3561](https://github.com/reliant-labs/forge/pull/3561))
+- **release:** forge release record files a version-only record from a repo whose only forge file is an env document, signed in or not ([#3563](https://github.com/reliant-labs/forge/pull/3563))
+- **ci:** a repo with no Go module gets a passing checks gate: Go rows are N/A and vuln-sbom stays ([#3562](https://github.com/reliant-labs/forge/pull/3562))
+- **lint:** no-dotenv skips outside a forge project ([#3578](https://github.com/reliant-labs/forge/pull/3578))
+- **deploy:** an env of only image-less OnExternal workloads promotes its files-only release; the Supabase preset deploys with CLI 3 ([#3577](https://github.com/reliant-labs/forge/pull/3577))
+- **security:** security scan notes Deno imports no deno.lock covers, and prints every suggested fix ([#3579](https://github.com/reliant-labs/forge/pull/3579))
+- **new:** a Go service scaffold in place over another app's Dockerfile is refused instead of building that Dockerfile as the Go image ([#3582](https://github.com/reliant-labs/forge/pull/3582))
+
 ## [v1.33.0] - 2026-12-09
 
 ### Added
@@ -10472,7 +10594,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.33.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.34.0...HEAD
+[v1.34.0]: https://github.com/reliant-labs/forge/compare/v1.33.0...v1.34.0
 [v1.33.0]: https://github.com/reliant-labs/forge/compare/v1.32.0...v1.33.0
 [v1.32.0]: https://github.com/reliant-labs/forge/compare/v1.31.18...v1.32.0
 [v1.31.18]: https://github.com/reliant-labs/forge/compare/v1.31.17...v1.31.18

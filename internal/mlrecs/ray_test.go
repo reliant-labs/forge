@@ -1,8 +1,6 @@
 package mlrecs
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,9 +118,10 @@ func TestProposeKeepsForgeKubeRayWithAReason(t *testing.T) {
 	}
 }
 
-// The proposal markers in kcl/tests/positive_ml_discover_ray.k: the stack
-// between them is what Propose writes, and the fixture renders it through
-// forge's real KCL module (internal/templates TestKCLModule_PositiveAssertions).
+// The proposal markers in kcl/tests/positive_ml_discover_ray.k: what is
+// between them is what Propose writes after `import forge`, and the fixture
+// renders it through forge's real KCL module
+// (internal/templates TestKCLModule_PositiveAssertions).
 const rayFixture = "positive_ml_discover_ray.k"
 
 // TestRayProposalFixture holds the KCL fixture to the proposal for a
@@ -130,30 +129,66 @@ const rayFixture = "positive_ml_discover_ray.k"
 // applied. -update rewrites it.
 func TestRayProposalFixture(t *testing.T) {
 	mlk, _ := proposeRayApplied(t, raySnap(2))
-	from, to := strings.Index(mlk, "ml_stacks = ["), strings.Index(mlk, "\n}]\n")
-	if from < 0 || to < 0 {
-		t.Fatalf("no stack in:\n%s", mlk)
+	holdFixture(t, rayFixture, mlk, "TestRayProposalFixture")
+}
+
+// tail is what a proposal writes after its stack: the scrapes and the
+// inventory objects.
+func tail(mlk string) string {
+	if i := strings.Index(mlk, "\n}]\n"); i >= 0 {
+		return mlk[i:]
 	}
-	stack := mlk[from:to+len("\n}]")] + "\n"
-	path := filepath.Join("..", "..", "kcl", "tests", rayFixture)
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	i, j := strings.Index(src, trainingFixtureFrom), strings.Index(src, trainingFixtureTo)
-	if i < 0 || j < i {
-		t.Fatalf("%s lacks the %q … %q markers", path, trainingFixtureFrom, trainingFixtureTo)
-	}
-	i += strings.Index(src[i:], "\n") + 1
-	if src[i:j] == stack {
-		return
-	}
-	if *update {
-		if err := os.WriteFile(path, []byte(src[:i]+stack+src[j:]), 0o644); err != nil {
-			t.Fatal(err)
+	return ""
+}
+
+// The KubeRay operator's scrape, exactly as deploy/ray's template writes it,
+// and the Ray objects on the inventory: for forge's suggested Install
+// (commented out with it, active when applied) and for an adopted operator
+// (with the found workload's selector).
+func TestProposeScrapesKubeRayAndDeclaresRayObjects(t *testing.T) {
+	scrape := func(ns, selector string) []string {
+		return []string{
+			`service_name = "kuberay", scope = "platform", cluster = "k3d-gpu"`,
+			`namespaces = ["` + ns + `"], selector = ` + selector,
+			`metrics = [forge.MetricsScrape {port = 8080, allow = "kuberay_.*"}]`,
 		}
-		return
 	}
-	t.Errorf("%s is not what Propose writes; run `go test ./internal/mlrecs -run TestRayProposalFixture -update`.\n--- want ---\n%s", path, stack)
+	objects := []string{`group = "ray.io", resource = "rayjobs"`, `group = "ray.io", resource = "rayclusters"`,
+		`forge.InventoryList {path = "spec.workerGroupSpecs", fields = ["groupName", "replicas", "minReplicas",`}
+
+	applied, _ := proposeRayApplied(t, raySnap(2))
+	for _, w := range append(scrape("kuberay-system", `{"app.kubernetes.io/name": "kuberay-operator"}`), objects...) {
+		if !strings.Contains(tail(applied), w) {
+			t.Errorf("applied: missing %q in:\n%s", w, tail(applied))
+		}
+	}
+	if strings.Contains(tail(applied), "# forge.") {
+		t.Errorf("applied: a scrape or object still commented out:\n%s", tail(applied))
+	}
+	if !strings.Contains(applied, "\n"+InventoryObjectsList+" = [\n    # kuberay\n    forge.InventoryObject {") {
+		t.Errorf("applied: want the Ray objects declared:\n%s", tail(applied))
+	}
+
+	s := raySnap(2)
+	inv := mldiscover.Discover(s)
+	off := tail(Propose(inv, Evaluate(s, inv, Options{}), ProposeOptions{}))
+	for _, w := range []string{
+		"# Suggested for finding ray-operator-missing: uncomment with its install.\n    # forge.Telemetry {",
+		"# kuberay, suggested for finding ray-operator-missing: uncomment with its install.\n    # forge.InventoryObject {",
+	} {
+		if !strings.Contains(off, w) {
+			t.Errorf("suggested: missing %q in:\n%s", w, off)
+		}
+	}
+	if on, commented := declared(off); len(on) != 0 || strings.Join(commented, ",") != "rayjobs,rayclusters" ||
+		strings.Contains(off, "\n        service_name = \"kuberay\"") {
+		t.Errorf("suggested: want the scrape and objects commented out with the install:\n%s", off)
+	}
+
+	adopted := tail(Propose(mldiscover.Discover(raySnap(3, theirKubeRay)), nil, ProposeOptions{}))
+	for _, w := range append(scrape("ray-system", `{"app": "kuberay-operator"}`), objects...) {
+		if !strings.Contains(adopted, w) {
+			t.Errorf("adopted: missing %q in:\n%s", w, adopted)
+		}
+	}
 }

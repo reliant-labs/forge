@@ -11,26 +11,26 @@ import (
 )
 
 // rayObjects are the objects a Ray run is derived from (RayJobs, and the
-// RayClusters they create or that run alone), with the fields the skill
-// deploy/ray documents for them, plus Kueue's Workloads as the training set
-// declares them (a cluster where Kueue admits RayJobs). They are data: the
-// schema knows nothing about Ray.
+// RayClusters they create or that run alone), as the skill deploy/ray
+// declares them (internal/mldiscover TestedInventory), and RayServices as
+// deploy/ray/serving declares them, plus Kueue's Workloads as the training
+// set declares them (a cluster where Kueue admits RayJobs). They are data:
+// the schema knows nothing about Ray.
 func rayObjects() []InventoryObject {
-	owners := InventoryList{Path: "metadata.ownerReferences", Fields: []string{"apiVersion", "kind", "name", "uid"}, Max: 4}
-	return []InventoryObject{
-		trainingObjects()[0], // Kueue's workloads
-		{Group: "ray.io", Resource: "rayjobs", Mode: "watch",
-			Fields: []string{"spec.suspend", "spec.backoffLimit", "spec.shutdownAfterJobFinishes", "spec.submissionMode",
-				"status.jobStatus", "status.jobDeploymentStatus", "status.reason", "status.rayClusterName", "status.jobId",
-				"status.startTime", "status.endTime", "status.failed", "status.succeeded"},
-			Labels: []string{"kueue.x-k8s.io/queue-name"}},
-		{Group: "ray.io", Resource: "rayclusters", Mode: "watch",
-			Fields: []string{"spec.rayVersion", "spec.suspend", "status.reason",
-				"status.desiredWorkerReplicas", "status.readyWorkerReplicas", "status.availableWorkerReplicas",
-				"status.desiredCPU", "status.desiredGPU", "status.desiredMemory"},
-			Labels: []string{"kueue.x-k8s.io/queue-name", "ray.io/originated-from-crd"},
-			Lists:  []InventoryList{owners, {Path: "spec.workerGroupSpecs", Fields: []string{"groupName", "replicas", "minReplicas", "maxReplicas"}, Max: 4}}},
-	}
+	return append(testedObjects("workloads", "rayjobs", "rayclusters"), rayServiceObject())
+}
+
+// rayServiceObject is the RayService declaration of deploy/ray/serving: a
+// RayService and its active and pending clusters (control-plane reads
+// exactly these). The release is its app.kubernetes.io/version label: the
+// release stamp's forge.dev/release is an annotation, and annotations never
+// ship.
+func rayServiceObject() InventoryObject {
+	return InventoryObject{Group: "ray.io", Resource: "rayservices", Mode: "watch",
+		Fields: []string{"spec.upgradeStrategy.type", "status.serviceStatus", "status.numServeEndpoints",
+			"status.activeServiceStatus.rayClusterName", "status.activeServiceStatus.applicationStatuses",
+			"status.pendingServiceStatus.rayClusterName", "status.pendingServiceStatus.applicationStatuses"},
+		Labels: []string{"app.kubernetes.io/version", "forge.dev/workload"}}
 }
 
 func rayInventorySpec() ObservabilityAgentSpec {
@@ -90,8 +90,8 @@ func TestRayCollectorConfigStaysSmall(t *testing.T) {
 	}
 }
 
-// The Ray objects' rows: the receiver watches both resources, and the
-// ClusterRole grows by exactly ray.io/rayjobs and ray.io/rayclusters.
+// The Ray objects' rows: the receiver watches the three resources, and the
+// ClusterRole grows by exactly ray.io/rayjobs, rayclusters and rayservices.
 func TestClusterCollectorWatchesRayObjects(t *testing.T) {
 	s := rayInventorySpec()
 	cfgYAML, err := s.ClusterCollectorConfig(*s.KubernetesInventory)
@@ -109,7 +109,7 @@ func TestClusterCollectorWatchesRayObjects(t *testing.T) {
 			watched = append(watched, m["name"].(string)+"/"+m["mode"].(string))
 		}
 	}
-	if got := strings.Join(watched, ","); got != "rayjobs/watch,rayclusters/watch" {
+	if got := strings.Join(watched, ","); got != "rayjobs/watch,rayclusters/watch,rayservices/watch" {
 		t.Errorf("ray.io objects watched = %s", got)
 	}
 	objs, err := RenderObservabilityAgent(s, agentCtx)
@@ -122,12 +122,12 @@ func TestClusterCollectorWatchesRayObjects(t *testing.T) {
 			role, _ = yaml.Marshal(o.Object)
 		}
 	}
-	for _, want := range []string{"ray.io", "rayjobs", "rayclusters"} {
+	for _, want := range []string{"ray.io", "rayjobs", "rayclusters", "rayservices"} {
 		if !bytes.Contains(role, []byte(want)) {
 			t.Errorf("the cluster collector's ClusterRole lacks %s:\n%s", want, role)
 		}
 	}
-	if bytes.Contains(role, []byte("rayservices")) {
+	if bytes.Contains(role, []byte("raycronjobs")) {
 		t.Errorf("the ClusterRole grants an undeclared resource:\n%s", role)
 	}
 }

@@ -109,6 +109,8 @@ wait behind someone's gate.
 | `FORGE_HEAVY_SHARE=<n>` / `off` | fix every holder's CPU share at n, or export none. Default: the formula above, for the holders busy when the slot is taken |
 | `forge machine slot pressure <percent>` / `off` | hold this machine's **bulk** waiters while its CPU pressure (Linux PSI, `/proc/pressure/cpu` some avg10) is above percent, `--max-wait` (default 5m) at most, released one at a time while busy. Written to the class's `cpu-pressure` file, which every waiter reads at once. Express waiters, and a waiter whose cgroup, or an ancestor up to the daemon's delegated root, has a `cpu.weight` above 100 (work a daemon declared priority, such as a CI pipeline's), never wait on it. Off by default |
 | `FORGE_HEAVY_CPU_PRESSURE=<percent>[,<max wait>]` / `off` | the same for one process, over the machine's file |
+| `forge machine slot pressure --load <factor>` / `--load off` | also hold bulk waiters while the 1-minute load average (`/proc/loadavg`) is above factor × the host's online CPUs, with the same exemptions and bound. Written to the class's own `load-ceiling` file. Off by default |
+| `FORGE_HEAVY_LOAD_CEILING=<factor>` / `off` | the same for one process, over the machine's file |
 | `FORGE_SLOTS_DIR` | relocate the slot files (default: the user cache dir, so one user's processes share them; point every user of a multi-user host at one mode-1777 directory to share across users) |
 
 Spell `--class heavy` in scripts and Taskfiles: a forge that predates the verb
@@ -127,7 +129,12 @@ together start staggered. It never touches the express lane (scope the command
 to the packages you changed and it does not wait), and never a waiter whose
 cgroup (or an ancestor of it) the machine's daemon weighted above the default 100: weight the work that
 must not wait, and the same weight makes the kernel favor it once it runs.
-`forge machine slot status` shows the setting, the pressure now and who it holds.
+On a many-CPU host CPU pressure discriminates badly (some avg10 read 43% at a
+load average of 760 on 48 CPUs), and stalls on IO and memory count in the load
+average but not in CPU pressure: `--load 1.5` adds a load ceiling of 1.5 × the
+online CPUs to the same admission. Either configured turns it on, and a waiter
+is held while either is over its limit.
+`forge machine slot status` shows the settings, the pressure and load now and who they hold.
 
 ## Nesting never deadlocks
 

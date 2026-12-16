@@ -1151,9 +1151,13 @@ benefits:
       the edit that broke it.
     availability: forge
     why: >-
-      `forge-slow-test-inputs` reads the declared inputs from source. Never set
-      a private `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop
-      runs: they defeat a cache that is correct for hermetic tests.
+      `forge-slow-test-inputs` reads the declared inputs from source, and in
+      the full tier `testkit.Inputs` / `testkit.DeclareInputs` open them so Go
+      keys the result on them; `testkit.Uncached` opts a test out, and
+      `forge-test-cache-unsound` names a test that execs a child with none of
+      them, so `task test` drops `-count=1` too. Never set a private
+      `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop runs: they
+      defeat a cache that is correct for hermetic tests.
     evidence:
       - command: lint --slow-tests
       - library: pkg/testkit
@@ -2422,6 +2426,13 @@ benefits:
           `testkit.Slow` runs in the blocking `-short` tier, and a file its
           child process reads is invisible to Go's test cache, so a stale PASS
           replays after an edit
+      - id: forge-test-cache-unsound
+        lane: --slow-tests
+        bug_class: >-
+          A test that execs a child process (a toolchain, a script, a tool over
+          testdata) without `testkit.Inputs`, `testkit.DeclareInputs` or
+          `testkit.Uncached`: once the full tier drops `-count=1`, Go's test
+          cache replays its PASS after the files the child reads changed
       - id: forge-test-fixed-sleep
         lane: --test-waits
         bug_class: >-
@@ -2453,6 +2464,18 @@ benefits:
           dependence, leaked state, a timing assumption) merges and surfaces
           weeks later in someone else's change (`forge test flakes gate`;
           advisory until `lint.rules: {flake-check: error}`)
+      - id: quarantine-overdue
+        lane: ""
+        bug_class: >-
+          A flaky test quarantined and never deleted or fixed: its failures
+          stop failing the lane, so past its entry's expiry it is a test that
+          runs, fails and is ignored (warns, then gates; delete or fix the
+          test and remove its `ci/quarantine/` entry)
+      - id: quarantine-unowned
+        lane: ""
+        bug_class: >-
+          A quarantine entry that names nobody to delete or fix its test, so
+          nobody does (`forge test quarantine add --owner`)
       - id: forgeconv-handler-tests-use-tdd
         lane: --tests
         bug_class: >-

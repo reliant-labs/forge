@@ -286,10 +286,8 @@ func mustContain(t *testing.T, out, want string) {
 func newSmoke(t *testing.T) *smoke {
 	t.Helper()
 	for _, img := range []string{smokeOpenBaoImage, DefaultKubectlImage} {
-		if exec.Command("docker", "image", "inspect", img).Run() != nil {
-			if out, err := exec.Command("docker", "pull", img).CombinedOutput(); err != nil {
-				t.Skipf("cannot pull %s: %v\n%s", img, err, out)
-			}
+		if err := testhost.PullDockerImage(context.Background(), img); err != nil {
+			t.Skipf("cannot pull %s: %v", img, err)
 		}
 	}
 	s := &smoke{t: t, dir: t.TempDir(), issuer: "https://kubernetes.default.svc"}
@@ -542,7 +540,7 @@ func (s *smoke) converge(phase string, wantExit int) string {
 	// host the pull ate the four minutes: the run was killed (exit -1) after
 	// its script had printed its answer (forge main gate, 2026-12-16).
 	pullCtx, pullCancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	pullErr := testhost.DockerPull(pullCtx, DefaultKubectlImage)
+	pullErr := testhost.PullDockerImage(pullCtx, DefaultKubectlImage)
 	pullCancel()
 	if pullErr != nil {
 		s.t.Fatalf("converge %s: %v", phase, pullErr)

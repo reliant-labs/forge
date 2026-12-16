@@ -37,6 +37,8 @@ func TestReactNativeTemplatesList(t *testing.T) {
 		"src/lib/auth/context.tsx.tmpl",
 		"src/lib/auth/browser.ts",
 		"tests/browser.test.ts",
+		"plugins/with-forge-links.js",
+		"tests/with-forge-links.test.js",
 		"src/lib/auth/provider.ts",
 		"src/lib/auth/session-provider.ts.tmpl",
 		"src/lib/format-utils.ts",

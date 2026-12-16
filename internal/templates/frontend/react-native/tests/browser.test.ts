@@ -47,4 +47,21 @@ describe("openAuthSession", () => {
     );
     expect(mockOpenAuthSessionAsync.mock.calls[0][2].createTask).toBe(false);
   });
+
+  // iOS 17.4+ completes an https redirect through the session itself, not by
+  // opening the page, but only when asked (preferUniversalLinks).
+  it("asks for universal links for an https redirect, and keeps the Android task option", async () => {
+    await openAuthSession("https://api.demo.dev/auth/handoff?req=x", "https://links.demo.dev/auth/handoff/callback");
+    const [, redirect, options] = mockOpenAuthSessionAsync.mock.calls[0];
+    expect(redirect).toBe("https://links.demo.dev/auth/handoff/callback");
+    expect(options.preferUniversalLinks).toBe(true);
+    expect(options.createTask).toBe(false);
+  });
+
+  it("does not ask for universal links for the private-use scheme", async () => {
+    await openAuthSession("http://192.168.1.20:8080/auth/handoff?req=x", "com.demo.mobile:/auth/handoff/callback");
+    const [, , options] = mockOpenAuthSessionAsync.mock.calls[0];
+    expect(options.preferUniversalLinks).toBe(false);
+    expect(options.createTask).toBe(false);
+  });
 });

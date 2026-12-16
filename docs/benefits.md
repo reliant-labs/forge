@@ -4362,6 +4362,23 @@ _Enforced · Forge, on any infrastructure_
 - source [`pkg/obsquery/rum_replay.go`](../pkg/obsquery/rum_replay.go)
 - skill `frontend-runtime/telemetry` (`forge skill load frontend-runtime/telemetry`)
 
+<a id="web-vitals"></a>
+
+### Real-user Core Web Vitals
+
+Every page view of a forge web frontend reports LCP, INP, CLS, FCP and TTFB, and `forge obs vitals` prints their p75 per route or release, graded by the Core Web Vitals thresholds, with no Lighthouse run.
+
+_Enforced · Forge, on any infrastructure_
+
+**Why:** It is field data, the number the Core Web Vitals program grades, from the same browser SDK as sessions; the frontend dashboard grades the same p75 per route, and `FrontendLCPPoor` alerts when LCP turns poor.
+
+**Evidence:**
+
+- command `forge obs vitals`
+- source [`pkg/obsquery/vitals.go`](../pkg/obsquery/vitals.go)
+- source [`internal/obsbackend/vitals_clickhouse_test.go`](../internal/obsbackend/vitals_clickhouse_test.go)
+- skill `observability/site-speed` (`forge skill load observability/site-speed`)
+
 <a id="telemetry-anywhere"></a>
 
 ### Send telemetry anywhere

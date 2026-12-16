@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/reliant-labs/forge/internal/templates"
 )
 
@@ -58,15 +60,15 @@ Taskfile), or whose test:short command was edited, is listed, not rewritten.`,
 		long: `Add findcall to an edited .golangci.yml's govet disable list.
 
 govet's enable-all turns on findcall, golang.org/x/tools' demo analyzer: it
-reports calls to the function its -name flag names, and that flag is empty,
-so it can never report anything. It declares facts, though, so a cold-cache
-lint runs it over every dependency package. Since v1.36.0 the scaffolded
-config disables it.
+reports calls to the function its -name flag names, and that flag is empty
+by default, so by default it cannot report anything. It declares facts,
+though, so a cold-cache lint runs it over every dependency package. Since
+v1.36.0 the scaffolded config disables it.
 
 This appends findcall to settings.govet.disable when govet has enable-all:
-true. A config that already names findcall, or whose govet does not enable
-all, is left alone; one with no block-style disable list is listed with the
-item to add.`,
+true. A config that already names findcall (including explicit analyzer
+settings), or whose govet does not enable all, is left alone; one with no
+block-style disable list is listed with the item to add.`,
 		candidates: globCandidates(".golangci.yml"),
 		ready:      templateContains(templates.ProjectTemplates(), "golangci.yml.tmpl", "- findcall\n"),
 		tier2:      true,
@@ -89,6 +91,19 @@ var (
 )
 
 func rewriteGolangciGovetFindcall(_ string, src []byte) (out []byte, note, next string) {
+	// Read settings as YAML so quoted keys, flow mappings and aliases also
+	// preserve an explicitly configured analyzer. Only the default is inert.
+	var config map[string]any
+	if err := yaml.Unmarshal(src, &config); err != nil {
+		return nil, "", "could not parse .golangci.yml; review govet's findcall settings before disabling it"
+	}
+	settings := config
+	for _, key := range []string{"linters", "settings", "govet", "settings"} {
+		settings, _ = settings[key].(map[string]any)
+	}
+	if _, configured := settings["findcall"]; configured {
+		return nil, "", ""
+	}
 	s := string(src)
 	loc := golangciGovetKey.FindStringSubmatchIndex(s)
 	if loc == nil {

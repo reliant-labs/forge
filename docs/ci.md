@@ -149,7 +149,10 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   ci.yml's and the pins to the workflows'. The integration lanes start once e2e has finished, and every lane runs at a
   GOMAXPROCS sized to the threads the gate's cgroup may still fork (`GATE_THREADS` overrides it): twelve lanes at Go's
   defaults ran the main gate's 4096-thread command cgroup out and failed every fork with EAGAIN (control-plane#4765).
-  `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model.
+  `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model. Every lane is recorded as a lane of a `forge test`
+  run under the invocation's log directory, `runs/<lane>` in the test stage and one `runs/lint` in the lint stage,
+  for the main gate to upload; a lane whose script records no test results is `forge test capture --format none`
+  (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge

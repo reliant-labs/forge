@@ -281,6 +281,22 @@ func TestTemplateFix_GolangciGovetFindcall(t *testing.T) {
 			src:  govet + "      enable-all: true\n      disable: [shadow, findcall]\n",
 		},
 		{
+			name: "explicit findcall name",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow\n      settings:\n        findcall:\n          name: Println\n",
+		},
+		{
+			name: "explicit findcall settings with quoted keys and flow mapping",
+			src:  govet + "      enable-all: true\n      disable:\n        - shadow\n      'settings': {\"findcall\": {name: Println}}\n",
+		},
+		{
+			name: "explicit findcall settings through alias",
+			src:  "analyzers: &analyzers\n  findcall:\n    name: Println\n" + govet + "      enable-all: true\n      disable:\n        - shadow\n      settings: *analyzers\n",
+		},
+		{
+			name: "explicit findcall settings without disable list",
+			src:  govet + "      enable-all: true\n      settings:\n        findcall:\n          name: Println\n",
+		},
+		{
 			name: "govet does not enable all",
 			src:  govet + "      enable:\n        - nilness\n",
 		},

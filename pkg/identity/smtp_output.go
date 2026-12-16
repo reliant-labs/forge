@@ -85,14 +85,43 @@ func (p *run) activateEmail(ctx context.Context, id, name string) error {
 func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error {
 	want := p.spec.EmailHTTP
 	var cur *emailProviderObj
-	for i := range all {
-		if all[i].Description == mailDescription && all[i].HTTP != nil {
-			cur = &all[i]
-		}
-	}
 	stored, err := p.o.Keys.Load(ctx, KeyMailSigning)
 	if err != nil {
 		return objErr("mail provider", want.Endpoint, fmt.Errorf("read the stored signing key: %w", err))
+	}
+	// Remember an unprojected write across Reconcile calls (and restarts).
+	// A successful POST is not yet evidence that the search can see it.
+	pending, err := p.o.Keys.Load(ctx, keyMailPending)
+	if err != nil {
+		return objErr("mail provider", want.Endpoint, fmt.Errorf("read the pending provider: %w", err))
+	}
+	missingID := ""
+	if len(pending) > 0 && !p.dry() {
+		err := p.activateEmail(ctx, string(pending), want.Endpoint)
+		switch {
+		case isNotFound(err):
+			// Only the write side can confirm deletion: search invisibility
+			// alone may just be projection lag. Ignore a stale search entry too.
+			missingID = string(pending)
+		case err != nil:
+			return err
+		default:
+			provider, err := p.awaitEmailProvider(ctx, string(pending))
+			if err != nil {
+				return err
+			}
+			cur = &provider
+		}
+		if err := p.o.Keys.Save(ctx, keyMailPending, nil); err != nil {
+			return objErr("mail provider", want.Endpoint, fmt.Errorf("clear the pending provider: %w", err))
+		}
+	}
+	if cur == nil {
+		for i := range all {
+			if all[i].ID != missingID && all[i].Description == mailDescription && all[i].HTTP != nil {
+				cur = &all[i]
+			}
+		}
 	}
 	if cur == nil {
 		p.rep.change(Created, "mail provider", want.Endpoint, "http")
@@ -108,10 +137,22 @@ func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error
 		}, &out, mint); err != nil {
 			return objErr("mail provider", want.Endpoint, err)
 		}
+		if err := p.o.Keys.Save(ctx, keyMailPending, []byte(out.ID)); err != nil {
+			return objErr("mail provider", want.Endpoint, fmt.Errorf("record the pending provider: %w", err))
+		}
 		if err := p.keepSigningKey(ctx, want.Endpoint, out.SigningKey); err != nil {
 			return err
 		}
-		return p.activateEmail(ctx, out.ID, want.Endpoint)
+		if err := p.activateEmail(ctx, out.ID, want.Endpoint); err != nil {
+			return err
+		}
+		if _, err := p.awaitEmailProvider(ctx, out.ID); err != nil {
+			return err
+		}
+		if err := p.o.Keys.Save(ctx, keyMailPending, nil); err != nil {
+			return objErr("mail provider", want.Endpoint, fmt.Errorf("clear the pending provider: %w", err))
+		}
+		return nil
 	}
 
 	base := "/admin/v1/email/http/" + url.PathEscape(cur.ID)
@@ -159,6 +200,31 @@ func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error
 		}
 	}
 	return nil
+}
+
+// awaitEmailProvider waits, for a few seconds, until the provider search
+// lists the provider this pass created, active. The search is served from a
+// projection that trails the write, and Zitadel takes any number of HTTP
+// providers: a pass that started before the projection caught up found none
+// and created a second one, with a new signing key (a real-Zitadel smoke
+// under load, forge main gate 2026-12-16). An exhausted wait is not convergence;
+// the stored pending ID lets the next pass resume instead of creating again.
+func (p *run) awaitEmailProvider(ctx context.Context, id string) (emailProviderObj, error) {
+	for i := 0; i < 20; i++ {
+		all, err := pageAll[emailProviderObj](ctx, p.c, "/admin/v1/email/_search", map[string]any{}, noOrg)
+		if err != nil {
+			return emailProviderObj{}, objErr("mail provider", id, fmt.Errorf("verify the pending provider: %w", err))
+		}
+		for _, e := range all {
+			if e.ID == id && e.active() {
+				return e, nil
+			}
+		}
+		if err := p.c.sleep(ctx, 500*time.Millisecond); err != nil {
+			return emailProviderObj{}, objErr("mail provider", id, err)
+		}
+	}
+	return emailProviderObj{}, objErr("mail provider", id, fmt.Errorf("pending provider is not yet visible and active"))
 }
 
 func (p *run) keepSigningKey(ctx context.Context, name, key string) error {

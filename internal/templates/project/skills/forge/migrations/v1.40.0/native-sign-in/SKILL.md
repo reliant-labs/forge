@@ -95,8 +95,8 @@ A scaffolded `login_broker.go` has all three; copy from one.
 
 Copy these from a freshly scaffolded Expo frontend, then adapt:
 
-- `src/lib/auth/handoff.ts`, `pkce.ts`, `redirect.ts`, `session-token.ts`,
-  `session-store.ts`, `guard.ts`: the protocol, PKCE over `expo-crypto`, the choice between
+- `src/lib/auth/handoff.ts`, `browser.ts`, `pkce.ts`, `redirect.ts`, `session-token.ts`,
+  `session-store.ts`, `guard.ts`: the protocol, the system-browser binding, PKCE over `expo-crypto`, the choice between
   the scheme and a universal link, the in-memory session the transport reads, the
   per-origin secure storage, and the sign-in route guard.
 - `src/lib/auth/context.tsx` and `use-auth.ts`: `signIn()`, `logout()` and an `Identity`
@@ -110,6 +110,28 @@ Copy these from a freshly scaffolded Expo frontend, then adapt:
   `ClientApp.app_id`; add `"expo-secure-store"` and `"expo-web-browser"` to `plugins`.
   Changing a shipped app's bundle id makes it a different app in the stores: only do it
   before release, or keep the old id as `app_id` (and a `scheme` of its lower-cased form).
+
+### Android: the Custom Tab stays in the app's task
+
+`browser.ts` opens the sign-in with `openAuthSessionAsync(url, redirect, { createTask: false })`
+(iOS ignores the option). expo-web-browser's default puts the Custom Tab in a separate
+task that JS cannot close (Android has no `dismissBrowser`), so a tab left behind by an
+app reopened from its launcher mid-sign-in, or killed while the tab was up, comes back
+to the front on the next sign-in instead of loading the new authorize URL; the person
+finishes the stale request and every retry fails with "The sign-in did not match this
+request". In the app's task the redirect clears the tab (`MainActivity` is `singleTask`)
+and each sign-in gets a fresh one. Trade-off: reopening the app from its launcher icon
+mid-sign-in closes the tab and the sign-in reports cancelled; the recents screen keeps it
+open. An existing app passes `{ createTask: false }` where it calls `openAuthSessionAsync`.
+
+### Android: cleartext is Debug-only
+
+A Debug build may talk to the dev stack's `http://` origin (the broker, the sign-in pages
+and the API alike); the prebuilt `usesCleartextTraffic` is debug-only and must stay so.
+An Android **Release** build refuses every `http://` origin (`CLEARTEXT communication to
+<host> not permitted by network security policy`), so `--device-host` sign-in on Android
+is a Debug-build loop; a Release build needs an `https://` origin. `forge env up` says so
+when it prints the Release-build hint for an `http://` origin.
 
 ## 4. Checks
 

@@ -14,6 +14,9 @@ WHAT THIS PINS
   * the RayJob is stamped with the release (label + annotation), placed on
     the cluster and the group's namespace, its queue label and Kueue's
     requirements (shutdownAfterJobFinishes, fixed worker group) kept;
+  * the head and every worker container carry reliant_forge.train.ray's env
+    (FORGE_RAY_CLUSTER from KubeRay's ray.io/cluster label, K8S_NAMESPACE)
+    and the cluster collector's OTLP endpoint;
   * the Ray objects reach the agent record's inventory, and the operator's
     scrape the telemetry.
 """
@@ -58,7 +61,13 @@ _obs = forge.Observability {
 _ray_node = lambda name: str, requests: {str:str} -> any {
     {spec = {containers = [{
         name = name, image = _ray_image, resources = {requests = requests, limits = requests}
-        env = [{name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}]
+        env = [
+            {name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${_release}"}
+            {name = "FORGE_RAY_CLUSTER", valueFrom = {fieldRef = {fieldPath = "metadata.labels['ray.io/cluster']"}}}
+            {name = "K8S_NAMESPACE", valueFrom = {fieldRef = {fieldPath = "metadata.namespace"}}}
+            {name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = forge.otlp_value("endpoint", _obs, "k3d-gpu")}
+            {name = "OTEL_EXPORTER_OTLP_PROTOCOL", value = "http/protobuf"}
+        ]
     }]}}
 }
 
@@ -140,6 +149,13 @@ assert_rayjob_placed = _rj.metadata.namespace == "ml" and _rj.metadata.labels["f
 assert_rayjob_queued = _rj.metadata.labels["kueue.x-k8s.io/queue-name"] == "team-ray" and _rj.spec.shutdownAfterJobFinishes == True
 assert_rayjob_fixed_workers = [[g.replicas, g.minReplicas, g.maxReplicas] for g in _rj.spec.rayClusterSpec.workerGroupSpecs] == [[2, 2, 2]]
 assert_rayjob_env = _rj.spec.rayClusterSpec.headGroupSpec.template.spec.containers[0].env[0].value == "service.version=v3.0.0"
+# reliant_forge.train.ray's identity and export on the head AND every worker.
+_node_envs = [_rj.spec.rayClusterSpec.headGroupSpec.template.spec.containers[0].env] + [g.template.spec.containers[0].env for g in _rj.spec.rayClusterSpec.workerGroupSpecs]
+_env_of = lambda env: [any], n: str -> any { [e for e in env if e.name == n][0] }
+assert_ray_cluster_env = all env in _node_envs { _env_of(env, "FORGE_RAY_CLUSTER").valueFrom.fieldRef.fieldPath == "metadata.labels['ray.io/cluster']" }
+assert_ray_namespace_env = all env in _node_envs { _env_of(env, "K8S_NAMESPACE").valueFrom.fieldRef.fieldPath == "metadata.namespace" }
+assert_ray_otlp_env = all env in _node_envs { _env_of(env, "OTEL_EXPORTER_OTLP_ENDPOINT").value == "http://otel-agent.forge-observability.svc.cluster.local:4318" and _env_of(env, "OTEL_EXPORTER_OTLP_PROTOCOL").value == "http/protobuf" }
+assert_ray_node_count = len(_node_envs) == 2
 assert_queues_scoped = "namespace" not in _obj("ClusterQueue").metadata and _obj("LocalQueue").metadata.namespace == "ml"
 
 _agent = [m for m in _out.manifests if m.kind == "ObservabilityAgent"][0].spec

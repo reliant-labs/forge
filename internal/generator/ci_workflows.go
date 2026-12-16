@@ -186,7 +186,7 @@ func ciWorkflowsAll(root string, cfg *config.ProjectConfig, in CIInputs) []CIWor
 	vuln := cfg.CI.VulnScan
 	vulnDefault := vuln.UsesDefaultScanners()
 	test := cfg.CI.Test
-	testDefault := test == (config.CITestConfig{})
+	testDefault := !test.Race && !test.Coverage
 
 	kclEnvs := declaredKCLEnvs(root)
 	deployEnvs := ciDeployEnvs(cfg, kclEnvs)

@@ -140,6 +140,12 @@ type wireRecordTestRunRequest struct {
 	// Connect's JSON codec discards unknown fields.
 	FlakePolicy *wireTestFlakePolicy `json:"flakePolicy,omitempty"`
 	GoModule    string               `json:"goModule,omitempty"`
+	// Event (field 21, control-plane's asserted event) is the run's mark:
+	// main, release, pr or local (test_event.go); omitted for none. The
+	// control plane keeps it apart from the verified ci_event and filters
+	// ListTestRuns on it. One that predates it ignores it, as above, so the
+	// mark also goes up as source and branch (applyTestEvent).
+	Event string `json:"event,omitempty"`
 }
 
 // wireTestFlakePolicy is TestFlakePolicy.

@@ -12,7 +12,8 @@
 // This lane is where it gates, through the warn-first rollout
 // (lint_rollout_table.go): an error finding, a warning until GatesFrom. The
 // same mistake in a declaration that nests lists is refused by validation,
-// so never reaches here.
+// so never reaches here. v1.34.0 gated it on arrival (its tag carried a row
+// keyed to v1.33.0); its row is v1.35.0 now, so it warns through v1.35.x.
 //
 // OPT-IN BY ADOPTION. A project whose KCL declares no KubernetesInventory is
 // not rendered. An env that does not render is named in the lane's note and

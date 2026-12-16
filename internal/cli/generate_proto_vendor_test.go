@@ -396,11 +396,9 @@ func TestEnsureVendoredProtosMode_ReaderLeavesAStaleCopyAlone(t *testing.T) {
 	}
 }
 
-// An on-demand extraction compiles against the project's stale copy and
-// leaves it byte-identical; when that fails because of the stale copy it
-// refreshes and retries once, and a failure with nothing stale is returned
-// as is, with no retry.
-func TestExtractOnDemand_StaleCopyIsLeftThenRefreshedOnlyOnFailure(t *testing.T) {
+// An on-demand extraction leaves stale sources byte-identical, even when a
+// refreshed retry could recover the failure. Only generate may refresh them.
+func TestExtractOnDemand_StaleCopyIsNeverRefreshed(t *testing.T) {
 	setup := func(t *testing.T) (dir, stale string) {
 		dir = t.TempDir()
 		writeProto(t, dir, "proto/config/v1/config.proto", configProtoImportingForge)
@@ -444,26 +442,48 @@ func TestExtractOnDemand_StaleCopyIsLeftThenRefreshedOnlyOnFailure(t *testing.T)
 		}
 	})
 
-	t.Run("refreshes and retries once when the stale copy fails the extraction", func(t *testing.T) {
-		dir, stale := setup(t)
-		var calls []bool
-		var out, errOut bytes.Buffer
-		if err := extractOnDemand(dir, &out, &errOut, fake(&calls, true)); err != nil {
-			t.Fatal(err)
+	for _, recoverable := range []bool{true, false} {
+		name := "failure unrelated to stale copy"
+		if recoverable {
+			name = "failure that refreshing would recover"
 		}
-		if read(dir) == stale {
-			t.Error("the fallback did not refresh the stale copy")
-		}
-		if len(calls) != 2 || calls[0] || !calls[1] {
-			t.Errorf("calls = %v, want [false true]", calls)
-		}
-		if !strings.Contains(out.String(), "Refreshed "+assets.ForgeProtoVendorRelPath) {
-			t.Errorf("the fallback refresh was not reported: %q", out.String())
-		}
-		if strings.Contains(errOut.String(), "unknown option") {
-			t.Errorf("the recovered first attempt's diagnostics leaked: %q", errOut.String())
-		}
-	})
+		t.Run(name, func(t *testing.T) {
+			dir, stale := setup(t)
+			var calls []bool
+			var out, errOut bytes.Buffer
+			boom := errors.New("syntax error")
+			err := extractOnDemand(dir, &out, &errOut, func(dir string, out, errOut io.Writer, refresh bool) ([]string, error) {
+				left, err := fake(&calls, recoverable)(dir, out, errOut, refresh)
+				if !recoverable && err == nil {
+					_, _ = io.WriteString(errOut, "buf: syntax error\n")
+					return left, boom
+				}
+				return left, err
+			})
+			if err == nil || !strings.Contains(err.Error(), "forge generate") {
+				t.Fatalf("err = %v, want failure with generate instruction", err)
+			}
+			if !recoverable && !errors.Is(err, boom) {
+				t.Errorf("original error was lost: %v", err)
+			}
+			if read(dir) != stale {
+				t.Error("a failed on-demand read rewrote the stale copy")
+			}
+			if len(calls) != 1 || calls[0] {
+				t.Errorf("calls = %v, want one non-refreshing call", calls)
+			}
+			if strings.Contains(out.String(), "Refreshed ") {
+				t.Errorf("a read reported a refresh: %q", out.String())
+			}
+			diagnostic := "unknown option"
+			if !recoverable {
+				diagnostic = "syntax error"
+			}
+			if !strings.Contains(errOut.String(), diagnostic) {
+				t.Errorf("original diagnostics were lost: %q", errOut.String())
+			}
+		})
+	}
 
 	t.Run("a failure with no stale copy is returned without a retry", func(t *testing.T) {
 		dir := t.TempDir()

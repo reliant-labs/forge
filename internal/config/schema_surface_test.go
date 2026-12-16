@@ -70,12 +70,14 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 			// Every feature; orm also has //forge:no-orm. sign_in: read by
 			// `forge generate`'s internal/app step (login broker, Sessions)
 			// and `forge project new` (identity, broker fields, idp-steps).
+			// runbooks: read by `forge generate`'s observability step
+			// (internal/runbookgen: the docs/runbooks/ default pages).
 			name: "FeaturesConfig",
 			typ:  reflect.TypeFor[FeaturesConfig](),
 			want: []string{
 				"build", "ci", "codegen", "contracts", "deploy", "frontend",
 				"hot_reload", "ingress", "migrations", "observability", "operators", "orm",
-				"sign_in",
+				"runbooks", "sign_in",
 			},
 		},
 		{

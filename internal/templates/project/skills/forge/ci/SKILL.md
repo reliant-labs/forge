@@ -40,6 +40,7 @@ ci:
   test:
     race: true
     coverage: false
+    uncached: [] # packages `forge test capture` runs with -count=1 — see `testing/cache`
   gate:
     extra_checks: [] # project-owned checks for `forge ci gate` — see `ci/gate`
   workflows: { deploy: false } # opt one out — see `ci/extending`

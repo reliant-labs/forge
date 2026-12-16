@@ -74,8 +74,9 @@ const (
 const slowHelp = `the runs seen, median, p90 and
 longest time of each, its failures in the window and its flake state
 (healthy, suspected, flaky, quarantined, fixed, removed). --since (default
-30d) is the window, --lane keeps one lane's runs, --top (default 20) is the
-list's length, --json prints a ` + schemaTestSlow + ` document.
+30d) is the window, --lane keeps one lane's runs, --event main|release|pr|local
+keeps the runs uploaded with that mark, --top (default 20) is the list's
+length, --json prints a ` + schemaTestSlow + ` document.
 
 The runs come from the project's control plane when this machine is signed
 in to it and it records test runs, else from the local record
@@ -85,6 +86,10 @@ is read in bounded steps: at most 200 lane runs (ListTestRuns, newest first),
 each run's 20 slowest tests as candidates (GetTestRun), and the 50 slowest
 candidates measured over their newest 50 runs (GetTest). The bounds are in
 --json's "bounds"; a test measured over fewer runs than it had is "sampled".
+--event reads the control plane only (the local record keeps no mark), and
+needs one that records the mark (TestRunSummary.event): an older one ignores
+the filter, so its runs, which carry no mark, are not counted, and a note says
+so. A test's times are of its runs of every mark: GetTest takes no filter.
 --slow reads; it names no runs and takes none of the report's other flags.`
 
 // testSlowDoc is forge.test.slow/v1.
@@ -99,7 +104,9 @@ type testSlowDoc struct {
 	Since  time.Time `json:"since"`
 	Window string    `json:"window"`
 	Lane   string    `json:"lane,omitempty"`
-	Top    int       `json:"top"`
+	// Event is --event: only the runs uploaded with this mark.
+	Event string `json:"event,omitempty"`
+	Top   int    `json:"top"`
 	// Runs is how many lane runs in the window were read.
 	Runs   int            `json:"runs"`
 	Bounds testSlowBounds `json:"bounds"`
@@ -144,7 +151,7 @@ func runTestSlow(cmd *cobra.Command, o testReportOptions) error {
 	if len(o.sel.refs) > 0 || o.sel.commit != "" {
 		return errors.New("--slow ranks every run in the window: name no runs and no --commit")
 	}
-	for _, f := range []string{"base", "gate-json", "upload", "event"} {
+	for _, f := range []string{"base", "gate-json", "upload"} {
 		if cmd.Flags().Changed(f) {
 			return fmt.Errorf("--%s does not apply to --slow, which reads the runs and reports nothing about one commit", f)
 		}
@@ -168,15 +175,28 @@ func runTestSlow(cmd *cobra.Command, o testReportOptions) error {
 	default:
 		return fmt.Errorf("--source %q: use auto, control-plane or local", o.source)
 	}
+	event, err := parseTestEvent("--event", o.event)
+	if err != nil {
+		return err
+	}
+	source := o.source
+	if event != "" {
+		// The local record keeps no mark: an answer from it would be
+		// every run's, not the mark's.
+		if source == slowSourceLocal {
+			return errors.New("--event reads the control plane: the local record keeps no mark; drop --source local")
+		}
+		source = slowSourceControlPlane
+	}
 
 	ctx := cmd.Context()
 	now := testSlowNow()
-	doc := &testSlowDoc{Head: testreport.Head{Schema: schemaTestSlow}, Since: now.Add(-window).UTC(), Window: o.since, Lane: o.lane, Top: o.top, Tests: []testSlowTest{}}
-	q := slowQuery{since: doc.Since, lane: o.lane, top: o.top, now: now}
+	doc := &testSlowDoc{Head: testreport.Head{Schema: schemaTestSlow}, Since: now.Add(-window).UTC(), Window: o.since, Lane: o.lane, Event: event, Top: o.top, Tests: []testSlowTest{}}
+	q := slowQuery{since: doc.Since, lane: o.lane, event: event, top: o.top, now: now}
 
 	var answered bool
-	if o.source != slowSourceLocal {
-		answered, err = slowFromControlPlane(ctx, doc, q, o.source == slowSourceControlPlane)
+	if source != slowSourceLocal {
+		answered, err = slowFromControlPlane(ctx, doc, q, source == slowSourceControlPlane)
 		if err != nil {
 			return finishTestSlow(cmd.OutOrStdout(), format, doc, err)
 		}
@@ -196,6 +216,8 @@ var testSlowNow = time.Now
 type slowQuery struct {
 	since time.Time
 	lane  string
+	// event keeps the runs uploaded with this mark; "" keeps every run.
+	event string
 	top   int
 	now   time.Time
 }
@@ -227,6 +249,9 @@ func renderTestSlow(w io.Writer, doc *testSlowDoc) {
 	lane := "every lane"
 	if doc.Lane != "" {
 		lane = "lane " + doc.Lane
+	}
+	if doc.Event != "" {
+		lane += ", " + doc.Event + " runs"
 	}
 	head := "Slowest tests"
 	if doc.Project != "" {
@@ -441,8 +466,11 @@ func (k wireTestKey) testID() (testreport.TestID, bool) {
 
 // wireListTestRunsRequest is ListTestRunsRequest.
 type wireListTestRunsRequest struct {
-	Project   string  `json:"project"`
-	Lane      *string `json:"lane,omitempty"`
+	Project string  `json:"project"`
+	Lane    *string `json:"lane,omitempty"`
+	// Event (field 13) keeps the runs uploaded with this mark. A control
+	// plane that predates it ignores it: slowListRuns checks each run's.
+	Event     *string `json:"event,omitempty"`
 	PageSize  int     `json:"pageSize"`
 	PageToken string  `json:"pageToken,omitempty"`
 }
@@ -455,6 +483,9 @@ type wireTestRunSummary struct {
 	Source      string    `json:"source"`
 	IngestState string    `json:"ingestState"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Event is the run's mark (field 28); "" from a control plane that
+	// predates it.
+	Event string `json:"event"`
 }
 
 // wireListTestRunsResponse is ListTestRunsResponse.
@@ -516,7 +547,10 @@ func slowFromControlPlane(ctx context.Context, doc *testSlowDoc, q slowQuery, re
 		return pass(hostedTestsNotStoredMsg + " (" + remote.url + ")")
 	}
 
-	runs, truncated, err := slowListRuns(ctx, remote, q)
+	runs, truncated, unmarked, err := slowListRuns(ctx, remote, q)
+	if unmarked > 0 {
+		doc.Notes = append(doc.Notes, fmt.Sprintf("%d run(s) in the window carry no %s mark and are not counted: %s may predate the run mark (TestRunSummary.event) and ignore --event", unmarked, q.event, remote.url))
+	}
 	switch {
 	case hostedUnimplemented(err):
 		return pass(hostedTestsNotStoredMsg + " (" + remote.url + ")")
@@ -624,39 +658,48 @@ func slowFromControlPlane(ctx context.Context, doc *testSlowDoc, q slowQuery, re
 }
 
 // slowListRuns pages ListTestRuns, newest first, to the window's start: the
-// ingested clean runs that are not a confirm rerun, at most slowMaxRuns.
-// truncated says the window held more.
-func slowListRuns(ctx context.Context, remote *slowRemote, q slowQuery) ([]wireTestRunSummary, bool, error) {
+// ingested clean runs that are not a confirm rerun, of q.event's mark when it
+// names one, at most slowMaxRuns. truncated says the window held more;
+// unmarked counts the runs left out for another mark, which only a control
+// plane that ignored the filter answers.
+func slowListRuns(ctx context.Context, remote *slowRemote, q slowQuery) (out []wireTestRunSummary, truncated bool, unmarked int, err error) {
 	req := wireListTestRunsRequest{Project: remote.project, PageSize: slowRunPage}
 	if q.lane != "" {
 		lane := q.lane
 		req.Lane = &lane
 	}
-	var out []wireTestRunSummary
+	if q.event != "" {
+		event := q.event
+		req.Event = &event
+	}
 	for page := 0; page < slowMaxPages; page++ {
 		var resp wireListTestRunsResponse
 		if err := remote.client.Call(ctx, procListTestRuns, req, &resp); err != nil {
-			return nil, false, err
+			return nil, false, 0, err
 		}
 		for _, r := range resp.Runs {
 			if r.CreatedAt.Before(q.since) {
-				return out, false, nil
+				return out, false, unmarked, nil
 			}
 			if r.Dirty || r.IngestState != "TEST_RUN_INGEST_STATE_INGESTED" || r.Source == "TEST_RUN_SOURCE_CONFIRM" {
 				continue
 			}
+			if q.event != "" && r.Event != q.event {
+				unmarked++
+				continue
+			}
 			if len(out) == slowMaxRuns {
-				return out, true, nil
+				return out, true, unmarked, nil
 			}
 			out = append(out, r)
 		}
 		if resp.NextPageToken == "" {
-			return out, false, nil
+			return out, false, unmarked, nil
 		}
 		req.PageToken = resp.NextPageToken
 	}
 	// Pages left unread may hold runs in the window.
-	return out, true, nil
+	return out, true, unmarked, nil
 }
 
 // slowEach runs f(0..n-1), slowParallel at a time.

@@ -200,24 +200,18 @@ func buildDescriptorOnDemandWithQuiet(projectDir string, quiet bool) error {
 // missing one, but never rewriting a stale one in a tracked file, which would
 // turn a dry run (`forge project upgrade --check`) into a modified tree.
 //
-// If that extraction fails while a stale copy was left in place, the copy may
-// be what failed it (a project proto already uses an annotation only this
-// forge's forge.proto defines), so it refreshes the stale copies as `forge
-// generate` does and retries once. The first attempt's output is held so a
-// retry that succeeds does not print the failure it recovered from.
+// If extraction fails while a stale copy was left in place, return the original
+// diagnostics and ask the user to run `forge generate`. Even a failed read must
+// leave stale project sources unchanged.
 func extractDescriptorOnDemand(projectDir string, out, errOut io.Writer) error {
 	return extractOnDemand(projectDir, out, errOut, runDescriptorExtract)
 }
 
 func extractOnDemand(projectDir string, out, errOut io.Writer, extract func(dir string, out, errOut io.Writer, refreshStale bool) ([]string, error)) error {
-	var heldOut, heldErr bytes.Buffer
-	leftStale, err := extract(projectDir, &heldOut, &heldErr, false)
-	if err == nil || len(leftStale) == 0 {
-		_, _ = out.Write(heldOut.Bytes())
-		_, _ = errOut.Write(heldErr.Bytes())
-		return err
+	leftStale, err := extract(projectDir, out, errOut, false)
+	if err != nil && len(leftStale) > 0 {
+		return fmt.Errorf("%w; run `forge generate` to refresh stale vendored protos", err)
 	}
-	_, err = extract(projectDir, out, errOut, true)
 	return err
 }
 

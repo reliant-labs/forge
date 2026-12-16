@@ -280,3 +280,58 @@ func TestSpliceFrontendIntoEnvKCL_NativeFrontendDeclaresNoPort(t *testing.T) {
 		t.Errorf("a browser frontend keeps its resolve_port:\n%s", web)
 	}
 }
+
+// A native frontend is declared with the forge.ClientApp native sign-in reads,
+// in every env: the app_id is the scaffolded app.json's one reverse-DNS id
+// (scheme, bundle identifier and package), so the broker's handoff allowlist
+// admits the app as built. A browser frontend declares none.
+func TestSpliceFrontendIntoEnvKCL_NativeFrontendDeclaresItsClientApp(t *testing.T) {
+	for _, tc := range []struct{ tmpl, env string }{
+		{"kcl/dev/main.k.tmpl", "dev"},
+		{"kcl/cloud/main.k.tmpl", "staging"},
+		{"kcl/cloud/main.k.tmpl", "prod"},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			in := renderNoFrontendEnv(t, tc.tmpl, tc.env)
+			out, status := spliceFrontendIntoEnvKCL(in, "acme", tc.env, "mobile", "rn", frontendBindingFor(in, tc.env == "dev"), 0, nil)
+			if status != frontendKCLApplied {
+				t.Fatalf("status %d", status)
+			}
+			for _, want := range []string{
+				"_mobile_app = forge.ClientApp {\n    name = \"acme-mobile\"\n    platform = \"react-native\"\n    app_id = \"com.acme.mobile\"\n    frontend = \"mobile\"\n}\n",
+				"    client_apps += [_mobile_app]\n",
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q:\n%s", want, out)
+				}
+			}
+			if strings.Index(out, "_mobile_app = ") > strings.Index(out, "_bundle = forge.Bundle {") {
+				t.Errorf("the ClientApp must be declared before the bundle:\n%s", out)
+			}
+			if again, st := spliceFrontendIntoEnvKCL(out, "acme", tc.env, "mobile", "rn", frontendBindingFor(in, tc.env == "dev"), 0, nil); st != frontendKCLAlreadyDeclared || again != out {
+				t.Errorf("a second splice must be a no-op (status %d)", st)
+			}
+			if web, _ := spliceFrontendIntoEnvKCL(in, "acme", tc.env, "web", "vite", frontendBindingFor(in, tc.env == "dev"), 0, nil); strings.Contains(web, "ClientApp") {
+				t.Errorf("a browser frontend declares no ClientApp:\n%s", web)
+			}
+		})
+	}
+	// The same id the app.json template renders.
+	if got := clientAppName("My_Project", "Mobile App"); got != "my_project-mobile-app" {
+		t.Errorf("clientAppName = %q", got)
+	}
+	if hint := frontendKCLStanzaHint("acme", "dev", "mobile", "rn", frontendOnHost, 0, nil); !strings.Contains(hint, "forge.ClientApp") {
+		t.Errorf("the by-hand stanza must include the ClientApp:\n%s", hint)
+	}
+}
+
+// A ClientApp the author already declared for the frontend is not duplicated
+// by a later splice into an env that lacks the frontend.
+func TestSpliceFrontendIntoEnvKCL_ExistingClientAppIsKept(t *testing.T) {
+	in := renderNoFrontendEnv(t, "kcl/dev/main.k.tmpl", "dev")
+	in = strings.Replace(in, "_bundle = forge.Bundle {", "_mine = forge.ClientApp {name = \"custom\", platform = \"react-native\", app_id = \"com.acme.mobile\", frontend = \"mobile\"}\n_bundle = forge.Bundle {", 1)
+	out, status := spliceFrontendIntoEnvKCL(in, "acme", "dev", "mobile", "rn", frontendOnHost, 0, nil)
+	if status != frontendKCLApplied || strings.Count(out, "forge.ClientApp") != 1 || strings.Contains(out, "client_apps +=") {
+		t.Errorf("an existing ClientApp for the frontend must stand alone (status %d):\n%s", status, out)
+	}
+}

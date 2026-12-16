@@ -333,8 +333,9 @@ func followPromote(ctx context.Context, env string, plan promotePlan, ledger env
 		// plane that held it without saying so on the write) is reported
 		// the same way — unless --wait asked to wait through it.
 		StopOnHold: !o.Wait,
-		// Keep the stability gate unless the caller explicitly opts out.
-		UntilServing: o.UntilServing,
+		// Keep the stability gate unless the caller explicitly opts out,
+		// or every hosted tier is a static site (staticSitesOnly).
+		UntilServing: o.UntilServing || staticSitesOnly(ledger.HostedTiers),
 		// The deploy's --json owns stdout, so the wait must not write a
 		// second document to it. Its outcome rides out on the error,
 		// which plan.stamp folds into the deploy's envelope, so the exit
@@ -539,6 +540,23 @@ func applyHostedPublish(ctx context.Context, env string, o promoteFollowOptions)
 // file-ledger env, which is only observable here — the real apply needs a
 // cluster. Production is runDeploy, unchanged.
 var runPromoteClientDeploy = runDeploy
+
+// staticSitesOnly reports whether every tier an env binds to its control
+// plane is a hosted static site. Such a deploy is done once the sites serve
+// the release (STABILIZING): the stability window watches for a workload that
+// crash-loops after it first serves, and a static site has no process to
+// crash. Measured on prod, that window was ~2 of the ~4.5 minutes a static
+// site's rollout waited. A control plane that reports a static site SUCCEEDED
+// without the hold ends the wait the same way. --until-serving is the same
+// opt-out for any env.
+func staticSitesOnly(tiers []hostedTier) bool {
+	for _, t := range tiers {
+		if t.Kind != hostedTierFrontend {
+			return false
+		}
+	}
+	return len(tiers) > 0
+}
 
 // followHubConverged is the arm for an env whose bundle the control plane's
 // reconciler applies onto connected clusters. Recording the promotion and its

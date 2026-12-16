@@ -33,11 +33,17 @@ release_health = forge.ReleaseHealth {
 | Exit | Verdict |
 |---|---|
 | 0 | PASS (also INCONCLUSIVE with `--allow-inconclusive`) |
-| 1 | FAIL: a `fail_on` finding fired |
-| 2 | INCONCLUSIVE (the after window has not finished, or no service reached `min_requests` in both windows), or forge could not look (`reason_code` `permission_denied` or `unauthenticated` when the credential may not read release health: a CI token needs `obs:read`) |
+| 1 | FAIL: a `fail_on` finding fired, or a release too quiet to judge is provably not served (`release_not_served`) |
+| 2 | INCONCLUSIVE (the after window has not finished, or no service reached `min_requests` in both windows; `serving.state: serving` says a quiet release is live and verified), or forge could not look (`reason_code` `permission_denied` or `unauthenticated` when the credential may not read release health: a CI token needs `obs:read`) |
 | 8 | check again later: `--wait` timed out (`--timeout`, default 30m) before the after window finished, or the control plane refused the read because a query allowance is spent (`reason_code` `quota_exhausted` or `rate_limited`) |
 
 **A refused read is exit 8, not 2:** nothing was judged. `--wait` waits it out until `--timeout`; the document has no `verdict`, and has `reason_code` and `retry_at` (rerun after it). Details, and how an unreachable control plane is retried: `observability/release-health`, A refused read.
+
+**A quiet release is not waited for.** When every service's before window is below `min_requests` (a new site, a landing page nobody visited in the last window), no after window can compare it: PASS is out of reach whatever the window brings. So `--wait` (and a check without it) returns at the first read with `unjudgeable: true` and the code the closed window would reach, `thin_baseline` or `no_request_telemetry`, instead of waiting out the 15m window. For a release that is INCONCLUSIVE only for being quiet (those two and `low_traffic`), the check then verifies the env SERVES it: each workload the promotion pins is serving its digest (the control plane's rollout), and each hosted static site answers through its CDN with the release marker of the release that built it (`.well-known/forge-release.json`) and a 2xx/3xx root. `serving.state` is `serving` (live and verified), `unverified` (something could not be observed; under `--wait` it is re-checked for up to 2m) or `not_serving`, which FAILS the release: exit 1 with a `release_not_served` finding (`forge env status <env>` says what runs instead). A verified quiet release is still exit 2: traffic did not prove it good, so a gate reading 0 keeps meaning PASS. Report it as "deployed and serving <release> (verified); too quiet to judge by traffic", and do not wait or re-run. A late new issue, alert or failed probe is still judged when the window closes, by the control plane, which raises `ReleaseRegressed` on a FAIL.
+
+```bash
+forge obs check prod --wait --json | jq '{exit_code, verdict, reason_code, unjudgeable, serving: .serving | {state, detail}}'
+```
 
 **Low traffic is exit 2, not 8.** 8 means `--wait` ran out with the after window still open (or a refused read, above): check again later. `low_traffic` and `thin_baseline` mean the window CLOSED with too few requests: final for that promotion, so report "not proven good" and do not loop on it (`observability/release-health`, Low traffic).
 

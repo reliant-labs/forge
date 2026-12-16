@@ -130,6 +130,21 @@ func TestPullImageRetriesADaemonStoreRace(t *testing.T) {
 	}
 }
 
+// layerGone is the failure that turned forge main red at a8651d8e19fb,
+// verbatim: the daemon lost a half-extracted layer's files mid-pull.
+const layerGone = `docker pull cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597: exit status 1: failed to extract layer (application/vnd.oci.image.layer.v1.tar+gzip sha256:d39936687fa8d1fe01b07f1874252cef7699613205c5283bebdc77b228ad1e05) to overlayfs as "extract-78955642-lsJd sha256:eafcf8b3a9666a956398bad0d480f5366335f57ffdee59d6d98c4fa3b4e6e222": mount callback failed on /var/lib/containerd/tmpmounts/containerd-mount2552719517: failed to Lchown "/var/lib/containerd/tmpmounts/containerd-mount2552719517/usr/bin/minio" for UID 0, GID 0: lchown /var/lib/containerd/tmpmounts/containerd-mount2552719517/usr/bin/minio: no such file or directory`
+
+func TestPullImageRetriesALostLayerExtraction(t *testing.T) {
+	f := &fakePuller{replies: []error{errors.New(layerGone), nil}}
+	var waits []time.Duration
+	if err := PullImage(context.Background(), f.pull, "cgr.dev/chainguard/minio", testPolicy(5, &waits)); err != nil {
+		t.Fatalf("PullImage = %v, want the second attempt to succeed", err)
+	}
+	if len(f.calls) != 2 {
+		t.Errorf("pulled %d times, want 2", len(f.calls))
+	}
+}
+
 // A store race that never clears is a failure, never a network-outage skip.
 func TestPullImageFailsAPersistentDaemonStoreRace(t *testing.T) {
 	f := &fakePuller{replies: []error{errors.New(leaseGone)}}

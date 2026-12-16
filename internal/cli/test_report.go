@@ -117,7 +117,9 @@ and changes no exit code, unless --upload=required.
 they are, for a gate outside any CI provider (a main gate, a release lane).
 main, release and pr record them as CI runs, and main names the default
 branch when the run recorded none; local records them as local runs. The
-mark is the upload's "event" in --json and on its stderr line.
+mark is the upload's "event" in --json and on its stderr line, and goes up as
+the run's event, which --slow --event filters on (a control plane that
+predates the field ignores it and keeps the source and branch).
 
 --slow ranks the slowest top-level tests over a window instead of reporting
 runs: ` + slowHelp + `
@@ -132,7 +134,8 @@ keeps its meaning.`,
   forge test report --gate-json gates/test.json
   forge test report --upload --event main
   forge test report --slow --since 30d
-  forge test report --slow --lane unit --top 10 --json`,
+  forge test report --slow --lane unit --top 10 --json
+  forge test report --slow --event release`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.sel.refs = args
@@ -149,7 +152,7 @@ keeps its meaning.`,
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "Same as --format json")
 	cmd.Flags().Var(uploadFlag{&o.upload}, "upload", "Record the report's clean-tree lane runs on the control plane (default: in CI, or with tests.upload: always; --upload=required: exit 4 when they cannot be recorded; --upload=false: never)")
 	cmd.Flags().Lookup("upload").NoOptDefVal = "true"
-	cmd.Flags().StringVar(&o.event, "event", "", "Mark the uploaded runs: main, release, pr or local (main, release and pr record them as CI runs; main also on the default branch when they name none)")
+	cmd.Flags().StringVar(&o.event, "event", "", "Mark the uploaded runs: main, release, pr or local (main, release and pr record them as CI runs; main also on the default branch when they name none). With --slow: only the runs uploaded with this mark (read from a control plane that records it)")
 	cmd.Flags().BoolVar(&o.slow, "slow", false, "Rank the slowest top-level tests over --since instead: runs seen, median and p90 time, failures and flake state")
 	cmd.Flags().StringVar(&o.since, "since", "30d", "With --slow: the window, back from now (30d, 72h)")
 	cmd.Flags().StringVar(&o.lane, "lane", "", "With --slow: only this lane's runs (unit, integration, e2e, ...)")

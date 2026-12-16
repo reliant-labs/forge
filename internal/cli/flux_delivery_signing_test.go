@@ -303,6 +303,30 @@ func TestFluxDeliveryVerifySecretIsTheKeys(t *testing.T) {
 	}
 }
 
+// Two spellings of one key (CRLF, surrounding space) name the same immutable
+// Secret, so they must write the same bytes, or re-asserting it is refused.
+func TestFluxDeliveryVerifySecretDataIsCanonical(t *testing.T) {
+	spellings := []string{testBundlePEM, "  " + strings.ReplaceAll(testBundlePEM, "\n", "\r\n") + "\r\n\n"}
+	var applied []string
+	for _, pem := range spellings {
+		rel := signedFluxRelease(t, "enforce", release.SigningKeyCustomer)
+		written := useBundleSigner(t, &fakeBundleSigner{verify: []error{nil}, pem: pem})
+		if _, err := signFluxDeliveryBundle(context.Background(), "prod", rel, func(string, ...any) {}); err != nil {
+			t.Fatal(err)
+		}
+		if len(written.applied) != 1 {
+			t.Fatalf("wrote %q, want one verify Secret", written.applied)
+		}
+		applied = append(applied, written.applied[0])
+	}
+	if applied[0] != applied[1] {
+		t.Fatalf("one key wrote two different Secrets:\n%q\n%q", applied[0], applied[1])
+	}
+	if want := fluxdelivery.SelfHostedVerifySecretName(testBundlePEM) + "=" + fluxdelivery.SelfHostedVerifyPEM(testBundlePEM); applied[0] != want {
+		t.Fatalf("wrote %q, want %q", applied[0], want)
+	}
+}
+
 // Once this deploy's pointer has moved, the verify Secrets no pointer names
 // are removed: never the one this pointer or the live one names, never one
 // written recently (a concurrent deploy's pointer may be about to name it),

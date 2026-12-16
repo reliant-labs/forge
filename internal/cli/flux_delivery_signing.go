@@ -95,7 +95,7 @@ func fluxDeliveryBundleSigning(fd FluxDeliveryEntity, e *KCLEntities) (*fluxBund
 	}
 	s := &fluxBundleSigning{mode: mode, policy: policy}
 	if s.needsVerifySecret() && policy.PublicKey != "" {
-		s.publicKey, s.verifySecret = policy.PublicKey, fluxdelivery.SelfHostedVerifySecretName(policy.PublicKey)
+		s.publicKey, s.verifySecret = fluxdelivery.SelfHostedVerifyPEM(policy.PublicKey), fluxdelivery.SelfHostedVerifySecretName(policy.PublicKey)
 	}
 	return s, true
 }
@@ -341,6 +341,7 @@ func writeVerifyKey(ctx context.Context, fd FluxDeliveryEntity, s *fluxBundleSig
 			return fmt.Errorf("read the public key env %s's Flux verifies bundles with: %w", fd.Env, err)
 		}
 	}
+	pem = fluxdelivery.SelfHostedVerifyPEM(pem)
 	name := fluxdelivery.SelfHostedVerifySecretName(pem)
 	if err := fluxDeliveryVerifySecretsIO.apply(ctx, fd, name, pem, fluxVerifyNow()); err != nil {
 		return fmt.Errorf("write the public key env %s's Flux verifies bundles with (%s/%s): %w", fd.Env, fd.Namespace, name, err)

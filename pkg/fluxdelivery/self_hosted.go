@@ -85,6 +85,14 @@ func SelfHostedVerifySecretName(publicKeyPEM string) string {
 	return SelfHostedVerifySecretPrefix + hex.EncodeToString(sum[:])[:16]
 }
 
+// SelfHostedVerifyPEM is publicKeyPEM as its verify Secret stores it: line
+// endings and surrounding space normalised as [SelfHostedVerifySecretName]
+// does, ending in one newline. Two spellings of one key share a name, so they
+// must also share the bytes: the Secret is immutable.
+func SelfHostedVerifyPEM(publicKeyPEM string) string {
+	return strings.TrimSpace(strings.ReplaceAll(publicKeyPEM, "\r\n", "\n")) + "\n"
+}
+
 // SelfHostedNamespace is an env's default delivery namespace:
 // forge-delivery-<project>-<env>, the same composition as KCL's
 // flux_delivery_namespace. A Bundle may name its own (FluxDelivery.namespace);

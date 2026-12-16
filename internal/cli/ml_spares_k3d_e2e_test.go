@@ -89,7 +89,7 @@ func TestE2EMLSparesKueuePlaceholderIsPreempted(t *testing.T) {
 	createCtx, cancelCreate := context.WithTimeout(ctx, 240*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", name,
-		"--servers", "1", "--agents", "2", "--no-lb",
+		"--servers", "1", "--agents", "2", "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "200s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",

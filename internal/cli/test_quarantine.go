@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -26,17 +28,22 @@ func newTestQuarantineCmd() *cobra.Command {
 		Long: `The quarantine list is one file per quarantined test,
 ci/quarantine/<lang>/<package dir>/<Test>.yaml (` + "`_root`" + ` for the module's root
 package), so two quarantine changes never conflict. Each holds flat
-` + "`key: value`" + ` lines: lang, package, test, issue, reason, signature,
-quarantined_at, expires_at, commit, run.
+` + "`key: value`" + ` lines: lang, package, test, owner, issue, reason,
+signature, quarantined_at, expires_at, commit, run.
 
-The project's lanes skip every quarantined Go test:
+A quarantined test still runs and is recorded; its failure does not fail the
+lane. ` + "`forge test capture`" + `, which every scaffolded lane and ` + "`forge ci gate`" + `'s
+test rows run ` + "`go test`" + ` through, exits 0 when every failure in the stream was
+a quarantined test's, prints a QUARANTINED FAIL line for each, and keeps the
+failure in the record so flake scoring still sees it. (skip-regex, which
+skips the tests instead, is deprecated for lanes that go through capture.)
 
-  go test -skip "$(forge test quarantine skip-regex go)" ./...
-
-An entry expires 48h after it is written: the quarantine is the gap between
-detection and deletion. An expired entry stays applied and is reported
-overdue (list, forge test flakes). Delete the entry in the change that deletes
-the test or rewrites it as a deterministic test.`,
+An entry names its owner, who deletes or fixes the test, and expires 48h
+after it is written: the quarantine is the gap between detection and
+deletion, not a parking lot. An expired entry stays applied and is reported
+overdue (list, forge test flakes, and forge lint's quarantine-overdue rule).
+Delete the entry in the change that deletes the test or rewrites it as a
+deterministic test.`,
 	}
 	cmd.AddCommand(newTestQuarantineAddCmd(), newTestQuarantineRemoveCmd(), newTestQuarantineListCmd(), newTestQuarantineSkipRegexCmd())
 	return cmdutil.StrictGroup(cmd)
@@ -52,12 +59,12 @@ func quarantineModule(root string) (string, error) {
 
 func newTestQuarantineAddCmd() *cobra.Command {
 	var (
-		issue, reason, signature, commit, run string
-		expires                               time.Duration
-		force                                 bool
+		issue, reason, signature, commit, run, owner string
+		expires                                      time.Duration
+		force                                        bool
 	)
 	cmd := &cobra.Command{
-		Use:   "add <test-id> [--issue <url>] [--reason <text>] [--expires 48h]",
+		Use:   "add <test-id> [--owner <who>] [--issue <url>] [--reason <text>] [--expires 48h]",
 		Short: "Quarantine a test: write its ci/quarantine/ entry",
 		Long: `Writes ci/quarantine/go/<package dir>/<Test>.yaml for the test.
 
@@ -66,10 +73,14 @@ or <package>:<Test>, where <package> is the import path or the directory
 relative to the module root (./internal/billing:TestRefund). A subtest
 quarantines its top-level test, which is what -skip addresses.
 
+--owner names who deletes or fixes the test; it defaults to this
+checkout's ` + "`git config user.email`" + `. With neither, the entry has no owner,
+which forge lint's quarantine-unowned rule reports.
+
 A test already quarantined is left as it is (--force rewrites the entry).
 --expires 0 writes an entry that is never overdue.`,
 		Example: `  forge test quarantine add go:example.com/shop/internal/billing:TestRefund --issue https://github.com/acme/shop/issues/12
-  forge test quarantine add ./internal/billing:TestRefund --reason "times out under -race"`,
+  forge test quarantine add ./internal/billing:TestRefund --owner ana@example.com --reason "times out under -race"`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -83,7 +94,13 @@ A test already quarantined is left as it is (--force rewrites the entry).
 				return exitCodeError{code: exitWrong, msg: "forge test quarantine add: " + err.Error()}
 			}
 			now := time.Now().UTC().Truncate(time.Second)
-			e := testflakes.Entry{Lang: id.Lang, Package: id.Package, Test: id.Name, Issue: issue, Reason: reason, Signature: signature, QuarantinedAt: now, Commit: commit, Run: run}
+			if !cmd.Flags().Changed("owner") {
+				owner = gitUserEmail(cmd.Context(), root)
+				if owner == "" {
+					fmt.Fprintln(cmd.ErrOrStderr(), "forge test quarantine add: warning: no --owner and no git user.email: the entry names nobody to delete or fix the test (forge lint reports it as quarantine-unowned)")
+				}
+			}
+			e := testflakes.Entry{Lang: id.Lang, Package: id.Package, Test: id.Name, Owner: strings.TrimSpace(owner), Issue: issue, Reason: reason, Signature: signature, QuarantinedAt: now, Commit: commit, Run: run}
 			if expires > 0 {
 				e.ExpiresAt = now.Add(expires)
 			}
@@ -107,6 +124,7 @@ A test already quarantined is left as it is (--force rewrites the entry).
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&owner, "owner", "", "Who deletes or fixes the test, an email or handle (default: git config user.email)")
 	f.StringVar(&issue, "issue", "", "The issue tracking the flake (its URL)")
 	f.StringVar(&reason, "reason", "", "Why the test is quarantined, in a few words")
 	f.StringVar(&signature, "signature", "", "The failure signature it was quarantined for")
@@ -155,6 +173,7 @@ type quarantineListDoc struct {
 type quarantineListEntry struct {
 	Test          testreport.TestID `json:"test"`
 	Path          string            `json:"path"`
+	Owner         string            `json:"owner,omitempty"`
 	Issue         string            `json:"issue,omitempty"`
 	Reason        string            `json:"reason,omitempty"`
 	Signature     string            `json:"signature,omitempty"`
@@ -170,10 +189,11 @@ func newTestQuarantineListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list [--overdue] [--json]",
 		Short: "List the quarantined tests, overdue ones flagged",
-		Long: `Lists every entry under ci/quarantine/: one row per test with its expiry and
-issue. An entry past its expires_at is OVERDUE: it stays applied (the test
-is still skipped) until the change that deletes or rewrites the test removes
-it. --overdue lists only those (the port of quarantine.sh expired).`,
+		Long: `Lists every entry under ci/quarantine/: one row per test with its owner,
+expiry and issue. An entry past its expires_at is OVERDUE: it stays applied
+(the test's failures are still forgiven, or it is still skipped) until the
+change that deletes or rewrites the test removes it. --overdue lists only
+those (the port of quarantine.sh expired).`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -195,7 +215,7 @@ func runQuarantineList(w io.Writer, root string, now time.Time, overdueOnly, jso
 		if overdueOnly && !e.Overdue(now) {
 			continue
 		}
-		le := quarantineListEntry{Test: e.ID(), Path: e.Path, Issue: e.Issue, Reason: e.Reason, Signature: e.Signature, Overdue: e.Overdue(now), Commit: e.Commit, Run: e.Run}
+		le := quarantineListEntry{Test: e.ID(), Path: e.Path, Owner: e.Owner, Issue: e.Issue, Reason: e.Reason, Signature: e.Signature, Overdue: e.Overdue(now), Commit: e.Commit, Run: e.Run}
 		if !e.QuarantinedAt.IsZero() {
 			t := e.QuarantinedAt
 			le.QuarantinedAt = &t
@@ -220,7 +240,7 @@ func runQuarantineList(w io.Writer, root string, now time.Time, overdueOnly, jso
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "TEST\tEXPIRES\tISSUE\tFILE")
+	fmt.Fprintln(tw, "TEST\tOWNER\tEXPIRES\tISSUE\tFILE")
 	for _, e := range doc.Entries {
 		exp := "never"
 		if e.ExpiresAt != nil {
@@ -233,7 +253,11 @@ func runQuarantineList(w io.Writer, root string, now time.Time, overdueOnly, jso
 		if issue == "" {
 			issue = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", e.Test, exp, issue, e.Path)
+		owner := e.Owner
+		if owner == "" {
+			owner = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", e.Test, owner, exp, issue, e.Path)
 	}
 	return tw.Flush()
 }
@@ -241,13 +265,18 @@ func runQuarantineList(w io.Writer, root string, now time.Time, overdueOnly, jso
 func newTestQuarantineSkipRegexCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "skip-regex <lang>",
-		Short: "Print the -skip pattern that skips every quarantined test (go)",
+		Short: "Print the -skip pattern that skips every quarantined test (go; deprecated for capture lanes)",
 		Long: `Prints the ` + "`go test -skip`" + ` value that skips every quarantined Go test,
 ^(TestA|TestB)$, or nothing when none is quarantined (the port of
 quarantine.sh go-skip). The names come from the entry file names alone. An
 overlay file named by $CI_QUARANTINE_EXTRA ("<package>\t<Test>" lines) adds
 to them. It always exits 0 for go: an unreadable list is an empty one, and the
-lanes then run every test, the safe direction.`,
+lanes then run every test, the safe direction.
+
+Deprecated for lanes that run through ` + "`forge test capture`" + `: capture runs a
+quarantined test, records it and forgives its failure (the default), so the
+record keeps the evidence a skip throws away. Drop the -skip from such a lane.
+This command keeps working for lanes that do not go through capture.`,
 		Example:      `  go test -skip "$(forge test quarantine skip-regex go)" ./...`,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
@@ -261,4 +290,17 @@ lanes then run every test, the safe direction.`,
 			return nil
 		},
 	}
+}
+
+// gitUserEmail is root's `git config user.email`, or "" when git or the
+// setting is missing.
+func gitUserEmail(ctx context.Context, root string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "config", "user.email").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

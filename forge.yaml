@@ -71,6 +71,13 @@ lint:
     # main's vulnerability gate; whether this one gates too is the owner's
     # call (`error`).
     vuln-gate: warn
+    # forge lint's quarantine-overdue rule warns for one release in every
+    # project, then gates. forge's own tree cannot read its pin as a
+    # release, so without this dial it would gate on arrival, and
+    # ci/quarantine/go/internal/cloud/TestResolveCredentialFor_RefusedExchangeIsNoCredential.yaml
+    # is already overdue. Remove this line in the change that deletes or
+    # fixes that test and removes its entry.
+    quarantine-overdue: warn
 # forge records its own test runs (scripts/ci-test-shard.sh and the flake
 # gate through `forge test capture`) and acts on its flakes as the owner's
 # policy says: flaky = delete immediately, so a suspected flake files an

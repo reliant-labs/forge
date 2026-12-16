@@ -360,33 +360,53 @@ func TestObsDigestWorkflowPublishesHealthFileByPullRequest(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(obsDigestWorkflow), &wf); err != nil {
 		t.Fatal(err)
 	}
-	// An existing health branch is replaced only after health_owned found
-	// nothing but the workflow's own commits on it: a person's commit made
-	// before the run is kept (the lease alone guards only the run itself).
-	// Only a branch that does not exist goes straight to the push.
-	var toPublish []string
-	existingChecked := false
+	// Review of #3616 [B2]: no commit message proves a commit is the
+	// workflow's to replace (a person can amend one and keep its subject), so
+	// the health branch is never replaced: an existing branch is fetched at
+	// the head GitHub reported and the report is committed on top of it,
+	// and the push is never forced. Every commit already there stays.
+	var toWrite, toPublish []string
+	existingBuiltOn := false
 	for _, e := range wf.Edges {
 		for _, c := range e.Cases {
+			if slices.Contains(c.To, "write_health") {
+				toWrite = append(toWrite, e.From+" if "+c.Condition)
+			}
 			if slices.Contains(c.To, "publish_health") {
 				toPublish = append(toPublish, e.From+" if "+c.Condition)
 			}
-			if e.From == "health_branch" && strings.Contains(c.Condition, "exists") && slices.Equal(c.To, []string{"health_commits"}) {
-				existingChecked = true
+			if e.From == "health_branch" && strings.Contains(c.Condition, "exists") && slices.Equal(c.To, []string{"health_head"}) {
+				existingBuiltOn = true
 			}
+		}
+		if e.Default == "write_health" {
+			toWrite = append(toWrite, e.From+" by default")
 		}
 		if e.Default == "publish_health" {
 			toPublish = append(toPublish, e.From+" by default")
 		}
 	}
-	if !existingChecked {
-		t.Errorf("health_branch does not send an existing branch to health_commits")
+	if !existingBuiltOn {
+		t.Errorf("health_branch does not send an existing branch to health_head")
 	}
-	if want := []string{"health_branch by default", "health_owned if nodes.health_owned.owned == true"}; !slices.Equal(toPublish, want) {
+	if want := []string{"health_branch by default", "health_base if nodes.health_base.exit_code == 0"}; !slices.Equal(toWrite, want) {
+		t.Errorf("edges into write_health = %q, want only a new branch or one checked out at its head", toWrite)
+	}
+	if want := []string{"write_health if nodes.write_health.exit_code == 0"}; !slices.Equal(toPublish, want) {
 		t.Errorf("edges into publish_health = %q, want %q", toPublish, want)
 	}
-	if !strings.Contains(obsDigestWorkflow, "uses: github/compare@1") || !strings.Contains(obsDigestWorkflow, "startsWith('docs(health): ' + inputs.env + ' is ')") {
-		t.Errorf("health_owned does not check the health branch's commits against the workflow's own commit message")
+	for _, n := range wf.Nodes {
+		if n.ID == "health_base" {
+			cmd := fmt.Sprint(n.Args["command"])
+			for _, want := range []string{"head='{{ nodes.health_head.sha }}'", "git fetch -q --no-tags --refmap= origin 'refs/heads/{{ nodes.facts.health_branch }}'", `= "$head" ] || exit 6`, `git reset -q --keep "$head"`} {
+				if !strings.Contains(cmd, want) {
+					t.Errorf("health_base does not build on the branch's head: no %q in\n%s", want, cmd)
+				}
+			}
+		}
+		if _, forced := n.Args["force_with_lease"]; forced {
+			t.Errorf("node %s may force-push the health branch: force_with_lease replaces commits a person made", n.ID)
+		}
 	}
 	if wf.Inputs["publish"].Default != "issue" || wf.Inputs["health_path"].Default != "ops/HEALTH.md" {
 		t.Errorf("inputs publish / health_path = %+v / %+v, want defaults issue and ops/HEALTH.md", wf.Inputs["publish"], wf.Inputs["health_path"])

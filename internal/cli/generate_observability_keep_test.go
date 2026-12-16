@@ -209,3 +209,99 @@ func TestObservabilityDashboards_RenderedEnvsRegenerate(t *testing.T) {
 		t.Errorf("%s was not regenerated with every env rendered", rel)
 	}
 }
+
+// features.runbooks: false keeps the dashboards and drops the runbook pages:
+// the step writes no page and no README, removes the pristine *_gen.md pages
+// an earlier run wrote, and leaves README.md, a hand-written page and a
+// hand-edited generated page where they are. Pinned back on, the set returns.
+func TestObservabilityDashboards_RunbooksPinnedOffWritesNoPages(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(checksums.ResetSkipWrite)
+	cs, err := checksums.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := func(p string) string { return filepath.Join(dir, filepath.FromSlash(p)) }
+	exists := func(p string) bool { _, err := os.Stat(rel(p)); return err == nil }
+
+	checksums.ResetSkipWrite()
+	if err := stepObservabilityDashboards(observabilityTestCtx(dir, cs, nil)); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		readme = "docs/runbooks/README.md"
+		hand   = "docs/runbooks/alerts/error-rate-notes.md"
+	)
+	generated, _ := filepath.Glob(rel("docs/runbooks/alerts/*_gen.md"))
+	if !exists(readme) || len(generated) < 2 {
+		t.Fatalf("precondition: the default set is written with runbooks on (%v)", generated)
+	}
+	gen, _ := filepath.Rel(dir, generated[0])
+	gen = filepath.ToSlash(gen)
+	before := snapshotObservability(t, dir)
+	handBody := []byte("---\nname: alerts/error-rate-notes\ndescription: ours.\nkind: alert\n---\n\nours\n")
+	if err := os.WriteFile(rel(hand), handBody, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readmeBody, _ := os.ReadFile(rel(readme))
+
+	off := observabilityTestCtx(dir, cs, nil)
+	off.Cfg.Features, _ = off.Cfg.Features.Pin(config.FeatureRunbooks, false)
+	checksums.ResetSkipWrite()
+	if err := stepObservabilityDashboards(off); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cleanupStaleArtifacts(off); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range generated {
+		if _, err := os.Stat(g); err == nil {
+			t.Errorf("%s survived features.runbooks: false", g)
+		}
+	}
+	if got, _ := os.ReadFile(rel(readme)); string(got) != string(readmeBody) {
+		t.Error("README.md was touched")
+	}
+	if got, _ := os.ReadFile(rel(hand)); string(got) != string(handBody) {
+		t.Error("a hand-written page was touched")
+	}
+	after := snapshotObservability(t, dir)
+	for p, want := range before {
+		if after[p] != want {
+			t.Errorf("%s changed: runbooks off must leave deploy/observability/ alone", p)
+		}
+	}
+
+	// A fresh project with runbooks off gets no README either.
+	fresh := t.TempDir()
+	fcs, _ := checksums.Load(fresh)
+	ctx := observabilityTestCtx(fresh, fcs, nil)
+	ctx.Cfg.Features, _ = ctx.Cfg.Features.Pin(config.FeatureRunbooks, false)
+	checksums.ResetSkipWrite()
+	if err := stepObservabilityDashboards(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(fresh, "docs")); !os.IsNotExist(err) {
+		t.Errorf("runbooks off wrote under docs/: %v", err)
+	}
+	if len(snapshotObservability(t, fresh)) == 0 {
+		t.Error("runbooks off must still write the observability outputs")
+	}
+
+	// A hand-edited generated page is kept, and named.
+	checksums.ResetSkipWrite()
+	if err := stepObservabilityDashboards(observabilityTestCtx(dir, cs, nil)); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(rel(gen))
+	if err := os.WriteFile(rel(gen), append(b, "Our notes.\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var errOut strings.Builder
+	if err := retireRunbookPages(io.Discard, &errOut, dir); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(gen) || !strings.Contains(errOut.String(), gen) {
+		t.Errorf("a hand-edited generated page must stay, named in a warning: %q", errOut.String())
+	}
+}

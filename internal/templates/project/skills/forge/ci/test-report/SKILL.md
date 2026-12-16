@@ -1,6 +1,6 @@
 ---
 name: ci/test-report
-description: The Report test results step in the scaffolded ci.yml — uploading each test lane and its coverage to the project's control plane, GitHub OIDC (id-token: write, no secret, the Reliant GitHub App linked to the org), the FORGE_CONTROL_PLANE_TOKEN secret that overrides it, fork pull requests, and why the step never fails the job.
+description: The Report test results step in the scaffolded ci.yml — uploading each test lane and its coverage to the project's control plane, GitHub OIDC (id-token: write, no secret, the Reliant GitHub App linked to the org), the FORGE_CONTROL_PLANE_TOKEN secret that overrides it, fork pull requests, and why the step never fails the job; uploading from a gate outside Actions (`forge test report --upload --event main|release|pr`), and ranking slow and flaky tests (`forge test report --slow --since 30d`).
 ---
 
 # Report test results
@@ -70,6 +70,43 @@ run's summary, titled `Test results not uploaded` (`Test results only partly
 uploaded` when some parts were left out), whenever an upload that was asked for
 (`--upload`, or the CI default) is skipped or fails. The step never decides the
 job's result: the test step above it is the verdict.
+
+## From a gate outside Actions
+
+`forge ci gate` uploads the runs its test rows recorded itself, in CI by
+default and anywhere with `--upload-tests` (`ci/gate`, "Test results"). A
+script that runs the suite its own way (a main gate, a release lane) uploads
+the runs it recorded with:
+
+```bash
+forge test report <run dir>... --upload --event main     # or release, pr
+```
+
+`--event` marks the runs: main, release and pr record them as CI runs rather
+than a person's local runs, and main names the default branch when the run
+recorded none (a gate on a detached checkout); local records them as local.
+The mark is the report's `upload.event` and is named on the upload's line. The
+credential is the machine's session (`forge login`, or a Reliant daemon's
+through `FORGE_CREDENTIAL_HELPER`), which forge elevates for `tests:write`, or
+`FORGE_CONTROL_PLANE_TOKEN`. `--upload=required` exits 4 when the upload did not
+happen; without it a failed upload is one line and changes nothing.
+
+## Slow and flaky tests: `--slow`
+
+```bash
+forge test report --slow                       # the 20 slowest, last 30 days
+forge test report --slow --since 7d --lane unit --top 10 --json
+```
+
+ranks the slowest top-level tests over the window: runs seen, median, p90 and
+longest time, failures in the window and flake state (healthy, suspected,
+flaky, quarantined, fixed, removed). It reads the project's control plane when
+the machine is signed in and it records test runs, else the local record;
+`--source local|control-plane` picks one and the `forge.test.slow/v1`
+document's `source` says which answered. The control plane is read in bounded
+steps (at most 200 lane runs, each run's 20 slowest tests as candidates, the
+50 slowest measured over their newest 50 runs); the document's `bounds` say
+so, and a test measured over fewer runs than it had is `sampled`.
 
 ## Turning it off
 

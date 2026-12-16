@@ -366,3 +366,54 @@ func TestRun_AllowedSkipExitCode(t *testing.T) {
 		t.Fatalf("a gating skip must fail the gate: %+v", rep.Results)
 	}
 }
+
+// A test row whose command passed only because `forge test capture` forgave
+// quarantined failures says so in the table and in --json; a plain pass, and
+// a failure that printed the marker, do not.
+func TestRun_PassByQuarantineForgivenessIsCounted(t *testing.T) {
+	printing := func(lines ...string) func(context.Context, string, []string, []string, io.Writer) error {
+		return func(_ context.Context, _ string, _ []string, argv []string, out io.Writer) error {
+			for _, l := range lines {
+				// Written in two pieces, as a pipe may deliver it.
+				_, _ = io.WriteString(out, l[:len(l)/2])
+				_, _ = io.WriteString(out, l[len(l)/2:]+"\n")
+			}
+			if argv[0] == "fail" {
+				return errors.New("boom")
+			}
+			return nil
+		}
+	}
+	marker := "QUARANTINED FAIL example.com/p TestA (owner ana, expires 2030-01-01T00:00:00Z)"
+	overdue := "[test] QUARANTINED FAIL example.com/p TestB (owner none, expires 2026-01-01T00:00:00Z, OVERDUE)"
+	rep := Run(context.Background(), "test",
+		[]Check{check("unit-tests", "unit"), check("plain", "plain"), check("red", "fail")},
+		Options{Out: io.Discard, Exec: func(ctx context.Context, dir string, env, argv []string, out io.Writer) error {
+			if argv[0] == "plain" {
+				return printing("ok  \texample.com/p\t0.1s")(ctx, dir, env, argv, out)
+			}
+			return printing("    output", marker, overdue)(ctx, dir, env, argv, out)
+		}})
+	got := map[string]Result{}
+	for _, r := range rep.Results {
+		got[r.Name] = r
+	}
+	if r := got["unit-tests"]; r.Status != Pass || r.Quarantined != 2 || r.QuarantinedOverdue != 1 || r.resultCell() != "PASS (2 quarantined failures, 1 overdue)" {
+		t.Errorf("forgiven row = %+v, cell %q", r, r.resultCell())
+	}
+	if r := got["plain"]; r.Quarantined != 0 || r.resultCell() != "PASS" {
+		t.Errorf("plain pass = %+v, cell %q", r, r.resultCell())
+	}
+	if r := got["red"]; r.Status != Fail || r.Quarantined != 0 || r.resultCell() != "FAIL" {
+		t.Errorf("failed row = %+v, cell %q", r, r.resultCell())
+	}
+	doc := NewDocument(rep, DocumentInput{Ran: true})
+	for _, c := range doc.Checks {
+		if c.Name == "unit-tests" && (c.QuarantinedFailures != 2 || c.QuarantinedOverdue != 1 || c.Status != StatusPass) {
+			t.Errorf("--json row = %+v", c)
+		}
+	}
+	if one := (Result{Status: Pass, Quarantined: 1}).resultCell(); one != "PASS (1 quarantined failure)" {
+		t.Errorf("one forgiven failure reads %q", one)
+	}
+}

@@ -21,6 +21,9 @@ ML_CHECKPOINT_BYTES = "ml.checkpoint.bytes"
 ML_CHECKPOINT_PUBLISHED = "ml.checkpoint.published"
 ML_CHECKPOINT_FENCED = "ml.checkpoint.fenced"
 ML_CHECKPOINT_MANIFEST_DIGEST = "ml.checkpoint.manifest_digest"
+# Where a checkpoint a framework wrote lives, as a URI (file:///..., s3://...):
+# set on a recorded save when the framework says (train.ray).
+ML_CHECKPOINT_URI = "ml.checkpoint.uri"
 # What fenced a save's publish: "ledger", "file" or "none" (no decision).
 ML_CHECKPOINT_FENCE = "ml.checkpoint.fence"
 # The ledger epoch of the incarnation that saved, when the ledger gave one.

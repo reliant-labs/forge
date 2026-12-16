@@ -636,11 +636,21 @@ func TestChartsArePinned(t *testing.T) {
 		if c.Delivery != DeliveryBundle && c.Delivery != DeliveryBootstrap {
 			t.Errorf("chart %s: delivery %q", c.Kind, c.Delivery)
 		}
-		if c.Kind == mldiscover.KindKubeRay {
-			t.Errorf("KubeRay is adopt-only by policy; no fix installs it")
+	}
+	// KubeRay is adopt-only by policy: its chart is installed only by the
+	// one finding that sees Ray objects nothing reconciles, and every Install
+	// of it carries a reason (TestProposeInstallsTheTestedKubeRayChart).
+	if !adoptOnly[mldiscover.KindKubeRay] {
+		t.Error("KubeRay is adopt-only by policy (kcl/ml.k _ML_ADOPT_ONLY), yet adoptOnly does not say so")
+	}
+	for _, f := range eval(raySnap(1)) {
+		for _, s := range suggestionsFor(f, mldiscover.Discover(raySnap(1))) {
+			if s.kind == mldiscover.KindKubeRay && f.ID != "ray-operator-missing" {
+				t.Errorf("finding %s installs KubeRay; only ray-operator-missing may", f.ID)
+			}
 		}
 	}
-	for _, kind := range []string{mldiscover.KindDCGMExporter, mldiscover.KindNodeProblemDetector, mldiscover.KindKueue, mldiscover.KindKubeflowTrainer, mldiscover.KindSpegel} {
+	for _, kind := range []string{mldiscover.KindDCGMExporter, mldiscover.KindNodeProblemDetector, mldiscover.KindKueue, mldiscover.KindKubeflowTrainer, mldiscover.KindSpegel, mldiscover.KindKubeRay} {
 		if _, ok := ChartFor(kind); !ok {
 			t.Errorf("no chart for %s, which a fix installs", kind)
 		}

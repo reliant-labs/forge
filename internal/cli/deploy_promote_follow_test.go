@@ -144,6 +144,9 @@ func TestDeployRelease_WaitsOnThePromotionTheWriteReturned(t *testing.T) {
 	if wait.env[0] != "prod" {
 		t.Errorf("the wait ran against env %q", wait.env[0])
 	}
+	if wait.calls[0].UntilServing {
+		t.Error("the default deploy must wait through the stability window to SUCCEEDED")
+	}
 }
 
 // A deploy the ledger treated as an idempotent NO-OP still waits — on the

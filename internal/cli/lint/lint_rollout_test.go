@@ -222,15 +222,25 @@ func TestGraceRowsNameAReleaseThatCarriesTheirRule(t *testing.T) {
 // release later than its row says, with its grace window already spent: it
 // gates on arrival. Neither is visible to a tagless clone.
 //
-// scripts/release-forge.sh runs this test before it tags, in a checkout of
-// origin/<branch> (the rows main declares) with the tags present, setting
-// FORGE_RELEASE_CUT to the version it cuts and FORGE_RELEASE_CUT_COMMIT to
-// the commit it tags. Every grace row naming that release must be carried by
-// that commit, and every row naming an earlier release by that release's
-// tag. A row naming a later release ships later and is not judged here.
+// scripts/release-forge.sh runs this test before it tags, with the tags
+// present, setting FORGE_RELEASE_CUT to the version it cuts,
+// FORGE_RELEASE_CUT_COMMIT to the commit it tags and FORGE_RELEASE_CUT_BASE
+// to the newest final release that commit descends from. It runs it twice:
+// in a checkout of origin/<branch> (the rows main declares) and in the
+// tagged commit itself (the rows the release ships, which its binary
+// enforces). Every grace row naming that release must be carried by that
+// commit, and every row naming an earlier release by that release's tag. A
+// row naming a later release ships later and is not judged here.
+//
+// And a final release may not gate a rule on arrival (arrivalFindings):
+// every rule the commit carries and the base release does not must warn
+// through this release. v1.34.0 did: main's rows were right when it was
+// cut, but the tagged commit predated #3636 and still keyed
+// kubernetes-inventory-dead-declaration to v1.33.0, gating from v1.34.0.
 // Outside a release cut it skips.
 func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
 	release, commit := os.Getenv("FORGE_RELEASE_CUT"), os.Getenv("FORGE_RELEASE_CUT_COMMIT")
+	base := os.Getenv("FORGE_RELEASE_CUT_BASE")
 	if release == "" {
 		t.Skip("run by scripts/release-forge.sh before it tags (FORGE_RELEASE_CUT, FORGE_RELEASE_CUT_COMMIT)")
 	}
@@ -265,6 +275,79 @@ func TestReleaseCutCarriesItsRolloutRows(t *testing.T) {
 	}
 	for _, msg := range releaseCutFindings(newRules, release, commit, carried) {
 		t.Error(msg)
+	}
+
+	switch {
+	case semver.Prerelease(release) != "":
+		return // a pre-release is no pin a project upgrades to: the final is judged
+	case base == "":
+		t.Logf("no FORGE_RELEASE_CUT_BASE (a first release): no rule can arrive gating")
+		return
+	}
+	rules := slices.Sorted(maps.Keys(lintRollouts))
+	for _, msg := range arrivalFindings(lintRollouts, release, base, rulesCarriedBy(t, commit, rules), rulesCarriedBy(t, base, rules)) {
+		t.Error(msg)
+	}
+}
+
+// arrivalFindings names each rule a final release of release would gate on
+// arrival: one the cut commit carries (atCommit) and the base release does
+// not (atBase), so this release is the first a project can pin it in, whose
+// rollout in table gates from release or earlier, or never grants a window
+// at all. A project moving from base to release would meet it as an error
+// with no release that warned. Only the owner ships one that way.
+func arrivalFindings(table map[string]ruleRollout, release, base string, atCommit, atBase map[string]bool) []string {
+	var out []string
+	for _, rule := range slices.Sorted(maps.Keys(table)) {
+		if !atCommit[rule] || atBase[rule] {
+			continue
+		}
+		ro := table[rule]
+		switch {
+		case ro.GatesFrom == "":
+			out = append(out, fmt.Sprintf("%s: %s first ships the rule (%s does not carry it), but its row (introduced_in %s) grants no warning window, "+
+				"so it gates on arrival: key a grace row to %s, gating from %s (only the owner ships a rule that gates on arrival, --owner-override)",
+				rule, release, base, ro.IntroducedIn, release, nextMinor(release)))
+		case semver.Compare(ro.GatesFrom, release) <= 0:
+			out = append(out, fmt.Sprintf("%s: %s first ships the rule (%s does not carry it), but its row (introduced_in %s) gates from %s, "+
+				"so it gates on arrival: key the row to %s, gating from %s",
+				rule, release, base, ro.IntroducedIn, ro.GatesFrom, release, nextMinor(release)))
+		}
+	}
+	return out
+}
+
+// v1.34.0 as it was cut: base v1.33.0, the tagged commit's row for the
+// inventory rule keyed v1.33.0 (gating from v1.34.0). The cut names it; a row
+// keyed to the release cut passes, so does a rule the base already carried
+// whatever its row says, and a rule the commit does not carry is not judged.
+func TestArrivalFindings(t *testing.T) {
+	const inventory = "kubernetes-inventory-dead-declaration"
+	table := map[string]ruleRollout{
+		inventory:         {IntroducedIn: "v1.33.0", GatesFrom: "v1.34.0"},
+		"forge-runbook-x": {IntroducedIn: "v1.33.0", GatesFrom: "v1.34.0"},
+		"shipped-rule":    {IntroducedIn: "v0.1.40"},
+		"later-rule":      {IntroducedIn: "v1.35.0", GatesFrom: "v1.36.0"},
+	}
+	atCommit := map[string]bool{inventory: true, "forge-runbook-x": true, "shipped-rule": true}
+	atBase := map[string]bool{"forge-runbook-x": true, "shipped-rule": true}
+
+	got := arrivalFindings(table, "v1.34.0", "v1.33.0", atCommit, atBase)
+	if len(got) != 1 || !strings.HasPrefix(got[0], inventory+": v1.34.0 first ships the rule (v1.33.0 does not carry it), but its row (introduced_in v1.33.0) gates from v1.34.0") ||
+		!strings.Contains(got[0], "key the row to v1.34.0, gating from v1.35.0") {
+		t.Errorf("the v1.34.0 cut: got %q, want one finding naming %s", got, inventory)
+	}
+
+	table[inventory] = ruleRollout{IntroducedIn: "v1.34.0", GatesFrom: "v1.35.0"}
+	if got := arrivalFindings(table, "v1.34.0", "v1.33.0", atCommit, atBase); len(got) != 0 {
+		t.Errorf("a row warning through the release cut: got %q, want none", got)
+	}
+
+	table["new-shipped-rule"] = ruleRollout{IntroducedIn: "v1.34.0"}
+	atCommit["new-shipped-rule"] = true
+	if got := arrivalFindings(table, "v1.34.0", "v1.33.0", atCommit, atBase); len(got) != 1 || !strings.Contains(got[0], "new-shipped-rule: v1.34.0 first ships the rule") ||
+		!strings.Contains(got[0], "grants no warning window") {
+		t.Errorf("a new rule with no grace: got %q, want it named", got)
 	}
 }
 

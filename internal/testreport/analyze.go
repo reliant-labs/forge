@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/reliant-labs/forge/internal/testcapture"
 )
 
 // Status is the verdict of an [Analysis]. Four states, because collapsing
@@ -473,40 +475,10 @@ func findExemption(allow []Exemption, pkg string, ratio float64) (int, Exemption
 	return 0, Exemption{}, false
 }
 
-// matchPackage reports whether pattern names pkg (a Go import path).
-//
-// Three spellings are accepted because three are what people write: the full
-// import path (what `go test -json` prints), the tail fragment they think in
-// ("internal/threads"), and either with Go's own "/..." subtree suffix. The
-// tail form requires a "/" boundary, so "db" cannot match "…/internal/scaffolddb".
+// matchPackage reports whether pattern names pkg (a Go import path), in
+// the spellings testcapture.MatchPackage accepts: the full import path, a
+// "/"-bounded tail of it, or either with Go's "/..." subtree suffix. One
+// matcher, so ci.test.uncached and the skip allowances read a pattern alike.
 func matchPackage(pattern, pkg string) bool {
-	pattern = strings.TrimSuffix(strings.TrimSpace(pattern), "/")
-	pattern = strings.TrimPrefix(pattern, "./")
-	if pattern == "" {
-		return false
-	}
-	if base, ok := strings.CutSuffix(pattern, "/..."); ok {
-		return matchExact(base, pkg) || matchExact(base, trimLastSegments(pkg, base))
-	}
-	return matchExact(pattern, pkg)
-}
-
-// matchExact matches a full import path or a "/"-bounded tail of one.
-func matchExact(pattern, pkg string) bool {
-	return pkg == pattern || strings.HasSuffix(pkg, "/"+pattern)
-}
-
-// trimLastSegments walks pkg's prefixes so a "/..." pattern matches a package
-// nested under the named directory: pattern "internal/db" against package
-// "…/internal/db/migrations" tries "…/internal/db" and matches.
-func trimLastSegments(pkg, base string) string {
-	segs := strings.Count(base, "/") + 1
-	parts := strings.Split(pkg, "/")
-	for n := len(parts) - 1; n >= segs; n-- {
-		candidate := strings.Join(parts[:n], "/")
-		if matchExact(base, candidate) {
-			return candidate
-		}
-	}
-	return pkg
+	return testcapture.MatchPackage(pattern, pkg)
 }

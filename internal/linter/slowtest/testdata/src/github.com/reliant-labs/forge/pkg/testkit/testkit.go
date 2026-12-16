@@ -14,3 +14,7 @@ func Slow(t testing.TB, why string, opts ...SlowOption) { // want Slow:"marks sl
 		t.Skip(why)
 	}
 }
+
+func DeclareInputs(t testing.TB, globs ...string) {}
+
+func Uncached(t testing.TB, why string) {}

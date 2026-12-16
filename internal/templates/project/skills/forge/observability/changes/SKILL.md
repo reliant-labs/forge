@@ -19,6 +19,46 @@ variants, and an answer to "who gets it?" — its delivery mode:
 One change moves from preview to experiment to everyone without being
 recreated or re-instrumented.
 
+## Read experiment results: `forge obs experiments`
+
+**Asked how an A/B test is doing, which variant won, or whether to roll a
+change out? Run this first; do not hand-write SQL over `flag_evaluated`.**
+
+```bash
+forge obs experiments prod                              # every experiment run, running ones first
+forge obs experiments prod --experiment new-checkout    # one change: its open run, else its latest
+forge obs experiments prod --experiment new-checkout --run r_abc123 --json
+```
+
+Per variant it prints the units exposed (assigned), those whose goal window
+has closed, the conversions among them and the rate with its interval; per
+treatment the lift against the control (points and relative) with its
+interval, p-value, alpha and significance; the sample-ratio check; the verdict;
+and a `hint` (`roll_out`, `stop`, `no_difference`, `keep_running`, `wait`,
+`investigate`, `relaunch`; a run that ended short of its sample is `relaunch`,
+never `keep_running`). `--json` is `forge.obs.experiments/v1`.
+
+The numbers are the control plane's readout (`ChangesService/GetChangeReadout`),
+the one the console's Experiments screen draws, decided by
+`pkg/experimentstats`: Wilson intervals per arm, a Newcombe interval and a
+pooled two-proportion z-test per treatment (Bonferroni across treatments), and
+a chi-square sample-ratio check. Counts are intent-to-treat; a unit still
+inside its window is pending, never a non-converter. Never recompute them, and
+read them the way the readout says:
+
+- **Fixed horizon.** Decide once, at the planned sample (`min_sample_per_arm`),
+  not at the first significant look; below it the verdict is always
+  inconclusive (`keep_running`).
+- **`srm_failed` overrides everything.** The arms' sizes do not match the
+  split, so assignment or its recording is broken: no lift can be trusted.
+- **`conflicted` > 0** is a bug to find: units assigned two variants are in no
+  arm.
+
+`--since` (default 30d) omits runs that ended before it; running experiments
+are always listed. Every readout is a query: do not poll. A local env has no
+experiments (runs live in the control plane), and the readout needs `obs:read`,
+which every org member holds and a token must carry.
+
 **Status: released.** The evaluation SDK below ships, and so does the
 declaration (`changes.yaml` at the project root, shipped in every release, with
 generated typed accessors: `docs/changes.md`). On Reliant Cloud the platform

@@ -39,6 +39,9 @@ func DeclareCloudScopes(c ScopeDeclarer) {
 		procListSessions, procGetSession, procGetSessionTimeline,
 		procListDashboards, procGetDashboard,
 		procExportPGOProfile, procGetFlamegraph,
+		// ChangesService admits obs:read for its reads, and GetChangeReadout
+		// requires it (control-plane changes.proto, WHO MAY DO WHAT).
+		procListChanges, procGetChangeReadout,
 	)
 	c.DeclareScope("obs:triage", procUpdateIssueStatus, procAddIssueComment, procUpdateIssueComment, procDeleteIssueComment, procAssignIssue)
 	// Captured GenAI content is its own scope, never obs:read's: an exchange

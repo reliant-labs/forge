@@ -4583,10 +4583,17 @@ Change-failure rate and time to restore are computed from the release ledger and
 
 _Recorded · Reliant Cloud_
 
+**Use:** `forge obs dora prod` prints deployment frequency, lead time, change failure rate and time to restore, each with its definition; `--by week` adds the trend.
+
+**Why:** The CLI and the Releases dashboard's Delivery panel make the same control-plane read, so the two never disagree.
+
 **Evidence:**
 
 - `internal/dora` in the control-plane repo
 - `internal/handlers/delivery_insights` in the control-plane repo
+- command `forge obs dora`
+- source [`internal/obsbackend/dora.go`](../internal/obsbackend/dora.go)
+- skill `observability/dora` (`forge skill load observability/dora`)
 
 ---
 

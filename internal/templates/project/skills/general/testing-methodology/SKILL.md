@@ -185,7 +185,12 @@ use the right one:
   separate cache key and runs 2-10x slower. Never point the build cache at a
   private directory — a cold cache recompiles the world.
 - **Full gate, once before you finish (and in CI):** the whole suite with
-  `-race -count=1`, plus the tagged integration and e2e lanes.
+  `-race`, plus the tagged integration and e2e lanes. It can keep the cache
+  on too, once every test whose child process reads files declares them to
+  the test process (in a forge project: `testkit.Inputs` /
+  `testkit.DeclareInputs`) and every test that depends on outside state opts
+  out (`testkit.Uncached`); a gate that re-runs unchanged packages spends its
+  time proving what it already knows.
 - **Keep the fast tier fast.** A test that takes more than ~2s gets
   `if testing.Short() { t.Skip("<why>") }`, or has its slow side-effect
   bypassed under `-short`, and its slow path still runs in the full gate. Gate

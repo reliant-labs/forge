@@ -12,7 +12,7 @@ have applied them itself.
 database:
   migrations:
     dir: migrations # default db/migrations; `database.migrations_dir` is the shorthand
-    tool: goose # forge (default) | goose | atlas | flyway | dbmate | golang-migrate | custom
+    tool: goose # forge (default) | goose | atlas | flyway | dbmate | golang-migrate | prisma | drizzle | alembic | django | rails | knex | sequelize | custom
     # apply: [...]    # override the tool's default argv; required for custom
     # status: [...]
 ```

@@ -45,6 +45,9 @@ type AnyUnit struct {
 	Notes []string
 	// Hooks are commented forge.OnExternal hook examples for its binding.
 	Hooks []string
+	// Preset is a commented forge.platforms binding for its deploy tool, ""
+	// when forge has none.
+	Preset string
 }
 
 // RenderAnyScaffold lays out a --kind any project's files: forge.yaml,
@@ -137,6 +140,9 @@ func anyEnvMainK(spec AnySpec, env string) string {
 	for _, u := range spec.Units {
 		for _, h := range u.Hooks {
 			fmt.Fprintf(&b, "        # forge runs its deploy once you give it hooks, e.g. forge.OnExternal {%s}\n", h)
+		}
+		if u.Preset != "" {
+			fmt.Fprintf(&b, "        # or the preset for its tool: runtime = %s\n", u.Preset)
 		}
 		fmt.Fprintf(&b, "        wl.%s | {runtime = forge.OnExternal {}}\n", u.Ident)
 	}

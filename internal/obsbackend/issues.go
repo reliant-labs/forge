@@ -23,10 +23,16 @@ const (
 // IssueStatuses are the statuses a request may filter on, in lifecycle order.
 var IssueStatuses = []string{IssueNew, IssueUnresolved, IssueResolved, IssueRegressed, IssueIgnored}
 
-// Issue platforms.
+// Issue platforms. Server and browser are what both backends group; the
+// mobile ones are forge.ClientApp's, which the CLI labels an issue of a
+// declared app's service with (both backends group an app's records with the
+// server's: they carry no browser session).
 const (
-	PlatformServer  = "server"
-	PlatformBrowser = "browser"
+	PlatformServer      = "server"
+	PlatformBrowser     = "browser"
+	PlatformIOS         = "ios"
+	PlatformAndroid     = "android"
+	PlatformReactNative = "react-native"
 )
 
 // Issue list sorts are obsquery.IssueSortLast, IssueSortFirst and IssueSortEvents.
@@ -138,6 +144,11 @@ type ListIssuesRequest struct {
 	Statuses []string
 	// Platform is "", PlatformServer or PlatformBrowser.
 	Platform string
+	// ExcludeServices leaves these services' issues out. The local backend
+	// excludes them in its statement, before the Limit. The control plane has
+	// no such filter, so Cloud drops them from the page it answers: a page
+	// can come back short, or empty with a NextPageToken to read on from.
+	ExcludeServices []string
 	// Source lists the issues of this issue source; "" lists errors.
 	Source string
 	// Assignee keeps issues assigned to this user id, or "me" (the verified

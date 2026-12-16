@@ -1205,6 +1205,19 @@ func lintPipeline() []linterStep {
 			},
 		},
 
+		// 14b-bis. Quarantine — every ci/quarantine/ entry past its
+		// expires_at (quarantine-overdue, warn-first then gating), and every
+		// entry that names no owner (quarantine-unowned, a warning). A
+		// quarantined test's failures are forgiven, so an entry nobody acts
+		// on is a test nobody runs for real (lint_quarantine.go).
+		{
+			name:      quarantineLane,
+			gates:     true,
+			scope:     scopeByFile,
+			shouldRun: quarantineShouldRun,
+			collect:   collectQuarantineLane,
+		},
+
 		// 14c. Commit policy — generated code is committed; machine-local
 		// state (.forge-kcl/, a frontend's dev public/config.js) is not.
 		// ERROR-gated: an ignored generated file breaks every fresh clone

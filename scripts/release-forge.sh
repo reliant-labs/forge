@@ -390,32 +390,37 @@ fi
 #     NEXT_VERSION that merged after that commit misses the tag it names.
 # Either way the rule first ships a release later than its row says, with its
 # warning window already spent: it gates on arrival. So before anything is
-# tagged, TestReleaseCutCarriesItsRolloutRows judges the rows origin/<branch>
-# declares, with the tags step 2b fetched: every row naming this release must
-# be carried by $COMMIT, and every row naming an earlier one by its tag. The
-# owner may cut over a finding (--owner-override) and re-key the rows after.
-# FORGE_RELEASE_ROLLOUT_CHECK replaces the go test (the script's tests).
+# tagged, TestReleaseCutCarriesItsRolloutRows judges the rows, with the tags
+# step 2b fetched: every row naming this release must be carried by $COMMIT,
+# every row naming an earlier one by its tag, and (a final release) every
+# rule $COMMIT carries that the release before it ($CUT_BASE) does not must
+# warn through this one.
+#
+# It judges TWO tables. origin/<branch>'s, the rows main declares, so a row
+# keyed wrong on main is re-keyed before the release it names; and $COMMIT's
+# own, the rows this release ships, which its binary enforces. Judging only
+# main's let v1.34.0 gate kubernetes-inventory-dead-declaration on arrival:
+# #3636 had re-keyed main's row, but the tagged commit predated it and still
+# keyed the rule to v1.33.0. A commit with a rollout table and no test to
+# judge it with is refused. The owner may cut over a finding
+# (--owner-override) and re-key the rows after.
+# FORGE_RELEASE_ROLLOUT_CHECK replaces the go test (the script's tests); it
+# runs once per table, in that table's checkout.
 ROLLOUT_TEST="TestReleaseCutCarriesItsRolloutRows"
 ROLLOUT_LOG="$RELEASE_WORKTREE_PARENT/rollout-rows.log"
 ROLLOUT_TREE="$RELEASE_WORKTREE_PARENT/rollout-rows"
-rollout_rows_check() {
-  local rows_rev="origin/$BRANCH" rc=0
+CUT_BASE="$(git tag -l 'v*' --merged "$COMMIT" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
+# rollout_rows_judge DIR: the check in DIR, a checkout of the table judged,
+# its output appended to the log.
+rollout_rows_judge() {
   if [ -n "${FORGE_RELEASE_ROLLOUT_CHECK:-}" ]; then
-    FORGE_RELEASE_CUT="$VERSION" FORGE_RELEASE_CUT_COMMIT="$COMMIT" bash -c "$FORGE_RELEASE_ROLLOUT_CHECK" >"$ROLLOUT_LOG" 2>&1
+    (cd "$1" && FORGE_RELEASE_CUT="$VERSION" FORGE_RELEASE_CUT_COMMIT="$COMMIT" FORGE_RELEASE_CUT_BASE="$CUT_BASE" \
+      bash -c "$FORGE_RELEASE_ROLLOUT_CHECK") >>"$ROLLOUT_LOG" 2>&1
     return
   fi
-  if ! git cat-file -e "$rows_rev:internal/cli/lint/lint_rollout_table.go" 2>/dev/null; then
-    echo "no lint rollout table on $rows_rev: no row to judge" >"$ROLLOUT_LOG"
-    return 0
-  fi
-  if ! git grep -q "^func $ROLLOUT_TEST(" "$rows_rev" -- internal/cli/lint >/dev/null 2>&1; then
-    echo "$rows_rev has a lint rollout table but no $ROLLOUT_TEST to judge its rows with" >"$ROLLOUT_LOG"
-    return 1
-  fi
-  git worktree add -q --detach "$ROLLOUT_TREE" "$rows_rev" >"$ROLLOUT_LOG" 2>&1 || return 1
-  (cd "$ROLLOUT_TREE" && FORGE_RELEASE_CUT="$VERSION" FORGE_RELEASE_CUT_COMMIT="$COMMIT" \
+  local rc=0
+  (cd "$1" && FORGE_RELEASE_CUT="$VERSION" FORGE_RELEASE_CUT_COMMIT="$COMMIT" FORGE_RELEASE_CUT_BASE="$CUT_BASE" \
     go test -count=1 -run "^$ROLLOUT_TEST\$" -v ./internal/cli/lint/) >>"$ROLLOUT_LOG" 2>&1 || rc=$?
-  git worktree remove --force "$ROLLOUT_TREE" >/dev/null 2>&1 || true
   # A test that never ran (filtered out, skipped) proves nothing.
   if [ "$rc" = 0 ] && ! grep -q -- "--- PASS: $ROLLOUT_TEST " "$ROLLOUT_LOG"; then
     echo "$ROLLOUT_TEST did not run to a pass" >>"$ROLLOUT_LOG"
@@ -423,24 +428,55 @@ rollout_rows_check() {
   fi
   return "$rc"
 }
-echo "→ checking every lint rollout row on origin/$BRANCH names a release that carries its rule"
-if rollout_rows_check; then
-  echo "  every row this cut can judge names a release that carries its rule"
-else
+# rollout_rows_check REV LABEL: judge REV's table; the log holds this run alone.
+rollout_rows_check() {
+  local rev="$1" label="$2" rc=0
+  echo "judging $label ($rev)" >"$ROLLOUT_LOG"
+  if [ -z "${FORGE_RELEASE_ROLLOUT_CHECK:-}" ]; then
+    if ! git cat-file -e "$rev:internal/cli/lint/lint_rollout_table.go" 2>/dev/null; then
+      echo "no lint rollout table on $rev: no row to judge" >>"$ROLLOUT_LOG"
+      return 0
+    fi
+    if ! git grep -q "^func $ROLLOUT_TEST(" "$rev" -- internal/cli/lint >/dev/null 2>&1; then
+      echo "$rev has a lint rollout table but no $ROLLOUT_TEST to judge its rows with" >>"$ROLLOUT_LOG"
+      return 1
+    fi
+  fi
+  # $COMMIT is this run's own worktree (clean, step 3); any other rev gets a
+  # checkout of its own.
+  if [ "$(git rev-parse "$rev^{commit}")" = "$COMMIT" ] && [ "$(git rev-parse HEAD)" = "$COMMIT" ]; then
+    rollout_rows_judge "$REPO_ROOT" || rc=$?
+    return "$rc"
+  fi
+  git worktree add -q --detach "$ROLLOUT_TREE" "$rev" >>"$ROLLOUT_LOG" 2>&1 || return 1
+  rollout_rows_judge "$ROLLOUT_TREE" || rc=$?
+  git worktree remove --force "$ROLLOUT_TREE" >/dev/null 2>&1 || true
+  return "$rc"
+}
+# One table when origin/<branch> is the commit cut.
+ROLLOUT_SIDES=("$COMMIT:the rows $VERSION ships")
+[ "$(git rev-parse "origin/$BRANCH")" = "$COMMIT" ] || ROLLOUT_SIDES=("origin/$BRANCH:the rows origin/$BRANCH declares" "${ROLLOUT_SIDES[@]}")
+for rollout_side in "${ROLLOUT_SIDES[@]}"; do
+  rollout_rev="${rollout_side%%:*}" rollout_label="${rollout_side#*:}"
+  echo "→ checking $rollout_label: every lint rollout row names a release that carries its rule${CUT_BASE:+, and none gates a rule new since $CUT_BASE on arrival}"
+  if rollout_rows_check "$rollout_rev" "$rollout_label"; then
+    echo "  every row this cut can judge names a release that carries its rule"
+    continue
+  fi
   if grep -q -- "--- FAIL: $ROLLOUT_TEST " "$ROLLOUT_LOG" && grep -qE "lint_rollout_test\.go:[0-9]+: " "$ROLLOUT_LOG"; then
-    echo "error: the lint rollout rows name a release that does not carry their rule; cutting $VERSION at $(git rev-parse --short "$COMMIT") would ship them gated on arrival:" >&2
+    echo "error: $rollout_label name a release that does not carry their rule, or gate a rule on arrival; cutting $VERSION at $(git rev-parse --short "$COMMIT") would ship them gated on arrival:" >&2
     grep -E "lint_rollout_test\.go:[0-9]+: " "$ROLLOUT_LOG" | sed 's/^ *lint_rollout_test\.go:[0-9]*: /  /' >&2
   else
-    echo "error: cannot prove the lint rollout rows name a release that carries their rule; the end of $ROLLOUT_TEST's run:" >&2
+    echo "error: cannot prove $rollout_label name a release that carries their rule; the end of $ROLLOUT_TEST's run:" >&2
     tail -n 20 "$ROLLOUT_LOG" >&2
   fi
   if [ "$OWNER_OVERRIDE" = 1 ]; then
     echo "  continuing by the owner's --owner-override: re-key these rows to $NEXT_AFTER once this release's bookkeeping lands" >&2
   else
-    echo "hint: cut a commit that carries the rules (once its full CI is green, or --commit <sha>), or re-key the rows a tag never carried to $NEXT_FILE in a pull request first" >&2
+    echo "hint: cut a commit that carries the rules and their rows (once its full CI is green, or --commit <sha>), or re-key the rows to $NEXT_FILE in a pull request first" >&2
     exit 1
   fi
-fi
+done
 
 # ── 5. The version must not already be PUBLISHED at another commit ──
 # proxy.golang.org is IMMUTABLE. Once it has served a version, that content is

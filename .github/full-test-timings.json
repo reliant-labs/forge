@@ -41,7 +41,6 @@
   "github.com/reliant-labs/forge/internal/envutil": 2,
   "github.com/reliant-labs/forge/internal/exitcode": 2,
   "github.com/reliant-labs/forge/internal/flux": 2,
-  "github.com/reliant-labs/forge/internal/fmtguard": 68,
   "github.com/reliant-labs/forge/internal/forgecompat": 2,
   "github.com/reliant-labs/forge/internal/forgedelegate": 5,
   "github.com/reliant-labs/forge/internal/forgereach": 2,

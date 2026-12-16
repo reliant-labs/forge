@@ -52,6 +52,13 @@ func TestAnalyzer(t *testing.T) {
 	}
 }
 
+// The test-cache rule over its own fixture package.
+func TestCacheAnalyzer(t *testing.T) {
+	testkit.Slow(t, "loads the fixture packages through `go list` (analysistest)",
+		testkit.Inputs("internal/linter/slowtest/**"))
+	analysistest.Run(t, analysistest.TestData(), slowtest.CacheAnalyzer, "cache")
+}
+
 // normalize maps an empty declaration list to nil so the comparison is about
 // content.
 func normalize(m map[string][]slowtest.Declaration) map[string][]slowtest.Declaration {

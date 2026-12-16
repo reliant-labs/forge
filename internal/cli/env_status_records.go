@@ -64,6 +64,11 @@ type envStatusRecords struct {
 	// "unknown" are different claims. Never affects the verdict.
 	RollbackFloors          []release.Floor `json:"rollback_floors"`
 	RollbackFloorsSupported bool            `json:"rollback_floors_supported"`
+	// TelemetryExports is how each of a hosted env's telemetry exports is
+	// doing, from the control plane's export tier. Only for an env whose
+	// records come from a control plane, and only when there is something
+	// to say. Never affects the verdict. See env_status_telemetry_exports.go.
+	TelemetryExports *envStatusTelemetryExports `json:"telemetry_exports,omitempty"`
 	// Location is the store's address — a directory or an endpoint.
 	Location string `json:"location,omitempty"`
 	// Provenance is where the BOUND release's content came from, and how
@@ -394,6 +399,11 @@ func readHostedEnvRecords(ctx context.Context, env string, entities *KCLEntities
 	if !ok {
 		return envStatusRecords{}, fmt.Errorf("env %q selected a hosted ledger whose store is %T", env, ledger.Bindings)
 	}
+	return readHostedEnvRecordsFrom(ctx, hosted, env, entities, now)
+}
+
+// readHostedEnvRecordsFrom is readHostedEnvRecords over an opened store.
+func readHostedEnvRecordsFrom(ctx context.Context, hosted *hostedStore, env string, entities *KCLEntities, now time.Time) (envStatusRecords, error) {
 	out := envStatusRecords{
 		Source:   "control plane",
 		Location: hosted.endpoint,
@@ -418,6 +428,9 @@ func readHostedEnvRecords(ctx context.Context, env string, entities *KCLEntities
 			out.Provenance = provenanceOf(*row.CurrentPromotion, rel)
 		}
 		out.Convergence, out.ConvergenceDetail = convergenceOf(row)
+		if row.EnvironmentID != "" {
+			out.TelemetryExports = telemetryExportsOf(ctx, hosted.client, env, row.EnvironmentID, shapeTelemetryExportsOf(entities))
+		}
 		split, serr := unitSplitOf(entities)
 		if serr != nil {
 			out.TreesDetail = "the env's delivery-unit split could not be read: " + serr.Error()
@@ -585,6 +598,7 @@ func writeEnvStatusRecords(w io.Writer, r envStatusRecords) {
 	}
 	fmt.Fprintf(w, ")\n")
 	printStatusFloors(w, r.RollbackFloors, r.RollbackFloorsSupported)
+	writeStatusTelemetryExports(w, r.TelemetryExports)
 	if r.Detail != "" {
 		// Stated as a read failure, never as an empty result — the
 		// empty-versus-unknown rule from the file header. The reader

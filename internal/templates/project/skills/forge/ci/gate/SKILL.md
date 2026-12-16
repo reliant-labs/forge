@@ -156,21 +156,10 @@ lines; under GitHub Actions each check's whole output in its own `::group::`.
 ## Verdict cache: `PASS (cached <sha>)`
 
 On a **committed** tree, a check that already PASSED on this exact tree is not
-run again; its row reads `PASS (cached 1a2b3c4)`. The key is the tree hash
-(`HEAD^{tree}`), the check's command, dir, env and pinned tools, the forge
-binary, forge's tool pins, the Go toolchain (and node, with frontends) and the
-Go build env (`GOFLAGS`, `GOOS`…). Inputs outside the tree that the build reads
-anyway — a `go.mod` `replace` or `go.work` `use` of a sibling checkout, a
-frontend's `file:` dependency — must themselves be clean git trees, whose hash
-joins the key; otherwise the cache is off for the run.
-
-- Shared across every worktree of the repository (keyed by its git dir), under
-  the user cache dir (`FORGE_CI_CACHE_DIR` moves it). Only PASS is stored, and
-  only when the run ends on the tree it started on.
-- A **dirty tree turns it off**, and the gate says so in one line.
-- `CI_NO_CACHE=1` or `--no-cache` runs everything.
-- Never cached: `vuln-go` / `vuln-npm` (advisories change daily), `deps-<fe>`,
-  and any extra with `cache: false` (network, sibling checkouts, clocks).
+run again; its row reads `PASS (cached 1a2b3c4)`. A dirty tree turns it off, and
+`CI_NO_CACHE=1` or `--no-cache` runs everything. The key, what is never cached,
+and **shared verdicts** reused from another machine (`--shared-verdicts`,
+`PASS (shared <sha> @<host>)`): `ci/gate/shared`.
 
 ## Unit tests on a branch: affected mode
 
@@ -195,18 +184,15 @@ the same base as affected mode), and records the run as lane `flake-gate`.
 A test that fails one run in three is reported, and it **blocks only when the
 project opts in** with `lint.rules: {flake-check: error}` in forge.yaml; for
 everyone else the row passes with a warning. A branch that changed no test
-passes it. Quarantined tests (`forge test quarantine`) stay skipped through the
-lanes' `-skip "$(forge test quarantine skip-regex go)"`.
+passes it.
 
-For the tests that already exist, `forge test flakes confirm` reruns a red
-run's failures once and `forge test flakes --issues` files one
-`flake:suspected` issue per test that passed on the rerun (a later flake
-comments on it, reopening it if closed). Run from CI, the local record is
-empty, so add `--stale-after 7d` to a scheduled job on the default branch:
-it closes each open issue forge filed whose test no longer exists in the
-checkout, or whose newest evidence (the issue's creation, or forge's newest
-"Failed then passed on retry again" comment) is older than the age, with a
-comment saying why. `--dry-run` prints what it would close.
+## Quarantined tests run, are recorded, and do not fail the lane
+
+A test in `ci/quarantine/go/` still runs; `forge test capture` exits 0 when
+every failure was a quarantined test's, printing `QUARANTINED FAIL …` for
+each, and the row reads `PASS (1 quarantined failure)` (`quarantined_failures`
+in `--json`). Entries carry an owner and expire; `forge lint` reports overdue
+ones. Detail: `ci/gate/quarantine`.
 
 ## Selecting and recording
 
@@ -222,6 +208,14 @@ comment saying why. `--dry-run` prints what it would close.
 
 The summary ends with `head: <sha>` (`+ uncommitted changes` when dirty), so a
 pasted table names the commit it judged.
+
+## Test results: every gate run uploads them
+
+The test rows record into one run the gate begins, and the gate uploads it to
+the project's control plane as `forge test report --upload` does: in CI by
+default, anywhere with `--upload-tests`, marked with `--tests-event`. One line
+after the table and `tests_upload` in `--json` say what went up; it never fails
+the gate unless `--upload-tests=required` (exit 4). In full: `ci/gate/uploads`.
 
 ## Tiers: the gate as one CI event runs it
 
@@ -279,12 +273,14 @@ stable; new fields may be added.
 }
 ```
 
-- `status`: `pass` (ran, or `cached` with `cached_at`), `fail`, `skip` (could
+- `status`: `pass` (ran, or `cached` with `cached_at`, `cached_from` local or
+  shared, and for shared the `cached_host`), `fail`, `skip` (could
   not run: a skip is not a pass), `waived` (`CI_SKIP`), `deferred` (the tier
   leaves it to another), `na` (nothing to look at). `blocking` is true for
   `fail` and `skip`: the rows that make the gate red.
 - `queued_ms` is how long the check, its dependencies done, waited for a heavy
   slot or the job cap; `duration_ms` is how long it ran.
+- `tests_upload`: the test runs' upload (`ci/gate/uploads`).
 - `findings` (always a list) are read from a failed check's whole log: go test
   failures, plain or `-json` (the test's log line, placed in its package; a test
   with no log line is a finding on the package directory with `line: 0`),

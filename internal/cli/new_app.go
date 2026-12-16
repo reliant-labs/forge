@@ -88,7 +88,7 @@ func runNewApp(in newAppInput) error {
 		}
 		fmt.Printf("\n----- .gitignore (appended in a \"# --- forge ---\" block, only the lines it lacks) -----\n%s", generator.AppGitignore)
 		fmt.Println()
-		printAppNextSteps(det, false)
+		printAppNextSteps(det, kindWriteCommand("app", name, targetPath, string(harness), nil, in.force, in.claimable))
 		return nil
 	}
 
@@ -111,7 +111,7 @@ func runNewApp(in newAppInput) error {
 	for _, line := range inPlaceMergeSummary(merged) {
 		fmt.Println(line)
 	}
-	printAppNextSteps(det, true)
+	printAppNextSteps(det, "")
 	return nil
 }
 
@@ -140,9 +140,9 @@ func printAppDetection(det *appDetection) {
 }
 
 // printAppNextSteps prints appNextSteps.
-func printAppNextSteps(det *appDetection, written bool) {
+func printAppNextSteps(det *appDetection, writeCmd string) {
 	fmt.Println()
-	for _, line := range appNextSteps(det, written) {
+	for _, line := range appNextSteps(det, writeCmd) {
 		fmt.Println(line)
 	}
 }
@@ -150,12 +150,12 @@ func printAppNextSteps(det *appDetection, written bool) {
 // appNextSteps is what to do with an app --kind app just adopted (or
 // would): review, prove the image builds, run it, ship it. Every forge
 // command in it resolves in the command tree (TestAppNextStepsArePasteable).
-func appNextSteps(det *appDetection, written bool) []string {
+func appNextSteps(det *appDetection, writeCmd string) []string {
 	cli := Name()
 	lines := []string{"Next steps:"}
 	step := func(cmd, why string) { lines = append(lines, "  "+cmd, "      ↳ "+why) }
-	if !written {
-		step(cli+" project new --in-place --kind app", "write these files")
+	if writeCmd != "" {
+		step(writeCmd, "write these files")
 	}
 	lines = append(lines, "  review deploy/kcl/workloads.k and deploy/kcl/<env>/main.k: every `# check:` line is a guess")
 	if len(det.dockerignoreMissing) > 0 {

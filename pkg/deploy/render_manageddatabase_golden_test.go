@@ -78,6 +78,47 @@ func TestGoldenManagedDatabase(t *testing.T) {
 	}
 }
 
+// TestGoldenManagedDatabaseRestore pins a copy restored under a new name to a
+// point in time: "orders-pit" restored from "orders". Its recovery bootstrap
+// names the SOURCE's database and owner (orders, orders_app), which is what
+// the credential CNPG publishes as orders-pit-app carries.
+// Regenerate with: go test ./pkg/deploy -run TestGoldenManagedDatabaseRestore -update
+func TestGoldenManagedDatabaseRestore(t *testing.T) {
+	backedUp := goldenCtx
+	backedUp.DatabaseBackup = &DatabaseBackup{Bucket: "gs://forge-db-backups/org-demo/prod", RetentionPolicy: "7d"}
+	spec := v1alpha1.ManagedDatabaseSpec{Restore: &v1alpha1.DatabaseRestore{
+		SourceDatabase: "orders",
+		PointInTime:    "2026-12-15T16:33:30Z",
+	}}
+	objs, err := RenderManagedDatabase("orders-pit", spec, backedUp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	for _, o := range objs {
+		b, err := yaml.Marshal(o.Object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf.WriteString("---\n")
+		buf.Write(b)
+	}
+	path := filepath.Join("testdata", "managed_database_restore.golden.yaml")
+	if *updateGolden {
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (regenerate with -update)", err)
+	}
+	if !bytes.Equal(want, buf.Bytes()) {
+		t.Errorf("%s differs from the render (-update to accept):\n--- got\n%s", path, buf.String())
+	}
+}
+
 // TestGoldenManagedDatabaseSynchronous pins the Cluster of a database that
 // declares synchronous replication, on the cluster path's Context (no
 // placement): spec.postgresql.synchronous is the only difference from

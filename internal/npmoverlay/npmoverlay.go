@@ -500,11 +500,14 @@ func mergePackument(upstream []byte, lp *localPackage, base string) ([]byte, err
 	tags["latest"] = lp.version
 	doc["dist-tags"] = tags
 	// A stale `time` map is harmless, but `modified` is what npm's cache
-	// revalidation reads; say the document changed now.
+	// revalidation reads; say the document changed now. The local version
+	// carries no date: npm's `before` cutoff (npm_config_before, which an
+	// install sets to dodge a public release minutes old) skips a version
+	// dated after it but never an undated one, and the checkout under test
+	// is never what the cutoff is for.
 	if t != nil {
-		now := time.Now().UTC().Format(time.RFC3339)
-		t[lp.version] = now
-		t["modified"] = now
+		delete(t, lp.version)
+		t["modified"] = time.Now().UTC().Format(time.RFC3339)
 	}
 	return json.Marshal(doc)
 }

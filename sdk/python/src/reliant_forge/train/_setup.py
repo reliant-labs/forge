@@ -166,30 +166,40 @@ def emit_log(
     logger, event_name: Optional[str], body: Any, attributes: Dict[str, Any], severity: Any = None
 ) -> None:
     """Emit one log record named ``event_name`` (None: unnamed) at
-    ``severity`` (default INFO). Older OpenTelemetry APIs have no event name
-    field; there the name rides as attribute ``event.name``."""
+    ``severity`` (default INFO). Older OpenTelemetry APIs (before 1.35, as in
+    Ray's images) have no event name field; there the name rides as attribute
+    ``event.name``, on an SDK record (``_legacy_record``)."""
     global _EVENT_NAME_SUPPORTED
     from opentelemetry._logs import LogRecord, SeverityNumber
 
     text = None if severity is None else severity.name.rstrip("0123456789")  # ERROR, WARN, ...
     if severity is None:
         severity = SeverityNumber.INFO
-    if event_name is None:
-        logger.emit(LogRecord(body=body, attributes=attributes, severity_number=severity, severity_text=text))
-        return
-    if _EVENT_NAME_SUPPORTED is not False:
-        try:
-            rec = LogRecord(
-                body=body, attributes=attributes, event_name=event_name, severity_number=severity, severity_text=text
-            )
-            _EVENT_NAME_SUPPORTED = True
-            logger.emit(rec)
-            return
-        except TypeError:
-            _EVENT_NAME_SUPPORTED = False
-    from opentelemetry.sdk._logs import LogRecord as SDKLogRecord  # pragma: no cover - old APIs
+    if _EVENT_NAME_SUPPORTED is None:
+        import inspect
 
-    attrs = dict(attributes, **{"event.name": event_name})  # pragma: no cover
-    logger.emit(  # pragma: no cover
-        SDKLogRecord(body=body, attributes=attrs, severity_number=severity, severity_text=text)
+        try:
+            _EVENT_NAME_SUPPORTED = "event_name" in inspect.signature(LogRecord.__init__).parameters
+        except (TypeError, ValueError):  # pragma: no cover
+            _EVENT_NAME_SUPPORTED = False
+    if _EVENT_NAME_SUPPORTED:
+        kw = {} if event_name is None else {"event_name": event_name}
+        logger.emit(LogRecord(body=body, attributes=attributes, severity_number=severity, severity_text=text, **kw))
+        return
+    attrs = dict(attributes) if event_name is None else dict(attributes, **{"event.name": event_name})
+    logger.emit(_legacy_record(logger, body=body, attributes=attrs, severity_number=severity, severity_text=text))
+
+
+def _legacy_record(logger, **kw: Any) -> Any:
+    """An SDK log record for OpenTelemetry before 1.35, whose Logger.emit
+    passes a record through as given: it carries the trace context (left
+    unset, the OTLP exporter fails on the span id) and the logger's resource
+    (left unset, the record ships on an empty resource, without the run)."""
+    from opentelemetry import trace as _trace
+    from opentelemetry.sdk._logs import LogRecord as SDKLogRecord
+
+    ctx = _trace.get_current_span().get_span_context()
+    resource = getattr(logger, "resource", None) or getattr(logger, "_resource", None)
+    return SDKLogRecord(
+        trace_id=ctx.trace_id, span_id=ctx.span_id, trace_flags=ctx.trace_flags, resource=resource, **kw
     )

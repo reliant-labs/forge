@@ -51,6 +51,11 @@ package testkit
 // The globs are read from SOURCE, not from a test run: forge's slowtest
 // analyzer extracts the literal arguments of Inputs, which is why it requires
 // them to be string literals.
+//
+// In the full tier Slow also opens what the globs match (inputs.go), so Go's
+// test cache keys the package's result on the files the test's child
+// processes read: a full-tier `go test` without -count=1 re-runs the test
+// when one of them changes and replays it when none did.
 
 import (
 	"errors"
@@ -75,6 +80,11 @@ type slowConfig struct {
 // --slow-tests` reports a non-literal argument. Slow validates them on every
 // run — including -short runs, where it then skips — so a malformed glob
 // fails in the fast tier rather than going unread.
+//
+// When the test runs (the full tier), Slow opens every file the globs match
+// and lists every directory they walk, from the module root (the nearest
+// go.mod above the test's working directory), so Go's test cache keys the
+// package's result on them. A glob matching nothing is not an error.
 func Inputs(globs ...string) SlowOption {
 	return func(c *slowConfig) { c.inputs = append(c.inputs, globs...) }
 }
@@ -100,6 +110,7 @@ func Slow(t testing.TB, why string, opts ...SlowOption) {
 	for _, glob := range cfg.inputs {
 		if err := validateInputGlob(glob); err != nil {
 			t.Fatalf("testkit.Inputs(%q): %v", glob, err)
+			return
 		}
 	}
 	if testing.Short() {
@@ -108,6 +119,7 @@ func Slow(t testing.TB, why string, opts ...SlowOption) {
 	if integrationLane {
 		t.Skip("slow test, skipped in the integration lane: " + why + "; an untagged test, it runs in the full tier (go test without -short, task test)")
 	}
+	openInputs(t, "testkit.Inputs", cfg.inputs)
 }
 
 // SlowSkipped reports whether [Slow] skips every test of this binary: under

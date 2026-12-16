@@ -3,8 +3,8 @@ package migrationlint
 // WHICH RULES APPLY UNDER WHICH MIGRATION TOOL.
 //
 // A project may keep its own migration tool (forge.yaml
-// `database.migrations.tool`: goose, atlas, flyway, dbmate, golang-migrate or
-// custom). The SQL-text rules — a destructive statement, an unsafe NOT NULL, a
+// `database.migrations.tool`: goose, atlas, flyway, dbmate, golang-migrate,
+// prisma, drizzle, alembic, django, rails, knex, sequelize or custom). The SQL-text rules — a destructive statement, an unsafe NOT NULL, a
 // volatile default — read SQL and hold for any tool's .sql files. Others
 // encode facts of forge's migrator: its file naming and version order, its
 // forward-only policy, its one-transaction-per-file execution, its baseline
@@ -131,10 +131,24 @@ func ruleSkipsFor(tool string) []RuleSkip {
 	return out
 }
 
+// nonSQLTools write their migrations in a programming language (Python,
+// Ruby, JavaScript): there is no SQL text to read, so the SQL-text rules
+// cannot run over them, and the result says so rather than passing.
+var nonSQLTools = map[string]string{
+	config.MigrationToolAlembic:   "Python",
+	config.MigrationToolDjango:    "Python",
+	config.MigrationToolRails:     "Ruby",
+	config.MigrationToolKnex:      "JavaScript",
+	config.MigrationToolSequelize: "JavaScript",
+}
+
 // toolMigrationFiles are the files of dir that tool applies, the ones the
 // SQL-text rules read. A non-SQL migration (a goose .go one, an atlas.sum) is
-// not SQL to lint.
+// not SQL to lint, and a tool that writes no SQL (nonSQLTools) has none.
 func toolMigrationFiles(dir, tool string) ([]string, error) {
+	if _, ok := nonSQLTools[tool]; ok {
+		return nil, nil
+	}
 	var files []string
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -159,6 +173,12 @@ func toolMigrationFiles(dir, tool string) ([]string, error) {
 			// Versioned (V…__) and repeatable (R__…) scripts are applied; an
 			// undo script (U…__) is the tool's rollback.
 			if !(strings.HasPrefix(name, "V") || strings.HasPrefix(name, "R__")) {
+				return nil
+			}
+		case config.MigrationToolPrisma:
+			// Each migration is <timestamp>_<name>/migration.sql; nothing
+			// else in the directory is applied.
+			if name != "migration.sql" {
 				return nil
 			}
 		}
@@ -251,6 +271,10 @@ func lintForeignToolDir(dir string, cfg RuleConfig) (Result, error) {
 		return Result{}, err
 	}
 	skips := ruleSkipsFor(cfg.Tool)
+	if lang, ok := nonSQLTools[cfg.Tool]; ok {
+		return Result{Dir: dir, Tool: cfg.Tool, RuleSkips: skips,
+			Skipped: fmt.Sprintf("%s migrations are %s, not SQL, so the SQL-text rules cannot read them (tool: %s)", cfg.Tool, lang, cfg.Tool)}, nil
+	}
 	if len(files) == 0 {
 		return Result{Dir: dir, Tool: cfg.Tool, RuleSkips: skips,
 			Skipped: fmt.Sprintf("%s holds no SQL migration %s applies (tool: %s)", dir, cfg.Tool, cfg.Tool)}, nil

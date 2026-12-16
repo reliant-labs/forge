@@ -40,7 +40,7 @@ telemetry, deployed to Reliant Cloud or to infrastructure you run.
 | Vercel, Netlify | a typed backend, Postgres, migrations, auth, telemetry, alerts and release gates in the same project | a frontend-first workflow built around Next.js |
 | Supabase | your own typed API generated from proto, per-endpoint telemetry, safety-checked migrations and release gates | queries straight from the browser under row-level security, realtime channels |
 | Upstash, Redis Cloud, ElastiCache | a Valkey per env declared beside the app (the dev one, your cluster's, or Reliant Cloud's, rolling out) under the same `REDIS_URL`, watched and alerted on by default | backups, replicas and failover for the store |
-| Render, Fly.io, Railway | codegen, telemetry, alerts, release health checks and build-once promotion that come with the project | hosted cron jobs everywhere today (Reliant switches them on per env) |
+| Render, Fly.io, Railway | codegen, telemetry, alerts, release health checks and build-once promotion that come with the project | regions outside us-central1 today (other regions and clouds are set up on request), and a server-rendered frontend hosted beside the API |
 | Keep Supabase, Vercel, Firebase, Fly.io or your own cluster | issues, alerts and an `obs check` verdict per release over OpenTelemetry, and a deploy record from the pipeline you already run, with nothing moved | everything they already do for you: you keep it |
 
 ## Keep your platform, add forge on top

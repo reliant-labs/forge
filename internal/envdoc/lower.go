@@ -67,6 +67,9 @@ func Lower(doc map[string]any, opts Options) error {
 	if err := lowerGenAIContent(doc); err != nil {
 		return err
 	}
+	if err := lowerObservabilityRead(doc); err != nil {
+		return err
+	}
 	if err := checkAnalyticsMode(doc); err != nil {
 		return err
 	}
@@ -276,6 +279,125 @@ func lowerGenAIContent(doc map[string]any) error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// lowerObservabilityRead fills a declared observability.read with
+// kcl/schema.k PrometheusRead's defaults and holds it to the schema's and the
+// Bundle's checks, which a document never runs through, then derives
+// fail_on_explicit when the document does not state it: the document's
+// release_health.fail_on whenever it declares one.
+func lowerObservabilityRead(doc map[string]any) error {
+	o, _ := doc["observability"].(map[string]any)
+	r, ok := o["read"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	p, _ := r["prometheus"].(map[string]any)
+	if p == nil {
+		return errors.New("observability.read declares no source: set read.prometheus.url")
+	}
+	if o["enabled"] != true {
+		return errors.New("observability.read requires enabled observability")
+	}
+	if d, _ := o["destination"].(map[string]any); d != nil && d["token_from_control_plane"] == true {
+		return errors.New("observability.read is declared beside destination.token_from_control_plane: this env's telemetry is stored by the control plane, which is its read path")
+	}
+	workloads, _ := doc["workloads"].([]any)
+	for _, raw := range workloads {
+		if w, _ := raw.(map[string]any); runtimeType(w) == "hosted" {
+			return fmt.Errorf("observability.read is declared, but workload %v runs on the hosted runtime, whose telemetry the control plane stores and reads", w["name"])
+		}
+	}
+	labels, _ := p["labels"].(map[string]any)
+	if labels == nil {
+		labels = map[string]any{}
+		p["labels"] = labels
+	}
+	setDefault(labels, "service", "service_name")
+	setDefault(labels, "version", "service_version")
+	setDefault(p, "judge_by", "version")
+	var problems []string
+	u, _ := p["url"].(string)
+	if !readURLRE.MatchString(u) {
+		problems = append(problems, "observability.read.prometheus.url must be a URL like https://host[:port][/path], with no user info, query or trailing slash")
+	} else if !strings.HasPrefix(u, "https://") && !slices.Contains([]string{"localhost", "127.0.0.1", "[::1]"}, readURLHost(u)) {
+		problems = append(problems, "observability.read.prometheus.url is plain http: use https://, or a loopback host (a kubectl port-forward)")
+	}
+	if v, ok := p["tenant"].(string); ok && !readTenantRE.MatchString(v) {
+		problems = append(problems, "observability.read.prometheus.tenant must be 1..150 of letters, digits and !._*'()-")
+	}
+	svc, _ := labels["service"].(string)
+	ver, _ := labels["version"].(string)
+	if !promLabelRE.MatchString(svc) || !promLabelRE.MatchString(ver) || svc == ver {
+		problems = append(problems, "observability.read.prometheus.labels.service and .version must be two different Prometheus label names")
+	}
+	sel, _ := p["selector"].(map[string]any)
+	for k, v := range sel {
+		if s, _ := v.(string); !promLabelRE.MatchString(k) || strings.HasPrefix(k, "__") || s == "" || k == ver {
+			problems = append(problems, fmt.Sprintf("observability.read.prometheus.selector[%q] must be a Prometheus label name other than the version label, with a non-empty value", k))
+		}
+	}
+	if jb, _ := p["judge_by"].(string); jb != "version" && jb != "time" {
+		problems = append(problems, `observability.read.prometheus.judge_by must be "version" or "time"`)
+	}
+	if v, ok := p["token_env"]; ok {
+		if s, _ := v.(string); !envVarRE.MatchString(s) {
+			problems = append(problems, "observability.read.prometheus.token_env must be an environment variable name")
+		}
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return errors.New(strings.Join(problems, "; "))
+	}
+	if _, set := r["fail_on_explicit"]; !set {
+		// A document says what it declares: a release_health.fail_on it
+		// carries is named explicitly, whatever its codes, even the default
+		// list (which KCL cannot tell from the default; render.k).
+		explicit := []any{}
+		if h, _ := doc["release_health"].(map[string]any); h != nil {
+			if list, ok := h["fail_on"].([]any); ok {
+				var codes []string
+				for _, c := range list {
+					if s, ok := c.(string); ok {
+						codes = append(codes, s)
+					}
+				}
+				sort.Strings(codes)
+				for _, c := range slices.Compact(codes) {
+					explicit = append(explicit, c)
+				}
+			}
+		}
+		r["fail_on_explicit"] = explicit
+	}
+	return nil
+}
+
+var (
+	// readURLRE is kcl/schema.k _LLM_URL_PATTERN, which PrometheusRead.url
+	// is checked against.
+	readURLRE    = regexp.MustCompile(`^https?://([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?(/[^?#@]*[^/?#@])?$`)
+	readTenantRE = regexp.MustCompile(`^[A-Za-z0-9!._*'()-]{1,150}$`)
+	promLabelRE  = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+	envVarRE     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// readURLHost is kcl/schema.k _llm_url_host: the host of a URL readURLRE
+// accepts, lowercased, an IPv6 literal with its brackets.
+func readURLHost(u string) string {
+	rest := u[strings.Index(u, "://")+3:]
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	if strings.HasPrefix(rest, "[") {
+		if i := strings.IndexByte(rest, ']'); i >= 0 {
+			return strings.ToLower(rest[:i+1])
+		}
+	}
+	if i := strings.IndexByte(rest, ':'); i >= 0 {
+		rest = rest[:i]
+	}
+	return strings.ToLower(rest)
 }
 
 // checkAnalyticsMode holds a declared observability.analytics.mode and

@@ -19,19 +19,22 @@
 # THE TEST STAGE. Each lane is the command main's CI runs, with its flags:
 #
 #   unit-1..unit-2
-#              the unit set (scripts/ci-test-packages.sh unit), -race, full mode,
+#              the unit set (scripts/ci-test-packages.sh unit), full mode,
 #              in ci.yml `test`'s shards: scripts/ci-test-full-shard.sh unit I 2
 #              (the KCL render tests of internal/templates and internal/codegen
 #              run here, in full mode, so scripts/ci-render-tests.sh, the merge
 #              tier's subset of them, would only run them twice)
 #   cli-1..cli-4
-#              internal/cli, -race, in ci.yml `test-cli`'s shards:
+#              internal/cli, in ci.yml `test-cli`'s shards:
 #              scripts/ci-test-full-shard.sh cli I 4. One unsharded run of it
 #              outlasted a 45-minute timeout on one machine; each shard is a
 #              lane of its own, so a red names its shard
 #   Both with the script's per-test-binary timeout (30m), GO_TEST_VET=-vet=off
 #   and GOFLAGS=-trimpath, as ci.yml runs them (the lint stage runs go vet). unit_shards and cli_shards
 #   below are ci.yml's matrix sizes (internal/ciguard holds them equal).
+#   No -race: it runs nightly (nightly.yml's `race` job; the shard script's
+#   header says why). The cli shards build their test binary in turn
+#   (CI_TEST_BUILD_LOCK), so one compiles it and three link it from the cache.
 #   guards     go test -p 1 -count=1 over the guards, no -race (ci.yml
 #              `test-short-warm`'s guards step; it says why not -race)
 #   e2e        the whole -tags e2e corpus, TestE2E* (task test:e2e, e2e-suite.yml
@@ -160,7 +163,7 @@ ci_goflags=-trimpath
 # runs, and cli-3 and cli-4 crossed 30m (1805s) at load ~270 without hanging.
 shard_timeout=60m
 # shard LANE I N: shard I (0-based) of N of LANE, as ci.yml's matrix runs it.
-shard() { GOFLAGS=$ci_goflags CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
+shard() { GOFLAGS=$ci_goflags CI_TEST_BUILD_LOCK="$logs/$1-build.lock" CI_TEST_TIMEOUT=$shard_timeout CI_TEST_JSON="$logs/$1-$(($2 + 1)).json" GO_TEST_VET=-vet=off scripts/ci-test-full-shard.sh "$1" "$2" "$3"; }
 guards() { mapfile -t p < <(pkgs guards) && ((${#p[@]})) && go test -p 1 -count=1 -timeout 30m "${p[@]}"; }
 # The e2e lane's hang detector. The whole corpus runs in one process here
 # (Actions splits it across e2e-suite.yml's shards) beside every other lane,
@@ -316,7 +319,7 @@ run_lane() {
     cli-[1-9]*) PATH=$cli_path shard cli $((${1#cli-} - 1)) "$cli_shards" ;;
     guards) PATH=$cli_path guards ;;
     integration|integration-storage|integration-clickhouse) bash scripts/ci-test-integration.sh "$1" ;;
-    coverage) COVERAGE_LANES="unit-race:$unit_shards cli-race:$cli_shards integration-storage:1 integration-clickhouse:1 integration:1" scripts/ci-coverage-floor.sh "$logs/runs" .github/coverage-floor ;;
+    coverage) COVERAGE_LANES="unit-full:$unit_shards cli-full:$cli_shards integration-storage:1 integration-clickhouse:1 integration:1" scripts/ci-coverage-floor.sh "$logs/runs" .github/coverage-floor ;;
     e2e) FORGE_E2E_REQUIRE_TOOLS=1 e2e ;;
     *) "$1" ;;
   esac

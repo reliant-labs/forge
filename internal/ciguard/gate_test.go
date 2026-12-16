@@ -121,7 +121,7 @@ func prepareGate(t *testing.T, root string) {
 	fixtureFile(t, root, "bin/go", gateGoStub)
 	fixtureFile(t, root, "scripts/ci-test-integration.sh", "#!/usr/bin/env bash\nexec go test ./fixture/$1\n")
 	fixtureFile(t, root, "scripts/ci-coverage-floor.sh", `#!/usr/bin/env bash
-[[ $COVERAGE_LANES == 'unit-race:2 cli-race:4 integration-storage:1 integration-clickhouse:1 integration:1' ]] || exit 99
+[[ $COVERAGE_LANES == 'unit-full:2 cli-full:4 integration-storage:1 integration-clickhouse:1 integration:1' ]] || exit 99
 [[ $1 == "$FIXTURE_ROOT"/logs/forge-gate.*/runs && $2 == .github/coverage-floor ]] || exit 99
 echo judged >>"$FIXTURE_ROOT/coverage.calls"
 exit ${COVERAGE_RESULT:-0}

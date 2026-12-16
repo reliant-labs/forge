@@ -25,10 +25,11 @@ var (
 //     same two ci.yml's test-short matrix runs. So a flag change there
 //     reaches both, and the replayed results are keyed the same way.
 //   - it never adds -race or -count=1 itself: the pre-merge tier reuses Go's
-//     test cache, and -race runs on main (the owner's rule for every repo's
-//     pre-merge gate). The one -count=1 is removalguard's full-mode run, by
-//     ci.yml's own command: the guard lists files with git, so a replay
-//     could miss a file the change added.
+//     test cache, and -race runs nightly on main (lead, 2026-12-16, the
+//     owner's 80/20 test-diet order: nightly.yml's race job). The one
+//     -count=1 is removalguard's full-mode run, by ci.yml's own command: the
+//     guard lists files with git, so a replay could miss a file the change
+//     added.
 //   - it runs the checks job's steps, by the same commands.
 func TestLocalPremergeGateMirrorsThePullRequestTier(t *testing.T) {
 	script := readText(t, premergeScript)
@@ -87,7 +88,7 @@ func TestLocalPremergeGateMirrorsThePullRequestTier(t *testing.T) {
 		}
 		for _, banned := range []string{"-race", "-count=1"} {
 			if strings.Contains(code, banned) {
-				t.Errorf("%s runs %s (%q): the pre-merge tier reuses the test cache and leaves -race to main", premergeScript, banned, code)
+				t.Errorf("%s runs %s (%q): the pre-merge tier reuses the test cache and leaves -race to the nightly lane", premergeScript, banned, code)
 			}
 		}
 		if strings.Contains(code, "ci-changed-tests.sh") && strings.Contains(code, " full") {

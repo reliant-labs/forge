@@ -63,7 +63,7 @@ func TestRenderTestsRunInTheMergeTier(t *testing.T) {
 		}
 		for _, banned := range []string{"-short", "-race"} {
 			if strings.Contains(code, banned) {
-				t.Errorf("%s runs %s (%q): the render tests are full mode, and -race is main's", renderTestsScript, banned, code)
+				t.Errorf("%s runs %s (%q): the render tests are full mode, and -race is the nightly lane's", renderTestsScript, banned, code)
 			}
 		}
 	}

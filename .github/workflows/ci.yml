@@ -670,15 +670,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # This job compiles far more than it looks: the suite scaffolds real
-      # projects and runs real `go build` / `go mod tidy` inside them, and
-      # it runs under -race, which is a separate set of build artifacts
-      # from the non-race ones every other job produces. It is the job
-      # that benefits most from a warm GOCACHE.
-      #
-      # Refreshed DAILY, not per push (restore-go-caches says why): a day-old
-      # -race cache still holds every dependency, and costs only the forge
-      # packages that changed since. test-cli restores this same scope.
+      # The suite scaffolds real projects and runs `go build` / `go mod tidy`
+      # in them: the job that gains most from a warm GOCACHE. Refreshed daily
+      # (restore-go-caches says why); test-cli restores this same scope.
       - uses: ./.github/actions/restore-go-caches
         id: go-caches
         with:
@@ -709,11 +703,9 @@ jobs:
         # fails the whole job and hides every other package's result behind
         # something that reads as a hang rather than as one slow package.
         #
-        # GO_TEST_VET=-vet=off: this push's Lint job runs `go vet ./...`, every
-        # analyzer go test's built-in vet runs and more, over these packages
-        # and their test files, so vetting again here (cold, under -race's own
-        # cache keys) bought nothing. (All -race adds to the build is two
-        # `const raceEnabled = true` files.) The integration step below is
+        # No -race: nightly.yml's race job runs it (ci-test-full-shard.sh).
+        # GO_TEST_VET=-vet=off: this push's Lint job runs `go vet ./...` over
+        # these packages and their test files. The integration step below is
         # behind a build tag `go vet ./...` does not set, so it keeps vet;
         # TestVetOffOnlyWhereGoVetRuns (internal/ciguard) holds these rules.
         env:
@@ -785,7 +777,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # `test`'s scope, restore only: it holds the -race artifacts of every
+      # `test`'s scope, restore only: it holds the artifacts of every
       # package internal/cli imports. A scope of its own (go-build-test-cli,
       # ~1 GB a push) is what pushed the pull-request tier's caches out of
       # the 10 GB budget (restore-go-caches says how).
@@ -1810,7 +1802,7 @@ jobs:
       - name: Total coverage against the floor
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
-          COVERAGE_LANES: "unit-race:2 cli-race:4 integration-storage:1 integration-clickhouse:1 integration:1"
+          COVERAGE_LANES: "unit-full:2 cli-full:4 integration-storage:1 integration-clickhouse:1 integration:1"
         run: scripts/ci-coverage-floor.sh .forge/tests/runs .github/coverage-floor
 
   gate:

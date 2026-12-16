@@ -13,6 +13,9 @@
 #                       depends on the target, not the host, so it runs on
 #                       Linux.
 #
+#   race                main's unit and internal/cli shards under -race, which
+#                       the main gate runs without it (the job says why).
+#
 #   e2e (all)           the whole e2e suite through e2e-suite.yml with
 #                       `select: all`: every TestE2E* test, including the
 #                       TestE2ENightly* ones a push to main leaves out. The
@@ -86,6 +89,48 @@ jobs:
           GOARCH: arm64
         run: go vet ./...
 
+  # ci.yml's `test` and `test-cli` shards under -race, and with the tests
+  # .github/nightly-tests keeps off every push (scripts/ci-test-full-shard.sh
+  # says why both left the main gate).
+  race:
+    name: race (${{ matrix.args }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["unit 0 2", "unit 1 2", "cli 0 4", "cli 1 4", "cli 2 4", "cli 3 4"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: ./.github/actions/restore-go-caches
+        with:
+          scope: test
+          refresh: daily
+      - uses: ./.github/actions/embedded-postgres-cache
+      - name: Install buf
+        uses: ./.github/actions/install-release-tool
+        with:
+          tool: buf
+      - name: Install golang-migrate CLI
+        uses: ./.github/actions/install-migrate
+      - name: Install Task
+        uses: ./.github/actions/install-release-tool
+        with:
+          tool: task
+      - name: Go tests under -race
+        env:
+          CI_TEST_RACE: "1"
+          CI_TEST_NIGHTLY: "1"
+          CI_TEST_JSON: ${{ runner.temp }}/test-full.json
+          GO_TEST_VET: -vet=off
+        run: scripts/ci-test-full-shard.sh ${{ matrix.args }}
+
   e2e:
     name: e2e (all)
     uses: ./.github/workflows/e2e-suite.yml
@@ -107,7 +152,7 @@ jobs:
 
   report:
     name: report (issue on red)
-    needs: [windows-arm64-vet, e2e, e2e-scaffold, consumer-canary]
+    needs: [windows-arm64-vet, race, e2e, e2e-scaffold, consumer-canary]
     # Always: a red job is exactly when this has something to say. Only for
     # main, so a dispatch on a feature branch never files an issue.
     if: ${{ always() && github.ref == 'refs/heads/main' }}

@@ -322,21 +322,8 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// a release that cannot ship is refused with nothing recorded, and a
 	// reviewer sees that refusal instead of approving a plan that cannot
 	// ship. See preflightFollow.
-	if opts.Follow != nil {
-		if err := preflightFollow(ctx, env, version, projectDir, ledger, &plan, opts); err != nil {
-			// A self-hosted delivery's grant refusal is a document too:
-			// --json carries each missing permission as data, beside the
-			// plan that could not ship.
-			var refusal *fluxDeliveryGrantRefusal
-			if opts.JSON && errors.As(err, &refusal) {
-				plan.DeliveryGrants = refusal.Missing
-				plan.stamp(err)
-				if emitErr := plan.emit(ctx); emitErr != nil {
-					return emitErr
-				}
-			}
-			return err
-		}
+	if err := preflightPromotePlan(ctx, env, version, projectDir, ledger, &plan, opts); err != nil {
+		return err
 	}
 
 	// THE CONFIRMATION GATE (O-13). The plan is printed and approved before
@@ -536,6 +523,28 @@ func followRecordedPromotion(ctx context.Context, env, projectDir string, plan *
 	err := asApplying(followPromote(ctx, env, *plan, ledger, follow))
 	plan.recordFollow(shipped, err)
 	return err
+}
+
+// preflightPromotePlan checks follow-through and emits structured grant refusals.
+func preflightPromotePlan(ctx context.Context, env, version, projectDir string, ledger envLedger, plan *promotePlan, opts promoteOptions) error {
+	if opts.Follow == nil {
+		return nil
+	}
+	if err := preflightFollow(ctx, env, version, projectDir, ledger, plan, opts); err != nil {
+		// A self-hosted delivery's grant refusal is a document too:
+		// --json carries each missing permission as data, beside the
+		// plan that could not ship.
+		var refusal *fluxDeliveryGrantRefusal
+		if opts.JSON && errors.As(err, &refusal) {
+			plan.DeliveryGrants = refusal.Missing
+			plan.stamp(err)
+			if emitErr := plan.emit(ctx); emitErr != nil {
+				return emitErr
+			}
+		}
+		return err
+	}
+	return nil
 }
 
 // preflightFollow runs every refusal the follow-through would otherwise meet

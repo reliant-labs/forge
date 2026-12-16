@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
@@ -148,15 +149,30 @@ func Push(ctx context.Context, target Pusher, b Bundle) (string, error) {
 	if len(b.blobs) == 0 {
 		return "", fmt.Errorf("%w: bundle has no blobs; it was not built by Build", release.ErrInvalid)
 	}
+	// Every blob but the manifest goes up at once: each is two registry
+	// round trips, and nothing orders them.
+	var named []blob
 	for _, bl := range b.blobs {
-		// The manifest is pushed last, after everything it names.
-		if bl.desc.MediaType == ocispec.MediaTypeImageManifest {
-			continue
+		if bl.desc.MediaType != ocispec.MediaTypeImageManifest {
+			named = append(named, bl)
 		}
-		if err := pushBlob(ctx, target, bl); err != nil {
+	}
+	errs := make([]error, len(named))
+	var wg sync.WaitGroup
+	for i, bl := range named {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = pushBlob(ctx, target, bl)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
 			return "", err
 		}
 	}
+	// The manifest is pushed last, after everything it names.
 	for _, bl := range b.blobs {
 		if bl.desc.MediaType != ocispec.MediaTypeImageManifest {
 			continue

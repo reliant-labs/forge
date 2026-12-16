@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/reliant-labs/forge/internal/config"
+	"github.com/reliant-labs/forge/internal/generator"
 	"github.com/reliant-labs/forge/pkg/siteaudit"
 	"github.com/reliant-labs/forge/pkg/testkit"
 )
@@ -431,7 +433,7 @@ func TestGreenfieldSiteProductionBuilds(t *testing.T) {
 	// (@babel/core 7.29.20 requires an unpublished @babel/helpers ^7.29.20).
 	// A botched publish can stay broken for hours, so the window is a day.
 	// The ranges still resolve, just not to a release younger than the day.
-	t.Setenv("npm_config_before", time.Now().Add(-24*time.Hour).UTC().Format(time.RFC3339))
+	t.Setenv("npm_config_before", npmCutoffAdmittingWebRuntime(t, time.Now().Add(-24*time.Hour)).UTC().Format(time.RFC3339))
 	for _, tc := range []struct{ kind, out string }{{"nextjs", "out"}, {"vite-spa", "dist"}} {
 		t.Run(tc.kind, func(t *testing.T) {
 			parent := t.TempDir()
@@ -667,4 +669,34 @@ func TestRunNewSiteDryRunWritesNothing(t *testing.T) {
 			t.Errorf("dry-run output lacks %q:\n%s", want, out)
 		}
 	}
+}
+
+// npmCutoffAdmittingWebRuntime moves a registry cutoff past forge's own newest
+// published web-runtime. The cutoff is for third-party releases minutes old;
+// the runtime is published by forge's release, which checks npm serves it
+// before it raises the starter's range to it, so a cutoff a day back made
+// every release red main for the day: the range named a version the cutoff
+// hid (ETARGET on ^0.14.6, published 03:44Z, at a 09:34Z run). Unreachable
+// registry metadata keeps the cutoff as given.
+func npmCutoffAdmittingWebRuntime(t *testing.T, cutoff time.Time) time.Time {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "npm", "view", generator.WebRuntimePackage, "time", "--json").Output()
+	if err != nil {
+		t.Logf("npm view %s time: %v; registry cutoff stays %s", generator.WebRuntimePackage, err, cutoff.UTC().Format(time.RFC3339))
+		return cutoff
+	}
+	var published map[string]string
+	if err := json.Unmarshal(out, &published); err != nil {
+		t.Logf("npm view %s time: %v; registry cutoff stays %s", generator.WebRuntimePackage, err, cutoff.UTC().Format(time.RFC3339))
+		return cutoff
+	}
+	for version, at := range published {
+		if version == "created" || version == "modified" {
+			continue
+		}
+		if when, err := time.Parse(time.RFC3339, at); err == nil && when.After(cutoff) {
+			cutoff = when.Add(time.Second)
+		}
+	}
+	return cutoff
 }

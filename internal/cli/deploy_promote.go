@@ -407,26 +407,13 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			return err
 		}
 	}
-	// A FLUX env's grants and bundle push, after the approval and before
-	// the record: a failure leaves the ledger untouched
-	// (flux_delivery_deploy.go).
-	deployGatesFrom := len(gates)
-	if !opts.DryRun && plan.flux != nil && opts.Follow != nil {
-		// The bundle signature's verdict (flux_delivery_signing.go) rides
-		// the promotion beside the policy's own gates.
-		if gates, err = beforeRecordFluxDelivery(ctx, env, plan.flux, gates, opts.Follow.notice); err != nil {
+	// A FLUX env's grants, bundle push and signature, and the promotion
+	// checks that waited for its verdict, after the approval and before the
+	// record: a failure leaves the ledger untouched (beforePromotionRecord).
+	if !opts.DryRun {
+		if gates, err = beforePromotionRecord(ctx, env, plan.flux, policy.Pending, gates, opts); err != nil {
 			return err
 		}
-	}
-	// The env's required_gates and approval hook, where they waited for the
-	// deploy's own verdicts (just made, still before the record): judged and
-	// asked with them. A refusal records nothing.
-	if !opts.DryRun && policy.Pending != nil {
-		judged, err := policy.Pending.judge(ctx, progressWriter(opts.JSON), gates[deployGatesFrom:])
-		if err != nil {
-			return err
-		}
-		gates = append(gates, judged...)
 	}
 	if !opts.DryRun {
 		writeErr = applyPromotePlan(ctx, ledger.Bindings, &plan, promoteWrite{
@@ -589,6 +576,27 @@ func preflightFollow(ctx context.Context, env, version, projectDir string, ledge
 		return nil
 	}
 	return refuseUnreadyHub(ctx, env, ledger, plan.Current.Bound, follow)
+}
+
+// beforePromotionRecord is what a deploy that will write does after the
+// approval and before the record, and the gates the promotion then carries:
+// a flux env's grants, bundle push and bundle signature (its verdict riding
+// the promotion beside the policy's own gates), then the env's required_gates
+// and approval hook where they waited for the deploy's own verdicts
+// (pending), judged and asked with them. A refusal records nothing.
+func beforePromotionRecord(ctx context.Context, env string, flux *fluxDeliveryRelease, pending *pendingPolicyJudgement, gates []release.Gate, opts promoteOptions) ([]release.Gate, error) {
+	deployGatesFrom := len(gates)
+	if flux != nil && opts.Follow != nil {
+		var err error
+		if gates, err = beforeRecordFluxDelivery(ctx, env, flux, gates, opts.Follow.notice); err != nil {
+			return nil, err
+		}
+	}
+	judged, err := pending.judge(ctx, progressWriter(opts.JSON), gates[deployGatesFrom:])
+	if err != nil {
+		return nil, err
+	}
+	return append(gates, judged...), nil
 }
 
 // resolveReleaseLedger is how `forge env deploy` answers both halves of "where

@@ -101,6 +101,19 @@ func envImageSigning(e *KCLEntities, hosted bool) (release.ShapeSigning, imagesi
 	return s, p, ok
 }
 
+// writeSigningRenderNotices prints the render's signing notes: a self-hosted
+// Flux delivery's resolved signing, and the deprecation of a control-plane
+// env's signing that does not opt in to the control plane's verification.
+func writeSigningRenderNotices(w io.Writer, env string, e *KCLEntities) {
+	writeFluxDeliverySigningNotice(w, env, e.FluxDelivery)
+	if e.ControlPlane == nil {
+		return
+	}
+	if line := controlPlaneSigningDeprecation(env, e); line != "" {
+		fmt.Fprintln(w, line)
+	}
+}
+
 // controlPlaneSigningDeprecation is the warning for a control-plane env whose
 // signing names a customer key or keyless Sigstore and does not opt in to the
 // control plane's verification: the form declared before

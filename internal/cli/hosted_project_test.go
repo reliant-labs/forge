@@ -129,3 +129,19 @@ func TestHostedProjectBindingSkipsDelegatedCapability(t *testing.T) {
 		t.Fatalf("control plane calls = %d, want 0", calls)
 	}
 }
+
+// The refusal names the way to the other org that works for the credential
+// in hand: a helper is asked for that org (Reliant's reads RELIANT_FORGE_ORG);
+// any other delegated credential is replaced by a token minted there.
+func TestDelegatedOrgErrorNamesTheFixForTheCredential(t *testing.T) {
+	helper := delegatedOrgError(cloud.Credential{Source: cloud.SourceHelper, From: "reliant auth forge-credential"}).Error()
+	for _, want := range []string{"delegated capability", "credential helper reliant auth forge-credential", "RELIANT_FORGE_ORG=<org id>"} {
+		if !strings.Contains(helper, want) {
+			t.Errorf("helper refusal %q lacks %q", helper, want)
+		}
+	}
+	login := delegatedOrgError(cloud.Credential{Source: cloud.SourceLogin, From: "/home/u/.config/forge/credentials.json"}).Error()
+	if strings.Contains(login, "RELIANT_FORGE_ORG") || !strings.Contains(login, "forge cloud token create --org <org>") {
+		t.Errorf("non-helper refusal %q: want the org token route, not the helper's", login)
+	}
+}

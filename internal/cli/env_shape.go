@@ -495,6 +495,7 @@ func renderEnvShapeFrom(ctx context.Context, errOut io.Writer, projectDir, envNa
 		Changes:             changes,
 		Evaluators:          evaluators,
 		HostedFrontends:     shapeHostedFrontendsOf(entities),
+		Protection:          entities.Protection,
 		Store:               store,
 	})
 	if err != nil {

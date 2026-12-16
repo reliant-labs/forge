@@ -393,12 +393,80 @@ schema OnHosted:
     reliant platform's node pools are amd64), so a hosted image's arch is
     a property of the platform, never of the machine running `forge build`
     (an arm64 Mac would otherwise push an arm64 image the nodes cannot exec).
-    Override only for a control plane whose pools are arm64."""
+    Override only for a control plane whose pools are arm64.
+
+    `protection` puts an access gate in front of the binding's platform
+    URL (forge.Protection): who may load it before the app sees a request.
+    Only a workload or a frontend has a URL to gate, so every other schema
+    that binds OnHosted (a database, bucket, store, LLM, email, identity)
+    refuses it. Unset, a binding in a preview instance (Bundle.preview) is
+    protected by default and every other binding is public; load
+    `deploy/protection`."""
     type: "hosted" = "hosted"
     platform: str = "amd64"
+    protection?: Protection
 
     check:
         platform in ["amd64", "arm64"], "OnHosted.platform must be 'amd64' or 'arm64' (the GOARCH of the control plane's platform's nodes)"
+
+schema Protection:
+    """Who may load a hosted URL before the app sees the request: the
+    platform's access gate in front of a workload or frontend on
+    `forge.OnHosted`, declared per env on its runtime binding.
+
+        web | {runtime = forge.OnHosted {protection = forge.Protection {}}}   # team only
+        web | {runtime = forge.OnHosted {protection = forge.Protection {modes = []}}}  # public
+        web | {runtime = forge.OnHosted {protection = forge.Protection {
+            modes = ["org_members", "password"]
+            password = forge.ManagedSecret {name = "PREVIEW_PASSWORD"}
+        }}}
+
+    `modes` are alternatives; any one admits a visitor:
+
+      * "org_members"  — signed in to the platform as a member of the org
+                         that owns the env.
+      * "bypass_token" — a token minted for this env, for CI, end-to-end
+                         tests, webhooks and probes.
+      * "password"     — a shared password, read from the env's secret
+                         store (`password`, a forge.ManagedSecret), never
+                         from KCL. A paid-plan feature on Reliant Cloud.
+
+    An empty `modes` is an explicit "public". `exempt_paths` are path
+    prefixes served without the gate (a webhook receiver, /.well-known);
+    `session_hours` is how long a visitor stays admitted after passing it.
+
+    The gate is the PLATFORM's, in front of the app: it never reads,
+    consumes or replaces the app's own sign-in (the request's
+    Authorization header reaches the app untouched).
+
+    Unset on a binding, a preview instance (Bundle.preview, which `forge
+    env preview create` binds) resolves to `forge.Protection {}` (org
+    members and bypass tokens) and every other env to public. The resolved
+    gate of each binding is recorded in the release shape (`protection`).
+    The control plane enforces it once it advertises `enforces-protection`;
+    load `deploy/protection`.
+    """
+    modes: ["org_members" | "bypass_token" | "password"] = ["org_members", "bypass_token"]
+    password?: ManagedSecret
+    exempt_paths: [str] = []
+    session_hours: int = 168
+
+    check:
+        len(modes) == len({m = None for m in modes}), "Protection.modes ${modes} lists a mode twice"
+        ("password" in modes) == bool(password), \
+            "Protection.password is required exactly when modes includes \"password\": name the env's secret-store value, password = forge.ManagedSecret {name = \"PREVIEW_PASSWORD\"}"
+        not password or not password.optional, "Protection.password cannot be optional: a gate with no password would admit nobody, or everybody"
+        all p in exempt_paths { p.startswith("/") and p != "/" }, \
+            "Protection.exempt_paths ${exempt_paths}: each entry is a path prefix starting with / and never / itself (a public binding is modes = [])"
+        len(exempt_paths) == len({p = None for p in exempt_paths}), "Protection.exempt_paths ${exempt_paths} lists a path twice"
+        1 <= session_hours <= 720, "Protection.session_hours ${session_hours} must be 1..720 (30 days)"
+
+# Whether a runtime binding declares a forge.Protection: only a hosted
+# workload or frontend may. Every other schema that binds OnHosted refuses it
+# with this, in its own check block.
+_declares_protection = lambda rt: any -> bool {
+    bool(rt and rt.type == "hosted" and rt.protection)
+}
 
 # Match hostlaunch.ExeName for a declared target. Do not append a second
 # extension when the output name already ends in .exe (in any casing).

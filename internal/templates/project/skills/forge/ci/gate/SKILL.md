@@ -156,27 +156,10 @@ lines; under GitHub Actions each check's whole output in its own `::group::`.
 ## Verdict cache: `PASS (cached <sha>)`
 
 On a **committed** tree, a check that already PASSED on this exact tree is not
-run again; its row reads `PASS (cached 1a2b3c4)`. The key is the tree hash
-(`HEAD^{tree}`), the check's command, dir, env and pinned tools, the forge
-binary, forge's tool pins, the Go toolchain (and node, with frontends) and the
-Go build env (`GOFLAGS`, `GOOS`…). Inputs outside the tree that the build reads
-anyway — a `go.mod` `replace` or `go.work` `use` of a sibling checkout, a
-frontend's `file:` dependency — must themselves be clean git trees, whose hash
-joins the key; otherwise the cache is off for the run.
-
-- Shared across every worktree of the repository (keyed by its git dir), under
-  the user cache dir (`FORGE_CI_CACHE_DIR` moves it). Only PASS is stored, and
-  only when the run ends on the tree it started on.
-- A **dirty tree turns it off**, and the gate says so in one line.
-- `CI_NO_CACHE=1` or `--no-cache` runs everything.
-- Never cached: `vuln-go` / `vuln-npm` (advisories change daily), `deps-<fe>`,
-  and any extra with `cache: false` (network, sibling checkouts, clocks).
-
-- **Shared verdicts** (off by default): `--shared-verdicts` / `--publish-verdicts`
-  or forge.yaml `ci.gate.shared_verdicts` reuse a PASS another machine published
-  for this tree (`PASS (shared <sha> @<host>)`), from git notes on the tree; and
-  `forge ci verdict show|record` keeps whole-gate verdicts there for a gate
-  script. Key, trust model and `--exclude`: `ci/gate/shared`.
+run again; its row reads `PASS (cached 1a2b3c4)`. A dirty tree turns it off, and
+`CI_NO_CACHE=1` or `--no-cache` runs everything. The key, what is never cached,
+and **shared verdicts** reused from another machine (`--shared-verdicts`,
+`PASS (shared <sha> @<host>)`): `ci/gate/shared`.
 
 ## Unit tests on a branch: affected mode
 

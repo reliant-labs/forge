@@ -83,3 +83,22 @@ cut from. An exclude is a **claim that the gate never reads those paths**: forge
 cannot check it, and the caller owns it. The exclude set joins the key (a verdict
 under one set never answers for another), and the record keeps `full_tree` and
 `excluded` for audit. `forge ci gate`'s per-check sharing never excludes.
+
+## The local verdict cache, which shared verdicts extend
+
+On a **committed** tree, a check that already PASSED on this exact tree is not
+run again; its row reads `PASS (cached 1a2b3c4)`. The key is the tree hash
+(`HEAD^{tree}`), the check's command, dir, env and pinned tools, the forge
+binary, forge's tool pins, the Go toolchain (and node, with frontends) and the
+Go build env (`GOFLAGS`, `GOOS`…). Inputs outside the tree that the build reads
+anyway — a `go.mod` `replace` or `go.work` `use` of a sibling checkout, a
+frontend's `file:` dependency — must themselves be clean git trees, whose hash
+joins the key; otherwise the cache is off for the run.
+
+- Shared across every worktree of the repository (keyed by its git dir), under
+  the user cache dir (`FORGE_CI_CACHE_DIR` moves it). Only PASS is stored, and
+  only when the run ends on the tree it started on.
+- A **dirty tree turns it off**, and the gate says so in one line.
+- `CI_NO_CACHE=1` or `--no-cache` runs everything.
+- Never cached: `vuln-go` / `vuln-npm` (advisories change daily), `deps-<fe>`,
+  and any extra with `cache: false` (network, sibling checkouts, clocks).

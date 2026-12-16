@@ -57,7 +57,7 @@ func Acquisition(in Input) dashspec.Dashboard {
 	visitorsByChannel := chart("channels", "visitors-by-channel", "Visitors by channel",
 		"Each day's visitor-days, by the channel of their first visit, stacked.",
 		traffic+`
-SELECT d AS day, channel, count() AS "Visitors" FROM first GROUP BY day, channel ORDER BY day, channel`, stacked, 24, 8)
+SELECT d AS day, channel, uniqExact(h) AS "Visitors" FROM first GROUP BY day, channel ORDER BY day, channel`, stacked, 24, 8)
 	visitorsByChannel.MinStep = "1d"
 	signupsWeekly := chart("channels", "signups-by-channel-weekly", "Sign-ups by channel per week",
 		"Each ISO week's sign-ups by the channel of the first visit of their sign-up day; Unattributed when no visit that day is linked to the sign-up.",
@@ -114,11 +114,11 @@ GROUP BY ref, ref_path ORDER BY "Visits" DESC, "Referrer", "Path" LIMIT 50`, das
 			b.sql([]dim{{"device_type", "Device"}}, []string{"Visitors", "Sign-ups", "Conversion %"}, "", 10), dashspec.Display{Share: true, Color: colorVisitors}, 12, 9),
 		ranking("audience", "browsers", "Browsers", "Visitor-days by browser (no version).",
 			traffic+`
-SELECT if(browser_name = '', 'unknown', browser_name) AS browser, count() AS "Visitors" FROM first GROUP BY browser ORDER BY "Visitors" DESC, browser LIMIT 15`,
+SELECT if(browser_name = '', 'unknown', browser_name) AS browser, uniqExact(h) AS "Visitors" FROM first GROUP BY browser ORDER BY "Visitors" DESC, browser LIMIT 15`,
 			dashspec.Display{Share: true, Color: colorVisitors}, 12, 8),
 		ranking("audience", "os", "Operating systems", "Visitor-days by operating system (no version).",
 			traffic+`
-SELECT if(os_name = '', 'unknown', os_name) AS os, count() AS "Visitors" FROM first GROUP BY os ORDER BY "Visitors" DESC, os LIMIT 15`,
+SELECT if(os_name = '', 'unknown', os_name) AS os, uniqExact(h) AS "Visitors" FROM first GROUP BY os ORDER BY "Visitors" DESC, os LIMIT 15`,
 			dashspec.Display{Share: true, Color: colorVisitors}, 12, 8),
 
 		ranking("quality", "retention-by-channel", "Week-4 retention by channel",
@@ -133,18 +133,18 @@ SELECT if(os_name = '', 'unknown', os_name) AS os, count() AS "Visitors" FROM fi
 // visitorsSQL is the range's distinct visitor-days.
 func visitorsSQL(rules []ChannelRule) string {
 	return with(webCTE(inRange), visitsCTE, firstCTE(rules)) + `
-SELECT count() AS "Visitors" FROM first`
+SELECT uniqExact(h) AS "Visitors" FROM first`
 }
 
 // visitorsTrendSQL is each UTC day's visitor-days (a visitor-day is drawn on
 // the day of its last event).
 func visitorsTrendSQL(rules []ChannelRule) string {
 	return with(webCTE(inRange), visitsCTE, firstCTE(rules)) + `
-SELECT d AS day, count() AS "Visitors" FROM first GROUP BY day ORDER BY day`
+SELECT d AS day, uniqExact(h) AS "Visitors" FROM first GROUP BY day ORDER BY day`
 }
 
 // signupsCTEs are the range's sign-ups, each with its visitor hash.
-var signupsCTEs = with(stitchCTE(inRange), suCTE(from, to), suhCTE)
+var signupsCTEs = with(vmapCTE(inRange), stitchCTE(inRange), suCTE(from, to), suhCTE)
 
 // signupsSQL and signupsTrendSQL are the users whose first auth_signed_up is
 // in the range, and each UTC day's.
@@ -165,7 +165,7 @@ func attributedCTEs(rules []ChannelRule) string {
 // sign-up day) over the visitor-days.
 func visitToSignupSQL(rules []ChannelRule) string {
 	return attributedCTEs(rules) + `
-SELECT round((SELECT count() FROM su_h AS u INNER JOIN first AS f ON f.EnvId = u.EnvId AND f.h = u.h) / nullIf((SELECT count() FROM first), 0), 4) AS "Visit to sign-up"`
+SELECT round((SELECT count() FROM su_h AS u INNER JOIN first AS f ON f.EnvId = u.EnvId AND f.h = u.h) / nullIf((SELECT uniqExact(h) FROM first), 0), 4) AS "Visit to sign-up"`
 }
 
 // channelRules are the project's custom channel rules.

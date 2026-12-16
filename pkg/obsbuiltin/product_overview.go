@@ -216,7 +216,7 @@ GROUP BY week ORDER BY week`
 func visitToSignupTrendSQL(rules []ChannelRule) string {
 	return attributedCTEs(rules) + `
 SELECT v.day AS day, round(ifNull(s.n, 0) / v.n, 4) AS "Visit to sign-up"
-FROM (SELECT d AS day, count() AS n FROM first GROUP BY day) AS v
+FROM (SELECT d AS day, uniqExact(h) AS n FROM first GROUP BY day) AS v
 LEFT JOIN (SELECT u.d AS day, count() AS n FROM su_h AS u INNER JOIN first AS f ON f.EnvId = u.EnvId AND f.h = u.h GROUP BY day) AS s ON s.day = v.day
 ORDER BY day`
 }
@@ -225,7 +225,7 @@ ORDER BY day`
 // first visit: the Acquisition tab's Visitors by channel.
 func visitorsByChannelSQL(rules []ChannelRule) string {
 	return with(webCTE(inRange), visitsCTE, firstCTE(rules)) + `
-SELECT d AS day, channel, count() AS "Visitors" FROM first GROUP BY day, channel ORDER BY day, channel`
+SELECT d AS day, channel, uniqExact(h) AS "Visitors" FROM first GROUP BY day, channel ORDER BY day, channel`
 }
 
 // topPagesSQL is the routes the most visitor-days viewed (the Product tab's

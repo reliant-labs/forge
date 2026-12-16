@@ -132,15 +132,15 @@ func Traffic(in Input) dashspec.Dashboard {
 		headline(TrafficLiveVisitorsPanel, "Visitors now",
 			"Visitors in the 5 minutes before the end of the range.",
 			now+`
-SELECT uniqExactIf((EnvId, h), ts >= `+to+` - INTERVAL 5 MINUTE) AS "Visitors now" FROM web`, "", dashspec.UnitCount, "", nil, 4),
+SELECT uniqExactIf(h, ts >= `+to+` - INTERVAL 5 MINUTE) AS "Visitors now" FROM web`, "", dashspec.UnitCount, "", nil, 4),
 		headline(TrafficVisitorsPanel, "Visitors",
 			"One visitor per person per day, counted without cookies: someone who visits on two days, or on two devices, counts twice. "+
 				"The chart counts each visitor once, in the bucket of their first visit, so its bars add up to the figure.",
 			both+`
-SELECT countIf(cur) AS "Visitors", countIf(NOT cur) AS "Previous period" FROM first`,
+SELECT uniqExactIf(h, cur) AS "Visitors", uniqExactIf(h, NOT cur) AS "Previous period" FROM first`,
 			now+`
 SELECT toStartOfInterval(fts, toIntervalSecond({step:UInt32})) AS t, count() AS "Visitors"
-FROM (SELECT min(start) AS fts FROM visits GROUP BY EnvId, h) GROUP BY t ORDER BY t`,
+FROM (SELECT min(start) AS fts FROM visits GROUP BY h) GROUP BY t ORDER BY t`,
 			dashspec.UnitCount, dashspec.GoodUp, nil, 5),
 		headline(TrafficPageViewsPanel, "Page views",
 			"Each page a visitor opened (page_viewed), including in-app navigation.",
@@ -177,17 +177,17 @@ FROM engaged GROUP BY t ORDER BY t`,
 		trafficBreakdown("pages", TrafficPagesPanel, "Pages", "Page", FilterPage,
 			"Each page's visitors (visitor-days that viewed it) and page views. Ids in a path are shown as :id.",
 			now+`
-SELECT `+known("Props['route']")+` AS "Page", uniqExact(EnvId, h) AS "Visitors", count() AS "Page views", `+share+`
+SELECT `+known("Props['route']")+` AS "Page", uniqExact(h) AS "Visitors", count() AS "Page views", `+share+`
 FROM web WHERE EventName = 'page_viewed' GROUP BY "Page"`, 8),
 		trafficBreakdown("pages", TrafficEntryPagesPanel, "Entry pages", "Entry page", FilterEntry,
 			"The pages visits started on: the visitors with a visit that started there, and those visits.",
 			now+`
-SELECT entry_route AS "Entry page", uniqExact(EnvId, h) AS "Visitors", count() AS "Visits", `+share+`
+SELECT entry_route AS "Entry page", uniqExact(h) AS "Visitors", count() AS "Visits", `+share+`
 FROM visits WHERE entry_route != '' GROUP BY "Entry page"`, 8),
 		trafficBreakdown("pages", TrafficExitPagesPanel, "Exit pages", "Exit page", FilterExit,
 			"The pages visits ended on: the visitors with a visit that ended there, and those visits.",
 			now+`
-SELECT exit_route AS "Exit page", uniqExact(EnvId, h) AS "Visitors", count() AS "Visits", `+share+`
+SELECT exit_route AS "Exit page", uniqExact(h) AS "Visitors", count() AS "Visits", `+share+`
 FROM visits WHERE exit_route != '' GROUP BY "Exit page"`, 8),
 
 		firstTouch("sources", TrafficChannelsPanel, "Channels", "Channel", FilterChannel,
@@ -236,7 +236,7 @@ func known(expr string) string {
 
 // share is a breakdown row's "Visitors %": its visitors over every
 // visitor-day the filters keep.
-const share = `round(100 * "Visitors" / nullIf((SELECT count() FROM first), 0), 1) AS "Visitors %"`
+const share = `round(100 * "Visitors" / nullIf((SELECT uniqExact(h) FROM first), 0), 1) AS "Visitors %"`
 
 // trafficBreakdown is a ranking whose rows set param to their column value.
 func trafficBreakdown(section, id, title, column, param, desc, sql string, w int) dashspec.Panel {
@@ -254,7 +254,7 @@ func firstTouch(section, id, title, column, param, desc, chain, expr, keep strin
 		where = " WHERE " + keep
 	}
 	return trafficBreakdown(section, id, title, column, param, desc, chain+`
-SELECT `+expr+` AS "`+column+`", count() AS "Visitors", `+share+`
+SELECT `+expr+` AS "`+column+`", uniqExact(h) AS "Visitors", `+share+`
 FROM first`+where+` GROUP BY "`+column+`"`, w)
 }
 
@@ -302,8 +302,10 @@ func trafficChain(prev bool, rules []ChannelRule) string {
 		unset = append(unset, param(f.ID)+" = ''")
 	}
 	keep := "(" + strings.Join(unset, " AND ") + ")\n     OR (" + keys + ") IN (SELECT " + keys + " FROM pick)"
+	rng := "Timestamp >= " + lo + " AND Timestamp < " + to
 	return with(
-		webOf("base", ", Timestamp >= "+from+" AS cur", "Timestamp >= "+lo+" AND Timestamp < "+to),
+		vmapCTE(rng),
+		webOf("base", ", Timestamp >= "+from+" AS cur", rng),
 		visitsOf("v0", "base", keys),
 		firstOf("f0", "v0", keys, rules),
 		"pick AS (\n  SELECT "+keys+" FROM f0\n  WHERE "+strings.Join(picks, "\n    AND ")+")",
@@ -325,8 +327,8 @@ func engagedCTEs(prev bool) string {
 		lo = prevFrom
 	}
 	return `eng AS (
-  SELECT EnvId, DayVisitor AS h, Timestamp AS ts, toFloat64OrZero(Props['engaged_ms']) AS ms
-  FROM product_events
+  SELECT EnvId, ` + visitorDay("DayVisitor") + ` AS h, Timestamp AS ts, toFloat64OrZero(Props['engaged_ms']) AS ms
+  FROM product_events LEFT JOIN vmap AS m ON m.dh = DayVisitor
   WHERE Timestamp >= ` + lo + ` AND Timestamp < ` + to + ` AND ` + envScope + ` AND ` + browserRows + ` AND EventName = 'page_engaged'),
 engaged AS (
   SELECT v.cur AS cur, v.EnvId AS EnvId, v.h AS h, v.vix AS vix, any(v.start) AS start, sum(e.ms) AS ms

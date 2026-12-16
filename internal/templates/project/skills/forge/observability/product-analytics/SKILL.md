@@ -46,9 +46,23 @@ and no fingerprinting script runs. A hash is new every UTC day, so a visitor is
 a **visitor-day**: one person on two days, or on two devices, is two. Its day
 is the day the edge **received** the batch, not the event's (an event of 23:59
 sent after midnight carries the next day's hash), so the dashboards key a
-visitor by `(EnvId, DayVisitor)` alone and never pair it with
-`toDate(Timestamp)`. Bots get no hash and are never counted. People behind one
-office NAT with the same browser collapse into one visitor.
+visitor by its hash alone and never pair it with `toDate(Timestamp)`. Bots get
+no hash and are never counted. People behind one office NAT with the same
+browser collapse into one visitor.
+
+The hash is of the address, so one browser whose address changes during a day
+(Wi-Fi to cellular, IPv4 to IPv6, a VPN or relay changing its exit) arrives as
+several hashes. The dashboards merge a day's hashes that one consented visitor
+id (`full` tier), else one signed-in user of one environment, links, with the
+same device type, browser and OS, into one visitor-day (at most 8: more means
+the id is not one browser's). An anonymous cookieless browser whose address
+changes is still two visitors: nothing on the device ties the hashes.
+
+The salt is the org's, so one browser on an org's landing page and on its app
+the same day carries one hash. A dashboard over several environments or apps
+counts distinct hashes across them: that browser is one visitor, never one per
+app. (Hashes the edge stored before it salted per org, until 2026-12, were per
+environment and never match across environments.)
 
 **Web rows.** The events of the `web` and `landing` clients that carry a hash,
 except the ones that are not interaction: `auth_signed_in` (an identity
@@ -213,12 +227,15 @@ the end of the range; a channel with fewer than 20 shows none.
 
 The fragments are Go in `forge/pkg/obsbuiltin` (`fragments.go`); `reliant forge
 project libraries obsbuiltin` prints the package's API. A panel of your own
-reaches the same answer by keying visitors on `(EnvId, DayVisitor)`, users on
+reaches the same answer by keying visitors on `DayVisitor` (never per
+environment: that would count a browser on two apps twice), users on
 `(EnvId, UserId)`, and active users on `obsquery.UserActivityEvidence` (or
-`obsquery.ActiveEvidenceFor` the project's declared rules):
+`obsquery.ActiveEvidenceFor` the project's declared rules). The dashboards also
+merge the hashes one browser's visitor id or signed-in user links (above); a
+plain `uniqExact(DayVisitor)` counts such a browser once per address:
 
 ```sql
-SELECT Props['route'] AS route, uniqExact((EnvId, DayVisitor)) AS visitors
+SELECT Props['route'] AS route, uniqExact(DayVisitor) AS visitors
 FROM product_events
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
   AND (empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, EnvId))

@@ -40,6 +40,19 @@ METRIC_SAMPLES = ("ml.train.samples", "{sample}")
 METRIC_CHECKPOINT_DURATION = ("ml.checkpoint.duration", "s")
 METRIC_CHECKPOINT_BYTES = ("ml.checkpoint.bytes", "By")
 METRIC_CHECKPOINT_STEP = ("ml.checkpoint.step", "{step}")
+# The step loop's heartbeat: per rank, the Unix time in seconds of the rank's
+# last beat (a step or phase boundary, a checkpoint stage, run.heartbeat()),
+# observed at every export. OpenTelemetry has no heartbeat convention; it is
+# a step-loop signal, so it takes a step-family name.
+METRIC_HEARTBEAT = ("ml.train.heartbeat", "s")
+
+#: Step-time histogram bounds, in seconds: 1 ms to 40 min, about 2.5x apart,
+#: so a step's median falls inside a bucket (OTel's default bounds start at
+#: 5 s). Advisory: a View the app configures wins.
+STEP_BUCKETS = (
+    0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
+    10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0,
+)
 
 # Spans.
 SPAN_ATTEMPT_INIT = "ml.attempt.init"
@@ -53,6 +66,13 @@ EVENT_RUN_PARAMS = "ml.run.params"
 
 #: The closed set of ``ml.step.phase`` values.
 PHASES = frozenset({"data_wait", "forward", "backward", "optimizer", "comm_exposed", "checkpoint", "eval", "other"})
+
+#: The phases ``ml.train.rank.step.duration`` also records per rank (forge
+#: docs/proposals/ml-spec/parts/01c-training-traces-profiling.md §6): where
+#: ranks of one synchronous step differ. A rank's own time is its whole step
+#: less its exposed communication: the rank every other rank waits for has
+#: the longest.
+RANK_PHASES = frozenset({"data_wait", "comm_exposed"})
 
 #: The closed set of ``ml.checkpoint.op`` values.
 CHECKPOINT_OPS = frozenset({"save", "load", "publish"})

@@ -120,7 +120,9 @@ func (f *fakeTestsService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/controlplane.v1.AccessTokenService/ExchangeFederatedToken":
 		switch f.exchange {
 		case "ok":
-			_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_oidc-minted", "expiresAt": "2999-01-01T00:00:00Z", "scopes": []string{"tests:write"}})
+			// Stay inside the cache's reuse margin so a later test server
+			// reusing this port cannot inherit this fixture's token.
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "rlat_oidc-minted", "expiresAt": time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339), "scopes": []string{"tests:write"}})
 		case "refuse":
 			connectErr(http.StatusBadRequest, cloud.CodeFailedPrecondition, trOIDCRemedy)
 		default:

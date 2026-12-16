@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/templates"
 	"github.com/reliant-labs/forge/internal/testdocker"
+	"github.com/reliant-labs/forge/internal/testhost"
 )
 
 // TestScaffoldedMinIOReconcilesAnonymousAccess brings up the GENERATED
@@ -62,6 +64,14 @@ func TestScaffoldedMinIOReconcilesAnonymousAccess(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docker-compose.yml"), rendered, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Pull the image first, with testhost's retries: compose pulls it once
+	// with none, and the daemon losing a layer mid-extraction turned forge
+	// main red at a8651d8e19fb (`failed to extract layer … failed to Lchown`).
+	image := regexp.MustCompile(`(?m)^\s*image:\s*(\S*/minio\S*)\s*$`).FindSubmatch(rendered)
+	if image == nil {
+		t.Fatalf("the rendered compose file names no minio image:\n%s", rendered)
+	}
+	testhost.RequireImages(t, string(image[1]))
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

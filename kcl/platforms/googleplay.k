@@ -48,7 +48,7 @@ A staged rollout ships the release to a fraction of users:
 `rollout` is the user fraction, above 0 and below 1 (0, the default, is a
 full release). supply uploads the bundle with `--rollout`, which makes the
 release `inProgress` at that fraction. Widening it later (0.1 to 0.5, then
-complete) changes no bytes, so it is not a forge deploy: do it in Play
+complete) changes no bytes, so it is not a `forge env deploy`: do it in Play
 Console, or with `fastlane supply --track production --version_code <code>
 --rollout 0.5` (1 completes it). Halting it is Play Console's too. Recovery
 from a bad build is a new versionCode, never an older one.

@@ -207,3 +207,96 @@ func TestGrowSignInForNativeFrontend_HonorsTheOptOuts(t *testing.T) {
 		})
 	}
 }
+
+// declareAPIInEnvs gives the env fixtures the `_api` declaration a real
+// project's envs carry (the fixture template data leaves it out), and the
+// project name the config declares.
+func declareAPIInEnvs(root string) {
+	stanza := codegen.APIWorkloadStanzaFor("github.com/example/demo", "demo", true) + "\n\n"
+	for _, env := range []string{"dev", "staging", "prod"} {
+		p := filepath.Join(root, "deploy", "kcl", env, "main.k")
+		b, _ := os.ReadFile(p)
+		out := strings.ReplaceAll(string(b), "acme", "demo")
+		out = strings.Replace(out, "_workloads = [\n", stanza+"_workloads = [\n", 1)
+		_ = os.WriteFile(p, []byte(out), 0o644)
+	}
+}
+
+// The broker runs in the binary's `server`, which a project born with no
+// service binds nowhere: growing the broker binds each env's `_api` the way
+// that env binds a service, and an env the author already bound is left alone.
+func TestGrowSignInForNativeFrontend_BindsTheAPIInEveryEnv(t *testing.T) {
+	root, cfg := bornWithoutSignInProject(t, declareAPIInEnvs)
+	envMain := func(env string) string {
+		b, err := os.ReadFile(filepath.Join(root, "deploy", "kcl", env, "main.k"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return codegen.StripKCLProse(string(b))
+	}
+	for _, env := range []string{"dev", "staging", "prod"} {
+		if strings.Contains(envMain(env), "(_api)") {
+			t.Fatalf("precondition: a project born without a service binds _api in %s", env)
+		}
+	}
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+		t.Fatal(err)
+	}
+	for env, binder := range map[string]string{"dev": "_on_host", "staging": "_hosted", "prod": "_hosted"} {
+		if got := strings.Count(envMain(env), binder+"(_api)"); got != 1 {
+			t.Errorf("%s binds %s(_api) %d times, want once:\n%s", env, binder, got, envMain(env))
+		}
+	}
+	snapshot := map[string]string{}
+	for _, env := range []string{"dev", "staging", "prod"} {
+		snapshot[env] = envMain(env)
+	}
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+		t.Fatal(err)
+	}
+	for env, want := range snapshot {
+		if envMain(env) != want {
+			t.Errorf("a second run rewrote %s", env)
+		}
+	}
+}
+
+func TestGrowSignInForNativeFrontend_KeepsAnAPIBindingTheAuthorMade(t *testing.T) {
+	root, cfg := bornWithoutSignInProject(t, func(root string) {
+		declareAPIInEnvs(root)
+		p := filepath.Join(root, "deploy", "kcl", "dev", "main.k")
+		b, _ := os.ReadFile(p)
+		mine := strings.Replace(string(b), "_workloads = [\n", "_workloads = [\n    _on_k3d(_api)\n", 1)
+		if mine == string(b) {
+			t.Fatal("precondition: the dev env has no _workloads list to bind into")
+		}
+		if err := os.WriteFile(p, []byte(mine), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, "deploy", "kcl", "dev", "main.k"))
+	body := codegen.StripKCLProse(string(b))
+	if !strings.Contains(body, "_on_k3d(_api)") || strings.Contains(body, "_on_host(_api)") {
+		t.Errorf("the author's own _api binding was displaced:\n%s", body)
+	}
+}
+
+// With --disable sign_in or --auth-mode none no broker is grown, so no env is
+// bound to run a server for it.
+func TestGrowSignInForNativeFrontend_OptOutsBindNoAPI(t *testing.T) {
+	root, cfg := bornWithoutSignInProject(t, func(root string) {
+		p := filepath.Join(root, "forge.yaml")
+		b, _ := os.ReadFile(p)
+		_ = os.WriteFile(p, append(b, []byte("features:\n  sign_in: false\n")...), 0o644)
+	})
+	if err := growSignInForNativeFrontend(root, cfg, serverInventory()); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, "deploy", "kcl", "dev", "main.k"))
+	if strings.Contains(codegen.StripKCLProse(string(b)), "(_api)") {
+		t.Error("the API was bound although no broker was grown")
+	}
+}

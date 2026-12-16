@@ -26,7 +26,7 @@ func TestLimitDeclaredShapeRefusesImageSigningTheControlPlaneDoesNotJudge(t *tes
 	} {
 		t.Run(name, func(t *testing.T) {
 			cp := &sleepCP{fakeCP: &fakeCP{}, features: features}
-			_, err := limitDeclaredShape(context.Background(), cp, "prod", imageSigningShape(release.DeliveryEnforce))
+			_, err := limitDeclaredShape(context.Background(), cp, HostedEnvRef{Name: "prod"}, imageSigningShape(release.DeliveryEnforce))
 			if err == nil || !strings.Contains(err.Error(), `does not advertise "enforces-image-signing"`) {
 				t.Fatalf("limitDeclaredShape = %v, want a refusal naming enforces-image-signing", err)
 			}
@@ -39,14 +39,14 @@ func TestLimitDeclaredShapeRefusesImageSigningTheControlPlaneDoesNotJudge(t *tes
 // decode it.
 func TestLimitDeclaredShapeSendsImageSigning(t *testing.T) {
 	judges := append(release.BundleDocFeatures(), release.CapabilityEnforcesImageSigning)
-	got, err := limitDeclaredShape(context.Background(), &sleepCP{fakeCP: &fakeCP{}, features: judges}, "prod", imageSigningShape(release.DeliveryEnforce))
+	got, err := limitDeclaredShape(context.Background(), &sleepCP{fakeCP: &fakeCP{}, features: judges}, HostedEnvRef{Name: "prod"}, imageSigningShape(release.DeliveryEnforce))
 	if err != nil {
 		t.Fatalf("limitDeclaredShape: %v", err)
 	}
 	if s := got.DeliveryPolicy.Signing; s.Mode != release.DeliveryEnforce || s.PublicKey == "" {
 		t.Fatalf("signing sent as %+v", s)
 	}
-	got, err = limitDeclaredShape(context.Background(), &sleepCP{fakeCP: &fakeCP{}}, "prod", imageSigningShape(release.DeliveryAudit))
+	got, err = limitDeclaredShape(context.Background(), &sleepCP{fakeCP: &fakeCP{}}, HostedEnvRef{Name: "prod"}, imageSigningShape(release.DeliveryAudit))
 	if err != nil {
 		t.Fatalf("an audit control was refused: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestLimitDeclaredShapeSendsADeclarationThatDoesNotOptInAsBefore(t *testing.
 		declared := release.Shape{DeliveryPolicy: &release.ShapeDeliveryPolicy{Signing: s,
 			RequiredGates: &release.ShapeRequiredGates{Mode: release.DeliveryAudit, Names: []string{"e2e"}}}}
 		cp := &sleepCP{fakeCP: &fakeCP{}, features: []string{release.BundleFeaturePromotionChecks}}
-		got, err := limitDeclaredShape(context.Background(), cp, "prod", declared)
+		got, err := limitDeclaredShape(context.Background(), cp, HostedEnvRef{Name: "prod"}, declared)
 		if err != nil {
 			t.Fatalf("%s: a declaration main accepted is refused: %v", s.Key, err)
 		}

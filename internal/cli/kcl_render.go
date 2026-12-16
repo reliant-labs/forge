@@ -1614,6 +1614,12 @@ type FrontendEntity struct {
 	// proxied to. Computed after host ports are assigned; never rendered.
 	DevAPIUpstreams map[string]string `json:"-"`
 
+	// WellKnown is the association files this env serves from THIS (site)
+	// frontend's host root, by file name under /.well-known/. Never rendered:
+	// attachAppLinkFiles fills it at deploy, because the Android debug
+	// fingerprint is read from this machine's keystore.
+	WellKnown map[string]string `json:"-"`
+
 	// The three fields below are what forge learns AFTER the render, on the
 	// way to a build, and are never rendered. frontendBuildIdentityEnv hands
 	// them to the build as FORGE_SOURCE_* / FORGE_RELEASE.
@@ -2389,6 +2395,11 @@ func finishRender(projectDir, env string, entities *KCLEntities) error {
 	// never reads would otherwise ship, render into config.js, and leave the
 	// field on its default without a word (checkFrontendRuntimeConfigKeys).
 	if err := checkFrontendRuntimeConfigKeys(projectDir, entities.Frontends); err != nil {
+		return err
+	}
+	// Refused here for the same reason: a universal link no signing identity
+	// backs would publish an association nothing binds.
+	if err := checkAppLinks(env, entities); err != nil {
 		return err
 	}
 	// Refused here too: an OpenAPI spec KCL cannot read cheaply is checked

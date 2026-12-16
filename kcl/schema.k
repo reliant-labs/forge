@@ -9747,7 +9747,7 @@ _CLIENT_APP_REDIRECT_PATH_RE: str = r"^/[A-Za-z0-9._~!$&'()+,;=:@%/-]{0,254}$"
 _CLIENT_APP_UNIVERSAL_LINK_RE: str = r"^https://[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()+,;=:@%/-]*)?$"
 # The link's host as an association file needs it: a bare lowercase DNS name
 # (pkg/release.ValidateAssociatedDomain), no port, wildcard or IP literal.
-_CLIENT_APP_ASSOCIATED_HOST_RE: str = r"^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(/.*)?$"
+_CLIENT_APP_ASSOCIATED_HOST_RE: str = r"^https://([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z]{2,63}/[^/].*$"
 
 schema ClientAppReleaseHealth:
     """How `forge obs check <env> --client <app>` judges a build of a
@@ -9888,7 +9888,7 @@ schema ClientApp:
         not (apple_team_id or android_cert_fingerprints or associated_site) or universal_link, \
             "ClientApp '${name}': apple_team_id, android_cert_fingerprints and associated_site bind the app to the host of its universal_link, so set universal_link (an exact https URL such as https://links.example.com/auth/handoff/callback)"
         not (apple_team_id or android_cert_fingerprints) or regex.match(universal_link, _CLIENT_APP_ASSOCIATED_HOST_RE), \
-            "ClientApp '${name}': universal_link '${universal_link}' has a host an association file cannot be served from: it must be a bare lowercase hostname (no port, wildcard or IP address) such as links.example.com"
+            "ClientApp '${name}': universal_link '${universal_link}' cannot be bound to an app: an association file is fetched from the host's default https port, so it must be a bare lowercase hostname (no port, wildcard or IP address) and name the callback path the app claims, e.g. https://links.example.com/auth/handoff/callback"
         not apple_team_id or platform in ["ios", "react-native"], \
             "ClientApp '${name}': apple_team_id names an iOS signing team, but platform is '${platform}'"
         not android_cert_fingerprints or platform in ["android", "react-native"], \

@@ -104,6 +104,28 @@
 #   GATE_FORGE_LINT=1     the lint stage also runs `forge lint` (forge's own
 #                         lint, which main's Lint job does not run)
 #
+# THE RECORD. Every lane is recorded as a lane of a `forge test` run, which
+# control-plane's main gate uploads (`forge test report <run>... --upload`).
+# An invocation's logs are $GATE_LOG_DIR/forge-gate.XXXXXX (printed), and its
+# runs are each directory under its runs/ that holds a run.json:
+#
+#   test stage  runs/<lane>, one run per lane. The unit and cli shards and the
+#               integration lanes record themselves into it with their test
+#               results and coverage, as lane unit-race, cli-race or
+#               integration* (scripts/ci-test-full-shard.sh,
+#               ci-test-integration.sh); e2e, guards, scaffold and coverage
+#               are recorded into it as lane <lane>.
+#   lint stage  runs/lint, one run, with one lane per gate lane (golangci,
+#               vet, vet_e2e, gofmt_clean, forge_lint).
+#
+# The test stage cannot be one run: its four cli shards are four lanes of one
+# name, cli-race, which the coverage lane counts by name. A lane recorded here,
+# not by its own script, is `forge test capture --format none`: its duration,
+# CPU and exit status, no test results. The recorder is this checkout's forge
+# (scripts/ci-forge.sh); one whose capture has no --format none records those
+# lanes nowhere, and they run exactly as unrecorded. A record never changes a
+# lane's exit status or the table.
+#
 # Run it as one heavy command (`reliant forge slot run -- task gate`, or your
 # harness's heavy flag); it takes 25-60 minutes. Never detach it.
 set -uo pipefail
@@ -136,6 +158,17 @@ provision() {
   bin=$(cd "$bin" && pwd) || exit 2
   export PATH="$bin:$PATH"
   echo "tools: provisioned into $bin ($logs/tools.log)"
+  find_recorder
+  if [[ -z $recorder ]]; then
+    echo "record: this checkout's forge has no \`test capture --format none\`: only the lanes whose scripts record themselves are recorded"
+    return 0
+  fi
+  # The lint stage's lanes share one run: begun before they start, so no two
+  # of them race to create it.
+  if [[ $mode == lint ]]; then
+    CI=true FORGE_TESTS=on FORGE_TEST_RUN=$(run_dir) "$recorder" test begin >>"$logs/tools.log" 2>&1
+  fi
+  echo "record: every lane is recorded under $logs/runs"
 }
 
 # pkgs <set>: scripts/ci-test-packages.sh's set, refusing an empty one (a lane
@@ -309,7 +342,8 @@ run_lane() {
   export CI=true
   # Each shard has a separate run directory; stale or concurrent gate profiles
   # cannot satisfy this invocation's completeness check.
-  export FORGE_TEST_RUN="$logs/runs/$1"
+  FORGE_TEST_RUN=$(run_dir "$1")
+  export FORGE_TEST_RUN
   export FORGE_TESTS=on
   case $1 in
     unit-[1-9]*) PATH=$unit_path shard unit $((${1#unit-} - 1)) "$unit_shards" ;;
@@ -322,15 +356,48 @@ run_lane() {
   esac
 }
 
+# run_dir NAME: the run lane NAME records into (THE RECORD).
+run_dir() {
+  if [[ $mode == lint ]]; then echo "$logs/runs/lint"; else echo "$logs/runs/$1"; fi
+}
+
+# recorder: the forge that records the lanes their scripts do not (THE
+# RECORD), once it can (find_recorder); empty, it records none.
+recorder=""
+find_recorder() {
+  local help
+  help=$("$PWD/scripts/ci-forge.sh" test capture --help 2>&1) || return 0
+  if grep -q -- '--format.*none' <<<"$help"; then recorder=$PWD/scripts/ci-forge.sh; fi
+}
+
+# recorded NAME: run_lane NAME, recorded by `forge test capture --format none`
+# when its script does not record it. capture runs a command, not a function,
+# so the command is a bash handed this one's functions, and the variables they
+# read, as script text in GATE_LANE_SCRIPT (not on its command line, which the
+# record keeps; nor left in the lane's environment); in run_lane's
+# environment, so it records what run_lane's scripts would.
+recorded() {
+  case $1 in
+    unit-[1-9]* | cli-[1-9]* | integration*) run_lane "$1"; return ;;
+  esac
+  [[ -n $recorder ]] || { run_lane "$1"; return; }
+  # shellcheck disable=SC2016 # expanded by the lane's bash
+  GATE_LANE_SCRIPT="$(declare -p mode logs unit_path cli_path unit_shards cli_shards ci_goflags shard_timeout e2e_timeout 2>/dev/null; declare -f)" \
+    CI=true FORGE_TESTS=on "$recorder" test capture --format none --quarantine off --run "$(run_dir "$1")" --lane "$1" -- \
+    "$BASH" -u -o pipefail -c 'eval "$GATE_LANE_SCRIPT" && unset GATE_LANE_SCRIPT && run_lane "$1"' gate-lane "$1"
+}
+
 # lane NAME: run it with its output in $logs/NAME.log; record "<status> <seconds>".
 lane() {
   local name=$1 t0=$SECONDS rc=0 status
   echo "▶ $name"
-  (run_lane "$name") >"$logs/$name.log" 2>&1 || rc=$?
+  (recorded "$name") >"$logs/$name.log" 2>&1 || rc=$?
+  # The scaffold's missing-tool exit is its one line, not counting the
+  # record's own ("forge test capture: ...").
   if ((rc == 0)); then
     status=PASS
   elif [[ $name == scaffold && $rc == 2 ]] &&
-    [[ $(wc -l <"$logs/$name.log") == 1 ]] &&
+    [[ $(grep -vc '^forge test capture: ' "$logs/$name.log") == 1 ]] &&
     grep -q '^required tool(s) not on PATH: .* (E2E Scaffold needs go, node, pnpm and buf)$' "$logs/$name.log"; then
     status=UNPROVEN
   else

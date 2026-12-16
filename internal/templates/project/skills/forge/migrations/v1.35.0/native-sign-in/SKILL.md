@@ -9,7 +9,21 @@ relevance: migration
 **Use when** an Expo frontend still ships the mock session (`src/lib/auth/session-provider.ts`
 holding a fixture user) and the project's API has the login broker
 (`internal/app/login_broker.go`, `forge skill load auth`). New scaffolds include all of
-this; an existing app owns every file below and adapts it by hand. Nothing here changes
+this; an existing app owns every file below and adapts it by hand.
+
+**A project with no login broker** (born with no `--frontend`, so no `idp_*`/`oidc_*` config
+fields, no `deploy/kcl/identity.k`) is given one when you scaffold its first Expo frontend
+(`forge scaffold frontend <name> --kind mobile`): the broker's config fields, `identity.k`,
+`idp-steps.yaml` and the identity in every env are written, and `forge generate` births
+`login_broker.go`, wires the Sessions provider into `providers.go` (only while that file is still
+the one forge birthed; an edited one is left alone, run `forge project rescaffold
+internal/app/providers.go` after moving it aside) and writes the `auth_sessions` migration. With no
+web frontend the broker then serves the built-in sign-in pages. Nothing is added to a project
+created with `--auth-mode none` or `--disable sign_in`, one that pins its own `jwt_issuer`/`jwt_jwks_url`,
+or one that already declares its users or the broker's fields: the scaffold says so and
+`forge skill load auth/no-sign-in` is the by-hand path. A project that ALREADY has Expo
+frontends but no broker follows `auth/no-sign-in` too: forge grows the broker only at the moment
+the Expo frontend is scaffolded. Nothing here changes
 the identity provider: no native application is registered, and no token the issuer
 minted reaches the device.
 

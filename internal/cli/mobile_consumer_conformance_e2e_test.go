@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -356,8 +357,47 @@ export default function GeneratedClient() {
 		}
 	}
 	r.run(t, mobile, "pnpm", "run", "typecheck")
+	assertMobileOnlyProjectGrewLoginBroker(t, r, bin, project, shape)
 	if expoSkip != "" {
 		t.Skip(expoSkip + " (every other step of this case passed)")
+	}
+}
+
+// assertMobileOnlyProjectGrewLoginBroker proves a project born with no
+// frontend is given the login broker by scaffolding its Expo frontend: the
+// broker, its Sessions wiring and the auth_sessions migration exist after
+// generate, the tree builds, and `forge env config dev` shows the handoff
+// allowlist derived from the app's forge.ClientApp (and, when no web frontend
+// can serve sign-in, the built-in pages) with no hand edit. The shape with a
+// web frontend serves its own pages, so it must not turn the built-in ones on.
+func assertMobileOnlyProjectGrewLoginBroker(t *testing.T, r mobileConsumerRunner, bin, project, shape string) {
+	t.Helper()
+	for _, rel := range []string{"internal/app/login_broker.go", "deploy/kcl/identity.k", "idp-steps.yaml"} {
+		assertPathExistsE2E(t, filepath.Join(project, filepath.FromSlash(rel)))
+	}
+	providers := readFileE2E(t, filepath.Join(project, "internal", "app", "providers.go"))
+	for _, s := range []string{"NewSessions", "RegisterLoginBroker"} {
+		if !strings.Contains(providers, s) {
+			t.Errorf("providers.go of a mobile project must wire %s:\n%s", s, providers)
+		}
+	}
+	if migs, _ := filepath.Glob(filepath.Join(project, "db", "migrations", "*_create_auth_sessions.up.sql")); len(migs) != 1 {
+		t.Errorf("want exactly one auth_sessions migration, got %v", migs)
+	}
+	r.run(t, project, "go", "build", "./...")
+	out := r.run(t, project, bin, "env", "config", "dev")
+	api := out[strings.Index(out, "api (service)"):]
+	if !strings.Contains(api, "HANDOFF_REDIRECTS") || !strings.Contains(api, "com.consumer.mobile:/auth/handoff/callback") {
+		t.Errorf("the api's dev config lacks the handoff allowlist derived from the ClientApp:\n%s", api)
+	}
+	builtin := regexp.MustCompile(`(?m)^\s*BUILTIN_AUTH_PAGES\s+true\s*$`).MatchString(api)
+	if want := shape == "standalone" || shape == "customized"; builtin != want {
+		t.Errorf("BUILTIN_AUTH_PAGES=true is %v, want %v (shape %s: only a project with no web frontend needs the built-in pages)\n%s", builtin, want, shape, api)
+	}
+	// Idempotent: a second pass over the same project changes nothing.
+	r.run(t, project, bin, "generate")
+	if again := r.run(t, project, bin, "env", "config", "dev"); again != out {
+		t.Errorf("`forge env config dev` changed across a second generate")
 	}
 }
 

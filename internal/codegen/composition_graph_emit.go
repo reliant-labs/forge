@@ -10,6 +10,7 @@
 package codegen
 
 import (
+	"bytes"
 	"fmt"
 	"go/format"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/reliant-labs/forge/internal/atomicfile"
+	"github.com/reliant-labs/forge/internal/checksums"
 	"github.com/reliant-labs/forge/internal/config"
 	"github.com/reliant-labs/forge/internal/connectmajor"
 	"github.com/reliant-labs/forge/internal/migrationgit"
@@ -1192,19 +1194,44 @@ func projectMiddlewareDeclares(projectDir string, decl *regexp.Regexp) bool {
 // wiring and no Sessions provider (so no auth_sessions migration either),
 // even when the config declares the broker's fields.
 func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major, signIn bool) error {
-	v2 := GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2()
 	hasDB := databaseDriver != ""
 	// auth.go and login_broker.go read the config that declares their
 	// fields — a command config's, in a binary_config project — or none.
 	authConfig, hasJWT := configDeclaring(projectDir, jwtConfigFields)
+	if _, err := GenerateAuthSetupData(projectDir, AuthSetupTemplateData{Module: modulePath, Graph: true, HasDatabase: hasDB, AuthConfigType: authConfig, NoJWTConfig: !hasJWT}); err != nil {
+		return err
+	}
+	content, data, err := renderGraphProviders(modulePath, databaseDriver, projectDir, major, signIn)
+	if err != nil {
+		return err
+	}
+	wrote, err := writeForgeScaffoldOnce(projectDir, graphProvidersRel, content)
+	if err != nil {
+		return fmt.Errorf("write internal/app/providers.go: %w", err)
+	}
+	if wrote && data.Sessions {
+		// The Sessions provider just born reads auth_sessions: its table
+		// is born with it, as a migration the project owns from here on.
+		if err := writeSessionsMigration(projectDir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// graphProvidersRel is the owned providers file, relative to the project.
+var graphProvidersRel = filepath.Join("internal", "app", "providers.go")
+
+// renderGraphProviders renders the providers.go GenerateGraphProviders
+// would birth for this project and sign-in state, without writing it.
+func renderGraphProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major, signIn bool) ([]byte, providersGraphData, error) {
+	v2 := GenContext{ProjectDir: projectDir, ConnectMajor: major}.connectV2()
+	hasDB := databaseDriver != ""
+	authConfig, _ := configDeclaring(projectDir, jwtConfigFields)
 	brokerConfig, hasBroker := "", false
 	if signIn {
 		brokerConfig, hasBroker = configDeclaring(projectDir, brokerConfigFields)
 	}
-	if _, err := GenerateAuthSetupData(projectDir, AuthSetupTemplateData{Module: modulePath, Graph: true, HasDatabase: hasDB, AuthConfigType: authConfig, NoJWTConfig: !hasJWT}); err != nil {
-		return err
-	}
-	rel := filepath.Join("internal", "app", "providers.go")
 	configFields := DefaultConfigFieldNames()
 	msgs, err := ParseConfigProtosFromDir(filepath.Join(projectDir, "proto", "config"))
 	if err == nil && len(msgs) > 0 {
@@ -1219,20 +1246,52 @@ func GenerateGraphProviders(modulePath, databaseDriver, projectDir string, major
 		Sessions:         hasDB && hasBroker}
 	content, err := templates.ProjectTemplates().Render("providers-graph.go.tmpl", data)
 	if err != nil {
-		return fmt.Errorf("render providers-graph.go.tmpl: %w", err)
+		return nil, data, fmt.Errorf("render providers-graph.go.tmpl: %w", err)
 	}
-	wrote, err := writeForgeScaffoldOnce(projectDir, rel, content)
+	return content, data, nil
+}
+
+// GrowSignInProviders gives a project's providers.go the login broker's
+// wiring (the Sessions provider and the /auth/* mount) and writes the
+// auth_sessions migration, for a project born without browser sign-in whose
+// config now declares the broker's fields (a mobile frontend scaffolded into
+// a backend-only project, or the author declaring them).
+//
+// providers.go is the project's file, so it is rewritten only when it is
+// byte-for-byte the one forge birthed without sign-in: an edited one is left
+// alone (`forge project rescaffold internal/app/providers.go` is then the
+// way), and one that already carries the wiring is a no-op. changed reports
+// that the file was rewritten.
+func GrowSignInProviders(modulePath, databaseDriver, projectDir string, major connectmajor.Major) (changed bool, err error) {
+	path := filepath.Join(projectDir, graphProvidersRel)
+	current, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("write internal/app/providers.go: %w", err)
+		return false, nil // not born yet: generate births it with the wiring
 	}
-	if wrote && data.Sessions {
-		// The Sessions provider just born reads auth_sessions: its table
-		// is born with it, as a migration the project owns from here on.
+	with, data, err := renderGraphProviders(modulePath, databaseDriver, projectDir, major, true)
+	if err != nil {
+		return false, err
+	}
+	if !data.Sessions && data.NoBrokerConfig {
+		return false, nil // the config declares no broker fields yet
+	}
+	without, _, err := renderGraphProviders(modulePath, databaseDriver, projectDir, major, false)
+	if err != nil {
+		return false, err
+	}
+	if !bytes.Equal(current, canonicalizeUserGo(path, without)) {
+		return false, nil
+	}
+	checksums.RecordPreWriteAbs(path)
+	if err := atomicfile.WriteFile(path, canonicalizeUserGo(path, with), 0o644); err != nil {
+		return false, fmt.Errorf("write internal/app/providers.go: %w", err)
+	}
+	if data.Sessions {
 		if err := writeSessionsMigration(projectDir); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // sessionsTableRE finds a migration that already creates auth_sessions.

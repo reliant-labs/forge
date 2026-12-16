@@ -197,8 +197,8 @@ func TestRequireContract_ExternalTestPackageSkipped(t *testing.T) {
 // Regression: a command (`package main`) cannot be imported, so its exported
 // methods are no API surface and there is no consumer for a contract.go to
 // serve. forge's own internal/npmoverlay/cmd/npm-overlay was flagged for a
-// flag.Value's Set, and internal/consumercanary and internal/apigate had
-// each spent the //forge:exclude-contract opt-out on the same non-finding.
+// flag.Value's Set, and internal/apigate had spent the
+// //forge:exclude-contract opt-out on the same non-finding.
 // The fixture has exported methods (Set, Run) and NO contract.go, with NO
 // `want` comment: zero findings expected.
 func TestRequireContract_MainPackageSkipped(t *testing.T) {

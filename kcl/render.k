@@ -1895,6 +1895,98 @@ _idn_names_of = lambda pairs: [any], key: str -> [str] {
     sorted({p[1]: 0 for p in pairs if p[0] == key})
 }
 
+# --- a hosted identity's mobile apps ----------------------------------------
+#
+# A mobile app signs in through the project's own broker (the PKCE sign-in
+# handoff), so nothing is registered at the identity provider for it: the
+# allowlist is the broker's, and _handoff_env delivers it as the broker's env
+# on any runtime. What a HOSTED identity adds is what the control plane
+# records and reports for the apps (`client_apps`), and the broker's sign-in
+# ORIGIN when the env has no web frontend to derive one from
+# (`login_origin_workload`). A declared app that cannot be honoured is
+# refused here, naming the fix (_idn_client_app_errors): never skipped.
+
+# The redirect scheme is a valid private-use scheme only when it starts with
+# a letter and has a dot (pkg/devidp's rule).
+_client_app_scheme_ok = lambda a: any -> bool {
+    True if regex.match(_client_app_scheme(a), r"^[a-z][a-z0-9+.-]*\.[a-z0-9+.-]+$") else False
+}
+
+_client_app_scheme_redirect = lambda a: any -> str {
+    "${_client_app_scheme(a)}:${a.redirect_path or _CLIENT_APP_REDIRECT_DEFAULT_PATH}"
+}
+
+_idn_signing_apps = lambda apps: [any] -> [any] {
+    [a for a in apps if _client_app_signs_in(a)]
+}
+
+# The hosted native_broker applications of ids: the ones a mobile app signs in
+# through on a hosted instance.
+_idn_hosted_brokers = lambda ids: [any], workloads: [any], env: str, project: str -> [any] {
+    [a for id in ids if _idn_rt(id) == "hosted" for a in _idn_apps(workloads, id, env, project) if a.kind == "native_broker"]
+}
+
+_idn_workload_exposes = lambda workloads: [any], name: str -> bool {
+    len([w for w in workloads if w.name == name and w.runtime and w.runtime.type == "hosted" for p in (w.ports or []) if p.expose]) > 0
+}
+
+# Whether the env serves no sign-in pages of its own, so the broker's
+# built-in ones are the sign-in origin (the author turning them off, with
+# BUILTIN_AUTH_PAGES = "false" on the broker, says they are served elsewhere).
+_idn_broker_serves_pages = lambda workloads: [any], frontends: [any], a: any -> bool {
+    _w = [w for w in workloads if w.name == a.workload]
+    _off = True if _w and _w[0].env and "BUILTIN_AUTH_PAGES" in _w[0].env and typeof(_w[0].env["BUILTIN_AUTH_PAGES"]) == "str" and _w[0].env["BUILTIN_AUTH_PAGES"] == "false" else False
+    True if len([f for f in frontends if f.type in ["nextjs", "vite"]]) == 0 and not _off else False
+}
+
+# The workload whose public origin is the sign-in origin of application a, or
+# "" when the control plane derives it from the env's frontend, or the author
+# declared a login_uri.
+_idn_login_origin_workload = lambda workloads: [any], frontends: [any], apps: [any], a: any -> str {
+    a.workload if a.kind == "native_broker" and not a.login_uri and _idn_signing_apps(apps) and _idn_broker_serves_pages(workloads, frontends, a) and _idn_workload_exposes(workloads, a.workload) else ""
+}
+
+_idn_client_apps_rendered = lambda apps: [any] -> [any] {
+    [{
+        "name": a.name
+        "frontend": a.frontend if a.frontend else None
+        "redirects": [_client_app_scheme_redirect(a)] if _client_app_scheme_ok(a) else None
+        "native_redirects": [a.universal_link] if a.universal_link else None
+    } for a in _idn_signing_apps(apps)]
+}
+
+# The comma-separated list a workload's own env sets for k, trimmed; empty
+# when it sets none (or sets it by reference).
+_idn_authored_list = lambda w: any, k: str -> [str] {
+    [x for x in str(w.env[k]).replace(" ", "").split(",") if x] if w.env and k in w.env and typeof(w.env[k]) == "str" and w.env[k] else []
+}
+
+# What keeps a declared mobile app from signing in through a hosted identity,
+# each with its fix (empty = fine). Only a HOSTED identity is judged: the dev
+# loop's broker reads the same apps and an app it cannot use contributes
+# nothing there.
+_idn_client_app_errors = lambda ids: [any], workloads: [any], frontends: [any], apps: [any], env: str, project: str -> [str] {
+    _signing = _idn_signing_apps(apps)
+    _brokers = _idn_hosted_brokers(ids, workloads, env, project)
+    _hosted = [id for id in ids if _idn_rt(id) == "hosted"]
+    _bad_scheme = [a.name for a in _signing if not _client_app_scheme_ok(a)]
+    _no_origin = sorted({a.workload: 0 for a in _brokers if _signing and not a.login_uri and _idn_broker_serves_pages(workloads, frontends, a) and not _idn_workload_exposes(workloads, a.workload)})
+    _want_sch = [_client_app_scheme_redirect(a) for a in _signing if _client_app_scheme_ok(a)]
+    _want_link = [a.universal_link for a in _signing if a.universal_link]
+    _stale_lists = [[k, str(have), str(miss), w.name] for w in workloads for k, want in {"HANDOFF_REDIRECTS" = _want_sch, "HANDOFF_NATIVE_REDIRECTS" = _want_link} for have in [_idn_authored_list(w, k)] for miss in [[r for r in want if r not in have]] if have and miss]
+    _stale = sorted({"${a.workload}: ${m[0]} lists ${m[1]} and lacks ${m[2]}": 0 for m in _stale_lists for a in _brokers if m[3] == a.workload})
+    [str(r[1]) for r in [
+        [len(_hosted) == 0 or len(_signing) == 0 or len(_brokers) > 0, \
+            "forge.ClientApp ${[a.name for a in _signing]} sign in through the identity's broker, but a hosted identity of this env has no native_broker application, so no workload can broker the sign-in. Declare `applications`, or bind a service workload named 'api' to a runtime that can reach the instance"]
+        [len(_bad_scheme) == 0 or len(_hosted) == 0, \
+            "forge.ClientApp ${_bad_scheme} sign in on a hosted identity, but their app_id gives no valid private-use redirect scheme: it must be a reverse-domain name starting with a letter, e.g. com.acme.app (the scheme is the lower-cased app_id with '_' as '-'). Change the app_id, or remove the app from Bundle.client_apps if it should not sign in"]
+        [len(_no_origin) == 0, \
+            "forge.ClientApp ${[a.name for a in _signing]} sign in through ${_no_origin}, and this env has no web frontend, so the broker's own pages are the sign-in origin. A hosted instance cannot know that origin: bind ${_no_origin} to forge.OnHosted {} with an exposed port (the control plane resolves its hostname), declare `login_uri` on the identity's application, or add a web frontend that serves /auth/sign-in"]
+        [len(_stale) == 0, \
+            "HANDOFF_REDIRECTS set by hand on a broker does not allow what forge.ClientApp declares (${_stale}). Add the missing entries, or drop the env var and let forge derive it from Bundle.client_apps"]
+    ] if not r[0]]
+}
+
 _idn_first_error = lambda errs: [str] -> str {
     errs[0] if errs else ""
 }
@@ -2158,6 +2250,8 @@ _render_identity = lambda b: Bundle, _id: any -> any {
             "redirect_uris": a.redirect_uris if a.redirect_uris else None
             "logout_uris": a.logout_uris if a.logout_uris else None
             "login_uri": a.login_uri if a.login_uri else None
+            if _idn_rt(_id) == "hosted" and _idn_login_origin_workload(b.workloads, b.frontends, _all_client_apps(b), a):
+                "login_origin_workload": _idn_login_origin_workload(b.workloads, b.frontends, _all_client_apps(b), a)
         } for a in _apps]
         "consumers": [{
             "workload": c.workload
@@ -2204,6 +2298,11 @@ _render_identity = lambda b: Bundle, _id: any -> any {
             "connected_cluster": _cps_connected(s.cluster.cluster, s.cluster, b.workloads, b.cluster_target, b.connected_clusters)
         } for s in _dl]
         "managed_secrets": _idn_managed_names(b, _id) or None
+        # The mobile apps a HOSTED identity's broker signs in (forge.ClientApp):
+        # what the control plane records and reports. Present only where
+        # there is one, so an env without apps renders as it did.
+        if _idn_rt(_id) == "hosted" and len(_idn_hosted_brokers([_id], b.workloads, b.env, b.project)) > 0 and _idn_signing_apps(_all_client_apps(b)):
+            "client_apps": _idn_client_apps_rendered(_all_client_apps(b))
         # v2. Each key is emitted only when its field leaves the default, so a
         # declaration that uses none of them renders, and hashes, exactly as
         # it did before they existed.

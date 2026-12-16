@@ -12785,6 +12785,10 @@ schema Bundle:
             "Bundle.control_plane_secrets ${[s.name for s in control_plane_secrets if s.kind in IDENTITY_SECRET_KINDS]} have an identity kind. Those are DERIVED from Bundle.identity (forge.ManagedIdentity) and never declared by hand: declare the identity and forge lists its Secrets"
         len(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane)) == 0, \
             _idn_first_error(_idn_bundle_errors(_idn_all(identity, identities), workloads, infra, env, project, lifecycle, control_plane))
+        # A mobile app (forge.ClientApp) that signs in through a hosted
+        # identity's broker and cannot be honoured is refused, never skipped.
+        len(_idn_client_app_errors(_idn_all(identity, identities), workloads, frontends, _all_apps(client_apps, _legacy_client_apps(observability)), env, project)) == 0, \
+            _idn_first_error(_idn_client_app_errors(_idn_all(identity, identities), workloads, frontends, _all_apps(client_apps, _legacy_client_apps(observability)), env, project))
         # An identity's email.sender names a forge.Email this env can send
         # the identity's mail through (_idn_sender_errors).
         len(_idn_sender_errors(_idn_all(identity, identities), emails, infra)) == 0, \

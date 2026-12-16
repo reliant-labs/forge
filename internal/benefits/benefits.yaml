@@ -5568,9 +5568,19 @@ benefits:
       ledger and alert history, not hand-reported.
     status: recorded
     availability: hosted
+    use: >-
+      `forge obs dora prod` prints deployment frequency, lead time, change
+      failure rate and time to restore, each with its definition; `--by week`
+      adds the trend.
+    why: >-
+      The CLI and the Releases dashboard's Delivery panel make the same
+      control-plane read, so the two never disagree.
     evidence:
       - external: control-plane:internal/dora
       - external: control-plane:internal/handlers/delivery_insights
+      - command: obs dora
+      - path: internal/obsbackend/dora.go
+      - skill: observability/dora
 
   - id: skills-in-the-binary
     category: agents

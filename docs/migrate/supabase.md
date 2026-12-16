@@ -14,13 +14,13 @@ neither is a lesser one.
   writes a report of what is left for a person (or an agent) to finish.
   Rung 6.
 
-| | Keep Supabase | Import |
-|---|---|---|
-| Postgres, Auth, Storage run on | Supabase | forge: managed Postgres, managed identity, `forge.Bucket` |
-| Row access | RLS policies in SQL | `forge:owner=` declared on the table, enforced by the generated CRUD |
-| Edge Functions | shipped by forge through the preset | kept on Supabase, or stubbed as Go handlers to port |
-| Realtime | Supabase's | not yet in forge |
-| What it takes | an afternoon | a migration project; the report sizes it |
+|                                | Keep Supabase                       | Import                                                               |
+| ------------------------------ | ----------------------------------- | -------------------------------------------------------------------- |
+| Postgres, Auth, Storage run on | Supabase                            | forge: managed Postgres, managed identity, `forge.Bucket`            |
+| Row access                     | RLS policies in SQL                 | `forge:owner=` declared on the table, enforced by the generated CRUD |
+| Edge Functions                 | shipped by forge through the preset | kept on Supabase, or stubbed as Go handlers to port                  |
+| Realtime                       | Supabase's                          | not yet in forge                                                     |
+| What it takes                  | an afternoon                        | a migration project; the report sizes it                             |
 
 Pick **keep** when Realtime or Supabase Auth's providers carry the app, or
 when it only needs releases and gates. Pick **import** when the app is
@@ -47,15 +47,15 @@ container that matches the server, so docker is required past `--plan`.
 
 ### What moves
 
-| Supabase | forge |
-|---|---|
+| Supabase                        | forge                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `public` and your other schemas | `db/migrations/<v>_supabase_baseline.up.sql`, pg_dump's schema with what only Supabase can run removed: RLS policies and switches, foreign keys into `auth.users`, `DEFAULT auth.uid()`, views over `auth.*`, the realtime publication. Extensions you use from the `extensions` schema (`uuid-ossp`, `pg_trgm`, …) are recreated there |
-| RLS policies | `db/migrations/<v+1>_supabase_row_access.up.sql`, see below |
-| rows | `.forge/import/supabase/data.sql`; `--data-dsn` loads them |
-| `auth.users` | `.forge/import/supabase/users.jsonl`, the file `forge cloud identity import` reads: each user keeps its id, its bcrypt hash (nobody resets a password), its confirmed flag and its GitHub/Google links |
-| Storage | each bucket mapped to a valid `forge.Bucket` name; the objects under `.forge/import/supabase/storage/`; `--upload-endpoint` puts them into S3-compatible buckets |
-| Edge Functions | `--functions keep` (default): the preset's KCL in the report. `--functions port --service <svc>`: a stub per function, mounted at `/functions/v1/<name>` |
-| everything | `docs/import/supabase.md`: what moved, what is left and why, the commands that verify it |
+| RLS policies                    | `db/migrations/<v+1>_supabase_row_access.up.sql`, see below                                                                                                                                                                                                                                                                             |
+| rows                            | `.forge/import/supabase/data.sql`; `--data-dsn` loads them                                                                                                                                                                                                                                                                              |
+| `auth.users`                    | `.forge/import/supabase/users.jsonl`, the file `forge cloud identity import` reads: each user keeps its id, its bcrypt hash (nobody resets a password), its confirmed flag and its GitHub/Google links                                                                                                                                  |
+| Storage                         | each bucket mapped to a valid `forge.Bucket` name; the objects under `.forge/import/supabase/storage/`; `--upload-endpoint` puts them into S3-compatible buckets                                                                                                                                                                        |
+| Edge Functions                  | `--functions keep` (default): the preset's KCL in the report. `--functions port --service <svc>`: a stub per function, mounted at `/functions/v1/<name>`                                                                                                                                                                                |
+| everything                      | `docs/import/supabase.md`: what moved, what is left and why, the commands that verify it                                                                                                                                                                                                                                                |
 
 The files under `.forge/import/supabase/` hold customer rows and password
 hashes. `.forge/` is gitignored and they are written with mode 0600; delete
@@ -76,13 +76,13 @@ forge declares row ownership on the table, and the generated CRUD scopes every
 read and write to the caller. The import translates the policies that say
 exactly that:
 
-| Policy (as `pg_policies` shows it) | Becomes |
-|---|---|
-| every policy is `auth.uid() = user_id` (`(SELECT auth.uid())` and casts included) | `forge:owner=user_id` |
-| `EXISTS (SELECT 1 FROM projects p WHERE p.id = tasks.project_id AND p.owner_id = auth.uid())`, with `project_id` a foreign key | `forge:owner=project_id>owner_id` |
-| only `FOR SELECT USING (true)` | `forge:public` |
-| RLS on with no policy | `forge:unscoped` |
-| anything else | listed verbatim in the report to port by hand |
+| Policy (as `pg_policies` shows it)                                                                                             | Becomes                                       |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| every policy is `auth.uid() = user_id` (`(SELECT auth.uid())` and casts included)                                              | `forge:owner=user_id`                         |
+| `EXISTS (SELECT 1 FROM projects p WHERE p.id = tasks.project_id AND p.owner_id = auth.uid())`, with `project_id` a foreign key | `forge:owner=project_id>owner_id`             |
+| only `FOR SELECT USING (true)`                                                                                                 | `forge:public`                                |
+| RLS on with no policy                                                                                                          | `forge:unscoped`                              |
+| anything else                                                                                                                  | listed verbatim in the report to port by hand |
 
 A table with RLS off gets no marker; forge's `crud-table-unowned` lint asks
 who owns it.

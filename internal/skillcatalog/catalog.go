@@ -338,9 +338,9 @@ func RenderSkillContentAt(projectRoot, skillPath string, audience SkillAudience,
 	return RewriteForgeCommands(RenderSkillForAudience(dropFrontmatterKeywords(content), audience), cliName), nil
 }
 
-// dropFrontmatterKeywords removes the `keywords:` key, and the indented list
-// items under it, from a body's leading frontmatter. Everything else, the
-// frontmatter's position at byte 0 included, is unchanged.
+// dropFrontmatterKeywords removes the `keywords:` key and its list (indented
+// or indentless), including intervening blank lines and comments, from a body's
+// leading frontmatter. The remaining fields and body are unchanged.
 func dropFrontmatterKeywords(body []byte) []byte {
 	if !bytes.HasPrefix(body, []byte("---\n")) {
 		return body
@@ -354,7 +354,10 @@ func dropFrontmatterKeywords(body []byte) []byte {
 	kept := make([][]byte, 0, len(lines))
 	inKeywords := false
 	for _, line := range lines {
-		if inKeywords && (bytes.HasPrefix(line, []byte(" ")) || bytes.HasPrefix(line, []byte("\t"))) {
+		trimmed := bytes.TrimSpace(line)
+		if inKeywords && (len(trimmed) == 0 || bytes.HasPrefix(trimmed, []byte("#")) ||
+			bytes.HasPrefix(line, []byte(" ")) || bytes.HasPrefix(line, []byte("\t")) ||
+			bytes.HasPrefix(line, []byte("- ")) || bytes.HasPrefix(line, []byte("-\t")) || bytes.Equal(trimmed, []byte("-"))) {
 			continue
 		}
 		inKeywords = bytes.HasPrefix(line, []byte("keywords:"))

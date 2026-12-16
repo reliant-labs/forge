@@ -84,7 +84,8 @@ func TestReadLaneManifest(t *testing.T) {
   "results": "parsed",
   "results_file": "results.json",
   "stream": {"lines": 10, "events": 9, "scrubbed": 1},
-  "coverage": [{"path": "cover.out", "format": "go-profile"}, {"path": "covdata/", "format": "go-covdata"}]
+  "coverage": [{"path": "cover.out", "format": "go-profile"}, {"path": "covdata/", "format": "go-covdata"}],
+  "resources": {"cpu_user_ms": 41200, "cpu_system_ms": 3100, "max_rss_kb": 524288}
 }`)
 	got, err := ReadLaneManifest(dir, "unit")
 	if err != nil {
@@ -93,8 +94,13 @@ func TestReadLaneManifest(t *testing.T) {
 	if got.ExitCode != 1 || got.Format != LaneFormatGoJSON || got.Results != LaneResultsParsed || got.ResultsFile != LaneResultsFile ||
 		got.Stream == nil || *got.Stream != (StreamStats{Lines: 10, Events: 9, Scrubbed: 1}) ||
 		len(got.Coverage) != 2 || got.Coverage[1] != (LaneCoverageInput{Path: "covdata/", Format: CoverageGoCovdata}) ||
-		!got.FinishedAt.Equal(time.Date(2026, 11, 21, 1, 2, 4, 0, time.UTC)) {
+		!got.FinishedAt.Equal(time.Date(2026, 11, 21, 1, 2, 4, 0, time.UTC)) ||
+		got.Resources == nil || *got.Resources != (LaneResources{CPUUserMS: 41200, CPUSystemMS: 3100, MaxRSSKB: 524288}) || got.Resources.CPUMS() != 44300 {
 		t.Fatalf("ReadLaneManifest = %+v", got)
+	}
+	var none *LaneResources
+	if none.CPUMS() != 0 {
+		t.Fatal("a lane with no resources costs nothing")
 	}
 }
 

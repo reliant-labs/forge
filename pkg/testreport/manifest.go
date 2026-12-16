@@ -61,6 +61,10 @@ const (
 	LaneFormatJUnit   LaneFormat = "junit"
 	LaneFormatVitest  LaneFormat = "vitest"
 	LaneFormatUnknown LaneFormat = "unknown"
+	// LaneFormatNone is a lane with no test results (a lint, a vet, a
+	// build): `forge test capture --format none`. Its verdict is its exit
+	// code alone.
+	LaneFormatNone LaneFormat = "none"
 )
 
 // LaneResults says whether a lane's results were recognised.
@@ -76,6 +80,9 @@ const (
 	// LaneResultsMissing means there is no results file — `--results` named a
 	// file the command never wrote, or the stream could not be stored.
 	LaneResultsMissing LaneResults = "missing"
+	// LaneResultsNone means the lane records no test results by design
+	// (LaneFormatNone): there is no results file, and none is missing.
+	LaneResultsNone LaneResults = "none"
 )
 
 // RunManifest is run.json, written once by `forge test begin`. Only Lanes
@@ -158,9 +165,33 @@ type LaneManifest struct {
 	// Coverage lists the coverage files found in the lane directory after
 	// the command exited.
 	Coverage []LaneCoverageInput `json:"coverage"`
+	// Resources is what the command cost the machine, when it ran.
+	Resources *LaneResources `json:"resources,omitempty"`
 	// Warnings are capture-side failures (a full disk, an unwritable lane
 	// directory). None of them changed ExitCode.
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// LaneResources is the CPU time and peak memory of a lane's command: the
+// command and every descendant it waited for (go test's test binaries, a
+// linter's workers), as the OS accounts them when the command exits. A
+// daemon it left running, or a docker container it started, is not counted.
+// A command capture ran as two invocations (ci.test.uncached) sums their CPU
+// and keeps the larger peak.
+type LaneResources struct {
+	CPUUserMS   int64 `json:"cpu_user_ms"`
+	CPUSystemMS int64 `json:"cpu_system_ms"`
+	// MaxRSSKB is the largest resident set of the command or one
+	// descendant, in KiB; absent where the OS does not report it (Windows).
+	MaxRSSKB int64 `json:"max_rss_kb,omitempty"`
+}
+
+// CPUMS is the user and system CPU time together.
+func (r *LaneResources) CPUMS() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.CPUUserMS + r.CPUSystemMS
 }
 
 // LaneQuarantined is one quarantined top-level test a lane's capture forgave.

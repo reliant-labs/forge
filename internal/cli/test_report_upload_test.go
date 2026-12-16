@@ -822,3 +822,128 @@ func TestGitHubWarningEscapes(t *testing.T) {
 		t.Fatal("a newline in the message split the command")
 	}
 }
+
+// trAddNoTestsLane adds a `capture --format none` lane (a lint) to the
+// project's run, 83s long and 412s of CPU, and gives the unit lane resources.
+func trAddNoTestsLane(t *testing.T, root string, exit int) {
+	t.Helper()
+	run := filepath.Join(testreport.RunsRoot(root), "01RUN")
+	start := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	trJSON(t, filepath.Join(run, "lint", testreport.LaneManifestFile), testreport.LaneManifest{
+		Schema: testreport.LaneManifestSchema, Lane: "lint", ExitCode: exit, StartedAt: start, FinishedAt: start.Add(83 * time.Second),
+		Format: testreport.LaneFormatNone, Results: testreport.LaneResultsNone, Coverage: []testreport.LaneCoverageInput{},
+		Resources: &testreport.LaneResources{CPUUserMS: 400_000, CPUSystemMS: 12_000, MaxRSSKB: 900_000},
+	})
+	unit, err := testreport.ReadLaneManifest(run, "unit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit.Resources = &testreport.LaneResources{CPUUserMS: 1500, CPUSystemMS: 250, MaxRSSKB: 2048}
+	trJSON(t, filepath.Join(run, "unit", testreport.LaneManifestFile), unit)
+}
+
+// A control plane that advertises lane-resources gets each lane's
+// resources and host, and a lane with no tests as an empty results document
+// marked noTests. One that does not gets the request it always got, and the
+// no-tests lane is left out with one note.
+func TestTestReportUploadLaneResources(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		features []string
+		hostEnv  string
+		// wantLanes are the lanes recorded, in order.
+		wantLanes []string
+		wantNote  bool
+	}{
+		{"an older control plane", []string{hostedTestFeatureResults}, "gate-1", []string{"unit"}, true},
+		{"lane-resources, host from FORGE_TEST_HOST", []string{hostedTestFeatureResults, hostedTestFeatureLaneResources}, "gate-1", []string{"lint", "unit"}, false},
+		{"lane-resources, the run's host", []string{hostedTestFeatureResults, hostedTestFeatureLaneResources}, "", []string{"lint", "unit"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeTestsService{features: tc.features}
+			root := trUploadProject(t, trStream("pass"), 0, fake, func(m *testreport.RunManifest) { m.Host = "h-5f2a" })
+			trAddNoTestsLane(t, root, 1)
+			t.Setenv("FORGE_TEST_HOST", tc.hostEnv)
+			cmd := newTestReportCmd()
+			var out, errOut bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			cmd.SetArgs([]string{"--json", "--upload"})
+			code := exitcode.Of(cmd.Execute())
+			var rep testreport.Report
+			if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+				t.Fatalf("exit %d: %v\n%s", code, err, out.String())
+			}
+			// The failed lint fails the report, whatever was uploaded.
+			if code != exitWrong || rep.Error != "lane lint exited 1" || rep.Upload == nil || rep.Upload.Status != testUploadOK {
+				t.Fatalf("exit %d, report %+v, upload %+v\n%s", code, rep.Head, rep.Upload, errOut.String())
+			}
+			note := "forge test report: note: lane(s) lint not uploaded: this control plane does not record lanes without tests yet"
+			if strings.Contains(errOut.String(), note) != tc.wantNote {
+				t.Errorf("stderr (want note %v):\n%s", tc.wantNote, errOut.String())
+			}
+			recs := fake.recorded()
+			var lanes []string
+			for _, b := range recs {
+				lanes = append(lanes, b["lane"].(string))
+			}
+			if strings.Join(lanes, ",") != strings.Join(tc.wantLanes, ",") {
+				t.Fatalf("recorded lanes %v, want %v", lanes, tc.wantLanes)
+			}
+			for _, b := range recs {
+				lane := b["lane"].(string)
+				_, hasRes := b["resources"]
+				_, hasHost := b["host"]
+				_, hasNoTests := b["noTests"]
+				if len(tc.features) == 1 {
+					if hasRes || hasHost || hasNoTests {
+						t.Errorf("an older control plane was sent new fields: %v", b)
+					}
+					continue
+				}
+				wantHost := tc.hostEnv
+				if wantHost == "" {
+					wantHost = "h-5f2a"
+				}
+				if b["host"] != wantHost {
+					t.Errorf("lane %s host %v, want %s", lane, b["host"], wantHost)
+				}
+				res, _ := b["resources"].(map[string]any)
+				if lane == "unit" {
+					if hasNoTests || res["cpuUserMs"] != float64(1500) || res["cpuSystemMs"] != float64(250) || res["maxRssKb"] != float64(2048) {
+						t.Errorf("unit: %v", b)
+					}
+					continue
+				}
+				if b["noTests"] != true || b["exitCode"] != float64(1) || res["cpuUserMs"] != float64(400_000) || res["cpuSystemMs"] != float64(12_000) || res["maxRssKb"] != float64(900_000) {
+					t.Errorf("lint: %v", b)
+				}
+				format, doc := gunzipPart(t, b, "results")
+				var results testreport.Results
+				if err := json.Unmarshal(doc, &results); err != nil || format != testFormatResults || results.Schema != testreport.SchemaResults ||
+					len(results.Cases) != 0 || results.Lane != "lint" || results.Cases == nil {
+					t.Errorf("lint results part %s: %v\n%s", format, err, doc)
+				}
+			}
+		})
+	}
+}
+
+// The text report gives a lane with no tests its verdict, and every lane its
+// wall and CPU time.
+func TestTestReportTextShowsNoTestsLanesAndCPU(t *testing.T) {
+	root := trProject(t, trStream("pass"), 0)
+	trAddNoTestsLane(t, root, 0)
+	out, code := trRun(t, newTestReportCmd())
+	if code != exitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"  lint           01RUN  local, pass (no tests)  1m23s  cpu 6m52s\n",
+		"  unit           01RUN  local, exit 0  cpu 1.8s\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+}

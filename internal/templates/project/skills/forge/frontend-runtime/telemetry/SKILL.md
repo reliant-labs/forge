@@ -14,7 +14,8 @@ declares them at the runtime's versions: every web scaffold does, and
 `@reliantlabs/forge-web-runtime/telemetry`. A consumer that never imports it
 (Expo, an Electron main process on `/node`) installs neither. It captures
 uncaught errors and unhandled rejections, `console.*`, fetch/XHR spans, document
-load, long tasks and web vitals, and ships them as OTLP to ClickStack. There is
+load, long tasks and web vitals (reading them: `observability/site-speed`),
+and ships them as OTLP to ClickStack. There is
 no Sentry SDK and no Sentry-protocol adapter. React Native frontends get
 nothing yet: there is no DOM to instrument and the browser SDK does not resolve
 there.

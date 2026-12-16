@@ -77,8 +77,8 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 - `CI gate` is green as soon as those pass. It is no longer a required check (nothing queues). The reviewer reads the diff, not CI results.
 - **`ci:run`** runs the whole fast tier on the pull request too, read on the next push
   (an empty commit will do; `ci.yml` does not trigger on `labeled`, because a label run
-  would replace the head's `CI gate` verdict). `ci:e2e` and `ci:canary` still start their
-  own workflows on `labeled`.
+  would replace the head's `CI gate` verdict). `ci:e2e` still starts its own workflow on
+  `labeled`.
 
 **The fast tier** (`ci.yml`'s `merge_group` jobs, which no longer fire; `ci:run` runs them on a pull request; 5 jobs):
 
@@ -261,7 +261,7 @@ save (`ci.yml`'s "Build-cache note"). Since 2026-12-02 a push to main runs only 
 the `windows` scope is still refreshed there; the Linux scopes age until a cleanup decides their fate. A PR's cache is visible to that PR alone, and PR
 saves were evicting main's entries from the repository's 10 GB budget. Main saves four
 build scopes, each from one job: `short` and `tools` (what a pull request restores) on
-every push, `test` and `windows` (plus e2e-prepare and the canary) once per UTC day
+every push, `test` and `windows` (plus e2e-prepare) once per UTC day
 (`restore-go-caches`' `refresh: daily`). Every other job restores one of those. When every
 job saved its own scope on every push (~9.5 GB a push), main's saves evicted the pull
 request's caches and Checks ran cold (400-620s against ~185s), so a new scope needs a

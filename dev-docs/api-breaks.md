@@ -9,12 +9,12 @@ gate fails every incompatible change unless the **owner** accepted it with the
 the Reliant bot applying it on the owner's instruction: `APIGATE_OWNERS`,
 default `reliant-01,reliant-labs[bot]`, owner decision 2026-11-19; locally,
 `-owner-approved`). An accepted break still may not leave the cost to the next
-person who pins forge: **the breaking PR ships its migration**, as below. Two checks hold that line.
+person who pins forge: **the breaking PR ships its migration**, as below. The API gate holds that line,
+and reliant's forge bump (rc-train) runs reliant's own gate against the new forge.
 
-|                     | what it checks                                                         | where                                                                           | when                                                             |
-| ------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| **API gate**        | an incompatible change to `pkg/**` is declared and ships a codemod     | `ci.yml` `checks` job, step "pkg/ API compatibility"; `task apigate`            | every pull request, ~seconds when `pkg/` is not touched          |
-| **Consumer canary** | reliant and control-plane still build, vet and pass the affected tests | `consumer-canary.yml`; `task canary` ([consumer-canary.md](consumer-canary.md)) | pushes to main, nightly, and a pull request labelled `ci:canary` |
+|              | what it checks                                                     | where                                                                | when                                                    |
+| ------------ | ------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| **API gate** | an incompatible change to `pkg/**` is declared and ships a codemod | `ci.yml` `checks` job, step "pkg/ API compatibility"; `task apigate` | every pull request, ~seconds when `pkg/` is not touched |
 
 ## The API gate
 
@@ -97,8 +97,8 @@ It exits in about a second when the diff touches no Go file `pkg/` can see
 
 `apidiff` compares Go types. It does not see behaviour changes behind an
 unchanged signature (a new default, a stricter check), generated-output
-changes (templates), CLI flags, KCL schemas or proto field changes. The
-consumer canary catches the ones that break a build; the rest are what
+changes (templates), CLI flags, KCL schemas or proto field changes. reliant's
+forge bump catches the ones that break its build or tests; the rest are what
 migration playbooks and `lint.rules` warn-first rollout (`reliant.md`, "New
 lint rules warn before they gate") are for.
 

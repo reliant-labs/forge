@@ -77,7 +77,8 @@ type verdictFlags struct {
 	tree, gate, remote, ref string
 	defs, excludes          []string
 	json                    bool
-	// dir, when set, is the repository (tests); else the -C / cwd one.
+	// dir is the repository: resolve sets it to the -C / cwd one when a
+	// caller (a test) has not.
 	dir string
 }
 
@@ -106,12 +107,12 @@ func (f *verdictFlags) resolve(ctx context.Context) (verdictTarget, error) {
 		return t, ciVerdictErr("--gate is empty")
 	}
 	var err error
-	dir := f.dir
-	if dir == "" {
-		if dir, err = gitTopLevel(ctx); err != nil {
+	if f.dir == "" {
+		if f.dir, err = gitTopLevel(ctx); err != nil {
 			return t, err
 		}
 	}
+	dir := f.dir
 	t.dir = dir
 	if t.fullTree, err = cigate.ResolveTree(ctx, dir, f.tree); err != nil {
 		return t, ciVerdictErr(err.Error())

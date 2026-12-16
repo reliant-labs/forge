@@ -514,7 +514,8 @@ func shareGateVerdicts(ctx context.Context, out io.Writer, cache *cigate.Verdict
 	}
 	judge, why := buildinfo.SharedIdentity()
 	forge, _ := forgeExecCommand()
-	n, why := cache.Share(ctx, cigate.SharedInput{Judge: judge, JudgeWhy: why, ForgeArgv: forge, Remote: p.remote, Ref: p.ref, Publish: p.publish})
+	host, _ := os.Hostname()
+	n, why := cache.Share(ctx, cigate.SharedInput{Judge: judge, JudgeWhy: why, ForgeArgv: forge, Remote: p.remote, Ref: p.ref, Publish: p.publish, Host: host})
 	if why != "" {
 		fmt.Fprintf(out, "shared verdicts: off — %s (%s)\n", why, p.from)
 		return

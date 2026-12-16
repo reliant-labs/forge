@@ -2042,6 +2042,11 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	}
 	mergeReleaseArtifacts(artifacts, models)
 	images := countOCIArtifacts(release.Release{Artifacts: artifacts})
+	// Workloads a platform builds from git pin the commit, which is all a
+	// release of only them carries.
+	if err := addExternalCommitArtifacts(ctx, projectDir, entities, artifacts); err != nil {
+		return releaseCutOutcome{}, fmt.Errorf("--release %s: %w", version, err)
+	}
 	if len(artifacts) == 0 {
 		return releaseCutOutcome{}, fmt.Errorf("--release %s: no image digest was captured to record in the release ledger.\n"+
 			"  A release pins immutable digests, which require a registry push — re-run with --push\n"+
@@ -2125,7 +2130,7 @@ func cutReleaseFromBuildState(ctx context.Context, projectDir, env, version, out
 	// Sign the images it pushed, when the env's delivery_policy.signing
 	// names a customer key or keyless (image_signing.go). Under enforce a
 	// failure refuses the cut here, before the ledger is written.
-	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built, Hosted: ledger.Hosted}, &rel, ledger); err != nil {
+	if err := signCutImages(ctx, imageSignCut{Env: env, Version: version, Entities: entities, Built: built}, &rel, ledger); err != nil {
 		return releaseCutOutcome{}, err
 	}
 	vulns := recordCutEvidence(ctx, sbomCut{

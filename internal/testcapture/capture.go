@@ -52,7 +52,9 @@ type CaptureOptions struct {
 	// copied into the lane directory after it exits. Without it, the
 	// command's stdout is the `go test -json` stream.
 	Results string
-	// Format declares the results' format; "" detects it.
+	// Format declares the results' format; "" detects it. FormatNone
+	// (testreport.LaneFormatNone) is a lane with no test results (a lint, a
+	// build): stdout passes through untouched and no results are recorded.
 	Format string
 	Render string
 	// NoRecord runs and prints the command as a recorded capture would and
@@ -298,11 +300,11 @@ func (c *capture) passThrough(ctx context.Context) CaptureResult {
 	c.ensureLaneDir(run)
 	stdout := c.opts.Stdout
 	var st *stream
-	if c.opts.Results == "" {
+	if c.opts.Results == "" && testreport.LaneFormat(c.opts.Format) != testreport.LaneFormatNone {
 		st = c.newStream()
 		stdout = st
 	}
-	code, err := c.execute(ctx, env, stdout)
+	code, _, err := c.execute(ctx, env, stdout)
 	if st != nil {
 		st.flush()
 	}
@@ -408,14 +410,20 @@ func (c *capture) run(ctx context.Context) CaptureResult {
 
 	format := testreport.LaneFormat(o.Format)
 	switch format {
-	case "", testreport.LaneFormatGoJSON, testreport.LaneFormatJUnit, testreport.LaneFormatVitest:
+	case "", testreport.LaneFormatGoJSON, testreport.LaneFormatJUnit, testreport.LaneFormatVitest, testreport.LaneFormatNone:
 	default:
-		c.warn("--format %q is not one of go-json, junit, vitest; detecting the format instead", o.Format)
+		c.warn("--format %q is not one of go-json, junit, vitest, none; detecting the format instead", o.Format)
 		format = ""
 	}
 	stdout := o.Stdout
 	var st *stream
-	if o.Results == "" {
+	switch {
+	case format == testreport.LaneFormatNone:
+		// A lane with no test results: its output is the command's own.
+		if o.Results != "" {
+			c.warn("--format none records no results; --results %s is not read", o.Results)
+		}
+	case o.Results == "":
 		if format != "" && format != testreport.LaneFormatGoJSON {
 			c.warn("--format %s names a report file: pass it with --results; reading stdout as a go test -json stream", format)
 		}
@@ -425,16 +433,20 @@ func (c *capture) run(ctx context.Context) CaptureResult {
 	}
 
 	c.lane.StartedAt = o.Now().UTC()
-	code, startErr := c.execute(ctx, env, stdout)
+	code, usage, startErr := c.execute(ctx, env, stdout)
 	c.lane.FinishedAt = o.Now().UTC()
 	c.lane.ExitCode = code
+	c.lane.Resources = usage
 	if startErr != nil {
 		c.lane.Error = startErr.Error()
 	}
 
-	if st != nil {
+	switch {
+	case format == testreport.LaneFormatNone:
+		c.lane.Format, c.lane.Results = testreport.LaneFormatNone, testreport.LaneResultsNone
+	case st != nil:
 		c.closeStream(st)
-	} else {
+	default:
 		c.copyResults(format)
 	}
 	res := c.forgive(CaptureResult{ExitCode: code, CommandExitCode: code, StartErr: startErr, LaneDir: c.laneDir}, st)
@@ -858,19 +870,22 @@ func readHead(path string, n int) []byte {
 }
 
 // execute runs the command (as planGoTest splits it) and returns its exit
-// status. A split command's invocations run in turn into the same stdout; the
+// status and what it cost (its invocations' CPU summed, the larger peak
+// RSS). A split command's invocations run in turn into the same stdout; the
 // status is the first that is not 0, and one that could not start or was
 // cancelled ends the run there.
-func (c *capture) execute(ctx context.Context, env []string, stdout io.Writer) (int, error) {
+func (c *capture) execute(ctx context.Context, env []string, stdout io.Writer) (int, *testreport.LaneResources, error) {
 	plan, note := planGoTest(ctx, c.opts.Command, env, c.opts.Uncached, c.opts.ListPackages)
 	if note != "" {
 		fmt.Fprintf(c.opts.Stderr, "forge test capture: %s\n", note)
 	}
 	status := 0
+	var usage *testreport.LaneResources
 	for _, argv := range plan {
-		code, err := execute(ctx, argv, env, c.opts.Stdin, stdout, c.opts.Stderr)
+		code, u, err := execute(ctx, argv, env, c.opts.Stdin, stdout, c.opts.Stderr)
+		usage = addUsage(usage, u)
 		if err != nil {
-			return code, err
+			return code, usage, err
 		}
 		if status == 0 {
 			status = code
@@ -879,14 +894,15 @@ func (c *capture) execute(ctx context.Context, env []string, stdout io.Writer) (
 			break
 		}
 	}
-	return status, nil
+	return status, usage, nil
 }
 
 // execute runs argv and returns its exit status: the command's own, 128+n
 // when signal n killed it, 127 when it was not found and 126 when it could
-// not start. Signals sent to this process alone are forwarded to it; a
-// terminal's Ctrl-C reaches it directly, as they share a process group.
-func execute(ctx context.Context, argv []string, env []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+// not start; and its resource usage (nil when it did not start). Signals
+// sent to this process alone are forwarded to it; a terminal's Ctrl-C
+// reaches it directly, as they share a process group.
+func execute(ctx context.Context, argv []string, env []string, stdin io.Reader, stdout, stderr io.Writer) (int, *testreport.LaneResources, error) {
 	// Registered before the command starts, so no signal sent once it runs
 	// can miss it (and end this process, the command's verdict with it).
 	sigs := make(chan os.Signal, 4)
@@ -896,16 +912,16 @@ func execute(ctx context.Context, argv []string, env []string, stdin io.Reader, 
 }
 
 // executeForwarding is execute with the signals to forward as a channel.
-func executeForwarding(ctx context.Context, argv []string, env []string, stdin io.Reader, stdout, stderr io.Writer, sigs <-chan os.Signal) (int, error) {
+func executeForwarding(ctx context.Context, argv []string, env []string, stdin io.Reader, stdout, stderr io.Writer, sigs <-chan os.Signal) (int, *testreport.LaneResources, error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.WaitDelay = ioDrainDelay
 	if err := cmd.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			return 127, err
+			return 127, nil, err
 		}
-		return 126, err
+		return 126, nil, err
 	}
 	done := make(chan struct{})
 	forwarded := make(chan struct{})
@@ -926,7 +942,7 @@ func executeForwarding(ctx context.Context, argv []string, env []string, stdin i
 	_ = cmd.Wait()
 	close(done)
 	<-forwarded
-	return exitStatus(cmd.ProcessState), nil
+	return exitStatus(cmd.ProcessState), usageOf(cmd.ProcessState), nil
 }
 
 func exitStatus(ps *os.ProcessState) int {

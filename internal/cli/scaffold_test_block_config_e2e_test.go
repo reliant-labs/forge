@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestE2ETestHarnessBlockTypedConfig is the end-to-end test for a component
+// TestE2ENightlyTestHarnessBlockTypedConfig is the end-to-end test for a component
 // that takes its own config block instead of the root config (the
 // composition graph's K3): `Config *config.TraderConfig`.
 //
@@ -23,7 +23,7 @@ import (
 // DefaultsTraderConfig, compose.go fills the key with the block by type, the
 // project builds, and a test INSIDE the project constructs ledger through the
 // harness and reads the block's defaults through WithConfig's type.
-func TestE2ETestHarnessBlockTypedConfig(t *testing.T) {
+func TestE2ENightlyTestHarnessBlockTypedConfig(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

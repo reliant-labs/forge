@@ -263,7 +263,12 @@ describes a version-only record's source tree by its lockfiles and records it as
 release's source SBOM (`Release.SourceSBOM`): evidence outside the release's identity,
 so a later record of the same version without it is no conflict. Under `provenance_sbom
 = off` nothing is generated from `--image`, but what `--sbom` and `--sbom-source`
-explicitly supply is still recorded. An SBOM that cannot be produced warns and the
+explicitly supply is still recorded. An SBOM that cannot list everything its subject
+holds carries a `coverage` note, and `vuln list` prints it: Deno source importing
+`npm:`/`jsr:` with no `deno.lock`, from `--sbom-source`; and on a cut's SBOM of a
+declared output built from Deno source with such imports, whatever lockfile sits
+beside the source (that SBOM describes the output file, not the source's
+`deno.lock`; an output's `sbom_from` SBOM gets no note). An SBOM that cannot be produced warns and the
 record still succeeds; a flag mistake (an `--sbom` for a workload the record does not
 name, a file that is not an SBOM) refuses the record before anything is written.
 `--json` gains an `sboms` list.

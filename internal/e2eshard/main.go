@@ -47,8 +47,10 @@
 //
 // NIGHTLY TESTS. A test named TestE2ENightly* is part of the suite but not of
 // a pull request's run: `-select pr` leaves it out and nightly.yml runs the
-// whole suite with `-select all`. Move a test there only when it is slow and
-// a regression in it is cheap to bisect a day late; say why in its comment.
+// whole suite with `-select all`. Move a test there when it is slow and a
+// regression in it is cheap to bisect a day late (say why in its comment), or
+// when it caught no real defect on main in 30 days (main-red classifications;
+// lead, 2026-12-16, the owner's 80/20 test diet).
 package main
 
 import (

@@ -45,7 +45,7 @@ const schemaObsCheck = "forge.obs.check/v1"
 var obsCheckSchema = obsout.Schema{
 	Name: schemaObsCheck,
 	Fields: []string{
-		"scope", "scope.env", "scope.backend", "scope.env_id", "scope.from", "scope.to",
+		"scope", "scope.env", "scope.backend", "scope.env_id", "scope.source", "scope.from", "scope.to",
 		"query_mode", "verdict", "reason", "reason_code", "retry_at",
 		"subject", "subject.promotion_id", "subject.release", "subject.git_commit", "subject.promoted_at", "subject.previous_release", "subject.live_at",
 		"windows", "windows.before", "windows.before.from", "windows.before.to", "windows.after", "windows.after.from", "windows.after.to", "windows.after_complete",
@@ -59,7 +59,9 @@ var obsCheckSchema = obsout.Schema{
 		"ai.before", "ai.before.model", "ai.before.model.calls", "ai.before.model.errors", "ai.before.tool", "ai.before.tool.calls", "ai.before.tool.errors", "ai.before.model_p95_ms",
 		"ai.after", "ai.after.model", "ai.after.model.calls", "ai.after.model.errors", "ai.after.tool", "ai.after.tool.calls", "ai.after.tool.errors", "ai.after.model_p95_ms",
 		"ai.tools", "ai.tools.tool", "ai.tools.before", "ai.tools.before.calls", "ai.tools.before.errors", "ai.tools.after", "ai.tools.after.calls", "ai.tools.after.errors",
-		"version_share", "window_not_live", "rollout_incomplete",
+		"version_share", "window_not_live", "rollout_incomplete", "unjudgeable",
+		"serving", "serving.state", "serving.release", "serving.detail", "serving.targets", "serving.targets.name", "serving.targets.check",
+		"serving.targets.state", "serving.targets.url", "serving.targets.served", "serving.targets.detail",
 		"runs", "runs.workloads", "runs.succeeded", "runs.failed", "runs.running",
 		"runs.runs", "runs.runs.name", "runs.runs.workload", "runs.runs.result", "runs.runs.reason", "runs.runs.release", "runs.runs.started_at", "runs.runs.finished_at",
 		"new_issues", "regressed_issues", "firing_alerts", "standing_critical_alerts", "issue_alerts", "baseline_alerts", "pre_existing_alerts", "workload_findings",
@@ -164,6 +166,16 @@ type obsCheckDoc struct {
 	// Client is what --client judged: a mobile app's build by its adoption
 	// (obs_check_client.go); absent for a promotion.
 	Client *obsCheckClientDoc `json:"client,omitempty"`
+
+	// Unjudgeable is true when the after window was still open but no
+	// after window could judge the release by its traffic: every service's
+	// before window was below min_requests (releasehealth.Report.Unjudgeable).
+	// The check did not wait for the window, and reason_code is the one the
+	// closed window reaches (thin_baseline, no_request_telemetry).
+	Unjudgeable bool `json:"unjudgeable,omitempty"`
+	// Serving is whether the env serves the judged release, checked when the
+	// release is INCONCLUSIVE only for being too quiet (obs_check_serving.go).
+	Serving *obsCheckServing `json:"serving,omitempty"`
 }
 
 type obsCheckOpts struct {
@@ -244,7 +256,9 @@ stops at the neighbouring promotion; the after window also stops at now.
 
 Exit status:
   0  PASS (also INCONCLUSIVE with --allow-inconclusive)
-  1  FAIL: we looked, and the release made things worse
+  1  FAIL: we looked, and the release made things worse; or, for a
+     release too quiet to judge, the env provably does not serve it
+     (serving.state not_serving, finding release_not_served)
   2  INCONCLUSIVE, or we could not look (control plane unreachable, auth
      refused, telemetry off). Both mean "not proven good"; a gate must not
      read either as a pass. The document's reason_code says why it is
@@ -252,7 +266,17 @@ Exit status:
      few requests to judge — final for that promotion, since a later check
      reads the same window; for an env that is always quiet, lower
      min_requests in its release_health (or --threshold min_requests=N) or
-     widen --window. window_open (no --wait): check again, or use --wait.
+     widen --window. A window that can never be judged is not waited
+     for: when every service's before window is below min_requests (a new
+     or quiet site), no after window can compare it, so the check returns
+     at once with unjudgeable: true and the reason the closed window would
+     give (thin_baseline, or no_request_telemetry), --wait or not. For a
+     release too quiet to judge (those two and low_traffic) the check then
+     verifies the env serves it (serving: each pinned workload serving its
+     digest, each hosted static site's release marker and root answering
+     through its CDN); serving.state serving means live and verified, but
+     still exit 2 — traffic did not prove it good. window_open (no --wait):
+     check again, or use --wait.
      window_not_live: the release went live (its deploy gates) after the
      after window ended; suggested[] names the --window that covers it. A
      current control plane starts the after window when the release went
@@ -334,11 +358,11 @@ site_audit in not_evaluated, which changes nothing else.
 	f := cmd.Flags()
 	o.out.Register(f, 0)
 	_ = f.MarkHidden("limit")
-	f.StringVar(&o.backend, "backend", "", "local | cloud (default: from the env's declaration)")
+	f.StringVar(&o.backend, "backend", "", "local | cloud | prometheus (default: from the env's declaration)")
 	f.StringVar(&o.release, "release", "", "judge the promotion of this release version (default: the env's current one)")
 	f.StringVar(&o.promotion, "promotion", "", "judge this promotion id")
 	f.DurationVar(&o.window, "window", 0, "width of each window (default: the env's release_health.window, 15m; max 6h)")
-	f.StringVar(&o.since, "since", "", "local env only: when the release started, as a duration ago (20m) or an RFC 3339 time (default: the start of the last env up)")
+	f.StringVar(&o.since, "since", "", "a local env, or one read from its own Prometheus (observability.read): when the release started, as a duration ago (20m) or an RFC 3339 time (default: the start of the last env up, or the env's promotion)")
 	f.BoolVar(&o.wait, "wait", false, "poll until the after window has finished")
 	f.DurationVar(&o.timeout, "timeout", 30*time.Minute, "with --wait: give up (exit 8) after this long")
 	f.DurationVar(&o.earlyPass, "early-pass", 0, "with --wait: PASS before the after window finishes, once at least this much of it is observed with the new version serving all traffic, enough requests, and nothing found (no finding of any policy, issue, alert or restart); 0 waits for the whole window")
@@ -419,10 +443,11 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	if !ok {
 		return bad(obsbackend.Undetermined("the %s backend cannot judge release health", b.Info().Backend))
 	}
-	if b.Info().Backend == obsbackend.BackendLocal {
-		// A local env is judged here, by the policy it declares
-		// (release_health), as a control plane judges a promotion by the
-		// policy its release recorded. A control plane reads its own.
+	if be := b.Info().Backend; be == obsbackend.BackendLocal || be == obsbackend.BackendPrometheus {
+		// A local env, or one read from its own Prometheus, is judged here,
+		// by the policy it declares (release_health), as a control plane
+		// judges a promotion by the policy its release recorded. A control
+		// plane reads its own.
 		opts.Shape = common.facts.ReleaseHealth
 	}
 	req := obsbackend.HealthRequest{PromotionID: o.promotion, Release: o.release, Options: opts}
@@ -434,6 +459,16 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 			return bad(err)
 		}
 	}
+	if b.Info().Backend == obsbackend.BackendPrometheus && o.since != "" {
+		// A machine that did not deploy (a CI job) may hold no ledger of the
+		// env: --since names the instant, --release the version it judges.
+		if o.promotion != "" {
+			return bad(obsbackend.Wrong("--since names the instant to judge from; --promotion picks one from the ledger: use one"))
+		}
+		if req.PromotedAt, err = sinceInstant(d.Now(), o.since); err != nil {
+			return bad(err)
+		}
+	}
 
 	deadline := d.Now().Add(o.timeout)
 	changed := &checkChangedOps{d: d, b: b, env: env}
@@ -441,6 +476,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	inference := &checkInference{b: b}
 	var res obsbackend.HealthResult
 	var liveWin checkLive
+	unjudgeable := false
 	poll := checkPoll{d: d, reader: reader, info: b.Info(), env: env, o: o, deadline: deadline}
 	for {
 		if res, doc, err = poll.read(ctx, req, doc); err != nil {
@@ -453,6 +489,15 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 		liveWin = readCheckLive(ctx, b, res.Report)
 		_, served := releasehealth.ServedByRelease(res.Report)
 		unshipped := liveWin.read && liveWin.state == releasehealth.LiveNotShipped && !served
+		// A window its traffic can never judge is not waited for: the
+		// before window, complete at the promotion, holds too little to
+		// compare any after window against. Waiting it out (15m by
+		// default) reached the same INCONCLUSIVE; a late issue or alert is
+		// still the control plane's to raise when the window closes.
+		if !res.Report.AfterComplete && !unshipped && quietRelease(res.Report, common.facts) {
+			unjudgeable = true
+			break
+		}
 		if (res.Report.AfterComplete && !unshipped) || !o.wait {
 			break
 		}
@@ -467,13 +512,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 			res.Report = attributeCheck(ctx, d, b, res.Report, liveWin)
 			fillCheckDoc(&doc, b.Info(), env, res, o, "")
 			doc.Waited = o.timeout.String()
-			if unshipped {
-				return doc, exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
-					"no attempt of %s had shipped its release after %s; run again to keep waiting", subjectName(res.Report), o.timeout)}
-			}
-			return doc, exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
-				"the after window of %s had not finished after %s (it ends %s); run again to keep waiting",
-				subjectName(res.Report), o.timeout, res.Report.AfterEnds().UTC().Format(time.RFC3339))}
+			return doc, checkWaitTimeout(res.Report, o.timeout, unshipped)
 		}
 		// AfterEnds, not After.To: an open window's After.To is the moment
 		// it was read, so naming it made every poll report a later end.
@@ -522,12 +561,7 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	// --early-pass: the open window is judged as far as it goes, after every
 	// rule above had its say (a re-judged finding or a critical alert, standing
 	// or unread, keeps it from passing early).
-	early := ""
-	if o.wait && o.earlyPass > 0 && !res.Report.AfterComplete && res.Report.Verdict == releasehealth.Inconclusive {
-		if early = earlyPassWhy(res.Report, o.earlyPass); early != "" {
-			res.Report.Verdict = releasehealth.Pass
-		}
-	}
+	early := applyCheckEarlyPass(&res.Report, o)
 	// No request data at all is explained by the services whose telemetry
 	// is their own to export (an app adopted by its Dockerfile).
 	if res.Report.NoRequestTelemetry() {
@@ -535,7 +569,58 @@ func obsCheck(ctx context.Context, d obsDeps, env string, o obsCheckOpts) (obsCh
 	}
 	fillCheckDoc(&doc, b.Info(), env, res, o, changed.changes.Base)
 	doc.EarlyPass = early
-	return doc, verdictError(res.Report, o.allowInconclusive)
+	verr := checkDocVerdict(&doc, env, res.Report, o.allowInconclusive, unjudgeable)
+	// Too quiet to judge by traffic: what can still be proven is that the
+	// release landed (obs_check_serving.go).
+	if d.Serving != nil && servingApplies(doc, res.Report.Subject) {
+		s := settleServing(ctx, d, d.Serving, env, res.Report.Subject, o.wait, deadline)
+		verr = applyServing(&doc, env, s, verr)
+	}
+	return doc, verr
+}
+
+func applyCheckEarlyPass(r *releasehealth.Report, o obsCheckOpts) string {
+	early := ""
+	if o.wait && o.earlyPass > 0 && !r.AfterComplete && r.Verdict == releasehealth.Inconclusive {
+		if early = earlyPassWhy(*r, o.earlyPass); early != "" {
+			r.Verdict = releasehealth.Pass
+		}
+	}
+	return early
+}
+
+func checkWaitTimeout(r releasehealth.Report, timeout time.Duration, unshipped bool) error {
+	if unshipped {
+		return exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
+			"no attempt of %s had shipped its release after %s; run again to keep waiting", subjectName(r), timeout)}
+	}
+	return exitCodeError{code: exitTimedOut, msg: fmt.Sprintf(
+		"the after window of %s had not finished after %s (it ends %s); run again to keep waiting",
+		subjectName(r), timeout, r.AfterEnds().UTC().Format(time.RFC3339))}
+}
+
+// checkDocVerdict explains an unjudgeable open window without suggesting a
+// wait that cannot change the verdict.
+func checkDocVerdict(doc *obsCheckDoc, env string, r releasehealth.Report, allowInconclusive, unjudgeable bool) error {
+	verr := verdictError(r, allowInconclusive)
+	if unjudgeable && doc.ReasonCode == releasehealth.ReasonWindowOpen {
+		doc.Unjudgeable = true
+		doc.ReasonCode = releasehealth.UnjudgeableCode(r)
+		doc.Reason = fmt.Sprintf("%s; no after window can change that, so this check did not wait for this one to end (%s)",
+			releasehealth.UnjudgeableWhy(r), r.AfterEnds().UTC().Format(time.RFC3339))
+		doc.Suggested = inconclusiveSuggestionsFor(env, r, doc.ReasonCode)
+		if !allowInconclusive {
+			verr = exitCodeError{code: exitUndetermined, msg: fmt.Sprintf("%s: INCONCLUSIVE — %s", subjectName(r), doc.Reason)}
+		}
+	}
+	return verr
+}
+
+// quietRelease reports whether a promotion's after window, still open, can
+// never be judged by its traffic (releasehealth.Report.Unjudgeable), for an
+// env that is not judged by its runs and whose window is the release's own.
+func quietRelease(r releasehealth.Report, facts obsbackend.Facts) bool {
+	return len(facts.RunWorkloads) == 0 && r.WindowNotLive == "" && r.Unjudgeable()
 }
 
 // withCurrentRules holds a judged report to the rules Evaluate applies
@@ -634,10 +719,12 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 		return ""
 	}
 	// Attribution may rejudge the service/window evidence, but unread or
-	// quiet AI evidence still cannot prove the release good early. A
+	// quiet AI evidence still cannot prove the release good early, nor can a
+	// check the env's fail_on names that its source cannot judge
+	// (releasehealth.SourceHeld). A
 	// service with no AI calls, or a tool below ai_min_calls, holds nothing
 	// (releasehealth.AIHolds).
-	if len(r.AIHeld()) > 0 || len(r.InferenceHeld()) > 0 {
+	if len(r.AIHeld()) > 0 || len(r.InferenceHeld()) > 0 || len(r.SourceHeld()) > 0 {
 		return ""
 	}
 	minReq := release.DefaultReleaseHealth().MinRequests
@@ -842,17 +929,7 @@ func localPromotedAt(now time.Time, env string, o obsCheckOpts) (time.Time, erro
 		return time.Time{}, obsbackend.Wrong("a local env has no promotions to pick by --release or --promotion; use --since")
 	}
 	if o.since != "" {
-		if dur, err := time.ParseDuration(o.since); err == nil {
-			if dur <= 0 {
-				return time.Time{}, obsbackend.Wrong("--since must be positive")
-			}
-			return now.Add(-dur).UTC(), nil
-		}
-		t, err := time.Parse(time.RFC3339, o.since)
-		if err != nil {
-			return time.Time{}, obsbackend.Wrong("--since %q is neither a duration (20m) nor an RFC 3339 time", o.since)
-		}
-		return t.UTC(), nil
+		return sinceInstant(now, o.since)
 	}
 	t, ok, err := obsLocalSessionStart(env)
 	if err != nil {
@@ -862,6 +939,21 @@ func localPromotedAt(now time.Time, env string, o obsCheckOpts) (time.Time, erro
 	if !ok {
 		return time.Time{}, obsbackend.Undetermined("no `forge env up %s` is recorded on this machine, so there is no release to judge from", env).
 			With(obsbackend.Cmd("forge", "obs", "check", env, "--since", "20m"))
+	}
+	return t.UTC(), nil
+}
+
+// sinceInstant reads --since: a duration ago (20m) or an RFC 3339 time.
+func sinceInstant(now time.Time, since string) (time.Time, error) {
+	if dur, err := time.ParseDuration(since); err == nil {
+		if dur <= 0 {
+			return time.Time{}, obsbackend.Wrong("--since must be positive")
+		}
+		return now.Add(-dur).UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, since)
+	if err != nil {
+		return time.Time{}, obsbackend.Wrong("--since %q is neither a duration (20m) nor an RFC 3339 time", since)
 	}
 	return t.UTC(), nil
 }
@@ -928,7 +1020,7 @@ func subjectName(r releasehealth.Report) string {
 // were diffed from ("" when none were read), for their suggestions.
 func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbackend.HealthResult, o obsCheckOpts, base string) {
 	r := res.Report
-	doc.Scope = obsout.Scope{Env: env, Backend: info.Backend, EnvID: info.EnvID, From: r.Before.From, To: r.After.To}
+	doc.Scope = obsout.Scope{Env: env, Backend: info.Backend, EnvID: info.EnvID, Source: info.Source, From: r.Before.From, To: r.After.To}
 	doc.Verdict = string(r.Verdict)
 	if r.Verdict == releasehealth.Inconclusive {
 		doc.Reason = releasehealth.InconclusiveWhy(r)
@@ -979,7 +1071,12 @@ func fillCheckDoc(doc *obsCheckDoc, info obsbackend.Info, env string, res obsbac
 // inconclusiveSuggestions are the next commands for an INCONCLUSIVE report,
 // by its reason.
 func inconclusiveSuggestions(env string, r releasehealth.Report) []string {
-	switch releasehealth.InconclusiveCode(r) {
+	return inconclusiveSuggestionsFor(env, r, releasehealth.InconclusiveCode(r))
+}
+
+// inconclusiveSuggestionsFor is inconclusiveSuggestions for the reason code.
+func inconclusiveSuggestionsFor(env string, r releasehealth.Report, code string) []string {
+	switch code {
 	case releasehealth.ReasonNoRuns:
 		return obsout.Suggest(runsSuggestions(env, r)...)
 	case releasehealth.ReasonNoRequestTelemetry:
@@ -1062,6 +1159,9 @@ func writeCheckGate(path, env string, doc obsCheckDoc, verr error, started, fini
 	status := release.GateStatusError
 	summary := "could not look: " + checkErrText(verr)
 	details := map[string]any{"env": env, "backend": doc.Scope.Backend}
+	if doc.Scope.Source != "" {
+		details["source"] = doc.Scope.Source
+	}
 	if doc.Verdict != "" {
 		details["verdict"], details["findings"] = doc.Verdict, len(doc.Findings)
 		if doc.Subject != nil {
@@ -1118,8 +1218,17 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 			doc.Windows.After.From.Format(time.RFC3339), doc.Windows.After.To.Format(time.RFC3339),
 			map[bool]string{true: "", false: "  (still open)"}[doc.Windows.AfterComplete])
 	}
+	if doc.Scope.Source != "" {
+		fmt.Fprintln(w, sourceLine(doc))
+	}
 	if doc.EarlyPass != "" {
 		fmt.Fprintf(w, "early pass (--early-pass): %s\n", doc.EarlyPass)
+	}
+	if doc.Unjudgeable {
+		fmt.Fprintln(w, "not waited for: no after window can judge this release by its traffic")
+	}
+	if doc.Serving != nil {
+		fmt.Fprintf(w, "serving %s: %s\n", strings.ToUpper(doc.Serving.State), doc.Serving.Detail)
 	}
 	if doc.Reason != "" {
 		fmt.Fprintf(w, "inconclusive: %s\n", doc.Reason)
@@ -1134,6 +1243,9 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 			name := s.Service
 			if s.Signal == releasehealth.SignalIngress || s.Signal == releasehealth.SignalBrowser {
 				name += " (" + s.Signal + ")" // judged without server spans of its own
+			}
+			if s.TimeOnly {
+				name += " (time-only)" // every version's traffic: no version label
 			}
 			rows[i] = []string{name,
 				fmt.Sprintf("%d -> %d", s.Before.Requests, s.After.Requests),
@@ -1223,6 +1335,35 @@ func writeCheckText(w io.Writer, doc obsCheckDoc) {
 			fmt.Fprintf(w, "threshold %s=%s (from this call)\n", th.Name, th.Value)
 		}
 	}
+}
+
+// sourceLine says, for an env read from a declared source, what that source
+// judged and what it could not: "source prometheus prom.example.com:9090:
+// judged error_rate, latency, alert_firing, inference_*; not evaluated:
+// new_issue, regressed_issue, ...".
+func sourceLine(doc obsCheckDoc) string {
+	notEvaluated := map[string]bool{}
+	var not []string
+	for _, e := range doc.NotEvaluated {
+		if c := releasehealth.NotEvaluatedCode(e); c != "" && !notEvaluated[c] {
+			notEvaluated[c] = true
+			not = append(not, c)
+		}
+	}
+	var judged []string
+	for _, c := range []string{release.HealthErrorRate, release.HealthLatency, release.HealthAlertFiring, release.HealthWorkloadRestarts} {
+		if !notEvaluated[c] {
+			judged = append(judged, c)
+		}
+	}
+	if len(doc.Inference) > 0 {
+		judged = append(judged, "inference_*")
+	}
+	line := "source " + doc.Scope.Source + ": judged " + strings.Join(judged, ", ")
+	if len(not) > 0 {
+		line += "; not evaluated: " + strings.Join(not, ", ")
+	}
+	return line
 }
 
 // alertSubject names what an alert is about, from its namespace/name labels.

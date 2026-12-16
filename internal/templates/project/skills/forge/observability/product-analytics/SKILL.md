@@ -46,9 +46,23 @@ and no fingerprinting script runs. A hash is new every UTC day, so a visitor is
 a **visitor-day**: one person on two days, or on two devices, is two. Its day
 is the day the edge **received** the batch, not the event's (an event of 23:59
 sent after midnight carries the next day's hash), so the dashboards key a
-visitor by `(EnvId, DayVisitor)` alone and never pair it with
-`toDate(Timestamp)`. Bots get no hash and are never counted. People behind one
-office NAT with the same browser collapse into one visitor.
+visitor by its hash alone and never pair it with `toDate(Timestamp)`. Bots get
+no hash and are never counted. People behind one office NAT with the same
+browser collapse into one visitor.
+
+The hash is of the address, so one browser whose address changes during a day
+(Wi-Fi to cellular, IPv4 to IPv6, a VPN or relay changing its exit) arrives as
+several hashes. Merging linked hashes requires trustworthy stored metadata for
+the edge's salt day, not the event timestamp. That metadata is not currently
+available, so dashboards conservatively keep separate hashes, even when a
+consented visitor id or signed-in user links them. An address change can
+therefore count as two visitors.
+
+The salt is the org's, so one browser on an org's landing page and on its app
+the same day carries one hash. A dashboard over several environments or apps
+counts distinct hashes across them: that browser is one visitor, never one per
+app. (Hashes the edge stored before it salted per org, until 2026-12, were per
+environment and never match across environments.)
 
 **Web rows.** The events of the `web` and `landing` clients that carry a hash,
 except the ones that are not interaction: `auth_signed_in` (an identity
@@ -213,12 +227,15 @@ the end of the range; a channel with fewer than 20 shows none.
 
 The fragments are Go in `forge/pkg/obsbuiltin` (`fragments.go`); `reliant forge
 project libraries obsbuiltin` prints the package's API. A panel of your own
-reaches the same answer by keying visitors on `(EnvId, DayVisitor)`, users on
+reaches the same answer by keying visitors on `DayVisitor` (never per
+environment: that would count a browser on two apps twice), users on
 `(EnvId, UserId)`, and active users on `obsquery.UserActivityEvidence` (or
-`obsquery.ActiveEvidenceFor` the project's declared rules):
+`obsquery.ActiveEvidenceFor` the project's declared rules). The dashboards also
+merge the hashes one browser's visitor id or signed-in user links (above); a
+plain `uniqExact(DayVisitor)` counts such a browser once per address:
 
 ```sql
-SELECT Props['route'] AS route, uniqExact((EnvId, DayVisitor)) AS visitors
+SELECT Props['route'] AS route, uniqExact(DayVisitor) AS visitors
 FROM product_events
 WHERE Timestamp >= {from:DateTime64(9)} AND Timestamp < {to:DateTime64(9)}
   AND (empty({env_ids:Array(String)}) OR has({env_ids:Array(String)}, EnvId))
@@ -227,12 +244,15 @@ GROUP BY route ORDER BY visitors DESC LIMIT 20
 ```
 
 A read that attributes (visitor-days and sign-ups by campaign, by source, by
-landing page) starts from `obsbuiltin.AttributionCTEsFor(in)` rather than a copy
+landing page) starts from `obsbuiltin.BrowserAttributionCTEsFor(in)` rather than a copy
 of the dashboard's SQL. Pass the same `obsbuiltin.Input` as _Acquisition_, with
 its `Analytics` and `Activity`: the WITH clause then applies the same channel
-rules and user exclusions (declared IDs and marker events). `AttributionCTEs(rules)`
-uses default activity rules only; `SQLPanel.Compile` binds scope, not activity. Its `first`
-CTE is one row per visitor-day with the first touch (`channel`, `source`,
+rules and user exclusions (declared IDs and marker events).
+`BrowserAttributionCTEs(rules)` uses default activity rules only;
+`SQLPanel.Compile` binds scope, not activity. `visitor_first` selects one first
+touch per hash across apps for visitor breakdowns. The legacy `AttributionCTEs`
+and `AttributionCTEsFor` APIs retain raw-hash semantics. Its `first`
+CTE is one row per visitor-day per environment with the first touch (`channel`, `source`,
 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`,
 `landing`, …), its `su_h` one row per sign-up with the visitor-day `h` it is
 credited to (`''` is Unattributed), and `obsbuiltin.AttributedSignupsJoin` joins

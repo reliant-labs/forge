@@ -15,11 +15,11 @@ package cli
 //
 // WHAT MAKES A HIT SOUND. The key carries the child's whole argument vector
 // (every -D option, the release bindings, the render context and the dev-stack
-// selection) and a fingerprint of the declaration's files: every file under
-// the project's deploy/ (the env KCL, its libraries, env documents and the
-// files a module reads with file.read), the evaluated source, and the
-// project's forge.yaml and kcl.mod. Change any of them mid-command (a generate
-// that rewrites a .k file) and the next render evaluates afresh.
+// selection) and a fingerprint of the project's KCL sources and manifests.
+// Sources may import libraries outside deploy/, so coverage is project-wide.
+// File-reading builtins, external module dependencies and symlinks have no
+// bounded dependency set here: those evaluations bypass the cache. Change a
+// covered input mid-command and the next render evaluates afresh.
 //
 // WHAT IS NEVER CACHED. A render that can change the machine: one that claims
 // port blocks (render context "claim"), materializes files (fp.write_file) or
@@ -37,8 +37,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/BurntSushi/toml"
 )
 
 type kclEvalCacheKey struct{}
@@ -94,7 +97,8 @@ func kclEvalCacheable(args []string) bool {
 func (c *kclEvalCache) eval(ctx context.Context, root, source string, args []string, run func() ([]byte, error)) ([]byte, error) {
 	fp, err := kclInputsFingerprint(root, source)
 	if err != nil {
-		// An input that cannot be read is the evaluation's to report.
+		// Incomplete dependency coverage must never produce a cache hit.
+		// Leave input errors to the evaluation to report.
 		return run()
 	}
 	key := fp + "\x00" + strings.Join(args, "\x00")
@@ -129,57 +133,69 @@ func (c *kclEvalCache) eval(ctx context.Context, root, source string, args []str
 	}
 }
 
-// kclInputsFingerprint digests the files an env evaluation reads by name and
-// stat (size, modification time): every regular file under root/deploy, the
-// evaluated source, and the project manifests at root. A stat, not a content
-// hash, keeps it to a directory walk per render.
+// Without runtime dependency tracing, importing file makes the read set
+// unbounded (aliases, computed paths, glob/exists, and paths outside the project).
+// Also exclude file helpers in other modules, such as yaml.decode_file.
+// Deliberately accept false positives in comments/strings rather than trying to
+// parse KCL or infer a dependency from a literal file.read example.
+var kclFileBuiltin = regexp.MustCompile(`\b(file|[A-Za-z_][A-Za-z_0-9]*_file|file_[A-Za-z_0-9]+)\b`)
+
+// kclInputsFingerprint covers local KCL imports anywhere in the project.
+// Content hashes also detect rewrites that preserve size and modification time.
+// An error means coverage cannot be established, so eval runs without caching.
 func kclInputsFingerprint(root, source string) (string, error) {
-	h := sha256.New()
-	seen := map[string]bool{}
-	add := func(path string, info fs.FileInfo) {
-		if seen[path] {
-			return
-		}
-		seen[path] = true
-		fmt.Fprintf(h, "%s\x00%d\x00%d\x00%v\n", path, info.Size(), info.ModTime().UnixNano(), info.Mode())
+	rel, err := filepath.Rel(root, source)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("KCL source outside project: %s", source)
 	}
-	walk := func(dir string) error {
-		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				return nil
-			}
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			add(path, info)
-			return nil
-		})
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if err := walk(filepath.Join(root, "deploy")); err != nil {
+	if _, err := os.Stat(source); err != nil {
 		return "", err
 	}
-	if info, err := os.Stat(source); err == nil {
-		if info.IsDir() {
-			if err := walk(source); err != nil {
-				return "", err
+	h := sha256.New()
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		// WalkDir does not follow symlinks. Even a directory link can hide
+		// imported KCL, so do not cache rather than fingerprinting only the link.
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("untracked symlink target: %s", path)
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
 			}
-		} else {
-			add(source, info)
+			return nil
 		}
-	}
-	for _, name := range []string{defaultProjectConfigFile, "kcl.mod", "kcl.mod.lock"} {
-		path := filepath.Join(root, name)
-		if info, err := os.Stat(path); err == nil {
-			add(path, info)
+		name := d.Name()
+		if filepath.Ext(path) != ".k" && name != "kcl.mod" && name != "kcl.mod.lock" && name != defaultProjectConfigFile {
+			return nil
 		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if filepath.Ext(path) == ".k" && kclFileBuiltin.Match(data) {
+			return fmt.Errorf("untracked KCL file builtin: %s", path)
+		}
+		if name == "kcl.mod" {
+			var mod struct {
+				Dependencies  map[string]any `toml:"dependencies"`
+				ForgeProjects map[string]any `toml:"forge_projects"`
+			}
+			if _, err := toml.Decode(string(data), &mod); err != nil {
+				return err
+			}
+			if len(mod.Dependencies) != 0 || len(mod.ForgeProjects) != 0 {
+				return fmt.Errorf("untracked external KCL dependencies: %s", path)
+			}
+		}
+		digest := sha256.Sum256(data)
+		fmt.Fprintf(h, "%s\x00%x\n", path, digest)
+		return nil
+	})
+	if err != nil {
+		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

@@ -154,6 +154,145 @@ func TestKCLEvalCache_ChangedInputRendersAgain(t *testing.T) {
 	}
 }
 
+// Unrestricted file builtins cannot be covered by the local KCL fingerprint.
+// Include aliases and computed paths: eligibility must not depend on spelling
+// a literal file.read call or on whether its input happens to be under deploy/.
+func TestKCLEvalCache_FileDependenciesBypassCache(t *testing.T) {
+	for _, declaration := range []string{
+		`import file
+output = file.read("internal/generated/config.yaml")`,
+		`import file as inputs
+path = "internal/generated/" + "config.yaml"
+output = inputs.read(path)`,
+		`import file as inputs
+output = inputs.glob("internal/generated/*.yaml")`,
+		`import file as inputs
+output = inputs.exists("internal/generated/config.yaml")`,
+		`import yaml as inputs
+output = inputs.decode_file("internal/generated/config.yaml")`,
+		`import json as inputs
+output = inputs.decode_file("internal/generated/config.yaml")`,
+	} {
+		t.Run(declaration, func(t *testing.T) {
+			resetDevStackGlobals(t)
+			started := fakeKCLChildren(t, nil)
+			dir := kclCacheProject(t)
+			if err := os.WriteFile(filepath.Join(dir, "deploy/kcl/prod/main.k"), []byte(declaration), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			input := filepath.Join(dir, "internal/generated/config.yaml")
+			if err := os.MkdirAll(filepath.Dir(input), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ctx := withKCLEvalCache(t.Context())
+			for _, contents := range []string{"old", "new"} {
+				if err := os.WriteFile(input, []byte(contents), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := evalProd(ctx, dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := started.Load(); n != 2 {
+				t.Fatalf("renders around an external input edit started %d children, want 2", n)
+			}
+		})
+	}
+}
+
+func TestKCLEvalCache_SymlinkTargetsBypassCache(t *testing.T) {
+	for _, directory := range []bool{false, true} {
+		t.Run(map[bool]string{false: "file", true: "directory"}[directory], func(t *testing.T) {
+			resetDevStackGlobals(t)
+			started := fakeKCLChildren(t, nil)
+			dir := kclCacheProject(t)
+			targetDir := t.TempDir()
+			target := filepath.Join(targetDir, "lib.k")
+			if err := os.WriteFile(target, []byte("x = 1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			linkTarget := target
+			if directory {
+				linkTarget = targetDir
+			}
+			if err := os.Symlink(linkTarget, filepath.Join(dir, "deploy/kcl/linked")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			ctx := withKCLEvalCache(t.Context())
+			if _, err := evalProd(ctx, dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, []byte("x = 2\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := evalProd(ctx, dir); err != nil {
+				t.Fatal(err)
+			}
+			if n := started.Load(); n != 2 {
+				t.Fatalf("renders around a symlink target edit started %d children, want 2", n)
+			}
+		})
+	}
+}
+
+func TestKCLEvalCache_LocalImportsOutsideDeploy(t *testing.T) {
+	resetDevStackGlobals(t)
+	started := fakeKCLChildren(t, nil)
+	dir := kclCacheProject(t)
+	lib := filepath.Join(dir, "constants.k")
+	if err := os.WriteFile(lib, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := withKCLEvalCache(t.Context())
+	for range 2 {
+		if _, err := evalProd(ctx, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := started.Load(); n != 1 {
+		t.Fatalf("unchanged local inputs started %d children, want 1", n)
+	}
+	if err := os.WriteFile(lib, []byte("x = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(lib, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := evalProd(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if n := started.Load(); n != 2 {
+		t.Fatalf("same-size, same-mtime KCL edit started %d children, want 2", n)
+	}
+}
+
+func TestKCLEvalCache_ExternalModulesBypassCache(t *testing.T) {
+	for _, table := range []string{"dependencies", "forge_projects"} {
+		t.Run(table, func(t *testing.T) {
+			resetDevStackGlobals(t)
+			started := fakeKCLChildren(t, nil)
+			dir := kclCacheProject(t)
+			mod := "[" + table + "]\nexternal = { path = \"../external\" }\n"
+			if err := os.WriteFile(filepath.Join(dir, "deploy/kcl/kcl.mod"), []byte(mod), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ctx := withKCLEvalCache(t.Context())
+			for range 2 {
+				if _, err := evalProd(ctx, dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := started.Load(); n != 2 {
+				t.Fatalf("untracked external module started %d children, want 2", n)
+			}
+		})
+	}
+}
+
 // A render that may claim port blocks or write files runs every time: its
 // side effects are the point.
 func TestKCLEvalCache_ClaimingAndMaterializingRendersAreNeverCached(t *testing.T) {

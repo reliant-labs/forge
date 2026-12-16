@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// TestE2EFrameworkNamedEntitiesTypecheck scaffolds entities named like what
+// TestE2ENightlyFrameworkNamedEntitiesTypecheck scaffolds entities named like what
 // the generated pages import for themselves — Link, Image, Head, Script and
 // Form are next/* default exports — and requires the frontend to type-check.
 //
@@ -28,8 +28,8 @@ import (
 // come back byte for byte and type-check again.
 //
 // node/npm are required via requireTool (skip on a laptop, FAIL in CI),
-// mirroring TestE2EDigitNamedServicesAndEntitiesBuild.
-func TestE2EFrameworkNamedEntitiesTypecheck(t *testing.T) {
+// mirroring TestE2ENightlyDigitNamedServicesAndEntitiesBuild.
+func TestE2ENightlyFrameworkNamedEntitiesTypecheck(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "node", "npm")
 	forgeBin := buildforgeBinary(t)

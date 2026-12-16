@@ -29,10 +29,10 @@ import (
 // whose subject is a different scaffold variant keeps its own `project new`.
 // So does the from-scratch smoke proof of the whole pipeline — `project new`
 // → install → generate → `next build`/`tsc` in one directory:
-// TestE2EScaffoldFrontendListResource (dashboard, `next build`),
-// TestE2EDigitNamedServicesAndEntitiesBuild (web, tsc),
-// TestE2EScaffoldFrontendEnumEntityBuilds (dashboard, tsc),
-// TestE2ENextBuildPrerendersWithInstalledPeerPins and
+// TestE2ENightlyScaffoldFrontendListResource (dashboard, `next build`),
+// TestE2ENightlyDigitNamedServicesAndEntitiesBuild (web, tsc),
+// TestE2ENightlyScaffoldFrontendEnumEntityBuilds (dashboard, tsc),
+// TestE2ENightlyNextBuildPrerendersWithInstalledPeerPins and
 // TestE2EFixtureCorpusFrontendBasePath. Never move all of them onto a fixture:
 // the copy is not how a user gets a project, and only those prove the path a
 // user takes.

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2ECRUDFixtureSurvivesAddedConstraints pins the born CRUD lifecycle
+// TestE2ENightlyCRUDFixtureSurvivesAddedConstraints pins the born CRUD lifecycle
 // test against the constraints forge itself tells the author to add.
 //
 // handlers_crud_test.go is scaffold-once — "yours: scaffolded once, never
@@ -29,7 +29,7 @@ import (
 // Identical rows bought nothing (the test needs two DISTINCT records to
 // prove list/get/update), so the fixtures now differ everywhere the type
 // admits a second value, and the parent is seeded because the FK is real.
-func TestE2ECRUDFixtureSurvivesAddedConstraints(t *testing.T) {
+func TestE2ENightlyCRUDFixtureSurvivesAddedConstraints(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -109,7 +109,7 @@ func TestE2ECRUDFixtureSurvivesAddedConstraints(t *testing.T) {
 	}
 }
 
-// TestE2ECRUDLifecycleSurvivesBirthMigrationEdits is the reproduction for the
+// TestE2ENightlyCRUDLifecycleSurvivesBirthMigrationEdits is the reproduction for the
 // dogfood finding this shape exists for. The db skill tells authors to edit
 // the BIRTH migration right after scaffolding — make a derived column
 // GENERATED, add one-way lifecycle CHECKs — and the born lifecycle test used
@@ -121,7 +121,7 @@ func TestE2ECRUDFixtureSurvivesAddedConstraints(t *testing.T) {
 // Now the test builds its rows from the regenerated factories, so a
 // `forge generate` after the edit is all it takes — the owned file is not
 // touched.
-func TestE2ECRUDLifecycleSurvivesBirthMigrationEdits(t *testing.T) {
+func TestE2ENightlyCRUDLifecycleSurvivesBirthMigrationEdits(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -428,6 +428,7 @@ EXTERNAL_HOOK_ENV: [str] = [
     "FORGE_PREVIOUS_DIGEST", "FORGE_HOOK",
     "FORGE_ARTIFACT", "FORGE_ARTIFACT_VERSION", "FORGE_ARTIFACT_URI",
     "FORGE_ARTIFACT_INTEGRITY", "FORGE_ARTIFACT_FILE", "FORGE_PREVIOUS_VERSION",
+    "FORGE_RELEASE_COMMIT",
 ]
 
 _hook_problems = lambda name: str, argv: any -> [str] {
@@ -533,6 +534,13 @@ schema OnExternal:
     # when it builds the image (the same fact as OnHosted.platform): an arm64
     # laptop building for an amd64 Cloud Run must still produce amd64.
     platform: str = "amd64"
+    # The platform builds this workload from git, not from an image or a
+    # file forge built (a Git-backed Render service, a git-push PaaS). The
+    # release then pins the commit it was cut from as the workload's
+    # artifact (a clean tree is required: uncommitted changes are no
+    # commit's), `deploy` ships $FORGE_RELEASE_COMMIT, and `status` reports
+    # {"commit": ...}, which `forge env verify` compares with it.
+    from_commit: bool = False
 
     check:
         len(_hook_problems("status", status) + _hook_problems("plan", plan) + _hook_problems("deploy", deploy) + _hook_problems("health", health)) == 0, \

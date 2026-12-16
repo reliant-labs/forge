@@ -705,7 +705,7 @@ func renderServeFor(t *testing.T, g *ProjectGenerator) string {
 // And because main.go is write-if-absent OWNED code, a bare cmd.Execute()
 // written HERE would be the FINAL content: every generated per-service
 // subcommand would stay unreferenced and `<bin> <service>` would not exist.
-// That was a real regression (TestE2ECmdAsCodeSubcommands), so it is pinned
+// That was a real regression (TestE2ENightlyCmdAsCodeSubcommands), so it is pinned
 // rather than left implicit.
 func assertCompositionRootDeferred(t *testing.T, root, bin string) {
 	t.Helper()

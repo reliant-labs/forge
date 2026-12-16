@@ -57,19 +57,19 @@ func TestGateSizesItsLanesToItsThreadBudget(t *testing.T) {
 		env           []string
 		atOnce, procs string
 	}{
-		// 4096 - 4096/8 - 64 = 3520 threads, 293 per lane: 8·(8+24) fits.
-		{"the gate host's command limit", "4096", nil, "12 at once", "8"},
+		// 4096 - 4096/8 - 64 = 3520 threads, 320 per lane: 9·(9+24) fits.
+		{"the gate host's command limit", "4096", nil, "11 at once", "9"},
 		// 811 threads: GOMAXPROCS 4 needs 112 per lane, so 7 lanes at once.
 		{"a tighter limit runs fewer lanes", "1000", nil, "7 at once", "4"},
 		{"GATE_THREADS overrides the cgroup", "max", []string{"GATE_THREADS=1000"}, "7 at once", "4"},
-		{"no limit runs at Go's defaults", "max", nil, "12 at once", "unset"},
-		{"off runs at Go's defaults", "4096", []string{"GATE_THREADS=off"}, "12 at once", "unset"},
+		{"no limit runs at Go's defaults", "max", nil, "11 at once", "unset"},
+		{"off runs at Go's defaults", "4096", []string{"GATE_THREADS=off"}, "11 at once", "unset"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, env := threadsFixture(t, tc.pidsMax)
 			code, out := runGateFixture(t, root, "gate.sh", append(env, tc.env...)...)
-			if code != 0 || !strings.Contains(out, "12 lane(s), "+tc.atOnce+",") {
+			if code != 0 || !strings.Contains(out, "11 lane(s), "+tc.atOnce+",") {
 				t.Fatalf("exit %d, want 0 and %q: %s", code, tc.atOnce, out)
 			}
 			data, err := os.ReadFile(filepath.Join(root, "procs"))
@@ -78,7 +78,7 @@ func TestGateSizesItsLanesToItsThreadBudget(t *testing.T) {
 			}
 			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 			sort.Strings(lines)
-			// The eleven lanes that run go (scaffold's stub does not).
+			// Every lane runs go.
 			if len(lines) != 11 {
 				t.Fatalf("lanes that ran go: %q, want 11", lines)
 			}

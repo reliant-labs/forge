@@ -398,7 +398,7 @@ func renderEnvTo(cmd *cobra.Command, out io.Writer, envName string, opts envRend
 	}
 	// On stderr with the render's other notes: the manifest stream is the
 	// only thing out carries.
-	writeFluxDeliverySigningNotice(errOut, envName, entities.FluxDelivery)
+	writeSigningRenderNotices(errOut, envName, entities)
 	// Declared telemetry is checked here, before anything is printed: a
 	// render is what the deploy applies, and a regex the collector cannot
 	// compile or a port nothing listens on fails there, far from its cause.

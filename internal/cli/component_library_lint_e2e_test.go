@@ -26,7 +26,7 @@ import (
 // where TestE2EFreshScaffoldFrontendLintClean allows no warning at all.
 var componentLintWarningAllowlist = map[string]string{}
 
-// TestE2EComponentLibraryLintsCleanInEveryScaffold installs EVERY library
+// TestE2ENightlyComponentLibraryLintsCleanInEveryScaffold installs EVERY library
 // component into a fresh scaffold of each browser frontend kind and runs that
 // scaffold's own eslint config and tsc over them.
 //
@@ -49,7 +49,7 @@ var componentLintWarningAllowlist = map[string]string{}
 // Components the scaffold already ships (its own link.tsx, button.tsx, ...)
 // are left alone: the scaffold-lint e2e tests cover those, and the scaffold's
 // link.tsx is framework-aware where the library's is not.
-func TestE2EComponentLibraryLintsCleanInEveryScaffold(t *testing.T) {
+func TestE2ENightlyComponentLibraryLintsCleanInEveryScaffold(t *testing.T) {
 	t.Parallel()
 	requireTool(t, "node", "npm", "pnpm")
 	forgeBin := buildforgeBinary(t)

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestE2EScaffoldFrontendListResource is the RED→GREEN gate for the born
+// TestE2ENightlyScaffoldFrontendListResource is the RED→GREEN gate for the born
 // list page adopting the forge frontend runtime <Resource> container so
 // filtering + pagination happen SERVER-SIDE.
 //
@@ -36,7 +36,7 @@ import (
 //
 // Module wiring uses the corpus-style local replaces (addCorpusForgePkgReplace)
 // like the sibling frontend runtime e2e.
-func TestE2EScaffoldFrontendListResource(t *testing.T) {
+func TestE2ENightlyScaffoldFrontendListResource(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 
 	forgeBin := buildforgeBinary(t)

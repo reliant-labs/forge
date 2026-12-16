@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldReadOnlyFieldOmittedFromCreate is the end-to-end gate for
+// TestE2ENightlyScaffoldReadOnlyFieldOmittedFromCreate is the end-to-end gate for
 // the `// forge:read-only` field marker — the INPUT-side mirror of
 // `// forge:secret`.
 //
@@ -28,7 +28,7 @@ import (
 //
 // The whole rendered project then compiles and vets clean. Mirrors the
 // corpus-style local replace so it pins CURRENT-tree behavior.
-func TestE2EScaffoldReadOnlyFieldOmittedFromCreate(t *testing.T) {
+func TestE2ENightlyScaffoldReadOnlyFieldOmittedFromCreate(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

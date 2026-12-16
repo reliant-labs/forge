@@ -9,13 +9,13 @@ import (
 	"testing"
 )
 
-// TestE2EMCPOptedInRPCBuilds: an rpc opted in with (forge.v1.method).mcp
+// TestE2ENightlyMCPOptedInRPCBuilds: an rpc opted in with (forge.v1.method).mcp
 // lands in the generated tool table (middleware.MCPTools, filled at package
 // init by one mcp_tools_<service>_gen.go per serving service), the scaffolded
 // API listener hands that table to /mcp, and the project builds. A project
 // born with no opted-in rpc gets the empty table, no per-service file and the
 // same providers.go line, and builds too.
-func TestE2EMCPOptedInRPCBuilds(t *testing.T) {
+func TestE2ENightlyMCPOptedInRPCBuilds(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/reliant-labs/forge/pkg/testreport"
 )
 
 func envValue(env []string, name string) (string, bool) {
@@ -181,6 +183,9 @@ func TestCaptureRunsUncachedPackagesInASecondGoTest(t *testing.T) {
 	}
 	if !strings.Contains(h.stderr.String(), "ci.test.uncached: 2 packages run uncached") {
 		t.Errorf("stderr does not say what ran uncached:\n%s", h.stderr.String())
+	}
+	if m, err := testreport.ReadLaneManifest(h.run, "unit"); err != nil || m.Resources == nil {
+		t.Errorf("capture.json resources = %+v, %v; want both invocations' usage", m.Resources, err)
 	}
 }
 

@@ -250,3 +250,74 @@ func TestGenerateReleaseSBOMs_RecordsADeclaredOutputsProvidedSBOM(t *testing.T) 
 		})
 	}
 }
+
+// A bundle of Deno source (Supabase Edge Functions) whose files import npm:
+// specifiers inline, with no deno.lock: syft's SBOM of the bundle lists none
+// of those packages. The cut records the SBOM with a coverage note naming the
+// files, and warns, as `release record --sbom-source` does for a tree.
+func TestGenerateReleaseSBOMs_NotesUnlockedDenoImportsInADeclaredOutput(t *testing.T) {
+	dir := newLedgerTestProject(t, "sbomdeno")
+	fake := &cutSyft{}
+	useFakeSyft(t, fake, t.TempDir())
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "functions", "hello", "index.ts"),
+		"import postgres from \"npm:postgres@3.4.5\";\nDeno.serve(() => new Response(\"hi\"));\n")
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "dist", "functions.tar.gz"), "bundle")
+	entities := &KCLEntities{Workloads: []WorkloadEntity{
+		filesOnlyShell("functions", "supabase", BuildOutput{Path: "dist/functions.tar.gz"}),
+	}}
+	artifacts, _, err := harvestDeclaredOutputs(context.Background(), dir, entities, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	for n := range artifacts {
+		name = n
+	}
+	var warn bytes.Buffer
+	generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: dir, Env: "prod", Version: "v1.0.0", Entities: entities}, artifacts, &warn)
+
+	ref := artifacts[name].SBOM
+	if ref == nil || ref.Status != release.SBOMStatusOK || !strings.Contains(ref.Coverage, "functions/hello/index.ts") {
+		t.Fatalf("SBOM of %s = %+v, want ok with a note naming the unlocked Deno file (warnings: %s)", name, ref, warn.String())
+	}
+	if !strings.Contains(warn.String(), "is incomplete") {
+		t.Errorf("no warning: %s", warn.String())
+	}
+
+}
+
+// Review of #3670 [B1]: the declared output's SBOM is syft over the bundle
+// file alone, so a deno.lock beside the source, which the bundle does not
+// carry, adds no package to it. It must not clear the coverage note: the
+// note stays, and says why, with the bundle unchanged.
+func TestGenerateReleaseSBOMs_ASourceDenoLockDoesNotClearADeclaredOutputsNote(t *testing.T) {
+	dir := newLedgerTestProject(t, "sbomdenolock")
+	fake := &cutSyft{}
+	useFakeSyft(t, fake, t.TempDir())
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "functions", "hello", "index.ts"),
+		"import postgres from \"npm:postgres@3.4.5\";\nDeno.serve(() => new Response(\"hi\"));\n")
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "functions", "hello", "deno.lock"), `{"version":"4"}`)
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "deno.lock"), `{"version":"4"}`)
+	writeArtifactFixture(t, filepath.Join(dir, "supabase", "dist", "functions.tar.gz"), "bundle")
+	entities := &KCLEntities{Workloads: []WorkloadEntity{
+		filesOnlyShell("functions", "supabase", BuildOutput{Path: "dist/functions.tar.gz"}),
+	}}
+	artifacts, _, err := harvestDeclaredOutputs(context.Background(), dir, entities, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	for n := range artifacts {
+		name = n
+	}
+	var warn bytes.Buffer
+	generateReleaseSBOMs(context.Background(), sbomCut{ProjectDir: dir, Env: "prod", Version: "v1.0.0", Entities: entities}, artifacts, &warn)
+
+	ref := artifacts[name].SBOM
+	if ref == nil || ref.Status != release.SBOMStatusOK || !strings.Contains(ref.Coverage, "functions/hello/index.ts") || !strings.Contains(ref.Coverage, "deno.lock beside the source is not part of it") {
+		t.Fatalf("SBOM of %s = %+v, want ok with the note kept: a source deno.lock is not in the bundle's SBOM (warnings: %s)", name, ref, warn.String())
+	}
+	if !strings.Contains(warn.String(), "is incomplete") {
+		t.Errorf("no warning: %s", warn.String())
+	}
+}

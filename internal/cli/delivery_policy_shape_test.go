@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/reliant-labs/forge/internal/kclplugin"
@@ -348,5 +349,17 @@ func TestDeliveryPolicyLicenseGateReachesTheShapeWithAControlPlane(t *testing.T)
 	}
 	if got.LicenseGate.Mode != release.DeliveryEnforce {
 		t.Errorf("license gate mode: got %q want %q", got.LicenseGate.Mode, release.DeliveryEnforce)
+	}
+}
+
+// A customer key's declared public half reaches a control-plane env's shape:
+// it is what the control plane verifies the env's images with.
+func TestDeliveryPolicySigningPublicKeyReachesTheShapeWithAControlPlane(t *testing.T) {
+	const pem = `-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexample\n-----END PUBLIC KEY-----\n`
+	e := renderDeliveryPolicyIn(t, `forge.DeliveryPolicy {signing = forge.Signing {mode = "enforce", key = "customer", key_ref = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k", public_key = "`+pem+`", control_plane_verifies = True}}`, true)
+	got := shapeDeliveryPolicyOf(e)
+	if got == nil || got.Signing.Key != release.SigningKeyCustomer || got.Signing.Mode != release.DeliveryEnforce ||
+		!strings.HasPrefix(got.Signing.PublicKey, "-----BEGIN PUBLIC KEY-----\n") || !got.Signing.ControlPlaneVerifies {
+		t.Fatalf("signing recorded as %+v", got)
 	}
 }

@@ -38,7 +38,7 @@ and no force-push).
 
 **Main is judged on our own runners, not on GitHub Actions** (2026-12-02). Every push to main runs control-plane's
 **`main-gate` workflow** (`.reliant/workflows/main-gate.yaml`, `scripts/main-gate/main-gate.sh run forge`), which runs
-forge's `task gate` (`scripts/gate.sh test`: the unit, cli, guards, e2e and scaffold lanes), `task gate:lint` and
+forge's `task gate` (`scripts/gate.sh test`: the unit, cli, guards, e2e and integration lanes), `task gate:lint` and
 `task gate:build` at the pushed commit, coalescing a burst to the newest push. Its verdict is a git note on
 `refs/notes/ci-full` of github.com/reliant-labs/forge (`ci-full-note/v1`: `sha`, `result` `pass`/`fail`, the steps
 and their failures; read one with `git fetch origin refs/notes/ci-full:refs/notes/ci-full && git notes
@@ -77,8 +77,8 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
 - `CI gate` is green as soon as those pass. It is no longer a required check (nothing queues). The reviewer reads the diff, not CI results.
 - **`ci:run`** runs the whole fast tier on the pull request too, read on the next push
   (an empty commit will do; `ci.yml` does not trigger on `labeled`, because a label run
-  would replace the head's `CI gate` verdict). `ci:e2e` and `ci:canary` still start their
-  own workflows on `labeled`.
+  would replace the head's `CI gate` verdict). `ci:e2e` still starts its own workflow on
+  `labeled`.
 
 **The fast tier** (`ci.yml`'s `merge_group` jobs, which no longer fire; `ci:run` runs them on a pull request; 5 jobs):
 
@@ -135,7 +135,7 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.
 - **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
   `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
-  through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus and E2E Scaffold, then main's Lint job exactly
+  through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus but `TestE2ENightly*`, then main's Lint job exactly
   (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`; `GATE_FORGE_LINT=1` adds `forge lint`), and
   the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
   push to main. Before a lane, `scripts/gate-tools.sh` provisions what the lanes need at forge's own pins into
@@ -149,7 +149,10 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   ci.yml's and the pins to the workflows'. The integration lanes start once e2e has finished, and every lane runs at a
   GOMAXPROCS sized to the threads the gate's cgroup may still fork (`GATE_THREADS` overrides it): twelve lanes at Go's
   defaults ran the main gate's 4096-thread command cgroup out and failed every fork with EAGAIN (control-plane#4765).
-  `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model.
+  `scripts/gate.sh`'s header, "THE THREAD BUDGET", has the model. Every lane is recorded as a lane of a `forge test`
+  run under the invocation's log directory, `runs/<lane>` in the test stage and one `runs/lint` in the lint stage,
+  for the main gate to upload; a lane whose script records no test results is `forge test capture --format none`
+  (its duration, CPU and exit status). The header's "THE RECORD" has the layout.
 - `ci.yml` has no path filter and a job says when it runs with one of the `if:` spellings in its header;
   `internal/ciguard` holds them, and fails a job that would run on every pull request push before review.
   (Until 2026-11-28 `CI gate` was the ruleset's required check and a merge queue ran this tier on each merge
@@ -214,7 +217,8 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
   `internal/e2eshard`); the shards run only `TestE2E*` tests, minus `TestE2ENightly*`; a
   coverage ledger proves they ran every selected test. **E2E Scaffold** (`e2e-scaffold.yml`)
   likewise. On Actions both run nightly, by dispatch, and on a pull request labelled `ci:e2e`;
-  main's gate runs the same lanes (`e2e`, `scaffold`) for every push.
+  main's gate runs the e2e lane (no `TestE2ENightly*`) for every push; E2E Scaffold, which no
+  main-gate red in 30 days was, runs only nightly.
 - **Nightly** — `nightly.yml` (schedule + dispatch): the full windows/arm64 `go vet`, the
   whole e2e suite (`select: all`, so `TestE2ENightly*` too) and E2E Scaffold. A red nightly
   on main opens, or comments on, the "Nightly CI is red" issue; the next green one closes it.
@@ -260,7 +264,7 @@ save (`ci.yml`'s "Build-cache note"). Since 2026-12-02 a push to main runs only 
 the `windows` scope is still refreshed there; the Linux scopes age until a cleanup decides their fate. A PR's cache is visible to that PR alone, and PR
 saves were evicting main's entries from the repository's 10 GB budget. Main saves four
 build scopes, each from one job: `short` and `tools` (what a pull request restores) on
-every push, `test` and `windows` (plus e2e-prepare and the canary) once per UTC day
+every push, `test` and `windows` (plus e2e-prepare) once per UTC day
 (`restore-go-caches`' `refresh: daily`). Every other job restores one of those. When every
 job saved its own scope on every push (~9.5 GB a push), main's saves evicted the pull
 request's caches and Checks ran cold (400-620s against ~185s), so a new scope needs a

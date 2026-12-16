@@ -74,6 +74,33 @@ func TestNewReport(t *testing.T) {
 	}
 }
 
+// A run with no tests by design (a lint, a build) is judged by its exit code:
+// it is never "no results", and it fails a report when it exited non-zero.
+func TestNewReportNoTestsRuns(t *testing.T) {
+	lint := testreport.RunRef{ID: "01J", Lane: "lint", ExitCode: 0, NoTests: true, Resources: &testreport.LaneResources{CPUUserMS: 400000, CPUSystemMS: 12000}}
+	red := testreport.RunRef{ID: "01J", Lane: "vet", ExitCode: 1, NoTests: true}
+	unit := testreport.RunRef{ID: "01J", Lane: testreport.LaneUnit}
+	for _, tc := range []struct {
+		name    string
+		runs    []testreport.RunRef
+		want    int
+		wantErr string
+	}{
+		{"a passing lint alone passes", []testreport.RunRef{lint}, 0, ""},
+		{"a failed vet fails", []testreport.RunRef{lint, red}, 1, "lane vet exited 1"},
+		{"a test lane with no results is still undetermined", []testreport.RunRef{lint, unit}, 2, "no test results: the runs recorded no test events"},
+	} {
+		rep := testreport.NewReport(testreport.ReportInput{Runs: tc.runs})
+		if rep.ExitCode != tc.want || rep.OK != (tc.want == 0) || rep.Error != tc.wantErr {
+			t.Errorf("%s: head %+v, want exit %d %q", tc.name, rep.Head, tc.want, tc.wantErr)
+		}
+	}
+	b, err := json.Marshal(testreport.NewReport(testreport.ReportInput{Runs: []testreport.RunRef{lint}}))
+	if err != nil || !strings.Contains(string(b), `"no_tests":true,"resources":{"cpu_user_ms":400000,"cpu_system_ms":12000}`) {
+		t.Errorf("a run's resources in --json: %s %v", b, err)
+	}
+}
+
 func TestDocumentsRoundTrip(t *testing.T) {
 	cov := merge(t, testreport.MergeOptions{}, parseCov(t, "unit.profile", testreport.LaneUnit))
 	b, err := json.Marshal(cov)

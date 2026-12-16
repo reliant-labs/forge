@@ -35,6 +35,12 @@ import (
 // resources (sealedStaticSite). Which release built one is the artifact's,
 // else the snapshot's (staticSiteRelease).
 
+// hostedNoWitnessDetail is the verdict detail of a hosted binding that is not
+// a static site: env status has no per-consumer witness for it here. obs
+// check's serving check reads the control plane's rollout for it instead
+// (obs_check_serving.go).
+const hostedNoWitnessDetail = "snapshot observation requires an explicit per-consumer witness for destination " + release.BundleHostedCluster
+
 // errNoReleaseMarker is a live site that answers 404 for the marker.
 var errNoReleaseMarker = errors.New("serves no forge release marker")
 
@@ -120,7 +126,7 @@ func verifyHostedSnapshotBindings(ctx context.Context, s release.Snapshot, env, 
 		}
 		a := s.Artifacts[b.Artifact]
 		result := imageVerification{Image: b.Consumer.Workload + "/" + b.Slot, Declared: a.Content, State: imageUnreachable,
-			Detail: "snapshot observation requires an explicit per-consumer witness for destination " + release.BundleHostedCluster}
+			Detail: hostedNoWitnessDetail}
 		if !sealedStaticSite(s, b) {
 			out = append(out, result)
 			continue

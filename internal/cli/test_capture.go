@@ -46,6 +46,11 @@ A lane whose runner writes a report file instead (JUnit XML, Vitest JSON)
 names it with --results: stdout then passes through untouched and the file is
 copied, scrubbed, into the lane directory after the command exits.
 
+A lane with no test results (a linter, go vet, a build, tsc) passes
+--format none: stdout passes through untouched, nothing is parsed, no results
+file is stored, and capture.json records "format": "none", "results": "none".
+Its verdict is its exit status; quarantine never applies to it.
+
 The command sees FORGE_TEST_RUN (the run), FORGE_TEST_LANE and
 FORGE_TEST_LANE_DIR (where its coverage goes: a -coverprofile, a GOCOVERDIR, a
 Vitest reportsDirectory), and the lane directory exists before it starts.
@@ -61,7 +66,10 @@ run with -count=1 in a second ` + "`go test`" + ` after the rest (same flags; a
 capture cannot split by package runs whole with -count=1, and one that sets
 its own -count runs as given.
 After it exits, <lane>/capture.json (forge.test.lane/v1) records the command,
-its start, end and exit status, the results and the coverage files found.
+its start, end and exit status, the results, the coverage files found, and
+"resources": the CPU time (user and system) and peak RSS of the command and
+every descendant it waited for (not a daemon it left running, nor a
+container it started; no peak RSS on Windows).
 
 Nothing about the record changes the exit status. An unwritable run, a full
 disk or a bad --lane is a warning on stderr; the command runs regardless.
@@ -98,6 +106,7 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 "ok" as one where they passed.`,
 		Example: `  forge test capture --run "$RUN" --lane unit -- \
     go test -json -coverprofile="$RUN/unit/cover.out" ./...
+  forge test capture --run "$RUN" --lane lint --format none -- golangci-lint run
   forge test capture --run "$RUN" --lane web --results web/junit.xml -- \
     npx vitest run --reporter=junit --outputFile=web/junit.xml
   forge test capture --no-record -- go test -short -json ./internal/foo/...`,
@@ -123,7 +132,7 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 					ProjectRoot:  root,
 					ForgeVersion: buildinfo.Version(),
 				},
-				Quarantine: captureQuarantine(cmd.ErrOrStderr(), testRoot(), quarantine, results != "", os.Getenv),
+				Quarantine: captureQuarantine(cmd.ErrOrStderr(), testRoot(), quarantine, results != "" || format == string(testreport.LaneFormatNone), os.Getenv),
 			})
 			return captureVerdict(res, lane, args)
 		},
@@ -133,7 +142,7 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 	cmd.Flags().StringVar(&run, "run", "", "Run directory to record into (default: $FORGE_TEST_RUN, else a new run)")
 	cmd.Flags().StringVar(&lane, "lane", "", "Lane name: letters, digits, '-' and '_' (e.g. unit, integration, web)")
 	cmd.Flags().StringVar(&results, "results", "", "Report file the command writes (JUnit XML, Vitest JSON), copied into the lane after it exits")
-	cmd.Flags().StringVar(&format, "format", "", "Format of --results: go-json, junit or vitest (default: detected)")
+	cmd.Flags().StringVar(&format, "format", "", "Format of --results: go-json, junit or vitest (default: detected); none: a lane with no test results (lint, vet, build), its stdout passed through")
 	cmd.Flags().BoolVar(&noRecord, "no-record", false, "Run and print the command, record nothing (the inner loop: task test:short)")
 	cmd.Flags().StringVar(&render, "render", testcapture.RenderAuto, "How a go test -json stream is printed: auto (verbose when the command passes -v), text, verbose or raw")
 	cmd.Flags().StringVar(&quarantine, "quarantine", "on", "on: a failure that was only quarantined tests' (ci/quarantine/go/) exits 0; off: the command's status, always (also FORGE_TEST_QUARANTINE=off)")
@@ -142,7 +151,8 @@ nowhere, so without it a package whose slow tests all skipped shows the same
 
 // captureQuarantine is the quarantine list capture judges a failed stream
 // against, or nil: --quarantine off, FORGE_TEST_QUARANTINE=off, a --results
-// lane (its stdout is not a go test -json stream), or no ci/quarantine/go/.
+// or --format none lane (its stdout is not a go test -json stream), or no
+// ci/quarantine/go/.
 // An unreadable entry is a warning and is left out: it forgives nothing.
 func captureQuarantine(stderr io.Writer, root, mode string, results bool, getenv func(string) string) *testcapture.Quarantine {
 	switch strings.ToLower(strings.TrimSpace(mode)) {

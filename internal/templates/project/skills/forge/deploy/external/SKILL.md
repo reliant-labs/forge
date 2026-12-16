@@ -79,7 +79,7 @@ Two consequences:
 
 | hook | when | contract |
 |---|---|---|
-| `status` | `forge env verify`, `forge env status`, before and after each deploy | read-only; prints ONE JSON object on stdout: `{"digest": "sha256:…", "version": "…", "image": "…", "health": "healthy\|degraded\|absent\|unknown"}`. Only `digest` matters for parity; `repo@sha256:…` is accepted. Logs go to stderr. |
+| `status` | `forge env verify`, `forge env status`, before and after each deploy | read-only; prints ONE JSON object on stdout: `{"digest": "sha256:…", "version": "…", "commit": "…", "image": "…", "health": "healthy\|degraded\|absent\|unknown"}`. Parity compares `digest` (an image workload), `version` (one addressed by its file) or `commit` (a `from_commit` one; an abbreviation counts); `repo@sha256:…` is accepted. Logs go to stderr. |
 | `plan` | `forge env verify` | read-only dry run; **exit 0 = no change, 2 = changes**, anything else = error (the `helm diff --detailed-exitcode` / `terraform plan -detailed-exitcode` convention). Its output is shown verbatim, never parsed. |
 | `deploy` | `forge env deploy` | ships `$FORGE_IMAGE`; exit 0 = shipped. |
 | `health` | after `deploy` succeeds | exit 0 = healthy; non-zero fails the deploy. |
@@ -88,7 +88,11 @@ Other fields: `env` (extra env for every hook; `FORGE_*` names are refused),
 `pass_env` (default False — also pass the workload's literal env and every
 secret the env's secret provider resolves by name), `working_dir` (relative to
 the project root, the default), `timeout` (seconds per hook, default 900),
-`platform` (`amd64` default, or `arm64`: the arch forge builds the image for).
+`platform` (`amd64` default, or `arm64`: the arch forge builds the image for),
+`from_commit` (default False — the platform builds the workload from git, so
+the release pins the commit it was cut from as the workload's git artifact:
+`deploy` ships `$FORGE_RELEASE_COMMIT`, a dirty tree or one with no remote is
+refused at the cut, and an env of only such workloads promotes with no image).
 
 ### No shell, and the `$FORGE_*` variables
 
@@ -115,6 +119,7 @@ names forge sets are substituted; `$HOME` reaches your tool untouched.
 | `FORGE_ARTIFACT_VERSION`, `_URI`, `_INTEGRITY` | that file's version, URI and `sha256:…` as the release recorded them |
 | `FORGE_ARTIFACT_FILE` | the file in this checkout, only when its bytes hash to `FORGE_ARTIFACT_INTEGRITY` (else "") |
 | `FORGE_PREVIOUS_VERSION` | the `version` `status` reported before this deploy |
+| `FORGE_RELEASE_COMMIT` | the commit the release pins for the workload (`from_commit`), else the one it was cut from; "" for a release cut from a dirty tree |
 
 Precedence: your `env`, then (with `pass_env`) the workload's env, then
 `FORGE_*`, which always wins.
@@ -182,7 +187,7 @@ bundle ("not verifiable without a build" when none is recorded yet).
 
 ## Platform presets: `forge.platforms.*`
 
-Six platforms ship as presets: KCL schemas that **are** `forge.OnExternal`
+Seven presets ship: KCL schemas that **are** `forge.OnExternal`
 with `deploy` filled in. Every OnExternal field (`status`, `plan`, `health`,
 `env`, `timeout`, …) can be set beside the preset's own, and `deploy` can be
 replaced outright. Credentials come from the hook's inherited environment
@@ -204,7 +209,9 @@ wl.ios  | {runtime = testflight.Upload {                                        
 }}
 wl.web  | {runtime = vercel.Project {org_id = "team_AbC123", project_id = "prj_XyZ789"}}  # vercel deploy --prebuilt --prod; VERCEL_TOKEN
 wl.worker | {runtime = render.Service {service_id = "srv-abc123"}}               # render deploys create srv-abc123 --image $FORGE_IMAGE --wait; RENDER_API_KEY
+wl.site | {runtime = render.GitService {service_id = "srv-def456"}}              # render deploys create srv-def456 --commit $FORGE_RELEASE_COMMIT --wait
 wl.android | {runtime = googleplay.Upload {package_name = "com.acme.app"}}       # fastlane supply --aab=$FORGE_ARTIFACT_FILE --track=internal; SUPPLY_JSON_KEY(_DATA)
+# googleplay.Upload {…, track = "production", rollout = 0.1}: a staged rollout to 10% (--rollout)
 ```
 
 `supabase.Functions`, `testflight.Upload`, `vercel.Project` and
@@ -214,14 +221,18 @@ the file (see "No image" above): a gzip tar of `supabase/functions`, the
 Vercel environment), and the `.aab` with its versionCode as `version_cmd`.
 The two bundle presets recheck the bytes against the release and deploy
 from a temporary extraction, never from the checkout. `fly.App` and
-`render.Service` ship the release's image; a Render service must be
-image-backed, with the workload's image repository. `googleplay.Upload`
-uploads only the bundle (no listing metadata) to the `internal` track by
-default; promotion and staged rollouts stay in Play Console. None of the six
-sets `status`, because none of these CLIs prints what forge's release can be
-compared with. `forge env verify` therefore reports them unverified until
-you add a `status` that prints `{"version": …}` or `{"digest": …}`. The
-docstrings in `kcl/platforms/*.k` list every field.
+`render.Service` ship the release's image (a Render service image-backed,
+with the workload's image repository); `render.GitService` ships the commit
+the release pins (`from_commit`: no image, no build; turn Render's own
+auto-deploy off). `googleplay.Upload` uploads only the bundle (no listing
+metadata) to the `internal` track by default; `rollout` (0 to 1) stages it
+to that user fraction, and widening the fraction later stays in Play Console.
+`fly.App`, `render.Service` and `render.GitService` set `status` (Python 3
+reading the CLI's JSON: the machines' digest, the live deploy's digest or
+commit), so `forge env verify` proves parity; `status = None` opts out. The
+other presets set none, because those CLIs print nothing forge's release can
+be compared with: add a `status` that prints `{"version": …}`. The docstrings
+in `kcl/platforms/*.k` list every field.
 
 ## Recipes
 

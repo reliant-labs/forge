@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EGenerateIntoAdoptedFrontend drives the real binary over the shape
+// TestE2ENightlyGenerateIntoAdoptedFrontend drives the real binary over the shape
 // that broke adopting reliant's web app (P9 plan §2): an existing Vite app
 // moved under frontends/, with its own hooks barrel, its own PascalCase
 // components, its own package.json and TypeScript stubs from its own
@@ -20,7 +20,7 @@ import (
 // the manifest is disowned), names what it declined in the summary, and stays
 // that way on a second run (the births it records inside the frontend must not
 // turn it into a "scaffolded" one).
-func TestE2EGenerateIntoAdoptedFrontend(t *testing.T) {
+func TestE2ENightlyGenerateIntoAdoptedFrontend(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

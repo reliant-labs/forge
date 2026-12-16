@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/bundle"
 	"github.com/reliant-labs/forge/pkg/fluxdelivery"
@@ -85,10 +86,13 @@ func TestFluxDeliveryBundleSigningLive(t *testing.T) {
 	rel.signing = &fluxBundleSigning{mode: fluxdelivery.VerifyEnforce, policy: imagesign.Policy{
 		Key: release.SigningKeyCustomer, KeyRef: filepath.Join(keys, "signer.key"), PublicKey: string(pub),
 	}}
-	prevWrite := writeFluxDeliveryVerifySecret
-	t.Cleanup(func() { writeFluxDeliveryVerifySecret = prevWrite })
+	prevIO := fluxDeliveryVerifySecretsIO
+	t.Cleanup(func() { fluxDeliveryVerifySecretsIO = prevIO })
 	var secret string
-	writeFluxDeliveryVerifySecret = func(_ context.Context, _ FluxDeliveryEntity, pem string) error { secret = pem; return nil }
+	fluxDeliveryVerifySecretsIO.apply = func(_ context.Context, _ FluxDeliveryEntity, _, pem string, _ time.Time) error {
+		secret = pem
+		return nil
+	}
 
 	gate, err := signFluxDeliveryBundle(ctx, "prod", rel, t.Logf)
 	if err != nil || gate.Status != release.GateStatusPassed || gate.Details["signed_now"] != true {

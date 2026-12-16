@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -50,19 +51,32 @@ func (f *fakeBundleSigner) PublicKey(context.Context, imagesign.Policy) (string,
 	return f.pem, nil
 }
 
-// useBundleSigner points the deploy at signer, and records the verify Secret
-// it would write instead of writing it, for one test.
-func useBundleSigner(t *testing.T, signer bundleSigner) *[]string {
+// verifySecretWrites records the verify Secrets a deploy writes and removes
+// instead of writing them, and lists listed.
+type verifySecretWrites struct {
+	applied []string // name=pem
+	removed []string
+	listed  []fluxVerifySecret
+}
+
+// useBundleSigner points the deploy at signer, and records the verify
+// Secrets it would write instead of writing them, for one test.
+func useBundleSigner(t *testing.T, signer bundleSigner) *verifySecretWrites {
 	t.Helper()
-	prevSigner, prevWrite := newBundleSigner, writeFluxDeliveryVerifySecret
-	t.Cleanup(func() { newBundleSigner, writeFluxDeliveryVerifySecret = prevSigner, prevWrite })
+	prevSigner, prevIO := newBundleSigner, fluxDeliveryVerifySecretsIO
+	t.Cleanup(func() { newBundleSigner, fluxDeliveryVerifySecretsIO = prevSigner, prevIO })
 	newBundleSigner = func(context.Context) (bundleSigner, error) { return signer, nil }
-	var written []string
-	writeFluxDeliveryVerifySecret = func(_ context.Context, fd FluxDeliveryEntity, pem string) error {
-		written = append(written, fd.Namespace+"/"+pem)
+	w := &verifySecretWrites{}
+	fluxDeliveryVerifySecretsIO.apply = func(_ context.Context, _ FluxDeliveryEntity, name, pem string, _ time.Time) error {
+		w.applied = append(w.applied, name+"="+pem)
 		return nil
 	}
-	return &written
+	fluxDeliveryVerifySecretsIO.list = func(context.Context, FluxDeliveryEntity) ([]fluxVerifySecret, error) { return w.listed, nil }
+	fluxDeliveryVerifySecretsIO.remove = func(_ context.Context, _ FluxDeliveryEntity, name string) error {
+		w.removed = append(w.removed, name)
+		return nil
+	}
+	return w
 }
 
 // signedFluxRelease is fluxRelease with flux_verify in effect at mode and
@@ -114,7 +128,7 @@ func TestFluxDeliverySignedSourceRendersVerify(t *testing.T) {
 		want      map[string]any
 	}{
 		{"enforce", release.SigningKeyCustomer, map[string]any{
-			"provider": "cosign", "secretRef": map[string]any{"name": fluxdelivery.SelfHostedVerifySecret},
+			"provider": "cosign", "secretRef": map[string]any{"name": fluxdelivery.SelfHostedVerifySecretName(testBundlePEM)},
 		}},
 		{"enforce", release.SigningKeyKeyless, map[string]any{
 			"provider": "cosign", "matchOIDCIdentity": []any{map[string]any{
@@ -125,6 +139,10 @@ func TestFluxDeliverySignedSourceRendersVerify(t *testing.T) {
 		{"audit", release.SigningKeyCustomer, nil},
 	} {
 		rel := signedFluxRelease(t, c.mode, c.key)
+		if rel.signing.needsVerifySecret() {
+			// As the deploy's step 2 leaves it (writeVerifyKey).
+			rel.signing.publicKey, rel.signing.verifySecret = testBundlePEM, fluxdelivery.SelfHostedVerifySecretName(testBundlePEM)
+		}
 		in, err := rel.input("3", "promo-3")
 		if err != nil {
 			t.Fatal(err)
@@ -177,8 +195,8 @@ func TestSignFluxDeliveryBundleSignsWhatItPublished(t *testing.T) {
 	if gate == nil || gate.Name != release.FluxVerifyGateName || gate.Status != release.GateStatusPassed || gate.Details["signed_now"] != true {
 		t.Fatalf("gate = %+v", gate)
 	}
-	if len(*written) != 1 || (*written)[0] != rel.fd.Namespace+"/"+testBundlePEM {
-		t.Fatalf("verify Secret writes = %q", *written)
+	if want := fluxdelivery.SelfHostedVerifySecretName(testBundlePEM) + "=" + testBundlePEM; len(written.applied) != 1 || written.applied[0] != want || rel.signing.verifySecret != fluxdelivery.SelfHostedVerifySecretName(testBundlePEM) {
+		t.Fatalf("verify Secret writes = %q, want %q", written.applied, want)
 	}
 
 	again := &fakeBundleSigner{verify: []error{nil}, pem: testBundlePEM}
@@ -222,8 +240,8 @@ func TestSignFluxDeliveryBundleVerdicts(t *testing.T) {
 					t.Fatalf("err = %v, want exit %d", err, c.wantExit)
 				}
 			}
-			if len(*written) != 0 {
-				t.Fatalf("a refused deploy wrote the verify Secret: %q", *written)
+			if len(written.applied) != 0 || len(written.removed) != 0 {
+				t.Fatalf("a refused deploy wrote %q and removed %q", written.applied, written.removed)
 			}
 		})
 		t.Run(c.name+"/audit", func(t *testing.T) {
@@ -247,5 +265,96 @@ func TestRefuseReservedFluxVerifyGate(t *testing.T) {
 	}
 	if err := refuseReservedFluxVerifyGate("prod", fluxRelease(true), gates); err != nil {
 		t.Fatalf("a delivery that signs nothing reserves nothing: %v", err)
+	}
+}
+
+// ONE SECRET PER KEY. A key rotation, a deploy refused after step 2, or two
+// concurrent deploys with different keys never touch the Secret another
+// pointer names: each deploy writes the Secret named by its own key, names
+// exactly that one in its pointer, and removes nothing before its pointer has
+// moved.
+func TestFluxDeliveryVerifySecretIsTheKeys(t *testing.T) {
+	const otherPEM = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEotherkey\n-----END PUBLIC KEY-----\n"
+	var refs []string
+	for _, pem := range []string{testBundlePEM, otherPEM} {
+		rel := signedFluxRelease(t, "enforce", release.SigningKeyCustomer)
+		if _, err := rel.input("3", "promo-3"); err == nil {
+			t.Fatal("a pointer was built before its verify Secret was written")
+		}
+		written := useBundleSigner(t, &fakeBundleSigner{verify: []error{nil}, pem: pem})
+		if _, err := signFluxDeliveryBundle(context.Background(), "prod", rel, func(string, ...any) {}); err != nil {
+			t.Fatal(err)
+		}
+		name := fluxdelivery.SelfHostedVerifySecretName(pem)
+		if len(written.applied) != 1 || written.applied[0] != name+"="+pem || len(written.removed) != 0 {
+			t.Fatalf("step 2 wrote %q and removed %q, want only %s", written.applied, written.removed, name)
+		}
+		in, err := rel.input("3", "promo-3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.Source.Verify.SecretRef != name {
+			t.Fatalf("the pointer names %q, want its own key's %q", in.Source.Verify.SecretRef, name)
+		}
+		refs = append(refs, name)
+	}
+	if refs[0] == refs[1] {
+		t.Fatalf("two keys share the verify Secret %s", refs[0])
+	}
+}
+
+// Once this deploy's pointer has moved, the verify Secrets no pointer names
+// are removed: never the one this pointer or the live one names, never one
+// written recently (a concurrent deploy's pointer may be about to name it),
+// never one with no stamp. This deploy's own Secret is re-asserted first.
+func TestSettleFluxDeliveryVerify(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	prevNow, prevPointer := fluxVerifyNow, fluxDeliveryPointerIO
+	t.Cleanup(func() { fluxVerifyNow, fluxDeliveryPointerIO = prevNow, prevPointer })
+	fluxVerifyNow = func() time.Time { return now }
+
+	rel := signedFluxRelease(t, "enforce", release.SigningKeyCustomer)
+	mine := fluxdelivery.SelfHostedVerifySecretName(testBundlePEM)
+	rel.signing.publicKey, rel.signing.verifySecret = testBundlePEM, mine
+	written, err := rel.input("7", "promo-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A concurrent deploy moved the pointer past this one, to its own key.
+	live := written
+	live.Fence, live.Promotion = "8", "promo-8"
+	live.Source.Verify.SecretRef = fluxdelivery.SelfHostedVerifySecretPrefix + "live0000000000000"
+	pointer, err := fluxdelivery.InputProvider(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fluxDeliveryPointerIO.read = func(context.Context, FluxDeliveryEntity) (*unstructured.Unstructured, error) {
+		return &unstructured.Unstructured{Object: pointer}, nil
+	}
+	w := useBundleSigner(t, &fakeBundleSigner{})
+	old := now.Add(-48 * time.Hour)
+	w.listed = []fluxVerifySecret{
+		{name: mine, written: old},
+		{name: live.Source.Verify.SecretRef, written: old},
+		{name: fluxdelivery.SelfHostedVerifySecretPrefix + "concurrent000000", written: now.Add(-time.Minute)},
+		{name: fluxdelivery.SelfHostedVerifySecretPrefix + "unstamped0000000"},
+		{name: fluxdelivery.SelfHostedVerifySecretPrefix + "rotatedaway00000", written: old},
+	}
+	settleFluxDeliveryVerify(context.Background(), rel, written, func(string, ...any) {})
+	if len(w.applied) != 1 || w.applied[0] != mine+"="+testBundlePEM {
+		t.Fatalf("re-asserted %q, want this deploy's %s", w.applied, mine)
+	}
+	if want := fluxdelivery.SelfHostedVerifySecretPrefix + "rotatedaway00000"; len(w.removed) != 1 || w.removed[0] != want {
+		t.Fatalf("removed %q, want only %s", w.removed, want)
+	}
+
+	// Without the live pointer, nothing is provably unnamed: nothing goes.
+	fluxDeliveryPointerIO.read = func(context.Context, FluxDeliveryEntity) (*unstructured.Unstructured, error) {
+		return nil, errors.New("forbidden")
+	}
+	w.removed = nil
+	settleFluxDeliveryVerify(context.Background(), rel, written, func(string, ...any) {})
+	if len(w.removed) != 0 {
+		t.Fatalf("removed %q without reading the live pointer", w.removed)
 	}
 }

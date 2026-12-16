@@ -19,10 +19,19 @@ package cli
 // verify block (fluxBundleSigning.verify), which the bootstrap's ResourceSet
 // renders as the OCIRepository's spec.verify: provider cosign with the
 // customer key's PUBLIC half, from the Secret this deploy writes into the
-// delivery namespace (fluxdelivery.SelfHostedVerifySecret), or keyless with
-// matchOIDCIdentity. Flux then refuses a bundle that is unsigned, signed by
-// another key or identity, or not the bytes that were signed, whoever wrote
-// the pointer.
+// delivery namespace, or keyless with matchOIDCIdentity. Flux then refuses a
+// bundle that is unsigned, signed by another key or identity, or not the
+// bytes that were signed, whoever wrote the pointer.
+//
+// ONE IMMUTABLE SECRET PER KEY (fluxdelivery.SelfHostedVerifySecretName).
+// The deploy writes the Secret its key needs before the record, and the
+// pointer names that Secret, so the source the live pointer names is always
+// verified with the key its own pointer chose: a key rotation, a deploy
+// refused after step 2, or two concurrent deploys with different keys never
+// replace the key another pointer depends on. Once this deploy's pointer has
+// moved, it removes the Secrets no pointer names (settleFluxDeliveryVerify),
+// keeping any written recently, which a concurrent deploy's pointer may be
+// about to name.
 //
 //   - enforce: a bundle the deploy could not sign, or whose signature does
 //     not verify, refuses the deploy before the record (signature_missing,
@@ -43,7 +52,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/reliant-labs/forge/internal/cluster"
 	"github.com/reliant-labs/forge/internal/toolfetch"
@@ -57,6 +68,16 @@ import (
 type fluxBundleSigning struct {
 	mode   string
 	policy imagesign.Policy
+	// publicKey and verifySecret are an enforcing customer key's PEM and
+	// the Secret that holds it, once known: from the declared public_key at
+	// once, else when the deploy reads the key (writeVerifyKey).
+	publicKey, verifySecret string
+}
+
+// needsVerifySecret reports whether the env's Flux verifies with a Secret
+// this deploy writes: an enforcing customer key.
+func (s *fluxBundleSigning) needsVerifySecret() bool {
+	return s != nil && s.mode == fluxdelivery.VerifyEnforce && s.policy.Key == release.SigningKeyCustomer
 }
 
 // fluxDeliveryBundleSigning is the env's bundle signing, and whether forge
@@ -72,7 +93,11 @@ func fluxDeliveryBundleSigning(fd FluxDeliveryEntity, e *KCLEntities) (*fluxBund
 	if !ok {
 		return nil, false
 	}
-	return &fluxBundleSigning{mode: mode, policy: policy}, true
+	s := &fluxBundleSigning{mode: mode, policy: policy}
+	if s.needsVerifySecret() && policy.PublicKey != "" {
+		s.publicKey, s.verifySecret = policy.PublicKey, fluxdelivery.SelfHostedVerifySecretName(policy.PublicKey)
+	}
+	return s, true
 }
 
 // fluxDeployGates names the gates a deploy of the env records itself, after
@@ -99,7 +124,7 @@ func (s *fluxBundleSigning) verify() fluxdelivery.Verify {
 	}
 	v := fluxdelivery.Verify{Mode: fluxdelivery.VerifyEnforce, Provider: "cosign"}
 	if s.policy.Key == release.SigningKeyCustomer {
-		v.SecretRef = fluxdelivery.SelfHostedVerifySecret
+		v.SecretRef = s.verifySecret
 		return v
 	}
 	issuer, subject := s.policy.MatchOIDCIdentity()
@@ -125,20 +150,81 @@ var newBundleSigner = func(ctx context.Context) (bundleSigner, error) {
 	return imagesign.Cosign{Bin: bin, Version: version, Getenv: os.Getenv}, nil
 }
 
-// writeFluxDeliveryVerifySecret writes the Secret an enforcing source's
-// spec.verify names: the customer key's public half, in the delivery
-// namespace. A var so the deploy is testable without a cluster.
-var writeFluxDeliveryVerifySecret = func(ctx context.Context, fd FluxDeliveryEntity, publicKey string) error {
-	secret := map[string]any{
-		"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
-		"metadata": map[string]any{
-			"name": fluxdelivery.SelfHostedVerifySecret, "namespace": fd.Namespace,
-			"labels": fluxDeliveryLabels(fd.Env),
-		},
-		"stringData": map[string]any{fluxdelivery.SelfHostedVerifyKey: publicKey},
-	}
-	return kubectlApplyJSON(ctx, fd.Cluster, secret)
+// fluxVerifySecret is one verify Secret in an env's delivery namespace: its
+// name and when a deploy last wrote it (zero when unknown).
+type fluxVerifySecret struct {
+	name    string
+	written time.Time
 }
+
+// fluxDeliveryVerifySecretsIO is the verify Secrets' cluster I/O. A seam so
+// the deploy is testable without a cluster. apply writes one, immutable, and
+// stamps when; list reads every one the env's deploys wrote; remove deletes
+// one (gone already is not an error).
+var fluxDeliveryVerifySecretsIO = struct {
+	apply  func(ctx context.Context, fd FluxDeliveryEntity, name, publicKey string, now time.Time) error
+	list   func(ctx context.Context, fd FluxDeliveryEntity) ([]fluxVerifySecret, error)
+	remove func(ctx context.Context, fd FluxDeliveryEntity, name string) error
+}{
+	apply: func(ctx context.Context, fd FluxDeliveryEntity, name, publicKey string, now time.Time) error {
+		labels := fluxDeliveryLabels(fd.Env)
+		labels[fluxdelivery.SelfHostedVerifyLabel] = "true"
+		secret := map[string]any{
+			"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+			"metadata": map[string]any{
+				"name": name, "namespace": fd.Namespace, "labels": labels,
+				"annotations": map[string]any{fluxdelivery.SelfHostedVerifyWrittenAnnotation: now.UTC().Format(time.RFC3339)},
+			},
+			// Immutable: a name is a key, so its data never changes.
+			// Its annotation still does, each time a deploy re-asserts it.
+			"immutable":  true,
+			"stringData": map[string]any{fluxdelivery.SelfHostedVerifyKey: publicKey},
+		}
+		return kubectlApplyJSON(ctx, fd.Cluster, secret)
+	},
+	list: func(ctx context.Context, fd FluxDeliveryEntity) ([]fluxVerifySecret, error) {
+		out, err := cluster.KubectlCommand(ctx, "--context", fd.Cluster, "-n", fd.Namespace, "get", "secrets",
+			"-l", fluxdelivery.SelfHostedVerifyLabel+"=true,"+fluxdelivery.EnvLabel+"="+fd.Env, "-o", "json").Output()
+		if err != nil {
+			return nil, kubectlErr(err)
+		}
+		var l struct {
+			Items []struct {
+				Metadata struct {
+					Name        string            `json:"name"`
+					Annotations map[string]string `json:"annotations"`
+				} `json:"metadata"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(out, &l); err != nil {
+			return nil, err
+		}
+		secrets := make([]fluxVerifySecret, 0, len(l.Items))
+		for _, it := range l.Items {
+			written, _ := time.Parse(time.RFC3339, it.Metadata.Annotations[fluxdelivery.SelfHostedVerifyWrittenAnnotation])
+			secrets = append(secrets, fluxVerifySecret{name: it.Metadata.Name, written: written})
+		}
+		return secrets, nil
+	},
+	remove: func(ctx context.Context, fd FluxDeliveryEntity, name string) error {
+		if err := cluster.KubectlCommand(ctx, "--context", fd.Cluster, "-n", fd.Namespace, "delete", "secret", name,
+			"--ignore-not-found").Run(); err != nil {
+			return kubectlErr(err)
+		}
+		return nil
+	},
+}
+
+// fluxVerifySecretGrace is how recently a verify Secret no pointer names must
+// have been written to be kept: a concurrent deploy writes its Secret before
+// its record and names it in its pointer after, minutes apart. Far longer,
+// because a stale Secret costs nothing and a removed one a source Flux cannot
+// verify.
+const fluxVerifySecretGrace = 24 * time.Hour
+
+// fluxVerifyNow is the clock the verify Secrets are stamped and judged by. A
+// var so a test states the time.
+var fluxVerifyNow = time.Now
 
 // signFluxDeliveryBundle is the signing half of step 2, after the push:
 // verify the published bundle, sign it when it does not verify, write the
@@ -151,8 +237,8 @@ func signFluxDeliveryBundle(ctx context.Context, env string, rel *fluxDeliveryRe
 	}
 	ref := rel.pushTo + "@" + rel.digest
 	why, signed, verdict := publishBundleSignature(ctx, ref, s.policy)
-	if verdict == nil && s.mode == fluxdelivery.VerifyEnforce && s.policy.Key == release.SigningKeyCustomer {
-		if verdict = writeVerifyKey(ctx, rel.fd, s.policy); verdict != nil {
+	if verdict == nil && s.needsVerifySecret() {
+		if verdict = writeVerifyKey(ctx, rel.fd, s); verdict != nil {
 			why = verdict.Error()
 		}
 	}
@@ -241,20 +327,83 @@ func publishBundleSignature(ctx context.Context, ref string, p imagesign.Policy)
 }
 
 // writeVerifyKey writes the customer key's public half where the env's
-// enforcing Flux reads it. An error is no verdict: the signature verified.
-func writeVerifyKey(ctx context.Context, fd FluxDeliveryEntity, p imagesign.Policy) error {
-	signer, err := newBundleSigner(ctx)
-	if err != nil {
-		return err
+// enforcing Flux reads it: the Secret named by the key, never another one, so
+// the Secret a live pointer names is left as it is. It records the Secret on
+// s, for the pointer to name. An error is no verdict: the signature verified.
+func writeVerifyKey(ctx context.Context, fd FluxDeliveryEntity, s *fluxBundleSigning) error {
+	pem := s.publicKey
+	if pem == "" {
+		signer, err := newBundleSigner(ctx)
+		if err == nil {
+			pem, err = signer.PublicKey(ctx, s.policy)
+		}
+		if err != nil {
+			return fmt.Errorf("read the public key env %s's Flux verifies bundles with: %w", fd.Env, err)
+		}
 	}
-	pem, err := signer.PublicKey(ctx, p)
-	if err == nil {
-		err = writeFluxDeliveryVerifySecret(ctx, fd, pem)
+	name := fluxdelivery.SelfHostedVerifySecretName(pem)
+	if err := fluxDeliveryVerifySecretsIO.apply(ctx, fd, name, pem, fluxVerifyNow()); err != nil {
+		return fmt.Errorf("write the public key env %s's Flux verifies bundles with (%s/%s): %w", fd.Env, fd.Namespace, name, err)
 	}
-	if err != nil {
-		return fmt.Errorf("write the public key env %s's Flux verifies bundles with (%s/%s): %w", fd.Env, fd.Namespace, fluxdelivery.SelfHostedVerifySecret, err)
-	}
+	s.publicKey, s.verifySecret = pem, name
 	return nil
+}
+
+// settleFluxDeliveryVerify runs once this deploy's pointer names written's
+// source: it re-asserts the Secret that source verifies with (a deploy that
+// removed it between this deploy's write and its pointer cannot leave it
+// unverifiable), then removes every verify Secret of the env that neither
+// this pointer nor the live one names and that was not written recently
+// (staleVerifySecrets). The pointer has moved, so a failure here only warns.
+// Only an env that signs with a customer key has such Secrets to settle.
+func settleFluxDeliveryVerify(ctx context.Context, rel *fluxDeliveryRelease, written fluxdelivery.BindingInput, notice func(string, ...any)) {
+	if rel.signing == nil || rel.signing.policy.Key != release.SigningKeyCustomer {
+		return
+	}
+	fd := rel.fd
+	if s := rel.signing; s.needsVerifySecret() && s.verifySecret != "" {
+		if err := fluxDeliveryVerifySecretsIO.apply(ctx, fd, s.verifySecret, s.publicKey, fluxVerifyNow()); err != nil {
+			notice("  Warning: could not re-assert %s/%s, the key env %s's Flux verifies this release with: %v\n", fd.Namespace, s.verifySecret, fd.Env, err)
+		}
+	}
+	keep := map[string]bool{written.Source.Verify.SecretRef: true}
+	live, err := fluxDeliveryPointerIO.read(ctx, fd)
+	if err == nil && live != nil {
+		var in fluxdelivery.BindingInput
+		if in, err = fluxdelivery.LiveInput(live); err == nil {
+			keep[in.Source.Verify.SecretRef] = true
+		}
+	}
+	if err != nil {
+		// Without the live pointer nothing is provably unnamed.
+		notice("  Note: kept env %s's verify keys: its pointer could not be read back: %v\n", fd.Env, err)
+		return
+	}
+	secrets, err := fluxDeliveryVerifySecretsIO.list(ctx, fd)
+	if err != nil {
+		notice("  Note: kept env %s's verify keys: they could not be listed: %v\n", fd.Env, err)
+		return
+	}
+	for _, name := range staleVerifySecrets(secrets, keep, fluxVerifyNow()) {
+		if err := fluxDeliveryVerifySecretsIO.remove(ctx, fd, name); err != nil {
+			notice("  Note: could not remove %s/%s, a verify key no pointer names: %v\n", fd.Namespace, name, err)
+		}
+	}
+}
+
+// staleVerifySecrets are the secrets no pointer in keep names and none was
+// written within fluxVerifySecretGrace of now (one with no stamp is never
+// stale: nothing says when it was written), sorted.
+func staleVerifySecrets(secrets []fluxVerifySecret, keep map[string]bool, now time.Time) []string {
+	var stale []string
+	for _, s := range secrets {
+		if keep[s.name] || s.written.IsZero() || now.Sub(s.written) < fluxVerifySecretGrace {
+			continue
+		}
+		stale = append(stale, s.name)
+	}
+	sort.Strings(stale)
+	return stale
 }
 
 // refuseReservedFluxVerifyGate refuses a caller's gate named for the verdict

@@ -277,7 +277,7 @@ func trafficChain(prev bool, rules []ChannelRule) string {
 	if prev {
 		lo = prevFrom
 	}
-	const keys = "EnvId, h, cur"
+	const keys = "h, cur"
 	param := func(id string) string { return "{" + id + ":String}" }
 	eq := func(id, expr string) string {
 		return "(" + param(id) + " = '' OR " + expr + " = " + param(id) + ")"
@@ -304,9 +304,9 @@ func trafficChain(prev bool, rules []ChannelRule) string {
 	keep := "(" + strings.Join(unset, " AND ") + ")\n     OR (" + keys + ") IN (SELECT " + keys + " FROM pick)"
 	rng := "Timestamp >= " + lo + " AND Timestamp < " + to
 	return with(
-		vmapCTE(rng),
+		vmapCTE("Timestamp >= "+prevFrom+" AND Timestamp < "+to),
 		webOf("base", ", Timestamp >= "+from+" AS cur", rng),
-		visitsOf("v0", "base", keys),
+		visitsOf("v0", "base", "EnvId, h, cur"),
 		firstOf("f0", "v0", keys, rules),
 		"pick AS (\n  SELECT "+keys+" FROM f0\n  WHERE "+strings.Join(picks, "\n    AND ")+")",
 		"web AS (SELECT * FROM base WHERE "+keep+")",

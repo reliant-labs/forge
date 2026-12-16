@@ -47,9 +47,15 @@ func TestEveryAICostStatementIsAGuardedScopedRead(t *testing.T) {
 		dashspec.SQLParamEnvIDs: true, dashspec.SQLParamEnvs: true, dashspec.SQLParamServices: true}
 	end := time.Date(2026, 3, 16, 12, 0, 0, 0, time.UTC)
 	sc := obsquery.Scope{Database: "t_org_a", Start: end.Add(-24 * time.Hour), End: end, EnvRestricted: true, EnvIDs: []string{"e1"}}
-	d := AICost(Input{Project: "shop"})
+	for _, in := range []Input{{Project: "shop"}, {Project: "shop", LLMPriceVerified: true}} {
+		checkAICostStatements(t, AICost(in), sc, bound)
+	}
+}
+
+func checkAICostStatements(t *testing.T, d dashspec.Dashboard, sc obsquery.Scope, bound map[string]bool) {
+	t.Helper()
 	for _, p := range d.Panels {
-		for name, sql := range map[string]string{p.ID: p.SQL, p.ID + " trend": p.TrendSQL} {
+		for name, sql := range map[string]string{p.ID: p.SQL, p.ID + " trend": p.TrendSQL, p.ID + " subtitle": p.SubtitleSQL} {
 			if sql == "" {
 				continue
 			}
@@ -142,7 +148,7 @@ func TestAICostOnClickHouse(t *testing.T) {
 	rows := func(r ...string) string { return strings.Join(r, "\n") }
 	d := AICost(Input{Project: "shop"})
 	for _, p := range d.Panels {
-		for _, sql := range []string{p.SQL, p.TrendSQL} {
+		for _, sql := range []string{p.SQL, p.TrendSQL, p.SubtitleSQL} {
 			if sql == "" {
 				continue
 			}
@@ -163,6 +169,13 @@ func TestAICostOnClickHouse(t *testing.T) {
 		}
 	}
 	check("cost", false, "0.0133")
+	// The vendored rates behind the estimate are unverified (the table has no
+	// Verified column), so both figures holding it say so.
+	for _, id := range []string{"cost", "estimated"} {
+		if got := ch.run(panel(t, d, id).SubtitleSQL, start, end, "e1"); got != llmprice.UnverifiedEstimate {
+			t.Errorf("%s subtitle = %q, want %q", id, got, llmprice.UnverifiedEstimate)
+		}
+	}
 	// 03-14's 0.00125 is 0.0012499... in binary floating point.
 	check("cost", true, rows("2026-03-13\t0.0001", "2026-03-14\t0.0012", "2026-03-15\t0.012"))
 	check("estimated", false, "0.0033")
@@ -214,5 +227,87 @@ func TestAICostUsageAndPrecedenceOnClickHouse(t *testing.T) {
 	}
 	if got := ch.run(with(aiPricedCTEs)+" SELECT "+aiCostUnpriced+" FROM priced", end.Add(-24*time.Hour), end, "e1"); got != "2" {
 		t.Errorf("unpriced calls = %s, want 2", got)
+	}
+}
+
+// With the platform's Verified column (Input.LLMPriceVerified) a headline
+// cost figure says "estimated, unverified" only while an estimate in it is at
+// a list price not marked verified; an override is the customer's own rate
+// and never needs the caveat. A reported cost never does.
+func TestAICostUnverifiedSubtitleOnClickHouse(t *testing.T) {
+	d := AICost(Input{Project: "shop", LLMPriceVerified: true})
+	end := time.Date(2026, 3, 16, 12, 0, 0, 0, time.UTC)
+	start := end.Add(-7 * 24 * time.Hour)
+	gpt := llmprice.Price{Model: "gpt-5", InputPerToken: 1e-6, OutputPerToken: 1e-5, CacheReadPerToken: 1e-7, CacheWritePerToken: 1e-6, Source: "litellm@vtest", Verified: true}
+	sonnet := llmprice.Price{Model: "claude-sonnet-5", InputPerToken: 2e-6, OutputPerToken: 1e-5, CacheReadPerToken: 2e-6, CacheWritePerToken: 2e-6, Source: "litellm@vtest"}
+	override := sonnet
+	override.Source = llmprice.SourceOverride
+	for _, c := range []struct {
+		name   string
+		prices []llmprice.Price
+		want   string
+	}{
+		{"one_unverified", []llmprice.Price{gpt, sonnet}, llmprice.UnverifiedEstimate},
+		{"verified_and_override", []llmprice.Price{gpt, override}, ""},
+	} {
+		db := "forge_obsbuiltin_ai_cost_verified_" + c.name
+		ch := newClickHouse(t, db, aiSeedSQL(db, aiFixture())+pricesSeedSQLVerified(db, c.prices))
+		for _, p := range d.Panels {
+			for _, sql := range []string{p.SQL, p.TrendSQL, p.SubtitleSQL} {
+				if sql == "" {
+					continue
+				}
+				if _, err := ch.try(sql, start, end, "e1"); err != nil {
+					t.Errorf("%s: %s: %v", c.name, p.ID, err)
+				}
+			}
+		}
+		for _, id := range []string{"cost", "estimated"} {
+			if got := ch.run(panel(t, d, id).SubtitleSQL, start, end, "e1"); got != c.want {
+				t.Errorf("%s: %s subtitle = %q, want %q", c.name, id, got, c.want)
+			}
+		}
+		if got := ch.run(panel(t, d, "estimated").SQL, start, end, "e1"); got != "0.0033" {
+			t.Errorf("%s: the Verified column changed the estimate: %s", c.name, got)
+		}
+	}
+}
+
+// pricesSeedSQLVerified is pricesSeedSQL with the platform's optional
+// llmprice.ColVerified column, filled from Price.Verified.
+func pricesSeedSQLVerified(db string, prices []llmprice.Price) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "CREATE TABLE %s.%s (%s String, %s Nullable(Float64), %s Nullable(Float64), %s Nullable(Float64), %s Nullable(Float64), %s String, %s Bool) ENGINE = Join(ANY, LEFT, %s);\n",
+		db, llmprice.TenantTable, llmprice.ColModel, llmprice.ColInputPerToken, llmprice.ColOutputPerToken,
+		llmprice.ColCacheReadPerToken, llmprice.ColCacheWritePerToken, llmprice.ColSource, llmprice.ColVerified, llmprice.ColModel)
+	fmt.Fprintf(&b, "INSERT INTO %s.%s VALUES\n", db, llmprice.TenantTable)
+	for i, p := range prices {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		fmt.Fprintf(&b, "(%s, %g, %g, %g, %g, %s, %t)", lit(p.Model), p.InputPerToken, p.OutputPerToken, p.CacheReadPerToken, p.CacheWritePerToken, lit(p.Source), p.Verified)
+	}
+	b.WriteString(";\n")
+	return b.String()
+}
+
+// The two headline figures that can hold an estimate carry the caveat; the
+// reported figure and the unpriced count never do.
+func TestAICostSubtitlesOnlyTheFiguresThatHoldAnEstimate(t *testing.T) {
+	for _, in := range []Input{{Project: "shop"}, {Project: "shop", LLMPriceVerified: true}} {
+		d := AICost(in)
+		for _, p := range d.Panels {
+			want := p.ID == "cost" || p.ID == "estimated"
+			if got := p.SubtitleSQL != ""; got != want {
+				t.Errorf("verified %v: %s has a subtitle %v, want %v", in.LLMPriceVerified, p.ID, got, want)
+			}
+			if want && !strings.Contains(p.SubtitleSQL, "'"+llmprice.UnverifiedEstimate+"'") {
+				t.Errorf("%s: the subtitle does not say %q", p.ID, llmprice.UnverifiedEstimate)
+			}
+			reads := strings.Contains(p.SQL+p.SubtitleSQL, "'"+llmprice.ColVerified+"'")
+			if reads != in.LLMPriceVerified {
+				t.Errorf("verified %v: %s reads the Verified column: %v", in.LLMPriceVerified, p.ID, reads)
+			}
+		}
 	}
 }

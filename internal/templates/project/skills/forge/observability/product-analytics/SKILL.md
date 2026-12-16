@@ -52,11 +52,11 @@ browser collapse into one visitor.
 
 The hash is of the address, so one browser whose address changes during a day
 (Wi-Fi to cellular, IPv4 to IPv6, a VPN or relay changing its exit) arrives as
-several hashes. The dashboards merge a day's hashes that one consented visitor
-id (`full` tier), else one signed-in user of one environment, links, with the
-same device type, browser and OS, into one visitor-day (at most 8: more means
-the id is not one browser's). An anonymous cookieless browser whose address
-changes is still two visitors: nothing on the device ties the hashes.
+several hashes. Merging linked hashes requires trustworthy stored metadata for
+the edge's salt day, not the event timestamp. That metadata is not currently
+available, so dashboards conservatively keep separate hashes, even when a
+consented visitor id or signed-in user links them. An address change can
+therefore count as two visitors.
 
 The salt is the org's, so one browser on an org's landing page and on its app
 the same day carries one hash. A dashboard over several environments or apps
@@ -244,12 +244,15 @@ GROUP BY route ORDER BY visitors DESC LIMIT 20
 ```
 
 A read that attributes (visitor-days and sign-ups by campaign, by source, by
-landing page) starts from `obsbuiltin.AttributionCTEsFor(in)` rather than a copy
+landing page) starts from `obsbuiltin.BrowserAttributionCTEsFor(in)` rather than a copy
 of the dashboard's SQL. Pass the same `obsbuiltin.Input` as _Acquisition_, with
 its `Analytics` and `Activity`: the WITH clause then applies the same channel
-rules and user exclusions (declared IDs and marker events). `AttributionCTEs(rules)`
-uses default activity rules only; `SQLPanel.Compile` binds scope, not activity. Its `first`
-CTE is one row per visitor-day with the first touch (`channel`, `source`,
+rules and user exclusions (declared IDs and marker events).
+`BrowserAttributionCTEs(rules)` uses default activity rules only;
+`SQLPanel.Compile` binds scope, not activity. `visitor_first` selects one first
+touch per hash across apps for visitor breakdowns. The legacy `AttributionCTEs`
+and `AttributionCTEsFor` APIs retain raw-hash semantics. Its `first`
+CTE is one row per visitor-day per environment with the first touch (`channel`, `source`,
 `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`,
 `landing`, …), its `su_h` one row per sign-up with the visitor-day `h` it is
 credited to (`''` is Unattributed), and `obsbuiltin.AttributedSignupsJoin` joins

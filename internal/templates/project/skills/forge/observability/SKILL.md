@@ -1,6 +1,6 @@
 ---
 name: observability
-description: Observability — the local ClickStack (HyperDX) that forge env up runs by default, forge env status runtime checks, querying logs/traces/metrics, dashboards.
+description: Observability — the local ClickStack (HyperDX) forge env up runs by default, forge env status runtime checks, querying logs/traces/metrics, dashboards, site speed.
 ---
 
 # Observability

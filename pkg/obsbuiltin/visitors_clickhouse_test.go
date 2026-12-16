@@ -9,7 +9,7 @@ import (
 // landing page) and e2 (its app):
 //
 //	a   one browser of the full tier (visitor id va) whose address changed at
-//	    noon, so the edge gave it two hashes: one visitor
+//	    noon, so the edge gave it two hashes (salt day unknown: kept separate)
 //	b   a signed-in user of e2 (no visitor id) on two addresses, the first
 //	    hash seen before sign-in too: one visitor; and its sign-up, a server
 //	    row carrying the second hash
@@ -46,11 +46,10 @@ INSERT INTO forge_obsbuiltin_visitors.product_events
 `
 
 // TestVisitorsAreDistinctBrowsers pins the visitor count of every dashboard
-// that shows one over visitorsSeed: one browser on one day is one visitor
-// however many addresses it came from, when its visitor id or its signed-in
-// user says so, and a read over several environments counts a browser seen in
-// both once, never the sum of each environment's count. e1 alone is a, x, c
-// (2), d and s (9): 14; e2 alone is b and d: 2; both are 15, not 16.
+// that shows one over visitorsSeed. Unknown salt days conservatively retain
+// separate address hashes, even with a linking id. A read over several
+// environments still counts a shared hash once: e1 is a (2), x, c (2), d,
+// and s (9): 15; e2 is b (2) and d: 3; both are 17, not 18.
 func TestVisitorsAreDistinctBrowsers(t *testing.T) {
 	ch := newClickHouse(t, "forge_obsbuiltin_visitors", visitorsSeed)
 	start := time.Date(2026, 3, 16, 0, 0, 0, 0, time.UTC)
@@ -62,14 +61,14 @@ func TestVisitorsAreDistinctBrowsers(t *testing.T) {
 		envs      []string
 		want      string
 	}{
-		{"traffic, e1", panel(t, Traffic(in), TrafficVisitorsPanel).SQL, []string{"e1"}, "14\t0"},
-		{"traffic, e2", panel(t, Traffic(in), TrafficVisitorsPanel).SQL, []string{"e2"}, "2\t0"},
-		{"traffic, both", panel(t, Traffic(in), TrafficVisitorsPanel).SQL, []string{"e1", "e2"}, "15\t0"},
-		{"traffic trend, both", panel(t, Traffic(in), TrafficVisitorsPanel).TrendSQL, []string{"e1", "e2"}, "2026-03-16 00:00:00\t15"},
-		{"acquisition, both", panel(t, Acquisition(in), "visitors").SQL, []string{"e1", "e2"}, "15"},
-		{"acquisition visit to sign-up, e2", panel(t, Acquisition(in), "visit-to-signup").SQL, []string{"e2"}, "0.5"},
-		{"acquisition visit to sign-up, both", panel(t, Acquisition(in), "visit-to-signup").SQL, []string{"e1", "e2"}, "0.0667"},
-		{"product overview, both", panel(t, ProductOverview(in), "visitors").SQL, []string{"e1", "e2"}, "15"},
+		{"traffic, e1", panel(t, Traffic(in), TrafficVisitorsPanel).SQL, []string{"e1"}, "15\t0"},
+		{"traffic, e2", panel(t, Traffic(in), TrafficVisitorsPanel).SQL, []string{"e2"}, "3\t0"},
+		{"traffic, both", panel(t, Traffic(in), TrafficVisitorsPanel).SQL, []string{"e1", "e2"}, "17\t0"},
+		{"traffic trend, both", panel(t, Traffic(in), TrafficVisitorsPanel).TrendSQL, []string{"e1", "e2"}, "2026-03-16 00:00:00\t17"},
+		{"acquisition, both", panel(t, Acquisition(in), "visitors").SQL, []string{"e1", "e2"}, "17"},
+		{"acquisition visit to sign-up, e2", panel(t, Acquisition(in), "visit-to-signup").SQL, []string{"e2"}, "0.3333"},
+		{"acquisition visit to sign-up, both", panel(t, Acquisition(in), "visit-to-signup").SQL, []string{"e1", "e2"}, "0.0588"},
+		{"product overview, both", panel(t, ProductOverview(in), "visitors").SQL, []string{"e1", "e2"}, "17"},
 	} {
 		if got := ch.filtered(c.sql, start, end, nil, 86400, c.envs...); got != c.want {
 			t.Errorf("%s = %q, want %q", c.name, got, c.want)

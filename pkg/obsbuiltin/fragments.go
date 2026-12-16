@@ -19,9 +19,9 @@ import (
 // So a visitor is keyed by its hash alone, never paired with
 // toDate(Timestamp); counting distinct hashes counts visitor-days, and a visit
 // that crosses midnight inside one batch stays one visit. The hashes of one
-// browser on one day that its visitor id or signed-in user links are first
-// merged into one visitor-day (vmapCTE), and the edge salts per org, so the
-// count is distinct across an org's environments (visitor).
+// browser on one day can only be merged with trustworthy salt-day metadata
+// (vmapCTE); until it is available, distinct hashes remain separate. The edge
+// salts per org, so the count is distinct across environments (visitor).
 
 // The time and environment scope of a read.
 const (
@@ -144,12 +144,15 @@ const maxLinkedHashes = 8
 // environments (the landing page hands it to the app); a user id is only
 // unique inside its environment, so that link is per environment. Read the
 // visitor-day of a hash with visitorDay.
+// The stored rows currently have no trustworthy salt-day metadata. Keep d
+// unknown and do not merge: event timestamps cannot establish an ingest day.
+// This deliberately preserves separate hashes until that metadata is available.
 func vmapCTE(rng string) string {
 	const user = "UserId != '' AND Privacy = ''"
 	return `vmap AS (
-  SELECT dh, if(link = '' OR count() OVER w > ` + fmt.Sprint(maxLinkedHashes) + `, dh, min(dh) OVER w) AS vh
+  SELECT dh, if(d = '' OR link = '' OR count() OVER w > ` + fmt.Sprint(maxLinkedHashes) + `, dh, min(dh) OVER w) AS vh
   FROM (
-    SELECT DayVisitor AS dh, toDate(min(Timestamp)) AS d,
+    SELECT DayVisitor AS dh, '' AS d,
            anyIf(DeviceType, DeviceType != '') AS dt, anyIf(Browser, Browser != '') AS br, anyIf(OS, OS != '') AS os,
            multiIf(uniqExactIf(VisitorId, VisitorId != '') = 1, concat('v:', anyIf(VisitorId, VisitorId != '')),
                    uniqExactIf((EnvId, UserId), ` + user + `) = 1, concat('u:', anyIf(concat(EnvId, ':', UserId), ` + user + `)),
@@ -210,7 +213,7 @@ func visitsOf(name, src, keys string) string {
 // bounces. d is the day of its last event, the day a visitor is drawn on.
 // The names differ from visits' columns so no alias shadows one.
 func firstCTE(rules []ChannelRule) string {
-	return firstOf("first", "visits", "EnvId, h", rules)
+	return firstOf("first", "visits", "EnvId, h", rules) + ",\n" + firstOf("visitor_first", "visits", "h", rules)
 }
 
 // firstOf is firstCTE named name, over the visits of src, one row per keys.

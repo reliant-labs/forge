@@ -1,6 +1,7 @@
 package testkit
 
 import (
+	"crypto/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,19 +176,23 @@ func TestDeclaredInputsKeyGoTestCache(t *testing.T) {
 		}
 	}
 
-	goTest("a") // seeds the cache (or replays an earlier run of this test)
-	expect("unchanged", goTest("a"))
+	// The nonces are this run's own: the module builds under -trimpath, so
+	// its cache key does not name the temp dir, and a fixed nonce would
+	// replay an earlier run of this test from a shared GOCACHE.
+	nonceA, nonceB := rand.Text(), rand.Text()
+	goTest(nonceA) // seeds the cache
+	expect("unchanged", goTest(nonceA))
 
 	writeTree(t, mod, map[string]string{"data/input.txt": "two, longer\n"})
 	backdate("data/input.txt", 30*time.Minute)
-	expect("an input changed", goTest("a"), "declared", "slow")
+	expect("an input changed", goTest(nonceA), "declared", "slow")
 
-	expect("a new nonce", goTest("b"), "uncached")
+	expect("a new nonce", goTest(nonceB), "uncached")
 
 	writeTree(t, mod, map[string]string{"data/added.txt": "three\n"})
 	backdate("data/added.txt", time.Hour)
 	backdate("data", 20*time.Minute)
-	expect("a file added beside the inputs", goTest("b"), "declared", "slow")
+	expect("a file added beside the inputs", goTest(nonceB), "declared", "slow")
 }
 
 // withoutEnv is env without the named variables.

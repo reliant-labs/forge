@@ -1222,6 +1222,11 @@ func (in *StaticSiteSpec) DeepCopyInto(out *StaticSiteSpec) {
 		*out = new(int32)
 		**out = **in
 	}
+	if in.KeepAssetReleases != nil {
+		in, out := &in.KeepAssetReleases, &out.KeepAssetReleases
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Entrypoints != nil {
 		in, out := &in.Entrypoints, &out.Entrypoints
 		*out = make([]string, len(*in))

@@ -871,5 +871,8 @@ func checkReaderHonours(r *release.BundleReader, shape release.Shape, docs []par
 	if err := r.CheckMarkdownNegotiation(staticSitesWhere(docs, specMarkdownNegotiation)); err != nil {
 		return err
 	}
+	if err := r.CheckKeepAssetReleases(staticSitesWhere(docs, specKeepAssetReleases)); err != nil {
+		return err
+	}
 	return r.CheckEdgeLogOptOut(staticSitesWhere(docs, specEdgeLogsOff))
 }

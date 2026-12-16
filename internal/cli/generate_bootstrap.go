@@ -32,6 +32,24 @@ type hybridCompositionInput struct {
 	SignIn bool
 }
 
+// growSignInProviders wires the login broker into a providers.go forge birthed
+// without it, once the config declares the broker's fields (features.sign_in
+// on). A project that has the wiring, or edited its providers.go, is left as
+// it is.
+func growSignInProviders(in hybridCompositionInput) error {
+	if !in.SignIn {
+		return nil
+	}
+	changed, err := codegen.GrowSignInProviders(in.ModulePath, in.DatabaseDriver, in.ProjectDir, in.ConnectMajor)
+	if err != nil {
+		return fmt.Errorf("failed to wire the login broker into internal/app/providers.go: %w", err)
+	}
+	if changed {
+		fmt.Println("  ✅ Wired the login broker into internal/app/providers.go (Sessions provider, /auth/* mount, auth_sessions migration)")
+	}
+	return nil
+}
+
 // generateHybridComposition emits the internal/app composition layer
 // (PASS 1, additive). Scaffold-once owned files (providers.go, post_build.go)
 // are written before the generated injector so its Infra-field resolution
@@ -70,6 +88,9 @@ func generateHybridComposition(in hybridCompositionInput) ([]codegen.GraphRoot, 
 	if codegen.GraphComposition(in.ProjectDir) {
 		if err := codegen.GenerateGraphProviders(in.ModulePath, in.DatabaseDriver, in.ProjectDir, in.ConnectMajor, in.SignIn); err != nil {
 			return nil, fmt.Errorf("failed to scaffold internal/app/providers.go: %w", err)
+		}
+		if err := growSignInProviders(in); err != nil {
+			return nil, err
 		}
 		if err := generateLoginBrokerIf(in.SignIn, in.ModulePath, in.ProjectDir); err != nil {
 			return nil, err

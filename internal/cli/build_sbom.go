@@ -612,13 +612,15 @@ func planReleaseSBOMTargets(ctx context.Context, in sbomCut, artifacts map[strin
 // declaredFileSBOMTarget is syft over a declared output file. A bundle of Deno
 // source (Supabase Edge Functions) that imports npm:/jsr: specifiers inline
 // lists none of them in any file syft reads, so the directory it was built
-// from is checked and the SBOM says so, as `release record --sbom-source`
-// does for a tree.
+// from is checked and the SBOM says so. Unlike `release record --sbom-source`,
+// which scans the tree and so reads its deno.lock, this SBOM describes only
+// the output file: a deno.lock beside the source is not in it and clears
+// nothing (securityreport.DenoImportsOutsideOutput).
 func declaredFileSBOMTarget(name string, f declaredOutputFile, art release.Artifact) plannedSBOM {
 	return plannedSBOM{
 		name:     name,
 		target:   sbom.Target{Name: name, Kind: sbom.KindBinary, Ref: f.abs(), Subject: art.Integrity, Version: art.Version},
-		coverage: securityreport.UnlockedDenoImports(f.Dir),
+		coverage: securityreport.DenoImportsOutsideOutput(f.Dir),
 	}
 }
 

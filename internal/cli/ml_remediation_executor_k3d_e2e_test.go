@@ -235,7 +235,7 @@ func newMLRCluster(t *testing.T, prefix string, agents int) *mlrCluster {
 	createCtx, cancelCreate := context.WithTimeout(ctx, 180*time.Second)
 	defer cancelCreate()
 	createArgs, createErr := k3dkmsg.AddArgs([]string{"cluster", "create", c.name,
-		"--servers", "1", "--agents", strconv.Itoa(agents), "--no-lb",
+		"--servers", "1", "--agents", strconv.Itoa(agents), "--no-lb", "--image", jobsetK3sImage,
 		"--wait", "--timeout", "150s",
 		"--k3s-arg", "--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%@server:*;agent:*",
 		"--k3s-arg", "--kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%@server:*;agent:*",

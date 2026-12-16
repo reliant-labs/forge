@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestE2EComponentsKCLDeclaredFromSources pins that a scaffolded project's
+// TestE2ENightlyComponentsKCLDeclaredFromSources pins that a scaffolded project's
 // deploy/kcl/workloads.k declares what the project runs (its services ride
 // the one `_api` process, not a workload each), and that the envs render
 // from the tracked tree with NOTHING generated first.
@@ -18,7 +18,7 @@ import (
 // artifact before rendering, which is what a fresh clone actually looks like.
 // The predecessor design read its component list from a gitignored generated
 // file, and so rendered ZERO manifests SILENTLY at that point.
-func TestE2EComponentsKCLDeclaredFromSources(t *testing.T) {
+func TestE2ENightlyComponentsKCLDeclaredFromSources(t *testing.T) {
 	t.Parallel()
 
 	forgeBin := buildforgeBinary(t)

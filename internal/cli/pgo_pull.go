@@ -472,6 +472,10 @@ func (p *pgoPuller) source(ctx context.Context, env string) *pgoSource {
 		return s
 	}
 	s.kind = dec.Backend
+	if dec.Backend == obsbackend.BackendPrometheus {
+		s.err = obsbackend.Undetermined("env %s's telemetry is read from its declared Prometheus (observability.read), which holds no profiles", env)
+		return s
+	}
 	if dec.Backend == obsbackend.BackendLocal {
 		s.run = p.d.Local(env)
 		return s

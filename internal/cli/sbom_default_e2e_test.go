@@ -33,7 +33,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
-// TestE2EFreshSiteFirstCutRecordsAnSBOMPerArtifact is SBOMs on by default
+// TestE2ENightlyFreshSiteFirstCutRecordsAnSBOMPerArtifact is SBOMs on by default
 // (design doc §6, phase 4b, D0), end to end: a project `forge project new`
 // just wrote, with nothing turned on, cuts its first release and every
 // artifact that ships carries an SBOM, in the release and in the ledger.
@@ -46,7 +46,7 @@ import (
 // service's upload) and an in-process OCI registry. Everything else is real —
 // the Next.js build, forge's pinned syft (downloaded into forge's tool cache
 // on first use) reading the site's lockfile, the hosted ledger, the upload.
-func TestE2EFreshSiteFirstCutRecordsAnSBOMPerArtifact(t *testing.T) {
+func TestE2ENightlyFreshSiteFirstCutRecordsAnSBOMPerArtifact(t *testing.T) {
 	t.Parallel() // its own project, ledger and control plane; binary shared via sync.Once
 	requireTool(t, "git", "node", "npm")
 	forgeBin := buildforgeBinary(t)

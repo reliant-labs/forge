@@ -85,7 +85,9 @@ type lintFlags struct {
 	// allowSkip is --allow-skip: `<lane>[,<lane>…]=<reason>` values
 	// accepting that a gating lane may not run (lint_skip.go).
 	allowSkip []string
-	jsonOut   bool
+	// skip is --skip: lanes this run does not run (lint_lanes.go).
+	skip    []string
+	jsonOut bool
 	// quiet prints only failing lanes, their error findings and the
 	// verdict (lint_structured.go).
 	quiet bool
@@ -469,6 +471,7 @@ func registerLintFlags(cmd *cobra.Command, flags *lintFlags) {
 	cmd.Flags().StringArrayVar(&flags.allowSkip, "allow-skip", nil, "Accept that a gating lane may NOT run here, by name and with a reason: LANE[,LANE...]=REASON (repeatable), e.g. --allow-skip 'frontend-typecheck=frontends typecheck in the web job'. A gating lane that could not run (a tool missing, a frontend with no node_modules) fails forge lint otherwise; an accepted one is listed as SKIPPED (allowed) in the verdict. forge.yaml lint.allow_skip is the project-level form. Accepts only could-not-run: a lane that ran and found problems still fails")
 	cmd.Flags().BoolVar(&flags.tracing, "tracing", false, "Report where a request's trace is cut: a log call made with a context in scope but not passed it (no trace_id), an *http.Client or database pool opened without forge's traced constructors, a contract package constructed without its generated decorator. With --fix, rewrites every log call to its ...Context form and every undecorated contract construction to NewInstrumented; forge.yaml lint.tracing.log_wrappers adds the project's own logging helpers")
 	cmd.Flags().BoolVar(&flags.noCache, "no-cache", false, "Run the frontend lint lane (npm run lint) even when the frontend's lint inputs are byte-identical to the ones its last pass judged; without it that lane reports \"unchanged since its last pass, cached pass\". Also FORGE_LINT_NO_CACHE=1; a CI environment (CI set) always runs it")
+	cmd.Flags().StringSliceVar(&flags.skip, "skip", nil, "Do not run `LANE` in this run (repeatable or comma-separated; the lane names --allow-skip and forge.yaml lint.lanes take, e.g. --skip golangci-lint or --skip frontend). A skipped gating lane is named in the verdict as skipped; an unknown lane is an error. For a gate that runs that lane elsewhere (a nightly whole-module golangci-lint, the frontends' own job). A lane named on the command line still runs")
 	cmd.Flags().BoolVar(&flags.skipFrontends, "skip-frontends", false, "Skip the whole frontend lane (eslint/stylelint + TypeScript typecheck + static-export) for a backend-only gate that needs no Node toolchain")
 	cmd.Flags().BoolVar(&flags.install, "install", false, "Install a frontend's missing dependencies (and refresh a node_modules older than its lockfile) with its own package manager, frozen to the lockfile, before the frontend lanes run. Off by default: lint never mutates the checkout, and a frontend with no node_modules is a lane that could NOT run, named in the verdict with its install command. The install's output goes to stderr, and nowhere under --quiet unless it fails")
 	cmd.Flags().BoolVar(&flags.fix, "fix", false, "Apply the mechanical fixes in place (Go formatting, the tracing log rewrite, frontend prettier, eslint --fix), each Go rewrite type-checked and taken back if it breaks its package. Never golangci-lint fixes. Off by default: lint is a gate and reports")
@@ -525,6 +528,8 @@ type lintRunOptions struct {
 	allowSkip skipAllowances
 	// lanesOff is the resolved lint.lanes (lint_lanes.go).
 	lanesOff map[string]bool
+	// skipLanes is the resolved --skip (lint_lanes.go).
+	skipLanes map[string]bool
 	// noCache is --no-cache (lint_frontend_cache.go).
 	noCache bool
 	paths   []string

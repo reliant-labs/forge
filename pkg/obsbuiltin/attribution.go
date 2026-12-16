@@ -6,10 +6,10 @@ import (
 	"github.com/reliant-labs/forge/pkg/obsquery"
 )
 
-// AttributionCTEs is the WITH clause the Acquisition dashboard attributes
-// visitors and sign-ups with, for a product that composes its own read over
-// product_events (a campaign's results, say) and must count exactly as the
-// dashboard does rather than copy its SQL. Follow it with ONE read-only
+// AttributionCTEs is the raw-hash attribution WITH clause for a product that
+// composes its own read over
+// product_events (a campaign's results, say). Use BrowserAttributionCTEs for
+// dashboard attribution instead. Follow it with ONE read-only
 // SELECT, and run the statement as a sql panel (obsquery.SQLPanel), which
 // binds {from}, {to} and {env_ids} like any other: the range is the visits'
 // and the sign-ups', and the environments in scope are the only ones read.
@@ -21,8 +21,10 @@ import (
 // Two of the CTEs it defines are the contract, and their columns named here
 // keep their meaning within this major version (more may be added):
 //
-//	first  one row per visitor-day (a cookieless DayVisitor hash in one
-//	       environment) seen in the range, keyed by (EnvId, h), carrying its
+//	first  one row per cookieless DayVisitor hash in one environment
+//	       seen in the range,
+//	       keyed by (EnvId, h); count visitors with uniqExact(h), which
+//	       counts a browser seen in two environments once; carrying its
 //	       first visit's touch: d (the UTC day it is drawn on), channel,
 //	       source, landing, referrer, referrer_path, utm_source (lower-cased;
 //	       ?ref= when there is no utm_source), utm_medium (lower-cased),
@@ -39,7 +41,22 @@ import (
 // Monday and signed up on Wednesday counts Wednesday's touch. The other CTEs
 // (web, visits, stitch, su) are steps on the way, not part of the contract.
 func AttributionCTEs(rules []ChannelRule) string {
+	clause := attributedCTEs(rules)
+	return strings.Replace(clause, vmapCTE(inRange), "vmap AS (SELECT DayVisitor AS dh, DayVisitor AS vh FROM product_events WHERE 0)", 1)
+}
+
+// BrowserAttributionCTEs returns dashboard attribution. first remains per
+// environment for sign-ups; visitor_first is the cross-environment first touch
+// per h for visitor breakdowns. Hashes are merged only when their salt day can
+// be established; unknown days retain raw hashes.
+func BrowserAttributionCTEs(rules []ChannelRule) string {
 	return attributedCTEs(rules)
+}
+
+// BrowserAttributionCTEsFor applies the project's activity and channel rules
+// to BrowserAttributionCTEs.
+func BrowserAttributionCTEsFor(in Input) string {
+	return attributionActivity(BrowserAttributionCTEs(in.channelRules()), in)
 }
 
 // AttributionCTEsFor is AttributionCTEs with the project's channel and activity
@@ -48,7 +65,10 @@ func AttributionCTEs(rules []ChannelRule) string {
 // user IDs and marker-matched users excluded from su_h. Visitor counts are
 // unchanged by user exclusions.
 func AttributionCTEsFor(in Input) string {
-	clause := attributedCTEs(in.channelRules())
+	return attributionActivity(AttributionCTEs(in.channelRules()), in)
+}
+
+func attributionActivity(clause string, in Input) string {
 	if in.Activity.IsZero() {
 		return clause
 	}

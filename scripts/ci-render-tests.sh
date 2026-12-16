@@ -57,6 +57,10 @@ triggers=(
   ':(glob)internal/codegen/composition_roots*'
   ':(glob)internal/codegen/config_projection*'
   'internal/codegen/config_native_emit.go'
+  'internal/codegen/config_gen.go'
+  ':(glob)internal/generator/*.go'
+  ':(glob)internal/templates/project/*.tmpl'
+  'internal/templates/scaffold_render_smoke_test.go'
   # The render tests' own fixtures and files: the flake gate runs edited tests
   # under -short, where these skip.
   'internal/templates/roots_stub_test.go'
@@ -77,6 +81,7 @@ triggers=(
 tests=(
   # A scaffolded project's envs, rendered (internal/templates).
   internal/templates.TestFreshScaffoldRendersEveryEnvHosted
+  internal/templates.TestScaffoldRenderSmoke
   internal/templates.TestHostedFrontendReachesEveryService
   internal/templates.TestFreshOperatorRendersUntilOnlyTheClusterIsMissing
   internal/templates.TestScaffoldedClusterBinderRefusesUntilDeclared

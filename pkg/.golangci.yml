@@ -201,6 +201,14 @@ linters:
         linters:
           - forbidigo
 
+      # The live cosign test runs the real cosign against a registry and a
+      # KMS key only when asked (FORGE_TEST_COSIGN_LIVE and the paths it
+      # names). A test-harness switch: it never runs in a shipped binary and
+      # changes nothing about how the package behaves.
+      - path: ^imagesign/live_test\.go$
+        linters:
+          - forbidigo
+
       # The component type-contract test reads CI for the same reason: a
       # missing npm is a skip on a laptop and a failure in CI. Same test-only
       # switch.

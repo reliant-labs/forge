@@ -386,24 +386,6 @@ tasks:
       - go test -count=1 ./internal/benefits -run TestRenderedFilesAreCurrent -update
       - scripts/prettier.sh --check docs/benefits.md docs/why-forge.md README.md
 
-  canary:
-    # The consumer build check (dev-docs/consumer-canary.md): reliant and
-    # control-plane at their main, built against THIS checkout. The consumers
-    # are exported into a scratch directory and never modified; a diff that
-    # cannot reach a consumer skips in seconds.
-    #
-    #   task canary                      reliant + control-plane, vs origin/main
-    #   task canary -- -plan             what would run, nothing built
-    #   task canary -- -consumer reliant=/path/to/reliant   a local checkout
-    #   task canary -- -force            run even when the diff cannot reach one
-    #
-    # control-plane is private: fetching it needs your git credentials (ssh
-    # key or credential helper). Without them, name only reliant:
-    #   task canary -- -consumer reliant=https://github.com/reliant-labs/reliant.git
-    desc: "Build reliant and control-plane against this forge: task canary [-- -plan|-force|-consumer name=src[@ref]]"
-    cmds:
-      - go run ./internal/consumercanary {{.CLI_ARGS}}
-
   apigate:
     # The API-compatibility gate for pkg/ (dev-docs/api-breaks.md): an
     # incompatible change to an exported API fails unless the PR declares it

@@ -359,6 +359,44 @@ func TestTestReportCostSources(t *testing.T) {
 	}
 }
 
+func TestTestReportCostEmptyControlPlane(t *testing.T) {
+	for _, proc := range []string{procListTestRuns, procGetTestCost} {
+		t.Run(proc, func(t *testing.T) {
+			costProject(t) // Local runs exist, but an explicitly required source cannot fall back.
+			fake := &fakeSlowCaller{reply: func(p string, _ map[string]any) (any, error) {
+				switch p {
+				case procDeployCapabilities:
+					features := []string{hostedTestFeatureResults}
+					if proc == procGetTestCost {
+						features = append(features, hostedTestFeatureCost)
+					}
+					return map[string]any{"testFeatures": features}, nil
+				case proc:
+					return map[string]any{}, nil
+				default:
+					t.Errorf("unexpected call %s", p)
+					return nil, fmt.Errorf("unexpected %s", p)
+				}
+			}}
+			testSlowControlPlane = func(context.Context) (*slowRemote, error) {
+				return &slowRemote{client: fake, project: "shop", url: "https://cp.test"}, nil
+			}
+			doc, code := costReport(t, "--source", "control-plane")
+			if code != exitUndetermined || doc.OK || doc.Source == slowSourceLocal || doc.Totals.Runs != 0 || len(doc.Lanes) != 0 || len(doc.Tests) != 0 {
+				t.Fatalf("exit %d: %+v; want undetermined without local fallback", code, doc)
+			}
+			if len(fake.reqs[proc]) != 1 {
+				t.Fatalf("%s requests: %v", proc, fake.reqs[proc])
+			}
+			// Auto may still answer from the local record when the server is empty.
+			doc, code = costReport(t)
+			if code != exitOK || !doc.OK || doc.Source != slowSourceLocal || doc.Totals.Runs != 4 {
+				t.Fatalf("auto: exit %d: %+v; want local fallback", code, doc)
+			}
+		})
+	}
+}
+
 // --cost refuses what it does not take, and --source control-plane never
 // answers from the local record: not signed in is exit 4, nothing to read
 // undetermined.

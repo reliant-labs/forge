@@ -421,6 +421,7 @@ func (v *envVerifier) external(w WorkloadEntity) (img, cfg verifyCheck) {
 	// Hooks receive the release's file artifact alongside any image, just as
 	// during deploy. AddressedByVersion decides which identity to compare.
 	spec.Artifact = externalArtifactFor(v.ctx, v.projectDir, w.Name, v.releaseRecord(), v.entities, v.deps.Stderr)
+	spec.Commit = externalReleaseCommit(v.releaseRecord(), w.Name)
 
 	switch {
 	case w.Runtime.External.Status == nil:
@@ -439,6 +440,21 @@ func (v *envVerifier) external(w WorkloadEntity) (img, cfg verifyCheck) {
 		default:
 			img.Running, img.State = st.Version, verifyDrift
 			img.Detail = fmt.Sprintf("running version %s, expected %s (%s, from promotion %s)", st.Version, want, spec.Artifact.Name, v.release)
+		}
+	case spec.AddressedByCommit():
+		want := spec.Commit
+		img.Expected = want
+		st, err := v.deps.Hooks.Status(v.ctx, *spec)
+		switch {
+		case err != nil:
+			img.State, img.Detail = verifyError, err.Error()
+		case st.Commit == "":
+			img.State, img.Detail = verifyUnverified, "the status hook reported no commit; the release was cut from commit "+want
+		case deploytarget.SameCommit(st.Commit, want):
+			img.Running, img.State, img.Detail = st.Commit, verifyMatch, "expected the commit of promotion "+v.release
+		default:
+			img.Running, img.State = st.Commit, verifyDrift
+			img.Detail = fmt.Sprintf("running commit %s, expected %s (from promotion %s)", st.Commit, want, v.release)
 		}
 	default:
 		st, err := v.deps.Hooks.Status(v.ctx, *spec)

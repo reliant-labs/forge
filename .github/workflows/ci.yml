@@ -99,7 +99,7 @@ env:
 # A pull request labelled `ci:run` also gets the merge tier on every push
 # (read at push time; see `pull_request:` above for why not on `labeled`),
 # `ci:windows` the merge queue's Windows job (windows-changed), read the same
-# way, and `ci:e2e` / `ci:canary` still start their own workflows.
+# way, and `ci:e2e` still starts its own workflow.
 #
 # A required check that never runs on the PULL REQUEST cannot hold a pull
 # request out of the queue for reasons that are not its own (16 reliant pull
@@ -265,7 +265,7 @@ concurrency:
 #   go-build-test    test, once a UTC day          test, test-cli       ~2.2 GB
 #   go-build-windows windows, once a UTC day       windows              ~1.0 GB
 #
-# plus e2e-prepare (daily, ~0.5 GB) and the consumer canary (daily, ~1.5 GB).
+# plus e2e-prepare (daily, ~0.5 GB).
 # The two the merge tier restores are refreshed by every push; every
 # other scope once a day (restore-go-caches, "<rev> IS THE COMMIT OR THE
 # DAY"). Before that every job saved its own scope on every push, ~9.5 GB per

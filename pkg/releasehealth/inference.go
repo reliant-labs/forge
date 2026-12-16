@@ -200,6 +200,10 @@ type InferenceHealth struct {
 	AfterVersion string `json:"after_version,omitempty"`
 	// Metrics are the stored metric names the figures were read from.
 	Metrics []string `json:"metrics,omitempty"`
+	// TimeOnly says the After figures are every version's, judged by time
+	// alone, because the series carry no version label and the source opts
+	// into that (ServiceHealth.TimeOnly).
+	TimeOnly bool `json:"time_only,omitempty"`
 }
 
 // inferenceLimits are the inference thresholds, each filled in.

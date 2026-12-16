@@ -86,6 +86,8 @@ type lintRunCtx struct {
 	// lanesOff are the lanes forge.yaml's lint.lanes switches off
 	// (lint_lanes.go).
 	lanesOff map[string]bool
+	// skipLanes are the lanes --skip leaves out of this run (lint_lanes.go).
+	skipLanes map[string]bool
 
 	// targeted reports that the lane was named on the command line
 	// (`forge lint --tracing`) rather than run by the full sweep. The

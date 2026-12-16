@@ -81,14 +81,14 @@ ALTER TABLE orders ADD CONSTRAINT orders_priority_check
     CHECK (priority IN (10, 20, 30));
 `
 
-// TestE2ECRUDFixtureSatisfiesCheckConstraints scaffolds a project carrying the
+// TestE2ENightlyCRUDFixtureSatisfiesCheckConstraints scaffolds a project carrying the
 // shopdemo CHECKs and runs its generated CRUD lifecycle test.
 //
 // The constraints are added BEFORE the lifecycle test is scaffolded, because
 // that is the order that matters: fixtures are derived on the first-scaffold
 // path, from the schema as it stands then. A schema that already carries tight
 // CHECKs is the case the run hit.
-func TestE2ECRUDFixtureSatisfiesCheckConstraints(t *testing.T) {
+func TestE2ENightlyCRUDFixtureSatisfiesCheckConstraints(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -152,7 +152,7 @@ func TestE2ECRUDFixtureSatisfiesCheckConstraints(t *testing.T) {
 	runCmd(t, projectDir, "go", "test", "-count=1", "./internal/handlers/storefront/")
 }
 
-// TestE2ECRUDFixtureGuardFailsLoudlyOnUninvertibleCheck pins the other half of
+// TestE2ENightlyCRUDFixtureGuardFailsLoudlyOnUninvertibleCheck pins the other half of
 // the contract: when the derivation CANNOT satisfy a constraint, forge must
 // say so loudly, naming the column and the constraint — never emit a fixture
 // its own schema rejects and leave it to surface as a mysterious test failure.
@@ -165,7 +165,7 @@ func TestE2ECRUDFixtureSatisfiesCheckConstraints(t *testing.T) {
 // The constraint is a lookahead: postgres's POSIX engine accepts it, Go's RE2
 // cannot compile it, so there is nothing to invert. Before the guard, this
 // silently produced `sample_passcode_1` and a create #1 failure much later.
-func TestE2ECRUDFixtureGuardFailsLoudlyOnUninvertibleCheck(t *testing.T) {
+func TestE2ENightlyCRUDFixtureGuardFailsLoudlyOnUninvertibleCheck(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

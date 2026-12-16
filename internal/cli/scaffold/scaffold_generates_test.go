@@ -27,7 +27,7 @@ import (
 
 // A project whose forge.yaml switches codegen off has no buf module, so a
 // config proto would be its only proto and break every later generate
-// (TestE2EFrontendOnlyLifecycle). Adding a frontend there writes none, as
+// (TestE2ENightlyFrontendOnlyLifecycle). Adding a frontend there writes none, as
 // `forge project new` writes none for its first frontend.
 func TestRunFrontend_CodegenSwitchedOffWritesNoConfigProto(t *testing.T) {
 	skipNpmInstall(t)

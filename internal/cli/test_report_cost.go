@@ -875,7 +875,7 @@ func costFromControlPlane(ctx context.Context, doc *testCostDoc, q costQuery, re
 		}
 		doc.Notes = append(doc.Notes, fmt.Sprintf("%s advertises test-cost but does not serve GetTestCost", remote.url))
 	}
-	return costComposed(ctx, doc, remote, q, required, pass)
+	return costComposed(ctx, doc, remote, q, pass)
 }
 
 // wireTestCostStat is TestCostStat.
@@ -955,6 +955,9 @@ func costFromServer(ctx context.Context, doc *testCostDoc, remote *slowRemote, q
 	if err := remote.client.Call(ctx, procGetTestCost, req, &resp); err != nil {
 		return err
 	}
+	if resp.Totals.Runs.Int64() == 0 {
+		return undeterminedf("%s holds no ingested clean run of %s in the window", remote.url, remote.project)
+	}
 	doc.Source, doc.ControlPlane, doc.Project = slowSourceControlPlane, remote.url, remote.project
 	if !resp.Since.IsZero() {
 		doc.Since = resp.Since.UTC()
@@ -994,7 +997,7 @@ func costFromServer(ctx context.Context, doc *testCostDoc, remote *slowRemote, q
 
 // costComposed composes the answer from ListTestRuns and GetTestRun, as
 // --slow does, for a control plane that serves no GetTestCost.
-func costComposed(ctx context.Context, doc *testCostDoc, remote *slowRemote, q costQuery, required bool, pass func(string) (bool, error)) (bool, error) {
+func costComposed(ctx context.Context, doc *testCostDoc, remote *slowRemote, q costQuery, pass func(string) (bool, error)) (bool, error) {
 	runs, truncated, unmarked, err := slowListRuns(ctx, remote, slowQuery{since: q.since, lane: q.lane, event: q.event, top: q.top, now: q.now})
 	if unmarked > 0 {
 		doc.Notes = append(doc.Notes, fmt.Sprintf("%d run(s) in the window carry no %s mark and are not counted: %s may predate the run mark (TestRunSummary.event) and ignore --event", unmarked, q.event, remote.url))
@@ -1004,7 +1007,7 @@ func costComposed(ctx context.Context, doc *testCostDoc, remote *slowRemote, q c
 		return pass(hostedTestsNotStoredMsg + " (" + remote.url + ")")
 	case err != nil:
 		return pass(fmt.Sprintf("ListTestRuns on %s: %v", remote.url, firstLine(err.Error())))
-	case len(runs) == 0 && !required:
+	case len(runs) == 0:
 		return pass(fmt.Sprintf("%s holds no ingested clean run of %s in the window", remote.url, remote.project))
 	}
 	doc.Source, doc.ControlPlane, doc.Project, doc.Composed, doc.MinTestMS = slowSourceControlPlane, remote.url, remote.project, true, 0

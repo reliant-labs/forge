@@ -55,8 +55,11 @@ func ImagePullFailed(out []byte) bool {
 // concurrent pull, prune or GC on the host causes. Forge main went red on it
 // (TestE2EMLDiscoverAgainstFakeGPUs and every other k3d test, sharing one
 // k3d-proxy pull). The registry answered and the image is fine, so a fresh
-// pull succeeds: retry it, but never call it a network outage.
-var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot`)
+// pull succeeds: retry it, but never call it a network outage. Its sibling
+// loses the half-extracted layer's files instead (`failed to extract layer …
+// failed to Lchown "…/tmpmounts/…": no such file or directory`), which turned
+// forge main red at a8651d8e19fb (TestScaffoldedMinIOReconcilesAnonymousAccess).
+var imageStoreRace = regexp.MustCompile(`lease does not exist|failed to prepare extraction snapshot|failed to extract layer`)
 
 // ImagePuller makes ref present in the local image store.
 type ImagePuller func(ctx context.Context, ref string) error

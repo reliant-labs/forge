@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldKCLModuleFromTheBinary exercises how a project resolves
+// TestE2ENightlyScaffoldKCLModuleFromTheBinary exercises how a project resolves
 // `import forge` end to end, with the real binary and the real embedded
 // kpm/kcl-go runtime (no external `kcl` needed). See
 // docs/adr/0003-kcl-module-from-the-binary.md.
@@ -26,7 +26,7 @@ import (
 //     this change carried) are rejected at render with `forge generate`
 //     named as the fix, and one `forge generate` migrates all three.
 //  4. Idempotent: a second `forge generate` leaves kcl.mod byte-identical.
-func TestE2EScaffoldKCLModuleFromTheBinary(t *testing.T) {
+func TestE2ENightlyScaffoldKCLModuleFromTheBinary(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 
 	forgeBin := buildforgeBinary(t)

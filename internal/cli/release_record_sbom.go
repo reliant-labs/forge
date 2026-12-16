@@ -355,6 +355,10 @@ func recordSourceSBOM(ctx context.Context, in recordSBOMRun, warn io.Writer) (re
 	}
 	if !got.HasSBOM() {
 		fmt.Fprintf(warn, "warning: release %s recorded without an SBOM of its source %s: %s\n", in.version, in.plan.sourceDir, got.Reason)
+	} else {
+		// On the release too, so `forge vuln list` says the scan of this
+		// SBOM is incomplete long after this output is gone.
+		got.Coverage = strings.Join(notes, "; ")
 	}
 	return &got, notes
 }

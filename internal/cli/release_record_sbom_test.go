@@ -856,3 +856,39 @@ func TestReleaseRecordSBOM_RetryKeepsTheRecordedReferrer(t *testing.T) {
 		t.Errorf("referrer %q then %q", want, sbomEntry(t, again, "api").Referrer)
 	}
 }
+
+// The coverage note is stored on the release itself (SourceSBOM's
+// CoverageNotes), so `forge vuln list` can say the scan is incomplete long
+// after the record's output is gone. Before, it was in that output only.
+func TestReleaseRecordSBOM_StoresTheDenoCoverageNoteOnTheRelease(t *testing.T) {
+	_ = newSBOMRecordTest(t) // fake syft and a private ledger home
+	projectDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(projectDir, "forge.yaml"), []byte("name: shop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fn := filepath.Join(projectDir, "supabase", "functions", "hello", "index.ts")
+	if err := os.MkdirAll(filepath.Dir(fn), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fn, []byte("import postgres from \"npm:postgres@3.4.5\";\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ledgerSelectionEnv, string(ledgerSelectMachine))
+	useRecordLedger(t, defaultRecordLedger)
+	sc := recordScope{projectDir: projectDir, project: "shop", getenv: func(string) string { return "" }}
+	opts := releaseRecordOptions{env: "prod", version: "v1.4.0", commit: recordCommitA, sbom: recordSBOMOptions{source: projectDir}}
+	if _, err := recordReleaseIn(context.Background(), opts, sc, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := machineLedger(projectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := l.Releases.Get(context.Background(), "v1.4.0")
+	if err != nil || rel == nil || rel.SourceSBOM == nil {
+		t.Fatalf("release: %+v %v", rel, err)
+	}
+	if got := rel.SourceSBOM.Coverage; !strings.Contains(got, "supabase/functions/hello/index.ts") {
+		t.Fatalf("source SBOM coverage notes = %q, want the unlocked Deno file", got)
+	}
+}

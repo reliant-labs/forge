@@ -55,7 +55,7 @@ func fixtureFile(t *testing.T, root, name, content string) {
 func runGateFixture(t *testing.T, root, script string, extra ...string) (int, string) {
 	t.Helper()
 	// A hang guard, not a speed assertion: on the loaded main-gate host a
-	// stub lane takes about a second, and a serial run of twelve lanes and
+	// stub lane takes about a second, and a serial run of eleven lanes and
 	// the coverage stage overran a 5s bound.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -90,8 +90,8 @@ func runGateFixture(t *testing.T, root, script string, extra ...string) (int, st
 
 // gateGoStub stands in for go. gate.sh asks `go env GOFLAGS` before it starts
 // a lane; that answers empty and is never a lane (under BARRIER it would be a
-// extra arrival the barrier never releases). Twelve lanes: e2e, cli-1..cli-4,
-// unit-1..unit-2, guards, scaffold and the three integration lanes.
+// extra arrival the barrier never releases). Eleven lanes: e2e, cli-1..cli-4,
+// unit-1..unit-2, guards and the three integration lanes.
 const gateGoStub = `#!/usr/bin/env bash
 [[ $1 == env ]] && exit 0
 lane=${*: -1}
@@ -105,7 +105,7 @@ if [[ ${BARRIER:-0} == 1 ]]; then
   touch "$FIXTURE_ROOT/$lane.started"
   while :; do
     files=("$FIXTURE_ROOT/"*.started)
-    ((${#files[@]} == 12)) && break
+    ((${#files[@]} == 11)) && break
     sleep 0.01
   done
 fi
@@ -125,18 +125,6 @@ func prepareGate(t *testing.T, root string) {
 [[ $1 == "$FIXTURE_ROOT"/logs/forge-gate.*/runs && $2 == .github/coverage-floor ]] || exit 99
 echo judged >>"$FIXTURE_ROOT/coverage.calls"
 exit ${COVERAGE_RESULT:-0}
-`)
-	fixtureFile(t, root, "scripts/ci-e2e-scaffold.sh", `#!/usr/bin/env bash
-if [[ ${SERIAL:-0} == 1 ]]; then
-  mkdir "$FIXTURE_ROOT/active" || exit 1
-  trap 'rmdir "$FIXTURE_ROOT/active"' EXIT
-fi
-if [[ ${BARRIER:-0} == 1 ]]; then touch "$FIXTURE_ROOT/scaffold.started"; fi
-case ${SCAFFOLD_RESULT:-pass} in
-  host) echo 'required tool(s) not on PATH: buf (E2E Scaffold needs go, node, pnpm and buf)'; exit 2;;
-  mixed) echo 'assertion failed'; echo 'required tool(s) not on PATH: buf (E2E Scaffold needs go, node, pnpm and buf)'; exit 2;;
-  fail) echo 'build failed'; exit 1;;
-esac
 `)
 }
 

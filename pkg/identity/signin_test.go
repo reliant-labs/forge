@@ -364,6 +364,26 @@ func TestAFailedIdPReconciliationKeepsItsLink(t *testing.T) {
 	}
 }
 
+// The provider search trails the write that created the HTTP provider: a pass
+// right after the one that created it must still find it, not add a second.
+func TestHTTPMailProviderIsNotCreatedTwiceWhileTheSearchLags(t *testing.T) {
+	f := newFake(t)
+	f.emailLag = 3
+	r, keys := newRec(t, f, nil)
+	ctx := context.Background()
+	spec := v2Spec()
+	if _, err := r.Reconcile(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	quiet(t, f, r, spec)
+	if len(f.smtp) != 1 {
+		t.Fatalf("want one HTTP provider, got %d", len(f.smtp))
+	}
+	if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != f.smtp[0].SigningKey {
+		t.Errorf("signing key in store = %q, instance has %q", k, f.smtp[0].SigningKey)
+	}
+}
+
 func TestMailProviderSwitchesAndRepairsItsKey(t *testing.T) {
 	f := newFake(t)
 	r, keys := newRec(t, f, nil)

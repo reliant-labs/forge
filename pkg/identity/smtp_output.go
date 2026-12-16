@@ -111,7 +111,11 @@ func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error
 		if err := p.keepSigningKey(ctx, want.Endpoint, out.SigningKey); err != nil {
 			return err
 		}
-		return p.activateEmail(ctx, out.ID, want.Endpoint)
+		if err := p.activateEmail(ctx, out.ID, want.Endpoint); err != nil {
+			return err
+		}
+		p.awaitEmailProvider(ctx, out.ID)
+		return nil
 	}
 
 	base := "/admin/v1/email/http/" + url.PathEscape(cur.ID)
@@ -159,6 +163,29 @@ func (p *run) ensureHTTPEmail(ctx context.Context, all []emailProviderObj) error
 		}
 	}
 	return nil
+}
+
+// awaitEmailProvider waits, for a few seconds, until the provider search
+// lists the provider this pass created, active. The search is served from a
+// projection that trails the write, and Zitadel takes any number of HTTP
+// providers: a pass that started before the projection caught up found none
+// and created a second one, with a new signing key (a real-Zitadel smoke
+// under load, forge main gate 2026-12-16). Not seeing it in time is not an
+// error: the provider exists, and the wait only narrows that window.
+func (p *run) awaitEmailProvider(ctx context.Context, id string) {
+	for i := 0; i < 20; i++ {
+		all, err := pageAll[emailProviderObj](ctx, p.c, "/admin/v1/email/_search", map[string]any{}, noOrg)
+		if err == nil {
+			for _, e := range all {
+				if e.ID == id && e.active() {
+					return
+				}
+			}
+		}
+		if p.c.sleep(ctx, 500*time.Millisecond) != nil {
+			return
+		}
+	}
 }
 
 func (p *run) keepSigningKey(ctx context.Context, name, key string) error {

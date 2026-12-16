@@ -71,15 +71,16 @@ type shape struct {
 }
 
 var (
-	reProtoRPC     = regexp.MustCompile(`^\s*rpc\s+(\w+)\s*\(\s*((?:stream\s+)?[\w.]+)\s*\)\s*returns\s*\(\s*((?:stream\s+)?[\w.]+)\s*\)`)
-	reProtoMessage = regexp.MustCompile(`^message\s+(\w+)\s*\{`)
-	reProtoEnum    = regexp.MustCompile(`^enum\s+(\w+)\s*\{`)
-	reProtoService = regexp.MustCompile(`^service\s+(\w+)\s*\{`)
-	reSQLTable     = regexp.MustCompile(`(?i)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(` + sqlident.Qualified + `)`)
-	reGoMethod     = regexp.MustCompile(`^func\s+\(\s*(?:\w+\s+)?\*Service\s*\)\s+(\w+)\s*\(`)
-	reUnwiredStub  = regexp.MustCompile(`forge:gen unwired-stub symbol=(\S+)`)
-	reTSHook       = regexp.MustCompile(`^export\s+(?:const|function)\s+(use\w+)`)
-	reStoreIface   = regexp.MustCompile(`^type\s+(\w*Store)\s+interface\s*\{`)
+	reProtoRPC        = regexp.MustCompile(`^\s*rpc\s+(\w+)\s*\(\s*((?:stream\s+)?[\w.]+)\s*\)\s*returns\s*\(\s*((?:stream\s+)?[\w.]+)\s*\)`)
+	reProtoMessage    = regexp.MustCompile(`^message\s+(\w+)\s*\{`)
+	reProtoEnum       = regexp.MustCompile(`^enum\s+(\w+)\s*\{`)
+	reProtoHeaderStmt = regexp.MustCompile(`^(syntax|package)\b`)
+	reProtoService    = regexp.MustCompile(`^service\s+(\w+)\s*\{`)
+	reSQLTable        = regexp.MustCompile(`(?i)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(` + sqlident.Qualified + `)`)
+	reGoMethod        = regexp.MustCompile(`^func\s+\(\s*(?:\w+\s+)?\*Service\s*\)\s+(\w+)\s*\(`)
+	reUnwiredStub     = regexp.MustCompile(`forge:gen unwired-stub symbol=(\S+)`)
+	reTSHook          = regexp.MustCompile(`^export\s+(?:const|function)\s+(use\w+)`)
+	reStoreIface      = regexp.MustCompile(`^type\s+(\w*Store)\s+interface\s*\{`)
 )
 
 func newShapesCmd() *cobra.Command {
@@ -385,20 +386,36 @@ func scanProtos(root string) []shape {
 		// forge handler by design; its detail says so, so `--kind
 		// rpc,handler` does not read it as an unimplemented rpc.
 		svcUnmanaged, pendingUnmanaged bool
+		// `// forge:unmanaged <Service>` in the file header, above `syntax`
+		// or `package`: pending until one of them claims it.
+		pendingHeader   []string
+		headerUnmanaged map[string]bool
 	)
 	eachLine(root, ".proto", func(rel string, n int, line string) {
 		if rel != file {
 			file, svc, svcUnmanaged, pendingUnmanaged = rel, "", false, false
+			pendingHeader, headerUnmanaged = nil, map[string]bool{}
 		}
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "//") {
 			if codegen.IsUnmanagedMarkerLine(trimmed) {
 				pendingUnmanaged = true
 			}
+			if name, ok := codegen.HeaderUnmanagedLine(trimmed); ok && name != "" {
+				pendingHeader = append(pendingHeader, name)
+			}
 			return
 		}
+		if reProtoHeaderStmt.MatchString(trimmed) {
+			for _, name := range pendingHeader {
+				headerUnmanaged[name] = true
+			}
+			pendingHeader = nil
+		} else if trimmed != "" {
+			pendingHeader = nil
+		}
 		if m := reProtoService.FindStringSubmatch(line); m != nil {
-			svc, svcUnmanaged, pendingUnmanaged = m[1], pendingUnmanaged, false
+			svc, svcUnmanaged, pendingUnmanaged = m[1], pendingUnmanaged || headerUnmanaged[m[1]], false
 			return
 		}
 		if trimmed != "" {

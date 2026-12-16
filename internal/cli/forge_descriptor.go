@@ -362,7 +362,7 @@ func extractService(file *protogen.File, svc *protogen.Service) codegen.ServiceD
 		PkgName:   goPkgName(file),
 		ProtoFile: file.Desc.Path(),
 		Messages:  make(map[string][]codegen.MessageFieldDef),
-		Unmanaged: codegen.CommentMarksUnmanaged(serviceMarkerComments(svc)),
+		Unmanaged: codegen.CommentMarksUnmanaged(serviceMarkerComments(svc)) || headerUnmanagedServices(file)[string(svc.Desc.Name())],
 		Audience:  serviceAudience(svc),
 
 		CodegenName: serviceCodegenName(svc),
@@ -632,6 +632,65 @@ func serviceMarkerComments(svc *protogen.Service) string {
 	return b.String()
 }
 
+// headerComments is the comment text of a file's header: everything written
+// above or beside `syntax` and `package`, which protobuf attaches to those
+// two declarations and no generator renders into a service's API docs.
+func headerComments(f *protogen.File) string {
+	var b strings.Builder
+	locs := f.Desc.SourceLocations()
+	for _, path := range []protoreflect.SourcePath{{12}, {2}} {
+		loc := locs.ByPath(path)
+		for _, c := range loc.LeadingDetachedComments {
+			b.WriteString(c)
+			b.WriteString("\n")
+		}
+		b.WriteString(loc.LeadingComments)
+		b.WriteString("\n")
+		b.WriteString(loc.TrailingComments)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// headerUnmanagedServices is the set of services the file header marks
+// `// forge:unmanaged <Service>` (codegen.HeaderUnmanagedMarkers).
+func headerUnmanagedServices(f *protogen.File) map[string]bool {
+	out := map[string]bool{}
+	for _, name := range codegen.HeaderUnmanagedMarkers(headerComments(f)) {
+		if name != "" {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// checkHeaderUnmanagedMarkers refuses a file-header `forge:unmanaged` that
+// would do nothing, because the service it manages-out is exactly the one the
+// author believes forge leaves alone: a near-miss spelling, a marker that
+// names no service, and a marker naming a service this file does not declare.
+func checkHeaderUnmanagedMarkers(f *protogen.File) error {
+	path := f.Desc.Path()
+	header := headerComments(f)
+	if tok := codegen.UnmanagedMarkerNearMiss(header); tok != "" {
+		return fmt.Errorf("%s: file header: %q is not a forge marker — did you mean %q? As written, forge manages every service in this file", path, tok, codegen.ProtoMarkerUnmanaged)
+	}
+	declared := map[string]bool{}
+	var names []string
+	for _, svc := range f.Services {
+		declared[string(svc.Desc.Name())] = true
+		names = append(names, string(svc.Desc.Name()))
+	}
+	for _, name := range codegen.HeaderUnmanagedMarkers(header) {
+		switch {
+		case name == "":
+			return fmt.Errorf("%s: file header: %q names no service. In the header (above `syntax` or `package`) write `// %s <ServiceName> — <why>`; to mark one service from its own declaration, put the bare marker above `service X {` instead", path, codegen.ProtoMarkerUnmanaged, codegen.ProtoMarkerUnmanaged)
+		case !declared[name]:
+			return fmt.Errorf("%s: file header: `%s %s` names a service this file does not declare (it declares: %s). Fix the name, or move the marker to the file that declares %s", path, codegen.ProtoMarkerUnmanaged, name, strings.Join(names, ", "), name)
+		}
+	}
+	return nil
+}
+
 // checkUnmanagedMarkers refuses a `forge:unmanaged` marker that would do
 // nothing where it is written. Both cases leave a service the author meant to
 // exclude fully managed, and the next generate would scaffold a stub for each
@@ -642,6 +701,9 @@ func serviceMarkerComments(svc *protogen.Service) string {
 //     never part of one, because a service's handlers are one package.
 func checkUnmanagedMarkers(f *protogen.File) error {
 	path := f.Desc.Path()
+	if err := checkHeaderUnmanagedMarkers(f); err != nil {
+		return err
+	}
 	for _, svc := range f.Services {
 		if tok := codegen.UnmanagedMarkerNearMiss(serviceMarkerComments(svc)); tok != "" {
 			return fmt.Errorf("%s: service %s: %q is not a forge marker — did you mean %q? As written, forge manages %s and scaffolds a handler stub for every rpc it declares",
@@ -649,8 +711,8 @@ func checkUnmanagedMarkers(f *protogen.File) error {
 		}
 		for _, m := range svc.Methods {
 			if codegen.CommentMarksUnmanaged(string(m.Comments.Leading)) || codegen.CommentMarksUnmanaged(string(m.Comments.Trailing)) {
-				return fmt.Errorf("%s: rpc %s.%s carries %q, which applies to a whole service and does nothing on an rpc. Move it above `service %s {` to leave every rpc of the service to your own handlers, or delete it",
-					path, svc.Desc.Name(), m.Desc.Name(), codegen.ProtoMarkerUnmanaged, svc.Desc.Name())
+				return fmt.Errorf("%s: rpc %s.%s carries %q, which applies to a whole service and does nothing on an rpc. Move it above `service %s {` (or name the service in the file header: `// forge:unmanaged %s`) to leave every rpc of the service to your own handlers, or delete it",
+					path, svc.Desc.Name(), m.Desc.Name(), codegen.ProtoMarkerUnmanaged, svc.Desc.Name(), svc.Desc.Name())
 			}
 		}
 	}

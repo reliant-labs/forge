@@ -73,8 +73,65 @@ func TestDockerfile_NeverCopiesForgePkg(t *testing.T) {
 		t.Errorf("Dockerfile must never reference .forge-pkg, got:\n%s", rendered)
 	}
 	// Sanity: it still downloads modules the normal way.
-	if !strings.Contains(rendered, "RUN go mod download") {
-		t.Errorf("Dockerfile lost `RUN go mod download`, got:\n%s", rendered)
+	if !strings.Contains(rendered, "go mod download") {
+		t.Errorf("Dockerfile lost `go mod download`, got:\n%s", rendered)
+	}
+}
+
+// TestDockerfile_BuilderCrossCompiles pins the native cross-compile: the
+// builder runs on the build host's platform and every Go compile targets
+// TARGETOS/TARGETARCH. Without it an arm64 laptop builds the linux/amd64
+// image a deploy ships under QEMU emulation — minutes instead of seconds.
+// The final stages must stay on the target platform (no --platform), or the
+// image would carry the build host's alpine.
+func TestDockerfile_BuilderCrossCompiles(t *testing.T) {
+	data := struct {
+		Name                   string
+		GoVersion              string
+		DockerBuilderGoVersion string
+		VersionVar             string
+		Binaries               []struct{ Dir string }
+	}{
+		Name: "demo", GoVersion: "1.26", DockerBuilderGoVersion: "1.26",
+		Binaries: []struct{ Dir string }{{Dir: "demo"}, {Dir: "worker"}},
+	}
+	out, err := ProjectTemplates().Render("Dockerfile.tmpl", data)
+	if err != nil {
+		t.Fatalf("render Dockerfile.tmpl: %v", err)
+	}
+	rendered := string(out)
+
+	if !strings.Contains(rendered, "FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder") {
+		t.Errorf("builder must run on $BUILDPLATFORM, got:\n%s", rendered)
+	}
+	for _, arg := range []string{"ARG TARGETOS", "ARG TARGETARCH"} {
+		if !strings.Contains(rendered, arg) {
+			t.Errorf("builder must declare %s, got:\n%s", arg, rendered)
+		}
+	}
+	compiles := 0
+	for _, line := range strings.Split(rendered, "\n") {
+		if !strings.Contains(line, "go build ") && !strings.Contains(line, "go install ") {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "#") || strings.Contains(line, "air-verse/air") {
+			continue // comments, and the dev stage's host-only tool
+		}
+		compiles++
+		if !strings.Contains(line, "GOOS=${TARGETOS} GOARCH=${TARGETARCH}") {
+			t.Errorf("compile does not target TARGETOS/TARGETARCH: %s", line)
+		}
+	}
+	// demo + worker (production), demo-debug, dlv, demo + worker (cover).
+	if compiles != 6 {
+		t.Errorf("found %d compile lines, want 6", compiles)
+	}
+	for _, stage := range []string{"AS production", "AS cover", "AS debug"} {
+		for _, line := range strings.Split(rendered, "\n") {
+			if strings.HasSuffix(line, stage) && strings.Contains(line, "--platform") {
+				t.Errorf("final stage must build for the target platform: %s", line)
+			}
+		}
 	}
 }
 

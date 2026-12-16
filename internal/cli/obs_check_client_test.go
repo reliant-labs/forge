@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,18 +17,81 @@ import (
 
 // buildsReply is a ClientBuildsSQL answer: build 412 (1000 sessions, crashed
 // as given) and build 411 (5000 sessions, 10 crashed: 99.8%).
-func buildsReply(crashed412 int) string {
+func buildsReply(crashed412 int) string { return buildsReplyOf(1000, crashed412) }
+
+// buildsReplyOf is buildsReply with build 412's sessions as given.
+func buildsReplyOf(sessions412, crashed412 int) string {
 	return `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},
 {"name":"sessions","numeric":true},{"name":"crashed_sessions","numeric":true},{"name":"users","numeric":true},
 {"name":"crashed_users","numeric":true},{"name":"crashes","numeric":true},{"name":"errors","numeric":true},
 {"name":"first_seen","type":"DateTime64(9)"},{"name":"last_seen","type":"DateTime64(9)"}],
-"rows":[{"group":{"build":"412","version":"1.4.0","first_seen":"2026-10-22 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[1000,` + strconv.Itoa(crashed412) + `,0,0,` + strconv.Itoa(crashed412) + `,0]},
+"rows":[{"group":{"build":"412","version":"1.4.0","first_seen":"2026-10-22 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[` + strconv.Itoa(sessions412) + `,` + strconv.Itoa(crashed412) + `,0,0,` + strconv.Itoa(crashed412) + `,0]},
 {"group":{"build":"411","version":"1.3.9","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 10:00:00.000000000"},"values":[5000,10,0,0,10,0]}]}`
+}
+
+// otaReply is a ClientBuildsSQL answer for a React Native app: binary 412,
+// then an over-the-air update of it, first seen a day later, with the
+// binary's row first.
+const otaReply = `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},
+{"name":"sessions","numeric":true},{"name":"crashed_sessions","numeric":true},{"name":"users","numeric":true},
+{"name":"crashed_users","numeric":true},{"name":"crashes","numeric":true},{"name":"errors","numeric":true},
+{"name":"first_seen","type":"DateTime64(9)"},{"name":"last_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"412","version":"1.4.0+412","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[5000,10,0,0,10,0]},
+{"group":{"build":"412.a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b","version":"1.4.0+412.a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b","first_seen":"2026-10-21 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[1000,40,0,0,40,0]}]}`
+
+// With no --build the newest is judged: an over-the-air update, not the
+// binary it updates, and the binary is what it is compared with. Asked for
+// by name, the update is compared with its binary too.
+func TestObsCheckClientJudgesTheOTAUpdate(t *testing.T) {
+	const ota = "412.a3f1c2d4-5b6e-4f70-8a9b-0c1d2e3f4a5b"
+	for _, args := range [][]string{nil, {"--build", ota}} {
+		out, _, err := runClientCheck(t, otaReply, declaredApps, append([]string{"prod", "--client", "corewake-ios", "--json"}, args...)...)
+		if exitCodeForError(err) != 1 {
+			t.Fatalf("%v: the update's 96%% crash-free fails: exit %d (%v)\n%s", args, exitCodeForError(err), err, out)
+		}
+		c := decode(t, out)["client"].(map[string]any)
+		build, _ := c["build"].(map[string]any)
+		previous, _ := c["previous"].(map[string]any)
+		if build["build"] != ota || previous["build"] != "412" {
+			t.Errorf("%v: judged %v against %v, want the update against 412", args, build["build"], previous["build"])
+		}
+	}
+}
+
+// With no --build the newest build is judged: MetricKit-only 413 (version
+// 1.4.0, as MetricKit names it), not session build 412 of the same marketing
+// version (1.4.0+412, as the app's own telemetry names it), and 412 is what
+// it is compared with.
+func TestObsCheckClientJudgesTheMetricKitBuild(t *testing.T) {
+	sessions := `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},
+{"name":"sessions","numeric":true},{"name":"crashed_sessions","numeric":true},{"name":"users","numeric":true},
+{"name":"crashed_users","numeric":true},{"name":"crashes","numeric":true},{"name":"errors","numeric":true},
+{"name":"first_seen","type":"DateTime64(9)"},{"name":"last_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"412","version":"1.4.0+412","first_seen":"2026-10-20 09:00:00.000000000","last_seen":"2026-10-22 11:00:00.000000000"},"values":[5000,10,0,0,10,0]}]}`
+	exits := `{"sqlColumns":[{"name":"build","type":"String"},{"name":"version","type":"String"},{"name":"exits","numeric":true},
+{"name":"crash_exits","numeric":true},{"name":"payloads","numeric":true},{"name":"first_seen","type":"DateTime64(9)"}],
+"rows":[{"group":{"build":"413","version":"1.4.0","first_seen":"2026-10-19 02:00:00.000000000"},"values":[2000,60,140]}]}`
+	out, _, err := runClientCheckExits(t, sessions, exits, declaredApps, "prod", "--client", "corewake-ios", "--json")
+	if exitCodeForError(err) != 1 {
+		t.Fatalf("413's 97%% crash-free exits fail: exit %d (%v)\n%s", exitCodeForError(err), err, out)
+	}
+	c := decode(t, out)["client"].(map[string]any)
+	build, _ := c["build"].(map[string]any)
+	previous, _ := c["previous"].(map[string]any)
+	if build["build"] != "413" || previous["build"] != "412" {
+		t.Errorf("judged %v against %v, want 413 against 412", build["build"], previous["build"])
+	}
 }
 
 func runClientCheck(t *testing.T, reply string, apps []obsbackend.ClientApp, args ...string) (string, *trafficCaller, error) {
 	t.Helper()
-	tc := &trafficCaller{answers: map[string]string{"crashed_sessions": reply, "AS crash_exits": `{"sqlColumns":[],"rows":[]}`}}
+	return runClientCheckExits(t, reply, `{"sqlColumns":[],"rows":[]}`, apps, args...)
+}
+
+// runClientCheckExits is runClientCheck with a ClientExitsSQL answer.
+func runClientCheckExits(t *testing.T, reply, exits string, apps []obsbackend.ClientApp, args ...string) (string, *trafficCaller, error) {
+	t.Helper()
+	tc := &trafficCaller{answers: map[string]string{"crashed_sessions": reply, "AS crash_exits": exits}}
 	old := obsDepsOverride
 	t.Cleanup(func() { obsDepsOverride = old })
 	facts := issuesCloudFacts()
@@ -117,15 +181,92 @@ func TestObsCheckClientText(t *testing.T) {
 	}
 }
 
-// --wait polls through low adoption and exits 8 when --timeout ends first.
+// clockCaller answers ClientBuildsSQL with before until the clock reaches
+// arrives, then with after: adoption that arrives while --wait polls.
+type clockCaller struct {
+	now           *time.Time
+	arrives       time.Time
+	before, after string
+	reads         int
+}
+
+func (c *clockCaller) Call(ctx context.Context, method string, req, out any) error {
+	reply := c.before
+	if !c.now.Before(c.arrives) {
+		reply = c.after
+	}
+	c.reads++
+	return (&trafficCaller{answers: map[string]string{"crashed_sessions": reply, "AS crash_exits": `{"sqlColumns":[],"rows":[]}`}}).Call(ctx, method, req, out)
+}
+
+// runClientWait runs --client --wait on a clock the poll's sleep advances.
+func runClientWait(t *testing.T, c *clockCaller, args ...string) (string, []time.Duration, error) {
+	t.Helper()
+	now := obsNow
+	c.now = &now
+	var slept []time.Duration
+	old, oldSleep := obsDepsOverride, obsCheckSleep
+	t.Cleanup(func() { obsDepsOverride, obsCheckSleep = old, oldSleep })
+	obsCheckSleep = func(_ context.Context, d time.Duration) error {
+		now = now.Add(d)
+		slept = append(slept, d)
+		return nil
+	}
+	facts := issuesCloudFacts()
+	facts.ClientApps = declaredApps
+	obsDepsOverride = &obsDeps{
+		Facts: func(context.Context, io.Writer, string) (obsbackend.Facts, error) { return facts, nil },
+		Cloud: func(_ context.Context, env string) (obsbackend.Cloud, error) {
+			return obsbackend.Cloud{Env: env, EnvID: "env-prod", OrgID: "org-1", Caller: c}, nil
+		},
+		Now: func() time.Time { return now },
+	}
+	var out, errb bytes.Buffer
+	cmd := newTestRootCmd(t)
+	cmd.SetOut(&out)
+	cmd.SetErr(&errb)
+	cmd.SetArgs(append([]string{"obs", "check", "prod", "--client", "corewake-ios", "--threshold", "min_sessions=2000", "--wait", "--json"}, args...))
+	err := cmd.ExecuteContext(context.Background())
+	return out.String(), slept, err
+}
+
+// A --timeout shorter than the poll interval still waits it out: the poll
+// sleeps until the deadline and reads once more there, so adoption that
+// arrives before the deadline is judged.
+func TestObsCheckClientWaitShorterThanThePoll(t *testing.T) {
+	c := &clockCaller{arrives: obsNow.Add(3*time.Minute + 30*time.Second), before: buildsReply(4), after: buildsReplyOf(2500, 4)}
+	out, slept, err := runClientWait(t, c, "--timeout", "4m")
+	if exitCodeForError(err) != 0 || !slices.Equal(slept, []time.Duration{4 * time.Minute}) || c.reads != 4 {
+		t.Fatalf("exit %d (%v), slept %v, statements %d\n%s", exitCodeForError(err), err, slept, c.reads, out)
+	}
+	if doc := decode(t, out); doc["verdict"] != "PASS" || doc["waited"] != "4m0s" {
+		t.Errorf("verdict %v waited %v", doc["verdict"], doc["waited"])
+	}
+}
+
+// --wait polls through low adoption every 5 minutes, the last sleep cut to
+// the deadline, reads at the deadline and exits 8 when it is still too thin.
 func TestObsCheckClientWaitTimesOut(t *testing.T) {
-	var slept time.Duration
-	prev := obsCheckSleep
-	obsCheckSleep = func(_ context.Context, d time.Duration) error { slept += d; return nil }
-	t.Cleanup(func() { obsCheckSleep = prev })
-	_, tc, err := runClientCheck(t, buildsReply(4), declaredApps, "prod", "--client", "corewake-ios", "--threshold", "min_sessions=2000", "--wait", "--timeout", "1s")
-	if exitCodeForError(err) != 8 || len(tc.sqls) != 2 {
-		t.Fatalf("exit %d (%v), statements %d", exitCodeForError(err), err, len(tc.sqls))
+	c := &clockCaller{arrives: obsNow.Add(time.Hour), before: buildsReply(4), after: buildsReplyOf(2500, 4)}
+	out, slept, err := runClientWait(t, c, "--timeout", "12m")
+	if exitCodeForError(err) != 8 || !slices.Equal(slept, []time.Duration{5 * time.Minute, 5 * time.Minute, 2 * time.Minute}) || c.reads != 8 {
+		t.Fatalf("exit %d (%v), slept %v, statements %d\n%s", exitCodeForError(err), err, slept, c.reads, out)
+	}
+	if doc := decode(t, out); doc["verdict"] != "INCONCLUSIVE" || doc["waited"] != "12m0s" {
+		t.Errorf("verdict %v waited %v", doc["verdict"], doc["waited"])
+	}
+}
+
+// A non-finite --threshold is refused before anything is read: NaN would
+// judge nothing.
+func TestObsCheckClientRefusesNonFiniteThresholds(t *testing.T) {
+	for _, name := range []string{"crash_free_sessions_min", "crash_free_users_min", "max_drop"} {
+		for _, v := range []string{"NaN", "Inf", "-Inf", "+Inf"} {
+			_, tc, err := runClientCheck(t, buildsReply(4), declaredApps, "prod", "--client", "corewake-ios", "--threshold", name+"="+v)
+			if exitCodeForError(err) != 1 || len(tc.sqls) != 0 || err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%s: exit %d (%v), statements %d", name, v, exitCodeForError(err), err, len(tc.sqls))
+			}
+		}
 	}
 }
 

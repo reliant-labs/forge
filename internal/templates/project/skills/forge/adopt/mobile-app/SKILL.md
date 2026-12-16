@@ -101,7 +101,7 @@ marker.
 - **Record when users can get it**, not when the upload finishes: a build in
   review is not deployed. A phased release is recorded when it starts.
 - **An EAS Update is a release too.** It changes what runs without a store
-  build: record it with a version of its own (`2.4.0+412-ota.3`) and report
+  build: record it with a version of its own (`2.4.0+412.<update id>`) and report
   that string as `service.version` from the updated bundle.
 - **A version names one release**: recording the same version at another
   commit is refused as a conflict, never overwritten.
@@ -113,7 +113,16 @@ before it. `forge obs check <env> --client <app> [--build B]` judges a build
 by its **adoption** over `--window` (default 7d): its crash-free sessions
 (and, on iOS, MetricKit's crash-free exits) and users against the app's
 `release_health = forge.ClientAppReleaseHealth {...}` (crash-free sessions
-0.99 by default) and against the previous build (at most one point lower).
+0.99 by default) and against the previous build (at most one point lower),
+each of sessions and MetricKit exits on its own. Builds are ordered by marketing
+version (the version before any `+`, so `2.4.0+412` and MetricKit's `2.4.0`
+match), then build (`app.build`, else the part after `+`), compared as
+numbers (`CFBundleShortVersionString`/`CFBundleVersion`,
+`versionName`/`versionCode`). An OTA update's id after a `.`
+(`2.4.0+412.<update id>`) makes it newer than build 412 and older than 413;
+updates of one build, and identifiers with no number, are ordered by when each
+was first seen (up to 90 days back, whatever `--window`). With no `--build`,
+the newest is judged. Keep build numbers increasing.
 Same exit codes as any check: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Fewer than
 `min_sessions` sessions is `low_adoption`, which is **not final**: check
 again later, or `--wait --timeout 24h`. `forge obs builds <env> --client

@@ -44,6 +44,7 @@ import (
 
 	"github.com/reliant-labs/forge/internal/ledgerfile"
 	"github.com/reliant-labs/forge/internal/sbom"
+	"github.com/reliant-labs/forge/internal/securityreport"
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
@@ -72,6 +73,10 @@ type recordSBOMEntry struct {
 	// referrer, `repo@sha256:…`), when it was.
 	Referrer string `json:"referrer,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Notes are what the SBOM does not describe that the tree holds: Deno
+	// source importing npm:/jsr:/https specifiers no deno.lock pins, whose
+	// packages are in no SBOM and so were never scanned.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // providedSBOM is one --sbom, read and identified.
@@ -323,26 +328,35 @@ func newRecordSBOMGenerator(in recordSBOMRun) *sbom.Generator {
 //
 // The post-generate hooks do not run for it: they act on an artifact (a
 // referrer is attached to an image), and a source SBOM has none.
-func recordSourceSBOM(ctx context.Context, in recordSBOMRun, warn io.Writer) *release.SBOMRef {
+//
+// notes are what the tree holds that the SBOM cannot describe (deno.lock is
+// the only manifest naming what inline npm:/jsr: imports resolve to), each
+// also printed as a warning: an SBOM that silently omits a backend's packages
+// reads as a clean scan of them.
+func recordSourceSBOM(ctx context.Context, in recordSBOMRun, warn io.Writer) (ref *release.SBOMRef, notes []string) {
 	if in.plan.sourceDir == "" {
-		return nil
+		return nil, nil
+	}
+	if note := securityreport.UnlockedDenoImports(in.plan.sourceDir); note != "" {
+		notes = append(notes, note)
+		fmt.Fprintf(warn, "warning: release %s's source SBOM is incomplete: %s\n", in.version, note)
 	}
 	// A tree has no one digest, so the scan is never cached (the cache
 	// keys on a subject digest); the release version is the tree's
 	// version, which is what the document should say.
 	r := newRecordSBOMGenerator(in).Generate(ctx, []sbom.Target{{
 		Name: in.project, Kind: sbom.KindDir, Ref: in.plan.sourceDir, Version: in.version}})[0]
-	ref := r.Ref
-	if ref.HasSBOM() {
-		if err := putRecordSBOM(in, ref, r.Bytes); err != nil {
-			ref = release.SBOMRef{Status: release.SBOMStatusUnavailable, Source: ref.Source,
+	got := r.Ref
+	if got.HasSBOM() {
+		if err := putRecordSBOM(in, got, r.Bytes); err != nil {
+			got = release.SBOMRef{Status: release.SBOMStatusUnavailable, Source: got.Source,
 				Reason: "could not store the SBOM in the machine ledger: " + err.Error()}
 		}
 	}
-	if !ref.HasSBOM() {
-		fmt.Fprintf(warn, "warning: release %s recorded without an SBOM of its source %s: %s\n", in.version, in.plan.sourceDir, ref.Reason)
+	if !got.HasSBOM() {
+		fmt.Fprintf(warn, "warning: release %s recorded without an SBOM of its source %s: %s\n", in.version, in.plan.sourceDir, got.Reason)
 	}
-	return &ref
+	return &got, notes
 }
 
 // putRecordSBOM stores data in the record project's machine ledger and
@@ -482,11 +496,11 @@ func openRecordSBOMStore(projectDir, project string) (*ledgerfile.Store, error) 
 
 // sourceSBOMEntry is the `sboms` entry of a release's source SBOM:
 // workload "".
-func sourceSBOMEntry(ref *release.SBOMRef) []recordSBOMEntry {
+func sourceSBOMEntry(ref *release.SBOMRef, notes []string) []recordSBOMEntry {
 	if ref == nil {
 		return nil
 	}
-	return []recordSBOMEntry{{Digest: ref.Digest, Status: ref.Status, Source: ref.Source, Format: ref.Format, Reason: ref.Reason}}
+	return []recordSBOMEntry{{Digest: ref.Digest, Status: ref.Status, Source: ref.Source, Format: ref.Format, Reason: ref.Reason, Notes: notes}}
 }
 
 // recordSBOMEntries lists every artifact's SBOM ref, by name.
@@ -512,8 +526,11 @@ func printRecordSBOMs(w io.Writer, entries []recordSBOMEntry) {
 		}
 		if e.Digest != "" {
 			fmt.Fprintf(w, "  sbom     %-8s %s (%s, %s)\n", what, e.Digest, e.Format, e.Source)
-			continue
+		} else {
+			fmt.Fprintf(w, "  sbom     %-8s none: %s\n", what, e.Reason)
 		}
-		fmt.Fprintf(w, "  sbom     %-8s none: %s\n", what, e.Reason)
+		for _, n := range e.Notes {
+			fmt.Fprintf(w, "           incomplete: %s\n", n)
+		}
 	}
 }

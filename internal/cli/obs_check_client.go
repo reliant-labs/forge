@@ -171,7 +171,8 @@ func obsCheckClient(ctx context.Context, d obsDeps, env string, o obsCheckOpts) 
 	if window == 0 {
 		window = clientCheckWindow
 	}
-	deadline := d.Now().Add(o.timeout)
+	started := d.Now()
+	deadline := started.Add(o.timeout)
 	for {
 		now := d.Now()
 		n := obsbackend.Narrow{Range: obsbackend.Range{From: now.Add(-window), To: now}, Services: []string{o.client}}
@@ -184,17 +185,20 @@ func obsCheckClient(ctx context.Context, d obsDeps, env string, o obsCheckOpts) 
 		if !o.wait || !clientReportPending(report) {
 			break
 		}
-		if !d.Now().Add(obsCheckClientPollEvery).Before(deadline) {
+		// The last sleep ends at the deadline, and the read after it is the
+		// last: a --timeout shorter than the poll still waits it out.
+		remaining := deadline.Sub(d.Now())
+		if remaining <= 0 {
 			doc.Waited = o.timeout.String()
 			return doc, exitCodeError{code: exitTimedOut, msg: fmt.Sprintf("client app %s: still INCONCLUSIVE after %s (%s); run again to keep waiting", o.client, o.timeout, report.Reason)}
 		}
 		fmt.Fprintf(d.Stderr, "waiting for %s's build to be judged: %s\n", o.client, report.Reason)
-		if err := obsCheckSleep(ctx, obsCheckClientPollEvery); err != nil {
+		if err := obsCheckSleep(ctx, min(obsCheckClientPollEvery, remaining)); err != nil {
 			return bad(obsbackend.Undetermined("interrupted while waiting").Cause(err))
 		}
 	}
 	if o.wait {
-		doc.Waited = d.Now().Sub(deadline.Add(-o.timeout)).Round(time.Second).String()
+		doc.Waited = d.Now().Sub(started).Round(time.Second).String()
 	}
 	return doc, clientVerdictError(doc, o.allowInconclusive)
 }

@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -37,6 +39,14 @@ type benefitsReport struct {
 	// More counts the shipped benefits that apply once the repo is a forge
 	// project and are not listed; 0 in a forge project or with --all.
 	More int `json:"more"`
+	// Stacks are what the directory holds of the stacks a benefit can need
+	// (go: a Go module, node: a package.json); absent when no directory was
+	// read (the hosted MCP tool), and in a forge project or with --all.
+	Stacks []benefits.Stack `json:"stacks,omitempty"`
+	// OtherStacks are the scope: any benefits for a stack this directory
+	// does not hold, each naming it in needs: they work in any repo with a
+	// Go module (or a Node package), not in this one as it is.
+	OtherStacks []benefits.Benefit `json:"other_stacks,omitempty"`
 	// Next is the command to run after reading this.
 	Next string `json:"next"`
 }
@@ -97,7 +107,15 @@ point, for bringing forge into an existing app without a rewrite.`,
 			if err != nil {
 				return fmt.Errorf("finding the project root: %w", err)
 			}
-			rep := buildBenefitsReport(reg, root != "", all, category)
+			var stacks map[benefits.Stack]bool
+			if root == "" {
+				dir, err := cmdutil.ResolutionRoot()
+				if err != nil {
+					return fmt.Errorf("finding the project root: %w", err)
+				}
+				stacks = repoStacks(dir)
+			}
+			rep := buildBenefitsReport(reg, root != "", all, category, stacks)
 			if jsonOut {
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
@@ -116,8 +134,10 @@ point, for bringing forge into an existing app without a rewrite.`,
 }
 
 // buildBenefitsReport selects what applies: scope: any outside a forge
-// project, every shipped benefit inside one or with all.
-func buildBenefitsReport(reg *benefits.Registry, forgeProject, all bool, category string) benefitsReport {
+// project, every shipped benefit inside one or with all. Outside one, an
+// entry that needs a stack the directory does not hold (stacks; nil when
+// unknown) moves to OtherStacks.
+func buildBenefitsReport(reg *benefits.Registry, forgeProject, all bool, category string, stacks map[benefits.Stack]bool) benefitsReport {
 	inCategory := func(bs []benefits.Benefit) []benefits.Benefit {
 		if category == "" {
 			return bs
@@ -135,8 +155,23 @@ func buildBenefitsReport(reg *benefits.Registry, forgeProject, all bool, categor
 	if forgeProject || all {
 		rep.Benefits = everything
 	} else {
-		rep.Benefits = inCategory(reg.AppliesTo(false))
-		rep.More = len(everything) - len(rep.Benefits)
+		anyRepo := inCategory(reg.AppliesTo(false))
+		rep.More = len(everything) - len(anyRepo)
+		for _, b := range anyRepo {
+			if b.NeedsMet(stacks) {
+				rep.Benefits = append(rep.Benefits, b)
+			} else {
+				rep.OtherStacks = append(rep.OtherStacks, b)
+			}
+		}
+		if stacks != nil {
+			rep.Stacks = []benefits.Stack{}
+			for _, s := range []benefits.Stack{benefits.StackGo, benefits.StackNode} {
+				if stacks[s] {
+					rep.Stacks = append(rep.Stacks, s)
+				}
+			}
+		}
 	}
 	if forgeProject {
 		rep.Next = cmdutil.Name() + " skill load forge"
@@ -159,6 +194,7 @@ func writeBenefits(w io.Writer, reg *benefits.Registry, rep benefitsReport, all 
 		if err := tw.Flush(); err != nil {
 			return err
 		}
+		writeOtherStacks(w, rep.OtherStacks)
 		_, _ = fmt.Fprintf(w, "\nNext: `%s` — every entry point (linters, playbooks, monitoring, runtime SDKs,\n"+
 			"deploys, migrations, secrets, hosting, codegen, CI), with the survey and estimate rubric.\n", rep.Next)
 		if rep.More > 0 {
@@ -204,3 +240,66 @@ func categoryIDs(reg *benefits.Registry) string {
 
 // oneLineText collapses YAML prose onto one line for a table row.
 func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// writeOtherStacks names, per missing stack, the any-repo benefits that need
+// it, so they read as "in a Go module", never as working here.
+func writeOtherStacks(w io.Writer, other []benefits.Benefit) {
+	if len(other) == 0 {
+		return
+	}
+	var order []benefits.Stack
+	titles := map[benefits.Stack][]string{}
+	for _, b := range other {
+		for _, s := range b.Needs {
+			if _, seen := titles[s]; !seen {
+				order = append(order, s)
+			}
+			titles[s] = append(titles[s], b.Title)
+		}
+	}
+	_, _ = fmt.Fprintf(w, "\nThese need a stack this repo does not have:\n")
+	for _, s := range order {
+		_, _ = fmt.Fprintf(w, "  in %s: %s\n", s.Noun(), strings.Join(titles[s], ", "))
+	}
+}
+
+// repoStackMarkers are the files that make a directory hold each stack.
+var repoStackMarkers = map[string]benefits.Stack{
+	"go.mod":       benefits.StackGo,
+	"go.work":      benefits.StackGo,
+	"package.json": benefits.StackNode,
+}
+
+// repoStacks is what the repository at dir holds of the stacks a benefit
+// can need: a marker at the root or up to two directories down (a monorepo's
+// backend/go.mod, web/package.json). Dependency trees and dot-directories are
+// not read.
+func repoStacks(dir string) map[benefits.Stack]bool {
+	found := map[benefits.Stack]bool{}
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if d != nil && d.IsDir() && path != dir {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if path == dir {
+				return nil
+			}
+			name := d.Name()
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" {
+				return fs.SkipDir
+			}
+			if rel, rerr := filepath.Rel(dir, path); rerr == nil && strings.Count(filepath.ToSlash(rel), "/") >= 2 {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if s, ok := repoStackMarkers[d.Name()]; ok {
+			found[s] = true
+		}
+		return nil
+	})
+	return found
+}

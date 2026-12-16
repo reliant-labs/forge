@@ -99,6 +99,18 @@ daily payloads count exits per build with no identity at all: crash exits are
 abnormal, bad-access, illegal-instruction and watchdog exits; memory-pressure
 and resource-limit kills are the system's and are not crashes.
 
+Newest first is by marketing version, then build, compared as numbers (10
+after 9, 1.4.10 after 1.4.9). The marketing version is the version's part
+before '+' (1.4.0+412 and MetricKit's 1.4.0 are both 1.4.0); the build is
+app.build (MetricKit's app_build_version), else the service.version's part
+after '+'. Each one's number is its leading digits joined by '.'; what follows
+a '.' after it is an over-the-air update (412.<update id>), newer than the
+bare build with the same numbers. So an old build still in use never reads as newer than its
+successor. Updates of one build, and builds with no number, are ordered by
+when each was first seen: its first record in the 90 days before the range's
+end, which is first_seen (--json); a numbered build is newer than an
+unnumbered one. The counts are the range's.
+
 A rate is shown only when there is something to divide (CRASH-FREE "-" means
 no sessions, no user identity or no MetricKit exit for that build). Crashes
 are counted whatever their stack: forge does not symbolicate.

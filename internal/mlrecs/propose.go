@@ -20,6 +20,21 @@ const (
 	MainKTelemetryField = "telemetry = ml.ml_telemetry"
 )
 
+// How an env's main.k declares the inventory objects of an ml.k: on the
+// agent of the stack's cluster (MainKInventoryAgent, where that is the
+// env's one cluster, else MainKInventoryNodeAgent).
+const (
+	MainKInventoryField     = "kubernetes_inventory = forge.KubernetesInventory {objects = ml." + InventoryObjectsList + "}"
+	MainKInventoryAgent     = "agent = forge.ObservabilityAgent {" + MainKInventoryField + "}"
+	MainKInventoryNodeAgent = "node_agents = [forge.NodeAgent {target = <the stack's forge.ClusterTarget>, " + MainKInventoryField + "}]"
+)
+
+// InventoryObjectsList is the top-level list of forge.InventoryObject a
+// proposal writes for the add-ons its stack adopts or installs
+// (mldiscover.TestedInventory): what Reliant reads of their runs and
+// queues, for the cluster's Kubernetes inventory.
+const InventoryObjectsList = "ml_inventory_objects"
+
 // TelemetryList is the top-level list of forge.Telemetry a proposal writes
 // when it adopts or installs a component it can scrape: forge.Adopt and
 // forge.Install only declare what runs, and the env's
@@ -163,6 +178,8 @@ func suggestionsFor(f Finding, inv *mldiscover.Inventory) []suggestion {
 			out = append(out, suggestion{[]string{f.ID}, slotTraining, "", mldiscover.KindKubeflowTrainer, false})
 		}
 		return out
+	case "ray-operator-missing":
+		return []suggestion{{[]string{f.ID}, slotTraining, "", mldiscover.KindKubeRay, false}}
 	case "no-p2p-cache":
 		return []suggestion{{[]string{f.ID}, slotPullCache, "", mldiscover.KindSpegel, false}}
 	case "dcgm-profiling-off", "accel-error-counters-off", "dcgm-nvlink-off", "dcgm-pod-attribution-off":
@@ -220,7 +237,18 @@ type proposer struct {
 	// telemetry is one forge.Telemetry per component the stack adopts or
 	// installs that can be scraped, collected while the stack renders.
 	telemetry []telemetryEntry
+	// inventory is the add-ons the stack adopts or installs that forge
+	// declares inventory objects for, collected while the stack renders.
+	inventory []inventoryEntry
 	b         strings.Builder
+}
+
+// inventoryEntry is an add-on whose objects ml_inventory_objects declares.
+// suggestedFor is set for a suggested install that is commented out: its
+// objects are written commented out too, to uncomment with it.
+type inventoryEntry struct {
+	kind         string
+	suggestedFor string
 }
 
 // telemetryEntry is one forge.Telemetry of ml_telemetry. suggestedFor is
@@ -320,6 +348,7 @@ func (p *proposer) render() {
 	p.renderDecisions()
 	p.line(0, false, "}]")
 	p.renderTelemetry()
+	p.renderInventory()
 }
 
 // renderTelemetry writes the scrapes of the adopted components as their
@@ -344,6 +373,171 @@ func (p *proposer) renderTelemetry() {
 		p.lines(1, t.suggestedFor != "", t.lines)
 	}
 	p.line(0, false, "]")
+}
+
+// declareInventory records that the stack writes kind, when forge declares
+// inventory objects for it.
+func (p *proposer) declareInventory(kind, suggestedFor string) {
+	if _, ok := mldiscover.TestedInventoryFor(kind); ok {
+		p.inventory = append(p.inventory, inventoryEntry{kind: kind, suggestedFor: suggestedFor})
+	}
+}
+
+// renderInventory writes the inventory objects of the add-ons above as
+// their own list, for the cluster's Kubernetes inventory: one group per
+// add-on in mldiscover.TestedInventory's order, each resource once (an
+// add-on that runs declares it before one only suggested would).
+func (p *proposer) renderInventory() {
+	if len(p.inventory) == 0 {
+		return
+	}
+	entries := append([]inventoryEntry(nil), p.inventory...)
+	rank := func(kind string) int {
+		for i, a := range mldiscover.TestedInventory {
+			if a.Kind == kind {
+				return i
+			}
+		}
+		return len(mldiscover.TestedInventory)
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return rank(entries[i].kind) < rank(entries[j].kind) })
+	running := map[string]bool{}
+	for _, e := range entries {
+		if e.suggestedFor == "" {
+			for _, o := range mldiscover.InventoryObjectsFor(e.kind) {
+				running[o.Resource] = true
+			}
+		}
+	}
+	p.line(0, false, "")
+	p.line(0, true, "What Reliant reads of the add-ons above: their objects on the cluster's")
+	p.line(0, true, "Kubernetes inventory (skills deploy/training, deploy/ray). The collector")
+	p.line(0, true, "stops on a CRD the API server does not serve, so declare them for this")
+	p.line(0, true, "cluster alone. In this env's main.k, where it is the env's one cluster:")
+	p.line(0, true, "")
+	p.line(0, true, "    forge.Bundle {")
+	p.line(0, true, "        observability = forge.Observability {"+MainKInventoryAgent+"}")
+	p.line(0, true, "    }")
+	p.line(0, true, "")
+	p.line(0, true, "else in its forge.Observability, on this cluster's agent:")
+	p.line(0, true, "")
+	p.line(0, true, "    "+MainKInventoryNodeAgent)
+	p.line(0, true, "")
+	p.line(0, true, "beside any objects the inventory already declares (one entry per resource).")
+	p.line(0, false, InventoryObjectsList+" = [")
+	written := map[string]bool{}
+	for _, e := range entries {
+		var objs []mldiscover.InventoryObject
+		for _, o := range mldiscover.InventoryObjectsFor(e.kind) {
+			if written[o.Resource] || (e.suggestedFor != "" && running[o.Resource]) {
+				continue
+			}
+			written[o.Resource] = true
+			objs = append(objs, o)
+		}
+		if len(objs) == 0 {
+			continue
+		}
+		off := e.suggestedFor != ""
+		if off {
+			p.line(1, true, e.kind+", suggested for "+e.suggestedFor+": uncomment with its install.")
+		} else {
+			p.line(1, true, e.kind)
+		}
+		for _, o := range objs {
+			p.lines(1, off, inventoryObject(o))
+		}
+	}
+	p.line(0, false, "]")
+}
+
+// inventoryObject renders a forge.InventoryObject, leaving KCL's defaults
+// out (the core group, mode "watch", an InventoryList's max 8).
+func inventoryObject(o mldiscover.InventoryObject) []string {
+	out := []string{"forge.InventoryObject {"}
+	id := "resource = " + strconv.Quote(o.Resource)
+	if o.Group != "" {
+		id = "group = " + strconv.Quote(o.Group) + ", " + id
+	}
+	out = append(out, "    "+id)
+	if o.Mode != "" && o.Mode != "watch" {
+		out = append(out, "    mode = "+strconv.Quote(o.Mode))
+	}
+	if o.LabelSelector != "" {
+		out = append(out, "    label_selector = "+strconv.Quote(o.LabelSelector))
+	}
+	if len(o.Fields) > 0 {
+		out = append(out, kclStrings("    fields = ", o.Fields, "", "")...)
+	}
+	if len(o.Labels) > 0 {
+		out = append(out, kclStrings("    labels = ", o.Labels, "", "")...)
+	}
+	if len(o.Lists) > 0 {
+		out = append(out, "    lists = [")
+		for _, l := range o.Lists {
+			out = append(out, inventoryList(l, "        ")...)
+		}
+		out = append(out, "    ]")
+	}
+	return append(out, "}")
+}
+
+// inventoryList renders a forge.InventoryList at indent, its nested lists
+// one level in.
+func inventoryList(l mldiscover.InventoryList, indent string) []string {
+	head := indent + "forge.InventoryList {path = " + strconv.Quote(l.Path)
+	tail := ""
+	if l.Max != mldiscover.DefaultInventoryListMax {
+		tail = ", max = " + strconv.Itoa(l.Max)
+	}
+	if len(l.Lists) > 0 {
+		tail += ", lists = ["
+	} else {
+		tail += "}"
+	}
+	var out []string
+	if len(l.Fields) > 0 {
+		out = kclStrings(head+", fields = ", l.Fields, tail, indent+"    ")
+	} else {
+		out = []string{head + tail}
+	}
+	if len(l.Lists) == 0 {
+		return out
+	}
+	for _, n := range l.Lists {
+		out = append(out, inventoryList(n, indent+"    ")...)
+	}
+	return append(out, indent+"]}")
+}
+
+// kclStrings renders a list of strings after prefix and before suffix,
+// wrapped at inventoryWidth, each further line starting with pad ("" lines
+// them up under the first element).
+func kclStrings(prefix string, items []string, suffix, pad string) []string {
+	const inventoryWidth = 120
+	if pad == "" {
+		pad = strings.Repeat(" ", len(prefix)+1)
+	}
+	var out []string
+	line := prefix + "["
+	for i, it := range items {
+		tok := strconv.Quote(it)
+		if i < len(items)-1 {
+			tok += ","
+		} else {
+			tok += "]" + suffix
+		}
+		switch {
+		case i == 0:
+			line += tok
+		case len(line)+1+len(tok) > inventoryWidth:
+			out = append(out, line)
+			line = pad + tok
+		default:
+			line += " " + tok
+		}
+	}
+	return append(out, line)
 }
 
 func (p *proposer) renderObserved(date string) {
@@ -409,6 +603,12 @@ func (p *proposer) pick(kinds []string, vendor string) (mldiscover.Component, bo
 // component renders a found component: forge.Adopt for theirs, forge.Install
 // again for forge's own (so re-running discover keeps it).
 func (p *proposer) component(c mldiscover.Component, scrape bool) []string {
+	p.declareInventory(c.Kind, "")
+	if _, ok := addOnScrape(c.Kind, nil); ok {
+		// An add-on's own metrics (KubeRay's operator) are scraped wherever
+		// it is written; an exporter's only in its accelerator's slot.
+		scrape = true
+	}
 	if c.Owner == mldiscover.OwnerForge {
 		if chart, ok := ChartFor(c.Kind); ok {
 			if c.ChartVersion != "" && c.ChartVersion != chart.Version {
@@ -423,7 +623,7 @@ func (p *proposer) component(c mldiscover.Component, scrape bool) []string {
 			if t, ok := installScrape(chart, ns); ok && scrape {
 				p.telemetry = append(p.telemetry, telemetryEntry{lines: p.scrape(c.Kind, ns, t)})
 			}
-			return p.install(p.forCluster(chart), ns, p.fullValues(c.Kind), nil)
+			return p.install(p.forCluster(chart), ns, p.fullValues(c.Kind), forgeOwnedReason, nil)
 		}
 	}
 	return p.adopt(c, scrape)
@@ -451,7 +651,9 @@ func (p *proposer) adopt(c mldiscover.Component, scrape bool) []string {
 	if note != "" {
 		fields = append(fields, [2]string{"note", strconv.Quote(note)})
 	}
-	if scrape && len(c.Selector) > 0 && c.MetricsPort != 0 {
+	if t, ok := addOnScrape(c.Kind, c.Selector); ok && scrape {
+		p.telemetry = append(p.telemetry, telemetryEntry{lines: p.scrape(c.Kind, c.Namespace, t)})
+	} else if scrape && len(c.Selector) > 0 && c.MetricsPort != 0 {
 		allow, verified := metricAllow[c.Kind], !unverifiedAllow[c.Kind]
 		t := scrapeTarget{selector: c.Selector, port: c.MetricsPort, allow: allow, verified: verified}
 		if c.Config != nil && c.Config.DeterminedBy != mldiscover.DeterminedByPresence && len(c.Config.Fields) > 0 {
@@ -468,11 +670,13 @@ func (p *proposer) adopt(c mldiscover.Component, scrape bool) []string {
 }
 
 // scrapeTarget is what a component's scrape needs: its pods, its metrics
-// port, and the names kept (source says where discovery read them).
+// port, and the names kept (source says where discovery read them), or
+// pattern, an allow pattern written as is.
 type scrapeTarget struct {
 	selector map[string]string
 	port     int32
 	allow    []string
+	pattern  string
 	verified bool
 	source   string
 }
@@ -480,6 +684,9 @@ type scrapeTarget struct {
 // installScrape is the scrape of a forge.Install of chart in namespace,
 // when forge knows the chart's metrics endpoint.
 func installScrape(chart Chart, namespace string) (scrapeTarget, bool) {
+	if t, ok := addOnScrape(chart.Kind, nil); ok {
+		return t, true
+	}
 	if chart.Kind != mldiscover.KindDCGMExporter {
 		return scrapeTarget{}, false
 	}
@@ -492,6 +699,20 @@ func installScrape(chart Chart, namespace string) (scrapeTarget, bool) {
 		port:     mldiscover.DefaultMetricsPort(mldiscover.KindDCGMExporter),
 		allow:    allow, verified: true,
 	}, true
+}
+
+// addOnScrape is the scrape of an add-on's own metrics endpoint, from its
+// tested chart (mldiscover.TestedMetrics: KubeRay's operator): the pods
+// by selector, a found workload's own, else the tested chart's.
+func addOnScrape(kind string, selector map[string]string) (scrapeTarget, bool) {
+	t, ok := mldiscover.TestedChartFor(kind)
+	if !ok || t.Metrics == nil {
+		return scrapeTarget{}, false
+	}
+	if len(selector) == 0 {
+		selector = t.Metrics.Selector
+	}
+	return scrapeTarget{selector: selector, port: t.Metrics.Port, pattern: t.Metrics.Allow, verified: true}, true
 }
 
 // scrape renders the forge.Telemetry that scrapes a component: platform
@@ -511,17 +732,20 @@ func (p *proposer) scrape(kind, namespace string, t scrapeTarget) []string {
 	if len(t.allow) > 0 && !t.verified {
 		out = append(out, "    "+unverifiedAllowComment)
 	}
-	return append(out, "    metrics = ["+metricsScrape(t.port, t.allow)+"]", "}")
+	return append(out, "    metrics = ["+metricsScrape(t.port, t.allow, t.pattern)+"]", "}")
 }
 
 // unverifiedAllowComment heads an allow list taken from docs, not a node.
 const unverifiedAllowComment = "# Metric names from the exporter's docs, unverified: check its /metrics."
 
 // metricsScrape is a forge.MetricsScrape of port keeping the names in
-// allow (MetricsScrape.allow is one anchored RE2 alternation).
-func metricsScrape(port int32, allow []string) string {
+// allow (MetricsScrape.allow is one anchored RE2 alternation), or the
+// metrics pattern matches.
+func metricsScrape(port int32, allow []string, pattern string) string {
 	s := "forge.MetricsScrape {port = " + strconv.Itoa(int(port))
-	if len(allow) > 0 {
+	if pattern != "" {
+		s += ", allow = " + strconv.Quote(pattern)
+	} else if len(allow) > 0 {
 		quoted := make([]string, len(allow))
 		for i, m := range allow {
 			quoted[i] = regexp.QuoteMeta(m)
@@ -576,18 +800,43 @@ func (p *proposer) trainerSubchart(c mldiscover.Component) bool {
 	return false
 }
 
+// forgeOwnedReason is the reason written on the Install of an adopt-only
+// kind forge already installed: the proposal cannot know the one it was
+// installed with, so it says so for the owner to restate.
+const forgeOwnedReason = "forge installed it on this cluster (found running with forge's labels); restate here why forge, not its owner, runs it"
+
+// suggestionReason is the reason an adopt-only kind's suggested Install
+// carries: the finding that suggests it.
+func suggestionReason(s suggestion) string {
+	if s.kind == mldiscover.KindKubeRay {
+		return "Ray objects exist on this cluster and no KubeRay operator reconciles them (finding ray-operator-missing)"
+	}
+	return "suggested by " + strings.Join(s.findingIDs, ", ")
+}
+
 // install renders a forge.Install of a pinned chart. full writes the
 // chart values forge installs with; a found forge-owned component that a
 // reconfigure finding says lacks them is written without until the
 // finding's diff applies. A tested chart's values are its KCL source,
-// written as is. notes are comment lines written after the kind.
-func (p *proposer) install(chart Chart, namespace string, full bool, notes []string) []string {
+// written as is. reason is written for an adopt-only kind, whose Install
+// the KCL refuses without one. notes are comment lines written after the
+// kind.
+func (p *proposer) install(chart Chart, namespace string, full bool, reason string, notes []string) []string {
 	out := []string{"forge.Install {", "    kind = " + strconv.Quote(chart.Kind)}
+	if adoptOnly[chart.Kind] {
+		out = append(out,
+			"    # "+chart.Kind+" is adopt-only by policy: the KCL refuses this Install without a reason.",
+			"    reason = "+strconv.Quote(reason))
+	}
 	if chart.Delivery == DeliveryBootstrap {
 		out = append(out, fmt.Sprintf("    # It ships CRDs, so it is a bootstrap chart: apply it with `forge env deploy <env> --target %s`.", chart.Name))
 	}
 	if chart.Note != "" {
-		for _, l := range wrap("forge's tested chart (skill deploy/training): "+chart.Note+".", 96) {
+		skill := "deploy/training"
+		if chart.Kind == mldiscover.KindKubeRay {
+			skill = "deploy/ray"
+		}
+		for _, l := range wrap("forge's tested chart (skill "+skill+"): "+chart.Note+".", 96) {
 			out = append(out, "    # "+l)
 		}
 	}
@@ -730,13 +979,18 @@ func (p *proposer) emitSuggestion(indent int, s suggestion, prefix string) {
 		}
 		p.telemetry = append(p.telemetry, e)
 	}
+	if on {
+		p.declareInventory(s.kind, "")
+	} else {
+		p.declareInventory(s.kind, what)
+	}
 	var notes []string
 	if s.kind == mldiscover.KindKueue && p.suggests(mldiscover.KindKubeflowTrainer) {
 		// deploy/training: Trainer first, so Kueue's TrainJob integration
 		// finds the CRD when it starts.
 		notes = append(notes, "Apply it after `--target kubeflow-trainer`, so Kueue finds the TrainJob CRD when it starts.")
 	}
-	ls := p.install(p.forCluster(chart), ns, true, notes)
+	ls := p.install(p.forCluster(chart), ns, true, suggestionReason(s), notes)
 	ls[0] = prefix + ls[0]
 	p.lines(indent, !on, ls)
 }

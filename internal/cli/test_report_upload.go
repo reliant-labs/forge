@@ -92,6 +92,7 @@ func applyTestUpload(ctx context.Context, errOut io.Writer, rep *testreport.Repo
 		return err
 	}
 	want, why := testUploadWanted(flag, tests.Upload, testUploadInCI())
+	verb := in.verbName()
 	switch {
 	case want:
 		in.project = hostedProjectName()
@@ -100,20 +101,24 @@ func applyTestUpload(ctx context.Context, errOut io.Writer, rep *testreport.Repo
 		}
 		in.flakePolicy = testFlakePolicyWire(tests.Flakes)
 		in.goModule = testGoModule(in.root)
+		if in.event == testEventMain {
+			in.defaultBranch = testDefaultBranch(ctx, in.root)
+		}
 		up := uploadTestReport(ctx, in)
+		up.Event = in.event
 		rep.Upload = &up.Upload
 		// One warning per omitted part: the run is recorded, but not
 		// all of it, and a reader of the control plane cannot tell.
 		for _, o := range up.omitted() {
-			fmt.Fprintf(errOut, "forge test report: warning: lane %s of run %s was uploaded without its %s: %s\n", o.Lane, o.Run, o.Part, o.Reason)
+			fmt.Fprintf(errOut, "%s: warning: lane %s of run %s was uploaded without its %s: %s\n", verb, o.Lane, o.Run, o.Part, o.Reason)
 		}
-		fmt.Fprintln(errOut, testUploadNote(up))
-		testUploadAnnotate(errOut, up)
+		fmt.Fprintln(errOut, testUploadNoteAs(verb, up))
+		testUploadAnnotate(errOut, verb, up)
 	case why != "":
-		up := &testUpload{Upload: testreport.Upload{Status: testUploadSkipped, Error: why}}
+		up := &testUpload{Upload: testreport.Upload{Status: testUploadSkipped, Error: why, Event: in.event}}
 		rep.Upload = &up.Upload
-		fmt.Fprintln(errOut, testUploadNote(up))
-		testUploadAnnotate(errOut, up)
+		fmt.Fprintln(errOut, testUploadNoteAs(verb, up))
+		testUploadAnnotate(errOut, verb, up)
 	default:
 		return nil
 	}
@@ -195,6 +200,19 @@ type testUploadInput struct {
 	goModule    string
 	runs        []*testlocal.Run
 	a           *testlocal.Assembly
+	// event marks every lane run (test_event.go); "" marks none.
+	// defaultBranch is the branch a main run without one is recorded on.
+	event, defaultBranch string
+	// verb prefixes the upload's stderr lines; "" is forge test report.
+	verb string
+}
+
+// verbName is the command the upload's lines name.
+func (in testUploadInput) verbName() string {
+	if in.verb == "" {
+		return "forge test report"
+	}
+	return in.verb
 }
 
 // uploadTestReport records each lane run of in.runs on the control plane and
@@ -427,6 +445,7 @@ func testUploadRequest(ctx context.Context, in testUploadInput, r *testlocal.Run
 			req.CI.RunURL = r.CI.RunURL
 		}
 	}
+	applyTestEvent(req, in.event, in.defaultBranch)
 	if req.ForgeVersion == "" {
 		req.ForgeVersion = buildinfo.Version()
 	}
@@ -574,7 +593,15 @@ func projectTestControlPlane(ctx context.Context) (*cloud.Declaration, error) {
 	if err != nil {
 		return nil, err
 	}
-	envs, err := ListEnvs(filepath.Dir(cfgPath))
+	return projectControlPlane(ctx, filepath.Dir(cfgPath), "test runs")
+}
+
+// projectControlPlane is the control plane the project at projectDir (the
+// directory holding its forge.yaml) records `what` on, per project: the one
+// its envs declare, else Reliant cloud. It reads that project's envs whatever
+// directory forge runs from.
+func projectControlPlane(ctx context.Context, projectDir, what string) (*cloud.Declaration, error) {
+	envs, err := ListEnvs(projectDir)
 	if err != nil {
 		return nil, err
 	}
@@ -584,7 +611,7 @@ func projectTestControlPlane(ctx context.Context) (*cloud.Declaration, error) {
 		skipped []string
 	)
 	for _, env := range envs {
-		t, err := resolveObsTarget(ctx, env)
+		t, err := resolveObsTargetIn(ctx, projectDir, env)
 		if err != nil {
 			skipped = append(skipped, env)
 			continue
@@ -610,15 +637,25 @@ func projectTestControlPlane(ctx context.Context) (*cloud.Declaration, error) {
 		for i, d := range found {
 			names[i] = d.Endpoint
 		}
-		return nil, fmt.Errorf("this project's envs declare %d control planes (%s), and test runs are recorded per project on one", len(found), strings.Join(names, ", "))
+		return nil, fmt.Errorf("this project's envs declare %d control planes (%s), and %s are recorded per project on one", len(found), strings.Join(names, ", "), what)
 	case len(skipped) > 0:
 		return nil, fmt.Errorf("no env that rendered declares a control plane, and %s did not render: one of those may declare it", strings.Join(skipped, ", "))
 	}
 	return &cloud.Declaration{Endpoint: cloud.DefaultEndpoint}, nil
 }
 
-// testUploadNote is the one stderr line an upload prints.
-func testUploadNote(up *testUpload) string {
+// testUploadNote is the one stderr line `forge test report`'s upload prints.
+// Scripts read it (control-plane's scripts/pr/upload-tests.sh matches
+// "forge test report: upload(ed| skipped:| failed:| partial:)"), so its words
+// up to the colon stay as they are.
+func testUploadNote(up *testUpload) string { return testUploadNoteAs("forge test report", up) }
+
+// testUploadNoteAs is the upload's stderr line, as verb prints it.
+func testUploadNoteAs(verb string, up *testUpload) string {
+	as := ""
+	if up.Event != "" {
+		as = " as " + up.Event
+	}
 	if up.Status == testUploadOK {
 		n := 0
 		for _, r := range up.Runs {
@@ -626,13 +663,13 @@ func testUploadNote(up *testUpload) string {
 				n++
 			}
 		}
-		line := fmt.Sprintf("forge test report: uploaded %d lane run(s)", n)
+		line := fmt.Sprintf("%s: uploaded %d lane run(s)%s", verb, n, as)
 		if up.URL != "" {
 			line += ": " + up.URL
 		}
 		return line
 	}
-	return fmt.Sprintf("forge test report: upload %s: %s; the report stays in .forge/tests/", up.Status, up.Error)
+	return fmt.Sprintf("%s: upload %s: %s; the report stays in .forge/tests/", verb, up.Status, up.Error)
 }
 
 // testUploadAnnotate repeats a wanted upload that did not fully happen as a
@@ -641,7 +678,7 @@ func testUploadNote(up *testUpload) string {
 // `permissions: id-token: write` looks green otherwise). It goes to errOut,
 // beside the note, because stdout may be the --json document; the runner
 // reads workflow commands on both. It never changes the exit code.
-func testUploadAnnotate(errOut io.Writer, up *testUpload) {
+func testUploadAnnotate(errOut io.Writer, verb string, up *testUpload) {
 	if up.Status == testUploadOK || !testUploadInGitHubActions() {
 		return
 	}
@@ -649,7 +686,7 @@ func testUploadAnnotate(errOut io.Writer, up *testUpload) {
 	if up.Status == testUploadPartial {
 		title = "Test results only partly uploaded"
 	}
-	fmt.Fprintln(errOut, githubWarning(title, testUploadNote(up)))
+	fmt.Fprintln(errOut, githubWarning(title, testUploadNoteAs(verb, up)))
 }
 
 // githubWarning is a GitHub Actions `::warning` workflow command, its title

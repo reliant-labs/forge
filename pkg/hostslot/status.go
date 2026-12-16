@@ -28,6 +28,13 @@ type Report struct {
 	CPU      float64
 	CPUKnown bool
 	Held     []Holder
+	// Load is the class's load ceiling (load.go), LoadAvg the machine's
+	// 1-minute load average now (LoadKnown false without /proc/loadavg)
+	// over OnlineCPUs. Held lists the waiters it holds back too.
+	Load       LoadCeiling
+	LoadAvg    float64
+	LoadKnown  bool
+	OnlineCPUs int
 }
 
 // Status reads a class's state. It takes no slot: each slot file is probed
@@ -69,6 +76,9 @@ func Status(class string, opt Options) (Report, error) {
 	}
 	rep.Pressure = PressureFor(class, opt)
 	rep.CPU, rep.CPUKnown = readCPUPressure()
+	rep.Load = LoadCeilingFor(class, opt)
+	rep.LoadAvg, rep.LoadKnown = readLoadAvg()
+	rep.OnlineCPUs = onlineCPUs()
 	for _, w := range (queue{dir: filepath.Join(dir, pressureQueueDir)}).live("") {
 		w.Lane = LaneBulk
 		rep.Held = append(rep.Held, w)

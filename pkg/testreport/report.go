@@ -130,6 +130,10 @@ type Upload struct {
 	// with its reason; nil when none was. A pointer so Upload stays
 	// comparable.
 	Omitted *[]UploadOmission `json:"omitted,omitempty"`
+	// Event is the mark the runs were uploaded with (`--event` of `forge
+	// test report`, `--tests-event` of `forge ci gate`): main, release, pr
+	// or local; empty when none was given.
+	Event string `json:"event,omitempty"`
 }
 
 // UploadOmission is one document a recorded lane run was uploaded without.

@@ -136,9 +136,10 @@ Hooks:
   name and means the same. Neither is about the clone's merge driver for
   generated files: generate leaves git config alone and says once when the
   clone has no usable driver ('forge merge-driver install' wires it), unless
-  forge.yaml says git: {merge_driver: auto}, or says nothing in a clone that
-  already has forge's driver: then it keeps the driver pointed at the pinned
-  forge ('manual' stops that). FORGE_NO_MERGE_DRIVER=1 silences both.
+  forge.yaml says git: {merge_driver: auto}: then it keeps the driver pointed
+  at the pinned forge. When it says nothing, a driver the clone already has is
+  rewired only if it cannot run ('manual' stops that).
+  FORGE_NO_MERGE_DRIVER=1 silences both.
 
 Scoped:
   --scope <dir> (repeatable) refreshes only the derived contract files of
@@ -610,6 +611,25 @@ func resetChecksumRunState(flags pipelineFlags) {
 	}
 }
 
+// snapshotAndOpenGenerateCache fingerprints the work tree before any step can
+// write and opens the generate cache against that fingerprint. A run that may
+// consult or record the cache prefetches the git listings, so the cache's own
+// fingerprint starts beside the snapshot's.
+func snapshotAndOpenGenerateCache(absPath string, flags pipelineFlags) (*workTreeSnapshot, *generateCacheRun) {
+	var preRun *workTreeSnapshot
+	var cache *generateCacheRun
+	snapshotAndOpen := func() {
+		preRun = snapshotWorkTree(absPath)
+		cache = openGenerateCache(absPath, flags, preRun, generateCacheSystem())
+	}
+	if mode := generateCacheModeFor(flags); mode.consult || mode.record {
+		withGitListingsPrefetched(absPath, snapshotAndOpen)
+	} else {
+		snapshotAndOpen()
+	}
+	return preRun, cache
+}
+
 // runGeneratePipelineFlags is the canonical entrypoint. Both the
 // shorter runGeneratePipeline (force) and runGeneratePipelineOpts
 // (+ skipValidate) call through here. New flags land on pipelineFlags.
@@ -635,6 +655,12 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 	// no-op when no such command is running.
 	_, _ = protofmt.Settle(context.Background(), ctx.AbsPath)
 
+	// Temp files an interrupted run left are not part of the tree: drop them
+	// before it is fingerprinted, and again when the run ends
+	// (generate_stale_temps.go).
+	sweepStaleAtomicTemps(os.Stdout, ctx.AbsPath)
+	defer sweepStaleAtomicTemps(os.Stdout, ctx.AbsPath)
+
 	// Fingerprint the tree BEFORE any step can write. Three claims are
 	// checked against it rather than asserted from the journal alone: a
 	// failed run's "your tree is back to its pre-run state", a successful
@@ -647,17 +673,7 @@ func runGeneratePipelineFlags(projectDir string, flags pipelineFlags) error {
 	// running the pipeline again can only reproduce them. A run that may use
 	// the cache fingerprints the tree right after the snapshot, so the
 	// fingerprint's own git listings start beside the snapshot's.
-	var preRun *workTreeSnapshot
-	var cache *generateCacheRun
-	snapshotAndOpen := func() {
-		preRun = snapshotWorkTree(ctx.AbsPath)
-		cache = openGenerateCache(ctx.AbsPath, flags, preRun, generateCacheSystem())
-	}
-	if mode := generateCacheModeFor(flags); mode.consult || mode.record {
-		withGitListingsPrefetched(ctx.AbsPath, snapshotAndOpen)
-	} else {
-		snapshotAndOpen()
-	}
+	preRun, cache := snapshotAndOpenGenerateCache(ctx.AbsPath, flags)
 	if cache.skip(os.Stdout) {
 		return nil
 	}
@@ -844,8 +860,8 @@ func reportKeptBuildFailure(w io.Writer, failures ...error) {
 // hintKeepOnBuildFailure follows the rollback of a run whose compile check
 // failed with the flag that keeps the output instead. A migration that
 // ports hand-written code after generating (connect-go v2) fails exactly
-// here, and the rollback undoes the output it needs; the flag is how to
-// keep it. Only the failures the flag keeps get the hint — a compile
+// here, as does a handler written ahead of the deps method it calls, and
+// the rollback undoes the output they need; the flag is how to keep it. Only the failures the flag keeps get the hint — a compile
 // failure, a root tidy that cannot resolve an import (tidy trips over the
 // same not-yet-ported import first), and a post generate hook that ran and
 // failed (a hook that compiles part of the tree fails first): no other
@@ -861,8 +877,9 @@ func hintKeepOnBuildFailure(w io.Writer, stepErr error) {
 	if !errors.As(stepErr, &ve) && !(errors.As(stepErr, &he) && he.Phase == "post") && !errors.As(stepErr, &te) {
 		return
 	}
-	fmt.Fprintf(w, "   Not expected to compile yet (a migration that ports hand-written code after generating, "+
-		"such as connect-go v2)? `%s generate --keep-on-build-failure` keeps the generated files and reports "+
+	fmt.Fprintf(w, "   Not expected to compile yet (hand-written code written ahead of what it calls, such as a handler "+
+		"calling a deps method its interface does not declare yet, or a migration that ports hand-written code after "+
+		"generating, such as connect-go v2)? `%s generate --keep-on-build-failure` keeps the generated files and reports "+
 		"these errors instead of rolling back.\n", Name())
 }
 
@@ -1768,7 +1785,7 @@ func goBuildValidateFailure(projectDir, errOutput string, runErr error) *validat
 	}
 	fix := goBuildValidateFixHint(errOutput, func(rel string) goSourceOrigin {
 		return goSourceOriginOf(filepath.Join(projectDir, rel))
-	})
+	}, findUndeclaredMethods(projectDir, errOutput))
 	return &validateBuildError{
 		Output: errOutput,
 		err: cliutil.WrapUserErr("forge generate (validate generated code)",
@@ -2026,13 +2043,16 @@ func contractDerivedSource(file string) string {
 //     (compose.go) may hold a line forge injected. Guessing a remedy from
 //     the message ("ensure all referenced types are imported") is what
 //     this replaced: it was wrong for the usual case, a hand-written file
-//     calling something this generate did not emit.
+//     calling something this generate did not emit. Except when that
+//     hand-written error calls a method its own package's interface does
+//     not declare: undeclared (findUndeclaredMethods) names the interface
+//     file to add it in (a forge:deps deps.go), not the caller.
 //
 //  4. No coordinate at all — generic "ensure imports / re-run generate".
 //
 // Extracted from runGoBuildValidate so unit tests can pin the hint
 // selection without spinning up a tmpdir project + a real go build.
-func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSourceOrigin) string {
+func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSourceOrigin, undeclared []undeclaredMethod) string {
 	if errOutput == "" {
 		return "ensure all referenced types are imported and re-run 'forge generate'"
 	}
@@ -2081,6 +2101,11 @@ func goBuildValidateFixHint(errOutput string, originOf func(rel string) goSource
 				"was derived from (the component's Deps and constructor, or internal/app/providers.go) and re-run " +
 				"'forge generate'; if those are correct, this is a forge bug worth reporting. If the line is your " +
 				"own, fix it in place"
+		}
+		// A call to a method the package's own interface lacks is fixed
+		// in the interface's file, not at the call (generate_undeclared_methods.go).
+		if len(undeclared) > 0 && undeclaredMethodErr.MatchString(errs[0]) {
+			return undeclaredMethodsHint(undeclared)
 		}
 		return file + " is hand-written, not generated: fix the compiler error quoted above in it, " +
 			"then re-run 'forge generate'"

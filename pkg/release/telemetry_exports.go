@@ -52,6 +52,20 @@ const (
 // ([BundleReader.CheckTelemetryExports]).
 const CapabilityForwardsTelemetryExports = "forwards-telemetry-exports"
 
+// CapabilityReportsTelemetryExportStatus is advertised beside the bundle
+// features by a control plane that serves DeployService/GetTelemetryExportStatus
+// (the health of each of an env's hosted telemetry exports over the last day)
+// and DeployService/CheckTelemetryExportCredentials (whether each export's
+// credential holds a readable value in the env's secret store, judged as the
+// export tier would read it).
+//
+// It is independent of [CapabilityForwardsTelemetryExports]: a control plane
+// may report status while forwarding is down, which is exactly when the
+// status matters. A control plane that does not advertise it forwards (or not)
+// without being able to say how each export is doing, and forge says so
+// rather than guess.
+const CapabilityReportsTelemetryExportStatus = "reports-telemetry-export-status"
+
 // The export kinds (kcl/schema.k TelemetryExport.kind).
 const (
 	TelemetryExportOTLP    = "otlp"

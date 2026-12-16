@@ -49,7 +49,38 @@ const SkewOverrideEnv = "FORGE_ALLOW_VERSION_SKEW"
 // no, off, in any case) now reads as unset; every other non-empty value still
 // turns it on, as it always has (v1: `=yes` or `=true` keep working).
 func SkewOverridden() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(SkewOverrideEnv))) {
+	return envOn(SkewOverrideEnv)
+}
+
+// ImportSkewOverrideEnv lets a KCL render import a forge project
+// ([forge_projects] in kcl.mod) whose forge.yaml pins another forge than the
+// importing project's, and nothing else: the pinned forge still runs.
+//
+// The import-skew refusal used to offer SkewOverrideEnv, which ALSO means
+// "run THIS forge, not the pin" — so setting it to get past the import check
+// stopped `reliant forge` handing the command to the pinned forge, and an
+// older embedded forge rewrote the project (reliant report 44de130b: ~96
+// generated runbooks deleted, a render rejecting current KCL). This knob
+// relaxes only the check it is offered for. SkewOverrideEnv still lifts the
+// import check too, as it always has (v1).
+const ImportSkewOverrideEnv = "FORGE_ALLOW_IMPORT_SKEW"
+
+// ImportSkewOverride returns the environment variable that lets a skewed
+// forge-project import render (ImportSkewOverrideEnv, else SkewOverrideEnv),
+// or "" when neither is set.
+func ImportSkewOverride() string {
+	for _, name := range []string{ImportSkewOverrideEnv, SkewOverrideEnv} {
+		if envOn(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// envOn reads an override switch: unset or an explicit off (0, false, no,
+// off, in any case) is off, every other value on.
+func envOn(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
 	case "", "0", "false", "no", "off":
 		return false
 	}

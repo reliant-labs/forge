@@ -23,11 +23,16 @@ package cli
 //     conflict where the sides overlap — and says why, rather than apply a
 //     mismatched forge's rules.
 //
-// And every writing forge command run by the pinned forge (re)points the
-// driver at the pin, so the first `forge generate` after a pin bump repairs a
-// stale driver. A forge that is NOT the project's pin never rewrites the
-// driver, and a copy of the pin at another path keeps the copy already
-// registered rather than taking the driver over.
+// Where forge wires the driver (`forge merge-driver install`, and every
+// writing command under forge.yaml's `git: {merge_driver: auto}`), the pinned
+// forge (re)points the driver at the pin and registers itself, so the first
+// `forge generate` after a pin bump repairs a stale driver. A forge that is
+// NOT the project's pin never rewrites the driver, and a copy of the pin at
+// another path keeps the copy already registered rather than taking the
+// driver over. With git.merge_driver unset, a writing command registers
+// nothing in a clone whose driver works: the pinned forge puts a copy of
+// itself in the durable-copy directory instead (primePinnedDriverCopy), where
+// installedForge finds it, so the hand-off below still needs no install.
 
 import (
 	"bytes"

@@ -2870,6 +2870,12 @@ func gateObservabilityDashboardsEnabled(ctx *pipelineContext) bool {
 	return ctx.Cfg != nil && ctx.Cfg.Features.ObservabilityEnabled() && ctx.Cfg.Features.CodegenEnabled()
 }
 
+// gateRunbooksEnabled is gateObservabilityDashboardsEnabled plus
+// features.runbooks: the step that writes the default runbook pages.
+func gateRunbooksEnabled(ctx *pipelineContext) bool {
+	return gateObservabilityDashboardsEnabled(ctx) && ctx.Cfg.Features.RunbooksEnabled()
+}
+
 // gateObservabilityDashboards adds the other half: there is nothing to draw
 // without a Connect service.
 func gateObservabilityDashboards(ctx *pipelineContext) bool {
@@ -2936,6 +2942,9 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 			return err
 		}
 		fmt.Printf("  ✅ Generated %d observability file(s) under deploy/observability/\n", len(written))
+		if !ctx.Cfg.Features.RunbooksEnabled() {
+			return retireRunbookPages(os.Stdout, os.Stderr, ctx.AbsPath)
+		}
 		// The default runbook pages come from the same input, so a page
 		// never names an alert, service or dashboard the files above lack.
 		var dashboards []string
@@ -2961,6 +2970,23 @@ func stepObservabilityDashboards(ctx *pipelineContext) error {
 		}
 		return nil
 	}())
+}
+
+// retireRunbookPages is the runbook half of the step with features.runbooks
+// off: no page and no README is written, and the pristine *_gen.md pages an
+// earlier run wrote are removed. A hand-edited one is kept and named.
+func retireRunbookPages(out, errOut io.Writer, projectDir string) error {
+	removed, edited, err := runbookgen.Retire(projectDir)
+	if err != nil {
+		return fmt.Errorf("retire runbook pages: %w", err)
+	}
+	if len(removed) > 0 {
+		fmt.Fprintf(out, "  ✅ features.runbooks is off: removed %d generated runbook page(s) under %s/\n", len(removed), runbook.Dir)
+	}
+	for _, rel := range edited {
+		fmt.Fprintf(errOut, "  ⚠️  features.runbooks is off, but %s was hand-edited, so forge left it: delete it, or copy it to the same name without _gen to keep it as your own page\n", rel)
+	}
+	return nil
 }
 
 // hostedStaticFrontends are the frontends some environment binds to Reliant

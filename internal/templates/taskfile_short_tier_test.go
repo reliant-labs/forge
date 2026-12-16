@@ -166,13 +166,18 @@ func TestTaskfileTemplatesShipShortTier(t *testing.T) {
 			}
 
 			// The full lane keeps the CI flags; the two tiers must not collapse.
+			// It replays Go's test cache too (no -count=1): declared inputs,
+			// testkit.Uncached and ci.test.uncached keep a replay sound.
 			full, ok := tasks["test"]
 			if !ok {
 				t.Fatalf("%s renders no `test` task", tmpl)
 			}
 			fullCmds, _ := goTestCmds(full)
-			if len(fullCmds) != 1 || !strings.Contains(fullCmds[0], "-count=1") || !strings.Contains(fullCmds[0], "GOTESTRACE") {
-				t.Errorf("`task test` should keep -count=1 and the GOTESTRACE race default as the full lane, got %q", fullCmds)
+			if len(fullCmds) != 1 || strings.Contains(fullCmds[0], "-short") || !strings.Contains(fullCmds[0], "GOTESTRACE") {
+				t.Errorf("`task test` should run without -short and with the GOTESTRACE race default as the full lane, got %q", fullCmds)
+			}
+			if strings.Contains(fullCmds[0], "-count=1") {
+				t.Errorf("`task test` disables Go's test cache with -count=1: %q", fullCmds[0])
 			}
 		})
 	}

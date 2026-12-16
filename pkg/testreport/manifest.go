@@ -137,10 +137,15 @@ type LaneManifest struct {
 	Command    []string  `json:"command"`
 	StartedAt  time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at"`
-	// ExitCode is the command's exit status, exactly what capture exited
-	// with: 128+n for a command killed by signal n, 127 for a command that
-	// was not found, 126 for one that could not start.
+	// ExitCode is the command's exit status, what capture exited with
+	// unless Quarantined forgave it: 128+n for a command killed by signal n,
+	// 127 for a command that was not found, 126 for one that could not
+	// start.
 	ExitCode int `json:"exit_code"`
+	// Quarantined lists the quarantined tests whose failures capture
+	// forgave: the command failed, every failure was one of theirs, and
+	// capture exited 0. ExitCode and the results keep the failures.
+	Quarantined []LaneQuarantined `json:"quarantined,omitempty"`
 	// Error says why the command did not run, when it did not.
 	Error   string      `json:"error,omitempty"`
 	Format  LaneFormat  `json:"format"`
@@ -156,6 +161,19 @@ type LaneManifest struct {
 	// Warnings are capture-side failures (a full disk, an unwritable lane
 	// directory). None of them changed ExitCode.
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// LaneQuarantined is one quarantined top-level test a lane's capture forgave.
+type LaneQuarantined struct {
+	Test TestID `json:"test"`
+	// Owner is who deletes or fixes the test; "" when the entry names none.
+	Owner string `json:"owner,omitempty"`
+	Issue string `json:"issue,omitempty"`
+	// Path is the quarantine entry's file, relative to the project root.
+	Path      string     `json:"path,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Overdue says ExpiresAt had passed. An overdue entry is still forgiven.
+	Overdue bool `json:"overdue,omitempty"`
 }
 
 // StreamStats counts the lines of a captured stream.

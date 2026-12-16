@@ -3098,7 +3098,9 @@ benefits:
       Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut
       inside `forge env deploy`) does it, fetching the vulnerability database
       once per machine when it has none (`--no-vuln-db-pull` or
-      `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list
+      `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans
+      the uploaded SBOMs downloads nothing, and its deploy prints the control
+      plane's verdict after the rollout. Read it back with `forge vuln list
       <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or
       npm/pnpm/yarn dependency to its fix and runs your gate over the result.
     why: >-

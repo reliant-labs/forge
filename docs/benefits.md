@@ -2306,7 +2306,7 @@ Every release forge cuts records a CycloneDX SBOM of each artifact's shipped byt
 
 _Recorded · Forge, on any infrastructure_
 
-**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out). Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
+**Use:** Nothing to set up: `forge env build <env> --release v1.0.0` (or the cut inside `forge env deploy`) does it, fetching the vulnerability database once per machine when it has none (`--no-vuln-db-pull` or `FORGE_VULN_DB_PULL=never` opts out); an env whose control plane scans the uploaded SBOMs downloads nothing, and its deploy prints the control plane's verdict after the rollout. Read it back with `forge vuln list <env>`. `forge vuln patch <env> --verify` bumps each vulnerable Go or npm/pnpm/yarn dependency to its fix and runs your gate over the result.
 
 **Why:** forge installs syft and grype as pinned release binaries whose sha256 is compiled into forge. An artifact it could not describe is recorded `unavailable` with the reason, and a static site's SBOM is its lockfile (it can overstate the bundle). A promotion is refused by default (`vuln-gate-self-hosted`, warn first); `mode = "audit"` records and refuses nothing. `--no-sbom` and `provenance_sbom = off` turn the SBOM off.
 

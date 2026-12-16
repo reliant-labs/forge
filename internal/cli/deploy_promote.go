@@ -415,6 +415,15 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 			return err
 		}
 	}
+	// The control plane's scan of the release: waited for before a write
+	// its enforced vuln_gate would refuse while the scan is queued, and its
+	// verdict read after the rollout (vuln_hosted_deploy.go).
+	var vulnRead *deployVulnRead
+	if !opts.DryRun && opts.Follow != nil {
+		vulnGate := envVulnGate(ctx, projectDir, env, ledger)
+		awaitScanBeforePromote(ctx, progressWriter(opts.JSON), ledger, env, version, vulnGate, opts.OverrideVulnGate, defaultHostedScanTiming)
+		vulnRead = newDeployVulnRead(ctx, ledger, env, version, vulnGate, defaultHostedScanTiming)
+	}
 	if !opts.DryRun {
 		writeErr = applyPromotePlan(ctx, ledger.Bindings, &plan, promoteWrite{
 			By:    promoteActor(opts.Actor),
@@ -445,6 +454,12 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		}
 		if writeErr == nil && opts.Follow != nil {
 			writeErr = followRecordedPromotion(ctx, env, projectDir, &plan, ledger, opts)
+		}
+		if writeErr == nil && vulnRead != nil {
+			if plan.Vulnerabilities == nil {
+				plan.Vulnerabilities = &promotePlanVulns{Features: []string{}}
+			}
+			plan.Vulnerabilities.Scan = vulnRead.verdict(ctx, opts.Follow.NoWait)
 		}
 	}
 	// A refused write still renders: the plan is what the write WOULD have

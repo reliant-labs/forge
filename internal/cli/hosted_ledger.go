@@ -841,6 +841,10 @@ type hostedStore struct {
 	// vulnCaps is GetCapabilities.vulnerability_features, asked once per
 	// process (hosted_vuln.go); nil until asked.
 	vulnCaps *hostedVulnFeatures
+	// scanPending is release version → the artifacts the control plane was
+	// still scanning when this process stopped waiting for them before a
+	// promote (vuln_hosted_deploy.go), under mu.
+	scanPending map[string]string
 	// sboms opens the machine ledger a cut's SBOM bytes are read from to
 	// upload them (hosted_vuln.go). Nil uploads none.
 	sboms func() (sbomLedger, error)
@@ -1135,6 +1139,7 @@ func (s *hostedStore) Append(ctx context.Context, p release.Promotion, guard app
 	if err := s.client.Call(ctx, procPromote, req, &resp); err != nil {
 		if refused := s.refusalFromWire(p.Env, err); refused != nil {
 			s.explainSBOMMissing(ctx, p.Release, refused)
+			s.explainScanPending(p.Env, p.Release, refused)
 			return release.Promotion{}, refused
 		}
 		return release.Promotion{}, err

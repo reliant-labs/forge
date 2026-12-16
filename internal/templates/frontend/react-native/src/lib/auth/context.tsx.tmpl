@@ -26,6 +26,7 @@ import { Platform } from "react-native";
 import { queryClient } from "../query-client";
 import { apiBaseUrl } from "../connect";
 import { EventBusContext } from "../use-event";
+import { openAuthSession } from "./browser";
 import { fetchSessionIdentity, signInWithHandoff, signOutOfBroker } from "./handoff";
 import { newPkce, newState } from "./pkce";
 import { chooseRedirect } from "./redirect";
@@ -120,7 +121,7 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
       apiUrl: apiBaseUrl,
       redirectUri,
       fetch,
-      openAuthSession: (url, redirect) => WebBrowser.openAuthSessionAsync(url, redirect),
+      openAuthSession,
       newPkce,
       newState,
     });

@@ -3,7 +3,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +49,87 @@ func TestE2EMobileConsumerConformance(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A project born with no frontend and no service that scaffolds an Expo app
+// grows the login broker; its dev env must then RUN the api that hosts it. The
+// test brings the stack up with `forge env up dev` and starts a handoff against
+// the live broker, which an env that binds no `_api` answers 404 (or never
+// answers at all).
+func TestE2EMobileOnlyEnvUpServesTheLoginBroker(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("host-process dev stack is unix-only here")
+	}
+	requireTool(t, "go")
+	bin := buildforgeBinary(t)
+	r := newMobileConsumerRunner(t)
+	dir := t.TempDir()
+	r.run(t, dir, bin, "project", "new", "mobileonly", "--mod", "example.com/mobileonly", "--envs", "dev", "--skip-tools")
+	project := filepath.Join(dir, "mobileonly")
+	addCorpusForgePkgReplace(t, project)
+	r.run(t, project, "go", "work", "edit", "-dropuse", findRepoRoot(t))
+	r.run(t, project, bin, "scaffold", "frontend", "mobile", "--kind", "mobile", "--no-generate")
+	r.run(t, project, bin, "generate")
+
+	dev := readFileE2E(t, filepath.Join(project, "deploy", "kcl", "dev", "main.k"))
+	if !strings.Contains(dev, "_on_host(_api)") {
+		t.Fatalf("scaffolding the mobile frontend grew the broker but left the dev env without the api that hosts it:\n%s", dev)
+	}
+
+	t.Cleanup(func() {
+		if out, _, err := r.runExit(t, project, bin, "env", "down", "dev"); err != nil {
+			t.Errorf("cleanup own dev stack: %v\n%s", err, out)
+		}
+	})
+	r.run(t, project, bin, "env", "up", "dev", "--background", "--no-seed", "--no-install", "--target", "api")
+
+	var status struct {
+		Runtime struct {
+			Services []struct {
+				Name string `json:"name"`
+				Port int    `json:"port"`
+			} `json:"services"`
+		} `json:"runtime"`
+	}
+	statusOut := r.run(t, project, bin, "env", "status", "dev", "--json")
+	if err := json.Unmarshal([]byte(statusOut[strings.Index(statusOut, "{"):]), &status); err != nil {
+		t.Fatalf("env status --json: %v\n%s", err, statusOut)
+	}
+	apiPort := 0
+	for _, svc := range status.Runtime.Services {
+		if svc.Name == "api" {
+			apiPort = svc.Port
+		}
+	}
+	if apiPort == 0 {
+		t.Fatalf("forge env up dev ran no api:\n%s", statusOut)
+	}
+
+	sum := sha256.Sum256([]byte("verifier"))
+	body, _ := json.Marshal(map[string]string{
+		"code_challenge":        base64.RawURLEncoding.EncodeToString(sum[:]),
+		"code_challenge_method": "S256",
+		"redirect_uri":          "com.mobileonly.mobile:/auth/handoff/callback",
+		"state":                 "state-1",
+	})
+	base := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
+	client := &http.Client{Timeout: 5 * time.Second}
+	var last string
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		resp, err := client.Post(base+"/auth/handoff/start", "application/json", bytes.NewReader(body))
+		if err != nil {
+			last = err.Error()
+			continue
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		last = fmt.Sprintf("%d %s", resp.StatusCode, raw)
+		if resp.StatusCode == http.StatusOK && strings.Contains(string(raw), "authorize_url") {
+			return
+		}
+	}
+	t.Fatalf("the dev api on :%d did not start a handoff: %s", apiPort, last)
 }
 
 const mobileConsumerProto = `syntax = "proto3";

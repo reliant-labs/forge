@@ -23,9 +23,9 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
-// ReasonSourceNotEvaluated: the requests would prove the release good, but
-// fail_on explicitly names a finding the telemetry source cannot judge; see
-// [SourceHolds].
+// ReasonSourceNotEvaluated is the reason when the requests would prove the
+// release good, but fail_on explicitly names a finding the telemetry source
+// cannot judge; see [SourceHolds].
 const ReasonSourceNotEvaluated = "source_not_evaluated"
 
 // sourceGated marks a not_evaluated entry of a finding fail_on names

@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -23,6 +22,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/reliant-labs/forge/internal/atomicfile"
 )
 
 // Image is the Prometheus the tests run, pinned by digest.
@@ -212,7 +213,7 @@ func Start(t *testing.T, seed *Seed) string {
 
 	dir := t.TempDir()
 	om := filepath.Join(dir, "seed.om")
-	if err := os.WriteFile(om, []byte(seed.OpenMetrics()), 0o644); err != nil {
+	if err := atomicfile.WriteFile(om, []byte(seed.OpenMetrics()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	run := func(args ...string) {

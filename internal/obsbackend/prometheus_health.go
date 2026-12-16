@@ -286,7 +286,7 @@ func (p Prometheus) services(ctx context.Context, out *HealthResult, families []
 		case errors.Is(err, promread.ErrTooManySeries):
 			// Too many endpoints to judge one by one: the service-level
 			// figures are judged instead, for both windows alike.
-			whole, err = false, nil
+			whole = false
 		case err != nil:
 			return nil, nil, nil, err
 		}

@@ -10,7 +10,7 @@
 # measure or the lanes' profiles are incomplete.
 #
 # WHAT IS MEASURED. The union of main's full-mode lanes, each recorded as
-# <runs-dir>/<run>/<lane>/cover.out: `*-race` (scripts/ci-test-full-shard.sh,
+# <runs-dir>/<run>/<lane>/cover.out: `*-full` (scripts/ci-test-full-shard.sh,
 # the unit and internal/cli shards) and `integration*` (ci.yml's
 # -tags=integration steps). Every lane measures the
 # packages it tests with their own tests (no -coverpkg), so the total is what
@@ -47,7 +47,7 @@ if ! [[ "$floor" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
 fi
 
 # COMPLETE OR NOTHING. COVERAGE_LANES names every full lane the run must
-# have recorded and how many profiles each (`unit-race:2 cli-race:3
+# have recorded and how many profiles each (`unit-full:2 cli-full:4
 # integration:1 ...`; ci.yml's coverage-floor step sets it, and
 # internal/ciguard derives it from ci.yml's matrices and integration steps).
 # A total over some lanes is not the total: a missing low-coverage shard would
@@ -56,7 +56,7 @@ fi
 # full lane the list does not name fails as unmeasured (exit 2), before any
 # arithmetic.
 if [[ -z "${COVERAGE_LANES:-}" ]]; then
-  echo "::error::COVERAGE_LANES is not set: name every full lane and its profile count (e.g. 'unit-race:2 cli-race:3 integration:1')"
+  echo "::error::COVERAGE_LANES is not set: name every full lane and its profile count (e.g. 'unit-full:2 cli-full:4 integration:1')"
   exit 2
 fi
 declare -A want=() have=()
@@ -78,7 +78,7 @@ while IFS= read -r p; do
   fi
   have[$lane]=$((${have[$lane]:-0} + 1))
   profiles+=("$p")
-done < <(find "$runs" -name cover.out -type f 2>/dev/null | awk -F/ '$(NF-1) ~ /-race$|^integration/' | sort)
+done < <(find "$runs" -name cover.out -type f 2>/dev/null | awk -F/ '$(NF-1) ~ /-full$|-race$|^integration/' | sort)
 for lane in "${!want[@]}"; do
   if ((${have[$lane]:-0} != ${want[$lane]})); then
     incomplete+=("$lane: ${have[$lane]:-0} profile(s), want ${want[$lane]}")

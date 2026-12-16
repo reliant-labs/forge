@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
-# Run one shard of main's full test lanes: -race, full mode (no -short).
+# Run one shard of main's full test lanes: full mode (no -short), -race only
+# with CI_TEST_RACE=1.
+#
+# -RACE IS NIGHTLY (lead, 2026-12-16, the owner's 80/20 test-diet order). In 30
+# days the race detector found two races on main, both in state that parallel
+# tests shared (#2668, #3161), and cost about 2x the CPU of every shard. The
+# main gate and ci.yml run the shards without it; nightly.yml's `race` job runs
+# them with CI_TEST_RACE=1, so the next race reddens a nightly within a day.
+#
+# NIGHTLY-ONLY TESTS. The tests .github/nightly-tests names are skipped (-skip)
+# unless CI_TEST_NIGHTLY=1, which only that nightly job sets; the file says
+# what belongs there.
 #
 #   scripts/ci-test-full-shard.sh unit I N   package shard I of N of the unit set
 #   scripts/ci-test-full-shard.sh cli I N    test shard I of N of internal/cli
@@ -13,7 +24,7 @@
 # HOW EACH LANE SPLITS.
 #   unit  by package (scripts/ci-test-packages.sh unit-shard), balanced on the
 #         recorded package times in .github/full-test-timings.json.
-#   cli   internal/cli is ONE package, so it splits by top-level test: the race
+#   cli   internal/cli is ONE package, so it splits by top-level test: the
 #         test binary lists its tests (`go test -list`, which builds the binary
 #         the run then reuses from the build cache), they are dealt round-robin
 #         in name order, and the shard runs its names with an anchored -run.
@@ -29,15 +40,17 @@
 #
 # RECORD. As scripts/ci-test-shard.sh does for the -short tier, the run goes
 # through `forge test capture` (this checkout's forge, scripts/ci-forge.sh)
-# into .forge/tests/runs/<run>/<lane>-race/: the -json stream as results.json
-# and the lane's coverage (-covermode=atomic, which -race needs anyway) as
+# into .forge/tests/runs/<run>/<lane>-full/ (<lane>-race/ under -race): the
+# -json stream as results.json and the lane's coverage (-covermode=atomic) as
 # cover.out. Capture execs the same command, prints the stream unchanged
-# (--render raw) and exits with its status. The lane names are unit-race and
-# cli-race; on main, ci.yml keeps the run as a test-runs-* artifact, and
+# (--render raw) and exits with its status. The lane names are unit-full and
+# cli-full (unit-race and cli-race nightly); on main, ci.yml keeps the run as a test-runs-* artifact, and
 # test-upload.yml sends it to the control plane (scripts/ci-test-upload.sh). FORGE_TESTS=off records nothing.
 set -euo pipefail
 
 json=${CI_TEST_JSON:-test-full.json}
+race=()
+[[ ${CI_TEST_RACE:-} != 1 ]] || race=(-race)
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 # Per test BINARY: a hang detector, as in the unsplit jobs.
 timeout=${CI_TEST_TIMEOUT:-30m}
@@ -54,6 +67,7 @@ fi
 here=$(cd "$(dirname "$0")" && pwd)
 
 args=()
+nightly=$(grep -Ev '^[[:space:]]*(#|$)' "$here/../.github/nightly-tests" 2>/dev/null || true)
 case "$lane" in
   unit)
     pkgs=()
@@ -72,11 +86,21 @@ case "$lane" in
     pkg=$("$here/ci-test-packages.sh" cli)
     # -cover -covermode=atomic: the run below is a cover build, and listing
     # with the same build flags is what lets it reuse this binary.
-    listed=$("$here/ci-go-test.sh" -race -cover -covermode=atomic -list '.*' "$pkg") || {
+    # CI_TEST_BUILD_LOCK (a file): concurrent shards on one machine (the
+    # main gate's four) take it in turn for this first build, so one compiles
+    # the test binary and the others link it from the build cache instead of
+    # each compiling it again (~210 CPU-s apiece).
+    lock=()
+    [[ -z ${CI_TEST_BUILD_LOCK:-} ]] || ! command -v flock >/dev/null || lock=(flock "$CI_TEST_BUILD_LOCK")
+    listed=$(${lock[@]+"${lock[@]}"} "$here/ci-go-test.sh" ${race[@]+"${race[@]}"} -cover -covermode=atomic -list '.*' "$pkg") || {
       printf '%s\n' "$listed"
       echo "::error::cannot list $pkg's tests (does it compile?)"
       exit 1
     }
+    if [[ -n $nightly ]] && gone=$(grep -vxFf <(printf '%s\n' "$listed") <<<"$nightly"); then
+      echo "::error::.github/nightly-tests names tests $pkg does not have: $(paste -sd ' ' <<<"$gone")"
+      exit 1
+    fi
     names=()
     while IFS= read -r t; do names+=("$t"); done < <(printf '%s\n' "$listed" | grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$' | sort | awk -v i="$i" -v n="$n" '(NR - 1) % n == i')
     if [[ ${#names[@]} -eq 0 ]]; then
@@ -107,19 +131,26 @@ esac
 # The run to record into, and its lane directory, which -coverprofile writes
 # into: made here, so a run recorded nowhere (FORGE_TESTS=off) still has a
 # place for the profile. Before the clock: building forge is setup.
-rec="$lane-race"
+rec="$lane-full"
+((${#race[@]} == 0)) || rec="$lane-race"
 run=$("$here/ci-forge.sh" test begin)
 mkdir -p "$run/$rec"
 # QUARANTINE, as in scripts/ci-test-shard.sh: skip what ci/quarantine/ names.
-skip=()
+skip_re=""
 if q=$("$here/ci-forge.sh" test quarantine skip-regex go) && [[ -n "$q" ]]; then
-  skip=(-skip "$q")
+  skip_re=$q
   echo "skipping quarantined tests: $q"
 fi
+if [[ ${CI_TEST_NIGHTLY:-} != 1 && -n $nightly ]]; then
+  skip_re="${skip_re:+$skip_re|}^($(paste -sd '|' <<<"$nightly"))\$"
+  echo "skipping nightly-only tests (.github/nightly-tests): $(paste -sd ' ' <<<"$nightly")"
+fi
+skip=()
+[[ -z $skip_re ]] || skip=(-skip "$skip_re")
 status=0
 started=$SECONDS
 "$here/ci-forge.sh" test capture --run "$run" --lane "$rec" --render raw -- \
-  "$here/ci-go-test.sh" -race -count=1 -json -covermode=atomic -coverprofile="$run/$rec/cover.out" -timeout "$timeout" ${skip[@]+"${skip[@]}"} "${args[@]}" >"$json" || status=$?
+  "$here/ci-go-test.sh" ${race[@]+"${race[@]}"} -count=1 -json -covermode=atomic -coverprofile="$run/$rec/cover.out" -timeout "$timeout" ${skip[@]+"${skip[@]}"} "${args[@]}" >"$json" || status=$?
 elapsed=$((SECONDS - started))
 echo "$lane shard $((i + 1))/$n: ${elapsed}s wall (compile, link and tests)"
 

@@ -1,0 +1,18 @@
+# internal/cli tests that only nightly.yml's race job runs (CI_TEST_NIGHTLY=1):
+# slow (16-330 s each), no real defect caught on main in 30 days, and each
+# public contract they touch is still covered per push by its cheapest test
+# (lead, 2026-12-16, owner's 80/20 order). scripts/ci-test-full-shard.sh skips
+# them elsewhere, and fails on a name internal/cli no longer has.
+TestEnvDeployRecordsAnEvidenceSnapshot
+TestHostedStaticBareImageRecordsExactlyTheRefItPushed
+TestCompositionHostedSPARecordNamesTheCandidateBuild
+TestHostedStaticSiteCLIEndToEnd
+TestHostedBuildFilesMapsAndTheReleaseRecordsThem
+TestClaimableDeployNeverClaimsToBeADryRun
+TestClaimableDeploy_ClaimRequiredAtPublishIsInTheOneDocument
+TestClaimableDeploy_FailedRolloutStillReadsAsPublished
+TestHostedSecretBeforeFirstDeploy
+TestCompositionCarriesAnUnselectedHostedSPA
+TestClaimableDeploy_ScanRefusalExits4WithItsEnvelope
+TestClaimableDeploy_AdoptsABareViteAppThenDeploys
+TestClaimableDeploy_PlatformClaimRequiredPrintsTheClaimLink

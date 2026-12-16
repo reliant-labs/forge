@@ -141,31 +141,42 @@ func TestMainRecordingJobsKeepTheirRunsForUpload(t *testing.T) {
 }
 
 // TestFullShardRecordsThroughCapture pins how scripts/ci-test-full-shard.sh
-// records main's -race lanes: through `forge test capture --lane
-// <lane>-race --render raw` into the run `forge test begin` names, the
-// lane's coverage as an atomic -coverprofile in the lane directory, and
-// through scripts/ci-go-test.sh. The cli lane lists its tests with the same
-// cover flags, so the run reuses the listed binary instead of a second race
-// compile of internal/cli.
+// records main's full lanes: through `forge test capture --lane
+// <lane>-full --render raw` (<lane>-race, with -race, under CI_TEST_RACE=1:
+// the nightly lane) into the run `forge test begin` names, the lane's
+// coverage as an atomic -coverprofile in the lane directory, and through
+// scripts/ci-go-test.sh. The cli lane lists its tests with the same build
+// flags, so the run reuses the listed binary instead of a second compile of
+// internal/cli. A test .github/nightly-tests names is skipped, except in the
+// nightly lane (CI_TEST_NIGHTLY=1).
 func TestFullShardRecordsThroughCapture(t *testing.T) {
 	testkit.Slow(t, "execs bash")
-	for _, lane := range []string{"unit", "cli"} {
-		t.Run(lane, func(t *testing.T) {
+	for _, tc := range []struct{ lane, race, rec, flag string }{
+		{"unit", "", "unit-full", ""},
+		{"cli", "", "cli-full", ""},
+		{"unit", "1", "unit-race", "-race "},
+		{"cli", "1", "cli-race", "-race "},
+	} {
+		lane := tc.lane
+		t.Run(tc.rec, func(t *testing.T) {
 			root := t.TempDir()
 			run := filepath.Join(root, "run")
-			if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
-				t.Fatal(err)
+			for _, dir := range []string{"scripts", ".github"} {
+				if err := os.Mkdir(filepath.Join(root, dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			for name, content := range map[string]string{
+				".github/nightly-tests":         "# slow\nTestSlowA\n\nTestSlowB\n",
 				"scripts/ci-test-full-shard.sh": readText(t, filepath.Join("..", "..", "scripts", "ci-test-full-shard.sh")),
 				"scripts/ci-go-test.sh":         readText(t, filepath.Join("..", "..", "scripts", "ci-go-test.sh")),
 				"scripts/ci-test-packages.sh":   "#!/usr/bin/env bash\necho fixture/package\n",
 				// The stub go records each call's arguments; a -list call
-				// lists one test, any other passes one.
+				// lists three tests, any other passes one.
 				"go": `#!/usr/bin/env bash
 echo "$*" >>"$(dirname "$0")/go-args"
 case " $* " in
-  *" -list "*) echo TestCheap; echo ok; exit 0 ;;
+  *" -list "*) echo TestCheap; echo TestSlowA; echo TestSlowB; echo ok; exit 0 ;;
 esac
 printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","Elapsed":0.01}' '{"Action":"pass","Package":"fixture/package","Elapsed":0.01}'
 `,
@@ -179,22 +190,28 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 			cmd.Dir = root
 			// Pin the wrapper mode rather than inheriting the outer CI lane.
 			cmd.Env = append(os.Environ(), "GO_TEST_VET=", "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"CI_TEST_JSON="+filepath.Join(root, "events.json"), "GITHUB_STEP_SUMMARY="+filepath.Join(root, "summary"),
+				"CI_TEST_RACE="+tc.race, "CI_TEST_NIGHTLY="+tc.race, "CI_TEST_JSON="+filepath.Join(root, "events.json"), "GITHUB_STEP_SUMMARY="+filepath.Join(root, "summary"),
 				installStubForge(t, root), "FORGE_LOG="+log, "STUB_RUN="+run)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("shard: %v\n%s", err, out)
 			}
-			rec := lane + "-race"
+			rec := tc.rec
 			calls := readText(t, log)
 			if !strings.Contains(calls, "test begin\n") || !strings.Contains(calls, "test capture --run "+run+" --lane "+rec+" --render raw -- "+filepath.Join(root, "scripts", "ci-go-test.sh")+" ") {
 				t.Errorf("the shard must begin a run and record lane %s through capture, got:\n%s", rec, calls)
 			}
 			args := readText(t, filepath.Join(root, "go-args"))
-			if want := "test -race -count=1 -json -covermode=atomic -coverprofile=" + filepath.Join(run, rec, "cover.out") + " "; !strings.Contains(args, want) {
+			if want := "test " + tc.flag + "-count=1 -json -covermode=atomic -coverprofile=" + filepath.Join(run, rec, "cover.out") + " "; !strings.Contains(args, want) {
 				t.Errorf("go test lacks %q:\n%s", want, args)
 			}
-			if lane == "cli" && !strings.Contains(args, "test -race -cover -covermode=atomic -list ") {
-				t.Errorf("the cli lane must list its tests with the run's cover flags, or the run compiles internal/cli's race binary twice:\n%s", args)
+			if lane == "cli" && !strings.Contains(args, "test "+tc.flag+"-cover -covermode=atomic -list ") {
+				t.Errorf("the cli lane must list its tests with the run's build flags, or the run compiles internal/cli's test binary twice:\n%s", args)
+			}
+			if skip := "-skip ^(TestSlowA|TestSlowB)$ "; strings.Contains(args, skip) != (tc.race == "") {
+				t.Errorf("nightly-only tests: want -skip %q only outside CI_TEST_NIGHTLY=1, got:\n%s", skip, args)
+			}
+			if tc.race == "" && strings.Contains(args, "-race") {
+				t.Errorf("-race outside CI_TEST_RACE=1 (it runs nightly):\n%s", args)
 			}
 			if fi, err := os.Stat(filepath.Join(run, rec)); err != nil || !fi.IsDir() {
 				t.Errorf("the lane directory -coverprofile writes into must exist before go test runs: %v", err)

@@ -83,7 +83,7 @@ func TestCoverageFloorJobJudgesMainsFullLanes(t *testing.T) {
 
 	// The lanes the floor must see: one -race profile per shard of each
 	// full-shard matrix (scripts/ci-test-full-shard.sh records lane
-	// <lane>-race), and one per integration step's --lane.
+	// <lane>-full), and one per integration step's --lane.
 	want := map[string]int{}
 	captureLane := regexp.MustCompile(`--lane (integration[A-Za-z0-9_-]*)`)
 	for _, j := range wf.Jobs {
@@ -99,7 +99,7 @@ func TestCoverageFloorJobJudgesMainsFullLanes(t *testing.T) {
 		if shards {
 			for _, e := range j.Strategy.Matrix.Include {
 				if f := strings.Fields(e["args"]); len(f) == 3 {
-					want[f[0]+"-race"]++
+					want[f[0]+"-full"]++
 				}
 			}
 		}

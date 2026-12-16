@@ -43,7 +43,7 @@ func TestGuardTestsRunInTheMergeTier(t *testing.T) {
 		ran = true
 		for _, banned := range []string{"-short", "-race"} {
 			if strings.Contains(code, banned) {
-				t.Errorf("%s runs %s (%q): the guard tests are full mode, and -race is main's", guardTestsScript, banned, code)
+				t.Errorf("%s runs %s (%q): the guard tests are full mode, and -race is the nightly lane's", guardTestsScript, banned, code)
 			}
 		}
 		if !strings.Contains(code, "-count=1") {

@@ -23,7 +23,7 @@ Rules that keep the tiers honest:
 - e2e tests that boot servers must allocate ports with `freePortE2E(t)` (`internal/cli/scaffold_e2e_test.go`) — never hard-code a port; the corpus runs in parallel.
 - e2e tests must keep all state inside their own `t.TempDir()` project; no `t.Setenv`/`t.Chdir` in parallel tests (Go panics on the combo).
 - **Flaky = delete immediately; rewrite as a new deterministic test if it's worth having** (owner, 2026-11-01: "a flaky test is a broken test, and is less useful than if we just deleted that test"). The flake gate keeps a NEW flaky test out (each added or edited test runs three times). An EXISTING test that fails intermittently is deleted, not root-caused — the test, or just its flaky assertion — in the same PR that finds it, with an issue labelled `flake:removed` holding the test body and the failure signature. A failure the host causes (inotify or fd budget, disk, a registry download) makes the test `t.Skip` with a message naming the missing resource, never fail. Never re-run Actions to green: the `Flake report` workflow on main reruns a failed run's tests once and files a `flake:suspected` issue for each that then passes, without turning anything red.
-- Never set a private `GOMODCACHE` either. A pull request's check runs the `-short` tier (no `-race`); main's gate runs the full non-short suite with `-race` after the merge. So tier 2 before committing is how a gated test of yours gets exercised before it merges.
+- Never set a private `GOMODCACHE` either. A pull request's check runs the `-short` tier (no `-race`); main's gate runs the full non-short suite after the merge, and `nightly.yml`'s `race` job runs it under `-race` once a day. So tier 2 before committing is how a gated test of yours gets exercised before it merges.
 
 See the comment block at the top of `internal/cli/fixture_corpus_e2e_test.go` for the same tiers from the e2e corpus's point of view.
 
@@ -134,7 +134,7 @@ slow job (a linter, a scanner, another OS) runs on main. Every GitHub job is ano
   pre-merge ritual for contributors (the `pr` workflow's check gates every PR): verify your
   change with `task test:short -- <your packages>`. `internal/ciguard` holds it to `ci.yml`.
 - **The full Linux suite: `task gate`, `task gate:lint`, `task gate:build`** (`scripts/gate.sh`): the unit and
-  `internal/cli` lanes under `-race` in `ci.yml`'s shards, each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
+  `internal/cli` lanes in `ci.yml`'s shards (no `-race`: it runs nightly), each a lane of its own (`unit-1`, `unit-2`, `cli-1`..`cli-4`,
   through `scripts/ci-test-full-shard.sh`), the guards, the e2e corpus and E2E Scaffold, then main's Lint job exactly
   (golangci-lint over the root and `pkg/`, `go vet`, `go vet -tags e2e`; `GATE_FORGE_LINT=1` adds `forge lint`), and
   the release build. What forge main's gate (control-plane's `main-gate` workflow, on our own runners) runs on every
@@ -182,9 +182,9 @@ reliant-labs/forge`; reliant #1923). Never review, label or merge as `reliant-01
 **The slow tier** (on our runners by control-plane's `main-gate` for every push to main; on Actions by
 `workflow_dispatch` on any branch, except **Windows**, which Actions runs on every push to main):
 
-- **Unit** — `ci.yml` Test: `go test -race -count=1` over `scripts/ci-test-packages.sh unit`
+- **Unit** — `ci.yml` Test: `go test -count=1` (`-race` only nightly) over `scripts/ci-test-packages.sh unit`
   (every package except `internal/cli` and the guards), full mode.
-- **internal/cli** — `ci.yml` Test (internal/cli): the package alone, `-race -count=1`. Its
+- **internal/cli** — `ci.yml` Test (internal/cli): the package alone, `-count=1`. Its
   subpackages stay in Unit.
 - **Lint** — golangci-lint over the whole root and the whole of `pkg/` (under
   `pkg/.golangci.yml`), `go vet ./...`, and `go vet -tags e2e` over the e2e-tagged packages.

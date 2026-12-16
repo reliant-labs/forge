@@ -279,6 +279,7 @@ func runObsIssue(ctx context.Context, d obsDeps, id, env string, o obsIssueOpts)
 	if res.Issue.ID != "" {
 		id = res.Issue.ID
 	}
+	labelClientIssue(&res.Issue, o.facts.ClientApps)
 	res.Issue.Culprit = displayCulprit(res.Issue.Culprit, res.LatestEvent)
 	doc := obsIssueDoc{Scope: obsScope(b.Info(), n), QueryMode: QueryModeStructured, Suspects: []obsSuspectDoc{}, Runbooks: []obsRunbookDoc{}, Statements: nil}
 	doc.Issue = issueRowDoc(res.Issue)

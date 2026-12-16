@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,7 +191,7 @@ token acts for nobody and is refused FailedPrecondition (exit 2); name a user id
 	o.register(cmd, 24*time.Hour, obsquery.DefaultIssueLimit)
 	f := cmd.Flags()
 	f.StringArrayVar(&o.statuses, "status", nil, "only issues in this state: "+strings.Join(obsbackend.IssueStatuses, ", ")+" (repeatable; default the open ones)")
-	f.StringVar(&o.platform, "platform", "", "server | browser")
+	f.StringVar(&o.platform, "platform", "", "server | browser | ios | android | react-native (a mobile platform lists the issues of the env's forge.ClientApps of it)")
 	f.StringVar(&o.source, "source", "", "list the issues of this issue source (issue.source) instead of errors, e.g. llm_bug_report")
 	f.StringVar(&o.sinceRelease, "since-release", "", "only issues first seen in this release version (hosted env)")
 	f.StringVar(&o.sinceDeploy, "since-deploy", "", "only issues first seen at or after this promotion id (hosted env)")
@@ -209,9 +210,9 @@ func (o obsIssuesOpts) validate() error {
 		}
 	}
 	switch o.platform {
-	case "", obsbackend.PlatformServer, obsbackend.PlatformBrowser:
+	case "", obsbackend.PlatformServer, obsbackend.PlatformBrowser, obsbackend.PlatformIOS, obsbackend.PlatformAndroid, obsbackend.PlatformReactNative:
 	default:
-		return obsbackend.Wrong("--platform %q is not a platform; use server or browser", o.platform)
+		return obsbackend.Wrong("--platform %q is not a platform; use server, browser, ios, android or react-native", o.platform)
 	}
 	if o.source != "" && !obsquery.ValidIssueSource(o.source) {
 		return obsbackend.Wrong("--source %q is not an issue source name (lowercase letters, digits, '_', '.', '-')", o.source)
@@ -281,14 +282,25 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 	if unassigned {
 		assignee = ""
 	}
-	res, err := r.ListIssues(ctx, obsbackend.ListIssuesRequest{
-		Narrow: n, Statuses: o.statuses, Platform: o.platform, Source: o.source, SinceRelease: o.sinceRelease, SincePromotion: o.sinceDeploy,
+	// A mobile platform is the env's apps of it, which both backends group
+	// with the server's issues (obs_client_apps.go).
+	platform, apps := o.platform, o.facts.ClientApps
+	if isClientPlatform(platform) {
+		if err := narrowToClientPlatform(&n, apps, env, platform); err != nil {
+			return fail(err)
+		}
+		platform = obsbackend.PlatformServer
+	}
+	res, err := listIssuesPastExcluded(ctx, r, obsbackend.ListIssuesRequest{
+		Narrow: n, Statuses: o.statuses, Platform: platform, ExcludeServices: excludedForPlatform(apps, o.platform),
+		Source: o.source, SinceRelease: o.sinceRelease, SincePromotion: o.sinceDeploy,
 		Sort: o.sort, Limit: o.out.Limit, PageToken: pageToken, IncidentWindow: o.incidentWindow,
 		Assignee: assignee, Unassigned: unassigned,
 	})
 	if err != nil {
 		return fail(err)
 	}
+	labelClientIssues(res.Issues, apps)
 	doc := obsIssuesDoc{Scope: obsScope(b.Info(), n), QueryMode: QueryModeStructured, Sort: o.sort, Issues: []obsIssueRowDoc{}}
 	if n.Explain {
 		doc.Statements = res.Statements
@@ -313,13 +325,33 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 	}
 	if len(res.Issues) == 0 {
 		fmt.Fprintln(d.Stdout, "no issues")
+		// A page emptied by an exclusion may still have issues after it.
+		if res.NextPageToken != "" {
+			fmt.Fprintf(d.Stdout, "\n(more: --page-token %s)\n", res.NextPageToken)
+		}
 		return nil
 	}
+	printIssuesTable(d.Stdout, shown, o.expandIncidents)
+	if doc.Collapsed > 0 {
+		fmt.Fprintf(d.Stdout, "\n(%d more issues of the same incidents are collapsed; --expand-incidents lists them)\n", doc.Collapsed)
+	}
+	if res.Truncated && res.NextPageToken == "" {
+		fmt.Fprintf(d.Stdout, "\n(more issues than --limit %d; raise it or narrow with --service)\n", o.out.Limit)
+	}
+	if res.NextPageToken != "" {
+		fmt.Fprintf(d.Stdout, "\n(more: --page-token %s)\n", res.NextPageToken)
+	}
+	printConsoleLink(d.Stdout, doc.Scope.Backend, obsConsole().View("errors", env))
+	return nil
+}
+
+// printIssuesTable writes obs issues' text table for the issues shown.
+func printIssuesTable(w io.Writer, shown []obsbackend.Issue, expandIncidents bool) {
 	header := []string{"ISSUE", "STATUS", "EVENTS", "AFFECTED", "LAST SEEN", "SERVICE", "TITLE"}
 	rows := make([][]string, len(shown))
 	for i, is := range shown {
 		title := is.Title
-		if is.RelatedCount > 0 && !o.expandIncidents {
+		if is.RelatedCount > 0 && !expandIncidents {
 			title += fmt.Sprintf("  (+%d related, incident %s)", is.RelatedCount, is.IncidentKey)
 		} else if is.IncidentKey != "" {
 			title += fmt.Sprintf("  (incident %s)", is.IncidentKey)
@@ -339,18 +371,7 @@ func runObsIssues(ctx context.Context, d obsDeps, env string, o obsIssuesOpts) e
 			rows[i] = slices.Insert(rows[i], 6, a)
 		}
 	}
-	obsout.Table(d.Stdout, header, rows, 70)
-	if doc.Collapsed > 0 {
-		fmt.Fprintf(d.Stdout, "\n(%d more issues of the same incidents are collapsed; --expand-incidents lists them)\n", doc.Collapsed)
-	}
-	if res.Truncated && res.NextPageToken == "" {
-		fmt.Fprintf(d.Stdout, "\n(more issues than --limit %d; raise it or narrow with --service)\n", o.out.Limit)
-	}
-	if res.NextPageToken != "" {
-		fmt.Fprintf(d.Stdout, "\n(more: --page-token %s)\n", res.NextPageToken)
-	}
-	printConsoleLink(d.Stdout, doc.Scope.Backend, obsConsole().View("errors", env))
-	return nil
+	obsout.Table(w, header, rows, 70)
 }
 
 func issuesSuggestions(env string, issues []obsbackend.Issue) []string {

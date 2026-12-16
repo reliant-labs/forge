@@ -446,7 +446,9 @@ case $mode in
     # job's !cancelled() steps do), at the release CI pin; go vet ./...; go
     # vet -tags e2e,ml_serving_e2e over the e2e-tagged packages. A
     # golangci-lint of another release finds other things, so it cannot
-    # judge: that is UNPROVEN (2). `forge lint` is not main's Lint job (forge
+    # judge: that is UNPROVEN (2). gofmt_clean is scripts/ci-gofmt.sh: every
+    # tracked .go file outside testdata is gofmt-clean (it was fmtguard's
+    # unit test, ~160s of a -race shard). `forge lint` is not main's Lint job (forge
     # main does not pass it today): GATE_FORGE_LINT=1 adds it as a lane.
     echo "forge gate (lint): $(git rev-parse --short HEAD), logs in $logs"
     provision
@@ -472,7 +474,8 @@ case $mode in
       go build -trimpath -buildvcs=true -ldflags "-X github.com/reliant-labs/forge/internal/buildinfo.DevForgeRoot=$PWD" -o "$logs/forge" ./cmd/forge &&
         "$logs/forge" lint --quiet --no-fix
     }
-    lanes=(golangci vet vet_e2e)
+    gofmt_clean() { scripts/ci-gofmt.sh; }
+    lanes=(golangci vet vet_e2e gofmt_clean)
     [[ ${GATE_FORGE_LINT:-} != 1 ]] || lanes+=(forge_lint)
     at_once=${#lanes[@]}
     size_lanes

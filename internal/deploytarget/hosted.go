@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"slices"
 	"sort"
@@ -484,6 +485,11 @@ type HostedEnvRef struct {
 	// every unit has moved: so an old control plane never converges a
 	// partially moved env.
 	HubConvergedUnits *[]string
+
+	// Warn is where an ensure that proceeds despite something it could not
+	// verify says so (a telemetry export credential it could not check).
+	// Nil is os.Stderr.
+	Warn io.Writer
 }
 
 // DeclaresShape reports whether this ref carries a declaration to record.
@@ -644,7 +650,8 @@ func EnsureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 // withhold, so every other declaration costs no call. An ENFORCING promotion
 // check it does not enforce would be withheld and so enforce nothing: that is
 // refused rather than let a declared refusal silently become an admission.
-func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declared release.Shape) (release.Shape, error) {
+func limitDeclaredShape(ctx context.Context, c HostedCaller, ref HostedEnvRef, declared release.Shape) (release.Shape, error) {
+	env := ref.Name
 	if !declared.HasOptionalParts() {
 		return declared, nil
 	}
@@ -666,6 +673,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declare
 	if err := reader.CheckScopedVulnExemptions(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
 	}
+	// A product-analytics ceiling sent to a control plane that does not
+	// enforce it would be stripped or ignored, and identifiers stored:
+	// refused, never stripped.
+	if err := reader.CheckAnalyticsPrivacy(declared); err != nil {
+		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
 	// Hosted telemetry exports sent to a control plane whose gateway does not
 	// forward them would forward nothing: refused, never stripped.
 	if err := reader.CheckTelemetryExports(declared); err != nil {
@@ -680,6 +693,12 @@ func limitDeclaredShape(ctx context.Context, c HostedCaller, env string, declare
 	// cannot read it would be stripped and ignored: refused, never stripped.
 	if err := reader.CheckReleaseURLs(declared); err != nil {
 		return release.Shape{}, fmt.Errorf("ensure environment %q: %w", env, err)
+	}
+	// Last, so every refusal that needs no read of the env's secrets comes
+	// first. An export whose credential holds no value forwards nothing
+	// from its first request: refused while nothing is written.
+	if err := checkHostedExportCredentials(ctx, c, ref, reader, declared); err != nil {
+		return release.Shape{}, err
 	}
 	return reader.LimitShape(declared), nil
 }
@@ -894,7 +913,7 @@ func ensureHostedEnvironment(ctx context.Context, c HostedCaller, ref HostedEnvR
 		// through Shape.Encode is what guarantees the server stores the
 		// same bytes `forge env shape` printed, rather than whatever
 		// Go's marshaller happened to emit for the struct.
-		declared, err := limitDeclaredShape(ctx, c, ref.Name, *ref.Shape)
+		declared, err := limitDeclaredShape(ctx, c, ref, *ref.Shape)
 		if err != nil {
 			return wireEnvironment{}, false, err
 		}
@@ -942,6 +961,10 @@ type DocumentObservability struct {
 	// GenAIContent is the document's genai_content; nil (or both switches
 	// off) declares no capture, which clears a stored declaration.
 	GenAIContent *release.ShapeGenAIContent
+	// Analytics is the document's product-analytics ceiling; nil declares
+	// none (identified), which clears a stored one. Send it only to a
+	// control plane that advertises release.CapabilityEnforcesAnalyticsPrivacy.
+	Analytics *release.ShapeAnalytics
 	// DeclaredBy is the declaring run's provenance: a claim, like
 	// HostedEnvRef.DeclaredBy.
 	DeclaredBy *release.Provenance
@@ -962,6 +985,13 @@ func (d DocumentObservability) wireFields() map[string]any {
 			content["redact"] = append([]string{}, c.Redact...)
 		}
 		policy["genai_content"] = content
+	}
+	if a := d.Analytics; a != nil {
+		analytics := map[string]any{"mode": a.Mode}
+		if len(a.Properties) > 0 {
+			analytics["properties"] = slices.Sorted(slices.Values(a.Properties))
+		}
+		policy["analytics"] = analytics
 	}
 	out := map[string]any{"observabilityPolicy": policy}
 	if d.DeclaredBy != nil {

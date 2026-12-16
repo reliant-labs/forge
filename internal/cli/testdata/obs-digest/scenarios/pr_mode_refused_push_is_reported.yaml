@@ -1,4 +1,4 @@
-description: With publish pr, a refused push (the branch moved since it was read, or a ruleset) opens no pull request and ends the run failed, naming the refusal.
+description: With publish pr, a refused push (a commit pushed to the health branch after the run fetched it, which git refuses as a non-fast-forward rather than overwrite, or a ruleset) opens no pull request and ends the run failed, naming the refusal.
 inputs:
   repository: acme/shop
   publish: pr
@@ -19,10 +19,10 @@ events:
   output: {exit_code: 0, stdout: '', stderr: ''}
 - node: health_branch
   output: {is_error: false, data: {exists: true, sha: '2222222222222222222222222222222222222222'}}
-- node: health_commits
-  output: {is_error: false, data: {status: diverged, ahead_by: 1, behind_by: 3, total_commits: 1, has_more: false, commits: [{sha: '2222222222222222222222222222222222222222', author: null, message: 'docs(health): prod is healthy'}]}}
+- node: health_base
+  output: {exit_code: 0, stdout: '', stderr: ''}
 - node: publish_health
-  output: {pushed: false, refused: true, lease_refused: true, refusal: 'the branch is at 4444444, not 2222222'}
+  output: {pushed: false, refused: true, non_fast_forward: true, refusal: 'the remote branch holds commits this checkout does not'}
 expect:
   outcome: failed
   completed: [not_filed]

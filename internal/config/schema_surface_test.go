@@ -70,12 +70,14 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 			// Every feature; orm also has //forge:no-orm. sign_in: read by
 			// `forge generate`'s internal/app step (login broker, Sessions)
 			// and `forge project new` (identity, broker fields, idp-steps).
+			// runbooks: read by `forge generate`'s observability step
+			// (internal/runbookgen: the docs/runbooks/ default pages).
 			name: "FeaturesConfig",
 			typ:  reflect.TypeFor[FeaturesConfig](),
 			want: []string{
 				"build", "ci", "codegen", "contracts", "deploy", "frontend",
 				"hot_reload", "ingress", "migrations", "observability", "operators", "orm",
-				"sign_in",
+				"runbooks", "sign_in",
 			},
 		},
 		{
@@ -119,9 +121,16 @@ func TestSchemaSurface_TopLevelKeys(t *testing.T) {
 			// env / path: every check's environment, read by
 			// cigate.GateEnv / GatePath. affected_ignore, affected_rules,
 			// affected_readers, affected_reach: read by cigate.ComputeAffected.
+			// shared_verdicts: read by `forge ci gate` (openGateCache).
 			name: "CIGateConfig",
 			typ:  reflect.TypeFor[CIGateConfig](),
-			want: []string{"affected_ignore", "affected_modules", "affected_reach", "affected_readers", "affected_rules", "env", "extra_checks", "path"},
+			want: []string{"affected_ignore", "affected_modules", "affected_reach", "affected_readers", "affected_rules", "env", "extra_checks", "path", "shared_verdicts"},
+		},
+		{
+			// Every key is read by `forge ci gate` (gateSharing).
+			name: "CIGateSharedVerdicts",
+			typ:  reflect.TypeFor[CIGateSharedVerdicts](),
+			want: []string{"publish", "ref", "remote"},
 		},
 		{
 			// Every key is read by cigate.ComputeAffected (paths, except,

@@ -132,11 +132,13 @@ func TestShardRecordsThroughCapture(t *testing.T) {
 		"shard.sh":                    body,
 		"scripts/ci-go-test.sh":       helper,
 		"scripts/ci-test-packages.sh": "#!/usr/bin/env bash\necho fixture/package\n",
-		// The stub go records its arguments and whether a FORGE_TEST_*
-		// variable reached it, then passes.
+		// The stub go records its arguments and whether a per-run
+		// FORGE_TEST_* variable reached it, then passes. FORGE_TEST_NONCE
+		// is meant to reach it (testkit.Uncached reads it), and the
+		// capture recording this test sets it in the inherited environment.
 		"go": `#!/usr/bin/env bash
 echo "$*" >"$(dirname "$0")/go-args"
-env | grep '^FORGE_TEST_' >"$(dirname "$0")/go-env"
+env | grep '^FORGE_TEST_' | grep -v '^FORGE_TEST_NONCE=' >"$(dirname "$0")/go-env"
 printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","Elapsed":0.01}' '{"Action":"pass","Package":"fixture/package","Elapsed":0.01}'
 `,
 	} {

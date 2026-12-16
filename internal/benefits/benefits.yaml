@@ -817,8 +817,8 @@ benefits:
     category: data
     title: Keep your migration tool
     claim: >-
-      A team on goose, atlas, flyway, dbmate, golang-migrate or its own command
-      keeps it and its migrations directory: forge runs that tool to build the
+      A team on goose, atlas, flyway, dbmate, golang-migrate, Prisma, Drizzle,
+      Alembic, Django, Rails, Knex, Sequelize or its own command keeps it and its migrations directory: forge runs that tool to build the
       schema it projects the ORM and seeds from, lints every SQL file it applies,
       and runs it from `forge db migrate up` — no protos, no conversion.
     availability: forge
@@ -1175,9 +1175,13 @@ benefits:
       the edit that broke it.
     availability: forge
     why: >-
-      `forge-slow-test-inputs` reads the declared inputs from source. Never set
-      a private `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop
-      runs: they defeat a cache that is correct for hermetic tests.
+      `forge-slow-test-inputs` reads the declared inputs from source, and in
+      the full tier `testkit.Inputs` / `testkit.DeclareInputs` open them so Go
+      keys the result on them; `testkit.Uncached` opts a test out, and
+      `forge-test-cache-unsound` names a test that execs a child with none of
+      them, so `task test` drops `-count=1` too. Never set a private
+      `GOCACHE`, and do not add `-count=1` or `-race` to inner-loop runs: they
+      defeat a cache that is correct for hermetic tests.
     evidence:
       - command: lint --slow-tests
       - library: pkg/testkit
@@ -2446,6 +2450,13 @@ benefits:
           `testkit.Slow` runs in the blocking `-short` tier, and a file its
           child process reads is invisible to Go's test cache, so a stale PASS
           replays after an edit
+      - id: forge-test-cache-unsound
+        lane: --slow-tests
+        bug_class: >-
+          A test that execs a child process (a toolchain, a script, a tool over
+          testdata) without `testkit.Inputs`, `testkit.DeclareInputs` or
+          `testkit.Uncached`: once the full tier drops `-count=1`, Go's test
+          cache replays its PASS after the files the child reads changed
       - id: forge-test-fixed-sleep
         lane: --test-waits
         bug_class: >-
@@ -2477,6 +2488,18 @@ benefits:
           dependence, leaked state, a timing assumption) merges and surfaces
           weeks later in someone else's change (`forge test flakes gate`;
           advisory until `lint.rules: {flake-check: error}`)
+      - id: quarantine-overdue
+        lane: ""
+        bug_class: >-
+          A flaky test quarantined and never deleted or fixed: its failures
+          stop failing the lane, so past its entry's expiry it is a test that
+          runs, fails and is ignored (warns, then gates; delete or fix the
+          test and remove its `ci/quarantine/` entry)
+      - id: quarantine-unowned
+        lane: ""
+        bug_class: >-
+          A quarantine entry that names nobody to delete or fix its test, so
+          nobody does (`forge test quarantine add --owner`)
       - id: forgeconv-handler-tests-use-tdd
         lane: --tests
         bug_class: >-
@@ -3867,7 +3890,7 @@ benefits:
       `import forge.platforms.fly`, then `wl.api | {runtime = fly.App {app =
       "acme-api"}}` in `deploy/kcl/<env>/main.k`; each preset is a
       forge.OnExternal, so every hook field can be set beside its own.
-    adopt: "`forge project new --in-place --kind any`, then set `runtime = fly.App {app = \"<app>\"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k"
+    adopt: '`forge project new --in-place --kind any`, then set `runtime = fly.App {app = "<app>"}` (or `supabase.Functions`, `testflight.Upload`) on the workload in deploy/kcl/<env>/main.k'
     estimate: "~30 min"
     evidence:
       - path: kcl/platforms
@@ -5966,15 +5989,17 @@ limits:
   - id: codegen-is-go
     title: Codegen is Go and TypeScript
     claim: >-
-      The typed API, ORM, handlers and tests forge generates are Go over Connect
-      RPC, with TypeScript clients; a backend in another language deploys from
-      its Dockerfile with environments, releases, hosting and OpenTelemetry
-      monitoring, but none of the generated code.
+      Only the generated code is Go: the typed API, ORM, handlers and tests
+      forge generates are Go over Connect RPC, with TypeScript clients. A
+      backend in any other language keeps its own code and still gets
+      environments, build-once releases, hosting, managed Postgres, secrets,
+      migration safety checks over its own SQL, OpenTelemetry monitoring,
+      issues, default alerts and a pass or fail verdict per deploy.
     instead: >-
       adopt the existing code as it is (monitoring, recorded deploys,
       forge-driven deploys of its Dockerfile: each step works in any language
       and can be the last, see `adopt`), and write new services beside it in
-      forge-native Go when the generated code is worth having.
+      forge-native Go only where the generated code is worth having.
     evidence:
       - skill: authoring
       - skill: adopt

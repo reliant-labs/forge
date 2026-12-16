@@ -121,6 +121,16 @@ linters:
         linters:
           - forbidigo
 
+      # testkit.Uncached reads FORGE_TEST_NONCE, and reading it is the whole
+      # mechanism: Go keys a package's cached test result on every variable
+      # its tests read, and `forge test capture` sets this one afresh per run,
+      # so the package re-runs while the rest replay. The same test-support
+      # reasoning as pgtest's; the test of it builds a child `go test`'s
+      # environment from this one's.
+      - path: ^testkit/inputs(_test)?\.go$
+        linters:
+          - forbidigo
+
       # FORGE_QUERY_CAPTURE_DIR switches on query-shape capture for
       # `forge db analyze` (docs/proposals/db-analyze.md, Phase 2). Its
       # consumer is a test run: `FORGE_QUERY_CAPTURE_DIR=… task test` fans out

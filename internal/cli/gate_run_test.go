@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,7 +149,14 @@ func TestGateRun_CommandNotFoundIsErrorNotFailed(t *testing.T) {
 	}
 }
 
+// A directory cannot be started: POSIX's exec says so (EACCES), and that is
+// 126. Windows' lookup reports a directory as not found instead, so there it
+// is 127; reclassifying that would change gate run's exit contract, so this
+// pins the POSIX case only.
 func TestGateRun_NotExecutableIs126(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX-only: Windows' exec lookup reports a directory as not found (127), not as not executable")
+	}
 	dir := t.TempDir()
 	res := runGateRunForTest(t, "sims", []string{dir}, gateRunOptions{}, "")
 	if got := exitcode.Of(res.err); got != 126 || res.gate.Status != release.GateStatusError {
@@ -171,6 +179,9 @@ func TestGateRun_TimeoutStopsTheCommandAndIsError(t *testing.T) {
 }
 
 func TestGateRun_KilledBySignalIsErrorWith128PlusSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX-only: Windows has no signals; a killed process exits with the code TerminateProcess gave it, which reads as that exit")
+	}
 	res := runGateRunForTest(t, "sims", helperArgv(t, "kill"), gateRunOptions{}, "")
 	if got := exitcode.Of(res.err); got != 137 {
 		t.Fatalf("exit code = %d (err %v), want 128+SIGKILL", got, res.err)
@@ -288,11 +299,13 @@ func TestGateRun_CobraPassesFlagsAfterDashDashToTheCommand(t *testing.T) {
 	}
 }
 
+// Past both bounds, and within Windows' 32767-character command line, so the
+// command still starts there.
 func TestGateRun_LongCommandLinesStayBounded(t *testing.T) {
-	argv := make([]string, 0, 200)
+	argv := make([]string, 0, gateRunMaxArgs+10)
 	argv = append(argv, os.Args[0], "-test.run=^TestGateRunHelperProcess$")
-	for i := 0; i < 200; i++ {
-		argv = append(argv, strings.Repeat("x", 1000))
+	for len(argv) < gateRunMaxArgs+10 {
+		argv = append(argv, strings.Repeat("x", gateRunMaxArgBytes+100))
 	}
 	t.Setenv(gateRunHelperEnv, "exit:0")
 	res := runGateRunForTest(t, "sims", argv, gateRunOptions{}, "")
@@ -305,6 +318,11 @@ func TestGateRun_LongCommandLinesStayBounded(t *testing.T) {
 	recorded, _ := res.gate.Details["command"].([]any)
 	if len(recorded) != gateRunMaxArgs || res.gate.Details["argv_truncated"] != true {
 		t.Errorf("details.command has %d args, argv_truncated=%v", len(recorded), res.gate.Details["argv_truncated"])
+	}
+	for _, arg := range recorded {
+		if s, _ := arg.(string); len(s) > gateRunMaxArgBytes+len("…") {
+			t.Errorf("a recorded argument is %d bytes; each must stay bounded", len(s))
+		}
 	}
 }
 

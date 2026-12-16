@@ -73,6 +73,9 @@ type featureRequirement struct {
 //   - ingress → deploy: gateIngressEnabled is literally
 //     DeployEnabled() && IngressEnabled() — ingress is a deploy-time
 //     Gateway API overlay.
+//   - runbooks → observability: stepObservabilityDashboards writes the
+//     runbook pages from the same input as the dashboards and alert
+//     catalog, and only runs with observability on.
 //
 // Operator components depend on features.operators — but that edge is
 // component-shape → feature, not feature → feature, so it lives in the
@@ -99,6 +102,9 @@ var featureDeps = map[FeatureName][]featureRequirement{
 	},
 	FeatureIngress: {
 		{Feature: FeatureDeploy, fix: "deploy derives from deploy/kcl existing; ingress is a deploy-time overlay"},
+	},
+	FeatureRunbooks: {
+		{Feature: FeatureObservability, fix: "observability derives from a server's sources; the runbook pages describe its alert catalog, so pin `runbooks: false` too or turn observability on"},
 	},
 }
 

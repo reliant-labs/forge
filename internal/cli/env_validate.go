@@ -70,7 +70,10 @@ admission rules, checked here. An env declared both ways is reported.
 
 No forge.yaml is needed: an observe-only repo (forge project new --kind
 observe) is found by its deploy/envs/. With no argument every declared env is
-checked; a path to a document checks that file.
+checked; a path to a document checks that file. A document in deploy/envs/ is
+checked exactly as its env is by name (an env also declared in KCL is
+refused); any other file, a draft, gets the same checks and refusals as a
+document of this project.
 
 Exit codes: 0 every env checked is valid; 1 at least one is not (each error
 names the file and the field); 2 there is no env to check.`,
@@ -124,7 +127,7 @@ func runEnvValidate(ctx context.Context, out io.Writer, projectDir string, args 
 	for _, t := range targets {
 		var v envValidation
 		if isEnvDocumentPath(t) {
-			v = validateEnvDocumentFile(projectDir, t)
+			v = validateEnvDocumentFile(ctx, projectDir, t)
 		} else {
 			v = validateEnv(ctx, projectDir, t)
 		}
@@ -195,8 +198,18 @@ func validateEnv(ctx context.Context, projectDir, env string) envValidation {
 
 // validateEnvDocumentFile checks a document named by path: the env is its
 // file name, as for one under deploy/envs/.
-func validateEnvDocumentFile(projectDir, path string) envValidation {
+//
+// A document in the project's deploy/envs/ IS that env's declaration, so it
+// is checked by name, through the one read every command makes of the env —
+// including its refusal of an env both a document and KCL declare, and of two
+// documents for one env. Any other file (a draft not yet moved into place)
+// declares nothing, so it gets the document's own checks and lowering, then
+// the render's post-parse refusals (finishRender) against this project.
+func validateEnvDocumentFile(ctx context.Context, projectDir, path string) envValidation {
 	env := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if isProjectEnvDocument(projectDir, path) {
+		return validateEnv(ctx, projectDir, env)
+	}
 	v := envValidation{Env: env, DeclaredBy: filepath.ToSlash(path)}
 	if rel, err := filepath.Rel(projectDir, absPath(path)); err == nil && !strings.HasPrefix(rel, "..") {
 		v.DeclaredBy = filepath.ToSlash(rel)
@@ -220,11 +233,33 @@ func validateEnvDocumentFile(projectDir, path string) envValidation {
 			entities, err = parseKCLEntities(b)
 		}
 	}
+	if err == nil {
+		err = finishRender(projectDir, env, entities)
+	}
 	if err != nil {
 		v.Errors = splitValidationErrors(err)
 		return v
 	}
 	return finishEnvValidation(v, env, entities)
+}
+
+// isProjectEnvDocument reports whether path is an env document in
+// projectDir's deploy/envs/: a file envdoc reads as an env's declaration.
+func isProjectEnvDocument(projectDir, path string) bool {
+	switch filepath.Ext(path) {
+	case ".yaml", ".yml", ".json":
+	default:
+		return false
+	}
+	dir := filepath.Dir(absPath(path))
+	envsDir := filepath.Join(projectDir, envdoc.Dir)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	if resolved, err := filepath.EvalSymlinks(envsDir); err == nil {
+		envsDir = resolved
+	}
+	return dir == envsDir
 }
 
 // finishEnvValidation adds the hosted admission check (what `env render`

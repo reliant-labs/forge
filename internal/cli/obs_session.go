@@ -24,7 +24,8 @@ var obsSessionSchema = obsout.Schema{
 		"query_mode",
 		"session", "session.id", "session.service", "session.version", "session.user_id", "session.entry_path",
 		"session.started", "session.ended", "session.duration_ms", "session.page_views", "session.interactions",
-		"session.errors", "session.has_replay",
+		"session.errors", "session.has_replay", "session.replay_playable", "session.replay_started", "session.replay_ended",
+		"session.replay_offset_ms", "session.replay_duration_ms",
 		"timeline", "timeline.time", "timeline.offset_ms", "timeline.kind", "timeline.name", "timeline.path", "timeline.method",
 		"timeline.status", "timeline.selector", "timeline.element", "timeline.error_type", "timeline.message",
 		"timeline.fingerprint", "timeline.issue_id", "timeline.trace_id", "timeline.span_id", "timeline.duration_ms",
@@ -244,7 +245,12 @@ func renderSession(w io.Writer, doc obsSessionDocument) {
 	}
 	fmt.Fprintf(w, "session %s  %s %s  %s\n", s.ID, s.Service, orDash(s.Version), who)
 	fmt.Fprintf(w, "  %s, %s: %d pages, %d interactions, %d errors", s.Started.UTC().Format(time.RFC3339), sessionLength(s.DurationMs), s.PageViews, s.Interactions, s.Errors)
-	if s.HasReplay {
+	switch {
+	case s.HasReplay && !s.ReplayPlayable:
+		fmt.Fprint(w, ", replay recorded but unplayable: no complete full snapshot of it arrived")
+	case s.HasReplay && s.ReplayDurationMs != nil:
+		fmt.Fprintf(w, ", %s of replay from %s (watch it in the console)", sessionLength(*s.ReplayDurationMs), offsetLabel(*s.ReplayOffsetMs))
+	case s.HasReplay:
 		fmt.Fprint(w, ", replay recorded (watch it in the console)")
 	}
 	fmt.Fprintln(w)

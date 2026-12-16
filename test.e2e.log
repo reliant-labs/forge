@@ -1,0 +1,126 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/e8151e7220f8-3925136/lanes/forge-gate.VH1GAo/e2e.log
+=== FAIL go TestE2EMLDiscoverAgainstFakeGPUs (e2e.log)
+--- FAIL: TestE2EMLDiscoverAgainstFakeGPUs (2.41s)
+    ml_discover_k3d_e2e_test.go:104: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2ERaySkillTemplateRunsAQueuedRayJob (e2e.log)
+--- FAIL: TestE2ERaySkillTemplateRunsAQueuedRayJob (0.21s)
+    ml_kuberay_k3d_e2e_test.go:43: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EKueueTestedValuesStartTheController (e2e.log)
+--- FAIL: TestE2EKueueTestedValuesStartTheController (0.19s)
+    ml_kueue_k3d_e2e_test.go:38: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2ERayMetricsSkillScrapesALiveRay (e2e.log)
+--- FAIL: TestE2ERayMetricsSkillScrapesALiveRay (0.22s)
+    ml_ray_metrics_k3d_e2e_test.go:58: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2ERayServeSkillTemplateServesAnAnswer (e2e.log)
+--- FAIL: TestE2ERayServeSkillTemplateServesAnAnswer (0.24s)
+    ml_rayservice_k3d_e2e_test.go:52: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EMLRemediationExecutorActChaos (e2e.log)
+--- FAIL: TestE2EMLRemediationExecutorActChaos (0.29s)
+    ml_remediation_act_k3d_e2e_test.go:39: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EMLRemediationExecutorRecommend (e2e.log)
+--- FAIL: TestE2EMLRemediationExecutorRecommend (0.26s)
+    ml_remediation_executor_k3d_e2e_test.go:407: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EMLRemediationPlanAgainstFakeGPUs (e2e.log)
+--- FAIL: TestE2EMLRemediationPlanAgainstFakeGPUs (0.21s)
+    ml_remediation_k3d_e2e_test.go:47: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2ENightlyMLRemediationKWOKScale (e2e.log)
+--- FAIL: TestE2ENightlyMLRemediationKWOKScale (0.19s)
+    ml_remediation_kwok_e2e_test.go:55: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EMLRemediationRewind (e2e.log)
+--- FAIL: TestE2EMLRemediationRewind (0.28s)
+    ml_remediation_rewind_k3d_e2e_test.go:41: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EMLRemediationExecutorRunTriggers (e2e.log)
+--- FAIL: TestE2EMLRemediationExecutorRunTriggers (0.29s)
+    ml_remediation_runs_k3d_e2e_test.go:34: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+=== FAIL go TestE2EMLSparesKueuePlaceholderIsPreempted (e2e.log)
+--- FAIL: TestE2EMLSparesKueuePlaceholderIsPreempted (0.19s)
+    ml_spares_k3d_e2e_test.go:57: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+### /home/workspace/.cache/main-gate/forge/logs/e8151e7220f8-3925136/lanes/forge-gate.VH1GAo/e2e.log: its last bytes
+--- FAIL: TestE2EMLDiscoverAgainstFakeGPUs (2.41s)
+    ml_discover_k3d_e2e_test.go:104: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2ERaySkillTemplateRunsAQueuedRayJob (0.21s)
+    ml_kuberay_k3d_e2e_test.go:43: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EKueueTestedValuesStartTheController (0.19s)
+    ml_kueue_k3d_e2e_test.go:38: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2ERayMetricsSkillScrapesALiveRay (0.22s)
+    ml_ray_metrics_k3d_e2e_test.go:58: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2ERayServeSkillTemplateServesAnAnswer (0.24s)
+    ml_rayservice_k3d_e2e_test.go:52: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EMLRemediationExecutorActChaos (0.29s)
+    ml_remediation_act_k3d_e2e_test.go:39: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EMLRemediationExecutorRecommend (0.26s)
+    ml_remediation_executor_k3d_e2e_test.go:407: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EMLRemediationPlanAgainstFakeGPUs (0.21s)
+    ml_remediation_k3d_e2e_test.go:47: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2ENightlyMLRemediationKWOKScale (0.19s)
+    ml_remediation_kwok_e2e_test.go:55: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EMLRemediationRewind (0.28s)
+    ml_remediation_rewind_k3d_e2e_test.go:41: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EMLRemediationExecutorRunTriggers (0.29s)
+    ml_remediation_runs_k3d_e2e_test.go:34: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+--- FAIL: TestE2EMLSparesKueuePlaceholderIsPreempted (0.19s)
+    ml_spares_k3d_e2e_test.go:57: an image the test needs did not pull: pull ghcr.io/k3d-io/k3d-proxy:5.9.0: docker pull ghcr.io/k3d-io/k3d-proxy:5.9.0: exit status 1: failed to prepare extraction snapshot "extract-887678053-Getm sha256:88af9f575d6a9fa7b5a16120f2a18f8113bbe9c8345586c40d360ba3042572a1": NotFound: lease does not exist: not found
+npmoverlay: packed @reliantlabs/forge-web-runtime@0.14.5 from /home/workspace/.cache/main-gate/forge/src/web-runtime (950907 bytes, 50.645s)
+  postgres: postgres serving on :39189 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :41223 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :41223 (pid 214606)
+  postgres: postgres serving on :39701 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :38001 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :38001 (pid 271592)
+  postgres: postgres serving on :46771 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :37111 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :37111 (pid 319300)
+  postgres: postgres serving on :46539 (host process, data .forge/hostinfra/postgres)
+  idp: zitadel v4.20.5 starting on :33419 (host process, data .forge/hostinfra/idp)
+  idp: listening on all interfaces, not only loopback (Zitadel has no listen-address setting)
+    loopback-only alternative: the scaffolded Compose idp service publishes on 127.0.0.1, but requires self-managed identity:
+      1. Run `forge env down dev` BEFORE editing the configuration to stop the host IdP.
+      2. In deploy/kcl/dev/main.k, remove the idp HostInfra entry from infra and add a workload with
+         runtime = forge.OnCompose {service = "idp", env = {"IDP_PORT": str(_idp_port)}} (not a deploy field).
+      3. Remove the env's identity declaration: ManagedIdentity/IdentityOnHost requires the host infra entry.
+         Compose does not register the app or publish identity outputs. Provision the app and any social providers yourself;
+         configure config.k's jwt_issuer (jwt_jwks_url if needed), audience, client/redirect settings and login broker for that issuer.
+         See `forge skill load auth/external-provider` before restarting with `forge env up dev`.
+  idp: ready on :33419 (pid 699969)
+2026/12/16 04:58:35 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=9a11222b-eea7-4a40-8aaf-c2b27ca44372 app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/16 04:58:39 INFO product.auth_signed_in event.name=product.auth_signed_in user.id=9a11222b-eea7-4a40-8aaf-c2b27ca44372 app.client=backend product.kind=credential product.method=password product.provider=forge
+2026/12/16 04:58:45 WARN the issuer returned no refresh token, so sessions end when their access token expires; request the offline_access scope (oidc_scopes) to keep people signed in
+  ♻️  aimed web-runtime peer pins for web at the installed layout and declaration files
+FAIL
+cli: kept fixture tree /tmp/forge-e2e-bin-1120945693
+cli: kept fixture tree /tmp/npmoverlay-584067529
+cli: kept fixture tree /tmp/forge-e2e-shared-project-2538845990
+cli: kept fixture tree /tmp/forge-e2e-shared-project-4002724602
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1003325784
+cli: kept fixture tree /tmp/forge-e2e-shared-project-1432976052
+cli: kept fixture tree /tmp/forge-runtime-fixture-3799911568
+FAIL	github.com/reliant-labs/forge/internal/cli	1726.479s
+FAIL
+

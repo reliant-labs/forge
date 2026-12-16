@@ -3167,7 +3167,15 @@ _render_observability = lambda b: Bundle -> any {
         # The mobile apps that report into the env (forge.ClientApp): rendered
         # only when declared, so an env without them renders as before.
         if _o.client_apps:
-            "client_apps": [{"name": a.name, "platform": a.platform, "app_id": a.app_id} for a in _o.client_apps]
+            "client_apps": [{
+                "name": a.name, "platform": a.platform, "app_id": a.app_id
+                "release_health": {
+                    "crash_free_sessions_min": a.release_health.crash_free_sessions_min
+                    "crash_free_users_min": a.release_health.crash_free_users_min
+                    "min_sessions": a.release_health.min_sessions
+                    "max_drop": a.release_health.max_drop
+                }
+            } for a in _o.client_apps]
         "signals": {
             "traces": _o.signals.traces
             "metrics": _o.signals.metrics

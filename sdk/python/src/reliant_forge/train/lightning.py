@@ -28,6 +28,14 @@
   (``ml.checkpoint.fenced = false``): under DDP Lightning writes them from rank
   0 alone, while a fenced checkpoint needs every rank's shard. For fenced saves
   call ``run.checkpoints.save`` from every rank yourself;
+- the heartbeat (``ml.train.heartbeat``) beats at every step, backward,
+  optimizer step and validation batch, and the time between one training batch
+  ending and the next starting (the dataloader's fetch) is the step's
+  ``data_wait`` phase, per rank too (``ml.train.rank.step.duration``);
+- ``ReliantCallback(ddp_comm=True)`` times a DDP model's exposed gradient
+  communication as ``comm_exposed`` (``train.torch.time_ddp_comm``), which the
+  control plane's straggler rule subtracts from each rank's step time. Opt in:
+  it replaces DDP's built-in all-reduce with a timed Python comm hook;
 - ``on_exception`` → the open step's span records the exception, an ERROR log
   record carries ``exception.type`` / ``.message`` / ``.stacktrace`` with the
   step, and telemetry is flushed before the process exits.
@@ -47,6 +55,7 @@ from __future__ import annotations
 import importlib
 import logging
 import math
+import time
 import warnings
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -164,10 +173,15 @@ class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
     Pass a ``Run`` or let the callback call ``train.init(**init_kwargs)`` in
     ``setup``, on each rank."""
 
-    def __init__(self, run: Optional[Run] = None, **init_kwargs: Any) -> None:
+    def __init__(self, run: Optional[Run] = None, *, ddp_comm: bool = False, **init_kwargs: Any) -> None:
         super().__init__()
         self.run = run
+        self.ddp_comm = ddp_comm
         self._init_kwargs = init_kwargs
+        #: perf_counter when the last training batch ended (None: no batch
+        #: to measure the next one's data wait from).
+        self._batch_end_at: Optional[float] = None
+        self._comm_timer: Any = None
         self._owns_run = run is None
         self._step_cm: Any = None
         self._step_from = 0
@@ -180,6 +194,8 @@ class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
         state = dict(self.__dict__)
         state["_step_cm"] = None
         state["_seen"] = {}
+        state["_batch_end_at"] = None
+        state["_comm_timer"] = None
         if self._owns_run:
             state["run"] = None
         return state
@@ -228,9 +244,34 @@ class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
             )
             run.params({k: v for k, v in params.items() if v is not None})
 
+    def on_train_start(self, trainer: Any, pl_module: Any) -> None:
+        if not self.ddp_comm or self._comm_timer is not None:
+            return
+        from torch.nn.parallel import DistributedDataParallel
+
+        model = getattr(trainer.strategy, "model", None)
+        if not isinstance(model, DistributedDataParallel):
+            _log.warning("reliant_forge.train: ddp_comm=True, but the strategy's model is not DDP: comm_exposed is not timed")
+            return
+        from .torch import time_ddp_comm
+
+        try:
+            self._comm_timer = time_ddp_comm(self._ensure(), model)
+        except RuntimeError as e:  # DDP takes one comm hook
+            _log.warning("reliant_forge.train: ddp_comm=True, but %s: comm_exposed is not timed", e)
+
     # -- steps -------------------------------------------------------------------
 
+    def on_train_epoch_start(self, trainer: Any, pl_module: Any) -> None:
+        # The first batch's fetch (creating the dataloader's iterator) counts.
+        self._batch_end_at = time.perf_counter()
+        self._ensure().heartbeat()
+
     def on_train_batch_start(self, trainer: Any, pl_module: Any, batch: Any, batch_idx: int) -> None:
+        run = self._ensure()
+        if self._batch_end_at is not None:
+            run.record_phase("data_wait", time.perf_counter() - self._batch_end_at)
+            self._batch_end_at = None
         if self._step_cm is None:
             self._step_from = trainer.global_step
             self._step_num = trainer.global_step + 1
@@ -247,6 +288,7 @@ class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
             except Exception:  # no tensor to size the batch by
                 pass
         if self._step_cm is None or trainer.global_step == self._step_from:
+            self._batch_end_at = time.perf_counter()
             return  # accumulating gradients: the optimizer step is still to come
         self._end_step(None)
         step = trainer.global_step
@@ -260,6 +302,28 @@ class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
             body.update(_learning_rates(trainer.optimizers))
             body["epoch"] = float(trainer.current_epoch)
             run.log(step, body)
+        self._batch_end_at = time.perf_counter()
+
+    # Heartbeats inside a step, and through validation.
+
+    def on_before_backward(self, trainer: Any, pl_module: Any, loss: Any) -> None:
+        self._ensure().heartbeat()
+
+    def on_after_backward(self, trainer: Any, pl_module: Any) -> None:
+        self._ensure().heartbeat()
+
+    def on_before_optimizer_step(self, trainer: Any, pl_module: Any, optimizer: Any) -> None:
+        self._ensure().heartbeat()
+
+    def on_validation_batch_start(self, trainer: Any, pl_module: Any, *args: Any, **kwargs: Any) -> None:
+        self._ensure().heartbeat()
+
+    def on_validation_batch_end(self, trainer: Any, pl_module: Any, *args: Any, **kwargs: Any) -> None:
+        self._ensure().heartbeat()
+
+    def on_validation_start(self, trainer: Any, pl_module: Any) -> None:
+        # Validation between training batches is not the next batch's data wait.
+        self._batch_end_at = None
 
     def _end_step(self, exc: Optional[BaseException]) -> None:
         cm, self._step_cm = self._step_cm, None
@@ -300,6 +364,8 @@ class ReliantCallback(*_CALLBACK_BASES):  # type: ignore[misc]
     def on_validation_end(self, trainer: Any, pl_module: Any) -> None:
         if not trainer.sanity_checking:
             self._record_new_metrics(trainer)
+        if getattr(trainer, "training", False):
+            self._batch_end_at = time.perf_counter()
 
     def on_train_end(self, trainer: Any, pl_module: Any) -> None:
         self._end_step(None)

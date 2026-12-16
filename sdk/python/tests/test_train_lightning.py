@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import warnings
 
 import pytest
@@ -74,6 +75,7 @@ def _ckpt(tmp_path, every: int):
 def test_fit_reports_optimizer_steps_scalars_and_checkpoints(tmp_path):
     tel = Telemetry()
     cb = ReliantCallback(tel.init(step_span_every=1))
+    start = time.time()
     # 4 batches an epoch, 2 accumulated per optimizer step: 2 steps an epoch.
     trainer = _trainer(
         tmp_path, cb, accumulate_grad_batches=2, log_every_n_steps=1, callbacks=[_ckpt(tmp_path, 2)]
@@ -84,8 +86,15 @@ def test_fit_reports_optimizer_steps_scalars_and_checkpoints(tmp_path):
     assert [p.value for p in tel.points("ml.train.step")] == [4]
     assert [p.value for p in tel.points("ml.train.steps.total")] == [4]
     assert sum(p.value for p in tel.points("ml.train.samples")) == 16
-    (dur,) = tel.points("ml.train.step.duration")
+    (dur,) = [p for p in tel.points("ml.train.step.duration") if "ml.step.phase" not in p.attributes]
     assert dur.count == 4
+    # Each training batch's fetch is a data_wait, on the run and per rank:
+    # 4 batches an epoch, 2 epochs, validation in between not counted.
+    by_phase = {p.attributes.get("ml.step.phase"): p for p in tel.points("ml.train.rank.step.duration")}
+    assert set(by_phase) == {None, "data_wait"}
+    assert by_phase["data_wait"].count == 8 and by_phase["data_wait"].attributes["ml.rank"] == 0
+    (beat,) = tel.points("ml.train.heartbeat")
+    assert beat.value >= start
 
     recs = [r for r in tel.log_records() if r.attributes.get("ml.train.step") is not None]
     by_step = {}
@@ -242,3 +251,39 @@ def test_standalone_pytorch_lightning_trainer_accepts_the_callback(tmp_path):
     assert [s.attributes["ml.train.step"] for s in tel.ended("ml.train.step")] == [1, 2]
     (save,) = tel.ended("ml.checkpoint.save")
     assert save.attributes["ml.checkpoint.step"] == 2 and save.attributes["ml.checkpoint.bytes"] > 0
+
+
+def test_ddp_comm_times_the_exposed_all_reduce(tmp_path, monkeypatch):
+    """ddp_comm=True registers the timed comm hook on the strategy's DDP model
+    (a one-process gloo world here), and each optimizer step records its
+    exposed communication as comm_exposed; a second hook is refused with a
+    warning, never an error."""
+    import torch.distributed as dist
+    from types import SimpleNamespace
+
+    from torch.nn.parallel import DistributedDataParallel as DDP
+
+    from .test_train_torch_faults import _free_port
+
+    monkeypatch.setenv("MASTER_ADDR", "127.0.0.1")
+    monkeypatch.setenv("MASTER_PORT", str(_free_port()))
+    dist.init_process_group("gloo", rank=0, world_size=1)
+    try:
+        tel = Telemetry()
+        run = tel.init()
+        model = DDP(torch.nn.Linear(4, 1))
+        trainer = SimpleNamespace(strategy=SimpleNamespace(model=model))
+        cb = ReliantCallback(run, ddp_comm=True)
+        cb.on_train_start(trainer, None)
+        assert cb._comm_timer is not None
+        for n in range(2):
+            with run.step(n):
+                model(torch.randn(2, 4)).sum().backward()
+        by_phase = {p.attributes.get("ml.step.phase"): p for p in tel.points("ml.train.rank.step.duration")}
+        assert by_phase["comm_exposed"].count == 2 and by_phase["comm_exposed"].sum >= 0
+
+        again = ReliantCallback(run, ddp_comm=True)
+        again.on_train_start(trainer, None)  # DDP takes one comm hook
+        assert again._comm_timer is None
+    finally:
+        dist.destroy_process_group()

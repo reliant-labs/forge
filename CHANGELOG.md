@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.35.0] - 2026-12-16
+
+### Added
+
+- **kcl:** forge.platforms presets deploy to Vercel, Render and Google Play through forge.OnExternal ([#3583](https://github.com/reliant-labs/forge/pull/3583))
+- **kcl:** FORGE_ALLOW_IMPORT_SKEW lifts the import-skew refusal without skipping the pinned forge ([#3598](https://github.com/reliant-labs/forge/pull/3598))
+- **ml:** run Ray on a cluster you run — forge's tested KubeRay chart, forge ml discover adopts or proposes it, and a RayJob template skill ([#3625](https://github.com/reliant-labs/forge/pull/3625))
+- **obs:** Observability.analytics.mode holds every product-analytics source to an aggregate or off ceiling the platform enforces at ingest ([#3567](https://github.com/reliant-labs/forge/pull/3567))
+- **conversions:** capture ad click ids under an ads consent purpose, and pkg/conversions reports conversions to Google Ads and Meta ([#3596](https://github.com/reliant-labs/forge/pull/3596))
+- **obsquery:** a session summary carries its recording's span and whether it is playable; the list can leave out bots ([#3619](https://github.com/reliant-labs/forge/pull/3619))
+- **db:** adopt existing apps' migration tools; docs for non-Go apps, hosted cron, gap proposals ([#3606](https://github.com/reliant-labs/forge/pull/3606))
+- **test:** quarantined tests run and are recorded but do not fail the lane; entries carry an owner ([#3639](https://github.com/reliant-labs/forge/pull/3639))
+- **test:** every gate run uploads its test results; forge test report --slow ranks slow and flaky tests ([#3643](https://github.com/reliant-labs/forge/pull/3643))
+- **security:** forge security scan --upload records the tree's SBOM on the control plane as the project's source scan, shown on the vulnerability portfolio and rescanned daily with no release or env ([#3586](https://github.com/reliant-labs/forge/pull/3586))
+- **hostslot:** hold bulk heavy waiters while the load average is above a ceiling ([#3623](https://github.com/reliant-labs/forge/pull/3623))
+- **test:** cacheable test runs by default; declared inputs key Go's test cache ([#3642](https://github.com/reliant-labs/forge/pull/3642))
+- **ml:** serve, observe and track Ray on a cluster you run — RayService skill, Ray metrics and dashboard, discover writes the inventory, reliant-forge[ray] ([#3646](https://github.com/reliant-labs/forge/pull/3646))
+- **test:** uploads send the run mark as the control plane's asserted event; forge test report --slow --event filters on it ([#3648](https://github.com/reliant-labs/forge/pull/3648))
+- **obs:** forge.ClientApp mobile apps — issues by platform, crash-free health per build, obs check --client, and the skills ([#3617](https://github.com/reliant-labs/forge/pull/3617))
+- **runbook:** features.runbooks pins the generated runbook pages off ([#3654](https://github.com/reliant-labs/forge/pull/3654))
+- **deploy:** hosted telemetry exports — ca_namespaces publishes the store's CA where no SecretStore binds, a deploy refuses an export credential with no value, and env status shows each export's health ([#3651](https://github.com/reliant-labs/forge/pull/3651))
+
+### Changed
+
+- **removalguard:** Kubernetes RBAC on forge's ML cluster surface needs no per-file allowance ([#3604](https://github.com/reliant-labs/forge/pull/3604))
+- **bundle:** a repo runbook note builds into the layer through runbookgen, past the secret scan ([#3620](https://github.com/reliant-labs/forge/pull/3620))
+- **bundle:** the secret scan skips only runbook pages, and still refuses a Secret beside them ([#3622](https://github.com/reliant-labs/forge/pull/3622))
+- **build:** the scaffolded Dockerfile cross-compiles natively instead of under emulation ([#3614](https://github.com/reliant-labs/forge/pull/3614))
+- **cli:** resolve the greenfield site install as the registry stood an hour ago ([#3632](https://github.com/reliant-labs/forge/pull/3632))
+- fix(generate): the compile check type-checks the project's changed packages instead of compiling them into the Go build cache (#3631) ([#3634](https://github.com/reliant-labs/forge/pull/3634))
+- **cli:** resolve fresh-site npm installs as the registry stood a day ago ([#3637](https://github.com/reliant-labs/forge/pull/3637))
+- **cloud:** delete the flaky TestResolveCredentialFor_RefusedExchangeIsNoCredential ([#3641](https://github.com/reliant-labs/forge/pull/3641))
+- **lint:** gofmt check moves from a -race unit test to the Lint stage (scripts/ci-gofmt.sh) ([#3647](https://github.com/reliant-labs/forge/pull/3647))
+- **ciguard:** TestShardRecordsThroughCapture lets FORGE_TEST_NONCE reach go test ([#3658](https://github.com/reliant-labs/forge/pull/3658))
+
+### Fixed
+
+- **config:** a root's reach follows provider calls made from Graph helper methods ([#3595](https://github.com/reliant-labs/forge/pull/3595))
+- **obs:** obs check judges a release its traffic proves live when its deploy gates say no attempt shipped ([#3597](https://github.com/reliant-labs/forge/pull/3597))
+- **windows:** heartbeat time zones resolve with no zoneinfo, and Windows-only test assumptions are pinned per OS ([#3613](https://github.com/reliant-labs/forge/pull/3613))
+- **ml:** hold the Ray image with a stopped container so k3d image import finds it ([#3630](https://github.com/reliant-labs/forge/pull/3630))
+- **generate:** validate type-checks the packages the build cache lacks instead of compiling them into it ([#3631](https://github.com/reliant-labs/forge/pull/3631))
+- generate, codegen, obs check, scoped lint and shape fixes from the 2026-12-15 sweep ([#3605](https://github.com/reliant-labs/forge/pull/3605))
+- **onboarding:** any-stack onboarding fixes — kind units, imageless build releases, Deno SBOM gaps, render metadata files, vuln patch plan, env validate, benefits, health-file PRs ([#3616](https://github.com/reliant-labs/forge/pull/3616))
+- **deploy:** a restored database's credential names the recovered database ([#3644](https://github.com/reliant-labs/forge/pull/3644))
+- **web-runtime:** session replay keeps whole snapshots when the tab closes, samples per RUM session and skips crawlers ([#3618](https://github.com/reliant-labs/forge/pull/3618))
+- **generator:** regenerate the stale web-runtime vocabulary (#3618 added rate) ([#3645](https://github.com/reliant-labs/forge/pull/3645))
+- **lint:** key the kubernetes-inventory-dead-declaration rollout row to v1.34.0, the release that ships it ([#3636](https://github.com/reliant-labs/forge/pull/3636))
+- **deploy:** a hosted deploy completes when the release is live, not after the stability window ([#3615](https://github.com/reliant-labs/forge/pull/3615))
+- **lint:** kubernetes-inventory-dead-declaration warns before it gates (v1.34.0 gated on arrival) ([#3650](https://github.com/reliant-labs/forge/pull/3650))
+- **upgrade:** what an upgrade brings includes the release it upgrades to ([#3652](https://github.com/reliant-labs/forge/pull/3652))
+- **lint:** proto-markers accepts a marker followed by its reason colon ([#3655](https://github.com/reliant-labs/forge/pull/3655))
+
 ## [v1.34.0] - 2026-12-15
 
 ### Added
@@ -10594,7 +10647,8 @@ RESTHandler() http.Handler`) backed by an unexported `restHandler`
 
 ### Security
 
-[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.34.0...HEAD
+[Unreleased]: https://github.com/reliant-labs/forge/compare/v1.35.0...HEAD
+[v1.35.0]: https://github.com/reliant-labs/forge/compare/v1.34.0...v1.35.0
 [v1.34.0]: https://github.com/reliant-labs/forge/compare/v1.33.0...v1.34.0
 [v1.33.0]: https://github.com/reliant-labs/forge/compare/v1.32.0...v1.33.0
 [v1.32.0]: https://github.com/reliant-labs/forge/compare/v1.31.18...v1.32.0

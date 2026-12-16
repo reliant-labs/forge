@@ -37,10 +37,23 @@ Comma-separated, set per environment like any config field. Each entry is **exac
 | `https://console.acme.com/auth/handoff/done` | web (a sibling host) | a session cookie on that host |
 | `http://127.0.0.1/callback`, `http://[::1]/callback` | native (loopback, RFC 8252 §7.3: **any port** matches) | a bearer `fs_…` credential |
 | `com.acme.desktop:/callback` | native (private-use scheme, which must contain a dot) | a bearer `fs_…` credential |
+| `handoff_native_redirects`: `https://links.acme.com/auth/handoff/callback` | native (an https **universal link / App Link** an installed app claims) | a bearer `fs_…` credential, never a cookie |
+
+`handoff_native_redirects` (env `HANDOFF_NATIVE_REDIRECTS`) is its own list so `handoff_redirects` keeps its meaning: an https entry there is a sibling host and redeems into a cookie. An entry may be on one list only. `devidp.ValidateHandoffNativeRedirect` is the rule (exact https, no query, fragment or wildcard).
 
 Refused: wildcards, fragments, queries, user info, upper-case schemes, plain http off loopback, and `localhost` (it can resolve off the device). One bad entry turns the whole handoff off, logged at ERROR. `devidp.ValidateHandoffRedirect` is the rule. A start whose `redirect_uri` is not listed is a 400 that does not echo it.
 
 The allowlist is the broker's, not the issuer's: no handoff redirect is registered at the identity provider, because the issuer only ever redirects to the broker's own `oidc_redirect_uri`.
+
+## Mobile apps: forge.ClientApp, and sign-in with no web frontend
+
+A mobile app is declared once, as a `forge.ClientApp` on `Bundle.client_apps` (an app on the deprecated `Observability.client_apps` is read too). For a broker workload of the env's identity, forge derives from it: `HANDOFF_REDIRECTS` = `<app_id lower-cased, '_' as '-'>:<redirect_path or /auth/handoff/callback>` for each `react-native` app (or one that sets a sign-in field), `HANDOFF_NATIVE_REDIRECTS` from each `universal_link`, and `BUILTIN_AUTH_PAGES=true` when the env has no nextjs/vite frontend. A value you set on the workload wins.
+
+`builtin_auth_pages` makes the broker serve minimal `GET /auth/sign-in` and `GET /auth/handoff` pages (password sign-in, one **Continue** click; the consent stays explicit) so the system browser a native app opens has somewhere to land. A project with a web frontend keeps its own pages. The pages set their own per-request CSP.
+
+`handoff_base_url` (env `HANDOFF_BASE_URL`) moves the origin `authorize_url` and the sign-in redirect point at; `forge env up --device-host <lan-ip>` sets it to the API at that host so a physical device (or `10.0.2.2` for an emulator) reaches the pages. The identity provider is never reached by the device, so its issuer does not move.
+
+**Signing out.** `POST /auth/logout` with the app's `Authorization: Bearer fs_…` ends that session, revokes its refresh token at the issuer, **and ends the browser session that approved it** (`session.Info.Approver`). Other sessions of the person are left alone.
 
 ## Native apps: `oauth2.HandoffLogin`
 
@@ -87,7 +100,7 @@ A plain `<form method="post">` with a `req` field works too (the answer is a 303
 ## Adopting it in an existing project
 
 1. Paste `session.HandoffSchemaSQL` into a new migration (`forge db migration new create_auth_handoffs`). `auth_sessions` is unchanged.
-2. Declare `string handoff_redirects` (env `HANDOFF_REDIRECTS`) on the config your broker reads.
+2. Declare `string handoff_redirects` (env `HANDOFF_REDIRECTS`) on the config your broker reads. For mobile apps also declare `string handoff_native_redirects = 53`, `string handoff_base_url = 54` and `bool builtin_auth_pages = 55` (optional; the scaffold's `mountHandoff` takes them).
 3. Copy from a freshly scaffolded `login_broker.go`: the `Handoff*Path` constants, `mountHandoff`, its call in `RegisterLoginBroker` after `mountSignInMethods`, `endPreviousSession` and `writeSessionCookie` (split out of `setSession`), and the bearer branch of `handleLogout`. Set `IssuerSession: tokens.IssuerSession.ID` in `setSession`'s `session.Meta`.
 4. Add the consent page at `/auth/handoff`.
 5. Set `handoff_redirects` in the environments that serve it.

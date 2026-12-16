@@ -57,3 +57,44 @@ func rejectClientApps(t *testing.T, declaration string) {
 		t.Fatalf("Load error = %v, want client_apps refusal", err)
 	}
 }
+
+// noObservability is a document with no telemetry declared: native sign-in's
+// apps must not depend on it.
+const noObservability = `apiVersion: forge.dev/env/v1
+project: shop
+env: prod
+control_plane: {}
+`
+
+func TestTopLevelClientAppsDocument(t *testing.T) {
+	const app = "  - {name: mobile, platform: react-native, app_id: com.example.app, redirect_path: /auth/cb, " +
+		"universal_link: 'https://links.example.com/auth/handoff/callback', apple_team_id: ABCDE12345}\n"
+	t.Run("declared with no observability", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDoc(t, dir, "prod.yaml", noObservability+"client_apps:\n"+app)
+		got := loadOutput(t, dir, "prod")["client_apps"].([]any)[0].(map[string]any)
+		if got["name"] != "mobile" || got["universal_link"] != "https://links.example.com/auth/handoff/callback" {
+			t.Fatalf("app = %v", got)
+		}
+	})
+	valid := "{name: mobile, platform: react-native, app_id: com.example.app}"
+	for name, declaration := range map[string]string{
+		"duplicate name":      "client_apps: [" + valid + ", " + valid + "]\n",
+		"bad universal link":  "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'http://x.com/cb'}]\n",
+		"query in link":       "client_apps: [{name: mobile, platform: ios, app_id: com.a, universal_link: 'https://x.com/cb?a=1'}]\n",
+		"relative path":       "client_apps: [{name: mobile, platform: ios, app_id: com.a, redirect_path: cb}]\n",
+		"bad team id":         "client_apps: [{name: mobile, platform: ios, app_id: com.a, apple_team_id: team}]\n",
+		"bad fingerprint":     "client_apps: [{name: mobile, platform: android, app_id: com.a, android_cert_fingerprints: [abc]}]\n",
+		"undeclared frontend": "client_apps: [{name: mobile, platform: react-native, app_id: com.a, frontend: nope}]\n",
+		"shared rn app id":    "client_apps: [" + valid + ", {name: other, platform: react-native, app_id: com.example.app}]\n",
+		"disagrees":           "client_apps: [" + valid + "]\nobservability:\n  enabled: true\n  client_apps: [{name: mobile, platform: react-native, app_id: com.other.app}]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDoc(t, dir, "prod.yaml", noObservability+declaration)
+			if _, _, err := Load(dir, "prod", Options{}); err == nil || !strings.Contains(err.Error(), "client_apps") {
+				t.Fatalf("Load error = %v, want a client_apps refusal", err)
+			}
+		})
+	}
+}

@@ -110,10 +110,10 @@ func obsTargetFromEntities(env string, e *KCLEntities) obsTarget {
 		if d := o.Destination; d != nil {
 			f.Destination = &obsbackend.Destination{Endpoint: d.Endpoint, TokenFromControlPlane: d.TokenFromControlPlane}
 		}
-		for _, a := range o.ClientApps {
-			f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
-		}
 		f.Read = readSourceOf(o.Read)
+	}
+	for _, a := range e.AllClientApps() {
+		f.ClientApps = append(f.ClientApps, obsbackend.ClientApp{Name: a.Name, Platform: a.Platform, AppID: a.AppID, ReleaseHealth: a.ReleaseHealth})
 	}
 	t := obsTarget{Facts: f}
 	if e.ControlPlane != nil {

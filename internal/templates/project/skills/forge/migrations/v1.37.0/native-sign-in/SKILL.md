@@ -1,0 +1,92 @@
+---
+name: migration-v1.37.0-native-sign-in
+description: Give an existing Expo app native sign-in through the login broker's PKCE handoff — declare the app once as a forge.ClientApp, add the new broker config fields and the three owned-file changes (mountHandoff, the bearer branch of accessToken and logout), then the Expo side (handoff client, secure storage, a sign-in screen and guard, a transport that presents the session), the app.json scheme and bundle id, and the checks that prove each step.
+relevance: migration
+---
+
+# v1.37.0 — Native sign-in for an Expo app
+
+**Use when** an Expo frontend still ships the mock session (`src/lib/auth/session-provider.ts`
+holding a fixture user) and the project's API has the login broker
+(`internal/app/login_broker.go`, `forge skill load auth`). New scaffolds include all of
+this; an existing app owns every file below and adapts it by hand. Nothing here changes
+the identity provider: no native application is registered, and no token the issuer
+minted reaches the device.
+
+**How it works.** The app asks the broker to start a PKCE handoff, opens the broker's
+sign-in and consent pages in the system browser, and redeems the one-time code that comes
+back for an opaque `fs_…` bearer session. The server renews the tokens behind it. Depth:
+`forge skill load auth/handoff`.
+
+## 1. Declare the app
+
+Declare it once, on the Bundle (`deploy/kcl/<env>/main.k`). `app_id` is the app's iOS
+bundle identifier, Android package **and** its sign-in redirect scheme:
+
+```
+client_apps = [
+    forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.mobile", frontend = "mobile"}
+]
+```
+
+`Observability.client_apps` still works and is read too (an app declared only there also
+signs in); move it to `Bundle.client_apps`, which does not depend on telemetry being on.
+Optional fields: `redirect_path` (default `/auth/handoff/callback`), `universal_link` (an
+exact https URL the app claims), `apple_team_id`, `android_cert_fingerprints`.
+
+`forge env up` then derives, for the identity's broker workload, `HANDOFF_REDIRECTS`
+(`<app_id lower-cased, '_' as '-'>:<redirect_path>`), `HANDOFF_NATIVE_REDIRECTS` (the
+universal links) and, when the env has no web frontend, `BUILTIN_AUTH_PAGES=true`. A value
+you set on the workload wins. With `--device-host <ip>` it also sets `HANDOFF_BASE_URL` so
+the device's browser reaches the broker.
+
+## 2. The broker (owned: `internal/app/login_broker.go`, config proto)
+
+Add to the config message the three optional fields (numbers 53–55; use the next free
+ones if taken): `string handoff_native_redirects` (`HANDOFF_NATIVE_REDIRECTS`),
+`string handoff_base_url` (`HANDOFF_BASE_URL`) and `bool builtin_auth_pages`
+(`BUILTIN_AUTH_PAGES`); then `forge generate`. In `login_broker.go`:
+
+- `mountHandoff(mux, redirects, nativeRedirects, baseURL string, builtinPages bool)`:
+  pass `NativeRedirects: devidp.SplitHandoffRedirects(nativeRedirects)` to
+  `devidp.HandoffConfig`, use `baseURL` as `AppBase` when set, and mount
+  `devidp.NewAuthPages(name, base)`'s `HandleSignIn` at `devidp.SignInPagePath` and
+  `HandleConsent` at `devidp.ConsentPagePath` when `builtinPages`. Skip the pages when the
+  project has a web frontend serving `/auth/sign-in` and `/auth/handoff`.
+- `accessToken`: accept `Authorization: Bearer fs_…` when there is no cookie (so
+  `GET /auth/session` answers for a native client).
+- `handleLogout`: after `b.revokeAtIssuer(ctx, tokens)`, when
+  `info.Channel == session.ChannelHandoff && info.Approver != ""`, call
+  `b.sessions.RevokeHandle(ctx, info.Subject, info.Approver)`: the app's sign-out also ends
+  the browser session that approved it.
+
+A scaffolded `login_broker.go` has all three; copy from one.
+
+## 3. The Expo side (owned files)
+
+Copy these from a freshly scaffolded Expo frontend, then adapt:
+
+- `src/lib/auth/handoff.ts`, `pkce.ts`, `redirect.ts`, `session-token.ts`,
+  `session-store.ts`, `guard.ts`: the protocol, PKCE over `expo-crypto`, the choice between
+  the scheme and a universal link, the in-memory session the transport reads, the
+  per-origin secure storage, and the sign-in route guard.
+- `src/lib/auth/context.tsx` and `use-auth.ts`: `signIn()`, `logout()` and an `Identity`
+  from the server; any change of account clears the query cache.
+- `src/lib/connect.ts`: export `apiBaseUrl`, default the token getter to
+  `getSessionToken()`, and emit `auth:expired` from `buildRuntimeInterceptors`' `onError`
+  for `Code.Unauthenticated`.
+- `app/sign-in.tsx` and the `AuthGate` in `app/_layout.tsx`; a Sign out button.
+- Dependencies at the SDK 58 matrix: `npx expo install expo-crypto expo-secure-store expo-web-browser`.
+- `app.json`: `"scheme"`, `ios.bundleIdentifier` and `android.package` all equal the
+  `ClientApp.app_id`; add `"expo-secure-store"` and `"expo-web-browser"` to `plugins`.
+  Changing a shipped app's bundle id makes it a different app in the stores: only do it
+  before release, or keep the old id as `app_id` (and a `scheme` of its lower-cased form).
+
+## 4. Checks
+
+- `forge env up --device-host <lan-ip>`, then open the app: it opens the browser on
+  `http://<lan-ip>:<port>/auth/sign-in`, then the consent page; **Continue** returns to
+  the app signed in. Sign out, and the browser is signed out too.
+- `pnpm typecheck && pnpm lint && pnpm test` in the frontend.
+- A start the broker refuses (`redirect_uri is not allowed`) means the app id is not
+  declared or `forge env up` has not been re-run since declaring it.

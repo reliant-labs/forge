@@ -75,7 +75,7 @@ func TestGenerateLoginBroker_SessionCookieAndResetAdmission(t *testing.T) {
 	fset, f, src := renderHardeningBroker(t)
 
 	access := funcSource(t, fset, f, "accessToken")
-	if !strings.Contains(access, "!session.IsID(cookie.Value)") || !strings.Contains(access, `return "", session.ErrNoSession`) {
+	if !strings.Contains(access, "!session.IsID(value)") || !strings.Contains(access, `return "", session.ErrNoSession`) {
 		t.Errorf("with sessions on, a cookie that is not a session id must be no session:\n%s", access)
 	}
 

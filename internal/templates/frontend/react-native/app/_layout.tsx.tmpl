@@ -1,9 +1,11 @@
-import { Stack } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "../src/lib/query-client";
 import { EventBusProvider } from "../src/lib/event-context";
 import { AuthContextProvider } from "../src/lib/auth/context";
+import { guardDecision } from "../src/lib/auth/guard";
+import { useAuth } from "../src/lib/auth/use-auth";
 import { setupQueryLifecycle } from "../src/lib/query-lifecycle";
 import { useEffect } from "react";
 
@@ -14,21 +16,22 @@ import { useEffect } from "react";
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the require is what keeps this out of production bundles
 if (__DEV__) require("../src/lib/devlog").installNativeDevLogging();
 
-// There is no token bridge here, and that is the honest state rather than a
-// gap. This tree ships the mock session provider (see src/lib/auth/context),
-// which holds no credential any server accepts — so wiring one into the
-// Connect transport would attach an Authorization header that every real
-// backend rejects, and make a 401 look like a server fault instead of an
-// unwired app.
-//
-// When you implement AuthProvider (src/lib/auth/provider) over a real
-// identity source, feed its token to the transport here:
-//
-//   import { setAuthTokenGetter } from "../src/lib/connect";
-//   setAuthTokenGetter(() => provider.getToken());
-//
-// The browser frontends need no such bridge at all: they sign in natively
-// and their session rides an HttpOnly cookie the browser attaches itself.
+// Sign-in is native: the login broker's handoff in the system browser, and an
+// opaque bearer session in secure storage (src/lib/auth). The transport reads
+// that session on every request (src/lib/connect), so nothing is wired here.
+
+// Sends a signed-out person to /sign-in and a signed-in one away from it.
+function AuthGate() {
+  const { isLoading, isAuthenticated } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
+  const decision = guardDecision(segments, { isLoading, isAuthenticated });
+  useEffect(() => {
+    if (decision === "to-sign-in") router.replace("/sign-in");
+    else if (decision === "to-home") router.replace("/");
+  }, [decision, router]);
+  return null;
+}
 
 export default function RootLayout() {
   const isDev = process.env.NODE_ENV === "development";
@@ -39,7 +42,9 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <EventBusProvider devMode={isDev}>
         <AuthContextProvider>
+          <AuthGate />
           <Stack>
+            <Stack.Screen name="sign-in" options={{"{{"}} title: "Sign in" {{"}}"}} />
             <Stack.Screen name="index" options={{"{{"}} title: "{{.FrontendName}}" {{"}}"}} />
           </Stack>
           <StatusBar style="auto" />

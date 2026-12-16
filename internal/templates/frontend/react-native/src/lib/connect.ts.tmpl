@@ -1,5 +1,5 @@
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { createClient, type Transport } from "@connectrpc/connect";
+import { Code, createClient, type Transport } from "@connectrpc/connect";
 import { fetch as expoFetch } from "expo/fetch";
 import { buildRuntimeInterceptors } from "@reliantlabs/forge-web-runtime/interceptors";
 import type { DescService } from "@bufbuild/protobuf";
@@ -7,6 +7,8 @@ import type { DescService } from "@bufbuild/protobuf";
 import { setApiTransport } from "{{.HooksPackage}}";
 {{- end}}
 import { DEV_API_URL } from "./apiurl_gen";
+import { getSessionToken } from "./auth/session-token";
+import { emitAuthExpired } from "./events";
 
 // The API URL is read from the EXPO_PUBLIC_API_URL environment variable.
 // In dev it falls back to DEV_API_URL — regenerated on every `forge
@@ -22,12 +24,18 @@ import { DEV_API_URL } from "./apiurl_gen";
 // reach (the dev machine's LAN IP, or a tunnel to the API port).
 const baseUrl = process.env.EXPO_PUBLIC_API_URL ?? DEV_API_URL;
 
-// Module-level token getter. Nothing wires it by default: this tree ships
-// the mock session provider, whose fixture token no server accepts, so the
-// scaffold sends NO Authorization header rather than one that is guaranteed
-// to be rejected. Call this from app/_layout.tsx once you have implemented
-// AuthProvider (src/lib/auth/provider) over a real identity source.
-let _getToken: () => Promise<string | null> = async () => null;
+// The origin native sign-in talks to (the broker's /auth/* routes live on the
+// API) and keys the stored session by.
+export const apiBaseUrl = baseUrl;
+
+// The bearer session the transport presents, read per call from
+// src/lib/auth/session-token (src/lib/auth/context.tsx sets it after sign-in
+// and clears it at sign-out), so a sign-in or sign-out takes effect on the
+// next request with nothing to invalidate. It is the opaque `fs_…` credential
+// of the login broker's handoff, never a token the identity provider issued.
+// setAuthTokenGetter replaces the source, for an app that signs in some other
+// way; the default is the handoff session.
+let _getToken: () => Promise<string | null> = async () => getSessionToken();
 
 export function setAuthTokenGetter(fn: () => Promise<string | null>) {
   _getToken = fn;
@@ -58,8 +66,16 @@ export function setAuthTokenGetter(fn: () => Promise<string | null>) {
 // The import is the runtime's DOM-free entry point, not its "." barrel: the
 // barrel also carries browser UI components that native transport does not
 // need. "/interceptors" reaches only the transport layer.
+//
+// A request the server refuses as Unauthenticated (HTTP 401) emits
+// `auth:expired`: the auth context re-asks who is signed in and drops a
+// session the server no longer knows, so a revoked or expired session returns
+// the person to sign-in instead of leaving every screen on an error.
 const interceptors = buildRuntimeInterceptors({
   getToken: () => _getToken(),
+  onError: (err) => {
+    if (err.code === Code.Unauthenticated) emitAuthExpired();
+  },
 });
 
 // Hermes' built-in fetch (React Native's XHR-backed polyfill) buffers the whole

@@ -38,6 +38,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -237,6 +238,10 @@ type KCLEntities struct {
 	// Observability is the env's typed observability declaration. Nil =
 	// telemetry off. See ObservabilityEntity.
 	Observability *ObservabilityEntity `json:"observability,omitempty"`
+	// ClientApps are the env's mobile apps (forge.ClientApp): Bundle.client_apps
+	// merged with the deprecated Observability.client_apps, so native sign-in
+	// and `forge obs` read one list whether or not observability is on.
+	ClientApps []ClientAppEntity `json:"client_apps,omitempty"`
 	// DeliveryPolicy is Bundle.delivery_policy, every control resolved. Nil
 	// when the env declares none (every control at its default).
 	DeliveryPolicy *release.ShapeDeliveryPolicy `json:"delivery_policy,omitempty"`
@@ -1976,6 +1981,23 @@ type PrometheusLabelsEntity struct {
 	Version string `json:"version"`
 }
 
+// AllClientApps is the env's mobile apps: ClientApps (Bundle.client_apps, which
+// the render already merges with the deprecated Observability.client_apps),
+// then any app only the deprecated Observability.ClientApps lists (an entity
+// built or cached before the merge). An app on both is one app.
+func (e *KCLEntities) AllClientApps() []ClientAppEntity {
+	out := append([]ClientAppEntity(nil), e.ClientApps...)
+	if e.Observability == nil {
+		return out
+	}
+	for _, legacy := range e.Observability.ClientApps {
+		if !slices.ContainsFunc(out, func(a ClientAppEntity) bool { return a.Name == legacy.Name }) {
+			out = append(out, legacy)
+		}
+	}
+	return out
+}
+
 // ClientAppEntity is one forge.ClientApp: a mobile app forge does not ship
 // that reports into the env.
 type ClientAppEntity struct {
@@ -1987,6 +2009,13 @@ type ClientAppEntity struct {
 	AppID string `json:"app_id"`
 	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
 	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
+	// The native sign-in fields, all optional (forge.ClientApp): empty means
+	// not declared. RedirectPath defaults to /auth/handoff/callback.
+	RedirectPath            string   `json:"redirect_path,omitempty"`
+	UniversalLink           string   `json:"universal_link,omitempty"`
+	Frontend                string   `json:"frontend,omitempty"`
+	AppleTeamID             string   `json:"apple_team_id,omitempty"`
+	AndroidCertFingerprints []string `json:"android_cert_fingerprints,omitempty"`
 }
 
 // GenAIContentEntity is forge.GenAIContent as rendered: the switches are
@@ -2089,6 +2118,7 @@ type kclRenderRaw struct {
 	ConnectedClusters        map[string]string                         `json:"connected_clusters,omitempty"`
 	Workloads                []kclWorkloadRaw                          `json:"workloads,omitempty"`
 	Observability            *ObservabilityEntity                      `json:"observability,omitempty"`
+	ClientApps               []ClientAppEntity                         `json:"client_apps,omitempty"`
 	DeliveryPolicy           *release.ShapeDeliveryPolicy              `json:"delivery_policy,omitempty"`
 	Evals                    []EvalSuiteEntity                         `json:"evals,omitempty"`
 	DataAccess               *release.ShapeDataAccess                  `json:"data_access,omitempty"`
@@ -2600,6 +2630,7 @@ func parseKCLEntities(data []byte) (*KCLEntities, error) {
 		KeyValueStores:           raw.KeyValueStores,
 		SecretProvider:           raw.SecretProvider,
 		Observability:            raw.Observability,
+		ClientApps:               raw.ClientApps,
 		DeliveryPolicy:           raw.DeliveryPolicy,
 		Evals:                    raw.Evals,
 		DataAccess:               raw.DataAccess,

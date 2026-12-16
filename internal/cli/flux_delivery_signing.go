@@ -75,6 +75,19 @@ func fluxDeliveryBundleSigning(fd FluxDeliveryEntity, e *KCLEntities) (*fluxBund
 	return &fluxBundleSigning{mode: mode, policy: policy}, true
 }
 
+// fluxDeployGates names the gates a deploy of the env records itself, after
+// the approval and before the record (beforeRecordFluxDelivery): flux_verify,
+// when the deploy follows through to a flux env whose bundles it signs.
+func fluxDeployGates(ledger envLedger, follows bool) []string {
+	if !follows || !ledger.flux() {
+		return nil
+	}
+	if _, ok := fluxDeliveryBundleSigning(*ledger.FluxEntities.FluxDelivery, ledger.FluxEntities); !ok {
+		return nil
+	}
+	return []string{release.FluxVerifyGateName}
+}
+
 // verify is the source's verify block for s (nil s: no verification). Only
 // enforce renders spec.verify; audit is this deploy's to record.
 func (s *fluxBundleSigning) verify() fluxdelivery.Verify {

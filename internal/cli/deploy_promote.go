@@ -258,16 +258,20 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 		Ask:      !opts.DryRun && (opts.Confirm == nil || !opts.Confirm.PlanOnly),
 
 		OverrideVulnGate: opts.OverrideVulnGate,
+		// A signing flux env's flux_verify verdict is the deploy's own,
+		// made after the approval (beforeRecordFluxDelivery): the checks
+		// that read it wait for it (policy.Pending).
+		DeployGates: fluxDeployGates(ledger, opts.Follow != nil),
 	}
 	if floorTarget != nil {
 		checkIn.Project, checkIn.Commit = floorTarget.Project, floorTarget.Git.Commit
 	}
-	policyGates, planEvals, err := checkPromotionPolicy(ctx, progressWriter(opts.JSON), projectDir, ledger, checkIn)
+	policy, err := checkPromotionPolicy(ctx, progressWriter(opts.JSON), projectDir, ledger, checkIn)
 	if err != nil {
 		return err
 	}
-	gates = append(gates, policyGates...)
-	opts.policyGates = policyGates
+	gates = append(gates, policy.Gates...)
+	opts.policyGates = policy.Gates
 	if handled, err := dispatchSnapshotPromotion(ctx, env, version, ledger, opts); handled || err != nil {
 		return err
 	}
@@ -303,7 +307,7 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	plan.Capacity = opts.Capacity
 	plan.Floor = floorVerdict
 	plan.Vulnerabilities = hostedVulnPlan(ctx, ledger, plan.Target.Release)
-	plan.Evals = planEvals
+	plan.Evals = policy.Evals
 	guard := guardFor(plan, opts.ExpectCurrent, opts.Supersede)
 	guard.Target, guard.RaiseFloorReason = floorTarget, opts.RaiseFloorReason
 	guard.VulnGateOverrideReason = strings.TrimSpace(opts.OverrideVulnGate)
@@ -406,12 +410,23 @@ func runPromote(ctx context.Context, version, env string, opts promoteOptions) e
 	// A FLUX env's grants and bundle push, after the approval and before
 	// the record: a failure leaves the ledger untouched
 	// (flux_delivery_deploy.go).
+	deployGatesFrom := len(gates)
 	if !opts.DryRun && plan.flux != nil && opts.Follow != nil {
 		// The bundle signature's verdict (flux_delivery_signing.go) rides
 		// the promotion beside the policy's own gates.
 		if gates, err = beforeRecordFluxDelivery(ctx, env, plan.flux, gates, opts.Follow.notice); err != nil {
 			return err
 		}
+	}
+	// The env's required_gates and approval hook, where they waited for the
+	// deploy's own verdicts (just made, still before the record): judged and
+	// asked with them. A refusal records nothing.
+	if !opts.DryRun && policy.Pending != nil {
+		judged, err := policy.Pending.judge(ctx, progressWriter(opts.JSON), gates[deployGatesFrom:])
+		if err != nil {
+			return err
+		}
+		gates = append(gates, judged...)
 	}
 	if !opts.DryRun {
 		writeErr = applyPromotePlan(ctx, ledger.Bindings, &plan, promoteWrite{

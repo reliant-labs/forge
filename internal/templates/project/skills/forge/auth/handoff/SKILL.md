@@ -53,6 +53,8 @@ A mobile app is declared once, as a `forge.ClientApp` on `Bundle.client_apps` (a
 
 `handoff_base_url` (env `HANDOFF_BASE_URL`) moves the origin `authorize_url` and the sign-in redirect point at; `forge env up --device-host <lan-ip>` sets it to the API at that host so a physical device (or `10.0.2.2` for an emulator) reaches the pages. The identity provider is never reached by the device, so its issuer does not move.
 
+**Universal links.** `universal_link` also makes forge render and serve the app's association files per env and wires the Expo plugin: `deploy/managed-identity/mobile/app-links`.
+
 **Hosted identity.** The same derivation applies to a broker on `forge.OnHosted`; the control plane additionally records the apps and reports them through `GetIdentityStatus`, and an app it cannot honour fails the render. Load `deploy/managed-identity/mobile`.
 
 **Signing out.** `POST /auth/logout` with the app's `Authorization: Bearer fs_…` ends that session, revokes its refresh token at the issuer, **and ends the browser session that approved it** (`session.Info.Approver`). Other sessions of the person are left alone.

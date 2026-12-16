@@ -1,6 +1,13 @@
 ---
 name: observability/dashboards
 description: Process/role dashboards derived from deployed executable and composition commands, metric-backed overview, the built-in Product overview, Users, Product and Acquisition dashboards and the Overview's Traffic and Users sections (pkg/obsbuiltin), renderer-neutral sections and targeted filters, safe retirement and overrides, and HyperDX delivery.
+keywords:
+  - dashboards
+  - grafana
+  - dora metrics
+  - deployment frequency
+  - change failure rate
+  - lead time
 ---
 
 # Observability: generated dashboards

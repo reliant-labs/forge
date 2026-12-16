@@ -1,6 +1,10 @@
 ---
 name: ci
 description: GitHub Actions workflows forge generates — what ships out of the box, the Tier-1 vs Tier-2 boundary, how to add custom workflows alongside the generated ones without losing them on regeneration, and how `forge ci` helper subcommands fit in.
+keywords:
+  - github actions
+  - ci pipeline
+  - ci workflow
 ---
 
 # CI

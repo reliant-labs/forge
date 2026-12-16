@@ -1,6 +1,11 @@
 ---
 name: llm
 description: Using an LLM from a forge app's Go backend — the decision first (agentic or judgement work belongs in a Reliant workflow and keeps the app LLM-free; small inline classify, summarise or extract calls may use the gateway), then the call itself with the official anthropic-go and openai-go clients unmodified, model names, who pays, the errors (out of credit, budget, video routes), and tracing each call with pkg/observe/genai so the console's AI hub shows it. Declaring the gateway in KCL is deploy/llm.
+keywords:
+  - call an llm
+  - openai
+  - anthropic
+  - claude api
 ---
 
 # LLM in a forge app

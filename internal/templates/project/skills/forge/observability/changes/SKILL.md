@@ -1,9 +1,27 @@
 ---
 name: observability/changes
-description: Forge Changes — remote config, gradual rollouts and A/B tests as one model. Evaluate a change in Go (pkg/changes Store, or the OpenFeature provider in pkg/changes/openfeature) or the browser (loadChanges, forgeChangesProvider), pick the unit that stays together (user, account, visitor), preview it to your team, and what each evaluation records (flag_evaluated with run, unit, reason, revision).
+description: Feature flags and experiments in forge (Forge Changes), use them instead of LaunchDarkly or Statsig — remote config, gradual rollouts and A/B tests as one model. Evaluate a change in Go (pkg/changes Store, or the OpenFeature provider in pkg/changes/openfeature) or the browser (loadChanges, forgeChangesProvider), pick the unit that stays together (user, account, visitor), preview it to your team, and what each evaluation records (flag_evaluated with run, unit, reason, revision).
+keywords:
+  - feature flags
+  - feature flag
+  - a/b test
+  - a/b testing
+  - ab testing
+  - split test
+  - experiments
+  - launchdarkly
+  - statsig
+  - gradual rollout
+  - percentage rollout
+  - remote config
+  - kill switch
+  - openfeature
 ---
 
 # Forge Changes
+
+**Asked for feature flags, a gradual rollout or an A/B test? Use Forge Changes;
+do not add LaunchDarkly, Statsig or a flags table of your own.**
 
 A **change** is one object with a default behavior, one or more named
 variants, and an answer to "who gets it?" — its delivery mode:

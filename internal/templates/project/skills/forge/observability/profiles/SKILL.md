@@ -1,6 +1,15 @@
 ---
 name: observability/profiles
 description: Continuous profiles — what pkg/observe captures and pushes over OTLP, when profiling is on (local ClickStack by default, signals.profiles elsewhere), the otel-profiles collector and its ClickHouse tables, exporting flamegraphs with forge obs profile, and profile-guided builds (forge pgo pull writes cmd/<bin>/default.pgo from production CPU profiles).
+keywords:
+  - profiling
+  - cpu profile
+  - memory profile
+  - flame graph
+  - flamegraph
+  - memory leak
+  - pprof
+  - pyroscope
 ---
 
 # Continuous profiles

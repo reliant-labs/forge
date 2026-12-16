@@ -49,6 +49,12 @@ type Skill struct {
 	// project-aware gate is `forge project upgrade list`. Empty when
 	// undeclared and for non-migration skills.
 	Version string
+	// Keywords are the search phrases the skill declares in its `keywords:`
+	// frontmatter beyond its path and description: a synonym, a question,
+	// a third-party product it replaces. `forge skill search` scores a query
+	// word found in one like a word of the path; a harness with its own
+	// search can do the same. Empty when undeclared.
+	Keywords []string
 
 	// SkillForgeVersion is the forge version whose embedded templates the
 	// skill content comes from — the forge module linked into THIS process,
@@ -110,6 +116,7 @@ func ListSkillsWithOptions(projectRoot string, opts ListSkillsOptions) ([]Skill,
 			Emit:                string(m.Emit),
 			Relevance:           string(m.Relevance),
 			Version:             m.Version,
+			Keywords:            m.Keywords,
 			SkillForgeVersion:   m.SkillForgeVersion,
 			ProjectForgeVersion: m.ProjectForgeVersion,
 			VersionSkew:         m.VersionSkew,

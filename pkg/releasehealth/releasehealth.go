@@ -839,7 +839,8 @@ type Input struct {
 
 // Finding is one thing a release did.
 type Finding struct {
-	// Code is one of release.HealthFindings.
+	// Code is one of release.HealthFindings, or of ClientFindings for a
+	// mobile app's build (JudgeClient).
 	Code string `json:"code"`
 	// Service is empty for a finding that is not about one service.
 	Service string `json:"service,omitempty"`

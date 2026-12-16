@@ -457,8 +457,15 @@ func mlProposalLines(p *mlPrinter, doc MLDiscoverDocument, o mlDiscoverOptions) 
 	wire := []string{"wire it into " + mainK + ":",
 		"    " + mlrecs.MainKImport,
 		"    " + mlrecs.MainKBundleField + "   # in its forge.Bundle"}
+	var obs, what []string
 	if strings.Contains(pr.MLK, "\n"+mlrecs.TelemetryList+" = [") {
-		wire = append(wire, "    observability = forge.Observability {"+mlrecs.MainKTelemetryField+"}   # the scrapes, in the same Bundle")
+		obs, what = append(obs, mlrecs.MainKTelemetryField), append(what, "the scrapes")
+	}
+	if strings.Contains(pr.MLK, "\n"+mlrecs.InventoryObjectsList+" = [") {
+		obs, what = append(obs, mlrecs.MainKInventoryAgent), append(what, "the inventory objects (or on the cluster's forge.NodeAgent)")
+	}
+	if len(obs) > 0 {
+		wire = append(wire, "    observability = forge.Observability {"+strings.Join(obs, ", ")+"}   # "+strings.Join(what, " and ")+", in the same Bundle")
 	}
 	p.row("", wire...)
 	p.blank()

@@ -1,5 +1,6 @@
 // Package migrationhook runs a project's own migration tool — goose, atlas,
-// flyway, dbmate, golang-migrate, or a command of its own — wherever forge
+// flyway, dbmate, golang-migrate, prisma, drizzle, alembic, django, rails,
+// knex, sequelize, or a command of its own — wherever forge
 // would otherwise apply migrations with its own migrator
 // (forge.yaml `database.migrations:`; config.MigrationsConfig).
 //
@@ -54,7 +55,8 @@ const (
 // built-in tool's defaults already filled in.
 type Hook struct {
 	// Tool is config.DatabaseConfig.MigrationTool: goose, atlas, flyway,
-	// dbmate, golang-migrate or custom.
+	// dbmate, golang-migrate, prisma, drizzle, alembic, django, rails, knex,
+	// sequelize or custom.
 	Tool string
 	// ProjectDir is the absolute project root; the commands run there.
 	ProjectDir string
@@ -167,6 +169,34 @@ func Preset(tool string) (apply, status []string) {
 		// flyway reads FLYWAY_URL / _USER / _PASSWORD / _LOCATIONS from the
 		// environment (toolEnv), so the argv names no connection.
 		return []string{"flyway", "migrate"}, []string{"flyway", "info"}
+
+	// The application-framework tools read the database from DATABASE_URL
+	// by their own convention (a Prisma schema's env("DATABASE_URL"), a
+	// drizzle.config, an Alembic env.py, dj-database-url, Rails, a knexfile),
+	// so their argv names no connection either. A project whose config reads
+	// another variable sets `apply:` / `status:` to a command that maps it.
+	case config.MigrationToolPrisma:
+		// deploy, never dev: dev diffs the schema and may write a new
+		// migration or reset the database.
+		return []string{"npx", "prisma", "migrate", "deploy"}, []string{"npx", "prisma", "migrate", "status"}
+	case config.MigrationToolDrizzle:
+		// drizzle-kit has no status command; forge reads its ledger instead.
+		return []string{"npx", "drizzle-kit", "migrate"}, nil
+	case config.MigrationToolAlembic:
+		return []string{"alembic", "upgrade", "head"}, []string{"alembic", "current"}
+	case config.MigrationToolDjango:
+		// The migrations dir is the directory holding manage.py.
+		return []string{"python", "${FORGE_MIGRATIONS_DIR}/manage.py", "migrate", "--noinput"},
+			[]string{"python", "${FORGE_MIGRATIONS_DIR}/manage.py", "showmigrations"}
+	case config.MigrationToolRails:
+		return []string{"bin/rails", "db:migrate"}, []string{"bin/rails", "db:migrate:status"}
+	case config.MigrationToolKnex:
+		return []string{"npx", "knex", "migrate:latest"}, []string{"npx", "knex", "migrate:status"}
+	case config.MigrationToolSequelize:
+		// --url overrides config/config.json: the URL without its password,
+		// which travels as PGPASSWORD (node-postgres reads it).
+		return []string{"npx", "sequelize-cli", "db:migrate", "--url", "${FORGE_DATABASE_URL_NO_PASSWORD}"},
+			[]string{"npx", "sequelize-cli", "db:migrate:status", "--url", "${FORGE_DATABASE_URL_NO_PASSWORD}"}
 	}
 	return nil, nil
 }
@@ -187,6 +217,20 @@ func NewMigrationHint(h Hook, name string) string {
 		return fmt.Sprintf("atlas migrate new %s --dir file://%s (or atlas migrate diff)", name, dir)
 	case config.MigrationToolFlyway:
 		return fmt.Sprintf("create %s/V<next>__%s.sql by hand (flyway has no generator)", dir, name)
+	case config.MigrationToolPrisma:
+		return fmt.Sprintf("npx prisma migrate dev --create-only --name %s", name)
+	case config.MigrationToolDrizzle:
+		return fmt.Sprintf("change the drizzle schema, then npx drizzle-kit generate --name %s", name)
+	case config.MigrationToolAlembic:
+		return fmt.Sprintf("alembic revision -m %q (or --autogenerate from the models)", name)
+	case config.MigrationToolDjango:
+		return fmt.Sprintf("python %s/manage.py makemigrations <app> --name %s", dir, name)
+	case config.MigrationToolRails:
+		return fmt.Sprintf("bin/rails generate migration %s", name)
+	case config.MigrationToolKnex:
+		return fmt.Sprintf("npx knex migrate:make %s", name)
+	case config.MigrationToolSequelize:
+		return fmt.Sprintf("npx sequelize-cli migration:generate --name %s", name)
 	}
 	return fmt.Sprintf("create the migration in %s with your own tool", dir)
 }
@@ -310,6 +354,10 @@ func Vars(h Hook, inv Invocation) (map[string]string, error) {
 		vars["FLYWAY_USER"] = user
 		vars["FLYWAY_PASSWORD"] = pass
 		vars["FLYWAY_LOCATIONS"] = "filesystem:" + h.Dir
+	case config.MigrationToolAlembic:
+		// SQLAlchemy 1.4+ refuses the postgres:// scheme libpq and every
+		// other tool accept; postgresql:// means the same to all of them.
+		vars["DATABASE_URL"] = postgresqlScheme(inv.DSN)
 	}
 	return vars, nil
 }
@@ -385,6 +433,12 @@ func Expand(argv []string, vars map[string]string) []string {
 // count — because a digest that misses a file the tool applies would serve a
 // stale schema, while one that over-counts costs only a re-apply. n is the
 // number of files; zero means there is nothing to apply.
+//
+// Two narrowings keep that true and affordable. Build output and
+// dependency trees (__pycache__, node_modules, a virtualenv) are never
+// migrations, and change without the schema changing. And django's dir is
+// the directory holding manage.py, often the project root, so only the
+// files of each app's migrations/ package count there.
 func Digest(h Hook) (digest string, n int, err error) {
 	var files []string
 	err = filepath.WalkDir(h.Dir, func(p string, d fs.DirEntry, werr error) error {
@@ -392,14 +446,18 @@ func Digest(h Hook) (digest string, n int, err error) {
 			return werr
 		}
 		if d.IsDir() {
-			if p != h.Dir && strings.HasPrefix(d.Name(), ".") {
+			if p != h.Dir && (strings.HasPrefix(d.Name(), ".") || digestSkipsDir[d.Name()]) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type().IsRegular() {
-			files = append(files, p)
+		if !d.Type().IsRegular() {
+			return nil
 		}
+		if h.Tool == config.MigrationToolDjango && !isDjangoMigration(p) {
+			return nil
+		}
+		files = append(files, p)
 		return nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
@@ -421,6 +479,26 @@ func Digest(h Hook) (digest string, n int, err error) {
 		sum.Write(b)
 	}
 	return hex.EncodeToString(sum.Sum(nil)), len(files), nil
+}
+
+// digestSkipsDir are directories that never hold a migration a tool applies.
+var digestSkipsDir = map[string]bool{
+	"__pycache__": true, "node_modules": true, "venv": true, "site-packages": true,
+}
+
+// isDjangoMigration reports whether p is a file of a Django app's migrations
+// package: a .py file directly inside a directory named migrations.
+func isDjangoMigration(p string) bool {
+	return strings.HasSuffix(p, ".py") && filepath.Base(filepath.Dir(p)) == "migrations"
+}
+
+// postgresqlScheme rewrites a postgres:// URL to postgresql://, the scheme
+// SQLAlchemy requires. Any other value is returned unchanged.
+func postgresqlScheme(dsn string) string {
+	if rest, ok := strings.CutPrefix(dsn, "postgres://"); ok {
+		return "postgresql://" + rest
+	}
+	return dsn
 }
 
 // mergeEnv returns base with every key of vars set (replacing any value base
@@ -490,6 +568,23 @@ func (h Hook) LedgerTables() []LedgerTable {
 		return []LedgerTable{{Schema: "atlas_schema_revisions", Name: "atlas_schema_revisions"}, {Schema: schema, Name: "atlas_schema_revisions"}}
 	case config.MigrationToolFlyway:
 		return []LedgerTable{{Name: "flyway_schema_history"}, ledgerFlag(argv, "flyway_schema_history", "-table")}
+	case config.MigrationToolPrisma:
+		return []LedgerTable{{Name: "_prisma_migrations"}}
+	case config.MigrationToolDrizzle:
+		// drizzle-kit's defaults (migrations.schema, migrations.table).
+		return []LedgerTable{{Schema: "drizzle", Name: "__drizzle_migrations"}}
+	case config.MigrationToolAlembic:
+		return []LedgerTable{{Name: "alembic_version"}}
+	case config.MigrationToolDjango:
+		return []LedgerTable{{Name: "django_migrations"}}
+	case config.MigrationToolRails:
+		// ar_internal_metadata is Rails' bookkeeping beside the history; the
+		// history itself, schema_migrations, is last (the one ReadLedger reads).
+		return []LedgerTable{{Name: "ar_internal_metadata"}, {Name: "schema_migrations"}}
+	case config.MigrationToolKnex:
+		return []LedgerTable{{Name: "knex_migrations_lock"}, {Name: "knex_migrations"}}
+	case config.MigrationToolSequelize:
+		return []LedgerTable{{Name: "SequelizeMeta"}}
 	}
 	return nil
 }

@@ -81,6 +81,10 @@ type envDocumentDeclaration struct {
 	// release shape carries it; nil when it declares none or both switches
 	// are off (capture off).
 	GenAIContent *release.ShapeGenAIContent
+	// Analytics is the document's observability.analytics.mode as the
+	// release shape carries it (analyticsPolicyOf); nil for identified and
+	// full, which store what the sources send.
+	Analytics *release.ShapeAnalytics
 }
 
 // readEnvDocumentDeclaration reads env's document, validated and lowered;
@@ -107,6 +111,7 @@ func readEnvDocumentDeclaration(projectDir, env string) (envDocumentDeclaration,
 					RetentionDays     int      `json:"retention_days"`
 					Redact            []string `json:"redact"`
 				} `json:"genai_content"`
+				Analytics *ProjectAnalyticsEntity `json:"analytics"`
 			} `json:"observability"`
 			ControlPlane *struct {
 				Endpoint string `json:"endpoint"`
@@ -134,6 +139,10 @@ func readEnvDocumentDeclaration(projectDir, env string) (envDocumentDeclaration,
 				MaxAttributeBytes: g.MaxAttributeBytes, RetentionDays: g.RetentionDays, Redact: g.Redact,
 			}
 		}
+		// Checked by envdoc.checkAnalyticsMode. A document declares no
+		// frontends, so its own counts and funnels are all the dashboards
+		// read.
+		d.Analytics = analyticsPolicyOf(o.Analytics, nil)
 	}
 	return d, true, nil
 }

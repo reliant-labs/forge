@@ -161,9 +161,10 @@ func TestProposeKeepsStandaloneForgeJobSetInTrainerNamespace(t *testing.T) {
 	}
 }
 
-// The proposal markers in kcl/tests/positive_ml_discover_training.k: the
-// stack between them is what Propose writes, and the fixture renders it
-// through forge's real KCL module (internal/templates TestKCLFixtures).
+// The proposal markers in kcl/tests/positive_ml_discover_training.k: what
+// is between them is what Propose writes after `import forge` (the stack and
+// the lists beside it), and the fixture renders it through forge's real KCL
+// module (internal/templates TestKCLModule_PositiveAssertions).
 const (
 	trainingFixture     = "positive_ml_discover_training.k"
 	trainingFixtureFrom = "# BEGIN forge ml discover proposal"
@@ -175,12 +176,19 @@ const (
 // installs applied. -update rewrites it.
 func TestTrainingProposalFixture(t *testing.T) {
 	mlk, _ := proposeApplied(t, trainingSnap(theirJobSet))
-	from, to := strings.Index(mlk, "ml_stacks = ["), strings.Index(mlk, "\n}]\n")
-	if from < 0 || to < 0 {
+	holdFixture(t, trainingFixture, mlk, "TestTrainingProposalFixture")
+}
+
+// holdFixture holds the marked block of kcl/tests/<name> to the proposal
+// mlk from its stack on; -update rewrites it.
+func holdFixture(t *testing.T, name, mlk, test string) {
+	t.Helper()
+	from := strings.Index(mlk, "ml_stacks = [")
+	if from < 0 || !strings.Contains(mlk, "\n}]\n") {
 		t.Fatalf("no stack in:\n%s", mlk)
 	}
-	stack := mlk[from:to+len("\n}]")] + "\n"
-	path := filepath.Join("..", "..", "kcl", "tests", trainingFixture)
+	proposal := mlk[from:]
+	path := filepath.Join("..", "..", "kcl", "tests", name)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -191,14 +199,84 @@ func TestTrainingProposalFixture(t *testing.T) {
 		t.Fatalf("%s lacks the %q … %q markers", path, trainingFixtureFrom, trainingFixtureTo)
 	}
 	i += strings.Index(src[i:], "\n") + 1
-	if src[i:j] == stack {
+	if src[i:j] == proposal {
 		return
 	}
 	if *update {
-		if err := os.WriteFile(path, []byte(src[:i]+stack+src[j:]), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(src[:i]+proposal+src[j:]), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	t.Errorf("%s is not what Propose writes; run `go test ./internal/mlrecs -run TestTrainingProposalFixture -update`.\n--- want ---\n%s", path, stack)
+	t.Errorf("%s is not what Propose writes; run `go test ./internal/mlrecs -run %s -update`.\n--- want ---\n%s", path, test, proposal)
+}
+
+// declared lists the resources a proposal's ml_inventory_objects declares,
+// uncommented, and those it writes commented out.
+func declared(mlk string) (on, off []string) {
+	i := strings.Index(mlk, "\n"+InventoryObjectsList+" = [\n")
+	if i < 0 {
+		return nil, nil
+	}
+	for _, l := range strings.Split(mlk[i:], "\n") {
+		t := strings.TrimSpace(l)
+		commented := strings.HasPrefix(t, "# ")
+		t = strings.TrimPrefix(t, "# ")
+		if !strings.Contains(t, `resource = "`) || strings.HasPrefix(t, "forge.") {
+			continue
+		}
+		r := t[strings.Index(t, `resource = "`)+len(`resource = "`):]
+		r = r[:strings.Index(r, `"`)]
+		if commented {
+			off = append(off, r)
+		} else {
+			on = append(on, r)
+		}
+	}
+	return on, off
+}
+
+// The training objects of deploy/training, for the add-ons the stack
+// adopts or installs and only those: Kueue's queues where Kueue runs,
+// JobSet's objects (with its Jobs and pods) where JobSet runs or Trainer
+// brings it, TrainJobs where Trainer runs; a suggested install's commented
+// out with it, never a resource twice.
+func TestProposeDeclaresTheTrainingObjects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		mlk     func() string
+		on, off string
+	}{
+		{"adopted Kueue and Trainer", func() string {
+			s := trainingSnap(theirKueue, theirTrainer)
+			inv := mldiscover.Discover(s)
+			return Propose(inv, Evaluate(s, inv, Options{}), ProposeOptions{})
+		}, "workloads,clusterqueues,localqueues,jobsets,jobs,pods,trainjobs", ""},
+		{"both suggested", func() string {
+			s := trainingSnap()
+			inv := mldiscover.Discover(s)
+			return Propose(inv, Evaluate(s, inv, Options{}), ProposeOptions{})
+		}, "", "workloads,clusterqueues,localqueues,jobsets,jobs,pods,trainjobs"},
+		{"both applied", func() string { mlk, _ := proposeApplied(t, trainingSnap()); return mlk },
+			"workloads,clusterqueues,localqueues,jobsets,jobs,pods,trainjobs", ""},
+		{"JobSet adopted, the rest suggested", func() string {
+			s := trainingSnap(theirJobSet)
+			inv := mldiscover.Discover(s)
+			return Propose(inv, Evaluate(s, inv, Options{}), ProposeOptions{})
+		}, "jobsets,jobs,pods", "workloads,clusterqueues,localqueues,trainjobs"},
+		{"no training add-on", func() string {
+			return Propose(mldiscover.Discover(snap(func(s *mldiscover.Snapshot) { s.Context = "k3d-gpu" })), nil, ProposeOptions{})
+		}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mlk := tc.mlk()
+			on, off := declared(mlk)
+			if strings.Join(on, ",") != tc.on || strings.Join(off, ",") != tc.off {
+				t.Errorf("declared %v, commented out %v; want %q and %q:\n%s", on, off, tc.on, tc.off, tail(mlk))
+			}
+			if tc.on == "" && tc.off == "" && strings.Contains(mlk, InventoryObjectsList) {
+				t.Errorf("an inventory list with no add-on:\n%s", tail(mlk))
+			}
+		})
+	}
 }

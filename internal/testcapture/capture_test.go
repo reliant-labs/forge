@@ -71,6 +71,13 @@ func helperMain(mode string) int {
 	case "stdin":
 		_, _ = io.Copy(os.Stdout, os.Stdin)
 		return 0
+	case "args":
+		// What a `go test` capture split runs: argv, and the nonce.
+		fmt.Printf("%s|%s\n", strings.Join(os.Args[1:], " "), os.Getenv(EnvNonce))
+		if arg != "" && strings.Contains(strings.Join(os.Args[1:], " "), arg) {
+			return 3
+		}
+		return 0
 	case "junit":
 		_ = os.WriteFile(arg, []byte("<testsuites>\n<testsuite name=\"x\"><testcase name=\"t\"><failure>token=abcdefgh</failure></testcase></testsuite>\n</testsuites>\n"), 0o644)
 		return 0

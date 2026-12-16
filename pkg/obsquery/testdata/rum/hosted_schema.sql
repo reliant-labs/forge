@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS {{DB}}.rum_replay
     `EventIndex` UInt32 CODEC(ZSTD(1)),
     `Chunk` UInt16 CODEC(ZSTD(1)),
     `TotalChunks` UInt16 CODEC(ZSTD(1)),
-    `Body` String CODEC(ZSTD(3))
+    `Body` String CODEC(ZSTD(3)),
+    `EventType` UInt8 DEFAULT 255 CODEC(ZSTD(1))
 )
 ENGINE = MergeTree
 PARTITION BY toDate(Timestamp)
@@ -175,7 +176,8 @@ AS SELECT
     toUInt32OrZero(LogAttributes['rr-web.event']) AS EventIndex,
     toUInt16OrZero(LogAttributes['rr-web.chunk']) AS Chunk,
     toUInt16OrZero(LogAttributes['rr-web.total-chunks']) AS TotalChunks,
-    Body
+    Body,
+    toUInt8(multiIf(Chunk != 1, 254, match(Body, '^[{]"type":[0-9][,}]'), toUInt8(substring(Body, 9, 1)), NOT startsWith(Body, '{"type":') AND TotalChunks = 1 AND JSONHas(Body, 'type'), least(JSONExtractUInt(Body, 'type'), 254), 254)) AS EventType
 FROM {{DB}}.otel_logs
 WHERE ScopeName = 'rum.rr-web';
 

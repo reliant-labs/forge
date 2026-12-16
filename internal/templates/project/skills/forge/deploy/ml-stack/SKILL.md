@@ -104,6 +104,12 @@ TrainJob as raw objects, and the inventory that makes runs visible:
 `deploy/training`. `forge ml discover` proposes those two Installs (or Adopts
 them) when GPU Jobs run unqueued.
 
+## Ray
+
+KubeRay (adopted, or forge's tested chart with a reason), RayJobs and
+RayClusters as raw objects that Kueue admits, and their inventory:
+`deploy/ray`.
+
 ## Not built — do not promise
 
 - The console ML views, access request UI, cluster inventory on the collector,

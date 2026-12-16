@@ -453,14 +453,16 @@ func TestEnsureGeneratedMergeDriver_DefaultWritesNoGitConfig(t *testing.T) {
 		t.Errorf("git.merge_driver: manual still let a writing command change the clone's git config:\n%s", after)
 	}
 
-	// Semver: with git.merge_driver unset, a clone that already has forge's
-	// driver (every writing command of an earlier forge wired one) keeps
-	// being kept wired, as before: this forge registers itself for the
-	// hand-off, as the automatic wiring always did.
+	// With git.merge_driver unset, a clone that already has forge's driver
+	// (every writing command of an earlier forge wired one) is kept WORKING,
+	// which a working driver needs no write for: the shared config is left
+	// alone, the per-pin registration included (forge reports 3bc83300,
+	// 6f9dd7dd; merge_driver_implicit_test.go has the repair).
 	kept := wiredClone(t, "")
+	keptBefore, _ := os.ReadFile(filepath.Join(kept, ".git", "config"))
 	ensureGeneratedMergeDriverTo(io.Discard, kept)
-	if got := gitConfig(t, kept, "forge-merge-driver.pin-c.command"); got == "" {
-		t.Error("a clone forge already wired, with git.merge_driver unset, was not kept wired")
+	if after, _ := os.ReadFile(filepath.Join(kept, ".git", "config")); string(after) != string(keptBefore) {
+		t.Errorf("git.merge_driver unset let a writing command change a working clone's git config:\n%s", after)
 	}
 
 	// auto wires it, as before.

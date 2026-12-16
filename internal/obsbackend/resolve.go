@@ -8,6 +8,7 @@ import (
 	"github.com/reliant-labs/forge/internal/devtelemetry"
 	"github.com/reliant-labs/forge/pkg/obsquery"
 	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/releasehealth"
 )
 
 // Facts are what an env's resolved KCL says about where its telemetry goes
@@ -358,4 +359,7 @@ type ClientApp struct {
 	Name     string `json:"name"`
 	Platform string `json:"platform"`
 	AppID    string `json:"app_id"`
+	// ReleaseHealth is how `forge obs check --client` judges a build; nil
+	// means releasehealth.DefaultClientPolicy.
+	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
 }

@@ -54,6 +54,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/deploy"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
 	"github.com/reliant-labs/forge/pkg/release"
+	"github.com/reliant-labs/forge/pkg/releasehealth"
 	"github.com/reliant-labs/forge/pkg/telemetry"
 )
 
@@ -1912,6 +1913,8 @@ type ClientAppEntity struct {
 	Platform string `json:"platform"`
 	// AppID is the bundle identifier or package name.
 	AppID string `json:"app_id"`
+	// ReleaseHealth is forge.ClientApp.release_health, defaults filled.
+	ReleaseHealth *releasehealth.ClientPolicy `json:"release_health,omitempty"`
 }
 
 // GenAIContentEntity is forge.GenAIContent as rendered: the switches are

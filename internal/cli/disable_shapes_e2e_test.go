@@ -67,6 +67,7 @@ func TestE2EProjectNewDisableShapes(t *testing.T) {
 		{name: "frontend", disable: "frontend", components: service},
 		{name: "observability", disable: "observability", components: both},
 		{name: "hot_reload", disable: "hot_reload", components: both},
+		{name: "runbooks", disable: "runbooks", components: both},
 		// A frontend whose users sign in through another provider.
 		{name: "sign_in", disable: "sign_in", components: both},
 		// TestE2EFrontendOnlyLifecycle's shape: a static site with no backend.

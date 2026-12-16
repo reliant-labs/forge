@@ -49,7 +49,10 @@ without `_gen` (`alerts/error-rate_gen.md` -> `alerts/error-rate.md`), delete
 the two comment lines under its frontmatter (forge's "Code generated" banner
 and its `forge:hash` line), and edit the copy; its presence tells forge to stop
 writing the generated twin. Every
-other file here is yours, and forge never writes or deletes it.
+other file here is yours, and forge never writes or deletes it. To stop
+`forge generate` writing them at all (and have it remove the untouched ones),
+pin `features: {runbooks: false}` in `forge.yaml`; this README and your own
+pages stay.
 
 ## Reading them
 

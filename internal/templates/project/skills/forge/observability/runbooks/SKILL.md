@@ -63,6 +63,29 @@ For a project with observability on, `forge generate` writes:
 
 and, once, `docs/runbooks/README.md` (the team's conventions; theirs to edit).
 
+**Opting out.** The pages describe forge's own alert pipeline (`forge obs`,
+`forge.Alerts` in an env's `main.k`), so a project that keeps its dashboards
+and alert catalog but runs no forge-managed env (a project shipped by its own
+Helm chart, with only a local `dev` env) may not want them in its docs tree.
+Pin the feature off in `forge.yaml`:
+
+```yaml
+features:
+  runbooks: false
+```
+
+`runbooks` derives from `observability`, so it is on exactly where the
+dashboards are, and pinning it off changes nothing under
+`deploy/observability/`. With it off, `forge generate` writes no page and no
+README, and removes the `*_gen.md` pages it wrote before (only under
+`alerts/`, `services/` and `dependencies/`, and only a page nobody edited: a
+hand-edited one stays, named in a warning, until you delete it or copy it to
+a page of your own). `README.md`, `docs/runbook.md` and every page without the
+`_gen` suffix are yours and are never touched, so hand-written runbooks, hosted
+pages and `forge runbook` keep working, and a release still bundles whatever
+pages the repo has (none, with none). Pinning it back on (or deleting the line)
+writes the set again. `forge project features` shows the state and why.
+
 **Ownership is the dashboards rule.** forge rewrites a `_gen.md`, and a
 hand-edit is refused as drift. To change one, copy it to the same name without
 `_gen` (`alerts/error-rate_gen.md` -> `alerts/error-rate.md`), delete the two

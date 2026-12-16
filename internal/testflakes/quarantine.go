@@ -31,9 +31,10 @@ import (
 // NAMES alone, so a gate needs no YAML parser (control-plane's
 // scripts/lib/quarantine.sh reads the same tree with sed).
 //
-// The file holds flat `key: value` lines — lang, package, test, issue,
-// reason, signature, quarantined_at, expires_at, commit, run — so it is YAML
-// and a line-oriented shell reader alike.
+// The file holds flat `key: value` lines — lang, package, test, owner,
+// issue, reason, signature, quarantined_at, expires_at, commit, run — so it
+// is YAML and a line-oriented shell reader alike. owner is newer than the
+// rest: an entry without it reads as unowned.
 
 // QuarantineDir is the quarantine list's directory, relative to the project
 // root, slash-separated.
@@ -57,8 +58,11 @@ type Entry struct {
 	Lang    testreport.Lang
 	Package string // the import path
 	Test    string // the top-level test
-	Issue   string
-	Reason  string
+	// Owner is who deletes or fixes the test (an email or handle); "" for
+	// an entry written before entries named one.
+	Owner  string
+	Issue  string
+	Reason string
 	// Signature is the failure signature (testreport.FailureSignature) the
 	// test was quarantined for.
 	Signature     string
@@ -68,6 +72,26 @@ type Entry struct {
 	Run           string
 	// Path is the file, relative to the project root, slash-separated.
 	Path string
+}
+
+// ImportPath is the entry's package: its package line, else the import path
+// its file's directory names under module ("" when neither says).
+func (e Entry) ImportPath(module string) string {
+	if e.Package != "" {
+		return e.Package
+	}
+	parts := strings.Split(strings.TrimPrefix(e.Path, QuarantineDir+"/"), "/")
+	if module == "" || len(parts) < 3 {
+		return ""
+	}
+	dir := strings.Join(parts[1:len(parts)-1], "/")
+	if dir == RootPackageDir {
+		return module
+	}
+	if checkPackageDir(dir) != nil {
+		return ""
+	}
+	return module + "/" + dir
 }
 
 // ID is the entry's test id.
@@ -83,7 +107,7 @@ func (e Entry) Overdue(now time.Time) bool {
 
 // Document is the entry as forge.test.flakes/v1 carries it.
 func (e Entry) Document(now time.Time) *testreport.QuarantineEntry {
-	q := &testreport.QuarantineEntry{Path: e.Path, Issue: e.Issue, Reason: e.Reason, Signature: e.Signature, Overdue: e.Overdue(now)}
+	q := &testreport.QuarantineEntry{Path: e.Path, Owner: e.Owner, Issue: e.Issue, Reason: e.Reason, Signature: e.Signature, Overdue: e.Overdue(now)}
 	if !e.ExpiresAt.IsZero() {
 		t := e.ExpiresAt
 		q.ExpiresAt = &t
@@ -330,6 +354,8 @@ func readEntry(p string) (Entry, error) {
 			e.Package = v
 		case "test":
 			e.Test = v
+		case "owner":
+			e.Owner = v
 		case "issue":
 			e.Issue = v
 		case "reason":
@@ -426,6 +452,7 @@ func renderEntry(e Entry) []byte {
 	field("lang", string(e.Lang), true)
 	field("package", e.Package, true)
 	field("test", e.Test, true)
+	field("owner", e.Owner, false)
 	field("issue", e.Issue, false)
 	field("reason", e.Reason, false)
 	field("signature", e.Signature, false)

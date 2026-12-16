@@ -193,10 +193,12 @@ var tier1OwnerRegistry = []tier1OwnerEntry{
 	{exact: "deploy/observability/dashboard-spec_gen.json", gate: gateObservabilityDashboardsEnabled},
 	{exact: "deploy/observability/alert-defaults_gen.json", gate: gateObservabilityDashboardsEnabled},
 	// The generated runbook pages are written by the same step
-	// (runbookgen.Write), one directory per kind.
-	{glob: "docs/runbooks/alerts/*_gen.md", gate: gateObservabilityDashboardsEnabled},
-	{glob: "docs/runbooks/services/*_gen.md", gate: gateObservabilityDashboardsEnabled},
-	{glob: "docs/runbooks/dependencies/*_gen.md", gate: gateObservabilityDashboardsEnabled},
+	// (runbookgen.Write), one directory per kind, and only with
+	// features.runbooks on: off, the step retires the pristine pages itself
+	// and a hand-edited one is an orphan of the switched-off feature.
+	{glob: "docs/runbooks/alerts/*_gen.md", gate: gateRunbooksEnabled},
+	{glob: "docs/runbooks/services/*_gen.md", gate: gateRunbooksEnabled},
+	{glob: "docs/runbooks/dependencies/*_gen.md", gate: gateRunbooksEnabled},
 
 	{glob: "internal/*/mock_gen.go", gate: gateContractsEnabled},
 	{glob: "internal/*/*/mock_gen.go", gate: gateContractsEnabled},

@@ -62,6 +62,25 @@ const (
 	ReplayPendingGrace = 30 * time.Second
 )
 
+// rum_replay.EventType (Scope.ReplayEventType): the rrweb event type the
+// landing view read from the first chunk of an event, so a session read can
+// find the full snapshots without opening a Body. An rrweb type is 0-6.
+const (
+	// ReplayEventTypeFullSnapshot is rrweb's FullSnapshot: the whole page, the
+	// event a player must have before it can draw anything.
+	ReplayEventTypeFullSnapshot = 2
+	// ReplayEventTypeNone is a row that declares no type: a chunk after the
+	// first, or a first chunk whose type could not be read.
+	ReplayEventTypeNone = 254
+	// ReplayEventTypeUnknown is the column's DEFAULT: a row stored before the
+	// column existed, whose type was never read.
+	ReplayEventTypeUnknown = 255
+)
+
+// replayEventComplete is true, per (Timestamp, EventIndex) group of rum_replay
+// rows, when every chunk 1..N of the event is stored and the chunks agree on N.
+const replayEventComplete = "(min(TotalChunks) = max(TotalChunks) AND max(TotalChunks) > 0 AND min(Chunk) = 1 AND max(Chunk) = max(TotalChunks) AND uniqExact(Chunk) = max(TotalChunks))"
+
 // ReplayQuery is a ReadReplay request: one page of one session's rrweb events.
 type ReplayQuery struct {
 	// Scope bounds the read: the database, the environments, the services and
@@ -164,7 +183,7 @@ func (q ReplayQuery) Compile() (Stmt, error) {
 	// events: one row per (timestamp, index), complete when chunks 1..N are all
 	// stored and agree on N. latest is the newest chunk of the session.
 	events := "SELECT Timestamp AS ts, EventIndex AS ei, sum(length(Body)) AS bytes,\n" +
-		"         (min(TotalChunks) = max(TotalChunks) AND max(TotalChunks) > 0 AND min(Chunk) = 1 AND max(Chunk) = max(TotalChunks) AND uniqExact(Chunk) = max(TotalChunks)) AS complete,\n" +
+		"         " + replayEventComplete + " AS complete,\n" +
 		"         max(Timestamp) OVER () AS latest\n" +
 		"  FROM " + table + " " + where(planConds) + "\n  GROUP BY Timestamp, EventIndex"
 	// pending: an incomplete event close enough to the live edge that its last

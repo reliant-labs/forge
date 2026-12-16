@@ -1358,6 +1358,49 @@ func TestRenderManagedDatabaseRestore(t *testing.T) {
 	}
 }
 
+// TestRenderManagedDatabaseRestoreCredentialNamesTheSourceDatabase: a copy's
+// credential must name the database that holds the recovered data.
+//
+// Recovery replays the source's files, so the data is in the SOURCE's
+// database (hyphens folded), owned by the source's role. A recovery bootstrap
+// that names no database makes CNPG publish <copy>-app for a new, empty `app`
+// database beside it, and an app repointed at the copy sees no rows — found
+// live in a prod restore drill (forge bug 4a5fe98d).
+func TestRenderManagedDatabaseRestoreCredentialNamesTheSourceDatabase(t *testing.T) {
+	for name, c := range map[string]struct {
+		target, source          string
+		wantDatabase, wantOwner string
+	}{
+		"under a new name": {"order-db-pit", "order-db", "order_db", "order_db_app"},
+		"in place":         {"order-db", "order-db", "order_db", "order_db_app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := v1alpha1.ManagedDatabaseSpec{Restore: &v1alpha1.DatabaseRestore{SourceDatabase: c.source}}
+			objs, err := RenderManagedDatabase(c.target, spec, backupCtx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			recovery := get(objects(t, objs)["Cluster/"+c.target], "spec", "bootstrap", "recovery")
+			if got := get(recovery, "database"); got != c.wantDatabase {
+				t.Errorf("recovery database = %v, want the source's %s: CNPG publishes %s for whatever is named here",
+					got, c.wantDatabase, DatabaseCredentialSecretName(c.target))
+			}
+			if got := get(recovery, "owner"); got != c.wantOwner {
+				t.Errorf("recovery owner = %v, want the source's role %s, which owns the recovered tables", got, c.wantOwner)
+			}
+			database, role := ManagedDatabaseIdentifiers(c.target, spec)
+			if database != c.wantDatabase || role != c.wantOwner {
+				t.Errorf("ManagedDatabaseIdentifiers = %s, %s; want %s, %s", database, role, c.wantDatabase, c.wantOwner)
+			}
+		})
+	}
+
+	// A database bootstrapped empty keeps its own names.
+	if database, role := ManagedDatabaseIdentifiers("order-db", v1alpha1.ManagedDatabaseSpec{}); database != "order_db" || role != "order_db_app" {
+		t.Errorf("ManagedDatabaseIdentifiers of an unrestored database = %s, %s; want order_db, order_db_app", database, role)
+	}
+}
+
 // TestRenderManagedDatabaseRestoreUnderANewName pins WHERE a restore reads.
 // The source's backups were written to <bucket>/<source>/<stream>/; a
 // database restored under a different name archives to <bucket>/<new>/, so

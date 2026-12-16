@@ -1,6 +1,8 @@
 package securityreport
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -108,9 +110,16 @@ func TestLicenseAllowlistAndExceptions(t *testing.T) {
 }
 
 func TestSecretFindingsBlockAndNameNoSecret(t *testing.T) {
+	// A file scan names the file by its absolute, OS-native path: "/src/app"
+	// is not absolute on Windows, so the root is a real one.
+	root := filepath.Join(t.TempDir(), "app")
+	file, err := json.Marshal(filepath.Join(root, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	report := `[{"RuleID":"github-pat","Description":"GitHub PAT","File":"config.env","StartLine":3,"Secret":"REDACTED","Match":"REDACTED","Fingerprint":"config.env:github-pat:3"},
-	            {"RuleID":"aws-access-token","File":"/src/app/.env","StartLine":1,"Commit":"0123456789abcdef0123","Fingerprint":"0123456789abcdef0123:.env:aws-access-token:1"}]`
-	findings, err := SecretFindings([]byte(report), "/src/app")
+	            {"RuleID":"aws-access-token","File":` + string(file) + `,"StartLine":1,"Commit":"0123456789abcdef0123","Fingerprint":"0123456789abcdef0123:.env:aws-access-token:1"}]`
+	findings, err := SecretFindings([]byte(report), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,5 +217,23 @@ func TestLicenseMultipleCycloneDXEntries(t *testing.T) {
 	findings, _, _ := LicenseFindings(components, LicensePolicy{}, time.Now())
 	if len(findings) != 1 || findings[0].Action != ActionBlock {
 		t.Fatalf("required forbidden license bypassed: %+v", findings)
+	}
+}
+
+// A package nested under another component is a package of the SBOM: the
+// coverage counts it and the license judgement sees it.
+func TestParseCycloneDXReadsNestedPackages(t *testing.T) {
+	cs, err := ParseCycloneDX([]byte(`{"bomFormat":"CycloneDX","components":[
+		{"type":"library","name":"parent","licenses":[{"license":{"id":"MIT"}}],"properties":[{"name":"syft:package:type","value":"npm"}],"components":[
+			{"type":"library","name":"child","licenses":[{"license":{"id":"AGPL-3.0-only"}}],"properties":[{"name":"syft:package:type","value":"npm"}]}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov := SBOMCoverageOf(cs, "syft"); cov.Packages != 2 || cov.Ecosystems["npm"] != 2 {
+		t.Errorf("coverage %+v", cov)
+	}
+	findings, _, _ := LicenseFindings(cs, LicensePolicy{}, time.Now())
+	if len(findings) != 1 || findings[0].Package.Name != "child" || findings[0].Action != ActionBlock {
+		t.Errorf("findings %+v", findings)
 	}
 }

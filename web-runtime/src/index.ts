@@ -344,8 +344,25 @@ export {
  * (only in the `full` tier; "" below it), which a Forge Changes `visitor` unit
  * evaluates on; the storage keys are exported so a site that withdraws consent
  * can erase them.
+ *
+ * Ad click ids are their own consent purpose: grantAdsConsent() (on every
+ * page load, once the consent manager says yes to ad measurement) keeps the
+ * visit's `gclid` / `gbraid` / `wbraid` and Meta's `fbc` (from `fbclid`) while
+ * attribution runs, never under GPC / DNT; getAdClicks() reads them for the
+ * app's own signup handoff, and withAttribution passes them, with `ads=1`,
+ * only to a first-party link. They are never put on an event.
  */
 export {
+  AD_CLICKS_STORAGE_KEY,
+  AD_CLICK_PARAMS,
+  ADS_CONSENT_PARAM,
+  adsConsentGranted,
+  fbcFromFbclid,
+  getAdClicks,
+  grantAdsConsent,
+  parseAdClicks,
+  revokeAdsConsent,
+  type AdClicks,
   ATTRIBUTION_STORAGE_KEY,
   IDENTIFIED_USER_STORAGE_KEY,
   UTM_PARAMS,

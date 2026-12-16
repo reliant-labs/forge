@@ -168,3 +168,31 @@ func TestVerdictCache_OutsideInputs(t *testing.T) {
 		t.Errorf("non-git replace: cache=%v why=%q", v != nil, why)
 	}
 }
+
+// The test rows record into the gate's run through RunEnv, a variable that
+// differs on every run, so it must never reach the verdict cache key; the
+// flake gate keeps its own run, and a check of another lane gets none.
+func TestWithTestRunIsNotKeyed(t *testing.T) {
+	checks := []Check{
+		{Name: UnitTests, Lane: LaneTest, Argv: []string{"task", "test"}},
+		{Name: "integration-tests", Lane: LaneIntegration, Argv: []string{"task", "test:integration"}},
+		{Name: FlakeCheck, Lane: LaneTest, Argv: []string{"forge", "test", "flakes", "gate"}},
+		{Name: "lint", Lane: LaneChecks, Argv: []string{"golangci-lint", "run"}},
+	}
+	if got := WithTestRun(checks, ""); len(got[0].RunEnv) != 0 {
+		t.Fatalf("no run, yet RunEnv %v", got[0].RunEnv)
+	}
+	got := WithTestRun(checks, "FORGE_TEST_RUN=/r/1")
+	for i, want := range []bool{true, true, false, false} {
+		if has := len(got[i].RunEnv) == 1 && got[i].RunEnv[0] == "FORGE_TEST_RUN=/r/1"; has != want {
+			t.Errorf("%s RunEnv %v, want the run: %v", got[i].Name, got[i].RunEnv, want)
+		}
+	}
+	if len(checks[0].RunEnv) != 0 {
+		t.Error("WithTestRun changed its input")
+	}
+	v := &VerdictCache{tree: "t", salt: "s"}
+	if v.Key(got[0]) != v.Key(checks[0]) || v.Key(got[0]) != v.Key(WithTestRun(checks, "FORGE_TEST_RUN=/r/2")[0]) {
+		t.Error("the run directory changed the unit row's cache key")
+	}
+}

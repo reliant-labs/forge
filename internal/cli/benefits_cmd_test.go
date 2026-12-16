@@ -21,7 +21,7 @@ func TestBuildBenefitsReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outside := buildBenefitsReport(reg, false, false, "")
+	outside := buildBenefitsReport(reg, false, false, "", nil)
 	if outside.ForgeProject || len(outside.Benefits) == 0 || outside.More == 0 {
 		t.Fatalf("outside a forge project: got forge_project=%v, %d benefits, %d more; want false, some, some",
 			outside.ForgeProject, len(outside.Benefits), outside.More)
@@ -31,18 +31,110 @@ func TestBuildBenefitsReport(t *testing.T) {
 			t.Errorf("benefit %q offered outside a forge project without scope: any, a recipe and an estimate", b.ID)
 		}
 	}
-	inside := buildBenefitsReport(reg, true, false, "")
+	inside := buildBenefitsReport(reg, true, false, "", nil)
 	if !inside.ForgeProject || inside.More != 0 || len(inside.Benefits) != len(outside.Benefits)+outside.More {
 		t.Errorf("in a forge project: %d benefits, %d more; want every shipped one (%d) and none more",
 			len(inside.Benefits), inside.More, len(outside.Benefits)+outside.More)
 	}
-	if all := buildBenefitsReport(reg, false, true, ""); len(all.Benefits) != len(inside.Benefits) || all.More != 0 {
+	if all := buildBenefitsReport(reg, false, true, "", nil); len(all.Benefits) != len(inside.Benefits) || all.More != 0 {
 		t.Errorf("--all outside a forge project: %d benefits, %d more; want %d and none more", len(all.Benefits), all.More, len(inside.Benefits))
 	}
-	for _, b := range buildBenefitsReport(reg, true, false, "run").Benefits {
+	for _, b := range buildBenefitsReport(reg, true, false, "run", nil).Benefits {
 		if b.Category != "run" {
 			t.Errorf("--category run returned %q from %q", b.ID, b.Category)
 		}
+	}
+}
+
+// Dogfood e3d99762: in a repo with no Go module (a Swift app, Deno edge
+// functions) the front door listed Go-only rows (pgtest, slow tests, test
+// budgets, tracing, svcerr, ...) as working "in this repo as it is", and none
+// of the any-stack entry points (security scan, gate run, heartbeats, obs init
+// --lang, presets, --kind any/observe). Rows needing a stack the repo lacks
+// are now listed apart, and those entry points are offered.
+func TestBenefitsCmd_ARepoWithNoGoModuleIsNotOfferedGoRows(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"project.yml":                      "name: App\n",
+		"backend/functions/hello/index.ts": "Deno.serve(() => new Response('hi'));\n",
+		"node_modules/x/package.json":      "{}",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	var out strings.Builder
+	cmd := newBenefitsCmd()
+	cmd.SetArgs([]string{"--json"})
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var rep benefitsReport
+	if err := json.Unmarshal([]byte(out.String()), &rep); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if rep.ForgeProject || len(rep.Stacks) != 0 {
+		t.Fatalf("forge_project=%v stacks=%v; want false and none (node_modules is not the repo's package)", rep.ForgeProject, rep.Stacks)
+	}
+	offered := map[string]bool{}
+	for _, b := range rep.Benefits {
+		offered[b.ID] = true
+		if len(b.Needs) > 0 {
+			t.Errorf("%q needs %v and is offered to a repo with neither", b.ID, b.Needs)
+		}
+	}
+	other := map[string]bool{}
+	for _, b := range rep.OtherStacks {
+		other[b.ID] = true
+	}
+	for _, id := range []string{"pgtest-real-postgres", "slow-test-enforcement", "test-budget", "lint-rules-tracing", "svcerr-redaction", "node-telemetry"} {
+		if offered[id] || !other[id] {
+			t.Errorf("%q: offered=%v, listed apart=%v; want it listed apart", id, offered[id], other[id])
+		}
+	}
+	for _, id := range []string{"security-scan-any-repo", "gate-run-any-check", "heartbeats-external-jobs", "otel-bootstrap-any-language", "deploy-presets", "adopt-any-stack", "migration-safety", "record-deploys"} {
+		if !offered[id] {
+			t.Errorf("%q is not offered to a repo with no Go module", id)
+		}
+	}
+
+	// A Go module two directories down is a Go repo.
+	if err := os.MkdirAll(filepath.Join(dir, "services", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "services", "api", "go.mod"), []byte("module x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := benefits.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stacks := repoStacks(dir)
+	if !stacks[benefits.StackGo] || stacks[benefits.StackNode] {
+		t.Fatalf("stacks = %v, want go only", stacks)
+	}
+	goRepo := buildBenefitsReport(reg, false, false, "", stacks)
+	for _, b := range goRepo.OtherStacks {
+		if b.ID == "pgtest-real-postgres" {
+			t.Error("a repo with a Go module had pgtest listed apart")
+		}
+	}
+
+	// The text names the missing stack instead of listing the rows as working.
+	var text strings.Builder
+	if err := writeBenefits(&text, reg, buildBenefitsReport(reg, false, false, "", map[benefits.Stack]bool{}), false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "These need a stack this repo does not have:") ||
+		!strings.Contains(text.String(), "in a Go module: ") || !strings.Contains(text.String(), "One security scan, any repo") {
+		t.Errorf("text:\n%s", text.String())
 	}
 }
 

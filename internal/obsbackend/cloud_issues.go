@@ -8,6 +8,7 @@ package obsbackend
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -237,6 +238,9 @@ func (c Cloud) ListIssues(ctx context.Context, req ListIssuesRequest) (ListIssue
 		// and answers errors: say so rather than list them as the source's.
 		if w.Source != req.Source {
 			return ListIssuesResult{}, Undetermined("the control plane answered issues of source %q for --source %q: it does not filter by issue source yet", w.Source, req.Source)
+		}
+		if slices.Contains(req.ExcludeServices, w.Service) {
+			continue
 		}
 		res.Issues = append(res.Issues, w.issue())
 	}

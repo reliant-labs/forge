@@ -37,17 +37,28 @@ func TestInventoryLaneIsRegistered(t *testing.T) {
 		t.Fatal("kubernetes inventory lint is not in the forge lint pipeline")
 	}
 	ro, ok := lintRollouts[ruleInventoryDeadDeclaration]
-	if !ok || ro.IntroducedIn != "v1.33.0" || ro.GatesFrom != "v1.34.0" {
-		t.Errorf("%s: rollout %+v, want a warn-first row introduced in v1.33.0 gating from v1.34.0", ruleInventoryDeadDeclaration, ro)
+	if !ok || ro.IntroducedIn != "v1.35.0" || ro.GatesFrom != "v1.36.0" {
+		t.Errorf("%s: rollout %+v, want a warn-first row introduced in v1.35.0 gating from v1.36.0", ruleInventoryDeadDeclaration, ro)
 	}
 }
 
-func TestInventoryRolloutWarnsOnUpgradeFromV132(t *testing.T) {
+// v1.34.0 first carried the rule but gated it on arrival: its tag held the
+// row keyed v1.33.0 (gating from v1.34.0). The row moved to v1.35.0, so a
+// project on v1.34.0 or earlier that moves to v1.35.x warns, and it gates
+// from v1.36.0.
+func TestInventoryRolloutWarnsThroughV135(t *testing.T) {
 	ro := lintRollouts[ruleInventoryDeadDeclaration]
-	// v1.32.0 did not carry this rule. Upgrading to its first release
-	// must warn, even with the previous pin known.
-	if g := graceFor(ro, "v1.33.0", "v1.32.0", true, "v1.33.0"); g == nil {
-		t.Fatal("upgrading from v1.32.0 to v1.33.0 must warn, not gate")
+	for _, c := range []struct{ pin, prev string }{
+		{"v1.35.0", "v1.34.0"},
+		{"v1.35.0", "v1.33.0"},
+		{"v1.35.2", "v1.35.1"},
+	} {
+		if g := graceFor(ro, c.pin, c.prev, true, c.pin); g == nil {
+			t.Errorf("moving from %s to %s must warn, not gate", c.prev, c.pin)
+		}
+	}
+	if g := graceFor(ro, "v1.36.0", "v1.35.0", true, "v1.36.0"); g != nil {
+		t.Errorf("a project that warned through v1.35.0 gates at v1.36.0, got a grace note %+v", g)
 	}
 }
 

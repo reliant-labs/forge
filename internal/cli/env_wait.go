@@ -111,6 +111,13 @@ type envWaitOptions struct {
 	// StableFor is an extra hold after SUCCEEDED, on top of the server's
 	// stability window.
 	StableFor time.Duration
+	// UntilServing completes the wait at STABILIZING — every pinned
+	// workload serving the promotion's bytes — instead of holding for the
+	// server's stability window until SUCCEEDED. This is opt-in via deploy's
+	// --until-serving; the default deploy and status waits retain the full
+	// stability gate. The platform keeps observing through the window either
+	// way; only the CLI stops waiting.
+	UntilServing bool
 	// FailFast exits on the first degraded observation.
 	FailFast bool
 	// IncludeUnpinned lets a degraded unpinned workload fail the gate.
@@ -424,7 +431,7 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 		applyRolloutToReport(&report, rollout, opts.IncludeUnpinned)
 		phase := effectiveRolloutPhase(rollout, opts.IncludeUnpinned)
 		report.Identity = identity.observe(ctx)
-		if phase == wireRolloutPhaseSucceeded && identity.gating() {
+		if (phase == wireRolloutPhaseSucceeded || (opts.UntilServing && phase == wireRolloutPhaseStabilizing)) && identity.gating() {
 			// The release is serving; the env's identity is not. The wait
 			// is not done until both are.
 			phase = wirePhaseWaitingOnIdentity
@@ -481,6 +488,13 @@ func waitForRollout(ctx context.Context, env string, opts envWaitOptions) (envWa
 		}
 
 		switch phase {
+		case wireRolloutPhaseStabilizing:
+			// Serving the pin, inside the stability window. Done for a
+			// deploy; a gate keeps polling until SUCCEEDED.
+			if opts.UntilServing {
+				report.WaitedMS = time.Since(start).Milliseconds()
+				return report, nil
+			}
 		case wireRolloutPhaseSucceeded:
 			if succeededAt.IsZero() {
 				succeededAt = time.Now()
@@ -907,6 +921,15 @@ func renderEnvWaitText(out io.Writer, report envWaitReport) {
 	fmt.Fprintf(out, "\nRollout of %s to %s: %s\n", waitReleaseLabel(report), report.Env, strings.ToUpper(report.Phase))
 	if report.Reason != "" {
 		fmt.Fprintf(out, "  %s\n", report.Reason)
+	}
+	if report.Phase == rolloutPhaseName(wireRolloutPhaseStabilizing) {
+		// Live is the news; say what STABILIZING still means, so nobody
+		// reads it as "not done yet" and waits on a deploy that is.
+		// No duration: the window is the control plane's, not this binary's.
+		fmt.Fprintln(out, "  live: every workload serves this release. The platform keeps watching it through its stability window")
+		if !cloud.ClaimableActive() {
+			fmt.Fprintf(out, "  and reports SUCCEEDED after; gate on that with: forge env status %s --wait\n", report.Env)
+		}
 	}
 	if report.Promotion != nil {
 		fmt.Fprintf(out, "  promotion %s", report.Promotion.ID)

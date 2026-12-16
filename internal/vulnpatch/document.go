@@ -35,6 +35,9 @@ const (
 	StatusStillPresent Status = "still_present"
 	// StatusBumped is bumped, and not verified (no --verify).
 	StatusBumped Status = "bumped"
+	// StatusPlanned is a bump a dry run (--dry-run) would make: its
+	// commands and edits are in Bumps, and the tree was not changed.
+	StatusPlanned Status = "planned"
 	// StatusFailed is when the ecosystem's tool failed applying the bump; the tree
 	// may be partly changed.
 	StatusFailed Status = "failed"
@@ -58,11 +61,16 @@ type Document struct {
 	Dir string `json:"dir"`
 	// AllowMajor reports --allow-major.
 	AllowMajor bool `json:"allow_major"`
+	// DryRun reports --dry-run: Bumps are the commands and edits the patch
+	// would make, each requested finding's status is planned (or skipped,
+	// or failed when the bump would fail), and nothing was run or written.
+	DryRun bool `json:"dry_run,omitempty"`
 	// Changed reports that the patcher changed the tree.
 	Changed bool `json:"changed"`
 	// Findings are the requested findings and what happened to each.
 	Findings []Result `json:"findings"`
-	// Bumps are the version changes applied, one per package per manifest.
+	// Bumps are the version changes applied (with --dry-run, the ones that
+	// would be), one per package per manifest.
 	Bumps []Bump `json:"bumps"`
 	// Verify is the verification run; absent without --verify.
 	Verify *VerifyResult `json:"verify,omitempty"`
@@ -102,7 +110,8 @@ type Result struct {
 	// Manifests are the tree's files the package resolved to, relative to
 	// Dir (go.mod, package-lock.json, Dockerfile, ...).
 	Manifests []string `json:"manifests,omitempty"`
-	// Status is fixed, still_present, bumped, failed or skipped.
+	// Status is fixed, still_present, bumped, failed or skipped; planned
+	// in a --dry-run document.
 	Status Status `json:"status"`
 	// Reason says why it was skipped, failed or is still present.
 	Reason string `json:"reason,omitempty"`
@@ -129,7 +138,8 @@ type Bump struct {
 	// pyproject.toml.
 	Direct bool `json:"direct"`
 	// Commands are the commands run for its manifest, each as argv (every
-	// bump of one manifest shares them).
+	// bump of one manifest shares them); with --dry-run, the commands that
+	// would run.
 	Commands [][]string `json:"commands"`
 	// Edits are the changes the patcher made to a file itself rather than
 	// through a tool: an override in package.json, a pin rewritten in a
@@ -178,6 +188,8 @@ type Summary struct {
 	Bumped       int `json:"bumped"`
 	Failed       int `json:"failed"`
 	Skipped      int `json:"skipped"`
+	// Planned counts the bumps a --dry-run would make.
+	Planned int `json:"planned,omitempty"`
 }
 
 func summarize(rs []Result) Summary {
@@ -194,6 +206,8 @@ func summarize(rs []Result) Summary {
 			s.Failed++
 		case StatusSkipped:
 			s.Skipped++
+		case StatusPlanned:
+			s.Planned++
 		}
 	}
 	return s

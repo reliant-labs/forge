@@ -87,8 +87,10 @@ Polyrepo topologies, costs and the deploy-repo shape: `deploy/polyrepo`.
   render's forge module (there is one per evaluation). When the imported
   project's forge.yaml `forge_version` differs from yours, the render refuses
   and prints both pins. Make them agree — bump the other project's pin to a
-  version that pins your forge, or bump yours. `FORGE_ALLOW_VERSION_SKEW=1`
-  renders anyway.
+  version that pins your forge, or bump yours. `FORGE_ALLOW_IMPORT_SKEW=1`
+  renders anyway, still under your pinned forge. Not `FORGE_ALLOW_VERSION_SKEW`:
+  it lifts this check too, but it also means "run THIS forge, not the pin", so
+  `reliant forge` runs its embedded forge and can rewrite generated files.
 - **go.mod does not require the module** (the error offers the git pin), or
   no go.mod for a `module =` import, a missing replace directory, a
   directory whose go.mod declares another module, a missing go.sum hash, a

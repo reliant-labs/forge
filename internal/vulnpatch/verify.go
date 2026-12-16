@@ -336,7 +336,7 @@ func namesAny(f vulnscan.Finding, r *Result) bool {
 //     nothing to do at all.
 func (p *Plan) Document(env, release string, allowMajor bool) Document {
 	doc := Document{
-		Schema: DocumentSchema, Env: env, Release: release, Dir: p.Dir, AllowMajor: allowMajor,
+		Schema: DocumentSchema, Env: env, Release: release, Dir: p.Dir, AllowMajor: allowMajor, DryRun: p.dryRun,
 		Changed: p.applied && len(p.bumps) > 0, Findings: p.Results, Bumps: p.Bumps(), Verify: p.verify,
 		Notes: append([]string(nil), p.Notes...), Refusals: append([]string(nil), p.Refusals...),
 	}

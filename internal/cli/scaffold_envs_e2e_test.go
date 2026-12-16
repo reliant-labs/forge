@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldDevOnlyProject: `forge project new --envs dev` is a project
+// TestE2ENightlyScaffoldDevOnlyProject: `forge project new --envs dev` is a project
 // that deploys nowhere yet. It is born with the local loop alone, and stays
 // a complete project through the commands that read the env set: `forge
 // generate` writes CI with no deploy pipeline (no deploy.yml with nothing to
@@ -18,7 +18,7 @@ import (
 // rendered in the shape `project new` gives prod rather than copied from the
 // local dev env — after which generate births the release workflow, lint
 // passes and the env renders deployable.
-func TestE2EScaffoldDevOnlyProject(t *testing.T) {
+func TestE2ENightlyScaffoldDevOnlyProject(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	requireTool(t, "golangci-lint")
 	forgeBin := buildforgeBinary(t)

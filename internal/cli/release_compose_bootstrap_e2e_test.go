@@ -24,7 +24,7 @@ import (
 	"github.com/reliant-labs/forge/pkg/release"
 )
 
-// TestE2ESnapshotBootstrapBindsGoConsumerToProjectImage runs the release
+// TestE2ENightlySnapshotBootstrapBindsGoConsumerToProjectImage runs the release
 // train's cut, `forge env build <env> --release <v> --no-generate
 // --snapshot-bootstrap --target all`, through the real binary on a project
 // whose one workload is a Go consumer of the project image (a GoBuild
@@ -46,7 +46,7 @@ import (
 // the seal. Faked: the control plane (the hosted-ledger tests' fake, with the
 // snapshot-seal capabilities) and the registry (an in-process OCI registry on
 // a loopback port, which docker pushes to over plain HTTP).
-func TestE2ESnapshotBootstrapBindsGoConsumerToProjectImage(t *testing.T) {
+func TestE2ENightlySnapshotBootstrapBindsGoConsumerToProjectImage(t *testing.T) {
 	t.Parallel() // its own project, ledger, registry and control plane; binary shared via sync.Once
 	requireTool(t, "git", "go")
 	requireDockerDaemon(t)

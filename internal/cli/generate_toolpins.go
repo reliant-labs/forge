@@ -365,7 +365,7 @@ func pinBuf(ctx context.Context, projectDir string, res *codegenTools) error {
 // — so the build lands by renaming a complete staging directory
 // (internal/toolcache), and no reader ever sees a half-written binary (`go
 // version -m` on one failed the pin with "installed binary reports unknown":
-// TestE2EFixtureCorpusKalshiShaped). announce, when set, runs only when this
+// TestE2ENightlyFixtureCorpusKalshiShaped). announce, when set, runs only when this
 // process builds.
 func installPinnedTool(ctx context.Context, t protoTool, version, dir, have string, announce func()) (built bool, err error) {
 	ready := func(dir string) bool {

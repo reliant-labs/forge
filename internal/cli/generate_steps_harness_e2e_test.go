@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// TestE2EGenerateStepsHarness pins what makes `forge generate --steps
+// TestE2ENightlyGenerateStepsHarness pins what makes `forge generate --steps
 // harness` safe to recommend after a Deps edit: it regenerates the edited
 // service's helpers_gen_test.go to exactly the bytes a full `forge
 // generate` would write, and writes nothing else.
@@ -25,7 +25,7 @@ import (
 //  3. A full generate afterwards leaves the harness byte-identical — the
 //     preset is the full run, narrowed, not a second renderer that can
 //     drift from it.
-func TestE2EGenerateStepsHarness(t *testing.T) {
+func TestE2ENightlyGenerateStepsHarness(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

@@ -50,14 +50,14 @@ ALL: [fw.Workload] = [
 ]
 `
 
-// TestE2EScaffoldServiceIntoComposedProcess is the control-plane #1106
+// TestE2ENightlyScaffoldServiceIntoComposedProcess is the control-plane #1106
 // defect, end to end. `forge scaffold service` in a project whose services
 // all run in processes it composes appended a standalone workload for the new
 // service to deploy/kcl/workloads.k and asked for it to be bound in every
 // env. It must declare and bind nothing — the new service belongs in one of
 // those processes, which only the project's Go knows — and say so, with the
 // stanza to paste if it does want a workload of its own.
-func TestE2EScaffoldServiceIntoComposedProcess(t *testing.T) {
+func TestE2ENightlyScaffoldServiceIntoComposedProcess(t *testing.T) {
 	t.Parallel()
 
 	forgeBin := buildforgeBinary(t)

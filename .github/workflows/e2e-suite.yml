@@ -431,7 +431,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=()
-          # docker: TestE2ENextjsDockerfileStaticImageBuilds builds a real
+          # docker: TestE2ENightlyNextjsDockerfileStaticImageBuilds builds a real
           # frontend image. ubuntu-latest ships the engine; the `docker info`
           # below proves the daemon answers, which `command -v` cannot.
           for tool in go node npm npx pnpm kcl golangci-lint buf protoc-gen-go protoc-gen-connect-go goimports pre-commit forge git bash task migrate docker k3d kubectl helm dlv; do

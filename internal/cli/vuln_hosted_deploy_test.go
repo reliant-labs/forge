@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strings"
@@ -462,5 +463,97 @@ func TestLedgerOnlyUnscannedRefusalPointsAtTheControlPlane(t *testing.T) {
 	}
 	if strings.Contains(refused.Detail, "forge vuln db pull") || strings.Contains(refused.Detail, "forge vuln scan") {
 		t.Errorf("detail advises a local scan:\n%s", refused.Detail)
+	}
+}
+
+// promoteCaller answers Promote with refusals, in order, then success.
+type promoteCaller struct {
+	mu       sync.Mutex
+	refusals []error
+	calls    int
+}
+
+func (p *promoteCaller) Call(_ context.Context, procedure string, _, _ any) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if procedure != procPromote {
+		return errors.New("unexpected " + procedure)
+	}
+	p.calls++
+	if len(p.refusals) == 0 {
+		return nil
+	}
+	err := p.refusals[0]
+	p.refusals = p.refusals[1:]
+	return err
+}
+
+func unscannedRefusal(t *testing.T, pending bool) error {
+	t.Helper()
+	detail, err := json.Marshal(map[string]any{"reason": reasonVulnGateUnscanned, "detail": "release v1.0.0 is not scanned", "vulnScanPending": pending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &cloud.Error{Code: cloud.CodeFailedPrecondition, Reason: reasonVulnGateUnscanned, Message: "refused",
+		Details: []cloud.ErrorDetail{{Type: promoteRefusalType, Debug: detail}}}
+}
+
+// A vuln_gate_unscanned refusal with vuln_scan_pending is retried until the
+// control plane's scan lets the promote through, within the scan budget the
+// wait before the promote already started; without the field (an older
+// control plane) it is final at once; past the budget it is final and says
+// the scan was still running.
+func TestPromoteRetriesARefusalWhoseScanIsPending(t *testing.T) {
+	t.Parallel()
+	newStore := func(c *promoteCaller, clock *scanClock, gate time.Duration) (*hostedStore, *bytes.Buffer) {
+		timing := clock.timing(3*time.Second, 30*time.Second, gate)
+		var warn bytes.Buffer
+		return &hostedStore{client: c, endpoint: "https://cp.test", scanTiming: &timing, warn: &warn}, &warn
+	}
+
+	// Pending twice, then admitted: two retries, 6s.
+	c := &promoteCaller{refusals: []error{unscannedRefusal(t, true), unscannedRefusal(t, true)}}
+	clock := &scanClock{now: vulnTestNow}
+	hs, warn := newStore(c, clock, 2*time.Minute)
+	if err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if c.calls != 3 || clock.now.Sub(vulnTestNow) != 6*time.Second {
+		t.Errorf("calls = %d after %s, want 3 after 6s", c.calls, clock.now.Sub(vulnTestNow))
+	}
+	if !strings.Contains(warn.String(), "refused release v1.0.0 as not yet scanned, and its scan is still running there; retrying the promote for up to 2m0s") {
+		t.Errorf("%s", warn.String())
+	}
+
+	// An older control plane: vuln_scan_pending false, one call, today's refusal.
+	c = &promoteCaller{refusals: []error{unscannedRefusal(t, false)}}
+	clock = &scanClock{now: vulnTestNow}
+	hs, _ = newStore(c, clock, 2*time.Minute)
+	if err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{}); err == nil || c.calls != 1 || clock.now != vulnTestNow {
+		t.Errorf("err = %v, calls = %d, waited %s", err, c.calls, clock.now.Sub(vulnTestNow))
+	}
+
+	// The budget is shared: the wait before the promote spent 8s of 10s,
+	// so the retries get 2s, and the refusal then says the scan was running.
+	var refusals []error
+	for range 10 {
+		refusals = append(refusals, unscannedRefusal(t, true))
+	}
+	c = &promoteCaller{refusals: refusals}
+	clock = &scanClock{now: vulnTestNow}
+	hs, _ = newStore(c, clock, 10*time.Second)
+	hs.scanDeadline("v1.0.0", *hs.scanTiming)
+	clock.now = clock.now.Add(8 * time.Second)
+	err := hs.promoteRetryingPendingScan(context.Background(), "prod", "v1.0.0", map[string]any{}, &struct{}{})
+	if err == nil || clock.now.Sub(vulnTestNow) != 10*time.Second || c.calls != 2 {
+		t.Fatalf("err = %v, calls = %d, at %s; want a refusal after 2 calls at 10s", err, c.calls, clock.now.Sub(vulnTestNow))
+	}
+	refused := hs.refusalFromWire("prod", err)
+	if refused == nil || !refused.VulnScanPending {
+		t.Fatalf("refusal = %+v, want vuln_scan_pending read", refused)
+	}
+	hs.explainScanPending("prod", "v1.0.0", refused)
+	if !strings.Contains(refused.Detail, "its scans still queued or running when this deploy's 10s wait ran out") {
+		t.Errorf("detail = %s", refused.Detail)
 	}
 }

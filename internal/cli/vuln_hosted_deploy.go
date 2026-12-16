@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -173,7 +174,7 @@ func awaitHostedScanForGate(ctx context.Context, out io.Writer, hs *hostedStore,
 	fmt.Fprintf(out, "[deploy] vuln_gate: the control plane at %s is still scanning release %s (%s); waiting up to %s, "+
 		"since an enforced vuln_gate refuses a release it has not scanned (%s)\n",
 		hs.endpoint, version, strings.Join(pending, ", "), timing.Gate, reasonVulnGateUnscanned)
-	pending, err = w.await(ctx, start.Add(timing.Gate))
+	pending, err = w.await(ctx, hs.scanDeadline(version, timing))
 	waited := timing.clock().Sub(start).Round(time.Second)
 	switch {
 	case err != nil:
@@ -184,6 +185,79 @@ func awaitHostedScanForGate(ctx context.Context, out io.Writer, hs *hostedStore,
 			version, waited, strings.Join(pending, ", "))
 	default:
 		fmt.Fprintf(out, "[deploy] vuln_gate: the control plane scanned release %s (%s)\n", version, waited)
+	}
+}
+
+// hostedScanTimingOf is s's scan timing: defaultHostedScanTiming unless a
+// test set its own.
+func (s *hostedStore) hostedScanTimingOf() hostedScanTiming {
+	if s.scanTiming != nil {
+		return *s.scanTiming
+	}
+	return defaultHostedScanTiming
+}
+
+// scanDeadline is when this process stops waiting for the control plane's
+// scan of release version: timing.Gate from the first wait of any kind, so
+// the wait before a promote and the promote's own retries share one budget.
+func (s *hostedStore) scanDeadline(version string, timing hostedScanTiming) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d, ok := s.scanDeadlines[version]; ok {
+		return d
+	}
+	if s.scanDeadlines == nil {
+		s.scanDeadlines = map[string]time.Time{}
+	}
+	d := timing.clock().Add(timing.Gate)
+	s.scanDeadlines[version] = d
+	return d
+}
+
+// promoteRetryingPendingScan sends the Promote request, and sends it again
+// while the control plane refuses it vuln_gate_unscanned with
+// vuln_scan_pending (every unjudged artifact's scan is queued or running
+// there), until the scan budget for the release runs out. A refused promote
+// wrote nothing, so the retry is the same request. Any other outcome, and a
+// control plane that predates the field (it sends false), returns at once:
+// today's behaviour.
+func (s *hostedStore) promoteRetryingPendingScan(ctx context.Context, env, version string, req map[string]any, resp any) error {
+	timing := s.hostedScanTimingOf()
+	warn := s.warn
+	if warn == nil {
+		warn = os.Stderr
+	}
+	var start time.Time
+	for {
+		err := s.client.Call(ctx, procPromote, req, resp)
+		if err == nil {
+			return nil
+		}
+		w, ok := promoteRefusalOf(err)
+		if !ok || w.Reason != reasonVulnGateUnscanned || !w.VulnScanPending {
+			return err
+		}
+		now := timing.clock()
+		deadline := s.scanDeadline(version, timing)
+		if start.IsZero() {
+			start = now
+			if deadline.After(now) {
+				fmt.Fprintf(warn, "[deploy] vuln_gate: %s refused release %s as not yet scanned, and its scan is still running there; "+
+					"retrying the promote for up to %s\n", s.endpoint, version, deadline.Sub(now).Round(time.Second))
+			}
+		}
+		if !deadline.After(now) {
+			s.mu.Lock()
+			if s.scanPending == nil {
+				s.scanPending = map[string]string{}
+			}
+			s.scanPending[version] = fmt.Sprintf("its scans still queued or running when this deploy's %s wait ran out", timing.Gate)
+			s.mu.Unlock()
+			return err
+		}
+		if timing.pause(ctx, min(timing.Poll, deadline.Sub(now))) != nil {
+			return err
+		}
 	}
 }
 

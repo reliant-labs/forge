@@ -60,7 +60,7 @@ With the Prometheus Operator, put the same two rules under a `PodMonitor`'s `pod
 - `browser_*`;
 - `ai_*`.
 
-Each one is listed in `not_evaluated` with its reason. It **holds the verdict** (INCONCLUSIVE, `reason_code: source_not_evaluated`) only when `release_health.fail_on` names it explicitly, or this call's `--fail-on` does. Gated only by the default `fail_on`, it is listed and holds nothing. The text output says it in one line:
+Each one is listed in `not_evaluated` with its reason. It **holds the verdict** (INCONCLUSIVE, `reason_code: source_not_evaluated`) only when `release_health.fail_on` names it explicitly, or this call's `--fail-on` does. Gated only by the default `fail_on`, it is listed and holds nothing. KCL cannot tell a `fail_on` that restates the default list from the default: to name those codes on purpose, set `read.fail_on_explicit` (`forge.ObservabilityRead { …; fail_on_explicit = ["new_issue", "error_rate"] }`). Request counters with no duration histogram leave `latency` not evaluated the same way, never read as zero. The text output says it in one line:
 
 ```
 source prometheus prometheus.internal.example.com: judged error_rate, latency, alert_firing, workload_restarts, inference_*; not evaluated: new_issue, regressed_issue, …
@@ -75,5 +75,9 @@ export FORGE_PROMETHEUS_TOKEN=…            # a token scoped to read
 forge obs check prod --wait --json          # the promotion comes from the env's ledger
 forge obs check prod --since 2026-12-15T10:00:00Z --release v1.4.2 --json   # a CI job with no ledger
 ```
+
+`--since` needs `--release` under the default `judge_by = "version"`: with no release there is no version to narrow the after window to, so the check refuses (exit 1) instead of judging every version's calls. Under `judge_by = "time"` it judges the window alone and marks each service `time_only`.
+
+The client follows no redirect: it stamps your token on every request, so a server that answers a redirect is refused, naming where it pointed. Set `url` to the final address.
 
 A 429 or 503 from the server is asked again after its `Retry-After` (exit 8 when `--wait` runs out). A 401 or 403 is final, exit 2.

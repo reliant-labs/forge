@@ -105,6 +105,12 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 	if subject.PromotedAt.After(now) {
 		return out, Wrong("the instant to judge from is in the future")
 	}
+	// No release names no version to narrow the after window to: judging by
+	// version would silently judge every version's calls. Only judge_by =
+	// "time" judges without one, and then every service is marked time-only.
+	if subject.Release == "" && p.Source.JudgeBy != JudgeByTime {
+		return out, Wrong("no release to judge by version (observability.read.prometheus.judge_by = %q): name the release the instant promoted with --release, or set judge_by = \"time\"", JudgeByVersion)
+	}
 	win := releasehealth.Plan(subject.PromotedAt, th.Window, prev, next, now)
 	span := releasehealth.Range{From: win.Before.From, To: win.After.To}
 
@@ -114,11 +120,17 @@ func (p Prometheus) ReleaseHealth(ctx context.Context, req HealthRequest) (Healt
 	}
 
 	version := subject.Release
-	services, versionNotes, err := p.services(ctx, &out, families, scope, win, th, version)
+	services, versionNotes, noLatency, err := p.services(ctx, &out, families, scope, win, th, version)
 	if err != nil {
 		return out, err
 	}
 	unanswered := maps.Clone(prometheusUnanswered)
+	if len(noLatency) > 0 {
+		// Request counters with no duration histogram: latency was never
+		// measured for these services, so it is not evaluated rather than
+		// read as zero.
+		unanswered[release.HealthLatency] = fmt.Sprintf("no duration histogram for %s, so its latency was not measured", strings.Join(noLatency, ", "))
+	}
 	alerts, history, why, err := p.alertHistory(ctx, &out, scope, win, th)
 	if errors.Is(err, promread.ErrTooManySeries) {
 		alerts, history, why, err = nil, nil, "too many series", nil
@@ -244,26 +256,30 @@ const NotEvaluatedVersion = "version:"
 // judged on every version's calls and marked time-only. Either way its
 // version share is not evaluated: unversioned calls cannot prove a rollout
 // complete.
-func (p Prometheus) services(ctx context.Context, out *HealthResult, families []requestMetric, scope promread.Selector, win releasehealth.Windows, th releasehealth.Thresholds, version string) ([]releasehealth.ServiceHealth, []string, error) {
+func (p Prometheus) services(ctx context.Context, out *HealthResult, families []requestMetric, scope promread.Selector, win releasehealth.Windows, th releasehealth.Thresholds, version string) (services []releasehealth.ServiceHealth, notes, noLatency []string, err error) {
 	svc := p.serviceLabel()
 	byService := map[string]*releasehealth.ServiceHealth{}
-	var order, notes []string
+	var order []string
 	baselineWin := releasehealth.Range{From: win.Before.To.Add(-th.BaselineWindow), To: win.Before.To}
 	for _, m := range families {
-		before, err := p.red(ctx, out, m, scope, win.Before, "", []string{svc})
+		unmeasured := map[string]bool{} // this family's services whose latency was not measured
+		before, noBefore, err := p.red(ctx, out, m, scope, win.Before, "", []string{svc})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		after, err := p.red(ctx, out, m, scope, win.After, version, []string{svc})
+		after, noAfter, err := p.red(ctx, out, m, scope, win.After, version, []string{svc})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+		for _, k := range append(noBefore, noAfter...) {
+			unmeasured[k] = true
 		}
 		groups := []string{svc, m.endpoint}
 		var beforeEP, afterEP, baselineEP map[string]releasehealth.WindowStats
 		whole := true
-		if beforeEP, err = p.red(ctx, out, m, scope, win.Before, "", groups); err == nil {
-			if afterEP, err = p.red(ctx, out, m, scope, win.After, version, groups); err == nil {
-				baselineEP, err = p.red(ctx, out, m, scope, baselineWin, "", groups)
+		if beforeEP, _, err = p.red(ctx, out, m, scope, win.Before, "", groups); err == nil {
+			if afterEP, _, err = p.red(ctx, out, m, scope, win.After, version, groups); err == nil {
+				baselineEP, _, err = p.red(ctx, out, m, scope, baselineWin, "", groups)
 			}
 		}
 		switch {
@@ -272,26 +288,30 @@ func (p Prometheus) services(ctx context.Context, out *HealthResult, families []
 			// figures are judged instead, for both windows alike.
 			whole, err = false, nil
 		case err != nil:
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		whole = whole && len(beforeEP) <= obsquery.MaxREDEndpoints && len(afterEP) <= obsquery.MaxREDEndpoints
 		var shares map[string]*float64
 		var unversioned, versioned map[string]float64
 		if version != "" {
 			if shares, unversioned, versioned, err = p.versionShares(ctx, out, m, scope, win.After, version); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 		// judge_by = "time": the unversioned services' after window is every
 		// version's.
 		var afterAll, afterAllEP map[string]releasehealth.WindowStats
 		if p.Source.JudgeBy == JudgeByTime && len(unversioned) > 0 {
-			if afterAll, err = p.red(ctx, out, m, scope, win.After, "", []string{svc}); err != nil {
-				return nil, nil, err
+			var noAll []string
+			if afterAll, noAll, err = p.red(ctx, out, m, scope, win.After, "", []string{svc}); err != nil {
+				return nil, nil, nil, err
+			}
+			for _, k := range noAll {
+				unmeasured[k] = true
 			}
 			if whole {
-				if afterAllEP, err = p.red(ctx, out, m, scope, win.After, "", groups); err != nil {
-					return nil, nil, err
+				if afterAllEP, _, err = p.red(ctx, out, m, scope, win.After, "", groups); err != nil {
+					return nil, nil, nil, err
 				}
 			}
 		}
@@ -311,6 +331,12 @@ func (p Prometheus) services(ctx context.Context, out *HealthResult, families []
 			}
 			s := &releasehealth.ServiceHealth{Service: name, Before: before[name], After: after[name], Signal: releasehealth.SignalMetrics, VersionShare: shares[name]}
 			aEP := afterEP
+			if version == "" {
+				// judge_by = "time" with no release named (ReleaseHealth
+				// refuses one under "version").
+				s.TimeOnly = true
+				notes = append(notes, fmt.Sprintf("%s %s: judged by time only, not version-scoped (no release named; judge_by = \"time\")", NotEvaluatedVersion, name))
+			}
 			if u := unversioned[name]; u > 0 {
 				s.VersionShare = nil
 				label := fmt.Sprintf("no %s label on %s", p.versionLabel(), m.calls)
@@ -329,15 +355,19 @@ func (p Prometheus) services(ctx context.Context, out *HealthResult, families []
 			}
 			byService[name] = s
 			order = append(order, name)
+			if unmeasured[name] {
+				noLatency = append(noLatency, name)
+			}
 		}
 	}
 	sort.Strings(order)
 	sort.Strings(notes)
-	services := make([]releasehealth.ServiceHealth, 0, len(order))
+	sort.Strings(noLatency)
+	services = make([]releasehealth.ServiceHealth, 0, len(order))
 	for _, name := range order {
 		services = append(services, *byService[name])
 	}
-	return services, notes, nil
+	return services, notes, noLatency, nil
 }
 
 // endpointsOf pairs one service's endpoints across the windows. The maps are
@@ -358,11 +388,13 @@ func endpointsOf(service string, before, after, baseline map[string]releasehealt
 // red reads one window's request figures of one family, grouped by groups
 // (the service label, and the endpoint label for per-endpoint figures),
 // keyed by the groups' values joined with "\x00". version, when set, narrows
-// the series to that release.
-func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric, scope promread.Selector, w releasehealth.Range, version string, groups []string) (map[string]releasehealth.WindowStats, error) {
-	stats := map[string]releasehealth.WindowStats{}
+// the series to that release. noLatency are the keys with calls whose
+// duration histogram answered nothing: their latency was not measured, and
+// is never read as zero.
+func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric, scope promread.Selector, w releasehealth.Range, version string, groups []string) (stats map[string]releasehealth.WindowStats, noLatency []string, err error) {
+	stats = map[string]releasehealth.WindowStats{}
 	if w.To.Sub(w.From) < time.Second {
-		return stats, nil
+		return stats, nil, nil
 	}
 	sel := scope
 	if version != "" {
@@ -370,11 +402,11 @@ func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric,
 	}
 	by, err := promread.By(groups...)
 	if err != nil {
-		return nil, Wrong("%v", err)
+		return nil, nil, Wrong("%v", err)
 	}
 	byLe, err := promread.By(append(append([]string(nil), groups...), "le")...)
 	if err != nil {
-		return nil, Wrong("%v", err)
+		return nil, nil, Wrong("%v", err)
 	}
 	rng, at := windowArgs(w)
 	label := strings.Join(groups, ",") + " " + w.From.UTC().Format(time.RFC3339)
@@ -402,7 +434,7 @@ func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric,
 	}
 	calls, err := read("requests", fmt.Sprintf("sum %s (increase(%s%s))", by, metric(m.calls, sel), rng))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	errQ := ""
 	if m.errors != "" {
@@ -412,31 +444,41 @@ func (p Prometheus) red(ctx context.Context, out *HealthResult, m requestMetric,
 	}
 	errs, err := read("errors", errQ)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	quantile := func(q float64) (map[string]float64, error) {
 		return read(fmt.Sprintf("p%g latency", q*100), fmt.Sprintf("histogram_quantile(%g, sum %s (increase(%s%s)))", q, byLe, metric(m.bucket, sel), rng))
 	}
 	p50, err := quantile(0.5)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p95, err := quantile(0.95)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p99, err := quantile(0.99)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	ms := func(m map[string]float64, k string) float64 {
+		if v, ok := m[k]; ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
+			return v * 1000
+		}
+		return 0
 	}
 	for k, n := range calls {
-		ws := releasehealth.WindowStats{Requests: int64(math.Round(n)), P50Ms: p50[k] * 1000, P95Ms: p95[k] * 1000, P99Ms: p99[k] * 1000}
+		ws := releasehealth.WindowStats{Requests: int64(math.Round(n)), P50Ms: ms(p50, k), P95Ms: ms(p95, k), P99Ms: ms(p99, k)}
 		if n > 0 {
 			ws.ErrorRate = math.Min(errs[k]/n, 1)
+			if v, ok := p95[k]; !ok || math.IsNaN(v) || math.IsInf(v, 0) {
+				noLatency = append(noLatency, k)
+			}
 		}
 		stats[k] = ws
 	}
-	return stats, nil
+	sort.Strings(noLatency)
+	return stats, noLatency, nil
 }
 
 // versionShares is each service's share of the after window's calls served

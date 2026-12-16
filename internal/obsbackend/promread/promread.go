@@ -146,7 +146,8 @@ func New(cfg Config) (*Client, error) {
 		ua = "forge"
 	}
 	rt := &transport{base: base, host: u.Host, token: cfg.Token, tenant: cfg.Tenant, userAgent: ua}
-	c, err := api.NewClient(api.Config{Address: cfg.URL, Client: &http.Client{Transport: rt, Timeout: cfg.Timeout}})
+	hc := &http.Client{Transport: rt, Timeout: cfg.Timeout, CheckRedirect: refuseRedirect(u.Host)}
+	c, err := api.NewClient(api.Config{Address: cfg.URL, Client: hc})
 	if err != nil {
 		return nil, fmt.Errorf("the Prometheus URL for %s: %w", u.Host, err)
 	}
@@ -301,6 +302,19 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, &StatusError{Host: t.host, Status: resp.StatusCode, RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	}
 	return resp, nil
+}
+
+// ErrRedirect is a server that answered a redirect: the client follows none,
+// since the transport stamps the credential and tenant on every request it
+// sends, wherever it goes.
+var ErrRedirect = errors.New("the Prometheus server answered a redirect, which forge does not follow with your credential: set observability.read.prometheus.url to the URL it redirects to")
+
+// refuseRedirect is an http.Client CheckRedirect that refuses every
+// redirect before it is sent, naming only the hosts.
+func refuseRedirect(host string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, _ []*http.Request) error {
+		return fmt.Errorf("%w (%s redirected to %s://%s)", ErrRedirect, host, req.URL.Scheme, req.URL.Host)
+	}
 }
 
 // retryAfter reads a Retry-After header in seconds; an HTTP date or nothing

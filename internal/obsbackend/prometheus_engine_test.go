@@ -48,7 +48,8 @@ func ticks(from, to time.Time) []time.Time {
 
 // traffic adds one version's rpc metrics for scenario over [from, to]:
 // perStep calls a step, errFrac of them failed, latency the cumulative share
-// of calls at or under each bucket bound.
+// of calls at or under each bucket bound (nil: counters only, no duration
+// histogram).
 func (s engineSeed) traffic(scenario, version string, from, to time.Time, perStep, errFrac float64, latency []float64) {
 	labels := map[string]string{"scenario": scenario, "service_name": "api", "service_version": version, "procedure": "/shop.v1.Shop/List"}
 	if version == "" {
@@ -62,13 +63,17 @@ func (s engineSeed) traffic(scenario, version string, from, to time.Time, perSte
 		errs = append(errs, promtest.Point{At: t, Value: math.Round(n * errFrac)})
 		b := map[float64]float64{}
 		for j, le := range latencyLe {
-			b[le] = n * latency[j]
+			if latency != nil {
+				b[le] = n * latency[j]
+			}
 		}
 		hist = append(hist, promtest.HistogramPoint{At: t, Buckets: b, Sum: n * 0.08, Count: n})
 	}
 	s.Counter("rpc_server_calls", labels, calls...)
 	s.Counter("rpc_server_errors", labels, errs...)
-	s.Histogram("rpc_server_duration_seconds", labels, hist...)
+	if latency != nil {
+		s.Histogram("rpc_server_duration_seconds", labels, hist...)
+	}
 }
 
 // inference adds one version's vLLM metrics for scenario over [from, to]:
@@ -118,6 +123,11 @@ func (s engineSeed) inference(scenario, version string, from, to time.Time, ttft
 // ruler adds a rule group evaluated every minute over [from, to], except in
 // the gaps given (pairs of from, to).
 func (s engineSeed) ruler(from, to time.Time, gaps ...time.Time) {
+	s.rulerGroup("g", from, to, gaps...)
+}
+
+// rulerGroup is ruler for the rule group named group.
+func (s engineSeed) rulerGroup(group string, from, to time.Time, gaps ...time.Time) {
 	var last, interval []promtest.Point
 outer:
 	for t := from; !t.After(to); t = t.Add(time.Minute) {
@@ -129,8 +139,8 @@ outer:
 		last = append(last, promtest.Point{At: t, Value: float64(t.Unix())})
 		interval = append(interval, promtest.Point{At: t, Value: 60})
 	}
-	s.Gauge("prometheus_rule_group_last_evaluation_timestamp_seconds", map[string]string{"rule_group": "g"}, last...)
-	s.Gauge("prometheus_rule_group_interval_seconds", map[string]string{"rule_group": "g"}, interval...)
+	s.Gauge("prometheus_rule_group_last_evaluation_timestamp_seconds", map[string]string{"rule_group": group}, last...)
+	s.Gauge("prometheus_rule_group_interval_seconds", map[string]string{"rule_group": group}, interval...)
 }
 
 // firing adds ALERTS samples, one a minute over [from, to].
@@ -239,6 +249,9 @@ func TestPrometheusBackendAgainstPrometheus(t *testing.T) {
 	// unversioned: a plain scrape, no service_version label at all.
 	s.traffic("unversioned", "", p.Add(-14*time.Minute), afterTo, 30, 0.005, fastLatency)
 	s.inference("unversioned", "", p.Add(-14*time.Minute), afterTo, 0.2)
+	// nohist: request counters with no duration histogram at all.
+	s.traffic("nohist", "v1", p.Add(-14*time.Minute), p.Add(-engineStep), 30, 0.005, nil)
+	s.traffic("nohist", "v2", afterFrom, afterTo, 30, 0.005, nil)
 	s.ruler(p.Add(-45*time.Minute), now)
 
 	base := promtest.Start(t, s.Seed)
@@ -386,6 +399,28 @@ func TestPrometheusBackendAgainstPrometheus(t *testing.T) {
 		}
 	})
 
+	t.Run("counters with no duration histogram: latency not evaluated, never read as zero", func(t *testing.T) {
+		r := judge(t, "nohist")
+		i := slices.IndexFunc(r.NotEvaluated, func(e string) bool { return releasehealth.NotEvaluatedCode(e) == release.HealthLatency })
+		if i < 0 || !strings.Contains(r.NotEvaluated[i], "no duration histogram for api") {
+			t.Fatalf("not_evaluated %v", r.NotEvaluated)
+		}
+		if r.Verdict != releasehealth.Pass || len(r.SourceHeld()) != 0 {
+			t.Errorf("default fail_on: %s, held %v", r.Verdict, r.SourceHeld())
+		}
+		// fail_on naming latency explicitly (here this call's --fail-on)
+		// holds the verdict.
+		req := engineRequest(now)
+		req.Options.FailOn = []string{release.HealthErrorRate, release.HealthLatency}
+		res, err := engineBackend(base, "nohist", p).ReleaseHealth(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := res.Report; r.Verdict != releasehealth.Inconclusive || releasehealth.InconclusiveCode(r) != releasehealth.ReasonSourceNotEvaluated {
+			t.Fatalf("explicit latency: %s (%s), not_evaluated %v", r.Verdict, releasehealth.InconclusiveCode(r), r.NotEvaluated)
+		}
+	})
+
 	t.Run("series with no version label: not judged by default", func(t *testing.T) {
 		r := judge(t, "unversioned")
 		if len(r.Services) != 1 || r.Services[0].After.Requests != 0 || r.Services[0].VersionShare != nil || r.Services[0].TimeOnly {
@@ -477,6 +512,31 @@ func TestPrometheusBackendAlertHistoryGap(t *testing.T) {
 	}
 	i := slices.IndexFunc(r.NotEvaluated, func(e string) bool { return releasehealth.NotEvaluatedCode(e) == release.HealthAlertFiring })
 	if i < 0 || !strings.Contains(r.NotEvaluated[i], "gap in the alert history") {
+		t.Fatalf("not_evaluated %v", r.NotEvaluated)
+	}
+}
+
+// TestPrometheusBackendAlertHistoryGapInOneGroup: one rule group evaluating
+// throughout cannot fill another group's gap. Each group's history is held
+// to the whole range at its own interval, so a stopped group leaves
+// alert_firing not evaluated, naming it.
+func TestPrometheusBackendAlertHistoryGapInOneGroup(t *testing.T) {
+	testkit.Slow(t, "boots a Prometheus container")
+	now := time.Now().UTC().Truncate(time.Minute)
+	p := now.Add(-25 * time.Minute)
+	s := engineSeed{Seed: promtest.NewSeed(), p: p, now: now}
+	s.traffic("gap", "v1", p.Add(-14*time.Minute), p.Add(-engineStep), 30, 0.005, fastLatency)
+	s.traffic("gap", "v2", p.Add(engineStep), p.Add(12*time.Minute), 30, 0.005, fastLatency)
+	s.rulerGroup("healthy", p.Add(-45*time.Minute), now)
+	s.rulerGroup("stopped", p.Add(-45*time.Minute), now, p.Add(-20*time.Minute), p.Add(-12*time.Minute))
+	base := promtest.Start(t, s.Seed)
+	res, err := engineBackend(base, "gap", p).ReleaseHealth(context.Background(), engineRequest(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res.Report
+	i := slices.IndexFunc(r.NotEvaluated, func(e string) bool { return releasehealth.NotEvaluatedCode(e) == release.HealthAlertFiring })
+	if i < 0 || !strings.Contains(r.NotEvaluated[i], "rule group stopped did not evaluate") {
 		t.Fatalf("not_evaluated %v", r.NotEvaluated)
 	}
 }

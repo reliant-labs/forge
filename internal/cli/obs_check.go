@@ -645,10 +645,12 @@ func earlyPassWhy(r releasehealth.Report, min time.Duration) string {
 		return ""
 	}
 	// Attribution may rejudge the service/window evidence, but unread or
-	// quiet AI evidence still cannot prove the release good early. A
+	// quiet AI evidence still cannot prove the release good early, nor can a
+	// check the env's fail_on names that its source cannot judge
+	// (releasehealth.SourceHeld). A
 	// service with no AI calls, or a tool below ai_min_calls, holds nothing
 	// (releasehealth.AIHolds).
-	if len(r.AIHeld()) > 0 || len(r.InferenceHeld()) > 0 {
+	if len(r.AIHeld()) > 0 || len(r.InferenceHeld()) > 0 || len(r.SourceHeld()) > 0 {
 		return ""
 	}
 	minReq := release.DefaultReleaseHealth().MinRequests

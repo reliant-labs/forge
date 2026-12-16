@@ -470,6 +470,32 @@ func TestObsCheckEarlyPassBrowserOnlyVersionShare(t *testing.T) {
 	}
 }
 
+// A check the env's fail_on names explicitly and its source cannot judge
+// (new_issue, from a source that holds no logs) holds the verdict, so an open
+// window never passes early on it, however much traffic proves the rest.
+func TestObsCheckEarlyPassRefusesAnExplicitlyGatedUnjudgedCheck(t *testing.T) {
+	full := 1.0
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	r := releasehealth.Report{
+		After: releasehealth.Range{From: now.Add(-15 * time.Minute), To: now},
+		Services: []releasehealth.ServiceHealth{{
+			Service: "api", VersionShare: &full,
+			Before: releasehealth.WindowStats{Requests: 900}, After: releasehealth.WindowStats{Requests: 900},
+		}},
+	}
+	unanswered := map[string]string{release.HealthNewIssue: "the prometheus source holds no logs"}
+	if why := earlyPassWhy(releasehealth.WithSourceCapabilities(r, releasehealth.SourceCapabilities{Source: "prometheus", Unanswered: unanswered}), 5*time.Minute); why == "" {
+		t.Fatal("a check fail_on does not name held an early pass")
+	}
+	gated := releasehealth.WithSourceCapabilities(r, releasehealth.SourceCapabilities{Source: "prometheus", Unanswered: unanswered, FailOnExplicit: []string{release.HealthNewIssue}})
+	if len(gated.SourceHeld()) == 0 {
+		t.Fatalf("not held: %v", gated.NotEvaluated)
+	}
+	if why := earlyPassWhy(gated, 5*time.Minute); why != "" {
+		t.Fatalf("early pass %q with fail_on naming an unjudged new_issue", why)
+	}
+}
+
 func TestObsCheckWaitTimeoutIsExit8(t *testing.T) {
 	open := healthReply("RELEASE_VERDICT_INCONCLUSIVE", false, "", "")
 	caller := &seqCaller{replies: map[string][]string{procHealth: {open}}}

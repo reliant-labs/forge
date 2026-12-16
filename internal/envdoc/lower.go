@@ -31,7 +31,6 @@ import (
 	"github.com/reliant-labs/forge/internal/hostedimage"
 	"github.com/reliant-labs/forge/internal/schemagen"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
-	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // Defaults of the KCL schema (kcl/schema.k), for a block the document
@@ -284,8 +283,8 @@ func lowerGenAIContent(doc map[string]any) error {
 // lowerObservabilityRead fills a declared observability.read with
 // kcl/schema.k PrometheusRead's defaults and holds it to the schema's and the
 // Bundle's checks, which a document never runs through, then derives
-// fail_on_explicit as render.k _render_obs_read does: the document's
-// release_health.fail_on when it is not the default.
+// fail_on_explicit when the document does not state it: the document's
+// release_health.fail_on whenever it declares one.
 func lowerObservabilityRead(doc map[string]any) error {
 	o, _ := doc["observability"].(map[string]any)
 	r, ok := o["read"].(map[string]any)
@@ -350,20 +349,20 @@ func lowerObservabilityRead(doc map[string]any) error {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	if _, set := r["fail_on_explicit"]; !set {
+		// A document says what it declares: a release_health.fail_on it
+		// carries is named explicitly, whatever its codes, even the default
+		// list (which KCL cannot tell from the default; render.k).
 		explicit := []any{}
 		if h, _ := doc["release_health"].(map[string]any); h != nil {
-			var codes []string
-			list, _ := h["fail_on"].([]any)
-			for _, c := range list {
-				if s, ok := c.(string); ok {
-					codes = append(codes, s)
+			if list, ok := h["fail_on"].([]any); ok {
+				var codes []string
+				for _, c := range list {
+					if s, ok := c.(string); ok {
+						codes = append(codes, s)
+					}
 				}
-			}
-			sort.Strings(codes)
-			def := slices.Clone(release.DefaultReleaseHealth().FailOn)
-			sort.Strings(def)
-			if list != nil && !slices.Equal(codes, def) {
-				for _, c := range codes {
+				sort.Strings(codes)
+				for _, c := range slices.Compact(codes) {
 					explicit = append(explicit, c)
 				}
 			}

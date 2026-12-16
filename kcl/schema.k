@@ -8802,6 +8802,19 @@ schema ObservabilityRead:
     answer (issues, changed ops, browser and AI checks need logs or spans)
     is reported not evaluated, per check.
 
+    A check the source cannot answer holds the verdict (inconclusive) only
+    when the env names it in `release_health.fail_on` itself. A
+    `release_health.fail_on` that differs from the default is read as named;
+    one equal to the default cannot be told from the default here, so an env
+    that restates the default list on purpose says so with
+    `fail_on_explicit` (codes `release_health.fail_on` does not name hold
+    nothing):
+
+        read = forge.ObservabilityRead {
+            prometheus = forge.PrometheusRead {url = "https://prometheus.internal.example.com"}
+            fail_on_explicit = ["new_issue", "error_rate"]
+        }
+
     Refused on an env whose telemetry the control plane stores (anything on
     forge.OnHosted, or `destination.token_from_control_plane`): two read
     paths for one env would give two answers. Beside a `control_plane` that
@@ -8809,9 +8822,13 @@ schema ObservabilityRead:
     telemetry and the ledger stays on the control plane.
     """
     prometheus?: PrometheusRead
+    fail_on_explicit?: [str]
 
     check:
         prometheus, "ObservabilityRead declares no source: set prometheus = forge.PrometheusRead {url = \"https://...\"}"
+        all c in fail_on_explicit { c in _RELEASE_HEALTH_FINDINGS } if fail_on_explicit, \
+            "ObservabilityRead.fail_on_explicit names ${[c for c in fail_on_explicit if c not in _RELEASE_HEALTH_FINDINGS]}: the findings are ${_RELEASE_HEALTH_FINDINGS}"
+        isunique(fail_on_explicit) if fail_on_explicit, "ObservabilityRead.fail_on_explicit names a finding twice"
 
 # The hosts a read source may be reached on over plain http: this machine (an
 # operator's own `kubectl port-forward`).

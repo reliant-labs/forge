@@ -3245,9 +3245,10 @@ _render_observability = lambda b: Bundle -> any {
 # labelled, never a credential value (only the env var that holds it).
 # `fail_on_explicit` is the codes the env's release_health.fail_on names
 # itself, not by default: a check the source cannot answer holds the verdict
-# only when fail_on names it (selfhosted-metrics decision 4), and the shape's
-# fail_on cannot tell a declared list from the default (warn_on folds into
-# it). A fail_on equal to the default names nothing explicitly.
+# only when fail_on names it (selfhosted-metrics decision 4). The read's own
+# `fail_on_explicit`, when declared, is that list (warn_on still takes codes
+# out); otherwise it is derived, since the shape's fail_on cannot tell a
+# declared list from the default: one equal to the default names nothing.
 _render_obs_read = lambda r: ObservabilityRead, h: any -> any {
     _p = r.prometheus
     {
@@ -3263,7 +3264,7 @@ _render_obs_read = lambda r: ObservabilityRead, h: any -> any {
                 "labels": {"service": _p.labels.service, "version": _p.labels.version}
                 "judge_by": _p.judge_by
             }
-        "fail_on_explicit": sorted([c for c in h.fail_on if c not in h.warn_on]) if h and sorted(h.fail_on) != sorted(ReleaseHealth {}.fail_on) else []
+        "fail_on_explicit": sorted([c for c in r.fail_on_explicit if not h or c not in h.warn_on]) if r.fail_on_explicit not in [None, Undefined] else (sorted([c for c in h.fail_on if c not in h.warn_on]) if h and sorted(h.fail_on) != sorted(ReleaseHealth {}.fail_on) else [])
     }
 }
 

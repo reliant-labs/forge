@@ -92,7 +92,17 @@ func (p Prometheus) InferenceHealth(ctx context.Context, r releasehealth.Report)
 // ("inference: inference_ttft: not evaluated (no service_version label on
 // vllm:time_to_first_token_seconds)").
 func (p Prometheus) unversionedInference(ctx context.Context, names map[obsquery.InferenceSLI]string, scope promread.Selector, r releasehealth.Report, after map[string]releasehealth.InferenceWindow) (map[string]bool, error) {
-	if r.Subject.Release == "" || r.After.To.Sub(r.After.From) < time.Second {
+	if r.Subject.Release == "" {
+		// Judged by time with no release named (ReleaseHealth refuses that
+		// under judge_by = "version"): every server's after window is every
+		// version's.
+		timeOnly := map[string]bool{}
+		for s := range after {
+			timeOnly[s] = true
+		}
+		return timeOnly, nil
+	}
+	if r.After.To.Sub(r.After.From) < time.Second {
 		return nil, nil
 	}
 	svc, ver := p.serviceLabel(), p.versionLabel()

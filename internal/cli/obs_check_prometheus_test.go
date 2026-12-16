@@ -166,4 +166,24 @@ func TestObsCheckJudgesFromADeclaredPrometheus(t *testing.T) {
 			t.Fatalf("exit %v:\n%s", err, out)
 		}
 	})
+
+	t.Run("--since without --release is refused under judge_by = version", func(t *testing.T) {
+		h := newObsCheckHarness()
+		h.now = now
+		out, _, err := h.run(t, facts("pass"), nil, nil, append(args, "--json", "--since", p.Format(time.RFC3339))...)
+		if exitCodeForError(err) != exitWrong || err == nil || !strings.Contains(err.Error(), "--release") || strings.Contains(out, `"verdict": "PASS"`) {
+			t.Fatalf("exit %d (%v):\n%s", exitCodeForError(err), err, out)
+		}
+	})
+
+	t.Run("--since without --release under judge_by = time is judged by time and marked", func(t *testing.T) {
+		h := newObsCheckHarness()
+		h.now = now
+		f := facts("pass")
+		f.Read.Prometheus.JudgeBy = obsbackend.JudgeByTime
+		out, _, err := h.run(t, f, nil, nil, append(args, "--json", "--since", p.Format(time.RFC3339))...)
+		if err != nil || !strings.Contains(out, `"time_only": true`) || !strings.Contains(out, "judged by time only, not version-scoped (no release named") {
+			t.Fatalf("exit %v:\n%s", err, out)
+		}
+	})
 }

@@ -205,3 +205,43 @@ func TestUnreachableNamesTheHostOnly(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A redirect is refused before it is sent, so the credential and tenant the
+// transport stamps on every request never reach another host, nor a plain
+// http URL an https server points at.
+func TestRedirectsAreRefusedWithTheCredential(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tls  bool
+	}{{"cross-host", false}, {"https to http", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			other := &recorded{t: t, answers: map[string]string{"/api/v1/query": vectorOf2}}
+			target := httptest.NewServer(other)
+			t.Cleanup(target.Close)
+			redirect := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				http.Redirect(w, req, target.URL+req.URL.RequestURI(), http.StatusTemporaryRedirect)
+			})
+			var src *httptest.Server
+			if tc.tls {
+				src = httptest.NewTLSServer(redirect)
+			} else {
+				src = httptest.NewServer(redirect)
+			}
+			t.Cleanup(src.Close)
+			c, err := New(Config{URL: src.URL, Token: "s3cret-token", Tenant: "team-a", Transport: src.Client().Transport})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Vector(context.Background(), "up", time.Unix(1700000000, 0))
+			if !errors.Is(err, ErrRedirect) {
+				t.Fatalf("err = %v, want ErrRedirect", err)
+			}
+			if len(other.reqs) != 0 {
+				t.Fatalf("the redirect target got %d request(s), Authorization %q", len(other.reqs), other.reqs[0].Header.Get("Authorization"))
+			}
+			if strings.Contains(err.Error(), "s3cret-token") {
+				t.Fatalf("the error carries the token: %v", err)
+			}
+		})
+	}
+}

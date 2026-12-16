@@ -38,6 +38,20 @@ func TestObservabilityReadDocumentNamesAnExplicitFailOn(t *testing.T) {
 	}
 }
 
+// A document that restates the default fail_on still declares it: every code
+// it names is explicit, so one the source cannot answer holds the verdict.
+func TestObservabilityReadDocumentNamesTheDefaultFailOnWhenDeclared(t *testing.T) {
+	dir := t.TempDir()
+	writeDoc(t, dir, "prod.yaml", selfManaged+"  read: {prometheus: {url: 'https://prom.example.com'}}\n"+
+		"release_health: {window_seconds: 900, min_requests: 50, max_error_rate_increase: 0.01, max_p95_ratio: 1.5, new_issue_min_events: 3, "+
+		"fail_on: [new_issue, regressed_issue, error_rate, alert_firing, probe_failed, browser_errors, browser_failed_requests, browser_page_load]}\n")
+	r := loadOutput(t, dir, "prod")["observability"].(map[string]any)["read"].(map[string]any)
+	got, _ := r["fail_on_explicit"].([]any)
+	if len(got) != 8 || got[0] != "alert_firing" || got[7] != "regressed_issue" {
+		t.Errorf("fail_on_explicit = %v, want the eight declared codes, sorted", got)
+	}
+}
+
 func TestObservabilityReadDocumentRefusals(t *testing.T) {
 	for _, c := range []struct{ name, body, want string }{
 		{"plain http", "  read: {prometheus: {url: 'http://prom.example.com'}}\n", "plain http"},

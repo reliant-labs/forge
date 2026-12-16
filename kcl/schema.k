@@ -7366,6 +7366,12 @@ schema OpenBao:
     # (OpenBaoRetiredAuthMount). The component converges only its own `jwt-*`
     # mounts, so nothing else removes these.
     retired_auth_mounts: [OpenBaoRetiredAuthMount] = []
+    # Namespaces the converge Job also publishes the store's CA ConfigMap
+    # (`tls.ca_configmap`) into, beside every namespace that holds a SecretStore
+    # for this store. For a client whose login role an app writes at runtime
+    # (pkg/secretaccess, a hosted control plane's per-env roles), so forge sees
+    # no binding for it, yet it must verify the store's certificate.
+    ca_namespaces: [str] = []
 
     check:
         regex.match(name, _DNS_LABEL_RE) and len(name) <= 40, \
@@ -7389,6 +7395,9 @@ schema OpenBao:
             "OpenBao.consumers: a workload is declared twice: ${_duplicates([(c.namespace or namespace) + '/' + c.workload for c in consumers])}. One principal has one role; merge the grants"
         len(_duplicates([m.name for m in retired_auth_mounts])) == 0, \
             "OpenBao.retired_auth_mounts: a mount is listed twice: ${_duplicates([m.name for m in retired_auth_mounts])}"
+        all n in ca_namespaces { regex.match(n, _DNS_LABEL_RE) }, \
+            "OpenBao.ca_namespaces ${[n for n in ca_namespaces if not regex.match(n, _DNS_LABEL_RE)]}: each must be an RFC-1123 label (a namespace name)"
+        len(_duplicates(ca_namespaces)) == 0, "OpenBao.ca_namespaces lists a namespace twice: ${_duplicates(ca_namespaces)}"
         writer.type != "service_account" or writer.service_account not in [c.workload for c in consumers if (c.namespace or namespace) == namespace], \
             "OpenBao.writer.service_account '${writer.service_account if writer.type == 'service_account' else ''}' is also a consumer's workload. The writer is write-only on this env's paths; give the consumer its own service account"
 
@@ -9710,6 +9719,35 @@ schema Alerts:
 _CLIENT_APP_NAME_RE: str = r"^[a-z0-9][a-z0-9_.-]{0,62}$"
 _CLIENT_APP_ID_RE: str = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$"
 
+schema ClientAppReleaseHealth:
+    """How `forge obs check <env> --client <app>` judges a build of a
+    forge.ClientApp: by its own adoption cohort (every session that ran it in
+    the range), not by a window around a promotion.
+
+      * `crash_free_sessions_min` — the lowest share of a build's sessions
+        with no crash (default 0.99); also the bar for MetricKit's crash-free
+        exits (iOS), judged beside the sessions when it has min_sessions
+        exits: MetricKit's crashes carry no session, so they are what catch
+        crashes the sessions miss.
+      * `crash_free_users_min` — the lowest share of its users with no crash;
+        0 (the default) judges none.
+      * `min_sessions` — how many sessions a build needs to be judged, and
+        the previous build to be compared with (default 100). Fewer is
+        INCONCLUSIVE (low_adoption): check again as adoption grows.
+      * `max_drop` — how far a build's crash-free rate may fall below the
+        previous build's (default 0.01, one point); 0 compares none.
+    """
+    crash_free_sessions_min: float = 0.99
+    crash_free_users_min: float = 0.0
+    min_sessions: int = 100
+    max_drop: float = 0.01
+
+    check:
+        0 <= crash_free_sessions_min <= 1, "ClientAppReleaseHealth.crash_free_sessions_min ${crash_free_sessions_min} must be a fraction from 0 to 1"
+        0 <= crash_free_users_min <= 1, "ClientAppReleaseHealth.crash_free_users_min ${crash_free_users_min} must be a fraction from 0 to 1"
+        0 <= max_drop <= 1, "ClientAppReleaseHealth.max_drop ${max_drop} must be a fraction from 0 to 1"
+        min_sessions >= 1, "ClientAppReleaseHealth.min_sessions ${min_sessions} must be at least 1"
+
 schema ClientApp:
     """A mobile app that reports into this env: an iOS, Android or React
     Native build forge does not ship, but whose crashes, errors and sessions
@@ -9737,10 +9775,13 @@ schema ClientApp:
       * `app_id`   — the bundle identifier (iOS) or application id / package
         name (Android) the store ships it under. It is a label stamped on the
         telemetry, not a check: a native client cannot prove what it is.
+      * `release_health` — how `forge obs check <env> --client <name>` judges
+        a build (forge.ClientAppReleaseHealth).
     """
     name: str
     platform: str
     app_id: str
+    release_health: ClientAppReleaseHealth = ClientAppReleaseHealth {}
 
     check:
         platform in ["ios", "android", "react-native"], \

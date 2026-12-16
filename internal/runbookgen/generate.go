@@ -192,16 +192,32 @@ func Write(projectDir string, in Input, cs *checksums.FileChecksums) (written, n
 		wrote[g.Path] = true
 		written = append(written, g.Path)
 	}
-	if err := retireStale(projectDir, wrote); err != nil {
+	if _, _, err := retireStale(projectDir, wrote); err != nil {
 		return nil, nil, err
 	}
 	sort.Strings(written)
 	return written, notices, nil
 }
 
+// Retire is what generate does with the default set when features.runbooks is
+// off: it writes nothing (no page, no README) and removes the pristine *_gen.md
+// pages an earlier run wrote, the way Write retires a page whose alert or
+// service went away. A hand-edited one is never touched; it is returned in
+// edited so the caller can say so. README.md and every page without the _gen
+// suffix are the project's and are left alone.
+func Retire(projectDir string) (removed, edited []string, err error) {
+	removed, edited, err = retireStale(projectDir, nil)
+	for _, sub := range generatedDirs {
+		// Best-effort: a directory emptied of pages goes with them.
+		_ = os.Remove(filepath.Join(projectDir, filepath.FromSlash(runbook.Dir+"/"+sub)))
+	}
+	return removed, edited, err
+}
+
 // retireStale removes every pristine *_gen.md under the generated
-// directories that this run did not write.
-func retireStale(projectDir string, written map[string]bool) error {
+// directories that this run did not write, and reports the edited ones it
+// kept.
+func retireStale(projectDir string, written map[string]bool) (removed, edited []string, err error) {
 	for _, sub := range generatedDirs {
 		dir := runbook.Dir + "/" + sub
 		entries, err := os.ReadDir(filepath.Join(projectDir, filepath.FromSlash(dir)))
@@ -215,15 +231,24 @@ func retireStale(projectDir string, written map[string]bool) error {
 			}
 			abs := filepath.Join(projectDir, filepath.FromSlash(rel))
 			content, err := os.ReadFile(abs)
-			if err != nil || checksums.Verify(content) != checksums.Pristine {
+			if err != nil {
+				continue
+			}
+			switch checksums.Verify(content) {
+			case checksums.Pristine:
+			case checksums.Modified:
+				edited = append(edited, rel)
+				continue
+			default:
 				continue
 			}
 			if err := checksums.RemoveJournaled(abs); err != nil {
-				return err
+				return removed, edited, err
 			}
+			removed = append(removed, rel)
 		}
 	}
-	return nil
+	return removed, edited, nil
 }
 
 // FindAdapters lists the project's adapter packages, sorted: each internal/<name>/

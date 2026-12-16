@@ -1,10 +1,12 @@
 package runbookgen
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -459,5 +461,62 @@ func TestFindAdapters(t *testing.T) {
 	got := FindAdapters(root)
 	if want := []string{"stripe", "zeta"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("FindAdapters = %v, want %v", got, want)
+	}
+}
+
+// Retire is generate with features.runbooks off: pristine generated pages go,
+// and the README, a hand-written page, a taken-over page and a hand-edited
+// generated page all stay.
+func TestRetire(t *testing.T) {
+	dir := t.TempDir()
+	cs := &checksums.FileChecksums{}
+	if _, _, err := Write(dir, shopInput(), cs); err != nil {
+		t.Fatal(err)
+	}
+	abs := func(rel string) string { return filepath.Join(dir, filepath.FromSlash(rel)) }
+	hand := "docs/runbooks/alerts/error-rate-notes.md"
+	if err := os.WriteFile(abs(hand), []byte("---\nname: alerts/error-rate-notes\ndescription: ours.\nkind: alert\n---\n\nours\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	edited := "docs/runbooks/dependencies/postgres_gen.md"
+	b, _ := os.ReadFile(abs(edited))
+	if err := os.WriteFile(abs(edited), append(b, "Our notes.\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readme, _ := os.ReadFile(abs(ReadmeFile))
+
+	removed, keptEdited, err := Retire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) == 0 || !slices.Contains(removed, "docs/runbooks/alerts/error-rate_gen.md") {
+		t.Fatalf("removed = %v", removed)
+	}
+	if !reflect.DeepEqual(keptEdited, []string{edited}) {
+		t.Errorf("edited = %v, want [%s]", keptEdited, edited)
+	}
+	var left []string
+	_ = filepath.WalkDir(filepath.Join(dir, runbook.Dir), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			left = append(left, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	sort.Strings(left)
+	if want := []string{ReadmeFile, hand, edited}; !reflect.DeepEqual(left, want) {
+		t.Errorf("left = %v, want %v", left, want)
+	}
+	if got, _ := os.ReadFile(abs(ReadmeFile)); string(got) != string(readme) {
+		t.Error("README.md was changed")
+	}
+
+	// A project that never had pages gets none, and no README.
+	empty := t.TempDir()
+	if removed, edited, err := Retire(empty); err != nil || len(removed)+len(edited) != 0 {
+		t.Fatalf("Retire on an empty project: %v %v %v", removed, edited, err)
+	}
+	if _, err := os.Stat(filepath.Join(empty, "docs")); !os.IsNotExist(err) {
+		t.Errorf("Retire created docs/: %v", err)
 	}
 }

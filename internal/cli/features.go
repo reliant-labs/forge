@@ -44,6 +44,7 @@ var featureDisplayOrder = []config.FeatureName{
 	config.FeatureIngress,
 	config.FeatureOperators,
 	config.FeatureSignIn,
+	config.FeatureRunbooks,
 }
 
 func newFeaturesCmd() *cobra.Command {
@@ -180,6 +181,11 @@ func featureReason(cfg *config.ProjectConfig, name config.FeatureName, on bool) 
 			return "(internal/operators exists)"
 		}
 		return "(no internal/operators)"
+	case config.FeatureRunbooks:
+		if on {
+			return "(follows observability: docs/runbooks/ pages are generated)"
+		}
+		return "(follows observability: no generated runbook pages)"
 	case config.FeatureSignIn:
 		if on {
 			return "(" + config.IdentityKCLRelPath + " or the config proto's sign-in fields exist)"

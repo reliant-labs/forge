@@ -5,15 +5,17 @@ package cli
 // a machine outside any CI provider is not recorded as a developer's local
 // run.
 //
-// RecordTestRun has no field for an asserted event: the control plane's
-// ci_event is output-only, filled from a verified GitHub OIDC token and
-// refused on any other run. So a mark goes up as the fields RecordTestRun
-// does take: main, release and pr record the run with source CI (a gate's
-// run, not a person's), and main also names the default branch when the run
-// recorded none (a gate on a detached checkout records no branch, and the
-// control plane scores flakes and reads the flake policy from default-branch
-// runs only). local records it as a local run. The mark itself is said in the
-// report's `upload.event` and on the upload's stderr line.
+// A mark goes up as RecordTestRun's asserted `event`, which the control plane
+// keeps apart from its ci_event (output-only, filled from a verified GitHub
+// OIDC token) and which ListTestRuns filters on (`forge test report --slow
+// --event`). A control plane that predates the field drops it, so the mark
+// also goes up as the fields every control plane takes: main, release and pr
+// record the run with source CI (a gate's run, not a person's), and main also
+// names the default branch when the run recorded none (a gate on a detached
+// checkout records no branch, and the control plane scores flakes and reads
+// the flake policy from default-branch runs only). local records it as a
+// local run. The mark itself is said in the report's `upload.event` and on
+// the upload's stderr line.
 
 import (
 	"context"
@@ -71,6 +73,7 @@ var testDefaultBranch = func(ctx context.Context, root string) string {
 
 // applyTestEvent marks one lane run's request as event says.
 func applyTestEvent(req *wireRecordTestRunRequest, event, defaultBranch string) {
+	req.Event = event
 	switch event {
 	case testEventMain, testEventRelease, testEventPR:
 		req.Source = testSourceCI

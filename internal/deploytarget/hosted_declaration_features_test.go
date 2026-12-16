@@ -19,6 +19,9 @@ type capsCaller struct {
 	capsErr  error
 	capsAsks int
 	ensured  map[string]any
+	// secrets are the names the env's store holds (ListSecrets), for a
+	// shape whose telemetry exports name a credential.
+	secrets []string
 }
 
 func (c *capsCaller) Call(_ context.Context, procedure string, req, out any) error {
@@ -32,6 +35,15 @@ func (c *capsCaller) Call(_ context.Context, procedure string, req, out any) err
 		return json.Unmarshal(b, out)
 	case procEnsureEnvironment:
 		c.ensured = req.(map[string]any)
+	case procListEnvironments:
+		return json.Unmarshal([]byte(`{"environments":[{"id":"env_1","name":"prod"}]}`), out)
+	case procListSecrets:
+		var rows []map[string]any
+		for _, n := range c.secrets {
+			rows = append(rows, map[string]any{"name": n, "currentVersion": 1})
+		}
+		b, _ := json.Marshal(map[string]any{"secrets": rows})
+		return json.Unmarshal(b, out)
 	}
 	b, _ := json.Marshal(map[string]any{"environment": map[string]any{"id": "env_1"}})
 	return json.Unmarshal(b, out)
@@ -246,7 +258,7 @@ func TestEnsureHostedEnvironment_RefusesTelemetryExportsToAControlPlaneThatDoesN
 			t.Errorf("%s: the ensure was sent", name)
 		}
 	}
-	c := &capsCaller{features: append(release.BundleDocFeatures(), release.CapabilityForwardsTelemetryExports)}
+	c := &capsCaller{features: append(release.BundleDocFeatures(), release.CapabilityForwardsTelemetryExports), secrets: []string{"HONEYCOMB_HEADERS"}}
 	if _, _, err := EnsureHostedEnvironment(context.Background(), c, ref); err != nil {
 		t.Fatal(err)
 	}

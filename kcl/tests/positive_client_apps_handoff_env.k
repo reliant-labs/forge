@@ -39,6 +39,7 @@ _mobile_only = _vars(_render([_rn], [], {}))
 _with_link = _vars(_render([forge.ClientApp {name = "acme-mobile", platform = "react-native", app_id = "com.acme.Mobile_App", universal_link = "https://links.acme.dev/auth/handoff/callback", redirect_path = "/auth/cb"}], [], {}))
 _with_web = _vars(_render([_rn], [forge.Frontend {name = "web", type = "vite", path = "frontends/web", runtime = forge.OnHost {}}], {}))
 _authored = _vars(_render([_rn], [], {HANDOFF_REDIRECTS = "http://127.0.0.1/cb", BUILTIN_AUTH_PAGES = "false"}))
+_pages_off = _vars(_render([_rn], [], {BUILTIN_AUTH_PAGES = "false"}))
 _none = _vars(_render([], [], {}))
 
 assert_scheme_is_lower_cased_and_dashed = _mobile_only.HANDOFF_REDIRECTS == "com.acme.mobile-app:/auth/handoff/callback"
@@ -47,4 +48,5 @@ assert_mobile_only_gets_builtin_pages = _mobile_only.BUILTIN_AUTH_PAGES == "true
 assert_custom_path_and_link = _with_link.HANDOFF_REDIRECTS == "com.acme.mobile-app:/auth/cb" and _with_link.HANDOFF_NATIVE_REDIRECTS == "https://links.acme.dev/auth/handoff/callback"
 assert_web_frontend_keeps_its_own_pages = "BUILTIN_AUTH_PAGES" not in _with_web and _with_web.HANDOFF_REDIRECTS == "com.acme.mobile-app:/auth/handoff/callback"
 assert_author_wins = _authored.HANDOFF_REDIRECTS == "http://127.0.0.1/cb" and _authored.BUILTIN_AUTH_PAGES == "false"
+assert_explicit_pages_off_wins = _pages_off.BUILTIN_AUTH_PAGES == "false" and _pages_off.HANDOFF_REDIRECTS == "com.acme.mobile-app:/auth/handoff/callback"
 assert_no_apps_no_handoff_env = "HANDOFF_REDIRECTS" not in _none and "BUILTIN_AUTH_PAGES" not in _none

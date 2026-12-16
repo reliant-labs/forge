@@ -200,6 +200,20 @@ func mobileConsumerFixture(t *testing.T, bin, shape, source string) {
 		r.run(t, project, bin, "scaffold", "frontend", "web", "--kind", "vite-spa", "--no-generate")
 	}
 	r.run(t, project, bin, "scaffold", "frontend", "mobile", "--kind", "mobile", "--no-generate")
+	// The scaffold declares the app itself: native sign-in's handoff allowlist
+	// is derived from this forge.ClientApp, so a fresh app signs in with no
+	// hand edit. Its app_id is the one id app.json carries.
+	for _, env := range []string{"dev", "staging", "prod"} {
+		kcl := readFileE2E(t, filepath.Join(project, "deploy", "kcl", env, "main.k"))
+		for _, want := range []string{`forge.ClientApp {`, `platform = "react-native"`, `app_id = "com.consumer.mobile"`, `frontend = "mobile"`, `client_apps += [_mobile_app]`} {
+			if !strings.Contains(kcl, want) {
+				t.Fatalf("deploy/kcl/%s/main.k lacks %q after scaffolding the mobile frontend:\n%s", env, want, kcl)
+			}
+		}
+	}
+	if appJSON := readFileE2E(t, filepath.Join(mobile, "app.json")); !strings.Contains(appJSON, `"scheme": "com.consumer.mobile"`) || !strings.Contains(appJSON, `"package": "com.consumer.mobile"`) {
+		t.Fatalf("app.json does not carry the ClientApp's app_id:\n%s", appJSON)
+	}
 	// Upgrade preservation for a customized scaffold (not adoption ingress).
 	// Retain executable customizations, not only an unrelated sentinel file.
 	owned := map[string]string{}

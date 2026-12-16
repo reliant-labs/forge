@@ -31,6 +31,7 @@ import (
 	"github.com/reliant-labs/forge/internal/hostedimage"
 	"github.com/reliant-labs/forge/internal/schemagen"
 	deployv1alpha1 "github.com/reliant-labs/forge/pkg/deploy/v1alpha1"
+	"github.com/reliant-labs/forge/pkg/release"
 )
 
 // Defaults of the KCL schema (kcl/schema.k), for a block the document
@@ -277,10 +278,6 @@ func lowerGenAIContent(doc map[string]any) error {
 	return nil
 }
 
-// analyticsPropertyRE is kcl/schema.k _ANALYTICS_EVENT_RE: a product
-// property key.
-var analyticsPropertyRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
-
 // checkAnalyticsMode holds a declared observability.analytics.mode and
 // .properties to kcl/schema.k ProjectAnalytics' checks, which a document never
 // runs through. It matters more than most: the mode is a privacy ceiling the
@@ -317,7 +314,7 @@ func checkAnalyticsMode(doc map[string]any) error {
 	for i, p := range props {
 		s, _ := p.(string)
 		switch {
-		case !analyticsPropertyRE.MatchString(s) || strings.HasPrefix(s, "product."):
+		case !release.IsKeepableAnalyticsProperty(s):
 			problems = append(problems, fmt.Sprintf("observability.analytics.properties[%d] is not a property key: up to 128 letters, digits, '_', '.', ':' and '-', starting with a letter or digit, no `product.` prefix", i))
 		case seen[s]:
 			problems = append(problems, fmt.Sprintf("observability.analytics.properties[%d] repeats %q", i, s))
@@ -333,15 +330,13 @@ func checkAnalyticsMode(doc map[string]any) error {
 	return nil
 }
 
-// maxAnalyticsKept is kcl/schema.k _ANALYTICS_MAX_KEPT: the most distinct
-// product properties an "aggregate" env keeps, the control plane's bound.
-const maxAnalyticsKept = 200
-
 // checkAnalyticsKept holds an "aggregate" document to the Bundle checks over
 // what it keeps (kcl/schema.k _analytics_kept_properties): its properties
 // (declared, already checked and collected in kept) plus every count's
 // group_by and every funnel step's where key. The control plane refuses a
-// ceiling keeping a key it cannot keep, or more than maxAnalyticsKept.
+// ceiling keeping a key it cannot keep (release.IsKeepableAnalyticsProperty),
+// or more than release.MaxAnalyticsProperties (kcl/schema.k
+// _ANALYTICS_MAX_KEPT).
 func checkAnalyticsKept(analytics map[string]any, kept map[string]bool) []string {
 	var problems []string
 	keep := func(field, key string) {
@@ -349,7 +344,7 @@ func checkAnalyticsKept(analytics map[string]any, kept map[string]bool) []string
 			return
 		}
 		kept[key] = true
-		if !analyticsPropertyRE.MatchString(key) || strings.HasPrefix(key, "product.") {
+		if !release.IsKeepableAnalyticsProperty(key) {
 			problems = append(problems, fmt.Sprintf("%s keeps %q, which the platform cannot keep: a kept product property starts with a letter or digit and has no `product.` prefix; rename the prop, or leave mode at identified", field, key))
 		}
 	}
@@ -374,8 +369,8 @@ func checkAnalyticsKept(analytics map[string]any, kept map[string]bool) []string
 			}
 		}
 	}
-	if len(kept) > maxAnalyticsKept {
-		problems = append(problems, fmt.Sprintf("observability.analytics mode aggregate keeps %d distinct product properties (its properties, every count's group_by and every funnel step's where key): at most %d", len(kept), maxAnalyticsKept))
+	if len(kept) > release.MaxAnalyticsProperties {
+		problems = append(problems, fmt.Sprintf("observability.analytics mode aggregate keeps %d distinct product properties (its properties, every count's group_by and every funnel step's where key): at most %d", len(kept), release.MaxAnalyticsProperties))
 	}
 	return problems
 }

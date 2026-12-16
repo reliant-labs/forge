@@ -5174,7 +5174,7 @@ _ANALYTICS_MODES = ["off", "aggregate", "identified", "full"]
 # it: what track() stores.
 _ANALYTICS_PROP_RE = r"^[a-z0-9_.]{1,64}$"
 # The most distinct product properties an "aggregate" env keeps
-# (_analytics_kept_properties): pkg/release maxAnalyticsProperties, which the
+# (_analytics_kept_properties): pkg/release MaxAnalyticsProperties, which the
 # release shape is validated against, and the control plane's bound
 # (obspolicy.MaxAnalyticsProperties), past which it holds the env to off.
 _ANALYTICS_MAX_KEPT = 200
@@ -5194,7 +5194,7 @@ _analytics_kept_properties = lambda o: any, frontends: [Frontend] -> [str] {
 # funnel step's where key may start with '_' or '.' (_ANALYTICS_PROP_RE), or
 # carry the `product.` prefix the kept list is stored without, and the control
 # plane refuses either in a ceiling (obspolicy analyticsPropertyRE), holding
-# the env to off. pkg/release analyticsPropertyRE is the same rule.
+# the env to off. pkg/release IsKeepableAnalyticsProperty is the same rule.
 _analytics_unkeepable = lambda o: any, frontends: [Frontend] -> [str] {
     [p for p in _analytics_kept_properties(o, frontends) if not regex.match(p, _ANALYTICS_EVENT_RE) or p.startswith("product.")]
 }
@@ -11383,7 +11383,7 @@ schema Bundle:
 
     check:
         # The release shape's analytics properties are bounded
-        # (pkg/release maxAnalyticsProperties); refused here, naming the
+        # (pkg/release MaxAnalyticsProperties); refused here, naming the
         # sources, rather than as an invalid shape at deploy.
         len(_analytics_kept_properties(observability, frontends)) <= _ANALYTICS_MAX_KEPT, \
             "Observability.analytics.mode = \"aggregate\" keeps ${len(_analytics_kept_properties(observability, frontends))} distinct product properties (its properties, every count's group_by and every funnel step's where key, the project's and the frontends'): at most ${_ANALYTICS_MAX_KEPT}. Group counts and filter funnel steps by fewer distinct props, or drop properties"

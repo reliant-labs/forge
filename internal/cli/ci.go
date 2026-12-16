@@ -48,6 +48,7 @@ func newCICmd() *cobra.Command {
 	cmd.AddCommand(newCIRunCmd())
 	cmd.AddCommand(newCISummarizeCmd())
 	cmd.AddCommand(newCIGateCmd())
+	cmd.AddCommand(newCIVerdictCmd())
 	return cmdutil.StrictGroup(cmd)
 }
 

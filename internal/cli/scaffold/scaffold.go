@@ -1880,7 +1880,7 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 		authMode = resolveFrontendAuthMode(root, authMode)
 	}
 
-	cfg, _, err := readProject(root, ctxLabel)
+	cfg, inv, err := readProject(root, ctxLabel)
 	if err != nil {
 		return err
 	}
@@ -2023,6 +2023,11 @@ func runFrontend(ctx context.Context, f *factory.Factory, a frontendArgs) error 
 	// `forge project new --frontend` does: without this the dev loop has no
 	// KCL-resolved port for it and `forge env up` falls back to a literal.
 	declareFrontendInKCL(root, cfg.Name, name, kclFrontendType(frontendType), port, routes)
+	if kind == "mobile" {
+		if err := growSignInForNativeFrontend(root, cfg, inv); err != nil {
+			return err
+		}
+	}
 
 	// Install the new frontend's npm dependencies so the user can run
 	// the dev server (or `forge generate` post-codegen for the hooks

@@ -310,7 +310,11 @@ func collectLintJSON(ctx context.Context, flags lintFlags, paths []string) (*lin
 	if err != nil {
 		return nil, err
 	}
-	return collectAllLintersJSON(ctx, jsonRunOptions(flags, allow, off, paths, cfg, scope), cwd)
+	opts := jsonRunOptions(flags, allow, off, paths, cfg, scope)
+	if opts.skipLanes, err = parseSkipLanes(flags.skip); err != nil {
+		return nil, err
+	}
+	return collectAllLintersJSON(ctx, opts, cwd)
 }
 
 // jsonRunOptions is --json's run: the same frontend skips as text mode
@@ -497,6 +501,7 @@ func collectAllLintersJSON(ctx context.Context, opts lintRunOptions, cwd string)
 		installOut:    opts.installOut,
 		allowSkip:     opts.allowSkip,
 		lanesOff:      opts.lanesOff,
+		skipLanes:     opts.skipLanes,
 		paths:         opts.paths,
 		cfg:           opts.cfg,
 		cwd:           cwd,
@@ -507,6 +512,8 @@ func collectAllLintersJSON(ctx context.Context, opts lintRunOptions, cwd string)
 	switch {
 	case opts.lanesOff[formatLaneName]:
 		outcomes = append(outcomes, offOutcome(formatLaneName, true))
+	case opts.skipLanes[formatLaneName]:
+		outcomes = append(outcomes, skippedOutcome(formatLaneName, true))
 	case opts.reportFormat:
 		outcomes = append(outcomes, formatOutcome(ctx, cwd, opts.cfg, opts.scope, opts.paths, opts.skipFrontends || opts.formatSkipFrontends))
 	}

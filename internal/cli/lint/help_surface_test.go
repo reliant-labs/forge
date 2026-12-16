@@ -210,6 +210,9 @@ func TestLintHelpSurface(t *testing.T) {
 		// visible at its own site and nowhere together, which is how a
 		// codebase ends up disabling everything one line at a time.
 		"show-suppressed",
+		// User surface: a gate that runs a lane elsewhere (a nightly
+		// whole-module golangci-lint) leaves it out of this run, by name.
+		"skip",
 		// User surface, not maintainer: it is the answer to "how do I lint
 		// the backend without paying for the Node toolchain", and it mirrors
 		// the frontend-skipping vocabulary `forge build` already uses.

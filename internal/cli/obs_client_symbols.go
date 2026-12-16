@@ -28,6 +28,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/reliant-labs/forge/internal/cli/cmdutil"
 	"github.com/reliant-labs/forge/internal/clientsymbols"
 	"github.com/reliant-labs/forge/internal/deploytarget"
 	"github.com/reliant-labs/forge/internal/obsbackend"
@@ -77,7 +78,7 @@ frames do not resolve keeps the grouping it had.
   ` + Name() + ` obs client-symbols list prod corewake-ios`,
 	}
 	cmd.AddCommand(newObsClientSymbolsUploadCmd(), newObsClientSymbolsListCmd())
-	return cmd
+	return cmdutil.StrictGroup(cmd)
 }
 
 func newObsClientSymbolsUploadCmd() *cobra.Command {

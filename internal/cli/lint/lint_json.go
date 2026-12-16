@@ -292,6 +292,10 @@ func collectLintJSON(ctx context.Context, flags lintFlags, paths []string) (*lin
 	if err != nil {
 		return nil, err
 	}
+	skip, err := parseSkipLanes(flags.skip)
+	if err != nil {
+		return nil, err
+	}
 	// Targeted lanes go through the outcome engine, which knows how each
 	// lane honours --scope, and one report covers every lane named.
 	if outcomes, targeted, err := collectTargetedOutcomes(ctx, flags, paths, cwd, store, cfg, scope, targetedOutcomeOutput{}); targeted {
@@ -311,9 +315,7 @@ func collectLintJSON(ctx context.Context, flags lintFlags, paths []string) (*lin
 		return nil, err
 	}
 	opts := jsonRunOptions(flags, allow, off, paths, cfg, scope)
-	if opts.skipLanes, err = parseSkipLanes(flags.skip); err != nil {
-		return nil, err
-	}
+	opts.skipLanes = skip
 	return collectAllLintersJSON(ctx, opts, cwd)
 }
 

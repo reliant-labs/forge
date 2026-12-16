@@ -253,6 +253,28 @@ func IsUnmanagedMarkerLine(line string) bool {
 	return unmanagedMarkerRE.MatchString(strings.TrimSpace(line))
 }
 
+// HeaderUnmanagedLine reports whether one raw proto comment line is the
+// file-header form of the unmanaged marker (`// forge:unmanaged <Service>`),
+// and the service it names ("" for a bare marker) — for line scanners
+// outside this package that track their own declarations.
+func HeaderUnmanagedLine(line string) (service string, ok bool) {
+	m := HeaderUnmanagedMarkers(strings.TrimSpace(line))
+	if len(m) == 0 {
+		return "", false
+	}
+	return m[0], true
+}
+
+// RawHeaderUnmanaged is one `// forge:unmanaged <Service>` marker written in
+// a file header — above `syntax` or above `package` — the raw-source reading
+// of the descriptor path's file-header comments.
+type RawHeaderUnmanaged struct {
+	// Service is the service the marker names; "" for a bare marker.
+	Service string
+	// Site locates the marker in its .proto file.
+	Site RawProtoMarkerSite
+}
+
 // RawProtoService is one `service X {` block captured by the raw scan.
 type RawProtoService struct {
 	Name string
@@ -341,6 +363,11 @@ type RawProtoScan struct {
 	ServiceFile string
 	// Services are every service block found, in file+declaration order.
 	Services []RawProtoService
+	// HeaderUnmanaged are the file-header `// forge:unmanaged <Service>`
+	// markers of every scanned file, in file order. A named service that
+	// the file declares reads Unmanaged; the ledger keeps every marker so a
+	// caller can report one that names nothing the file declares.
+	HeaderUnmanaged []RawHeaderUnmanaged
 	// Files are the absolute paths scanned, sorted.
 	Files []string
 	// Messages are the top-level messages, in file+declaration order.
@@ -529,6 +556,23 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 		// SERVICE-level marker, pending until the next declaration exactly
 		// like the entity markers above.
 		pendingUnmanaged := false
+		// FILE-HEADER form of the same marker: comment lines pending until
+		// the `syntax` or `package` statement they sit above claims them,
+		// and any other statement drops them.
+		var pendingHeader []RawHeaderUnmanaged
+		headerUnmanaged := map[string]bool{}
+		// Comment lines directly under a syntax/package statement are its
+		// trailing comment to protobuf when a blank line follows them, and
+		// the NEXT statement's leading comment when not: the descriptor
+		// path reads the first as the header's, so this does too.
+		headerTrailing := false
+		var pendingTrailing []RawHeaderUnmanaged
+		addHeader := func(h RawHeaderUnmanaged) {
+			scan.HeaderUnmanaged = append(scan.HeaderUnmanaged, h)
+			if h.Service != "" {
+				headerUnmanaged[h.Service] = true
+			}
+		}
 		svcStartIdx := len(scan.Services)
 		openService := -1 // index into scan.Services of the body being read
 		// FIELD-level marker: a leading `// forge:read-only` comment line is
@@ -579,6 +623,15 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 			lineStart += len(line) + 1 // +1 for the split-consumed '\n'
 			trimmedRaw := strings.TrimSpace(line)
 			if trimmedRaw == "" {
+				if headerTrailing {
+					for _, h := range pendingTrailing {
+						addHeader(h)
+					}
+					pendingTrailing = nil
+					// These comments belong to the header, not the next service.
+					pendingUnmanaged = false
+				}
+				headerTrailing = false
 				continue // blank line — a pending marker survives
 			}
 			if strings.HasPrefix(trimmedRaw, "//") {
@@ -595,6 +648,16 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 				// of the switch below, which the entity marker would win.
 				if loc := UniqueMarkerLineRE.FindStringIndex(line); loc != nil {
 					pendingUniqueAt = append(pendingUniqueAt, lineOffset+loc[0])
+				}
+				if name, ok := HeaderUnmanagedLine(trimmedRaw); ok {
+					h := RawHeaderUnmanaged{Service: name, Site: RawProtoMarkerSite{
+						File: path, Line: lineNumberAt(content, lineOffset), Text: trimmedRaw,
+					}}
+					if headerTrailing {
+						pendingTrailing = append(pendingTrailing, h)
+					} else {
+						pendingHeader = append(pendingHeader, h)
+					}
 				}
 				switch {
 				case entityMarkerRE.MatchString(trimmedRaw):
@@ -638,6 +701,25 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 				// and splitProtoStatements are both length-preserving over the
 				// text they keep, so this indexes the raw file exactly.
 				trimStart := segStart + strings.Index(seg, trimmed)
+
+				// `syntax` / `package` claim the header markers above them
+				// and on their own line.
+				headerTrailing = false
+				if len(stack) == 0 && (rawSyntaxRE.MatchString(trimmed) || rawPackageRE.MatchString(trimmed)) {
+					if c := lineCommentRE.FindString(line); c != "" {
+						if name, ok := HeaderUnmanagedLine(c); ok {
+							pendingHeader = append(pendingHeader, RawHeaderUnmanaged{Service: name, Site: RawProtoMarkerSite{
+								File: path, Line: lineNumberAt(content, lineOffset), Text: strings.TrimSpace(line),
+							}})
+						}
+					}
+					for _, h := range append(pendingHeader, pendingTrailing...) {
+						addHeader(h)
+					}
+					pendingHeader = nil
+					headerTrailing = true
+				}
+				pendingTrailing = nil
 
 				// package line (top level).
 				if len(stack) == 0 {
@@ -706,7 +788,7 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 					}
 					if len(stack) == 0 {
 						scan.Services = append(scan.Services, RawProtoService{
-							Name: name, File: path, Unmanaged: pendingUnmanaged,
+							Name: name, File: path, Unmanaged: pendingUnmanaged || headerUnmanaged[name],
 						})
 					}
 					decl = &ctx{kind: "service", name: name}
@@ -880,6 +962,7 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 				}
 				pendingMarker, pendingAppendOnly, pendingSoftDelete = false, false, false
 				pendingUnmanaged = false
+				pendingHeader = nil
 				pendingUniqueAt = nil
 				// A pending field marker attaches to the immediately-next field
 				// only: any non-field statement (a decl, an enum value) drops it.
@@ -1145,6 +1228,7 @@ func ScanRawProtoFiles(files []string) (*RawProtoScan, error) { //nolint:gocogni
 
 var (
 	rawPackageRE     = regexp.MustCompile(`^package\s+([\w.]+)\s*;`)
+	rawSyntaxRE      = regexp.MustCompile(`^syntax\s*=`)
 	rawMessageDeclRE = regexp.MustCompile(`^message\s+(\w+)\s*\{?`)
 	rawEnumDeclRE    = regexp.MustCompile(`^enum\s+(\w+)\s*\{?`)
 	rawServiceDeclRE = regexp.MustCompile(`^service\s+(\w+)\s*\{?`)

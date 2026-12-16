@@ -130,6 +130,45 @@ func TestLanesOff_FrontendLintOffKeepsTypecheckInBothDrivers(t *testing.T) {
 // --skip takes lint.lanes' spellings, refuses an unknown lane, and a skipped
 // lane never runs but is named in the verdict as skipped: a gate that runs
 // golangci-lint nightly skips it per push without a silent green.
+func TestSkipLanes_JSONNamesMultipleSkippedLanes(t *testing.T) {
+	skip, err := parseSkipLanes([]string{"golangci-lint,frontend"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"golangci-lint", "frontend lint", "frontend typecheck", "frontend lockfile"}
+	var steps []linterStep
+	for _, name := range names {
+		steps = append(steps, cleanGatingStep(name))
+	}
+	outcomes := collectLintOutcomesFrom(&lintRunCtx{skipLanes: skip}, steps)
+	findings, gated := flattenLintOutcomes(outcomes)
+	if gated || len(findings) != len(names) {
+		t.Fatalf("findings = %+v, gated = %v; want four non-gating skips", findings, gated)
+	}
+	for i, name := range names {
+		if f := findings[i]; f.Rule != "skipped" || f.Message != name+": --skip: not run" {
+			t.Errorf("finding %d = %+v; want named skip for %s", i, f, name)
+		}
+	}
+}
+
+func TestSkipLanes_JSONValidatesBeforeTargetedCollection(t *testing.T) {
+	lintProject(t, migrationsOffYAML)
+	flags := lintFlags{migrationSafety: true, jsonOut: true, skip: []string{"golangcilint"}}
+	report, err := collectLintJSON(t.Context(), flags, nil)
+	if report != nil || err == nil || !strings.Contains(err.Error(), `"golangcilint" is not a forge lint lane`) {
+		t.Fatalf("report = %+v, err = %v; want invalid skip refusal, not a targeted report", report, err)
+	}
+
+	// A valid skip must not suppress the explicitly targeted lane: its
+	// disabled-feature finding still reaches the report.
+	flags.skip = []string{"migration-safety"}
+	report, err = collectLintJSON(t.Context(), flags, nil)
+	if err != nil || report == nil || report.OK {
+		t.Fatalf("report = %+v, err = %v; want the targeted disabled-feature report", report, err)
+	}
+}
+
 func TestSkipLanes_ResolvesRefusesAndNamesTheSkip(t *testing.T) {
 	skip, err := parseSkipLanes([]string{"golangci-lint,frontend", "contract-linter"})
 	if err != nil {

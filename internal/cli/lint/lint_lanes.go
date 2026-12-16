@@ -141,7 +141,7 @@ const skippedNote = "--skip: not run"
 // skippedOutcome is the outcome of a lane --skip left out: not run, and
 // named in the verdict as skipped.
 func skippedOutcome(name string, gates bool) lintStepOutcome {
-	return lintStepOutcome{name: name, gates: gates, skipMsg: skippedNote}
+	return lintStepOutcome{name: name, gates: gates, skipMsg: name + ": " + skippedNote}
 }
 
 // offOutcome is the outcome of a lane lint.lanes switched off.

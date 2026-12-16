@@ -396,26 +396,24 @@ hand-copy it into `proto/services/` and scaffold a server: every method
 
 ## Services forge does not manage (yet) — `// forge:unmanaged`
 
-A service this project declares and SERVES, but whose handlers live outside
-forge's `internal/handlers/<svc>/` model — the in-place adoption case
-(`migration/port-go`). Mark it with a full-line comment above the declaration
-(only comments and blank lines between):
+A service this project SERVES whose handlers live outside forge's
+`internal/handlers/<svc>/` model (in-place adoption, `migration/port-go`). Mark
+it with a full-line comment above the declaration, or from the file header:
 
 ```proto
-// forge:unmanaged — handlers still in internal/grpc/services.
-service ChatService { ... }
+// forge:unmanaged ChatService — handlers still in internal/grpc/services.
+syntax = "proto3";   // (or above `package`; or `// forge:unmanaged` above `service X {`)
 ```
 
-buf still generates its code and its rpcs' `auth_required` still projects into
-the open-procedure set; forge generates nothing service-scoped for it (no
-handler stubs, mocks, CRUD, mounts, compose entry, subcommand, frontend hooks).
-Delete the line to adopt it. It is a whole-service switch: on an rpc or a
-message, or misspelled, it fails `forge generate`. `forge project annotations
---kind service` has the full effect list.
+Prefer the header form when a generator renders service comments (protoc's
+Python gRPC plugin copies them into servicer docstrings). It must name a
+service this file declares.
 
-Not the same as the section above: an rpc owned by ANOTHER repo is imported
-and generates only a client; an unmanaged service is yours, served by code
-forge has not taken over yet.
+buf still generates its code and its rpcs' `auth_required` still projects into
+the open-procedure set; forge generates nothing service-scoped for it. Delete
+the line to adopt it. On an rpc or message, misspelled, or naming no declared
+service, it fails `forge generate`. `forge project annotations --kind service`
+has the full effect list.
 
 ## Common Mistakes
 

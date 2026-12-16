@@ -183,6 +183,18 @@ const (
 	// from the platform's domain, which is what a sender whose domain is not
 	// yet verified falls back to anyway: the mail still goes out.
 	BundleFeatureIdentityEmailSender = "shape-identity-email-sender"
+	// BundleFeatureIdentityClientApps is ShapeIdentity.ClientApps and
+	// ShapeIdentityApplication.LoginOriginWorkload: the mobile apps a hosted
+	// identity's broker signs in, with the redirects forge resolved, and the
+	// broker workload whose public origin is the sign-in origin of an env
+	// with no web frontend. No identity-provider application is involved. A
+	// control plane that predates the keys refuses the shape whole, and one
+	// that decodes them without honouring them ([CapabilityConvergesIdentityClientApps])
+	// would record apps it never reports: so a declaration that carries them
+	// is REFUSED to a reader that does not name both
+	// ([BundleReader.CheckIdentityClientApps]), never sent with them stripped.
+	// An env that declares no app carries neither key and needs nothing.
+	BundleFeatureIdentityClientApps = "shape-identity-client-apps"
 	// BundleFeatureExternalDatabases is Shape.ExternalDatabases: the
 	// databases the env uses but forge does not run, as routes (Service,
 	// database, role, password Secret name). A control plane that predates it
@@ -799,12 +811,26 @@ const CapabilityServesAdminActions = "serves-admin-actions"
 // a control plane names it, forge refuses to enable admin actions there.
 const CapabilityDeliversAdminKeys = "delivers-admin-keys"
 
+// CapabilityConvergesIdentityClientApps is advertised beside the bundle
+// features by a control plane that RECORDS a hosted identity's mobile apps
+// (ShapeIdentity.ClientApps) and REPORTS them through
+// IdentityService/GetIdentityStatus (IdentityApp.kind, redirect_uris,
+// native_redirect_uris, problem), and resolves
+// ShapeIdentityApplication.LoginOriginWorkload to the workload's public
+// origin for the broker's sign-in URI. Like [CapabilityConvergesSeveralIdentities]
+// it is deliberately not in [BundleDocFeatures]: that list means "decodes" and
+// is advertised verbatim on every forge pin bump, which would claim a
+// behaviour the reconciler does not perform. A control plane adds it by hand,
+// in the change that implements it.
+const CapabilityConvergesIdentityClientApps = "converges-identity-client-apps"
+
 // BundleDocFeatures is every optional bundle feature this version's
 // [DecodeBundleDoc] and [ValidateManifestsLayer] accept. A control plane
 // advertises exactly this list, so what it claims to decode and what its
 // decoder accepts are one fact.
 func BundleDocFeatures() []string {
-	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget}
+	return []string{BundleFeatureCommitIdentity, BundleFeatureObjectSummaries, BundleFeatureFrontendTelemetry, BundleFeatureStoreSecrets, BundleFeatureDataAccess, BundleFeatureReleaseHealth, BundleFeatureUptimeChecks, BundleFeatureDatabaseDashboards, BundleFeatureDatabaseBranches, BundleFeatureServiceCatalog, BundleFeatureRunbooks, BundleFeaturePlacementPrerequisites, BundleFeatureHealthGate, BundleFeatureDeclaredEnvs, BundleFeatureShapePlacement, BundleFeatureIdentitySignIn, BundleFeatureExternalDatabases, BundleFeatureExternalDatabaseTLS, BundleFeatureStorage, BundleFeatureFunnelPerson, BundleFeatureReleaseProbes, BundleFeatureReleaseHealthBaseline, BundleFeaturePromotionChecks, BundleFeaturePreview, BundleFeatureReleaseHealthRegressedMinEvents, BundleFeatureReleaseHealthErrorRate, BundleFeatureReleaseHealthAlertBaseline, BundleFeatureReleaseHealthChangedOps, BundleFeatureIdentityCodeLifetime, BundleFeatureTelemetry, BundleFeatureChanges, BundleFeatureIdentities, BundleFeatureStatusPage, BundleFeatureVulnScopedExemptions, BundleFeatureReleaseURLs, BundleFeatureReleaseHealthSiteAudit, BundleFeatureReleaseHealthAI, BundleFeatureIdentityEmailSender, BundleFeatureReleaseHealthServices, BundleFeatureReleaseHealthInference, BundleFeatureChangePreviewURL, BundleFeatureGenAIContent, BundleFeatureReleaseHealthAIOutcomes, BundleFeatureEvaluators, BundleFeatureChangePrompts, BundleFeatureAccessTokenSecrets, BundleFeatureLicenseGate, BundleFeatureAnalyticsPrivacy, BundleFeatureTelemetryExports, BundleFeatureSigningPublicKey, BundleFeatureSigningControlPlaneVerifies, BundleFeatureAgentEvents, BundleFeatureProtection, BundleFeatureDeployFreeze, BundleFeaturePromotionSoak, BundleFeatureApprovalRules, BundleFeatureDoraPolicy, BundleFeatureWorkloadTestLanes, BundleFeatureAdminActions, BundleFeatureSlos, BundleFeatureErrorBudget, BundleFeatureIdentityClientApps}
+
 }
 
 // BundleReader is what the backend a bundle is recorded in decodes: the
@@ -1165,6 +1191,19 @@ func (r *BundleReader) limitIdentity(id ShapeIdentity) ShapeIdentity {
 	if !r.Supports(BundleFeatureIdentityCodeLifetime) && id.CodeLifetime != "" {
 		id.CodeLifetime = ""
 	}
+	if !r.Supports(BundleFeatureIdentityClientApps) {
+		// Reached only by a caller that skipped CheckIdentityClientApps (or
+		// a browse-only reader): every producer refuses the declaration
+		// first, because dropping a declared app would read as converged.
+		id.ClientApps = nil
+		if slices.ContainsFunc(id.Applications, func(a ShapeIdentityApplication) bool { return a.LoginOriginWorkload != "" }) {
+			apps := slices.Clone(id.Applications)
+			for i := range apps {
+				apps[i].LoginOriginWorkload = ""
+			}
+			id.Applications = apps
+		}
+	}
 	if !r.Supports(BundleFeatureIdentityEmailSender) && id.Email != nil && id.Email.Sender != nil {
 		e := *id.Email
 		e.Sender = nil
@@ -1297,6 +1336,44 @@ func (r *BundleReader) CheckIdentities(s Shape) error {
 	return fmt.Errorf("this env declares %d managed identities (%s), and this control plane converges only one per env "+
 		"(it does not advertise %q). Upgrade the control plane, or declare one identity in this env until it is",
 		len(names), strings.Join(names, ", "), CapabilityConvergesSeveralIdentities)
+}
+
+// CheckIdentityClientApps refuses a shape whose hosted identity declares
+// mobile apps (ShapeIdentity.ClientApps, or an application that names a
+// LoginOriginWorkload) to a reader that does not both decode them
+// ([BundleFeatureIdentityClientApps]) and converge them
+// ([CapabilityConvergesIdentityClientApps]). A reader that decoded them
+// without converging would record apps it never reports, and one that
+// predates them would refuse the shape whole or, with the keys stripped, sign
+// nobody in while the declaration read as satisfied: fail closed, naming the
+// fix. A shape with no such app, and the nil reader (this forge's own machine
+// ledger), always pass. Callers run it before anything is written.
+func (r *BundleReader) CheckIdentityClientApps(s Shape) error {
+	if r.Supports(BundleFeatureIdentityClientApps) && r.Supports(CapabilityConvergesIdentityClientApps) {
+		return nil
+	}
+	var apps []string
+	for _, i := range s.AllIdentities() {
+		for _, a := range i.ClientApps {
+			apps = append(apps, a.Name)
+		}
+		for _, a := range i.Applications {
+			if a.LoginOriginWorkload != "" && len(i.ClientApps) == 0 {
+				apps = append(apps, a.Name)
+			}
+		}
+	}
+	if len(apps) == 0 {
+		return nil
+	}
+	missing := CapabilityConvergesIdentityClientApps
+	if !r.Supports(BundleFeatureIdentityClientApps) {
+		missing = BundleFeatureIdentityClientApps
+	}
+	return fmt.Errorf("this env's hosted identity signs in mobile app(s) %s, and this control plane cannot honour that "+
+		"(it does not advertise %q), so the apps would be recorded without being converged or reported and nobody could tell. "+
+		"Nothing was sent. Upgrade the control plane, or remove the forge.ClientApp(s) from this env's Bundle.client_apps until it is",
+		strings.Join(apps, ", "), missing)
 }
 
 // CheckNamedSiteAPIs refuses static sites that declare named same-origin

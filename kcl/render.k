@@ -2273,6 +2273,7 @@ _render_runtime = lambda w: any, rt: any, bundle: Bundle -> any {
         "working_dir": rt.working_dir if rt.working_dir else None
         "timeout": rt.timeout
         "platform": rt.platform
+        "from_commit": True if rt.from_commit else None
     } if rt.type == "external" else {
         "type": "build-only"
         "build_variants": [_render_build_variant(bv) for bv in rt.build_variants]

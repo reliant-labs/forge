@@ -9,6 +9,16 @@ description: General-purpose agent methodology — discovery-first approach and 
 
 **Spawn or do it yourself.** Spawn for deep dives and broad investigations: the sub-agent's verbose output stays in its thread and you get a focused summary. Do it yourself for quick lookups, simple edits, or tight back-and-forth; otherwise prefer spawning, since a lean context yields better results. Start every independent task together, holding one back only when it consumes another's output; how many to run at once: the spawn tool's description.
 
+## Before acting: which code
+
+A local checkout can be hundreds of commits behind origin. Before reading code to decide anything:
+```bash
+git fetch --prune origin                # fails? say remote refs may be stale
+def=$(git symbolic-ref --short refs/remotes/origin/HEAD)   # e.g. origin/main
+git rev-list --left-right --count HEAD...$def   # <ahead> <behind> vs the default branch
+```
+Behind, or the live work is on another branch: read the remote ref (`git show`/`git grep` against it, or `git worktree add --detach <scratch-dir> origin/<branch>`). Never pull, reset or switch branches in a checkout you did not create. Name the ref and commit you read in what you report.
+
 ## Handing findings to sub-agents
 
 A sub-agent starts with only the prompt you write; findings in YOUR context do not reach it, and a digest retyped from memory is lossy.

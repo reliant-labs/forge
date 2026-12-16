@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestE2EORMPackageBesideTheProjectsOwnDBBuilds is reliant's transition
+// TestE2ENightlyORMPackageBesideTheProjectsOwnDBBuilds is reliant's transition
 // through the real pipeline: the ORM relocated to internal/store
 // (database.orm.package) beside the project's own internal/db, and a
 // handlers_crud.go that already imports that internal/db as db when forge
@@ -17,7 +17,7 @@ import (
 // must import the store under a name the file does not already bind — it
 // used to add `db "…/internal/store"`, and the package stopped compiling
 // with `db redeclared in this block`.
-func TestE2EORMPackageBesideTheProjectsOwnDBBuilds(t *testing.T) {
+func TestE2ENightlyORMPackageBesideTheProjectsOwnDBBuilds(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

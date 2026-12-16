@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestE2EScaffoldReadOnlyFieldRefusedOnClientUpdate is the end-to-end
+// TestE2ENightlyScaffoldReadOnlyFieldRefusedOnClientUpdate is the end-to-end
 // data-integrity gate for `// forge:read-only` and `// forge:computed` on the
 // UPDATE path, proven at RUNTIME against real postgres through the executed
 // generated stack (handlers -> pkg/crud -> internal/db -> database).
@@ -41,7 +41,7 @@ import (
 //
 // The row is read DIRECTLY, bypassing every forge layer, to observe the true
 // stored values.
-func TestE2EScaffoldReadOnlyFieldRefusedOnClientUpdate(t *testing.T) {
+func TestE2ENightlyScaffoldReadOnlyFieldRefusedOnClientUpdate(t *testing.T) {
 	t.Parallel() // independent project in its own t.TempDir; binary shared via sync.Once
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()
@@ -123,7 +123,7 @@ func writeReadOnlyUpdateTest(t *testing.T, projectDir string) {
 	test := fmt.Sprintf(`package orders_test
 
 // Written by forge's read-only update e2e
-// (TestE2EScaffoldReadOnlyFieldRefusedOnClientUpdate).
+// (TestE2ENightlyScaffoldReadOnlyFieldRefusedOnClientUpdate).
 
 import (
 	"database/sql"

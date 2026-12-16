@@ -130,7 +130,7 @@ func TestE2EPbThroughCrudPlusCustomRpc(t *testing.T) {
 	}
 }
 
-// TestE2EPbThroughStubToCrudTransition is the acceptance gate for the
+// TestE2ENightlyPbThroughStubToCrudTransition is the acceptance gate for the
 // stub→CRUD transition: a CRUD-SHAPED RPC first authored with no backing
 // table is a pb-through unwired stub; the moment a table makes it
 // entity-backed, CRUD gen must EXCISE the marked stub and take over with
@@ -140,7 +140,7 @@ func TestE2EPbThroughCrudPlusCustomRpc(t *testing.T) {
 // handlers.go and CRUD gen filters the method out (ScanExistingMethods
 // counts the stub as user-implemented), so GetSprocket never delegates to
 // CRUD — the two assertions below (marker gone; shim present) both fail.
-func TestE2EPbThroughStubToCrudTransition(t *testing.T) {
+func TestE2ENightlyPbThroughStubToCrudTransition(t *testing.T) {
 	t.Parallel()
 	forgeBin := buildforgeBinary(t)
 	dir := t.TempDir()

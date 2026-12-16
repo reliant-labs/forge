@@ -92,7 +92,7 @@ func globOneE2E(t *testing.T, pattern string) string {
 // (forge.v1.service).codegen_name on one they generate side by side — handler
 // packages, mocks, hooks, MCP tools, runtime names — and build; with neither
 // naming itself apart, generate refuses and names codegen_name as the fix.
-func TestE2ECodegenNameSeparatesSameNamedServices(t *testing.T) {
+func TestE2ENightlyCodegenNameSeparatesSameNamedServices(t *testing.T) {
 	t.Parallel()
 	requireTool(t, "node", "npm")
 	forgeBin := buildforgeBinary(t)

@@ -1,0 +1,296 @@
+### failures: each one's own output, from the whole of /home/workspace/.cache/main-gate/forge/logs/a8651d8e19fb-1239136/lanes/forge-gate.eDy8EY/integration.log
+=== FAIL go TestScaffoldedMinIOReconcilesAnonymousAccess (integration.log)
+--- FAIL: TestScaffoldedMinIOReconcilesAnonymousAccess (17.41s)
+    minio_compose_integration_test.go:106: docker compose up --wait minio (public "uploads"): exit status 1
+         Image cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597 Pulling 
+         d39936687fa8 Pulling fs layer 0B
+         e7bc74d91d60 Pulling fs layer 0B
+         b7076b7a9761 Pulling fs layer 0B
+         5243dc7e3601 Pulling fs layer 0B
+         f4fa1d391506 Pulling fs layer 0B
+         f4265a56de30 Pulling fs layer 0B
+         cd1a07eab0f0 Pulling fs layer 0B
+         621b1503e421 Pulling fs layer 0B
+         3d6eb940d333 Pulling fs layer 0B
+         47573a9077ef Pulling fs layer 0B
+         1a3008bae3dd Pulling fs layer 0B
+         f4fa1d391506 Downloading 2.397MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         d39936687fa8 Downloading 1.049MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         d39936687fa8 Downloading 3.146MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 397.3kB
+         d39936687fa8 Downloading 5.304MB
+         f4fa1d391506 Downloading 2.397MB
+         e7bc74d91d60 Downloading 286.7kB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         d39936687fa8 Downloading 8.389MB
+         f4fa1d391506 Downloading 2.397MB
+         e7bc74d91d60 Downloading 701.6kB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         d39936687fa8 Downloading 9.437MB
+         f4fa1d391506 Downloading 2.397MB
+         d39936687fa8 Downloading 10.49MB
+         f4fa1d391506 Downloading 2.397MB
+         3d6eb940d333 Downloading 1.049MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         d39936687fa8 Downloading 11.53MB
+         f4fa1d391506 Downloading 2.397MB
+         3d6eb940d333 Downloading 4.194MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         47573a9077ef Downloading 1.049MB
+         d39936687fa8 Downloading 13.76MB
+         f4fa1d391506 Downloading 2.397MB
+         3d6eb940d333 Downloading 5.243MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         47573a9077ef Downloading 1.158MB
+         d39936687fa8 Downloading 20.97MB
+         3d6eb940d333 Downloading 12.57MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         47573a9077ef Downloading 1.158MB
+         d39936687fa8 Downloading 24.12MB
+         3d6eb940d333 Downloading 12.57MB
+         d39936687fa8 Downloading 31.46MB
+         f4fa1d391506 Download complete 0B
+         3d6eb940d333 Downloading 12.57MB
+         1a3008bae3dd Downloading 3.36MB
+         e7bc74d91d60 Download complete 0B
+         b7076b7a9761 Download complete 0B
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Download complete 0B
+         f4265a56de30 Download complete 0B
+         47573a9077ef Downloading 1.158MB
+         cd1a07eab0f0 Download complete 0B
+         621b1503e421 Download complete 0B
+         47573a9077ef Download complete 0B
+         d39936687fa8 Downloading 32.51MB
+         1a3008bae3dd Downloading 3.36MB
+         d39936687fa8 Downloading 34.6MB
+         3d6eb940d333 Download complete 0B
+         1a3008bae3dd Download complete 0B
+         d39936687fa8 Downloading 35.65MB
+         d39936687fa8 Downloading 36.7MB
+         d39936687fa8 Downloading 38.8MB
+         d39936687fa8 Downloading 41.24MB
+         d39936687fa8 Downloading 41.24MB
+         d39936687fa8 Download complete 0B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+        failed to extract layer (application/vnd.oci.image.layer.v1.tar+gzip sha256:d39936687fa8d1fe01b07f1874252cef7699613205c5283bebdc77b228ad1e05) to overlayfs as "extract-78955642-lsJd sha256:eafcf8b3a9666a956398bad0d480f5366335f57ffdee59d6d98c4fa3b4e6e222": mount callback failed on /var/lib/containerd/tmpmounts/containerd-mount2552719517: failed to Lchown "/var/lib/containerd/tmpmounts/containerd-mount2552719517/usr/bin/minio" for UID 0, GID 0: lchown /var/lib/containerd/tmpmounts/containerd-mount2552719517/usr/bin/minio: no such file or directory
+        
+        --- logs ---
+### /home/workspace/.cache/main-gate/forge/logs/a8651d8e19fb-1239136/lanes/forge-gate.eDy8EY/integration.log: its last bytes
+coverage: 2.7% of statements
+ok  	github.com/reliant-labs/forge/pkg/testkit	0.043s	coverage: 2.7% of statements
+coverage: 67.9% of statements
+ok  	github.com/reliant-labs/forge/pkg/alerting/pgstore	0.300s	coverage: 67.9% of statements
+coverage: 45.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/blobstore	29.606s	coverage: 45.0% of statements
+coverage: 38.0% of statements
+ok  	github.com/reliant-labs/forge/pkg/migratekit	142.318s	coverage: 38.0% of statements
+--- FAIL: TestScaffoldedMinIOReconcilesAnonymousAccess (17.41s)
+    minio_compose_integration_test.go:106: docker compose up --wait minio (public "uploads"): exit status 1
+         Image cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597 Pulling 
+         d39936687fa8 Pulling fs layer 0B
+         e7bc74d91d60 Pulling fs layer 0B
+         b7076b7a9761 Pulling fs layer 0B
+         5243dc7e3601 Pulling fs layer 0B
+         f4fa1d391506 Pulling fs layer 0B
+         f4265a56de30 Pulling fs layer 0B
+         cd1a07eab0f0 Pulling fs layer 0B
+         621b1503e421 Pulling fs layer 0B
+         3d6eb940d333 Pulling fs layer 0B
+         47573a9077ef Pulling fs layer 0B
+         1a3008bae3dd Pulling fs layer 0B
+         f4fa1d391506 Downloading 2.397MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         b7076b7a9761 Downloading 23.74kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         d39936687fa8 Downloading 1.049MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         d39936687fa8 Downloading 3.146MB
+         f4fa1d391506 Downloading 2.397MB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 397.3kB
+         d39936687fa8 Downloading 5.304MB
+         f4fa1d391506 Downloading 2.397MB
+         e7bc74d91d60 Downloading 286.7kB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         d39936687fa8 Downloading 8.389MB
+         f4fa1d391506 Downloading 2.397MB
+         e7bc74d91d60 Downloading 701.6kB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         d39936687fa8 Downloading 9.437MB
+         f4fa1d391506 Downloading 2.397MB
+         d39936687fa8 Downloading 10.49MB
+         f4fa1d391506 Downloading 2.397MB
+         3d6eb940d333 Downloading 1.049MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         d39936687fa8 Downloading 11.53MB
+         f4fa1d391506 Downloading 2.397MB
+         3d6eb940d333 Downloading 4.194MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         47573a9077ef Downloading 1.049MB
+         d39936687fa8 Downloading 13.76MB
+         f4fa1d391506 Downloading 2.397MB
+         3d6eb940d333 Downloading 5.243MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         47573a9077ef Downloading 1.158MB
+         d39936687fa8 Downloading 20.97MB
+         3d6eb940d333 Downloading 12.57MB
+         e7bc74d91d60 Downloading 701.6kB
+         b7076b7a9761 Downloading 23.74kB
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Downloading 775.8kB
+         f4265a56de30 Downloading 513.6kB
+         621b1503e421 Downloading 447.9kB
+         47573a9077ef Downloading 1.158MB
+         d39936687fa8 Downloading 24.12MB
+         3d6eb940d333 Downloading 12.57MB
+         d39936687fa8 Downloading 31.46MB
+         f4fa1d391506 Download complete 0B
+         3d6eb940d333 Downloading 12.57MB
+         1a3008bae3dd Downloading 3.36MB
+         e7bc74d91d60 Download complete 0B
+         b7076b7a9761 Download complete 0B
+         cd1a07eab0f0 Downloading 810.3kB
+         5243dc7e3601 Download complete 0B
+         f4265a56de30 Download complete 0B
+         47573a9077ef Downloading 1.158MB
+         cd1a07eab0f0 Download complete 0B
+         621b1503e421 Download complete 0B
+         47573a9077ef Download complete 0B
+         d39936687fa8 Downloading 32.51MB
+         1a3008bae3dd Downloading 3.36MB
+         d39936687fa8 Downloading 34.6MB
+         3d6eb940d333 Download complete 0B
+         1a3008bae3dd Download complete 0B
+         d39936687fa8 Downloading 35.65MB
+         d39936687fa8 Downloading 36.7MB
+         d39936687fa8 Downloading 38.8MB
+         d39936687fa8 Downloading 41.24MB
+         d39936687fa8 Downloading 41.24MB
+         d39936687fa8 Download complete 0B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+         d39936687fa8 Extracting 1B
+        failed to extract layer (application/vnd.oci.image.layer.v1.tar+gzip sha256:d39936687fa8d1fe01b07f1874252cef7699613205c5283bebdc77b228ad1e05) to overlayfs as "extract-78955642-lsJd sha256:eafcf8b3a9666a956398bad0d480f5366335f57ffdee59d6d98c4fa3b4e6e222": mount callback failed on /var/lib/containerd/tmpmounts/containerd-mount2552719517: failed to Lchown "/var/lib/containerd/tmpmounts/containerd-mount2552719517/usr/bin/minio" for UID 0, GID 0: lchown /var/lib/containerd/tmpmounts/containerd-mount2552719517/usr/bin/minio: no such file or directory
+        
+        --- logs ---
+FAIL
+coverage: 35.7% of statements
+FAIL	github.com/reliant-labs/forge/internal/templates	211.029s
+coverage: 1.0% of statements
+ok  	github.com/reliant-labs/forge/internal/cli	259.101s	coverage: 1.0% of statements
+forge test capture: lane integration: scripts/ci-go-test.sh exited with status 1 (recorded in /home/workspace/.cache/main-gate/forge/logs/a8651d8e19fb-1239136/lanes/forge-gate.eDy8EY/runs/integration/integration)
+

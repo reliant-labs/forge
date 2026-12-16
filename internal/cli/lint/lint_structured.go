@@ -375,6 +375,10 @@ func collectLintOutcomesFrom(rc *lintRunCtx, pipeline []linterStep) []lintStepOu
 			outcomes.add(offOutcome(step.name, step.gates))
 			continue
 		}
+		if rc.skipLanes[step.name] {
+			outcomes.add(skippedOutcome(step.name, step.gates))
+			continue
+		}
 		o := lintStepOutcome{name: step.name, gates: step.gates}
 		run, skipMsg := step.shouldRun(rc)
 		if !run {
@@ -663,6 +667,10 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 	if err != nil {
 		return err
 	}
+	skip, err := parseSkipLanes(flags.skip)
+	if err != nil {
+		return err
+	}
 
 	// A human run says where it is as each lane starts; --quiet promises
 	// one line for a clean run, so it does not, and a lane that refreshes
@@ -686,7 +694,7 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 		fix := resolveFixMode(flags)
 		// A frontend whose lint lane is off is not forge's to format either.
 		runSkip, skipFrontends := frontendSkips(flags.skipFrontends, off)
-		if fix && !off[formatLaneName] {
+		if fix && !off[formatLaneName] && !skip[formatLaneName] {
 			if fixed := structuredFixPrePass(ctx, cwd, cfg, scope, paths, skipFrontends); fixed > 0 {
 				fmt.Fprintf(realStdout, "🔧 auto-fixed %d file(s) before gating (formatting)\n", fixed)
 			}
@@ -704,6 +712,7 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 			scope:         scope,
 			allowSkip:     allow,
 			lanesOff:      off,
+			skipLanes:     skip,
 			progress:      progress,
 			emit:          render.add,
 			golangciMemo:  newGolangciMemo(productionGolangciToolchain()),
@@ -714,6 +723,8 @@ func runLintStructured(ctx context.Context, flags lintFlags, paths []string) err
 		switch {
 		case off[formatLaneName]:
 			last = offOutcome(formatLaneName, true)
+		case skip[formatLaneName]:
+			last = skippedOutcome(formatLaneName, true)
 		case !fix:
 			last = formatOutcome(ctx, cwd, cfg, scope, paths, skipFrontends)
 		}

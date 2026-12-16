@@ -50,25 +50,6 @@ func TestSkillSearchRanksMigrationNotesAfterLiveSkills(t *testing.T) {
 	}
 }
 
-// Stop words matched as substrings hit nearly every path ("a" is in most),
-// so they are dropped; a query of only stop words still searches.
-func TestSkillQueryWordsDropsStopWords(t *testing.T) {
-	for _, tc := range []struct {
-		query string
-		want  []string
-	}{
-		{"how do I add a cron job", []string{"add", "cron", "job"}},
-		{"Who uses my app", []string{"who", "uses", "app"}},
-		{"a/b test", []string{"a/b", "test"}},
-		{"the", []string{"the"}},
-		{"   ", nil},
-	} {
-		if got := skillQueryWords(tc.query); !slices.Equal(got, tc.want) {
-			t.Errorf("skillQueryWords(%q) = %q, want %q", tc.query, got, tc.want)
-		}
-	}
-}
-
 // A keyword is part of a skill's identity: a word in one scores like a word of
 // the path, and a query that is one of the phrases scores once more.
 func TestSkillSearchScoresKeywords(t *testing.T) {

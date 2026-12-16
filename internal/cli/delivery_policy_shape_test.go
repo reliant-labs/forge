@@ -382,8 +382,8 @@ func TestDeliveryPolicySigningRegistryCredentialsReachTheShape(t *testing.T) {
 		{Registry: "ghcr.io", Username: "acme-bot", Secret: "GHCR_VERIFY_TOKEN"},
 		{Registry: "registry.example.com:5000", Username: "verifier", Secret: "EXAMPLE_VERIFY_TOKEN"},
 	}
-	if !reflect.DeepEqual(got.Signing.RegistryCredentials, want) {
-		t.Errorf("registry_credentials recorded as %+v, want %+v", got.Signing.RegistryCredentials, want)
+	if !reflect.DeepEqual(got.Signing.Registries(), want) {
+		t.Errorf("registry_credentials recorded as %+v, want %+v", got.Signing.Registries(), want)
 	}
 	if err := (release.Shape{Kind: release.EnvSelfManaged, DeliveryPolicy: got}).Canonical().Validate(); err != nil {
 		t.Errorf("credentials KCL accepted must satisfy the shape's validation: %v", err)

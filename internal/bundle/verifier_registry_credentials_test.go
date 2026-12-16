@@ -14,7 +14,7 @@ func TestReaderHonoursVerifierRegistryCredentials(t *testing.T) {
 	shape := release.Shape{DeliveryPolicy: &release.ShapeDeliveryPolicy{Signing: release.ShapeSigning{
 		Mode: release.DeliveryAudit, Key: release.SigningKeyKeyless,
 		OIDCIssuer: "https://token.actions.githubusercontent.com", OIDCSubject: "https://github.com/acme/api/.*",
-		RegistryCredentials: []release.ShapeRegistryCredential{{Registry: "ghcr.io", Username: "acme-bot", Secret: "GHCR_VERIFY_TOKEN"}},
+		RegistryCredentials: &release.ShapeRegistryCredentials{{Registry: "ghcr.io", Username: "acme-bot", Secret: "GHCR_VERIFY_TOKEN"}},
 	}}}
 	reader := &release.BundleReader{Features: release.BundleDocFeatures()}
 	if err := checkReaderHonours(reader, shape, nil); err == nil || !strings.Contains(err.Error(), release.CapabilityReadsVerifierRegistryCredentials) {

@@ -29,6 +29,11 @@ client_apps = [
 ]
 ```
 
+A frontend scaffolded as `--kind mobile` writes this declaration itself, in every env
+(`_<frontend>_app`, `app_id` = `com.<project>.<frontend>`, the id its `app.json` carries). An
+Expo app scaffolded before v1.35.0 has none: add it by hand, with the `app_id` equal to the
+`scheme` in `app.json`, or the handoff answers 404.
+
 `Observability.client_apps` still works and is read too (an app declared only there also
 signs in); move it to `Bundle.client_apps`, which does not depend on telemetry being on.
 Optional fields: `redirect_path` (default `/auth/handoff/callback`), `universal_link` (an
@@ -37,7 +42,9 @@ exact https URL the app claims), `apple_team_id`, `android_cert_fingerprints`.
 `forge env up` then derives, for the identity's broker workload, `HANDOFF_REDIRECTS`
 (`<app_id lower-cased, '_' as '-'>:<redirect_path>`), `HANDOFF_NATIVE_REDIRECTS` (the
 universal links) and, when the env has no web frontend, `BUILTIN_AUTH_PAGES=true`. A value
-you set on the workload wins. With `--device-host <ip>` it also sets `HANDOFF_BASE_URL` so
+you set on the workload wins. For the derivation to see `BUILTIN_AUTH_PAGES` unset, its config
+field is `optional: true` (a project scaffolded earlier declares it without, and config_gen.k
+then always sets it to `false`: add `optional: true` to the field, or set it on the workload). With `--device-host <ip>` it also sets `HANDOFF_BASE_URL` so
 the device's browser reaches the broker.
 
 ## 2. The broker (owned: `internal/app/login_broker.go`, config proto)

@@ -563,6 +563,7 @@ message AppConfig {
     env_var: "BUILTIN_AUTH_PAGES"
     flag: "builtin-auth-pages"
     default_value: "false"
+    optional: true
     description: "Serve forge's minimal built-in sign-in (GET /auth/sign-in) and handoff consent (GET /auth/handoff) pages from this server, for a project with no web frontend to serve them: a mobile-only app signs in through them in the system browser. Password sign-in only; a web frontend's own pages replace them (leave this off there). Needs the sign-in handoff (handoff_redirects or handoff_native_redirects)."
   }];
 {{- else}}

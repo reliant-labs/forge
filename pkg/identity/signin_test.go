@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -361,6 +362,124 @@ func TestAFailedIdPReconciliationKeepsItsLink(t *testing.T) {
 		if strings.Contains(l, "DELETE") && strings.Contains(l, "/policies/login/idps") {
 			t.Errorf("unlink issued: %s", l)
 		}
+	}
+}
+
+// The provider search trails the write that created the HTTP provider: a pass
+// right after the one that created it must still find it, not add a second.
+func TestHTTPMailProviderIsNotCreatedTwiceWhileTheSearchLags(t *testing.T) {
+	f := newFake(t)
+	f.emailLag = 3
+	r, keys := newRec(t, f, nil)
+	ctx := context.Background()
+	spec := v2Spec()
+	if _, err := r.Reconcile(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	quiet(t, f, r, spec)
+	if len(f.smtp) != 1 {
+		t.Fatalf("want one HTTP provider, got %d", len(f.smtp))
+	}
+	if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != f.smtp[0].SigningKey {
+		t.Errorf("signing key in store = %q, instance has %q", k, f.smtp[0].SigningKey)
+	}
+}
+
+func TestHTTPMailProviderResumesAfterProjectionWaitExpires(t *testing.T) {
+	for _, lag := range []int{21, 45} {
+		t.Run(fmt.Sprint(lag), func(t *testing.T) {
+			f := newFake(t)
+			f.emailLag = lag
+			r, keys := newRec(t, f, nil)
+			ctx := context.Background()
+			spec := v2Spec()
+			if _, err := r.Reconcile(ctx, spec); err == nil || !strings.Contains(err.Error(), "pending provider") {
+				t.Fatalf("want unsuccessful projection wait, got %v", err)
+			}
+			if len(f.smtp) != 1 {
+				t.Fatalf("want one HTTP provider, got %d", len(f.smtp))
+			}
+			id, key := f.smtp[0].ID, f.smtp[0].SigningKey
+			pending, _ := keys.Load(ctx, keyMailPending)
+			if string(pending) != id {
+				t.Fatalf("pending provider = %q, want %q", pending, id)
+			}
+			// A new reconciler must recover from durable state, not process memory.
+			r, _ = newRec(t, f, func(o *Options) { o.Keys = keys })
+			for attempt := 0; attempt < 3; attempt++ {
+				_, err := r.Reconcile(ctx, spec)
+				if len(f.smtp) != 1 || f.smtp[0].ID != id || f.smtp[0].SigningKey != key {
+					t.Fatal("retry replaced the HTTP provider or its signing key")
+				}
+				if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != key {
+					t.Fatalf("retry replaced the stored signing key: %q", k)
+				}
+				if err == nil {
+					break
+				}
+				if !strings.Contains(err.Error(), "pending provider") || attempt == 2 {
+					t.Fatal(err)
+				}
+			}
+			if pending, _ := keys.Load(ctx, keyMailPending); len(pending) != 0 {
+				t.Fatalf("converged provider is still pending: %q", pending)
+			}
+			quiet(t, f, r, spec)
+		})
+	}
+}
+
+func TestHTTPMailProviderRecoversAfterPendingProviderIsDeleted(t *testing.T) {
+	for _, replacement := range []bool{false, true} {
+		t.Run(fmt.Sprint(replacement), func(t *testing.T) {
+			f := newFake(t)
+			f.emailLag = 21
+			r, keys := newRec(t, f, nil)
+			ctx := context.Background()
+			spec := v2Spec()
+			if _, err := r.Reconcile(ctx, spec); err == nil || !strings.Contains(err.Error(), "pending provider") {
+				t.Fatalf("want unsuccessful projection wait, got %v", err)
+			}
+			if len(f.smtp) != 1 {
+				t.Fatalf("want one pending HTTP provider, got %d", len(f.smtp))
+			}
+			deletedID, deletedKey := f.smtp[0].ID, f.smtp[0].SigningKey
+			if pending, _ := keys.Load(ctx, keyMailPending); string(pending) != deletedID {
+				t.Fatalf("pending provider = %q, want %q", pending, deletedID)
+			}
+			f.mu.Lock()
+			f.smtp = nil
+			f.emailLag = 0
+			if replacement {
+				f.smtp = append(f.smtp, &fSMTP{ID: "replacement", HTTP: true,
+					Endpoint: spec.EmailHTTP.Endpoint, Desc: mailDescription,
+					State: "SMTP_CONFIG_ACTIVE", SigningKey: "replacement-key"})
+			}
+			f.mu.Unlock()
+
+			// The same durable store must recover, even in a new process.
+			r, _ = newRec(t, f, func(o *Options) { o.Keys = keys })
+			if _, err := r.Reconcile(ctx, spec); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.smtp) != 1 {
+				t.Fatalf("want one replacement provider, got %d", len(f.smtp))
+			}
+			provider := f.smtp[0]
+			if provider.ID == deletedID || provider.SigningKey == deletedKey || provider.State != "SMTP_CONFIG_ACTIVE" {
+				t.Fatalf("deleted provider was not replaced: %+v", provider)
+			}
+			if replacement && provider.ID != "replacement" {
+				t.Fatal("retry did not reuse the current provider")
+			}
+			if k, _ := keys.Load(ctx, KeyMailSigning); string(k) != provider.SigningKey {
+				t.Fatalf("stored signing key = %q, want %q", k, provider.SigningKey)
+			}
+			if pending, _ := keys.Load(ctx, keyMailPending); len(pending) != 0 {
+				t.Fatalf("converged provider is still pending: %q", pending)
+			}
+			quiet(t, f, r, spec)
+		})
 	}
 }
 

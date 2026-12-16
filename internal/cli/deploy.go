@@ -491,9 +491,10 @@ type promoteCmdFlags struct {
 
 	// The health gate. noWait is the opt-OUT: the gate is on by default,
 	// which is the whole of V3.
-	noWait   bool
-	timeout  time.Duration
-	failFast bool
+	noWait       bool
+	timeout      time.Duration
+	failFast     bool
+	untilServing bool
 	// wait blocks THROUGH a queued deploy (held on billing) until it is
 	// live or --timeout; without it a queued deploy reports and exits 7.
 	wait bool
@@ -559,6 +560,8 @@ func registerPromoteFlags(cmd *cobra.Command, f *promoteCmdFlags) {
 		"Record and apply, but do NOT wait for health. Gate on it later with 'forge env status <env> --wait'")
 	flags.DurationVar(&f.timeout, "timeout", 0, "Whole health-gate budget (default 15m hosted, 5m per resource self-managed)")
 	flags.BoolVar(&f.failFast, "fail-fast", false, "Exit 1 on the first DEGRADED observation instead of waiting out --timeout")
+	flags.BoolVar(&f.untilServing, "until-serving", false, "Complete the hosted health gate at STABILIZING (serving), without waiting for SUCCEEDED. A later regression during the stability window will not fail this command")
+	cmd.MarkFlagsMutuallyExclusive("until-serving", "no-wait")
 	flags.BoolVar(&f.wait, "wait", false,
 		"Block until the deploy is LIVE even when the control plane queues it on a person (billing): wait for them to act, up to --timeout. Without it a queued deploy prints what it waits on and the action URL, and exits 7")
 	cmd.MarkFlagsMutuallyExclusive("wait", "no-wait")
@@ -927,6 +930,7 @@ func dispatchReleaseDeploy(ctx context.Context, envName string, f deployCmdFlags
 			jsonOut:      f.jsonOut,
 			Timeout:      p.timeout,
 			FailFast:     p.failFast,
+			UntilServing: p.untilServing,
 			skipHubCheck: p.skipHubCheck,
 			clientDeploy: deployOptions{
 				organization:  f.organization,

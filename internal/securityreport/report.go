@@ -92,6 +92,47 @@ type Report struct {
 	Vulnerabilities *vulnscan.Document `json:"vulnerabilities,omitempty"`
 	// Notes are what the reader should know that is not a finding.
 	Notes []string `json:"notes,omitempty"`
+	// Upload is what --upload did with the tree's SBOM; absent without
+	// --upload.
+	Upload *Upload `json:"upload,omitempty"`
+}
+
+// The upload statuses.
+const (
+	// UploadOK: the control plane holds the SBOM as the ref's newest source
+	// scan (Created false: it already did).
+	UploadOK = "ok"
+	// UploadRefused: the control plane, or the credential, declined it (no
+	// sign-in or scope, or a control plane that does not take source SBOMs).
+	UploadRefused = "refused"
+	// UploadFailed: it could not be sent (no SBOM, no project name, a tree
+	// with uncommitted changes, an unreachable control plane, an invalid
+	// request).
+	UploadFailed = "failed"
+)
+
+// Upload is the tree's SBOM recorded on a control plane as its project's
+// source scan (`forge security scan --upload`, VulnerabilityService
+// RecordSourceSBOM). It never changes Verdict; ExitCode becomes 4 (refused)
+// or 2 (failed) only when the scan itself passed.
+type Upload struct {
+	Status   string `json:"status"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Project  string `json:"project,omitempty"`
+	// Ref is the branch scanned, and DefaultBranch whether it is the
+	// repository's default branch: only a default-branch scan becomes the
+	// project's current one, which the portfolio shows and the daily rescan
+	// keeps fresh.
+	Ref           string `json:"ref,omitempty"`
+	DefaultBranch bool   `json:"default_branch"`
+	Commit        string `json:"commit,omitempty"`
+	// Digest is the SBOM's, as the control plane derived it.
+	Digest  string `json:"digest,omitempty"`
+	Created bool   `json:"created"`
+	// ScanState is the control plane's scan of it, PENDING at first.
+	ScanState string `json:"scan_state,omitempty"`
+	// Error says why, when Status is not ok.
+	Error string `json:"error,omitempty"`
 }
 
 // Coverage is each scanner's status and what it covered.

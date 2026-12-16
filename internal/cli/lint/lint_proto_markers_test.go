@@ -281,3 +281,60 @@ func TestRemovedProtoMarkersAreNotRecognized(t *testing.T) {
 		}
 	}
 }
+
+// A known marker followed directly by the colon that introduces its reason is
+// that marker — `// forge:mutation: <what it writes>` is the spelling forge's
+// own remediation asks for. A typo before the colon is still a typo.
+func TestCollectProtoMarkerFindings_MarkerFollowedByReasonColon(t *testing.T) {
+	cases := []struct {
+		name       string
+		comment    string
+		wantMarker string // "" = no finding
+		wantSuggst string
+	}{
+		{name: "mutation reason", comment: "forge:mutation: with release, the handle is forgotten"},
+		{name: "custom reason", comment: "forge:custom: does more than create"},
+		{name: "trailing reason colon only", comment: "forge:mutation:"},
+		{name: "bare prefix", comment: "forge: just prose"},
+		{name: "prefix colons", comment: "forge::"},
+		{name: "typo reason", comment: "forge:mutaton: reason", wantMarker: "forge:mutaton", wantSuggst: codegen.ProtoMarkerMutation},
+		{name: "unknown reason", comment: "forge:zzzzzzzzzzzz: reason", wantMarker: "forge:zzzzzzzzzzzz"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeProtoMarkersFixture(t, "m.proto", "syntax = \"proto3\";\n\nservice S {\n  // "+tc.comment+"\n  rpc R(Req) returns (Resp);\n}\n")
+			findings, err := collectProtoMarkerFindings(dir)
+			if err != nil {
+				t.Fatalf("collectProtoMarkerFindings: %v", err)
+			}
+			if tc.wantMarker == "" {
+				if len(findings) != 0 {
+					t.Fatalf("want no finding, got %+v", findings)
+				}
+				return
+			}
+			if len(findings) != 1 {
+				t.Fatalf("want 1 finding, got %+v", findings)
+			}
+			if findings[0].Marker != tc.wantMarker || findings[0].Suggestion != tc.wantSuggst {
+				t.Errorf("finding = %+v, want marker %q suggestion %q", findings[0], tc.wantMarker, tc.wantSuggst)
+			}
+		})
+	}
+}
+
+// Every registered marker must stay clean when it carries a reason colon.
+func TestCollectProtoMarkerFindings_EveryRegisteredMarkerWithReasonColonIsClean(t *testing.T) {
+	for _, marker := range codegen.KnownProtoMarkers {
+		t.Run(marker, func(t *testing.T) {
+			dir := writeProtoMarkersFixture(t, "m.proto", "// "+marker+": some reason\nmessage M { string id = 1; }\n")
+			findings, err := collectProtoMarkerFindings(dir)
+			if err != nil {
+				t.Fatalf("collectProtoMarkerFindings: %v", err)
+			}
+			if len(findings) != 0 {
+				t.Errorf("%q with a reason colon was flagged: %+v", marker, findings)
+			}
+		})
+	}
+}

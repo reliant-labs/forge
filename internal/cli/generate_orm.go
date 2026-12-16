@@ -26,7 +26,19 @@ import (
 // Every run stages in a private temporary directory, with a private buf
 // template, so concurrent extractions — two on-demand readers, or a reader
 // beside `forge generate` — never see each other's fragments.
+//
+// This is the `forge generate` form: it also refreshes a stale vendored
+// annotation proto (ensureVendoredProtos). A reader uses
+// extractDescriptorOnDemand, which leaves the project's copy alone.
 func runDescriptorGenerate(projectDir string, out, errOut io.Writer) error {
+	_, err := runDescriptorExtract(projectDir, out, errOut, true)
+	return err
+}
+
+// runDescriptorExtract is runDescriptorGenerate with the stale-copy behaviour
+// chosen by refreshStale; it returns the stale vendored copies it left in
+// place (ensureVendoredProtosMode).
+func runDescriptorExtract(projectDir string, out, errOut io.Writer, refreshStale bool) ([]string, error) {
 	// Collect every proto/<sub>/ that contains .proto files. This includes
 	// the canonical {services,api,db,config} dirs plus any scaffolded
 	// proto trees (e.g. proto/audit/). Without
@@ -35,7 +47,7 @@ func runDescriptorGenerate(projectDir string, out, errOut io.Writer) error {
 	protoPaths := discoverProtoSubdirs(projectDir)
 
 	if len(protoPaths) == 0 {
-		return nil // Nothing to extract
+		return nil, nil // Nothing to extract
 	}
 
 	// Vendor forge/v1/forge.proto and buf/validate/validate.proto if any
@@ -44,8 +56,9 @@ func runDescriptorGenerate(projectDir string, out, errOut io.Writer) error {
 	// options, fieldConstraintsFromDescriptor). This is the first buf run of
 	// a generate, so it is where an adopted project's first config proto
 	// gets its forge.proto.
-	if err := ensureVendoredProtosTo(projectDir, out); err != nil {
-		return fmt.Errorf("vendor annotation protos: %w", err)
+	leftStale, err := ensureVendoredProtosMode(projectDir, out, refreshStale)
+	if err != nil {
+		return nil, fmt.Errorf("vendor annotation protos: %w", err)
 	}
 
 	// A staging dir an older forge left inside gen/.
@@ -55,7 +68,7 @@ func runDescriptorGenerate(projectDir string, out, errOut io.Writer) error {
 
 	work, err := stageDescriptorFragments(projectDir, projectDir, protoPaths, false, out, errOut)
 	if err != nil {
-		return err
+		return leftStale, err
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 
@@ -63,11 +76,11 @@ func runDescriptorGenerate(projectDir string, out, errOut io.Writer) error {
 	// gen/forge_descriptor/ now that buf has finished. This step is what
 	// makes parallel buf-plugin invocations safe — one process writes.
 	if err := MergeDescriptorFragments(work, projectDir); err != nil {
-		return fmt.Errorf("merge descriptor fragments: %w", err)
+		return leftStale, fmt.Errorf("merge descriptor fragments: %w", err)
 	}
 
 	_, _ = fmt.Fprintln(out, "  ✅ "+codegen.DescriptorDir+"/ generated")
-	return nil
+	return leftStale, nil
 }
 
 // stageDescriptorFragments runs `buf generate` in bufDir — a buf workspace or
@@ -179,7 +192,27 @@ func buildDescriptorOnDemand(projectDir string) error {
 }
 
 func buildDescriptorOnDemandWithQuiet(projectDir string, quiet bool) error {
-	return refreshDescriptor(projectDir, quiet, os.Stderr, runDescriptorGenerate)
+	return refreshDescriptor(projectDir, quiet, os.Stderr, extractDescriptorOnDemand)
+}
+
+// extractDescriptorOnDemand is the extraction a reader runs. It compiles
+// against the project's vendored annotation protos as they are — vendoring a
+// missing one, but never rewriting a stale one in a tracked file, which would
+// turn a dry run (`forge project upgrade --check`) into a modified tree.
+//
+// If extraction fails while a stale copy was left in place, return the original
+// diagnostics and ask the user to run `forge generate`. Even a failed read must
+// leave stale project sources unchanged.
+func extractDescriptorOnDemand(projectDir string, out, errOut io.Writer) error {
+	return extractOnDemand(projectDir, out, errOut, runDescriptorExtract)
+}
+
+func extractOnDemand(projectDir string, out, errOut io.Writer, extract func(dir string, out, errOut io.Writer, refreshStale bool) ([]string, error)) error {
+	leftStale, err := extract(projectDir, out, errOut, false)
+	if err != nil && len(leftStale) > 0 {
+		return fmt.Errorf("%w; run `forge generate` to refresh stale vendored protos", err)
+	}
+	return err
 }
 
 // refreshDescriptor buffers diagnostics only for this invocation's quiet

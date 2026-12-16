@@ -114,7 +114,9 @@ Subcommands:
 
 It ends with a 'forge generate' run, which writes mock_gen.go and
 middleware_gen.go and wires the package into internal/app/compose.go, so
-the project lints clean straight away (--no-generate skips it). After you
+the project lints clean straight away (--no-generate skips it). A disowned
+compose.go is never edited: construct the package there yourself with
+<pkg>.NewInstrumented(deps), which the summary names. After you
 add methods to the service type, run 'forge generate' again.
 (--type adapter and --kind keep a hand-written contract.go.)
 
@@ -181,6 +183,7 @@ func runPackageNewThenGenerate(cmd *cobra.Command, args []string) error {
 		if err := runGeneratePipeline(root, false); err != nil {
 			return fmt.Errorf("package %q was written and kept, but the post-scaffold `forge generate` failed: %w; fix it, then re-run `forge generate`", args[0], err)
 		}
+		reportPackageWiring(root, args[0])
 		return nil
 	})
 }
@@ -362,7 +365,7 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 	}
 
 	if dryRun {
-		return printPackagePlan(name, pkgType, kind, data.ConfigBlock != "")
+		return printPackagePlan(name, pkgType, kind, data.ConfigBlock != "", composeWiringLeftToYou(root))
 	}
 
 	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
@@ -443,17 +446,30 @@ func runPackageNew(cmd *cobra.Command, args []string) error {
 	// trusted it edited contract.go and never opened adapter.go, cache.go
 	// or observe_chain.go, which is where the scaffold's best guidance
 	// lives.
-	printScaffoldedPackageSummary(pkgDir, name, leaf, pkgType)
+	composeReason := composeWiringLeftToYou(root)
+	printScaffoldedPackageSummary(pkgDir, name, leaf, pkgType, composeReason)
 	// Every caller ends with a generate run unless --no-generate skipped it;
 	// only then is "run generate first" still advice the user needs.
 	if noGenerate, _ := cmd.Flags().GetBool("no-generate"); data.ConfigBlock != "" && noGenerate {
-		// adapter.go names config.<ConfigBlock>, which pkg/config declares
-		// only once generate has compiled the block the proto edit added.
-		fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1 and wires\n", data.ConfigBlock)
-		fmt.Printf("   internal/%s, with its Cfg, into internal/app/compose.go. Set %s per environment.\n", name, data.ConfigEnvVar)
+		printGenerateConfigBlockFirst(name, data.ConfigBlock, data.ConfigEnvVar, composeReason)
 	}
 
 	return nil
+}
+
+// printGenerateConfigBlockFirst tells a --no-generate adapter scaffold with a
+// config block to run `forge generate` before building: adapter.go names
+// config.<configBlock>, which pkg/config declares only once generate has
+// compiled the block the proto edit added. composeReason, when set, is why
+// that run will not wire the package (composeWiringLeftToYou).
+func printGenerateConfigBlockFirst(name, configBlock, configEnvVar, composeReason string) {
+	if composeReason != "" {
+		fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1. Set %s\n", configBlock, configEnvVar)
+		fmt.Printf("   per environment, and hand internal/%s its Cfg where you construct it.\n", name)
+		return
+	}
+	fmt.Printf("\n   Run `forge generate` first: it generates config.%s from proto/<project>/config/v1 and wires\n", configBlock)
+	fmt.Printf("   internal/%s, with its Cfg, into internal/app/compose.go. Set %s per environment.\n", name, configEnvVar)
 }
 
 // ensureAdapterConfigBlock composes the adapter's config block on AppConfig
@@ -527,8 +543,9 @@ var validEnvVarName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 // printPackagePlan is --dry-run's report: every file the scaffold would write
 // under internal/<name>/, from the same template sets the real run renders,
-// and the generate run that would follow. Nothing is written.
-func printPackagePlan(name, pkgType, kind string, hasConfigBlock bool) error {
+// and the generate run that would follow. Nothing is written. composeReason,
+// when set, is why that run will not wire the package (composeWiringLeftToYou).
+func printPackagePlan(name, pkgType, kind string, hasConfigBlock bool, composeReason string) error {
 	var files []string
 	switch {
 	case pkgType == "adapter" || kind != "":
@@ -565,7 +582,13 @@ func printPackagePlan(name, pkgType, kind string, hasConfigBlock bool) error {
 	if pkgType == "adapter" && !hasConfigBlock {
 		fmt.Printf("   (no config block: pass --base-url for an HTTP API with one base URL)\n")
 	}
-	fmt.Printf("Then `forge generate` (unless --no-generate) writes middleware_gen.go and wires internal/%s into internal/app/compose.go.\n", name)
+	if composeReason != "" {
+		leaf := name[strings.LastIndex(name, "/")+1:]
+		fmt.Printf("Then `forge generate` (unless --no-generate) writes middleware_gen.go. It does not wire internal/%s:\n", name)
+		fmt.Printf("%s. Construct it there yourself with %s.NewInstrumented(deps).\n", composeReason, leaf)
+	} else {
+		fmt.Printf("Then `forge generate` (unless --no-generate) writes middleware_gen.go and wires internal/%s into internal/app/compose.go.\n", name)
+	}
 	fmt.Println("--dry-run: nothing was written.")
 	return nil
 }
@@ -590,12 +613,13 @@ var packageFileRoles = map[string]string{
 }
 
 // printScaffoldedPackageSummary lists every file that landed in pkgDir with
-// a one-line role, then points at the seam to open next.
+// a one-line role, then points at the seam to open next. composeReason, when
+// set, is why `forge generate` will not wire the package (composeWiringLeftToYou).
 //
 // The list is read off DISK rather than from a hardcoded set, so a template
 // added to a scaffold tree shows up here automatically instead of being
 // silently under-reported — the exact failure this replaced.
-func printScaffoldedPackageSummary(pkgDir, name, leaf, pkgType string) {
+func printScaffoldedPackageSummary(pkgDir, name, leaf, pkgType, composeReason string) {
 	noun := "Internal package"
 	if pkgType == "adapter" {
 		noun = "Adapter"
@@ -628,9 +652,15 @@ func printScaffoldedPackageSummary(pkgDir, name, leaf, pkgType string) {
 	// and `forge lint --tracing` reports any hand construction of it that
 	// calls New. Say so here rather than at the end of the first lint run.
 	if _, statErr := os.Stat(filepath.Join(pkgDir, "observe_chain.go")); statErr == nil {
-		fmt.Printf("\n   Wherever you construct it by hand (providers.go, a *_wire.go, another binary) call\n")
-		fmt.Printf("   %s.NewInstrumented(deps) — New's signature, returned already traced. compose.go is wired by\n", leaf)
-		fmt.Printf("   `forge generate`; a bare %s.New(...) elsewhere is reported by `forge lint --tracing` (--fix rewrites it).\n", leaf)
+		if composeReason != "" {
+			fmt.Printf("\n   `forge generate` will not wire it: %s. Construct it there\n", composeReason)
+			fmt.Printf("   (and wherever else you build it by hand) with %s.NewInstrumented(deps) — New's signature,\n", leaf)
+			fmt.Printf("   returned already traced; a bare %s.New(...) is reported by `forge lint --tracing` (--fix rewrites it).\n", leaf)
+		} else {
+			fmt.Printf("\n   Wherever you construct it by hand (providers.go, a *_wire.go, another binary) call\n")
+			fmt.Printf("   %s.NewInstrumented(deps) — New's signature, returned already traced. compose.go is wired by\n", leaf)
+			fmt.Printf("   `forge generate`; a bare %s.New(...) elsewhere is reported by `forge lint --tracing` (--fix rewrites it).\n", leaf)
+		}
 	}
 
 	// The next step differs by shape: an adapter arrives with a working

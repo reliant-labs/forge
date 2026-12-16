@@ -306,6 +306,11 @@ report document; the exit code is 1 when an error finding exists, 2 when the
 audit could not run. forge never rewrites a site's own files, so an existing
 site fixes what the audit names.
 
+The audit does not score speed. Page speed is measured on every real page view
+already: the browser SDK reports Core Web Vitals (LCP, INP, CLS) per page into
+the env's telemetry, so a question about the site's speed or performance is
+`observability/site-speed`, not a Lighthouse run.
+
 ## Runtime config
 
 A static bundle cannot read env vars at runtime, so per-env values (an API URL,

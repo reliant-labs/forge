@@ -185,11 +185,16 @@ func findUnknownProtoMarkers(file, content string) []protoMarkerFinding {
 // `forge:entity`, the same discipline the column check enforces. Trailing
 // punctuation is trimmed first so the natural prose spellings
 // (`// forge:entity, then…`, `// forge:read-only.`) are not reported as
-// typos of themselves; `-` and `:` survive the trim because they are part
-// of real marker names (forge:read-only, forge:soft-delete).
+// typos of themselves; `-` survives the trim because it is part of real
+// marker names (forge:read-only, forge:soft-delete). A trailing `:` is the
+// colon that introduces the marker's reason — the form forge itself asks
+// for (`// forge:mutation: <what it writes>`) — so it is dropped too, and
+// the marker before it is judged on its own: `forge:mutation:` is
+// forge:mutation, `forge:mutaton:` is still a typo of it.
 func unknownProtoMarkerFinding(file string, line int, token string) (protoMarkerFinding, bool) {
 	token = strings.TrimRight(token, ".,;)]}\"'`")
-	if token == "" || token == "forge:" {
+	token = strings.TrimRight(token, ":")
+	if token == "" || token == "forge" {
 		return protoMarkerFinding{}, false
 	}
 	if codegen.IsKnownProtoMarker(token) {

@@ -19,15 +19,17 @@
 #
 # publish: pr keeps the report as a FILE in the repository instead of the
 # digest issue (step 2): each run writes health_path (default ops/HEALTH.md)
-# on the branch forge-obs/health-<env>, cut fresh from the default branch, and
-# keeps one pull request open from it. It never pushes the default branch: the
-# push goes through Reliant's git publish, which refuses it (and protected and
-# release branches). It replaces the health branch only when every commit on
-# it beyond the default branch is one of this workflow's own, and only if it is
-# still at the commit this run checked: a person's commit there is left in
-# place and the run ends failed. Merge the pull request when you want the
-# file on the default branch; the next run opens a new one. Step 3 runs in
-# both modes.
+# as one new commit on the branch forge-obs/health-<env>, and keeps one pull
+# request open from it. The commit goes on top of the branch's current head
+# (on the default branch when there is no health branch yet), so every commit
+# already there, this workflow's or a person's, stays; the branch is never
+# replaced or force-pushed. It never pushes the default branch: the push goes
+# through Reliant's git publish, which refuses it (and protected and release
+# branches). A branch that moved while the run read it refuses the push and
+# the run ends failed; the next run builds on the new head. Merge the pull
+# request when you want the file on the default branch, then delete the
+# branch: the next run cuts it fresh and opens a new one. Step 3 runs in both
+# modes.
 #
 # The digest runs with this machine's forge sign-in (`reliant forge login`, or
 # the Reliant session the machine already has): a person's, or a token with
@@ -235,8 +237,9 @@ nodes:
       title: "{{ nodes.facts.digest_title }}"
       body: "{{ nodes.plan.body }}"
       labels: ["{{ inputs.label }}"]
-  # publish: pr. The report as a file, on a branch cut fresh from the default
-  # branch, with one pull request open from it.
+  # publish: pr. The report as a file, committed on top of the health branch
+  # (or of the default branch, before there is one), with one pull request
+  # open from it.
   - id: repo_info
     type: action
     uses: github/repo.get@1
@@ -265,6 +268,41 @@ nodes:
         done
         exit 1
       credentials: none
+  - id: health_branch
+    type: action
+    uses: github/branch.get@1
+    with:
+      owner: "{{ nodes.facts.owner }}"
+      repo: "{{ nodes.facts.repo }}"
+      branch: "{{ nodes.facts.health_branch }}"
+  # The commit the existing health branch is at, as GitHub reports it: the
+  # one this run's commit goes on top of. Only a full object name reaches the
+  # shell below.
+  - id: health_head
+    type: compute
+    outputs:
+      sha: >-
+        {{ cel.bind(s, string(nodes.health_branch.data.?sha.orValue('')),
+        s.matches('^[0-9a-f]{40}([0-9a-f]{24})?$') ? s : '') }}
+  # The worktree moved onto that commit, so the push below is a fast-forward
+  # that keeps every commit already on the branch, whoever made it and
+  # whatever its message says. The branch is fetched with this machine's git
+  # access, as the worktree's own checkout was, into this worktree's
+  # FETCH_HEAD only (no shared ref or tag of the checkout moves); the push is
+  # not made here. If the branch is no longer at that commit, nothing is
+  # written.
+  # lint:allow requires-undeclared-tool — git fetches the health branch into the worktree: without it the run ends failed at not_filed, saying so
+  - id: health_base
+    type: run
+    timeout: 5m
+    args:
+      command: |
+        cd '{{ nodes.wdir.stdout }}' || exit 3
+        head='{{ nodes.health_head.sha }}'
+        [ -n "$head" ] || exit 4
+        git fetch -q --no-tags --refmap= origin 'refs/heads/{{ nodes.facts.health_branch }}' || exit 5
+        [ "$(git rev-parse --verify -q 'FETCH_HEAD^{commit}')" = "$head" ] || exit 6
+        git reset -q --keep "$head" || exit 7
   # The digest again, written straight to the file: report's text never passes
   # through a shell. Every value here passed facts' patterns.
   - id: write_health
@@ -276,42 +314,9 @@ nodes:
         mkdir -p "$(dirname '{{ inputs.health_path }}')" || exit 3
         reliant forge obs digest '{{ inputs.env }}' --since '{{ inputs.since }}' --format md > '{{ inputs.health_path }}'
         s=$?; [ "$s" -le 2 ] || exit "$s"
-  - id: health_branch
-    type: action
-    uses: github/branch.get@1
-    with:
-      owner: "{{ nodes.facts.owner }}"
-      repo: "{{ nodes.facts.repo }}"
-      branch: "{{ nodes.facts.health_branch }}"
-  # The commits the existing health branch holds beyond the default branch.
-  # The push below replaces the branch with one cut fresh from the default
-  # branch, so it goes ahead only when each of them is one of this workflow's
-  # own "docs(health): <env> is ..." commits: a person's commit there is kept,
-  # never overwritten, and the run ends failed naming it.
-  - id: health_commits
-    type: action
-    uses: github/compare@1
-    with:
-      owner: "{{ nodes.facts.owner }}"
-      repo: "{{ nodes.facts.repo }}"
-      base: "{{ nodes.repo_info.data.default_branch }}"
-      head: "{{ string(nodes.health_branch.data.sha) }}"
-      limit: 100
-  - id: health_owned
-    type: compute
-    outputs:
-      foreign: >-
-        {{ nodes.health_commits.data.?commits.orValue([])
-        .filter(c, !string(c.?message.orValue('')).startsWith('docs(health): ' + inputs.env + ' is '))
-        .map(c, string(c.sha).substring(0, 7) + ' ' + untrustedText(string(c.?message.orValue('')), 80))
-        + (nodes.health_commits.data.?has_more.orValue(true) ? ['more than 100 commits'] : []) }}
-      owned: >-
-        {{ !nodes.health_commits.data.?has_more.orValue(true)
-        && nodes.health_commits.data.?commits.orValue([]).all(c,
-          string(c.?message.orValue('')).startsWith('docs(health): ' + inputs.env + ' is ')) }}
-  # Replaces the health branch only if it is still at the commit checked above
-  # (a lease), so a commit pushed during the run is refused too; a new branch
-  # is a plain push. Never the default branch.
+  # One new commit, pushed without force: git refuses it if the branch holds a
+  # commit this worktree does not (one pushed during the run). A new branch is
+  # a plain push. Never the default branch.
   - id: publish_health
     type: git_publish
     args:
@@ -319,7 +324,6 @@ nodes:
       repo: "{{ inputs.repository }}"
       branch: "{{ nodes.facts.health_branch }}"
       allow: ["forge-obs/*"]
-      force_with_lease: "{{ nodes.health_branch.data.?exists.orValue(false) ? string(nodes.health_branch.data.sha) : '' }}"
       message: |
         docs(health): {{ inputs.env }} is {{ nodes.parse.health }}
 
@@ -341,7 +345,7 @@ nodes:
       base: "{{ nodes.repo_info.data.default_branch }}"
       title: "docs(health): the {{ inputs.env }} health digest"
       body: |
-        `{{ inputs.health_path }}`: `forge obs digest {{ inputs.env }}`, rewritten by the obs-digest workflow on every run. This pull request stays open and follows the newest report; merge it whenever you want the file on {{ nodes.repo_info.data.default_branch }}, and the next run opens a new one.
+        `{{ inputs.health_path }}`: `forge obs digest {{ inputs.env }}`, rewritten by the obs-digest workflow on every run. This pull request stays open and follows the newest report: each run adds one commit on top of the branch and never replaces it, so a commit you push here stays. Merge it whenever you want the file on {{ nodes.repo_info.data.default_branch }}, then delete the branch, and the next run opens a new one.
 
         Filed by the obs-digest workflow (`forge obs digest --workflow`, input `publish: pr`).
   - id: route
@@ -353,12 +357,11 @@ nodes:
         {{ inputs.publish != 'pr' ? ''
         : nodes.?repo_info.is_error.orValue(true) ? 'could not read the repository'
         : nodes.?wdir.exit_code.orValue(1) != 0 ? 'this project is not a checkout of ' + inputs.repository
-        : nodes.?write_health.exit_code.orValue(1) != 0 ? 'could not write ' + inputs.health_path
         : nodes.?health_branch.is_error.orValue(true) ? 'could not read the branch ' + nodes.facts.health_branch
-        : nodes.?health_commits.is_error.orValue(false) ? 'could not read the commits on ' + nodes.facts.health_branch
-        : !nodes.?health_owned.owned.orValue(true) ? nodes.facts.health_branch + ' holds commits this workflow did not make ('
-          + nodes.?health_owned.foreign.orValue([]).join('; ')
-          + '), so it was left as it is: merge or close its pull request and delete the branch, and the next run cuts it fresh'
+        : nodes.?health_base.exit_code.orValue(0) != 0 ? 'could not build on ' + nodes.facts.health_branch
+          + (nodes.?health_base.exit_code.orValue(0) == 6 ? ': it moved while this run read it' : ' at its head (exit ' + string(nodes.?health_base.exit_code.orValue(0)) + ')')
+          + ', so nothing was written or pushed'
+        : nodes.?write_health.exit_code.orValue(1) != 0 ? 'could not write ' + inputs.health_path
         : nodes.?publish_health.refused.orValue(true) ? 'the push of ' + nodes.facts.health_branch + ' was refused: ' + nodes.?publish_health.refusal.orValue('')
         : nodes.?health_pr_open.is_error.orValue(false) ? 'could not search for the open pull request'
         : nodes.?health_pr.is_error.orValue(false) ? 'could not open the pull request'
@@ -370,8 +373,8 @@ nodes:
         + (nodes.?update_digest.is_error.orValue(false) ? 1 : 0)
         + (nodes.?create_digest.is_error.orValue(false) ? 1 : 0)
         + (inputs.publish == 'pr' && (nodes.?repo_info.is_error.orValue(true) || nodes.?wdir.exit_code.orValue(1) != 0
-           || nodes.?write_health.exit_code.orValue(1) != 0 || nodes.?health_branch.is_error.orValue(true)
-           || nodes.?publish_health.refused.orValue(true) || nodes.?health_pr_open.is_error.orValue(false)
+           || nodes.?health_branch.is_error.orValue(true) || nodes.?health_base.exit_code.orValue(0) != 0
+           || nodes.?write_health.exit_code.orValue(1) != 0 || nodes.?publish_health.refused.orValue(true) || nodes.?health_pr_open.is_error.orValue(false)
            || nodes.?health_pr.is_error.orValue(false)) ? 1 : 0) }}
   - id: not_filed
     type: save_message
@@ -436,11 +439,6 @@ edges:
   - from: wdir
     cases:
       - condition: nodes.wdir.exit_code == 0 && nodes.wdir.stdout != ''
-        to: [write_health]
-    default: route
-  - from: write_health
-    cases:
-      - condition: nodes.write_health.exit_code == 0
         to: [health_branch]
     default: route
   - from: health_branch
@@ -448,16 +446,18 @@ edges:
       - condition: nodes.health_branch.is_error == true
         to: [route]
       - condition: nodes.health_branch.data.?exists.orValue(false) == true
-        to: [health_commits]
-    default: publish_health
-  - from: health_commits
+        to: [health_head]
+    default: write_health
+  - from: health_head
+    default: health_base
+  - from: health_base
     cases:
-      - condition: nodes.health_commits.is_error == true
-        to: [route]
-    default: health_owned
-  - from: health_owned
+      - condition: nodes.health_base.exit_code == 0
+        to: [write_health]
+    default: route
+  - from: write_health
     cases:
-      - condition: nodes.health_owned.owned == true
+      - condition: nodes.write_health.exit_code == 0
         to: [publish_health]
     default: route
   - from: publish_health

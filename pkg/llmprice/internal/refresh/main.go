@@ -9,6 +9,9 @@
 // gateway would bill. It keeps the token-priced entries (modes chat,
 // completion, responses, embedding) and their four base per-token rates,
 // nothing else, one entry per line in key order so a refresh diffs by model.
+// A model the tag lacks is priced from pkg/llmprice/supplement.json, by hand
+// and with its source cited; after a refresh, TestSupplementOnlyFillsGaps
+// names the entries the new tag made dead.
 package main
 
 import (

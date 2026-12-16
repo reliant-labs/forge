@@ -157,7 +157,7 @@ service and a frontend, every env declares a managed database, which hosting
 provisions and bills. --disable migrations alone keeps it.
 
 Valid feature names: orm, codegen, migrations, ci, build, deploy,
-contracts, docs, frontend, observability, hot_reload, sign_in.
+contracts, docs, frontend, observability, hot_reload, sign_in, runbooks.
 
 --connect picks the connect-go major a service project's Go code targets:
 v2 (connectrpc.com/connect/v2, the default) or v1 (connectrpc.com/connect,
@@ -2483,7 +2483,7 @@ func applyDisableFlags(gen *generator.ProjectGenerator, disable []string) error 
 var disableableFeatures = []config.FeatureName{
 	config.FeatureORM, config.FeatureCodegen, config.FeatureMigrations, config.FeatureCI,
 	config.FeatureBuild, config.FeatureDeploy, config.FeatureContracts, config.FeatureFrontend,
-	config.FeatureObservability, config.FeatureHotReload, config.FeatureSignIn,
+	config.FeatureObservability, config.FeatureHotReload, config.FeatureSignIn, config.FeatureRunbooks,
 }
 
 // rootModuleOwnsGen reports whether the module at dir already owns gen/: dir

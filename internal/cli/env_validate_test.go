@@ -148,3 +148,74 @@ func TestEnvValidate_RefusesWhatNoRenderCouldRead(t *testing.T) {
 		t.Errorf("no env: exit %d, want 2\n%s", code, out)
 	}
 }
+
+// unboundClusterDoc passes the env schema and lowers, and is refused only by
+// the render's own post-parse check: a control-plane env placing a workload
+// on a cluster no declaration binds to a connected cluster.
+const unboundClusterDoc = `apiVersion: forge.dev/env/v1
+project: "acme"
+env: "prod"
+control_plane: {}
+workloads:
+  - name: "api"
+    image: "ghcr.io/acme/api:v1"
+    runtime: {type: cluster, cluster: "prod-eks", namespace: "acme"}
+`
+
+// validateJSON runs `env validate --json args...` and returns its exit code
+// and the one env it reports.
+func validateJSON(t *testing.T, dir string, args ...string) (envValidation, int) {
+	t.Helper()
+	out, code := runEnvValidateCmd(t, dir, append([]string{"--json"}, args...)...)
+	var report envValidateReport
+	if err := json.Unmarshal([]byte(out), &report); err != nil || len(report.Envs) != 1 {
+		t.Fatalf("%v: not a one-env --json report (%v):\n%s", args, err, out)
+	}
+	return report.Envs[0], code
+}
+
+// Review of #3616 [B1]: a document named by path was only parsed into the
+// entity model, so the render's post-parse refusals never ran on it and
+// `env validate deploy/envs/prod.yaml` said valid for a declaration that
+// `env validate prod` (and every deploy) refuses. By name, by path relative
+// or absolute, and as a draft outside deploy/envs/, the refusal is the same.
+func TestEnvValidate_ByPathAppliesTheRendersRefusals(t *testing.T) {
+	dir := observeOnlyRepo(t, map[string]string{
+		"deploy/envs/prod.yaml": unboundClusterDoc,
+		"drafts/prod.yaml":      unboundClusterDoc,
+	})
+	byName, code := validateJSON(t, dir, "prod")
+	if code != exitWrong || byName.Valid || !strings.Contains(strings.Join(byName.Errors, "\n"), "prod-eks") {
+		t.Fatalf("by name: exit %d, %+v; want the unbound cluster refused", code, byName)
+	}
+	for _, arg := range []string{"deploy/envs/prod.yaml", filepath.Join(dir, "deploy", "envs", "prod.yaml"), "drafts/prod.yaml"} {
+		byPath, code := validateJSON(t, dir, arg)
+		if code != exitWrong || byPath.Valid {
+			t.Errorf("%s: exit %d, %+v; want it refused as by name", arg, code, byPath)
+			continue
+		}
+		if strings.Join(byPath.Errors, "\n") != strings.Join(byName.Errors, "\n") {
+			t.Errorf("%s: errors differ from by name:\nby path: %q\nby name: %q", arg, byPath.Errors, byName.Errors)
+		}
+	}
+}
+
+// Review of #3616 [B1]: an env declared by both a document and KCL is a load
+// error for every command; naming the document by path reported it valid.
+func TestEnvValidate_ByPathRefusesAnEnvAlsoDeclaredInKCL(t *testing.T) {
+	dir := observeOnlyRepo(t, map[string]string{
+		"deploy/envs/prod.yaml":  observeOnlyDoc,
+		"deploy/kcl/prod/main.k": "output = {}\n",
+	})
+	byName, _ := validateJSON(t, dir, "prod")
+	for _, arg := range []string{"deploy/envs/prod.yaml", filepath.Join(dir, "deploy", "envs", "prod.yaml")} {
+		byPath, code := validateJSON(t, dir, arg)
+		if code != exitWrong || byPath.Valid || !strings.Contains(strings.Join(byPath.Errors, "\n"), "declared twice") {
+			t.Errorf("%s: exit %d, %+v; want declared twice", arg, code, byPath)
+			continue
+		}
+		if strings.Join(byPath.Errors, "\n") != strings.Join(byName.Errors, "\n") || byPath.DeclaredBy != byName.DeclaredBy {
+			t.Errorf("%s: differs from by name:\nby path: %+v\nby name: %+v", arg, byPath, byName)
+		}
+	}
+}

@@ -7,6 +7,11 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+
+	// The IANA database, embedded, so a heartbeat's timezone resolves the
+	// same on a host with no zoneinfo (Windows ships none). It is consulted
+	// only when the system's is missing.
+	_ "time/tzdata"
 )
 
 // HeartbeatScheduleMaxGap is the longest a scheduled heartbeat may go between

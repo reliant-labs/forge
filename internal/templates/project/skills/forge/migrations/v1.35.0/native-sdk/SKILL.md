@@ -7,8 +7,9 @@ relevance: migration
 # v1.35.0 — Expo SDK 52 to 58
 
 **Use when** an Expo frontend's `package.json` declares `expo` below `~58`. New
-scaffolds are generated on SDK 58 (`expo ~58.1.3`, React and React DOM 19.3.0,
-React Native 0.88.2, Router `~58.1.0`); forge never rewrites an existing app's
+scaffolds are generated on SDK 58 (`expo 58.1.4`, pinned exactly, React and React DOM 19.3.0,
+React Native 0.88.2, Router `~58.1.1`, every Expo package at that release's
+`bundledNativeModules.json` version); forge never rewrites an existing app's
 `package.json`, `app.json`, `metro.config.js`, `tsconfig.json`, Jest or ESLint files.
 The SDK versions below are Expo's `bundledNativeModules.json` (sdk-58 branch), not
 `npm latest`.
@@ -30,8 +31,9 @@ npx expo install --check             # "Dependencies are up to date"
 ```
 
 Use `expo install expo@~N.0.0 --fix` rather than `pnpm add expo@^N.0.0` followed by
-`expo install --fix`: it is one command, and it leaves expo on the tilde range the
-scaffold uses (`~58.1.3`). (`expo install --fix` also adds the `expo-asset` (SDK 53) and `expo-status-bar`
+`expo install --fix`: it is one command, and it leaves expo on a tilde range; the scaffold pins it exactly (`58.1.4`) so a new
+patch cannot make `expo-doctor` flag the other pins, and `npx expo install --check`
+against that release is the source of every other version. (`expo install --fix` also adds the `expo-asset` (SDK 53) and `expo-status-bar`
 (SDK 56) plugins to `app.json`; a fresh scaffold has neither, so they are optional:
 keep both or remove both.) Then run `typecheck`, `lint`, `test` and an `expo export` for each platform. Delete
 generated `ios/` and `android/` directories (or run `npx pod-install` and apply the

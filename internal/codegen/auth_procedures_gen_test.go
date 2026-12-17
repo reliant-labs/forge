@@ -235,3 +235,59 @@ func TestRenderOpenProcedures_IsDeterministic(t *testing.T) {
 		t.Errorf("render is order-dependent:\n--- first ---\n%s\n--- second ---\n%s", first, second)
 	}
 }
+
+// `(forge.v1.method).admin` projects onto AdminProcedures (every unary rpc
+// declaring an action) and AdminOnlyProcedures (those not user_callable),
+// whose services' connect packages are imported though nothing else of
+// theirs is in the file. A streaming rpc declaring admin is left out
+// (AdminActions refuses it), and an rpc declaring none is in neither.
+func TestOpenProcedures_ProjectsAdminActions(t *testing.T) {
+	svcs := adminFixtureServices()
+	svcs[0].Methods = append(svcs[0].Methods, Method{Name: "WatchRefunds", ServerStreaming: true, AuthRequired: true, Admin: &MethodAdmin{Roles: []string{"billing"}}})
+	data := BuildOpenProcedures(svcs, "example.com/x")
+
+	consts := func(es []AdminProcedureEntry) string {
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Const)
+		}
+		return strings.Join(out, ",")
+	}
+	if got, want := consts(data.Admin), "ordersv1connect.OrderServiceLookupCustomerProcedure,ordersv1connect.OrderServiceRefundOrderProcedure,usersv1connect.UserServiceResetMFAProcedure"; got != want {
+		t.Errorf("Admin = %s, want %s", got, want)
+	}
+	if got, want := consts(data.AdminOnly), "ordersv1connect.OrderServiceRefundOrderProcedure,usersv1connect.UserServiceResetMFAProcedure"; got != want {
+		t.Errorf("AdminOnly = %s, want %s (LookupCustomer is user_callable)", got, want)
+	}
+	if len(data.Imports) != 2 {
+		t.Errorf("imports = %+v, want both services' connect packages", data.Imports)
+	}
+
+	content, err := RenderOpenProcedures(svcs, "example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(content)
+	if _, err := parser.ParseFile(token.NewFileSet(), "procedures_gen.go", src, parser.SkipObjectResolution); err != nil {
+		t.Fatalf("generated file is not valid Go: %v\n----\n%s", err, src)
+	}
+	for _, want := range []string{
+		"var AdminProcedures = map[string]struct{}{",
+		"\tordersv1connect.OrderServiceLookupCustomerProcedure: {}, // orders.v1.OrderService/LookupCustomer — admin, user_callable",
+		"var AdminOnlyProcedures = map[string]struct{}{\n\tordersv1connect.OrderServiceRefundOrderProcedure: {}, // orders.v1.OrderService/RefundOrder\n\tusersv1connect.UserServiceResetMFAProcedure: {}, // users.v1.UserService/ResetMFA\n}",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("procedures_gen.go lacks %q:\n%s", want, src)
+		}
+	}
+
+	empty, err := RenderOpenProcedures(nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"var AdminProcedures = map[string]struct{}{\n}", "var AdminOnlyProcedures = map[string]struct{}{\n}"} {
+		if !strings.Contains(string(empty), want) {
+			t.Errorf("a project with no actions lacks %q:\n%s", want, empty)
+		}
+	}
+}

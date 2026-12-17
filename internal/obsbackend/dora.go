@@ -321,8 +321,10 @@ func (c Cloud) doraWindow(ctx context.Context, req DoraRequest, w Range) (DoraMe
 
 // DoraPanelStatement is what --explain reports for a delivery panel: it runs
 // no SQL; the control plane reads its release ledger.
-var DoraPanelStatement = Statement{Purpose: "panel delivery",
-	SQL: "-- no SQL: served by " + procGetDoraMetrics + " from the control plane's release ledger and alert history"}
+func DoraPanelStatement() Statement {
+	return Statement{Purpose: "panel delivery",
+		SQL: "-- no SQL: served by " + procGetDoraMetrics + " from the control plane's release ledger and alert history"}
+}
 
 // DoraTable flattens m into the table `forge obs query --panel` prints for a
 // delivery panel: one row per figure, with the observations behind it (the

@@ -205,6 +205,16 @@ type DeliveryReader interface {
 	TelemetryDeliveries(ctx context.Context) (DeliveriesResult, error)
 }
 
+// DoraReader reads an env's DORA metrics over each window of a request: its
+// promotions, rollbacks and alerts as the control plane's release ledger
+// holds them (`forge obs dora`, `forge obs query --panel`). Only the cloud
+// backend implements it: a local env has no release ledger.
+//
+//forge:contract
+type DoraReader interface {
+	Dora(ctx context.Context, req DoraRequest) (DoraResult, error)
+}
+
 // PromotionGateReader reads every gate recorded on a promotion, the
 // pre-promote ones and those appended after it: what says when an attempt of
 // it shipped (`forge obs check`, releasehealth.LiveAt). Only the cloud backend

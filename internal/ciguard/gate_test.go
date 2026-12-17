@@ -33,6 +33,12 @@ func gateFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	fixtureFile(t, root, "scripts/gate.sh", string(data))
+	// The recorded go_lane runs go test through it (THE RECORD).
+	data, err = os.ReadFile(filepath.Join("..", "..", "scripts", "ci-go-test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixtureFile(t, root, "scripts/ci-go-test.sh", string(data))
 	fixtureFile(t, root, "bin/git", "#!/usr/bin/env bash\ncase $* in *--show-toplevel*) echo \"$FIXTURE_ROOT\";; *) echo fixture;; esac\n")
 	fixtureFile(t, root, "scripts/ci-test-packages.sh", "#!/usr/bin/env bash\necho ./fixture/$1\n")
 	// A shard of ci.yml's full lanes: one go test named for its lane (unit-1).
@@ -94,10 +100,8 @@ const gateGoStub = `#!/usr/bin/env bash
 [[ $1 == env ]] && exit 0
 lane=${*: -1}
 lane=${lane##*/}
-if [[ $* == *'-tags e2e'* ]]; then
-  lane=e2e
-  printf '%s\n' "$@" >"$FIXTURE_ROOT/e2e.args"
-fi
+[[ $* != *'-tags e2e'* ]] || lane=e2e
+printf '%s\n' "$@" >"$FIXTURE_ROOT/$lane.args"
 if [[ ${SERIAL:-0} == 1 ]]; then
   mkdir "$FIXTURE_ROOT/active" || exit 1
   trap 'rmdir "$FIXTURE_ROOT/active"' EXIT

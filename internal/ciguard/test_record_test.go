@@ -146,11 +146,15 @@ func TestMainRecordingJobsKeepTheirRunsForUpload(t *testing.T) {
 // lane's coverage as an atomic -coverprofile in the lane directory, and
 // through scripts/ci-go-test.sh. The cli lane lists its tests with the same
 // cover flags, so the run reuses the listed binary instead of a second race
-// compile of internal/cli.
+// compile of internal/cli. The work before the lane's clock (the unit
+// shard's package listing, the cli shard's -list build) is lane compile of
+// the same run, `--format none`, once forge's capture has it; its stdout
+// still reaches the script, which shards on it.
 func TestFullShardRecordsThroughCapture(t *testing.T) {
 	testkit.Slow(t, "execs bash")
-	for _, lane := range []string{"unit", "cli"} {
-		t.Run(lane, func(t *testing.T) {
+	for _, tc := range []struct{ lane, captureNone string }{{"unit", "1"}, {"cli", "1"}, {"unit", "0"}, {"cli", "0"}} {
+		lane := tc.lane
+		t.Run(lane+"/format-none="+tc.captureNone, func(t *testing.T) {
 			root := t.TempDir()
 			run := filepath.Join(root, "run")
 			if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
@@ -180,12 +184,27 @@ printf '%s\n' '{"Action":"pass","Package":"fixture/package","Test":"TestCheap","
 			// Pin the wrapper mode rather than inheriting the outer CI lane.
 			cmd.Env = append(os.Environ(), "GO_TEST_VET=", "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"CI_TEST_JSON="+filepath.Join(root, "events.json"), "GITHUB_STEP_SUMMARY="+filepath.Join(root, "summary"),
-				installStubForge(t, root), "FORGE_LOG="+log, "STUB_RUN="+run)
-			if out, err := cmd.CombinedOutput(); err != nil {
+				installStubForge(t, root), "FORGE_LOG="+log, "STUB_RUN="+run, "STUB_CAPTURE_NONE="+tc.captureNone)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
 				t.Fatalf("shard: %v\n%s", err, out)
 			}
 			rec := lane + "-race"
 			calls := readText(t, log)
+			listing := filepath.Join(root, "scripts", "ci-test-packages.sh") + " unit-shard 0 1"
+			if lane == "cli" {
+				listing = filepath.Join(root, "scripts", "ci-go-test.sh") + " -race -cover -covermode=atomic -list .* fixture/package"
+			}
+			compile := "test capture --format none --run " + run + " --lane compile -- " + listing + "\n"
+			switch {
+			case tc.captureNone == "1" && (!strings.Contains(calls, compile) || strings.Index(calls, "test begin\n") > strings.Index(calls, compile)):
+				t.Errorf("the shard must begin its run, then record its listing as lane compile (%q), got:\n%s", compile, calls)
+			case tc.captureNone == "0" && strings.Contains(calls, "--lane compile"):
+				t.Errorf("a forge without capture --format none must not record lane compile, got:\n%s", calls)
+			}
+			if want := "internal/cli shard 1 of 1: 1 top-level tests\nTestCheap\n"; lane == "cli" && !strings.Contains(string(out), want) {
+				t.Errorf("the listing's test names must reach the script (%q):\n%s", want, out)
+			}
 			if !strings.Contains(calls, "test begin\n") || !strings.Contains(calls, "test capture --run "+run+" --lane "+rec+" --render raw -- "+filepath.Join(root, "scripts", "ci-go-test.sh")+" ") {
 				t.Errorf("the shard must begin a run and record lane %s through capture, got:\n%s", rec, calls)
 			}
